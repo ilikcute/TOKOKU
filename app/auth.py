@@ -172,7 +172,8 @@ def has_permission(user: User, perm_key: str) -> bool:
     """Memeriksa apakah objek user memiliki permission key tertentu (Admin selalu True)."""
     if not user:
         return False
-    if user.role and user.role.name == "Admin":
+    user_role = getattr(user, "role", None)
+    if user_role and getattr(user_role, "name", None) == "Admin":
         return True
     return perm_key in get_user_permissions(user)
 

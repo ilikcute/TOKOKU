@@ -2168,10 +2168,20 @@ class KKSOReconciliationDialog(tk.Toplevel):
         if not messagebox.askyesno("Konfirmasi Finalisasi KKSO", confirm_msg, parent=self):
             return
 
+        force_flag = False
+        if abs(net_amt) > 10_000_000:
+            if not messagebox.askyesno(
+                "Persetujuan Varian Selisih Tinggi",
+                f"PERINGATAN: Total nilai varian selisih ({format_rupiah(abs(net_amt))}) melebihi ambang batas pengendalian internal (Rp 10.000.000).\n\nApakah Anda menyetujui penyesuaian nilai tinggi ini?",
+                parent=self
+            ):
+                return
+            force_flag = True
+
         self.btn_finalize.configure(state="disabled", text="Memposting Penyesuaian...")
 
         def _task():
-            return api_client.finalize_stock_opname(self.session_data["id"], notes="Finalisasi KKSO Terverifikasi")
+            return api_client.finalize_stock_opname(self.session_data["id"], notes="Finalisasi KKSO Terverifikasi", force_finalize_high_variance=force_flag)
 
         def _on_done(res):
             if not self.winfo_exists():

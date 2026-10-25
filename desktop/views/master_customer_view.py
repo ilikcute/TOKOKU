@@ -528,6 +528,12 @@ class MasterCustomerView(tk.Frame):
                 ent_disc.insert(0, "0.0")
         cb_tier.bind("<<ComboboxSelected>>", _on_tier_change)
 
+        can_manage_pricing = not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["customer_pricing_manage"])
+        if not can_manage_pricing:
+            cb_tier.configure(state="disabled")
+            ent_disc.configure(state="disabled")
+        ent_points.configure(state="disabled")
+
         # Row 6: Catatan Khusus
         tk.Label(card, text="Catatan Khusus", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=4)
         ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
@@ -559,19 +565,20 @@ class MasterCustomerView(tk.Frame):
                 (ent_name if not name else ent_phone).focus_set()
                 return
 
-            try:
-                disc_pct = float(ent_disc.get().strip())
-                if disc_pct < 0 or disc_pct > 100: raise Exception()
-            except Exception:
-                messagebox.showerror("Validasi", "Diskon member harus berupa angka 0 - 100%!", parent=dlg)
+            nik_val = ent_nik.get().strip()
+            if nik_val and not (nik_val.isdigit() and len(nik_val) == 16):
+                messagebox.showerror("Format NIK Salah", "Nomor KTP/NIK harus terdiri dari tepat 16 digit angka!", parent=dlg)
+                ent_nik.focus_set()
                 return
 
             try:
-                pts = int(ent_points.get().strip())
-                if pts < 0: raise Exception()
+                disc_pct = float(ent_disc.get().strip()) if can_manage_pricing else 0.0
+                if disc_pct < 0 or disc_pct > 20: raise Exception()
             except Exception:
-                messagebox.showerror("Validasi", "Saldo poin awal harus bilangan bulat >= 0!", parent=dlg)
+                messagebox.showerror("Validasi", "Diskon member tidak boleh negatif atau melebihi batas 20%!", parent=dlg)
                 return
+
+            pts = 0  # 🛡️ Poin awal selalu 0; mutasi awal hanya lewat adjust-points
 
             raw_birth = ent_birth.get().strip()
             b_date = None
@@ -762,6 +769,12 @@ class MasterCustomerView(tk.Frame):
         ent_points.pack(side="left", ipady=2)
         attach_focus_lifecycle(ent_points)
 
+        can_manage_pricing = not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["customer_pricing_manage"])
+        if not can_manage_pricing:
+            cb_tier.configure(state="disabled")
+            ent_disc.configure(state="disabled")
+        ent_points.configure(state="disabled")
+
         # Row 6: Catatan Khusus
         tk.Label(card, text="Catatan Khusus", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=4)
         ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
@@ -794,18 +807,17 @@ class MasterCustomerView(tk.Frame):
                 (ent_name if not name else ent_phone).focus_set()
                 return
 
-            try:
-                disc_pct = float(ent_disc.get().strip())
-                if disc_pct < 0 or disc_pct > 100: raise Exception()
-            except Exception:
-                messagebox.showerror("Validasi", "Diskon member harus berupa angka 0 - 100%!", parent=dlg)
+            nik_val = ent_nik.get().strip()
+            if nik_val and "*" not in nik_val and not (nik_val.isdigit() and len(nik_val) == 16):
+                messagebox.showerror("Format NIK Salah", "Nomor KTP/NIK harus terdiri dari tepat 16 digit angka!", parent=dlg)
+                ent_nik.focus_set()
                 return
 
             try:
-                pts = int(ent_points.get().strip())
-                if pts < 0: raise Exception()
+                disc_pct = float(ent_disc.get().strip())
+                if disc_pct < 0 or disc_pct > 20: raise Exception()
             except Exception:
-                messagebox.showerror("Validasi", "Saldo poin harus bilangan bulat >= 0!", parent=dlg)
+                messagebox.showerror("Validasi", "Diskon member tidak boleh negatif atau melebihi batas 20%!", parent=dlg)
                 return
 
             raw_birth = ent_birth.get().strip()
@@ -965,12 +977,27 @@ class MasterCustomerView(tk.Frame):
                 self.load_data()
 
             def _on_err(err):
-                messagebox.showerror("Gagal", str(err), parent=self)
+                err_msg = str(err)
+                if ("poin loyalty" in err_msg.lower() or "piutang" in err_msg.lower()) and "force=true" in err_msg.lower():
+                    if messagebox.askyesno(
+                        "Konfirmasi Paksa Nonaktifkan",
+                        f"{err_msg}\n\nApakah Anda yakin ingin tetap menonaktifkan data pelanggan ini secara paksa (force)?",
+                        parent=self
+                    ):
+                        def _force_task():
+                            return api_client.delete_customer(cust["id"], force=True)
+                        run_in_background(_force_task, on_done=_on_done, on_error=lambda e: messagebox.showerror("Gagal", str(e), parent=self), root=self)
+                        return
+                messagebox.showerror("Gagal", err_msg, parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _recalculate_all_stats(self):
         """⚡ Sinkronisasi ulang total akumulasi belanja, frekuensi belanja, dan poin loyalty seluruh member."""
+        if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["customer_points_adjust"]):
+            messagebox.showerror("Akses Ditolak", "Anda tidak memiliki izin 'customer_points_adjust' untuk menjalankan rekalkulasi poin massal!", parent=self)
+            return
+
         def _task():
             return api_client.recalculate_all_customers()
 

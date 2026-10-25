@@ -173,8 +173,10 @@ class MasterCategoryView(tk.Frame):
 
     def load_data(self, reset_page=True):
         if getattr(self, "_cat_loading", False):
+            self._needs_reload = True
             return
         self._cat_loading = True
+        self._needs_reload = False
         self.paginator.set_loading(True)
         if reset_page:
             self.paginator.current_page = 1
@@ -208,6 +210,9 @@ class MasterCategoryView(tk.Frame):
                 self.total_count = 0
             self.paginator.set_loading(False)
             self._render_table()
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.load_data(reset_page=False)
 
         def _on_err(err):
             self._cat_loading = False
@@ -218,6 +223,9 @@ class MasterCategoryView(tk.Frame):
             except Exception:
                 pass
             messagebox.showerror("Error", f"Gagal memuat data kategori: {err}", parent=self)
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.load_data(reset_page=False)
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
 
@@ -392,6 +400,7 @@ class MasterCategoryView(tk.Frame):
         chk_default_taxable.grid(row=3, column=1, sticky="w", pady=8)
 
         # Row 4: Aksi massal — terapkan status di atas ke SELURUH produk kategori ini
+        can_bulk = not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["master_products", "master_categories"])
         var_apply_all = tk.BooleanVar(value=False)
         chk_apply_all = tk.Checkbutton(
             inner, text="Terapkan sekarang ke SEMUA produk di kategori ini", variable=var_apply_all,
@@ -400,6 +409,8 @@ class MasterCategoryView(tk.Frame):
             selectcolor=BG_INPUT_MUTED, anchor="w", justify="left"
         )
         chk_apply_all.grid(row=4, column=1, sticky="w", pady=(0, 8))
+        if not can_bulk:
+            chk_apply_all.configure(state="disabled")
 
         lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
@@ -418,58 +429,63 @@ class MasterCategoryView(tk.Frame):
                 ent_name.focus_set()
                 return
 
-            btn_update.configure(state="disabled", text="Menyimpan...")
-            ent_name.configure(state="disabled")
-            ent_desc.configure(state="disabled")
-            chk_active.configure(state="disabled")
-            chk_default_taxable.configure(state="disabled")
-            chk_apply_all.configure(state="disabled")
-            lbl_loading.configure(text="Sedang memperbarui kategori...")
-
-            def _task():
-                result = api_client.update_category(
-                    cat_id, name=name, description=desc, is_active=is_active,
-                    default_is_taxable=var_default_taxable.get()
-                )
-                # ⚡ PPN-001 (FASE 1): penandaan massal seluruh produk kategori ini.
-                # Hanya mengubah data master — perhitungan transaksi belum terpengaruh.
-                if var_apply_all.get():
-                    bulk = api_client.bulk_set_product_taxable(
-                        var_default_taxable.get(),
-                        category_id=cat_id,
-                        apply_to_category_default=True,
-                    )
-                    return {"category": result, "bulk": bulk}
-                return {"category": result, "bulk": None}
-
-            def _on_done(res):
-                if not dlg.winfo_exists():
+            if var_apply_all.get():
+                label_ppn = "KENA PPN" if var_default_taxable.get() else "TIDAK KENA PPN"
+                if not messagebox.askyesno(
+                    "Konfirmasi Perubahan Massal PPN",
+                    f"Perhatian!\n\nAnda memilih untuk mengubah status PPN SELURUH produk pada kategori '{cat.get('name')}' menjadi {label_ppn}.\n\nApakah Anda yakin ingin melanjutkan?",
+                    parent=dlg
+                ):
                     return
-                msg = f"Kategori '{name}' berhasil diperbarui!"
-                bulk = res.get("bulk") if isinstance(res, dict) else None
-                if bulk:
-                    label = "KENA" if bulk.get("is_taxable") else "TIDAK KENA"
-                    msg += (
-                        f"\n\n{bulk.get('updated_count', 0)} produk pada kategori ini "
-                        f"sekarang ditandai {label} PPN."
+
+            def _execute_update(force=False):
+                btn_update.configure(state="disabled", text="Menyimpan...")
+                ent_name.configure(state="disabled")
+                ent_desc.configure(state="disabled")
+                chk_active.configure(state="disabled")
+                chk_default_taxable.configure(state="disabled")
+                chk_apply_all.configure(state="disabled")
+                lbl_loading.configure(text="Sedang memperbarui kategori...")
+
+                def _task():
+                    return api_client.update_category(
+                        cat_id, name=name, description=desc, is_active=is_active,
+                        default_is_taxable=var_default_taxable.get(),
+                        apply_to_products=var_apply_all.get(),
+                        force=force
                     )
-                messagebox.showinfo("Sukses", msg, parent=dlg)
-                dlg.close_modal()
-                self.load_data()
 
-            def _on_err(err):
-                if not dlg.winfo_exists():
-                    return
-                lbl_loading.configure(text="")
-                btn_update.configure(state="normal", text="Simpan Perubahan")
-                ent_name.configure(state="normal")
-                ent_desc.configure(state="normal")
-                chk_active.configure(state="normal")
-                chk_default_taxable.configure(state="normal")
-                chk_apply_all.configure(state="normal")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                def _on_done(res):
+                    if not dlg.winfo_exists():
+                        return
+                    msg = f"Kategori '{name}' berhasil diperbarui!"
+                    if var_apply_all.get():
+                        label = "KENA" if var_default_taxable.get() else "TIDAK KENA"
+                        msg += f"\n\nStatus PPN seluruh produk pada kategori ini telah diselaraskan ({label} PPN)."
+                    messagebox.showinfo("Sukses", msg, parent=dlg)
+                    dlg.close_modal()
+                    self.load_data()
 
-            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
+                def _on_err(err):
+                    if not dlg.winfo_exists():
+                        return
+                    lbl_loading.configure(text="")
+                    btn_update.configure(state="normal", text="Simpan Perubahan")
+                    ent_name.configure(state="normal")
+                    ent_desc.configure(state="normal")
+                    chk_active.configure(state="normal")
+                    chk_default_taxable.configure(state="normal")
+                    chk_apply_all.configure(state="normal" if can_bulk else "disabled")
+                    err_str = str(err)
+                    if "force=true" in err_str.lower():
+                        if messagebox.askyesno("Konfirmasi Perubahan", f"{err_str}\n\nApakah Anda yakin ingin memaksakan perubahan ini?", parent=dlg):
+                            _execute_update(force=True)
+                            return
+                    messagebox.showerror("Gagal", err_str, parent=dlg)
+
+                run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
+
+            _execute_update(force=False)
 
         btn_update.configure(command=_update)
         dlg.after(50, lambda: ent_name.focus_set())
@@ -484,15 +500,23 @@ class MasterCategoryView(tk.Frame):
         cat = next((c for c in self.categories if c["id"] == cat_id), None)
         cat_name = cat["name"] if cat else f"ID {cat_id}"
 
-        if messagebox.askyesno("Konfirmasi Hapus", f"Anda yakin ingin menghapus / menonaktifkan kategori '{cat_name}'?", parent=self):
+        def _do_delete(force=False):
             def _task():
-                return api_client.delete_category(cat_id)
+                return api_client.delete_category(cat_id, force=force)
 
             def _on_done(res):
                 messagebox.showinfo("Sukses", f"Kategori '{cat_name}' berhasil dihapus / dinonaktifkan.", parent=self)
                 self.load_data()
 
             def _on_err(err):
-                messagebox.showerror("Gagal", str(err), parent=self)
+                err_str = str(err)
+                if "force=true" in err_str.lower():
+                    if messagebox.askyesno("Konfirmasi Paksa", f"{err_str}\n\nApakah Anda yakin ingin memaksakan tindakan ini?", parent=self):
+                        _do_delete(force=True)
+                        return
+                messagebox.showerror("Gagal", err_str, parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+        if messagebox.askyesno("Konfirmasi Hapus", f"Anda yakin ingin menghapus / menonaktifkan kategori '{cat_name}'?", parent=self):
+            _do_delete(force=False)

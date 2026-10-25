@@ -166,6 +166,9 @@ class User(Base):
 
 class RackShelf(Base):
     __tablename__ = "racks_shelves"
+    __table_args__ = (
+        UniqueConstraint("warehouse_store_id", "code", name="uq_store_rack_code"),
+    )
     id = Column(Integer, primary_key=True, index=True)
     warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     code = Column(String(30), nullable=False) # Misal: RAK-A1, RAK-SNACK-01
@@ -188,6 +191,20 @@ class Category(Base):
     default_is_taxable = Column(Boolean, default=True, server_default="1", nullable=False)
 
     products = relationship("Product", back_populates="category")
+
+class CategoryAuditLog(Base):
+    __tablename__ = "category_audit_logs"
+    id = Column(Integer, primary_key=True, index=True)
+    category_id = Column(Integer, ForeignKey("categories.id"), nullable=True, index=True)
+    action = Column(String(50), nullable=False)  # CREATE, UPDATE, DEACTIVATE, REACTIVATE, BULK_SET_TAXABLE
+    field_name = Column(String(50), nullable=True)  # name, is_active, default_is_taxable
+    old_value = Column(String(255), nullable=True)
+    new_value = Column(String(255), nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    category = relationship("Category")
+    user = relationship("User")
 
 class Unit(Base):
     __tablename__ = "units"
@@ -385,6 +402,22 @@ class CustomerPointMutation(Base):
     user = relationship("User")
 
 
+class CustomerAuditLog(Base):
+    __tablename__ = "customer_audit_logs"
+    id = Column(Integer, primary_key=True, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
+    action = Column(String(50), nullable=False) # CREATE, UPDATE_PROFILE, CHANGE_TIER, CHANGE_DISCOUNT, DEACTIVATE
+    field_name = Column(String(50), nullable=True) # tier, discount_percent, id_card_number, is_active
+    old_value = Column(String(255), nullable=True)
+    new_value = Column(String(255), nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    customer = relationship("Customer")
+    user = relationship("User")
+
+
+
 # -----------------------------------------------------------------------------
 # INVENTORY & MOVEMENT MODELS
 # -----------------------------------------------------------------------------
@@ -544,6 +577,7 @@ class MonthlyStockBalance(Base):
 class PriceTagQueue(Base):
     __tablename__ = "price_tag_queues"
     id = Column(Integer, primary_key=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=True, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     old_price = Column(Numeric(15, 2), default=0.00)
     new_price = Column(Numeric(15, 2), default=0.00)
@@ -553,6 +587,7 @@ class PriceTagQueue(Base):
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
     product = relationship("Product", back_populates="price_tags")
+    store = relationship("WarehouseStore")
 
 class StockOpnameSession(Base):
     __tablename__ = "stock_opname_sessions"
@@ -947,6 +982,20 @@ class Supplier(Base):
     purchase_orders = relationship("PurchaseOrder", back_populates="supplier")
     goods_receipts = relationship("GoodsReceipt", back_populates="supplier")
     purchase_returns = relationship("PurchaseReturn", back_populates="supplier")
+
+class SupplierAuditLog(Base):
+    __tablename__ = "supplier_audit_logs"
+    id = Column(Integer, primary_key=True, index=True)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False, index=True)
+    action = Column(String(50), nullable=False) # CREATE, UPDATE, DEACTIVATE
+    field_name = Column(String(50), nullable=True) # bank_name, bank_account_no, bank_account_name, npwp, payment_terms_days, is_active
+    old_value = Column(String(255), nullable=True)
+    new_value = Column(String(255), nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+    supplier = relationship("Supplier")
+    user = relationship("User")
 
 class PurchaseRequest(Base):
     __tablename__ = "purchase_requests"

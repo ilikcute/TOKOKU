@@ -63,11 +63,37 @@ def authenticate_opname_session_access(
 ):
     """
     Memvalidasi akses ke sesi KKSO:
-    1. Jika user terotentikasi (JWT Bearer login dari Desktop/Web), akses diizinkan.
-    2. Jika anonim (Mobile Web LAN di HP petugas), WAJIB menyertakan token sesi KKSO yang sah.
+    1. Jika user terotentikasi (JWT Bearer), pastikan memiliki izin 'inventory_opname_count' atau 'inventory_opname'.
+    2. Jika anonim (Mobile Web LAN di HP petugas), WAJIB menyertakan token sesi KKSO yang sah dan belum kedaluwarsa.
     """
+    # Validasi status sesi
+    if session.status not in (OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Sesi Stock Opname '{session.opname_no}' tidak lagi aktif (status: {session.status.value})."
+        )
+
+    # 1. Jalur User Terotentikasi: verifikasi izin RBAC
     if current_user:
+        from app.auth import has_permission
+        if not (has_permission(current_user, "inventory_opname_count") or has_permission(current_user, "inventory_opname")):
+            u_role = current_user.role.name if getattr(current_user, "role", None) else "User"
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Akun Anda ({u_role}) tidak memiliki izin untuk mengakses sesi KKSO ini (dibutuhkan izin 'inventory_opname_count')."
+            )
         return
+
+    # 2. Jalur Anonim (Mobile Web LAN via Token QR Code):
+    # Cek masa berlaku sesi (maksimal 24 jam sejak sesi dibuat)
+    if session.created_at:
+        age_seconds = (datetime.now() - session.created_at).total_seconds()
+        if age_seconds > 86400:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Token sesi KKSO telah kedaluwarsa (> 24 jam). Silakan buka kembali sesi KKSO pada komputer kasir/gudang."
+            )
+
     token_candidate = token_header or token_param
     if not token_candidate:
         raise HTTPException(
@@ -85,7 +111,7 @@ def authenticate_opname_session_access(
 @router.post("/opname/start", response_model=StockOpnameSessionOut)
 def start_stock_opname_session(
     payload: StockOpnameStartRequest,
-    current_user: User = Depends(require_permission(["inventory_opname_start", "inventory_opname"])),
+    current_user: User = Depends(require_permission("inventory_opname_start")),
     db: Session = Depends(get_db)
 ):
     # ⚡ CONC-007: Kunci baris toko dengan with_for_update() untuk mencegah benturan start sesi KKSO paralel
@@ -465,7 +491,11 @@ def submit_stock_opname_counts(
 
     authenticate_opname_session_access(session, current_user, token, x_opname_token)
 
-    actor_name = current_user.full_name if current_user else (payload.counted_by or x_opname_operator or "Mobile Web LAN (Petugas HP)").strip()
+    if current_user:
+        actor_name = f"{current_user.full_name} ({current_user.username})"
+    else:
+        raw_name = (payload.counted_by or x_opname_operator or "Petugas HP LAN").strip()
+        actor_name = f"[LAN] {raw_name[:30]}"
 
     updated_count = 0
     now_time = datetime.now()
@@ -477,9 +507,47 @@ def submit_stock_opname_counts(
         ).first()
 
         if op_item:
-            op_item.physical_qty_display = max(0, item_input.physical_qty_display)
-            op_item.physical_qty_warehouse = max(0, item_input.physical_qty_warehouse)
-            op_item.total_physical_qty = op_item.physical_qty_display + op_item.physical_qty_warehouse
+            new_disp = max(0, item_input.physical_qty_display)
+            new_wh = max(0, item_input.physical_qty_warehouse)
+            new_tot = new_disp + new_wh
+
+            if not op_item.is_counted:
+                op_item.initial_physical_qty_display = new_disp
+                op_item.initial_physical_qty_warehouse = new_wh
+                op_item.initial_total_physical_qty = new_tot
+            elif op_item.physical_qty_display != new_disp or op_item.physical_qty_warehouse != new_wh:
+                # Catat jejak audit revisi hitungan fisik
+                prev_disp = op_item.physical_qty_display
+                prev_wh = op_item.physical_qty_warehouse
+                prev_tot = op_item.total_physical_qty
+                adj_sys = op_item.adjusted_system_stock or op_item.captured_system_stock or Decimal("0.000")
+                buy_p = float(op_item.buy_price or 0.0)
+                init_var_qty = prev_tot - adj_sys
+                rev_var_qty = new_tot - adj_sys
+
+                db.add(StockOpnameRevision(
+                    session_id=session.id,
+                    item_id=op_item.id,
+                    product_id=op_item.product_id,
+                    initial_display_qty=prev_disp,
+                    initial_warehouse_qty=prev_wh,
+                    initial_total_qty=prev_tot,
+                    initial_variance_qty=init_var_qty,
+                    initial_variance_amount=float(init_var_qty) * buy_p,
+                    revised_display_qty=new_disp,
+                    revised_warehouse_qty=new_wh,
+                    revised_total_qty=new_tot,
+                    revised_variance_qty=rev_var_qty,
+                    revised_variance_amount=float(rev_var_qty) * buy_p,
+                    revision_reason=f"Koreksi hitungan fisik oleh {actor_name}" + (f": {item_input.notes}" if item_input.notes else ""),
+                    revised_by=current_user.id if current_user else (session.created_by or 1),
+                    created_at=now_time
+                ))
+                op_item.is_revised = True
+
+            op_item.physical_qty_display = new_disp
+            op_item.physical_qty_warehouse = new_wh
+            op_item.total_physical_qty = new_tot
             op_item.is_counted = True
             op_item.counted_at = now_time
             if item_input.notes:
@@ -560,7 +628,7 @@ def add_product_to_stock_opname(
         db.refresh(op_item)
 
     p = op_item.product
-    actor_name = current_user.full_name if current_user else (x_opname_operator or "Mobile Web LAN (Petugas HP)").strip()
+    actor_name = f"{current_user.full_name} ({current_user.username})" if current_user else f"[LAN] {(x_opname_operator or 'Petugas HP LAN').strip()[:30]}"
     logger.info(f"[STOCK_OPNAME] Menambahkan produk '{p.name if p else raw}' ke KKSO {session.opname_no} (Aktor: {actor_name})")
 
     return {
@@ -594,7 +662,7 @@ def add_product_to_stock_opname(
 @router.post("/opname/{session_id}/lock-draft")
 def lock_stock_opname_to_draft(
     session_id: int,
-    current_user: User = Depends(require_permission(["inventory_opname_count", "inventory_opname"])),
+    current_user: User = Depends(require_permission("inventory_opname_count")),
     db: Session = Depends(get_db)
 ):
     """
@@ -627,7 +695,7 @@ def lock_stock_opname_to_draft(
 def submit_stock_opname_revision(
     session_id: int,
     payload: StockOpnameRevisionCreate,
-    current_user: User = Depends(require_permission(["inventory_opname_count", "inventory_opname"])),
+    current_user: User = Depends(require_permission("inventory_opname_count")),
     db: Session = Depends(get_db)
 ):
     """
@@ -977,7 +1045,7 @@ def get_stock_opname_reconciliation(
 def finalize_stock_opname_session(
     session_id: int,
     payload: StockOpnameFinalizeRequest,
-    current_user: User = Depends(require_permission(["inventory_opname_finalize", "inventory_opname"])),
+    current_user: User = Depends(require_permission("inventory_opname_finalize")),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
@@ -995,6 +1063,16 @@ def finalize_stock_opname_session(
         raise HTTPException(
             status_code=400,
             detail=f"Terdapat {len(uncounted)} produk yang belum dihitung fisik. Harap lengkapi perhitungan seluruh item terlebih dahulu sebelum finalisasi."
+        )
+
+    # Ambang batas pengendalian internal untuk selisih varian tinggi (> Rp 10 Juta)
+    MAX_UNCONFIRMED_VARIANCE_AMT = Decimal("10000000.00")
+    abs_total_diff = sum(abs(Decimal(str(it.difference_amount or 0.0))) for it in items)
+    user_role = current_user.role.name if getattr(current_user, "role", None) else ""
+    if abs_total_diff > MAX_UNCONFIRMED_VARIANCE_AMT and not getattr(payload, "force_finalize_high_variance", False) and user_role != "Admin":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Total nilai selisih opname (Rp {int(abs_total_diff):,}) melebihi ambang batas pengendalian internal (Rp 10.000.000). Konfirmasi persetujuan supervisor diperlukan untuk finalisasi."
         )
 
     # 1. Hitung live sales out (POS) sejak KKSO dimulai
@@ -1062,8 +1140,11 @@ def finalize_stock_opname_session(
             ).order_by(ProductStock.id.asc()).with_for_update().all()
 
             old_total = sum((to_decimal(r.stock_qty) or Decimal("0.000")) for r in stock_rows)
-            # shortcut: cegah selisih semu jika transaksi keluar terjadi saat opname; mutasi efektif diselaraskan dengan batas fisik 0
+            # Cegah saldo stok negatif; catat selisih murni vs penyesuaian efektif
             actual_diff = diff_qty if (old_total + diff_qty) >= Decimal("0.000") else -old_total
+            unadjusted_shortage = abs(diff_qty) - abs(actual_diff)
+            if unadjusted_shortage > Decimal("0.000"):
+                it.notes = f"{it.notes or ''} [Peringatan: Selisih kekurangan fisik melebihi saldo sistem sebesar {unadjusted_shortage} unit]".strip()
             new_total = old_total + actual_diff
 
             if not stock_rows:
@@ -1112,7 +1193,7 @@ def finalize_stock_opname_session(
                 unit_cost=opname_cost,
                 movement_type=MovementTypeEnum.STOCK_OPNAME,
                 reference_no=session.opname_no,
-                notes=f"KKSO {session.opname_no}: Fisik Toko={it.physical_qty_display}, Fisik Gudang={it.physical_qty_warehouse}, Total={it.total_physical_qty}, Sistem Terhitung={adjusted_system}, Selisih={actual_diff}",
+                notes=f"KKSO {session.opname_no}: Fisik={it.total_physical_qty}, Sistem={adjusted_system}, Selisih={actual_diff}" + (f" (Kekurangan tak terserap: {unadjusted_shortage})" if unadjusted_shortage > Decimal("0.000") else ""),
                 created_by=current_user.id if current_user else (session.created_by or 1),
                 created_at=now_time
             )
@@ -1146,7 +1227,7 @@ def finalize_stock_opname_session(
 @router.post("/opname/{session_id}/cancel")
 def cancel_stock_opname_session(
     session_id: int,
-    current_user: User = Depends(require_permission(["inventory_opname_cancel", "inventory_opname"])),
+    current_user: User = Depends(require_permission("inventory_opname_cancel")),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
@@ -1165,7 +1246,7 @@ def cancel_stock_opname_session(
 @router.post("/stock-opname")
 def stock_opname(
     payload: StockOpnameRequest,
-    current_user: User = Depends(require_permission(["inventory_opname_finalize", "inventory_opname"])),
+    current_user: User = Depends(require_permission("inventory_opname_finalize")),
     db: Session = Depends(get_db)
 ):
     prod = db.query(Product).filter(Product.id == payload.product_id).first()

@@ -7,12 +7,13 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime, date, timedelta
 from decimal import Decimal
 
+import re
 from app.config import settings
 from app.utils.timezone import get_today_wib
 
 from app.database import get_db
 from app.models import (
-    Supplier, PurchaseRequest, PurchaseRequestDetail, PRStatusEnum,
+    Supplier, SupplierAuditLog, PurchaseRequest, PurchaseRequestDetail, PRStatusEnum,
     PurchaseOrder, PurchaseOrderDetail, POStatusEnum, PaymentTermEnum,
     GoodsReceipt, GoodsReceiptDetail, PurchaseReturn, PurchaseReturnDetail,
     Product, ProductStock, StockMovement, MovementTypeEnum, User,
@@ -20,13 +21,13 @@ from app.models import (
 )
 
 from app.schemas import (
-    SupplierCreate, SupplierUpdate, SupplierOut,
+    SupplierCreate, SupplierUpdate, SupplierOut, SupplierAuditLogOut,
     PRCreateSchema, PRApprovalSchema,
     POCreateSchema,
     GoodsReceiptCreateSchema,
     PurchaseReturnCreateSchema
 )
-from app.auth import get_current_user, require_permission
+from app.auth import get_current_user, require_permission, has_permission
 from app.utils.db_retry import retry_on_db_deadlock
 from app.services.moving_average_service import receive_cost, relieve_cost
 from app.services.journal_service import post_from_goods_receipt, post_from_purchase_return
@@ -34,8 +35,59 @@ from app.services.journal_service import post_from_goods_receipt, post_from_purc
 router = APIRouter(prefix="/api/procurement", tags=["Procurement & Supply Chain Management"])
 
 # =============================================================================
-# 1. SUPPLIERS CRUD
+# 1. SUPPLIERS CRUD & AUDIT
 # =============================================================================
+def mask_npwp(npwp: Optional[str]) -> Optional[str]:
+    """Masker Nomor NPWP bagi user tanpa izin bank/keuangan."""
+    if not npwp:
+        return None
+    clean = re.sub(r"[^0-9]", "", str(npwp))
+    if len(clean) >= 8:
+        return clean[:4] + ("*" * (len(clean) - 8)) + clean[-4:]
+    return "****"
+
+def can_access_supplier_bank(user: User) -> bool:
+    """Periksa apakah user berhak melihat/mengelola rekening bank & NPWP supplier."""
+    role_name = getattr(getattr(user, "role", None), "name", "")
+    if role_name == "Admin":
+        return True
+    if getattr(user, "role", None):
+        return has_permission(user, "supplier_bank_manage") or has_permission(user, "accounting_ap")
+    return False
+
+def to_supplier_out(s: Supplier, current_user: User, prod_count: int = 0, po_count: int = 0) -> SupplierOut:
+    """Format SupplierOut dengan sanitasi field rekening bank dan NPWP sesuai hak akses."""
+    can_bank = can_access_supplier_bank(current_user)
+    npwp_val = s.npwp if can_bank else mask_npwp(s.npwp)
+    bank_n = s.bank_name if can_bank else None
+    bank_no = s.bank_account_no if can_bank else None
+    bank_an = s.bank_account_name if can_bank else None
+    bank_acc = (s.bank_account or (f"{s.bank_name} {s.bank_account_no} a/n {s.bank_account_name}" if s.bank_account_no else None)) if can_bank else None
+
+    return SupplierOut(
+        id=s.id,
+        code=s.code,
+        name=s.name,
+        contact_person=s.contact_person,
+        phone=s.phone,
+        email=s.email,
+        address=s.address,
+        city=s.city,
+        npwp=npwp_val,
+        is_pkp=bool(s.is_pkp),
+        payment_terms_days=s.payment_terms_days or 0,
+        lead_time_days=getattr(s, "lead_time_days", 3) or 3,
+        bank_name=bank_n,
+        bank_account_no=bank_no,
+        bank_account_name=bank_an,
+        bank_account=bank_acc,
+        notes=s.notes,
+        product_count=prod_count,
+        active_po_count=po_count,
+        is_active=s.is_active,
+        created_at=s.created_at
+    )
+
 @router.get("/suppliers")
 def list_suppliers(
     q: Optional[str] = None,
@@ -106,41 +158,16 @@ def list_suppliers(
         db.query(PurchaseOrder.supplier_id, func.count(PurchaseOrder.id))
         .filter(
             PurchaseOrder.supplier_id.in_(supplier_ids),
-            PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
+            PurchaseOrder.status.in_([POStatusEnum.DRAFT, POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
         )
         .group_by(PurchaseOrder.supplier_id)
         .all()
     ) if supplier_ids else {}
 
-    # Calculate product count and active PO count
-    results = []
-    for s in suppliers:
-        prod_count = prod_counts.get(s.id, 0)
-        po_count = po_counts.get(s.id, 0)
-
-        results.append(SupplierOut(
-            id=s.id,
-            code=s.code,
-            name=s.name,
-            contact_person=s.contact_person,
-            phone=s.phone,
-            email=s.email,
-            address=s.address,
-            city=s.city,
-            npwp=s.npwp,
-            is_pkp=bool(s.is_pkp),
-            payment_terms_days=s.payment_terms_days or 0,
-            lead_time_days=getattr(s, "lead_time_days", 3) or 3,
-            bank_name=s.bank_name,
-            bank_account_no=s.bank_account_no,
-            bank_account_name=s.bank_account_name,
-            bank_account=s.bank_account or (f"{s.bank_name} {s.bank_account_no} a/n {s.bank_account_name}" if s.bank_account_no else None),
-            notes=s.notes,
-            product_count=prod_count,
-            active_po_count=po_count,
-            is_active=s.is_active,
-            created_at=s.created_at
-        ))
+    results = [
+        to_supplier_out(s, current_user, prod_counts.get(s.id, 0), po_counts.get(s.id, 0))
+        for s in suppliers
+    ]
 
     if page is not None:
         return {
@@ -165,32 +192,10 @@ def get_supplier(
     prod_count = db.query(Product).filter(Product.supplier_id == s.id, Product.is_active == True).count()
     po_count = db.query(PurchaseOrder).filter(
         PurchaseOrder.supplier_id == s.id,
-        PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
+        PurchaseOrder.status.in_([POStatusEnum.DRAFT, POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
     ).count()
 
-    return SupplierOut(
-        id=s.id,
-        code=s.code,
-        name=s.name,
-        contact_person=s.contact_person,
-        phone=s.phone,
-        email=s.email,
-        address=s.address,
-        city=s.city,
-        npwp=s.npwp,
-        is_pkp=bool(s.is_pkp),
-        payment_terms_days=s.payment_terms_days or 0,
-        lead_time_days=getattr(s, "lead_time_days", 3) or 3,
-        bank_name=s.bank_name,
-        bank_account_no=s.bank_account_no,
-        bank_account_name=s.bank_account_name,
-        bank_account=s.bank_account or (f"{s.bank_name} {s.bank_account_no} a/n {s.bank_account_name}" if s.bank_account_no else None),
-        notes=s.notes,
-        product_count=prod_count,
-        active_po_count=po_count,
-        is_active=s.is_active,
-        created_at=s.created_at
-    )
+    return to_supplier_out(s, current_user, prod_count, po_count)
 
 @router.post("/suppliers", response_model=SupplierOut)
 def create_supplier(
@@ -203,9 +208,26 @@ def create_supplier(
     if existing:
         raise HTTPException(status_code=400, detail=f"Kode supplier '{payload.code}' sudah terdaftar!")
 
-    bank_combined = payload.bank_account
-    if not bank_combined and payload.bank_name and payload.bank_account_no:
-        bank_combined = f"{payload.bank_name} {payload.bank_account_no}" + (f" a/n {payload.bank_account_name}" if payload.bank_account_name else "")
+    # Guard: Bank & NPWP permission check
+    has_bank_or_npwp = any([
+        payload.bank_name,
+        payload.bank_account_no,
+        payload.bank_account_name,
+        payload.bank_account,
+        payload.npwp
+    ])
+    if has_bank_or_npwp and not can_access_supplier_bank(current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Hanya pengguna berizin 'supplier_bank_manage' atau Admin yang berhak mendaftarkan rekening bank atau NPWP supplier!"
+        )
+
+    b_name = payload.bank_name.strip() if payload.bank_name else None
+    b_no = payload.bank_account_no.strip() if payload.bank_account_no else None
+    b_an = payload.bank_account_name.strip() if payload.bank_account_name else None
+    bank_combined = None
+    if b_no:
+        bank_combined = f"{b_name or ''} {b_no}" + (f" a/n {b_an}" if b_an else "")
 
     supp = Supplier(
         code=code_clean,
@@ -219,17 +241,28 @@ def create_supplier(
         is_pkp=payload.is_pkp,
         payment_terms_days=payload.payment_terms_days or 0,
         lead_time_days=max(1, payload.lead_time_days or 3),
-        bank_name=payload.bank_name.strip() if payload.bank_name else None,
-        bank_account_no=payload.bank_account_no.strip() if payload.bank_account_no else None,
-        bank_account_name=payload.bank_account_name.strip() if payload.bank_account_name else None,
+        bank_name=b_name,
+        bank_account_no=b_no,
+        bank_account_name=b_an,
         bank_account=bank_combined,
         notes=payload.notes.strip() if payload.notes else None,
         is_active=True
     )
     db.add(supp)
+    db.flush()
+
+    db.add(SupplierAuditLog(
+        supplier_id=supp.id,
+        action="CREATE",
+        field_name=None,
+        old_value=None,
+        new_value=f"{supp.code} - {supp.name}",
+        user_id=getattr(current_user, "id", None)
+    ))
+
     db.commit()
     db.refresh(supp)
-    return get_supplier(supplier_id=supp.id, db=db, current_user=current_user)
+    return to_supplier_out(supp, current_user)
 
 @router.put("/suppliers/{supplier_id}", response_model=SupplierOut)
 def update_supplier(
@@ -242,6 +275,24 @@ def update_supplier(
     if not supp:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
 
+    clean_bank_name = payload.bank_name.strip() if payload.bank_name is not None else None
+    clean_bank_no = payload.bank_account_no.strip() if payload.bank_account_no is not None else None
+    clean_bank_an = payload.bank_account_name.strip() if payload.bank_account_name is not None else None
+    clean_npwp = payload.npwp.strip() if payload.npwp is not None else None
+
+    # Guard: Periksa apakah ada perubahan pada rekening bank atau NPWP
+    bank_modified = (
+        (clean_bank_name is not None and clean_bank_name != (supp.bank_name or "")) or
+        (clean_bank_no is not None and clean_bank_no != (supp.bank_account_no or "")) or
+        (clean_bank_an is not None and clean_bank_an != (supp.bank_account_name or "")) or
+        (clean_npwp is not None and clean_npwp != (supp.npwp or ""))
+    )
+    if bank_modified and not can_access_supplier_bank(current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Hanya pengguna berizin 'supplier_bank_manage' atau Admin yang berhak mengubah rekening bank atau NPWP supplier!"
+        )
+
     if payload.code:
         code_clean = payload.code.strip().upper()
         dup = db.query(Supplier).filter(Supplier.code == code_clean, Supplier.id != supplier_id).first()
@@ -249,36 +300,104 @@ def update_supplier(
             raise HTTPException(status_code=400, detail=f"Kode supplier '{payload.code}' sudah digunakan supplier lain!")
         supp.code = code_clean
 
+    # Audit trail changes
+    tracked_fields = [
+        ("bank_name", supp.bank_name, clean_bank_name),
+        ("bank_account_no", supp.bank_account_no, clean_bank_no),
+        ("bank_account_name", supp.bank_account_name, clean_bank_an),
+        ("npwp", supp.npwp, clean_npwp),
+        ("payment_terms_days", str(supp.payment_terms_days or 0), str(payload.payment_terms_days) if payload.payment_terms_days is not None else None),
+        ("is_active", str(supp.is_active), str(payload.is_active) if payload.is_active is not None else None),
+    ]
+    for field, old_val, new_val in tracked_fields:
+        if new_val is not None and str(old_val or "") != str(new_val):
+            db.add(SupplierAuditLog(
+                supplier_id=supp.id,
+                action="UPDATE",
+                field_name=field,
+                old_value=str(old_val) if old_val is not None else None,
+                new_value=str(new_val),
+                user_id=getattr(current_user, "id", None)
+            ))
+
     if payload.name is not None: supp.name = payload.name.strip()
     if payload.contact_person is not None: supp.contact_person = payload.contact_person.strip() or None
     if payload.phone is not None: supp.phone = payload.phone.strip() or None
     if payload.email is not None: supp.email = payload.email.strip() or None
     if payload.address is not None: supp.address = payload.address.strip() or None
     if payload.city is not None: supp.city = payload.city.strip() or None
-    if payload.npwp is not None: supp.npwp = payload.npwp.strip() or None
+    if payload.npwp is not None: supp.npwp = clean_npwp or None
     if payload.is_pkp is not None: supp.is_pkp = payload.is_pkp
     if payload.payment_terms_days is not None: supp.payment_terms_days = payload.payment_terms_days
     if payload.lead_time_days is not None: supp.lead_time_days = max(1, payload.lead_time_days)
-    if payload.bank_name is not None: supp.bank_name = payload.bank_name.strip() or None
-    if payload.bank_account_no is not None: supp.bank_account_no = payload.bank_account_no.strip() or None
-    if payload.bank_account_name is not None: supp.bank_account_name = payload.bank_account_name.strip() or None
+    if payload.bank_name is not None: supp.bank_name = clean_bank_name or None
+    if payload.bank_account_no is not None: supp.bank_account_no = clean_bank_no or None
+    if payload.bank_account_name is not None: supp.bank_account_name = clean_bank_an or None
     if payload.notes is not None: supp.notes = payload.notes.strip() or None
-    if payload.bank_account is not None:
-        supp.bank_account = payload.bank_account
-    else:
+
+    # Sinkronisasi field legacy bank_account
+    if supp.bank_account_no:
         b_name = supp.bank_name or ""
         b_no = supp.bank_account_no or ""
         b_an = supp.bank_account_name or ""
-        if b_no:
-            supp.bank_account = f"{b_name} {b_no}" + (f" a/n {b_an}" if b_an else "")
+        supp.bank_account = f"{b_name} {b_no}" + (f" a/n {b_an}" if b_an else "")
+    else:
+        supp.bank_account = None
+
     if payload.is_active is not None: supp.is_active = payload.is_active
 
     db.commit()
     db.refresh(supp)
-    return get_supplier(supplier_id=supp.id, db=db, current_user=current_user)
+    return to_supplier_out(supp, current_user)
 
 @router.delete("/suppliers/{supplier_id}")
 def delete_supplier(
+    supplier_id: int,
+    force: bool = Query(False, description="Paksa nonaktifkan meski ada catatan PO/utang terkait"),
+    current_user: User = Depends(require_permission("master_suppliers")),
+    db: Session = Depends(get_db)
+):
+    supp = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+    if not supp:
+        raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    
+    # 1. Periksa PO aktif (DRAFT, ORDERED, PARTIAL_RECEIVED)
+    active_pos = db.query(PurchaseOrder).filter(
+        PurchaseOrder.supplier_id == supplier_id,
+        PurchaseOrder.status.in_([POStatusEnum.DRAFT, POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
+    ).count()
+    if active_pos > 0 and not force:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Supplier '{supp.name}' tidak dapat dinonaktifkan karena masih memiliki {active_pos} Purchase Order yang sedang aktif atau draft!"
+        )
+
+    # 2. Periksa kewajiban utang AP yang belum lunas
+    unpaid_ap = db.query(AccountsPayable).filter(
+        AccountsPayable.supplier_id == supplier_id,
+        AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
+    ).all()
+    total_unpaid = sum(float(ap.remaining_amount or 0.0) for ap in unpaid_ap)
+    if total_unpaid > 0 and not force:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Supplier '{supp.name}' tidak dapat dinonaktifkan karena masih memiliki kewajiban utang belum lunas sebesar Rp {total_unpaid:,.2f} pada {len(unpaid_ap)} faktur AP!"
+        )
+
+    supp.is_active = False
+    db.add(SupplierAuditLog(
+        supplier_id=supp.id,
+        action="DEACTIVATE",
+        field_name="is_active",
+        old_value="True",
+        new_value="False",
+        user_id=getattr(current_user, "id", None)
+    ))
+    db.commit()
+    return {"message": f"Supplier '{supp.name}' berhasil dinonaktifkan"}
+
+@router.get("/suppliers/{supplier_id}/audit-logs", response_model=List[SupplierAuditLogOut])
+def get_supplier_audit_logs(
     supplier_id: int,
     current_user: User = Depends(require_permission("master_suppliers")),
     db: Session = Depends(get_db)
@@ -287,17 +406,27 @@ def delete_supplier(
     if not supp:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
     
-    # Check if supplier has open PO
-    open_pos = db.query(PurchaseOrder).filter(
-        PurchaseOrder.supplier_id == supplier_id,
-        PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED])
-    ).count()
-    if open_pos > 0:
-        raise HTTPException(status_code=400, detail=f"Supplier '{supp.name}' tidak dapat dinonaktifkan karena masih memiliki {open_pos} Purchase Order yang sedang aktif/berjalan!")
-
-    supp.is_active = False
-    db.commit()
-    return {"message": f"Supplier '{supp.name}' berhasil dinonaktifkan"}
+    logs = (
+        db.query(SupplierAuditLog)
+        .filter(SupplierAuditLog.supplier_id == supplier_id)
+        .order_by(SupplierAuditLog.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    return [
+        SupplierAuditLogOut(
+            id=l.id,
+            supplier_id=l.supplier_id,
+            action=l.action,
+            field_name=l.field_name,
+            old_value=l.old_value,
+            new_value=l.new_value,
+            user_id=l.user_id,
+            username=l.user.username if l.user else None,
+            created_at=l.created_at
+        )
+        for l in logs
+    ]
 
 
 def calculate_procurement_tax(

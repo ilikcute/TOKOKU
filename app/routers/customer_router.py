@@ -9,9 +9,10 @@ from sqlalchemy import or_, and_, desc, func
 from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
-from app.models import Customer, CustomerTierEnum, Transaction, User
+from app.models import Customer, CustomerTierEnum, Transaction, User, CustomerAuditLog
 from app.schemas import (
-    CustomerCreate, CustomerUpdate, CustomerAdjustPoints, CustomerOut
+    CustomerCreate, CustomerUpdate, CustomerAdjustPoints, CustomerOut,
+    CustomerTierSummaryOut
 )
 from app.auth import get_current_user, require_permission, has_permission
 from app.utils.timezone import get_today_wib
@@ -32,6 +33,21 @@ def normalize_phone(phone_str: str) -> str:
         cleaned = "0" + cleaned[2:]
     return cleaned
 
+def mask_nik(nik: Optional[str]) -> Optional[str]:
+    """Mask NIK to protect PII (misal: 3201********1234)."""
+    if not nik or len(nik) < 8:
+        return nik
+    return nik[:4] + ("*" * (len(nik) - 8)) + nik[-4:]
+
+def sanitize_customer_out(cust: Customer, current_user: User) -> CustomerOut:
+    """Serialize Customer ke CustomerOut dengan masking NIK bagi user non-admin / non-pricing."""
+    out = CustomerOut.model_validate(cust)
+    role_name = getattr(getattr(current_user, "role", None), "name", "")
+    can_view_pii = (role_name == "Admin") or (bool(getattr(current_user, "role", None)) and has_permission(current_user, "customer_pricing_manage"))
+    if not can_view_pii and out.id_card_number:
+        out.id_card_number = mask_nik(out.id_card_number)
+    return out
+
 def generate_customer_code(db: Session) -> str:
     """Generate next unique customer code in format CUST-XXXX (4 digits) via centralized document number service."""
     return svc_generate_customer_code(db)
@@ -40,6 +56,20 @@ def generate_customer_code(db: Session) -> str:
 # =============================================================================
 # 1. CUSTOMERS CRUD
 # =============================================================================
+
+@router.get("/tiers/summary", response_model=CustomerTierSummaryOut)
+def get_customer_tiers_summary(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Ringkasan tier & diskon member aman tanpa membocorkan NIK / PII pelanggan."""
+    from desktop.config import CUSTOMER_TIER_DISCOUNTS
+    has_active = db.query(Customer.id).filter(Customer.is_active == True).first() is not None
+    return CustomerTierSummaryOut(
+        has_active_members=has_active,
+        tiers=CUSTOMER_TIER_DISCOUNTS
+    )
+
 
 @router.get("")
 def list_customers(
@@ -104,11 +134,11 @@ def list_customers(
     else:
         query = query.order_by(sort_col_obj.asc(), Customer.name.asc())
 
-    if page is not None:
+    if page is not None and isinstance(page, int):
         total_count = query.count()
-        eff_limit = limit or 50
+        eff_limit = limit if isinstance(limit, int) and limit > 0 else 50
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
-        items = [CustomerOut.model_validate(c) for c in query.all()]
+        items = [sanitize_customer_out(c, current_user) for c in query.all()]
         return {
             "total_count": total_count,
             "page": page,
@@ -117,7 +147,8 @@ def list_customers(
             "items": items
         }
 
-    return query.all()
+    eff_limit = min(limit, 500) if isinstance(limit, int) and limit > 0 else 100
+    return [sanitize_customer_out(c, current_user) for c in query.limit(eff_limit).all()]
 
 
 @router.get("/lookup/search", response_model=Optional[CustomerOut])
@@ -144,7 +175,7 @@ def lookup_customer(
 
     if not cust:
         raise HTTPException(status_code=404, detail="Pelanggan / Member tidak ditemukan")
-    return cust
+    return sanitize_customer_out(cust, current_user)
 
 
 @router.get("/{customer_id}", response_model=CustomerOut)
@@ -157,7 +188,7 @@ def get_customer_detail(
     cust = db.query(Customer).filter(Customer.id == customer_id).first()
     if not cust:
         raise HTTPException(status_code=404, detail="Data pelanggan tidak ditemukan")
-    return cust
+    return sanitize_customer_out(cust, current_user)
 
 
 @router.post("", response_model=CustomerOut)
@@ -198,22 +229,32 @@ def create_customer(
         if existing_nik:
             raise HTTPException(status_code=400, detail=f"Nomor KTP/NIK '{nik_clean}' sudah terdaftar atas nama '{existing_nik.name}'!")
 
-    # 4. Resolve tier & default discount
+    # 4. Resolve tier & default discount (Shielded by customer_pricing_manage)
+    is_vip = payload.tier and payload.tier.upper() != "REGULAR"
+    has_disc = payload.discount_percent and float(payload.discount_percent) > 0.0
+    if (is_vip or has_disc) and not has_permission(current_user, "customer_pricing_manage"):
+        raise HTTPException(
+            status_code=403,
+            detail="Penetapan tier member VIP atau diskon khusus memerlukan izin 'customer_pricing_manage' (Admin/Supervisor)!"
+        )
+
     tier_val = CustomerTierEnum.REGULAR
-    if payload.tier:
+    if payload.tier and has_permission(current_user, "customer_pricing_manage"):
         try:
             tier_val = CustomerTierEnum(payload.tier.upper())
         except ValueError:
             tier_val = CustomerTierEnum.REGULAR
 
-    discount_val = float(payload.discount_percent or 0.0)
-    if discount_val == 0.0:
-        if tier_val == CustomerTierEnum.SILVER:
-            discount_val = 2.0
-        elif tier_val == CustomerTierEnum.GOLD:
-            discount_val = 5.0
-        elif tier_val == CustomerTierEnum.PLATINUM:
-            discount_val = 10.0
+    discount_val = 0.0
+    if has_permission(current_user, "customer_pricing_manage"):
+        discount_val = float(payload.discount_percent or 0.0)
+        if discount_val == 0.0:
+            if tier_val == CustomerTierEnum.SILVER:
+                discount_val = 2.0
+            elif tier_val == CustomerTierEnum.GOLD:
+                discount_val = 5.0
+            elif tier_val == CustomerTierEnum.PLATINUM:
+                discount_val = 10.0
 
     cust = Customer(
         code=code_clean,
@@ -227,8 +268,8 @@ def create_customer(
         city=payload.city.strip() if payload.city and payload.city.strip() else None,
         tier=tier_val,
         discount_percent=discount_val,
-        points_balance=int(payload.points_balance or 0),
-        lifetime_points=int(payload.points_balance or 0),
+        points_balance=0,  # 🛡️ Poin awal selalu 0; penambahan hanya melalui adjust-points tercatat
+        lifetime_points=0,
         total_spent=0.00,
         total_transactions=0,
         join_date=get_today_wib(),
@@ -241,9 +282,19 @@ def create_customer(
     for attempt in range(max_attempts):
         try:
             db.add(cust)
+            db.flush()
+            valid_uid = current_user.id if getattr(current_user, "id", None) else None
+            db.add(CustomerAuditLog(
+                customer_id=cust.id,
+                action="CREATE",
+                field_name="profile",
+                old_value=None,
+                new_value=f"Tier: {cust.tier.value}, Disc: {cust.discount_percent}%",
+                user_id=valid_uid
+            ))
             db.commit()
             db.refresh(cust)
-            return cust
+            return sanitize_customer_out(cust, current_user)
         except IntegrityError as ie:
             db.rollback()
             err_str = str(ie).lower()
@@ -291,11 +342,15 @@ def update_customer(
     if not cust:
         raise HTTPException(status_code=404, detail="Data pelanggan tidak ditemukan")
 
+    audit_entries = []
+
     if payload.name is not None:
         name_clean = payload.name.strip()
         if not name_clean:
             raise HTTPException(status_code=400, detail="Nama pelanggan tidak boleh kosong!")
-        cust.name = name_clean
+        if name_clean != cust.name:
+            audit_entries.append(("UPDATE_PROFILE", "name", cust.name, name_clean))
+            cust.name = name_clean
 
     if payload.phone is not None:
         phone_clean = normalize_phone(payload.phone)
@@ -308,7 +363,9 @@ def update_customer(
                 status_code=400,
                 detail=f"Nomor HP '{phone_clean}' sudah digunakan oleh pelanggan '{existing.name}' ({existing.code})!"
             )
-        cust.phone = phone_clean
+        if phone_clean != cust.phone:
+            audit_entries.append(("UPDATE_PROFILE", "phone", cust.phone, phone_clean))
+            cust.phone = phone_clean
 
     if payload.code is not None:
         code_clean = payload.code.strip().upper()
@@ -317,15 +374,21 @@ def update_customer(
         existing_code = db.query(Customer).filter(Customer.code == code_clean, Customer.id != customer_id).first()
         if existing_code:
             raise HTTPException(status_code=400, detail=f"Kode member '{code_clean}' sudah digunakan!")
-        cust.code = code_clean
+        if code_clean != cust.code:
+            audit_entries.append(("UPDATE_PROFILE", "code", cust.code, code_clean))
+            cust.code = code_clean
 
     if payload.id_card_number is not None:
-        nik_clean = payload.id_card_number.strip() if payload.id_card_number.strip() else None
-        if nik_clean:
-            existing_nik = db.query(Customer).filter(Customer.id_card_number == nik_clean, Customer.id != customer_id).first()
-            if existing_nik:
-                raise HTTPException(status_code=400, detail=f"Nomor NIK '{nik_clean}' sudah terdaftar atas nama '{existing_nik.name}'!")
-        cust.id_card_number = nik_clean
+        nik_raw = payload.id_card_number.strip()
+        if "*" not in nik_raw:  # Abaikan jika client mengirim kembali NIK yang termasker
+            nik_clean = nik_raw if nik_raw else None
+            if nik_clean != cust.id_card_number:
+                if nik_clean:
+                    existing_nik = db.query(Customer).filter(Customer.id_card_number == nik_clean, Customer.id != customer_id).first()
+                    if existing_nik:
+                        raise HTTPException(status_code=400, detail=f"Nomor NIK '{nik_clean}' sudah terdaftar atas nama '{existing_nik.name}'!")
+                audit_entries.append(("UPDATE_PROFILE", "id_card_number", cust.id_card_number, nik_clean))
+                cust.id_card_number = nik_clean
 
     if payload.email is not None:
         cust.email = payload.email.strip() if payload.email and payload.email.strip() else None
@@ -344,12 +407,29 @@ def update_customer(
 
     if payload.tier is not None:
         try:
-            cust.tier = CustomerTierEnum(payload.tier.upper())
+            target_tier = CustomerTierEnum(payload.tier.upper())
+            if cust.tier != target_tier:
+                if not has_permission(current_user, "customer_pricing_manage"):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Perubahan tier member pelanggan memerlukan izin 'customer_pricing_manage' (Admin/Supervisor)!"
+                    )
+                audit_entries.append(("CHANGE_TIER", "tier", cust.tier.value if cust.tier else None, target_tier.value))
+                cust.tier = target_tier
         except ValueError:
             pass
 
     if payload.discount_percent is not None:
-        cust.discount_percent = float(payload.discount_percent)
+        new_disc = float(payload.discount_percent)
+        old_disc = float(cust.discount_percent or 0.0)
+        if abs(new_disc - old_disc) > 0.001:
+            if not has_permission(current_user, "customer_pricing_manage"):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Perubahan diskon khusus pelanggan memerlukan izin 'customer_pricing_manage' (Admin/Supervisor)!"
+                )
+            audit_entries.append(("CHANGE_DISCOUNT", "discount_percent", str(old_disc), str(new_disc)))
+            cust.discount_percent = new_disc
 
     if payload.points_balance is not None:
         if not has_permission(current_user, "customer_points_adjust"):
@@ -362,14 +442,30 @@ def update_customer(
     if payload.notes is not None:
         cust.notes = payload.notes.strip() if payload.notes and payload.notes.strip() else None
 
-    if payload.is_active is not None:
+    if payload.is_active is not None and payload.is_active != cust.is_active:
+        action_name = "DEACTIVATE" if not payload.is_active else "ACTIVATE"
+        audit_entries.append((action_name, "is_active", str(cust.is_active), str(payload.is_active)))
         cust.is_active = payload.is_active
 
     cust.updated_at = datetime.now()
+    valid_uid = current_user.id if getattr(current_user, "id", None) else None
+    username = getattr(current_user, "username", "user")
+    for action, f_name, o_val, n_val in audit_entries:
+        db.add(CustomerAuditLog(
+            customer_id=cust.id,
+            action=action,
+            field_name=f_name,
+            old_value=str(o_val) if o_val is not None else None,
+            new_value=str(n_val) if n_val is not None else None,
+            user_id=valid_uid
+        ))
+        log_line = f"\n[{datetime.now().strftime('%Y-%m-%d %H:%M')}] {action}: {f_name} diubah dari '{o_val}' ke '{n_val}' oleh {username}"
+        cust.notes = (cust.notes or "") + log_line
+
     try:
         db.commit()
         db.refresh(cust)
-        return cust
+        return sanitize_customer_out(cust, current_user)
     except IntegrityError as ie:
         db.rollback()
         err_str = str(ie).lower()
@@ -385,16 +481,50 @@ def update_customer(
 @router.delete("/{customer_id}")
 def delete_customer(
     customer_id: int,
+    force: bool = False,
     current_user: User = Depends(require_permission("master_customers")),
     db: Session = Depends(get_db)
 ):
-    """Soft delete customer."""
+    """Soft delete customer dengan proteksi sisa saldo poin dan piutang terbuka."""
     cust = db.query(Customer).filter(Customer.id == customer_id).first()
     if not cust:
         raise HTTPException(status_code=404, detail="Data pelanggan tidak ditemukan")
 
+    # 🛡️ Temuan 8: Cek saldo poin aktif
+    if (cust.points_balance or 0) > 0 and not force:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tidak dapat menonaktifkan '{cust.name}'! Pelanggan masih memiliki saldo {cust.points_balance} poin loyalty. Gunakan opsi penyesuaian poin terlebih dahulu atau konfirmasi force=true."
+        )
+
+    # 🛡️ Temuan 8: Cek piutang/kredit aktif
+    from app.models import AccountsReceivable, DebtStatusEnum
+    open_ar = db.query(AccountsReceivable).filter(
+        AccountsReceivable.customer_id == customer_id,
+        AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
+        AccountsReceivable.remaining_amount > 0
+    ).first()
+    if open_ar and not force:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tidak dapat menonaktifkan '{cust.name}'! Masih terdapat piutang terbuka senilai Rp {float(open_ar.remaining_amount):,.0f} (No: {open_ar.receivable_no}). Selesaikan piutang terlebih dahulu atau konfirmasi force=true."
+        )
+
     cust.is_active = False
     cust.updated_at = datetime.now()
+    username = getattr(current_user, "username", "user")
+    log_line = f"\n[{datetime.now().strftime('%Y-%m-%d %H:%M')}] DEACTIVATE: Pelanggan dinonaktifkan oleh {username}"
+    cust.notes = (cust.notes or "") + log_line
+
+    valid_uid = current_user.id if getattr(current_user, "id", None) else None
+    db.add(CustomerAuditLog(
+        customer_id=cust.id,
+        action="DEACTIVATE",
+        field_name="is_active",
+        old_value="True",
+        new_value="False",
+        user_id=valid_uid
+    ))
     db.commit()
     return {"message": f"Data pelanggan '{cust.name}' ({cust.code}) berhasil dinonaktifkan"}
 
@@ -449,7 +579,7 @@ def adjust_customer_points(
 
     db.commit()
     db.refresh(cust)
-    return cust
+    return sanitize_customer_out(cust, current_user)
 
 
 def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
@@ -499,7 +629,7 @@ def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
 @router.post("/{customer_id}/recalculate-stats", response_model=CustomerOut)
 def recalculate_customer_stats(
     customer_id: int,
-    current_user: User = Depends(require_permission("master_customers")),
+    current_user: User = Depends(require_permission("customer_points_adjust")),
     db: Session = Depends(get_db)
 ):
     """Sinkronisasi ulang total belanja, transaksi, dan poin pelanggan dari riwayat transaksi."""
@@ -509,7 +639,7 @@ def recalculate_customer_stats(
     sync_single_customer_stats(db, cust)
     db.commit()
     db.refresh(cust)
-    return cust
+    return sanitize_customer_out(cust, current_user)
 
 
 def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) -> int:
@@ -619,7 +749,7 @@ def recalculate_all_customers_stats(
     background_tasks: BackgroundTasks,
     async_mode: bool = Query(False, description="Jika true, jalankan pemrosesan di background task tanpa memblokir request"),
     chunk_size: int = Query(200, ge=1, le=5000, description="Ukuran batch chunk commit bertahap"),
-    current_user: User = Depends(require_permission("master_customers")),
+    current_user: User = Depends(require_permission("customer_points_adjust")),
     db: Session = Depends(get_db)
 ):
     """

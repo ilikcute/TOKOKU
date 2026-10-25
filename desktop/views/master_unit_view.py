@@ -251,7 +251,7 @@ class MasterUnitView(tk.Frame):
             self,
             title="Tambah Satuan Produk Baru",
             width=580,
-            height=440,
+            height=480,
             icon_symbol="",
             subtitle="Daftarkan Kode & Nama Satuan Standar Inventori Ritel"
         )
@@ -283,8 +283,19 @@ class MasterUnitView(tk.Frame):
         ent_desc = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
 
+        # Row 4: Status Aktif
+        var_active = tk.BooleanVar(value=True)
+        tk.Label(inner, text="Status Satuan", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=8)
+        chk_active = tk.Checkbutton(
+            inner, text="Aktif Digunakan pada Produk Retail", variable=var_active,
+            font=(FONT_NAME, 9), bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
+            activebackground=BG_MODAL_CARD, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_MUTED
+        )
+        chk_active.grid(row=4, column=1, sticky="w", pady=8)
+
         lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar
         btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Satuan", size="sm")
@@ -295,6 +306,7 @@ class MasterUnitView(tk.Frame):
             name = ent_name.get().strip()
             symbol = ent_symbol.get().strip()
             desc = ent_desc.get().strip()
+            is_active = var_active.get()
 
             if not code or not name:
                 messagebox.showerror("Validasi Gagal", "Kode Satuan dan Nama Satuan wajib diisi!", parent=dlg)
@@ -306,10 +318,11 @@ class MasterUnitView(tk.Frame):
             ent_name.configure(state="disabled")
             ent_symbol.configure(state="disabled")
             ent_desc.configure(state="disabled")
+            chk_active.configure(state="disabled")
             lbl_loading.configure(text="Sedang mendaftarkan data satuan ke database...")
 
             def _task():
-                return api_client.create_unit(code, name, symbol, desc)
+                return api_client.create_unit(code, name, symbol, desc, is_active=is_active)
 
             def _on_done(res):
                 if not dlg.winfo_exists():
@@ -327,6 +340,7 @@ class MasterUnitView(tk.Frame):
                 ent_name.configure(state="normal")
                 ent_symbol.configure(state="normal")
                 ent_desc.configure(state="normal")
+                chk_active.configure(state="normal")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
@@ -351,9 +365,9 @@ class MasterUnitView(tk.Frame):
             self,
             title=f"Edit Satuan: {unit.get('code')}",
             width=580,
-            height=460,
+            height=500,
             icon_symbol="",
-            subtitle="Perbarui Kode, Nama, Simbol, atau Deskripsi Satuan"
+            subtitle="Perbarui Kode, Nama, Simbol, atau Status Satuan"
         )
 
         card = dlg.card_container
@@ -387,18 +401,30 @@ class MasterUnitView(tk.Frame):
         ent_desc.insert(0, unit.get("description", "") or "")
         ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
 
+        # Row 4: Status Aktif
+        var_active = tk.BooleanVar(value=unit.get("is_active", True))
+        tk.Label(inner, text="Status Satuan", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=8)
+        chk_active = tk.Checkbutton(
+            inner, text="Aktif Digunakan pada Produk Retail", variable=var_active,
+            font=(FONT_NAME, 9), bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
+            activebackground=BG_MODAL_CARD, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_MUTED
+        )
+        chk_active.grid(row=4, column=1, sticky="w", pady=8)
+
         lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar
         btn_update = create_btn_save(dlg.bottom_bar, text="Simpan Perubahan", size="sm", variant="primary")
         btn_update.pack(side="right", padx=(0, 8))
 
-        def _submit_edit_unit():
+        def _execute_update(force=False):
             code = ent_code.get().strip().upper()
             name = ent_name.get().strip()
             symbol = ent_symbol.get().strip()
             desc = ent_desc.get().strip()
+            is_active = var_active.get()
 
             if not code or not name:
                 messagebox.showerror("Validasi Gagal", "Kode Satuan dan Nama Satuan wajib diisi!", parent=dlg)
@@ -410,6 +436,7 @@ class MasterUnitView(tk.Frame):
             ent_name.configure(state="disabled")
             ent_symbol.configure(state="disabled")
             ent_desc.configure(state="disabled")
+            chk_active.configure(state="disabled")
             lbl_loading.configure(text="Sedang memperbarui data satuan di database...")
 
             def _task():
@@ -417,9 +444,10 @@ class MasterUnitView(tk.Frame):
                     "code": code,
                     "name": name,
                     "symbol": symbol,
-                    "description": desc
+                    "description": desc,
+                    "is_active": is_active
                 }
-                return api_client.update_unit(unit_id, payload)
+                return api_client.update_unit(unit_id, payload, force=force)
 
             def _on_done(res):
                 if not dlg.winfo_exists():
@@ -437,11 +465,17 @@ class MasterUnitView(tk.Frame):
                 ent_name.configure(state="normal")
                 ent_symbol.configure(state="normal")
                 ent_desc.configure(state="normal")
-                messagebox.showerror("Gagal", str(err), parent=dlg)
+                chk_active.configure(state="normal")
+                err_str = str(err)
+                if "force=true" in err_str.lower():
+                    if messagebox.askyesno("Konfirmasi Perubahan", f"{err_str}\n\nApakah Anda yakin ingin memaksakan perubahan ini?", parent=dlg):
+                        _execute_update(force=True)
+                        return
+                messagebox.showerror("Gagal", err_str, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
-        btn_update.configure(command=_submit_edit_unit)
+        btn_update.configure(command=lambda: _execute_update(force=False))
         dlg.after(50, lambda: ent_name.focus_set())
 
     def _delete_selected_unit(self):
@@ -454,15 +488,25 @@ class MasterUnitView(tk.Frame):
         unit = next((u for u in self.units if u["id"] == unit_id), None)
         unit_name = unit.get("name") if unit else f"ID {unit_id}"
 
-        if messagebox.askyesno("Konfirmasi Hapus", f"Apakah Anda yakin ingin menghapus / menonaktifkan satuan '{unit_name}'?", parent=self):
+        if not messagebox.askyesno("Konfirmasi Hapus", f"Apakah Anda yakin ingin menghapus / menonaktifkan satuan '{unit_name}'?", parent=self):
+            return
+
+        def _do_delete(force=False):
             def _task():
-                return api_client.delete_unit(unit_id)
+                return api_client.delete_unit(unit_id, force=force)
 
             def _on_done(res):
                 messagebox.showinfo("Sukses", f"Satuan '{unit_name}' berhasil dihapus / dinonaktifkan.", parent=self)
                 self.load_data()
 
             def _on_err(err):
-                messagebox.showerror("Gagal", str(err), parent=self)
+                err_str = str(err)
+                if "force=true" in err_str.lower():
+                    if messagebox.askyesno("Konfirmasi Paksa", f"{err_str}\n\nApakah Anda yakin ingin memaksakan tindakan ini?", parent=self):
+                        _do_delete(force=True)
+                        return
+                messagebox.showerror("Gagal", err_str, parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+        _do_delete(force=False)

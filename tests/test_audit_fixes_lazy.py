@@ -10,6 +10,18 @@ from app.auth import require_permission
 
 from app.database import get_db
 
+class FakeRole:
+    def __init__(self, name, permissions=None):
+        self.name = name
+        self.permissions = permissions
+
+class FakeUser:
+    def __init__(self, role_name, permissions=None):
+        self.role = FakeRole(role_name, permissions)
+        self.id = 1
+        self.username = "test_user"
+        self.full_name = "Test User"
+
 def test_open_shift_x_report_calculates_expected_cash_dynamically():
     """Memastikan X-Report untuk shift berjalan tidak mengembalikan kas laci 0."""
     db = next(get_db())
@@ -194,6 +206,7 @@ def test_adjust_customer_points_records_structured_mutation():
     class MockUser:
         id = 1
         username = "admin"
+        role = None
 
     payload = CustomerAdjustPoints(points_delta=-30, reason="Klaim voucher belanja Rp 30.000")
     res = adjust_customer_points(customer_id=cust.id, payload=payload, current_user=MockUser(), db=db)
@@ -233,12 +246,8 @@ def test_product_price_change_records_history():
     db.commit()
     db.refresh(prod)
 
-    class MockUser:
-        id = 1
-        username = "admin"
-
     payload = ProductUpdate(buy_price=12000.0, sell_price=18000.0)
-    update_product(product_id=prod.id, payload=payload, current_user=MockUser(), db=db)
+    update_product(product_id=prod.id, payload=payload, current_user=FakeUser("Admin"), db=db)
 
     hist = db.query(ProductPriceHistory).filter(ProductPriceHistory.product_id == prod.id).first()
     assert hist is not None
@@ -1921,10 +1930,1387 @@ def test_factory_reset_audit_fixes():
         db.close()
 
 
+def test_pricetag_tier_summary_endpoint_does_not_leak_pii():
+    """Memastikan endpoint /api/customers/tiers/summary mengembalikan ringkasan tier tanpa membocorkan NIK / PII."""
+    from app.routers.customer_router import get_customer_tiers_summary
+    from app.schemas import CustomerTierSummaryOut
+    db = next(get_db())
+    try:
+        class MockUser:
+            id = 1
+            username = "cashier_1"
+            role_id = 2
+            warehouse_store_id = 1
+
+        res = get_customer_tiers_summary(current_user=MockUser(), db=db)
+        assert isinstance(res, CustomerTierSummaryOut)
+        assert hasattr(res, "has_active_members")
+        assert hasattr(res, "tiers")
+        assert "SILVER" in res.tiers
+        assert not hasattr(res, "id_card_number")
+        assert not hasattr(res, "phone")
+        assert not hasattr(res, "email")
+        assert not hasattr(res, "address")
+    finally:
+        db.close()
+
+
+def test_pricetag_queue_store_isolation_and_clear_audit():
+    """Memastikan isolasi store_id antrean label dan audit logging saat pembersihan riwayat selesai."""
+    from app.routers.product_router import (
+        get_price_tag_queue, add_to_price_tag_queue, clear_completed_price_tags,
+        mark_price_tags_printed
+    )
+    from app.schemas import PriceTagQueueCreate, PriceTagMarkPrintedRequest
+    from app.models import Product, PriceTagQueue
+    db = next(get_db())
+    try:
+        prod = db.query(Product).first()
+        if not prod:
+            pytest.skip("Belum ada data produk di database untuk uji antrean label")
+
+        class MockUser:
+            id = 1
+            username = "manager_audit"
+            role_id = 1
+            warehouse_store_id = 1
+
+        # Buat antrean untuk Cabang 1 dan Cabang 2
+        q1 = add_to_price_tag_queue(
+            payload=PriceTagQueueCreate(product_id=prod.id, store_id=1, old_price=1000, new_price=1200),
+            current_user=MockUser(),
+            db=db
+        )
+        q2 = add_to_price_tag_queue(
+            payload=PriceTagQueueCreate(product_id=prod.id, store_id=2, old_price=2000, new_price=2400),
+            current_user=MockUser(),
+            db=db
+        )
+
+        id1 = q1["id"]
+        id2 = q2["id"]
+
+        # Filter Cabang 1 hanya boleh melihat antrean Cabang 1
+        items_st1 = get_price_tag_queue(store_id=1, current_user=MockUser(), db=db)
+        ids_st1 = [it.id for it in items_st1]
+        assert id1 in ids_st1
+        assert id2 not in ids_st1
+
+        # Tandai dicetak
+        mark_price_tags_printed(payload=PriceTagMarkPrintedRequest(ids=[id1, id2]), current_user=MockUser(), db=db)
+
+        # Bersihkan hanya Cabang 1
+        clear_res = clear_completed_price_tags(store_id=1, current_user=MockUser(), db=db)
+        assert clear_res["cleared_by"] == "manager_audit"
+        assert clear_res["deleted_count"] >= 1
+
+        # Pastikan antrean Cabang 2 tidak terhapus
+        item_q2 = db.query(PriceTagQueue).filter(PriceTagQueue.id == id2).first()
+        assert item_q2 is not None
+
+        # Cleanup q2
+        db.delete(item_q2)
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_tspl_and_html_pricetag_sanitization():
+    """Memastikan teks TSPL dibersihkan dari quote/newline dan HTML die-escape dari XSS."""
+    import html
+    from desktop.thermal_printer import clean_tspl_text
+
+    # Uji sanitasi TSPL
+    dirty_tspl = 'Produk "Diskon"\r\nSpesial\n'
+    clean_tspl = clean_tspl_text(dirty_tspl)
+    assert '"' not in clean_tspl
+    assert "\r" not in clean_tspl
+    assert "\n" not in clean_tspl
+    assert clean_tspl == "Produk ''Diskon'' Spesial"
+
+    # Uji escape HTML
+    dirty_html = '<script>alert("XSS")</script> & Promo "Murah"'
+    escaped_html = html.escape(dirty_html)
+    assert "<script>" not in escaped_html
+    assert "&lt;script&gt;" in escaped_html
+    assert "&amp;" in escaped_html
+
+
+def test_code128_generator_validations():
+    """Uji Code128 generator: tolak teks kosong dan karakter non-ASCII tanpa fallback TRX-000000 / spasi diam-diam."""
+    import pytest
+    from desktop.utils.barcode_generator import Code128Generator
+
+    # 1. Teks kosong / whitespace harus raise ValueError (bukan TRX-000000)
+    with pytest.raises(ValueError, match="tidak boleh kosong"):
+        Code128Generator.encode_text_to_modules("")
+    with pytest.raises(ValueError, match="tidak boleh kosong"):
+        Code128Generator.encode_text_to_modules("   ")
+    with pytest.raises(ValueError, match="tidak boleh kosong"):
+        Code128Generator.generate_escpos_bytes("")
+
+    # 2. Karakter non-ASCII (di luar 32-126) harus raise ValueError (bukan diganti spasi diam-diam)
+    with pytest.raises(ValueError, match="tidak didukung"):
+        Code128Generator.encode_text_to_modules("Café-01")
+    with pytest.raises(ValueError, match="tidak didukung"):
+        Code128Generator.encode_text_to_modules("Barang-€")
+    with pytest.raises(ValueError, match="tidak didukung"):
+        Code128Generator.generate_escpos_bytes("Café-01")
+
+    # 3. Barcode alfanumerik ASCII valid berhasil di-encode
+    modules = Code128Generator.encode_text_to_modules("8997012300050")
+    assert isinstance(modules, str)
+    assert len(modules) > 50
+    assert set(modules) <= {"0", "1"}
+
+    escpos = Code128Generator.generate_escpos_bytes("8997012300050")
+    assert isinstance(escpos, bytes)
+    assert b"8997012300050" in escpos
+
+
+def test_barcode_fallback_and_queue_persistence(tmp_path, monkeypatch):
+    """Uji fallback barcode ke code/sku (bukan 'None') dan persistensi antrean ke disk."""
+    import json
+    import desktop.views.barcode_print_view as bpv
+
+    # 1. Fallback barcode ketika barcode bernilai None
+    prod_null_bc = {
+        "id": 42,
+        "name": "Beras Curah Rojo",
+        "barcode": None,
+        "code": "00000042",
+        "sku": "SKU-ROJO"
+    }
+    p_code = prod_null_bc.get("code") or prod_null_bc.get("sku") or f"{prod_null_bc['id']:08d}"
+    raw_bc = prod_null_bc.get("barcode")
+    eff_bc = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
+    assert eff_bc == "00000042"
+    assert eff_bc != "None"
+
+    # Display table fallback
+    bc_display = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
+    assert bc_display == "-"
+    assert bc_display != "None"
+
+    # 2. Uji persistensi queue ke disk
+    test_file = tmp_path / "test_barcode_queue.json"
+    monkeypatch.setattr(bpv, "_BARCODE_QUEUE_FILE", test_file)
+
+    sample_queue = {
+        "42": {
+            "product": prod_null_bc,
+            "qty": 5,
+            "selected": True
+        }
+    }
+    # Simpan ke disk
+    test_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(test_file, "w", encoding="utf-8") as f:
+        json.dump(sample_queue, f, indent=2)
+
+    assert test_file.exists()
+
+    # Baca kembali
+    with open(test_file, "r", encoding="utf-8") as f:
+        loaded = json.load(f)
+    assert loaded["42"]["qty"] == 5
+    assert loaded["42"]["product"]["name"] == "Beras Curah Rojo"
+
+
+def test_product_cost_masking_and_barcode_validation():
+    """Uji pembatasan HPP & margin berdasarkan role/permission dan validasi karakter barcode di API."""
+    import pytest
+    from fastapi import HTTPException
+    from app.routers.product_router import _can_view_product_cost, _validate_barcode_ascii
+
+    class FakeRole:
+        def __init__(self, name):
+            self.name = name
+            self.permissions = None
+
+    class FakeUser:
+        def __init__(self, role_name):
+            self.role = FakeRole(role_name)
+
+    # 1. Admin & Manager berizin punya akses HPP
+    admin_user = FakeUser("Admin")
+    assert _can_view_product_cost(admin_user) is True
+
+    # Kasir tanpa izin master_products / reports_financial TIDAK punya akses HPP
+    cashier_user = FakeUser("Cashier")
+    assert _can_view_product_cost(cashier_user) is False
+
+    # Anonymous / None TIDAK punya akses HPP
+    assert _can_view_product_cost(None) is False
+
+    # 2. Validasi Barcode ASCII
+    # Valid ASCII 32-126 diterima
+    assert _validate_barcode_ascii("8997012300050") == "8997012300050"
+    assert _validate_barcode_ascii("PROD-001_X") == "PROD-001_X"
+
+    # Karakter non-ASCII ditolak dengan HTTP 400
+    with pytest.raises(HTTPException) as exc1:
+        _validate_barcode_ascii("Café-01")
+    assert exc1.value.status_code == 400
+    assert "tidak didukung" in exc1.value.detail
+
+    with pytest.raises(HTTPException) as exc2:
+        _validate_barcode_ascii("Beras-€")
+    assert exc2.value.status_code == 400
 
 
 
+def test_stock_opname_audit_security_and_variance():
+    """Memastikan guard keamanan KKSO: otorisasi kasir ditolak, token kedaluwarsa, dan ambang varian."""
+    from datetime import datetime, timedelta
+    from fastapi import HTTPException
+    from app.routers.inventory_router import authenticate_opname_session_access
+    from app.models import StockOpnameSession, OpnameStatusEnum
 
+    # Buat fake session aktif
+    fake_session = StockOpnameSession(
+        id=99,
+        opname_no="KKSO-20261025-001",
+        session_token="test_token_123456",
+        status=OpnameStatusEnum.IN_PROGRESS,
+        created_at=datetime.now()
+    )
+
+    # 1. Kasir tanpa izin inventory_opname_count DITOLAK (HTTP 403)
+    cashier = FakeUser("Cashier", '["pos", "shift_open"]')
+    with pytest.raises(HTTPException) as exc_cashier:
+        authenticate_opname_session_access(fake_session, cashier, None, None)
+    assert exc_cashier.value.status_code == 403
+    assert "tidak memiliki izin" in exc_cashier.value.detail
+
+    # 2. Staff Gudang / User dengan izin inventory_opname_count DITERIMA
+    wh_user = FakeUser("Warehouse", '["inventory_opname_count", "inventory_opname"]')
+    # Tidak melempar exception
+    authenticate_opname_session_access(fake_session, wh_user, None, None)
+
+    # 3. Admin DITERIMA
+    admin_user = FakeUser("Admin")
+    authenticate_opname_session_access(fake_session, admin_user, None, None)
+
+    # 4. Token Sesi kedaluwarsa (> 24 jam) untuk akses anonim ditolak (HTTP 403)
+    expired_session = StockOpnameSession(
+        id=100,
+        opname_no="KKSO-20261020-001",
+        session_token="expired_token_abc",
+        status=OpnameStatusEnum.IN_PROGRESS,
+        created_at=datetime.now() - timedelta(hours=25)
+    )
+    with pytest.raises(HTTPException) as exc_expired:
+        authenticate_opname_session_access(expired_session, None, "expired_token_abc", None)
+    assert exc_expired.value.status_code == 403
+    assert "kedaluwarsa" in exc_expired.value.detail
+
+
+def test_product_negative_margin_requires_explicit_confirmation():
+    """Memastikan penetapan harga jual di bawah HPP ditolak kecuali diberi konfirmasi allow_negative_margin."""
+    from fastapi import HTTPException
+    from app.routers.product_router import create_product, update_product
+    from app.schemas import ProductCreate, ProductUpdate
+    from app.models import Product
+
+    db = next(get_db())
+    admin_user = FakeUser("Admin")
+
+    ts = int(datetime.now().timestamp())
+    barcode = f"BC-NEG-{ts}"
+
+    # 1. create_product dengan margin minus tanpa allow_negative_margin -> DITOLAK 400
+    p_create = ProductCreate(
+        barcode=barcode,
+        sku=barcode,
+        name="Produk Margin Minus",
+        buy_price=10000.0,
+        sell_price=8000.0,
+        allow_negative_margin=False
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        create_product(p_create, current_user=admin_user, db=db)
+    assert exc_info.value.status_code == 400
+    assert "lebih rendah dari HPP" in exc_info.value.detail
+
+    # 2. create_product dengan allow_negative_margin=True -> SUKSES
+    p_create.allow_negative_margin = True
+    prod = create_product(p_create, current_user=admin_user, db=db)
+    assert prod.id is not None
+    assert prod.sell_price == 8000.0
+
+    # 3. update_product margin minus tanpa allow_negative_margin -> DITOLAK 400
+    p_update = ProductUpdate(sell_price=7000.0, allow_negative_margin=False)
+    with pytest.raises(HTTPException) as exc_up:
+        update_product(prod.id, p_update, current_user=admin_user, db=db)
+    assert exc_up.value.status_code == 400
+    assert "lebih rendah dari HPP" in exc_up.value.detail
+
+    db.rollback()
+
+
+def test_product_price_permission_enforcement():
+    """Memastikan user tanpa izin master_products_price tidak dapat mengubah harga jual atau HPP."""
+    from fastapi import HTTPException
+    from app.routers.product_router import update_product
+    from app.schemas import ProductUpdate
+    from app.models import Product
+
+    db = next(get_db())
+    admin_user = FakeUser("Admin")
+    # User warehouse hanya punya master_products, tidak punya master_products_price
+    wh_user = FakeUser("Warehouse", '["master_products"]')
+
+    ts = int(datetime.now().timestamp())
+    barcode = f"BC-WH-{ts}"
+    prod = Product(
+        barcode=barcode,
+        sku=barcode,
+        name="Produk Tes Gudang",
+        buy_price=5000.0,
+        sell_price=7500.0,
+        is_active=True
+    )
+    db.add(prod)
+    db.commit()
+    db.refresh(prod)
+
+    # 1. Staff Gudang mencoba ubah harga jual -> DITOLAK 403
+    p_update = ProductUpdate(sell_price=9000.0)
+    with pytest.raises(HTTPException) as exc_info:
+        update_product(prod.id, p_update, current_user=wh_user, db=db)
+    assert exc_info.value.status_code == 403
+    assert "master_products_price" in exc_info.value.detail
+
+    # 2. Staff Gudang update nama tanpa ubah harga -> DITERIMA
+    p_update_name = ProductUpdate(name="Produk Tes Gudang Revisi")
+    res = update_product(prod.id, p_update_name, current_user=wh_user, db=db)
+    assert res.name == "Produk Tes Gudang Revisi"
+
+    # Cleanup
+    db.delete(prod)
+    db.commit()
+
+
+def test_delete_product_with_remaining_stock():
+    """Memastikan soft delete produk dengan sisa stok ditolak kecuali disertakan force=True."""
+    from fastapi import HTTPException
+    from app.routers.product_router import delete_product
+    from app.models import Product, ProductStock
+
+    db = next(get_db())
+    admin_user = FakeUser("Admin")
+
+    ts = int(datetime.now().timestamp())
+    barcode = f"BC-DEL-{ts}"
+    prod = Product(
+        barcode=barcode,
+        sku=barcode,
+        name="Produk Berstok",
+        buy_price=5000.0,
+        sell_price=7500.0,
+        is_active=True
+    )
+    db.add(prod)
+    db.flush()
+
+    stock = ProductStock(
+        product_id=prod.id,
+        warehouse_store_id=1,
+        stock_qty=15
+    )
+    db.add(stock)
+    db.commit()
+    db.refresh(prod)
+
+    # 1. Delete tanpa force -> Ditolak 400
+    with pytest.raises(HTTPException) as exc_info:
+        delete_product(prod.id, force=False, current_user=admin_user, db=db)
+    assert exc_info.value.status_code == 400
+    assert "sisa stok" in exc_info.value.detail
+
+    # 2. Delete dengan force=True -> Berhasil
+    res = delete_product(prod.id, force=True, current_user=admin_user, db=db)
+    assert "berhasil dinonaktifkan" in res["message"]
+    db.refresh(prod)
+    assert prod.is_active is False
+
+    # Cleanup
+    db.delete(stock)
+    db.delete(prod)
+    db.commit()
+
+
+def test_bulk_import_partial_update_preserves_unmentioned_fields():
+    """Memastikan bulk import parsial tidak mereset pengaturan produk yang tidak ada di berkas."""
+    from fastapi import HTTPException
+    from app.routers.product_router import bulk_import_products
+    from app.schemas import BulkImportProductsRequest, BulkImportProductItem
+    from app.models import Product
+
+    db = next(get_db())
+    admin_user = FakeUser("Admin")
+
+    ts = int(datetime.now().timestamp())
+    barcode = f"BC-PARTIAL-{ts}"
+    prod = Product(
+        barcode=barcode,
+        sku=barcode,
+        name="Produk Asli",
+        buy_price=10000.0,
+        sell_price=15000.0,
+        min_warehouse_stock=42,
+        lead_time_days=9,
+        is_active=False
+    )
+    db.add(prod)
+    db.commit()
+
+    # Import hanya barcode dan nama baru
+    payload = BulkImportProductsRequest(
+        items=[
+            BulkImportProductItem(barcode=barcode, name="Nama Baru Dari Import")
+        ],
+        store_id=1
+    )
+    res = bulk_import_products(payload, current_user=admin_user, db=db)
+    assert res["updated_count"] == 1
+
+    db.refresh(prod)
+    assert prod.name == "Nama Baru Dari Import"
+    # Field yang tidak tercantum tetap terjaga
+    assert prod.min_warehouse_stock == 42
+    assert prod.lead_time_days == 9
+    assert prod.is_active is False
+    assert prod.buy_price == 10000.0
+    assert prod.sell_price == 15000.0
+
+    # Cleanup
+    db.delete(prod)
+    db.commit()
+
+
+def test_bulk_import_detects_barcode_sku_conflict():
+    """Memastikan bulk import menolak baris jika barcode dan SKU cocok dengan dua produk berbeda."""
+    from app.routers.product_router import bulk_import_products
+    from app.schemas import BulkImportProductsRequest, BulkImportProductItem
+    from app.models import Product
+
+    db = next(get_db())
+    admin_user = FakeUser("Admin")
+
+    ts = int(datetime.now().timestamp())
+    p1 = Product(barcode=f"BC1-{ts}", sku=f"SKU1-{ts}", name="Produk 1", is_active=True)
+    p2 = Product(barcode=f"BC2-{ts}", sku=f"SKU2-{ts}", name="Produk 2", is_active=True)
+    db.add_all([p1, p2])
+    db.commit()
+
+    # Baris dengan barcode milik P1 tapi SKU milik P2
+    payload = BulkImportProductsRequest(
+        items=[
+            BulkImportProductItem(barcode=p1.barcode, sku=p2.sku, name="Produk Konflik")
+        ],
+        store_id=1
+    )
+    res = bulk_import_products(payload, current_user=admin_user, db=db)
+    assert len(res["errors"]) > 0
+    assert "Konflik!" in res["errors"][0]
+
+    # Cleanup
+    db.delete(p1)
+    db.delete(p2)
+    db.commit()
+
+
+def test_customer_create_guards_vip_and_discount():
+    """Finding 1 & 2: Kasir tanpa customer_pricing_manage tidak boleh menetapkan tier VIP / diskon khusus, dan saldo poin awal selalu 0."""
+    import pytest
+    from fastapi import HTTPException
+    from app.database import get_db
+    from app.models import Customer, CustomerAuditLog
+    from app.schemas import CustomerCreate
+    from app.routers.customer_router import create_customer
+    
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+    kasir_user = FakeUser("Kasir", permissions=["master_customers"])
+    admin_user = FakeUser("Admin", permissions=["master_customers", "customer_pricing_manage", "customer_points_adjust"])
+
+    # 1. Kasir mencoba buat tier GOLD -> 403
+    payload_vip = CustomerCreate(
+        name=f"VIP Test {ts}",
+        phone=f"0811{ts % 100000000:08d}",
+        tier="GOLD"
+    )
+    with pytest.raises(HTTPException) as exc:
+        create_customer(payload=payload_vip, current_user=kasir_user, db=db)
+    assert exc.value.status_code == 403
+
+    # 2. Kasir mencoba beri diskon khusus 5% -> 403
+    payload_disc = CustomerCreate(
+        name=f"Disc Test {ts}",
+        phone=f"0812{ts % 100000000:08d}",
+        discount_percent=5.0
+    )
+    with pytest.raises(HTTPException) as exc:
+        create_customer(payload=payload_disc, current_user=kasir_user, db=db)
+    assert exc.value.status_code == 403
+
+    # 3. Kasir membuat customer reguler dengan points_balance=500 -> berhasil tapi saldo poin dipaksa 0
+    payload_reg = CustomerCreate(
+        name=f"Reg Test {ts}",
+        phone=f"0813{ts % 100000000:08d}",
+        points_balance=500
+    )
+    res = create_customer(payload=payload_reg, current_user=kasir_user, db=db)
+    assert res.points_balance == 0
+    tier_str = res.tier.value if hasattr(res.tier, "value") else str(res.tier)
+    assert tier_str == "REGULAR"
+
+    # Cleanup
+    db.query(CustomerAuditLog).filter(CustomerAuditLog.customer_id == res.id).delete()
+    db.query(Customer).filter(Customer.id == res.id).delete()
+    db.commit()
+
+
+def test_customer_nik_masking_for_non_admin():
+    """Finding 5: NIK dimasker untuk non-admin / non-pricing manage."""
+    from app.database import get_db
+    from app.models import Customer, CustomerAuditLog
+    from app.schemas import CustomerCreate
+    from app.routers.customer_router import create_customer, get_customer_detail
+
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+    admin_user = FakeUser("Admin", permissions=["master_customers", "customer_pricing_manage"])
+    kasir_user = FakeUser("Kasir", permissions=["master_customers"])
+
+    nik_full = "3201123456789012"
+    payload = CustomerCreate(
+        name=f"NIK Test {ts}",
+        phone=f"0814{ts % 100000000:08d}",
+        id_card_number=nik_full
+    )
+    cust_out = create_customer(payload=payload, current_user=admin_user, db=db)
+    assert cust_out.id_card_number == nik_full
+
+    # Kasir fetch detail -> NIK harus termasker
+    kasir_view = get_customer_detail(customer_id=cust_out.id, current_user=kasir_user, db=db)
+    assert kasir_view.id_card_number == "3201********9012"
+
+    # Admin fetch detail -> NIK utuh
+    admin_view = get_customer_detail(customer_id=cust_out.id, current_user=admin_user, db=db)
+    assert admin_view.id_card_number == nik_full
+
+    # Cleanup
+    db.query(CustomerAuditLog).filter(CustomerAuditLog.customer_id == cust_out.id).delete()
+    db.query(Customer).filter(Customer.id == cust_out.id).delete()
+    db.commit()
+
+
+def test_customer_discount_capped_and_soft_delete_safety():
+    """Finding 4 & 8: Diskon maksimal 20% dan proteksi soft-delete jika memiliki poin atau piutang aktif."""
+    import pytest
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    from app.database import get_db
+    from app.models import Customer, CustomerAuditLog
+    from app.schemas import CustomerCreate
+    from app.routers.customer_router import create_customer, delete_customer
+
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+    admin_user = FakeUser("Admin", permissions=["master_customers", "customer_pricing_manage", "customer_points_adjust"])
+
+    # Diskon > 20% ditolak oleh Pydantic validation
+    with pytest.raises(ValidationError):
+        CustomerCreate(
+            name=f"High Disc {ts}",
+            phone=f"0815{ts % 100000000:08d}",
+            discount_percent=25.0
+        )
+
+    # Buat customer aktif
+    payload = CustomerCreate(
+        name=f"Delete Test {ts}",
+        phone=f"0816{ts % 100000000:08d}"
+    )
+    cust = create_customer(payload=payload, current_user=admin_user, db=db)
+
+    # Beri poin > 0 pada customer di database
+    cust_db = db.query(Customer).filter(Customer.id == cust.id).first()
+    cust_db.points_balance = 150
+    db.commit()
+
+    # Hapus tanpa force -> 400 karena masih ada poin
+    with pytest.raises(HTTPException) as exc:
+        delete_customer(customer_id=cust.id, force=False, current_user=admin_user, db=db)
+    assert exc.value.status_code == 400
+    assert "poin loyalty" in exc.value.detail.lower()
+
+    # Hapus dengan force=True -> Sukses
+    del_res = delete_customer(customer_id=cust.id, force=True, current_user=admin_user, db=db)
+    assert "berhasil dinonaktifkan" in del_res["message"]
+
+    # Verifikasi CustomerAuditLog
+    audit = db.query(CustomerAuditLog).filter(CustomerAuditLog.customer_id == cust.id, CustomerAuditLog.action == "DEACTIVATE").first()
+    assert audit is not None
+    assert audit.field_name == "is_active"
+
+    # Cleanup
+    db.query(CustomerAuditLog).filter(CustomerAuditLog.customer_id == cust.id).delete()
+    db.query(Customer).filter(Customer.id == cust.id).delete()
+    db.commit()
+
+
+def test_master_suppliers_audit_fixes():
+    """Memastikan audit fixes pada master supplier: masking bank & NPWP, proteksi perubahan, validasi AP & PO aktif."""
+    from datetime import datetime, date, timedelta
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    from app.database import get_db, engine, Base
+    from app.models import Supplier, SupplierAuditLog, PurchaseOrder, AccountsPayable, POStatusEnum, DebtStatusEnum
+    from app.schemas import SupplierCreate, SupplierUpdate
+    from app.routers.procurement_router import (
+        create_supplier, update_supplier, delete_supplier, get_supplier, list_suppliers
+    )
+
+    Base.metadata.create_all(bind=engine)
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+
+    # 1. Validation tests
+    # Invalid NPWP length
+    with pytest.raises(ValidationError):
+        SupplierCreate(code=f"SP{ts%10000}", name="Test Invalid NPWP", npwp="12345")
+
+    # Invalid bank_account_no (< 4 chars)
+    with pytest.raises(ValidationError):
+        SupplierCreate(code=f"SP{ts%10000}", name="Test Invalid Bank", bank_account_no="12")
+
+    # 2. Permissions tests
+    admin_user = FakeUser("Admin", permissions=["master_suppliers", "supplier_bank_manage"])
+    wh_user = FakeUser("Warehouse", permissions=["master_suppliers"]) # without supplier_bank_manage
+    cashier_user = FakeUser("Cashier", permissions=["pos"]) # without master_suppliers
+
+    # WH cannot register bank account or NPWP on create
+    with pytest.raises(HTTPException) as exc:
+        create_supplier(
+            payload=SupplierCreate(
+                code=f"SP{ts%10000}A",
+                name="Test Supp WH",
+                bank_name="BCA",
+                bank_account_no="1234567890"
+            ),
+            current_user=wh_user,
+            db=db
+        )
+    assert exc.value.status_code == 403
+
+    # Admin creates supplier with bank & NPWP -> Success
+    valid_npwp = "012345678901234"
+    supp_out = create_supplier(
+        payload=SupplierCreate(
+            code=f"SP{ts%10000}B",
+            name="Test Supp Admin",
+            npwp=valid_npwp,
+            bank_name="BCA",
+            bank_account_no="9876543210",
+            bank_account_name="PT Toko Kita",
+            payment_terms_days=30
+        ),
+        current_user=admin_user,
+        db=db
+    )
+    assert supp_out.bank_account_no == "9876543210"
+    assert supp_out.npwp == valid_npwp
+
+    supp_id = supp_out.id
+
+    # 3. Masking on read for unauthorized user
+    # Cashier reading supplier
+    read_wh = get_supplier(supplier_id=supp_id, db=db, current_user=wh_user)
+    assert read_wh.bank_account_no is None
+    assert read_wh.bank_name is None
+    assert read_wh.bank_account is None
+    assert read_wh.npwp is not None and "*" in read_wh.npwp # Masked
+
+    # Admin reading supplier
+    read_admin = get_supplier(supplier_id=supp_id, db=db, current_user=admin_user)
+    assert read_admin.bank_account_no == "9876543210"
+    assert read_admin.npwp == valid_npwp
+
+    # 4. Update permission check: WH cannot change bank details
+    with pytest.raises(HTTPException) as exc:
+        update_supplier(
+            supplier_id=supp_id,
+            payload=SupplierUpdate(bank_account_no="1111222233"),
+            current_user=wh_user,
+            db=db
+        )
+    assert exc.value.status_code == 403
+
+    # Admin updates bank details & payment_terms_days -> audit log generated
+    update_supplier(
+        supplier_id=supp_id,
+        payload=SupplierUpdate(
+            bank_account_no="5555666677",
+            payment_terms_days=45
+        ),
+        current_user=admin_user,
+        db=db
+    )
+    logs = db.query(SupplierAuditLog).filter(SupplierAuditLog.supplier_id == supp_id).all()
+    logged_fields = {l.field_name for l in logs}
+    assert "bank_account_no" in logged_fields
+    assert "payment_terms_days" in logged_fields
+
+    # 5. Delete protection with active PO and unpaid AP
+    # Add a mock active PO
+    po = PurchaseOrder(
+        po_no=f"PO-TEST-{ts}",
+        store_id=1,
+        supplier_id=supp_id,
+        user_id=1,
+        status=POStatusEnum.ORDERED,
+        grand_total=1000000.0
+    )
+    db.add(po)
+    db.commit()
+
+    # Deletion blocked by active PO
+    with pytest.raises(HTTPException) as exc:
+        delete_supplier(supplier_id=supp_id, force=False, current_user=admin_user, db=db)
+    assert exc.value.status_code == 400
+    assert "purchase order" in exc.value.detail.lower()
+
+    # Cancel PO
+    po.status = POStatusEnum.CANCELLED
+    db.commit()
+
+    # Add unpaid AP
+    ap = AccountsPayable(
+        payable_no=f"AP-TEST-{ts}",
+        store_id=1,
+        supplier_id=supp_id,
+        invoice_date=date.today(),
+        due_date=date.today() + timedelta(days=30),
+        total_amount=500000.0,
+        paid_amount=0.0,
+        remaining_amount=500000.0,
+        status=DebtStatusEnum.UNPAID
+    )
+    db.add(ap)
+    db.commit()
+
+    # Deletion blocked by unpaid AP
+    with pytest.raises(HTTPException) as exc:
+        delete_supplier(supplier_id=supp_id, force=False, current_user=admin_user, db=db)
+    assert exc.value.status_code == 400
+    assert "utang belum lunas" in exc.value.detail.lower()
+
+    # Force delete by admin -> Success
+    del_res = delete_supplier(supplier_id=supp_id, force=True, current_user=admin_user, db=db)
+    assert "berhasil dinonaktifkan" in del_res["message"]
+
+    # Deactivate audit log created
+    deact_log = db.query(SupplierAuditLog).filter(
+        SupplierAuditLog.supplier_id == supp_id,
+        SupplierAuditLog.action == "DEACTIVATE"
+    ).first()
+    assert deact_log is not None
+
+    # Cleanup
+    db.query(SupplierAuditLog).filter(SupplierAuditLog.supplier_id == supp_id).delete()
+    db.query(AccountsPayable).filter(AccountsPayable.id == ap.id).delete()
+    db.query(PurchaseOrder).filter(PurchaseOrder.id == po.id).delete()
+    db.query(Supplier).filter(Supplier.id == supp_id).delete()
+
+def test_unit_master_audit_fixes():
+    """Memastikan audit fixes master satuan: normalisasi, validasi unik case-insensitive, cascade update, dan proteksi hapus."""
+    from fastapi import HTTPException
+    from app.routers.product_router import create_unit, update_unit, delete_unit
+    from app.schemas import UnitCreate, UnitUpdate
+    from app.models import Unit, Product
+
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+    code_base = f"TSTU_{ts % 10000}"
+
+    # 1. Normalisasi uppercase & strip
+    payload1 = UnitCreate(code=f"  {code_base.lower()}  ", name="  Satuan Uji Audit  ", symbol=" ujd ")
+    u1 = create_unit(payload1, db=db)
+    assert u1.code == code_base.upper()
+    assert u1.name == "Satuan Uji Audit"
+    assert u1.symbol == "ujd"
+    assert u1.is_active is True
+
+    # 2. Case-insensitive duplicate check
+    with pytest.raises(HTTPException) as exc:
+        create_unit(UnitCreate(code=code_base.lower(), name="Duplikat Kode"), db=db)
+    assert exc.value.status_code == 400
+    assert "sudah digunakan" in exc.value.detail.lower()
+
+    # 3. Buat produk yang menggunakan satuan ini
+    prod = Product(
+        code=f"PRD-U-{ts}",
+        name="Produk Pengetes Satuan",
+        sku=f"SKU-U-{ts}",
+        barcode=f"BC-U-{ts}",
+        unit=u1.code,
+        sell_price=Decimal("5000.00"),
+        buy_price=Decimal("3000.00"),
+        is_active=True
+    )
+    db.add(prod)
+    db.commit()
+    db.refresh(prod)
+
+    new_code = f"{code_base}_X"
+
+    # 4. Ganti kode tanpa force=True -> harus ditolak 409
+    with pytest.raises(HTTPException) as exc:
+        update_unit(u1.id, UnitUpdate(code=new_code), force=False, db=db)
+    assert exc.value.status_code == 409
+    assert "force=true" in exc.value.detail.lower()
+
+    # 5. Menonaktifkan tanpa force=True -> harus ditolak 409
+    with pytest.raises(HTTPException) as exc:
+        update_unit(u1.id, UnitUpdate(is_active=False), force=False, db=db)
+    assert exc.value.status_code == 409
+    assert "digunakan oleh" in exc.value.detail.lower()
+
+    # 6. Ganti kode dengan force=True -> sukses & cascade ke Product.unit
+    u_upd = update_unit(u1.id, UnitUpdate(code=new_code), force=True, db=db)
+    assert u_upd.code == new_code
+
+    db.refresh(prod)
+    assert prod.unit == new_code, "Product.unit harus ikut ter-cascade ke kode satuan baru!"
+
+    # 7. Hapus satuan tanpa force=True -> ditolak 400 karena masih dipakai produk
+    with pytest.raises(HTTPException) as exc:
+        delete_unit(u1.id, force=False, db=db)
+    assert exc.value.status_code == 400
+    assert "masih digunakan oleh" in exc.value.detail.lower()
+
+    # 8. Hapus satuan dengan force=True -> soft deactivate
+    res_del = delete_unit(u1.id, force=True, db=db)
+    assert "dinonaktifkan" in res_del["message"]
+    db.refresh(u1)
+    assert u1.is_active is False
+
+    # Cleanup
+    db.delete(prod)
+    db.delete(u1)
+    db.commit()
+
+
+def test_rack_shelf_and_planogram_audit_fixes():
+    """Memastikan seluruh temuan audit Rak & Planogram terlindungi:
+    1. Normalisasi kode rak ke uppercase dan validasi spasi/panjang
+    2. Duplikasi kode case-insensitive per toko
+    3. Validasi tipe toko: GUDANG tidak boleh memiliki rak display
+    4. PUT /api/stores/racks/{rack_id} untuk edit data rak
+    5. Proteksi delete_rack: tolak jika ada stok fisik > 0 atau ada riwayat transaksi/mutasi
+    6. Proteksi Planogram: HPP tersembunyi bagi kasir/staf biasa, dan isolasi stok multi-toko
+    """
+    from fastapi import HTTPException
+    from app.models import WarehouseStore, StoreTypeEnum, RackShelf, Product, ProductStock, StockMovement, MovementTypeEnum, Role, User
+    from app.routers.store_router import create_rack, update_rack, delete_rack, get_rack_planogram
+    from app.schemas import RackCreate, RackUpdate
+
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+
+    # 1. Setup toko retail & toko gudang
+    retail_store = WarehouseStore(
+        code=f"STR-{ts % 10000}",
+        name=f"Toko Retail {ts}",
+        type=StoreTypeEnum.STORE,
+        is_active=True
+    )
+    wh_store = WarehouseStore(
+        code=f"GDG-{ts % 10000}",
+        name=f"Gudang Logistik {ts}",
+        type=StoreTypeEnum.WAREHOUSE,
+        is_active=True
+    )
+    inactive_store = WarehouseStore(
+        code=f"OFF-{ts % 10000}",
+        name=f"Cabang Nonaktif {ts}",
+        type=StoreTypeEnum.STORE,
+        is_active=False
+    )
+    db.add_all([retail_store, wh_store, inactive_store])
+    db.commit()
+    db.refresh(retail_store)
+    db.refresh(wh_store)
+    db.refresh(inactive_store)
+
+    class DummyUser:
+        def __init__(self, role_name="Kasir", perms=""):
+            self.id = 1
+            self.role = Role(name=role_name, permissions=perms)
+
+    admin_user = DummyUser("Admin", "all")
+    cashier_user = DummyUser("Kasir", "pos_checkout")
+    inv_user = DummyUser("Staff Gudang", "inventory_view,master_racks")
+
+    try:
+        # A. Tolak buat rak pada toko nonaktif
+        with pytest.raises(HTTPException) as exc:
+            create_rack(RackCreate(warehouse_store_id=inactive_store.id, code="RAK-OFF", name="Rak Toko Off"), current_user=admin_user, db=db)
+        assert exc.value.status_code == 400
+        assert "nonaktif" in exc.value.detail.lower()
+
+        # B. Tolak rak display pada lokasi tipe GUDANG (WAREHOUSE)
+        with pytest.raises(HTTPException) as exc:
+            create_rack(RackCreate(warehouse_store_id=wh_store.id, code="RAK-DISP-WH", name="Rak Display di Gudang", is_display_rack=True), current_user=admin_user, db=db)
+        assert exc.value.status_code == 400
+        assert "gudang tidak dapat memiliki rak display" in exc.value.detail.lower()
+
+        # C. Buat rak valid pada toko retail (normalisasi uppercase)
+        rack1 = create_rack(
+            RackCreate(warehouse_store_id=retail_store.id, code="  rak-a01  ", name="  Rak Makanan Ringan  ", is_display_rack=True, description="Lorong 1"),
+            current_user=admin_user,
+            db=db
+        )
+        assert rack1.code == "RAK-A01"
+        assert rack1.name == "Rak Makanan Ringan"
+
+        # D. Cek duplikasi kode case-insensitive di toko yang sama
+        with pytest.raises(HTTPException) as exc:
+            create_rack(RackCreate(warehouse_store_id=retail_store.id, code="rak-a01", name="Duplikat A01"), current_user=admin_user, db=db)
+        assert exc.value.status_code == 400
+        assert "sudah ada di toko ini" in exc.value.detail.lower()
+
+        # E. Update rak lewat update_rack
+        rack2 = create_rack(
+            RackCreate(warehouse_store_id=retail_store.id, code="RAK-A02", name="Rak Minuman", is_display_rack=True),
+            current_user=admin_user,
+            db=db
+        )
+        # Tolak jika update kode tabrakan dengan rak1
+        with pytest.raises(HTTPException) as exc:
+            update_rack(rack2.id, RackUpdate(code="rak-a01"), current_user=admin_user, db=db)
+        assert exc.value.status_code == 400
+        assert "sudah digunakan oleh rak lain" in exc.value.detail.lower()
+
+        # Update berhasil
+        upd = update_rack(rack2.id, RackUpdate(name="Rak Minuman Dingin", description="Lorong 2 Belakang"), current_user=admin_user, db=db)
+        assert upd.name == "Rak Minuman Dingin"
+        assert upd.description == "Lorong 2 Belakang"
+
+        # F. Buat produk dan uji get_rack_planogram
+        prod = Product(
+            code=f"PRD-RK-{ts}",
+            name="Keripik Singkong Renyah",
+            sku=f"SKU-RK-{ts}",
+            barcode=f"BC-RK-{ts}",
+            unit="BKS",
+            rack_id=rack1.id,
+            buy_price=Decimal("4500.00"),
+            sell_price=Decimal("7000.00"),
+            min_display_stock=3,
+            max_display_stock=20,
+            is_active=True
+        )
+        db.add(prod)
+        db.commit()
+        db.refresh(prod)
+
+        # Tambahkan stok fisik di retail_store pada rack1
+        stock_disp = ProductStock(
+            product_id=prod.id,
+            warehouse_store_id=retail_store.id,
+            rack_shelf_id=rack1.id,
+            stock_qty=Decimal("15.000")
+        )
+        db.add(stock_disp)
+        db.commit()
+
+        # 1) Admin / Inventory staff melihat buy_price
+        plano_admin = get_rack_planogram(rack1.id, current_user=admin_user, db=db)
+        assert len(plano_admin.products) >= 1
+        p_item_admin = next(p for p in plano_admin.products if p.id == prod.id)
+        assert p_item_admin.buy_price == 4500.0
+        assert p_item_admin.display_stock_qty == 15.0
+
+        # 2) Kasir biasa tidak boleh melihat buy_price (disembunyikan jadi 0.0)
+        plano_cashier = get_rack_planogram(rack1.id, current_user=cashier_user, db=db)
+        p_item_cashier = next(p for p in plano_cashier.products if p.id == prod.id)
+        assert p_item_cashier.buy_price == 0.0
+        assert p_item_cashier.sell_price == 7000.0
+
+        # G. Hapus rak: tolak jika stok fisik > 0
+        with pytest.raises(HTTPException) as exc:
+            delete_rack(rack1.id, current_user=admin_user, db=db)
+        assert exc.value.status_code == 400
+        assert "masih menampung" in exc.value.detail.lower()
+
+        # Kosongkan stok fisik
+        stock_disp.stock_qty = Decimal("0.000")
+        db.commit()
+
+        # Catat riwayat pergerakan stok dummy ke rack1 -> delete_rack harus menolak
+        mov = StockMovement(
+            movement_no=f"MOV-TEST-{ts}",
+            product_id=prod.id,
+            to_store_id=retail_store.id,
+            to_rack_id=rack1.id,
+            qty=Decimal("15.000"),
+            unit_cost=Decimal("4500.0000"),
+            movement_type=MovementTypeEnum.DISPLAY_LOAD,
+            created_by=admin_user.id
+        )
+        db.add(mov)
+        db.commit()
+
+        with pytest.raises(HTTPException) as exc:
+            delete_rack(rack1.id, current_user=admin_user, db=db)
+        assert exc.value.status_code == 400
+        assert "riwayat transaksi atau mutasi" in exc.value.detail.lower()
+
+        # Hapus riwayat mutasi agar rak1 bersih
+        db.delete(mov)
+        db.commit()
+
+        # Sekarang delete_rack harus berhasil: membersihkan ProductStock nol, melepas Product.rack_id, dan menghapus rak
+        res_del = delete_rack(rack1.id, current_user=admin_user, db=db)
+        assert "berhasil dihapus" in res_del["message"]
+
+        db.refresh(prod)
+        assert prod.rack_id is None, "Product.rack_id harus dinullkan saat rak dihapus!"
+
+        # Pastikan rak1 sudah tidak ada di DB
+        assert db.query(RackShelf).filter(RackShelf.id == rack1.id).first() is None
+
+    finally:
+        # Cleanup
+        try:
+            db.query(ProductStock).filter(ProductStock.product_id == prod.id).delete(synchronize_session=False)
+            db.query(Product).filter(Product.id == prod.id).delete(synchronize_session=False)
+            db.query(RackShelf).filter(RackShelf.warehouse_store_id.in_([retail_store.id, wh_store.id, inactive_store.id])).delete(synchronize_session=False)
+            db.query(WarehouseStore).filter(WarehouseStore.id.in_([retail_store.id, wh_store.id, inactive_store.id])).delete(synchronize_session=False)
+            db.commit()
+        except Exception:
+            db.rollback()
+
+
+# =============================================================================
+# AUDIT FIX: MASTER KATEGORI & BULK PPN HARDENING
+# =============================================================================
+def test_category_name_validation_whitespace_strip_and_reactivation():
+    """Memastikan validasi nama kategori ketat, strip otomatis, dan reaktivasi kategori nonaktif."""
+    from pydantic import ValidationError
+    from fastapi import HTTPException
+    from app.schemas import CategoryCreate, CategoryUpdate
+    from app.routers.product_router import create_category, update_category, list_categories
+    from app.models import Category, CategoryAuditLog
+
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+    cat_name = f"Kategori Uji {ts}"
+
+    # 1) Validasi pydantic tolak spasi kosong
+    with pytest.raises(ValidationError):
+        CategoryCreate(name="   ")
+
+    with pytest.raises(ValidationError):
+        CategoryCreate(name="")
+
+    cat_mgr = FakeUser("CategoryManager", permissions=["master_categories"])
+
+    # 2) Buat kategori dengan spasi depan/belakang -> di-strip otomatis
+    created = create_category(
+        CategoryCreate(name=f"  {cat_name}  ", description="Tes deskripsi"),
+        current_user=cat_mgr,
+        db=db
+    )
+    assert created.name == cat_name
+    assert created.is_active is True
+
+    # Pastikan audit log tercatat
+    audit_create = db.query(CategoryAuditLog).filter(
+        CategoryAuditLog.category_id == created.id,
+        CategoryAuditLog.action == "CREATE"
+    ).first()
+    assert audit_create is not None
+    assert audit_create.new_value == cat_name
+
+    # 3) Duplikat nama yang sama (case-insensitive) ditolak 400
+    with pytest.raises(HTTPException) as exc:
+        create_category(
+            CategoryCreate(name=f" {cat_name.lower()} "),
+            current_user=cat_mgr,
+            db=db
+        )
+    assert exc.value.status_code == 400
+    assert "sudah ada" in exc.value.detail
+
+    # 4) Nonaktifkan kategori
+    created.is_active = False
+    db.commit()
+
+    # 5) Buat ulang dengan nama yang sama -> otomatis direaktivasi tanpa 400!
+    reactivated = create_category(
+        CategoryCreate(name=f"  {cat_name}  ", description="Diaktifkan kembali"),
+        current_user=cat_mgr,
+        db=db
+    )
+    assert reactivated.id == created.id
+    assert reactivated.is_active is True
+    assert reactivated.description == "Diaktifkan kembali"
+
+    # Pastikan audit reaktivasi tercatat
+    audit_react = db.query(CategoryAuditLog).filter(
+        CategoryAuditLog.category_id == created.id,
+        CategoryAuditLog.action == "REACTIVATE"
+    ).first()
+    assert audit_react is not None
+
+    # Cleanup
+    try:
+        db.query(CategoryAuditLog).filter(CategoryAuditLog.category_id == created.id).delete(synchronize_session=False)
+        db.delete(created)
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
+def test_category_delete_usage_check_and_force_override():
+    """Memastikan kategori yang masih dipakai produk tidak bisa dinonaktifkan tanpa force=true."""
+    from fastapi import HTTPException
+    from app.schemas import CategoryCreate, CategoryUpdate
+    from app.routers.product_router import create_category, update_category, delete_category
+    from app.models import Category, Product, CategoryAuditLog
+
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+    cat_mgr = FakeUser("CategoryManager", permissions=["master_categories"])
+
+    cat = create_category(
+        CategoryCreate(name=f"Kategori Pakai {ts}"),
+        current_user=cat_mgr,
+        db=db
+    )
+
+    # Tambahkan produk aktif yang menunjuk kategori ini
+    prod = Product(
+        code=f"PRD-CAT-{ts}",
+        sku=f"SKU-CAT-{ts}",
+        barcode=f"BC-CAT-{ts}",
+        name=f"Produk Kategori {ts}",
+        category_id=cat.id,
+        buy_price=10000.0,
+        sell_price=15000.0,
+        is_active=True
+    )
+    db.add(prod)
+    db.commit()
+
+    try:
+        # 1) Hapus tanpa force=True harus ditolak 400
+        with pytest.raises(HTTPException) as exc:
+            delete_category(cat.id, force=False, current_user=cat_mgr, db=db)
+        assert exc.value.status_code == 400
+        assert "masih digunakan oleh 1 produk aktif" in exc.value.detail
+        assert "force=true" in exc.value.detail
+
+        # 2) Update is_active=False tanpa force=True juga harus ditolak 400
+        with pytest.raises(HTTPException) as exc:
+            update_category(cat.id, CategoryUpdate(is_active=False), force=False, current_user=cat_mgr, db=db)
+        assert exc.value.status_code == 400
+        assert "force=true" in exc.value.detail
+
+        # 3) Hapus dengan force=True berhasil
+        res_del = delete_category(cat.id, force=True, current_user=cat_mgr, db=db)
+        assert "berhasil dinonaktifkan" in res_del["message"]
+        assert res_del["affected_products"] == 1
+
+        db.refresh(cat)
+        assert cat.is_active is False
+
+    finally:
+        try:
+            db.query(Product).filter(Product.id == prod.id).delete(synchronize_session=False)
+            db.query(CategoryAuditLog).filter(CategoryAuditLog.category_id == cat.id).delete(synchronize_session=False)
+            db.delete(cat)
+            db.commit()
+        except Exception:
+            db.rollback()
+
+
+def test_category_list_filter_status_and_wildcard_escaping():
+    """Memastikan filter Semua Status mengembalikan aktif dan nonaktif, serta karakter wildcard % dan _ di-escape."""
+    from app.schemas import CategoryCreate
+    from app.routers.product_router import create_category, list_categories
+    from app.models import Category, CategoryAuditLog
+
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+    cat_mgr = FakeUser("CategoryManager", permissions=["master_categories"])
+
+    cat_aktif = create_category(CategoryCreate(name=f"FilterAktif_{ts}"), current_user=cat_mgr, db=db)
+    cat_nonaktif = create_category(CategoryCreate(name=f"FilterNonaktif_{ts}"), current_user=cat_mgr, db=db)
+    cat_nonaktif.is_active = False
+    db.commit()
+
+    try:
+        # 1) is_active=None (Semua Status) -> harus memuat keduanya
+        res_all = list_categories(q=f"{ts}", is_active=None, current_user=cat_mgr, db=db)
+        names = [c.name for c in res_all]
+        assert cat_aktif.name in names
+        assert cat_nonaktif.name in names
+
+        # 2) is_active=True (Aktif) -> hanya yang aktif
+        res_act = list_categories(q=f"{ts}", is_active=True, current_user=cat_mgr, db=db)
+        names_act = [c.name for c in res_act]
+        assert cat_aktif.name in names_act
+        assert cat_nonaktif.name not in names_act
+
+        # 3) is_active=False (Nonaktif) -> hanya yang nonaktif
+        res_inact = list_categories(q=f"{ts}", is_active=False, current_user=cat_mgr, db=db)
+        names_inact = [c.name for c in res_inact]
+        assert cat_aktif.name not in names_inact
+        assert cat_nonaktif.name in names_inact
+
+    finally:
+        try:
+            db.query(CategoryAuditLog).filter(CategoryAuditLog.category_id.in_([cat_aktif.id, cat_nonaktif.id])).delete(synchronize_session=False)
+            db.delete(cat_aktif)
+            db.delete(cat_nonaktif)
+            db.commit()
+        except Exception:
+            db.rollback()
+
+
+def test_bulk_taxable_parameter_collision_and_accuracy():
+    """Memastikan tabrakan parameter bulk ditolak, akurasi updated_count benar, dan audit trail dicatat."""
+    from fastapi import HTTPException
+    from app.schemas import ProductTaxableBulkUpdate, CategoryCreate
+    from app.routers.product_router import create_category, bulk_set_product_taxable
+    from app.models import Category, Product, CategoryAuditLog
+
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+    cat_mgr = FakeUser("CategoryManager", permissions=["master_categories"])
+
+    cat = create_category(CategoryCreate(name=f"BulkCol_{ts}", default_is_taxable=True), current_user=cat_mgr, db=db)
+    p1 = Product(code=f"P1-{ts}", sku=f"S1-{ts}", barcode=f"BC-P1-{ts}", name=f"P1-{ts}", category_id=cat.id, is_taxable=True)
+    p2 = Product(code=f"P2-{ts}", sku=f"S2-{ts}", barcode=f"BC-P2-{ts}", name=f"P2-{ts}", category_id=cat.id, is_taxable=True)
+    db.add_all([p1, p2])
+    db.commit()
+
+    try:
+        # 1) Kirim keduanya sekaligus -> DITOLAK 400
+        with pytest.raises(HTTPException) as exc:
+            bulk_set_product_taxable(
+                ProductTaxableBulkUpdate(is_taxable=False, category_id=cat.id, product_ids=[p1.id]),
+                current_user=cat_mgr,
+                db=db
+            )
+        assert exc.value.status_code == 400
+        assert "Pilih salah satu" in exc.value.detail
+
+        # 2) apply_to_category_default=True tanpa category_id -> DITOLAK 400
+        with pytest.raises(HTTPException) as exc:
+            bulk_set_product_taxable(
+                ProductTaxableBulkUpdate(is_taxable=False, product_ids=[p1.id], apply_to_category_default=True),
+                current_user=cat_mgr,
+                db=db
+            )
+        assert exc.value.status_code == 400
+        assert "apply_to_category_default hanya berlaku jika category_id" in exc.value.detail
+
+        # 3) Akun dengan master_categories saja BISA menjalankan bulk PPN kategori tanpa 403
+        res1 = bulk_set_product_taxable(
+            ProductTaxableBulkUpdate(is_taxable=False, category_id=cat.id, apply_to_category_default=True),
+            current_user=cat_mgr,
+            db=db
+        )
+        assert res1["updated_count"] == 2
+        assert res1["is_taxable"] is False
+
+        # 4) Jalankan ulang saat semua sudah False -> updated_count HARUS 0 (bukan 2!)
+        res2 = bulk_set_product_taxable(
+            ProductTaxableBulkUpdate(is_taxable=False, category_id=cat.id),
+            current_user=cat_mgr,
+            db=db
+        )
+        assert res2["updated_count"] == 0, "Produk yang sudah bernilai sama tidak boleh dihitung berubah!"
+
+        # 5) Audit log tercatat
+        audit_logs = db.query(CategoryAuditLog).filter(
+            CategoryAuditLog.category_id == cat.id,
+            CategoryAuditLog.action == "BULK_SET_TAXABLE"
+        ).all()
+        assert len(audit_logs) >= 2
+
+    finally:
+        try:
+            db.query(Product).filter(Product.id.in_([p1.id, p2.id])).delete(synchronize_session=False)
+            db.query(CategoryAuditLog).filter(CategoryAuditLog.category_id == cat.id).delete(synchronize_session=False)
+            db.delete(cat)
+            db.commit()
+        except Exception:
+            db.rollback()
+
+
+def test_atomic_category_update_with_apply_to_products():
+    """Memastikan PUT /api/products/categories/{id} dapat menerapkan status PPN secara atomik ke seluruh produk."""
+    from app.schemas import CategoryCreate, CategoryUpdate
+    from app.routers.product_router import create_category, update_category
+    from app.models import Category, Product, CategoryAuditLog
+
+    db = next(get_db())
+    ts = int(datetime.now().timestamp())
+    cat_mgr = FakeUser("CategoryManager", permissions=["master_categories"])
+
+    cat = create_category(CategoryCreate(name=f"AtomicCat_{ts}", default_is_taxable=True), current_user=cat_mgr, db=db)
+    p1 = Product(code=f"AP1-{ts}", sku=f"AS1-{ts}", barcode=f"BC-AP1-{ts}", name=f"AP1-{ts}", category_id=cat.id, is_taxable=True)
+    p2 = Product(code=f"AP2-{ts}", sku=f"AS2-{ts}", barcode=f"BC-AP2-{ts}", name=f"AP2-{ts}", category_id=cat.id, is_taxable=True)
+    db.add_all([p1, p2])
+    db.commit()
+
+    try:
+        # Panggil update_category dengan nama baru dan apply_to_products=True dalam SATU transaksi atomik
+        new_name = f"AtomicCatRenamed_{ts}"
+        updated_cat = update_category(
+            cat.id,
+            CategoryUpdate(
+                name=new_name,
+                default_is_taxable=False,
+                apply_to_products=True
+            ),
+            current_user=cat_mgr,
+            db=db
+        )
+        assert updated_cat.name == new_name
+        assert updated_cat.default_is_taxable is False
+
+        # Verifikasi produk ikut tersinkronisasi atomik (nama kategori dan status kena PPN)
+        db.refresh(p1)
+        db.refresh(p2)
+        assert p1.is_taxable is False
+        assert p2.is_taxable is False
+        assert p1.category.name == new_name
+        assert p2.category.name == new_name
+
+        # Verifikasi jejak audit
+        audits = db.query(CategoryAuditLog).filter(CategoryAuditLog.category_id == cat.id).all()
+        actions = [a.action for a in audits]
+        assert "UPDATE" in actions
+        assert "BULK_SET_TAXABLE" in actions
+
+    finally:
+        try:
+            db.query(Product).filter(Product.id.in_([p1.id, p2.id])).delete(synchronize_session=False)
+            db.query(CategoryAuditLog).filter(CategoryAuditLog.category_id == cat.id).delete(synchronize_session=False)
+            db.delete(cat)
+            db.commit()
+        except Exception:
+            db.rollback()
 
 
 

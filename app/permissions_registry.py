@@ -71,6 +71,12 @@ APP_MODULE_PERMISSIONS = [
         "default_roles": ["Admin", "Supervisor", "Warehouse"]
     },
     {
+        "key": "master_products_price",
+        "label": "Ubah Harga Jual & HPP Master Produk",
+        "group": "Master Data",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
         "key": "master_customers",
         "label": "Master Data Pelanggan & Member",
         "group": "Master Data",
@@ -79,6 +85,12 @@ APP_MODULE_PERMISSIONS = [
     {
         "key": "customer_points_adjust",
         "label": "Penyesuaian Poin Loyalty Pelanggan",
+        "group": "Master Data",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
+        "key": "customer_pricing_manage",
+        "label": "Kelola Tier & Diskon Khusus Pelanggan",
         "group": "Master Data",
         "default_roles": ["Admin", "Supervisor"]
     },
@@ -157,6 +169,12 @@ APP_MODULE_PERMISSIONS = [
         "label": "Retur Pembelian ke Supplier",
         "group": "Pembelian & Pengadaan",
         "default_roles": ["Admin", "Supervisor", "Warehouse"]
+    },
+    {
+        "key": "supplier_bank_manage",
+        "label": "Kelola Rekening Bank & NPWP Supplier",
+        "group": "Pembelian & Pengadaan",
+        "default_roles": ["Admin", "Supervisor"]
     },
 
     # -------------------------------------------------------------------------

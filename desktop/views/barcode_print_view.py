@@ -1,5 +1,7 @@
 import os
 import sys
+from pathlib import Path
+import json
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
@@ -58,6 +60,9 @@ from desktop.views.button_helper import (
 )
 from desktop.utils.barcode_generator import Code128Generator
 
+_BARCODE_QUEUE_FILE = Path(os.getenv("APPDATA", Path.home() / "AppData" / "Roaming")) / "TOKOKU" / "barcode_print_queue.json"
+
+
 class BarcodePrintView(tk.Frame):
     """
     Modul Cetak Barcode Produk & Handbook Kasir POS
@@ -74,12 +79,32 @@ class BarcodePrintView(tk.Frame):
         self.category_cache = None
         
         # State antrean cetak: {product_id: {'product': prod, 'qty': int, 'selected': bool}}
-        self.queue_data = {}
+        # Dipersistensikan secara aman ke file lokal APPDATA
+        self.queue_data = self._load_queue_from_disk()
         self.barcode_img_cache = {}
         self.photo_refs = []
 
         self.filtered_queue_keys = []
         self._build_ui()
+
+    def _load_queue_from_disk(self) -> dict:
+        try:
+            if _BARCODE_QUEUE_FILE.exists():
+                with open(_BARCODE_QUEUE_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, dict):
+                        return data
+        except Exception as e:
+            print(f"[BarcodeQueue] Gagal memuat antrean cetak dari disk: {e}")
+        return {}
+
+    def _save_queue_to_disk(self):
+        try:
+            _BARCODE_QUEUE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(_BARCODE_QUEUE_FILE, "w", encoding="utf-8") as f:
+                json.dump(self.queue_data, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            print(f"[BarcodeQueue] Gagal menyimpan antrean cetak ke disk: {e}")
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=10)
@@ -363,14 +388,16 @@ class BarcodePrintView(tk.Frame):
                 continue
             p = q_info["product"]
             chk_icon = "" if q_info["selected"] else ""
-            p_code = p.get("code") or p.get("sku") or f"{p.get('id', 1):08d}"
+            p_code = p.get("code") or p.get("sku") or (f"{p.get('id', 1):08d}" if p.get("id") else "-")
             sell_p = float(p.get("sell_price", 0) or 0)
+            raw_bc = p.get("barcode")
+            bc_display = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
 
             self.tree.insert("", "end", iid=str(p_id), values=(
                 chk_icon,
                 start_idx + idx + 1,
                 p_code,
-                p.get("barcode", "-"),
+                bc_display,
                 p.get("name", "-"),
                 p.get("category_name", "Curah / Kustom"),
                 p.get("unit", "PCS"),
@@ -399,6 +426,7 @@ class BarcodePrintView(tk.Frame):
                 vals = list(self.tree.item(item_id, "values"))
                 vals[0] = chk_icon
                 self.tree.item(item_id, values=vals)
+                self._save_queue_to_disk()
                 self._update_selected_summary()
                 self._render_live_mockup()
 
@@ -448,6 +476,7 @@ class BarcodePrintView(tk.Frame):
                 vals[0] = ""
                 vals[8] = f"{v} lembar"
                 self.tree.item(item_id, values=vals)
+                self._save_queue_to_disk()
                 self._update_selected_summary()
                 self._render_live_mockup()
                 dlg.destroy()
@@ -466,6 +495,7 @@ class BarcodePrintView(tk.Frame):
         for p_id in keys:
             if p_id in self.queue_data:
                 self.queue_data[p_id]["selected"] = True
+        self._save_queue_to_disk()
         self._render_table_page()
         self._update_selected_summary()
         self._render_live_mockup()
@@ -475,6 +505,7 @@ class BarcodePrintView(tk.Frame):
         for p_id in keys:
             if p_id in self.queue_data:
                 self.queue_data[p_id]["selected"] = False
+        self._save_queue_to_disk()
         self._render_table_page()
         self._update_selected_summary()
         self._render_live_mockup()
@@ -492,6 +523,7 @@ class BarcodePrintView(tk.Frame):
             if p_id in self.queue_data:
                 del self.queue_data[p_id]
 
+        self._save_queue_to_disk()
         self._filter_and_render_table()
         self._render_live_mockup()
 
@@ -500,6 +532,7 @@ class BarcodePrintView(tk.Frame):
             return
         if messagebox.askyesno("Konfirmasi", "Kosongkan seluruh produk dari antrean cetak?", parent=self):
             self.queue_data.clear()
+            self._save_queue_to_disk()
             self._filter_and_render_table()
             self._render_live_mockup()
 
@@ -513,6 +546,7 @@ class BarcodePrintView(tk.Frame):
         for p_id, item in self.queue_data.items():
             if item["selected"]:
                 item["qty"] = val
+        self._save_queue_to_disk()
         self._render_table_page()
         self._update_selected_summary()
         self._render_live_mockup()
@@ -544,16 +578,20 @@ class BarcodePrintView(tk.Frame):
             "qty": max(1, qty),
             "selected": True
         }
+        self._save_queue_to_disk()
 
         self._filter_and_render_table()
         self._render_live_mockup()
 
     def _get_barcode_photo(self, barcode_str: str, module_width: int = 1, height: int = 34):
-        key = f"{barcode_str}_{module_width}_{height}"
+        if not barcode_str or not str(barcode_str).strip():
+            return None
+        clean_bc = str(barcode_str).strip()
+        key = f"{clean_bc}_{module_width}_{height}"
         if key in self.barcode_img_cache:
             return self.barcode_img_cache[key]
         try:
-            pil_img = Code128Generator.generate_image(barcode_str, module_width=module_width, height=height, show_text=False)
+            pil_img = Code128Generator.generate_image(clean_bc, module_width=module_width, height=height, show_text=False)
             photo = ImageTk.PhotoImage(pil_img)
             self.barcode_img_cache[key] = photo
             self.photo_refs.append(photo)
@@ -633,8 +671,9 @@ class BarcodePrintView(tk.Frame):
         card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, padx=6, pady=5, relief="solid", bd=1)
 
         p_name = str(prod.get("name", "NAMA PRODUK")).upper()
-        p_code = prod.get("code") or prod.get("sku") or f"{prod.get('id', 1):08d}"
-        barcode_str = str(prod.get("barcode", p_code)).strip()
+        p_code = prod.get("code") or prod.get("sku") or (f"{prod.get('id', 1):08d}" if prod.get('id') else "")
+        raw_bc = prod.get("barcode")
+        barcode_str = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
         sell_p = float(prod.get("sell_price", 0) or 0)
         unit = str(prod.get("unit", "PCS")).upper()
 
@@ -1075,9 +1114,11 @@ class AddManualBarcodeDialog(tk.Toplevel):
             p_id = p["id"]
             p_code = p.get("code") or p.get("sku") or f"{p_id:08d}"
             sell_p = float(p.get("sell_price", 0) or 0)
+            raw_bc = p.get("barcode")
+            bc_display = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
             self.catalog_tree.insert("", "end", iid=str(p_id), values=(
                 p_code,
-                p.get("barcode", "-"),
+                bc_display,
                 p.get("name", "-"),
                 p.get("category_name", "-"),
                 p.get("unit", "PCS"),
@@ -1101,6 +1142,19 @@ class AddManualBarcodeDialog(tk.Toplevel):
         if not prod:
             messagebox.showwarning("Peringatan", "Produk tidak ditemukan di hasil pencarian.", parent=self)
             return
+
+        # Pastikan produk memiliki barcode valid atau fallback code
+        p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get('id') else "")
+        raw_bc = prod.get("barcode")
+        eff_bc = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
+        if not eff_bc:
+            messagebox.showerror(
+                "Barcode Tidak Valid",
+                f"Produk '{prod.get('name')}' tidak memiliki barcode maupun kode produk yang dapat dicetak!",
+                parent=self
+            )
+            return
+
         try:
             qty = int(self.ent_cat_qty.get().strip())
             if qty < 1:
@@ -1172,6 +1226,15 @@ class AddManualBarcodeDialog(tk.Toplevel):
         if not name or not bc:
             messagebox.showerror("Error", "Nama Produk dan Barcode Batang wajib diisi!", parent=self)
             return
+
+        for ch in bc:
+            if not (32 <= ord(ch) <= 126):
+                messagebox.showerror(
+                    "Barcode Tidak Valid",
+                    f"Karakter '{ch}' pada barcode tidak didukung oleh standar Code128 (hanya ASCII 32-126)!",
+                    parent=self
+                )
+                return
 
         try:
             price = float(self.ent_cust_price.get().strip() or "0")

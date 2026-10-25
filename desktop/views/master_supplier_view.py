@@ -473,6 +473,14 @@ class MasterSupplierView(tk.Frame):
         ent_bank_an.grid(row=1, column=1, columnspan=3, sticky="ew", pady=2)
         attach_focus_lifecycle(ent_bank_an)
 
+        can_manage_bank = not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["supplier_bank_manage"])
+        if not can_manage_bank:
+            ent_npwp.configure(state="disabled")
+            cb_bank_name.configure(state="disabled")
+            ent_bank_no.configure(state="disabled")
+            ent_bank_an.configure(state="disabled")
+            bank_frame.configure(text="Informasi Rekening Bank Pembayaran (Izin Khusus)")
+
         # Row 7: Catatan
         tk.Label(card, text="Catatan / Keterangan", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=0, sticky="w", pady=4)
         ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
@@ -528,14 +536,15 @@ class MasterSupplierView(tk.Frame):
                     "email": email or None,
                     "address": addr or None,
                     "city": city or None,
-                    "npwp": npwp or None,
                     "is_pkp": is_pkp,
                     "payment_terms_days": terms_days,
-                    "bank_name": bank_n or None,
-                    "bank_account_no": bank_no or None,
-                    "bank_account_name": bank_an or None,
                     "notes": notes or None
                 }
+                if can_manage_bank:
+                    payload["npwp"] = npwp or None
+                    payload["bank_name"] = bank_n or None
+                    payload["bank_account_no"] = bank_no or None
+                    payload["bank_account_name"] = bank_an or None
 
             except Exception as e:
                 show_error("Validasi Gagal", e, parent=dlg)
@@ -705,6 +714,14 @@ class MasterSupplierView(tk.Frame):
         ent_bank_an.grid(row=1, column=1, columnspan=3, sticky="ew", pady=2)
         attach_focus_lifecycle(ent_bank_an)
 
+        can_manage_bank = not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["supplier_bank_manage"])
+        if not can_manage_bank:
+            ent_npwp.configure(state="disabled")
+            cb_bank_name.configure(state="disabled")
+            ent_bank_no.configure(state="disabled")
+            ent_bank_an.configure(state="disabled")
+            bank_frame.configure(text="Informasi Rekening Bank Pembayaran (Izin Khusus)")
+
         # Row 7: Catatan
         tk.Label(card, text="Catatan / Keterangan", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=0, sticky="w", pady=4)
         ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
@@ -761,14 +778,15 @@ class MasterSupplierView(tk.Frame):
                     "email": email or None,
                     "address": addr or None,
                     "city": city or None,
-                    "npwp": npwp or None,
                     "is_pkp": is_pkp,
                     "payment_terms_days": terms_days,
-                    "bank_name": bank_n or None,
-                    "bank_account_no": bank_no or None,
-                    "bank_account_name": bank_an or None,
                     "notes": notes or None
                 }
+                if can_manage_bank:
+                    payload["npwp"] = npwp or None
+                    payload["bank_name"] = bank_n or None
+                    payload["bank_account_no"] = bank_no or None
+                    payload["bank_account_name"] = bank_an or None
 
             except Exception as e:
                 show_error("Validasi Gagal", e, parent=dlg)
@@ -822,6 +840,13 @@ class MasterSupplierView(tk.Frame):
             self.load_data()
 
         def _on_err(err):
+            err_msg = str(err)
+            curr_user = getattr(self.main_app, "current_user", None)
+            is_admin = getattr(curr_user, "role", None) == "Admin" or getattr(curr_user, "role_name", "") == "Admin"
+            if is_admin and ("Purchase Order" in err_msg or "faktur AP" in err_msg or "utang belum lunas" in err_msg):
+                if messagebox.askyesno("Paksa Nonaktifkan?", f"{err_msg}\n\nSebagai Admin, apakah Anda ingin MEMAKSA menonaktifkan supplier ini?", parent=self):
+                    run_in_background(lambda: api_client.delete_supplier(supp_id, force=True), on_done=_on_done, on_error=lambda e: show_error("Gagal Paksa Nonaktifkan", e, parent=self), root=self)
+                    return
             show_error("Gagal Nonaktifkan Supplier", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

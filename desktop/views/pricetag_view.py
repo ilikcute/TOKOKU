@@ -488,11 +488,15 @@ class PriceTagView(tk.Frame):
         eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
 
         def _fetch():
+            st_id = client_config.get("store_id")
             page_dict = api_client.get_price_tag_queue(
-                status=status, q=q, page=page, limit=eff_limit
+                status=status, q=q, page=page, limit=eff_limit, store_id=st_id
             ) or {}
             promos = api_client.get_promotions() or []
-            customers = api_client.get_customers(is_active=True) or []
+            # ⚡ Ringkasan tier tanpa membocorkan NIK / PII pelanggan
+            tier_info = api_client.get_customer_tiers_summary() or {}
+            has_members = bool(tier_info.get("has_active_members", True))
+            customers = [{}] if has_members else []
             return page_dict, promos, customers
 
         def _update_ui(res):
@@ -1220,7 +1224,8 @@ class PriceTagView(tk.Frame):
     def _clear_completed(self):
         if messagebox.askyesno("Bersihkan Selesai", "Bersihkan seluruh riwayat label harga yang sudah dicetak?", parent=self):
             def _task():
-                return api_client.clear_completed_price_tags()
+                st_id = client_config.get("store_id")
+                return api_client.clear_completed_price_tags(store_id=st_id)
 
             def _on_done(res):
                 if not self.winfo_exists():
@@ -2462,7 +2467,8 @@ class AddPriceTagQueueDialog(StandardModal):
         self.lbl_loading.configure(text="Sedang memasukkan produk ke antrean cetak...")
 
         def _task():
-            return api_client.add_to_price_tag_queue(prod["id"], old_price, new_price)
+            st_id = client_config.get("store_id")
+            return api_client.add_to_price_tag_queue(prod["id"], old_price, new_price, store_id=st_id)
 
         def _on_done(res):
             if not self.winfo_exists():

@@ -79,7 +79,7 @@ class Settings:
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
     APP_NAME: str = os.getenv("APP_NAME", "TOKOKU POS & Retail Inventory")
-    HOST: str = os.getenv("HOST", "0.0.0.0")
+    HOST: str = os.getenv("HOST", "127.0.0.1")
     PORT: int = int(os.getenv("PORT", "8000"))
     ALLOWED_ORIGINS: list = [
         orig.strip() for orig in os.getenv(

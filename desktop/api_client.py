@@ -454,8 +454,10 @@ class APIClient:
         return self.request("POST", "/api/auth/verify-supervisor", data=data)
 
     # --- STORES & RACKS ---
-    def get_stores(self):
-        return self._cached_get("stores", lambda: self.request("GET", "/api/stores"))
+    def get_stores(self, include_inactive: bool = False):
+        params = {"include_inactive": "true"} if include_inactive else None
+        cache_key = "stores_all" if include_inactive else "stores"
+        return self._cached_get(cache_key, lambda: self.request("GET", "/api/stores", params=params))
 
     def get_store(self, store_id: int):
         return self.request("GET", f"/api/stores/{store_id}")
@@ -498,6 +500,11 @@ class APIClient:
             "is_display_rack": is_display_rack,
             "description": description
         })
+        self.invalidate_cache_prefix("racks:")
+        return res
+
+    def update_rack(self, rack_id, payload):
+        res = self.request("PUT", f"/api/stores/racks/{rack_id}", data=payload)
         self.invalidate_cache_prefix("racks:")
         return res
 
@@ -548,14 +555,18 @@ class APIClient:
         self.invalidate_cache("categories")
         return res
 
-    def update_category(self, cat_id, name=None, description=None, is_active=None, default_is_taxable=None):
+    def update_category(self, cat_id, name=None, description=None, is_active=None, default_is_taxable=None, apply_to_products=None, force=False):
         data = {}
         if name is not None: data["name"] = name
         if description is not None: data["description"] = description
         if is_active is not None: data["is_active"] = is_active
         if default_is_taxable is not None: data["default_is_taxable"] = bool(default_is_taxable)
-        res = self.request("PUT", f"/api/products/categories/{cat_id}", data=data)
+        if apply_to_products is not None: data["apply_to_products"] = bool(apply_to_products)
+        params = {"force": True} if force else None
+        res = self.request("PUT", f"/api/products/categories/{cat_id}", data=data, params=params)
         self.invalidate_cache("categories")
+        if apply_to_products:
+            self.invalidate_cache("products")
         return res
 
     def bulk_set_product_taxable(self, is_taxable, category_id=None, product_ids=None, apply_to_category_default=False):
@@ -568,10 +579,15 @@ class APIClient:
             data["category_id"] = int(category_id)
         if product_ids:
             data["product_ids"] = list(product_ids)
-        return self.request("POST", "/api/products/bulk-set-taxable", data=data)
+        res = self.request("POST", "/api/products/bulk-set-taxable", data=data)
+        self.invalidate_cache("products")
+        if apply_to_category_default:
+            self.invalidate_cache("categories")
+        return res
 
-    def delete_category(self, cat_id):
-        res = self.request("DELETE", f"/api/products/categories/{cat_id}")
+    def delete_category(self, cat_id, force=False):
+        params = {"force": True} if force else None
+        res = self.request("DELETE", f"/api/products/categories/{cat_id}", params=params)
         self.invalidate_cache("categories")
         return res
 
@@ -582,27 +598,30 @@ class APIClient:
         if is_active is not None: params["is_active"] = is_active
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
-        use_cache = not (q or page or limit)
+        use_cache = not (q or page or limit or is_active is not None)
         return self.request("GET", "/api/products/units", params=params or None,
                             use_cache=use_cache, cache_key="units" if use_cache else None)
 
-    def create_unit(self, code, name, symbol="", description=""):
+    def create_unit(self, code, name, symbol="", description="", is_active=True):
         res = self.request("POST", "/api/products/units", data={
             "code": code,
             "name": name,
             "symbol": symbol,
-            "description": description
+            "description": description,
+            "is_active": is_active
         })
         self.invalidate_cache("units")
         return res
 
-    def update_unit(self, unit_id, data):
-        res = self.request("PUT", f"/api/products/units/{unit_id}", data=data)
+    def update_unit(self, unit_id, data, force=False):
+        params = {"force": force} if force else None
+        res = self.request("PUT", f"/api/products/units/{unit_id}", data=data, params=params)
         self.invalidate_cache("units")
         return res
 
-    def delete_unit(self, unit_id):
-        res = self.request("DELETE", f"/api/products/units/{unit_id}")
+    def delete_unit(self, unit_id, force=False):
+        params = {"force": force} if force else None
+        res = self.request("DELETE", f"/api/products/units/{unit_id}", params=params)
         self.invalidate_cache("units")
         return res
 
@@ -658,33 +677,38 @@ class APIClient:
     def update_product(self, product_id, data):
         return self.request("PUT", f"/api/products/{product_id}", data=data)
 
-    def delete_product(self, product_id):
-        return self.request("DELETE", f"/api/products/{product_id}")
+    def delete_product(self, product_id, force=False):
+        return self.request("DELETE", f"/api/products/{product_id}", params={"force": force} if force else None)
 
-    def bulk_import_products(self, items, store_id=1):
+    def bulk_import_products(self, items, store_id=1, allow_negative_margin=False):
         return self.request("POST", "/api/products/bulk-import", data={
             "items": items,
-            "store_id": store_id
+            "store_id": store_id,
+            "allow_negative_margin": allow_negative_margin
         })
 
     def scan_product(self, code, store_id, timeout=3.5):
         return self.request("GET", "/api/pos/scan", params={"code": code, "store_id": store_id}, timeout=timeout)
 
     # --- PRICE TAGS (LABEL HARGA RAK) ---
-    def get_price_tag_queue(self, status=None, q=None, page=None, limit=None):
+    def get_price_tag_queue(self, status=None, q=None, page=None, limit=None, store_id=None):
         params = {}
         if status: params["status"] = status
         if q: params["q"] = q
         if page is not None: params["page"] = page
         if limit is not None: params["limit"] = limit
+        if store_id is not None: params["store_id"] = store_id
         return self.request("GET", "/api/products/price-tags/queue", params=params)
 
-    def add_to_price_tag_queue(self, product_id, old_price, new_price):
-        return self.request("POST", "/api/products/price-tags/queue", data={
+    def add_to_price_tag_queue(self, product_id, old_price, new_price, store_id=None):
+        data = {
             "product_id": product_id,
             "old_price": old_price,
             "new_price": new_price
-        })
+        }
+        if store_id is not None:
+            data["store_id"] = store_id
+        return self.request("POST", "/api/products/price-tags/queue", data=data)
 
     def mark_price_tags_printed(self, ids):
         if isinstance(ids, dict):
@@ -696,8 +720,11 @@ class APIClient:
     def delete_price_tag_queue(self, queue_id):
         return self.request("DELETE", f"/api/products/price-tags/queue/{queue_id}")
 
-    def clear_completed_price_tags(self):
-        return self.request("DELETE", "/api/products/price-tags/clear-completed")
+    def clear_completed_price_tags(self, store_id=None):
+        params = {}
+        if store_id is not None:
+            params["store_id"] = store_id
+        return self.request("DELETE", "/api/products/price-tags/clear-completed", params=params or None)
 
     # --- PROMOTIONS ---
     def get_promotions(self, q=None, promo_type=None, is_active=None, page=None, limit=None):
@@ -1031,8 +1058,11 @@ class APIClient:
     def get_stock_opname_reconciliation(self, session_id):
         return self.request("GET", f"/api/inventory/opname/{session_id}/reconciliation")
 
-    def finalize_stock_opname(self, session_id, notes=""):
-        return self.request("POST", f"/api/inventory/opname/{session_id}/finalize", data={"notes": notes})
+    def finalize_stock_opname(self, session_id, notes="", force_finalize_high_variance=False):
+        return self.request("POST", f"/api/inventory/opname/{session_id}/finalize", data={
+            "notes": notes,
+            "force_finalize_high_variance": force_finalize_high_variance
+        })
 
     def cancel_stock_opname(self, session_id):
         return self.request("POST", f"/api/inventory/opname/{session_id}/cancel")
@@ -1155,6 +1185,9 @@ class APIClient:
         return self.request("POST", f"/api/auth/users/{user_id}/unlock")
 
     # --- CUSTOMER & LOYALTY MEMBER ---
+    def get_customer_tiers_summary(self):
+        return self.request("GET", "/api/customers/tiers/summary")
+
     def get_customers(self, q=None, tier=None, is_active=None, sort_by="name", sort_dir="asc", page=None, limit=None):
         params = {}
         if q: params["q"] = q
@@ -1178,8 +1211,9 @@ class APIClient:
     def update_customer(self, customer_id, data):
         return self.request("PUT", f"/api/customers/{customer_id}", data=data)
 
-    def delete_customer(self, customer_id):
-        return self.request("DELETE", f"/api/customers/{customer_id}")
+    def delete_customer(self, customer_id, force=False):
+        params = {"force": True} if force else None
+        return self.request("DELETE", f"/api/customers/{customer_id}", params=params)
 
     def adjust_customer_points(self, customer_id, points_delta, reason):
         return self.request("POST", f"/api/customers/{customer_id}/adjust-points", data={
@@ -1217,10 +1251,15 @@ class APIClient:
         self.invalidate_cache("suppliers")
         return res
 
-    def delete_supplier(self, supplier_id):
-        res = self.request("DELETE", f"/api/procurement/suppliers/{supplier_id}")
+    def delete_supplier(self, supplier_id, force=False):
+        params = {"force": True} if force else None
+        res = self.request("DELETE", f"/api/procurement/suppliers/{supplier_id}", params=params)
         self.invalidate_cache("suppliers")
         return res
+
+    def get_supplier_audit_logs(self, supplier_id):
+        return self.request("GET", f"/api/procurement/suppliers/{supplier_id}/audit-logs")
+
 
     # Purchase Requests (PR)
     def get_purchase_requests(self, store_id=None, status_filter=None, supplier_id=None, q=None, page=None, limit=None):

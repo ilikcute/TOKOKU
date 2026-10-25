@@ -81,6 +81,10 @@ class MasterRackView(tk.Frame):
         self.btn_view_prods.pack(side="right", padx=2)
         self.btn_view_prods.configure(state="disabled")
 
+        self.btn_edit = create_btn_secondary(act_box, text="Edit Rak", size="sm", command=self.open_edit_rack_dialog)
+        self.btn_edit.pack(side="right", padx=2)
+        self.btn_edit.configure(state="disabled")
+
         btn_add = create_btn_add(act_box, text="Tambah Rak", size="sm", command=self.open_add_rack_dialog)
         btn_add.pack(side="right", padx=2)
 
@@ -161,6 +165,8 @@ class MasterRackView(tk.Frame):
         st = "normal" if has_sel else "disabled"
         if hasattr(self, "btn_del"):
             self.btn_del.configure(state=st)
+        if hasattr(self, "btn_edit"):
+            self.btn_edit.configure(state=st)
         if hasattr(self, "btn_print"):
             self.btn_print.configure(state=st)
         if hasattr(self, "btn_view_prods"):
@@ -637,6 +643,109 @@ class MasterRackView(tk.Frame):
         btn_save.configure(command=_submit_rack)
         dlg.after(50, lambda: ent_name.focus_set())
 
+    def open_edit_rack_dialog(self):
+        """⚡ Modern StandardModal: Dialog Edit Data Rak."""
+        rack = self._get_selected_rack()
+        if not rack:
+            return
+
+        dlg = StandardModal(
+            self,
+            title=f"Edit Rak: {rack.get('code', '')}",
+            width=580,
+            height=450,
+            icon_symbol="",
+            subtitle="Perbarui Kode, Nama, Tipe, atau Lokasi Rak"
+        )
+
+        card = dlg.card_container
+        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_16)
+        inner.pack(fill="both", expand=True)
+
+        inner.columnconfigure(0, weight=0, minsize=140)
+        inner.columnconfigure(1, weight=1)
+
+        # Row 0: Kode Rak
+        tk.Label(inner, text="Kode Rak *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        ent_code = tk.Entry(inner, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_MUTED, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        ent_code.insert(0, rack.get("code", ""))
+        ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
+
+        # Row 1: Nama Rak
+        tk.Label(inner, text="Nama Rak *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        ent_name = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        ent_name.insert(0, rack.get("name", ""))
+        ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+
+        # Row 2: Tipe Rak
+        tk.Label(inner, text="Tipe Rak *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        cb_type = ttk.Combobox(inner, values=["Rak Display Toko", "Rak Gudang Cadangan"], state="readonly")
+        cb_type.set("Rak Display Toko" if rack.get("is_display_rack") else "Rak Gudang Cadangan")
+        cb_type.grid(row=2, column=1, sticky="ew", pady=8, ipady=3)
+
+        # Row 3: Keterangan
+        tk.Label(inner, text="Lokasi / Lorong", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
+        ent_desc = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        ent_desc.insert(0, rack.get("description", "") or "")
+        ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
+
+        lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+
+        btn_save = create_btn_save(dlg.bottom_bar, text="Perbarui Rak", size="sm")
+        btn_save.pack(side="right", padx=(0, 8))
+
+        def _submit_update():
+            code = ent_code.get().strip().upper()
+            name = ent_name.get().strip()
+            desc = ent_desc.get().strip()
+            is_disp = (cb_type.get() == "Rak Display Toko")
+
+            if not code or not name:
+                messagebox.showerror("Validasi Gagal", "Kode Rak dan Nama Rak wajib diisi!", parent=dlg)
+                ent_code.focus_set()
+                return
+
+            btn_save.configure(state="disabled", text="Memperbarui...")
+            ent_code.configure(state="disabled")
+            ent_name.configure(state="disabled")
+            ent_desc.configure(state="disabled")
+            cb_type.configure(state="disabled")
+            lbl_loading.configure(text="Sedang memperbarui rak di database...")
+
+            payload = {
+                "code": code,
+                "name": name,
+                "is_display_rack": is_disp,
+                "description": desc or None
+            }
+
+            def _task():
+                return api_client.update_rack(rack["id"], payload)
+
+            def _on_done(res):
+                if not dlg.winfo_exists():
+                    return
+                messagebox.showinfo("Sukses", f"Rak '{name}' berhasil diperbarui!", parent=dlg)
+                dlg.close_modal()
+                self.load_data(reset_page=False)
+
+            def _on_err(err):
+                if not dlg.winfo_exists():
+                    return
+                lbl_loading.configure(text="")
+                btn_save.configure(state="normal", text="Perbarui Rak")
+                ent_code.configure(state="normal")
+                ent_name.configure(state="normal")
+                ent_desc.configure(state="normal")
+                cb_type.configure(state="readonly")
+                messagebox.showerror("Gagal", str(err), parent=dlg)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
+
+        btn_save.configure(command=_submit_update)
+        dlg.after(50, lambda: ent_name.focus_set())
+
     def _delete_selected_rack(self):
         rack = self._get_selected_rack()
         if not rack:
@@ -644,16 +753,23 @@ class MasterRackView(tk.Frame):
 
         rack_id = rack["id"]
         rack_name = rack["name"]
+        rack_code = rack.get("code", "")
+        p_count = rack.get("product_count", 0) or 0
 
-        if messagebox.askyesno("Konfirmasi Hapus", f"Anda yakin ingin menghapus rak '{rack_name}'?", parent=self):
+        warn_extra = f"\n\nPerhatian: Rak ini mencatat {p_count} item produk terkait." if p_count > 0 else ""
+        if messagebox.askyesno(
+            "Konfirmasi Hapus",
+            f"Anda yakin ingin menghapus rak '{rack_name}' ({rack_code})?{warn_extra}\nPastikan tidak ada stok fisik atau riwayat pergerakan pada rak ini.",
+            parent=self
+        ):
             def _task():
                 return api_client.delete_rack(rack_id)
 
             def _on_done(res):
                 messagebox.showinfo("Sukses", f"Rak '{rack_name}' berhasil dihapus.", parent=self)
-                self.load_data()
+                self.load_data(reset_page=False)
 
             def _on_err(err):
-                messagebox.showerror("Gagal", str(err), parent=self)
+                messagebox.showerror("Gagal Menghapus", str(err), parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

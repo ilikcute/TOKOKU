@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field, field_validator, ConfigDict
 from typing import List, Optional, Any, Dict, Union
 from datetime import datetime, date
 from decimal import Decimal
+import re
 from app.models import (
     MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, CashMovementEnum,
     ClosingStatusEnum, PriceTagStatusEnum, StoreTypeEnum, CustomerTierEnum
@@ -137,10 +138,16 @@ class StoreOut(BaseModel):
 
 class RackCreate(BaseModel):
     warehouse_store_id: int
-    code: str
-    name: str
+    code: str = Field(..., min_length=1, max_length=30)
+    name: str = Field(..., min_length=1, max_length=100)
     is_display_rack: bool = True
-    description: Optional[str] = None
+    description: Optional[str] = Field(None, max_length=255)
+
+class RackUpdate(BaseModel):
+    code: Optional[str] = Field(None, min_length=1, max_length=30)
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    is_display_rack: Optional[bool] = None
+    description: Optional[str] = Field(None, max_length=255)
 
 class RackOut(BaseModel):
     id: int
@@ -183,16 +190,35 @@ class RackPlanogramOut(BaseModel):
 # CATEGORY & PRODUCT SCHEMAS
 # -----------------------------------------------------------------------------
 class CategoryCreate(BaseModel):
-    name: str
-    description: Optional[str] = None
+    name: str = Field(..., min_length=1, max_length=100)
+    description: Optional[str] = Field(None, max_length=255)
     # ⚡ PPN-001: default status kena PPN untuk produk baru pada kategori ini.
     default_is_taxable: Optional[bool] = True
 
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, v: str) -> str:
+        s = v.strip() if v else ""
+        if not s:
+            raise ValueError("Nama kategori wajib diisi dan tidak boleh hanya spasi!")
+        return s
+
 class CategoryUpdate(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    description: Optional[str] = Field(None, max_length=255)
     is_active: Optional[bool] = None
     default_is_taxable: Optional[bool] = None
+    apply_to_products: Optional[bool] = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None:
+            s = v.strip()
+            if not s:
+                raise ValueError("Nama kategori tidak boleh kosong atau hanya spasi!")
+            return s
+        return v
 
 class CategoryOut(BaseModel):
     id: int
@@ -204,21 +230,46 @@ class CategoryOut(BaseModel):
     class Config:
         from_attributes = True
 
+class CategoryPaginationOut(BaseModel):
+    total_count: int
+    page: int
+    limit: int
+    total_pages: int
+    items: List[CategoryOut]
+
 # -----------------------------------------------------------------------------
 # UNIT SCHEMAS
 # -----------------------------------------------------------------------------
 class UnitCreate(BaseModel):
-    code: str
-    name: str
-    symbol: Optional[str] = None
-    description: Optional[str] = None
+    code: str = Field(..., min_length=1, max_length=20, description="Kode unik satuan (max 20 karakter)")
+    name: str = Field(..., min_length=1, max_length=100, description="Nama lengkap satuan")
+    symbol: Optional[str] = Field(None, max_length=20, description="Simbol satuan")
+    description: Optional[str] = Field(None, max_length=255, description="Keterangan satuan")
+
+    @field_validator("code", "name")
+    @classmethod
+    def validate_not_blank(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("Field tidak boleh kosong atau hanya berisi spasi")
+        return s
 
 class UnitUpdate(BaseModel):
-    code: Optional[str] = None
-    name: Optional[str] = None
-    symbol: Optional[str] = None
-    description: Optional[str] = None
+    code: Optional[str] = Field(None, min_length=1, max_length=20)
+    name: Optional[str] = Field(None, min_length=1, max_length=100)
+    symbol: Optional[str] = Field(None, max_length=20)
+    description: Optional[str] = Field(None, max_length=255)
     is_active: Optional[bool] = None
+
+    @field_validator("code", "name")
+    @classmethod
+    def validate_not_blank_if_present(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None:
+            s = v.strip()
+            if not s:
+                raise ValueError("Field tidak boleh kosong atau hanya berisi spasi")
+            return s
+        return v
 
 class UnitOut(BaseModel):
     id: int
@@ -263,6 +314,8 @@ class ProductCreate(BaseModel):
     initial_display_rack_id: Optional[int] = None
     initial_display_stock: float = Field(0.0, ge=0)
     store_id: Optional[int] = None
+    allow_negative_margin: bool = Field(False, description="Izinkan harga jual di bawah harga beli/HPP")
+    negative_margin_reason: Optional[str] = Field(None, description="Alasan margin minus")
 
 class ProductUpdate(BaseModel):
     category_id: Optional[int] = None
@@ -288,6 +341,8 @@ class ProductUpdate(BaseModel):
     safety_stock_days: Optional[int] = Field(None, ge=1)
     target_coverage_days: Optional[int] = Field(None, ge=1)
     is_active: Optional[bool] = None
+    allow_negative_margin: bool = Field(False, description="Izinkan harga jual di bawah harga beli/HPP")
+    negative_margin_reason: Optional[str] = Field(None, description="Alasan margin minus")
 
 class ProductTaxableBulkUpdate(BaseModel):
     """⚡ PPN-001 (FASE 1): Penandaan massal status kena PPN.
@@ -321,8 +376,8 @@ class BulkImportProductItem(BaseModel):
     rack: Optional[str] = Field(None, description="Kode/nama rak alternatif")
     supplier_name: Optional[str] = Field(None, description="Nama supplier")
     supplier: Optional[str] = Field(None, description="Nama supplier alternatif")
-    buy_price: Optional[Union[float, int, str]] = Field(0.0, description="Harga beli modal HPP")
-    sell_price: Optional[Union[float, int, str]] = Field(0.0, description="Harga jual")
+    buy_price: Optional[Union[float, int, str]] = Field(None, description="Harga beli modal HPP")
+    sell_price: Optional[Union[float, int, str]] = Field(None, description="Harga jual")
     min_stock: Optional[Union[int, str]] = Field(None, description="Stok minimum")
     max_stock: Optional[Union[int, str]] = Field(None, description="Stok maksimum")
     min_display_stock: Optional[Union[int, str]] = Field(None, description="Stok minimum display")
@@ -344,6 +399,7 @@ class BulkImportProductsRequest(BaseModel):
     """Payload pembungkus untuk bulk import produk."""
     items: List[BulkImportProductItem] = Field(default_factory=list, description="Daftar produk yang akan diimport")
     store_id: Optional[int] = Field(1, description="ID store/warehouse tujuan penempatan rak & stok")
+    allow_negative_margin: bool = Field(False, description="Izinkan harga jual di bawah harga beli/HPP secara massal")
 
 class ProductStockDetail(BaseModel):
     rack_id: Optional[int] = None
@@ -445,6 +501,7 @@ class StockOpnameCountBatchRequest(BaseModel):
 
 class StockOpnameFinalizeRequest(BaseModel):
     notes: Optional[str] = None
+    force_finalize_high_variance: bool = False
 
 class StockOpnameItemOut(BaseModel):
     id: int
@@ -541,12 +598,14 @@ class PriceTagQueueCreate(BaseModel):
     product_id: int = Field(..., gt=0, description="ID produk yang akan dicetak labelnya")
     new_price: Optional[float] = Field(None, ge=0, description="Harga jual baru")
     old_price: Optional[float] = Field(None, ge=0, description="Harga jual lama")
+    store_id: Optional[int] = Field(None, description="ID cabang toko target antrean label")
 
 class PriceTagMarkPrintedRequest(BaseModel):
     ids: List[int] = Field(default_factory=list, description="Daftar ID antrean price tag yang sudah dicetak")
 
 class PriceTagQueueOut(BaseModel):
     id: int
+    store_id: Optional[int] = None
     product_id: int
     product_name: str
     barcode: str
@@ -562,6 +621,10 @@ class PriceTagQueueOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+class CustomerTierSummaryOut(BaseModel):
+    has_active_members: bool = False
+    tiers: dict[str, float] = {}
 
 # -----------------------------------------------------------------------------
 # SHIFT SCHEMAS
@@ -755,41 +818,89 @@ class TerminalOut(BaseModel):
 # PROCUREMENT & SUPPLY CHAIN SCHEMAS
 # -----------------------------------------------------------------------------
 class SupplierCreate(BaseModel):
-    code: str
-    name: str
-    contact_person: Optional[str] = None
-    phone: Optional[str] = None
-    email: Optional[str] = None
+    code: str = Field(..., min_length=2, max_length=30)
+    name: str = Field(..., min_length=2, max_length=150)
+    contact_person: Optional[str] = Field(None, max_length=100)
+    phone: Optional[str] = Field(None, max_length=30)
+    email: Optional[str] = Field(None, max_length=100)
     address: Optional[str] = None
-    city: Optional[str] = None
+    city: Optional[str] = Field(None, max_length=100)
     npwp: Optional[str] = None
     is_pkp: bool = False
-    payment_terms_days: Optional[int] = 0
-    lead_time_days: Optional[int] = 3
-    bank_name: Optional[str] = None
+    payment_terms_days: Optional[int] = Field(0, ge=0, le=365)
+    lead_time_days: Optional[int] = Field(3, ge=1, le=180)
+    bank_name: Optional[str] = Field(None, max_length=50)
     bank_account_no: Optional[str] = None
-    bank_account_name: Optional[str] = None
+    bank_account_name: Optional[str] = Field(None, max_length=100)
     bank_account: Optional[str] = None
     notes: Optional[str] = None
 
+    @field_validator("npwp", mode="before")
+    def validate_npwp(cls, v):
+        if not v:
+            return None
+        v_str = str(v).strip()
+        if not v_str:
+            return None
+        clean = re.sub(r"[^0-9]", "", v_str)
+        if clean and len(clean) not in (15, 16):
+            raise ValueError("Nomor NPWP harus berisi 15 atau 16 digit angka.")
+        return v_str
+
+    @field_validator("bank_account_no", mode="before")
+    def validate_bank_account_no(cls, v):
+        if not v:
+            return None
+        v_str = str(v).strip()
+        if not v_str:
+            return None
+        clean = re.sub(r"[\s\-]", "", v_str)
+        if not clean.isalnum() or len(clean) < 4 or len(clean) > 30:
+            raise ValueError("Nomor rekening harus terdiri dari 4-30 karakter alfanumerik.")
+        return v_str
+
 class SupplierUpdate(BaseModel):
-    code: Optional[str] = None
-    name: Optional[str] = None
-    contact_person: Optional[str] = None
-    phone: Optional[str] = None
-    email: Optional[str] = None
+    code: Optional[str] = Field(None, min_length=2, max_length=30)
+    name: Optional[str] = Field(None, min_length=2, max_length=150)
+    contact_person: Optional[str] = Field(None, max_length=100)
+    phone: Optional[str] = Field(None, max_length=30)
+    email: Optional[str] = Field(None, max_length=100)
     address: Optional[str] = None
-    city: Optional[str] = None
+    city: Optional[str] = Field(None, max_length=100)
     npwp: Optional[str] = None
     is_pkp: Optional[bool] = None
-    payment_terms_days: Optional[int] = None
-    lead_time_days: Optional[int] = None
-    bank_name: Optional[str] = None
+    payment_terms_days: Optional[int] = Field(None, ge=0, le=365)
+    lead_time_days: Optional[int] = Field(None, ge=1, le=180)
+    bank_name: Optional[str] = Field(None, max_length=50)
     bank_account_no: Optional[str] = None
-    bank_account_name: Optional[str] = None
+    bank_account_name: Optional[str] = Field(None, max_length=100)
     bank_account: Optional[str] = None
     notes: Optional[str] = None
     is_active: Optional[bool] = None
+
+    @field_validator("npwp", mode="before")
+    def validate_npwp(cls, v):
+        if not v:
+            return None
+        v_str = str(v).strip()
+        if not v_str:
+            return None
+        clean = re.sub(r"[^0-9]", "", v_str)
+        if clean and len(clean) not in (15, 16):
+            raise ValueError("Nomor NPWP harus berisi 15 atau 16 digit angka.")
+        return v_str
+
+    @field_validator("bank_account_no", mode="before")
+    def validate_bank_account_no(cls, v):
+        if not v:
+            return None
+        v_str = str(v).strip()
+        if not v_str:
+            return None
+        clean = re.sub(r"[\s\-]", "", v_str)
+        if not clean.isalnum() or len(clean) < 4 or len(clean) > 30:
+            raise ValueError("Nomor rekening harus terdiri dari 4-30 karakter alfanumerik.")
+        return v_str
 
 class SupplierOut(BaseModel):
     id: int
@@ -817,6 +928,20 @@ class SupplierOut(BaseModel):
     class Config:
         from_attributes = True
 
+class SupplierAuditLogOut(BaseModel):
+    id: int
+    supplier_id: int
+    action: str
+    field_name: Optional[str] = None
+    old_value: Optional[str] = None
+    new_value: Optional[str] = None
+    user_id: Optional[int] = None
+    username: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
 # =============================================================================
 # 11. CUSTOMER & LOYALTY MEMBER SCHEMAS
 # =============================================================================
@@ -831,10 +956,20 @@ class CustomerCreate(BaseModel):
     address: Optional[str] = None
     city: Optional[str] = None
     tier: Optional[str] = "REGULAR"
-    discount_percent: Optional[float] = 0.0
+    discount_percent: Optional[float] = Field(0.0, ge=0.0, le=20.0)
     payment_terms_days: Optional[int] = 14
     points_balance: Optional[int] = 0
     notes: Optional[str] = None
+
+    @field_validator("id_card_number")
+    @classmethod
+    def validate_nik(cls, v):
+        if not v or not v.strip():
+            return None
+        v_clean = v.strip()
+        if not re.match(r"^\d{16}$", v_clean):
+            raise ValueError("Nomor KTP/NIK harus terdiri dari 16 digit angka!")
+        return v_clean
 
     @field_validator("birth_date", mode="before")
     @classmethod
@@ -863,11 +998,23 @@ class CustomerUpdate(BaseModel):
     address: Optional[str] = None
     city: Optional[str] = None
     tier: Optional[str] = None
-    discount_percent: Optional[float] = None
+    discount_percent: Optional[float] = Field(None, ge=0.0, le=20.0)
     payment_terms_days: Optional[int] = None
     points_balance: Optional[int] = None
     notes: Optional[str] = None
     is_active: Optional[bool] = None
+
+    @field_validator("id_card_number")
+    @classmethod
+    def validate_nik_update(cls, v):
+        if not v or not v.strip():
+            return None
+        v_clean = v.strip()
+        if "*" in v_clean:
+            return v_clean
+        if not re.match(r"^\d{16}$", v_clean):
+            raise ValueError("Nomor KTP/NIK harus terdiri dari 16 digit angka!")
+        return v_clean
 
     @field_validator("birth_date", mode="before")
     @classmethod

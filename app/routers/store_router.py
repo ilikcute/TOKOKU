@@ -1,10 +1,17 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 
 from app.database import get_db
-from app.models import WarehouseStore, RackShelf, Product, ProductStock, User
-from app.schemas import StoreCreate, StoreUpdate, StoreOut, RackCreate, RackOut, RackPlanogramOut, RackPlanogramItem
+from app.models import (
+    WarehouseStore, RackShelf, Product, ProductStock, User,
+    StockMovement, TransactionDetail, GoodsReceiptDetail, SalesReturnDetail, PurchaseReturnDetail
+)
+from app.schemas import (
+    StoreCreate, StoreUpdate, StoreOut,
+    RackCreate, RackUpdate, RackOut, RackPlanogramOut, RackPlanogramItem
+)
 from app.auth import get_current_user, require_permission
 from sqlalchemy import func, or_
 
@@ -35,7 +42,7 @@ def list_racks(
             RackShelf.name.ilike(search_fmt),
             RackShelf.description.ilike(search_fmt)
         ))
-    query = query.order_by(RackShelf.code.asc())
+    query = query.order_by(RackShelf.code.asc(), RackShelf.id.asc())
 
     total_count = None
     eff_limit = limit or 50
@@ -45,40 +52,29 @@ def list_racks(
 
     racks = query.all()
 
-    # ⚡ PERF-005: Ganti 2 query COUNT per-rak (N+1) dengan 1 query agregat batch.
+    # ⚡ PERF-005 & Konsistensi Planogram: Hitung produk unik per rak (assigned ke rak ATAU berstok di rak toko tersebut)
     rack_ids = [r.id for r in racks]
-
-    # count produk yang ter-assign langsung ke rak (rack_id)
-    direct_map = {}
+    rack_products_map = {rid: set() for rid in rack_ids}
     if rack_ids:
-        direct_rows = db.query(
-            Product.rack_id,
-            func.count(Product.id)
-        ).filter(
+        # direct assignment
+        direct_rows = db.query(Product.rack_id, Product.id).filter(
             Product.rack_id.in_(rack_ids),
             Product.is_active == True
-        ).group_by(Product.rack_id).all()
-        direct_map = {rid: cnt for rid, cnt in direct_rows}
+        ).all()
+        for rid, pid in direct_rows:
+            rack_products_map[rid].add(pid)
 
-    # count produk yang punya stok fisik pada rak (dari ProductStock)
-    stock_map = {}
-    if rack_ids:
-        stock_rows = db.query(
-            ProductStock.rack_shelf_id,
-            func.count(func.distinct(ProductStock.product_id))
-        ).filter(
+        # physical stock on rack
+        stock_rows = db.query(ProductStock.rack_shelf_id, ProductStock.product_id).filter(
             ProductStock.rack_shelf_id.in_(rack_ids),
             ProductStock.stock_qty > 0
-        ).group_by(ProductStock.rack_shelf_id).all()
-        stock_map = {rid: cnt for rid, cnt in stock_rows}
+        ).all()
+        for rid, pid in stock_rows:
+            rack_products_map[rid].add(pid)
 
-    # Calculate assigned products per rack
     results = []
     for r in racks:
-        direct_count = direct_map.get(r.id, 0)
-        stock_count = stock_map.get(r.id, 0)
-        total_p_count = max(direct_count, stock_count)
-        
+        total_p_count = len(rack_products_map.get(r.id, set()))
         results.append(RackOut(
             id=r.id,
             warehouse_store_id=r.warehouse_store_id,
@@ -108,17 +104,26 @@ def get_rack_planogram(
     if not rack:
         raise HTTPException(status_code=404, detail="Rak tidak ditemukan")
 
-    # Fetch all active products placed on this rack
+    # Fetch all active products placed or stocked on this rack (konsisten dengan list_racks)
+    stocked_pids = [
+        row[0] for row in db.query(ProductStock.product_id).filter(
+            ProductStock.warehouse_store_id == rack.warehouse_store_id,
+            ProductStock.rack_shelf_id == rack.id,
+            ProductStock.stock_qty > 0
+        ).distinct().all()
+    ]
+    p_conds = [Product.rack_id == rack.id]
+    if stocked_pids:
+        p_conds.append(Product.id.in_(stocked_pids))
+
     products = db.query(Product).filter(
-        Product.rack_id == rack_id,
+        or_(*p_conds),
         Product.is_active == True
     ).order_by(Product.name.asc()).all()
 
-    # ⚡ PERF-005: Ganti 2 query SUM per-produk (N+1) dengan 2 query agregat
-    # batch (GROUP BY product_id) untuk seluruh produk pada rak sekaligus.
     product_ids = [p.id for p in products]
 
-    # Display stock: stok pada rak display ini per produk
+    # Display stock: stok pada rak display ini per produk khusus di toko rak berada
     disp_stock_map = {}
     if product_ids:
         disp_rows = db.query(
@@ -126,11 +131,12 @@ def get_rack_planogram(
             func.coalesce(func.sum(ProductStock.stock_qty), 0).label("qty")
         ).filter(
             ProductStock.product_id.in_(product_ids),
+            ProductStock.warehouse_store_id == rack.warehouse_store_id,
             ProductStock.rack_shelf_id == rack.id
         ).group_by(ProductStock.product_id).all()
         disp_stock_map = {r.product_id: float(r.qty) for r in disp_rows}
 
-    # Warehouse stock: stok di gudang (rack_shelf_id IS NULL) per produk
+    # Warehouse stock: stok di gudang toko ini (rack_shelf_id IS NULL) per produk
     wh_stock_map = {}
     if product_ids:
         wh_rows = db.query(
@@ -138,9 +144,15 @@ def get_rack_planogram(
             func.coalesce(func.sum(ProductStock.stock_qty), 0).label("qty")
         ).filter(
             ProductStock.product_id.in_(product_ids),
+            ProductStock.warehouse_store_id == rack.warehouse_store_id,
             ProductStock.rack_shelf_id.is_(None)
         ).group_by(ProductStock.product_id).all()
         wh_stock_map = {r.product_id: float(r.qty) for r in wh_rows}
+
+    # Proteksi HPP: hanya Admin atau pemegang izin master_products/procurement_view/inventory_view yang melihat buy_price
+    user_perms = set(current_user.role.permissions.split(",")) if (current_user.role and current_user.role.permissions) else set()
+    is_admin = bool(current_user.role and current_user.role.name == "Admin")
+    can_see_cost = is_admin or bool(user_perms.intersection({"master_products", "procurement_view", "inventory_view"}))
 
     items = []
     for p in products:
@@ -155,10 +167,10 @@ def get_rack_planogram(
             barcode=p.barcode,
             name=p.name,
             unit=p.unit_rel.name if p.unit_rel else p.unit,
-            buy_price=float(p.buy_price or 0.0),
+            buy_price=float(p.buy_price or 0.0) if can_see_cost else 0.0,
             sell_price=float(p.sell_price or 0.0),
-            min_display_stock=p.min_display_stock or 5,
-            max_display_stock=p.max_display_stock or 50,
+            min_display_stock=p.min_display_stock if p.min_display_stock is not None else 5,
+            max_display_stock=p.max_display_stock if p.max_display_stock is not None else 50,
             display_stock_qty=round(float(disp_stock or 0.0), 3),
             warehouse_stock_qty=round(float(wh_stock or 0.0), 3)
         ))
@@ -182,28 +194,100 @@ def create_rack(
     current_user: User = Depends(require_permission("master_racks")),
     db: Session = Depends(get_db)
 ):
+    code_clean = payload.code.strip().upper()
+    name_clean = payload.name.strip()
+    if not code_clean or not name_clean:
+        raise HTTPException(status_code=400, detail="Kode dan nama rak tidak boleh kosong atau hanya spasi!")
+
     store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.warehouse_store_id).first()
     if not store:
         raise HTTPException(status_code=404, detail="Toko/Gudang tidak ditemukan")
+    if not store.is_active:
+        raise HTTPException(status_code=400, detail="Tidak dapat mendaftarkan rak pada toko/cabang yang nonaktif!")
+
+    store_type_val = store.type.value if hasattr(store.type, "value") else str(store.type)
+    if store_type_val == "WAREHOUSE" and payload.is_display_rack:
+        raise HTTPException(
+            status_code=400,
+            detail="Lokasi bertipe GUDANG tidak dapat memiliki rak Display Toko. Gunakan tipe Rak Gudang Cadangan (is_display_rack=False)."
+        )
 
     existing = db.query(RackShelf).filter(
         RackShelf.warehouse_store_id == payload.warehouse_store_id,
-        RackShelf.code == payload.code
+        func.lower(RackShelf.code) == code_clean.lower()
     ).first()
     if existing:
-        raise HTTPException(status_code=400, detail=f"Kode rak '{payload.code}' sudah ada di toko ini!")
+        raise HTTPException(status_code=400, detail=f"Kode rak '{code_clean}' sudah ada di toko ini!")
 
     new_rack = RackShelf(
         warehouse_store_id=payload.warehouse_store_id,
-        code=payload.code,
-        name=payload.name,
+        code=code_clean,
+        name=name_clean,
         is_display_rack=payload.is_display_rack,
-        description=payload.description
+        description=payload.description.strip() if payload.description else None
     )
-    db.add(new_rack)
-    db.commit()
-    db.refresh(new_rack)
+    try:
+        db.add(new_rack)
+        db.commit()
+        db.refresh(new_rack)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=f"Kode rak '{code_clean}' sudah digunakan di toko ini!")
+
     return new_rack
+
+@router.put("/racks/{rack_id}", response_model=RackOut)
+def update_rack(
+    rack_id: int,
+    payload: RackUpdate,
+    current_user: User = Depends(require_permission("master_racks")),
+    db: Session = Depends(get_db)
+):
+    rack = db.query(RackShelf).filter(RackShelf.id == rack_id).first()
+    if not rack:
+        raise HTTPException(status_code=404, detail="Rak tidak ditemukan")
+
+    store = rack.store or db.query(WarehouseStore).filter(WarehouseStore.id == rack.warehouse_store_id).first()
+    store_type_val = store.type.value if (store and hasattr(store.type, "value")) else (str(store.type) if store else "STORE")
+
+    if payload.code is not None:
+        code_clean = payload.code.strip().upper()
+        if not code_clean:
+            raise HTTPException(status_code=400, detail="Kode rak tidak boleh kosong atau hanya spasi!")
+        existing = db.query(RackShelf).filter(
+            RackShelf.warehouse_store_id == rack.warehouse_store_id,
+            func.lower(RackShelf.code) == code_clean.lower(),
+            RackShelf.id != rack_id
+        ).first()
+        if existing:
+            raise HTTPException(status_code=400, detail=f"Kode rak '{code_clean}' sudah digunakan oleh rak lain di toko ini!")
+        rack.code = code_clean
+
+    if payload.name is not None:
+        name_clean = payload.name.strip()
+        if not name_clean:
+            raise HTTPException(status_code=400, detail="Nama rak tidak boleh kosong atau hanya spasi!")
+        rack.name = name_clean
+
+    if payload.is_display_rack is not None:
+        if store_type_val == "WAREHOUSE" and payload.is_display_rack:
+            raise HTTPException(
+                status_code=400,
+                detail="Lokasi bertipe GUDANG tidak dapat memiliki rak Display Toko. Gunakan tipe Rak Gudang Cadangan (is_display_rack=False)."
+            )
+        rack.is_display_rack = payload.is_display_rack
+
+    if payload.description is not None:
+        rack.description = payload.description.strip() if payload.description else None
+
+    try:
+        db.commit()
+        db.refresh(rack)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Gagal memperbarui rak karena pelanggaran batasan data.")
+
+    return rack
 
 @router.delete("/racks/{rack_id}")
 def delete_rack(
@@ -214,11 +298,53 @@ def delete_rack(
     rack = db.query(RackShelf).filter(RackShelf.id == rack_id).first()
     if not rack:
         raise HTTPException(status_code=404, detail="Rak tidak ditemukan")
-    
-    # Nullify rack_id on products assigned to this rack before deletion
+
+    # 1. Tolak jika masih ada stok fisik > 0 di rak ini
+    stock_count = db.query(ProductStock).filter(
+        ProductStock.rack_shelf_id == rack_id,
+        ProductStock.stock_qty > 0
+    ).count()
+    if stock_count > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Rak '{rack.name}' tidak dapat dihapus karena masih menampung {stock_count} item produk berstok! Kosongkan stok terlebih dahulu melalui mutasi/penyesuaian stok."
+        )
+
+    # 2. Tolak jika rak memiliki riwayat transaksi atau pergerakan stok
+    has_history = (
+        db.query(StockMovement.id).filter(
+            or_(StockMovement.from_rack_id == rack_id, StockMovement.to_rack_id == rack_id)
+        ).first() is not None or
+        db.query(TransactionDetail.id).filter(TransactionDetail.rack_shelf_id == rack_id).first() is not None or
+        db.query(GoodsReceiptDetail.id).filter(GoodsReceiptDetail.rack_shelf_id == rack_id).first() is not None or
+        db.query(SalesReturnDetail.id).filter(SalesReturnDetail.rack_shelf_id == rack_id).first() is not None or
+        db.query(PurchaseReturnDetail.id).filter(PurchaseReturnDetail.rack_shelf_id == rack_id).first() is not None
+    )
+    if has_history:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Rak '{rack.name}' ({rack.code}) tidak dapat dihapus karena memiliki riwayat transaksi atau mutasi stok fisik."
+        )
+
+    # 3. Bersihkan record ProductStock dengan qty <= 0 agar tidak menjadi baris yatim (rack_shelf_id=None ganda)
+    db.query(ProductStock).filter(
+        ProductStock.rack_shelf_id == rack_id,
+        ProductStock.stock_qty <= 0
+    ).delete(synchronize_session=False)
+
+    # 4. Lepaskan relasi rack_id pada produk yang di-assign ke rak ini
     db.query(Product).filter(Product.rack_id == rack_id).update({"rack_id": None})
-    db.delete(rack)
-    db.commit()
+
+    try:
+        db.delete(rack)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Rak '{rack.name}' tidak dapat dihapus karena masih terhubung dengan data transaksi lain di database."
+        )
+
     return {"message": f"Rak '{rack.name}' berhasil dihapus"}
 
 
@@ -228,10 +354,13 @@ def delete_rack(
 @router.get("", response_model=List[StoreOut])
 def list_stores(
     type: Optional[str] = None,
+    include_inactive: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    query = db.query(WarehouseStore).filter(WarehouseStore.is_active == True)
+    query = db.query(WarehouseStore)
+    if not include_inactive:
+        query = query.filter(WarehouseStore.is_active == True)
     if type:
         query = query.filter(WarehouseStore.type == type.upper())
     return query.all()

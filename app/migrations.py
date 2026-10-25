@@ -913,6 +913,45 @@ def get_all_migration_steps() -> List[MigrationStep]:
             """,
             dialect="mysql"
         ),
+        MigrationStep(
+            "MIG-178",
+            "Create category_audit_logs table for audit trail of category and bulk PPN mutations",
+            """
+            CREATE TABLE IF NOT EXISTS category_audit_logs (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                category_id INT NULL,
+                action VARCHAR(50) NOT NULL,
+                field_name VARCHAR(50) NULL,
+                old_value VARCHAR(255) NULL,
+                new_value VARCHAR(255) NULL,
+                user_id INT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                INDEX ix_cat_audit_cat_id (category_id),
+                FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-178-sqlite",
+            "Create category_audit_logs table for audit trail in SQLite",
+            """
+            CREATE TABLE IF NOT EXISTS category_audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category_id INTEGER NULL,
+                action VARCHAR(50) NOT NULL,
+                field_name VARCHAR(50) NULL,
+                old_value VARCHAR(255) NULL,
+                new_value VARCHAR(255) NULL,
+                user_id INTEGER NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (category_id) REFERENCES categories(id),
+                FOREIGN KEY (user_id) REFERENCES users(id)
+            );
+            """,
+            dialect="sqlite"
+        ),
     ]
     return steps
 

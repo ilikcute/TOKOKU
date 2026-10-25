@@ -286,7 +286,9 @@ def calculate_cart_pricing_and_stock(
         "PLATINUM": Decimal("10.0")
     }
     customer_tier = (customer_rec.tier.upper() if customer_rec and customer_rec.tier else "REGULAR")
-    member_disc_pct = to_decimal(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, Decimal("0.0"))
+    raw_member_disc = to_decimal(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, Decimal("0.0"))
+    # 🛡️ Batasi diskon member maksimum 20% untuk mencegah manipulasi kerugian kasir
+    member_disc_pct = min(raw_member_disc, Decimal("20.0"))
 
     # POS-002: Batch fetch all cart items in a single query (Eliminate N+1 queries)
     prod_ids = list({item.product_id for item in items})

@@ -4,24 +4,27 @@ from sqlalchemy import or_, and_, func
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Union
 from datetime import datetime
+import logging
+
+logger = logging.getLogger("tokoku.products")
 
 from app.database import get_db
 from app.services.moving_average_service import receive_cost
 from app.models import (
-    Product, Category, Unit, Supplier, ProductStock, RackShelf,
+    Product, Category, CategoryAuditLog, Unit, Supplier, ProductStock, RackShelf,
     StockMovement, MovementTypeEnum,
     PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum,
     Transaction, TransactionDetail
 )
 from app.schemas import (
-    CategoryCreate, CategoryUpdate, CategoryOut,
+    CategoryCreate, CategoryUpdate, CategoryOut, CategoryPaginationOut,
     UnitCreate, UnitUpdate, UnitOut,
     ProductCreate, ProductUpdate, ProductOut, ProductTaxableBulkUpdate,
     PriceTagQueueCreate, PriceTagMarkPrintedRequest, PriceTagQueueOut,
     PromotionCreate, PromotionUpdate, PromoSimulationRequest,
     BulkImportProductsRequest
 )
-from app.auth import get_current_user, require_permission
+from app.auth import get_current_user, require_permission, has_permission
 from app.routers.pos_router import invalidate_promo_cache
 from app.services.document_number_service import generate_promotion_code
 
@@ -30,7 +33,7 @@ router = APIRouter(prefix="/api/products", tags=["Products & Categories"])
 # =============================================================================
 # 1. CATEGORIES (STATIC SUBROUTES)
 # =============================================================================
-@router.get("/categories")
+@router.get("/categories", response_model=Union[CategoryPaginationOut, List[CategoryOut]])
 def list_categories(
     q: Optional[str] = None,
     is_active: Optional[bool] = None,
@@ -42,26 +45,31 @@ def list_categories(
     query = db.query(Category)
     if is_active is not None:
         query = query.filter(Category.is_active == is_active)
-    else:
-        query = query.filter(Category.is_active == True)
-    if q:
-        search_fmt = f"%{q.strip()}%"
+    if q and q.strip():
+        search_term = q.strip().replace("%", r"\%").replace("_", r"\_")
+        search_fmt = f"%{search_term}%"
         query = query.filter(or_(Category.name.ilike(search_fmt), Category.description.ilike(search_fmt)))
     query = query.order_by(Category.name.asc())
 
     total_count = None
-    eff_limit = limit or 50
-    if page is not None:
+    has_page = page is not None and isinstance(page, int)
+    has_limit = limit is not None and isinstance(limit, int) and limit > 0
+    if has_page:
         total_count = query.count()
+        eff_limit = limit if has_limit else 50
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    elif has_limit:
+        query = query.limit(limit)
 
     results = query.all()
-    if page is not None:
+    if has_page:
+        eff_limit = limit if has_limit else 50
+        total_pages = max(1, (total_count + eff_limit - 1) // eff_limit) if eff_limit else 1
         return {
             "total_count": total_count,
             "page": page,
             "limit": eff_limit,
-            "total_pages": (total_count + eff_limit - 1) // eff_limit if eff_limit else 1,
+            "total_pages": total_pages,
             "items": results
         }
     return results
@@ -72,24 +80,61 @@ def create_category(
     current_user: User = Depends(require_permission("master_categories")),
     db: Session = Depends(get_db)
 ):
-    existing = db.query(Category).filter(Category.name == payload.name).first()
+    name_clean = payload.name.strip()
+    if not name_clean:
+        raise HTTPException(status_code=400, detail="Nama kategori wajib diisi!")
+
+    existing = db.query(Category).filter(func.lower(Category.name) == func.lower(name_clean)).first()
     if existing:
-        raise HTTPException(status_code=400, detail="Nama kategori sudah ada!")
-    
+        if not existing.is_active:
+            existing.is_active = True
+            existing.name = name_clean
+            existing.description = payload.description.strip() if payload.description else None
+            if payload.default_is_taxable is not None:
+                existing.default_is_taxable = payload.default_is_taxable
+            db.add(CategoryAuditLog(
+                category_id=existing.id,
+                action="REACTIVATE",
+                field_name="is_active",
+                old_value="False",
+                new_value="True",
+                user_id=getattr(current_user, "id", None)
+            ))
+            db.commit()
+            db.refresh(existing)
+            logger.info(f"Kategori '{name_clean}' (ID {existing.id}) direaktivasi oleh '{getattr(current_user, 'username', 'system')}'.")
+            return existing
+        raise HTTPException(status_code=400, detail=f"Kategori '{name_clean}' sudah ada!")
+
     category = Category(
-        name=payload.name,
-        description=payload.description,
+        name=name_clean,
+        description=payload.description.strip() if payload.description else None,
         default_is_taxable=payload.default_is_taxable if payload.default_is_taxable is not None else True
     )
     db.add(category)
+    try:
+        db.commit()
+        db.refresh(category)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=f"Kategori '{name_clean}' sudah ada!")
+
+    db.add(CategoryAuditLog(
+        category_id=category.id,
+        action="CREATE",
+        field_name="name",
+        old_value=None,
+        new_value=name_clean,
+        user_id=getattr(current_user, "id", None)
+    ))
     db.commit()
-    db.refresh(category)
     return category
 
 @router.put("/categories/{cat_id}", response_model=CategoryOut)
 def update_category(
     cat_id: int,
     payload: CategoryUpdate,
+    force: bool = False,
     current_user: User = Depends(require_permission("master_categories")),
     db: Session = Depends(get_db)
 ):
@@ -97,35 +142,122 @@ def update_category(
     if not cat:
         raise HTTPException(status_code=404, detail="Kategori tidak ditemukan")
 
-    if payload.name is not None and payload.name.strip() != cat.name:
-        existing = db.query(Category).filter(Category.name == payload.name.strip(), Category.id != cat_id).first()
-        if existing:
-            raise HTTPException(status_code=400, detail=f"Kategori '{payload.name.strip()}' sudah terdaftar!")
-        cat.name = payload.name.strip()
+    name_changed = False
+    uid = getattr(current_user, "id", None)
+
+    if payload.name is not None:
+        name_clean = payload.name.strip()
+        if not name_clean:
+            raise HTTPException(status_code=400, detail="Nama kategori tidak boleh kosong!")
+        if cat.name.lower() != name_clean.lower():
+            dup = db.query(Category).filter(
+                func.lower(Category.name) == func.lower(name_clean),
+                Category.id != cat_id
+            ).first()
+            if dup:
+                raise HTTPException(status_code=400, detail=f"Kategori '{name_clean}' sudah terdaftar!")
+            old_name = cat.name
+            cat.name = name_clean
+            name_changed = True
+            db.add(CategoryAuditLog(
+                category_id=cat.id, action="UPDATE", field_name="name",
+                old_value=old_name, new_value=name_clean, user_id=uid
+            ))
 
     if payload.description is not None:
-        cat.description = payload.description.strip()
-    if payload.is_active is not None:
-        cat.is_active = payload.is_active
-    if payload.default_is_taxable is not None:
-        cat.default_is_taxable = payload.default_is_taxable
+        cat.description = payload.description.strip() if payload.description else None
 
-    db.commit()
-    db.refresh(cat)
+    # Proteksi penonaktifan jika masih dipakai produk aktif
+    if payload.is_active is False and cat.is_active is True:
+        used_count = db.query(Product).filter(
+            Product.is_active == True,
+            Product.category_id == cat.id
+        ).count()
+        if used_count > 0 and not force:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Kategori '{cat.name}' masih digunakan oleh {used_count} produk aktif! Gunakan force=true jika tetap ingin menonaktifkan."
+            )
+        cat.is_active = False
+        db.add(CategoryAuditLog(
+            category_id=cat.id, action="DEACTIVATE", field_name="is_active",
+            old_value="True", new_value="False", user_id=uid
+        ))
+    elif payload.is_active is True:
+        if not cat.is_active:
+            db.add(CategoryAuditLog(
+                category_id=cat.id, action="REACTIVATE", field_name="is_active",
+                old_value="False", new_value="True", user_id=uid
+            ))
+        cat.is_active = True
+
+    if payload.default_is_taxable is not None and payload.default_is_taxable != cat.default_is_taxable:
+        old_taxable = cat.default_is_taxable
+        cat.default_is_taxable = payload.default_is_taxable
+        db.add(CategoryAuditLog(
+            category_id=cat.id, action="UPDATE", field_name="default_is_taxable",
+            old_value=str(old_taxable), new_value=str(payload.default_is_taxable), user_id=uid
+        ))
+
+    # Sinkronisasi atomik ke seluruh produk kategori jika diminta
+    if payload.apply_to_products:
+        target_taxable = cat.default_is_taxable
+        query = db.query(Product).filter(
+            Product.category_id == cat.id,
+            Product.is_taxable != target_taxable
+        )
+        updated_count = query.update(
+            {Product.is_taxable: target_taxable},
+            synchronize_session=False
+        )
+        db.add(CategoryAuditLog(
+            category_id=cat.id, action="BULK_SET_TAXABLE", field_name="is_taxable",
+            old_value=f"{updated_count} produk diubah", new_value=str(target_taxable), user_id=uid
+        ))
+        logger.info(f"User '{getattr(current_user, 'username', 'system')}' memperbarui status PPN kategori '{cat.name}' secara atomik: {updated_count} produk disetel is_taxable={target_taxable}.")
+
+    try:
+        db.commit()
+        db.refresh(cat)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=f"Nama kategori '{cat.name}' bentrok dengan data lain!")
+
     return cat
 
 @router.delete("/categories/{cat_id}")
 def delete_category(
     cat_id: int,
+    force: bool = False,
     current_user: User = Depends(require_permission("master_categories")),
     db: Session = Depends(get_db)
 ):
     cat = db.query(Category).filter(Category.id == cat_id).first()
     if not cat:
         raise HTTPException(status_code=404, detail="Kategori tidak ditemukan")
+
+    used_count = db.query(Product).filter(
+        Product.is_active == True,
+        Product.category_id == cat.id
+    ).count()
+    if used_count > 0 and not force:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Kategori '{cat.name}' masih digunakan oleh {used_count} produk aktif! Gunakan force=true jika tetap ingin menonaktifkan."
+        )
+
     cat.is_active = False
+    uid = getattr(current_user, "id", None)
+    db.add(CategoryAuditLog(
+        category_id=cat.id, action="DEACTIVATE", field_name="is_active",
+        old_value="True", new_value="False", user_id=uid
+    ))
     db.commit()
-    return {"message": f"Kategori '{cat.name}' berhasil dinonaktifkan"}
+    logger.info(f"Kategori '{cat.name}' (ID {cat_id}) dinonaktifkan oleh '{getattr(current_user, 'username', 'system')}' (used_count={used_count}, force={force}).")
+    return {
+        "message": f"Kategori '{cat.name}' berhasil dinonaktifkan",
+        "affected_products": used_count
+    }
 
 # =============================================================================
 # 1.5. UNITS (SATUAN PRODUK CRUD DENGAN KODE UNIK)
@@ -142,10 +274,9 @@ def list_units(
     query = db.query(Unit)
     if is_active is not None:
         query = query.filter(Unit.is_active == is_active)
-    else:
-        query = query.filter(Unit.is_active == True)
-    if q:
-        search_fmt = f"%{q.strip()}%"
+    if q and q.strip():
+        search_term = q.strip().replace("%", r"\%").replace("_", r"\_")
+        search_fmt = f"%{search_term}%"
         query = query.filter(or_(
             Unit.code.ilike(search_fmt),
             Unit.name.ilike(search_fmt),
@@ -210,6 +341,7 @@ def create_unit(
 def update_unit(
     unit_id: int,
     payload: UnitUpdate,
+    force: bool = False,
     current_user: User = Depends(require_permission("master_units")),
     db: Session = Depends(get_db)
 ):
@@ -217,23 +349,58 @@ def update_unit(
     if not unit:
         raise HTTPException(status_code=404, detail="Satuan tidak ditemukan")
 
+    old_code = unit.code
+    code_changed = False
     if payload.code is not None:
         code_clean = payload.code.strip().upper()
         if not code_clean:
             raise HTTPException(status_code=400, detail="Kode satuan tidak boleh kosong!")
-        dup = db.query(Unit).filter(Unit.code == code_clean, Unit.id != unit_id).first()
-        if dup:
-            raise HTTPException(status_code=400, detail=f"Kode satuan '{code_clean}' sudah digunakan!")
-        unit.code = code_clean
+        if code_clean != old_code:
+            dup = db.query(Unit).filter(Unit.code == code_clean, Unit.id != unit_id).first()
+            if dup:
+                raise HTTPException(status_code=400, detail=f"Kode satuan '{code_clean}' sudah digunakan!")
+
+            used_prod_count = db.query(Product).filter(
+                or_(Product.unit_id == unit.id, Product.unit == old_code)
+            ).count()
+            if used_prod_count > 0 and not force:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Kode satuan '{old_code}' digunakan oleh {used_prod_count} produk. Mengubah kode akan memperbarui semua produk terkait. Gunakan force=true untuk konfirmasi."
+                )
+            unit.code = code_clean
+            code_changed = True
 
     if payload.name is not None:
-        unit.name = payload.name.strip()
+        name_clean = payload.name.strip()
+        if not name_clean:
+            raise HTTPException(status_code=400, detail="Nama satuan tidak boleh kosong!")
+        unit.name = name_clean
     if payload.symbol is not None:
         unit.symbol = payload.symbol.strip()
     if payload.description is not None:
         unit.description = payload.description
-    if payload.is_active is not None:
-        unit.is_active = payload.is_active
+
+    # Proteksi penonaktifan jika masih dipakai oleh produk aktif
+    if payload.is_active is False and unit.is_active is True:
+        used_count = db.query(Product).filter(
+            Product.is_active == True,
+            or_(Product.unit_id == unit.id, Product.unit == unit.code, Product.unit == old_code)
+        ).count()
+        if used_count > 0 and not force:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Satuan '{unit.name}' ({unit.code}) masih digunakan oleh {used_count} produk aktif! Gunakan force=true jika tetap ingin menonaktifkan."
+            )
+        unit.is_active = False
+    elif payload.is_active is True:
+        unit.is_active = True
+
+    # Sinkronisasi ke produk bila kode berubah
+    if code_changed:
+        db.query(Product).filter(
+            or_(Product.unit_id == unit.id, Product.unit == old_code)
+        ).update({Product.unit: unit.code, Product.unit_id: unit.id}, synchronize_session=False)
 
     db.commit()
     db.refresh(unit)
@@ -242,15 +409,30 @@ def update_unit(
 @router.delete("/units/{unit_id}")
 def delete_unit(
     unit_id: int,
+    force: bool = False,
     current_user: User = Depends(require_permission("master_units")),
     db: Session = Depends(get_db)
 ):
     unit = db.query(Unit).filter(Unit.id == unit_id).first()
     if not unit:
         raise HTTPException(status_code=404, detail="Satuan tidak ditemukan")
+
+    used_count = db.query(Product).filter(
+        Product.is_active == True,
+        or_(Product.unit_id == unit.id, Product.unit == unit.code)
+    ).count()
+    if used_count > 0 and not force:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Satuan '{unit.name}' ({unit.code}) masih digunakan oleh {used_count} produk aktif! Gunakan force=true jika tetap ingin menonaktifkan."
+        )
+
     unit.is_active = False
     db.commit()
-    return {"message": f"Satuan '{unit.name}' ({unit.code}) berhasil dinonaktifkan"}
+    return {
+        "message": f"Satuan '{unit.name}' ({unit.code}) berhasil dinonaktifkan",
+        "affected_products": used_count
+    }
 
 
 # =============================================================================
@@ -260,6 +442,7 @@ def delete_unit(
 def get_price_tag_queue(
     status: Optional[str] = None,
     q: Optional[str] = None,
+    store_id: Optional[int] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
     current_user: User = Depends(require_permission("pricetag_manage")),
@@ -271,6 +454,9 @@ def get_price_tag_queue(
     if status and status != "ALL":
         query = query.filter(PriceTagQueue.status == status)
 
+    if store_id:
+        query = query.filter(or_(PriceTagQueue.store_id == store_id, PriceTagQueue.store_id.is_(None)))
+
     if q and q.strip():
         search_kw = f"%{q.strip()}%"
         query = query.join(PriceTagQueue.product).filter(
@@ -279,11 +465,13 @@ def get_price_tag_queue(
 
     query = query.order_by(PriceTagQueue.created_at.desc())
     total_count = None
-    if page is not None:
+    has_page = page is not None and isinstance(page, int)
+    has_limit = limit is not None and isinstance(limit, int) and limit > 0
+    if has_page:
         total_count = query.count()
-        eff_limit = limit or 50
+        eff_limit = limit if has_limit else 50
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
-    elif limit is not None and limit > 0:
+    elif has_limit:
         query = query.limit(limit)
 
     queues = query.all()
@@ -293,6 +481,7 @@ def get_price_tag_queue(
         r_name = p.rack.name if (p and p.rack) else None
         result.append(PriceTagQueueOut(
             id=q_.id,
+            store_id=q_.store_id,
             product_id=q_.product_id,
             product_name=p.name if p else "-",
             barcode=p.barcode if p else "-",
@@ -306,8 +495,8 @@ def get_price_tag_queue(
             status=q_.status.value,
             created_at=q_.created_at
         ))
-    if page is not None:
-        eff_limit = limit or 50
+    if has_page:
+        eff_limit = limit if has_limit else 50
         total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
         return {
             "total_count": total_count,
@@ -330,12 +519,15 @@ def add_to_price_tag_queue(
     
     new_price = float(payload.new_price if payload.new_price is not None else prod.sell_price)
     old_price = float(payload.old_price if payload.old_price is not None else prod.sell_price)
+    target_store_id = payload.store_id or getattr(current_user, "warehouse_store_id", None)
 
     queue_item = PriceTagQueue(
+        store_id=target_store_id,
         product_id=prod.id,
         old_price=old_price,
         new_price=new_price,
-        status=PriceTagStatusEnum.PENDING
+        status=PriceTagStatusEnum.PENDING,
+        created_by=getattr(current_user, "id", None)
     )
     db.add(queue_item)
     db.commit()
@@ -379,19 +571,34 @@ def delete_price_tag_queue(
 
 @router.delete("/price-tags/clear-completed")
 def clear_completed_price_tags(
+    store_id: Optional[int] = None,
     current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
-    deleted = db.query(PriceTagQueue).filter(PriceTagQueue.status == PriceTagStatusEnum.PRINTED).delete()
+    query = db.query(PriceTagQueue).filter(PriceTagQueue.status == PriceTagStatusEnum.PRINTED)
+    if store_id:
+        query = query.filter(or_(PriceTagQueue.store_id == store_id, PriceTagQueue.store_id.is_(None)))
+    deleted = query.delete(synchronize_session=False)
     db.commit()
-    return {"message": f"{deleted} riwayat antrean selesai telah dibersihkan"}
+    logger.info(f"Pembersihan antrean label harga selesai: {deleted} item oleh '{current_user.username}' (store_id={store_id}).")
+    return {
+        "message": f"{deleted} riwayat antrean selesai telah dibersihkan",
+        "deleted_count": deleted,
+        "cleared_by": current_user.username
+    }
 
 
 # =============================================================================
 # 3. UNITS & PROMOTIONS (STATIC SUBROUTES)
 # =============================================================================
 @router.get("/units/list")
-def list_standard_units(current_user: User = Depends(get_current_user)):
+def list_standard_units(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    units = db.query(Unit.code).filter(Unit.is_active == True).order_by(Unit.code.asc()).all()
+    if units:
+        return [u.code for u in units]
     return ["PCS", "BKS", "BTL", "KOTAK", "SAK", "POUCH", "KG", "GRAM", "LTR", "PACK", "DUS", "RENCENG", "CUP", "TUBE", "ROLL"]
 
 @router.get("/promotions/list")
@@ -693,10 +900,12 @@ def create_promotion(
                 new_p = old_p
 
             pt = PriceTagQueue(
+                store_id=getattr(current_user, "warehouse_store_id", None),
                 product_id=prod_id,
                 old_price=old_p,
                 new_price=new_p,
-                status=PriceTagStatusEnum.PENDING
+                status=PriceTagStatusEnum.PENDING,
+                created_by=getattr(current_user, "id", None)
             )
             db.add(pt)
             db.commit()
@@ -820,6 +1029,37 @@ def search_products_light(
         # ⚡ PPN-001 (FASE 3): penanda kena PPN untuk kalkulasi total di kasir
         "is_taxable": bool(p.is_taxable),
     } for p in rows]
+
+
+def _can_view_product_cost(user: Optional[User]) -> bool:
+    """Memeriksa apakah pengguna memiliki hak akses melihat harga pokok (buy_price) dan margin produk."""
+    if not user:
+        return False
+    user_role = user.role.name if getattr(user, "role", None) else ""
+    if user_role == "Admin":
+        return True
+    try:
+        from app.auth import get_user_permissions
+        user_perms = set(get_user_permissions(user))
+        return bool(user_perms.intersection({"master_products", "reports_financial", "procurement_po", "procurement_gr"}))
+    except Exception:
+        return False
+
+
+def _validate_barcode_ascii(barcode_str: Optional[str]) -> Optional[str]:
+    """Validasi agar barcode hanya memuat karakter ASCII standar 32-126 (didukung scanner & Code 128)."""
+    if not barcode_str:
+        return barcode_str
+    clean_bc = str(barcode_str).strip()
+    if not clean_bc:
+        return None
+    for ch in clean_bc:
+        if not (32 <= ord(ch) <= 126):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Karakter '{ch}' (ASCII {ord(ch)}) pada barcode tidak didukung oleh standar Code128 (hanya mendukung karakter ASCII 32-126)!"
+            )
+    return clean_bc
 
 
 # =============================================================================
@@ -1027,15 +1267,21 @@ def list_products(
             query = query.limit(limit)
 
     rows = query.all()
+    can_view_cost = _can_view_product_cost(current_user)
     results = []
     for r in rows:
         disp_qty = round(float(r.total_display_stock or 0.0), 3)
         wh_qty = round(float(r.total_warehouse_stock or 0.0), 3)
         total_stk = round(wh_qty + disp_qty, 3)
-        buy_p = float(r.buy_price or 0.0)
         sell_p = float(r.sell_price or 0.0)
-        margin_amt = round(sell_p - buy_p, 2)
-        margin_pct = round(((sell_p - buy_p) / buy_p) * 100.0, 2) if buy_p > 0 else 0.0
+        if can_view_cost:
+            buy_p = float(r.buy_price or 0.0)
+            margin_amt = round(sell_p - buy_p, 2)
+            margin_pct = round(((sell_p - buy_p) / buy_p) * 100.0, 2) if buy_p > 0 else 0.0
+        else:
+            buy_p = 0.0
+            margin_amt = 0.0
+            margin_pct = 0.0
         min_wh = getattr(r, "min_warehouse_stock", 10) or 10
         max_wh = getattr(r, "max_warehouse_stock", 100) or 100
         max_disp = getattr(r, "max_display_stock", 50) or 50
@@ -1139,7 +1385,7 @@ def get_product(
     product_id: int,
     store_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: Optional[User] = Depends(get_current_user)
 ):
     import math
     from datetime import datetime, timedelta
@@ -1157,10 +1403,16 @@ def get_product(
     display_stock = sum(s.stock_qty for s in all_stocks if s.rack and s.rack.is_display_rack)
     display_rack_id = next((s.rack_shelf_id for s in all_stocks if s.rack and s.rack.is_display_rack), None)
 
-    buy_p = float(p.buy_price or 0.0)
+    can_view_cost = _can_view_product_cost(current_user)
     sell_p = float(p.sell_price or 0.0)
-    margin_amt = round(sell_p - buy_p, 2)
-    margin_pct = round(((sell_p - buy_p) / buy_p) * 100.0, 2) if buy_p > 0 else 0.0
+    if can_view_cost:
+        buy_p = float(p.buy_price or 0.0)
+        margin_amt = round(sell_p - buy_p, 2)
+        margin_pct = round(((sell_p - buy_p) / buy_p) * 100.0, 2) if buy_p > 0 else 0.0
+    else:
+        buy_p = 0.0
+        margin_amt = 0.0
+        margin_pct = 0.0
     min_wh = p.min_warehouse_stock or 10
     max_wh = p.max_warehouse_stock or 100
     max_disp = p.max_display_stock or 50
@@ -1253,9 +1505,10 @@ def create_product(
     current_user: User = Depends(require_permission("master_products")),
     db: Session = Depends(get_db)
 ):
-    existing = db.query(Product).filter(Product.barcode == payload.barcode).first()
+    clean_barcode = _validate_barcode_ascii(payload.barcode)
+    existing = db.query(Product).filter(Product.barcode == clean_barcode).first()
     if existing:
-        raise HTTPException(status_code=400, detail=f"Barcode '{payload.barcode}' sudah digunakan untuk produk '{existing.name}'!")
+        raise HTTPException(status_code=400, detail=f"Barcode '{clean_barcode}' sudah digunakan untuk produk '{existing.name}'!")
 
     # 8-Digit Product Code Validation / Auto-Generation
     if payload.code and payload.code.strip():
@@ -1277,11 +1530,16 @@ def create_product(
     unit_code = payload.unit.strip().upper() if payload.unit else "PCS"
     if unit_id:
         u = db.query(Unit).filter(Unit.id == unit_id).first()
-        if u:
-            unit_code = u.code
+        if not u:
+            raise HTTPException(status_code=400, detail="Satuan tidak ditemukan!")
+        if not u.is_active:
+            raise HTTPException(status_code=400, detail=f"Satuan '{u.name}' ({u.code}) sudah tidak aktif!")
+        unit_code = u.code
     elif unit_code:
         u = db.query(Unit).filter(or_(Unit.code == unit_code, Unit.name == unit_code)).first()
         if u:
+            if not u.is_active:
+                raise HTTPException(status_code=400, detail=f"Satuan '{u.name}' ({u.code}) sudah tidak aktif!")
             unit_id = u.id
             unit_code = u.code
 
@@ -1299,6 +1557,21 @@ def create_product(
     else:
         is_taxable_val = True
 
+    # Permission check for setting prices
+    if (payload.sell_price > 0 or payload.buy_price > 0) and not has_permission(current_user, "master_products_price"):
+        raise HTTPException(
+            status_code=403,
+            detail="Akun Anda tidak memiliki izin untuk menentukan harga jual / HPP produk baru (dibutuhkan izin 'master_products_price')."
+        )
+
+    # Negative margin validation
+    if payload.sell_price < payload.buy_price and payload.sell_price > 0:
+        if not payload.allow_negative_margin:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Harga jual ({payload.sell_price}) lebih rendah dari HPP ({payload.buy_price}). Margin minus memerlukan konfirmasi eksplisit (allow_negative_margin=True)."
+            )
+
     new_prod = Product(
         category_id=payload.category_id,
         unit_id=unit_id,
@@ -1306,7 +1579,7 @@ def create_product(
         supplier_id=payload.supplier_id if payload.supplier_id and payload.supplier_id > 0 else None,
         code=code_val,
         sku=sku_val,
-        barcode=payload.barcode,
+        barcode=clean_barcode,
         name=payload.name,
         description=payload.description,
         buy_price=payload.buy_price,
@@ -1325,16 +1598,15 @@ def create_product(
         is_active=True
     )
     db.add(new_prod)
-    db.commit()
-    db.refresh(new_prod)
+    db.flush()
 
-    # Initial stock distribution
+    # Initial stock distribution within same atomic transaction
     store_id = payload.store_id
     if store_id:
         # Gudang stock
         init_cost = float(new_prod.buy_price or 0.0)
         tot_init_qty = (payload.initial_warehouse_stock or 0) + (payload.initial_display_stock or 0)
-        if tot_init_qty > 0 and init_cost > 0:
+        if tot_init_qty > 0 and init_cost >= 0:
             receive_cost(db, store_id, new_prod.id, tot_init_qty, init_cost)
 
         if payload.initial_warehouse_stock > 0:
@@ -1381,9 +1653,25 @@ def create_product(
                 notes="Saldo Stok Awal Rak Display",
                 created_by=current_user.id
             ))
-        db.commit()
 
-    return get_product(new_prod.id, store_id, db)
+    try:
+        db.commit()
+    except IntegrityError as ie:
+        db.rollback()
+        err_str = str(ie.orig).lower() if hasattr(ie, "orig") else str(ie).lower()
+        if "barcode" in err_str:
+            raise HTTPException(status_code=400, detail=f"Barcode '{clean_barcode}' sudah digunakan untuk produk lain!")
+        elif "code" in err_str:
+            raise HTTPException(status_code=400, detail=f"Kode Produk '{code_val}' sudah digunakan!")
+        elif "sku" in err_str:
+            raise HTTPException(status_code=400, detail=f"SKU '{sku_val}' sudah digunakan!")
+        else:
+            raise HTTPException(status_code=400, detail="Data produk berbenturan dengan produk lain yang sudah ada.")
+    except Exception:
+        db.rollback()
+        raise
+
+    return get_product(new_prod.id, store_id, db, current_user)
 
 @router.put("/{product_id}", response_model=ProductOut)
 def update_product(
@@ -1399,6 +1687,23 @@ def update_product(
     old_sell_price = prod.sell_price
     old_buy_price = prod.buy_price
 
+    price_changing = (payload.sell_price is not None and payload.sell_price != old_sell_price) or \
+                     (payload.buy_price is not None and payload.buy_price != old_buy_price)
+    if price_changing and not has_permission(current_user, "master_products_price"):
+        raise HTTPException(
+            status_code=403,
+            detail="Akun Anda tidak memiliki izin untuk mengubah harga jual / HPP produk (dibutuhkan izin 'master_products_price')."
+        )
+
+    eff_sell = payload.sell_price if payload.sell_price is not None else prod.sell_price
+    eff_buy = payload.buy_price if payload.buy_price is not None else prod.buy_price
+    if (eff_sell or 0.0) < (eff_buy or 0.0) and (eff_sell or 0.0) > 0:
+        if not payload.allow_negative_margin:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Harga jual ({eff_sell}) lebih rendah dari HPP ({eff_buy}). Margin minus memerlukan konfirmasi eksplisit (allow_negative_margin=True)."
+            )
+
     if payload.category_id is not None:
         prod.category_id = payload.category_id
     if payload.rack_id is not None:
@@ -1409,13 +1714,18 @@ def update_product(
     # Resolve Unit Relation on Update
     if payload.unit_id is not None:
         u = db.query(Unit).filter(Unit.id == payload.unit_id).first()
-        if u:
-            prod.unit_id = u.id
-            prod.unit = u.code
+        if not u:
+            raise HTTPException(status_code=400, detail="Satuan tidak ditemukan!")
+        if not u.is_active:
+            raise HTTPException(status_code=400, detail=f"Satuan '{u.name}' ({u.code}) sudah tidak aktif!")
+        prod.unit_id = u.id
+        prod.unit = u.code
     elif payload.unit is not None:
         u_code = payload.unit.strip().upper()
         u = db.query(Unit).filter(or_(Unit.code == u_code, Unit.name == u_code)).first()
         if u:
+            if not u.is_active:
+                raise HTTPException(status_code=400, detail=f"Satuan '{u.name}' ({u.code}) sudah tidak aktif!")
             prod.unit_id = u.id
             prod.unit = u.code
         else:
@@ -1433,10 +1743,11 @@ def update_product(
     elif payload.code is not None:
         prod.sku = payload.code
     if payload.barcode is not None:
-        dup = db.query(Product).filter(Product.barcode == payload.barcode, Product.id != product_id).first()
+        clean_bc = _validate_barcode_ascii(payload.barcode)
+        dup = db.query(Product).filter(Product.barcode == clean_bc, Product.id != product_id).first()
         if dup:
             raise HTTPException(status_code=400, detail="Barcode sudah digunakan produk lain!")
-        prod.barcode = payload.barcode
+        prod.barcode = clean_bc
     if payload.name is not None:
         prod.name = payload.name
     if payload.description is not None:
@@ -1447,10 +1758,12 @@ def update_product(
         new_price = payload.sell_price
         if new_price != old_sell_price:
             queue_item = PriceTagQueue(
+                store_id=getattr(current_user, "warehouse_store_id", None),
                 product_id=prod.id,
                 old_price=old_sell_price,
                 new_price=new_price,
-                status=PriceTagStatusEnum.PENDING
+                status=PriceTagStatusEnum.PENDING,
+                created_by=getattr(current_user, "id", None)
             )
             db.add(queue_item)
         prod.sell_price = new_price
@@ -1465,7 +1778,7 @@ def update_product(
             new_buy_price=prod.buy_price or 0.0,
             old_sell_price=old_sell_price or 0.0,
             new_sell_price=prod.sell_price or 0.0,
-            reason="Perubahan harga via master produk",
+            reason=payload.negative_margin_reason or "Perubahan harga via master produk",
             user_id=current_user.id if current_user else None,
             created_at=datetime.now()
         ))
@@ -1492,30 +1805,58 @@ def update_product(
     if payload.is_active is not None:
         prod.is_active = payload.is_active
 
-    db.commit()
-    db.refresh(prod)
-    return get_product(prod.id, None, db)
+    try:
+        db.commit()
+        db.refresh(prod)
+    except IntegrityError as ie:
+        db.rollback()
+        err_str = str(ie.orig).lower() if hasattr(ie, "orig") else str(ie).lower()
+        if "barcode" in err_str:
+            raise HTTPException(status_code=400, detail="Barcode sudah digunakan produk lain!")
+        elif "code" in err_str:
+            raise HTTPException(status_code=400, detail="Kode produk sudah digunakan produk lain!")
+        elif "sku" in err_str:
+            raise HTTPException(status_code=400, detail="SKU sudah digunakan produk lain!")
+        else:
+            raise HTTPException(status_code=400, detail="Data produk berbenturan dengan produk lain yang sudah ada.")
+    except Exception:
+        db.rollback()
+        raise
+
+    return get_product(prod.id, None, db, current_user)
 
 @router.delete("/{product_id}")
 def delete_product(
     product_id: int,
+    force: bool = Query(False, description="Paksa nonaktifkan meski masih ada sisa stok"),
     current_user: User = Depends(require_permission("master_products")),
     db: Session = Depends(get_db)
 ):
     prod = db.query(Product).filter(Product.id == product_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
+
+    total_stk = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
+        ProductStock.product_id == product_id
+    ).scalar() or 0
+
+    if total_stk > 0 and not force:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Produk '{prod.name}' masih memiliki sisa stok ({total_stk} unit). Harap kosongkan stok terlebih dahulu atau gunakan konfirmasi paksa (force=true)."
+        )
+
     prod.is_active = False
     db.commit()
     return {"message": f"Produk '{prod.name}' berhasil dinonaktifkan"}
 
 # =============================================================================
-# 4. BULK IMPORT EXCEL & CSV (UPSERT WITH AUTO-CATEGORY & STOCK INITIALIZATION)
+# 3.8. BULK SET TAXABLE (PPN MASSAL PRODUK & KATEGORI)
 # =============================================================================
 @router.post("/bulk-set-taxable")
 def bulk_set_product_taxable(
     payload: ProductTaxableBulkUpdate,
-    current_user: User = Depends(require_permission("master_products")),
+    current_user: User = Depends(require_permission(["master_products", "master_categories"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -1524,46 +1865,92 @@ def bulk_set_product_taxable(
     Alat utama alur "default kena PPN, rapikan menyusul": tandai kategori sekali
     (mis. seluruh Sembako → tidak kena PPN) alih-alih mencetang ribuan produk
     satu per satu.
-
-    PENTING: endpoint ini hanya mengubah DATA MASTER. Perhitungan pajak pada
-    transaksi belum aktif sampai Fase 2 (settings.PPN_RATE > 0), sehingga
-    penjualan, laporan, dan tutup buku tidak berubah oleh pemanggilan ini.
     """
+    if payload.product_ids and payload.category_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Pilih salah satu: category_id atau product_ids (jangan kirimkan keduanya sekaligus)!"
+        )
+
     if not payload.product_ids and not payload.category_id:
         raise HTTPException(
             status_code=400,
             detail="Tentukan category_id atau product_ids untuk melakukan penandaan massal!"
         )
 
-    target_products = []
-    if payload.product_ids:
-        target_products = db.query(Product).filter(Product.id.in_(payload.product_ids)).all()
-    else:
+    if payload.apply_to_category_default and not payload.category_id:
+        raise HTTPException(
+            status_code=400,
+            detail="apply_to_category_default hanya berlaku jika category_id disertakan!"
+        )
+
+    target_bool = bool(payload.is_taxable)
+    uid = getattr(current_user, "id", None)
+
+    if payload.category_id:
         cat = db.query(Category).filter(Category.id == payload.category_id).first()
         if not cat:
             raise HTTPException(status_code=404, detail="Kategori tidak ditemukan")
-        target_products = db.query(Product).filter(Product.category_id == payload.category_id).all()
 
-    for prod in target_products:
-        prod.is_taxable = bool(payload.is_taxable)
+        # Set-based SQL UPDATE cepat untuk produk yang status pajaknya memang berbeda
+        query = db.query(Product).filter(
+            Product.category_id == payload.category_id,
+            Product.is_taxable != target_bool
+        )
+        updated_count = query.update(
+            {Product.is_taxable: target_bool},
+            synchronize_session=False
+        )
 
-    # Opsional: setel juga default kategori agar produk BARU di kategori itu ikut mewarisi.
-    if payload.apply_to_category_default and payload.category_id:
-        cat_upd = db.query(Category).filter(Category.id == payload.category_id).first()
-        if cat_upd:
-            cat_upd.default_is_taxable = bool(payload.is_taxable)
+        if payload.apply_to_category_default:
+            cat.default_is_taxable = target_bool
+
+        db.add(CategoryAuditLog(
+            category_id=payload.category_id,
+            action="BULK_SET_TAXABLE",
+            field_name="is_taxable",
+            old_value=f"{updated_count} produk diubah",
+            new_value=str(target_bool),
+            user_id=uid
+        ))
+    else:
+        # Set-based SQL UPDATE cepat untuk daftar product_ids tertentu
+        query = db.query(Product).filter(
+            Product.id.in_(payload.product_ids),
+            Product.is_taxable != target_bool
+        )
+        updated_count = query.update(
+            {Product.is_taxable: target_bool},
+            synchronize_session=False
+        )
+
+        db.add(CategoryAuditLog(
+            category_id=None,
+            action="BULK_SET_TAXABLE_IDS",
+            field_name="is_taxable",
+            old_value=f"{updated_count} produk diubah",
+            new_value=str(target_bool),
+            user_id=uid
+        ))
 
     db.commit()
 
-    label = "KENA" if payload.is_taxable else "TIDAK KENA"
+    label = "KENA" if target_bool else "TIDAK KENA"
+    logger.info(
+        f"User '{getattr(current_user, 'username', 'system')}' bulk-set PPN: "
+        f"{updated_count} produk disetel {label} (category_id={payload.category_id}, product_ids={payload.product_ids})."
+    )
     return {
-        "message": f"{len(target_products)} produk ditandai {label} PPN.",
-        "updated_count": len(target_products),
-        "is_taxable": bool(payload.is_taxable),
+        "message": f"{updated_count} produk ditandai {label} PPN.",
+        "updated_count": updated_count,
+        "is_taxable": target_bool,
         "category_id": payload.category_id,
         "category_default_updated": bool(payload.apply_to_category_default and payload.category_id)
     }
 
+# =============================================================================
+# 4. BULK IMPORT EXCEL & CSV (UPSERT WITH AUTO-CATEGORY & STOCK INITIALIZATION)
+# =============================================================================
 @router.post("/bulk-import")
 def bulk_import_products(
     payload: BulkImportProductsRequest,
@@ -1737,42 +2124,109 @@ def bulk_import_products(
                     elif isinstance(raw_tax, str):
                         row_taxable = raw_tax.strip().lower() in ("ya", "true", "1", "kena", "kena ppn", "taxable")
 
-                # Check if product exists by barcode or SKU
-                existing_prod = db.query(Product).filter(
-                    or_(Product.barcode == barcode, Product.sku == sku)
-                ).first()
+                # Check if product exists by barcode or SKU with conflict resolution
+                prod_by_barcode = db.query(Product).filter(Product.barcode == barcode).first() if barcode else None
+                prod_by_sku = db.query(Product).filter(Product.sku == sku).first() if sku else None
+
+                if prod_by_barcode and prod_by_sku and prod_by_barcode.id != prod_by_sku.id:
+                    errors.append(f"Baris {idx + 1} ({name}): Konflik! Barcode '{barcode}' milik produk '{prod_by_barcode.name}', tetapi SKU '{sku}' milik produk '{prod_by_sku.name}'.")
+                    continue
+
+                existing_prod = prod_by_barcode or prod_by_sku
+                has_price_perm = has_permission(current_user, "master_products_price")
 
                 if existing_prod:
-                    # Update existing product (Upsert)
-                    existing_prod.name = name
-                    existing_prod.sku = sku
-                    existing_prod.barcode = barcode
+                    # Update existing product (Partial update: hanya field yang tercantum dalam baris)
+                    if "name" in row and name:
+                        existing_prod.name = name
+                    if "sku" in row and sku:
+                        existing_prod.sku = sku
+                    if "barcode" in row and barcode:
+                        existing_prod.barcode = barcode
                     if code:
                         existing_prod.code = code
                     if category_id:
                         existing_prod.category_id = category_id
-                    existing_prod.unit_id = unit_id
-                    existing_prod.unit = unit_str
-                    if rack_id:
+                    if "unit" in row:
+                        existing_prod.unit_id = unit_id
+                        existing_prod.unit = unit_str
+                    if ("rack_code" in row or "rack_name" in row or "rack" in row) and rack_id:
                         existing_prod.rack_id = rack_id
-                    if supplier_id:
+                    if ("supplier_name" in row or "supplier" in row) and supplier_id:
                         existing_prod.supplier_id = supplier_id
 
-                    existing_prod.buy_price = buy_price
-                    existing_prod.sell_price = sell_price
-                    existing_prod.min_warehouse_stock = min_wh
-                    existing_prod.min_display_stock = min_disp
-                    existing_prod.max_warehouse_stock = max_wh
-                    existing_prod.max_display_stock = max_disp
+                    old_sell_price = existing_prod.sell_price
+                    old_buy_price = existing_prod.buy_price
 
-                    existing_prod.order_fraction = order_fraction
-                    existing_prod.min_order_qty = min_order_qty
-                    existing_prod.lead_time_days = lead_time_days
-                    existing_prod.safety_stock_days = safety_stock_days
-                    existing_prod.target_coverage_days = target_coverage_days
-                    if description is not None:
+                    # Price updates & permissions
+                    if "buy_price" in row or "sell_price" in row:
+                        if not has_price_perm:
+                            errors.append(f"Baris {idx + 1} ({name}): Ditolak! Akun Anda tidak memiliki izin 'master_products_price' untuk mengubah harga.")
+                            continue
+
+                        if "buy_price" in row:
+                            existing_prod.buy_price = buy_price
+                        if "sell_price" in row:
+                            existing_prod.sell_price = sell_price
+
+                        # Check negative margin
+                        eff_sell = existing_prod.sell_price or 0.0
+                        eff_buy = existing_prod.buy_price or 0.0
+                        if eff_sell < eff_buy and eff_sell > 0:
+                            if not (row.get("allow_negative_margin") or payload.allow_negative_margin):
+                                errors.append(f"Baris {idx + 1} ({name}): Ditolak! Margin minus (Harga Jual {eff_sell} < HPP {eff_buy}). Sertakan allow_negative_margin jika disetujui.")
+                                continue
+
+                        # Price tag queue
+                        if "sell_price" in row and existing_prod.sell_price != old_sell_price:
+                            queue_item = PriceTagQueue(
+                                store_id=store_id,
+                                product_id=existing_prod.id,
+                                old_price=old_sell_price,
+                                new_price=existing_prod.sell_price,
+                                status=PriceTagStatusEnum.PENDING,
+                                created_by=current_user.id
+                            )
+                            db.add(queue_item)
+
+                        # Price history audit trail
+                        if ("sell_price" in row and existing_prod.sell_price != old_sell_price) or \
+                           ("buy_price" in row and existing_prod.buy_price != old_buy_price):
+                            from app.models import ProductPriceHistory
+                            db.add(ProductPriceHistory(
+                                product_id=existing_prod.id,
+                                old_buy_price=old_buy_price or 0.0,
+                                new_buy_price=existing_prod.buy_price or 0.0,
+                                old_sell_price=old_sell_price or 0.0,
+                                new_sell_price=existing_prod.sell_price or 0.0,
+                                reason="Impor massal produk",
+                                user_id=current_user.id,
+                                created_at=datetime.now()
+                            ))
+
+                    if "min_warehouse_stock" in row or "min_stock" in row:
+                        existing_prod.min_warehouse_stock = min_wh
+                    if "min_display_stock" in row:
+                        existing_prod.min_display_stock = min_disp
+                    if "max_warehouse_stock" in row or "max_stock" in row:
+                        existing_prod.max_warehouse_stock = max_wh
+                    if "max_display_stock" in row:
+                        existing_prod.max_display_stock = max_disp
+
+                    if "order_fraction" in row:
+                        existing_prod.order_fraction = order_fraction
+                    if "min_order_qty" in row:
+                        existing_prod.min_order_qty = min_order_qty
+                    if "lead_time_days" in row:
+                        existing_prod.lead_time_days = lead_time_days
+                    if "safety_stock_days" in row:
+                        existing_prod.safety_stock_days = safety_stock_days
+                    if "target_coverage_days" in row:
+                        existing_prod.target_coverage_days = target_coverage_days
+                    if description is not None and "description" in row:
                         existing_prod.description = description
-                    existing_prod.is_active = is_active
+                    if "is_active" in row:
+                        existing_prod.is_active = is_active
                     if row_taxable is not None:
                         existing_prod.is_taxable = row_taxable
 
@@ -1780,6 +2234,15 @@ def bulk_import_products(
                     updated_count += 1
                 else:
                     # Create new product
+                    if (buy_price > 0 or sell_price > 0) and not has_price_perm:
+                        errors.append(f"Baris {idx + 1} ({name}): Ditolak! Akun Anda tidak memiliki izin 'master_products_price' untuk menetapkan harga produk baru.")
+                        continue
+
+                    if sell_price < buy_price and sell_price > 0:
+                        if not (row.get("allow_negative_margin") or payload.allow_negative_margin):
+                            errors.append(f"Baris {idx + 1} ({name}): Ditolak! Margin minus (Harga Jual {sell_price} < HPP {buy_price}). Sertakan allow_negative_margin jika disetujui.")
+                            continue
+
                     if row_taxable is not None:
                         new_is_taxable = row_taxable
                     elif category_id:

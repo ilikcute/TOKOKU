@@ -51,17 +51,22 @@ class Code128Generator:
         Mengonversi teks alfanumerik menjadi deretan string bit biner ('1' = bar, '0' = spasi).
         Dilengkapi penghitungan checksum modulo 103 otomatis.
         """
-        if not text:
-            text = "TRX-000000"
+        if not text or not str(text).strip():
+            raise ValueError("Teks barcode tidak boleh kosong!")
 
-        # 1. Nilai karakter (Subset B)
+        clean_text = str(text).strip()
+
+        # 1. Nilai karakter (Subset B: ASCII 32 spasi s/d 126 tilde)
         values = [START_B]
-        for ch in text:
+        for ch in clean_text:
             code_val = ord(ch) - 32
-            if 0 <= code_val <= 95:
+            if 0 <= code_val <= 94:
                 values.append(code_val)
             else:
-                values.append(0)  # Spasi jika di luar rentang ASCII yang valid
+                raise ValueError(
+                    f"Karakter '{ch}' (ASCII {ord(ch)}) pada barcode '{clean_text}' "
+                    f"tidak didukung oleh Code 128 Subset B (hanya mendukung karakter ASCII 32-126)!"
+                )
 
         # 2. Hitung Checksum modulo 103
         checksum = values[0]
@@ -149,8 +154,16 @@ class Code128Generator:
         - height: Tinggi barcode dalam dots (40-50 untuk 58mm, 50-60 untuk 80mm)
         - width: Lebar module (2 untuk 58mm, 3 untuk 80mm)
         """
-        clean_text = text.strip()
-        data_bytes = clean_text.encode("ascii", errors="replace")
+        if not text or not str(text).strip():
+            raise ValueError("Teks barcode tidak boleh kosong!")
+        clean_text = str(text).strip()
+        for ch in clean_text:
+            if not (32 <= ord(ch) <= 126):
+                raise ValueError(
+                    f"Karakter '{ch}' (ASCII {ord(ch)}) pada barcode '{clean_text}' "
+                    f"tidak didukung oleh Code 128 (hanya mendukung karakter ASCII 32-126)!"
+                )
+        data_bytes = clean_text.encode("ascii")
         
         # Default width jika tidak diberikan
         if width is None:

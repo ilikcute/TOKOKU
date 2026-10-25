@@ -21,6 +21,8 @@ except Exception:
 from typing import Optional, List, Tuple
 from datetime import datetime
 import re
+import html
+import shutil
 import subprocess
 try:
     from PIL import Image
@@ -32,6 +34,13 @@ from desktop.styles import (
     PRINT_INK_BLACK, PRINT_PAPER_WHITE, PRINT_PAPER_YELLOW, PRINT_BANNER_RED,
     PRINT_LABEL_OUTLINE, FONT_NAME, FONT_MONO_NAME, COLOR_SUCCESS
 )
+
+def clean_tspl_text(txt: str) -> str:
+    """Membersihkan teks dari karakter yang berpotensi merusak sintaks perintah TSPL printer label."""
+    if not txt:
+        return ""
+    return str(txt).replace('"', "''").replace("\r", "").replace("\n", " ").strip()
+
 
 if _HAS_CTYPES:
     class DOC_INFO_1(ctypes.Structure):
@@ -471,17 +480,18 @@ def generate_tspl_pricetag(
     Menghasilkan baris perintah bahasa TSPL (TSC / Xprinter / Panda / Zebra label printer)
     untuk mencetak label stiker rak barcode secara langsung dan presisi.
     """
-    p_name = item_info["p_name"][:28]
-    sku = item_info["sku"][:10]
-    plu = item_info["code_display"][:8]
-    rack = item_info["rack_loc"][:8]
+    p_name = clean_tspl_text(item_info.get("p_name", ""))[:28]
+    sku = clean_tspl_text(item_info.get("sku", ""))[:10]
+    plu = clean_tspl_text(item_info.get("code_display", ""))[:8]
+    rack = clean_tspl_text(item_info.get("rack_loc", ""))[:8]
     reg_val = int(item_info["reg_price"])
     reg_str = f"Rp {reg_val:,}".replace(",", ".")
     mbr_val = int(item_info["member_price"])
     mbr_str = f"Rp {mbr_val:,}".replace(",", ".")
-    barcode = item_info["barcode"]
-    period_str = item_info["period_str"]
-    upd_str = item_info["now_date_str"]
+    barcode = clean_tspl_text(item_info.get("barcode", ""))
+    period_str = clean_tspl_text(item_info.get("period_str", ""))
+    upd_str = clean_tspl_text(item_info.get("now_date_str", ""))
+    store_title = clean_tspl_text(store_name)
 
     tspl_lines = [
         f"SIZE {width_mm} mm, {height_mm} mm",
@@ -489,7 +499,7 @@ def generate_tspl_pricetag(
         "DIRECTION 1",
         "CLS",
         # Store Name Header
-        f'TEXT 20, 10, "3", 0, 1, 1, "{store_name}"',
+        f'TEXT 20, 10, "3", 0, 1, 1, "{store_title}"',
         # Product Name
         f'TEXT 20, 38, "3", 0, 1, 1, "{p_name}"',
         # SKU & PLU
@@ -535,10 +545,10 @@ def generate_tspl_cup_sticker(
     (ukuran standar 50x30 mm atau 40x30 mm) pada printer label TSC / Xprinter / Panda / Zebra.
     """
     info = order_info or {}
-    brand = (info.get("store_name") or info.get("brand") or store_name)[:20].upper()
-    order_no = str(info.get("order_no") or info.get("transaction_no") or info.get("queue_no") or "-")[:12]
-    cust = str(info.get("customer_name") or "Umum")[:12]
-    service = str(info.get("service_type") or info.get("order_type") or "TAKEAWAY")[:10].upper()
+    brand = clean_tspl_text(info.get("store_name") or info.get("brand") or store_name)[:20].upper()
+    order_no = clean_tspl_text(str(info.get("order_no") or info.get("transaction_no") or info.get("queue_no") or "-"))[:12]
+    cust = clean_tspl_text(str(info.get("customer_name") or "Umum"))[:12]
+    service = clean_tspl_text(str(info.get("service_type") or info.get("order_type") or "TAKEAWAY"))[:10].upper()
 
     created_at = info.get("created_at")
     if not created_at:
@@ -546,7 +556,7 @@ def generate_tspl_cup_sticker(
     else:
         date_str = str(created_at)[:14]
 
-    p_name = (item_info.get("name") or item_info.get("product_name") or "MINUMAN")[:24].upper()
+    p_name = clean_tspl_text(item_info.get("name") or item_info.get("product_name") or "MINUMAN")[:24].upper()
     variant = str(item_info.get("variant") or item_info.get("size") or "").strip().upper()
     temp = str(item_info.get("temperature") or ("HOT" if "HOT" in p_name else ("ICE" if "ICE" in p_name else ""))).strip().upper()
 
@@ -559,14 +569,14 @@ def generate_tspl_cup_sticker(
         spec_parts.append(variant)
     if temp and temp not in variant:
         spec_parts.append(temp)
-    spec_str = " / ".join(spec_parts)[:20]
+    spec_str = clean_tspl_text(" / ".join(spec_parts))[:20]
 
     mods = item_info.get("modifiers") or item_info.get("options") or []
     if isinstance(mods, str):
         mods = [m.strip() for m in mods.split(",") if m.strip()]
-    mod_str = " | ".join(mods)[:30] if mods else ""
+    mod_str = clean_tspl_text(" | ".join(mods))[:30] if mods else ""
 
-    note_str = str(item_info.get("notes") or item_info.get("note") or "")[:28]
+    note_str = clean_tspl_text(str(item_info.get("notes") or item_info.get("note") or ""))[:28]
 
     # TSPL 203 DPI (8 dots/mm): 50mm = 400 dots, 30mm = 240 dots
     tspl_lines = [
@@ -1025,7 +1035,13 @@ def print_pricetag_a4_sheet(
         reg_str = f"Rp {reg_val:,}".replace(",", ".")
         mbr_val = int(info["member_price"])
         mbr_str = f"Rp {mbr_val:,}".replace(",", ".")
-        barcode = info["barcode"]
+        barcode = html.escape(str(info["barcode"]))
+        esc_pname = html.escape(str(info["p_name"]))
+        esc_sku = html.escape(str(info["sku"]))
+        esc_code = html.escape(str(info["code_display"]))
+        esc_rack = html.escape(str(info["rack_loc"]))
+        esc_period = html.escape(str(info["period_str"]))
+        esc_date = html.escape(str(info["now_date_str"]))
 
         has_discount = mbr_val < reg_val
         if is_promo:
@@ -1048,13 +1064,13 @@ def print_pricetag_a4_sheet(
                 card_code = f"""
                 <div class="card-promo">
                     <div class="card-p-body">
-                        <div class="p-title">{info['p_name']}</div>
+                        <div class="p-title">{esc_pname}</div>
                         <div class="p-row-meta">
-                            <span>SKU: {info['sku']}</span>
-                            <span style="float:right;">{info['code_display']}</span>
+                            <span>SKU: {esc_sku}</span>
+                            <span style="float:right;">{esc_code}</span>
                         </div>
                         {strike_part}
-                        <div class="p-period">{info['period_str']}</div>
+                        <div class="p-period">{esc_period}</div>
                     </div>
                     <div class="banner-promo">{'PROMOSI' if has_discount else 'HARGA PAS'}</div>
                 </div>
@@ -1079,13 +1095,13 @@ def print_pricetag_a4_sheet(
                 card_code = f"""
                 <div class="card-promo">
                     <div class="card-p-body">
-                        <div class="p-title">{info['p_name']}</div>
+                        <div class="p-title">{esc_pname}</div>
                         <div class="p-row-meta">
-                            <span>SKU: {info['sku']}</span>
-                            <span style="float:right;">{info['code_display']} | {info['rack_loc']}</span>
+                            <span>SKU: {esc_sku}</span>
+                            <span style="float:right;">{esc_code} | {esc_rack}</span>
                         </div>
                         {strike_part}
-                        <div class="p-period">Update: {info['now_date_str']} | {info['period_str']}</div>
+                        <div class="p-period">Update: {esc_date} | {esc_period}</div>
                     </div>
                     <div class="banner-promo">{'P R O M O S I' if has_discount else 'HARGA PAS'}</div>
                 </div>
@@ -1094,22 +1110,22 @@ def print_pricetag_a4_sheet(
             if is_6_col:
                 card_code = f"""
                 <div class="card-std">
-                    <div class="p-title-std">{info['p_name']}</div>
+                    <div class="p-title-std">{esc_pname}</div>
                     <div class="p-price-huge">{reg_str}</div>
                     <div class="p-meta-std">
-                        <span>{info['code_display']}</span>
-                        <span style="float:right;">Upd: {info['now_date_str']}</span>
+                        <span>{esc_code}</span>
+                        <span style="float:right;">Upd: {esc_date}</span>
                     </div>
                 </div>
                 """
             else:
                 card_code = f"""
                 <div class="card-std">
-                    <div class="p-title-std">{info['p_name']}</div>
+                    <div class="p-title-std">{esc_pname}</div>
                     <div class="p-price-huge">{reg_str}</div>
                     <div class="p-meta-std">
-                        <span>{info['code_display']}</span>
-                        <span style="float:right;">Upd: {info['now_date_str']}</span>
+                        <span>{esc_code}</span>
+                        <span style="float:right;">Upd: {esc_date}</span>
                     </div>
                 </div>
                 """
@@ -1194,13 +1210,19 @@ window.onload = function() {{ window.print(); }};
 
     target_p = printer_name or client_config.get("printer_name") or get_default_windows_printer()
 
-    # 1. Cetak fisik langsung ke Windows Spooler via Edge headless render + GDI
+    # 1. Cetak fisik langsung ke Windows Spooler via browser headless render + GDI
     if sys.platform == "win32" and target_p:
-        edge_paths = [
+        browser_paths = [
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+            r"C:\Program Files (x86)\BraveSoftware\Brave-Browser\Application\brave.exe",
         ]
-        edge_bin = next((p for p in edge_paths if os.path.exists(p)), None)
+        edge_bin = next((p for p in browser_paths if os.path.exists(p)), None)
+        if not edge_bin:
+            edge_bin = shutil.which("msedge") or shutil.which("chrome") or shutil.which("brave")
 
         if edge_bin:
             png_path = os.path.abspath(f"receipts/pricetag_a4_{now_str}.png")
@@ -1267,7 +1289,9 @@ def print_barcode_labels_to_printer(
 
         for prod in expanded_products:
             p_name = str(prod.get("name", "PRODUK")).upper()[:32]
-            barcode = str(prod.get("barcode", "0000000")).strip()
+            p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get("id") else "")
+            raw_bc = prod.get("barcode")
+            barcode = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
             price = float(prod.get("sell_price", 0))
             price_str = f"Rp {int(price):,}".replace(",", ".")
 
@@ -1305,9 +1329,13 @@ def print_barcode_labels_to_printer(
 
     elif "Label" in mode or "TSPL" in mode or "Sticker" in mode:
         payload = bytearray()
+        store_title = clean_tspl_text(store_name)
         for prod in expanded_products:
-            p_name = str(prod.get("name", "PRODUK")).upper()[:24]
-            barcode = str(prod.get("barcode", "0000000")).strip()
+            p_name = clean_tspl_text(str(prod.get("name", "PRODUK")).upper())[:24]
+            p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get("id") else "")
+            raw_bc = prod.get("barcode")
+            barcode_str = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
+            barcode = clean_tspl_text(barcode_str)
             price = float(prod.get("sell_price", 0))
             price_str = f"Rp {int(price):,}".replace(",", ".")
 
@@ -1318,7 +1346,7 @@ def print_barcode_labels_to_printer(
                 "CLS",
             ]
             if show_store:
-                tspl_lines.append(f'TEXT 15, 10, "2", 0, 1, 1, "{store_name}"')
+                tspl_lines.append(f'TEXT 15, 10, "2", 0, 1, 1, "{store_title}"')
             tspl_lines.append(f'TEXT 15, 30, "2", 0, 1, 1, "{p_name}"')
             if barcode and barcode != "0000000":
                 tspl_lines.append(f'BARCODE 15, 55, "128", 40, 1, 0, 2, 2, "{barcode}"')
@@ -1340,19 +1368,23 @@ def print_barcode_labels_to_printer(
         os.makedirs("receipts", exist_ok=True)
         now_str = datetime.now().strftime("%Y%m%d_%H%M%S")
         file_path = os.path.abspath(f"receipts/barcodes_a4_{now_str}.html")
+        esc_store = html.escape(store_name)
 
         cards_html = []
         for prod in expanded_products:
-            p_name = str(prod.get("name", "PRODUK")).upper()
-            barcode = str(prod.get("barcode", "0000000")).strip()
+            p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get("id") else "")
+            raw_bc = prod.get("barcode")
+            barcode_clean = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
+            esc_pname = html.escape(str(prod.get("name", "PRODUK")).upper())
+            esc_barcode = html.escape(barcode_clean)
             price = float(prod.get("sell_price", 0))
             price_str = f"Rp {int(price):,}".replace(",", ".")
 
             card = f"""
             <div class="bc-card">
-                {'<div class="bc-store">' + store_name + '</div>' if show_store else ''}
-                <div class="bc-name">{p_name}</div>
-                <div class="bc-code">*{barcode}*</div>
+                {'<div class="bc-store">' + esc_store + '</div>' if show_store else ''}
+                <div class="bc-name">{esc_pname}</div>
+                <div class="bc-code">*{esc_barcode}*</div>
                 {'<div class="bc-price">' + price_str + '</div>' if show_price and price > 0 else ''}
             </div>
             """

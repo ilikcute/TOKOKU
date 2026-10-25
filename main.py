@@ -382,5 +382,5 @@ def root_redirect():
 
 if __name__ == "__main__":
     import uvicorn
-    # Menjalankan server secara langsung dengan port 8000
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=settings.DEBUG)
+    # Menjalankan server secara langsung dengan port terkonfigurasi
+    uvicorn.run("main:app", host=settings.HOST, port=settings.PORT, reload=settings.DEBUG)

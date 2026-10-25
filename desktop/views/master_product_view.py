@@ -317,7 +317,7 @@ class MasterProductView(tk.Frame):
             except Exception:
                 pass
             try:
-                self.units = api_client.get_units() or []
+                self.units = api_client.get_units(is_active=True) or []
             except Exception:
                 pass
             try:
@@ -545,7 +545,7 @@ class MasterProductView(tk.Frame):
         def _task():
             cat = self.categories if not needs_cat else (api_client.get_categories() or [])
             racks = self.racks if not needs_racks else (api_client.get_racks(store_id=store_id) or [])
-            units = self.units if not needs_units else (api_client.get_units() or [])
+            units = self.units if not needs_units else (api_client.get_units(is_active=True) or [])
             try:
                 ppn_cfg = api_client.get_ppn_config() or {}
                 ppn_r = float(ppn_cfg.get("ppn_rate", getattr(self, "ppn_rate", 12.0)) or 12.0)
@@ -1689,6 +1689,21 @@ class MasterProductView(tk.Frame):
                 messagebox.showinfo("Sukses", f"Produk '{prod_name}' telah dinonaktifkan.", parent=self)
                 self.load_data()
             except Exception as e:
+                err_msg = str(e)
+                if "sisa stok" in err_msg.lower() or "force=true" in err_msg.lower():
+                    if messagebox.askyesno(
+                        "Konfirmasi Nonaktifkan Paksa",
+                        f"{err_msg}\n\nApakah Anda yakin ingin tetap menonaktifkan produk ini secara paksa?",
+                        parent=self
+                    ):
+                        try:
+                            api_client.delete_product(prod_id, force=True)
+                            messagebox.showinfo("Sukses", f"Produk '{prod_name}' telah dinonaktifkan secara paksa.", parent=self)
+                            self.load_data()
+                            return
+                        except Exception as ex2:
+                            show_error("Gagal Menonaktifkan Paksa", ex2, parent=self)
+                            return
                 show_error("Gagal Menonaktifkan Produk", e, parent=self)
 
     # =========================================================================
@@ -2322,32 +2337,55 @@ class MasterProductView(tk.Frame):
                     desc = str(r.get("deskripsi") or r.get("description") or r.get("keterangan") or "").strip()
 
                     if bc or name:
-                        parsed_data.append({
-                            "code": code,
-                            "sku": sku or bc,
+                        item_dict = {
                             "barcode": bc,
                             "name": name,
-                            "category_name": cat,
-                            "unit": unit,
-                            "rack_code": rack,
-                            "supplier_name": supp,
-                            "buy_price": buy_p,
-                            "sell_price": sell_p,
-                            "min_display_stock": min_disp,
-                            "max_display_stock": max_disp,
-                            "min_warehouse_stock": min_wh,
-                            "max_warehouse_stock": max_wh,
-                            "min_stock": min_wh,
-                            "max_stock": max_wh,
-                            "initial_stock": init_stk,
-                            "order_fraction": order_frac,
-                            "min_order_qty": moq,
-                            "lead_time_days": lead_time,
-                            "safety_stock_days": safety_stk,
-                            "target_coverage_days": target_cov,
-                            "is_active": is_active,
-                            "description": desc
-                        })
+                        }
+                        if sku: item_dict["sku"] = sku
+                        if code: item_dict["code"] = code
+                        if cat: item_dict["category_name"] = cat
+                        if unit: item_dict["unit"] = unit
+                        if rack: item_dict["rack_code"] = rack
+                        if supp: item_dict["supplier_name"] = supp
+
+                        # Hanya sertakan field bila kolomnya benar-benar ada dalam file
+                        if any(k in r for k in ["harga beli (hpp)", "harga beli", "harga_beli", "buy_price", "hpp"]):
+                            item_dict["buy_price"] = buy_p
+                        if any(k in r for k in ["harga jual", "harga_jual", "sell_price"]):
+                            item_dict["sell_price"] = sell_p
+
+                        if any(k in r for k in ["min. stok display", "min display", "min_display_stock", "min display stock"]):
+                            item_dict["min_display_stock"] = min_disp
+                        if any(k in r for k in ["maks. stok display", "maks display", "max display", "max_display_stock"]):
+                            item_dict["max_display_stock"] = max_disp
+                        if any(k in r for k in ["min. stok gudang", "min gudang", "min stok", "min_stok", "min_warehouse_stock"]):
+                            item_dict["min_warehouse_stock"] = min_wh
+                            item_dict["min_stock"] = min_wh
+                        if any(k in r for k in ["maks. stok gudang", "maks gudang", "max gudang", "maks stok", "max_stok", "max_warehouse_stock"]):
+                            item_dict["max_warehouse_stock"] = max_wh
+                            item_dict["max_stock"] = max_wh
+
+                        if any(k in r for k in ["stok awal", "stok_awal", "total stok fisik", "total stok", "initial stock", "stok"]):
+                            item_dict["initial_stock"] = init_stk
+
+                        if any(k in r for k in ["kelipatan order", "order fraction", "order_fraction", "fraction"]):
+                            item_dict["order_fraction"] = order_frac
+                        if any(k in r for k in ["min. order (moq)", "min order", "min_order_qty", "moq"]):
+                            item_dict["min_order_qty"] = moq
+                        if any(k in r for k in ["lead time (hari)", "lead time", "lead_time_days"]):
+                            item_dict["lead_time_days"] = lead_time
+                        if any(k in r for k in ["safety stock (hari)", "safety stock", "safety_stock_days"]):
+                            item_dict["safety_stock_days"] = safety_stk
+                        if any(k in r for k in ["target coverage (hari)", "target coverage", "target_coverage_days"]):
+                            item_dict["target_coverage_days"] = target_cov
+
+                        if any(k in r for k in ["status", "is_active"]):
+                            item_dict["is_active"] = is_active
+
+                        if any(k in r for k in ["deskripsi", "description", "keterangan"]):
+                            item_dict["description"] = desc
+
+                        parsed_data.append(item_dict)
 
                 # Populate Preview
                 for row in tree_prev.get_children():
@@ -2357,24 +2395,24 @@ class MasterProductView(tk.Frame):
                     tree_prev.insert("", "end", values=(
                         idx + 1,
                         p.get("code") or "-",
-                        p["sku"],
-                        p["barcode"],
-                        p["name"],
-                        p["category_name"] or "-",
-                        p["unit"],
+                        p.get("sku") or "-",
+                        p.get("barcode") or "-",
+                        p.get("name") or "-",
+                        p.get("category_name") or "-",
+                        p.get("unit") or "-",
                         p.get("rack_code") or "-",
                         p.get("supplier_name") or "-",
-                        format_rupiah(p["buy_price"]),
-                        format_rupiah(p["sell_price"]),
-                        p["min_warehouse_stock"],
-                        p["max_warehouse_stock"],
-                        p["initial_stock"]
+                        format_rupiah(p.get("buy_price") or 0),
+                        format_rupiah(p.get("sell_price") or 0),
+                        p.get("min_warehouse_stock", "-"),
+                        p.get("max_warehouse_stock", "-"),
+                        p.get("initial_stock", 0)
                     ))
 
                 filename = fp.split("/")[-1].split("\\")[-1]
                 lbl_file_info.configure(text=f"{filename} ({len(parsed_data)} baris)")
                 lbl_summary.configure(
-                    text=f"Siap mengimport {len(parsed_data)} produk. Produk baru akan didaftarkan, produk dengan barcode/SKU sama akan diperbarui.",
+                    text=f"Siap mengimport {len(parsed_data)} produk. Produk baru akan didaftarkan, produk lama hanya diperbarui kolom yang ada.",
                     fg=COLOR_GREEN
                 )
                 btn_exec.configure(state="normal", text=f"Eksekusi Import ({len(parsed_data)} Produk)")
@@ -2390,6 +2428,34 @@ class MasterProductView(tk.Frame):
             if not parsed_data:
                 return
 
+            if not messagebox.askyesno(
+                "Konfirmasi Eksekusi Import",
+                f"Anda akan mengimpor {len(parsed_data)} baris produk ke database cabang ini.\n\n"
+                f"• Produk baru akan didaftarkan.\n"
+                f"• Produk yang sudah terdaftar hanya akan diperbarui pada kolom yang ada di file (update parsial).\n"
+                f"• Pengaturan yang tidak ada di berkas (status aktif, ambang batas stok, dll.) akan tetap terjaga.\n\n"
+                f"Lanjutkan proses import?",
+                parent=dlg
+            ):
+                return
+
+            # Cek margin minus
+            neg_margin_count = sum(
+                1 for p in parsed_data
+                if p.get("buy_price") is not None and p.get("sell_price") is not None
+                and float(p["sell_price"]) < float(p["buy_price"]) and float(p["sell_price"]) > 0
+            )
+            allow_neg = False
+            if neg_margin_count > 0:
+                if not messagebox.askyesno(
+                    "Peringatan Margin Minus",
+                    f"Ditemukan {neg_margin_count} produk dengan harga jual lebih rendah dari harga beli/HPP.\n\n"
+                    f"Apakah Anda menyetujui impor dengan margin minus untuk produk tersebut?",
+                    parent=dlg
+                ):
+                    return
+                allow_neg = True
+
             btn_exec.configure(state="disabled", text="Sedang Mengimport...")
             btn_pick.configure(state="disabled")
             lbl_loading.configure(text=f"Sedang memproses {len(parsed_data)} produk ke database...")
@@ -2397,7 +2463,7 @@ class MasterProductView(tk.Frame):
             store_id = client_config.get("store_id", 1)
 
             def _task():
-                return api_client.bulk_import_products(parsed_data, store_id=store_id)
+                return api_client.bulk_import_products(parsed_data, store_id=store_id, allow_negative_margin=allow_neg)
 
             def _on_done(res):
                 if not dlg.winfo_exists():
