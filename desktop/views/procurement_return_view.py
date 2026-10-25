@@ -48,10 +48,10 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_outline,
     create_btn_save, create_btn_cancel
 )
-from desktop.views.view_mixins import SupplierResolverMixin
+from desktop.views.view_mixins import SupplierResolverMixin, SearchDebounceMixin
 
 
-class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
+class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
     """
     Halaman Terpisah: Retur Pembelian ke Supplier (Purchase Return)
     Fitur:
@@ -160,7 +160,7 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=170
         )
         self.ent_search_ret.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_ret.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
+        self.ent_search_ret.bind("<KeyRelease>", lambda e: self._debounce_search(lambda: self.load_data(reset_page=True)))
         attach_focus_lifecycle(self.ent_search_ret)
 
         btn_reset_ret = create_btn_secondary(tb_filters, text="↺ Reset", size="sm", command=self._reset_ret_filters)
@@ -295,7 +295,6 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
                 self.ret_total_count = 0
             self.suppliers = supp_data
             self.products = []
-            self.gr_list = []
 
             supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
             self.cb_ret_supp_filter.configure(values=supp_names)
@@ -316,14 +315,33 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
     def open_add_ret_dialog(self):
         store_id = client_config.get("store_id", 1)
         if not getattr(self, "gr_list", None):
-            try:
-                res = api_client.get_goods_receipts(store_id=store_id) or []
+            def _fetch():
+                res = api_client.get_goods_receipts(store_id=store_id, limit=200) or []
                 if isinstance(res, dict):
-                    self.gr_list = res.get("items") or []
-                elif isinstance(res, list):
-                    self.gr_list = res
-            except Exception:
-                self.gr_list = []
+                    return res.get("items") or []
+                return res if isinstance(res, list) else []
+
+            def _on_done(items):
+                if not self.winfo_exists():
+                    return
+                self.gr_list = items
+                if not self.gr_list:
+                    messagebox.showwarning(
+                        "Tidak Ada BPB",
+                        "Tidak ada data Bukti Penerimaan Barang (BPB) yang tersedia untuk diretur!\n\n"
+                        "Retur pembelian wajib merujuk ke dokumen BPB resmi dari supplier.\n"
+                        "Silakan catat penerimaan barang (BPB) terlebih dahulu di menu Penerimaan Barang.",
+                        parent=self
+                    )
+                    return
+                self.open_add_ret_dialog()
+
+            def _on_err(err):
+                if self.winfo_exists():
+                    messagebox.showerror("Error", f"Gagal memuat data BPB: {err}", parent=self)
+
+            run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
+            return
 
         if not self.gr_list:
             messagebox.showwarning(
@@ -577,7 +595,7 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
             ret_items_data.clear()
             default_reason = cb_reason.get()
             for it in gr.get("items", []):
-                recv_q = int(it.get("received_qty", 0) or 0)
+                recv_q = float(it.get("received_qty", 0) or 0)
                 b_price = float(it.get("buy_price", 0.0) or 0.0)
                 ret_items_data.append({
                     "product_id": it["product_id"],
@@ -752,9 +770,11 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
                 messagebox.showwarning("Peringatan", "Minimal ada 1 barang yang memiliki Kuantitas Diretur > 0!", parent=dlg)
                 return
 
+            import uuid
             main_reason = cb_reason.get()
             gr_tax_pct = float(gr.get("tax_percent", 0.0) or 0.0)
             payload = {
+                "idempotency_key": uuid.uuid4().hex,
                 "store_id": client_config.get("store_id", 1),
                 "supplier_id": gr.get("supplier_id"),
                 "receipt_id": gr["id"],
@@ -813,6 +833,7 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
 
                 messagebox.showinfo("Sukses", res.get("message", "Retur pembelian berhasil diproses!"), parent=dlg)
                 dlg.destroy()
+                self.gr_list = None
                 self.load_data()
 
             def _on_err(err):
@@ -849,7 +870,8 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
         txt += f"{'PRODUK':<22} {'QTY':>6} {'HARGA':>10} {'SUBTOTAL':>10}\n"
         txt += "-" * 50 + "\n"
         for it in ret.get("items", []):
-            qty_str = f"{it.get('return_qty', 0)} {it.get('unit', '')}".strip()
+            rq = float(it.get("return_qty", 0) or 0)
+            qty_str = f"{rq:g} {it.get('unit', '')}".strip()
             txt += f"{it.get('product_name', '-')[:20]:<22} {qty_str:>6} {it.get('buy_price', 0):>10,.0f} {it.get('subtotal', 0):>10,.0f}\n"
         tot_amt = float(ret.get("total_amount", 0.0) or 0.0)
         tax_amt = float(ret.get("tax_amount", 0.0) or 0.0)
@@ -867,7 +889,7 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
             txt += f"TOTAL RETUR                 : {format_rupiah(tot_amt):>18}\n"
         txt += "==================================================\n"
         txt += "Barang telah dipotong dari stok toko.\n"
-        ReceiptDialog(self, f"Nota Retur {ret.get('return_no', '-')}", txt)
+        ReceiptDialog(self, f"Nota Retur {ret.get('return_no', '-')}", txt, open_drawer=False)
 
     def view_selected_ret_details(self):
         sel = self.tree_ret.selection()
@@ -876,6 +898,13 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
             return
         ret = next((r for r in self.ret_list if r["id"] == int(sel[0])), None)
         if not ret: return
+        if not ret.get("items"):
+            try:
+                full_ret = api_client.get_purchase_return(ret["id"])
+                if full_ret:
+                    ret = full_ret
+            except Exception:
+                pass
         self.open_view_ret_detail_dialog(ret)
 
     def open_view_ret_detail_dialog(self, ret):
@@ -1008,12 +1037,12 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
         # Rekapan Summary Box
         items = ret.get("items", [])
         total_items_count = len(items)
-        total_qty = sum(int(it.get("return_qty", 0) or 0) for it in items)
+        total_qty = sum(float(it.get("return_qty", 0) or 0) for it in items)
         unit_counts = {}
         for it in items:
             u = it.get("unit", "PCS")
-            unit_counts[u] = unit_counts.get(u, 0) + int(it.get("return_qty", 0) or 0)
-        unit_summary_str = ", ".join([f"{qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty} Unit"
+            unit_counts[u] = unit_counts.get(u, 0.0) + float(it.get("return_qty", 0) or 0)
+        unit_summary_str = ", ".join([f"{qty:g} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty:g} Unit"
 
         recap_box = tk.Frame(card, bg=BG_ERROR, padx=SP_16, pady=SP_8, relief="solid", bd=1)
         recap_box.pack(fill="x", pady=(SP_0, SP_10))
@@ -1068,7 +1097,8 @@ class ProcurementReturnView(SupplierResolverMixin, tk.Frame):
         sb_dtl_y.pack(side="right", fill="y")
 
         for idx, it in enumerate(items):
-            qty_str = f"{it.get('return_qty', 0)} {it.get('unit', 'PCS')}"
+            rq = float(it.get("return_qty", 0) or 0)
+            qty_str = f"{rq:g} {it.get('unit', 'PCS')}"
             tree_dtl.insert("", "end", values=(
                 idx + 1,
                 it.get("barcode", "-"),

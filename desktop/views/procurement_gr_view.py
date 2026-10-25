@@ -1,3 +1,4 @@
+import uuid
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
@@ -52,10 +53,10 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_outline,
     create_btn_save, create_btn_cancel, UIButton
 )
-from desktop.views.view_mixins import SupplierResolverMixin
+from desktop.views.view_mixins import SupplierResolverMixin, SearchDebounceMixin
 
 
-class ProcurementGRView(SupplierResolverMixin, tk.Frame):
+class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
     """
     Halaman Penerimaan Barang Supplier (BPB / LPB)
     Fitur:
@@ -237,7 +238,7 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=200
         )
         self.ent_search_po.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_po.bind("<KeyRelease>", lambda e: self.load_po_status_data(reset_page=True))
+        self.ent_search_po.bind("<KeyRelease>", lambda e: self._debounce_search(lambda: self.load_po_status_data(reset_page=True)))
         attach_focus_lifecycle(self.ent_search_po)
 
         btn_reset_po = create_btn_secondary(tb_po_filters, text="↺ Reset", size="sm", command=self._reset_po_filters)
@@ -364,7 +365,7 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=170
         )
         self.ent_search_gr.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_gr.bind("<KeyRelease>", lambda e: self.load_gr_data(reset_page=True))
+        self.ent_search_gr.bind("<KeyRelease>", lambda e: self._debounce_search(lambda: self.load_gr_data(reset_page=True)))
         attach_focus_lifecycle(self.ent_search_gr)
 
         btn_reset_gr = create_btn_secondary(tb_gr_filters, text="↺ Reset", size="sm", command=self._reset_gr_filters)
@@ -502,14 +503,17 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             chk_icon = "[V]" if is_chk else "[ ]"
 
             st = p.get("status")
-            tot_qty = int(p.get("total_qty", 0) or 0)
-            rec_qty = int(p.get("total_received_qty", 0) or 0)
+            tot_qty = float(p.get("total_qty", 0.0) or 0.0)
+            rec_qty = float(p.get("total_received_qty", 0.0) or 0.0)
             bpb_str = p.get("bpb_no") or "-"
+
+            tot_qty_disp = int(tot_qty) if tot_qty == int(tot_qty) else f"{tot_qty:g}"
+            rec_qty_disp = int(rec_qty) if rec_qty == int(rec_qty) else f"{rec_qty:g}"
 
             if st == "RECEIVED" or (tot_qty > 0 and rec_qty >= tot_qty):
                 status_bpb_label = "Sudah Diterima"
             elif st == "PARTIAL_RECEIVED" or rec_qty > 0:
-                status_bpb_label = f"Sebagian ({rec_qty}/{tot_qty})"
+                status_bpb_label = f"Sebagian ({rec_qty_disp}/{tot_qty_disp})"
             elif st == "CANCELLED":
                 status_bpb_label = "Dibatalkan"
             else:
@@ -527,8 +531,8 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
                 p.get("supplier_name", "-"),
                 p.get("pr_no") or p.get("request_no") or "-",
                 p.get("items_count", len(p.get("items", []))),
-                tot_qty,
-                rec_qty,
+                tot_qty_disp,
+                rec_qty_disp,
                 format_rupiah(subtotal_val),
                 format_rupiah(tax_val),
                 format_rupiah(grand_val),
@@ -568,14 +572,19 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
         eff_limit = None if self.paginator_po.current_page_size_str == "Semua" else self.paginator_po.page_size
 
         def _task():
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                f_po = pool.submit(
-                    api_client.get_purchase_orders,
-                    store_id=store_id, supplier_id=supp_id, status_filter=status_filter,
-                    q=q or None, page=page, limit=eff_limit
-                )
-                f_supp = pool.submit(api_client.get_suppliers)
-                return f_po.result() or {}, f_supp.result() or []
+            if not getattr(self, "suppliers", None):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    f_po = pool.submit(
+                        api_client.get_purchase_orders,
+                        store_id=store_id, supplier_id=supp_id, status_filter=status_filter,
+                        q=q or None, page=page, limit=eff_limit
+                    )
+                    f_supp = pool.submit(api_client.get_suppliers)
+                    return f_po.result() or {}, f_supp.result() or []
+            return (api_client.get_purchase_orders(
+                store_id=store_id, supplier_id=supp_id, status_filter=status_filter,
+                q=q or None, page=page, limit=eff_limit
+            ) or {}), None
 
         def _on_done(result):
             self.is_loading = False
@@ -592,17 +601,17 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
                 self.po_status_list = []
                 self.po_total_count = 0
 
-            self.suppliers = supp_data
-
-            supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
-            if hasattr(self, "cb_po_supp_filter"):
-                self.cb_po_supp_filter.configure(values=supp_names)
-                if self.cb_po_supp_filter.get() not in supp_names:
-                    self.cb_po_supp_filter.set("Semua Supplier")
-            if hasattr(self, "cb_gr_supp_filter"):
-                self.cb_gr_supp_filter.configure(values=supp_names)
-                if self.cb_gr_supp_filter.get() not in supp_names:
-                    self.cb_gr_supp_filter.set("Semua Supplier")
+            if supp_data is not None:
+                self.suppliers = supp_data
+                supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
+                if hasattr(self, "cb_po_supp_filter"):
+                    self.cb_po_supp_filter.configure(values=supp_names)
+                    if self.cb_po_supp_filter.get() not in supp_names:
+                        self.cb_po_supp_filter.set("Semua Supplier")
+                if hasattr(self, "cb_gr_supp_filter"):
+                    self.cb_gr_supp_filter.configure(values=supp_names)
+                    if self.cb_gr_supp_filter.get() not in supp_names:
+                        self.cb_gr_supp_filter.set("Semua Supplier")
 
             self.paginator_po.set_loading(False)
             self._render_po_status()
@@ -616,6 +625,10 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _on_action_po_bpb(self):
+        if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_receipt"]):
+            messagebox.showwarning("Akses Ditolak", "Anda tidak memiliki izin untuk membuat Penerimaan Barang (BPB)!", parent=self)
+            return
+
         target_po = self._get_selected_or_checked_po()
         if not target_po:
             self.open_add_gr_dialog()
@@ -791,9 +804,13 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
         # Rekapitulasi Banner Box
         items = po.get("items", [])
         total_items_count = len(items)
-        tot_ordered_qty = sum(int(it.get("ordered_qty", 0) or 0) for it in items)
-        tot_rec_qty = sum(int(it.get("received_qty", 0) or 0) for it in items)
-        tot_rem_qty = max(0, tot_ordered_qty - tot_rec_qty)
+        tot_ordered_qty = sum(float(it.get("ordered_qty", 0.0) or 0.0) for it in items)
+        tot_rec_qty = sum(float(it.get("received_qty", 0.0) or 0.0) for it in items)
+        tot_rem_qty = max(0.0, tot_ordered_qty - tot_rec_qty)
+
+        tot_ord_str = f"{int(tot_ordered_qty) if tot_ordered_qty == int(tot_ordered_qty) else tot_ordered_qty:g}"
+        tot_rec_str = f"{int(tot_rec_qty) if tot_rec_qty == int(tot_rec_qty) else tot_rec_qty:g}"
+        tot_rem_str = f"{int(tot_rem_qty) if tot_rem_qty == int(tot_rem_qty) else tot_rem_qty:g}"
 
         subtotal_val = float(po.get("subtotal") or sum(float(it.get("subtotal", 0) or 0) for it in items))
         dpp_val = float(po.get("dpp", 0) or 0)
@@ -806,7 +823,7 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
 
         tk.Label(
             recap_box,
-            text=f"REKAPAN REALISASI: {total_items_count} Produk | Pesan: {tot_ordered_qty} Unit | Diterima: {tot_rec_qty} Unit | Sisa: {tot_rem_qty} Unit",
+            text=f"REKAPAN REALISASI: {total_items_count} Produk | Pesan: {tot_ord_str} Unit | Diterima: {tot_rec_str} Unit | Sisa: {tot_rem_str} Unit",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
         ).pack(side="left")
 
@@ -855,17 +872,20 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
         sb_dtl_y.pack(side="right", fill="y")
 
         for idx, it in enumerate(items):
-            ord_q = int(it.get("ordered_qty", 0) or 0)
-            rec_q = int(it.get("received_qty", 0) or 0)
-            rem_q = max(0, ord_q - rec_q)
+            ord_q = float(it.get("ordered_qty", 0.0) or 0.0)
+            rec_q = float(it.get("received_qty", 0.0) or 0.0)
+            rem_q = max(0.0, ord_q - rec_q)
             u = it.get("unit", "PCS")
+            ord_str = f"{int(ord_q) if ord_q == int(ord_q) else ord_q:g} {u}"
+            rec_str = f"{int(rec_q) if rec_q == int(rec_q) else rec_q:g} {u}"
+            rem_str = f"{int(rem_q) if rem_q == int(rem_q) else rem_q:g} {u}"
             tree_dtl.insert("", "end", values=(
                 idx + 1,
                 it.get("barcode", "-"),
                 it.get("product_name", "-"),
-                f"{ord_q} {u}",
-                f"{rec_q} {u}",
-                f"{rem_q} {u}",
+                ord_str,
+                rec_str,
+                rem_str,
                 format_rupiah(it.get("buy_price", 0)),
                 format_rupiah(it.get("subtotal", 0))
             ), tags=(get_zebra_tag(idx),))
@@ -953,7 +973,9 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
         txt += f"{'PRODUK':<22} {'QTY':>6} {'HARGA':>10} {'SUBTOTAL':>10}\n"
         txt += "-" * 50 + "\n"
         for it in target_po.get("items", []):
-            q_str = f"{it.get('ordered_qty', 0)} {it.get('unit', '')}".strip()
+            oq = float(it.get('ordered_qty', 0.0) or 0.0)
+            oq_disp = f"{int(oq) if oq == int(oq) else oq:g}"
+            q_str = f"{oq_disp} {it.get('unit', '')}".strip()
             txt += f"{it.get('product_name', '-')[:20]:<22} {q_str:>6} {it.get('buy_price', 0):>10,.0f} {it.get('subtotal', 0):>10,.0f}\n"
         txt += "-" * 50 + "\n"
         txt += f"Subtotal      : {format_rupiah(subtotal):>34}\n"
@@ -965,7 +987,7 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             txt += f"GRAND TOTAL   : {format_rupiah(g_total):>34}\n"
         txt += "==================================================\n"
         txt += "Harap kirim barang sesuai spesifikasi di atas.\n"
-        ReceiptDialog(self, f"Surat Pesanan PO {target_po.get('po_no', '-')}", txt)
+        ReceiptDialog(self, f"Surat Pesanan PO {target_po.get('po_no', '-')}", txt, open_drawer=False)
 
     def print_bpb_for_po(self, po, bpb_no=None):
         if not bpb_no:
@@ -1055,14 +1077,19 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
         eff_limit = None if self.paginator_gr.current_page_size_str == "Semua" else self.paginator_gr.page_size
 
         def _task():
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                f_gr = pool.submit(
-                    api_client.get_goods_receipts,
-                    store_id=store_id, supplier_id=supp_id, q=q or None,
-                    page=page, limit=eff_limit,
-                )
-                f_supp = pool.submit(api_client.get_suppliers)
-                return f_gr.result() or {}, f_supp.result() or []
+            if not getattr(self, "suppliers", None):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    f_gr = pool.submit(
+                        api_client.get_goods_receipts,
+                        store_id=store_id, supplier_id=supp_id, q=q or None,
+                        page=page, limit=eff_limit,
+                    )
+                    f_supp = pool.submit(api_client.get_suppliers)
+                    return f_gr.result() or {}, f_supp.result() or []
+            return (api_client.get_goods_receipts(
+                store_id=store_id, supplier_id=supp_id, q=q or None,
+                page=page, limit=eff_limit,
+            ) or {}), None
 
         def _on_done(result):
             self.is_loading = False
@@ -1078,17 +1105,18 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             else:
                 self.gr_list = []
                 self.gr_total_count = 0
-            self.suppliers = supp_data
 
-            supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
-            if hasattr(self, "cb_gr_supp_filter"):
-                self.cb_gr_supp_filter.configure(values=supp_names)
-                if self.cb_gr_supp_filter.get() not in supp_names:
-                    self.cb_gr_supp_filter.set("Semua Supplier")
-            if hasattr(self, "cb_po_supp_filter"):
-                self.cb_po_supp_filter.configure(values=supp_names)
-                if self.cb_po_supp_filter.get() not in supp_names:
-                    self.cb_po_supp_filter.set("Semua Supplier")
+            if supp_data is not None:
+                self.suppliers = supp_data
+                supp_names = ["Semua Supplier"] + [s["name"] for s in supp_data if s.get("name")]
+                if hasattr(self, "cb_gr_supp_filter"):
+                    self.cb_gr_supp_filter.configure(values=supp_names)
+                    if self.cb_gr_supp_filter.get() not in supp_names:
+                        self.cb_gr_supp_filter.set("Semua Supplier")
+                if hasattr(self, "cb_po_supp_filter"):
+                    self.cb_po_supp_filter.configure(values=supp_names)
+                    if self.cb_po_supp_filter.get() not in supp_names:
+                        self.cb_po_supp_filter.set("Semua Supplier")
 
             self.paginator_gr.set_loading(False)
             self._render_gr()
@@ -1117,6 +1145,10 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
     # DIALOG PENERIMAAN BARANG SUPPLIER (BPB / LPB)
     # -------------------------------------------------------------------------
     def open_add_gr_dialog(self, preferred_po_id=None):
+        if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_receipt"]):
+            messagebox.showwarning("Akses Ditolak", "Anda tidak memiliki izin untuk membuat Penerimaan Barang (BPB)!", parent=self)
+            return
+
         store_id = client_config.get("store_id", 1)
 
         # Muat daftar PO terbuka (status ORDERED, PARTIAL_RECEIVED, APPROVED)
@@ -1145,12 +1177,6 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
                 self.suppliers = api_client.get_suppliers() or []
             except Exception:
                 self.suppliers = []
-
-        if not getattr(self, "racks", None):
-            try:
-                self.racks = api_client.get_racks(store_id=store_id) or []
-            except Exception:
-                self.racks = []
 
         if not open_pos:
             messagebox.showwarning(
@@ -1362,13 +1388,15 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
                 is_taxable = bool(it.get("is_taxable", True))
                 if is_pkp and is_taxable:
                     dpp += it_sub
-                    tax_amount += it_sub * (tax_rate / 100.0)
+                    tax_amount += round(it_sub * (tax_rate / 100.0), 2)
 
                 tax_badge = ""
                 if is_pkp:
                     tax_badge = " (PPN)" if is_taxable else " (Bebas PPN)"
-                ord_str = f"{it['ordered_qty']} {it['unit']}"
-                rec_str = f"{it['received_qty']} {it['unit']}"
+                oq = it['ordered_qty']
+                rq = it['received_qty']
+                ord_str = f"{int(oq) if oq == int(oq) else oq:g} {it['unit']}"
+                rec_str = f"{int(rq) if rq == int(rq) else rq:g} {it['unit']}"
                 tree_gr_items.insert("", "end", iid=str(idx), values=(
                     idx + 1,
                     it.get("barcode", "-"),
@@ -1440,10 +1468,10 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             # Populate items from PO
             gr_items_data.clear()
             for it in po.get("items", []):
-                ord_q = int(it.get("ordered_qty", 0) or 0)
-                rec_q = int(it.get("received_qty", 0) or 0)
-                rem_q = max(0, ord_q - rec_q)
-                default_q = rem_q if rem_q > 0 else ord_q
+                ord_q = float(it.get("ordered_qty", 0.0) or 0.0)
+                rec_q = float(it.get("received_qty", 0.0) or 0.0)
+                rem_q = max(0.0, ord_q - rec_q)
+                default_q = rem_q
                 b_price = float(it.get("buy_price", 0.0) or 0.0)
                 is_taxable = bool(it.get("is_taxable", True))
                 gr_items_data.append({
@@ -1452,9 +1480,11 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
                     "name": it.get("product_name", "-"),
                     "unit": it.get("unit", "PCS"),
                     "ordered_qty": ord_q,
+                    "already_received_qty": rec_q,
+                    "remaining_qty": rem_q,
                     "received_qty": default_q,
                     "buy_price": b_price,
-                    "subtotal": default_q * b_price,
+                    "subtotal": round(default_q * b_price, 2),
                     "is_taxable": is_taxable
                 })
             _refresh_gr_table()
@@ -1495,15 +1525,22 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             _on_po_selected()
 
         def _do_reload_pos():
-            try:
+            btn_refresh_pos.configure(state="disabled", text="Memuat...")
+            def _task():
                 r = api_client.get_purchase_orders(store_id=store_id, limit=500) or []
                 items_fresh = r.get("items", []) if isinstance(r, dict) else (r if isinstance(r, list) else [])
-                fresh = [it for it in items_fresh if it.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
+                return [it for it in items_fresh if it.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
+            def _done(fresh):
+                if not dlg.winfo_exists(): return
+                btn_refresh_pos.configure(state="normal", text="Segarkan")
                 if fresh:
                     self.po_list = fresh
-            except Exception:
-                pass
-            _update_po_options()
+                _update_po_options()
+            def _err(e):
+                if not dlg.winfo_exists(): return
+                btn_refresh_pos.configure(state="normal", text="Segarkan")
+                messagebox.showerror("Error", f"Gagal memuat PO: {e}", parent=dlg)
+            run_in_background(_task, on_done=_done, on_error=_err, root=dlg)
 
         btn_refresh_pos.configure(command=_do_reload_pos)
 
@@ -1542,8 +1579,11 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             f_inf = tk.Frame(eq_dlg, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
             f_inf.pack(fill="x", padx=SP_20, pady=(SP_0, SP_12))
 
+            ord_disp = f"{int(it['ordered_qty']) if it['ordered_qty'] == int(it['ordered_qty']) else it['ordered_qty']:g}"
+            rem_qty_val = it.get('remaining_qty', it['ordered_qty'])
+            rem_disp = f"{int(rem_qty_val) if rem_qty_val == int(rem_qty_val) else rem_qty_val:g}"
             tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-            tk.Label(f_inf, text=f"Qty Dipesan di PO: {it['ordered_qty']} {it['unit']}", font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack(anchor="w")
+            tk.Label(f_inf, text=f"Qty PO: {ord_disp} {it['unit']}  (Sisa Belum Datang: {rem_disp} {it['unit']})", font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack(anchor="w")
             tk.Label(f_inf, text=f"Harga Beli: {format_rupiah(it['buy_price'])}", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
 
             f_in = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD)
@@ -1551,7 +1591,8 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
 
             tk.Label(f_in, text=f"Qty Datang ({it['unit']}) *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_8))
             ent_new_q = tk.Entry(f_in, font=(FONT_NAME, 11, "bold"), width=10, relief="solid", bd=1, justify="center")
-            ent_new_q.insert(0, str(it['received_qty']))
+            curr_q = it['received_qty']
+            ent_new_q.insert(0, f"{int(curr_q) if curr_q == int(curr_q) else curr_q:g}")
             ent_new_q.pack(side="left")
             ent_new_q.focus_set()
             ent_new_q.select_range(0, "end")
@@ -1566,17 +1607,20 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
                 if nq < 0:
                     messagebox.showerror("Error", "Kuantitas tidak boleh negatif!", parent=eq_dlg)
                     return
-                if nq > it['ordered_qty']:
-                    if not messagebox.askyesno(
-                        "Kuantitas Melebihi PO",
-                        f"Qty diterima ({nq} {it['unit']}) melebihi Qty yang dipesan di PO ({it['ordered_qty']} {it['unit']})!\n\n"
-                        "Apakah Anda yakin ingin menerima kelebihan kuantitas ini?",
+                max_allowed = it.get("remaining_qty", it["ordered_qty"])
+                if nq > max_allowed:
+                    disp_nq = f"{int(nq) if nq == int(nq) else nq:g}"
+                    disp_max = f"{int(max_allowed) if max_allowed == int(max_allowed) else max_allowed:g}"
+                    messagebox.showerror(
+                        "Kuantitas Melebihi Sisa PO",
+                        f"Qty diterima ({disp_nq} {it['unit']}) melebihi sisa PO yang belum dikirim ({disp_max} {it['unit']})!\n"
+                        "Penerimaan barang tidak boleh melebihi sisa pesanan PO.",
                         parent=eq_dlg
-                    ):
-                        return
+                    )
+                    return
 
                 it['received_qty'] = nq
-                it['subtotal'] = nq * it['buy_price']
+                it['subtotal'] = round(nq * it['buy_price'], 2)
                 _refresh_gr_table()
                 eq_dlg.destroy()
 
@@ -1670,13 +1714,19 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
 
             supp_id_sub = po.get("supplier_id")
             rec_date_str = ent_rec_date.get().strip() or get_today_wib().strftime("%Y-%m-%d")
+            try:
+                tax_rate_val = float((ent_ppn.get().strip() or "0").replace(",", "."))
+            except Exception:
+                tax_rate_val = 0.0
 
             payload = {
+                "idempotency_key": uuid.uuid4().hex,
                 "po_id": po["id"],
                 "supplier_id": supp_id_sub,
                 "store_id": store_id,
                 "delivery_note_no": ent_sj.get().strip(),
                 "receipt_date": rec_date_str,
+                "tax_percent": tax_rate_val,
                 "notes": f"Penerimaan BPB dari PO #{po.get('po_no')}",
                 "items": [
                     {
@@ -1713,7 +1763,7 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
                         supplier_name=str(po.get("supplier_name", "-")),
                         received_by=rcv_by,
                         items_summary=[{
-                            "name": it.get("product_name") or f"Produk #{it['product_id']}",
+                            "name": it.get("name") or it.get("product_name") or f"Produk #{it['product_id']}",
                             "qty": it.get("received_qty", 0),
                             "unit": it.get("unit", "PCS"),
                             "subtotal": float(it.get("received_qty", 0)) * float(it.get("buy_price", 0))
@@ -1752,6 +1802,21 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             gr = next((g for g in self.gr_list if g["id"] == int(sel[0])), None)
             if not gr: return
 
+        if not gr.get("items"):
+            def _task():
+                return api_client.get_goods_receipt(gr["id"])
+            def _done(fresh_gr):
+                if not self.winfo_exists(): return
+                self._do_print_gr_dialog(fresh_gr or gr)
+            def _err(err):
+                if not self.winfo_exists(): return
+                self._do_print_gr_dialog(gr)
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
+            return
+
+        self._do_print_gr_dialog(gr)
+
+    def _do_print_gr_dialog(self, gr):
         subtotal = float(gr.get("total_amount", 0) or sum(float(it.get("subtotal", 0) or 0) for it in gr.get("items", [])))
         dpp = float(gr.get("dpp", 0) or 0)
         tax_amt = float(gr.get("tax_amount", 0) or 0)
@@ -1771,7 +1836,9 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
         txt += f"{'PRODUK':<20} {'LOKASI':<10} {'QTY':>6} {'SUBTOTAL':>10}\n"
         txt += "-" * 50 + "\n"
         for it in gr.get("items", []):
-            qty_str = f"{it.get('received_qty', 0)} {it.get('unit', '')}".strip()
+            rq = float(it.get('received_qty', 0.0) or 0.0)
+            rq_disp = f"{int(rq) if rq == int(rq) else rq:g}"
+            qty_str = f"{rq_disp} {it.get('unit', '')}".strip()
             txt += f"{it.get('product_name', '-')[:18]:<20} {it.get('rack_name', '-')[:9]:<10} {qty_str:>6} {it.get('subtotal', 0):>10,.0f}\n"
         txt += "-" * 50 + "\n"
         txt += f"Subtotal      : {format_rupiah(subtotal):>34}\n"
@@ -1783,7 +1850,7 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             txt += f"TOTAL DITERIMA: {format_rupiah(subtotal):>34}\n"
         txt += "==================================================\n"
         txt += "Stok telah berhasil diverifikasi dan masuk gudang.\n"
-        ReceiptDialog(self, f"Lembar BPB {gr.get('receipt_no', '-')}", txt)
+        ReceiptDialog(self, f"Lembar BPB {gr.get('receipt_no', '-')}", txt, open_drawer=False)
 
     def view_selected_gr_details(self):
         sel = self.tree_gr.selection()
@@ -1792,7 +1859,19 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
             return
         gr = next((g for g in self.gr_list if g["id"] == int(sel[0])), None)
         if not gr: return
-        self.open_view_gr_detail_dialog(gr)
+
+        if not gr.get("items"):
+            def _task():
+                return api_client.get_goods_receipt(gr["id"])
+            def _done(detail_gr):
+                if not self.winfo_exists(): return
+                self.open_view_gr_detail_dialog(detail_gr or gr)
+            def _err(err):
+                if not self.winfo_exists(): return
+                self.open_view_gr_detail_dialog(gr)
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        else:
+            self.open_view_gr_detail_dialog(gr)
 
     def open_view_gr_detail_dialog(self, gr):
         dlg = tk.Toplevel(self)
@@ -1920,12 +1999,12 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
         # Rekapan Summary Box
         items = gr.get("items", [])
         total_items_count = len(items)
-        total_qty = sum(int(it.get("received_qty", 0) or 0) for it in items)
+        total_qty = sum(float(it.get("received_qty", 0.0) or 0.0) for it in items)
         unit_counts = {}
         for it in items:
             u = it.get("unit", "PCS")
-            unit_counts[u] = unit_counts.get(u, 0) + int(it.get("received_qty", 0) or 0)
-        unit_summary_str = ", ".join([f"{qty} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty} Unit"
+            unit_counts[u] = unit_counts.get(u, 0.0) + float(it.get("received_qty", 0.0) or 0.0)
+        unit_summary_str = ", ".join([f"{int(qty) if qty == int(qty) else qty:g} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{int(total_qty) if total_qty == int(total_qty) else total_qty:g} Unit"
 
         subtotal_val = float(gr.get('total_amount', 0) or sum(float(it.get('subtotal', 0) or 0) for it in items))
         dpp_val = float(gr.get('dpp', 0) or 0)
@@ -1984,7 +2063,9 @@ class ProcurementGRView(SupplierResolverMixin, tk.Frame):
         sb_dtl_y.pack(side="right", fill="y")
 
         for idx, it in enumerate(items):
-            qty_str = f"{it.get('received_qty', 0)} {it.get('unit', 'PCS')}"
+            rq = float(it.get('received_qty', 0.0) or 0.0)
+            rq_disp = f"{int(rq) if rq == int(rq) else rq:g}"
+            qty_str = f"{rq_disp} {it.get('unit', 'PCS')}"
             tree_dtl.insert("", "end", values=(
                 idx + 1,
                 it.get("barcode", "-"),

@@ -4092,8 +4092,10 @@ def test_procurement_view_audit_fixes():
         class LimitedApp:
             def __init__(self):
                 self.user = {"id": 2, "username": "purchasing_staff", "role": "Purchasing"}
-            def has_permission(self, perm):
-                return perm == "purchase_order"
+            def has_permission(self, perms):
+                if isinstance(perms, str):
+                    perms = [perms]
+                return any(p == "purchase_order" for p in perms)
 
         app_mock = LimitedApp()
         view = ProcurementView(root, app_mock)

@@ -114,6 +114,7 @@ class ProcurementView(tk.Frame):
         self.notebook.add(self.tab_ret, text="  ↩️ 4. Retur Supplier  ")
 
         self.notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+        self.apply_tab_permissions()
 
         # Expose sub-view widgets for backward compatibility & tests
         self.cb_pr_supp_filter = self.tab_pr.cb_pr_supp_filter
@@ -131,21 +132,49 @@ class ProcurementView(tk.Frame):
         self.tree_gr = self.tab_gr.tree_gr
         self.tree_ret = self.tab_ret.tree_ret
 
-    def _on_tab_changed(self, event=None):
-        """Memuat data tab aktif secara on-demand saat tab berpindah."""
+    def _has_tab_perm(self, tab_idx: int) -> bool:
+        """Pengecekan hak akses RBAC untuk masing-masing sub-tab pengadaan."""
+        if not self.main_app or not hasattr(self.main_app, "has_permission"):
+            return True
+        perms = {
+            0: ["purchase_request", "purchase_request_approval"],
+            1: ["purchase_order"],
+            2: ["purchase_receipt", "report_purchase_bpb"],
+            3: ["purchase_return", "report_purchase_return"],
+        }.get(tab_idx, [])
+        return self.main_app.has_permission(perms) if perms else True
+
+    def apply_tab_permissions(self):
+        """Menonaktifkan sub-tab yang tidak diizinkan oleh hak akses pengguna saat ini."""
+        if not hasattr(self, "notebook") or not self.main_app or not hasattr(self.main_app, "has_permission"):
+            return
+        tabs = [self.tab_pr, self.tab_po, self.tab_gr, self.tab_ret]
+        for idx, tab_widget in enumerate(tabs):
+            try:
+                if self._has_tab_perm(idx):
+                    self.notebook.tab(tab_widget, state="normal")
+                else:
+                    self.notebook.tab(tab_widget, state="disabled")
+            except Exception:
+                pass
+
+        # Jika tab aktif saat ini berstatus disabled, alihkan ke tab pertama yang diizinkan
         try:
-            selected = self.notebook.select()
-            if not selected:
-                return
-            idx = self.notebook.index(selected)
-            self._active_tab_idx = idx
-            tabs = [self.tab_pr, self.tab_po, self.tab_gr, self.tab_ret]
-            if 0 <= idx < len(tabs):
-                active_tab = tabs[idx]
-                if hasattr(active_tab, "load_data") and not getattr(active_tab, "is_loading", False):
-                    active_tab.load_data(reset_page=False)
+            current_selected = self.notebook.select()
+            if current_selected:
+                cur_idx = self.notebook.index(current_selected)
+                if not self._has_tab_perm(cur_idx):
+                    for idx, tab_widget in enumerate(tabs):
+                        if self._has_tab_perm(idx):
+                            self.notebook.select(tab_widget)
+                            break
         except Exception:
             pass
+
+    def _on_tab_changed(self, event=None):
+        """Memuat data tab aktif secara on-demand saat tab berpindah."""
+        self.load_active_tab_data(reset_page=False)
+
 
     def select_tab(self, tab_identifier):
         """
@@ -164,11 +193,19 @@ class ProcurementView(tk.Frame):
             idx = int(tab_identifier)
 
         if hasattr(self, "notebook") and 0 <= idx < len(self.notebook.tabs()):
-            self.notebook.select(idx)
+            self.apply_tab_permissions()
+            if self._has_tab_perm(idx):
+                self.notebook.select(idx)
 
     @property
     def suppliers(self):
-        return self.tab_pr.suppliers
+        return (
+            getattr(self.tab_pr, "suppliers", None)
+            or getattr(self.tab_po, "suppliers", None)
+            or getattr(self.tab_gr, "suppliers", None)
+            or getattr(self.tab_ret, "suppliers", None)
+            or []
+        )
 
     @suppliers.setter
     def suppliers(self, val):
@@ -221,20 +258,36 @@ class ProcurementView(tk.Frame):
     def _render_ret(self):
         self.tab_ret._render_ret()
 
-    def load_all_data(self):
-        """Memuat seluruh data ke-4 tahapan pengadaan secara asynchronous."""
-        if hasattr(self, "tab_pr") and hasattr(self.tab_pr, "load_data"):
-            self.tab_pr.load_data()
-        if hasattr(self, "tab_po") and hasattr(self.tab_po, "load_data"):
-            self.tab_po.load_data()
-        if hasattr(self, "tab_gr") and hasattr(self.tab_gr, "load_data"):
-            self.tab_gr.load_data()
-        if hasattr(self, "tab_ret") and hasattr(self.tab_ret, "load_data"):
-            self.tab_ret.load_data()
+    def load_active_tab_data(self, reset_page=False):
+        """Memuat data hanya untuk sub-tab yang sedang aktif dipilih secara on-demand."""
+        self.apply_tab_permissions()
+        try:
+            selected = self.notebook.select()
+            if not selected:
+                return
+            idx = self.notebook.index(selected)
+            self._active_tab_idx = idx
+            if not self._has_tab_perm(idx):
+                return
+            tabs = [self.tab_pr, self.tab_po, self.tab_gr, self.tab_ret]
+            if 0 <= idx < len(tabs):
+                active_tab = tabs[idx]
+                if hasattr(active_tab, "load_data") and not getattr(active_tab, "is_loading", False):
+                    active_tab.load_data(reset_page=reset_page)
+        except Exception:
+            pass
 
-    def load_data(self, reset_page=True):
-        """Alias kompatibilitas pemanggilan loader standar view."""
-        self.load_all_data()
+    def load_data(self, reset_page=False):
+        """Alias kompatibilitas pemanggilan loader standar view: hanya memuat tab aktif."""
+        self.load_active_tab_data(reset_page=reset_page)
+
+    def load_all_data(self):
+        """Memuat seluruh data tahapan pengadaan yang diizinkan secara asynchronous."""
+        self.apply_tab_permissions()
+        tabs = [self.tab_pr, self.tab_po, self.tab_gr, self.tab_ret]
+        for idx, tab_widget in enumerate(tabs):
+            if self._has_tab_perm(idx) and hasattr(tab_widget, "load_data"):
+                tab_widget.load_data()
 
 
 __all__ = [
