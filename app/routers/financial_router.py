@@ -25,7 +25,7 @@ from sqlalchemy import or_, desc
 
 from app.database import get_db
 from app.models import (
-    Account, JournalEntry, JournalLine,
+    Account, JournalEntry, JournalLine, WarehouseStore,
     AccountTypeEnum, NormalBalanceEnum, JournalSourceTypeEnum, JournalEntryStatusEnum,
     User
 )
@@ -127,9 +127,23 @@ def create_chart_of_account(
 ):
     """Menambahkan akun CoA baru (hanya Admin). Akun berstatus non-system."""
     code_clean = payload.code.strip()
+    name_clean = payload.name.strip()
+    group_clean = payload.report_group.strip()
+    if not code_clean or not name_clean or not group_clean:
+        raise HTTPException(status_code=400, detail="Kode akun, nama akun, dan golongan laporan tidak boleh kosong!")
+
     existing = db.query(Account).filter(Account.code == code_clean).first()
     if existing:
         raise HTTPException(status_code=400, detail=f"Akun dengan kode '{code_clean}' sudah ada!")
+
+    parent_val = None
+    if payload.parent_code:
+        parent_clean = payload.parent_code.strip()
+        if parent_clean:
+            parent_acc = db.query(Account).filter(Account.code == parent_clean).first()
+            if not parent_acc:
+                raise HTTPException(status_code=400, detail=f"Akun induk dengan kode '{parent_clean}' tidak ditemukan!")
+            parent_val = parent_clean
 
     try:
         acc_type = AccountTypeEnum[payload.account_type.upper()]
@@ -143,14 +157,14 @@ def create_chart_of_account(
 
     new_acc = Account(
         code=code_clean,
-        name=payload.name.strip(),
+        name=name_clean,
         account_type=acc_type,
         normal_balance=norm_bal,
-        report_group=payload.report_group.strip(),
+        report_group=group_clean,
         is_cash=payload.is_cash,
         is_active=True,
         is_system=False,
-        parent_code=payload.parent_code.strip() if payload.parent_code else None,
+        parent_code=parent_val,
         created_at=datetime.now()
     )
     db.add(new_acc)
@@ -172,11 +186,22 @@ def update_chart_of_account(
         raise HTTPException(status_code=404, detail="Akun tidak ditemukan!")
 
     if payload.name is not None:
-        acc.name = payload.name.strip()
+        name_clean = payload.name.strip()
+        if not name_clean:
+            raise HTTPException(status_code=400, detail="Nama akun tidak boleh kosong!")
+        acc.name = name_clean
+
     if payload.report_group is not None:
-        acc.report_group = payload.report_group.strip()
+        group_clean = payload.report_group.strip()
+        if not group_clean:
+            raise HTTPException(status_code=400, detail="Golongan laporan tidak boleh kosong!")
+        acc.report_group = group_clean
+
     if payload.is_cash is not None:
+        if acc.is_system and payload.is_cash != acc.is_cash:
+            raise HTTPException(status_code=400, detail="Status akun kas/bank bawaan sistem tidak boleh diubah!")
         acc.is_cash = payload.is_cash
+
     if payload.is_active is not None:
         if acc.is_system and not payload.is_active:
             raise HTTPException(status_code=400, detail="Akun standar bawaan sistem tidak boleh dinonaktifkan!")
@@ -193,12 +218,16 @@ def delete_chart_of_account(
     current_user: User = Depends(require_permission("accounting_coa")),
     db: Session = Depends(get_db)
 ):
-    """Menghapus akun non-sistem (hanya jika belum memiliki transaksi di jurnal)."""
+    """Menghapus akun non-sistem (hanya jika belum memiliki transaksi di jurnal dan bukan induk)."""
     acc = db.query(Account).filter(Account.id == account_id).first()
     if not acc:
         raise HTTPException(status_code=404, detail="Akun tidak ditemukan!")
     if acc.is_system:
         raise HTTPException(status_code=400, detail="Akun bawaan sistem tidak boleh dihapus!")
+
+    has_children = db.query(Account).filter(Account.parent_code == acc.code).first()
+    if has_children:
+        raise HTTPException(status_code=400, detail=f"Akun ini merupakan induk bagi akun '{has_children.code} - {has_children.name}', tidak dapat dihapus!")
 
     has_transactions = db.query(JournalLine).filter(JournalLine.account_id == acc.id).first()
     if has_transactions:
@@ -305,7 +334,15 @@ def create_manual_journal(
     db: Session = Depends(get_db)
 ):
     """Membuat Jurnal Penyesuaian Manual (MANUAL_ADJUSTMENT)."""
-    ref_key = f"MANUAL-{payload.store_id}-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}"
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).first()
+    if not store:
+        raise HTTPException(status_code=400, detail=f"Toko dengan ID '{payload.store_id}' tidak ditemukan!")
+
+    if payload.source_ref and payload.source_ref.strip():
+        ref_key = payload.source_ref.strip()
+    else:
+        ref_key = f"MANUAL-{payload.store_id}-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}"
+
     lines_raw = [
         {
             "account_code": l.account_code,

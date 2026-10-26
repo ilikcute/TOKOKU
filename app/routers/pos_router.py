@@ -114,18 +114,22 @@ def scan_product(
     p_code = prod.code or prod.sku or f"{prod.id:08d}"
 
     # ⚡ Peringatan Dini Produk Mendekati Tanggal Kedaluwarsa di Kasir (Expiry Warning)
-    from app.models import GoodsReceiptDetail
+    from app.models import GoodsReceipt, GoodsReceiptDetail
     from app.utils.timezone import get_today_wib
     today_wib = get_today_wib()
 
-    near_batch = db.query(GoodsReceiptDetail.expiry_date, GoodsReceiptDetail.batch_no)\
-        .filter(
-            GoodsReceiptDetail.product_id == prod.id,
-            GoodsReceiptDetail.expiry_date.isnot(None),
-            GoodsReceiptDetail.expiry_date <= today_wib + timedelta(days=30)
-        )\
-        .order_by(GoodsReceiptDetail.expiry_date.asc())\
-        .first()
+    near_batch = None
+    if total_qty > 0:
+        near_batch = db.query(GoodsReceiptDetail.expiry_date, GoodsReceiptDetail.batch_no)\
+            .join(GoodsReceipt, GoodsReceipt.id == GoodsReceiptDetail.receipt_id)\
+            .filter(
+                GoodsReceipt.store_id == store_id,
+                GoodsReceiptDetail.product_id == prod.id,
+                GoodsReceiptDetail.expiry_date.isnot(None),
+                GoodsReceiptDetail.expiry_date <= today_wib + timedelta(days=30)
+            )\
+            .order_by(GoodsReceiptDetail.expiry_date.asc())\
+            .first()
 
     expiry_warning = None
     if near_batch and near_batch.expiry_date:
@@ -732,7 +736,6 @@ def pos_checkout_preview(
 
 
 @router.post("/checkout")
-@retry_on_db_deadlock(max_retries=3, base_delay=0.05)
 def pos_checkout(
     payload: POSCheckoutSchema,
     current_user: User = Depends(require_permission("pos")),
@@ -2328,10 +2331,27 @@ def get_transaction_receipt(
         selectinload(Transaction.payments),
         joinedload(Transaction.customer),
         joinedload(Transaction.user),
-        joinedload(Transaction.store)
+        joinedload(Transaction.store),
+        joinedload(Transaction.shift)
     ).filter(Transaction.transaction_no == transaction_no).first()
     if not t:
         raise HTTPException(status_code=404, detail="Transaksi tidak ditemukan")
+
+    # Hitung akumulasi retur yang sudah pernah diselesaikan untuk transaksi ini
+    ret_rows = (
+        db.query(
+            SalesReturnDetail.product_id,
+            func.coalesce(func.sum(SalesReturnDetail.return_qty), 0).label("returned_qty")
+        )
+        .join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)
+        .filter(
+            SalesReturn.transaction_id == t.id,
+            SalesReturn.status != "CANCELLED"
+        )
+        .group_by(SalesReturnDetail.product_id)
+        .all()
+    )
+    ret_map = {r.product_id: to_decimal(r.returned_qty) for r in ret_rows}
 
     items = []
     for d in t.details:
@@ -2341,6 +2361,10 @@ def get_transaction_receipt(
         d_net_sub = max(ZERO_MONEY, (d_qty * d_sell) - d_disc)
         d_net_unit = quantize_money(d_net_sub / d_qty)
         p_name = d.product.name if d.product else "Produk"
+        item_ret = ret_map.get(d.product_id, Decimal("0.000"))
+        d_orig_qty = to_decimal(d.qty) if (d.qty and d.qty > 0) else Decimal("0.000")
+        item_rem = max(Decimal("0.000"), d_orig_qty - item_ret)
+
         items.append({
             "product_id": d.product_id,
             "name": p_name,
@@ -2349,6 +2373,8 @@ def get_transaction_receipt(
             "unit": d.product.unit if (d.product and d.product.unit) else "PCS",
             "rack_shelf_id": d.rack_shelf_id,
             "qty": d.qty,
+            "returned_qty": float(item_ret),
+            "remaining_qty": float(item_rem),
             "sell_price": float(d.sell_price),
             "price": float(d_net_unit),
             "net_unit_price": float(d_net_unit),
@@ -2414,7 +2440,6 @@ def get_transaction_receipt(
 
 # --- 5. RETUR PENJUALAN KONSUMEN (SALES RETURN) ---
 @router.post("/return")
-@retry_on_db_deadlock(max_retries=3, base_delay=0.05)
 def pos_sales_return(
     payload: POSReturnSchema,
     current_user: User = Depends(require_permission("pos_return")),
@@ -2729,6 +2754,14 @@ def pos_sales_return(
             # Tentukan metode pengembalian dana / koreksi piutang
             refund_method = payload.refund_method or trx.payment_method or PaymentMethodEnum.CASH
 
+            # Validasi metode CREDIT hanya untuk transaksi yang memiliki riwayat tempo/piutang
+            if payload.refund_method == PaymentMethodEnum.CREDIT and trx.payment_method != PaymentMethodEnum.CREDIT:
+                db.rollback()
+                raise HTTPException(
+                    status_code=400,
+                    detail="Pengembalian dana metode CREDIT hanya diizinkan untuk transaksi asal dengan tempo kredit (piutang)!"
+                )
+
             # Jika transaksi asal adalah penjualan tempo (CREDIT) dan masih ada saldo Piutang Usaha (AR) terbuka,
             # kurangi tagihan AccountsReceivable secara proporsional.
             if trx.payment_method == PaymentMethodEnum.CREDIT or refund_method == PaymentMethodEnum.CREDIT:
@@ -2739,21 +2772,41 @@ def pos_sales_return(
                 if ar_rec and to_decimal(ar_rec.remaining_amount or 0.0) > ZERO_MONEY:
                     ar_rem = to_decimal(ar_rec.remaining_amount or 0.0)
                     ar_deduct = min(ar_rem, total_refund_amount)
-                    ar_rec.total_amount = max(ZERO_MONEY, quantize_money(to_decimal(ar_rec.total_amount or 0.0) - ar_deduct))
+                    curr_ret = to_decimal(getattr(ar_rec, "return_deduction_amount", 0.0) or 0.0)
+                    ar_rec.return_deduction_amount = curr_ret + ar_deduct
                     ar_rec.notes = (ar_rec.notes or "") + f" | Retur #{return_no} potong Rp {ar_deduct:,.2f}"
                     ar_rec.recalculate_status()
                     if payload.refund_method is None:
                         refund_method = PaymentMethodEnum.CREDIT
 
-            # Sesuaikan akumulasi omset di Shift Log (mengurangi omset kasir)
+            # Sesuaikan akumulasi omset di Shift Log (mengurangi omset kasir, tidak di-clamp agar reconciliation kas fisik akurat)
             if refund_method == PaymentMethodEnum.CASH:
-                shift.total_cash_sales = max(ZERO_MONEY, to_decimal(shift.total_cash_sales) - total_refund_amount)
+                shift.total_cash_sales = to_decimal(shift.total_cash_sales) - total_refund_amount
             elif refund_method == PaymentMethodEnum.QRIS:
-                shift.total_qris_sales = max(ZERO_MONEY, to_decimal(shift.total_qris_sales) - total_refund_amount)
+                shift.total_qris_sales = to_decimal(shift.total_qris_sales) - total_refund_amount
             elif refund_method == PaymentMethodEnum.DEBIT:
-                shift.total_debit_sales = max(ZERO_MONEY, to_decimal(shift.total_debit_sales) - total_refund_amount)
+                shift.total_debit_sales = to_decimal(shift.total_debit_sales) - total_refund_amount
             elif refund_method == PaymentMethodEnum.CREDIT:
-                shift.total_credit_sales = max(ZERO_MONEY, to_decimal(shift.total_credit_sales) - total_refund_amount)
+                shift.total_credit_sales = to_decimal(shift.total_credit_sales) - total_refund_amount
+
+            # Penyesuaian poin loyalitas & total belanja pelanggan (clawback)
+            if trx.customer_id:
+                cust = db.query(Customer).filter(Customer.id == trx.customer_id).with_for_update().first()
+                if cust:
+                    tier_mult_map = {
+                        CustomerTierEnum.REGULAR: 1.0,
+                        CustomerTierEnum.SILVER: 1.2,
+                        CustomerTierEnum.GOLD: 1.5,
+                        CustomerTierEnum.PLATINUM: 2.0,
+                    }
+                    tier_mult = tier_mult_map.get(cust.tier, 1.0)
+                    pts_to_deduct = int((float(total_refund_amount) // 10000) * tier_mult)
+                    if pts_to_deduct > 0:
+                        cust.points_balance = max(0, (cust.points_balance or 0) - pts_to_deduct)
+                        cust.lifetime_points = max(0, (cust.lifetime_points or 0) - pts_to_deduct)
+                    curr_spent = to_decimal(cust.total_spent) if cust.total_spent is not None else ZERO_MONEY
+                    cust.total_spent = max(ZERO_MONEY, curr_spent - total_refund_amount)
+                    cust.updated_at = datetime.now()
 
             new_sr.refund_method = refund_method
             db.flush()

@@ -142,7 +142,7 @@ def receive_cost(
         pac = get_or_create_avg_cost(db, store_id, product_id)
         return (pac.avg_cost, pac.total_value)
 
-    pac = get_or_create_avg_cost(db, store_id, product_id)
+    pac = get_or_create_avg_cost(db, store_id, product_id, for_update=True)
 
     curr_qty = to_decimal(pac.qty_on_hand)
     curr_value = to_decimal(pac.total_value)
@@ -192,7 +192,7 @@ def relieve_cost(
     Return: unit_cost yang disnapshot
     """
     out_qty = to_decimal(qty)
-    pac = get_or_create_avg_cost(db, store_id, product_id)
+    pac = get_or_create_avg_cost(db, store_id, product_id, for_update=True)
 
     applied_cost = to_decimal(pac.avg_cost)
     if applied_cost <= Decimal("0"):

@@ -31,7 +31,7 @@ from desktop.styles import (
     BORDER_DEFAULT,
     COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_DANGER,
     FONT_NAME,
-    format_rupiah, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
+    format_rupiah, parse_rupiah_input, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
     attach_focus_lifecycle
 )
 from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
@@ -56,7 +56,12 @@ class ManualJournalModal(tk.Toplevel):
     def __init__(self, parent, accounts_list=None, on_saved=None):
         super().__init__(parent)
         self.parent = parent
-        self.accounts_list = accounts_list or []
+        if not accounts_list:
+            try:
+                accounts_list = api_client.get_coa(is_active=True) or []
+            except Exception:
+                accounts_list = []
+        self.accounts_list = accounts_list
         self.on_saved = on_saved
 
         self.title("Input Jurnal Manual / Koreksi Pembukuan")
@@ -117,6 +122,7 @@ class ManualJournalModal(tk.Toplevel):
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
         )
         self.ent_store.insert(0, str(client_config.get("store_id", 1)))
+        self.ent_store.configure(state="disabled")
         self.ent_store.pack(side="left", padx=(0, SP_16))
         attach_focus_lifecycle(self.ent_store)
 
@@ -165,7 +171,7 @@ class ManualJournalModal(tk.Toplevel):
         create_btn_secondary(line_ctrl, text="+ Tambah Baris", command=self._add_line_row, size="sm").pack(side="left")
 
         # 4. Bottom Summary & Action
-        bottom_card = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=(SP_4, SP_12))
+        bottom_card = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_8)
         bottom_card.pack(fill="x", side="bottom")
 
         summary_box = ctk.CTkFrame(bottom_card, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -259,10 +265,9 @@ class ManualJournalModal(tk.Toplevel):
     def _parse_val(self, text: str) -> Decimal:
         if not text:
             return Decimal("0.00")
-        clean = text.replace(",", "").replace(" ", "").strip()
         try:
-            val = Decimal(clean)
-            return val if val >= 0 else Decimal("0.00")
+            val = parse_rupiah_input(text)
+            return Decimal(str(val)) if val >= 0 else Decimal("0.00")
         except Exception:
             return Decimal("0.00")
 
@@ -312,7 +317,7 @@ class ManualJournalModal(tk.Toplevel):
                     "account_code": acc_code,
                     "debit": float(deb),
                     "credit": float(cred),
-                    "notes": note or None
+                    "description": note or None
                 })
 
         if len(lines) < 2:
@@ -652,8 +657,10 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
             )
 
         self.kpi_count.configure(text=f"{self.total_count:,} Entri" if self.total_count > 0 else "0 Entri")
-        self.kpi_debit.configure(text=format_rupiah(tot_deb))
-        self.kpi_credit.configure(text=format_rupiah(tot_cred))
+        is_paged = self.total_count > len(self.journal_entries)
+        page_suffix = f" (Hal. {self.paginator.current_page})" if is_paged and hasattr(self, "paginator") else ""
+        self.kpi_debit.configure(text=f"{format_rupiah(tot_deb)}{page_suffix}")
+        self.kpi_credit.configure(text=f"{format_rupiah(tot_cred)}{page_suffix}")
         diff = abs(tot_deb - tot_cred)
         if diff <= 0.01:
             self.kpi_status.configure(text="Seimbang (D == K)", fg=COLOR_GREEN)
@@ -669,7 +676,10 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         sel = self.tree_master.selection()
         if not sel:
             return
-        entry_id = int(sel[0])
+        try:
+            entry_id = int(sel[0])
+        except (ValueError, TypeError):
+            return
 
         entry = next((j for j in self.journal_entries if j.get("id") == entry_id), None)
         if not entry:
@@ -699,7 +709,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
                     acc_name,
                     format_rupiah(deb) if deb > 0 else "-",
                     format_rupiah(cred) if cred > 0 else "-",
-                    line.get("notes") or "-"
+                    line.get("description") or line.get("notes") or "-"
                 ),
                 tags=(get_zebra_tag(idx),)
             )
@@ -791,7 +801,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
                     acc_code = line.get("account_code")
                     acc_name = line.get("account_name", "") or accounts_map.get(acc_code, "")
 
-                    ws.append([entry_no, entry_dt, src, ref, desc, acc_code, acc_name, deb, cred, line.get("notes") or ""])
+                    ws.append([entry_no, entry_dt, src, ref, desc, acc_code, acc_name, deb, cred, line.get("description") or line.get("notes") or ""])
                     current_row += 1
 
             ws.append(["", "", "", "", "TOTAL BUKU BESAR", "", "", tot_debit, tot_credit, ""])

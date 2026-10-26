@@ -119,11 +119,31 @@ class AccountingLedgerDetailModal(tk.Toplevel):
         tk.Label(grid, text=cfg["paid_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=SP_2)
         tk.Label(grid, text=format_rupiah(paid_amt), font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
-        # Row 3: Remaining & Notes
-        tk.Label(grid, text="Sisa Tagihan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=0, sticky="w", pady=SP_2)
-        tk.Label(grid, text=format_rupiah(rem_amt), font=FONT_SUB_SECTION, fg=COLOR_RED if rem_amt > 0 else COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=3, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
-        tk.Label(grid, text="Catatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=3, column=2, sticky="w", pady=SP_2)
-        tk.Label(grid, text=self.data.get("notes", "-"), font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=3, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        # Row 3: Retur, Denda, Diskon, & Sisa
+        ret_amt = float(self.data.get("return_deduction_amount", 0))
+        pen_amt = float(self.data.get("penalty_amount", 0))
+        disc_amt = float(self.data.get("discount_amount", 0))
+        row_idx = 3
+        if ret_amt > 0:
+            tk.Label(grid, text="Potongan Retur:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=0, sticky="w", pady=SP_2)
+            tk.Label(grid, text=format_rupiah(ret_amt), font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=row_idx, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+            row_idx += 1
+
+        if pen_amt > 0 or disc_amt > 0:
+            c_idx = 0
+            if pen_amt > 0:
+                tk.Label(grid, text="Denda Keterlambatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx, sticky="w", pady=SP_2)
+                tk.Label(grid, text=format_rupiah(pen_amt), font=FONT_LABEL, fg=COLOR_RED, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx + 1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+                c_idx += 2
+            if disc_amt > 0:
+                tk.Label(grid, text="Potongan / Diskon:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx, sticky="w", pady=SP_2)
+                tk.Label(grid, text=format_rupiah(disc_amt), font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx + 1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+            row_idx += 1
+
+        tk.Label(grid, text="Sisa Tagihan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=0, sticky="w", pady=SP_2)
+        tk.Label(grid, text=format_rupiah(rem_amt), font=FONT_SUB_SECTION, fg=COLOR_RED if rem_amt > 0 else COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=row_idx, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+        tk.Label(grid, text="Catatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=2, sticky="w", pady=SP_2)
+        tk.Label(grid, text=self.data.get("notes", "-"), font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=row_idx, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
         tk.Label(main_frame, text=cfg["hist_label"], font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(SP_4, SP_4))
 
@@ -220,14 +240,14 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         self.cb_status = ttk.Combobox(r1, values=["SEMUA", "BELUM LUNAS", "SEBAGIAN", "LUNAS", "JATUH TEMPO"], state="readonly", width=13)
         self.cb_status.current(0)
         self.cb_status.pack(side="left", padx=(SP_4, SP_12), ipady=2)
-        self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        self.cb_status.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
         tk.Label(r1, text=cfg["party_filter_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         cb_party = ttk.Combobox(r1, values=[cfg["party_all_opt"]], state="readonly", width=22)
         cb_party.current(0)
         setattr(self, cfg["cb_party_attr"], cb_party)
         cb_party.pack(side="left", padx=(SP_4, SP_12), ipady=2)
-        cb_party.bind("<<ComboboxSelected>>", lambda e: self._render_table())
+        cb_party.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
         tk.Label(r1, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_search = ctk.CTkEntry(
@@ -236,7 +256,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
             border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28, width=180
         )
         self.ent_search.pack(side="left", padx=(SP_4, SP_8))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
+        self.ent_search.bind("<Return>", lambda e: self.load_data())
         attach_focus_lifecycle(self.ent_search)
 
         # Baris 2 Filter: Periode Tanggal, Terapkan, & Reset
@@ -250,7 +270,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         )
         self.ent_start_date.pack(side="left", padx=(SP_2, SP_2))
         attach_focus_lifecycle(self.ent_start_date)
-        create_btn_outline(r2, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_6))
+        create_btn_outline(r2, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date)).pack(side="left", padx=(SP_0, SP_6))
 
         tk.Label(r2, text="s/d:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_end_date = ctk.CTkEntry(
@@ -259,7 +279,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         )
         self.ent_end_date.pack(side="left", padx=(SP_2, SP_2))
         attach_focus_lifecycle(self.ent_end_date)
-        create_btn_outline(r2, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date, max_range_days=31)).pack(side="left", padx=(SP_0, SP_10))
+        create_btn_outline(r2, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date)).pack(side="left", padx=(SP_0, SP_10))
 
         create_btn_primary(r2, text="Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
         create_btn_secondary(r2, text="↺ Reset", size="sm", command=self._reset_filters).pack(side="left")
@@ -310,6 +330,43 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         self.ent_end_date.delete(0, "end")
         self.load_data()
 
+    def _get_active_filters(self):
+        cfg = self.CONFIG
+        store_id = client_config.get("store_id", 1)
+        st_date = self.ent_start_date.get().strip() or None
+        end_dt = self.ent_end_date.get().strip() or None
+        q = self.ent_search.get().strip() or None
+
+        status_map = {
+            "BELUM LUNAS": ("UNPAID", None),
+            "SEBAGIAN": ("PARTIAL", None),
+            "LUNAS": ("PAID", None),
+            "JATUH TEMPO": (None, True),
+        }
+        st_val = self.cb_status.get()
+        status, is_overdue = status_map.get(st_val, (None, None))
+
+        party_cb = getattr(self, cfg["cb_party_attr"], None)
+        party_name = party_cb.get() if party_cb else None
+        party_id = None
+        if party_name and party_name != cfg["party_all_opt"]:
+            party_rec = next((p for p in self.party_list if p.get("name") == party_name), None)
+            if party_rec:
+                party_id = party_rec.get("id")
+
+        filters = {
+            "store_id": store_id,
+            "start_date": st_date,
+            "end_date": end_dt,
+            "q": q,
+            "status": status,
+            "is_overdue": is_overdue,
+        }
+        party_id_key = "supplier_id" if cfg["mode"] == "AP" else "customer_id"
+        if party_id is not None:
+            filters[party_id_key] = party_id
+        return filters
+
     def load_data(self, reset_page=True):
         cfg = self.CONFIG
         if reset_page:
@@ -317,17 +374,14 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
 
         self.paginator.set_loading(True)
 
-        store_id = client_config.get("store_id", 1)
-        st_date = self.ent_start_date.get().strip() or None
-        end_dt = self.ent_end_date.get().strip() or None
-        q = self.ent_search.get().strip() or None
+        filters = self._get_active_filters()
         page = self.paginator.current_page
         limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
 
         def _task():
-            data = cfg["fetch_list"](store_id=store_id, start_date=st_date, end_date=end_dt, q=q, page=page, limit=limit) or {}
-            party_data = cfg["fetch_party"]() or []
-            summary = api_client.get_accounting_summary(store_id=store_id) or {}
+            data = cfg["fetch_list"](**filters, page=page, limit=limit) or {}
+            party_data = self.party_list if self.party_list else (cfg["fetch_party"]() or [])
+            summary = api_client.get_accounting_summary(store_id=filters["store_id"]) or {}
             return data, party_data, summary
 
         def _on_done(result):
@@ -343,11 +397,12 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
                 total_count = len(items)
 
             setattr(self, cfg["list_attr"], items)
-            self.party_list = party_data
-            self.summary_data = summary
+            if not self.party_list and party_data:
+                self.party_list = party_data
+                names = [cfg["party_all_opt"]] + [p["name"] for p in party_data if p.get("name")]
+                getattr(self, cfg["cb_party_attr"]).configure(values=names)
 
-            names = [cfg["party_all_opt"]] + [p["name"] for p in party_data if p.get("name")]
-            getattr(self, cfg["cb_party_attr"]).configure(values=names)
+            self.summary_data = summary
 
             summary_key = summary.get(cfg["summary_key"], {})
             self.card_overdue.configure(text=format_rupiah(summary_key.get("overdue_remaining", 0)))
@@ -359,6 +414,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
 
         def _on_err(err):
             if self.winfo_exists():
+                self.paginator.set_loading(False)
                 messagebox.showerror("Error", f"{cfg['load_error_msg']}: {err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
@@ -399,7 +455,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
                 format_rupiah(rec.get("paid_amount", 0)),
                 format_rupiah(rec.get("remaining_amount", 0)),
                 cur_sts,
-                rec.get("created_by", cfg["created_by_default"])
+                rec.get("created_by_name") or rec.get("created_by") or cfg["created_by_default"]
             ), tags=(get_zebra_tag(idx),))
 
     def _get_selected(self):
@@ -458,12 +514,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         if not file_path:
             return
 
-        filters = {
-            "store_id": client_config.get("store_id", 1),
-            "start_date": self.ent_start_date.get().strip() or None,
-            "end_date": self.ent_end_date.get().strip() or None,
-            "q": self.ent_search.get().strip() or None,
-        }
+        filters = self._get_active_filters()
 
         def _task():
             records = self._fetch_all_for_export(cfg, filters)

@@ -51,10 +51,37 @@ def test_accounting_coa_view_gui():
         assert len(view.tree.get_children()) == 5
         assert view.paginator.total_items == 5
 
-        # Test filter
+        # Test filter tipe
         view.cb_filter_type.set("ASET")
         view._apply_filters(reset_page=True)
         assert len(view.tree.get_children()) == 1
+
+        # Test search by report_group (Golongan Laporan)
+        view.cb_filter_type.set("Semua Tipe")
+        view.ent_search.delete(0, "end")
+        view.ent_search.insert(0, "Utang Lancar")
+        view._apply_filters(reset_page=True)
+        assert len(view.tree.get_children()) == 1
+
+        # Test proteksi hapus akun sistem
+        view.cb_filter_type.set("Semua Tipe")
+        view.ent_search.delete(0, "end")
+        view._apply_filters(reset_page=True)
+        view.tree.selection_set("1") # Akun sistem 1101
+        with patch("desktop.views.accounting_coa_view.messagebox.showwarning") as mock_warn:
+            view._on_delete()
+            assert mock_warn.called
+
+        # Test modal field locking in edit mode
+        modal = AccountFormModal(root, account_data={
+            "id": 99, "code": "6109", "name": "Beban Uji", "account_type": "BEBAN",
+            "normal_balance": "DEBIT", "report_group": "Operasional", "is_cash": False,
+            "is_system": False, "is_active": True
+        })
+        assert modal.ent_code.cget("state") == "disabled"
+        assert str(modal.cb_type.cget("state")) == "disabled"
+        assert str(modal.cb_normal.cget("state")) == "disabled"
+        modal.destroy()
 
         root.destroy()
 
@@ -142,3 +169,37 @@ def test_accounting_opening_balance_modal_gui():
 
         assert len(dlg.entries_map) == 2
         root.destroy()
+
+
+def test_manual_journal_modal_gui():
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError:
+        pytest.skip("Tkinter display not available")
+
+    with patch("desktop.views.accounting_journal_view.api_client") as mock_api:
+        mock_api.get_coa.return_value = [
+            {"id": 1, "code": "1101", "name": "Kas Toko"},
+            {"id": 4, "code": "4101", "name": "Penjualan"}
+        ]
+
+        # 1. Fallback fetch when accounts_list is empty/None
+        modal = ManualJournalModal(root, accounts_list=None)
+        assert len(modal.accounts_list) == 2
+        mock_api.get_coa.assert_called_once_with(is_active=True)
+
+        # 2. Store field is locked (disabled)
+        assert modal.ent_store.cget("state") == "disabled"
+
+        # 3. Indonesian Rupiah parsing (_parse_val)
+        from decimal import Decimal
+        assert modal._parse_val("150.000") == Decimal("150000.0")
+        assert modal._parse_val("1.500.000,50") == Decimal("1500000.5")
+        assert modal._parse_val("50000") == Decimal("50000.0")
+        assert modal._parse_val("") == Decimal("0.00")
+        assert modal._parse_val("invalid") == Decimal("0.00")
+
+        modal.destroy()
+        root.destroy()
+

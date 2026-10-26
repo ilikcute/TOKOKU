@@ -666,12 +666,24 @@ class PromoDetailModal(tk.Toplevel):
                 btn_single = create_btn_primary(act_box, text="Masukkan Produk ke Keranjang", command=self._add_target_to_cart, size="md")
                 btn_single.pack(side="right", padx=(6, 0))
 
+    def _resolve_product(self, pid):
+        if not pid:
+            return None
+        p = next((x for x in self.parent_pos.products if x["id"] == pid), None)
+        if not p:
+            store_id = client_config.get("store_id", 1)
+            try:
+                p = api_client.scan_product(str(pid), store_id)
+            except Exception:
+                p = None
+        return p
+
     def _add_target_to_cart(self):
         pid = self.promo.get("product_id")
         if not pid:
             messagebox.showinfo("Informasi", "Promosi ini mencakup kategori produk. Silakan scan barcode produk bersangkutan.", parent=self)
             return
-        p = next((x for x in self.parent_pos.products if x["id"] == pid), None)
+        p = self._resolve_product(pid)
         if not p:
             messagebox.showwarning("Produk Belum Terpanggil", "Produk target belum ada di memori kasir, silakan cari di [F1].", parent=self)
             return
@@ -685,13 +697,13 @@ class PromoDetailModal(tk.Toplevel):
         pid = self.promo.get("product_id")
         if not pid:
             return
-        target_p = next((x for x in self.parent_pos.products if x["id"] == pid), None)
+        target_p = self._resolve_product(pid)
         if not target_p:
             messagebox.showwarning("Produk Belum Terpanggil", "Produk target belum ada di memori kasir, silakan cari di [F1].", parent=self)
             return
 
         rew_id = self.promo.get("reward_product_id") or pid
-        rew_p = next((x for x in self.parent_pos.products if x["id"] == rew_id), None)
+        rew_p = self._resolve_product(rew_id)
         min_q = self.promo.get("min_purchase_qty", 1) or 1
         rew_q = self.promo.get("reward_qty", 1) or 1
 
@@ -885,6 +897,12 @@ class POSView(tk.Frame):
             except Exception:
                 pass
             self._search_timer = None
+        if getattr(self, "_catalog_timer", None):
+            try:
+                self.after_cancel(self._catalog_timer)
+            except Exception:
+                pass
+            self._catalog_timer = None
         super().destroy()
 
     def close_pos(self):
@@ -1614,17 +1632,23 @@ class POSView(tk.Frame):
         if not getattr(self, "last_receipt_text", None):
             messagebox.showinfo("Cetak Ulang", "Belum ada transaksi terakhir untuk dicetak ulang.", parent=self)
             return
-        try:
-            from desktop.thermal_printer import print_receipt_silent
-            print_receipt_silent(
-                self.last_receipt_text,
-                printer_name=client_config.get("printer_name"),
-                transaction_no=getattr(self, "last_transaction_no", None)
-            )
-            if hasattr(self, "lbl_catalog_status"):
-                self.lbl_catalog_status.configure(text="Struk terakhir berhasil dicetak ulang ke printer.")
-        except Exception as e:
-            messagebox.showerror("Gagal Cetak", str(e), parent=self)
+        last_txt = self.last_receipt_text
+        trx_no = getattr(self, "last_transaction_no", None)
+
+        def _do_print():
+            try:
+                from desktop.thermal_printer import print_receipt_silent
+                print_receipt_silent(
+                    last_txt,
+                    printer_name=client_config.get("printer_name"),
+                    transaction_no=trx_no
+                )
+            except Exception as e:
+                logger.error(f"[POS Reprint Error]: {e}")
+
+        threading.Thread(target=_do_print, daemon=True).start()
+        if hasattr(self, "lbl_catalog_status"):
+            self.lbl_catalog_status.configure(text="Struk terakhir berhasil dikirim ke printer thermal.")
 
     def show_change_modal(self):
         """Membuka Modal Baru Kembalian (Font Besar dan Tebal Hitam)."""
@@ -2055,6 +2079,7 @@ class POSView(tk.Frame):
             "id": str(uuid.uuid4()),
             "shift_id": shift_id,
             "customer": cust,
+            "selected_customer": self.selected_customer,
             "cart": list(self.cart),
             "saved_at": datetime.now().isoformat()
         }
@@ -2077,8 +2102,19 @@ class POSView(tk.Frame):
         stashed = self.pending_sales.pop(idx)
         self._persist_pending()
         self.cart = stashed["cart"]
+        self.selected_customer = stashed.get("selected_customer")
+        cust_name = stashed.get("customer", "Umum")
         self.ent_customer.delete(0, "end")
-        self.ent_customer.insert(0, stashed.get("customer", "Umum"))
+        self.ent_customer.insert(0, cust_name)
+        if self.selected_customer:
+            tier = self.selected_customer.get("tier", "REGULAR") or "REGULAR"
+            disc = float(self.selected_customer.get("discount_percent") or 0.0)
+            self.lbl_cust_badge.configure(
+                text=f"Member: {self.selected_customer['name']} ({tier} -{disc:.1f}%)",
+                fg=COLOR_CYAN
+            )
+        else:
+            self._lookup_customer(cust_name)
         self._sync_bogo_rewards()
         self._recalculate_promos()
         self.render_cart()
@@ -2168,6 +2204,17 @@ class POSView(tk.Frame):
             if query.lower() in c.get("name", "").lower() or query == c.get("phone") or query == c.get("code"):
                 found = c
                 break
+
+        if not found and hasattr(api_client, "lookup_customer"):
+            try:
+                found = api_client.lookup_customer(query)
+                if found and isinstance(found, dict) and found.get("id"):
+                    if not any(c.get("id") == found["id"] for c in self.customers):
+                        self.customers.append(found)
+                else:
+                    found = None
+            except Exception:
+                found = None
 
         if found:
             self.selected_customer = found
@@ -3032,7 +3079,7 @@ class POSView(tk.Frame):
             grand_total = float(self.server_pricing.get("grand_total") or 0.0)
         else:
             dpp_val, tax_val = self._estimate_tax_local()
-            grand_total = max(0.0, subtotal - total_discount) + tax_val
+            grand_total = self._estimate_grand_total_local()
 
         self.lbl_subtotal.configure(text=format_rupiah(subtotal))
         self.lbl_discount.configure(text=f"-{format_rupiah(total_discount)}")

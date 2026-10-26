@@ -173,17 +173,40 @@ def test_installment_payment_modal_instantiation_and_validation(root_tk):
         "id": 1,
         "payable_no": "AP-TEST-001",
         "supplier_name": "PT Mitra Logistik",
-        "total_amount": 1000000.0,
+        "total_amount": 1000000.50,
         "paid_amount": 0.0,
-        "remaining_amount": 1000000.0,
+        "return_deduction_amount": 250000.0,
+        "remaining_amount": 750000.50,
         "due_date": "2026-09-30"
     }
     modal = InstallmentPaymentModal(root_tk, sample_ap, mode="AP")
     assert modal is not None
-    assert modal.ent_amount.get() == "1000000"
+    # Cents are preserved (not truncated to 750000)
+    assert modal.ent_amount.get() == "750000.5"
     assert modal.cb_method.get() == "CASH"
 
-    # Test full amount shortcut helper
-    modal._set_full_amount(500000.0)
-    assert modal.ent_amount.get() == "500000"
+    # Test full amount shortcut helper preserves cents
+    modal._set_full_amount(500000.75)
+    assert modal.ent_amount.get() == "500000.75"
     modal.destroy()
+
+
+def test_accounting_ledger_view_active_filters(root_tk):
+    view = AccountingAPView(root_tk)
+    view.party_list = [{"id": 42, "name": "PT Pangan Utama"}]
+
+    # Filter status UNPAID
+    view.cb_status.set("BELUM LUNAS")
+    view.cb_supp.set("PT Pangan Utama")
+    filters = view._get_active_filters()
+
+    assert filters["status"] == "UNPAID"
+    assert filters["is_overdue"] is None
+    assert filters["supplier_id"] == 42
+
+    # Filter JATUH TEMPO
+    view.cb_status.set("JATUH TEMPO")
+    filters_overdue = view._get_active_filters()
+    assert filters_overdue["status"] is None
+    assert filters_overdue["is_overdue"] is True
+

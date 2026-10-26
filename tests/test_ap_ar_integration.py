@@ -13,7 +13,8 @@ from app.models import (
     Transaction, PurchaseOrder, GoodsReceipt,
     AccountsPayable, PayableInstallment,
     AccountsReceivable, ReceivableInstallment,
-    DebtStatusEnum, PaymentMethodEnum, PaymentTermEnum, ShiftStatusEnum
+    DebtStatusEnum, PaymentMethodEnum, PaymentTermEnum, ShiftStatusEnum,
+    CashMovement, CashMovementEnum
 )
 from app.auth import get_password_hash
 from app.seed_data import seed_initial_data
@@ -588,6 +589,176 @@ def test_ap_installment_concurrency_retry_resilience(client_and_token, monkeypat
     data = res.json()
     assert data["amount"] == 10000.0
     assert call_count >= 2
+
+
+def test_ap_cash_payment_creates_cash_movement_when_shift_active(client_and_token):
+    import uuid
+    client, headers = client_and_token
+    with TestingSessionLocal() as db:
+        user = db.query(User).filter(User.username == "admin").first()
+        store = db.query(WarehouseStore).first()
+        supp = db.query(Supplier).first()
+
+        active_shift = db.query(ShiftLog).filter(
+            ShiftLog.user_id == user.id,
+            ShiftLog.status == ShiftStatusEnum.OPEN
+        ).first()
+        if not active_shift:
+            active_shift = ShiftLog(
+                shift_number=f"SH-{uuid.uuid4().hex[:6]}",
+                user_id=user.id,
+                store_id=store.id,
+                register_no="REG-01",
+                start_time=datetime.now(),
+                initial_cash_float=Decimal("500000.00"),
+                status=ShiftStatusEnum.OPEN
+            )
+            db.add(active_shift)
+            db.flush()
+
+        ap = AccountsPayable(
+            payable_no=f"AP-CASH-{uuid.uuid4().hex[:6]}",
+            store_id=store.id,
+            supplier_id=supp.id,
+            invoice_date=date.today(),
+            due_date=date.today() + timedelta(days=14),
+            total_amount=Decimal("200000.00"),
+            paid_amount=Decimal("0.00"),
+            remaining_amount=Decimal("200000.00"),
+            status=DebtStatusEnum.UNPAID,
+            created_by=user.id
+        )
+        db.add(ap)
+        db.commit()
+        ap_id = ap.id
+        shift_id = active_shift.id
+
+    res = client.post(f"/api/accounting/payables/{ap_id}/installments", json={
+        "amount": 75000.0,
+        "payment_method": "CASH",
+        "notes": "Bayar tunai kas laci"
+    }, headers=headers)
+    assert res.status_code == 200, res.text
+    inst_data = res.json()
+    inst_no = inst_data["installment_no"]
+
+    with TestingSessionLocal() as db:
+        mov = db.query(CashMovement).filter(
+            CashMovement.shift_id == shift_id,
+            CashMovement.voucher_no == f"KK-{inst_no}"
+        ).first()
+        assert mov is not None
+        assert mov.movement_type == CashMovementEnum.PAID_OUT
+        assert float(mov.amount) == 75000.0
+
+
+def test_ar_cash_payment_creates_other_income_cash_movement_and_preserves_sales(client_and_token):
+    import uuid
+    client, headers = client_and_token
+    with TestingSessionLocal() as db:
+        user = db.query(User).filter(User.username == "admin").first()
+        store = db.query(WarehouseStore).first()
+        cust = Customer(
+            code=f"CUST-{uuid.uuid4().hex[:6]}",
+            name="Pelanggan AR Test",
+            phone="081299988877",
+            is_active=True
+        )
+        db.add(cust)
+        db.flush()
+
+        active_shift = db.query(ShiftLog).filter(
+            ShiftLog.user_id == user.id,
+            ShiftLog.status == ShiftStatusEnum.OPEN
+        ).first()
+        if not active_shift:
+            active_shift = ShiftLog(
+                shift_number=f"SH-{uuid.uuid4().hex[:6]}",
+                user_id=user.id,
+                store_id=store.id,
+                register_no="REG-01",
+                start_time=datetime.now(),
+                initial_cash_float=Decimal("500000.00"),
+                total_cash_sales=Decimal("150000.00"),
+                status=ShiftStatusEnum.OPEN
+            )
+            db.add(active_shift)
+            db.flush()
+        else:
+            active_shift.total_cash_sales = Decimal("150000.00")
+            db.flush()
+
+        ar = AccountsReceivable(
+            receivable_no=f"AR-CASH-{uuid.uuid4().hex[:6]}",
+            store_id=store.id,
+            customer_id=cust.id,
+            customer_name=cust.name,
+            transaction_date=date.today(),
+            due_date=date.today() + timedelta(days=14),
+            total_amount=Decimal("200000.00"),
+            paid_amount=Decimal("0.00"),
+            penalty_amount=Decimal("0.00"),
+            remaining_amount=Decimal("200000.00"),
+            status=DebtStatusEnum.UNPAID,
+            created_by=user.id
+        )
+        db.add(ar)
+        db.commit()
+        ar_id = ar.id
+        shift_id = active_shift.id
+        cust_code = cust.code
+        cust_phone = cust.phone
+
+    # 1. Bayar tunai dengan penalty 5000
+    res = client.post(f"/api/accounting/receivables/{ar_id}/installments", json={
+        "amount": 50000.0,
+        "penalty_amount": 5000.0,
+        "payment_method": "CASH",
+        "notes": "Bayar tunai di kasir"
+    }, headers=headers)
+    assert res.status_code == 200, res.text
+    inst_data = res.json()
+    inst_no = inst_data["installment_no"]
+
+    with TestingSessionLocal() as db:
+        # Shift total_cash_sales TIDAK boleh bertambah (tetap 150000.00, bukan 200000.00)
+        s = db.query(ShiftLog).filter(ShiftLog.id == shift_id).first()
+        assert float(s.total_cash_sales) == 150000.0
+
+        # CashMovement tercatat sebagai OTHER_INCOME dengan nominal setoran + denda (55000)
+        mov = db.query(CashMovement).filter(
+            CashMovement.shift_id == shift_id,
+            CashMovement.voucher_no == f"KM-{inst_no}"
+        ).first()
+        assert mov is not None
+        assert mov.movement_type == CashMovementEnum.OTHER_INCOME
+        assert float(mov.amount) == 55000.0
+        assert mov.category == "Penerimaan Piutang Pelanggan"
+
+    # 2. Bayar transfer dengan bank_name
+    res2 = client.post(f"/api/accounting/receivables/{ar_id}/installments", json={
+        "amount": 25000.0,
+        "payment_method": "TRANSFER",
+        "bank_name": "BCA",
+        "reference_no": "TRX-BCA-123",
+        "notes": "Bayar transfer BCA"
+    }, headers=headers)
+    assert res2.status_code == 200, res2.text
+    inst_data2 = res2.json()
+    assert inst_data2["bank_name"] == "BCA"
+
+    # 3. Verifikasi list_accounts_receivable search dengan kode dan no HP pelanggan
+    search_code_res = client.get(f"/api/accounting/receivables?q={cust_code}", headers=headers)
+    assert search_code_res.status_code == 200
+    found_by_code = [item for item in search_code_res.json() if item["id"] == ar_id]
+    assert len(found_by_code) == 1
+
+    search_phone_res = client.get(f"/api/accounting/receivables?q={cust_phone}", headers=headers)
+    assert search_phone_res.status_code == 200
+    found_by_phone = [item for item in search_phone_res.json() if item["id"] == ar_id]
+    assert len(found_by_phone) == 1
+
+
 
 
 

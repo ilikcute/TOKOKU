@@ -1303,6 +1303,7 @@ class AccountsReceivable(Base):
     paid_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     discount_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     penalty_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
+    return_deduction_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     remaining_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     status = Column(SQLEnum(DebtStatusEnum), default=DebtStatusEnum.UNPAID, index=True, nullable=False)
     notes = Column(Text, nullable=True)
@@ -1317,16 +1318,17 @@ class AccountsReceivable(Base):
     installments = relationship("ReceivableInstallment", back_populates="receivable", cascade="all, delete-orphan")
 
     def recalculate_status(self):
-        """Menghitung ulang remaining_amount dan status berdasarkan cicilan"""
+        """Menghitung ulang remaining_amount dan status berdasarkan cicilan, diskon, dan retur"""
         total = float(self.total_amount or 0.0)
         penalty = float(self.penalty_amount or 0.0)
         paid = float(self.paid_amount or 0.0)
         disc = float(self.discount_amount or 0.0)
-        rem = max(0.0, (total + penalty) - (paid + disc))
+        ret_deduct = float(getattr(self, "return_deduction_amount", 0.0) or 0.0)
+        rem = max(0.0, (total + penalty) - (paid + disc + ret_deduct))
         self.remaining_amount = rem
         if rem <= 0.0:
             self.status = DebtStatusEnum.PAID
-        elif paid > 0.0 or disc > 0.0:
+        elif paid > 0.0 or disc > 0.0 or ret_deduct > 0.0:
             self.status = DebtStatusEnum.PARTIAL
         else:
             self.status = DebtStatusEnum.UNPAID
@@ -1343,6 +1345,7 @@ class ReceivableInstallment(Base):
     discount_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     penalty_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     payment_method = Column(SQLEnum(PaymentMethodEnum), default=PaymentMethodEnum.CASH, nullable=False)
+    bank_name = Column(String(50), nullable=True)
     reference_no = Column(String(100), nullable=True)
     notes = Column(String(255), nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)

@@ -24,6 +24,7 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, auto_wrap_label
+from desktop.locale_id import is_decimal_unit
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -308,21 +309,24 @@ class POSSalesReturnModal(StandardModal):
 
         for idx, item in enumerate(raw_items, start=1):
             p_id = item.get("product_id") or idx
-            qty_orig = int(item.get("qty", 1))
+            item_key = f"{p_id}_{idx}"
+            unit_str = item.get("unit") or "PCS"
+            qty_orig = round(float(item.get("qty", 1)), 3)
             unit_price = float(
                 item.get("net_unit_price") if item.get("net_unit_price") is not None else (
                     item.get("price") if item.get("price") is not None else item.get("sell_price", 0)
                 )
             )
 
-            self.return_items_state[p_id] = {
+            self.return_items_state[item_key] = {
+                "key": item_key,
                 "product_id": p_id,
                 "name": item.get("name", f"Produk #{p_id}"),
                 "barcode": item.get("barcode", "-"),
-                "unit": item.get("unit", "PCS"),
+                "unit": unit_str,
                 "rack_shelf_id": item.get("rack_shelf_id"),
                 "qty_orig": qty_orig,
-                "qty_ret": 1,
+                "qty_ret": min(1.0 if not is_decimal_unit(unit_str) else 0.5, qty_orig),
                 "unit_price": unit_price,
                 "selected": False
             }
@@ -335,19 +339,21 @@ class POSSalesReturnModal(StandardModal):
 
         total_refund = 0.0
 
-        for idx, (p_id, state) in enumerate(self.return_items_state.items(), start=1):
+        for idx, (item_key, state) in enumerate(self.return_items_state.items(), start=1):
             chk_icon = "Ya" if state["selected"] else "⬜ Tidak"
             subtotal = (state["qty_ret"] * state["unit_price"]) if state["selected"] else 0.0
             if state["selected"]:
                 total_refund += subtotal
 
-            self.tree.insert("", "end", iid=str(p_id), values=(
+            qty_orig_str = f"{state['qty_orig']:g}".replace(".", ",")
+            qty_ret_str = f"{state['qty_ret']:g}".replace(".", ",")
+            self.tree.insert("", "end", iid=item_key, values=(
                 idx,
                 chk_icon,
                 state["barcode"],
                 state["name"],
-                f"{state['qty_orig']} {state['unit']}",
-                f"{state['qty_ret']} {state['unit']}",
+                f"{qty_orig_str} {state['unit']}",
+                f"{qty_ret_str} {state['unit']}",
                 format_rupiah(state["unit_price"]),
                 format_rupiah(subtotal) if state["selected"] else "-"
             ), tags=(get_zebra_tag(idx - 1),))
@@ -358,33 +364,39 @@ class POSSalesReturnModal(StandardModal):
         sel = self.tree.selection()
         if not sel:
             return
-        p_id = int(sel[0])
-        if p_id in self.return_items_state:
-            self.return_items_state[p_id]["selected"] = not self.return_items_state[p_id]["selected"]
+        item_key = str(sel[0])
+        if item_key in self.return_items_state:
+            self.return_items_state[item_key]["selected"] = not self.return_items_state[item_key]["selected"]
             self._refresh_tree_rows()
-            self.tree.selection_set(str(p_id))
+            self.tree.selection_set(item_key)
 
     def _adjust_selected_qty(self, delta):
         sel = self.tree.selection()
         if not sel:
             return
-        p_id = int(sel[0])
-        if p_id in self.return_items_state:
-            state = self.return_items_state[p_id]
-            new_qty = state["qty_ret"] + delta
-            if new_qty < 1:
-                new_qty = 1
+        item_key = str(sel[0])
+        if item_key in self.return_items_state:
+            state = self.return_items_state[item_key]
+            unit_str = state.get("unit", "PCS")
+            is_dec = is_decimal_unit(unit_str)
+            step = 0.5 if is_dec else 1.0
+            delta_val = delta * step
+            min_q = 0.001 if is_dec else 1.0
+            new_qty = round(state["qty_ret"] + delta_val, 3)
+            if new_qty < min_q:
+                new_qty = min_q
             elif new_qty > state["qty_orig"]:
                 new_qty = state["qty_orig"]
+                max_str = f"{state['qty_orig']:g}".replace(".", ",")
                 messagebox.showwarning(
                     "Batas Maksimum Retur",
-                    f"Kuantitas retur tidak boleh melebihi jumlah pembelian asli ({state['qty_orig']} {state['unit']})!",
+                    f"Kuantitas retur tidak boleh melebihi jumlah pembelian asli ({max_str} {state['unit']})!",
                     parent=self
                 )
             state["qty_ret"] = new_qty
             state["selected"] = True
             self._refresh_tree_rows()
-            self.tree.selection_set(str(p_id))
+            self.tree.selection_set(item_key)
 
     def _submit_return(self):
         if not self.current_trx:

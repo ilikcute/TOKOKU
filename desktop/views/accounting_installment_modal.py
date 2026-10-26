@@ -90,6 +90,7 @@ class InstallmentPaymentModal(tk.Toplevel):
 
         tot_val = float(self.target_data.get("total_amount", 0))
         paid_val = float(self.target_data.get("paid_amount", 0))
+        ret_val = float(self.target_data.get("return_deduction_amount", 0))
         rem_val = float(self.target_data.get("remaining_amount", 0))
 
         # Info Ringkas
@@ -102,6 +103,10 @@ class InstallmentPaymentModal(tk.Toplevel):
         tk.Label(sm_grid, text=format_rupiah(tot_val), font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
         tk.Label(sm_grid, text="Sudah Dibayar:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_2)
         tk.Label(sm_grid, text=format_rupiah(paid_val), font=FONT_CAPTION, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+
+        if ret_val > 0:
+            tk.Label(sm_grid, text="Potongan Retur:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
+            tk.Label(sm_grid, text=format_rupiah(ret_val), font=FONT_CAPTION, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
 
         rem_frame = tk.Frame(summary_card, bg=BG_ERROR, padx=SP_12, pady=SP_6, relief="solid", bd=1)
         rem_frame.pack(fill="x", padx=SP_16, pady=(SP_0, SP_10))
@@ -118,7 +123,8 @@ class InstallmentPaymentModal(tk.Toplevel):
         r1.pack(fill="x", pady=SP_4)
         tk.Label(r1, text="Nominal Bayar (Rp) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
         self.ent_amount = tk.Entry(r1, font=FONT_SUB_SECTION, bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="solid", bd=1, width=16)
-        self.ent_amount.insert(0, str(int(rem_val)))
+        amt_str = f"{rem_val:.2f}".rstrip("0").rstrip(".") if rem_val % 1 else str(int(rem_val))
+        self.ent_amount.insert(0, amt_str)
         self.ent_amount.pack(side="left", padx=(SP_0, SP_8), ipady=3)
         create_btn_outline(r1, text="Bayar Lunas Penuh", size="sm", command=lambda: self._set_full_amount(rem_val)).pack(side="left")
 
@@ -161,7 +167,8 @@ class InstallmentPaymentModal(tk.Toplevel):
 
     def _set_full_amount(self, rem_val: float):
         self.ent_amount.delete(0, "end")
-        self.ent_amount.insert(0, str(int(rem_val)))
+        amt_str = f"{rem_val:.2f}".rstrip("0").rstrip(".") if rem_val % 1 else str(int(rem_val))
+        self.ent_amount.insert(0, amt_str)
         self.ent_discount.delete(0, "end")
         self.ent_discount.insert(0, "0")
 
@@ -181,6 +188,10 @@ class InstallmentPaymentModal(tk.Toplevel):
             disc = parse_rupiah_input(self.ent_discount.get() or "0")
         except ValueError:
             disc = 0.0
+
+        if disc < 0:
+            messagebox.showerror("Validasi", "Potongan / diskon tidak boleh bernilai negatif!", parent=self)
+            return
 
         rem_val = float(self.target_data.get("remaining_amount", 0))
         if amt + disc > rem_val + 0.01:

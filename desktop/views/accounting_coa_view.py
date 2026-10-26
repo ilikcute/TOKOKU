@@ -160,10 +160,13 @@ class AccountFormModal(tk.Toplevel):
         self.chk_cash_var.set(bool(acc.get("is_cash", False)))
         self.chk_active_var.set(bool(acc.get("is_active", True)))
 
-        if acc.get("is_system", False):
+        if self.is_edit:
             self.ent_code.configure(state="disabled")
             self.cb_type.configure(state="disabled")
             self.cb_normal.configure(state="disabled")
+            if acc.get("is_system", False):
+                self.chk_active.configure(state="disabled")
+                self.chk_cash.configure(state="disabled")
 
     def _on_save(self):
         code = self.ent_code.get().strip()
@@ -172,8 +175,8 @@ class AccountFormModal(tk.Toplevel):
         normal_bal = self.cb_normal.get().strip()
         group = self.ent_group.get().strip()
 
-        if not code or not name:
-            messagebox.showwarning("Perhatian", "Kode akun dan nama akun tidak boleh kosong!", parent=self)
+        if not code or not name or not group:
+            messagebox.showwarning("Perhatian", "Kode akun, nama akun, dan golongan laporan tidak boleh kosong!", parent=self)
             return
 
         payload = {
@@ -181,7 +184,7 @@ class AccountFormModal(tk.Toplevel):
             "name": name,
             "account_type": acc_type,
             "normal_balance": normal_bal,
-            "report_group": group or None,
+            "report_group": group,
             "is_cash": self.chk_cash_var.get(),
             "is_active": self.chk_active_var.get()
         }
@@ -277,6 +280,7 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
 
         create_btn_secondary(tb, text="↺ Reset", command=self._reset_filters, size="sm").pack(side="left", padx=(0, SP_10))
 
+        create_btn_secondary(tb, text="🗑️ Hapus Akun", command=self._on_delete, size="sm").pack(side="right", padx=(SP_4, 0))
         create_btn_secondary(tb, text="✏️ Edit Akun", command=self._on_edit, size="sm").pack(side="right", padx=(SP_4, 0))
         create_btn_success(tb, text="+ Tambah Akun", command=self._on_add, size="sm").pack(side="right")
 
@@ -320,7 +324,7 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         self.tree.configure(yscrollcommand=scroll_y.set)
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
-        self.tree.bind("<Double-1>", lambda _: self._on_edit())
+        self.tree.bind("<Double-1>", lambda _: self._on_edit() if self.tree.selection() else None)
 
 
 
@@ -367,7 +371,11 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
             if sel_status == "Nonaktif" and a.get("is_active"):
                 continue
             if search_q:
-                if search_q not in str(a.get("code", "")).lower() and search_q not in str(a.get("name", "")).lower():
+                if (
+                    search_q not in str(a.get("code", "")).lower()
+                    and search_q not in str(a.get("name", "")).lower()
+                    and search_q not in str(a.get("report_group", "")).lower()
+                ):
                     continue
             filtered.append(a)
 
@@ -405,7 +413,10 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         sel = self.tree.selection()
         if not sel:
             return None
-        acc_id = int(sel[0])
+        try:
+            acc_id = int(sel[0])
+        except (ValueError, TypeError):
+            return None
         return next((a for a in self.raw_accounts if a.get("id") == acc_id), None)
 
     def _on_add(self):
@@ -417,6 +428,29 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
             messagebox.showwarning("Pilih Akun", "Pilih akun yang ingin diubah terlebih dahulu!", parent=self)
             return
         AccountFormModal(self, account_data=acc, on_saved=self.load_data)
+
+    def _on_delete(self):
+        acc = self._get_selected_account()
+        if not acc:
+            messagebox.showwarning("Pilih Akun", "Pilih akun yang ingin dihapus terlebih dahulu!", parent=self)
+            return
+        if acc.get("is_system"):
+            messagebox.showwarning("Perhatian", "Akun bawaan sistem dilindungi dan tidak boleh dihapus!", parent=self)
+            return
+        if not messagebox.askyesno("Konfirmasi Hapus", f"Apakah Anda yakin ingin menghapus akun '{acc.get('code')} - {acc.get('name')}'?", parent=self):
+            return
+
+        def _do_del():
+            return api_client.delete_account(acc["id"])
+
+        def _on_done(res):
+            messagebox.showinfo("Berhasil", f"Akun '{acc.get('code')} - {acc.get('name')}' berhasil dihapus.", parent=self)
+            self.load_data()
+
+        def _on_error(err):
+            messagebox.showerror("Gagal Hapus", f"Gagal menghapus akun:\n{err}", parent=self)
+
+        run_in_background(_do_del, on_done=_on_done, on_error=_on_error, root=self)
 
 
 __all__ = ["AccountingCoAView", "AccountFormModal"]

@@ -30,10 +30,36 @@ from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_L
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.locale_id import is_decimal_unit
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
+
+
+class _ReturnStateDict(dict):
+    """Dictionary pendukung keying unik per baris struk sekaligus kompatibel pencarian product_id."""
+    def __getitem__(self, key):
+        if super().__contains__(key):
+            return super().__getitem__(key)
+        str_key = str(key)
+        if super().__contains__(str_key):
+            return super().__getitem__(str_key)
+        for v in self.values():
+            if v.get("product_id") == key or str(v.get("product_id")) == str_key:
+                return v
+        raise KeyError(key)
+
+    def __contains__(self, key):
+        if super().__contains__(key):
+            return True
+        str_key = str(key)
+        if super().__contains__(str_key):
+            return True
+        for v in self.values():
+            if v.get("product_id") == key or str(v.get("product_id")) == str_key:
+                return True
+        return False
 
 
 class POSSalesReturnView(tk.Frame):
@@ -51,7 +77,7 @@ class POSSalesReturnView(tk.Frame):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
         self.current_trx = None
-        self.return_items_state = {}  # {product_id: {"qty": int, "max": int, "price": float, "name": str, "selected": bool}}
+        self.return_items_state = _ReturnStateDict()
 
         self._build_ui()
 
@@ -298,6 +324,13 @@ class POSSalesReturnView(tk.Frame):
         )
         self.lbl_trx_meta.configure(text=meta_text, fg=COLOR_PRIMARY, font=FONT_LABEL)
 
+        # Pre-select metode refund sesuai metode pembayaran transaksi asal
+        orig_pm = str(trx.get("payment_method") or "CASH").upper()
+        if orig_pm in ["CASH", "QRIS", "DEBIT", "CREDIT"]:
+            self.cb_refund_method.set(orig_pm)
+        else:
+            self.cb_refund_method.set("CASH")
+
         for r in self.tree.get_children():
             self.tree.delete(r)
 
@@ -306,23 +339,32 @@ class POSSalesReturnView(tk.Frame):
 
         for idx, item in enumerate(raw_items, start=1):
             p_id = item.get("product_id") or idx
-            q_orig = item.get("qty", 0)
+            item_key = str(p_id) if str(p_id) not in self.return_items_state else f"{p_id}_{idx}"
+            rem_qty = item.get("remaining_qty")
+            if rem_qty is not None:
+                q_orig = round(float(rem_qty), 3)
+            else:
+                q_orig = round(float(item.get("qty", 0)), 3)
+
             u_price = item.get("net_unit_price") if item.get("net_unit_price") is not None else (
                 item.get("price") if item.get("price") is not None else item.get("sell_price", 0.0)
             )
             p_name = item.get("product_name") or item.get("name") or "-" 
             bcode = item.get("barcode", "-")
             unit_name = item.get("unit", "PCS")
+            is_exhausted = (q_orig <= 0)
 
-            self.return_items_state[p_id] = {
+            self.return_items_state[item_key] = {
+                "item_key": item_key,
                 "product_id": p_id,
                 "barcode": bcode,
-                "name": p_name,
+                "name": f"[SUDAH DIRETUR] {p_name}" if is_exhausted else p_name,
                 "unit": unit_name,
                 "qty_orig": q_orig,
-                "qty_ret": q_orig,  # default set to full original qty when checked
+                "qty_ret": 0.0 if is_exhausted else q_orig,
                 "unit_price": u_price,
                 "selected": False,
+                "is_exhausted": is_exhausted,
                 "rack_shelf_id": item.get("rack_shelf_id")
             }
 
@@ -333,21 +375,30 @@ class POSSalesReturnView(tk.Frame):
             self.tree.delete(r)
 
         total_refund = 0.0
-        for idx, (p_id, state) in enumerate(self.return_items_state.items(), start=1):
-            chk_icon = "" if state["selected"] else "⬜"
-            subtotal = (state["qty_ret"] * state["unit_price"]) if state["selected"] else 0.0
-            if state["selected"]:
-                total_refund += subtotal
+        for idx, (item_key, state) in enumerate(self.return_items_state.items(), start=1):
+            if state.get("is_exhausted"):
+                chk_icon = "⛔"
+                q_orig_str = f"0 {state['unit']} (Habis)"
+                q_ret_str = "-"
+                sub_str = "-"
+            else:
+                chk_icon = "☑" if state["selected"] else "⬜"
+                q_orig_str = f"{state['qty_orig']:g} {state['unit']}".replace(".", ",")
+                q_ret_str = f"{state['qty_ret']:g} {state['unit']}".replace(".", ",") if state["selected"] else "-"
+                subtotal = (state["qty_ret"] * state["unit_price"]) if state["selected"] else 0.0
+                if state["selected"]:
+                    total_refund += subtotal
+                sub_str = format_rupiah(subtotal) if state["selected"] else "-"
 
-            self.tree.insert("", "end", iid=str(p_id), values=(
+            self.tree.insert("", "end", iid=item_key, values=(
                 idx,
                 chk_icon,
                 state["barcode"],
                 state["name"],
-                f"{state['qty_orig']} {state['unit']}",
-                f"{state['qty_ret']} {state['unit']}" if state["selected"] else "-",
+                q_orig_str,
+                q_ret_str,
                 format_rupiah(state["unit_price"]),
-                format_rupiah(subtotal) if state["selected"] else "-"
+                sub_str
             ), tags=(get_zebra_tag(idx - 1),))
 
         self.lbl_total_refund.configure(text=format_rupiah(total_refund))
@@ -356,33 +407,45 @@ class POSSalesReturnView(tk.Frame):
         sel = self.tree.selection()
         if not sel:
             return
-        p_id = int(sel[0])
-        if p_id in self.return_items_state:
-            self.return_items_state[p_id]["selected"] = not self.return_items_state[p_id]["selected"]
+        item_key = str(sel[0])
+        if item_key in self.return_items_state:
+            state = self.return_items_state[item_key]
+            if state.get("is_exhausted"):
+                messagebox.showinfo("Sudah Diretur", "Barang ini sudah diretur seluruhnya pada transaksi sebelumnya.", parent=self)
+                return
+            state["selected"] = not state["selected"]
             self._refresh_tree_rows()
-            self.tree.selection_set(str(p_id))
+            self.tree.selection_set(item_key)
 
     def _adjust_selected_qty(self, delta: int):
         sel = self.tree.selection()
         if not sel:
             return
-        p_id = int(sel[0])
-        if p_id in self.return_items_state:
-            state = self.return_items_state[p_id]
-            new_qty = state["qty_ret"] + delta
-            if new_qty < 1:
-                new_qty = 1
+        item_key = str(sel[0])
+        if item_key in self.return_items_state:
+            state = self.return_items_state[item_key]
+            if state.get("is_exhausted"):
+                return
+            unit_str = state.get("unit", "PCS")
+            is_dec = is_decimal_unit(unit_str)
+            step = 0.5 if is_dec else 1.0
+            delta_val = delta * step
+            min_q = 0.001 if is_dec else 1.0
+            new_qty = round(state["qty_ret"] + delta_val, 3)
+            if new_qty < min_q:
+                new_qty = min_q
             elif new_qty > state["qty_orig"]:
                 new_qty = state["qty_orig"]
+                max_str = f"{state['qty_orig']:g}".replace(".", ",")
                 messagebox.showwarning(
                     "Batas Maksimum Retur",
-                    f"Kuantitas retur tidak boleh melebihi jumlah pembelian asli ({state['qty_orig']} {state['unit']})!",
+                    f"Kuantitas retur tidak boleh melebihi sisa pembelian asli ({max_str} {state['unit']})!",
                     parent=self
                 )
             state["qty_ret"] = new_qty
             state["selected"] = True
             self._refresh_tree_rows()
-            self.tree.selection_set(str(p_id))
+            self.tree.selection_set(item_key)
 
     def _submit_return(self):
         if not self.current_trx:
@@ -426,7 +489,7 @@ class POSSalesReturnView(tk.Frame):
         } for s in selected_items]
 
         shift_id = active_shift["id"]
-        store_id = client_config.get("store_id", 1)
+        store_id = active_shift.get("store_id") or client_config.get("store_id", 1)
         idempotency_key = str(uuid.uuid4())
 
         self.btn_submit_return.configure(state="disabled", text="Memproses Retur...")
@@ -473,7 +536,7 @@ class POSSalesReturnView(tk.Frame):
                     cashier_name=proc_by,
                     reason=str(reason_val),
                     items_summary=[{
-                        "name": s.get("product_name") or f"Produk #{s['product_id']}",
+                        "name": s.get("name") or s.get("product_name") or f"Produk #{s['product_id']}",
                         "qty": s.get("qty_ret", 0),
                         "unit": s.get("unit", "PCS"),
                         "subtotal": float(s.get("qty_ret", 0)) * float(s.get("unit_price", 0)),

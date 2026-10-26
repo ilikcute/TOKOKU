@@ -4,7 +4,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session, joinedload, selectinload
-from sqlalchemy import or_, desc, func
+from sqlalchemy import or_, desc, func, and_, case
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Union
 from datetime import datetime, date
@@ -16,19 +16,19 @@ from app.models import (
     AccountsPayable, PayableInstallment,
     AccountsReceivable, ReceivableInstallment,
     DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum,
-    Supplier, User, ShiftLog,
+    Customer, Supplier, User, ShiftLog,
     GoodsReceipt,
     Transaction, TransactionDetail,
     SalesReturn, PurchaseReturn,
     Account, JournalEntry, JournalLine,
-    AccountTypeEnum, NormalBalanceEnum
+    AccountTypeEnum, NormalBalanceEnum,
+    CashMovement, CashMovementEnum
 )
 
 from app.schemas import (
     AccountsPayableOut, PayableInstallmentCreate, PayableInstallmentOut,
     AccountsReceivableOut, ReceivableInstallmentCreate, ReceivableInstallmentOut,
     PaginatedAccountsPayableOut, PaginatedAccountsReceivableOut,
-    AccountCreate, AccountUpdate, AccountOut,
     JournalLineOut,
     JournalEntryManualCreate, OpeningBalanceCreate,
     JournalEntryOut, PaginatedJournalEntriesOut
@@ -43,6 +43,7 @@ from app.routers.financial_router import (
     _serialize_journal as _serialize_journal_entry,
     create_manual_journal,
     set_opening_balance,
+    list_journals as list_journal_entries,
 )
 
 router = APIRouter(prefix="/api/accounting", tags=["Accounting - Accounts Payable & Receivable"])
@@ -71,6 +72,7 @@ def _serialize_ap(ap: AccountsPayable, today_val: Optional[date] = None):
         status=ap.status.value,
         notes=ap.notes,
         created_by=ap.created_by,
+        created_by_name=(ap.creator.username or ap.creator.full_name) if getattr(ap, "creator", None) else "Admin",
         created_at=ap.created_at,
         updated_at=ap.updated_at,
         installments=[
@@ -111,10 +113,12 @@ def _serialize_ar(ar: AccountsReceivable, today_val: Optional[date] = None):
         paid_amount=float(ar.paid_amount),
         discount_amount=float(ar.discount_amount),
         penalty_amount=float(ar.penalty_amount),
+        return_deduction_amount=float(getattr(ar, "return_deduction_amount", 0.0) or 0.0),
         remaining_amount=float(ar.remaining_amount),
         status=ar.status.value,
         notes=ar.notes,
         created_by=ar.created_by,
+        created_by_name=(ar.creator.username or ar.creator.full_name) if getattr(ar, "creator", None) else "Admin",
         created_at=ar.created_at,
         updated_at=ar.updated_at,
         installments=[
@@ -127,6 +131,7 @@ def _serialize_ar(ar: AccountsReceivable, today_val: Optional[date] = None):
                 discount_amount=float(inst.discount_amount),
                 penalty_amount=float(inst.penalty_amount),
                 payment_method=inst.payment_method.value,
+                bank_name=inst.bank_name,
                 reference_no=inst.reference_no,
                 notes=inst.notes,
                 created_by=inst.created_by,
@@ -166,6 +171,7 @@ def _serialize_ar_installment(inst: ReceivableInstallment) -> ReceivableInstallm
         discount_amount=float(inst.discount_amount),
         penalty_amount=float(inst.penalty_amount),
         payment_method=inst.payment_method.value,
+        bank_name=inst.bank_name,
         reference_no=inst.reference_no,
         notes=inst.notes,
         created_by=inst.created_by,
@@ -237,6 +243,7 @@ def list_accounts_payable(
     """Mendaftar seluruh utang toko ke supplier dengan filter komprehensif"""
     query = db.query(AccountsPayable).options(
         joinedload(AccountsPayable.supplier),
+        joinedload(AccountsPayable.creator),
         selectinload(AccountsPayable.installments)
     )
 
@@ -256,7 +263,7 @@ def list_accounts_payable(
 
     if q:
         search_fmt = f"%{q.strip()}%"
-        query = query.join(AccountsPayable.supplier).filter(
+        query = query.outerjoin(AccountsPayable.supplier).filter(
             or_(
                 AccountsPayable.payable_no.ilike(search_fmt),
                 AccountsPayable.notes.ilike(search_fmt),
@@ -373,6 +380,20 @@ def pay_accounts_payable_installment(
             ap.discount_amount = init_discount + inst.discount_amount
             ap.recalculate_status()
 
+            # Catat pengeluaran kas laci kasir jika bayar tunai di kasir bershift aktif
+            if active_shift and method_enum == PaymentMethodEnum.CASH:
+                cash_mov = CashMovement(
+                    shift_id=active_shift.id,
+                    movement_type=CashMovementEnum.PAID_OUT,
+                    amount=inst.amount + inst.penalty_amount,
+                    category="Pembayaran Utang Supplier",
+                    voucher_no=f"KK-{inst.installment_no}",
+                    person_in_charge=ap.supplier.name if ap.supplier else "Supplier",
+                    notes=f"Bayar Utang {ap.payable_no} ({inst.installment_no})",
+                    created_by=current_user.id
+                )
+                db.add(cash_mov)
+
             post_from_ap_payment(db=db, installment=inst, user_id=current_user.id)
             db.flush()
             savepoint.commit()
@@ -421,6 +442,7 @@ def list_accounts_receivable(
     """Mendaftar seluruh piutang konsumen/pelanggan dengan filter komprehensif"""
     query = db.query(AccountsReceivable).options(
         joinedload(AccountsReceivable.customer),
+        joinedload(AccountsReceivable.creator),
         selectinload(AccountsReceivable.installments)
     )
 
@@ -440,10 +462,12 @@ def list_accounts_receivable(
 
     if q:
         search_fmt = f"%{q.strip()}%"
-        query = query.filter(
+        query = query.outerjoin(AccountsReceivable.customer).filter(
             or_(
                 AccountsReceivable.receivable_no.ilike(search_fmt),
                 AccountsReceivable.customer_name.ilike(search_fmt),
+                Customer.code.ilike(search_fmt),
+                Customer.phone.ilike(search_fmt),
                 AccountsReceivable.notes.ilike(search_fmt)
             )
         )
@@ -529,7 +553,6 @@ def pay_accounts_receivable_installment(
     init_paid = ar.paid_amount
     init_discount = ar.discount_amount
     init_penalty = ar.penalty_amount
-    init_cash_sales = to_decimal(active_shift.total_cash_sales) if (active_shift and method_enum == PaymentMethodEnum.CASH) else ZERO_MONEY
     max_retries = 3
 
     for attempt in range(max_retries):
@@ -545,6 +568,7 @@ def pay_accounts_receivable_installment(
                 discount_amount=Decimal(str(payload.discount_amount or 0.0)),
                 penalty_amount=Decimal(str(payload.penalty_amount or 0.0)),
                 payment_method=method_enum,
+                bank_name=payload.bank_name,
                 reference_no=payload.reference_no,
                 notes=payload.notes,
                 created_by=current_user.id,
@@ -558,8 +582,19 @@ def pay_accounts_receivable_installment(
             ar.penalty_amount = init_penalty + inst.penalty_amount
             ar.recalculate_status()
 
+            # Catat penerimaan kas laci kasir jika bayar tunai di kasir bershift aktif
             if active_shift and method_enum == PaymentMethodEnum.CASH:
-                active_shift.total_cash_sales = init_cash_sales + to_decimal(inst.amount)
+                cash_mov = CashMovement(
+                    shift_id=active_shift.id,
+                    movement_type=CashMovementEnum.OTHER_INCOME,
+                    amount=inst.amount + inst.penalty_amount,
+                    category="Penerimaan Piutang Pelanggan",
+                    voucher_no=f"KM-{inst.installment_no}",
+                    person_in_charge=ar.customer.name if ar.customer else (ar.customer_name or "Pelanggan"),
+                    notes=f"Penerimaan Piutang {ar.receivable_no} ({inst.installment_no})",
+                    created_by=current_user.id
+                )
+                db.add(cash_mov)
 
             post_from_ar_payment(db=db, installment=inst, user_id=current_user.id)
             db.flush()
@@ -573,8 +608,6 @@ def pay_accounts_receivable_installment(
             ar.paid_amount = init_paid
             ar.discount_amount = init_discount
             ar.penalty_amount = init_penalty
-            if active_shift and method_enum == PaymentMethodEnum.CASH:
-                active_shift.total_cash_sales = init_cash_sales
             logger.warning(
                 f"Benturan nomor cicilan AR ({inst_no}) terdeteksi (attempt {attempt + 1}/{max_retries}): {ie}. "
                 f"Mencoba regenerasi nomor dokumen..."
@@ -603,70 +636,44 @@ def get_accounting_summary(
     """Mengambil metrik ringkasan eksekutif untuk utang dan piutang toko"""
     today_val = get_today_wib()
 
-    # Query Utang (AP)
-    ap_q = db.query(AccountsPayable)
+    # ⚡ PERF-AP-002: Konsolidasi 4 query AP -> 1 single conditional aggregation pass
+    ap_unpaid_cond = AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
+    ap_overdue_cond = and_(ap_unpaid_cond, AccountsPayable.due_date < today_val)
+    ap_q = db.query(
+        func.coalesce(func.sum(case((ap_unpaid_cond, AccountsPayable.remaining_amount), else_=0)), 0).label("tot_unpaid"),
+        func.coalesce(func.sum(case((ap_overdue_cond, AccountsPayable.remaining_amount), else_=0)), 0).label("overdue_rem"),
+        func.coalesce(func.sum(case((ap_unpaid_cond, 1), else_=0)), 0).label("unpaid_cnt"),
+        func.coalesce(func.sum(case((ap_overdue_cond, 1), else_=0)), 0).label("overdue_cnt"),
+    )
     if store_id:
         ap_q = ap_q.filter(AccountsPayable.store_id == store_id)
+    ap_res = ap_q.first()
 
-    total_ap_unpaid = float(
-        ap_q.filter(AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]))
-        .with_entities(func.coalesce(func.sum(AccountsPayable.remaining_amount), 0))
-        .scalar()
+    # ⚡ PERF-AR-002: Konsolidasi 4 query AR -> 1 single conditional aggregation pass
+    ar_unpaid_cond = AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
+    ar_overdue_cond = and_(ar_unpaid_cond, AccountsReceivable.due_date < today_val)
+    ar_q = db.query(
+        func.coalesce(func.sum(case((ar_unpaid_cond, AccountsReceivable.remaining_amount), else_=0)), 0).label("tot_unpaid"),
+        func.coalesce(func.sum(case((ar_overdue_cond, AccountsReceivable.remaining_amount), else_=0)), 0).label("overdue_rem"),
+        func.coalesce(func.sum(case((ar_unpaid_cond, 1), else_=0)), 0).label("unpaid_cnt"),
+        func.coalesce(func.sum(case((ar_overdue_cond, 1), else_=0)), 0).label("overdue_cnt"),
     )
-
-    overdue_ap = float(
-        ap_q.filter(
-            AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
-            AccountsPayable.due_date < today_val
-        )
-        .with_entities(func.coalesce(func.sum(AccountsPayable.remaining_amount), 0))
-        .scalar()
-    )
-
-    ap_unpaid_count = ap_q.filter(AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])).count()
-    ap_overdue_count = ap_q.filter(
-        AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
-        AccountsPayable.due_date < today_val
-    ).count()
-
-    # Query Piutang (AR)
-    ar_q = db.query(AccountsReceivable)
     if store_id:
         ar_q = ar_q.filter(AccountsReceivable.store_id == store_id)
-
-    total_ar_unpaid = float(
-        ar_q.filter(AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]))
-        .with_entities(func.coalesce(func.sum(AccountsReceivable.remaining_amount), 0))
-        .scalar()
-    )
-
-    overdue_ar = float(
-        ar_q.filter(
-            AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
-            AccountsReceivable.due_date < today_val
-        )
-        .with_entities(func.coalesce(func.sum(AccountsReceivable.remaining_amount), 0))
-        .scalar()
-    )
-
-    ar_unpaid_count = ar_q.filter(AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])).count()
-    ar_overdue_count = ar_q.filter(
-        AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
-        AccountsReceivable.due_date < today_val
-    ).count()
+    ar_res = ar_q.first()
 
     return {
         "accounts_payable": {
-            "total_remaining": total_ap_unpaid,
-            "overdue_remaining": overdue_ap,
-            "unpaid_count": ap_unpaid_count,
-            "overdue_count": ap_overdue_count
+            "total_remaining": float(ap_res.tot_unpaid if ap_res else 0),
+            "overdue_remaining": float(ap_res.overdue_rem if ap_res else 0),
+            "unpaid_count": int(ap_res.unpaid_cnt if ap_res else 0),
+            "overdue_count": int(ap_res.overdue_cnt if ap_res else 0)
         },
         "accounts_receivable": {
-            "total_remaining": total_ar_unpaid,
-            "overdue_remaining": overdue_ar,
-            "unpaid_count": ar_unpaid_count,
-            "overdue_count": ar_overdue_count
+            "total_remaining": float(ar_res.tot_unpaid if ar_res else 0),
+            "overdue_remaining": float(ar_res.overdue_rem if ar_res else 0),
+            "unpaid_count": int(ar_res.unpaid_cnt if ar_res else 0),
+            "overdue_count": int(ar_res.overdue_cnt if ar_res else 0)
         }
     }
 
@@ -725,14 +732,21 @@ def get_tax_summary(
     jml_trx = int(trx_agg.jml if trx_agg else 0)
 
     # --- Retur penjualan (pengurang PPN keluaran) ---
-    ret_q = db.query(func.coalesce(func.sum(SalesReturn.tax_amount), 0))
+    ret_q = db.query(
+        func.coalesce(func.sum(SalesReturn.tax_amount), 0).label("tax"),
+        func.coalesce(func.sum(SalesReturn.total_amount - SalesReturn.tax_amount), 0).label("dpp"),
+        func.count(SalesReturn.id).label("jml")
+    )
     if store_id:
         ret_q = ret_q.filter(SalesReturn.store_id == store_id)
     if t_start is not None:
         ret_q = ret_q.filter(SalesReturn.return_date >= t_start.date())
     if t_end is not None:
         ret_q = ret_q.filter(SalesReturn.return_date <= t_end.date())
-    retur_keluar = to_decimal(ret_q.scalar())
+    ret_agg = ret_q.first()
+    retur_keluar = to_decimal(ret_agg.tax if ret_agg else 0)
+    dpp_retur_keluar = to_decimal(ret_agg.dpp if ret_agg else 0)
+    jml_retur_jual = int(ret_agg.jml if ret_agg else 0)
 
     ppn_keluaran = quantize_money(keluar_gross - retur_keluar)
     if ppn_keluaran < to_decimal(0):
@@ -741,9 +755,9 @@ def get_tax_summary(
     # --- PPN MASUKAN (BRUTO DARI BPB) ---
     gr_q = db.query(
         func.coalesce(func.sum(GoodsReceipt.tax_amount), 0).label("tax"),
-        func.coalesce(func.sum(GoodsReceipt.total_amount), 0).label("dpp"),
+        func.coalesce(func.sum(case((GoodsReceipt.dpp > 0, GoodsReceipt.dpp), else_=GoodsReceipt.total_amount)), 0).label("dpp"),
         func.count(GoodsReceipt.id).label("jml"),
-    )
+    ).filter(GoodsReceipt.tax_amount > 0)
     if store_id:
         gr_q = gr_q.filter(GoodsReceipt.store_id == store_id)
     if t_start is not None:
@@ -790,6 +804,7 @@ def get_tax_summary(
         "ppn_keluaran_bruto": float(quantize_money(keluar_gross)),
         "ppn_keluaran_dikembalikan_retur": float(quantize_money(retur_keluar)),
         "dpp_keluaran": float(quantize_money(dpp_keluar)),
+        "dpp_keluaran_retur": float(quantize_money(dpp_retur_keluar)),
         "ppn_masukan": float(quantize_money(ppn_masukan)),
         "ppn_masukan_bruto": float(quantize_money(masuk_gross)),
         "ppn_masukan_dikembalikan_retur": float(quantize_money(retur_masuk)),
@@ -799,6 +814,7 @@ def get_tax_summary(
         "lebih_bayar": float(-kurang_bayar) if kurang_bayar < to_decimal(0) else 0.0,
         "jumlah_transaksi": jml_trx,
         "jumlah_penerimaan_barang": jml_bpb,
+        "jumlah_retur_penjualan": jml_retur_jual,
         "jumlah_retur_pembelian": jml_retur_beli,
         "catatan": (
             "PPN masukan telah memperhitungkan potongan retur pembelian (tabel purchase_returns). "
@@ -852,7 +868,7 @@ def get_tax_details(
         trx_q = trx_q.filter(Transaction.created_at <= datetime.combine(t_end.date(), datetime.max.time()))
     if taxable_only:
         trx_q = trx_q.filter(Transaction.tax > 0)
-    trx_rows = trx_q.order_by(desc(Transaction.created_at)).all()
+    trx_rows = trx_q.order_by(desc(Transaction.created_at)).limit(1000).all()
 
     invoices_keluaran = []
     for trx in trx_rows:
@@ -910,14 +926,14 @@ def get_tax_details(
         gr_q = gr_q.filter(GoodsReceipt.receipt_date <= t_end.date())
     if taxable_only:
         gr_q = gr_q.filter(GoodsReceipt.tax_amount > 0)
-    gr_rows = gr_q.order_by(desc(GoodsReceipt.receipt_date), desc(GoodsReceipt.id)).all()
+    gr_rows = gr_q.order_by(desc(GoodsReceipt.receipt_date), desc(GoodsReceipt.id)).limit(1000).all()
 
     invoices_masukan = []
     for gr in gr_rows:
         supp_name = gr.supplier.name if gr.supplier else "-"
         supp_npwp = gr.supplier.npwp if gr.supplier and gr.supplier.npwp else "000000000000000"
         supp_is_pkp = bool(gr.supplier.is_pkp) if gr.supplier else False
-        dpp_val = float(gr.total_amount or 0.0)
+        dpp_val = float(gr.dpp if gr.dpp and gr.dpp > 0 else (gr.total_amount or 0.0))
         tax_val = float(gr.tax_amount or 0.0)
         invoices_masukan.append({
             "id": gr.id,
@@ -1104,21 +1120,25 @@ def export_efaktur_csv(
             # Baris OF
             if trx.details:
                 for d in trx.details:
+                    if not bool(getattr(d, "is_taxable", True)):
+                        continue
+                    item_dpp = int(round(float(d.tax_base if hasattr(d, "tax_base") and d.tax_base is not None else d.subtotal)))
+                    if item_dpp <= 0:
+                        continue
+                    item_ppn = int(round(float(d.tax_amount if hasattr(d, "tax_amount") and d.tax_amount is not None else 0.0)))
                     p_code = d.product.barcode or d.product.code if d.product else f"PRD{d.product_id}"
                     p_name = d.product.name if d.product else f"Item #{d.product_id}"
                     qty = float(d.qty)
                     sell_pr = int(round(float(d.sell_price)))
                     tot_pr = int(round(sell_pr * qty))
                     disc = int(round(float(d.discount_amount or 0.0)))
-                    item_dpp = int(round(float(d.tax_base if hasattr(d, "tax_base") and d.tax_base is not None else d.subtotal)))
-                    item_ppn = int(round(float(d.tax_amount if hasattr(d, "tax_amount") and d.tax_amount is not None else 0.0)))
 
                     writer.writerow([
                         "OF", p_code, p_name, sell_pr, qty,
                         tot_pr, disc, item_dpp, item_ppn, 0, 0
                     ])
 
-    elif doc_type == "masukan":
+    if doc_type in ("masukan", "semua"):
         # Header e-Faktur Pajak Masukan (FM)
         writer.writerow([
             "FM", "KD_JENIS_TRANSAKSI", "FG_PENGGANTI", "NOMOR_FAKTUR", "MASA_PAJAK",
@@ -1151,7 +1171,7 @@ def export_efaktur_csv(
                 if gr.supplier.address:
                     supp_address = gr.supplier.address.strip()
 
-            dpp_round = int(round(float(gr.total_amount or 0.0)))
+            dpp_round = int(round(float(gr.dpp if gr.dpp and gr.dpp > 0 else (gr.total_amount or 0.0))))
             ppn_round = int(round(float(gr.tax_amount or 0.0)))
             total_dpp += Decimal(str(dpp_round))
             total_ppn += Decimal(str(ppn_round))
@@ -1189,184 +1209,15 @@ def export_efaktur_csv(
 # =============================================================================
 # 5. GENERAL LEDGER (GL) - BAGAN AKUN STANDAR (CHART OF ACCOUNTS / CoA)
 # =============================================================================
-# Catatan Arsitektur: Serializer dan fungsi jurnal manual didelegasikan ke financial_router
-# sebagai Single Source of Truth untuk menghindari divergensi perilaku GL/CoA.
-
-
-@router.get("/accounts", response_model=List[AccountOut])
-def list_accounts(
-    account_type: Optional[str] = None,
-    is_active: Optional[bool] = None,
-    q: Optional[str] = None,
-    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
-    db: Session = Depends(get_db)
-):
-    """Mengambil daftar seluruh Bagan Akun Standar (CoA)."""
-    query = db.query(Account)
-    if account_type:
-        query = query.filter(Account.account_type == account_type.upper())
-    if is_active is not None:
-        query = query.filter(Account.is_active == is_active)
-    if q:
-        search_kw = f"%{q.strip()}%"
-        query = query.filter(
-            or_(
-                Account.code.ilike(search_kw),
-                Account.name.ilike(search_kw),
-                Account.report_group.ilike(search_kw)
-            )
-        )
-    return query.order_by(Account.code.asc()).all()
-
-
-@router.post("/accounts", response_model=AccountOut)
-def create_account(
-    payload: AccountCreate,
-    current_user: User = Depends(require_permission("accounting_coa")),
-    db: Session = Depends(get_db)
-):
-    """Menambahkan akun CoA baru ke sistem."""
-    code_clean = payload.code.strip()
-    existing = db.query(Account).filter(Account.code == code_clean).first()
-    if existing:
-        raise HTTPException(status_code=400, detail=f"Akun dengan kode '{code_clean}' sudah ada!")
-
-    try:
-        acc_type = AccountTypeEnum[payload.account_type.upper()]
-    except KeyError:
-        raise HTTPException(status_code=400, detail=f"Tipe akun '{payload.account_type}' tidak valid!")
-
-    try:
-        norm_bal = NormalBalanceEnum[payload.normal_balance.upper()]
-    except KeyError:
-        raise HTTPException(status_code=400, detail=f"Saldo normal '{payload.normal_balance}' tidak valid!")
-
-    new_acc = Account(
-        code=code_clean,
-        name=payload.name.strip(),
-        account_type=acc_type,
-        normal_balance=norm_bal,
-        report_group=payload.report_group.strip(),
-        is_cash=payload.is_cash,
-        is_active=True,
-        is_system=False,
-        parent_code=payload.parent_code.strip() if payload.parent_code else None,
-        created_at=datetime.now()
-    )
-    db.add(new_acc)
-    db.commit()
-    db.refresh(new_acc)
-    return new_acc
-
-
-@router.put("/accounts/{account_id}", response_model=AccountOut)
-def update_account(
-    account_id: int,
-    payload: AccountUpdate,
-    current_user: User = Depends(require_permission("accounting_coa")),
-    db: Session = Depends(get_db)
-):
-    """Mengubah metadata akun CoA (nama, kelompok laporan, status aktif)."""
-    acc = db.query(Account).filter(Account.id == account_id).first()
-    if not acc:
-        raise HTTPException(status_code=404, detail="Akun tidak ditemukan!")
-
-    if payload.name is not None:
-        acc.name = payload.name.strip()
-    if payload.report_group is not None:
-        acc.report_group = payload.report_group.strip()
-    if payload.is_cash is not None:
-        acc.is_cash = payload.is_cash
-    if payload.is_active is not None:
-        if acc.is_system and not payload.is_active:
-            raise HTTPException(status_code=400, detail="Akun standar bawaan sistem tidak boleh dinonaktifkan!")
-        acc.is_active = payload.is_active
-
-    db.commit()
-    db.refresh(acc)
-    return acc
+# Catatan Arsitektur: Manajemen Bagan Akun Standar (CoA CRUD) didelegasikan
+# sepenuhnya ke financial_router (/api/financial/coa) sebagai Single Source of Truth.
+# =============================================================================
 
 
 # =============================================================================
 # 6. GENERAL LEDGER (GL) - JURNAL UMUM & JURNAL PENYESUAIAN
 # =============================================================================
-@router.get("/journals", response_model=PaginatedJournalEntriesOut)
-def list_journal_entries(
-    store_id: Optional[int] = None,
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
-    source_type: Optional[str] = None,
-    q: Optional[str] = None,
-    page: int = Query(1, ge=1),
-    limit: int = Query(50, ge=1, le=500),
-    current_user: User = Depends(require_permission("accounting_journal")),
-    db: Session = Depends(get_db)
-):
-    """Mengambil daftar Jurnal Umum (Journal Entries) dengan filter dan paginasi."""
-    query = db.query(JournalEntry).options(
-        selectinload(JournalEntry.lines).joinedload(JournalLine.account)
-    )
 
-    if store_id:
-        query = query.filter(JournalEntry.store_id == store_id)
-    if source_type:
-        query = query.filter(JournalEntry.source_type == source_type.upper())
-
-    if start_date:
-        try:
-            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
-            query = query.filter(JournalEntry.entry_date >= sd)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
-
-    if end_date:
-        try:
-            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d").date()
-            query = query.filter(JournalEntry.entry_date <= ed)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
-
-    if q:
-        kw = f"%{q.strip()}%"
-        query = query.filter(
-            or_(
-                JournalEntry.entry_no.ilike(kw),
-                JournalEntry.description.ilike(kw),
-                JournalEntry.source_ref.ilike(kw)
-            )
-        )
-
-    query, total_count, eff_limit = _finalize_page(
-        query.order_by(desc(JournalEntry.entry_date), desc(JournalEntry.id)),
-        page,
-        limit
-    )
-    records = query.all()
-    serialized_items = [_serialize_journal_entry(r) for r in records]
-    total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)
-
-    return {
-        "total_count": total_count,
-        "page": page,
-        "limit": eff_limit,
-        "total_pages": total_pages,
-        "items": serialized_items,
-    }
-
-
-@router.get("/journals/{journal_id}", response_model=JournalEntryOut)
-def get_journal_entry_detail(
-    journal_id: int,
-    current_user: User = Depends(require_permission("accounting_journal")),
-    db: Session = Depends(get_db)
-):
-    """Mengambil rincian single Jurnal Umum beserta baris debit/kreditnya."""
-    entry = db.query(JournalEntry).options(
-        selectinload(JournalEntry.lines).joinedload(JournalLine.account)
-    ).filter(JournalEntry.id == journal_id).first()
-    if not entry:
-        raise HTTPException(status_code=404, detail="Journal Entry tidak ditemukan!")
-    return _serialize_journal_entry(entry)
 
 
 @router.post("/journals/manual", response_model=JournalEntryOut, summary="Manual Journal Entry (Forwarded to financial_router)")

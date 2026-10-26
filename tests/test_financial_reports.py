@@ -388,6 +388,80 @@ def test_financial_api_endpoints(rep_db):
     assert r_coa.status_code == 200
     assert len(r_coa.json()) >= 31
 
+    # 1.a. POST /api/financial/coa (Tambah Akun Kustom & Validasi)
+    r_new = client.post("/api/financial/coa", json={
+        "code": "6199",
+        "name": "Beban Operasional Khusus",
+        "account_type": "BEBAN",
+        "normal_balance": "DEBIT",
+        "report_group": "Beban Operasional",
+        "is_cash": False,
+        "parent_code": "6101"
+    })
+    assert r_new.status_code == 200
+    new_acc_id = r_new.json()["id"]
+    assert r_new.json()["code"] == "6199"
+    assert r_new.json()["is_system"] is False
+
+    # 1.b. Validasi duplikat kode (400)
+    r_dup = client.post("/api/financial/coa", json={
+        "code": "6199",
+        "name": "Duplikat",
+        "account_type": "BEBAN",
+        "normal_balance": "DEBIT",
+        "report_group": "Beban Operasional"
+    })
+    assert r_dup.status_code == 400
+    assert "sudah ada" in r_dup.json()["error"]["message"]
+
+    # 1.c. Validasi string kosong / blank (400)
+    r_blank = client.post("/api/financial/coa", json={
+        "code": "   ",
+        "name": "   ",
+        "account_type": "BEBAN",
+        "normal_balance": "DEBIT",
+        "report_group": "   "
+    })
+    assert r_blank.status_code == 400
+
+    # 1.d. Validasi parent_code tidak ditemukan (400)
+    r_inv_parent = client.post("/api/financial/coa", json={
+        "code": "6198",
+        "name": "Anak Tanpa Induk",
+        "account_type": "BEBAN",
+        "normal_balance": "DEBIT",
+        "report_group": "Beban Operasional",
+        "parent_code": "9999"
+    })
+    assert r_inv_parent.status_code == 400
+
+    # 1.e. PUT /api/financial/coa/{id} (Update Akun Kustom)
+    r_upd = client.put(f"/api/financial/coa/{new_acc_id}", json={
+        "name": "Beban Operasional Khusus Update",
+        "report_group": "Beban Lain-lain"
+    })
+    assert r_upd.status_code == 200
+    assert r_upd.json()["name"] == "Beban Operasional Khusus Update"
+    assert r_upd.json()["report_group"] == "Beban Lain-lain"
+
+    # 1.f. Proteksi akun sistem: tidak boleh ubah is_cash & is_active (400)
+    acc_1101 = next(a for a in r_coa.json() if a["code"] == "1101")
+    r_prot_cash = client.put(f"/api/financial/coa/{acc_1101['id']}", json={"is_cash": False})
+    assert r_prot_cash.status_code == 400
+    assert "tidak boleh diubah" in r_prot_cash.json()["error"]["message"]
+
+    r_prot_active = client.put(f"/api/financial/coa/{acc_1101['id']}", json={"is_active": False})
+    assert r_prot_active.status_code == 400
+    assert "tidak boleh dinonaktifkan" in r_prot_active.json()["error"]["message"]
+
+    # 1.g. Proteksi hapus akun sistem (400)
+    r_del_sys = client.delete(f"/api/financial/coa/{acc_1101['id']}")
+    assert r_del_sys.status_code == 400
+
+    # 1.h. Sukses hapus akun kustom tanpa transaksi (200)
+    r_del = client.delete(f"/api/financial/coa/{new_acc_id}")
+    assert r_del.status_code == 200
+
     # 2. GET /api/financial/trial-balance
     r_tb = client.get("/api/financial/trial-balance?store_id=1&as_of=2026-01-31")
     assert r_tb.status_code == 200
@@ -446,6 +520,57 @@ def test_financial_api_endpoints(rep_db):
     )
     assert r_acct_manual.status_code == 200
     assert r_acct_manual.json()["entry_no"].startswith("JE-1-")
+
+    # 9. POST /api/financial/journal (Manual Journal dengan source_ref & line description)
+    r_fin_manual = client.post(
+        "/api/financial/journal",
+        json={
+            "store_id": 1,
+            "entry_date": "2026-01-21",
+            "source_ref": "REF-CUSTOM-12345",
+            "description": "Koreksi Pembukuan Penyesuaian",
+            "lines": [
+                {"account_code": "1101", "debit": 250000.0, "credit": 0.0, "description": "Baris Debit Kas"},
+                {"account_code": "4101", "debit": 0.0, "credit": 250000.0, "description": "Baris Kredit Penjualan"}
+            ]
+        }
+    )
+    assert r_fin_manual.status_code == 200
+    res_entry = r_fin_manual.json()
+    assert res_entry["source_ref"] == "REF-CUSTOM-12345"
+    assert res_entry["lines"][0]["description"] == "Baris Debit Kas"
+    assert res_entry["lines"][1]["description"] == "Baris Kredit Penjualan"
+
+    # 10. Validasi Store ID invalid -> 400
+    r_bad_store = client.post(
+        "/api/financial/journal",
+        json={
+            "store_id": 99999,
+            "entry_date": "2026-01-21",
+            "description": "Store Invalid",
+            "lines": [
+                {"account_code": "1101", "debit": 10000.0, "credit": 0.0},
+                {"account_code": "4101", "debit": 0.0, "credit": 10000.0}
+            ]
+        }
+    )
+    assert r_bad_store.status_code == 400
+    assert "tidak ditemukan" in r_bad_store.json()["error"]["message"]
+
+    # 11. Validasi Jurnal Tidak Seimbang (D != K) -> 400
+    r_unbal = client.post(
+        "/api/financial/journal",
+        json={
+            "store_id": 1,
+            "entry_date": "2026-01-21",
+            "description": "Tidak Seimbang",
+            "lines": [
+                {"account_code": "1101", "debit": 10000.0, "credit": 0.0},
+                {"account_code": "4101", "debit": 0.0, "credit": 5000.0}
+            ]
+        }
+    )
+    assert r_unbal.status_code == 400
 
     # Bersihkan dependency overrides
     app.dependency_overrides.clear()

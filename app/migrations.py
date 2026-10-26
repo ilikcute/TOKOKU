@@ -971,6 +971,8 @@ def get_all_migration_steps() -> List[MigrationStep]:
             """,
             dialect="mysql"
         ),
+        MigrationStep("MIG-181", "Add receivable_installments.bank_name", "ALTER TABLE receivable_installments ADD COLUMN bank_name VARCHAR(50) NULL;"),
+        MigrationStep("MIG-182", "Add accounts_receivable.return_deduction_amount", "ALTER TABLE accounts_receivable ADD COLUMN return_deduction_amount NUMERIC(15, 2) DEFAULT 0.00 NOT NULL;"),
     ]
     return steps
 

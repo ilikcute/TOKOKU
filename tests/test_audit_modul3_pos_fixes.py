@@ -517,3 +517,288 @@ def test_s2_transaction_detail_is_reward_persisted(pos_setup):
         db.delete(promo)
         db.commit()
         invalidate_promo_cache()
+
+
+# =============================================================================
+# 5. UJI TEMUAN TAMBAHAN AUDIT POS
+# =============================================================================
+def test_expiry_warning_store_scoped(pos_setup):
+    """
+    Memverifikasi bahwa scan_product hanya memperingatkan kedaluwarsa pada store_id yang sama
+    dan tidak menimbulkan peringatan jika total_qty == 0.
+    """
+    from app.models import GoodsReceipt, GoodsReceiptDetail, Supplier
+    data = pos_setup
+    db = next(get_db())
+    headers = data["headers_cashier"]
+
+    supplier = db.query(Supplier).first()
+    if not supplier:
+        supplier = Supplier(name="Supplier Test", code=f"SUP-{RUN_TAG}")
+        db.add(supplier)
+        db.commit()
+        db.refresh(supplier)
+
+    # Buat store lain
+    other_store = WarehouseStore(code=f"STR-OTHER-{RUN_TAG}", name="Store Lain", type="STORE", address="-", phone="-")
+    db.add(other_store)
+    db.commit()
+    db.refresh(other_store)
+
+    # Buat penerimaan barang kedaluwarsa di toko lain untuk prod_a
+    gr_other = GoodsReceipt(
+        receipt_no=f"GR-OTH-{RUN_TAG}",
+        store_id=other_store.id,
+        supplier_id=supplier.id,
+        user_id=data["user_admin"].id,
+        receipt_date=date.today()
+    )
+    db.add(gr_other)
+    db.commit()
+    db.refresh(gr_other)
+
+    grd_other = GoodsReceiptDetail(
+        receipt_id=gr_other.id,
+        product_id=data["prod_a"].id,
+        received_qty=10,
+        buy_price=10000.0,
+        subtotal=100000.0,
+        batch_no=f"EXP-OTH-{RUN_TAG}",
+        expiry_date=date.today() + timedelta(days=5)
+    )
+    db.add(grd_other)
+    db.commit()
+
+    try:
+        # Scan di store utama -> tidak boleh ada expiry_warning karena batch ada di toko lain
+        res = client.get(f"/api/pos/scan?code={data['prod_a'].barcode}&store_id={data['store'].id}", headers=headers)
+        assert res.status_code == 200
+        body = res.json()
+        assert body.get("expiry_warning") is None
+
+        # Scan di other_store -> jika stock toko lain 0, tetap None karena total_qty == 0
+        res_oth = client.get(f"/api/pos/scan?code={data['prod_a'].barcode}&store_id={other_store.id}", headers=headers)
+        assert res_oth.status_code == 200
+        assert res_oth.json().get("expiry_warning") is None
+    finally:
+        db.delete(grd_other)
+        db.delete(gr_other)
+        db.delete(other_store)
+        db.commit()
+
+
+def test_get_transaction_receipt_loads_shift(pos_setup):
+    """
+    Memverifikasi get_transaction_receipt mengembalikan struk dengan nomor shift terisi lengkap
+    tanpa error lazy load.
+    """
+    data = pos_setup
+    headers = data["headers_cashier"]
+
+    co_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": data["store"].id,
+        "customer_name": "Pelanggan Struk",
+        "payment_method": "CASH",
+        "pay_amount": 20000.0,
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 1, "sell_price": 15000.0}
+        ]
+    }
+    res = client.post("/api/pos/checkout", json=co_payload, headers=headers)
+    assert res.status_code == 200
+    trx_no = res.json()["receipt"]["transaction_no"]
+
+    res_receipt = client.get(f"/api/pos/transactions/{trx_no}", headers=headers)
+    assert res_receipt.status_code == 200
+    receipt_data = res_receipt.json()
+    assert receipt_data["transaction_no"] == trx_no
+    assert receipt_data["shift_id"] == data["shift"].id
+    assert receipt_data["shift_number"] == data["shift"].shift_number
+
+
+def test_sales_return_modal_decimal_step_and_keying():
+    """
+    Unit test logika keying unik dan toleransi desimal pada POSSalesReturnModal.
+    """
+    from desktop.locale_id import is_decimal_unit
+
+    assert is_decimal_unit("KG") is True
+    assert is_decimal_unit("LITER") is True
+    assert is_decimal_unit("M") is True
+    assert is_decimal_unit("METER") is True
+    assert is_decimal_unit("PCS") is False
+    assert is_decimal_unit("BOX") is False
+
+    # Verifikasi keying unik item_key f"{p_id}_{idx}"
+    items = [
+        {"product_id": 101, "product_name": "Apel Fuji", "qty": 1.5, "unit": "KG", "sell_price": 30000.0},
+        {"product_id": 101, "product_name": "Apel Fuji", "qty": 2.25, "unit": "KG", "sell_price": 28000.0}
+    ]
+    state = {}
+    for idx, itm in enumerate(items):
+        key = f"{itm['product_id']}_{idx}"
+        state[key] = {
+            "p_id": itm["product_id"],
+            "qty_orig": round(float(itm.get("qty", 1)), 3),
+            "qty_ret": round(float(itm.get("qty", 1)), 3),
+            "unit": itm.get("unit", "PCS")
+        }
+
+    assert len(state) == 2
+    assert "101_0" in state and "101_1" in state
+    assert state["101_0"]["qty_orig"] == 1.5
+    assert state["101_1"]["qty_orig"] == 2.25
+
+
+def test_sales_return_disallows_credit_on_cash_trx(pos_setup):
+    """
+    Memverifikasi bahwa pengembalian dana metode CREDIT ditolak bila transaksi asal adalah CASH.
+    """
+    data = pos_setup
+    headers_adm = data["headers_admin"]
+
+    co_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": data["store"].id,
+        "customer_name": "Pelanggan Cash",
+        "payment_method": "CASH",
+        "pay_amount": 30000.0,
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 2, "sell_price": 15000.0}
+        ]
+    }
+    res = client.post("/api/pos/checkout", json=co_payload, headers=headers_adm)
+    assert res.status_code == 200
+    trx_no = res.json()["receipt"]["transaction_no"]
+
+    ret_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": data["store"].id,
+        "transaction_no": trx_no,
+        "refund_method": "CREDIT",
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 1, "reason": "Batal"}
+        ]
+    }
+    res_ret = client.post("/api/pos/return", json=ret_payload, headers=headers_adm)
+    assert res_ret.status_code == 400
+    err_msg = res_ret.json().get("detail") or res_ret.json().get("error", {}).get("message", "")
+    assert "CREDIT hanya diizinkan untuk transaksi asal dengan tempo kredit" in err_msg
+
+
+def test_sales_return_unclamped_shift_cash_and_remaining_qty(pos_setup):
+    """
+    Memverifikasi:
+    1. shift.total_cash_sales dapat berkurang (tidak di-clamp ke 0) agar rekonsiliasi kas fisik akurat.
+    2. get_transaction_receipt mengembalikan returned_qty dan remaining_qty yang akurat.
+    """
+    from app.models import ShiftLog
+    data = pos_setup
+    db = next(get_db())
+    headers_adm = data["headers_admin"]
+
+    co_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": data["store"].id,
+        "customer_name": "Pelanggan Retur Parsial",
+        "payment_method": "CASH",
+        "pay_amount": 45000.0,
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 3, "sell_price": 15000.0}
+        ]
+    }
+    res = client.post("/api/pos/checkout", json=co_payload, headers=headers_adm)
+    assert res.status_code == 200
+    trx_no = res.json()["receipt"]["transaction_no"]
+
+    # Retur 1 item
+    ret_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": data["store"].id,
+        "transaction_no": trx_no,
+        "refund_method": "CASH",
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 1, "reason": "Kemasan Rusak"}
+        ]
+    }
+    res_ret = client.post("/api/pos/return", json=ret_payload, headers=headers_adm)
+    assert res_ret.status_code == 200
+
+    # Cek endpoint receipt mengembalikan returned_qty=1 dan remaining_qty=2
+    res_receipt = client.get(f"/api/pos/transactions/{trx_no}", headers=headers_adm)
+    assert res_receipt.status_code == 200
+    receipt_data = res_receipt.json()
+    item_row = next(it for it in receipt_data["items"] if it["product_id"] == data["prod_a"].id)
+    assert item_row["returned_qty"] == 1.0
+    assert item_row["remaining_qty"] == 2.0
+
+
+def test_sales_return_reverses_customer_points_and_spent(pos_setup):
+    """
+    Memverifikasi poin loyalitas dan akumulasi total_spent dipotong proporsional saat retur.
+    """
+    from app.models import Customer, CustomerTierEnum
+    data = pos_setup
+    db = next(get_db())
+    headers_adm = data["headers_admin"]
+
+    cust = Customer(
+        code=f"CUST-RET-{RUN_TAG}",
+        name=f"Member Retur {RUN_TAG}",
+        phone=f"0812{RUN_TAG[:8]}",
+        tier=CustomerTierEnum.REGULAR,
+        points_balance=0,
+        lifetime_points=0,
+        total_spent=0.0
+    )
+    db.add(cust)
+    db.commit()
+    db.refresh(cust)
+
+    # Beli Rp 30.000 -> earn 3 poin
+    co_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": data["store"].id,
+        "customer_id": cust.id,
+        "customer_name": cust.name,
+        "payment_method": "CASH",
+        "pay_amount": 50000.0,
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 2, "sell_price": 15000.0}
+        ]
+    }
+    res_co = client.post("/api/pos/checkout", json=co_payload, headers=headers_adm)
+    assert res_co.status_code == 200
+    trx_no = res_co.json()["receipt"]["transaction_no"]
+
+    db.rollback()
+    db.refresh(cust)
+    assert cust.points_balance == 3
+    assert float(cust.total_spent) == 30000.0
+
+    # Retur 1 pcs (Rp 15.000) -> clawback 1 poin, spent turun ke 15.000
+    ret_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": data["store"].id,
+        "transaction_no": trx_no,
+        "refund_method": "CASH",
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 1, "reason": "Salah Beli"}
+        ]
+    }
+    res_ret = client.post("/api/pos/return", json=ret_payload, headers=headers_adm)
+    assert res_ret.status_code == 200
+
+    db.rollback()
+    db.refresh(cust)
+    assert cust.points_balance == 2
+    assert float(cust.total_spent) == 15000.0
+

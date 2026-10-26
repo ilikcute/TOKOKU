@@ -2,7 +2,7 @@
 
 > **Dibuat otomatis** oleh `tools/generate_routing_map.py` langsung dari kode. Jangan edit manual — jalankan ulang skripnya setelah mengubah form/endpoint.
 
-**Ringkasan:** 71 fitur menu · 100 kelas form/view · 177 method `api_client` · 184 endpoint di 16 router · 49 model tabel.
+**Ringkasan:** 71 fitur menu · 100 kelas form/view · 177 method `api_client` · 179 endpoint di 16 router · 49 model tabel.
 
 ## 0. Alur satu klik
 
@@ -93,10 +93,10 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 | Menu | Izin (perm) | Form utama | Form anak | Endpoint | Catatan |
 |---|---|---|---|---|---|
 |  Buku Utang Usaha (Accounts Payable) <br>`accounting_ap` | `accounting_ap` | `views/accounting_ap_view.py:113` **AccountingAPView** | InstallmentPaymentModal, DatePickerModal | 3 |  |
-|  Buku Piutang Dagang (Accounts Receivable) <br>`accounting_ar` | `accounting_ar` | `views/accounting_ar_view.py:111` **AccountingARView** | InstallmentPaymentModal, DatePickerModal | 3 |  |
-|  Rekapitulasi PPN & e-Faktur Pajak <br>`report_tax_recap` | `report_tax_recap` | `views/report_tax_recap_view.py:222` **ReportTaxRecapView** | DatePickerModal, TaxInvoiceStandardModal | 3 |  |
-|  Bagan Akun (Chart of Accounts) <br>`accounting_coa` | `accounting_coa` | `views/accounting_coa_view.py:209` **AccountingCoAView** | AccountFormModal | 3 |  |
-|  Buku Besar & Jurnal Umum (General Ledger) <br>`accounting_journal` | `accounting_journal` | `views/accounting_journal_view.py:367` **AccountingJournalView** | ManualJournalModal, DatePickerModal | 3 |  |
+|  Buku Piutang Dagang (Accounts Receivable) <br>`accounting_ar` | `accounting_ar` | `views/accounting_ar_view.py:118` **AccountingARView** | InstallmentPaymentModal, DatePickerModal | 3 |  |
+|  Rekapitulasi PPN & e-Faktur Pajak <br>`report_tax_recap` | `report_tax_recap` | `views/report_tax_recap_view.py:229` **ReportTaxRecapView** | DatePickerModal, TaxInvoiceStandardModal | 3 |  |
+|  Bagan Akun (Chart of Accounts) <br>`accounting_coa` | `accounting_coa` | `views/accounting_coa_view.py:212` **AccountingCoAView** | AccountFormModal | 4 |  |
+|  Buku Besar & Jurnal Umum (General Ledger) <br>`accounting_journal` | `accounting_journal` | `views/accounting_journal_view.py:373` **AccountingJournalView** | ManualJournalModal, DatePickerModal | 3 |  |
 |  Saldo Awal & Modal Usaha <br>`accounting_opening_balance` | `accounting_opening_balance` | `views/accounting_opening_balance_modal.py:34` **AccountingOpeningBalanceModal** | — | 4 |  |
 
 ### Penjualan
@@ -134,7 +134,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Laporan Pembelian & Penerimaan Barang (BPB / LPB) <br>`report_purchase_bpb` | `report_purchase_bpb` | `views/report_purchase_bpb_view.py:487` **ReportPurchaseBPBView** | DatePickerModal, BPBDetailModal | 2 |  |
 |  Laporan Retur Pembelian ke Supplier <br>`report_purchase_return` | `report_purchase_return` | `views/report_purchase_return_view.py:281` **ReportPurchaseReturnView** | DatePickerModal, PurchaseReturnDetailModal | 2 |  |
 |  Laporan Utang Usaha ke Supplier (AP) <br>`report_accounting_ap` | `accounting_ap` | `views/accounting_ap_view.py:113` **AccountingAPView** | InstallmentPaymentModal, DatePickerModal | 3 | Sama dengan tab accounting_ap (menu Keuangan). |
-|  Laporan Piutang Dagang Konsumen (AR) <br>`report_accounting_ar` | `accounting_ar` | `views/accounting_ar_view.py:111` **AccountingARView** | InstallmentPaymentModal, DatePickerModal | 3 | Sama dengan tab accounting_ar (menu Keuangan). |
+|  Laporan Piutang Dagang Konsumen (AR) <br>`report_accounting_ar` | `accounting_ar` | `views/accounting_ar_view.py:118` **AccountingARView** | InstallmentPaymentModal, DatePickerModal | 3 | Sama dengan tab accounting_ar (menu Keuangan). |
 |  Laporan Rekapitulasi PPN & e-Faktur Pajak <br>`report_tax` | `report_tax_recap` | — (aksi langsung, tanpa form) | — | — |  |
 |  Laporan Saldo & Posisi Stok Barang <br>`report_stock_inventory` | `inventory_opname`, `report_stock_card` | `views/inventory_view.py:79` **InventoryView** | KKSODocumentPreviewDialog, KKSOPhysicalCountDialog, KKSOQRCodeDialog, KKSOReconciliationDialog, KKSOReportDialog, KKSORevisionDialog, KKSORevisionHistoryDialog, StartKKSODialog, StockCardDialog, StockMovementSummaryDialog, InventoryRecalculationDialog | 23 | Membuka tab inventory (halaman Stok & Inventori). |
 |  Kartu Stok Persediaan Barang <br>`report_stock_card` | `report_stock_card` | `views/report_stock_card_view.py:61` **ReportStockCardView** | DatePickerModal | 2 |  |
@@ -204,7 +204,7 @@ _Tampilan Utama Buku Utang Usaha (Accounts Payable)._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:598` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
+| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:630` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
 
 ### `desktop/views/accounting_ar_view.py`
 
@@ -212,13 +212,13 @@ _Tampilan Utama Buku Utang Usaha (Accounts Payable)._
 _Modal Rincian Piutang Pelanggan & Histori Setoran Cicilan._
 - Membuka: `InstallmentPaymentModal`
 
-**AccountingARView** — Kelas lain · baris 111 · turunan dari `AccountingLedgerView`
+**AccountingARView** — Kelas lain · baris 118 · turunan dari `AccountingLedgerView`
 _Tampilan Utama Buku Piutang Dagang (Accounts Receivable)._
 - Membuka: `InstallmentPaymentModal`, `DatePickerModal`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:598` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
+| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:630` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
 
 ### `desktop/views/accounting_coa_view.py`
 
@@ -229,14 +229,15 @@ _Modal Formulir Tambah / Ubah Akun CoA._
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `create_account()` | `POST /api/financial/coa` | `financial_router.py:123` create_chart_of_account() | accounting_coa | AccountTypeEnum, NormalBalanceEnum, accounts |
-| `update_account()` | `PUT /api/financial/coa/{account_id}` | `financial_router.py:163` update_chart_of_account() | accounting_coa | accounts |
+| `update_account()` | `PUT /api/financial/coa/{account_id}` | `financial_router.py:177` update_chart_of_account() | accounting_coa | accounts |
 
-**AccountingCoAView** — View (halaman) · baris 209 · turunan dari `KPICardMixin, tk.Frame`
+**AccountingCoAView** — View (halaman) · baris 212 · turunan dari `KPICardMixin, tk.Frame`
 _Tampilan Layar Utama Bagan Akun (Chart of Accounts)._
 - Membuka: `AccountFormModal`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
+| `delete_account()` | `DELETE /api/financial/coa/{account_id}` | `financial_router.py:216` delete_chart_of_account() | accounting_coa | accounts, journal_lines |
 | `get_coa()` | `GET /api/financial/coa` | `financial_router.py:97` get_chart_of_accounts() | accounting_coa, accounting_journal | accounts |
 
 ### `desktop/views/accounting_installment_modal.py`
@@ -247,8 +248,8 @@ _Modal Dialog Transaksi Pembayaran Cicilan Utang (AP) atau Penerimaan Setoran Pi
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `pay_accounts_payable_installment()` | `POST /api/accounting/payables/{payable_id}/installments` | `accounting_router.py:304` pay_accounts_payable_installment() | accounting_ap | DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_payable, payable_installments, shift_logs |
-| `pay_accounts_receivable_installment()` | `POST /api/accounting/receivables/{receivable_id}/installments` | `accounting_router.py:487` pay_accounts_receivable_installment() | accounting_ar | DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, receivable_installments, shift_logs |
+| `pay_accounts_payable_installment()` | `POST /api/accounting/payables/{payable_id}/installments` | `accounting_router.py:310` pay_accounts_payable_installment() | accounting_ap | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_payable, cash_movements, payable_installments, shift_logs |
+| `pay_accounts_receivable_installment()` | `POST /api/accounting/receivables/{receivable_id}/installments` | `accounting_router.py:510` pay_accounts_receivable_installment() | accounting_ar | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, cash_movements, receivable_installments, shift_logs |
 
 ### `desktop/views/accounting_journal_view.py`
 
@@ -259,17 +260,18 @@ _Modal formulir pembuatan Jurnal Manual / Penyesuaian (MANUAL_ADJUSTMENT)._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_manual_journal()` | `POST /api/financial/journal` | `financial_router.py:302` create_manual_journal() | accounting_journal | JournalSourceTypeEnum |
+| `create_manual_journal()` | `POST /api/financial/journal` | `financial_router.py:331` create_manual_journal() | accounting_journal | JournalSourceTypeEnum, warehouses_stores |
+| `get_coa()` | `GET /api/financial/coa` | `financial_router.py:97` get_chart_of_accounts() | accounting_coa, accounting_journal | accounts |
 
-**AccountingJournalView** — View (halaman) · baris 367 · turunan dari `KPICardMixin, tk.Frame`
+**AccountingJournalView** — View (halaman) · baris 373 · turunan dari `KPICardMixin, tk.Frame`
 _Tampilan Layar Buku Besar & Jurnal Umum (General Ledger)._
 - Membuka: `ManualJournalModal`, `DatePickerModal`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_all_journal()` | `GET /api/financial/journal` | `financial_router.py:216` list_journals() | accounting_journal | journal_entries, journal_lines |
+| `get_all_journal()` | `GET /api/financial/journal` | `financial_router.py:245` list_journals() | accounting_journal | journal_entries, journal_lines |
 | `get_coa()` | `GET /api/financial/coa` | `financial_router.py:97` get_chart_of_accounts() | accounting_coa, accounting_journal | accounts |
-| `get_journal()` | `GET /api/financial/journal` | `financial_router.py:216` list_journals() | accounting_journal | journal_entries, journal_lines |
+| `get_journal()` | `GET /api/financial/journal` | `financial_router.py:245` list_journals() | accounting_journal | journal_entries, journal_lines |
 
 ### `desktop/views/accounting_opening_balance_modal.py`
 
@@ -280,9 +282,9 @@ _Dialog modal untuk input dan verifikasi Saldo Awal Tahun Buku._
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_coa()` | `GET /api/financial/coa` | `financial_router.py:97` get_chart_of_accounts() | accounting_coa, accounting_journal | accounts |
-| `get_opening_balance()` | `GET /api/financial/opening-balance` | `financial_router.py:343` get_opening_balance() | accounting_opening_balance | JournalSourceTypeEnum, journal_entries, journal_lines |
+| `get_opening_balance()` | `GET /api/financial/opening-balance` | `financial_router.py:380` get_opening_balance() | accounting_opening_balance | JournalSourceTypeEnum, journal_entries, journal_lines |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
-| `post_opening_balance()` | `POST /api/financial/opening-balance` | `financial_router.py:376` set_opening_balance() | accounting_opening_balance | — |
+| `post_opening_balance()` | `POST /api/financial/opening-balance` | `financial_router.py:413` set_opening_balance() | accounting_opening_balance | — |
 
 ### `desktop/views/accounting_shared_view.py`
 
@@ -290,13 +292,13 @@ _Dialog modal untuk input dan verifikasi Saldo Awal Tahun Buku._
 _Base Modal Rincian Utang/Piutang + histori cicilan; teks & kolom dari CONFIG._
 - Membuka: `InstallmentPaymentModal`
 
-**AccountingLedgerView** — View (halaman) · baris 176 · turunan dari `KPICardMixin, tk.Frame`
+**AccountingLedgerView** — View (halaman) · baris 196 · turunan dari `KPICardMixin, tk.Frame`
 _Base tampilan Buku Utang/Piutang. Selisih AP-AR ditentukan subclass via CONFIG._
 - Membuka: `InstallmentPaymentModal`, `DatePickerModal`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:598` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
+| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:630` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
 
 ### `desktop/views/activation_dialog.py`
 
@@ -892,14 +894,14 @@ _Tampilan Layar 5 Laporan Keuangan Pokok & Catatan Berbasis General Ledger._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_balance_sheet()` | `GET /api/financial/reports/balance-sheet` | `financial_router.py:430` get_balance_sheet_report() | report_financial | — |
-| `get_cash_flow_statement()` | `GET /api/financial/reports/cash-flow` | `financial_router.py:489` get_cash_flow_report() | report_financial | — |
-| `get_equity_statement()` | `GET /api/financial/reports/equity` | `financial_router.py:477` get_equity_statement_report() | report_financial | — |
-| `get_financial_notes()` | `GET /api/financial/reports/notes` | `financial_router.py:517` get_notes_report() | report_financial | — |
-| `get_income_statement()` | `GET /api/financial/reports/income-statement` | `financial_router.py:449` get_income_statement_report() | report_financial | — |
+| `get_balance_sheet()` | `GET /api/financial/reports/balance-sheet` | `financial_router.py:467` get_balance_sheet_report() | report_financial | — |
+| `get_cash_flow_statement()` | `GET /api/financial/reports/cash-flow` | `financial_router.py:526` get_cash_flow_report() | report_financial | — |
+| `get_equity_statement()` | `GET /api/financial/reports/equity` | `financial_router.py:514` get_equity_statement_report() | report_financial | — |
+| `get_financial_notes()` | `GET /api/financial/reports/notes` | `financial_router.py:554` get_notes_report() | report_financial | — |
+| `get_income_statement()` | `GET /api/financial/reports/income-statement` | `financial_router.py:486` get_income_statement_report() | report_financial | — |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
-| `get_trial_balance()` | `GET /api/financial/trial-balance` | `financial_router.py:412` get_trial_balance_report() | accounting_journal, report_financial | — |
-| `recalculate_financial_journals()` | `POST /api/financial/recalculate` | `financial_router.py:529` recalculate_financial_reports() | accounting_journal | — |
+| `get_trial_balance()` | `GET /api/financial/trial-balance` | `financial_router.py:449` get_trial_balance_report() | accounting_journal, report_financial | — |
+| `recalculate_financial_journals()` | `POST /api/financial/recalculate` | `financial_router.py:566` recalculate_financial_reports() | accounting_journal | — |
 
 ### `desktop/views/report_kkso_view.py`
 
@@ -976,8 +978,8 @@ _📊 View Laporan Retur Penjualan Konsumen (Sales Return Report)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_all_sales_returns()` | `GET /api/pos/returns` | `pos_router.py:2804` list_sales_returns() | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users |
-| `get_sales_returns()` | `GET /api/pos/returns` | `pos_router.py:2804` list_sales_returns() | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users |
+| `get_all_sales_returns()` | `GET /api/pos/returns` | `pos_router.py:2805` list_sales_returns() | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users |
+| `get_sales_returns()` | `GET /api/pos/returns` | `pos_router.py:2805` list_sales_returns() | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users |
 
 ### `desktop/views/report_sales_view.py`
 
@@ -1020,19 +1022,19 @@ _📋 View Laporan Kartu Stok Persediaan Barang (Inventory Stock Card Report)_
 
 ### `desktop/views/report_tax_recap_view.py`
 
-**TaxInvoiceStandardModal** — Dialog / Modal · baris 62 · turunan dari `tk.Toplevel`
+**TaxInvoiceStandardModal** — Dialog / Modal · baris 61 · turunan dari `tk.Toplevel`
 _Modal Dialog Pratinjau & Cetak Dokumen Faktur Pajak Standar / Komersial._
 - Dibuka dari: `ReportTaxRecapView`
 
-**ReportTaxRecapView** — View (halaman) · baris 222 · turunan dari `tk.Frame`
+**ReportTaxRecapView** — View (halaman) · baris 229 · turunan dari `tk.Frame`
 _⚡ Layar Khusus Rekapitulasi PPN & Dokumen e-Faktur Pajak (SPT Masa PPN 1111)._
 - Membuka: `DatePickerModal`, `TaxInvoiceStandardModal`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `export_efaktur_csv()` | `GET /api/accounting/efaktur/export-csv` | `accounting_router.py:1008` export_efaktur_csv() | report_tax_recap | goods_receipts, transaction_details, transactions |
+| `export_efaktur_csv()` | `GET /api/accounting/efaktur/export-csv` | `accounting_router.py:1023` export_efaktur_csv() | report_tax_recap | goods_receipts, transaction_details, transactions |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
-| `get_tax_details()` | `GET /api/accounting/tax-details` | `accounting_router.py:814` get_tax_details() | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transaction_details, transactions |
+| `get_tax_details()` | `GET /api/accounting/tax-details` | `accounting_router.py:829` get_tax_details() | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transaction_details, transactions |
 
 ### `desktop/views/shift_view.py`
 
@@ -1132,23 +1134,18 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/accounting/payables` | `list_accounts_payable()` :224 | accounting_ap | accounts_payable, suppliers | — (tidak dipanggil desktop) |
-| `GET /api/accounting/payables/{payable_id}` | `get_payable_detail()` :286 | accounting_ap | accounts_payable | — (tidak dipanggil desktop) |
-| `POST /api/accounting/payables/{payable_id}/installments` | `pay_accounts_payable_installment()` :304 | accounting_ap | DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_payable, payable_installments, shift_logs | InstallmentPaymentModal |
-| `GET /api/accounting/receivables` | `list_accounts_receivable()` :408 | accounting_ar | accounts_receivable | — (tidak dipanggil desktop) |
-| `GET /api/accounting/receivables/{receivable_id}` | `get_receivable_detail()` :469 | accounting_ar | accounts_receivable | — (tidak dipanggil desktop) |
-| `POST /api/accounting/receivables/{receivable_id}/installments` | `pay_accounts_receivable_installment()` :487 | accounting_ar | DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, receivable_installments, shift_logs | InstallmentPaymentModal |
-| `GET /api/accounting/summary` | `get_accounting_summary()` :598 | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable | AccountingAPView, AccountingARView, AccountingLedgerView |
-| `GET /api/accounting/tax-summary` | `get_tax_summary()` :678 | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transactions | — (tidak dipanggil desktop) |
-| `GET /api/accounting/tax-details` | `get_tax_details()` :814 | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transaction_details, transactions | ReportTaxRecapView |
-| `GET /api/accounting/efaktur/export-csv` | `export_efaktur_csv()` :1008 | report_tax_recap | goods_receipts, transaction_details, transactions | ReportTaxRecapView |
-| `GET /api/accounting/accounts` | `list_accounts()` :1197 | accounting_coa, accounting_journal | accounts | — (tidak dipanggil desktop) |
-| `POST /api/accounting/accounts` | `create_account()` :1223 | accounting_coa | AccountTypeEnum, NormalBalanceEnum, accounts | — (tidak dipanggil desktop) |
-| `PUT /api/accounting/accounts/{account_id}` | `update_account()` :1263 | accounting_coa | accounts | — (tidak dipanggil desktop) |
-| `GET /api/accounting/journals` | `list_journal_entries()` :1294 | accounting_journal | journal_entries, journal_lines | — (tidak dipanggil desktop) |
-| `GET /api/accounting/journals/{journal_id}` | `get_journal_entry_detail()` :1358 | accounting_journal | journal_entries, journal_lines | — (tidak dipanggil desktop) |
-| `POST /api/accounting/journals/manual` | `create_manual_journal_entry()` :1373 | accounting_journal | — | — (tidak dipanggil desktop) |
-| `POST /api/accounting/journals/opening-balance` | `create_opening_balance_journal()` :1386 | accounting_opening_balance | — | — (tidak dipanggil desktop) |
+| `GET /api/accounting/payables` | `list_accounts_payable()` :229 | accounting_ap | accounts_payable, suppliers | — (tidak dipanggil desktop) |
+| `GET /api/accounting/payables/{payable_id}` | `get_payable_detail()` :292 | accounting_ap | accounts_payable | — (tidak dipanggil desktop) |
+| `POST /api/accounting/payables/{payable_id}/installments` | `pay_accounts_payable_installment()` :310 | accounting_ap | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_payable, cash_movements, payable_installments, shift_logs | InstallmentPaymentModal |
+| `GET /api/accounting/receivables` | `list_accounts_receivable()` :428 | accounting_ar | accounts_receivable, customers | — (tidak dipanggil desktop) |
+| `GET /api/accounting/receivables/{receivable_id}` | `get_receivable_detail()` :492 | accounting_ar | accounts_receivable | — (tidak dipanggil desktop) |
+| `POST /api/accounting/receivables/{receivable_id}/installments` | `pay_accounts_receivable_installment()` :510 | accounting_ar | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, cash_movements, receivable_installments, shift_logs | InstallmentPaymentModal |
+| `GET /api/accounting/summary` | `get_accounting_summary()` :630 | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable | AccountingAPView, AccountingARView, AccountingLedgerView |
+| `GET /api/accounting/tax-summary` | `get_tax_summary()` :684 | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transactions | — (tidak dipanggil desktop) |
+| `GET /api/accounting/tax-details` | `get_tax_details()` :829 | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transaction_details, transactions | ReportTaxRecapView |
+| `GET /api/accounting/efaktur/export-csv` | `export_efaktur_csv()` :1023 | report_tax_recap | goods_receipts, transaction_details, transactions | ReportTaxRecapView |
+| `POST /api/accounting/journals/manual` | `create_manual_journal_entry()` :1223 | accounting_journal | — | — (tidak dipanggil desktop) |
+| `POST /api/accounting/journals/opening-balance` | `create_opening_balance_journal()` :1236 | accounting_opening_balance | — | — (tidak dipanggil desktop) |
 
 ### `app/routers/auth_router.py`
 
@@ -1214,22 +1211,22 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/financial/coa` | `get_chart_of_accounts()` :97 | accounting_coa, accounting_journal | accounts | AccountingCoAView, AccountingJournalView, AccountingOpeningBalanceModal |
+| `GET /api/financial/coa` | `get_chart_of_accounts()` :97 | accounting_coa, accounting_journal | accounts | AccountingCoAView, AccountingJournalView, AccountingOpeningBalanceModal, ManualJournalModal |
 | `POST /api/financial/coa` | `create_chart_of_account()` :123 | accounting_coa | AccountTypeEnum, NormalBalanceEnum, accounts | AccountFormModal |
-| `PUT /api/financial/coa/{account_id}` | `update_chart_of_account()` :163 | accounting_coa | accounts | AccountFormModal |
-| `DELETE /api/financial/coa/{account_id}` | `delete_chart_of_account()` :191 | accounting_coa | accounts, journal_lines | — (tidak dipanggil desktop) |
-| `GET /api/financial/journal` | `list_journals()` :216 | accounting_journal | journal_entries, journal_lines | AccountingJournalView |
-| `GET /api/financial/journal/{identifier}` | `get_journal_detail()` :282 | accounting_journal | journal_entries, journal_lines | — (tidak dipanggil desktop) |
-| `POST /api/financial/journal` | `create_manual_journal()` :302 | accounting_journal | JournalSourceTypeEnum | ManualJournalModal |
-| `GET /api/financial/opening-balance` | `get_opening_balance()` :343 | accounting_opening_balance | JournalSourceTypeEnum, journal_entries, journal_lines | AccountingOpeningBalanceModal |
-| `POST /api/financial/opening-balance` | `set_opening_balance()` :376 | accounting_opening_balance | — | AccountingOpeningBalanceModal |
-| `GET /api/financial/trial-balance` | `get_trial_balance_report()` :412 | accounting_journal, report_financial | — | ReportFinancialView |
-| `GET /api/financial/reports/balance-sheet` | `get_balance_sheet_report()` :430 | report_financial | — | ReportFinancialView |
-| `GET /api/financial/reports/income-statement` | `get_income_statement_report()` :449 | report_financial | — | ReportFinancialView |
-| `GET /api/financial/reports/equity` | `get_equity_statement_report()` :477 | report_financial | — | ReportFinancialView |
-| `GET /api/financial/reports/cash-flow` | `get_cash_flow_report()` :489 | report_financial | — | ReportFinancialView |
-| `GET /api/financial/reports/notes` | `get_notes_report()` :517 | report_financial | — | ReportFinancialView |
-| `POST /api/financial/recalculate` | `recalculate_financial_reports()` :529 | accounting_journal | — | ReportFinancialView |
+| `PUT /api/financial/coa/{account_id}` | `update_chart_of_account()` :177 | accounting_coa | accounts | AccountFormModal |
+| `DELETE /api/financial/coa/{account_id}` | `delete_chart_of_account()` :216 | accounting_coa | accounts, journal_lines | AccountingCoAView |
+| `GET /api/financial/journal` | `list_journals()` :245 | accounting_journal | journal_entries, journal_lines | AccountingJournalView |
+| `GET /api/financial/journal/{identifier}` | `get_journal_detail()` :311 | accounting_journal | journal_entries, journal_lines | — (tidak dipanggil desktop) |
+| `POST /api/financial/journal` | `create_manual_journal()` :331 | accounting_journal | JournalSourceTypeEnum, warehouses_stores | ManualJournalModal |
+| `GET /api/financial/opening-balance` | `get_opening_balance()` :380 | accounting_opening_balance | JournalSourceTypeEnum, journal_entries, journal_lines | AccountingOpeningBalanceModal |
+| `POST /api/financial/opening-balance` | `set_opening_balance()` :413 | accounting_opening_balance | — | AccountingOpeningBalanceModal |
+| `GET /api/financial/trial-balance` | `get_trial_balance_report()` :449 | accounting_journal, report_financial | — | ReportFinancialView |
+| `GET /api/financial/reports/balance-sheet` | `get_balance_sheet_report()` :467 | report_financial | — | ReportFinancialView |
+| `GET /api/financial/reports/income-statement` | `get_income_statement_report()` :486 | report_financial | — | ReportFinancialView |
+| `GET /api/financial/reports/equity` | `get_equity_statement_report()` :514 | report_financial | — | ReportFinancialView |
+| `GET /api/financial/reports/cash-flow` | `get_cash_flow_report()` :526 | report_financial | — | ReportFinancialView |
+| `GET /api/financial/reports/notes` | `get_notes_report()` :554 | report_financial | — | ReportFinancialView |
+| `POST /api/financial/recalculate` | `recalculate_financial_reports()` :566 | accounting_journal | — | ReportFinancialView |
 
 ### `app/routers/inventory_router.py`
 
@@ -1277,7 +1274,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 | `GET /api/pos/transactions/items-summary` | `get_sales_by_items_summary()` :1932 | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users | ReportSalesView |
 | `GET /api/pos/transactions/{transaction_no}` | `get_transaction_receipt()` :2321 | pos, pos_history, report_sales | CustomerTierEnum, transaction_details, transactions | POSSalesReturnModal, POSSalesReturnView, ReportSalesView, SalesDetailModal |
 | `POST /api/pos/return` | `pos_sales_return()` :2418 | pos_return | DebtStatusEnum, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, daily_stock_balances, product_stocks, sales_return_details, sales_returns, shift_logs, stock_movements, transactions | POSSalesReturnModal, POSSalesReturnView |
-| `GET /api/pos/returns` | `list_sales_returns()` :2804 | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users | ReportSalesReturnView |
+| `GET /api/pos/returns` | `list_sales_returns()` :2805 | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users | ReportSalesReturnView |
 
 ### `app/routers/procurement_router.py`
 
@@ -1397,14 +1394,9 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 - ✅ **Permission key di menu vs permissions_registry** — Semua permission key yang dipakai menu sudah terdaftar di app/permissions_registry.py.
 - ℹ️ **Permission tidak dipakai menu, tapi dicek langsung di kode** — customer_points_adjust, customer_pricing_manage, inventory_opname_cancel, inventory_opname_count, inventory_opname_finalize, inventory_opname_start, master_products_price, pos_history, pos_void, purchase_request_approval, supplier_bank_manage — bukan lewat FEATURE_REGISTRY (mis. dicek di dalam view).
 - ✅ **Aksi menu tanpa handler di MainWindow** — Semua 'action' di FEATURE_REGISTRY punya handler (method atau cabang if/elif di MainWindow).
-- ℹ️ **15 endpoint backend tidak dipanggil oleh desktop/api_client.py** — Bukan error. /api/inventory/mobile/opname melayani halaman web mobile (app/templates/mobile_opname.html); sisanya tidak dipakai desktop (cadangan/legacy). Aman diabaikan, atau dihapus bila sudah tidak perlu.
-    - GET /api/accounting/accounts → accounting_router.py:1197 list_accounts()
-    - POST /api/accounting/accounts → accounting_router.py:1223 create_account()
-    - PUT /api/accounting/accounts/{account_id} → accounting_router.py:1263 update_account()
-    - GET /api/accounting/journals → accounting_router.py:1294 list_journal_entries()
-    - GET /api/accounting/journals/{journal_id} → accounting_router.py:1358 get_journal_entry_detail()
-    - POST /api/accounting/journals/manual → accounting_router.py:1373 create_manual_journal_entry()
-    - POST /api/accounting/journals/opening-balance → accounting_router.py:1386 create_opening_balance_journal()
+- ℹ️ **10 endpoint backend tidak dipanggil oleh desktop/api_client.py** — Bukan error. /api/inventory/mobile/opname melayani halaman web mobile (app/templates/mobile_opname.html); sisanya tidak dipakai desktop (cadangan/legacy). Aman diabaikan, atau dihapus bila sudah tidak perlu.
+    - POST /api/accounting/journals/manual → accounting_router.py:1223 create_manual_journal_entry()
+    - POST /api/accounting/journals/opening-balance → accounting_router.py:1236 create_opening_balance_journal()
     - POST /api/auth/token → auth_router.py:142 login_form()
     - GET /api/auth/me → auth_router.py:157 get_me()
     - GET /api/eod/monthly/preview → eod_router.py:772 preview_monthly_closing()

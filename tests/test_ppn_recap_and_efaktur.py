@@ -337,16 +337,40 @@ def test_report_tax_recap_view_ui():
         "tax_amount": 22000.0,
         "grand_total": 222000.0,
         "items": [
-            {"product_name": "Barang A", "qty": 2, "sell_price": 100000, "subtotal": 200000}
+            {"product_name": "Barang A", "qty": 2, "sell_price": 100000, "subtotal": 200000, "is_taxable": True},
+            {"product_name": "Beras Non-BKP", "qty": 1, "sell_price": 50000, "subtotal": 50000, "is_taxable": False}
         ]
     }
-    modal = TaxInvoiceStandardModal(root, dummy_inv)
+    modal = TaxInvoiceStandardModal(root, dummy_inv, store_profile={"name": "Toko Sentral", "npwp": "098765432100000", "address": "Jl. Utama 1"})
     doc_text = modal._generate_invoice_document_text()
     assert "FAKTUR PAJAK STANDAR" in doc_text
     assert "TRX-2026-0001" in doc_text
     assert "PT Mitra Konsumen" in doc_text
     assert "Barang A" in doc_text
+    assert "Beras Non-BKP *" in doc_text
+    assert "Toko Sentral" in doc_text
+    assert "098765432100000" in doc_text
 
     modal.destroy()
     view.destroy()
     root.destroy()
+
+
+def test_api_efaktur_export_semua_contains_both_fk_and_fm(setup_tax_data):
+    """Memastikan doc_type=semua mengekspor kedua jenis faktur (FK dan FM) tanpa ada yang hilang."""
+    data = setup_tax_data
+    params = {
+        "store_id": data["store_id"],
+        "start_date": data["tgl_str"],
+        "end_date": data["tgl_str"],
+        "doc_type": "semua",
+        "format": "json",
+    }
+    res = client.get("/api/accounting/efaktur/export-csv", params=params, headers=data["headers"])
+    assert res.status_code == 200
+    ret = res.json()
+    csv_text = ret["csv_content"]
+    assert "FK,KD_JENIS_TRANSAKSI" in csv_text
+    assert "FM,KD_JENIS_TRANSAKSI" in csv_text
+    assert ret["total_records"] >= 2
+

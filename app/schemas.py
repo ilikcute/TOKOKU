@@ -1374,6 +1374,7 @@ class AccountsPayableOut(BaseModel):
     status: str
     notes: Optional[str] = None
     created_by: Optional[int] = None
+    created_by_name: Optional[str] = "Admin"
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     installments: List[PayableInstallmentOut] = []
@@ -1386,6 +1387,7 @@ class ReceivableInstallmentCreate(BaseModel):
     discount_amount: Optional[float] = Field(0.0, ge=0)
     penalty_amount: Optional[float] = Field(0.0, ge=0)
     payment_method: Optional[str] = "CASH"
+    bank_name: Optional[str] = None
     reference_no: Optional[str] = None
     notes: Optional[str] = None
 
@@ -1398,6 +1400,7 @@ class ReceivableInstallmentOut(BaseModel):
     discount_amount: float = 0.0
     penalty_amount: float = 0.0
     payment_method: str = "CASH"
+    bank_name: Optional[str] = None
     reference_no: Optional[str] = None
     notes: Optional[str] = None
     created_by: int
@@ -1421,10 +1424,12 @@ class AccountsReceivableOut(BaseModel):
     paid_amount: float
     discount_amount: float
     penalty_amount: float
+    return_deduction_amount: float = 0.0
     remaining_amount: float
     status: str
     notes: Optional[str] = None
     created_by: Optional[int] = None
+    created_by_name: Optional[str] = "Admin"
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     installments: List[ReceivableInstallmentOut] = []
@@ -1516,6 +1521,7 @@ class JournalEntryManualCreate(BaseModel):
     store_id: int
     entry_date: date
     description: str
+    source_ref: Optional[str] = None
     lines: List[JournalLineCreate]
 
 

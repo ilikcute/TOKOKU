@@ -51,7 +51,6 @@ from desktop.spacing import (
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
-from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
     create_btn_save, create_btn_cancel
@@ -131,8 +130,8 @@ class TaxInvoiceStandardModal(tk.Toplevel):
 
     def _generate_invoice_document_text(self):
         store_name = self.store_profile.get("name") or client_config.get("store_name", "TOKOKU RETAIL & GROSIR")
-        store_npwp = self.store_profile.get("npwp", "01.234.567.8-012.000 (PKP Terdaftar)")
-        store_addr = self.store_profile.get("address", "Jl. Ritel Merdeka No. 10, Jakarta Pusat")
+        store_npwp = self.store_profile.get("npwp") or client_config.get("store_npwp") or client_config.get("npwp", "00.000.000.0-000.000")
+        store_addr = self.store_profile.get("address") or client_config.get("store_address") or client_config.get("address", "-")
 
         inv = self.invoice_data
         cust_name = inv.get("customer_name", "Konsumen Akhir")
@@ -168,15 +167,23 @@ class TaxInvoiceStandardModal(tk.Toplevel):
         ]
 
         items = inv.get("items", [])
+        has_non_taxable = False
         if items:
             for idx, it in enumerate(items, 1):
-                p_name = it.get("product_name", "-")[:30]
+                is_taxable = it.get("is_taxable", True)
+                if not is_taxable:
+                    has_non_taxable = True
+                p_name_raw = it.get("product_name", "-")[:28]
+                p_name = p_name_raw if is_taxable else f"{p_name_raw} *"
                 qty = it.get("qty", 1)
                 pr = it.get("sell_price", 0)
                 sub = it.get("subtotal", 0)
                 lines.append(f"{idx:<4} {p_name:<32} {qty:>6.1f} {format_rupiah(pr):>14} {format_rupiah(sub):>16}")
         else:
             lines.append(f"{1:<4} {'Penyerahan Barang Kena Pajak (POS)':<32} {1:>6} {format_rupiah(dpp_val):>14} {format_rupiah(dpp_val):>16}")
+
+        if has_non_taxable:
+            lines.append("  *) Barang Tidak Kena PPN / Bebas PPN (Non-BKP)")
 
         lines.extend([
             "-" * 78,
@@ -673,8 +680,17 @@ class ReportTaxRecapView(tk.Frame):
                     stores = api_client.get_stores()
                     self.stores_list = stores if isinstance(stores, list) else []
 
-                # 2. Fetch Tax Details
-                data = api_client.get_tax_details(store_id=store_id, start_date=start_date, end_date=end_date)
+                # 2. Update store profile
+                if store_id:
+                    for s in self.stores_list:
+                        if s.get("id") == store_id:
+                            self.store_profile = s
+                            break
+                elif self.stores_list:
+                    self.store_profile = self.stores_list[0]
+
+                # 3. Fetch Tax Details (hanya data kena PPN untuk efisiensi beban memori)
+                data = api_client.get_tax_details(store_id=store_id, start_date=start_date, end_date=end_date, taxable_only=True)
                 return {"success": True, "data": data}
             except Exception as e:
                 return {"success": False, "error": str(e)}
@@ -760,6 +776,7 @@ class ReportTaxRecapView(tk.Frame):
         s = self.tax_summary
         dpp_keluar = s.get("dpp_keluaran", 0.0)
         ppn_keluar_bruto = s.get("ppn_keluaran_bruto", 0.0)
+        dpp_retur_keluar = s.get("dpp_keluaran_retur", 0.0)
         retur_jual = s.get("ppn_keluaran_dikembalikan_retur", 0.0)
         ppn_keluar_netto = s.get("ppn_keluaran", 0.0)
 
@@ -775,8 +792,8 @@ class ReportTaxRecapView(tk.Frame):
         rows = [
             # I. Pajak Keluaran
             ("I.A", "1. Penyerahan BKP Dalam Negeri (Penjualan Kasir POS)", format_rupiah(dpp_keluar), format_rupiah(ppn_keluar_bruto), "Faktur Pajak Keluaran (1111 A2)"),
-            ("I.B", "2. Pengurangan Akibat Retur Penjualan Konsumen", "-", f"- {format_rupiah(retur_jual)}", "Nota Retur Penjualan Konsumen"),
-            ("I. TOTAL", "JUMLAH PPN KELUARAN NETTO (I.A − I.B)", format_rupiah(dpp_keluar), format_rupiah(ppn_keluar_netto), "Total Pajak Terutang Kasir"),
+            ("I.B", "2. Pengurangan Akibat Retur Penjualan Konsumen", f"- {format_rupiah(dpp_retur_keluar)}", f"- {format_rupiah(retur_jual)}", "Nota Retur Penjualan Konsumen"),
+            ("I. TOTAL", "JUMLAH PPN KELUARAN NETTO (I.A − I.B)", format_rupiah(dpp_keluar - dpp_retur_keluar), format_rupiah(ppn_keluar_netto), "Total Pajak Terutang Kasir"),
             
             # II. Pajak Masukan
             ("II.A", "1. Perolehan BKP dari Supplier PKP (Penerimaan BPB)", format_rupiah(dpp_masuk), format_rupiah(ppn_masuk_bruto), "Faktur Pajak Masukan (1111 B2)"),
@@ -906,7 +923,7 @@ class ReportTaxRecapView(tk.Frame):
         # Dialog pilihan jenis e-Faktur
         dialog = tk.Toplevel(self)
         dialog.title("Ekspor Format e-Faktur DJP")
-        dialog.geometry("450x300")
+        dialog.geometry("450x250")
         dialog.configure(bg=BG_MAIN)
         dialog.transient(self)
         try:
@@ -929,9 +946,6 @@ class ReportTaxRecapView(tk.Frame):
 
         r2 = tk.Radiobutton(body, text="2. Faktur Pajak Masukan (FM - Penerimaan BPB Supplier)", variable=doc_type_var, value="masukan", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN, selectcolor=BG_SURFACE)
         r2.pack(anchor="w", pady=SP_4)
-
-        r3 = tk.Radiobutton(body, text="3. Seluruh Dokumen Pajak (Semua Data)", variable=doc_type_var, value="semua", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN, selectcolor=BG_SURFACE)
-        r3.pack(anchor="w", pady=SP_4)
 
         btn_box = tk.Frame(dialog, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         btn_box.pack(fill="x", side="bottom")
@@ -1064,23 +1078,74 @@ class ReportTaxRecapView(tk.Frame):
             for vals in spt_rows:
                 ws1.append(vals)
 
-            # Sheet 2: Pajak Keluaran
+            # Sheet 2: Pajak Keluaran (gunakan nilai numerik agar dapat dihitung di Excel)
             ws2 = wb.create_sheet(title="Pajak Keluaran (Penjualan)")
-            ws2.append(["No", "No. Transaksi", "Tanggal", "Pelanggan", "NIK/NPWP", "DPP", "PPN Keluaran", "Grand Total", "Metode", "Jml Item"])
-            for vals in keluaran_rows:
-                ws2.append(vals)
+            ws2.append(["No", "No. Transaksi", "Tanggal", "Pelanggan", "NIK/NPWP", "DPP (Rp)", "PPN Keluaran (Rp)", "Grand Total (Rp)", "Metode", "Jml Item"])
+            for idx, inv in enumerate(self.tax_details.get("output_tax_invoices", []), 1):
+                ws2.append([
+                    idx,
+                    inv.get("transaction_no", "-"),
+                    str(inv.get("date", "-")),
+                    inv.get("customer_name", "Konsumen Akhir"),
+                    inv.get("customer_nik_npwp", "-"),
+                    float(inv.get("dpp", 0.0)),
+                    float(inv.get("tax_amount", 0.0)),
+                    float(inv.get("grand_total", 0.0)),
+                    inv.get("payment_method", "CASH"),
+                    inv.get("items_count", 0),
+                ])
 
             # Sheet 3: Pajak Masukan
             ws3 = wb.create_sheet(title="Pajak Masukan (BPB)")
-            ws3.append(["No", "No. BPB", "No. Faktur Supplier", "Tanggal", "Supplier", "NPWP", "Status PKP", "DPP", "Tarif %", "PPN Masukan", "Grand Total"])
-            for vals in masukan_rows:
-                ws3.append(vals)
+            ws3.append(["No", "No. BPB", "No. Faktur Supplier", "Tanggal", "Supplier", "NPWP", "Status PKP", "DPP (Rp)", "Tarif %", "PPN Masukan (Rp)", "Grand Total (Rp)"])
+            for idx, gr in enumerate(self.tax_details.get("input_tax_invoices", []), 1):
+                pkp_str = "PKP" if gr.get("is_pkp") else "Non-PKP"
+                ws3.append([
+                    idx,
+                    gr.get("receipt_no", "-"),
+                    gr.get("delivery_note_no", "-"),
+                    str(gr.get("receipt_date", "-")),
+                    gr.get("supplier_name", "-"),
+                    gr.get("supplier_npwp", "-"),
+                    pkp_str,
+                    float(gr.get("dpp", 0.0)),
+                    float(gr.get("tax_percent", 0.0)),
+                    float(gr.get("tax_amount", 0.0)),
+                    float(gr.get("grand_total", 0.0)),
+                ])
 
             # Sheet 4: Nota Retur
             ws4 = wb.create_sheet(title="Nota Retur (Pembalik)")
-            ws4.append(["No", "Jenis Retur", "No. Retur", "Tanggal", "Ref Nota/BPB", "Pihak Terkait", "DPP Retur", "PPN Retur", "Grand Total", "Alasan"])
-            for vals in retur_rows:
-                ws4.append(vals)
+            ws4.append(["No", "Jenis Retur", "No. Retur", "Tanggal", "Ref Nota/BPB", "Pihak Terkait", "DPP Retur (Rp)", "PPN Retur (Rp)", "Grand Total (Rp)", "Alasan"])
+            idx_ret = 1
+            for sr in self.tax_details.get("sales_returns", []):
+                ws4.append([
+                    idx_ret,
+                    "Retur Jual (POS)",
+                    sr.get("return_no", "-"),
+                    str(sr.get("return_date", "-")),
+                    sr.get("ref_transaction_no", "-"),
+                    "Konsumen Kasir",
+                    float(sr.get("dpp", 0.0)),
+                    float(sr.get("tax_amount", 0.0)),
+                    float(sr.get("total_refund", 0.0)),
+                    sr.get("notes", "-")
+                ])
+                idx_ret += 1
+            for pr in self.tax_details.get("purchase_returns", []):
+                ws4.append([
+                    idx_ret,
+                    "Retur Beli (Supplier)",
+                    pr.get("return_no", "-"),
+                    str(pr.get("return_date", "-")),
+                    pr.get("ref_receipt_no", "-"),
+                    pr.get("supplier_name", "-"),
+                    float(pr.get("dpp", 0.0)),
+                    float(pr.get("tax_amount", 0.0)),
+                    float(pr.get("grand_total", 0.0)),
+                    pr.get("reason", "-")
+                ])
+                idx_ret += 1
 
             wb.save(filename)
             return filename

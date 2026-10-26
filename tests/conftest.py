@@ -61,6 +61,16 @@ try:
 except Exception:  # pragma: no cover - jangan gagalkan koleksi uji karena ini
     pass
 
+import os
+import sys
+_base_py = os.path.dirname(sys.executable)
+_tcl_dir = os.path.join(_base_py, "tcl", "tcl8.6")
+_tk_dir = os.path.join(_base_py, "tcl", "tk8.6")
+if os.path.exists(_tcl_dir):
+    os.environ.setdefault("TCL_LIBRARY", _tcl_dir)
+if os.path.exists(_tk_dir):
+    os.environ.setdefault("TK_LIBRARY", _tk_dir)
+
 try:
     import tkinter as tk
 except ImportError:

@@ -934,15 +934,14 @@ def post_from_sales_return(
         tax_return = Decimal("0.00")
     net_revenue_return = quantize_money(refund_total - tax_return)
 
-    # Hitung total pemulihan HPP dari detail barang yang diretur
+    # Hitung total pemulihan HPP dari detail barang yang diretur (pre-fetch map untuk hindari N+1 query)
     cogs_recovery = Decimal("0.00")
+    t_dets = db.query(TransactionDetail.product_id, TransactionDetail.unit_cost).filter(
+        TransactionDetail.transaction_id == sr.transaction_id
+    ).all()
+    cost_map = {td.product_id: to_decimal(td.unit_cost) for td in t_dets if td.unit_cost is not None}
     for d in sr.details:
-        # Ambil unit_cost dari TransactionDetail nota asal jika ada
-        t_det = db.query(TransactionDetail).filter(
-            TransactionDetail.transaction_id == sr.transaction_id,
-            TransactionDetail.product_id == d.product_id
-        ).first()
-        u_cost = t_det.unit_cost if (t_det and t_det.unit_cost and t_det.unit_cost > Decimal("0")) else Decimal("0.00")
+        u_cost = cost_map.get(d.product_id, Decimal("0.00"))
         if u_cost > Decimal("0"):
             cogs_recovery += quantize_money(to_decimal(d.return_qty) * u_cost)
 
