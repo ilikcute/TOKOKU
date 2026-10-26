@@ -371,7 +371,7 @@ def test_button_label_standards_and_setup_modal_window():
 
 def test_pos_scan_near_expiry_warning():
     """Group 3 Point 8: Memastikan endpoint scan POS menghasilkan expiry_warning saat batch produk mendekati kedaluwarsa."""
-    from app.models import Product, GoodsReceipt, GoodsReceiptDetail, WarehouseStore, StoreTypeEnum, Supplier
+    from app.models import Product, GoodsReceipt, GoodsReceiptDetail, WarehouseStore, StoreTypeEnum, Supplier, ProductStock
     from app.routers.pos_router import scan_product
     from app.utils.timezone import get_today_wib
     from datetime import timedelta
@@ -404,6 +404,14 @@ def test_pos_scan_near_expiry_warning():
     db.add(prod)
     db.commit()
     db.refresh(prod)
+
+    pstock = ProductStock(
+        product_id=prod.id,
+        warehouse_store_id=store.id,
+        stock_qty=Decimal("10.000")
+    )
+    db.add(pstock)
+    db.commit()
 
     gr = GoodsReceipt(
         receipt_no=f"BPB-EXP-{int(datetime.now().timestamp())}",
@@ -448,6 +456,7 @@ def test_pos_scan_near_expiry_warning():
     # Cleanup
     db.delete(grd)
     db.delete(gr)
+    db.delete(pstock)
     db.delete(prod)
     db.commit()
 
