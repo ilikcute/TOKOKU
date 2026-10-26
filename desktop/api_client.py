@@ -810,16 +810,18 @@ class APIClient:
     def get_x_report(self, shift_id):
         return self.request("GET", f"/api/shifts/{shift_id}/x-report")
 
-    def reconcile_shift(self, shift_id, actual_cash_counted, notes="", supervisor_password=None):
+    def reconcile_shift(self, shift_id, actual_cash_counted, notes="", supervisor_password=None, supervisor_username=None):
         payload = {
             "actual_cash_counted": float(actual_cash_counted),
             "notes": str(notes or "")
         }
         if supervisor_password:
             payload["supervisor_password"] = supervisor_password
+        if supervisor_username:
+            payload["supervisor_username"] = supervisor_username
         return self.request("POST", f"/api/shifts/{shift_id}/reconcile", data=payload)
 
-    def get_shift_history(self, store_id=None, status=None, start_date=None, end_date=None, limit=200):
+    def get_shift_history(self, store_id=None, status=None, start_date=None, end_date=None, limit=500):
         params = {"limit": limit}
         if store_id is not None:
             params["store_id"] = store_id
@@ -1429,18 +1431,28 @@ class APIClient:
     def get_z_report(self, closing_no):
         return self.request("GET", f"/api/eod/{closing_no}")
 
-    def close_month(self, store_id, year, month, notes=""):
+    def preview_monthly_closing(self, store_id, year, month):
+        return self.request("GET", "/api/eod/monthly/preview", params={
+            "store_id": int(store_id),
+            "period_year": int(year),
+            "period_month": int(month)
+        })
+
+    def close_month(self, store_id, year, month, notes="", force_unclosed_days=False):
         return self.request("POST", "/api/eod/close-month", data={
             "store_id": int(store_id),
             "period_year": int(year),
             "period_month": int(month),
-            "notes": notes
+            "notes": notes,
+            "force_unclosed_days": force_unclosed_days
         }, timeout=180)
 
-    def get_monthly_closings(self, store_id=None, limit=24):
+    def get_monthly_closings(self, store_id=None, year=None, limit=60):
         params = {"limit": limit}
         if store_id is not None:
             params["store_id"] = store_id
+        if year is not None:
+            params["year"] = int(year)
         return self.request("GET", "/api/eod/monthly/history", params=params)
 
     def get_monthly_report(self, closing_no):

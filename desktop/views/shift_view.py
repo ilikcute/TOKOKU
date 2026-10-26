@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
-from desktop.locale_id import get_today_wib
+from desktop.locale_id import get_today_wib, parse_rupiah_input, format_datetime_id
 from desktop.styles import (
     BG_ERROR,
     BG_INPUT,
@@ -457,6 +457,32 @@ class ShiftView(tk.Frame):
         self.load_history()
 
     def open_shift_dialog(self):
+        # Guard: Jika shift sudah aktif untuk hari ini, tampilkan notifikasi dan batalkan
+        current_shift = getattr(self.main_app, "active_shift", None)
+        if current_shift and not current_shift.get("is_cross_day"):
+            messagebox.showinfo(
+                "Shift Kasir Masih Aktif",
+                f"Sesi shift kasir saat ini sudah aktif:\n"
+                f"• No. Shift: {current_shift.get('shift_number')}\n"
+                f"• Register: {current_shift.get('register_no')}\n"
+                f"• Kasir: {current_shift.get('user_name', '-')}\n\n"
+                f"Anda tidak perlu membuka shift baru. Silakan lanjutkan transaksi di POS [F1], "
+                f"atau lakukan Tutup Shift terlebih dahulu jika ingin mengakhiri sesi kasir.",
+                parent=self
+            )
+            return
+
+        if current_shift and current_shift.get("is_cross_day"):
+            if not messagebox.askyesno(
+                "Konfirmasi Shift Lintas Hari",
+                f"Sistem mendeteksi shift sebelumnya ({current_shift.get('shift_number')} - {current_shift.get('register_no')}) belum ditutup dari hari kemarin.\n\n"
+                f"Membuka shift baru sekarang akan MENUTUP OTOMATIS shift kemarin berstatus PENDING REKONSILIASI KAS.\n\n"
+                f"Apakah Anda yakin ingin melanjutkan membuka shift baru?",
+                parent=self,
+                icon="warning"
+            ):
+                return
+
         dlg = StandardModal(
             self,
             title="Buka Sesi Shift Kasir Baru",
@@ -499,17 +525,23 @@ class ShiftView(tk.Frame):
         lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(SP_10, SP_0))
 
+        # Focus & Ergonomics
+        ent_float.focus_set()
+        ent_float.select_range(0, "end")
+
         def _submit():
             try:
-                val_float = float(ent_float.get().strip() or "0")
+                raw_float = ent_float.get().strip() or "0"
+                val_float = parse_rupiah_input(raw_float)
                 if val_float < 0:
                     messagebox.showerror("Gagal", "Modal awal tidak boleh bernilai minus!", parent=dlg)
                     return
             except ValueError:
-                messagebox.showerror("Gagal", "Modal awal harus berupa angka!", parent=dlg)
+                messagebox.showerror("Gagal", "Modal awal harus berupa nominal angka valid!", parent=dlg)
                 return
 
-            shift_num = cb_shift.get().split()[0] + " " + cb_shift.get().split()[1]
+            parts = cb_shift.get().strip().split()
+            shift_num = f"{parts[0]} {parts[1]}" if len(parts) >= 2 else (cb_shift.get().strip() or "Shift 1")
             reg_no = ent_reg.get().strip() or client_config.get("station_id") or client_config.get("register_no") or "POS-01"
             store_id = client_config.get("store_id", 1)
 
@@ -535,8 +567,9 @@ class ShiftView(tk.Frame):
                     from desktop.telegram_notifier import send_shift_open_notification
                     store_name = client_config.get("store_name", "TOKOKU POS")
                     cashier_name = "-"
-                    if hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
-                        cashier_name = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Kasir")
+                    user = getattr(self.main_app, "current_user", None) or getattr(self.main_app, "active_user", None)
+                    if user:
+                        cashier_name = user.get("full_name") or user.get("username", "Kasir")
 
                     send_shift_open_notification(
                         store_name=store_name,
@@ -551,7 +584,11 @@ class ShiftView(tk.Frame):
                 messagebox.showinfo("Sukses", "Shift kasir berhasil dibuka!", parent=dlg)
                 dlg.close_modal()
                 if res and isinstance(res, dict):
-                    self.main_app.active_shift = res.get("shift", res)
+                    shift_data = res.get("shift", res)
+                    if isinstance(shift_data, dict):
+                        if "id" not in shift_data:
+                            shift_data["id"] = res.get("id") or res.get("shift_id")
+                        self.main_app.active_shift = shift_data
 
                 def _after_shift_refresh(_res):
                     if self.main_app.winfo_exists():
@@ -572,8 +609,8 @@ class ShiftView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_start.configure(command=_submit)
-
-    _open_start_shift_dialog = open_shift_dialog
+        ent_float.bind("<Return>", lambda e: _submit())
+        ent_reg.bind("<Return>", lambda e: _submit())
 
     def open_cash_movement_dialog(self):
         """Dialog Terpadu Pencatatan Kas Masuk & Kas Keluar Non-POS (Beban Operasional & Pendapatan Lain-lain)."""
@@ -677,8 +714,12 @@ class ShiftView(tk.Frame):
         lbl_preview_amt.pack(side="right")
 
         def _on_amt_change(e=None):
+            raw = ent_amt.get().strip()
+            if not raw:
+                lbl_preview_amt.configure(text="Rp 0")
+                return
             try:
-                v = float(ent_amt.get().strip() or "0")
+                v = parse_rupiah_input(raw)
                 lbl_preview_amt.configure(text=format_rupiah(v))
             except Exception:
                 lbl_preview_amt.configure(text="Format angka tidak valid")
@@ -702,19 +743,19 @@ class ShiftView(tk.Frame):
             m = mode_var.get()
             if m == "EXPENSE":
                 lbl_cat.configure(text="Kategori Pengeluaran *")
-                cb_cat.configure(values=expense_presets)
+                cb_cat.configure(values=expense_presets, state="normal")
                 cb_cat.set(expense_presets[0])
                 lbl_person.configure(text="Dibayarkan Kepada")
                 btn_save.configure(text="Simpan Kas Keluar (BKK)")
             elif m == "OTHER_INCOME":
                 lbl_cat.configure(text="Kategori Pemasukan *")
-                cb_cat.configure(values=income_presets)
+                cb_cat.configure(values=income_presets, state="normal")
                 cb_cat.set(income_presets[0])
                 lbl_person.configure(text="Diterima Dari")
                 btn_save.configure(text="Simpan Kas Masuk (BKM)")
             else:
                 lbl_cat.configure(text="Jenis Mutasi Internal *")
-                cb_cat.configure(values=internal_presets)
+                cb_cat.configure(values=internal_presets, state="readonly")
                 cb_cat.set(internal_presets[0])
                 lbl_person.configure(text="Petugas Penyerah/Penerima")
                 btn_save.configure(text="Simpan Mutasi Internal")
@@ -727,13 +768,20 @@ class ShiftView(tk.Frame):
         lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(SP_10, SP_0))
 
         def _submit_cash_move():
+            raw_amt = ent_amt.get().strip()
+            if not raw_amt:
+                messagebox.showerror("Gagal", "Nominal mutasi kas wajib diisi!", parent=dlg)
+                ent_amt.focus_set()
+                return
             try:
-                amt = float(ent_amt.get().strip())
+                amt = parse_rupiah_input(raw_amt)
                 if amt <= 0:
                     messagebox.showerror("Gagal", "Nominal mutasi harus lebih besar dari Rp 0!", parent=dlg)
+                    ent_amt.focus_set()
                     return
             except Exception:
-                messagebox.showerror("Gagal", "Nominal mutasi harus berupa angka yang valid!", parent=dlg)
+                messagebox.showerror("Gagal", f"Nominal mutasi '{raw_amt}' tidak valid! Masukkan angka nominal yang benar.", parent=dlg)
+                ent_amt.focus_set()
                 return
 
             m = mode_var.get()
@@ -746,7 +794,7 @@ class ShiftView(tk.Frame):
             elif m == "OTHER_INCOME":
                 mov_type = "OTHER_INCOME"
             else:
-                mov_type = cat_val.split()[0] # CASH_DROP or FLOAT_ADD
+                mov_type = "CASH_DROP" if "CASH_DROP" in cat_val else "FLOAT_ADD"
 
             btn_save.configure(state="disabled", text="Menyimpan...")
             ent_amt.configure(state="disabled")
@@ -776,9 +824,10 @@ class ShiftView(tk.Frame):
                 try:
                     from desktop.telegram_notifier import send_cash_movement_notification
                     store_name = client_config.get("store_name", "TOKOKU POS")
-                    cashier_name = shift.get("user_name") or "-"
-                    if cashier_name == "-" and hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
-                        cashier_name = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Kasir")
+                    if cashier_name == "-":
+                        user = getattr(self.main_app, "current_user", None) or getattr(self.main_app, "active_user", None)
+                        if user:
+                            cashier_name = user.get("full_name") or user.get("username", "Kasir")
 
                     send_cash_movement_notification(
                         store_name=store_name,
@@ -932,18 +981,53 @@ class ShiftView(tk.Frame):
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=dlg)
 
     def open_close_shift_dialog(self, target_shift=None):
-        shift = target_shift if target_shift is not None else self.main_app.active_shift
-        if not shift:
-            messagebox.showwarning("Perhatian", "Tidak ada sesi shift yang dapat ditutup!", parent=self)
+        if target_shift is None:
+            shift = getattr(self.main_app, "active_shift", None)
+            if not shift:
+                messagebox.showwarning("Perhatian", "Tidak ada sesi shift yang dapat ditutup!", parent=self)
+                return
+
+            pos_v = getattr(self.main_app, "views", {}).get("pos")
+            if pos_v and getattr(pos_v, "cart", None) and len(pos_v.cart) > 0:
+                messagebox.showwarning(
+                    "Transaksi Belum Selesai",
+                    "Masih ada item transaksi belanjaan di keranjang POS [F1].\n\n"
+                    "Selesaikan transaksi (Bayar) atau batalkan/parkir keranjang terlebih dahulu sebelum menutup shift kasir!",
+                    parent=self
+                )
+                return
+
+            shift_id = shift.get("id")
+            if not shift_id:
+                messagebox.showwarning("Perhatian", "Data sesi shift aktif tidak valid!", parent=self)
+                return
+
+            def _fetch_fresh():
+                return api_client.get_shift_detail(shift_id)
+
+            def _on_done(fresh_detail):
+                if not self.winfo_exists():
+                    return
+                d = fresh_detail if isinstance(fresh_detail, dict) else shift
+                if isinstance(fresh_detail, dict) and hasattr(self.main_app, "active_shift") and self.main_app.active_shift:
+                    self.main_app.active_shift.update(fresh_detail)
+                self.open_close_shift_dialog(target_shift=d)
+
+            def _on_err(_err):
+                if self.winfo_exists():
+                    self.open_close_shift_dialog(target_shift=shift)
+
+            run_in_background(_fetch_fresh, on_done=_on_done, on_error=_on_err, root=self)
             return
 
+        shift = target_shift
         shift_id = shift["id"]
         shift_num = shift.get("shift_number", "-")
         register_no = shift.get("register_no", "-")
         cashier_name = shift.get("cashier_name") or shift.get("user_name") or "-"
         shift_user_id = shift.get("user_id")
 
-        current_user = getattr(self.main_app, "active_user", None) or getattr(api_client, "user", None) or {}
+        current_user = getattr(self.main_app, "current_user", None) or getattr(self.main_app, "active_user", None) or getattr(api_client, "user", None) or {}
         current_user_id = current_user.get("id")
         current_role = current_user.get("role") or ""
         if isinstance(current_role, dict):
@@ -1031,29 +1115,8 @@ class ShiftView(tk.Frame):
             tk.Label(b_grid, text=txt, font=(FONT_NAME, 8, "bold"), fg=clr, bg=BG_MAIN).grid(row=i // 3, column=i % 3, sticky="w", padx=SP_4, pady=SP_2)
 
         def _parse_input_amount(val_str: str) -> float:
-            if not val_str:
-                return 0.0
-            s = str(val_str).strip().replace("Rp", "").replace("rp", "").strip()
-            s = s.replace(" ", "")
-            if not s:
-                return 0.0
-            if "." in s and "," in s:
-                if s.rfind(",") > s.rfind("."):
-                    s = s.replace(".", "").replace(",", ".")
-                else:
-                    s = s.replace(",", "")
-            elif "." in s:
-                parts = s.split(".")
-                if all(len(p) == 3 for p in parts[1:]):
-                    s = "".join(parts)
-            elif "," in s:
-                parts = s.split(",")
-                if all(len(p) == 3 for p in parts[1:]):
-                    s = "".join(parts)
-                else:
-                    s = s.replace(",", ".")
             try:
-                return float(s)
+                return parse_rupiah_input(val_str)
             except Exception:
                 return 0.0
 
@@ -1334,6 +1397,23 @@ class ShiftView(tk.Frame):
             except Exception:
                 pass
 
+            diff = act - exp_drawer
+            if abs(diff) > 0.01:
+                status_str = f"KURANG: -{format_rupiah(abs(diff))}" if diff < 0 else f"LEBIH: +{format_rupiah(diff)}"
+                if not messagebox.askyesno(
+                    "Konfirmasi Selisih Kas",
+                    f"Terdapat SELISIH KAS {status_str} antara fisik uang laci dan target sistem.\n\n"
+                    f"• Target Kas Sistem : {format_rupiah(exp_drawer)}\n"
+                    f"• Hasil Hitung Fisik : {format_rupiah(act)}\n"
+                    f"• Selisih Kas : {status_str}\n\n"
+                    f"Catatan: {notes or '-'}\n\n"
+                    f"Apakah Anda yakin data hitungan fisik sudah benar dan ingin melanjutkan penutupan shift?",
+                    parent=dlg,
+                    icon="warning"
+                ):
+                    ent_actual.focus_set()
+                    return
+
             chosen_date = None
             if is_cross_day:
                 if closing_date_var.get() == "SHIFT_DATE":
@@ -1391,8 +1471,10 @@ class ShiftView(tk.Frame):
                     from desktop.telegram_notifier import send_shift_close_notification
                     store_name = client_config.get("store_name", "TOKOKU POS")
                     c_name = shift.get("cashier_name") or shift.get("user_name") or "-"
-                    if c_name == "-" and hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
-                        c_name = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Kasir")
+                    if c_name == "-":
+                        user = getattr(self.main_app, "current_user", None) or getattr(self.main_app, "active_user", None)
+                        if user:
+                            c_name = user.get("full_name") or user.get("username", "Kasir")
                     
                     send_shift_close_notification(
                         store_name=store_name,
@@ -1431,8 +1513,12 @@ class ShiftView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_close.configure(command=_submit_close)
-
-    _open_close_shift_dialog = open_close_shift_dialog
+        ent_actual.bind("<Return>", lambda e: _submit_close())
+        ent_note.bind("<Return>", lambda e: _submit_close())
+        if ent_sup_pwd:
+            ent_sup_pwd.bind("<Return>", lambda e: _submit_close())
+        if ent_sup_user:
+            ent_sup_user.bind("<Return>", lambda e: ent_sup_pwd.focus_set() if ent_sup_pwd else _submit_close())
 
     def _view_selected_x_report(self):
         selected = self.tree_history.selection()
@@ -1441,12 +1527,22 @@ class ShiftView(tk.Frame):
             return
 
         shift_id = int(selected[0])
-        try:
-            x_data = api_client.get_x_report(shift_id)
+
+        def _fetch():
+            return api_client.get_x_report(shift_id)
+
+        def _on_done(x_data):
+            if not self.winfo_exists():
+                return
             x_txt = format_x_report_text(x_data)
-            ReceiptDialog(self, f"X-Report Shift #{shift_id}", x_txt)
-        except Exception as e:
-            show_error("Gagal Memuat X-Report", e, parent=self)
+            ReceiptDialog(self, f"X-Report Shift #{shift_id}", x_txt, open_drawer=False)
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            show_error("Gagal Memuat X-Report", err, parent=self)
+
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
     def _reconcile_selected_shift(self):
         selected = self.tree_history.selection()
@@ -1488,14 +1584,22 @@ class ShiftView(tk.Frame):
         shift_num = target_shift.get("shift_number", "-")
         register_no = target_shift.get("register_no", "-")
         cashier_name = target_shift.get("cashier_name") or target_shift.get("user_name") or "-"
-        expected_cash = float(target_shift.get("expected_cash_drawer", 0) or target_shift.get("expected_cash_end", 0))
+        expected_cash = float(target_shift.get("expected_cash_end") or target_shift.get("expected_cash_drawer", 0))
 
+        user = getattr(self.main_app, "current_user", None) or getattr(self.main_app, "active_user", None) or {}
+        user_role = user.get("role") or ""
+        if isinstance(user_role, dict):
+            user_role = user_role.get("name", "")
+        is_admin_or_sup = bool("Admin" in str(user_role) or "Supervisor" in str(user_role))
+        needs_sup_auth = not is_admin_or_sup
+
+        modal_h = 560 if needs_sup_auth else 480
         dlg = StandardModal(
             self,
             title=f"Rekonsiliasi Fisik Kas Shift #{shift_num} ({register_no})",
             subtitle=f"Kasir: {cashier_name} | Verifikasi Fisik Uang Kas Laci oleh Supervisor",
             width=580,
-            height=540,
+            height=modal_h,
             icon_symbol="",
             resizable=True
         )
@@ -1511,7 +1615,7 @@ class ShiftView(tk.Frame):
         tk.Label(box_exp, text=format_rupiah(expected_cash), font=FONT_TITLE, fg=COLOR_YELLOW_HOVER, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_2, SP_0))
 
         # Input Hitungan Fisik Kas
-        tk.Label(card, text="Hitungan Fisik Uang Kas Akhir (Rp):", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(SP_4, SP_2))
+        tk.Label(card, text="Hitungan Fisik Uang Kas Akhir (Rp) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(SP_4, SP_2))
         ent_cash = tk.Entry(card, font=FONT_SECTION, bg=BG_INPUT, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY, relief="solid", bd=1)
         ent_cash.pack(fill="x", pady=(SP_0, SP_8), ipady=4)
         existing_actual = target_shift.get("actual_cash_counted")
@@ -1524,12 +1628,12 @@ class ShiftView(tk.Frame):
         lbl_diff.pack(anchor="w", pady=(SP_0, SP_12))
 
         def _calc_diff(*_):
-            txt = ent_cash.get().strip().replace(".", "").replace(",", "")
-            if not txt:
-                lbl_diff.configure(text="Selisih: Rp 0", fg=TEXT_MUTED)
+            raw = ent_cash.get().strip()
+            if not raw:
+                lbl_diff.configure(text="Selisih: Menunggu input fisik...", fg=TEXT_MUTED)
                 return
             try:
-                val = float(txt)
+                val = parse_rupiah_input(raw)
                 diff = val - expected_cash
                 if diff > 0:
                     lbl_diff.configure(text=f"LEBIH: +{format_rupiah(diff)} (Uang kas laci berlebih)", fg=COLOR_SUCCESS)
@@ -1546,29 +1650,74 @@ class ShiftView(tk.Frame):
         # Catatan Rekonsiliasi
         tk.Label(card, text="Catatan Rekonsiliasi Supervisor:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(SP_4, SP_2))
         ent_notes = tk.Entry(card, font=FONT_REGULAR, bg=BG_INPUT, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY, relief="solid", bd=1)
-        ent_notes.pack(fill="x", pady=(SP_0, SP_12), ipady=3)
+        ent_notes.pack(fill="x", pady=(SP_0, SP_8), ipady=3)
         if target_shift.get("reconciliation_note"):
             ent_notes.insert(0, target_shift.get("reconciliation_note"))
 
+        # Otorisasi Akun Supervisor jika kasir yang membuka
+        ent_sup_user = None
+        ent_sup_pwd = None
+        if needs_sup_auth:
+            sup_card = tk.LabelFrame(
+                card,
+                text="Otorisasi Akun Supervisor / Administrator (Wajib) *",
+                font=(FONT_NAME, 8, "bold"),
+                fg=COLOR_RED_HOVER,
+                bg=BG_MODAL_CARD,
+                padx=SP_10,
+                pady=SP_4,
+                relief="solid",
+                bd=1
+            )
+            sup_card.pack(fill="x", pady=(0, SP_8))
+            sup_card.columnconfigure(0, weight=1)
+            sup_card.columnconfigure(1, weight=1)
+
+            tk.Label(sup_card, text="Username Supervisor *", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=0, column=0, sticky="w", padx=SP_4)
+            ent_sup_user = tk.Entry(sup_card, font=FONT_REGULAR, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1)
+            ent_sup_user.grid(row=1, column=0, sticky="ew", padx=SP_4, pady=(0, SP_2), ipady=2)
+
+            tk.Label(sup_card, text="Password Supervisor *", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=0, column=1, sticky="w", padx=SP_4)
+            ent_sup_pwd = tk.Entry(sup_card, font=FONT_REGULAR, show="*", bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1)
+            ent_sup_pwd.grid(row=1, column=1, sticky="ew", padx=SP_4, pady=(0, SP_2), ipady=2)
+
         lbl_status = tk.Label(card, text="", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
-        lbl_status.pack(anchor="w", pady=(SP_0, SP_8))
+        lbl_status.pack(anchor="w", pady=(SP_0, SP_4))
 
         btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Rekonsiliasi Kas", size="sm")
         btn_save.pack(side="right", padx=(SP_0, SP_8))
         btn_cancel = dlg.btn_cancel
 
         def _do_submit():
-            txt = ent_cash.get().strip().replace(".", "").replace(",", "")
-            if not txt:
+            raw_cash = ent_cash.get().strip()
+            if not raw_cash:
                 messagebox.showwarning("Perhatian", "Nominal fisik uang kas wajib diisi!", parent=dlg)
+                ent_cash.focus_set()
                 return
             try:
-                counted_val = float(txt)
+                counted_val = parse_rupiah_input(raw_cash)
                 if counted_val < 0:
                     raise ValueError()
             except ValueError:
                 messagebox.showwarning("Perhatian", "Nominal fisik uang kas harus berupa angka positif >= 0!", parent=dlg)
+                ent_cash.focus_set()
                 return
+
+            sup_u = None
+            sup_p = None
+            if needs_sup_auth:
+                sup_u = ent_sup_user.get().strip() if ent_sup_user else ""
+                sup_p = ent_sup_pwd.get().strip() if ent_sup_pwd else ""
+                if not sup_p:
+                    messagebox.showerror("Otorisasi Diperlukan", "Wajib memasukkan password Supervisor / Admin!", parent=dlg)
+                    if ent_sup_pwd:
+                        ent_sup_pwd.focus_set()
+                    return
+                if not sup_u:
+                    messagebox.showerror("Otorisasi Diperlukan", "Wajib memasukkan username Supervisor / Admin!", parent=dlg)
+                    if ent_sup_user:
+                        ent_sup_user.focus_set()
+                    return
 
             notes_val = ent_notes.get().strip()
 
@@ -1580,7 +1729,9 @@ class ShiftView(tk.Frame):
                 return api_client.reconcile_shift(
                     shift_id=shift_id,
                     actual_cash_counted=counted_val,
-                    notes=notes_val
+                    notes=notes_val,
+                    supervisor_username=sup_u,
+                    supervisor_password=sup_p
                 )
 
             def _on_success(res):
@@ -1608,3 +1759,9 @@ class ShiftView(tk.Frame):
             run_in_background(_task, on_done=_on_success, on_error=_on_failure, root=dlg)
 
         btn_save.configure(command=_do_submit)
+        ent_cash.bind("<Return>", lambda e: _do_submit())
+        ent_notes.bind("<Return>", lambda e: _do_submit())
+        if ent_sup_pwd:
+            ent_sup_pwd.bind("<Return>", lambda e: _do_submit())
+        if ent_sup_user:
+            ent_sup_user.bind("<Return>", lambda e: ent_sup_pwd.focus_set() if ent_sup_pwd else _do_submit())

@@ -103,31 +103,39 @@ class ClosingArchiveView(tk.Frame):
         
         rb_shift = tk.Radiobutton(
             f_inner, text="X-Report Shift", variable=self.arch_mode_var, value="SHIFT",
-            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_AMBER, activebackground=BG_SURFACE_CARD, command=self.load_data
+            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_AMBER, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_shift.pack(side="left", padx=(SP_0, SP_8))
 
         rb_daily = tk.Radiobutton(
             f_inner, text="Z-Report Harian", variable=self.arch_mode_var, value="DAILY",
-            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_BLUE, activebackground=BG_SURFACE_CARD, command=self.load_data
+            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_BLUE, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_daily.pack(side="left", padx=(SP_0, SP_8))
 
         rb_monthly = tk.Radiobutton(
             f_inner, text="EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
-            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_PURPLE, activebackground=BG_SURFACE_CARD, command=self.load_data
+            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_PURPLE, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_monthly.pack(side="left", padx=(SP_0, SP_16))
 
-        btn_view_report = create_btn_primary(
+        tk.Label(f_inner, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.ent_search = ctk.CTkEntry(f_inner, placeholder_text="No. Closing / Tanggal / Kasir...", width=200, height=28)
+        self.ent_search.pack(side="left", padx=(SP_0, SP_8))
+        self.ent_search.bind("<KeyRelease>", lambda e: self._on_search_changed())
+
+        self.btn_view_report = create_btn_primary(
             f_inner, text="Cetak Ulang Laporan Resmi", command=self._view_selected_report
         )
-        btn_view_report.pack(side="right", padx=(SP_4, SP_0))
+        self.btn_view_report.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_refresh = create_btn_secondary(
+        self.btn_refresh = create_btn_secondary(
             f_inner, text="Segarkan Data", command=self.load_data
         )
-        btn_refresh.pack(side="right")
+        self.btn_refresh.pack(side="right")
+
+        self.lbl_loading = tk.Label(f_inner, text="", font=(FONT_NAME, 9, "italic"), fg=COLOR_AMBER, bg=BG_SURFACE_CARD)
+        self.lbl_loading.pack(side="right", padx=(SP_0, SP_10))
 
         # 3. Main Archive Table Card
         table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
@@ -226,22 +234,57 @@ class ClosingArchiveView(tk.Frame):
         self.tree.column("closed_by", width=120, anchor="w")
         self.tree.column("status", width=90, anchor="center")
 
+    def _on_mode_changed(self):
+        for row in self.tree.get_children():
+            self.tree.delete(row)
+        mode = self.arch_mode_var.get()
+        if mode == "DAILY":
+            self._configure_tree_headings_daily()
+        elif mode == "SHIFT":
+            self._configure_tree_headings_shift()
+        else:
+            self._configure_tree_headings_monthly()
+        self.paginator.current_page = 1
+        if hasattr(self, "ent_search"):
+            self.ent_search.delete(0, "end")
+        self.load_data()
+
+    def _on_search_changed(self):
+        self.paginator.current_page = 1
+        self._render_table()
+
     def load_data(self):
         """Memuat arsip data penutupan periode sesuai mode aktif"""
         store_id = client_config.get("store_id", 1)
         mode = self.arch_mode_var.get()
 
+        if hasattr(self, "btn_view_report"):
+            self.btn_view_report.configure(state="disabled")
+        if hasattr(self, "btn_refresh"):
+            self.btn_refresh.configure(state="disabled")
+        if hasattr(self, "lbl_loading"):
+            self.lbl_loading.configure(text="Memuat arsip...")
+        if hasattr(self, "paginator"):
+            self.paginator.set_loading(True)
+
         def _task():
             if mode == "DAILY":
                 return api_client.get_eod_history(store_id=store_id, limit=365)
             elif mode == "SHIFT":
-                return api_client.get_shift_history(store_id=store_id, limit=365)
+                return api_client.get_shift_history(store_id=store_id, limit=500)
             else:
-                return api_client.get_monthly_closings(store_id=store_id)
+                return api_client.get_monthly_closings(store_id=store_id, limit=60)
 
         def _on_done(res):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_view_report"):
+                self.btn_view_report.configure(state="normal")
+            if hasattr(self, "btn_refresh"):
+                self.btn_refresh.configure(state="normal")
+            if hasattr(self, "lbl_loading"):
+                self.lbl_loading.configure(text="")
+
             if mode == "DAILY":
                 self._configure_tree_headings_daily()
                 self.daily_history = res or []
@@ -256,6 +299,12 @@ class ClosingArchiveView(tk.Frame):
         def _on_err(err):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_view_report"):
+                self.btn_view_report.configure(state="normal")
+            if hasattr(self, "btn_refresh"):
+                self.btn_refresh.configure(state="normal")
+            if hasattr(self, "lbl_loading"):
+                self.lbl_loading.configure(text="")
             messagebox.showerror("Error Arsip", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
@@ -266,11 +315,22 @@ class ClosingArchiveView(tk.Frame):
 
         mode = self.arch_mode_var.get()
         if mode == "DAILY":
-            data_list = self.daily_history
+            raw_list = self.daily_history
         elif mode == "SHIFT":
-            data_list = self.shift_history
+            raw_list = self.shift_history
         else:
-            data_list = self.monthly_history
+            raw_list = self.monthly_history
+
+        search_q = self.ent_search.get().strip().lower() if hasattr(self, "ent_search") else ""
+        if search_q:
+            filtered = []
+            for item in raw_list:
+                item_str = " ".join(str(v).lower() for v in item.values() if v is not None)
+                if search_q in item_str:
+                    filtered.append(item)
+            data_list = filtered
+        else:
+            data_list = raw_list
 
         page_items, start_idx = self.paginator.get_slice(data_list)
 
@@ -323,6 +383,16 @@ class ClosingArchiveView(tk.Frame):
         selected_id = str(selected[0])
         mode = self.arch_mode_var.get()
 
+        if mode == "SHIFT":
+            if not selected_id.isdigit():
+                messagebox.showwarning("Peringatan", f"ID sesi shift tidak valid: {selected_id}", parent=self)
+                return
+
+        if hasattr(self, "btn_view_report"):
+            self.btn_view_report.configure(state="disabled")
+        if hasattr(self, "lbl_loading"):
+            self.lbl_loading.configure(text="Mengambil data...")
+
         def _task():
             if mode == "DAILY":
                 return api_client.get_z_report(selected_id)
@@ -334,19 +404,27 @@ class ClosingArchiveView(tk.Frame):
         def _on_done(res):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_view_report"):
+                self.btn_view_report.configure(state="normal")
+            if hasattr(self, "lbl_loading"):
+                self.lbl_loading.configure(text="")
             if mode == "DAILY":
                 txt = format_z_report_text(res)
-                ReceiptDialog(self, f"Z-Report #{selected_id}", txt)
+                ReceiptDialog(self, f"Z-Report #{selected_id}", txt, open_drawer=False)
             elif mode == "SHIFT":
                 txt = format_x_report_text(res)
-                ReceiptDialog(self, f"X-Report #{res.get('shift_number', selected_id)}", txt)
+                ReceiptDialog(self, f"X-Report #{res.get('shift_number', selected_id)}", txt, open_drawer=False)
             else:
                 txt = format_eom_report_text(res)
-                ReceiptDialog(self, f"EOM Report #{selected_id}", txt)
+                ReceiptDialog(self, f"EOM Report #{selected_id}", txt, open_drawer=False)
 
         def _on_err(err):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_view_report"):
+                self.btn_view_report.configure(state="normal")
+            if hasattr(self, "lbl_loading"):
+                self.lbl_loading.configure(text="")
             messagebox.showerror("Error Laporan", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

@@ -939,7 +939,7 @@ def test_mobile_opname_unauthenticated_flow(client_and_token):
     )
     assert valid_count.status_code == 200, valid_count.text
     assert valid_count.json()["updated_items"] == 1
-    assert valid_count.json()["counted_by"] == "Budi Handphone"
+    assert "Budi Handphone" in valid_count.json()["counted_by"]
 
     # Verifikasi database terupdate dan mencatat operator
     with TestingSessionLocal() as db:

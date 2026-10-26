@@ -205,6 +205,16 @@ def format_eom_report_text(eom):
     lines.append(f"• Selisih : {format_rupiah(eom.get('total_discrepancy', 0))}")
     lines.append(sep_sub)
     lines.append(f"GRAND OMSET: {format_rupiah(eom.get('grand_total_sales', 0))}")
+    tot_dpp = float(eom.get("total_dpp") or 0.0)
+    tot_tax = float(eom.get("total_tax") or 0.0)
+    tot_non_tax = float(eom.get("total_non_taxable_sales") or 0.0)
+    if tot_tax > 0 or tot_dpp > 0:
+        lines.append(sep_sub)
+        lines.append("REKAPITULASI PERPAJAKAN (PPN):")
+        lines.append(f"• DPP Kena Pajak: {format_rupiah(tot_dpp)}")
+        lines.append(f"• PPN Terutang  : {format_rupiah(tot_tax)}")
+        if tot_non_tax > 0:
+            lines.append(f"• Bebas PPN     : {format_rupiah(tot_non_tax)}")
     lines.append(sep_sub)
     lines.append("VALUASI PERSEDIAAN AKHIR:")
     lines.append(f"• Total SKU: {eom.get('total_inventory_items', 0)} Item")

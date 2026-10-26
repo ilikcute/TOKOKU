@@ -1510,6 +1510,17 @@ class MainWindow(tk.Tk):
     def _open_shift_modal(self):
         if not self._guard(feature_key="shift_open", deny_msg="Role akun Anda tidak memiliki hak akses ke Manajemen Shift Kasir!"):
             return
+        if self.active_shift and not self.active_shift.get("is_cross_day"):
+            messagebox.showinfo(
+                "Shift Kasir Masih Aktif",
+                f"Sesi shift kasir saat ini sudah aktif:\n"
+                f"• No. Shift: {self.active_shift.get('shift_number')}\n"
+                f"• Register: {self.active_shift.get('register_no')}\n\n"
+                f"Anda tidak perlu membuka shift baru. Silakan lanjutkan transaksi di POS [F1], "
+                f"atau gunakan menu Tutup Shift Kasir jika ingin mengakhiri sesi.",
+                parent=self
+            )
+            return
         self.switch_to_tab("shift")
         shift_v = self.views.get("shift")
         if shift_v and hasattr(shift_v, "open_shift_dialog"):
@@ -1517,6 +1528,23 @@ class MainWindow(tk.Tk):
 
     def _open_close_shift_modal(self):
         if not self._guard(feature_key="shift_close", deny_msg="Role akun Anda tidak memiliki hak akses ke Tutup Sesi Shift Kasir!"):
+            return
+        if not self.active_shift:
+            messagebox.showinfo(
+                "Tidak Ada Sesi Shift Aktif",
+                "Tidak ada sesi shift kasir yang sedang aktif saat ini.\n"
+                "Silakan buka shift baru terlebih dahulu melalui menu Buka Shift Kasir.",
+                parent=self
+            )
+            return
+        pos_v = self.views.get("pos")
+        if pos_v and getattr(pos_v, "cart", None) and len(pos_v.cart) > 0:
+            messagebox.showwarning(
+                "Transaksi Belum Selesai",
+                "Masih ada transaksi di keranjang belanja POS [F1].\n"
+                "Selesaikan atau batalkan/parkir transaksi tersebut sebelum menutup shift kasir!",
+                parent=self
+            )
             return
         self.switch_to_tab("shift")
         shift_v = self.views.get("shift")

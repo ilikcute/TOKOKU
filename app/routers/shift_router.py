@@ -17,7 +17,7 @@ from app.models import (
     TransactionDetail, SalesReturnDetail, Product
 )
 from app.schemas import OpenShiftSchema, CloseShiftSchema, ReconcileShiftSchema, CashMovementSchema, CashMovementOut
-from app.auth import get_current_user, require_permission, verify_password
+from app.auth import get_current_user, require_permission, verify_password, get_user_permissions
 from app.logger import get_logger
 
 logger = get_logger("tokoku.server.shift")
@@ -154,7 +154,7 @@ def get_active_shift(
 @router.post("/open")
 def open_shift(
     payload: OpenShiftSchema,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission(["shift_open", "shift_close"])),
     db: Session = Depends(get_db)
 ):
     today_dt = get_today_wib()
@@ -190,6 +190,22 @@ def open_shift(
         raise HTTPException(
             status_code=400,
             detail=f"Tutup Hari (Close The Day) untuk tanggal hari ini ({today_dt}) di toko ini sudah selesai dan data dikunci (No: {locked_eod.closing_no}). Tidak dapat membuka shift kasir baru."
+        )
+
+    # 🛡️ Validasi Collision: Cegah dua kasir berbeda membuka shift di register fisik yang sama secara bersamaan
+    station_occupied = db.query(ShiftLog).filter(
+        ShiftLog.store_id == payload.store_id,
+        ShiftLog.register_no == payload.register_no,
+        ShiftLog.status == ShiftStatusEnum.OPEN,
+        ShiftLog.user_id != current_user.id
+    ).with_for_update().first()
+
+    if station_occupied:
+        other_user = station_occupied.user.full_name or station_occupied.user.username if station_occupied.user else "kasir lain"
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Station register '{payload.register_no}' sedang aktif digunakan oleh {other_user} (#{station_occupied.shift_number}). Tutup sesi kasir tersebut terlebih dahulu!"
         )
 
     active_shift = db.query(ShiftLog).filter(
@@ -250,12 +266,41 @@ def open_shift(
     db.commit()
     db.refresh(new_shift)
 
-    return {
-        "message": "Shift kasir berhasil dibuka",
+    shift_data = {
+        "id": new_shift.id,
         "shift_id": new_shift.id,
         "shift_number": new_shift.shift_number,
         "register_no": new_shift.register_no,
-        "initial_float": float(payload.initial_cash_float)
+        "store_id": new_shift.store_id,
+        "store_name": store.name if store else "-",
+        "user_id": current_user.id,
+        "user_name": current_user.full_name or current_user.username,
+        "start_time": new_shift.start_time,
+        "start_date": today_dt.strftime("%Y-%m-%d"),
+        "is_cross_day": False,
+        "days_open": 0,
+        "initial_cash_float": float(payload.initial_cash_float),
+        "total_cash_sales": 0.0,
+        "total_qris_sales": 0.0,
+        "total_debit_sales": 0.0,
+        "total_credit_sales": 0.0,
+        "total_sales": 0.0,
+        "cash_drops": 0.0,
+        "paid_outs": 0.0,
+        "expenses": 0.0,
+        "other_incomes": 0.0,
+        "float_adds": 0.0,
+        "expected_cash_drawer": float(payload.initial_cash_float)
+    }
+
+    return {
+        "message": "Shift kasir berhasil dibuka",
+        "id": new_shift.id,
+        "shift_id": new_shift.id,
+        "shift_number": new_shift.shift_number,
+        "register_no": new_shift.register_no,
+        "initial_float": float(payload.initial_cash_float),
+        "shift": shift_data
     }
 
 @router.get("/cash-movements/categories")
@@ -285,7 +330,7 @@ def get_cash_movement_categories(current_user: User = Depends(get_current_user))
 @router.post("/cash-movement")
 def record_cash_movement(
     payload: CashMovementSchema,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission(["shift_cash_move", "shift_open", "shift_close"])),
     db: Session = Depends(get_db)
 ):
     if payload.amount <= 0:
@@ -299,6 +344,33 @@ def record_cash_movement(
     if not shift or shift.status != ShiftStatusEnum.OPEN:
         db.rollback()
         raise HTTPException(status_code=400, detail="Sesi shift aktif tidak ditemukan atau sudah ditutup!")
+
+    user_role = current_user.role.name if current_user.role else ""
+    is_admin_or_sup = bool("Admin" in user_role or "Supervisor" in user_role)
+    if shift.user_id != current_user.id and not is_admin_or_sup:
+        db.rollback()
+        raise HTTPException(
+            status_code=403,
+            detail="Akses ditolak: Anda hanya dapat mencatat mutasi kas pada shift milik Anda sendiri!"
+        )
+
+    # Validasi saldo kas laci untuk kas keluar / setoran brankas
+    if payload.movement_type in (CashMovementEnum.EXPENSE, CashMovementEnum.PAID_OUT, CashMovementEnum.CASH_DROP):
+        aggs = _get_shift_cash_aggregates(db, shift.id)
+        current_drawer = (
+            Decimal(str(shift.initial_cash_float or 0))
+            + Decimal(str(shift.total_cash_sales or 0))
+            + aggs["float_adds"]
+            + aggs["other_incomes"]
+            - aggs["cash_drops"]
+            - aggs["expenses"]
+        )
+        if Decimal(str(payload.amount)) > current_drawer and not is_admin_or_sup:
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=f"Kas di laci tidak mencukupi! Target kas laci saat ini: Rp {float(current_drawer):,.0f}, nominal mutasi: Rp {float(payload.amount):,.0f}."
+            )
 
     # Generate Nomor Bukti Kas Otomatis:
     # KK-YYYYMMDD-XXXX (Kas Keluar / Beban)
@@ -382,6 +454,11 @@ def get_shift_cash_movements(
     shift = db.query(ShiftLog).filter(ShiftLog.id == shift_id).first()
     if not shift:
         raise HTTPException(status_code=404, detail="Data shift tidak ditemukan")
+
+    user_role = current_user.role.name if current_user.role else ""
+    is_admin_or_sup = bool("Admin" in user_role or "Supervisor" in user_role)
+    if shift.user_id != current_user.id and not is_admin_or_sup:
+        raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat melihat mutasi kas shift milik Anda sendiri!")
 
     movs = (
         db.query(CashMovement)
@@ -480,7 +557,8 @@ def _get_shift_tax_aggregates(db: Session, shift: ShiftLog) -> dict:
     dpp = to_decimal(row[1]) if row else ZERO_MONEY
 
     ret_q = db.query(func.coalesce(func.sum(SalesReturn.tax_amount), 0)).filter(
-        SalesReturn.store_id == shift.store_id
+        SalesReturn.store_id == shift.store_id,
+        SalesReturn.user_id == shift.user_id
     )
     if shift.start_time:
         ret_q = ret_q.filter(SalesReturn.created_at >= shift.start_time)
@@ -536,7 +614,10 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog) -> dict:
     # Retur penjualan selama shift berjalan
     ret_q = db.query(
         func.coalesce(func.sum(SalesReturn.total_amount), 0)
-    ).filter(SalesReturn.store_id == shift.store_id)
+    ).filter(
+        SalesReturn.store_id == shift.store_id,
+        SalesReturn.user_id == shift.user_id
+    )
     if shift.start_time:
         ret_q = ret_q.filter(SalesReturn.created_at >= shift.start_time)
     if shift.end_time:
@@ -549,7 +630,10 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog) -> dict:
         ), 0)
     ).join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)\
      .outerjoin(Product, Product.id == SalesReturnDetail.product_id)\
-     .filter(SalesReturn.store_id == shift.store_id)
+     .filter(
+        SalesReturn.store_id == shift.store_id,
+        SalesReturn.user_id == shift.user_id
+     )
     if shift.start_time:
         ret_cogs_q = ret_cogs_q.filter(SalesReturn.created_at >= shift.start_time)
     if shift.end_time:
@@ -605,7 +689,7 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog) -> dict:
 @router.post("/close")
 def close_shift(
     payload: CloseShiftSchema,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission(["shift_close"])),
     db: Session = Depends(get_db)
 ):
     # ⚡ POS-002: LEVEL 2 GLOBAL LOCK (Pessimistic Row Lock & Linearizable State Transition)
@@ -627,6 +711,7 @@ def close_shift(
     is_cross_day = bool(shift_start_dt != today_dt)
 
     # ⚡ SEC-004: Verifikasi Password Admin / Supervisor jika menutup shift milik kasir lain atau shift lintas hari
+    sup_auth_user = None
     if not is_owner or is_cross_day:
         if not payload.supervisor_password:
             db.rollback()
@@ -643,6 +728,7 @@ def close_shift(
             if not verify_password(payload.supervisor_password, sup_user.password_hash):
                 db.rollback()
                 raise HTTPException(status_code=401, detail="Password otorisasi Administrator / Supervisor tidak valid!")
+            sup_auth_user = sup_user
         else:
             if not is_admin_or_sup:
                 db.rollback()
@@ -650,6 +736,7 @@ def close_shift(
             if not verify_password(payload.supervisor_password, current_user.password_hash):
                 db.rollback()
                 raise HTTPException(status_code=401, detail="Password otorisasi Administrator / Supervisor tidak valid!")
+            sup_auth_user = current_user
 
     # Agregasi Cash Movements Terperinci
     aggs = _get_shift_cash_aggregates(db, shift.id)
@@ -712,7 +799,16 @@ def close_shift(
     shift.expected_cash_end = quantize_money(expected_cash)
     shift.actual_cash_counted = quantize_money(actual_counted)
     shift.discrepancy_amount = quantize_money(discrepancy)
-    shift.discrepancy_note = payload.discrepancy_note
+
+    final_note = payload.discrepancy_note or ""
+    if sup_auth_user:
+        shift.reconciled_by = sup_auth_user.id
+        shift.reconciled_at = now
+        shift.is_reconciled = True
+        sup_tag = f"[Otorisasi Tutup: {sup_auth_user.username}]"
+        final_note = f"{final_note} {sup_tag}".strip() if final_note else sup_tag
+
+    shift.discrepancy_note = final_note or None
     shift.status = ShiftStatusEnum.CLOSED
 
     db.commit()
@@ -721,6 +817,17 @@ def close_shift(
 
     return {
         "message": "Shift kasir berhasil ditutup (X-Report Generated)",
+        "shift": {
+            "id": shift.id,
+            "status": shift.status.value if hasattr(shift.status, "value") else str(shift.status),
+            "actual_cash_counted": float(shift.actual_cash_counted or 0),
+            "expected_cash_end": float(shift.expected_cash_end or 0),
+            "discrepancy_amount": float(shift.discrepancy_amount or 0),
+            "discrepancy_note": shift.discrepancy_note,
+            "is_reconciled": bool(shift.is_reconciled),
+            "reconciled_by": shift.reconciled_by,
+            "reconciled_at": shift.reconciled_at.strftime("%Y-%m-%d %H:%M:%S") if shift.reconciled_at else None,
+        },
         "x_report": {
             "shift_id": shift.id,
             "shift_number": shift.shift_number,
@@ -743,7 +850,7 @@ def close_shift(
             "expected_cash_in_drawer": _safe_float(expected_cash),
             "actual_cash_counted": _safe_float(actual_counted),
             "discrepancy": _safe_float(discrepancy),
-            "discrepancy_note": payload.discrepancy_note,
+            "discrepancy_note": shift.discrepancy_note,
             **fin_metrics
         }
     }
@@ -789,11 +896,37 @@ def reconcile_shift(
             detail=f"Tanggal operasional shift ({shift_date}) sudah dilakukan Tutup Hari (EOD No: {locked_eod.closing_no}) dan dikunci permanen. Rekonsiliasi tidak dapat diubah lagi."
         )
 
-    # Verifikasi password supervisor jika dikirimkan
+    # ⚡ SEC-007: Verifikasi Supervisor / Administrator wajib untuk rekonsiliasi kas
+    user_role = current_user.role.name if current_user.role else ""
+    is_admin_or_sup = bool("Admin" in user_role or "Supervisor" in user_role)
+
+    sup_auth_user = None
     if payload.supervisor_password:
-        if not verify_password(payload.supervisor_password, current_user.password_hash):
+        if payload.supervisor_username:
+            sup_user = db.query(User).filter(User.username == payload.supervisor_username).first()
+            if not sup_user or not sup_user.role or ("Admin" not in sup_user.role.name and "Supervisor" not in sup_user.role.name):
+                db.rollback()
+                raise HTTPException(status_code=403, detail="Pengguna yang dimasukkan bukan Administrator atau Supervisor yang sah!")
+            if not verify_password(payload.supervisor_password, sup_user.password_hash):
+                db.rollback()
+                raise HTTPException(status_code=401, detail="Password otorisasi Supervisor / Admin tidak valid!")
+            sup_auth_user = sup_user
+        else:
+            if not is_admin_or_sup:
+                db.rollback()
+                raise HTTPException(status_code=403, detail="Akun Anda bukan Administrator atau Supervisor. Masukkan username Supervisor!")
+            if not verify_password(payload.supervisor_password, current_user.password_hash):
+                db.rollback()
+                raise HTTPException(status_code=401, detail="Password otorisasi Supervisor / Admin tidak valid!")
+            sup_auth_user = current_user
+    else:
+        if not is_admin_or_sup:
             db.rollback()
-            raise HTTPException(status_code=401, detail="Password otorisasi Supervisor / Admin tidak valid!")
+            raise HTTPException(
+                status_code=403,
+                detail="Rekonsiliasi kas wajib dilakukan oleh Supervisor/Admin atau disertai password otorisasi Supervisor!"
+            )
+        sup_auth_user = current_user
 
     expected_cash = Decimal(str(shift.expected_cash_end or 0))
     actual_counted = Decimal(str(payload.actual_cash_counted or 0))
@@ -802,11 +935,11 @@ def reconcile_shift(
     shift.actual_cash_counted = quantize_money(actual_counted)
     shift.discrepancy_amount = quantize_money(discrepancy)
     shift.is_reconciled = True
-    shift.reconciled_by = current_user.id
+    shift.reconciled_by = sup_auth_user.id
     shift.reconciled_at = get_now_wib_naive()
     shift.reconciliation_note = payload.notes or ""
     shift.discrepancy_note = (
-        f"[REKONSILIASI SUPERVISOR - {current_user.full_name or current_user.username}]: "
+        f"[REKONSILIASI SUPERVISOR - {sup_auth_user.full_name or sup_auth_user.username}]: "
         f"{payload.notes or 'Hitungan kas fisik diverifikasi'}"
     )
 
@@ -822,7 +955,7 @@ def reconcile_shift(
         "expected_cash_end": float(expected_cash),
         "actual_cash_counted": float(actual_counted),
         "discrepancy_amount": float(discrepancy),
-        "reconciled_by": current_user.full_name or current_user.username,
+        "reconciled_by": sup_auth_user.full_name or sup_auth_user.username,
         "reconciled_at": shift.reconciled_at.strftime("%Y-%m-%d %H:%M:%S") if shift.reconciled_at else None,
         "reconciliation_note": shift.reconciliation_note
     }
@@ -833,12 +966,22 @@ def get_x_report(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    shift = db.query(ShiftLog).filter(ShiftLog.id == shift_id).first()
+    shift = db.query(ShiftLog).options(
+        joinedload(ShiftLog.store),
+        joinedload(ShiftLog.user)
+    ).filter(ShiftLog.id == shift_id).first()
     if not shift:
         raise HTTPException(status_code=404, detail="Data shift tidak ditemukan")
 
     user_role = current_user.role.name if current_user.role else ""
-    if shift.user_id != current_user.id and "Admin" not in user_role and "Supervisor" not in user_role:
+    user_perms = get_user_permissions(current_user)
+    is_authorized = bool(
+        shift.user_id == current_user.id
+        or "Admin" in user_role
+        or "Supervisor" in user_role
+        or "period_archive" in user_perms
+    )
+    if not is_authorized:
         raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat melihat X-Report shift milik Anda sendiri!")
 
     aggs = _get_shift_cash_aggregates(db, shift.id)
@@ -932,7 +1075,10 @@ def get_shift_detail(
     d_sales = Decimal(str(shift.total_debit_sales or 0))
     cr_sales = Decimal(str(shift.total_credit_sales or 0))
 
-    expected_cash = init_float + cash_sales + float_adds + other_incomes - cash_drops - expenses
+    if shift.expected_cash_end is not None and shift.status == ShiftStatusEnum.CLOSED:
+        expected_cash_val = float(shift.expected_cash_end)
+    else:
+        expected_cash_val = float(init_float + cash_sales + float_adds + other_incomes - cash_drops - expenses)
 
     today_dt = get_today_wib()
     shift_start_dt = shift.start_time.date() if shift.start_time else today_dt
@@ -967,8 +1113,9 @@ def get_shift_detail(
         "paid_outs": float(expenses),
         "float_adds": float(float_adds),
         "other_incomes": float(other_incomes),
-        "expected_cash_drawer": float(expected_cash),
-        "expected_cash_in_drawer": float(expected_cash),
+        "expected_cash_drawer": expected_cash_val,
+        "expected_cash_in_drawer": expected_cash_val,
+        "expected_cash_end": float(shift.expected_cash_end) if shift.expected_cash_end is not None else expected_cash_val,
         "actual_cash_counted": _safe_float(shift.actual_cash_counted),
         "discrepancy": _safe_float(shift.discrepancy_amount),
         "discrepancy_note": shift.discrepancy_note or "",
@@ -985,8 +1132,8 @@ def list_shifts(
     status: Optional[str] = None,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    limit: int = 200,
-    current_user: User = Depends(require_permission(["shift_open", "shift_close", "eod_z_report"])),
+    limit: int = 500,
+    current_user: User = Depends(require_permission(["shift_open", "shift_close", "eod_z_report", "period_archive"])),
     db: Session = Depends(get_db)
 ):
     query = db.query(ShiftLog).options(
@@ -1000,9 +1147,19 @@ def list_shifts(
         if hasattr(ShiftStatusEnum, status_clean):
             query = query.filter(ShiftLog.status == ShiftStatusEnum[status_clean])
     if start_date and start_date.strip():
-        query = query.filter(func.date(ShiftLog.start_time) >= start_date.strip())
+        s_str = start_date.strip()
+        try:
+            s_dt = datetime.strptime(s_str, "%Y-%m-%d").date()
+            query = query.filter(ShiftLog.start_time >= datetime.combine(s_dt, time.min))
+        except ValueError:
+            query = query.filter(func.date(ShiftLog.start_time) >= s_str)
     if end_date and end_date.strip():
-        query = query.filter(func.date(ShiftLog.start_time) <= end_date.strip())
+        e_str = end_date.strip()
+        try:
+            e_dt = datetime.strptime(e_str, "%Y-%m-%d").date()
+            query = query.filter(ShiftLog.start_time <= datetime.combine(e_dt, time.max))
+        except ValueError:
+            query = query.filter(func.date(ShiftLog.start_time) <= e_str)
     
     shifts = query.order_by(ShiftLog.id.desc()).limit(limit).all()
     results = []

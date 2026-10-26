@@ -242,7 +242,10 @@ class EODView(tk.Frame):
 
         self.btn_eod_cal = create_btn_primary(
             input_row, text="Pilih Tgl", size="sm",
-            command=lambda: DatePickerModal(self, target_entry=self.ent_eod_date, title="Pilih Tanggal Tutup Hari")
+            command=lambda: DatePickerModal(
+                self, target_entry=self.ent_eod_date, title="Pilih Tanggal Tutup Hari",
+                on_select=self._on_datepicker_selected
+            )
         )
         self.btn_eod_cal.pack(side="left", padx=(SP_0, SP_16))
 
@@ -444,6 +447,35 @@ class EODView(tk.Frame):
                 status_label
             ), tags=(get_zebra_tag(idx),))
 
+    def _update_selected_date_banner(self, date_str: str):
+        if not date_str:
+            self.lbl_selected_eod_info.configure(text="")
+            self.btn_direct_close_shift.pack_forget()
+            return
+        item = next((p for p in self.pending_dates if p.get("date") == date_str), None)
+        if item:
+            open_cnt = item.get("open_shifts", 0)
+            if open_cnt > 0:
+                self.lbl_selected_eod_info.configure(
+                    text=f"Tanggal {date_str} dipilih: terdapat {open_cnt} shift masih terbuka (OPEN)!\n"
+                         "Tutup Hari DITOLAK sampai seluruh shift ditutup manual melalui menu Tutup Shift.",
+                    fg=COLOR_RED
+                )
+                self.btn_direct_close_shift.pack(side="right", padx=(SP_8, 0))
+            else:
+                self.lbl_selected_eod_info.configure(
+                    text=f"Tanggal {date_str} dipilih: seluruh shift kasir telah selesai. Siap dieksekusi.",
+                    fg=COLOR_GREEN
+                )
+                self.btn_direct_close_shift.pack_forget()
+        else:
+            self.lbl_selected_eod_info.configure(text="", fg=TEXT_MUTED)
+            self.btn_direct_close_shift.pack_forget()
+
+    def _on_datepicker_selected(self, val):
+        date_str = val.strftime("%Y-%m-%d") if hasattr(val, "strftime") else str(val).strip()
+        self._update_selected_date_banner(date_str)
+
     def _on_pending_date_selected(self, event=None):
         selected = self.tree_pending.selection()
         if not selected:
@@ -454,23 +486,7 @@ class EODView(tk.Frame):
 
         self.ent_eod_date.delete(0, tk.END)
         self.ent_eod_date.insert(0, selected_iid)
-
-        item = next((p for p in self.pending_dates if p.get("date") == selected_iid), None)
-        if item:
-            open_cnt = item.get("open_shifts", 0)
-            if open_cnt > 0:
-                self.lbl_selected_eod_info.configure(
-                    text=f"Tanggal {selected_iid} dipilih: terdapat {open_cnt} shift masih terbuka (OPEN)!\n"
-                         "Tutup Hari DITOLAK sampai seluruh shift ditutup manual melalui menu Tutup Shift.",
-                    fg=COLOR_RED
-                )
-                self.btn_direct_close_shift.pack(side="right", padx=(SP_8, 0))
-            else:
-                self.lbl_selected_eod_info.configure(
-                    text=f"Tanggal {selected_iid} dipilih: seluruh shift kasir telah selesai. Siap dieksekusi.",
-                    fg=COLOR_GREEN
-                )
-                self.btn_direct_close_shift.pack_forget()
+        self._update_selected_date_banner(selected_iid)
 
     def _on_select_pending_button(self):
         selected = self.tree_pending.selection()
@@ -555,14 +571,23 @@ class EODView(tk.Frame):
             try:
                 return api_client.close_the_day(store_id=store_id, closing_date=target_date, notes=notes)
             except Exception as initial_err:
+                # ⚡ Deterministic client errors (400, 401, 403, 404, 409, 422) must fail immediately!
+                # Do NOT poll fallback on validation errors (e.g. shift open, duplicate closing).
+                status_code = getattr(initial_err, "status_code", None)
+                if status_code in (400, 401, 403, 404, 409, 422):
+                    raise initial_err
+
+                err_str = str(initial_err).lower()
+                deterministic_kws = ("shift", "open", "terbuka", "ditolak", "format", "tidak valid", "sudah pernah", "tidak ditemukan")
+                if any(kw in err_str for kw in deterministic_kws):
+                    raise initial_err
+
                 logger.warning(
-                    f"[EOD] close_the_day error ({type(initial_err).__name__}: {initial_err}). "
+                    f"[EOD] close_the_day network error ({type(initial_err).__name__}: {initial_err}). "
                     f"Memulai verifikasi status closing di backend untuk tanggal {target_date}..."
                 )
                 import time
-                # ⚡ Fallback verification: Polling ke server untuk memastikan closing berhasil
-                # meskipun client timeout/koneksi terputus. Backend mungkin sudah commit.
-                # Gunakan exponential backoff: 2s, 3s, 3s, 5s, 5s, 5s, 5s, 5s = ~33 detik total
+                # ⚡ Fallback verification: Polling ke server hanya jika terjadi gangguan koneksi/timeout
                 sleep_schedule = [2.0, 3.0, 3.0, 5.0, 5.0, 5.0, 5.0, 5.0]
                 for attempt in range(len(sleep_schedule)):
                     try:
@@ -631,8 +656,9 @@ class EODView(tk.Frame):
                 from desktop.telegram_notifier import send_eod_notification
                 store_name = client_config.get("store_name", "TOKOKU POS")
                 proc_by = "-"
-                if hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
-                    proc_by = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Admin / Petugas")
+                user_obj = getattr(self.main_app, "current_user", None) or getattr(self.main_app, "active_user", None)
+                if user_obj:
+                    proc_by = user_obj.get("full_name") or user_obj.get("username", "Admin / Petugas")
 
                 send_eod_notification(
                     store_name=store_name,
@@ -648,7 +674,7 @@ class EODView(tk.Frame):
             except Exception as tg_err:
                 print(f"[Telegram EOD Error]: {tg_err}")
 
-            ReceiptDialog(self, "Laporan Resmi Z-Report (Tutup Hari)", z_txt)
+            ReceiptDialog(self, "Laporan Resmi Z-Report (Tutup Hari)", z_txt, open_drawer=False)
             self._switch_tab("hist")
 
         def _on_err(err):
@@ -700,7 +726,7 @@ class EODView(tk.Frame):
             if not self.winfo_exists():
                 return
             txt = format_z_report_text(res)
-            ReceiptDialog(self, f"Z-Report #{closing_no}", txt)
+            ReceiptDialog(self, f"Z-Report #{closing_no}", txt, open_drawer=False)
 
         def _on_err(err):
             if not self.winfo_exists():

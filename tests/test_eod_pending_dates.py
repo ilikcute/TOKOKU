@@ -268,7 +268,11 @@ def test_eod_view_pending_dates_ui_interaction(session_main_window):
     # ent_eod_date should now be "2026-08-02"
     assert view.ent_eod_date.get() == "2026-08-02"
     assert "shift masih terbuka" in view.lbl_selected_eod_info.cget("text")
-    assert "DITOLAK" in view.lbl_selected_eod_info.cget("text")
+    # Test datepicker selection callback
+    view._on_datepicker_selected("2026-08-01")
+    assert "seluruh shift kasir telah selesai" in view.lbl_selected_eod_info.cget("text")
+    view._on_datepicker_selected("2026-08-02")
+    assert "shift masih terbuka" in view.lbl_selected_eod_info.cget("text")
 
     # Test proactive rejection and redirection on _do_close_the_day
     from unittest.mock import patch, MagicMock

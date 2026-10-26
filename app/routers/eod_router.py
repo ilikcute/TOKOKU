@@ -1,9 +1,9 @@
 import logging
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, case
 from typing import List, Optional
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, time, timedelta
 
 logger = logging.getLogger("tokoku.eod")
 
@@ -33,7 +33,10 @@ def _get_eod_financial_metrics(
     total_other_income: Decimal,
     closed_shifts: Optional[List[ShiftLog]] = None
 ) -> dict:
-    tot_trxs = db.query(func.count(Transaction.id)).filter(Transaction.shift_id.in_(shift_ids)).scalar() or 0 if shift_ids else 0
+    tot_trxs = db.query(func.count(Transaction.id)).filter(
+        Transaction.shift_id.in_(shift_ids),
+        Transaction.status != "VOID"
+    ).scalar() or 0 if shift_ids else 0
 
     agg = db.query(
         func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0).label("gross_items"),
@@ -41,11 +44,11 @@ def _get_eod_financial_metrics(
         func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("tot_cogs"),
     ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
      .outerjoin(Product, Product.id == TransactionDetail.product_id)\
-     .filter(Transaction.shift_id.in_(shift_ids)).first() if shift_ids else None
+     .filter(Transaction.shift_id.in_(shift_ids), Transaction.status != "VOID").first() if shift_ids else None
 
     promo_disc = db.query(
         func.coalesce(func.sum(Transaction.discount_promo), 0)
-    ).filter(Transaction.shift_id.in_(shift_ids)).scalar() or 0 if shift_ids else 0
+    ).filter(Transaction.shift_id.in_(shift_ids), Transaction.status != "VOID").scalar() or 0 if shift_ids else 0
 
     gross_items = to_decimal(agg.gross_items if agg else 0)
     line_discounts = to_decimal(agg.line_discounts if agg else 0)
@@ -55,10 +58,14 @@ def _get_eod_financial_metrics(
     total_discount = max(line_discounts, promo_discounts)
     tot_cogs = to_decimal(agg.tot_cogs if agg else 0)
 
-    # Retur pada hari tersebut
+    # Retur pada hari tersebut (hanya retur yang tidak dibatalkan)
     ret_q = db.query(
         func.coalesce(func.sum(SalesReturn.total_amount), 0)
-    ).filter(SalesReturn.store_id == store_id, SalesReturn.return_date == closing_date)
+    ).filter(
+        SalesReturn.store_id == store_id,
+        SalesReturn.return_date == closing_date,
+        SalesReturn.status != "CANCELLED"
+    )
     return_amount = to_decimal(ret_q.scalar())
 
     ret_cogs_q = db.query(
@@ -67,7 +74,11 @@ def _get_eod_financial_metrics(
         ), 0)
     ).join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)\
      .outerjoin(Product, Product.id == SalesReturnDetail.product_id)\
-     .filter(SalesReturn.store_id == store_id, SalesReturn.return_date == closing_date)
+     .filter(
+         SalesReturn.store_id == store_id,
+         SalesReturn.return_date == closing_date,
+         SalesReturn.status != "CANCELLED"
+     )
     return_cogs = to_decimal(ret_cogs_q.scalar())
 
     net_cogs = max(ZERO_MONEY, tot_cogs - return_cogs)
@@ -103,7 +114,10 @@ def _get_eod_financial_metrics(
     station_breakdown = []
     for reg, s_list in sorted(station_map.items()):
         stn_sids = [s.id for s in s_list]
-        stn_trx = db.query(func.count(Transaction.id)).filter(Transaction.shift_id.in_(stn_sids)).scalar() or 0
+        stn_trx = db.query(func.count(Transaction.id)).filter(
+            Transaction.shift_id.in_(stn_sids),
+            Transaction.status != "VOID"
+        ).scalar() or 0
         stn_cash = sum(to_decimal(s.total_cash_sales) for s in s_list)
         stn_qris = sum(to_decimal(s.total_qris_sales) for s in s_list)
         stn_debit = sum(to_decimal(s.total_debit_sales) for s in s_list)
@@ -116,7 +130,7 @@ def _get_eod_financial_metrics(
             func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("cogs"),
         ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
          .outerjoin(Product, Product.id == TransactionDetail.product_id)\
-         .filter(Transaction.shift_id.in_(stn_sids)).first()
+         .filter(Transaction.shift_id.in_(stn_sids), Transaction.status != "VOID").first()
 
         stn_gross = to_decimal(stn_agg.gross if stn_agg else 0)
         stn_cogs = to_decimal(stn_agg.cogs if stn_agg else 0)
@@ -173,6 +187,15 @@ def close_the_day(
         db.rollback()
         raise HTTPException(status_code=404, detail="Data toko / cabang tidak ditemukan!")
 
+    # ⚡ AUDIT-EOM-003: Cek apakah bulan dari tanggal ini sudah pernah di-close permanen (EOM LOCKED)
+    from app.services.journal_service import is_period_locked
+    if is_period_locked(db, payload.store_id, target_date.year, target_date.month):
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tutup Hari (EOD) untuk tanggal {payload.closing_date} DITOLAK! Periode bulan {target_date.year}-{target_date.month:02d} di toko ini sudah ditutup buku permanen (EOM LOCKED)."
+        )
+
     # Cek apakah tanggal ini sudah pernah di-close di bawah proteksi Store Lock
     existing_closing = db.query(DailyClosing).filter(
         DailyClosing.store_id == payload.store_id,
@@ -187,9 +210,12 @@ def close_the_day(
         )
 
     # ⚡ LEVEL 2 GLOBAL LOCK: Kunci seluruh baris ShiftLog toko pada tanggal target dengan with_for_update()
+    s_min = datetime.combine(target_date, time.min)
+    s_max = datetime.combine(target_date, time.max)
     all_shifts = db.query(ShiftLog).filter(
         ShiftLog.store_id == payload.store_id,
-        func.date(ShiftLog.start_time) == target_date
+        ShiftLog.start_time >= s_min,
+        ShiftLog.start_time <= s_max
     ).with_for_update().all()
 
     open_shifts = [s for s in all_shifts if s.status == ShiftStatusEnum.OPEN]
@@ -264,7 +290,7 @@ def close_the_day(
             trx_aggr = db.query(
                 Transaction.payment_method,
                 func.sum(Transaction.grand_total).label("total_pay")
-            ).filter(Transaction.shift_id == s.id).group_by(Transaction.payment_method).all()
+            ).filter(Transaction.shift_id == s.id, Transaction.status != "VOID").group_by(Transaction.payment_method).all()
             if trx_aggr:
                 c_cash = Decimal("0.00")
                 c_qris = Decimal("0.00")
@@ -284,7 +310,7 @@ def close_the_day(
                         sp_rows = (
                             db.query(TransactionPayment.payment_method, func.coalesce(func.sum(TransactionPayment.amount), 0))
                             .join(Transaction, Transaction.id == TransactionPayment.transaction_id)
-                            .filter(Transaction.shift_id == s.id, Transaction.payment_method == PaymentMethodEnum.SPLIT)
+                            .filter(Transaction.shift_id == s.id, Transaction.payment_method == PaymentMethodEnum.SPLIT, Transaction.status != "VOID")
                             .group_by(TransactionPayment.payment_method)
                             .all()
                         )
@@ -305,7 +331,7 @@ def close_the_day(
                 s.total_qris_sales = c_qris
                 s.total_debit_sales = c_debit
                 s.total_credit_sales = c_credit
-                if not s.actual_cash_counted or Decimal(str(s.actual_cash_counted or 0)) == Decimal("0"):
+                if s.actual_cash_counted is None:
                     s.expected_cash_end = float(Decimal(str(s.initial_cash_float or 0)) + c_cash)
                     s.actual_cash_counted = s.expected_cash_end
                     s.discrepancy_amount = 0.00
@@ -348,7 +374,10 @@ def close_the_day(
     total_cash_drops = Decimal(str(aggr.total_cash_drops if aggr else 0))
     total_float_adds = Decimal(str(aggr.total_float_adds if aggr else 0))
 
-    total_trxs = db.query(func.count(Transaction.id)).filter(Transaction.shift_id.in_(shift_ids)).scalar() or 0
+    total_trxs = db.query(func.count(Transaction.id)).filter(
+        Transaction.shift_id.in_(shift_ids),
+        Transaction.status != "VOID"
+    ).scalar() or 0
 
     # ⚡ PPN-001 (FASE 4): PEMISAHAN PAJAK PADA Z-REPORT
     #
@@ -359,7 +388,7 @@ def close_the_day(
     tax_aggr = db.query(
         func.coalesce(func.sum(Transaction.tax), 0).label("tax"),
         func.coalesce(func.sum(Transaction.dpp), 0).label("dpp"),
-    ).filter(Transaction.shift_id.in_(shift_ids)).first()
+    ).filter(Transaction.shift_id.in_(shift_ids), Transaction.status != "VOID").first()
     total_tax_gross = Decimal(str(tax_aggr.tax if tax_aggr else 0))
     total_dpp = Decimal(str(tax_aggr.dpp if tax_aggr else 0))
 
@@ -371,13 +400,17 @@ def close_the_day(
             (TransactionDetail.is_taxable == False, TransactionDetail.subtotal), else_=0  # noqa: E712
         )), 0).label("net_bebas"),
     ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-     .filter(Transaction.shift_id.in_(shift_ids)).first()
+     .filter(Transaction.shift_id.in_(shift_ids), Transaction.status != "VOID").first()
     total_taxable_net_sales = Decimal(str(net_aggr.net_kena if net_aggr else 0))
     total_non_taxable_sales = Decimal(str(net_aggr.net_bebas if net_aggr else 0))
 
     total_return_tax = Decimal(str(
         db.query(func.coalesce(func.sum(SalesReturn.tax_amount), 0))
-        .filter(SalesReturn.store_id == payload.store_id, SalesReturn.return_date == target_date)
+        .filter(
+            SalesReturn.store_id == payload.store_id,
+            SalesReturn.return_date == target_date,
+            SalesReturn.status != "CANCELLED"
+        )
         .scalar() or 0
     ))
     total_tax = total_tax_gross - total_return_tax
@@ -560,13 +593,15 @@ def get_pending_eod_status(
         ShiftLog.store_id == target_store_id
     ).group_by(func.date(ShiftLog.start_time)).all()
 
-    # 3. Hitung total transaksi dan omset per tanggal operasional untuk store target
+    # 3. Hitung total transaksi dan omset per tanggal operasional untuk store target (hanya transaksi yang belum ditutup EOD)
     trx_counts = db.query(
         func.date(Transaction.created_at).label("trx_date"),
         func.count(Transaction.id).label("total_trxs"),
         func.sum(Transaction.grand_total).label("total_sales")
     ).filter(
-        Transaction.store_id == target_store_id
+        Transaction.store_id == target_store_id,
+        Transaction.daily_closing_id.is_(None),
+        Transaction.status != "VOID"
     ).group_by(func.date(Transaction.created_at)).all()
 
     trx_map = {
@@ -627,7 +662,7 @@ def get_pending_eod_status(
     stale_shifts = db.query(ShiftLog).filter(
         ShiftLog.store_id == target_store_id,
         ShiftLog.status == ShiftStatusEnum.OPEN,
-        func.date(ShiftLog.start_time) < today_dt
+        ShiftLog.start_time < datetime.combine(today_dt, time.min)
     ).all()
 
     # 6. Cek shift auto-closed yang belum direkonsiliasi oleh supervisor
@@ -680,7 +715,10 @@ def list_daily_closings(
     current_user: User = Depends(require_permission(["eod_z_report", "period_archive"])),
     db: Session = Depends(get_db)
 ):
-    query = db.query(DailyClosing)
+    query = db.query(DailyClosing).options(
+        joinedload(DailyClosing.store),
+        joinedload(DailyClosing.user)
+    )
     if store_id:
         query = query.filter(DailyClosing.store_id == store_id)
 
@@ -713,13 +751,24 @@ def get_z_report(
     current_user: User = Depends(require_permission(["eod_z_report", "period_archive"])),
     db: Session = Depends(get_db)
 ):
-    c = db.query(DailyClosing).filter(DailyClosing.closing_no == closing_no).first()
+    query = db.query(DailyClosing).options(
+        joinedload(DailyClosing.store),
+        joinedload(DailyClosing.user)
+    )
+    if closing_no.isdigit():
+        c = query.filter((DailyClosing.closing_no == closing_no) | (DailyClosing.id == int(closing_no))).first()
+    else:
+        c = query.filter(DailyClosing.closing_no == closing_no).first()
+
     if not c:
         raise HTTPException(status_code=404, detail="Data laporan Z-Report tidak ditemukan")
 
+    s_min = datetime.combine(c.closing_date, time.min)
+    s_max = datetime.combine(c.closing_date, time.max)
     shift_ids = [s.id for s in db.query(ShiftLog.id).filter(
         ShiftLog.store_id == c.store_id,
-        func.date(ShiftLog.start_time) == c.closing_date
+        ShiftLog.start_time >= s_min,
+        ShiftLog.start_time <= s_max
     ).all()]
     if not shift_ids:
         shift_ids = [t.shift_id for t in db.query(Transaction.shift_id).filter(
@@ -787,6 +836,9 @@ def preview_monthly_closing(
     import calendar
     from decimal import Decimal
 
+    if not (1 <= period_month <= 12):
+        raise HTTPException(status_code=400, detail="Bulan harus berupa angka 1 sampai 12!")
+
     store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
     if not store:
         raise HTTPException(status_code=404, detail="Data toko tidak ditemukan!")
@@ -800,6 +852,8 @@ def preview_monthly_closing(
     _, last_day = calendar.monthrange(period_year, period_month)
     first_date = date(period_year, period_month, 1)
     last_date = date(period_year, period_month, last_day)
+    first_dt = datetime.combine(first_date, time.min)
+    last_dt = datetime.combine(last_date, time.max)
 
     daily_closings = db.query(DailyClosing).filter(
         DailyClosing.store_id == store_id,
@@ -809,22 +863,22 @@ def preview_monthly_closing(
 
     closed_dates_set = {d.closing_date for d in daily_closings}
 
-    # Cari tanggal yang pernah membuka shift pada periode tersebut
+    # Cari tanggal yang pernah membuka shift pada periode tersebut (index-friendly range)
     shift_dates_rows = db.query(
         func.date(ShiftLog.start_time).label("op_date")
     ).filter(
         ShiftLog.store_id == store_id,
-        func.date(ShiftLog.start_time) >= first_date,
-        func.date(ShiftLog.start_time) <= last_date
+        ShiftLog.start_time >= first_dt,
+        ShiftLog.start_time <= last_dt
     ).group_by(func.date(ShiftLog.start_time)).all()
 
-    # Cari tanggal yang memiliki transaksi penjualan pada periode tersebut
+    # Cari tanggal yang memiliki transaksi penjualan pada periode tersebut (index-friendly range)
     trx_dates_rows = db.query(
         func.date(Transaction.created_at).label("trx_date")
     ).filter(
         Transaction.store_id == store_id,
-        func.date(Transaction.created_at) >= first_date,
-        func.date(Transaction.created_at) <= last_date
+        Transaction.created_at >= first_dt,
+        Transaction.created_at <= last_dt
     ).group_by(func.date(Transaction.created_at)).all()
 
     active_dates_set = set()
@@ -896,6 +950,10 @@ def close_the_month(
         db.rollback()
         raise HTTPException(status_code=404, detail="Data toko tidak ditemukan!")
 
+    if not (1 <= payload.period_month <= 12):
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Bulan harus berupa angka 1 sampai 12!")
+
     # 2. Cek apakah bulan ini sudah pernah ditutup
     existing = db.query(MonthlyClosing).filter(
         MonthlyClosing.store_id == payload.store_id,
@@ -914,6 +972,8 @@ def close_the_month(
     _, last_day = calendar.monthrange(payload.period_year, payload.period_month)
     first_date = date(payload.period_year, payload.period_month, 1)
     last_date = date(payload.period_year, payload.period_month, last_day)
+    first_dt = datetime.combine(first_date, time.min)
+    last_dt = datetime.combine(last_date, time.max)
 
     daily_closings = db.query(DailyClosing).filter(
         DailyClosing.store_id == payload.store_id,
@@ -931,22 +991,22 @@ def close_the_month(
     # ⚡ AUDIT-M4 / S1: Verifikasi kelengkapan Tutup Harian dalam periode
     closed_dates_set = {d.closing_date for d in daily_closings}
 
-    # Cari tanggal yang pernah membuka shift pada periode tersebut
+    # Cari tanggal yang pernah membuka shift pada periode tersebut (index-friendly range)
     shift_dates_rows = db.query(
         func.date(ShiftLog.start_time).label("op_date")
     ).filter(
         ShiftLog.store_id == payload.store_id,
-        func.date(ShiftLog.start_time) >= first_date,
-        func.date(ShiftLog.start_time) <= last_date
+        ShiftLog.start_time >= first_dt,
+        ShiftLog.start_time <= last_dt
     ).group_by(func.date(ShiftLog.start_time)).all()
 
-    # Cari tanggal yang memiliki transaksi penjualan pada periode tersebut
+    # Cari tanggal yang memiliki transaksi penjualan pada periode tersebut (index-friendly range)
     trx_dates_rows = db.query(
         func.date(Transaction.created_at).label("trx_date")
     ).filter(
         Transaction.store_id == payload.store_id,
-        func.date(Transaction.created_at) >= first_date,
-        func.date(Transaction.created_at) <= last_date
+        Transaction.created_at >= first_dt,
+        Transaction.created_at <= last_dt
     ).group_by(func.date(Transaction.created_at)).all()
 
     active_dates_set = set()
@@ -1008,7 +1068,12 @@ def close_the_month(
         from app.services.inventory_ledger_service import generate_monthly_stock_snapshot
         generate_monthly_stock_snapshot(db, payload.store_id, payload.period_year, payload.period_month, current_user.id)
     except Exception as snap_err:
+        db.rollback()
         logger.exception(f"[EOM SNAPSHOT ERROR] Gagal mengkompilasi snapshot persediaan bulanan: {snap_err}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Gagal mengkompilasi snapshot saldo persediaan bulanan: {snap_err}"
+        )
 
     # 6. Hitung Total Nilai Aset Persediaan dari MonthlyStockBalance
     inv_stats = db.query(
@@ -1139,16 +1204,22 @@ def close_the_month(
 @router.get("/monthly/history")
 def list_monthly_closings(
     store_id: Optional[int] = None,
-    limit: int = 24,
+    year: Optional[int] = None,
+    limit: int = 60,
     current_user: User = Depends(require_permission(["eom_closing", "period_archive"])),
     db: Session = Depends(get_db)
 ):
     """
     Mengambil arsip riwayat Tutup Buku Bulanan (Monthly Closing History).
     """
-    query = db.query(MonthlyClosing)
+    query = db.query(MonthlyClosing).options(
+        joinedload(MonthlyClosing.store),
+        joinedload(MonthlyClosing.user)
+    )
     if store_id:
         query = query.filter(MonthlyClosing.store_id == store_id)
+    if year:
+        query = query.filter(MonthlyClosing.period_year == year)
 
     closings = query.order_by(MonthlyClosing.period_year.desc(), MonthlyClosing.period_month.desc()).limit(limit).all()
     results = []
@@ -1184,7 +1255,15 @@ def get_monthly_report(
     """
     Mengambil data laporan lengkap Tutup Buku Bulanan (EOM Report) untuk dicetak / dipratinjau.
     """
-    c = db.query(MonthlyClosing).filter(MonthlyClosing.closing_no == closing_no).first()
+    query = db.query(MonthlyClosing).options(
+        joinedload(MonthlyClosing.store),
+        joinedload(MonthlyClosing.user)
+    )
+    if closing_no.isdigit():
+        c = query.filter((MonthlyClosing.closing_no == closing_no) | (MonthlyClosing.id == int(closing_no))).first()
+    else:
+        c = query.filter(MonthlyClosing.closing_no == closing_no).first()
+
     if not c:
         raise HTTPException(status_code=404, detail="Data laporan Tutup Bulan (EOM) tidak ditemukan")
 

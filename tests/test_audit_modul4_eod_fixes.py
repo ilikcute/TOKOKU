@@ -14,7 +14,8 @@ from app.database import get_db
 from app.models import (
     WarehouseStore, User, Role, ShiftLog, ShiftStatusEnum,
     DailyClosing, MonthlyClosing, Transaction, TransactionDetail,
-    PaymentMethodEnum, Product, Category, ClosingStatusEnum
+    PaymentMethodEnum, Product, Category, ClosingStatusEnum,
+    SalesReturn, SalesReturnDetail
 )
 from app.auth import get_password_hash, create_access_token
 
@@ -405,3 +406,131 @@ def test_close_the_day_rejects_open_shift(audit_m4_fixture):
     assert res.status_code == 400, res.text
     err_text = extract_err(res)
     assert "TERBUKA (OPEN)" in err_text
+
+
+def test_eod_excludes_void_transactions_and_cancelled_returns(audit_m4_fixture):
+    """
+    Memverifikasi bahwa transaksi VOID dan retur CANCELLED
+    tidak diikutsertakan dalam penghitungan Z-Report Tutup Hari (EOD).
+    """
+    db = next(get_db())
+    store_id = audit_m4_fixture["store_id"]
+    cashier_id = audit_m4_fixture["cashier_id"]
+    headers = audit_m4_fixture["admin_headers"]
+    prod_id = audit_m4_fixture["product_id"]
+
+    target_date = date(2023, 9, 25)
+    s_time = datetime(2023, 9, 25, 8, 0, 0)
+    e_time = datetime(2023, 9, 25, 17, 0, 0)
+
+    # 1. Buat shift kasir CLOSED
+    shift = ShiftLog(
+        shift_number="Shift Audit Void",
+        store_id=store_id,
+        user_id=cashier_id,
+        start_time=s_time,
+        end_time=e_time,
+        initial_cash_float=Decimal("50000.00"),
+        total_cash_sales=Decimal("40000.00"),
+        actual_cash_counted=Decimal("90000.00"),
+        discrepancy_amount=Decimal("0.00"),
+        status=ShiftStatusEnum.CLOSED
+    )
+    db.add(shift)
+    db.commit()
+    db.refresh(shift)
+
+    # 2. Transaksi Valid (COMPLETED)
+    trx_valid = Transaction(
+        transaction_no=f"TRX-VAL-{RUN_TAG}",
+        shift_id=shift.id,
+        store_id=store_id,
+        user_id=cashier_id,
+        subtotal=Decimal("40000.00"),
+        discount_promo=Decimal("0.00"),
+        tax=Decimal("4400.00"),
+        dpp=Decimal("40000.00"),
+        grand_total=Decimal("44400.00"),
+        payment_method=PaymentMethodEnum.CASH,
+        pay_amount=Decimal("50000.00"),
+        change_amount=Decimal("5600.00"),
+        status="COMPLETED",
+        created_at=s_time
+    )
+    db.add(trx_valid)
+    db.flush()
+
+    td_valid = TransactionDetail(
+        transaction_id=trx_valid.id,
+        product_id=prod_id,
+        qty=Decimal("2.000"),
+        sell_price=Decimal("20000.00"),
+        subtotal=Decimal("40000.00"),
+        is_taxable=True,
+        line_cost=Decimal("20000.00")
+    )
+    db.add(td_valid)
+
+    # 3. Transaksi Batal (VOID) - Seharusnya TIDAK masuk Z-Report
+    trx_void = Transaction(
+        transaction_no=f"TRX-VOID-{RUN_TAG}",
+        shift_id=shift.id,
+        store_id=store_id,
+        user_id=cashier_id,
+        subtotal=Decimal("60000.00"),
+        discount_promo=Decimal("0.00"),
+        tax=Decimal("6600.00"),
+        dpp=Decimal("60000.00"),
+        grand_total=Decimal("66600.00"),
+        payment_method=PaymentMethodEnum.CASH,
+        pay_amount=Decimal("70000.00"),
+        change_amount=Decimal("3400.00"),
+        status="VOID",
+        created_at=s_time
+    )
+    db.add(trx_void)
+    db.flush()
+
+    td_void = TransactionDetail(
+        transaction_id=trx_void.id,
+        product_id=prod_id,
+        qty=Decimal("3.000"),
+        sell_price=Decimal("20000.00"),
+        subtotal=Decimal("60000.00"),
+        is_taxable=True,
+        line_cost=Decimal("30000.00")
+    )
+    db.add(td_void)
+
+    # 4. Retur Batal (CANCELLED) - Seharusnya TIDAK memotong penjualan/pajak
+    sret_cancelled = SalesReturn(
+        return_no=f"SRET-CAN-{RUN_TAG}",
+        transaction_id=trx_valid.id,
+        store_id=store_id,
+        user_id=cashier_id,
+        return_date=target_date,
+        total_amount=Decimal("20000.00"),
+        tax_amount=Decimal("2200.00"),
+        status="CANCELLED",
+        created_at=s_time
+    )
+    db.add(sret_cancelled)
+    db.commit()
+
+    # Eksekusi Tutup Hari
+    payload = {
+        "store_id": store_id,
+        "closing_date": target_date.strftime("%Y-%m-%d"),
+        "notes": "EOD test void & cancelled return"
+    }
+    res = client.post("/api/eod/close-day", json=payload, headers=headers)
+    assert res.status_code == 200, res.text
+    z_rep = res.json()["z_report"]
+
+    # Validasi: Total transaksi harus 1 (bukan 2 karena void)
+    assert z_rep["total_transactions"] == 1
+    # Validasi: DPP harus 40000 (bukan 100000)
+    assert Decimal(str(z_rep["total_dpp"])) == Decimal("40000.00")
+    # Validasi: PPN harus 4400 (bukan 11000, dan tidak dipotong 2200 dari retur cancelled)
+    assert Decimal(str(z_rep["total_tax"])) == Decimal("4400.00")
+
