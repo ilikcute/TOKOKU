@@ -76,21 +76,27 @@ def clean_dist_temporary(keep_final_setups=True):
         if os.path.exists(p):
             shutil.rmtree(p, ignore_errors=True)
 
+    target_setups = (
+        "TOKOKU_POS_Client_Setup.exe",
+        "TOKOKU_POS_Server_Setup.exe",
+        "TOKOKU_POS_Update_Setup.exe",
+        "TOKOKU_POS_Update.zip",
+        "Migrasi_Database_Produksi_TOKOKU.exe",
+        "TOKOKU_License_Generator.exe",
+    )
+
     # File-file yang tidak terpakai (arsip zip, temporary installer, loose files)
     for f in os.listdir(DIST_DIR):
         p = os.path.join(DIST_DIR, f)
         if os.path.isfile(p):
-            # Jika sedang pembersihan akhir, simpan hanya file installer target
-            if keep_final_setups:
-                if f in (
-                    "TOKOKU_POS_Client_Setup.exe",
-                    "TOKOKU_POS_Server_Setup.exe",
-                    "TOKOKU_POS_Update_Setup.exe",
-                    "TOKOKU_POS_Update.zip",
-                    "Migrasi_Database_Produksi_TOKOKU.exe",
-                    "TOKOKU_License_Generator.exe",
-                ):
-                    continue
+            if keep_final_setups and f in target_setups:
+                continue
+            if not keep_final_setups and f in target_setups:
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+                continue
             if f.endswith(".zip") or f.startswith("Setup_TOKOKU_POS") or f in ("Setup_Client.exe", "Setup_Server.exe", "TOKOKU_POS.exe"):
                 try:
                     os.remove(p)
@@ -165,6 +171,46 @@ def build_server_wizard():
     if res.returncode != 0:
         raise RuntimeError("Build Setup_Server.exe gagal!")
     log(f"Setup_Server.exe selesai ({time.time() - t0:.1f}s).")
+
+
+def build_production_migrator():
+    """Meng-compile Migrasi_Database_Produksi_TOKOKU.exe menggunakan tokoku_production_migrator.spec."""
+    log("MEMULAI TAHAP 3: Kompilasi Migrasi_Database_Produksi_TOKOKU.exe...")
+    spec_path = os.path.join(PROJECT_ROOT, "tokoku_production_migrator.spec")
+    cmd = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        spec_path,
+        "--noconfirm",
+        "--clean",
+        f"--distpath={DIST_DIR}",
+    ]
+    t0 = time.time()
+    res = subprocess.run(cmd, cwd=PROJECT_ROOT)
+    if res.returncode != 0:
+        raise RuntimeError("Build Migrasi_Database_Produksi_TOKOKU.exe gagal!")
+    log(f"Migrasi_Database_Produksi_TOKOKU.exe selesai ({time.time() - t0:.1f}s).")
+
+
+def build_license_generator():
+    """Meng-compile TOKOKU_License_Generator.exe menggunakan license_tools/license_key_generator.spec."""
+    log("MEMULAI TAHAP 4: Kompilasi TOKOKU_License_Generator.exe...")
+    spec_path = os.path.join(PROJECT_ROOT, "license_tools", "license_key_generator.spec")
+    cmd = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        spec_path,
+        "--noconfirm",
+        "--clean",
+        f"--distpath={DIST_DIR}",
+    ]
+    t0 = time.time()
+    res = subprocess.run(cmd, cwd=PROJECT_ROOT)
+    if res.returncode != 0:
+        raise RuntimeError("Build TOKOKU_License_Generator.exe gagal!")
+    log(f"TOKOKU_License_Generator.exe selesai ({time.time() - t0:.1f}s).")
 
 
 def build_inno_setup(iscc_path, iss_file, expected_output_name):
@@ -248,30 +294,36 @@ def main():
     # 3. Compile Setup_Server.exe
     build_server_wizard()
 
-    # 4. Inno Setup Build: TOKOKU_POS_Client_Setup.exe
+    # 4. Compile Migrasi Database Produksi
+    build_production_migrator()
+
+    # 5. Compile TOKOKU License Generator
+    build_license_generator()
+
+    # 6. Inno Setup Build: TOKOKU_POS_Client_Setup.exe
     log("\n--- KOMPILASI INSTALLER CLIENT ---")
     client_iss = os.path.join(PROJECT_ROOT, "tokoku_pos_client_installer.iss")
     client_exe = build_inno_setup(iscc, client_iss, "TOKOKU_POS_Client_Setup.exe")
 
-    # 5. Inno Setup Build: TOKOKU_POS_Server_Setup.exe
+    # 7. Inno Setup Build: TOKOKU_POS_Server_Setup.exe
     log("\n--- KOMPILASI INSTALLER SERVER ---")
     server_iss = os.path.join(PROJECT_ROOT, "tokoku_pos_server_installer.iss")
     server_exe = build_inno_setup(iscc, server_iss, "TOKOKU_POS_Server_Setup.exe")
 
-    # 6. Inno Setup Build: TOKOKU_POS_Update_Setup.exe
+    # 8. Inno Setup Build: TOKOKU_POS_Update_Setup.exe
     log("\n--- KOMPILASI INSTALLER UPDATE ---")
     update_iss = os.path.join(PROJECT_ROOT, "tokoku_pos_update_installer.iss")
     update_exe = build_inno_setup(iscc, update_iss, "TOKOKU_POS_Update_Setup.exe")
 
-    # 7. Buat paket update TOKOKU_POS_Update.zip
+    # 9. Buat paket update TOKOKU_POS_Update.zip
     log("\n--- MEMBUAT PAKET UPDATE ZIP ---")
     update_zip = build_update_zip()
 
-    # 8. Pembersihan berkas & direktori tidak terpakai di dist/
+    # 10. Pembersihan berkas & direktori tidak terpakai di dist/
     log("\n--- PEMBERSIHAN AKHIR DIREKTORI DIST ---")
     clean_dist_temporary(keep_final_setups=True)
-    # Hapus juga folder dist/TOKOKU_POS dan dist/TOKOKU_POS_Build agar dist bersih hanya berisi installer setup EXE
-    for d in ["TOKOKU_POS_Build", "TOKOKU_POS"]:
+    # Bersihkan hanya build intermediate
+    for d in ["TOKOKU_POS_Build"]:
         p = os.path.join(DIST_DIR, d)
         if os.path.exists(p):
             shutil.rmtree(p, ignore_errors=True)
@@ -291,15 +343,23 @@ def main():
     up_exe_size = os.path.getsize(update_exe) / (1024 * 1024)
     u_size = os.path.getsize(update_zip) / (1024 * 1024)
 
+    migrator_exe = os.path.join(DIST_DIR, "Migrasi_Database_Produksi_TOKOKU.exe")
+    mig_size = os.path.getsize(migrator_exe) / (1024 * 1024) if os.path.exists(migrator_exe) else 0.0
+
+    license_exe = os.path.join(DIST_DIR, "TOKOKU_License_Generator.exe")
+    lic_size = os.path.getsize(license_exe) / (1024 * 1024) if os.path.exists(license_exe) else 0.0
+
     print("\n" + "=" * 70)
     print("  SELURUH DISTRIBUSI SELESAI DIBANGUN DENGAN SUKSES!")
     print("=" * 70)
-    print(f"1. Server + Client   : {server_exe} ({s_size:.2f} MB)")
-    print(f"2. Client Workstation: {client_exe} ({c_size:.2f} MB)")
-    print(f"3. Installer Update  : {update_exe} ({up_exe_size:.2f} MB)")
-    print(f"4. Portable ZIP      : {update_zip} ({u_size:.2f} MB)")
-    print(f"Total Waktu Proses   : {total_time:.1f} detik")
-    print("Folder dist/ telah dibersihkan dari berkas sementara.")
+    print(f"1. Update Setup Installer: {update_exe} ({up_exe_size:.2f} MB)")
+    print(f"2. Server Setup Installer: {server_exe} ({s_size:.2f} MB)")
+    print(f"3. Client Setup Installer: {client_exe} ({c_size:.2f} MB)")
+    print(f"4. Migrasi Database Produksi: {migrator_exe} ({mig_size:.2f} MB)")
+    print(f"5. License Generator Tool: {license_exe} ({lic_size:.2f} MB)")
+    print(f"6. Portable Update ZIP   : {update_zip} ({u_size:.2f} MB)")
+    print(f"Total Waktu Proses       : {total_time:.1f} detik")
+    print("Folder dist/ telah dibersihkan dan siap didistribusikan.")
     print("=" * 70 + "\n")
 
 
