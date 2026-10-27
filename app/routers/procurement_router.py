@@ -1287,6 +1287,68 @@ def create_purchase_order(
             )
 
 
+def _format_gr_dict(gr: GoodsReceipt) -> Dict[str, Any]:
+    is_pkp = bool(gr.supplier.is_pkp if gr.supplier else False)
+    tax_rate = float(getattr(gr, "tax_percent", 0.0) or 0.0)
+    items = []
+    tot_qty = 0.0
+    for d in (gr.details or []):
+        prod = d.product
+        rec_q = float(d.received_qty or 0.0)
+        tot_qty += rec_q
+        is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
+        line_sub = float(d.subtotal or 0.0)
+        item_dpp = line_sub if (is_pkp and is_taxable and tax_rate > 0) else 0.0
+        item_tax = float(getattr(d, "tax_amount", 0.0) or 0.0)
+        items.append({
+            "id": d.id,
+            "product_id": d.product_id,
+            "product_name": d.product.name if d.product else "-",
+            "barcode": d.product.barcode if d.product else "-",
+            "unit": d.product.unit if d.product else "PCS",
+            "is_taxable": is_taxable,
+            "rack_name": d.rack.name if d.rack else "Gudang Utama",
+            "received_qty": rec_q,
+            "buy_price": float(d.buy_price or 0.0),
+            "subtotal": line_sub,
+            "dpp": item_dpp,
+            "tax_amount": item_tax,
+            "batch_no": d.batch_no or "-",
+            "expiry_date": d.expiry_date.strftime("%Y-%m-%d") if d.expiry_date else None,
+            "notes": d.notes or "-"
+        })
+    subtotal_val = float(gr.total_amount or 0.0)
+    dpp_val = float(getattr(gr, "dpp", 0.0) or 0.0)
+    tax_val = float(getattr(gr, "tax_amount", 0.0) or 0.0)
+    grand_val = round(subtotal_val + tax_val, 2)
+    return {
+        "id": gr.id,
+        "receipt_no": gr.receipt_no,
+        "po_id": gr.po_id,
+        "po_no": gr.po_no or (gr.purchase_order.po_no if gr.purchase_order else "-"),
+        "store_id": gr.store_id,
+        "store_name": gr.store.name if gr.store else "-",
+        "supplier_id": gr.supplier_id,
+        "supplier_code": gr.supplier.code if gr.supplier else "-",
+        "supplier_name": gr.supplier.name if gr.supplier else "-",
+        "supplier_phone": gr.supplier.phone if gr.supplier else "-",
+        "supplier_is_pkp": is_pkp,
+        "delivery_note_no": gr.delivery_note_no or "-",
+        "receipt_date": str(gr.receipt_date),
+        "total_qty": tot_qty,
+        "item_count": len(items),
+        "subtotal": subtotal_val,
+        "total_amount": subtotal_val,
+        "dpp": dpp_val,
+        "tax_percent": tax_rate,
+        "tax_amount": tax_val,
+        "grand_total": grand_val,
+        "received_by": gr.user.full_name if gr.user else "-",
+        "notes": gr.notes or "-",
+        "items": items
+    }
+
+
 # =============================================================================
 # 4. PENERIMAAN BARANG (BPB / LPB) -> MENAMBAH STOK
 # =============================================================================
@@ -1348,67 +1410,6 @@ def list_goods_receipts(
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
     elif limit is not None and limit > 0:
         query = query.limit(limit)
-
-def _format_gr_dict(gr: GoodsReceipt) -> Dict[str, Any]:
-    is_pkp = bool(gr.supplier.is_pkp if gr.supplier else False)
-    tax_rate = float(getattr(gr, "tax_percent", 0.0) or 0.0)
-    items = []
-    tot_qty = 0.0
-    for d in (gr.details or []):
-        prod = d.product
-        rec_q = float(d.received_qty or 0.0)
-        tot_qty += rec_q
-        is_taxable = bool(getattr(prod, "is_taxable", True)) if prod else True
-        line_sub = float(d.subtotal or 0.0)
-        item_dpp = line_sub if (is_pkp and is_taxable and tax_rate > 0) else 0.0
-        item_tax = float(getattr(d, "tax_amount", 0.0) or 0.0)
-        items.append({
-            "id": d.id,
-            "product_id": d.product_id,
-            "product_name": d.product.name if d.product else "-",
-            "barcode": d.product.barcode if d.product else "-",
-            "unit": d.product.unit if d.product else "PCS",
-            "is_taxable": is_taxable,
-            "rack_name": d.rack.name if d.rack else "Gudang Utama",
-            "received_qty": rec_q,
-            "buy_price": float(d.buy_price or 0.0),
-            "subtotal": line_sub,
-            "dpp": item_dpp,
-            "tax_amount": item_tax,
-            "batch_no": d.batch_no or "-",
-            "expiry_date": d.expiry_date.strftime("%Y-%m-%d") if d.expiry_date else None,
-            "notes": d.notes or "-"
-        })
-    subtotal_val = float(gr.total_amount or 0.0)
-    dpp_val = float(getattr(gr, "dpp", 0.0) or 0.0)
-    tax_val = float(getattr(gr, "tax_amount", 0.0) or 0.0)
-    grand_val = round(subtotal_val + tax_val, 2)
-    return {
-        "id": gr.id,
-        "receipt_no": gr.receipt_no,
-        "po_id": gr.po_id,
-        "po_no": gr.po_no or (gr.purchase_order.po_no if gr.purchase_order else "-"),
-        "store_id": gr.store_id,
-        "store_name": gr.store.name if gr.store else "-",
-        "supplier_id": gr.supplier_id,
-        "supplier_code": gr.supplier.code if gr.supplier else "-",
-        "supplier_name": gr.supplier.name if gr.supplier else "-",
-        "supplier_phone": gr.supplier.phone if gr.supplier else "-",
-        "supplier_is_pkp": is_pkp,
-        "delivery_note_no": gr.delivery_note_no or "-",
-        "receipt_date": str(gr.receipt_date),
-        "total_qty": tot_qty,
-        "item_count": len(items),
-        "subtotal": subtotal_val,
-        "total_amount": subtotal_val,
-        "dpp": dpp_val,
-        "tax_percent": tax_rate,
-        "tax_amount": tax_val,
-        "grand_total": grand_val,
-        "received_by": gr.user.full_name if gr.user else "-",
-        "notes": gr.notes or "-",
-        "items": items
-    }
 
     receipts = query.all()
     results = [_format_gr_dict(gr) for gr in receipts]
@@ -1474,25 +1475,31 @@ def create_goods_receipt(
     if not payload.delivery_note_no or not payload.delivery_note_no.strip():
         raise HTTPException(status_code=400, detail="Nomor Surat Jalan supplier (delivery_note_no) wajib diisi!")
 
-    if not payload.po_id:
-        raise HTTPException(status_code=400, detail="Penerimaan barang (BPB) wajib merujuk ke Purchase Order (PO) resmi!")
+    po = None
+    supplier_id = payload.supplier_id
 
-    po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).with_for_update().first()
-    if not po:
-        raise HTTPException(status_code=404, detail=f"Purchase Order (PO) ID #{payload.po_id} tidak ditemukan!")
-    if po.status not in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED):
-        raise HTTPException(status_code=400, detail=f"PO #{po.po_no} memiliki status '{po.status.value}', tidak dapat diproses BPB lagi!")
-    if po.order_date and rec_date < po.order_date:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Tanggal penerimaan ({rec_date}) tidak boleh mendahului tanggal PO ({po.order_date})!"
-        )
+    if payload.po_id:
+        po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).with_for_update().first()
+        if not po:
+            raise HTTPException(status_code=404, detail=f"Purchase Order (PO) ID #{payload.po_id} tidak ditemukan!")
+        if po.status not in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED):
+            raise HTTPException(status_code=400, detail=f"PO #{po.po_no} memiliki status '{po.status.value}', tidak dapat diproses BPB lagi!")
+        if po.order_date and rec_date < po.order_date:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tanggal penerimaan ({rec_date}) tidak boleh mendahului tanggal PO ({po.order_date})!"
+            )
+        supplier_id = po.supplier_id
+    else:
+        # Direct BPB (Tanpa PO): validasi supplier_id wajib terdaftar
+        if not supplier_id:
+            raise HTTPException(status_code=400, detail="Untuk penerimaan barang langsung tanpa PO, supplier_id wajib diisi!")
+        supp_check = db.query(Supplier).filter(Supplier.id == supplier_id).first()
+        if not supp_check:
+            raise HTTPException(status_code=404, detail=f"Supplier ID #{supplier_id} tidak ditemukan!")
 
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar barang yang diterima tidak boleh kosong!")
-
-    # Supplier wajib mengikuti PO yang diterbitkan
-    supplier_id = po.supplier_id
 
     from app.services.document_number_service import generate_procurement_number
     max_retries = 3
@@ -1531,27 +1538,36 @@ def create_goods_receipt(
             else:
                 target_tax_percent = float(getattr(settings, "PPN_RATE", 0.0) or 0.0)
 
-            # Validasi Barang & Sisa PO (Agregasi total per produk untuk mencegah over-receive via baris duplikat)
-            po_items_map = {det.product_id: det for det in po.details}
-            requested_totals: Dict[int, Decimal] = {}
-            for itm in payload.items:
-                requested_totals[itm.product_id] = requested_totals.get(itm.product_id, Decimal("0.000")) + Decimal(str(itm.received_qty))
+            # Validasi Barang & Sisa PO (jika ada PO)
+            if po:
+                po_items_map = {det.product_id: det for det in po.details}
+                requested_totals: Dict[int, Decimal] = {}
+                for itm in payload.items:
+                    requested_totals[itm.product_id] = requested_totals.get(itm.product_id, Decimal("0.000")) + Decimal(str(itm.received_qty))
 
-            for p_id, total_rec_qty in requested_totals.items():
-                po_det = po_items_map.get(p_id)
-                prod = products_map.get(p_id)
-                prod_label = prod.name if prod else f"ID {p_id}"
-                if not po_det:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Barang '{prod_label}' tidak terdaftar dalam Purchase Order #{po.po_no}!"
-                    )
-                rem_qty = max(Decimal("0.000"), po_det.ordered_qty - po_det.received_qty)
-                if total_rec_qty > rem_qty:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Jumlah penerimaan ({total_rec_qty}) melebihi sisa PO ({rem_qty}) untuk barang '{prod_label}'!"
-                    )
+                for p_id, total_rec_qty in requested_totals.items():
+                    po_det = po_items_map.get(p_id)
+                    prod = products_map.get(p_id)
+                    prod_label = prod.name if prod else f"ID {p_id}"
+                    if not po_det:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Barang '{prod_label}' tidak terdaftar dalam Purchase Order #{po.po_no}!"
+                        )
+                    rem_qty = max(Decimal("0.000"), po_det.ordered_qty - po_det.received_qty)
+                    if total_rec_qty > rem_qty:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Jumlah penerimaan ({total_rec_qty}) melebihi sisa PO ({rem_qty}) untuk barang '{prod_label}'!"
+                        )
+            else:
+                # Direct BPB (Tanpa PO): pastikan seluruh produk terdaftar di database
+                for itm in payload.items:
+                    if itm.product_id not in products_map:
+                        raise HTTPException(
+                            status_code=404,
+                            detail=f"Produk ID #{itm.product_id} tidak ditemukan di database!"
+                        )
 
             items_calc_input = []
             for itm in payload.items:
@@ -1720,27 +1736,42 @@ def create_goods_receipt(
                     elif has_received:
                         po_lock.status = POStatusEnum.PARTIAL_RECEIVED
 
-            # 5. Hook Atomik: Catat Utang Usaha (Accounts Payable) jika termin PO adalah TEMPO
+            # 5. Hook Atomik: Catat Utang Usaha (Accounts Payable) jika termin adalah TEMPO
             is_tempo = False
             po_ref = po_lock or po
+            supp = (po_ref.supplier if po_ref else None) or db.query(Supplier).filter(Supplier.id == supplier_id).first()
+
             if po_ref and po_ref.payment_term:
                 term_str = getattr(po_ref.payment_term, "value", str(po_ref.payment_term)).upper()
                 if term_str == "TEMPO" or po_ref.payment_term == PaymentTermEnum.TEMPO:
                     is_tempo = True
+            elif not po_ref:
+                term_str = (getattr(payload, "payment_term", None) or "TEMPO").strip().upper()
+                if term_str == "TEMPO":
+                    is_tempo = True
+
+            new_gr.is_cash_settlement = not is_tempo
 
             if is_tempo:
-                supp = po_ref.supplier
+                due_dt = None
+                if po_ref and po_ref.payment_due_date:
+                    due_dt = po_ref.payment_due_date
+                elif getattr(payload, "payment_due_date", None):
+                    try:
+                        due_dt = datetime.strptime(str(payload.payment_due_date).strip()[:10], "%Y-%m-%d").date()
+                    except Exception:
+                        due_dt = None
 
-                due_dt = po_ref.payment_due_date
                 if not due_dt:
                     terms_days = supp.payment_terms_days if (supp and supp.payment_terms_days) else 30
                     due_dt = rec_date + timedelta(days=terms_days)
 
+                po_str = f" (PO: {po_ref.po_no})" if po_ref else " (Penerimaan Langsung Tanpa PO)"
                 ap_record = AccountsPayable(
                     payable_no=f"AP-{receipt_no}",
                     store_id=payload.store_id,
                     supplier_id=supplier_id,
-                    purchase_order_id=po_ref.id,
+                    purchase_order_id=po_ref.id if po_ref else None,
                     goods_receipt_id=new_gr.id,
                     invoice_date=rec_date,
                     due_date=due_dt,
@@ -1750,13 +1781,14 @@ def create_goods_receipt(
                     remaining_amount=gr_grand_total,
                     status=DebtStatusEnum.UNPAID,
                     notes=(
-                        f"Utang tempo penerimaan barang BPB #{receipt_no} (PO: {po_ref.po_no})"
+                        f"Utang tempo penerimaan barang BPB #{receipt_no}{po_str}"
                         + (f" termasuk PPN masukan {gr_tax_percent:g}% = Rp {gr_tax_amount:,.2f}".replace(",", ".")
                            if gr_tax_amount > 0 else "")
                     ),
                     created_by=current_user.id
                 )
                 db.add(ap_record)
+                db.flush()
 
             # 6. Auto-Journaling GL Hook (Double-Entry Engine: Persediaan D, PPN Masukan D, Utang K)
             post_from_goods_receipt(db=db, receipt=new_gr, user_id=current_user.id)

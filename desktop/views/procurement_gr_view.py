@@ -2,6 +2,7 @@ import uuid
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
+from datetime import datetime, timedelta
 from desktop.locale_id import get_today_wib
 from concurrent.futures import ThreadPoolExecutor
 
@@ -1178,15 +1179,14 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             except Exception:
                 self.suppliers = []
 
-        if not open_pos:
-            messagebox.showwarning(
-                "Tidak Ada PO Aktif",
-                "Tidak ada Purchase Order (PO) aktif yang dapat diterima (Status ORDERED / PARTIAL_RECEIVED / APPROVED)!\n\n"
-                "Penerimaan barang (BPB) wajib merujuk ke PO resmi supplier yang telah disetujui.\n"
-                "Silakan buat dan terbitkan PO terlebih dahulu di menu Purchase Order.",
-                parent=self
-            )
-            return
+        if not getattr(self, "products", None):
+            try:
+                self.products = api_client.get_all_products(store_id=store_id) or []
+            except Exception:
+                self.products = []
+
+        preferred_mode = "PO" if (open_pos or preferred_po_id) else "DIRECT"
+        mode_var = tk.StringVar(value=preferred_mode)
 
         supp_flt = self.cb_po_supp_filter.get() if hasattr(self, "cb_po_supp_filter") else "Semua Supplier"
         supp_id = self._resolve_supplier_id(supp_flt)
@@ -1197,8 +1197,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         dlg = tk.Toplevel(self)
         dlg.title("Penerimaan Barang Supplier (BPB)")
 
-        w = scale_dpi(960)
-        h = scale_dpi(600)
+        w = scale_dpi(980)
+        h = scale_dpi(640)
         try:
             sw = self.winfo_screenwidth()
             sh = self.winfo_screenheight()
@@ -1237,10 +1237,11 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             font=(FONT_NAME, 14, "bold"), fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
-        tk.Label(
-            title_box, text="Catat Masuknya Pasokan Barang dari PO Resmi Supplier ke Stok Umum Gudang",
+        lbl_header_sub = tk.Label(
+            title_box, text="Catat Masuknya Pasokan Barang Supplier (PO Resmi atau Penerimaan Langsung/DSD) ke Gudang",
             font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
+        )
+        lbl_header_sub.pack(anchor="w")
 
         # 2. BOTTOM ACTION BUTTONS
         bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
@@ -1257,38 +1258,87 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         btn_save_gr.pack(side="right", padx=(SP_0, SP_10))
 
         # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12, relief="solid", bd=1)
+        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10, relief="solid", bd=1)
         card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_8, SP_8))
 
+        # Mode Selector Bar
+        mode_frame = tk.Frame(card, bg=BG_SURFACE_CARD)
+        mode_frame.pack(fill="x", pady=(SP_0, SP_6))
+
+        tk.Label(
+            mode_frame, text="Alur Penerimaan:",
+            font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_0, SP_8))
+
+        rb_po = tk.Radiobutton(
+            mode_frame, text="Berdasarkan PO Resmi (PR -> PO -> BPB)",
+            variable=mode_var, value="PO",
+            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD,
+            activebackground=BG_SURFACE_CARD, selectcolor=BG_INPUT_FIELD
+        )
+        rb_po.pack(side="left", padx=(SP_0, SP_12))
+
+        rb_direct = tk.Radiobutton(
+            mode_frame, text="Penerimaan Langsung (Tanpa PO / Kanvaser / DSD / COD)",
+            variable=mode_var, value="DIRECT",
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD,
+            activebackground=BG_SURFACE_CARD, selectcolor=BG_INPUT_FIELD
+        )
+        rb_direct.pack(side="left")
+
         # Info Frame
-        info_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1)
-        info_frame.pack(fill="x", pady=(SP_0, SP_10))
+        info_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_8, relief="solid", bd=1)
+        info_frame.pack(fill="x", pady=(SP_0, SP_8))
 
-        # Row 1: Rujukan PO, Tombol Refresh, Supplier PO, Ref PR
-        r1 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
-        r1.pack(fill="x", pady=(SP_0, SP_6))
+        # Row 1 PO: Rujukan PO, Tombol Refresh, Supplier PO, Ref PR
+        r1_po = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
 
-        tk.Label(r1, text="Rujukan PO *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
-        cb_po_ref = ttk.Combobox(r1, state="readonly", width=38)
+        tk.Label(r1_po, text="Rujukan PO *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
+        cb_po_ref = ttk.Combobox(r1_po, state="readonly", width=38)
         cb_po_ref.pack(side="left", padx=(SP_0, SP_4), ipady=SP_2)
 
-        btn_refresh_pos = create_btn_outline(r1, text="Segarkan", size="sm")
+        btn_refresh_pos = create_btn_outline(r1_po, text="Segarkan", size="sm")
         btn_refresh_pos.pack(side="left", padx=(SP_0, SP_12))
 
-        tk.Label(r1, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
-        ent_supp = tk.Entry(r1, font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=22)
+        tk.Label(r1_po, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
+        ent_supp = tk.Entry(r1_po, font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=20)
         ent_supp.pack(side="left", padx=(SP_0, SP_12), ipady=3)
 
-        tk.Label(r1, text="Ref. PR:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
-        ent_pr = tk.Entry(r1, font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=18)
+        tk.Label(r1_po, text="Ref. PR:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
+        ent_pr = tk.Entry(r1_po, font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=16)
         ent_pr.pack(side="left", ipady=3)
 
-        # Row 2: No Surat Jalan, Tgl Terima, & Penempatan Stok
+        # Row 1 DIRECT: Supplier Dropdown, Termin Pembayaran, Jatuh Tempo
+        r1_dir = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
+
+        tk.Label(r1_dir, text="Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
+        supp_options = [f"{s['id']} - {s.get('name', '-')}" for s in self.suppliers if s.get("is_active", True)]
+        cb_supp_dir = ttk.Combobox(r1_dir, values=supp_options, state="readonly", width=28)
+        cb_supp_dir.pack(side="left", padx=(SP_0, SP_12), ipady=SP_2)
+
+        tk.Label(r1_dir, text="Termin *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
+        cb_term_dir = ttk.Combobox(r1_dir, values=["TEMPO", "CASH / TUNAI"], state="readonly", width=12)
+        cb_term_dir.set("TEMPO")
+        cb_term_dir.pack(side="left", padx=(SP_0, SP_12), ipady=SP_2)
+
+        tk.Label(r1_dir, text="Jatuh Tempo:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        ent_due_date = tk.Entry(r1_dir, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=12)
+        def_due_init = (get_today_wib() + timedelta(days=30)).strftime("%Y-%m-%d")
+        ent_due_date.insert(0, def_due_init)
+        ent_due_date.pack(side="left", ipady=3)
+
+        btn_due_cal = create_btn_outline(
+            r1_dir, text="Pilih", size="sm",
+            command=lambda: DatePickerModal(dlg, ent_due_date, ent_due_date.get(), title="Pilih Tanggal Jatuh Tempo")
+        )
+        btn_due_cal.pack(side="left", padx=(SP_2, SP_0))
+
+        # Row 2: No Surat Jalan, Tgl Terima, PPN Masukan, & Penempatan Stok
         r2 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
-        r2.pack(fill="x", pady=(SP_0, SP_2))
+        r2.pack(fill="x", pady=(SP_4, SP_2))
 
         tk.Label(r2, text="No. Surat Jalan *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
-        ent_sj = tk.Entry(r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=22)
+        ent_sj = tk.Entry(r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=20)
         ent_sj.insert(0, f"SJ-{get_today_wib().strftime('%Y%m%d')}-01")
         ent_sj.pack(side="left", padx=(SP_0, SP_16), ipady=3)
 
@@ -1359,22 +1409,118 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         gr_items_data = []
 
+        # Product Picker Frame for Direct Mode
+        prod_add_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6, relief="solid", bd=1)
+
+        tk.Label(prod_add_frame, text="Tambah Produk *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        prod_choices = [f"{p['id']} - {p.get('barcode', '-')} | {p.get('name', '-')}" for p in (self.products or [])]
+        cb_add_prod = ttk.Combobox(prod_add_frame, values=prod_choices, width=32)
+        cb_add_prod.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
+
+        tk.Label(prod_add_frame, text="Qty *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        ent_add_qty = tk.Entry(prod_add_frame, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=6, justify="center")
+        ent_add_qty.insert(0, "1")
+        ent_add_qty.pack(side="left", padx=(SP_0, SP_4), ipady=3)
+
+        lbl_add_unit = tk.Label(prod_add_frame, text="PCS", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        lbl_add_unit.pack(side="left", padx=(SP_0, SP_8))
+
+        tk.Label(prod_add_frame, text="Harga Beli (Rp) *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        ent_add_price = tk.Entry(prod_add_frame, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=12, justify="right")
+        ent_add_price.insert(0, "0")
+        ent_add_price.pack(side="left", padx=(SP_0, SP_8), ipady=3)
+
+        def _on_add_prod_select(e=None):
+            val = cb_add_prod.get()
+            if not val or val.startswith("--"): return
+            try:
+                p_id = int(val.split()[0])
+            except Exception:
+                return
+            prod = next((p for p in (self.products or []) if p["id"] == p_id), None)
+            if prod:
+                ent_add_price.delete(0, "end")
+                ent_add_price.insert(0, str(int(prod.get("buy_price", 0) or 0)))
+                lbl_add_unit.configure(text=prod.get("unit", "PCS"))
+
+        cb_add_prod.bind("<<ComboboxSelected>>", _on_add_prod_select)
+
+        def _add_direct_item():
+            val = cb_add_prod.get()
+            if not val or val.startswith("--"):
+                messagebox.showwarning("Pilih Produk", "Pilih produk dari katalog terlebih dahulu!", parent=dlg)
+                return
+            try:
+                p_id = int(val.split()[0])
+            except Exception:
+                return
+            prod = next((p for p in (self.products or []) if p["id"] == p_id), None)
+            if not prod:
+                return
+            try:
+                q = float(ent_add_qty.get().strip().replace(",", "."))
+                prc = float(ent_add_price.get().strip().replace(",", "."))
+                if q <= 0 or prc < 0: raise Exception()
+            except Exception:
+                messagebox.showerror("Error", "Kuantitas harus > 0 dan Harga Beli valid!", parent=dlg)
+                return
+
+            existing = next((it for it in gr_items_data if it["product_id"] == p_id), None)
+            if existing:
+                existing["received_qty"] += q
+                existing["buy_price"] = prc
+                existing["subtotal"] = round(existing["received_qty"] * prc, 2)
+            else:
+                gr_items_data.append({
+                    "product_id": p_id,
+                    "barcode": prod.get("barcode", "-"),
+                    "name": prod.get("name", "-"),
+                    "unit": prod.get("unit", "PCS"),
+                    "ordered_qty": 0.0,
+                    "already_received_qty": 0.0,
+                    "remaining_qty": 9999999.0,
+                    "received_qty": q,
+                    "buy_price": prc,
+                    "subtotal": round(q * prc, 2),
+                    "is_taxable": bool(prod.get("is_taxable", True))
+                })
+
+            _refresh_gr_table()
+            ent_add_qty.delete(0, "end")
+            ent_add_qty.insert(0, "1")
+            cb_add_prod.set("")
+
+        btn_add_prod = create_btn_primary(prod_add_frame, text="+ Tambah ke Daftar", size="sm", command=_add_direct_item)
+        btn_add_prod.pack(side="left")
+
         def _refresh_gr_table():
             for r in tree_gr_items.get_children():
                 tree_gr_items.delete(r)
 
             subtotal = sum(it["subtotal"] for it in gr_items_data)
 
-            po_id = None
-            sel_po_text = cb_po_ref.get() if hasattr(cb_po_ref, "get") else ""
-            if sel_po_text and not sel_po_text.startswith("--"):
-                try:
-                    po_id = int(sel_po_text.split()[0])
-                except Exception:
-                    po_id = None
-            po = next((p for p in self.po_list if p["id"] == po_id), None) if po_id else None
-            s = next((x for x in self.suppliers if x["id"] == po.get("supplier_id")), None) if po else None
-            is_pkp = bool(s.get("is_pkp", False)) if s else (float(po.get("tax_percent", 0) or 0) > 0 if po else False)
+            is_pkp = False
+            if mode_var.get() == "PO":
+                po_id = None
+                sel_po_text = cb_po_ref.get() if hasattr(cb_po_ref, "get") else ""
+                if sel_po_text and not sel_po_text.startswith("--"):
+                    try:
+                        po_id = int(sel_po_text.split()[0])
+                    except Exception:
+                        po_id = None
+                po = next((p for p in self.po_list if p["id"] == po_id), None) if po_id else None
+                s = next((x for x in self.suppliers if x["id"] == po.get("supplier_id")), None) if po else None
+                is_pkp = bool(s.get("is_pkp", False)) if s else (float(po.get("tax_percent", 0) or 0) > 0 if po else False)
+            else:
+                sel_supp = cb_supp_dir.get() if hasattr(cb_supp_dir, "get") else ""
+                supp_id_d = None
+                if sel_supp and not sel_supp.startswith("--"):
+                    try:
+                        supp_id_d = int(sel_supp.split()[0])
+                    except Exception:
+                        supp_id_d = None
+                s = next((x for x in self.suppliers if x["id"] == supp_id_d), None) if supp_id_d else None
+                is_pkp = bool(s.get("is_pkp", False)) if s else False
 
             try:
                 tax_rate = float((ent_ppn.get().strip() or "0").replace(",", ".")) if is_pkp else 0.0
@@ -1393,9 +1539,9 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 tax_badge = ""
                 if is_pkp:
                     tax_badge = " (PPN)" if is_taxable else " (Bebas PPN)"
-                oq = it['ordered_qty']
-                rq = it['received_qty']
-                ord_str = f"{int(oq) if oq == int(oq) else oq:g} {it['unit']}"
+                oq = it.get('ordered_qty', 0.0)
+                rq = it.get('received_qty', 0.0)
+                ord_str = f"{int(oq) if oq == int(oq) else oq:g} {it['unit']}" if mode_var.get() == "PO" else "-"
                 rec_str = f"{int(rq) if rq == int(rq) else rq:g} {it['unit']}"
                 tree_gr_items.insert("", "end", iid=str(idx), values=(
                     idx + 1,
@@ -1491,6 +1637,66 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         cb_po_ref.bind("<<ComboboxSelected>>", _on_po_selected)
 
+        def _on_supp_dir_selected(e=None):
+            sel_val = cb_supp_dir.get() if hasattr(cb_supp_dir, "get") else ""
+            if not sel_val or sel_val.startswith("--"):
+                ent_ppn.configure(state="normal")
+                ent_ppn.delete(0, "end")
+                ent_ppn.insert(0, "0")
+                ent_ppn.configure(state="disabled")
+                lbl_gr_tax_badge.configure(text="")
+                _refresh_gr_table()
+                return
+
+            try:
+                s_id = int(sel_val.split()[0])
+            except Exception:
+                return
+            s = next((x for x in self.suppliers if x["id"] == s_id), None)
+            if not s:
+                return
+
+            is_pkp = bool(s.get("is_pkp", False))
+            ent_ppn.configure(state="normal")
+            if is_pkp:
+                lbl_gr_tax_badge.configure(text="[PKP - Faktur Pajak]", fg=COLOR_GREEN)
+                ent_ppn.delete(0, "end")
+                ent_ppn.insert(0, "12.0")
+            else:
+                lbl_gr_tax_badge.configure(text="[Non-PKP - Bebas PPN (0%)]", fg=TEXT_MUTED)
+                ent_ppn.delete(0, "end")
+                ent_ppn.insert(0, "0.0")
+                ent_ppn.configure(state="disabled")
+
+            term_days = int(s.get("payment_terms_days", 30) or 30)
+            def_due = (get_today_wib() + timedelta(days=term_days)).strftime("%Y-%m-%d")
+            ent_due_date.delete(0, "end")
+            ent_due_date.insert(0, def_due)
+            _refresh_gr_table()
+
+        cb_supp_dir.bind("<<ComboboxSelected>>", _on_supp_dir_selected)
+
+        def _on_mode_change():
+            m = mode_var.get()
+            if m == "PO":
+                r1_dir.pack_forget()
+                prod_add_frame.pack_forget()
+                r1_po.pack(fill="x", pady=(SP_0, SP_6), before=r2)
+                btn_reset_item.pack(side="left")
+                lbl_notice.configure(text="Seluruh item berasal dari PO resmi supplier. Klik ganda baris atau tombol 'Ubah Qty Diterima' jika barang yang datang sebagian / parsial.")
+                _on_po_selected()
+            else:
+                r1_po.pack_forget()
+                btn_reset_item.pack_forget()
+                r1_dir.pack(fill="x", pady=(SP_0, SP_6), before=r2)
+                prod_add_frame.pack(fill="x", pady=(SP_2, SP_6), before=tbl_ctrl)
+                lbl_notice.configure(text="Mode Penerimaan Langsung (Tanpa PO): Masukkan No Surat Jalan, pilih supplier & termin, lalu tambahkan produk melalui form 'Tambah Produk' di bawah.")
+                gr_items_data.clear()
+                _on_supp_dir_selected()
+
+        rb_po.configure(command=_on_mode_change)
+        rb_direct.configure(command=_on_mode_change)
+
         active_filtered_pos = []
 
         def _update_po_options(preferred_id=None):
@@ -1583,7 +1789,10 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             rem_qty_val = it.get('remaining_qty', it['ordered_qty'])
             rem_disp = f"{int(rem_qty_val) if rem_qty_val == int(rem_qty_val) else rem_qty_val:g}"
             tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-            tk.Label(f_inf, text=f"Qty PO: {ord_disp} {it['unit']}  (Sisa Belum Datang: {rem_disp} {it['unit']})", font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack(anchor="w")
+            if mode_var.get() == "PO":
+                tk.Label(f_inf, text=f"Qty PO: {ord_disp} {it['unit']}  (Sisa Belum Datang: {rem_disp} {it['unit']})", font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack(anchor="w")
+            else:
+                tk.Label(f_inf, text=f"Mode: Penerimaan Langsung (Tanpa PO)", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_INPUT_MUTED).pack(anchor="w")
             tk.Label(f_inf, text=f"Harga Beli: {format_rupiah(it['buy_price'])}", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
 
             f_in = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD)
@@ -1604,20 +1813,21 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 except ValueError:
                     messagebox.showerror("Error", "Kuantitas diterima harus berupa angka positif valid!", parent=eq_dlg)
                     return
-                if nq < 0:
-                    messagebox.showerror("Error", "Kuantitas tidak boleh negatif!", parent=eq_dlg)
+                if nq <= 0:
+                    messagebox.showerror("Error", "Kuantitas harus lebih besar dari 0!", parent=eq_dlg)
                     return
-                max_allowed = it.get("remaining_qty", it["ordered_qty"])
-                if nq > max_allowed:
-                    disp_nq = f"{int(nq) if nq == int(nq) else nq:g}"
-                    disp_max = f"{int(max_allowed) if max_allowed == int(max_allowed) else max_allowed:g}"
-                    messagebox.showerror(
-                        "Kuantitas Melebihi Sisa PO",
-                        f"Qty diterima ({disp_nq} {it['unit']}) melebihi sisa PO yang belum dikirim ({disp_max} {it['unit']})!\n"
-                        "Penerimaan barang tidak boleh melebihi sisa pesanan PO.",
-                        parent=eq_dlg
-                    )
-                    return
+                if mode_var.get() == "PO":
+                    max_allowed = it.get("remaining_qty", it["ordered_qty"])
+                    if nq > max_allowed:
+                        disp_nq = f"{int(nq) if nq == int(nq) else nq:g}"
+                        disp_max = f"{int(max_allowed) if max_allowed == int(max_allowed) else max_allowed:g}"
+                        messagebox.showerror(
+                            "Kuantitas Melebihi Sisa PO",
+                            f"Qty diterima ({disp_nq} {it['unit']}) melebihi sisa PO yang belum dikirim ({disp_max} {it['unit']})!\n"
+                            "Penerimaan barang tidak boleh melebihi sisa pesanan PO.",
+                            parent=eq_dlg
+                        )
+                        return
 
                 it['received_qty'] = nq
                 it['subtotal'] = round(nq * it['buy_price'], 2)
@@ -1643,15 +1853,14 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         def _remove_gr_item():
             sel = tree_gr_items.selection()
             if not sel:
-                messagebox.showinfo("Pilih Baris", "Pilih baris produk yang tidak dikirim / tidak datang!", parent=dlg)
+                messagebox.showinfo("Pilih Baris", "Pilih baris produk yang ingin dihapus dari daftar penerimaan!", parent=dlg)
                 return
             idx = int(sel[0])
             if 0 <= idx < len(gr_items_data):
                 item_name = gr_items_data[idx]['name']
                 if messagebox.askyesno(
                     "Konfirmasi Hapus",
-                    f"Hapus '{item_name}' dari bukti penerimaan barang ini?\n"
-                    "(Gunakan ini jika barang dari PO tersebut memang belum/tidak dikirim pada pengiriman ini).",
+                    f"Hapus '{item_name}' dari bukti penerimaan barang ini?",
                     parent=dlg
                 ):
                     del gr_items_data[idx]
@@ -1666,7 +1875,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         btn_edit_item.pack(side="left", padx=(SP_0, SP_6))
 
         btn_del_item = create_btn_danger(
-            tbl_ctrl, text="Hapus Baris (Tidak Dikirim)", size="sm", command=_remove_gr_item
+            tbl_ctrl, text="Hapus Baris", size="sm", command=_remove_gr_item
         )
         btn_del_item.pack(side="left", padx=(SP_0, SP_6))
 
@@ -1681,22 +1890,17 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         lbl_total = tk.Label(tbl_ctrl, text="Total Nilai BPB: Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_SUCCESS, bg=BG_SURFACE_CARD)
         lbl_total.pack(side="right")
 
-        _update_po_options(preferred_id=preferred_po_id)
+        # Initialize Mode
+        _on_mode_change()
+        if mode_var.get() == "PO":
+            _update_po_options(preferred_id=preferred_po_id)
 
         def _submit_gr():
-            sel_po_text = cb_po_ref.get()
-            if not sel_po_text or sel_po_text.startswith("--"):
-                messagebox.showerror("Error", "Pilih rujukan Purchase Order (PO) yang valid!", parent=dlg)
-                return
-
+            rec_date_str = ent_rec_date.get().strip() or get_today_wib().strftime("%Y-%m-%d")
             try:
-                po_id = int(sel_po_text.split()[0])
+                tax_rate_val = float((ent_ppn.get().strip() or "0").replace(",", "."))
             except Exception:
-                po_id = None
-            po = next((p for p in self.po_list if p["id"] == po_id), None) if po_id else None
-            if not po:
-                messagebox.showerror("Error", "Data PO tidak ditemukan!", parent=dlg)
-                return
+                tax_rate_val = 0.0
 
             if not ent_sj.get().strip():
                 messagebox.showwarning("Peringatan", "Nomor Surat Jalan dari supplier wajib diisi!", parent=dlg)
@@ -1704,7 +1908,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 return
 
             if not gr_items_data:
-                messagebox.showwarning("Peringatan", "Daftar barang yang diterima tidak boleh kosong!\nKlik 'Muat Ulang Sesuai PO' jika daftar kosong.", parent=dlg)
+                messagebox.showwarning("Peringatan", "Daftar barang yang diterima tidak boleh kosong!", parent=dlg)
                 return
 
             active_items = [it for it in gr_items_data if it["received_qty"] > 0]
@@ -1712,33 +1916,79 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 messagebox.showwarning("Peringatan", "Minimal ada 1 barang yang memiliki Kuantitas Diterima > 0!", parent=dlg)
                 return
 
-            supp_id_sub = po.get("supplier_id")
-            rec_date_str = ent_rec_date.get().strip() or get_today_wib().strftime("%Y-%m-%d")
-            try:
-                tax_rate_val = float((ent_ppn.get().strip() or "0").replace(",", "."))
-            except Exception:
-                tax_rate_val = 0.0
+            if mode_var.get() == "PO":
+                sel_po_text = cb_po_ref.get()
+                if not sel_po_text or sel_po_text.startswith("--"):
+                    messagebox.showerror("Error", "Pilih rujukan Purchase Order (PO) yang valid!", parent=dlg)
+                    return
 
-            payload = {
-                "idempotency_key": uuid.uuid4().hex,
-                "po_id": po["id"],
-                "supplier_id": supp_id_sub,
-                "store_id": store_id,
-                "delivery_note_no": ent_sj.get().strip(),
-                "receipt_date": rec_date_str,
-                "tax_percent": tax_rate_val,
-                "notes": f"Penerimaan BPB dari PO #{po.get('po_no')}",
-                "items": [
-                    {
-                        "product_id": it["product_id"],
-                        "received_qty": it["received_qty"],
-                        "buy_price": it["buy_price"],
-                        "rack_shelf_id": None,
-                        "notes": ""
-                    }
-                    for it in active_items
-                ]
-            }
+                try:
+                    po_id = int(sel_po_text.split()[0])
+                except Exception:
+                    po_id = None
+                po = next((p for p in self.po_list if p["id"] == po_id), None) if po_id else None
+                if not po:
+                    messagebox.showerror("Error", "Data PO tidak ditemukan!", parent=dlg)
+                    return
+
+                supp_id_sub = po.get("supplier_id")
+                payload = {
+                    "idempotency_key": uuid.uuid4().hex,
+                    "po_id": po["id"],
+                    "supplier_id": supp_id_sub,
+                    "store_id": store_id,
+                    "delivery_note_no": ent_sj.get().strip(),
+                    "receipt_date": rec_date_str,
+                    "tax_percent": tax_rate_val,
+                    "notes": f"Penerimaan BPB dari PO #{po.get('po_no')}",
+                    "items": [
+                        {
+                            "product_id": it["product_id"],
+                            "received_qty": it["received_qty"],
+                            "buy_price": it["buy_price"],
+                            "rack_shelf_id": None,
+                            "notes": ""
+                        }
+                        for it in active_items
+                    ]
+                }
+            else:
+                sel_supp = cb_supp_dir.get().strip()
+                if not sel_supp or sel_supp.startswith("--"):
+                    messagebox.showwarning("Peringatan", "Pilih supplier penerimaan barang langsung terlebih dahulu!", parent=dlg)
+                    return
+                try:
+                    direct_supp_id = int(sel_supp.split()[0])
+                except Exception:
+                    messagebox.showerror("Error", "Pilihan supplier tidak valid!", parent=dlg)
+                    return
+
+                term_raw = cb_term_dir.get().strip().upper()
+                direct_term = "CASH" if ("CASH" in term_raw or "TUNAI" in term_raw) else "TEMPO"
+                due_val = ent_due_date.get().strip() if direct_term == "TEMPO" else None
+
+                payload = {
+                    "idempotency_key": uuid.uuid4().hex,
+                    "po_id": None,
+                    "supplier_id": direct_supp_id,
+                    "store_id": store_id,
+                    "delivery_note_no": ent_sj.get().strip(),
+                    "receipt_date": rec_date_str,
+                    "payment_term": direct_term,
+                    "payment_due_date": due_val,
+                    "tax_percent": tax_rate_val,
+                    "notes": f"Penerimaan Langsung (Tanpa PO) - Termin: {direct_term}",
+                    "items": [
+                        {
+                            "product_id": it["product_id"],
+                            "received_qty": it["received_qty"],
+                            "buy_price": it["buy_price"],
+                            "rack_shelf_id": None,
+                            "notes": ""
+                        }
+                        for it in active_items
+                    ]
+                }
 
             lbl_loading.configure(text="Sedang menyimpan BPB & memperbarui stok gudang...")
             btn_save_gr.configure(state="disabled", text="Menyimpan...")

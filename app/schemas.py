@@ -1177,6 +1177,8 @@ class GoodsReceiptCreateSchema(BaseModel):
     # ⚡ PPN-001 (FASE 5): tarif PPN MASUKAN dari faktur pajak supplier.
     # 0.0 = tidak ada faktur pajak / supplier non-PKP → AP tidak berubah.
     tax_percent: Optional[float] = Field(None, ge=0, description="Tarif PPN masukan (%) dari faktur pajak supplier")
+    payment_term: Optional[str] = Field("TEMPO", description="Termin pembayaran: TEMPO atau CASH")
+    payment_due_date: Optional[str] = Field(None, description="Jatuh tempo pembayaran jika TEMPO (YYYY-MM-DD)")
     notes: Optional[str] = None
     items: List[ReceiptItemSchema] = Field(..., min_length=1, description="Daftar item BPB (wajib minimal 1 item)")
 
