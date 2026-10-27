@@ -671,6 +671,12 @@ class APIClient:
             page += 1
         return items
 
+    def get_next_product_code(self):
+        res = self.request("GET", "/api/products/next-code")
+        if isinstance(res, dict):
+            return res.get("next_code", "")
+        return ""
+
     def create_product(self, data):
         return self.request("POST", "/api/products", data=data)
 
@@ -1230,16 +1236,17 @@ class APIClient:
         return self.request("POST", "/api/customers/recalculate-all")
 
     # --- PROCUREMENT & SUPPLY CHAIN ---
-    def get_suppliers(self, q=None, is_pkp=None, terms_mode=None, sort_by="name", sort_dir="asc", page=None, limit=None):
+    def get_suppliers(self, q=None, is_pkp=None, terms_mode=None, is_active=None, sort_by="name", sort_dir="asc", page=None, limit=None):
         params = {}
         if q: params["q"] = q
         if is_pkp is not None: params["is_pkp"] = is_pkp
         if terms_mode: params["terms_mode"] = terms_mode
+        if is_active is not None: params["is_active"] = is_active
         if sort_by: params["sort_by"] = sort_by
         if sort_dir: params["sort_dir"] = sort_dir
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
-        use_cache = not (q or is_pkp is not None or terms_mode or page or limit)
+        use_cache = not (q or is_pkp is not None or terms_mode or is_active is not None or page or limit)
         return self.request("GET", "/api/procurement/suppliers", params=params or None,
                             use_cache=use_cache, cache_key="suppliers" if use_cache else None)
 

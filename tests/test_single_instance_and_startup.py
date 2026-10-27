@@ -123,3 +123,45 @@ def test_is_port_in_use_helper():
     # Port yang sudah ditutup harus terdeteksi False
     assert is_port_in_use(assigned_port) is False
 
+
+def test_single_instance_pid_tracking_and_cleanup():
+    from desktop.single_instance import (
+        _write_pid, _read_pid, _remove_pid, _terminate_pid,
+        release_single_instance, SW_RESTORE, SW_SHOW
+    )
+    test_app_name = "TEST_TOKOKU_APP"
+
+    assert SW_RESTORE == 9
+    assert SW_SHOW == 5
+
+    # 1. Write PID
+    _write_pid(test_app_name)
+    read_pid = _read_pid(test_app_name)
+    assert read_pid == os.getpid()
+
+    # 2. Safety: terminate self or 0 must return False
+    assert _terminate_pid(os.getpid()) is False
+    assert _terminate_pid(0) is False
+
+    # 3. Clean up PID file
+    _remove_pid(test_app_name)
+    assert _read_pid(test_app_name) is None
+
+    # 4. release_single_instance does not crash
+    release_single_instance(test_app_name)
+
+
+def test_desktop_app_stop_background_server():
+    from desktop_app import stop_background_server
+    # Calling stop_background_server when _BG_SERVER is None should not raise error
+    stop_background_server()
+
+
+def test_bring_existing_window_to_front_pid_filter():
+    from desktop.single_instance import _bring_existing_window_to_front
+    # Non-existent PID must return False cleanly without crashing
+    res = _bring_existing_window_to_front(window_title_keyword="TOKOKU", target_pid=99999999)
+    assert res is False
+
+
+

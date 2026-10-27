@@ -973,6 +973,12 @@ def get_all_migration_steps() -> List[MigrationStep]:
         ),
         MigrationStep("MIG-181", "Add receivable_installments.bank_name", "ALTER TABLE receivable_installments ADD COLUMN bank_name VARCHAR(50) NULL;"),
         MigrationStep("MIG-182", "Add accounts_receivable.return_deduction_amount", "ALTER TABLE accounts_receivable ADD COLUMN return_deduction_amount NUMERIC(15, 2) DEFAULT 0.00 NOT NULL;"),
+        MigrationStep("MIG-183", "Add products.tier_silver_min_qty", "ALTER TABLE products ADD COLUMN tier_silver_min_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-184", "Add products.tier_silver_price", "ALTER TABLE products ADD COLUMN tier_silver_price DECIMAL(15, 2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-185", "Add products.tier_gold_min_qty", "ALTER TABLE products ADD COLUMN tier_gold_min_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-186", "Add products.tier_gold_price", "ALTER TABLE products ADD COLUMN tier_gold_price DECIMAL(15, 2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-187", "Add products.tier_platinum_min_qty", "ALTER TABLE products ADD COLUMN tier_platinum_min_qty INT NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-188", "Add products.tier_platinum_price", "ALTER TABLE products ADD COLUMN tier_platinum_price DECIMAL(15, 2) NOT NULL DEFAULT 0.00;"),
     ]
     return steps
 

@@ -161,6 +161,13 @@ def scan_product(
         # ⚡ PPN-001 (FASE 3): kasir membutuhkan penanda kena PPN untuk menghitung
         # total tagihan sebelum preview server tiba.
         "is_taxable": bool(prod.is_taxable),
+        # ⚡ GROSIR-001: Ambang batas harga grosir bertingkat member
+        "tier_silver_min_qty": getattr(prod, "tier_silver_min_qty", 0) or 0,
+        "tier_silver_price": float(getattr(prod, "tier_silver_price", 0.0) or 0.0),
+        "tier_gold_min_qty": getattr(prod, "tier_gold_min_qty", 0) or 0,
+        "tier_gold_price": float(getattr(prod, "tier_gold_price", 0.0) or 0.0),
+        "tier_platinum_min_qty": getattr(prod, "tier_platinum_min_qty", 0) or 0,
+        "tier_platinum_price": float(getattr(prod, "tier_platinum_price", 0.0) or 0.0),
         "unit": prod.unit,
         "rack_shelf_id": preferred_rack_id,
         "total_stock_qty": total_qty,
@@ -416,12 +423,42 @@ def calculate_cart_pricing_and_stock(
         is_reward_item = bool(getattr(item, "is_reward", False))
         reward_prm_id = getattr(item, "reward_promo_id", None)
 
+        # ⚡ GROSIR-001: Evaluasi Harga Grosir Bertingkat Khusus Member Tier (Silver, Gold, Platinum)
+        wholesale_tier_price = ZERO_MONEY
+        wholesale_tier_label = ""
+        c_tier_upper = (customer_tier or "").upper()
+
+        if c_tier_upper == "GOLD":
+            g_min = int(getattr(prod, "tier_gold_min_qty", 0) or 0)
+            g_prc = to_decimal(getattr(prod, "tier_gold_price", 0) or 0)
+            if g_min > 0 and g_prc > ZERO_MONEY and qty_dec >= Decimal(g_min):
+                wholesale_tier_price = g_prc
+                wholesale_tier_label = "Gold"
+        elif c_tier_upper == "SILVER":
+            s_min = int(getattr(prod, "tier_silver_min_qty", 0) or 0)
+            s_prc = to_decimal(getattr(prod, "tier_silver_price", 0) or 0)
+            if s_min > 0 and s_prc > ZERO_MONEY and qty_dec >= Decimal(s_min):
+                wholesale_tier_price = s_prc
+                wholesale_tier_label = "Silver"
+        elif c_tier_upper == "PLATINUM":
+            p_min = int(getattr(prod, "tier_platinum_min_qty", 0) or 0)
+            p_prc = to_decimal(getattr(prod, "tier_platinum_price", 0) or 0)
+            if p_min > 0 and p_prc > ZERO_MONEY and qty_dec >= Decimal(p_min):
+                wholesale_tier_price = p_prc
+                wholesale_tier_label = "Platinum"
+
         if is_reward_item:
             # 🎁 Item Hadiah Promosi (BUY_X_GET_Y): 100% Gratis
             line_discount = line_gross
             matching_prm = next((p for p in active_promos if p["id"] == reward_prm_id), None)
             prm_title = matching_prm.get("name") if matching_prm else "Hadiah Promo"
             promo_tag = f"🎁 Gratis ({prm_title})"
+        elif wholesale_tier_price > ZERO_MONEY:
+            # 🏷️ Harga Grosir Bertingkat Member: Netto langsung ke harga tier tanpa tumpuk diskon member
+            canonical_price = wholesale_tier_price
+            line_gross = quantize_money(qty_dec * canonical_price)
+            line_discount = ZERO_MONEY
+            promo_tag = f"🏷️ Grosir ({wholesale_tier_label})"
         else:
             # Evaluasi Diskon Promosi per Produk (Direct SKU Promo atau Category Promo)
             applicable_promos = []
@@ -534,6 +571,7 @@ def calculate_cart_pricing_and_stock(
             "is_stock_sufficient": is_sufficient,
             "is_reward": is_reward_item,
             "reward_promo_id": reward_prm_id,
+            "is_wholesale": bool(wholesale_tier_price > ZERO_MONEY),
             # ⚡ PPN-001 (FASE 2): data dasar untuk perhitungan pajak tahap kedua
             "is_taxable": bool(getattr(prod, "is_taxable", True)),
             "line_gross": line_gross,
@@ -541,19 +579,24 @@ def calculate_cart_pricing_and_stock(
             "cart_discount_allocated": ZERO_MONEY
         })
 
-    # Evaluasi Diskon Minimal Belanja Nota Keseluruhan
+    # Evaluasi Diskon Minimal Belanja Nota Keseluruhan (Hanya berlaku untuk item ritel non-grosir & non-hadiah)
+    retail_canonical_subtotal = sum(
+        (to_decimal(it["subtotal"]) for it in validated_items if not it.get("is_wholesale") and not it.get("is_reward")),
+        ZERO_MONEY
+    )
     cart_discount = ZERO_MONEY
-    for prm in active_promos:
-        min_purch_amt = to_decimal(prm["min_purchase_amount"])
-        if prm["product_id"] is None and prm["category_id"] is None and canonical_subtotal >= min_purch_amt:
-            if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
-                continue
-            p_disc_pct = to_decimal(prm["discount_percent"])
-            p_disc_amt = to_decimal(prm["discount_amount"])
-            if p_disc_pct > ZERO_MONEY:
-                cart_discount = max(cart_discount, quantize_money((p_disc_pct / Decimal("100.0")) * canonical_subtotal))
-            elif p_disc_amt > ZERO_MONEY:
-                cart_discount = max(cart_discount, p_disc_amt)
+    if retail_canonical_subtotal > ZERO_MONEY:
+        for prm in active_promos:
+            min_purch_amt = to_decimal(prm["min_purchase_amount"])
+            if prm["product_id"] is None and prm["category_id"] is None and retail_canonical_subtotal >= min_purch_amt:
+                if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
+                    continue
+                p_disc_pct = to_decimal(prm["discount_percent"])
+                p_disc_amt = to_decimal(prm["discount_amount"])
+                if p_disc_pct > ZERO_MONEY:
+                    cart_discount = max(cart_discount, quantize_money((p_disc_pct / Decimal("100.0")) * retail_canonical_subtotal))
+                elif p_disc_amt > ZERO_MONEY:
+                    cart_discount = max(cart_discount, p_disc_amt)
 
     total_discount = min(total_line_discounts + cart_discount, canonical_subtotal)
 
@@ -567,15 +610,16 @@ def calculate_cart_pricing_and_stock(
     ppn_active = ppn_rate > ZERO_MONEY
 
     if ppn_active and cart_discount > ZERO_MONEY:
-        # Diskon nota dialokasikan pro-rata ke baris (metode sisa terbesar) agar
-        # basis pajak tiap baris mencerminkan nilai yang benar-benar dibayar.
-        allocations = _allocate_proportional(
-            cart_discount, [to_decimal(it["subtotal"]) for it in validated_items]
-        )
-        for it, alloc in zip(validated_items, allocations):
-            it["cart_discount_allocated"] = alloc
-            it["discount_amount"] = quantize_money(to_decimal(it["discount_amount"]) + alloc)
-            it["subtotal"] = quantize_money(to_decimal(it["subtotal"]) - alloc)
+        # Diskon nota dialokasikan pro-rata ke baris ritel yang memenuhi syarat
+        eligible_items = [it for it in validated_items if not it.get("is_wholesale") and not it.get("is_reward")]
+        if eligible_items:
+            allocations = _allocate_proportional(
+                cart_discount, [to_decimal(it["subtotal"]) for it in eligible_items]
+            )
+            for it, alloc in zip(eligible_items, allocations):
+                it["cart_discount_allocated"] = alloc
+                it["discount_amount"] = quantize_money(to_decimal(it["discount_amount"]) + alloc)
+                it["subtotal"] = quantize_money(to_decimal(it["subtotal"]) - alloc)
 
     dpp_total = ZERO_MONEY
     tax_on_rewards = ZERO_MONEY
@@ -2114,7 +2158,7 @@ def get_sales_by_items_summary(
         page_offset = 0
 
     page_query = query.add_columns(
-        func.count().over().label("w_rows"),
+        func.count(item_sales.c.product_id).over().label("w_rows"),
         func.sum(item_sales.c.total_sales).over().label("w_sales"),
         func.sum(item_sales.c.total_tax).over().label("w_tax"),
         func.sum(item_sales.c.total_dpp).over().label("w_dpp"),
@@ -2142,7 +2186,7 @@ def get_sales_by_items_summary(
         grand_qty_int = format_qty(_w.w_qty or 0)
     else:
         totals_row = query.with_entities(
-            func.count().label("t_rows"),
+            func.count(item_sales.c.product_id).label("t_rows"),
             func.coalesce(func.sum(item_sales.c.total_sales), 0.0).label("t_sales"),
             func.coalesce(func.sum(item_sales.c.total_tax), 0.0).label("t_tax"),
             func.coalesce(func.sum(item_sales.c.total_dpp), 0.0).label("t_dpp"),

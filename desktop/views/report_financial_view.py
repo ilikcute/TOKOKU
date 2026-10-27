@@ -483,6 +483,8 @@ class ReportFinancialView(ctk.CTkFrame):
             return api_client.recalculate_financial_journals(store_id=target_store)
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             healed_eod = res.get("healed_eod_journals", 0) if isinstance(res, dict) else 0
             healed_doc = res.get("healed_document_journals", 0) if isinstance(res, dict) else 0
             refreshed_eom = res.get("refreshed_eom_journals", 0) if isinstance(res, dict) else 0
@@ -500,6 +502,8 @@ class ReportFinancialView(ctk.CTkFrame):
             self.load_data()
 
         def _on_err(exc):
+            if not self.winfo_exists():
+                return
             if hasattr(self, "lbl_status_sync"):
                 self.lbl_status_sync.configure(text="Gagal Rekalkulasi", fg=COLOR_RED)
             messagebox.showerror("Gagal Rekalkulasi GL", f"Gagal merekalkulasi jurnal laporan keuangan:\n{exc}", parent=self)
@@ -724,6 +728,8 @@ class ReportFinancialView(ctk.CTkFrame):
             return api_client.get_stores() or []
 
         def _on_done(stores):
+            if not self.winfo_exists():
+                return
             self.stores_data = stores or []
             options = ["Konsolidasi (Semua Toko)"] + [f"{s.get('id')} - {s.get('name')}" for s in self.stores_data]
             self.cb_store.configure(values=options)
@@ -739,6 +745,8 @@ class ReportFinancialView(ctk.CTkFrame):
             self.load_data()
 
         def _on_err(exc):
+            if not self.winfo_exists():
+                return
             logger.warning(f"Gagal memuat daftar toko: {exc}")
             self.stores_data = []
             self.cb_store.configure(values=["Konsolidasi (Semua Toko)"])
@@ -784,6 +792,8 @@ class ReportFinancialView(ctk.CTkFrame):
             return bs, pnl, eq, cf, tb, nt
 
         def _on_done(result):
+            if not self.winfo_exists():
+                return
             bs, pnl, eq, cf, tb, nt = result
             self.report_data["balance_sheet"] = bs
             self.report_data["income_statement"] = pnl
@@ -803,6 +813,8 @@ class ReportFinancialView(ctk.CTkFrame):
                 self.lbl_status_sync.configure(text="● Data GL Terkini", fg=COLOR_GREEN)
 
         def _on_err(exc):
+            if not self.winfo_exists():
+                return
             if hasattr(self, "lbl_status_sync"):
                 self.lbl_status_sync.configure(text="Gagal Memuat", fg=COLOR_RED)
             messagebox.showerror("Error", f"Gagal menyusun laporan keuangan: {exc}", parent=self)
@@ -1252,10 +1264,14 @@ class ReportFinancialView(ctk.CTkFrame):
             return filepath
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             if res:
                 messagebox.showinfo("Berhasil", f"Laporan keuangan berhasil diekspor ke:\n{res}", parent=self)
 
         def _on_error(err):
+            if not self.winfo_exists():
+                return
             logger.error(f"Gagal ekspor XLSX laporan keuangan: {err}", exc_info=True)
             messagebox.showerror("Gagal", f"Terjadi kesalahan saat ekspor XLSX: {err}", parent=self)
 

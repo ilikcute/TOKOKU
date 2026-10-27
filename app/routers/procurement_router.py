@@ -94,6 +94,7 @@ def list_suppliers(
     q: Optional[str] = None,
     is_pkp: Optional[bool] = None,
     terms_mode: Optional[str] = None,
+    is_active: Optional[bool] = None,
     sort_by: Optional[str] = "name",
     sort_dir: Optional[str] = "asc",
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
@@ -101,8 +102,13 @@ def list_suppliers(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    query = db.query(Supplier).filter(Supplier.is_active == True)
-    if q:
+    query = db.query(Supplier)
+    if is_active is not None:
+        query = query.filter(Supplier.is_active == is_active)
+    elif not q or not q.strip():
+        query = query.filter(Supplier.is_active == True)
+
+    if q and q.strip():
         search_fmt = f"%{q.strip()}%"
         query = query.filter(
             or_(
@@ -138,11 +144,13 @@ def list_suppliers(
     else:
         query = query.order_by(sort_col_obj.asc(), Supplier.name.asc())
 
+    page_val = page if isinstance(page, int) else None
+    limit_val = limit if isinstance(limit, int) else None
     total_count = None
-    if page is not None:
+    if page_val is not None:
         total_count = query.count()
-        eff_limit = limit or 50
-        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+        eff_limit = limit_val or 50
+        query = query.offset((page_val - 1) * eff_limit).limit(eff_limit)
 
     suppliers = query.all()
     supplier_ids = [s.id for s in suppliers]
@@ -170,10 +178,10 @@ def list_suppliers(
         for s in suppliers
     ]
 
-    if page is not None:
+    if page_val is not None:
         return {
             "total_count": total_count,
-            "page": page,
+            "page": page_val,
             "limit": eff_limit,
             "total_pages": (total_count + eff_limit - 1) // eff_limit if eff_limit else 1,
             "items": results
@@ -606,7 +614,7 @@ def list_purchase_requests(
                 b_price = float(prod.buy_price) if prod else 0.0
             line_sub = float(getattr(d, "subtotal", 0.0) or 0.0)
             if line_sub <= 0.0:
-                line_sub = float(d.requested_qty * b_price)
+                line_sub = float(float(d.requested_qty or 0.0) * b_price)
             item_dpp = line_sub if (is_pkp and is_taxable and (float(getattr(r, "tax_amount", 0.0) or 0.0) > 0 or is_pkp)) else 0.0
             items.append({
                 "id": d.id,
@@ -1612,7 +1620,7 @@ def create_goods_receipt(
                 if b_price > 0:
                     prod.buy_price = b_price # Update harga beli terkini
 
-                line_sub = ci.get("subtotal", round(itm.received_qty * b_price, 2))
+                line_sub = ci.get("subtotal", round(float(itm.received_qty or 0.0) * float(b_price or 0.0), 2))
                 item_tax = ci.get("tax_amount", 0.0)
 
                 exp_d = None

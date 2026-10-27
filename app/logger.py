@@ -160,13 +160,19 @@ def install_tkinter_excepthook(root, logger: logging.Logger = None):
     if logger is None:
         logger = get_logger("tokoku.gui")
 
+    _is_showing_error = False
+
     def _tk_report_callback_exception(exc_type, exc_value, exc_traceback):
+        nonlocal _is_showing_error
         if issubclass(exc_type, KeyboardInterrupt):
             return
         logger.error(
             f"Tkinter UI Callback Exception: {exc_value}",
             exc_info=(exc_type, exc_value, exc_traceback)
         )
+        if _is_showing_error:
+            return
+        _is_showing_error = True
         try:
             from tkinter import messagebox
             messagebox.showerror(
@@ -177,6 +183,8 @@ def install_tkinter_excepthook(root, logger: logging.Logger = None):
             )
         except Exception:
             pass
+        finally:
+            _is_showing_error = False
 
     if hasattr(root, "report_callback_exception"):
         root.report_callback_exception = _tk_report_callback_exception

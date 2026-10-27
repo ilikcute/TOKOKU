@@ -96,6 +96,13 @@ def run_tests():
         updated_supp = update_supplier(supplier_id=supp.id, payload=update_payload, current_user=admin_user, db=db)
         assert updated_supp.notes == "Updated via endpoint"
         print("✅ update_supplier endpoint returned valid response")
+
+        # 2.c Test list_suppliers search by supplier code
+        from app.routers.procurement_router import list_suppliers
+        res_code = list_suppliers(q=sample_code, current_user=admin_user, db=db)
+        items_found = res_code.get("items") if isinstance(res_code, dict) else res_code
+        assert any(s.code == sample_code for s in items_found), f"Supplier {sample_code} must be found via list_suppliers(q=code)"
+        print("✅ list_suppliers search by supplier code successful")
     finally:
         db.close()
 

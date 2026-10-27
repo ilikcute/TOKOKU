@@ -398,7 +398,7 @@ def post_eod_batch(
         ).all()
         shift_ids = [s.id for s in day_shifts]
         shift_discrepancy = quantize_money(
-            sum((to_decimal(s.discrepancy or 0.0) for s in day_shifts if s.status == ShiftStatusEnum.CLOSED), Decimal("0.00"))
+            sum((to_decimal(s.discrepancy_amount or 0.0) for s in day_shifts if s.status == ShiftStatusEnum.CLOSED), Decimal("0.00"))
         )
         shift_expenses = Decimal("0.00")
         shift_other_income = Decimal("0.00")

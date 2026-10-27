@@ -235,6 +235,13 @@ class Product(Base):
     # ⚡ PPN-001: Penanda kena PPN per produk. Hanya berlaku saat PPN diaktifkan
     # (settings.PPN_RATE > 0). Default True agar migrasi menandai seluruh katalog.
     is_taxable = Column(Boolean, default=True, server_default="1", nullable=False)
+    # ⚡ GROSIR-001: Harga Grosir Bertingkat Khusus Member Tier (Silver, Gold, Platinum)
+    tier_silver_min_qty = Column(Integer, default=0, server_default="0", nullable=False)
+    tier_silver_price = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    tier_gold_min_qty = Column(Integer, default=0, server_default="0", nullable=False)
+    tier_gold_price = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    tier_platinum_min_qty = Column(Integer, default=0, server_default="0", nullable=False)
+    tier_platinum_price = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     unit = Column(String(20), default="PCS")
     min_warehouse_stock = Column(Integer, default=10)
     min_display_stock = Column(Integer, default=5)

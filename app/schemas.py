@@ -300,6 +300,13 @@ class ProductCreate(BaseModel):
     # None = "belum ditentukan" -> server mewarisi default_is_taxable dari kategori
     # produk (bila ada), atau True bila produk tidak punya kategori.
     is_taxable: Optional[bool] = Field(None, description="Status kena PPN produk (harga jual eksklusif PPN)")
+    # ⚡ GROSIR-001: Harga Grosir Bertingkat Khusus Member Tier
+    tier_silver_min_qty: int = Field(0, ge=0, description="Minimal kuantiti grosir tier Silver")
+    tier_silver_price: float = Field(0.0, ge=0, description="Harga jual grosir tier Silver")
+    tier_gold_min_qty: int = Field(0, ge=0, description="Minimal kuantiti grosir tier Gold")
+    tier_gold_price: float = Field(0.0, ge=0, description="Harga jual grosir tier Gold")
+    tier_platinum_min_qty: int = Field(0, ge=0, description="Minimal kuantiti grosir tier Platinum")
+    tier_platinum_price: float = Field(0.0, ge=0, description="Harga jual grosir tier Platinum")
     unit: str = "PCS"
     min_warehouse_stock: int = Field(10, ge=0)
     min_display_stock: int = Field(5, ge=0)
@@ -330,6 +337,13 @@ class ProductUpdate(BaseModel):
     buy_price: Optional[float] = Field(None, ge=0)
     sell_price: Optional[float] = Field(None, ge=0)
     is_taxable: Optional[bool] = Field(None, description="Status kena PPN produk")
+    # ⚡ GROSIR-001: Update Harga Grosir Bertingkat Khusus Member Tier
+    tier_silver_min_qty: Optional[int] = Field(None, ge=0)
+    tier_silver_price: Optional[float] = Field(None, ge=0)
+    tier_gold_min_qty: Optional[int] = Field(None, ge=0)
+    tier_gold_price: Optional[float] = Field(None, ge=0)
+    tier_platinum_min_qty: Optional[int] = Field(None, ge=0)
+    tier_platinum_price: Optional[float] = Field(None, ge=0)
     unit: Optional[str] = None
     min_warehouse_stock: Optional[int] = Field(None, ge=0)
     min_display_stock: Optional[int] = Field(None, ge=0)
@@ -426,6 +440,12 @@ class ProductOut(BaseModel):
     buy_price: float = 0.0
     sell_price: float = 0.0
     is_taxable: bool = True
+    tier_silver_min_qty: Optional[int] = 0
+    tier_silver_price: Optional[float] = 0.0
+    tier_gold_min_qty: Optional[int] = 0
+    tier_gold_price: Optional[float] = 0.0
+    tier_platinum_min_qty: Optional[int] = 0
+    tier_platinum_price: Optional[float] = 0.0
     margin_amount: Optional[float] = 0.0
     margin_percentage: Optional[float] = 0.0
     unit: Optional[str] = "PCS"

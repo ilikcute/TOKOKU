@@ -70,7 +70,7 @@ class MasterProductView(tk.Frame):
         self.sort_reverse = False
         self.cols_title = {
             "no": "No.",
-            "sku": "Kode Produk (8 Digit)",
+            "sku": "PRDCD",
             "barcode": "Barcode",
             "name": "Nama Produk",
             "category": "Kategori",
@@ -78,11 +78,11 @@ class MasterProductView(tk.Frame):
             "supplier": "Supplier",
             "unit": "Satuan",
             "buy_price": "Harga Beli",
-            "sell_price": "Harga Jual (Konsumen)" if self.price_includes_tax else "DPP (Harga Dasar)",
+            "sell_price": "Harga Jual" if self.price_includes_tax else "DPP (Harga Dasar)",
             "margin": "Margin (Profit)",
             "ppn": "PPN",
-            "min_stock": "Batas Min. Stok",
-            "max_stock": "Batas Maks. Stok"
+            "min_stock": "Batas Min",
+            "max_stock": "Batas Maks"
         }
 
         self._build_ui()
@@ -573,7 +573,31 @@ class MasterProductView(tk.Frame):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def open_add_product_dialog(self):
-        self._ensure_metadata(self._open_add_product_dialog_ui)
+        def _on_meta():
+            def _fetch_code():
+                code = ""
+                try:
+                    code = api_client.get_next_product_code()
+                except Exception:
+                    pass
+                if not code:
+                    max_c = 0
+                    for p in self.products:
+                        c_str = str(p.get("code") or p.get("sku") or "").strip()
+                        if c_str.isdigit() and len(c_str) <= 8:
+                            val = int(c_str)
+                            if val < 90000000 and val > max_c:
+                                max_c = val
+                    code = f"{max_c + 1:08d}"
+                return code
+
+            def _on_code_ready(next_code):
+                self._next_product_code = next_code
+                self._open_add_product_dialog_ui()
+
+            run_in_background(_fetch_code, on_done=_on_code_ready, on_error=lambda e: self._open_add_product_dialog_ui(), root=self)
+
+        self._ensure_metadata(_on_meta)
 
     def _default_taxable_for_category(self, cb_cat) -> bool:
         """
@@ -599,11 +623,11 @@ class MasterProductView(tk.Frame):
         """⚡ Modern StandardModal: Dialog Tambah Master Produk & Stok Awal."""
         dlg = StandardModal(
             self,
-            title="Tambah Master Produk & Stok Awal",
+            title="Tambah Master Data Produk",
             width=890,
-            height=690,
+            height=740,
             icon_symbol="",
-            subtitle="Daftarkan SKU, Barcode, Kategori, Satuan, Harga, Margin Profit, dan Batas Stok",
+            subtitle="Daftarkan SKU / Kode Produk, Barcode, Kategori, Satuan, Harga, Margin Profit, dan Batas Stok",
             resizable=True
         )
 
@@ -621,6 +645,8 @@ class MasterProductView(tk.Frame):
         # Row 0: Kode Produk (8 Digit) & Barcode
         tk.Label(card, text="Kode Produk (8 Digit)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
         ent_sku = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        init_sku = getattr(self, "_next_product_code", "") or "00000001"
+        ent_sku.insert(0, str(init_sku))
         ent_sku.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_sku)
 
@@ -960,28 +986,82 @@ class MasterProductView(tk.Frame):
         ent_moq.grid(row=8, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_moq)
 
-        # Row 9: Sub-Card: Stok Awal & Rak Display
-        sub_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        sub_card.grid(row=9, column=0, columnspan=4, sticky="ew", pady=(8, 4))
-        sub_card.columnconfigure(0, weight=0, minsize=120)
-        sub_card.columnconfigure(1, weight=1)
-        sub_card.columnconfigure(2, weight=0, minsize=90)
-        sub_card.columnconfigure(3, weight=1)
+        # Row 9: Lokasi Rak Display (Planogram)
+        tk.Label(card, text="Lokasi Rak Display", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=0, sticky="w", pady=4)
+        rack_vals = ["-- Tidak Ditentukan (Tanpa Rak) --"] + [f"{r['id']} - {r['code']} ({r['name']})" for r in self.racks if isinstance(r, dict)]
+        cb_init_rack = ttk.Combobox(card, values=rack_vals, state="readonly")
+        cb_init_rack.current(0)
+        cb_init_rack.grid(row=9, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
 
-        tk.Label(sub_card, text="Saldo Stok Awal", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_4)
-        ent_init_stock = tk.Entry(sub_card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_init_stock.insert(0, "50")
-        ent_init_stock.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
-        attach_focus_lifecycle(ent_init_stock)
+        # Row 10: Sub-Card: Harga Grosir Bertingkat Member
+        wholesale_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        wholesale_card.grid(row=10, column=0, columnspan=4, sticky="ew", pady=(8, 4))
+        wholesale_card.columnconfigure(0, weight=0, minsize=115)
+        wholesale_card.columnconfigure(1, weight=1)
+        wholesale_card.columnconfigure(2, weight=0, minsize=115)
+        wholesale_card.columnconfigure(3, weight=1)
 
-        tk.Label(sub_card, text="Lokasi Rak", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", pady=SP_4)
-        rack_vals = [f"{r['id']} - {r['code']} ({r['name']})" for r in self.racks]
-        cb_init_rack = ttk.Combobox(sub_card, values=rack_vals, state="readonly")
-        if rack_vals: cb_init_rack.current(0)
-        cb_init_rack.grid(row=0, column=3, sticky="ew", pady=SP_4, ipady=3)
+        tk.Label(
+            wholesale_card, text="🏷️ PENGATURAN HARGA GROSIR MEMBER (OPSIONAL - NETTO)",
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED
+        ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
+
+        # Silver Tier
+        tk.Label(wholesale_card, text="Member Silver", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=3)
+        f_silver = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
+        f_silver.grid(row=1, column=1, sticky="w", padx=(0, 12), pady=3)
+        tk.Label(f_silver, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_silver_qty = tk.Entry(f_silver, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_silver_qty.insert(0, "0")
+        ent_silver_qty.pack(side="left", padx=3, ipady=2)
+        attach_focus_lifecycle(ent_silver_qty)
+        tk.Label(f_silver, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+
+        tk.Label(wholesale_card, text="Harga Silver (Rp)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=3)
+        ent_silver_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_silver_price.insert(0, "0")
+        ent_silver_price.grid(row=1, column=3, sticky="ew", pady=3, ipady=2)
+        attach_focus_lifecycle(ent_silver_price)
+        _bind_currency_autoformat(ent_silver_price)
+
+        # Gold Tier
+        tk.Label(wholesale_card, text="Member Gold", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
+        f_gold = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
+        f_gold.grid(row=2, column=1, sticky="w", padx=(0, 12), pady=3)
+        tk.Label(f_gold, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_gold_qty = tk.Entry(f_gold, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_gold_qty.insert(0, "0")
+        ent_gold_qty.pack(side="left", padx=3, ipady=2)
+        attach_focus_lifecycle(ent_gold_qty)
+        tk.Label(f_gold, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+
+        tk.Label(wholesale_card, text="Harga Gold (Rp)", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=2, sticky="w", pady=3)
+        ent_gold_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_gold_price.insert(0, "0")
+        ent_gold_price.grid(row=2, column=3, sticky="ew", pady=3, ipady=2)
+        attach_focus_lifecycle(ent_gold_price)
+        _bind_currency_autoformat(ent_gold_price)
+
+        # Platinum Tier
+        tk.Label(wholesale_card, text="Member Platinum", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
+        f_plat = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
+        f_plat.grid(row=3, column=1, sticky="w", padx=(0, 12), pady=3)
+        tk.Label(f_plat, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_plat_qty = tk.Entry(f_plat, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_plat_qty.insert(0, "0")
+        ent_plat_qty.pack(side="left", padx=3, ipady=2)
+        attach_focus_lifecycle(ent_plat_qty)
+        tk.Label(f_plat, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+
+        tk.Label(wholesale_card, text="Harga Plat (Rp)", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=2, sticky="w", pady=3)
+        ent_plat_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_plat_price.insert(0, "0")
+        ent_plat_price.grid(row=3, column=3, sticky="ew", pady=3, ipady=2)
+        attach_focus_lifecycle(ent_plat_price)
+        _bind_currency_autoformat(ent_plat_price)
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=10, column=0, columnspan=4, sticky="ew", pady=(2, 0))
+        lbl_loading.grid(row=11, column=0, columnspan=4, sticky="ew", pady=(2, 0))
 
         _update_margin_indicator()
 
@@ -1013,7 +1093,13 @@ class MasterProductView(tk.Frame):
                 if cb_supp.get() and not cb_supp.get().startswith("--"):
                     supp_id = int(cb_supp.get().split()[0])
 
-                rack_id = int(cb_init_rack.get().split()[0]) if cb_init_rack.get() else None
+                rack_id = None
+                if cb_init_rack.get() and not cb_init_rack.get().startswith("--"):
+                    try:
+                        rack_id = int(cb_init_rack.get().split()[0])
+                    except Exception:
+                        rack_id = None
+
                 unit_raw = cb_unit.get().strip()
                 unit_code = unit_raw.split()[0] if unit_raw else "PCS"
                 unit_id = None
@@ -1022,13 +1108,20 @@ class MasterProductView(tk.Frame):
                         unit_id = u.get("id")
                         break
 
-                init_qty = parse_qty_input(ent_init_stock.get(), unit=unit_code, default=0)
                 buy_p = parse_rupiah_input(ent_buy.get())
                 sell_p = parse_rupiah_input(ent_sell.get())
                 min_stk = int(parse_qty_input(ent_min_stk.get(), unit=unit_code, default=10))
                 max_stk = int(parse_qty_input(ent_max_stk.get(), unit=unit_code, default=100))
                 frac_val = max(1, int(parse_qty_input(ent_fraction.get(), unit="PCS", default=1)))
                 moq_val = max(1, int(parse_qty_input(ent_moq.get(), unit="PCS", default=1)))
+
+                # Wholesale tiers
+                s_qty = int(parse_qty_input(ent_silver_qty.get(), unit="PCS", default=0))
+                s_price = parse_rupiah_input(ent_silver_price.get())
+                g_qty = int(parse_qty_input(ent_gold_qty.get(), unit="PCS", default=0))
+                g_price = parse_rupiah_input(ent_gold_price.get())
+                p_qty = int(parse_qty_input(ent_plat_qty.get(), unit="PCS", default=0))
+                p_price = parse_rupiah_input(ent_plat_price.get())
 
                 if min_stk > max_stk:
                     raise Exception("Batas Minimal Stok tidak boleh lebih besar dari Batas Maksimal Stok!")
@@ -1059,13 +1152,19 @@ class MasterProductView(tk.Frame):
                     "buy_price": buy_p,
                     "sell_price": sell_p,
                     "is_taxable": bool(var_is_taxable.get()),
+                    "tier_silver_min_qty": s_qty,
+                    "tier_silver_price": s_price,
+                    "tier_gold_min_qty": g_qty,
+                    "tier_gold_price": g_price,
+                    "tier_platinum_min_qty": p_qty,
+                    "tier_platinum_price": p_price,
                     "min_display_stock": min_stk,
                     "min_warehouse_stock": min_stk,
                     "max_display_stock": max_stk // 2,
                     "max_warehouse_stock": max_stk,
                     "order_fraction": frac_val,
                     "min_order_qty": moq_val,
-                    "initial_warehouse_stock": init_qty,
+                    "initial_warehouse_stock": 0,
                     "initial_display_stock": 0,
                     "initial_display_rack_id": rack_id,
                     "store_id": client_config.get("store_id", 1)
@@ -1080,7 +1179,13 @@ class MasterProductView(tk.Frame):
             ent_name.configure(state="disabled")
             ent_buy.configure(state="disabled")
             ent_sell.configure(state="disabled")
-            lbl_loading.configure(text="Sedang mendaftarkan data produk & stok awal...")
+            ent_silver_qty.configure(state="disabled")
+            ent_silver_price.configure(state="disabled")
+            ent_gold_qty.configure(state="disabled")
+            ent_gold_price.configure(state="disabled")
+            ent_plat_qty.configure(state="disabled")
+            ent_plat_price.configure(state="disabled")
+            lbl_loading.configure(text="Sedang mendaftarkan data produk...")
 
             def _task():
                 return api_client.create_product(payload)
@@ -1137,7 +1242,7 @@ class MasterProductView(tk.Frame):
             self,
             title=f"Edit Produk: {prod['name']}",
             width=890,
-            height=690,
+            height=740,
             icon_symbol="",
             subtitle="Perbarui SKU, Barcode, Kategori, Lokasi Rak, Satuan, Harga, dan Batas Stok",
             resizable=True
@@ -1538,8 +1643,78 @@ class MasterProductView(tk.Frame):
         ent_moq.grid(row=9, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_moq)
 
+        # Row 10: Sub-Card: Harga Grosir Bertingkat Member
+        wholesale_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        wholesale_card.grid(row=10, column=0, columnspan=4, sticky="ew", pady=(8, 4))
+        wholesale_card.columnconfigure(0, weight=0, minsize=115)
+        wholesale_card.columnconfigure(1, weight=1)
+        wholesale_card.columnconfigure(2, weight=0, minsize=115)
+        wholesale_card.columnconfigure(3, weight=1)
+
+        tk.Label(
+            wholesale_card, text="🏷️ PENGATURAN HARGA GROSIR MEMBER (OPSIONAL - NETTO)",
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED
+        ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
+
+        # Silver Tier
+        tk.Label(wholesale_card, text="Member Silver", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=3)
+        f_silver = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
+        f_silver.grid(row=1, column=1, sticky="w", padx=(0, 12), pady=3)
+        tk.Label(f_silver, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_silver_qty = tk.Entry(f_silver, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_silver_qty.insert(0, str(prod.get("tier_silver_min_qty", 0) or 0))
+        ent_silver_qty.pack(side="left", padx=3, ipady=2)
+        attach_focus_lifecycle(ent_silver_qty)
+        tk.Label(f_silver, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+
+        tk.Label(wholesale_card, text="Harga Silver (Rp)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=3)
+        ent_silver_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        s_p_val = int(prod.get("tier_silver_price", 0) or 0)
+        ent_silver_price.insert(0, f"{s_p_val:,}".replace(",", ".") if s_p_val > 0 else "0")
+        ent_silver_price.grid(row=1, column=3, sticky="ew", pady=3, ipady=2)
+        attach_focus_lifecycle(ent_silver_price)
+        _bind_currency_autoformat(ent_silver_price)
+
+        # Gold Tier
+        tk.Label(wholesale_card, text="Member Gold", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
+        f_gold = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
+        f_gold.grid(row=2, column=1, sticky="w", padx=(0, 12), pady=3)
+        tk.Label(f_gold, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_gold_qty = tk.Entry(f_gold, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_gold_qty.insert(0, str(prod.get("tier_gold_min_qty", 0) or 0))
+        ent_gold_qty.pack(side="left", padx=3, ipady=2)
+        attach_focus_lifecycle(ent_gold_qty)
+        tk.Label(f_gold, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+
+        tk.Label(wholesale_card, text="Harga Gold (Rp)", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=2, sticky="w", pady=3)
+        ent_gold_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        g_p_val = int(prod.get("tier_gold_price", 0) or 0)
+        ent_gold_price.insert(0, f"{g_p_val:,}".replace(",", ".") if g_p_val > 0 else "0")
+        ent_gold_price.grid(row=2, column=3, sticky="ew", pady=3, ipady=2)
+        attach_focus_lifecycle(ent_gold_price)
+        _bind_currency_autoformat(ent_gold_price)
+
+        # Platinum Tier
+        tk.Label(wholesale_card, text="Member Platinum", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
+        f_plat = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
+        f_plat.grid(row=3, column=1, sticky="w", padx=(0, 12), pady=3)
+        tk.Label(f_plat, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_plat_qty = tk.Entry(f_plat, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_plat_qty.insert(0, str(prod.get("tier_platinum_min_qty", 0) or 0))
+        ent_plat_qty.pack(side="left", padx=3, ipady=2)
+        attach_focus_lifecycle(ent_plat_qty)
+        tk.Label(f_plat, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+
+        tk.Label(wholesale_card, text="Harga Plat (Rp)", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=2, sticky="w", pady=3)
+        ent_plat_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        p_p_val = int(prod.get("tier_platinum_price", 0) or 0)
+        ent_plat_price.insert(0, f"{p_p_val:,}".replace(",", ".") if p_p_val > 0 else "0")
+        ent_plat_price.grid(row=3, column=3, sticky="ew", pady=3, ipady=2)
+        attach_focus_lifecycle(ent_plat_price)
+        _bind_currency_autoformat(ent_plat_price)
+
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=10, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        lbl_loading.grid(row=11, column=0, columnspan=4, sticky="ew", pady=(2, 0))
 
         def _submit_edit_prod():
             try:
@@ -1616,6 +1791,14 @@ class MasterProductView(tk.Frame):
                     if not messagebox.askyesno("Peringatan Margin Minus", warn_msg, parent=dlg):
                         return
 
+                # Wholesale tiers
+                s_qty = int(parse_qty_input(ent_silver_qty.get(), unit="PCS", default=0))
+                s_price = parse_rupiah_input(ent_silver_price.get())
+                g_qty = int(parse_qty_input(ent_gold_qty.get(), unit="PCS", default=0))
+                g_price = parse_rupiah_input(ent_gold_price.get())
+                p_qty = int(parse_qty_input(ent_plat_qty.get(), unit="PCS", default=0))
+                p_price = parse_rupiah_input(ent_plat_price.get())
+
                 payload = {
                     "code": sku if sku else None,
                     "barcode": barcode,
@@ -1628,6 +1811,12 @@ class MasterProductView(tk.Frame):
                     "buy_price": buy_p,
                     "sell_price": sell_p,
                     "is_taxable": bool(var_edit_taxable.get()),
+                    "tier_silver_min_qty": s_qty,
+                    "tier_silver_price": s_price,
+                    "tier_gold_min_qty": g_qty,
+                    "tier_gold_price": g_price,
+                    "tier_platinum_min_qty": p_qty,
+                    "tier_platinum_price": p_price,
                     "min_display_stock": min_val,
                     "min_warehouse_stock": min_val,
                     "max_display_stock": max_val // 2,
@@ -1645,6 +1834,12 @@ class MasterProductView(tk.Frame):
             ent_name.configure(state="disabled")
             ent_buy.configure(state="disabled")
             ent_sell.configure(state="disabled")
+            ent_silver_qty.configure(state="disabled")
+            ent_silver_price.configure(state="disabled")
+            ent_gold_qty.configure(state="disabled")
+            ent_gold_price.configure(state="disabled")
+            ent_plat_qty.configure(state="disabled")
+            ent_plat_price.configure(state="disabled")
             lbl_loading.configure(text="Sedang menyimpan perubahan...")
 
             def _task():
@@ -1667,6 +1862,12 @@ class MasterProductView(tk.Frame):
                 ent_name.configure(state="normal")
                 ent_buy.configure(state="normal")
                 ent_sell.configure(state="normal")
+                ent_silver_qty.configure(state="normal")
+                ent_silver_price.configure(state="normal")
+                ent_gold_qty.configure(state="normal")
+                ent_gold_price.configure(state="normal")
+                ent_plat_qty.configure(state="normal")
+                ent_plat_price.configure(state="normal")
                 show_error("Gagal", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)

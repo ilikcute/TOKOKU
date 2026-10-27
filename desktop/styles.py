@@ -66,15 +66,35 @@ def scale_dpi(value: int | float) -> int:
 # Proteksi Bug CustomTkinter CTkScrollableFrame: 'str' object has no attribute 'master'
 try:
     from customtkinter.windows.widgets.ctk_scrollable_frame import CTkScrollableFrame
-    _orig_check = CTkScrollableFrame.check_if_master_is_canvas
-    def _safe_check_if_master_is_canvas(self, widget):
-        if not widget or isinstance(widget, str) or not hasattr(widget, "master"):
+    from customtkinter.windows.widgets.ctk_scrollbar import CTkScrollbar
+    from customtkinter.windows.widgets.ctk_slider import CTkSlider
+    from customtkinter.windows.widgets.ctk_textbox import CTkTextbox
+
+    def _safe_check_if_valid_scroll(self, widget):
+        if not widget:
+            return False
+        if isinstance(widget, str):
+            try:
+                widget = self.nametowidget(widget)
+            except Exception:
+                return False
+        if not hasattr(widget, "master"):
             return False
         try:
-            return _orig_check(self, widget)
+            if widget == self._parent_canvas:
+                return True
+            elif isinstance(widget, (CTkScrollbar, CTkSlider, CTkTextbox)):
+                return False
+            elif isinstance(widget, CTkScrollableFrame):
+                return getattr(widget, "_parent_canvas", None) == self._parent_canvas
+            elif getattr(widget, "master", None) is not None:
+                return _safe_check_if_valid_scroll(self, widget.master)
+            return False
         except Exception:
             return False
-    CTkScrollableFrame.check_if_master_is_canvas = _safe_check_if_master_is_canvas
+
+    CTkScrollableFrame._check_if_valid_scroll = _safe_check_if_valid_scroll
+    CTkScrollableFrame.check_if_master_is_canvas = _safe_check_if_valid_scroll
 except Exception:
     pass
 

@@ -88,8 +88,11 @@ def is_server_online(url):
     except Exception:
         return False
 
+_BG_SERVER = None
+
 def start_background_server():
     """Menjalankan server FastAPI backend otomatis di background jika belum aktif (khusus Server Utama)"""
+    global _BG_SERVER
     try:
         from app.config import settings
         # Guard ganda sebelum mengikat socket
@@ -116,8 +119,8 @@ def start_background_server():
                 log_level="warning",
                 log_config=None
             )
-        server = uvicorn.Server(config)
-        server.run()
+        _BG_SERVER = uvicorn.Server(config)
+        _BG_SERVER.run()
     except (SystemExit, KeyboardInterrupt):
         logger.info("Background server thread selesai/dimatikan.")
     except OSError as e:
@@ -127,6 +130,16 @@ def start_background_server():
             logger.error(f"Background server socket error: {e}", exc_info=True)
     except Exception as e:
         logger.error(f"Background server error: {e}", exc_info=True)
+
+def stop_background_server():
+    """Menghentikan background server Uvicorn secara bersih saat aplikasi desktop ditutup."""
+    global _BG_SERVER
+    if _BG_SERVER is not None:
+        try:
+            _BG_SERVER.should_exit = True
+            logger.info("Sinyal penghentian uvicorn server berhasil dikirim.")
+        except Exception as e:
+            logger.warning(f"Gagal menghentikan background server: {e}")
 
 def main():
     logger.info("=" * 60)
@@ -212,6 +225,13 @@ def main():
         app.mainloop()
     finally:
         logger.info("Aplikasi Desktop TOKOKU ditutup secara normal.")
+        stop_background_server()
+        try:
+            from desktop.single_instance import release_single_instance
+            release_single_instance("TOKOKU_POS")
+        except Exception:
+            pass
+        os._exit(0)
 
 if __name__ == "__main__":
     main()

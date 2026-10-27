@@ -992,6 +992,19 @@ def delete_promotion(
     return {"message": f"Promosi '{pr.name}' dinonaktifkan"}
 
 
+@router.get("/next-code")
+def get_next_product_code(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Menghasilkan Kode Produk unik 8 digit berikutnya secara urut / auto-increment.
+    Digunakan oleh modal Tambah Produk desktop untuk menampilkan nomor urut awal.
+    """
+    code_val = Product.generate_next_code(db)
+    return {"next_code": code_val}
+
+
 # =============================================================================
 # 3b. LIGHTWEIGHT PRODUCT SEARCH (for combobox autocomplete)
 # =============================================================================
@@ -1350,6 +1363,12 @@ def list_products(
             buy_price=buy_p,
             sell_price=sell_p,
             is_taxable=bool(r.is_taxable),
+            tier_silver_min_qty=getattr(r, "tier_silver_min_qty", 0) or 0,
+            tier_silver_price=float(getattr(r, "tier_silver_price", 0.0) or 0.0),
+            tier_gold_min_qty=getattr(r, "tier_gold_min_qty", 0) or 0,
+            tier_gold_price=float(getattr(r, "tier_gold_price", 0.0) or 0.0),
+            tier_platinum_min_qty=getattr(r, "tier_platinum_min_qty", 0) or 0,
+            tier_platinum_price=float(getattr(r, "tier_platinum_price", 0.0) or 0.0),
             margin_amount=margin_amt,
             margin_percentage=margin_pct,
             unit=r.unit or "PCS",
@@ -1480,6 +1499,12 @@ def get_product(
         buy_price=buy_p,
         sell_price=sell_p,
         is_taxable=bool(p.is_taxable),
+        tier_silver_min_qty=getattr(p, "tier_silver_min_qty", 0) or 0,
+        tier_silver_price=float(getattr(p, "tier_silver_price", 0.0) or 0.0),
+        tier_gold_min_qty=getattr(p, "tier_gold_min_qty", 0) or 0,
+        tier_gold_price=float(getattr(p, "tier_gold_price", 0.0) or 0.0),
+        tier_platinum_min_qty=getattr(p, "tier_platinum_min_qty", 0) or 0,
+        tier_platinum_price=float(getattr(p, "tier_platinum_price", 0.0) or 0.0),
         margin_amount=margin_amt,
         margin_percentage=margin_pct,
         unit=p.unit or "PCS",
@@ -1591,6 +1616,12 @@ def create_product(
         buy_price=payload.buy_price,
         sell_price=payload.sell_price,
         is_taxable=is_taxable_val,
+        tier_silver_min_qty=payload.tier_silver_min_qty or 0,
+        tier_silver_price=payload.tier_silver_price or 0.0,
+        tier_gold_min_qty=payload.tier_gold_min_qty or 0,
+        tier_gold_price=payload.tier_gold_price or 0.0,
+        tier_platinum_min_qty=payload.tier_platinum_min_qty or 0,
+        tier_platinum_price=payload.tier_platinum_price or 0.0,
         unit=unit_code,
         min_warehouse_stock=payload.min_warehouse_stock,
         min_display_stock=payload.min_display_stock,
@@ -1790,6 +1821,18 @@ def update_product(
         ))
     if payload.is_taxable is not None:
         prod.is_taxable = bool(payload.is_taxable)
+    if payload.tier_silver_min_qty is not None:
+        prod.tier_silver_min_qty = payload.tier_silver_min_qty
+    if payload.tier_silver_price is not None:
+        prod.tier_silver_price = payload.tier_silver_price
+    if payload.tier_gold_min_qty is not None:
+        prod.tier_gold_min_qty = payload.tier_gold_min_qty
+    if payload.tier_gold_price is not None:
+        prod.tier_gold_price = payload.tier_gold_price
+    if payload.tier_platinum_min_qty is not None:
+        prod.tier_platinum_min_qty = payload.tier_platinum_min_qty
+    if payload.tier_platinum_price is not None:
+        prod.tier_platinum_price = payload.tier_platinum_price
     if payload.min_warehouse_stock is not None:
         prod.min_warehouse_stock = payload.min_warehouse_stock
     if payload.min_display_stock is not None:

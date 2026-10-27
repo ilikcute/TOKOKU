@@ -113,12 +113,14 @@ class MasterSupplierView(tk.Frame):
 
         tk.Label(r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 4))
         self.ent_search = ctk.CTkEntry(
-            r2, placeholder_text="Kode / Nama / PIC / Telp / Kota...", font=(FONT_NAME, 9),
+            r2, placeholder_text="Cari Kode Supplier / Nama / PIC / Telp / Kota...", font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=220
+            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=240
         )
         self.ent_search.pack(side="left", padx=(0, 10))
         self.ent_search.bind("<KeyRelease>", self._on_search_key)
+        self.ent_search.bind("<Return>", lambda e: self._on_search_enter())
+        self.ent_search.bind("<KP_Enter>", lambda e: self._on_search_enter())
         attach_focus_lifecycle(self.ent_search)
 
         tk.Label(r2, text="Status PKP:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
@@ -218,21 +220,35 @@ class MasterSupplierView(tk.Frame):
             self.sort_reverse = False
         self.load_data(reset_page=True)
 
+    def _on_search_enter(self, event=None):
+        if getattr(self, "_supp_search_job", None) is not None:
+            try:
+                self.after_cancel(self._supp_search_job)
+            except Exception:
+                pass
+            self._supp_search_job = None
+        self.load_data(reset_page=True)
+
     def _on_search_key(self, event=None):
         keysym = getattr(event, "keysym", "") if event is not None else ""
-        if keysym in ("Return", "Up", "Down"):
+        if keysym in ("Up", "Down"):
+            return
+        if keysym in ("Return", "KP_Enter"):
+            self._on_search_enter()
             return
         if getattr(self, "_supp_search_job", None) is not None:
             try:
                 self.after_cancel(self._supp_search_job)
             except Exception:
                 pass
-        self._supp_search_job = self.after(320, lambda: self.load_data(reset_page=True))
+        self._supp_search_job = self.after(300, lambda: self.load_data(reset_page=True))
 
     def load_data(self, reset_page=True):
         if getattr(self, "_supp_loading", False):
+            self._supp_pending_reload = True
             return
         self._supp_loading = True
+        self._supp_pending_reload = False
         self.paginator.set_loading(True)
         if reset_page:
             self.paginator.current_page = 1
@@ -270,6 +286,10 @@ class MasterSupplierView(tk.Frame):
             self._supp_loading = False
             if not self.winfo_exists():
                 return
+            if getattr(self, "_supp_pending_reload", False):
+                self._supp_pending_reload = False
+                self.after(50, lambda: self.load_data(reset_page=True))
+                return
             if isinstance(data, dict):
                 self.suppliers = data.get("items") or []
                 self.total_count = data.get("total_count") or len(self.suppliers)
@@ -285,6 +305,10 @@ class MasterSupplierView(tk.Frame):
         def _on_err(err):
             self._supp_loading = False
             if not self.winfo_exists():
+                return
+            if getattr(self, "_supp_pending_reload", False):
+                self._supp_pending_reload = False
+                self.after(50, lambda: self.load_data(reset_page=True))
                 return
             try:
                 self.paginator.set_loading(False)
