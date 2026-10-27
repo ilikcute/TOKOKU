@@ -857,12 +857,13 @@ class POSView(tk.Frame):
         Jika pengguna sedang berada di Dashboard / Laporan Keuangan / Pembelian / Menu lain,
         polling dilewati agar tidak membebani server dan jaringan.
         """
-        if not is_widget_alive(self):
+        app = getattr(self, "main_app", None) or getattr(self, "main_window", None)
+        # Hentikan polling background jika pengguna tidak login atau tidak ada token aktif
+        if not app or not getattr(app, "current_user", None) or not getattr(api_client, "token", None):
             return
 
         # Cek apakah POSView sedang aktif ditampilkan ke pengguna
         is_pos_active = False
-        app = getattr(self, "main_app", None) or getattr(self, "main_window", None)
         if app and getattr(app, "active_view_key", None) == "pos":
             is_pos_active = True
         elif hasattr(self, "winfo_viewable") and self.winfo_viewable():
@@ -877,6 +878,18 @@ class POSView(tk.Frame):
             self.load_active_promotions(include_customers=False)
         if is_widget_alive(self):
             self._promo_poll_timer = self.after(45000, self._start_promo_polling)
+
+    def reset_for_logout(self):
+        """Hentikan seluruh timer background dan bersihkan keranjang saat logout."""
+        if getattr(self, "_promo_poll_timer", None):
+            try:
+                self.after_cancel(self._promo_poll_timer)
+            except Exception:
+                pass
+            self._promo_poll_timer = None
+        if hasattr(self, "cart"):
+            self.cart.clear()
+            self.render_cart()
 
     def destroy(self):
         if getattr(self, "_promo_poll_timer", None):

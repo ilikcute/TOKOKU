@@ -1377,14 +1377,14 @@ class MainWindow(tk.Tk):
             except Exception:
                 pass
 
-            # 4. Tutup view aktif selagi kredensial masih utuh untuk teardown UI yang bersih
-            self.close_active_view()
-
-            # 5. Kosongkan sesi klien
+            # 4. Kosongkan sesi klien TERLEBIH DAHULU agar penutupan view tidak memicu navigasi tab atau request data
             self.current_user = None
             self.active_shift = None
             self.is_standby_active = False
             api_client.set_token(None, None)
+
+            # 5. Tutup view aktif (karena current_user sudah None, UI langsung kembali ke lock screen tanpa fetch data)
+            self.close_active_view()
 
             # 6. Tutup seluruh jendela laporan standalone yang masih aktif demi keamanan data
             if hasattr(self, "_open_report_windows"):

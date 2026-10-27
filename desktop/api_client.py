@@ -356,7 +356,7 @@ class APIClient:
                     )
 
                     if resp.status_code == 401:
-                        if self._on_session_expired and path != "/api/auth/login":
+                        if self._on_session_expired and path not in ("/api/auth/login", "/api/auth/logout") and self.token:
                             try:
                                 self._on_session_expired()
                             except Exception as cb_err:

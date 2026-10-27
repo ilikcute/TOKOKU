@@ -138,7 +138,7 @@ def test_open_shift_success_and_response_schema(shift_setup):
     assert data["shift"]["register_no"] == "POS-AUDIT-01"
 
 
-def test_user_cannot_open_another_register_while_shift_is_active(shift_setup):
+def test_user_can_open_shifts_on_different_registers(shift_setup):
     headers = shift_setup["headers_a"]
     store_id = shift_setup["store_id"]
     first_shift = client.post("/api/shifts/open", json={
@@ -155,14 +155,28 @@ def test_user_cannot_open_another_register_while_shift_is_active(shift_setup):
         "register_no": "POS-AUDIT-02",
         "initial_cash_float": 100000.0
     }, headers=headers)
-    assert second_shift.status_code == 400
+    assert second_shift.status_code == 200, second_shift.text
 
-    station_two_shift = client.get(
+    first_active_shift = client.get(
+        f"/api/shifts/active?register_no=POS-AUDIT-01&store_id={store_id}",
+        headers=headers
+    )
+    second_active_shift = client.get(
         f"/api/shifts/active?register_no=POS-AUDIT-02&store_id={store_id}",
         headers=headers
     )
-    assert station_two_shift.status_code == 200
-    assert station_two_shift.json() == {"has_active_shift": False, "shift": None}
+    assert first_active_shift.status_code == 200
+    assert first_active_shift.json()["shift"]["id"] == first_shift.json()["id"]
+    assert second_active_shift.status_code == 200
+    assert second_active_shift.json()["shift"]["id"] == second_shift.json()["id"]
+
+    duplicate_shift = client.post("/api/shifts/open", json={
+        "store_id": store_id,
+        "shift_number": "Shift 2",
+        "register_no": "POS-AUDIT-02",
+        "initial_cash_float": 100000.0
+    }, headers=headers)
+    assert duplicate_shift.status_code == 400
 
 
 def test_station_register_collision_prevention(shift_setup):

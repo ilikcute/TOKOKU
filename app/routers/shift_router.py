@@ -206,9 +206,11 @@ def open_shift(
             detail=f"Station register '{payload.register_no}' sedang aktif digunakan oleh {other_user} (#{station_occupied.shift_number}). Tutup sesi kasir tersebut terlebih dahulu!"
         )
 
-    # Satu pengguna hanya boleh memiliki satu shift aktif, apa pun register-nya.
+    # Satu pengguna boleh bekerja di beberapa register, tetapi tidak membuka shift ganda pada register yang sama.
     active_shift = db.query(ShiftLog).filter(
         ShiftLog.user_id == current_user.id,
+        ShiftLog.store_id == payload.store_id,
+        ShiftLog.register_no == payload.register_no,
         ShiftLog.status == ShiftStatusEnum.OPEN
     ).with_for_update().first()
 
