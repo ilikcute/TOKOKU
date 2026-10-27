@@ -1673,7 +1673,7 @@ class MasterProductView(tk.Frame):
         ent_silver_price.insert(0, f"{s_p_val:,}".replace(",", ".") if s_p_val > 0 else "0")
         ent_silver_price.grid(row=1, column=3, sticky="ew", pady=3, ipady=2)
         attach_focus_lifecycle(ent_silver_price)
-        _bind_currency_autoformat(ent_silver_price)
+        _bind_currency_autoformat_edit(ent_silver_price)
 
         # Gold Tier
         tk.Label(wholesale_card, text="Member Gold", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
@@ -1692,7 +1692,7 @@ class MasterProductView(tk.Frame):
         ent_gold_price.insert(0, f"{g_p_val:,}".replace(",", ".") if g_p_val > 0 else "0")
         ent_gold_price.grid(row=2, column=3, sticky="ew", pady=3, ipady=2)
         attach_focus_lifecycle(ent_gold_price)
-        _bind_currency_autoformat(ent_gold_price)
+        _bind_currency_autoformat_edit(ent_gold_price)
 
         # Platinum Tier
         tk.Label(wholesale_card, text="Member Platinum", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
@@ -1711,7 +1711,7 @@ class MasterProductView(tk.Frame):
         ent_plat_price.insert(0, f"{p_p_val:,}".replace(",", ".") if p_p_val > 0 else "0")
         ent_plat_price.grid(row=3, column=3, sticky="ew", pady=3, ipady=2)
         attach_focus_lifecycle(ent_plat_price)
-        _bind_currency_autoformat(ent_plat_price)
+        _bind_currency_autoformat_edit(ent_plat_price)
 
         lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=11, column=0, columnspan=4, sticky="ew", pady=(2, 0))

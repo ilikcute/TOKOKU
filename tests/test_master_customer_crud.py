@@ -34,6 +34,14 @@ client = TestClient(app)
 @pytest.fixture(scope="module", autouse=True)
 def setup_database():
     Base.metadata.create_all(bind=engine)
+    db = TestingSessionLocal()
+    r = Role(id=1, name="Admin", description="Admin Role")
+    db.add(r)
+    db.commit()
+    u = User(id=1, username="admin", full_name="Admin Test", password_hash="dummy", role_id=1, is_active=True)
+    db.add(u)
+    db.commit()
+    db.close()
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_require_admin
     yield
@@ -75,7 +83,7 @@ def test_create_customer_and_unique_phone_validation():
     assert data1["phone"] == "081234567890" # Normalized
     assert data1["tier"] == "SILVER"
     assert data1["discount_percent"] == 2.0 # Auto default for SILVER
-    assert data1["points_balance"] == 150
+    assert data1["points_balance"] == 0 # Initial points always 0 for fraud protection
     assert data1["code"].startswith("CUST-")
 
     # 2. Attempt to create second customer with SAME phone (+62 format) -> MUST FAIL (Anti-Duplication)

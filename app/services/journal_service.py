@@ -598,9 +598,6 @@ def _is_cash_goods_receipt(db: Session, receipt: Optional[GoodsReceipt]) -> bool
         ).first()
         if has_ap:
             return False
-        # Jika receipt direct (tanpa PO) dan tidak ada AccountsPayable, berarti penerimaan tunai/COD
-        if not getattr(receipt, "po_id", None):
-            return True
 
     if not getattr(receipt, "po_id", None):
         return False

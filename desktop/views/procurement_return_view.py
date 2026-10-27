@@ -68,7 +68,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
         self.suppliers = []
         self.products = []
-        self.gr_list = []
+        self.gr_list = None
         self.ret_list = []
         self.ret_total_count = 0
         self.is_loading = False
@@ -314,7 +314,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
     def open_add_ret_dialog(self):
         store_id = client_config.get("store_id", 1)
-        if not getattr(self, "gr_list", None):
+        if getattr(self, "gr_list", None) is None:
             def _fetch():
                 res = api_client.get_goods_receipts(store_id=store_id, limit=200) or []
                 if isinstance(res, dict):
@@ -531,8 +531,10 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
             tot = 0.0
             for idx, it in enumerate(ret_items_data):
                 tot += it["subtotal"]
-                rec_str = f"{it['received_qty']} {it['unit']}"
-                ret_str = f"{it['return_qty']} {it['unit']}"
+                rec_q_disp = int(it['received_qty']) if (isinstance(it['received_qty'], (int, float)) and float(it['received_qty']).is_integer()) else it['received_qty']
+                ret_q_disp = int(it['return_qty']) if (isinstance(it['return_qty'], (int, float)) and float(it['return_qty']).is_integer()) else it['return_qty']
+                rec_str = f"{rec_q_disp} {it['unit']}"
+                ret_str = f"{ret_q_disp} {it['unit']}"
                 tree_ret_items.insert("", "end", iid=str(idx), values=(
                     idx + 1,
                     it.get("barcode", "-"),
@@ -656,7 +658,8 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
             tk.Label(f_in, text=f"Qty Diretur ({it['unit']}) *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=16, anchor="w").grid(row=0, column=0, pady=SP_4, sticky="w")
             ent_new_q = tk.Entry(f_in, font=(FONT_NAME, 10, "bold"), width=12, relief="solid", bd=1, justify="center")
-            ent_new_q.insert(0, str(it['return_qty']))
+            disp_ret_q = str(int(it['return_qty'])) if (isinstance(it['return_qty'], (int, float)) and float(it['return_qty']).is_integer()) else str(it['return_qty'])
+            ent_new_q.insert(0, disp_ret_q)
             ent_new_q.grid(row=0, column=1, pady=SP_4, sticky="w")
             ent_new_q.focus_set()
             ent_new_q.select_range(0, "end")

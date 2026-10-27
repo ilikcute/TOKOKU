@@ -898,63 +898,6 @@ def approve_purchase_request(
     return {"message": f"Pengajuan Pembelian '{pr.request_no}' telah di-{pr.status.value}"}
 
 
-# =============================================================================
-# 3. PURCHASE ORDERS (PO KE SUPPLIER)
-# =============================================================================
-@router.get("/orders")
-def list_purchase_orders(
-    store_id: Optional[int] = None,
-    supplier_id: Optional[int] = None,
-    status_filter: Optional[str] = None,
-    q: Optional[str] = None,
-    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
-    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
-    current_user: User = Depends(require_permission(["purchase_order", "purchase_receipt"])),
-    db: Session = Depends(get_db)
-):
-    query = db.query(PurchaseOrder).options(
-        selectinload(PurchaseOrder.details).joinedload(PurchaseOrderDetail.product),
-        joinedload(PurchaseOrder.store),
-        joinedload(PurchaseOrder.supplier),
-        joinedload(PurchaseOrder.user),
-        joinedload(PurchaseOrder.purchase_request),
-        selectinload(PurchaseOrder.goods_receipts)
-    )
-    if store_id:
-        query = query.filter(PurchaseOrder.store_id == store_id)
-    if supplier_id:
-        query = query.filter(PurchaseOrder.supplier_id == supplier_id)
-    if status_filter and status_filter != "ALL":
-        if status_filter in ("WAITING_GR", "ORDERED", "BELUM_DITERIMA"):
-            query = query.filter(PurchaseOrder.status == POStatusEnum.ORDERED)
-        elif status_filter in ("PARTIAL_RECEIVED", "PARTIAL", "SEBAGIAN"):
-            query = query.filter(PurchaseOrder.status == POStatusEnum.PARTIAL_RECEIVED)
-        elif status_filter in ("RECEIVED", "SELESAI", "SUDAH_DITERIMA"):
-            query = query.filter(PurchaseOrder.status == POStatusEnum.RECEIVED)
-        elif status_filter in ("NOT_FINISHED", "BELUM_SELESAI"):
-            query = query.filter(PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED]))
-        else:
-            query = query.filter(PurchaseOrder.status == status_filter)
-    if q and q.strip():
-        search_fmt = f"%{q.strip()}%"
-        query = query.filter(or_(
-            PurchaseOrder.po_no.ilike(search_fmt),
-            PurchaseOrder.pr_no.ilike(search_fmt),
-            PurchaseOrder.notes.ilike(search_fmt),
-            PurchaseOrder.supplier.has(Supplier.name.ilike(search_fmt)),
-            PurchaseOrder.user.has(User.full_name.ilike(search_fmt)),
-            PurchaseOrder.goods_receipts.any(GoodsReceipt.receipt_no.ilike(search_fmt))
-        ))
-
-    query = query.order_by(desc(PurchaseOrder.created_at))
-    total_count = None
-    is_paged = isinstance(page, int)
-    eff_limit = limit if isinstance(limit, int) else 50
-    if is_paged:
-        total_count = query.count()
-        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
-
-    pos = query.all()
 def _format_po_dict(po: PurchaseOrder) -> dict:
     is_pkp = bool(po.supplier.is_pkp if po.supplier else False)
     tax_rate = float(getattr(po, "tax_percent", 0.0) or 0.0)
@@ -1035,6 +978,64 @@ def _format_po_dict(po: PurchaseOrder) -> dict:
         "items": items
     }
 
+
+# =============================================================================
+# 3. PURCHASE ORDERS (PO KE SUPPLIER)
+# =============================================================================
+@router.get("/orders")
+def list_purchase_orders(
+    store_id: Optional[int] = None,
+    supplier_id: Optional[int] = None,
+    status_filter: Optional[str] = None,
+    q: Optional[str] = None,
+    page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
+    limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman"),
+    current_user: User = Depends(require_permission(["purchase_order", "purchase_receipt"])),
+    db: Session = Depends(get_db)
+):
+    query = db.query(PurchaseOrder).options(
+        selectinload(PurchaseOrder.details).joinedload(PurchaseOrderDetail.product),
+        joinedload(PurchaseOrder.store),
+        joinedload(PurchaseOrder.supplier),
+        joinedload(PurchaseOrder.user),
+        joinedload(PurchaseOrder.purchase_request),
+        selectinload(PurchaseOrder.goods_receipts)
+    )
+    if store_id:
+        query = query.filter(PurchaseOrder.store_id == store_id)
+    if supplier_id:
+        query = query.filter(PurchaseOrder.supplier_id == supplier_id)
+    if status_filter and status_filter != "ALL":
+        if status_filter in ("WAITING_GR", "ORDERED", "BELUM_DITERIMA"):
+            query = query.filter(PurchaseOrder.status == POStatusEnum.ORDERED)
+        elif status_filter in ("PARTIAL_RECEIVED", "PARTIAL", "SEBAGIAN"):
+            query = query.filter(PurchaseOrder.status == POStatusEnum.PARTIAL_RECEIVED)
+        elif status_filter in ("RECEIVED", "SELESAI", "SUDAH_DITERIMA"):
+            query = query.filter(PurchaseOrder.status == POStatusEnum.RECEIVED)
+        elif status_filter in ("NOT_FINISHED", "BELUM_SELESAI"):
+            query = query.filter(PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED]))
+        else:
+            query = query.filter(PurchaseOrder.status == status_filter)
+    if q and q.strip():
+        search_fmt = f"%{q.strip()}%"
+        query = query.filter(or_(
+            PurchaseOrder.po_no.ilike(search_fmt),
+            PurchaseOrder.pr_no.ilike(search_fmt),
+            PurchaseOrder.notes.ilike(search_fmt),
+            PurchaseOrder.supplier.has(Supplier.name.ilike(search_fmt)),
+            PurchaseOrder.user.has(User.full_name.ilike(search_fmt)),
+            PurchaseOrder.goods_receipts.any(GoodsReceipt.receipt_no.ilike(search_fmt))
+        ))
+
+    query = query.order_by(desc(PurchaseOrder.created_at))
+    total_count = None
+    is_paged = isinstance(page, int)
+    eff_limit = limit if isinstance(limit, int) else 50
+    if is_paged:
+        total_count = query.count()
+        query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+
+    pos = query.all()
     results = [_format_po_dict(po) for po in pos]
     if is_paged:
         total_pages = max(1, (total_count + eff_limit - 1) // eff_limit)

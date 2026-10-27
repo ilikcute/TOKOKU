@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
+import math
 import uuid
 from datetime import datetime
 from desktop.locale_id import get_today_wib
@@ -484,9 +485,17 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             if suggested > 0:
                 return suggested
             moq = int(prod.get("min_order_qty", 1) or 1)
+            frac = int(prod.get("order_fraction", 1) or 1)
             soh = int(prod.get("total_stock", 0) or 0)
             dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)) or 10)
+            max_wh = int(prod.get("max_warehouse_stock", 0) or 0)
+            max_disp = int(prod.get("max_display_stock", 0) or 0)
+            dyn_max = int(prod.get("dynamic_max_stock", (max_wh + max_disp) or prod.get("max_stock", 150)) or 150)
             if soh <= dyn_min:
+                diff = max(0, dyn_max - soh)
+                if diff > 0:
+                    rounded = math.ceil(diff / frac) * frac if frac > 1 else diff
+                    return max(moq, rounded)
                 return moq
             return 0
 
@@ -530,7 +539,9 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 skipped_safe = 0
                 for prod in prods:
                     soh = int(prod.get("total_stock", 0))
-                    dyn_max = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
+                    max_wh = int(prod.get("max_warehouse_stock", 0) or 0)
+                    max_disp = int(prod.get("max_display_stock", 0) or 0)
+                    dyn_max = int(prod.get("dynamic_max_stock", (max_wh + max_disp) or prod.get("max_stock", 150)) or 150)
                     if soh >= dyn_max:
                         skipped_safe += 1
                         continue
@@ -538,8 +549,8 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                     moq = int(prod.get("min_order_qty", 1) or 1)
                     unit = prod.get("unit", "PCS")
                     ads = float(prod.get("avg_daily_sales", 0.0) or 0.0)
-                    dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)))
-                    dyn_max_val = int(prod.get("dynamic_max_stock", prod.get("max_stock", 150)))
+                    dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)) or 10)
+                    dyn_max_val = dyn_max
                     suggested = _calc_suggested(prod)
                     pid = prod["id"]
                     bulk_items.append({
@@ -582,26 +593,30 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 else:
                     lbl_status.configure(text=f"{len(bulk_items)} produk perlu di-order dari supplier ini")
 
-            lbl_status.configure(text="Memuat rekomendasi order untuk supplier...")
-            btn_select_all.configure(state="disabled")
-            btn_deselect_all.configure(state="disabled")
+            cached_prods = [p for p in getattr(self, "products", []) if p.get("supplier_id") == selected_supp_id]
+            if cached_prods:
+                _on_supp_prods_loaded(cached_prods)
+            else:
+                lbl_status.configure(text="Memuat rekomendasi order untuk supplier...")
+                btn_select_all.configure(state="disabled")
+                btn_deselect_all.configure(state="disabled")
 
-            def _fetch_supp_prods():
-                st_id = client_config.get("store_id", 1)
-                res = api_client.get_products(
-                    store_id=st_id, supplier_id=selected_supp_id, limit=None, include_forecasting=True
-                )
-                if isinstance(res, dict):
-                    return res.get("items") or []
-                elif isinstance(res, list):
-                    return res
-                return []
+                def _fetch_supp_prods():
+                    st_id = client_config.get("store_id", 1)
+                    res = api_client.get_products(
+                        store_id=st_id, supplier_id=selected_supp_id, limit=None, include_forecasting=True
+                    )
+                    if isinstance(res, dict):
+                        return res.get("items") or []
+                    elif isinstance(res, list):
+                        return res
+                    return []
 
-            def _on_supp_prods_err(err):
-                if dlg.winfo_exists():
-                    lbl_status.configure(text=f"Gagal memuat produk: {err}")
+                def _on_supp_prods_err(err):
+                    if dlg.winfo_exists():
+                        lbl_status.configure(text=f"Gagal memuat produk: {err}")
 
-            run_in_background(_fetch_supp_prods, on_done=_on_supp_prods_loaded, on_error=_on_supp_prods_err, root=dlg)
+                run_in_background(_fetch_supp_prods, on_done=_on_supp_prods_loaded, on_error=_on_supp_prods_err, root=dlg)
 
         def _toggle_check(pid):
             if pid in checked_states:

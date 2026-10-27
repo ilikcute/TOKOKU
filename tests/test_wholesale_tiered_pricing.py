@@ -1,13 +1,14 @@
 import pytest
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from fastapi.testclient import TestClient
 
 from main import app
 from app.database import get_db
 from app.models import (
     Product, Category, Customer, ShiftLog, ShiftStatusEnum,
-    User, Role, ProductStock, WarehouseStore, Transaction, TransactionDetail
+    User, Role, ProductStock, WarehouseStore, Transaction, TransactionDetail,
+    Promotion, PromotionTypeEnum
 )
 from app.auth import get_password_hash
 
@@ -110,6 +111,26 @@ def setup_wholesale_test_data():
     db.add(shift)
     db.commit()
     db.refresh(shift)
+
+    # 6. Global retail promo (5% min 50k)
+    prm = db.query(Promotion).filter(Promotion.name == "Promo Umum 5 Persen").first()
+    if not prm:
+        prm = Promotion(
+            code="PRM-UMUM-5",
+            name="Promo Umum 5 Persen",
+            promo_type=PromotionTypeEnum.MIN_PURCHASE,
+            discount_percent=5.0,
+            min_purchase_amount=50000.0,
+            start_date=datetime.now() - timedelta(days=1),
+            end_date=datetime.now() + timedelta(days=30),
+            is_active=True
+        )
+        db.add(prm)
+    else:
+        prm.is_active = True
+        prm.discount_percent = 5.0
+        prm.min_purchase_amount = 50000.0
+    db.commit()
 
     # Auth Token
     token_res = client.post("/api/auth/login", json={"username": "admin_ws_test", "password": "password123"})

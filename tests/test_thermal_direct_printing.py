@@ -260,6 +260,7 @@ def test_receipt_preview_matches_formatter_and_real_print():
 
     # 3. Test ReceiptDialog _do_print calls print_receipt_silent
     with patch("desktop.thermal_printer.print_receipt_silent") as mock_print, \
+         patch("desktop.api_client.run_in_background", side_effect=lambda fn, on_done=None, root=None: on_done(fn()) if on_done else fn()), \
          patch("tkinter.messagebox.showinfo") as mock_info:
         mock_print.return_value = (True, "Printed to EPSON TM-T82")
 

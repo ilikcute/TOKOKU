@@ -309,11 +309,11 @@ class StationConfigDialog(StandardModal):
         if self.hardware_info["default_printer"]:
             self.cb_printer.set(self.hardware_info["default_printer"])
 
-        # Row 5: Scanner Port (AUTO-DETECTED DROPDOWN)
-        tk.Label(form_box, text="Port Scanner (Auto):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=5, column=0, sticky="w", pady=SP_2)
-        self.cb_scanner = ttk.Combobox(form_box, font=FONT_CAPTION, values=self.hardware_info["scanner_ports"])
+        scanner_vals = self.hardware_info.get("scanner_ports") or ["USB HID (Keyboard Wedge - Plug & Play Automatis)"]
+        self.cb_scanner = ttk.Combobox(form_box, font=FONT_CAPTION, values=scanner_vals)
         self.cb_scanner.grid(row=5, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
-        self.cb_scanner.current(0)
+        if scanner_vals:
+            self.cb_scanner.current(0)
 
         # Row 6: Status Station
         tk.Label(form_box, text="Status Station:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=6, column=0, sticky="w", pady=SP_2)
@@ -486,14 +486,41 @@ class StationConfigDialog(StandardModal):
             # Render Terminals table
             self._render_terminals_table()
 
-            # Check if this station matches local config
-            local_station_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
-            match = next((t for t in self.terminals_list if t["code"] == local_station_id), None)
-            if match:
-                self._fill_form(match)
-            elif self.terminals_list:
-                self._fill_form(self.terminals_list[0])
+            # 🛡️ Hardware Fingerprint Matching: Cocokkan identitas fisik PC (MAC & Hostname)
+            cur_mac = (self.hardware_info.get("mac_address") or "").strip().upper()
+            cur_host = (self.hardware_info.get("hostname") or "").strip().upper()
+            local_station_id = client_config.get("station_id") or client_config.get("register_no")
+
+            matched = None
+            # 1. Prioritas Utama: Hardware MAC Address fisik PC
+            if cur_mac and cur_mac != "00:00:00:00:00:00":
+                matched = next((t for t in self.terminals_list if (t.get("mac_address") or "").strip().upper() == cur_mac), None)
+
+            # 2. Prioritas Kedua: Hostname PC jika terdaftar unik
+            if not matched and cur_host:
+                matched = next((t for t in self.terminals_list if (t.get("hostname") or "").strip().upper() == cur_host), None)
+
+            # 3. Prioritas Ketiga: Kode station dari config.json lokal,
+            # DENGAN SYARAT station tersebut belum terdaftar atas MAC address PC lain!
+            if not matched and local_station_id:
+                cand = next((t for t in self.terminals_list if t.get("code") == local_station_id), None)
+                if cand:
+                    cand_mac = (cand.get("mac_address") or "").strip().upper()
+                    # Hanya klaim jika candidate belum punya MAC atau MAC-nya cocok dengan PC ini
+                    if not cand_mac or cand_mac == "00:00:00:00:00:00" or cand_mac == cur_mac:
+                        matched = cand
+
+            if matched:
+                self._fill_form(matched)
+                # Sinkronkan identitas ke client_config lokal jika ada perbedaan
+                if client_config.get("station_id") != matched.get("code"):
+                    client_config["station_id"] = matched.get("code")
+                    client_config["register_no"] = matched.get("code")
+                    client_config["station_name"] = matched.get("name")
+                    save_client_config(client_config)
             else:
+                # Perangkat keras baru / belum terdaftar di database server.
+                # JANGAN PERNAH menimpa station milik PC lain (terminals_list[0])!
                 self._reset_to_new_station()
 
         def _on_err(err):
@@ -506,9 +533,13 @@ class StationConfigDialog(StandardModal):
             self.tree.delete(item)
 
         page_items, start_idx = self.paginator.get_slice(self.terminals_list)
+        cur_mac = (self.hardware_info.get("mac_address") or "").strip().upper()
 
         for idx, t in enumerate(page_items):
+            is_this_pc = bool(cur_mac and cur_mac != "00:00:00:00:00:00" and (t.get("mac_address") or "").strip().upper() == cur_mac)
             status_txt = "Aktif" if t.get("is_active", True) else "Nonaktif"
+            if is_this_pc:
+                status_txt = f"★ {status_txt} (PC Ini)"
             self.tree.insert("", "end", iid=str(t["id"]), values=(
                 start_idx + idx + 1,
                 t["code"],
@@ -554,12 +585,22 @@ class StationConfigDialog(StandardModal):
 
     def _reset_to_new_station(self):
         self.selected_terminal = None
-        new_code = f"POS-{len(self.terminals_list)+1:02d}"
+        # Hitung nomor sequence berikutnya dari daftar terminal yang sudah ada
+        existing_nums = []
+        for t in self.terminals_list:
+            c = t.get("code", "")
+            if c.startswith("POS-"):
+                try:
+                    existing_nums.append(int(c.replace("POS-", "")))
+                except ValueError:
+                    pass
+        next_num = max(existing_nums, default=len(self.terminals_list)) + 1
+        new_code = f"POS-{next_num:02d}"
         self.ent_code.delete(0, "end")
         self.ent_code.insert(0, new_code)
 
         self.ent_name.delete(0, "end")
-        self.ent_name.insert(0, f"Kasir Station {len(self.terminals_list)+1}")
+        self.ent_name.insert(0, f"Kasir Station {next_num}")
 
         if self.stores_list:
             self.cb_store.current(0)
@@ -571,8 +612,10 @@ class StationConfigDialog(StandardModal):
         else:
             self.cb_printer.set("POS-58 USB Thermal Printer")
 
-        self.cb_scanner.current(0)
-        self.cb_status.current(0)
+        if self.cb_scanner["values"]:
+            self.cb_scanner.current(0)
+        if self.cb_status["values"]:
+            self.cb_status.current(0)
 
         self.ent_notes.delete(0, "end")
         self.ent_notes.insert(0, f"Host: {self.hardware_info['hostname']} | OS: {self.hardware_info['os_info']}")

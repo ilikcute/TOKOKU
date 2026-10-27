@@ -696,11 +696,12 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                     frac = int((prod.get("order_fraction", 1) if prod else it.get("order_fraction", 1)) or 1)
                     is_taxable = bool(it.get("is_taxable", prod.get("is_taxable", True) if prod else True))
 
+                    eff_q = int(raw_q) if raw_q.is_integer() else raw_q
                     po_items_data.append({
                         "product_id": p_id,
                         "name": p_name,
                         "unit": unit,
-                        "qty": raw_q,
+                        "qty": eff_q,
                         "buy_price": prc,
                         "subtotal": raw_q * prc,
                         "min_order_qty": moq,
@@ -920,7 +921,8 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                 ed_row, font=(FONT_NAME, 11, "bold"), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
                 relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=10, justify="center"
             )
-            ent_edit_qty.insert(0, str(cur_qty))
+            disp_cur_q = str(int(cur_qty)) if (isinstance(cur_qty, (int, float)) and float(cur_qty).is_integer()) else str(cur_qty)
+            ent_edit_qty.insert(0, disp_cur_q)
             ent_edit_qty.pack(side="left", padx=(SP_8, SP_4), ipady=3)
             tk.Label(ed_row, text=unit, font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
             ent_edit_qty.focus_set()

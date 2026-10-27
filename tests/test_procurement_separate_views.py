@@ -564,7 +564,7 @@ def test_view_selected_po_details_gui_dialog_and_print(monkeypatch):
     receipt_opened = []
     monkeypatch.setattr(
         "desktop.views.procurement_po_view.ReceiptDialog",
-        lambda parent, title, txt: receipt_opened.append((title, txt))
+        lambda parent, title, txt, **kwargs: receipt_opened.append((title, txt))
     )
     btn_print_in.invoke()
     assert len(receipt_opened) == 1
@@ -584,13 +584,20 @@ def test_open_add_gr_dialog_requires_po_and_general_stock_and_auto_items(monkeyp
 
     gr_view = ProcurementGRView(root, mock_app)
 
-    # 1. Test when no active PO exists -> warning shown and stops
+    # 1. Test when no active PO exists -> dialog opens gracefully in Direct BPB mode
     gr_view.po_list = []
-    warn_calls = []
-    monkeypatch.setattr("desktop.views.procurement_gr_view.messagebox.showwarning", lambda t, m, parent=None: warn_calls.append((t, m)))
+    gr_view.suppliers = [{"id": 5, "name": "PT Wings Surya"}]
+    gr_view.products = [{"id": 20, "name": "Kopi Susu Mantap", "supplier_id": 5, "unit": "DUS", "buy_price": 120000.0}]
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_purchase_orders", lambda **kw: [])
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_suppliers", lambda **kw: gr_view.suppliers)
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_all_products", lambda **kw: gr_view.products)
+
     gr_view.open_add_gr_dialog()
-    assert len(warn_calls) == 1
-    assert "Tidak Ada PO Aktif" in warn_calls[0][0]
+    dlg_direct = [w for w in gr_view.winfo_children() if isinstance(w, tk.Toplevel)]
+    if not dlg_direct:
+        dlg_direct = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert len(dlg_direct) >= 1
+    dlg_direct[-1].destroy()
 
     # 2. Test when active PO exists
     gr_view.po_list = [
@@ -653,7 +660,7 @@ def test_open_add_gr_dialog_requires_po_and_general_stock_and_auto_items(monkeyp
     assert supp_entry.get() == "PT Wings Surya"
 
     # C. Verify Rak Penempatan combobox is GONE
-    assert len(combos) == 1, "Only PO combobox must exist; Rak Penempatan & manual product combobox must be removed!"
+    assert not any("Rak" in str(c.cget("values")) for c in combos), "Rak Penempatan combobox must be removed!"
 
     # D. Verify Stok Umum badge is shown
     stok_umum_lbl = next((l for l in labels if "Stok Umum Gudang" in l.cget("text")), None)

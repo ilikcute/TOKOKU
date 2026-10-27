@@ -82,16 +82,14 @@ def get_active_shift(
         if store_id:
             q_exact = q_exact.filter(ShiftLog.store_id == store_id)
         shift = q_exact.order_by(ShiftLog.id.desc()).first()
-
-    # Fallback resiliency (gemini.md Bab 5.3):
-    # 1. Jika shift dengan register_no persis tidak ditemukan tetapi kasir memiliki shift berstatus OPEN
-    #    di toko aktif (store_id) (misal perbedaan station_id POS-01 vs POS-02), kembalikan shift tersebut.
-    if not shift and store_id:
-        shift = base_query.filter(ShiftLog.store_id == store_id).order_by(ShiftLog.id.desc()).first()
-
-    # 2. Jika masih belum ditemukan, ambil shift OPEN terakhir kasir di toko manapun agar kasir tidak deadlock.
-    if not shift:
-        shift = base_query.order_by(ShiftLog.id.desc()).first()
+    else:
+        # Fallback HANYA jika register_no tidak dispesifikasikan oleh pemanggil (None/kosong):
+        # 1. Cari shift OPEN di toko aktif (store_id)
+        if store_id:
+            shift = base_query.filter(ShiftLog.store_id == store_id).order_by(ShiftLog.id.desc()).first()
+        # 2. Ambil shift OPEN terakhir kasir di toko manapun agar kasir tidak deadlock
+        if not shift:
+            shift = base_query.order_by(ShiftLog.id.desc()).first()
 
     if not shift:
         return {"has_active_shift": False, "shift": None}
@@ -208,6 +206,7 @@ def open_shift(
             detail=f"Station register '{payload.register_no}' sedang aktif digunakan oleh {other_user} (#{station_occupied.shift_number}). Tutup sesi kasir tersebut terlebih dahulu!"
         )
 
+    # Satu pengguna hanya boleh memiliki satu shift aktif, apa pun register-nya.
     active_shift = db.query(ShiftLog).filter(
         ShiftLog.user_id == current_user.id,
         ShiftLog.status == ShiftStatusEnum.OPEN

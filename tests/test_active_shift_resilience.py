@@ -49,11 +49,11 @@ def auth_headers():
         "store_id": store.id
     }
 
-def test_active_shift_register_mismatch_fallback(auth_headers):
+def test_active_shift_register_isolation_multi_workstation(auth_headers):
     """
-    Test bahwa GET /api/shifts/active tetap mengembalikan shift aktif kasir
-    meskipun ada perbedaan register_no (misal dibuka di POS-01 tapi station client membaca POS-02),
-    mencegah deadlock kasir terkunci antara status Open di database dan Closed di UI.
+    Test bahwa GET /api/shifts/active memisahkan shift secara ketat per register_no
+    pada lingkungan multi-workstation (POS-01 vs POS-02), mencegah mesin kasir 2
+    membaca atau membajak shift aktif mesin kasir 1.
     """
     headers = auth_headers["headers"]
     user_id = auth_headers["user_id"]
@@ -67,7 +67,7 @@ def test_active_shift_register_mismatch_fallback(auth_headers):
     ).update({"status": ShiftStatusEnum.CLOSED})
     db.commit()
 
-    # Buka shift dengan register_no POS-01
+    # Buka shift di mesin 1 dengan register_no POS-01
     shift = ShiftLog(
         user_id=user_id,
         store_id=store_id,
@@ -81,7 +81,7 @@ def test_active_shift_register_mismatch_fallback(auth_headers):
     db.commit()
     db.refresh(shift)
 
-    # 1. Query dengan register_no yang sama persis (POS-01)
+    # 1. Query dari Mesin 1 (register_no=POS-01) -> Mendapatkan shift aktif POS-01
     res_exact = client.get("/api/shifts/active?register_no=POS-01", headers=headers)
     assert res_exact.status_code == 200
     data_exact = res_exact.json()
@@ -89,16 +89,21 @@ def test_active_shift_register_mismatch_fallback(auth_headers):
     assert data_exact["shift"]["id"] == shift.id
     assert data_exact["shift"]["register_no"] == "POS-01"
 
-    # 2. Query dengan register_no berbeda (misal POS-02 pada komputer kasir workstation)
-    # Harus tetap mengembalikan shift aktif kasir via fallback resiliency
+    # 2. Query dari Mesin 2 (register_no=POS-02) -> Isolasi ketat: Mesin 2 TIDAK membaca shift Mesin 1
     res_diff = client.get("/api/shifts/active?register_no=POS-02", headers=headers)
     assert res_diff.status_code == 200
     data_diff = res_diff.json()
-    assert data_diff["has_active_shift"] is True
-    assert data_diff["shift"]["id"] == shift.id
-    assert data_diff["shift"]["register_no"] == "POS-01"
+    assert data_diff["has_active_shift"] is False
+    assert data_diff["shift"] is None
 
-    # 3. Query tanpa parameter register_no
+    res_diff_store = client.get(
+        f"/api/shifts/active?register_no=POS-02&store_id={store_id}",
+        headers=headers
+    )
+    assert res_diff_store.status_code == 200
+    assert res_diff_store.json() == {"has_active_shift": False, "shift": None}
+
+    # 3. Query tanpa parameter register_no (misal dashboard atau profil) -> Fallback user-level shift
     res_none = client.get("/api/shifts/active", headers=headers)
     assert res_none.status_code == 200
     data_none = res_none.json()
@@ -110,10 +115,10 @@ def test_active_shift_register_mismatch_fallback(auth_headers):
     db.commit()
 
 
-def test_active_shift_store_id_fallback(auth_headers):
+def test_active_shift_store_id_user_fallback(auth_headers):
     """
-    Test bahwa GET /api/shifts/active dengan parameter store_id dan register_no yang tidak cocok
-    tetap melakukan fallback mencari shift OPEN kasir pada toko target (gemini.md Bab 5.3).
+    Test bahwa GET /api/shifts/active dengan parameter store_id tanpa register_no
+    mengembalikan shift OPEN kasir pada toko target.
     """
     headers = auth_headers["headers"]
     user_id = auth_headers["user_id"]
@@ -141,8 +146,8 @@ def test_active_shift_store_id_fallback(auth_headers):
     db.commit()
     db.refresh(shift)
 
-    # Query dengan register_no salah (POS-WRONG) tapi menyertakan store_id yang benar
-    res = client.get(f"/api/shifts/active?register_no=POS-WRONG&store_id={store_id}", headers=headers)
+    # Query tanpa register_no tapi menyertakan store_id yang benar
+    res = client.get(f"/api/shifts/active?store_id={store_id}", headers=headers)
     assert res.status_code == 200
     data = res.json()
     assert data["has_active_shift"] is True
@@ -237,4 +242,3 @@ def test_main_window_refresh_active_shift_network_glitch_protection():
         on_done = mock_bg.call_args[1]["on_done"]
         on_done({"has_active_shift": False, "shift": None})
         assert app.active_shift is None
-

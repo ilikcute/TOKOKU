@@ -757,7 +757,7 @@ def get_tax_summary(
         func.coalesce(func.sum(GoodsReceipt.tax_amount), 0).label("tax"),
         func.coalesce(func.sum(case((GoodsReceipt.dpp > 0, GoodsReceipt.dpp), else_=GoodsReceipt.total_amount)), 0).label("dpp"),
         func.count(GoodsReceipt.id).label("jml"),
-    ).filter(GoodsReceipt.tax_amount > 0)
+    )
     if store_id:
         gr_q = gr_q.filter(GoodsReceipt.store_id == store_id)
     if t_start is not None:
