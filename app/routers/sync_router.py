@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, status
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, status, Body
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -7,7 +7,9 @@ from app.auth import get_current_user, require_permission
 from app.sync_service import (
     get_sync_status,
     sync_mysql_to_sqlite_mirror,
-    sync_offline_trxs_to_mysql
+    sync_offline_trxs_to_mysql,
+    process_incoming_client_sync,
+    get_catalog_delta
 )
 
 router = APIRouter(prefix="/api/sync", tags=["Database Offline Synchronization"])
@@ -68,3 +70,40 @@ def api_trigger_upload_offline_trxs(
             detail=result.get("message", "Gagal mengunggah transaksi offline ke MySQL.")
         )
     return result
+
+
+@router.post("/push-trxs")
+def api_push_offline_trxs(
+    payload: dict = Body(...),
+    current_user: User = Depends(require_permission(["settings_db", "pos"]))
+):
+    """
+    Menerima batch transaksi offline dari client workstation dan menyimpannya ke MySQL.
+    Dapat diakses oleh user dengan hak akses POS / Kasir dan settings_db.
+    """
+    res = process_incoming_client_sync(payload)
+    if not res.get("success"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=res.get("message", "Gagal menyinkronkan transaksi ke MySQL.")
+        )
+    return res
+
+
+@router.get("/pull-delta")
+def api_pull_catalog_delta(
+    since_time: str = None,
+    current_user: User = Depends(require_permission(["settings_db", "pos"]))
+):
+    """
+    Mengambil data master & katalog barang yang diperbarui sejak timestamp tertentu.
+    Dapat diakses oleh kasir untuk menjaga SQLite lokal tetap mutakhir.
+    """
+    res = get_catalog_delta(since_time)
+    if not res.get("success"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=res.get("message", "Gagal mengambil delta master data.")
+        )
+    return res
+

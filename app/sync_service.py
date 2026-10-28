@@ -3,7 +3,8 @@ import json
 import logging
 from datetime import datetime, date, timedelta
 from decimal import Decimal
-from sqlalchemy import create_engine, text, inspect
+from enum import Enum
+from sqlalchemy import create_engine, text, inspect, func
 from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
@@ -11,7 +12,7 @@ from app.models import (
     Base, Role, User, WarehouseStore, RackShelf, Category, Unit,
     Supplier, Customer, Product, ProductStock, Promotion, PriceTagQueue,
     DailyStockBalance, ShiftLog, CashMovement, Transaction, TransactionDetail,
-    DailyClosing, StockMovement, MovementTypeEnum
+    TransactionPayment, DailyClosing, StockMovement, MovementTypeEnum
 )
 
 logger = logging.getLogger(__name__)
@@ -623,3 +624,371 @@ def sync_offline_trxs_to_mysql():
             mysql_engine.dispose()
         if sqlite_engine:
             sqlite_engine.dispose()
+
+
+def _parse_sync_dt(val):
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val
+    try:
+        return datetime.fromisoformat(str(val)[:19])
+    except Exception:
+        return None
+
+
+def _parse_sync_dec(val, default="0.00"):
+    try:
+        return Decimal(str(val if val is not None else default))
+    except Exception:
+        return Decimal(default)
+
+
+def process_incoming_client_sync(payload: dict) -> dict:
+    """
+    Memproses paket transaksi offline yang dikirim oleh workstation kasir client via HTTP API.
+    Memasukkan pelanggan, shift, mutasi kas, transaksi, rincian, memotong stok di MySQL,
+    dan merekonsiliasi jurnal EOD secara atomik.
+    """
+    mysql_engine = get_mysql_engine()
+    if not mysql_engine:
+        return {"success": False, "message": "MySQL Server belum dikonfigurasi."}
+
+    MySQLSession = sessionmaker(bind=mysql_engine)
+    mysql_db = MySQLSession()
+
+    synced_trx_nos = []
+    synced_shift_ids = []
+    synced_customer_codes = []
+    synced_cash_mov_vouchers = []
+
+    try:
+        # 1. Sync Customers offline
+        for cust in payload.get("customers", []):
+            phone = cust.get("phone")
+            code = cust.get("code")
+            exist = mysql_db.query(Customer).filter(
+                (Customer.phone == phone) | (Customer.code == code)
+            ).first() if (phone or code) else None
+
+            if not exist:
+                cust_dict = {
+                    col.name: cust[col.name]
+                    for col in Customer.__table__.columns
+                    if col.name in cust and col.name != "id"
+                }
+                cust_dict["is_synced"] = True
+                mysql_db.add(Customer(**cust_dict))
+            if code:
+                synced_customer_codes.append(code)
+        mysql_db.commit()
+
+        # 2. Sync Shifts offline
+        shift_id_map = {}
+        for sh in payload.get("shifts", []):
+            client_shift_id = sh.get("id")
+            sh_start_dt = _parse_sync_dt(sh.get("start_time"))
+            q = mysql_db.query(ShiftLog).filter(
+                ShiftLog.store_id == sh.get("store_id"),
+                ShiftLog.shift_number == str(sh.get("shift_number")),
+                ShiftLog.register_no == str(sh.get("register_no"))
+            )
+            exist = q.filter(func.date(ShiftLog.start_time) == sh_start_dt.date()).first() if sh_start_dt else q.first()
+
+            if not exist:
+                sh_dict = {}
+                for col in ShiftLog.__table__.columns:
+                    if col.name in ("id", "cash_movements", "transactions"):
+                        continue
+                    if col.name in sh:
+                        val = sh[col.name]
+                        if col.name in ("initial_cash_float", "expected_cash_end", "actual_cash_counted", "discrepancy_amount", "total_cash_sales", "total_qris_sales", "total_debit_sales", "total_credit_sales"):
+                            sh_dict[col.name] = _parse_sync_dec(val)
+                        elif col.name in ("start_time", "end_time", "reconciled_at"):
+                            sh_dict[col.name] = _parse_sync_dt(val)
+                        elif col.name in ("is_synced", "is_auto_closed", "is_reconciled"):
+                            sh_dict[col.name] = bool(val)
+                        else:
+                            sh_dict[col.name] = val
+                sh_dict["is_synced"] = True
+                new_sh = ShiftLog(**sh_dict)
+                mysql_db.add(new_sh)
+                mysql_db.flush()
+                if client_shift_id:
+                    shift_id_map[client_shift_id] = new_sh.id
+            else:
+                if client_shift_id:
+                    shift_id_map[client_shift_id] = exist.id
+            if client_shift_id:
+                synced_shift_ids.append(client_shift_id)
+        mysql_db.commit()
+
+        # 2.5 Sync Cash Movements offline
+        for mov in payload.get("cash_movements", []):
+            voucher_no = mov.get("voucher_no")
+            exist = mysql_db.query(CashMovement).filter(CashMovement.voucher_no == voucher_no).first() if voucher_no else None
+            if not exist:
+                mov_dict = {}
+                for col in CashMovement.__table__.columns:
+                    if col.name in ("id", "shift", "user"):
+                        continue
+                    if col.name in mov:
+                        val = mov[col.name]
+                        if col.name == "amount":
+                            mov_dict[col.name] = _parse_sync_dec(val)
+                        elif col.name == "created_at":
+                            mov_dict[col.name] = _parse_sync_dt(val) or datetime.now()
+                        else:
+                            mov_dict[col.name] = val
+                mov_dict["is_synced"] = True
+                if mov.get("shift_id") and mov["shift_id"] in shift_id_map:
+                    mov_dict["shift_id"] = shift_id_map[mov["shift_id"]]
+                mysql_db.add(CashMovement(**mov_dict))
+            if voucher_no:
+                synced_cash_mov_vouchers.append(voucher_no)
+        mysql_db.commit()
+
+        # 3. Sync Transactions offline
+        affected_days = set()
+        for trx in payload.get("transactions", []):
+            trx_no = trx.get("transaction_no")
+            idem_key = trx.get("idempotency_key")
+            exist = None
+            if idem_key:
+                exist = mysql_db.query(Transaction).filter(Transaction.idempotency_key == idem_key).first()
+            if not exist and trx_no:
+                exist = mysql_db.query(Transaction).filter(Transaction.transaction_no == trx_no).first()
+
+            if exist:
+                if trx_no:
+                    synced_trx_nos.append(trx_no)
+                continue
+
+            trx_dict = {}
+            for col in Transaction.__table__.columns:
+                if col.name in ("id", "details", "payments"):
+                    continue
+                if col.name in trx:
+                    val = trx[col.name]
+                    if col.name in ("subtotal", "discount_promo", "tax", "dpp", "grand_total", "pay_amount", "change_amount"):
+                        trx_dict[col.name] = _parse_sync_dec(val)
+                    elif col.name == "created_at":
+                        trx_dict[col.name] = _parse_sync_dt(val) or datetime.now()
+                    elif col.name == "is_synced":
+                        trx_dict[col.name] = True
+                    else:
+                        trx_dict[col.name] = val
+
+            trx_dict["is_synced"] = True
+            if trx.get("shift_id") and trx["shift_id"] in shift_id_map:
+                trx_dict["shift_id"] = shift_id_map[trx["shift_id"]]
+
+            new_trx = Transaction(**trx_dict)
+            mysql_db.add(new_trx)
+            mysql_db.flush()
+
+            trx_date = (new_trx.created_at or datetime.now()).date()
+            affected_days.add((new_trx.store_id, trx_date, new_trx.user_id or 1))
+
+            # Details
+            for d in trx.get("details", []):
+                d_dict = {}
+                for col in TransactionDetail.__table__.columns:
+                    if col.name in ("id", "transaction_id"):
+                        continue
+                    if col.name in d:
+                        val = d[col.name]
+                        if col.name in ("qty", "sell_price", "discount_amount", "subtotal", "tax_rate", "tax_base", "tax_amount", "unit_cost"):
+                            d_dict[col.name] = _parse_sync_dec(val)
+                        elif col.name == "is_taxable":
+                            d_dict[col.name] = bool(val)
+                        else:
+                            d_dict[col.name] = val
+                d_dict["transaction_id"] = new_trx.id
+                mysql_db.add(TransactionDetail(**d_dict))
+
+                # Potong stok fisik MySQL
+                d_qty_dec = d_dict.get("qty", Decimal("0"))
+                prod_id = d.get("product_id")
+                rack_id = d.get("rack_shelf_id")
+                stk = None
+                if rack_id:
+                    stk = mysql_db.query(ProductStock).filter(
+                        ProductStock.warehouse_store_id == new_trx.store_id,
+                        ProductStock.product_id == prod_id,
+                        ProductStock.rack_shelf_id == rack_id
+                    ).first()
+                if not stk:
+                    stk = mysql_db.query(ProductStock).filter(
+                        ProductStock.warehouse_store_id == new_trx.store_id,
+                        ProductStock.product_id == prod_id
+                    ).first()
+                if stk:
+                    stk.stock_qty -= d_qty_dec
+
+                try:
+                    from app.services.moving_average_service import relieve_cost
+                    relieve_cost(mysql_db, new_trx.store_id, prod_id, d_qty_dec)
+                except Exception as e_cost:
+                    logger.warning(f"[SYNC-OFFLINE] Gagal relieve_cost prod {prod_id}: {e_cost}")
+
+                mov_no = f"SALE-OFFLINE-{d.get('id', int(time.time()*1000)%100000)}-{new_trx.transaction_no}"
+                existing_mov = mysql_db.query(StockMovement).filter(StockMovement.movement_no == mov_no).first()
+                if not existing_mov:
+                    mysql_db.add(StockMovement(
+                        movement_no=mov_no,
+                        product_id=prod_id,
+                        from_store_id=new_trx.store_id,
+                        from_rack_id=rack_id or (stk.rack_shelf_id if stk else None),
+                        qty=-d_qty_dec,
+                        unit_cost=d_dict.get("unit_cost", Decimal("0.0000")),
+                        movement_type=MovementTypeEnum.CASHIER_SALE,
+                        reference_no=new_trx.transaction_no,
+                        notes=f"Penjualan Offline Kasir No. {new_trx.transaction_no}",
+                        created_by=new_trx.user_id,
+                        created_at=new_trx.created_at or datetime.now()
+                    ))
+
+                dsb = mysql_db.query(DailyStockBalance).filter(
+                    DailyStockBalance.store_id == new_trx.store_id,
+                    DailyStockBalance.product_id == prod_id,
+                    DailyStockBalance.balance_date == trx_date
+                ).first()
+                if dsb:
+                    dsb.sales_qty += d_qty_dec
+                    dsb.total_out_qty += d_qty_dec
+                    dsb.closing_qty -= d_qty_dec
+
+            # Payments
+            for p in trx.get("payments", []):
+                p_dict = {}
+                for col in TransactionPayment.__table__.columns:
+                    if col.name in ("id", "transaction_id"):
+                        continue
+                    if col.name in p:
+                        val = p[col.name]
+                        if col.name in ("amount", "pay_amount"):
+                            p_dict[col.name] = _parse_sync_dec(val)
+                        elif col.name == "created_at":
+                            p_dict[col.name] = _parse_sync_dt(val) or datetime.now()
+                        else:
+                            p_dict[col.name] = val
+                p_dict["transaction_id"] = new_trx.id
+                mysql_db.add(TransactionPayment(**p_dict))
+
+            if trx_no:
+                synced_trx_nos.append(trx_no)
+
+        # ⚡ Rekonsiliasi & posting ulang jurnal EOD_SALES untuk tanggal yang sudah ditutup
+        for s_id, t_date, u_id in affected_days:
+            dc = mysql_db.query(DailyClosing).filter(
+                DailyClosing.store_id == s_id,
+                DailyClosing.closing_date == t_date
+            ).first()
+            if dc:
+                start_dt = datetime.combine(t_date, datetime.min.time())
+                end_dt = datetime.combine(t_date, datetime.max.time())
+                mysql_db.query(Transaction).filter(
+                    Transaction.store_id == s_id,
+                    Transaction.created_at >= start_dt,
+                    Transaction.created_at <= end_dt,
+                    Transaction.daily_closing_id.is_(None)
+                ).update({Transaction.daily_closing_id: dc.id}, synchronize_session=False)
+                mysql_db.flush()
+
+                try:
+                    from app.services.journal_service import post_eod_batch
+                    post_eod_batch(
+                        mysql_db,
+                        store_id=s_id,
+                        closing_date=t_date,
+                        daily_closing_id=dc.id,
+                        user_id=u_id,
+                        rebuild_if_exists=True,
+                        allow_locked_period=True
+                    )
+                except Exception as e_jr:
+                    logger.warning(f"[SYNC-OFFLINE] Gagal update jurnal EOD {t_date}: {e_jr}")
+
+        mysql_db.commit()
+        return {
+            "success": True,
+            "message": f"Berhasil sinkronisasi {len(synced_trx_nos)} transaksi offline.",
+            "synced_trx_nos": synced_trx_nos,
+            "synced_shift_ids": synced_shift_ids,
+            "synced_customer_codes": synced_customer_codes,
+            "synced_cash_mov_vouchers": synced_cash_mov_vouchers
+        }
+    except Exception as e:
+        mysql_db.rollback()
+        logger.error(f"[SYNC-PAYLOAD-ERROR] Gagal memproses sync: {e}", exc_info=True)
+        return {"success": False, "message": str(e)}
+    finally:
+        mysql_db.close()
+        mysql_engine.dispose()
+
+
+def get_catalog_delta(since_time: str = None) -> dict:
+    """
+    Mengambil data master & katalog barang terbaru dari MySQL Server untuk memperbarui SQLite lokal client.
+    """
+    mysql_engine = get_mysql_engine()
+    if not mysql_engine:
+        return {"success": False, "message": "MySQL Server belum dikonfigurasi.", "delta": {}}
+
+    MySQLSession = sessionmaker(bind=mysql_engine)
+    mysql_db = MySQLSession()
+    try:
+        since_dt = None
+        if since_time:
+            try:
+                since_dt = datetime.strptime(str(since_time)[:19], "%Y-%m-%d %H:%M:%S") - timedelta(minutes=5)
+            except Exception:
+                since_dt = None
+
+        master_models = [
+            (WarehouseStore, "warehouses_stores"),
+            (Category, "categories"),
+            (Unit, "units"),
+            (RackShelf, "racks_shelves"),
+            (Product, "products"),
+            (ProductStock, "product_stocks"),
+            (Promotion, "promotions"),
+            (Customer, "customers"),
+        ]
+
+        delta = {}
+        for model_cls, table_name in master_models:
+            q = mysql_db.query(model_cls)
+            if since_dt and hasattr(model_cls, "updated_at"):
+                q = q.filter(model_cls.updated_at >= since_dt)
+            rows = q.limit(5000).all()
+
+            serialized = []
+            for r in rows:
+                row_dict = {}
+                for col in model_cls.__table__.columns:
+                    val = getattr(r, col.name)
+                    if isinstance(val, (datetime, date)):
+                        row_dict[col.name] = str(val)
+                    elif isinstance(val, Decimal):
+                        row_dict[col.name] = float(val)
+                    elif isinstance(val, Enum):
+                        row_dict[col.name] = val.value
+                    else:
+                        row_dict[col.name] = val
+                serialized.append(row_dict)
+            delta[table_name] = serialized
+
+        return {
+            "success": True,
+            "delta": delta,
+            "server_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        }
+    except Exception as e:
+        logger.error(f"[SYNC-PULL-DELTA] Error: {e}", exc_info=True)
+        return {"success": False, "message": str(e), "delta": {}}
+    finally:
+        mysql_db.close()
+        mysql_engine.dispose()
+

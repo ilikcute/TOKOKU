@@ -539,7 +539,14 @@ class DatabaseConfigDialog(StandardModal):
         self.btn_mirror_sync.configure(state="disabled", text="Menyinkronkan...")
 
         def _worker():
-            return api_client.trigger_offline_mirror()
+            from desktop.sync_worker import apply_catalog_delta, save_last_client_sync_time
+            res = api_client.request("GET", "/api/sync/pull-delta", params={})
+            if res and res.get("success") and res.get("delta"):
+                apply_catalog_delta(res.get("delta"))
+                if res.get("server_time"):
+                    save_last_client_sync_time(res["server_time"])
+                return {"success": True, "message": "Seluruh master data berhasil disinkronkan ke SQLite lokal."}
+            return res or {"success": False, "message": "Gagal mengunduh master data dari server."}
 
         def _on_done(res):
             if not self.winfo_exists():
@@ -568,7 +575,16 @@ class DatabaseConfigDialog(StandardModal):
         self.btn_delta_sync.configure(state="disabled", text="Menyinkronkan Delta...")
 
         def _worker():
-            return api_client.trigger_delta_sync()
+            from desktop.sync_worker import get_last_client_sync_time, apply_catalog_delta, save_last_client_sync_time
+            last_sync = get_last_client_sync_time()
+            params = {"since_time": last_sync} if last_sync else {}
+            res = api_client.request("GET", "/api/sync/pull-delta", params=params)
+            if res and res.get("success") and res.get("delta"):
+                apply_catalog_delta(res.get("delta"))
+                if res.get("server_time"):
+                    save_last_client_sync_time(res["server_time"])
+                return {"success": True, "message": "Delta master data berhasil disinkronkan."}
+            return res or {"success": False, "message": "Gagal mengunduh delta dari server."}
 
         def _on_done(res):
             if not self.winfo_exists():
@@ -597,7 +613,14 @@ class DatabaseConfigDialog(StandardModal):
         self.btn_upload_trxs.configure(state="disabled", text="Mengunggah...")
 
         def _worker():
-            return api_client.upload_offline_transactions()
+            from desktop.sync_worker import collect_unsynced_offline_data, mark_offline_data_as_synced
+            payload = collect_unsynced_offline_data()
+            if not payload:
+                return {"success": True, "message": "Semua transaksi lokal (tokoku.db) sudah tersinkronkan.", "synced_count": 0}
+            res = api_client.request("POST", "/api/sync/push-trxs", data=payload)
+            if res and res.get("success"):
+                mark_offline_data_as_synced(res)
+            return res
 
         def _on_done(res):
             if not self.winfo_exists():

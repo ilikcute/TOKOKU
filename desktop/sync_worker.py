@@ -1,0 +1,208 @@
+import os
+import json
+import logging
+import sqlite3
+from datetime import datetime
+from desktop.config import SQLITE_DB_PATH, PROJECT_ROOT
+from desktop.api_client import api_client
+
+logger = logging.getLogger("tokoku.desktop.sync_worker")
+SYNC_META_PATH = os.path.join(PROJECT_ROOT, "sync_metadata.json")
+
+
+def get_last_client_sync_time():
+    """Membaca timestamp sinkronisasi katalog terakhir dari metadata lokal."""
+    if os.path.exists(SYNC_META_PATH):
+        try:
+            with open(SYNC_META_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data.get("last_sync_time")
+        except Exception:
+            pass
+    return None
+
+
+def save_last_client_sync_time(ts):
+    """Menyimpan timestamp sinkronisasi katalog terakhir."""
+    try:
+        data = {}
+        if os.path.exists(SYNC_META_PATH):
+            try:
+                with open(SYNC_META_PATH, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+            except Exception:
+                pass
+        data["last_sync_time"] = ts
+        with open(SYNC_META_PATH, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+    except Exception as e:
+        logger.warning(f"Gagal menyimpan sync_metadata: {e}")
+
+
+def collect_unsynced_offline_data():
+    """
+    Mengekstrak seluruh transaksi, shift, mutasi kas, dan pelanggan offline
+    dari SQLite lokal (tokoku.db) yang belum terunggah ke MySQL (is_synced = 0).
+    """
+    if not os.path.exists(SQLITE_DB_PATH):
+        return None
+
+    conn = sqlite3.connect(SQLITE_DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cur = conn.cursor()
+
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='transactions';")
+    if not cur.fetchone():
+        conn.close()
+        return None
+
+    # 1. Transaksi
+    cur.execute("SELECT * FROM transactions WHERE is_synced = 0 LIMIT 100;")
+    trxs = [dict(r) for r in cur.fetchall()]
+
+    for t in trxs:
+        cur.execute("SELECT * FROM transaction_details WHERE transaction_id = ?;", (t["id"],))
+        t["details"] = [dict(d) for d in cur.fetchall()]
+
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='transaction_payments';")
+        if cur.fetchone():
+            cur.execute("SELECT * FROM transaction_payments WHERE transaction_id = ?;", (t["id"],))
+            t["payments"] = [dict(p) for p in cur.fetchall()]
+        else:
+            t["payments"] = []
+
+    # 2. Shifts
+    shifts = []
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='shift_logs';")
+    if cur.fetchone():
+        cur.execute("SELECT * FROM shift_logs WHERE is_synced = 0;")
+        shifts = [dict(r) for r in cur.fetchall()]
+
+    # 3. Cash movements
+    cash_movements = []
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='cash_movements';")
+    if cur.fetchone():
+        cur.execute("SELECT * FROM cash_movements WHERE is_synced = 0;")
+        cash_movements = [dict(r) for r in cur.fetchall()]
+
+    # 4. Customers
+    customers = []
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='customers';")
+    if cur.fetchone():
+        cur.execute("SELECT * FROM customers WHERE is_synced = 0;")
+        customers = [dict(r) for r in cur.fetchall()]
+
+    conn.close()
+
+    total = len(trxs) + len(shifts) + len(cash_movements) + len(customers)
+    if total == 0:
+        return None
+
+    return {
+        "transactions": trxs,
+        "shifts": shifts,
+        "cash_movements": cash_movements,
+        "customers": customers
+    }
+
+
+def mark_offline_data_as_synced(sync_result):
+    """
+    Menandai data di SQLite lokal sudah tersinkronkan (is_synced = 1)
+    setelah menerima konfirmasi sukses dari server.
+    """
+    if not os.path.exists(SQLITE_DB_PATH) or not sync_result:
+        return
+
+    trx_nos = sync_result.get("synced_trx_nos", [])
+    shift_ids = sync_result.get("synced_shift_ids", [])
+    cust_codes = sync_result.get("synced_customer_codes", [])
+    mov_vouchers = sync_result.get("synced_cash_mov_vouchers", [])
+
+    conn = sqlite3.connect(SQLITE_DB_PATH)
+    cur = conn.cursor()
+
+    if trx_nos:
+        q = f"UPDATE transactions SET is_synced = 1 WHERE transaction_no IN ({','.join(['?']*len(trx_nos))});"
+        cur.execute(q, trx_nos)
+    if shift_ids:
+        q = f"UPDATE shift_logs SET is_synced = 1 WHERE id IN ({','.join(['?']*len(shift_ids))});"
+        cur.execute(q, shift_ids)
+    if cust_codes:
+        q = f"UPDATE customers SET is_synced = 1 WHERE code IN ({','.join(['?']*len(cust_codes))});"
+        cur.execute(q, cust_codes)
+    if mov_vouchers:
+        q = f"UPDATE cash_movements SET is_synced = 1 WHERE voucher_no IN ({','.join(['?']*len(mov_vouchers))});"
+        cur.execute(q, mov_vouchers)
+
+    conn.commit()
+    conn.close()
+
+
+def apply_catalog_delta(delta):
+    """
+    Menerapkan pembaruan master data & harga dari server ke SQLite lokal (tokoku.db).
+    """
+    if not os.path.exists(SQLITE_DB_PATH) or not delta:
+        return
+
+    conn = sqlite3.connect(SQLITE_DB_PATH)
+    cur = conn.cursor()
+
+    for table_name, rows in delta.items():
+        if not rows:
+            continue
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?;", (table_name,))
+        if not cur.fetchone():
+            continue
+
+        cols = list(rows[0].keys())
+        placeholders = ", ".join(["?"] * len(cols))
+        col_str = ", ".join([f"`{c}`" for c in cols])
+        sql = f"INSERT OR REPLACE INTO `{table_name}` ({col_str}) VALUES ({placeholders});"
+
+        vals = [[r[c] for c in cols] for r in rows]
+        try:
+            cur.executemany(sql, vals)
+        except Exception as err:
+            logger.warning(f"[SYNC-APPLY-DELTA] Gagal update tabel {table_name}: {err}")
+
+    conn.commit()
+    conn.close()
+
+
+def run_sync_cycle():
+    """
+    Eksekusi 1 siklus sinkronisasi dua arah otomatis:
+    1. PUSH: Kirim transaksi & shift offline dari SQLite lokal ke server MySQL.
+    2. PULL: Ambil katalog & harga terbaru dari server MySQL ke SQLite lokal.
+    Aman dipanggil di background thread (fail-silent jika jaringan/server offline).
+    """
+    if getattr(api_client, "is_offline_mode", False) or not getattr(api_client, "token", None):
+        return
+
+    # 1. PUSH OFFLINE TRANSACTIONS
+    try:
+        payload = collect_unsynced_offline_data()
+        if payload:
+            logger.info(f"[SYNC] Mengirim {len(payload.get('transactions', []))} transaksi offline ke server...")
+            res = api_client.request("POST", "/api/sync/push-trxs", data=payload)
+            if res and res.get("success"):
+                mark_offline_data_as_synced(res)
+                logger.info(f"[SYNC] Push transaksi berhasil: {res.get('message')}")
+    except Exception as e:
+        logger.debug(f"[SYNC] Push transaksi dilewati (server/koneksi): {e}")
+
+    # 2. PULL DELTA MASTER
+    try:
+        last_sync = get_last_client_sync_time()
+        params = {"since_time": last_sync} if last_sync else {}
+        res = api_client.request("GET", "/api/sync/pull-delta", params=params)
+        if res and res.get("success") and res.get("delta"):
+            apply_catalog_delta(res.get("delta"))
+            if res.get("server_time"):
+                save_last_client_sync_time(res["server_time"])
+            logger.info("[SYNC] Pull delta katalog barang berhasil diperbarui.")
+    except Exception as e:
+        logger.debug(f"[SYNC] Pull delta dilewati (server/koneksi): {e}")
+

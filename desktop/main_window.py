@@ -1330,6 +1330,27 @@ class MainWindow(tk.Tk):
         else:
             self.switch_to_tab("dashboard")
 
+        # Otomatis jalankan sinkronisasi background saat user berhasil login
+        self._trigger_background_sync()
+        if not getattr(self, "_sync_loop_started", False):
+            self._sync_loop_started = True
+            self.after(60000, self._schedule_periodic_sync)
+
+    def _trigger_background_sync(self):
+        """Memicu siklus sinkronisasi dua arah otomatis di background thread non-blocking."""
+        try:
+            from desktop.sync_worker import run_sync_cycle
+            from desktop.api_client import run_in_background
+            run_in_background(run_sync_cycle, root=self)
+        except Exception as e:
+            logger.debug(f"[MAIN] Trigger background sync failed: {e}")
+
+    def _schedule_periodic_sync(self):
+        """Loop otomatis setiap 60 detik untuk memeriksa & menyinkronkan data offline."""
+        if getattr(self, "current_user", None) and self.winfo_exists():
+            self._trigger_background_sync()
+            self.after(60000, self._schedule_periodic_sync)
+
     def _handle_session_expired(self):
         """Dipanggil saat API Client menerima status 401 Unauthorized (token kedaluwarsa)."""
         if getattr(self, "_is_logging_out", False) or not self.current_user:
