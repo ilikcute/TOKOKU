@@ -695,6 +695,7 @@ def process_incoming_client_sync(payload: dict) -> dict:
 
         # 2. Sync Shifts offline
         shift_id_map = {}
+        affected_shifts = set()
         for sh in payload.get("shifts", []):
             client_shift_id = sh.get("id")
             sh_start_dt = _parse_sync_dt(sh.get("start_time"))
@@ -726,9 +727,11 @@ def process_incoming_client_sync(payload: dict) -> dict:
                 mysql_db.flush()
                 if client_shift_id:
                     shift_id_map[client_shift_id] = new_sh.id
+                    affected_shifts.add(new_sh.id)
             else:
                 if client_shift_id:
                     shift_id_map[client_shift_id] = exist.id
+                    affected_shifts.add(exist.id)
             if client_shift_id:
                 synced_shift_ids.append(client_shift_id)
         mysql_db.commit()
@@ -834,6 +837,8 @@ def process_incoming_client_sync(payload: dict) -> dict:
             new_trx = Transaction(**trx_dict)
             mysql_db.add(new_trx)
             mysql_db.flush()
+            if new_trx.shift_id:
+                affected_shifts.add(new_trx.shift_id)
 
             trx_date = (new_trx.created_at or datetime.now()).date()
             affected_days.add((new_trx.store_id, trx_date, new_trx.user_id or 1))
@@ -957,6 +962,17 @@ def process_incoming_client_sync(payload: dict) -> dict:
                     )
                 except Exception as e_jr:
                     logger.warning(f"[SYNC-OFFLINE] Gagal update jurnal EOD {t_date}: {e_jr}")
+
+        # ⚡ Rekalkulasi penjualan riil pada seluruh shift yang menerima transaksi offline
+        try:
+            from app.routers.shift_router import recalculate_shift_sales
+            for s_id in affected_shifts:
+                sh = mysql_db.query(ShiftLog).filter(ShiftLog.id == s_id).first()
+                if sh:
+                    recalculate_shift_sales(mysql_db, sh)
+            mysql_db.flush()
+        except Exception as e_sh_recalc:
+            logger.warning(f"[SYNC-OFFLINE] Gagal recalculate_shift_sales: {e_sh_recalc}")
 
         mysql_db.commit()
         return {

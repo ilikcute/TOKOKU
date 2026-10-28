@@ -14,7 +14,7 @@ from app.database import get_db
 from app.models import (
     ShiftLog, CashMovement, ShiftStatusEnum, CashMovementEnum, Transaction, User,
     DailyClosing, ClosingStatusEnum, WarehouseStore, SalesReturn,
-    TransactionDetail, SalesReturnDetail, Product
+    TransactionDetail, SalesReturnDetail, Product, TransactionPayment, PaymentMethodEnum
 )
 from app.schemas import OpenShiftSchema, CloseShiftSchema, ReconcileShiftSchema, CashMovementSchema, CashMovementOut
 from app.auth import get_current_user, require_permission, verify_password, get_user_permissions
@@ -65,6 +65,91 @@ def _get_shift_cash_aggregates(db: Session, shift_id: int):
         "other_incomes": Decimal(str(row.other_incomes if row else 0))
     }
 
+def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
+    """
+    Menghitung ulang total penjualan per metode pembayaran (CASH, QRIS, DEBIT, CREDIT)
+    langsung dari tabel transaksi & split pembayaran untuk memastikan konsistensi 100%.
+    """
+    if not shift:
+        return {"cash": ZERO_MONEY, "qris": ZERO_MONEY, "debit": ZERO_MONEY, "credit": ZERO_MONEY}
+
+    # 1. Non-SPLIT payments
+    non_split = db.query(
+        Transaction.payment_method,
+        func.coalesce(func.sum(Transaction.grand_total), 0)
+    ).filter(
+        Transaction.shift_id == shift.id,
+        Transaction.status != "VOID",
+        Transaction.payment_method != PaymentMethodEnum.SPLIT
+    ).group_by(Transaction.payment_method).all()
+
+    c_cash = Decimal("0")
+    c_qris = Decimal("0")
+    c_debit = Decimal("0")
+    c_credit = Decimal("0")
+
+    for pm, amt in non_split:
+        pm_str = getattr(pm, "value", str(pm or "")).upper()
+        amt_dec = to_decimal(amt or 0)
+        if pm_str == "CASH":
+            c_cash += amt_dec
+        elif pm_str == "QRIS":
+            c_qris += amt_dec
+        elif pm_str == "DEBIT":
+            c_debit += amt_dec
+        elif pm_str == "CREDIT":
+            c_credit += amt_dec
+
+    # 2. SPLIT payments (ambil rincian per metode dari TransactionPayment)
+    split_rows = db.query(
+        TransactionPayment.payment_method,
+        func.coalesce(func.sum(TransactionPayment.amount), 0)
+    ).join(Transaction, Transaction.id == TransactionPayment.transaction_id)\
+     .filter(
+        Transaction.shift_id == shift.id,
+        Transaction.status != "VOID",
+        Transaction.payment_method == PaymentMethodEnum.SPLIT
+    ).group_by(TransactionPayment.payment_method).all()
+
+    for pm, amt in split_rows:
+        pm_str = getattr(pm, "value", str(pm or "")).upper()
+        amt_dec = to_decimal(amt or 0)
+        if pm_str == "CASH":
+            c_cash += amt_dec
+        elif pm_str == "QRIS":
+            c_qris += amt_dec
+        elif pm_str == "DEBIT":
+            c_debit += amt_dec
+        elif pm_str == "CREDIT":
+            c_credit += amt_dec
+
+    # 3. Retur Penjualan Tunai
+    ret_cash_q = db.query(
+        func.coalesce(func.sum(SalesReturn.total_amount), 0)
+    ).filter(
+        SalesReturn.store_id == shift.store_id,
+        SalesReturn.user_id == shift.user_id
+    )
+    if shift.start_time:
+        ret_cash_q = ret_cash_q.filter(SalesReturn.created_at >= shift.start_time)
+    if shift.end_time:
+        ret_cash_q = ret_cash_q.filter(SalesReturn.created_at <= shift.end_time)
+    ret_cash_amt = to_decimal(ret_cash_q.scalar() or 0)
+    c_cash = max(ZERO_MONEY, c_cash - ret_cash_amt)
+
+    # Simpan kembali ke kolom denormalisasi model ShiftLog
+    shift.total_cash_sales = quantize_money(c_cash)
+    shift.total_qris_sales = quantize_money(c_qris)
+    shift.total_debit_sales = quantize_money(c_debit)
+    shift.total_credit_sales = quantize_money(c_credit)
+
+    return {
+        "cash": c_cash,
+        "qris": c_qris,
+        "debit": c_debit,
+        "credit": c_credit
+    }
+
 @router.get("/active")
 def get_active_shift(
     register_no: Optional[str] = None,
@@ -93,6 +178,10 @@ def get_active_shift(
 
     if not shift:
         return {"has_active_shift": False, "shift": None}
+
+    # ⚡ Rekalkulasi penjualan riil dari transaksi agar selalu mutakhir
+    recalculate_shift_sales(db, shift)
+    db.commit()
 
     # Hitung total cash drops, paid outs, other incomes, float adds berjalan
     aggs = _get_shift_cash_aggregates(db, shift.id)
@@ -743,6 +832,9 @@ def close_shift(
                 raise HTTPException(status_code=401, detail="Password otorisasi Administrator / Supervisor tidak valid!")
             sup_auth_user = current_user
 
+    # ⚡ Rekalkulasi penjualan riil dari transaksi sebelum penutupan kas
+    recalculate_shift_sales(db, shift)
+
     # Agregasi Cash Movements Terperinci
     aggs = _get_shift_cash_aggregates(db, shift.id)
     cash_drops = aggs["cash_drops"]
@@ -991,6 +1083,10 @@ def get_x_report(
     if not is_authorized:
         raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat melihat X-Report shift milik Anda sendiri!")
 
+    if shift.status == ShiftStatusEnum.OPEN or (not shift.total_cash_sales and not shift.total_qris_sales):
+        recalculate_shift_sales(db, shift)
+        db.commit()
+
     aggs = _get_shift_cash_aggregates(db, shift.id)
     cash_drops = aggs["cash_drops"]
     expenses = aggs["expenses"]
@@ -1067,6 +1163,10 @@ def get_shift_detail(
     is_admin_or_sup = bool("Admin" in user_role or "Supervisor" in user_role)
     if shift.user_id != current_user.id and not is_admin_or_sup:
         raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat melihat rincian shift milik Anda sendiri!")
+
+    if shift.status == ShiftStatusEnum.OPEN or (not shift.total_cash_sales and not shift.total_qris_sales):
+        recalculate_shift_sales(db, shift)
+        db.commit()
 
     aggs = _get_shift_cash_aggregates(db, shift.id)
     cash_drops = aggs["cash_drops"]
@@ -1171,7 +1271,11 @@ def list_shifts(
     shifts = query.order_by(ShiftLog.id.desc()).limit(limit).all()
     results = []
     today_dt = get_today_wib()
+    has_updated = False
     for s in shifts:
+        if s.status == ShiftStatusEnum.OPEN or (not s.total_cash_sales and not s.total_qris_sales and not s.total_debit_sales and not s.total_credit_sales):
+            recalculate_shift_sales(db, s)
+            has_updated = True
         c_sales = _safe_float(s.total_cash_sales)
         q_sales = _safe_float(s.total_qris_sales)
         d_sales = _safe_float(s.total_debit_sales)
@@ -1204,4 +1308,6 @@ def list_shifts(
             "reconciled_at": s.reconciled_at.strftime("%Y-%m-%d %H:%M:%S") if s.reconciled_at else None,
             "reconciliation_note": s.reconciliation_note or ""
         })
+    if has_updated:
+        db.commit()
     return results
