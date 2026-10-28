@@ -760,6 +760,9 @@ def process_incoming_client_sync(payload: dict) -> dict:
                     sh_ok = mysql_db.query(ShiftLog.id).filter(ShiftLog.id == mov["shift_id"]).first()
                     if not sh_ok:
                         fallback_sh = mysql_db.query(ShiftLog.id).filter(
+                            ShiftLog.store_id == mov.get("store_id", 1),
+                            ShiftLog.status == ShiftStatusEnum.OPEN
+                        ).order_by(ShiftLog.id.desc()).first() or mysql_db.query(ShiftLog.id).filter(
                             ShiftLog.store_id == mov.get("store_id", 1)
                         ).order_by(ShiftLog.id.desc()).first()
                         if fallback_sh:
@@ -807,6 +810,9 @@ def process_incoming_client_sync(payload: dict) -> dict:
                 sh_ok = mysql_db.query(ShiftLog.id).filter(ShiftLog.id == trx["shift_id"]).first()
                 if not sh_ok:
                     fallback_sh = mysql_db.query(ShiftLog.id).filter(
+                        ShiftLog.store_id == trx_dict.get("store_id", 1),
+                        ShiftLog.status == ShiftStatusEnum.OPEN
+                    ).order_by(ShiftLog.id.desc()).first() or mysql_db.query(ShiftLog.id).filter(
                         ShiftLog.store_id == trx_dict.get("store_id", 1)
                     ).order_by(ShiftLog.id.desc()).first()
                     if fallback_sh:

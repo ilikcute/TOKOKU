@@ -1532,9 +1532,12 @@ def list_transactions(
     shift_number: Optional[str] = None,
     customer_id: Optional[int] = None,
     customer_name: Optional[str] = None,
+    category_id: Optional[int] = None,
+    category_name: Optional[str] = None,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     payment_method: Optional[str] = None,
+    status: Optional[str] = None,
     q: Optional[str] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman (1-based)"),
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maksimal 500)"),
@@ -1556,19 +1559,30 @@ def list_transactions(
     if payment_method and payment_method != "ALL":
         query = query.filter(Transaction.payment_method == payment_method)
 
-    if start_date:
-        try:
-            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
-            query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+    if status and status.upper() != "ALL":
+        query = query.filter(Transaction.status == status.upper())
+    elif not status:
+        query = query.filter(Transaction.status != "VOID")
 
-    if end_date:
-        try:
-            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-            query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+    if category_id:
+        query = query.join(Transaction.details).join(TransactionDetail.product).filter(Product.category_id == category_id).distinct()
+    elif category_name and category_name != "Semua Kategori":
+        query = query.join(Transaction.details).join(TransactionDetail.product).join(Product.category).filter(Category.name == category_name).distinct()
+
+    if not shift_id:
+        if start_date:
+            try:
+                sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+                query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+
+        if end_date:
+            try:
+                ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+                query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
 
     if q and q.strip():
         search_kw = f"%{q.strip()}%"
@@ -1687,6 +1701,7 @@ def get_transactions_summary(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     payment_method: Optional[str] = None,
+    status: Optional[str] = None,
     q: Optional[str] = None,
     current_user: User = Depends(require_permission(["report_sales", "pos_history"])),
     db: Session = Depends(get_db)
@@ -1724,28 +1739,34 @@ def get_transactions_summary(
     elif category_name and category_name != "Semua Kategori":
         query = query.filter(Category.name == category_name)
 
+    if status and status.upper() != "ALL":
+        query = query.filter(Transaction.status == status.upper())
+    else:
+        query = query.filter(Transaction.status != "VOID")
+
     period_days = 1
-    if start_date:
-        try:
-            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
-        query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
-        if end_date:
+    if not shift_id:
+        if start_date:
+            try:
+                sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+            query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+            if end_date:
+                try:
+                    ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+                except ValueError:
+                    raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+                query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+                period_days = max(1, (ed.date() - sd.date()).days + 1)
+            else:
+                period_days = max(1, (date.today() - sd.date()).days + 1)
+        elif end_date:
             try:
                 ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
             except ValueError:
                 raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
             query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
-            period_days = max(1, (ed.date() - sd.date()).days + 1)
-        else:
-            period_days = max(1, (date.today() - sd.date()).days + 1)
-    elif end_date:
-        try:
-            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
-        query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
 
     if q and q.strip():
         search_kw = f"%{q.strip()}%"
@@ -1893,19 +1914,22 @@ def list_transaction_details(
     elif category_name and category_name != "Semua Kategori":
         query = query.filter(Category.name == category_name)
 
-    if start_date:
-        try:
-            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
-            query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+    query = query.filter(Transaction.status != "VOID")
 
-    if end_date:
-        try:
-            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-            query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+    if not shift_id:
+        if start_date:
+            try:
+                sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+                query = query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+
+        if end_date:
+            try:
+                ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+                query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
 
     if q and q.strip():
         search_kw = f"%{q.strip()}%"
@@ -2037,29 +2061,32 @@ def get_sales_by_items_summary(
     if payment_method and payment_method != "ALL":
         sub_query = sub_query.filter(Transaction.payment_method == payment_method)
 
+    sub_query = sub_query.filter(Transaction.status != "VOID")
+
     # Hitung jumlah hari periode (period_days) untuk metrik ritel harian STD dan SPD
     period_days = 1
-    if start_date:
-        try:
-            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
-        sub_query = sub_query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
-        if end_date:
+    if not shift_id:
+        if start_date:
+            try:
+                sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+            sub_query = sub_query.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+            if end_date:
+                try:
+                    ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+                except ValueError:
+                    raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+                sub_query = sub_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+                period_days = max(1, (ed.date() - sd.date()).days + 1)
+            else:
+                period_days = max(1, (date.today() - sd.date()).days + 1)
+        elif end_date:
             try:
                 ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
             except ValueError:
                 raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
             sub_query = sub_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
-            period_days = max(1, (ed.date() - sd.date()).days + 1)
-        else:
-            period_days = max(1, (date.today() - sd.date()).days + 1)
-    elif end_date:
-        try:
-            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
-        sub_query = sub_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
 
     # Buat subquery agregasi (CTE style)
     item_sales = sub_query.group_by(TransactionDetail.product_id).subquery("item_sales")

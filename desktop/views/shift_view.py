@@ -40,6 +40,7 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config, save_client_config
 from desktop.views.receipt_dialog import ReceiptDialog, format_x_report_text, format_cash_voucher_text
 from desktop.views.modal_helper import StandardModal, setup_treeview_zebra_striping, get_zebra_tag, show_error
+from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_save
@@ -168,14 +169,26 @@ class ShiftView(tk.Frame):
             filter_bar, font=FONT_REGULAR, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
             width=11, relief="solid", bd=1
         )
-        self.ent_filter_start.pack(side="left", padx=(SP_0, SP_12), ipady=2)
+        self.ent_filter_start.pack(side="left", padx=(SP_0, SP_2), ipady=2)
+        btn_start_cal = create_btn_outline(
+            filter_bar, text="Pilih Tgl", size="sm",
+            command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_filter_start, initial_date_str=self.ent_filter_start.get().strip() or None, companion_entry=self.ent_filter_end)
+        )
+        btn_start_cal.pack(side="left", padx=(SP_0, SP_8))
+        self.ent_filter_start.bind("<Double-Button-1>", lambda e: DatePickerModal(self.winfo_toplevel(), self.ent_filter_start, initial_date_str=self.ent_filter_start.get().strip() or None, companion_entry=self.ent_filter_end))
 
         tk.Label(filter_bar, text="Sampai Tgl:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_filter_end = tk.Entry(
             filter_bar, font=FONT_REGULAR, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
             width=11, relief="solid", bd=1
         )
-        self.ent_filter_end.pack(side="left", padx=(SP_0, SP_12), ipady=2)
+        self.ent_filter_end.pack(side="left", padx=(SP_0, SP_2), ipady=2)
+        btn_end_cal = create_btn_outline(
+            filter_bar, text="Pilih Tgl", size="sm",
+            command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_filter_end, initial_date_str=self.ent_filter_end.get().strip() or None, companion_entry=self.ent_filter_start)
+        )
+        btn_end_cal.pack(side="left", padx=(SP_0, SP_12))
+        self.ent_filter_end.bind("<Double-Button-1>", lambda e: DatePickerModal(self.winfo_toplevel(), self.ent_filter_end, initial_date_str=self.ent_filter_end.get().strip() or None, companion_entry=self.ent_filter_start))
 
         btn_apply = create_btn_primary(
             filter_bar, text="Terapkan", size="sm", command=self.load_history
@@ -194,7 +207,7 @@ class ShiftView(tk.Frame):
         table_box = tk.Frame(history_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_2))
 
-        cols = ("no", "shift_num", "station", "cashier", "start", "end", "total_sales", "status")
+        cols = ("no", "shift_num", "station", "cashier", "start", "end", "trxs", "total_sales", "status")
         self.tree_history = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse")
         self.tree_history.heading("no", text="No.")
         self.tree_history.heading("shift_num", text="Shift")
@@ -202,15 +215,17 @@ class ShiftView(tk.Frame):
         self.tree_history.heading("cashier", text="Kasir")
         self.tree_history.heading("start", text="Waktu Buka")
         self.tree_history.heading("end", text="Waktu Tutup")
+        self.tree_history.heading("trxs", text="Jml Trx")
         self.tree_history.heading("total_sales", text="Grand Total Sales")
         self.tree_history.heading("status", text="Status")
 
         self.tree_history.column("no", width=38, anchor="center")
-        self.tree_history.column("shift_num", width=120, anchor="w")
-        self.tree_history.column("station", width=80, anchor="center")
-        self.tree_history.column("cashier", width=140, anchor="w")
-        self.tree_history.column("start", width=130, anchor="center")
-        self.tree_history.column("end", width=130, anchor="center")
+        self.tree_history.column("shift_num", width=110, anchor="w")
+        self.tree_history.column("station", width=75, anchor="center")
+        self.tree_history.column("cashier", width=130, anchor="w")
+        self.tree_history.column("start", width=125, anchor="center")
+        self.tree_history.column("end", width=125, anchor="center")
+        self.tree_history.column("trxs", width=70, anchor="center")
         self.tree_history.column("total_sales", width=120, anchor="e")
         self.tree_history.column("status", width=90, anchor="center")
 
@@ -420,6 +435,7 @@ class ShiftView(tk.Frame):
                 else:
                     status_display = "CLOSED (Reconciled)"
 
+            trx_val = int(s.get("total_transactions", 0))
             self.tree_history.insert("", "end", iid=str(s["id"]), values=(
                 start_idx + idx + 1,
                 s["shift_number"],
@@ -427,6 +443,7 @@ class ShiftView(tk.Frame):
                 s["cashier_name"],
                 s["start_time"],
                 s["end_time"],
+                f"{trx_val:,} Trx".replace(",", "."),
                 format_rupiah(s["grand_total_sales"]),
                 status_display
             ), tags=(get_zebra_tag(idx),))

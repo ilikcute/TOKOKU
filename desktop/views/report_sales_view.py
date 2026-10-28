@@ -1,3 +1,4 @@
+import re
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
@@ -653,7 +654,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
         # Shift Combobox
         tk.Label(filt_row1, text="Shift:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_shift = ttk.Combobox(filt_row1, values=["Semua Shift"], state="readonly", width=11, font=(FONT_NAME, 9))
+        self.cb_shift = ttk.Combobox(filt_row1, values=["Semua Shift"], state="readonly", width=22, font=(FONT_NAME, 9))
         self.cb_shift.current(0)
         self.cb_shift.pack(side="left", padx=(SP_0, SP_8), ipady=2)
         self.cb_shift.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
@@ -891,7 +892,10 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         page = self.paginator.current_page
         eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
         cust_name_param = sel_cust if sel_cust != "Semua Pelanggan" else None
-        shift_num_param = sel_shift if sel_shift != "Semua Shift" else None
+        m_sid = re.search(r'\[ID #(\d+)\]', sel_shift)
+        sel_shift_id = int(m_sid.group(1)) if m_sid else None
+        shift_num_clean = re.sub(r'^(Semua\s+Shift|Shift)\s*', '', sel_shift).strip() if ("Shift " in sel_shift and not sel_shift_id) else sel_shift
+        shift_num_param = None if sel_shift_id else (shift_num_clean if sel_shift != "Semua Shift" else None)
         cat_name_param = sel_cat if sel_cat != "Semua Kategori" else None
         need_meta = (
             not hasattr(self, "customers_list") or not self.customers_list or
@@ -904,13 +908,13 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
             if cur_mode == "details":
                 summary = api_client.get_pos_transactions_summary(
                     store_id=store_id, start_date=sd or None, end_date=ed or None,
-                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    customer_name=cust_name_param, shift_id=sel_shift_id, shift_number=shift_num_param,
                     category_name=cat_name_param,
                     q=q or None
                 ) or {}
                 data_res = api_client.get_pos_transactions_details(
                     store_id=store_id, start_date=sd or None, end_date=ed or None,
-                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    customer_name=cust_name_param, shift_id=sel_shift_id, shift_number=shift_num_param,
                     category_name=cat_name_param,
                     q=q or None, page=page, limit=eff_limit
                 ) or {}
@@ -919,7 +923,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                 sort_direction = "desc" if getattr(self, "sort_reverse", True) else "asc"
                 data_res = api_client.get_pos_sales_by_items(
                     store_id=store_id, start_date=sd or None, end_date=ed or None,
-                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    customer_name=cust_name_param, shift_id=sel_shift_id, shift_number=shift_num_param,
                     category_name=cat_name_param,
                     sort_by=sort_col, sort_dir=sort_direction,
                     q=q or None, page=page, limit=eff_limit
@@ -928,13 +932,14 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
             else:
                 summary = api_client.get_pos_transactions_summary(
                     store_id=store_id, start_date=sd or None, end_date=ed or None,
-                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    customer_name=cust_name_param, shift_id=sel_shift_id, shift_number=shift_num_param,
                     category_name=cat_name_param,
                     q=q or None
                 ) or {}
                 data_res = api_client.get_pos_transactions(
                     store_id=store_id, start_date=sd or None, end_date=ed or None,
-                    customer_name=cust_name_param, shift_number=shift_num_param,
+                    customer_name=cust_name_param, shift_id=sel_shift_id, shift_number=shift_num_param,
+                    category_name=cat_name_param,
                     q=q or None, page=page, limit=eff_limit
                 ) or {}
 
@@ -963,10 +968,15 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
             if shifts is not None:
                 self.shifts_list = shifts or []
-                shift_numbers = ["Semua Shift"] + sorted(list(set(str(s.get("shift_number")) for s in self.shifts_list if s.get("shift_number"))))
+                distinct_nums = sorted(list(set(str(s.get("shift_number")) for s in self.shifts_list if s.get("shift_number"))))
+                recent_sessions = [
+                    f"Shift {s.get('shift_number', 1)} [ID #{s['id']}] - {s.get('cashier_name', 'Kasir')} ({s.get('start_date', '')})"
+                    for s in self.shifts_list[:25] if s.get("id")
+                ]
+                shift_options = ["Semua Shift"] + [f"Semua Shift {num}" for num in distinct_nums] + recent_sessions
                 cur_shift = self.cb_shift.get()
-                self.cb_shift.configure(values=shift_numbers)
-                if cur_shift in shift_numbers:
+                self.cb_shift.configure(values=shift_options)
+                if cur_shift in shift_options:
                     self.cb_shift.set(cur_shift)
                 else:
                     self.cb_shift.current(0)
@@ -1511,7 +1521,10 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         def _bg_export_task():
             if is_server_paginated:
                 cust_name_param = sel_cust if sel_cust != "Semua Pelanggan" else None
-                shift_num_param = sel_shift if sel_shift != "Semua Shift" else None
+                m_sid_exp = re.search(r'\[ID #(\d+)\]', sel_shift)
+                sel_shift_id_exp = int(m_sid_exp.group(1)) if m_sid_exp else None
+                shift_num_clean_exp = re.sub(r'^(Semua\s+Shift|Shift)\s*', '', sel_shift).strip() if ("Shift " in sel_shift and not sel_shift_id_exp) else sel_shift
+                shift_num_param = None if sel_shift_id_exp else (shift_num_clean_exp if sel_shift != "Semua Shift" else None)
                 cat_name_param = sel_cat if sel_cat != "Semua Kategori" else None
 
                 if cur_mode == "details":
@@ -1533,7 +1546,8 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                 else:
                     all_data = api_client.get_all_pos_transactions(
                         store_id=store_id, start_date=sd or None, end_date=ed or None,
-                        customer_name=cust_name_param, shift_number=shift_num_param,
+                        customer_name=cust_name_param, shift_id=sel_shift_id_exp, shift_number=shift_num_param,
+                        category_name=cat_name_param,
                         q=q or None
                     )
                 export_data = all_data if isinstance(all_data, list) else []

@@ -73,6 +73,15 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
     if not shift:
         return {"cash": ZERO_MONEY, "qris": ZERO_MONEY, "debit": ZERO_MONEY, "credit": ZERO_MONEY}
 
+    has_any_trx = db.query(Transaction.id).filter(Transaction.shift_id == shift.id).first() is not None
+    if not has_any_trx:
+        return {
+            "cash": to_decimal(shift.total_cash_sales or 0),
+            "qris": to_decimal(shift.total_qris_sales or 0),
+            "debit": to_decimal(shift.total_debit_sales or 0),
+            "credit": to_decimal(shift.total_credit_sales or 0)
+        }
+
     # 1. Non-SPLIT payments
     non_split = db.query(
         Transaction.payment_method,
@@ -683,7 +692,10 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog) -> dict:
     - apc (Sales Rata-rata per Struk / APC)
     - PPN & DPP
     """
-    total_trx = db.query(func.count(Transaction.id)).filter(Transaction.shift_id == shift.id).scalar() or 0
+    total_trx = db.query(func.count(Transaction.id)).filter(
+        Transaction.shift_id == shift.id,
+        Transaction.status != "VOID"
+    ).scalar() or 0
 
     agg = db.query(
         func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0).label("gross_items"),
@@ -691,11 +703,11 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog) -> dict:
         func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("tot_cogs"),
     ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
      .outerjoin(Product, Product.id == TransactionDetail.product_id)\
-     .filter(Transaction.shift_id == shift.id).first()
+     .filter(Transaction.shift_id == shift.id, Transaction.status != "VOID").first()
 
     promo_disc = db.query(
         func.coalesce(func.sum(Transaction.discount_promo), 0)
-    ).filter(Transaction.shift_id == shift.id).scalar() or 0
+    ).filter(Transaction.shift_id == shift.id, Transaction.status != "VOID").scalar() or 0
 
     gross_items = to_decimal(agg.gross_items if agg else 0)
     line_discounts = to_decimal(agg.line_discounts if agg else 0)
@@ -1174,7 +1186,10 @@ def get_shift_detail(
     float_adds = aggs["float_adds"]
     other_incomes = aggs["other_incomes"]
 
-    total_trx = db.query(func.count(Transaction.id)).filter(Transaction.shift_id == shift.id).scalar() or 0
+    total_trx = db.query(func.count(Transaction.id)).filter(
+        Transaction.shift_id == shift.id,
+        Transaction.status != "VOID"
+    ).scalar() or 0
 
     init_float = Decimal(str(shift.initial_cash_float or 0))
     cash_sales = Decimal(str(shift.total_cash_sales or 0))
@@ -1269,6 +1284,17 @@ def list_shifts(
             query = query.filter(func.date(ShiftLog.start_time) <= e_str)
     
     shifts = query.order_by(ShiftLog.id.desc()).limit(limit).all()
+    shift_ids = [s.id for s in shifts]
+    trx_counts = {}
+    if shift_ids:
+        counts = db.query(
+            Transaction.shift_id,
+            func.count(Transaction.id)
+        ).filter(
+            Transaction.shift_id.in_(shift_ids),
+            Transaction.status != "VOID"
+        ).group_by(Transaction.shift_id).all()
+        trx_counts = {sid: cnt for sid, cnt in counts}
     results = []
     today_dt = get_today_wib()
     has_updated = False
@@ -1296,6 +1322,8 @@ def list_shifts(
             "start_date": s_date.strftime("%Y-%m-%d"),
             "end_time": s.end_time.strftime("%Y-%m-%d %H:%M:%S") if s.end_time else "-",
             "initial_cash_float": _safe_float(s.initial_cash_float),
+            "total_transactions": trx_counts.get(s.id, 0),
+            "total_trxs": trx_counts.get(s.id, 0),
             "total_cash_sales": c_sales,
             "grand_total_sales": c_sales + q_sales + d_sales + cr_sales,
             "discrepancy": _safe_float(s.discrepancy_amount),
