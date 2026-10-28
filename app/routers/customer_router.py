@@ -256,6 +256,7 @@ def create_customer(
             elif tier_val == CustomerTierEnum.PLATINUM:
                 discount_val = 10.0
 
+    is_sqlite = (db.bind.dialect.name == "sqlite") if db.bind else False
     cust = Customer(
         code=code_clean,
         name=name_clean,
@@ -274,7 +275,8 @@ def create_customer(
         total_transactions=0,
         join_date=get_today_wib(),
         notes=payload.notes.strip() if payload.notes and payload.notes.strip() else None,
-        is_active=True
+        is_active=True,
+        is_synced=not is_sqlite
     )
 
     # ⚡ CONCURRENCY RESILIENCE: Retry otomatis jika terjadi race condition pada auto-generate code & penanganan human-friendly IntegrityError

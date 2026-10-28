@@ -1488,10 +1488,12 @@ class MainWindow(tk.Tk):
             parent=self
         ):
             def _upload():
-                return api_client.upload_offline_transactions()
+                api_client.switch_to_online_mode()
+                from desktop.sync_worker import run_sync_cycle
+                run_sync_cycle()
+                return {"message": "Sinkronisasi transaksi offline dan katalog ke server pusat selesai."}
 
             def _done(res):
-                api_client.switch_to_online_mode()
                 self._update_offline_badge()
                 msg = res.get("message", "Transaksi offline berhasil disinkronkan ke server pusat.") if isinstance(res, dict) else "Transaksi berhasil disinkronkan."
                 messagebox.showinfo("Sinkronisasi Berhasil", f"Berhasil kembali ke Mode Online!\n\n{msg}", parent=self)

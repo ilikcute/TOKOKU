@@ -1077,6 +1077,7 @@ def pos_checkout(
                     detail="Pelanggan terdaftar untuk transaksi kredit (tempo) tidak ditemukan atau tidak aktif!"
                 )
 
+            is_sqlite = (db.bind.dialect.name == "sqlite") if db.bind else False
             transaction = Transaction(
                 transaction_no=trx_no,
                 idempotency_key=payload.idempotency_key,
@@ -1094,7 +1095,8 @@ def pos_checkout(
                 pay_amount=pay_amount_dec,
                 change_amount=change_amount,
                 status="COMPLETED",
-                reference_no=payload.reference_no
+                reference_no=payload.reference_no,
+                is_synced=not is_sqlite
             )
 
             db.add(transaction)

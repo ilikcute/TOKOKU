@@ -12,7 +12,7 @@ from app.models import (
     Base, Role, User, WarehouseStore, RackShelf, Category, Unit,
     Supplier, Customer, Product, ProductStock, Promotion, PriceTagQueue,
     DailyStockBalance, ShiftLog, CashMovement, Transaction, TransactionDetail,
-    TransactionPayment, DailyClosing, StockMovement, MovementTypeEnum
+    TransactionPayment, DailyClosing, StockMovement, MovementTypeEnum, ShiftStatusEnum
 )
 
 logger = logging.getLogger(__name__)
@@ -664,9 +664,11 @@ def process_incoming_client_sync(payload: dict) -> dict:
 
     try:
         # 1. Sync Customers offline
+        cust_id_map = {}
         for cust in payload.get("customers", []):
             phone = cust.get("phone")
             code = cust.get("code")
+            client_cust_id = cust.get("id")
             exist = mysql_db.query(Customer).filter(
                 (Customer.phone == phone) | (Customer.code == code)
             ).first() if (phone or code) else None
@@ -678,7 +680,14 @@ def process_incoming_client_sync(payload: dict) -> dict:
                     if col.name in cust and col.name != "id"
                 }
                 cust_dict["is_synced"] = True
-                mysql_db.add(Customer(**cust_dict))
+                new_cust = Customer(**cust_dict)
+                mysql_db.add(new_cust)
+                mysql_db.flush()
+                if client_cust_id:
+                    cust_id_map[client_cust_id] = new_cust.id
+            else:
+                if client_cust_id:
+                    cust_id_map[client_cust_id] = exist.id
             if code:
                 synced_customer_codes.append(code)
         mysql_db.commit()
@@ -743,6 +752,14 @@ def process_incoming_client_sync(payload: dict) -> dict:
                 mov_dict["is_synced"] = True
                 if mov.get("shift_id") and mov["shift_id"] in shift_id_map:
                     mov_dict["shift_id"] = shift_id_map[mov["shift_id"]]
+                elif mov.get("shift_id"):
+                    sh_ok = mysql_db.query(ShiftLog.id).filter(ShiftLog.id == mov["shift_id"]).first()
+                    if not sh_ok:
+                        fallback_sh = mysql_db.query(ShiftLog.id).filter(
+                            ShiftLog.store_id == mov.get("store_id", 1)
+                        ).order_by(ShiftLog.id.desc()).first()
+                        if fallback_sh:
+                            mov_dict["shift_id"] = fallback_sh[0]
                 mysql_db.add(CashMovement(**mov_dict))
             if voucher_no:
                 synced_cash_mov_vouchers.append(voucher_no)
@@ -782,6 +799,36 @@ def process_incoming_client_sync(payload: dict) -> dict:
             trx_dict["is_synced"] = True
             if trx.get("shift_id") and trx["shift_id"] in shift_id_map:
                 trx_dict["shift_id"] = shift_id_map[trx["shift_id"]]
+            elif trx.get("shift_id"):
+                sh_ok = mysql_db.query(ShiftLog.id).filter(ShiftLog.id == trx["shift_id"]).first()
+                if not sh_ok:
+                    fallback_sh = mysql_db.query(ShiftLog.id).filter(
+                        ShiftLog.store_id == trx_dict.get("store_id", 1)
+                    ).order_by(ShiftLog.id.desc()).first()
+                    if fallback_sh:
+                        trx_dict["shift_id"] = fallback_sh[0]
+                    else:
+                        recon_shift = ShiftLog(
+                            shift_number="1",
+                            register_no="POS-RECON",
+                            store_id=trx_dict.get("store_id", 1),
+                            user_id=trx_dict.get("user_id") or 1,
+                            start_time=trx_dict.get("created_at") or datetime.now(),
+                            status=ShiftStatusEnum.CLOSED,
+                            is_synced=True,
+                            discrepancy_note="Auto-generated shift for offline transaction sync"
+                        )
+                        mysql_db.add(recon_shift)
+                        mysql_db.flush()
+                        trx_dict["shift_id"] = recon_shift.id
+
+            # Map customer_id
+            if trx.get("customer_id") and trx["customer_id"] in cust_id_map:
+                trx_dict["customer_id"] = cust_id_map[trx["customer_id"]]
+            elif trx.get("customer_id"):
+                c_ok = mysql_db.query(Customer.id).filter(Customer.id == trx["customer_id"]).first()
+                if not c_ok:
+                    trx_dict["customer_id"] = None
 
             new_trx = Transaction(**trx_dict)
             mysql_db.add(new_trx)

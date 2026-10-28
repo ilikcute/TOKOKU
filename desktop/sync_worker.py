@@ -56,6 +56,26 @@ def collect_unsynced_offline_data():
         conn.close()
         return None
 
+    # ⚡ Ledger pengakuan sinkronisasi: memastikan transaksi offline lokal yang belum tercatat diakui & disinkronkan
+    cur.execute("CREATE TABLE IF NOT EXISTS _synced_ledger (sync_key TEXT PRIMARY KEY, synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);")
+    cur.execute("""
+        UPDATE transactions SET is_synced = 0 
+        WHERE ('trx_' || transaction_no) NOT IN (SELECT sync_key FROM _synced_ledger);
+    """)
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='shift_logs';")
+    if cur.fetchone():
+        cur.execute("""
+            UPDATE shift_logs SET is_synced = 0 
+            WHERE ('shift_' || CAST(id AS TEXT)) NOT IN (SELECT sync_key FROM _synced_ledger);
+        """)
+    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='cash_movements';")
+    if cur.fetchone():
+        cur.execute("""
+            UPDATE cash_movements SET is_synced = 0 
+            WHERE ('mov_' || voucher_no) NOT IN (SELECT sync_key FROM _synced_ledger);
+        """)
+    conn.commit()
+
     # 1. Transaksi
     cur.execute("SELECT * FROM transactions WHERE is_synced = 0 LIMIT 100;")
     trxs = [dict(r) for r in cur.fetchall()]
@@ -122,18 +142,24 @@ def mark_offline_data_as_synced(sync_result):
     conn = sqlite3.connect(SQLITE_DB_PATH)
     cur = conn.cursor()
 
+    cur.execute("CREATE TABLE IF NOT EXISTS _synced_ledger (sync_key TEXT PRIMARY KEY, synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);")
+
     if trx_nos:
         q = f"UPDATE transactions SET is_synced = 1 WHERE transaction_no IN ({','.join(['?']*len(trx_nos))});"
         cur.execute(q, trx_nos)
+        cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"trx_{x}",) for x in trx_nos])
     if shift_ids:
         q = f"UPDATE shift_logs SET is_synced = 1 WHERE id IN ({','.join(['?']*len(shift_ids))});"
         cur.execute(q, shift_ids)
+        cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"shift_{x}",) for x in shift_ids])
     if cust_codes:
         q = f"UPDATE customers SET is_synced = 1 WHERE code IN ({','.join(['?']*len(cust_codes))});"
         cur.execute(q, cust_codes)
+        cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"cust_{x}",) for x in cust_codes])
     if mov_vouchers:
         q = f"UPDATE cash_movements SET is_synced = 1 WHERE voucher_no IN ({','.join(['?']*len(mov_vouchers))});"
         cur.execute(q, mov_vouchers)
+        cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"mov_{x}",) for x in mov_vouchers])
 
     conn.commit()
     conn.close()
@@ -185,13 +211,17 @@ def run_sync_cycle():
     try:
         payload = collect_unsynced_offline_data()
         if payload:
-            logger.info(f"[SYNC] Mengirim {len(payload.get('transactions', []))} transaksi offline ke server...")
+            n_trx = len(payload.get("transactions", []))
+            n_sh = len(payload.get("shifts", []))
+            logger.info(f"[SYNC] Mengirim {n_trx} transaksi & {n_sh} shift offline ke server...")
             res = api_client.request("POST", "/api/sync/push-trxs", data=payload)
             if res and res.get("success"):
                 mark_offline_data_as_synced(res)
                 logger.info(f"[SYNC] Push transaksi berhasil: {res.get('message')}")
+            else:
+                logger.warning(f"[SYNC] Push transaksi offline ditolak server: {res}")
     except Exception as e:
-        logger.debug(f"[SYNC] Push transaksi dilewati (server/koneksi): {e}")
+        logger.warning(f"[SYNC] Push transaksi dilewati (server/koneksi): {e}")
 
     # 2. PULL DELTA MASTER
     try:

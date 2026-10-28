@@ -254,6 +254,7 @@ def open_shift(
         )
         active_shift.status = ShiftStatusEnum.CLOSED
 
+    is_sqlite = (db.bind.dialect.name == "sqlite") if db.bind else False
     new_shift = ShiftLog(
         shift_number=payload.shift_number,
         register_no=payload.register_no,
@@ -261,7 +262,8 @@ def open_shift(
         user_id=current_user.id,
         start_time=get_now_wib_naive(),
         initial_cash_float=payload.initial_cash_float,
-        status=ShiftStatusEnum.OPEN
+        status=ShiftStatusEnum.OPEN,
+        is_synced=not is_sqlite
     )
     db.add(new_shift)
     db.commit()
@@ -401,6 +403,7 @@ def record_cash_movement(
                 store_id=shift.store_id
             )
 
+            is_sqlite = (db.bind.dialect.name == "sqlite") if db.bind else False
             movement = CashMovement(
                 shift_id=payload.shift_id,
                 movement_type=payload.movement_type,
@@ -409,7 +412,8 @@ def record_cash_movement(
                 voucher_no=voucher_no,
                 person_in_charge=payload.person_in_charge,
                 notes=payload.notes,
-                created_by=current_user.id
+                created_by=current_user.id,
+                is_synced=not is_sqlite
             )
             db.add(movement)
             db.commit()
@@ -811,6 +815,8 @@ def close_shift(
 
     shift.discrepancy_note = final_note or None
     shift.status = ShiftStatusEnum.CLOSED
+    if db.bind and db.bind.dialect.name == "sqlite":
+        shift.is_synced = False
 
     db.commit()
 
