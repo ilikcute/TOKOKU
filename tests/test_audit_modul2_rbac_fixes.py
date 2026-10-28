@@ -223,3 +223,25 @@ def test_s1_admin_cannot_delete_self():
     res_del = client.delete(f"/api/auth/users/{admin_id}", headers=headers_admin)
     assert res_del.status_code == 400
     assert "Super Admin utama tidak dapat dihapus" in get_err(res_del) or "tidak dapat menghapus akun Anda sendiri" in get_err(res_del)
+
+
+def test_admin_update_own_password_returns_new_access_token():
+    """Mengubah password akun sendiri mengembalikan access_token baru yang valid."""
+    headers_admin = get_token("admin", "admin123")
+    db = SessionLocal()
+    try:
+        admin = db.query(User).filter(User.username == "admin").first()
+        admin_id = admin.id
+    finally:
+        db.close()
+
+    res = client.put(f"/api/auth/users/{admin_id}", headers=headers_admin, json={"password": "NewAdminPass123"})
+    assert res.status_code == 200, f"Expected 200, got {res.status_code}: {res.text}"
+    data = res.json()
+    assert "access_token" in data
+    assert data["token_type"] == "bearer"
+
+    # Reset kembali ke admin123 menggunakan access_token baru
+    new_headers = {"Authorization": f"Bearer {data['access_token']}"}
+    res_back = client.put(f"/api/auth/users/{admin_id}", headers=new_headers, json={"password": "admin123"})
+    assert res_back.status_code == 200

@@ -313,6 +313,29 @@ def _seed_chart_of_accounts_action(conn: Connection, dialect: str) -> None:
         raise
 
 
+def _add_cashier_dashboard_permission(conn: Connection, dialect: str) -> None:
+    """⚡ MIG-189: Tambahkan default hak akses 'dashboard_analytics' ke role Cashier."""
+    try:
+        row = conn.execute(text("SELECT id, permissions FROM roles WHERE name = 'Cashier' LIMIT 1;")).fetchone()
+        if row and row[1]:
+            perms = json.loads(row[1]) if isinstance(row[1], str) else row[1]
+            if isinstance(perms, list) and "dashboard_analytics" not in perms:
+                perms.append("dashboard_analytics")
+                conn.execute(
+                    text("UPDATE roles SET permissions = :perms WHERE id = :id;"),
+                    {"perms": json.dumps(perms), "id": row[0]}
+                )
+                conn.commit()
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        if is_idempotent_db_error(e):
+            return
+        logger.warning(f"Pengecekan permissions Cashier dilewati: {e}")
+
+
 def get_all_migration_steps() -> List[MigrationStep]:
     """Mendefinisikan daftar lengkap migrasi skema TOKOKU."""
     steps: List[MigrationStep] = [
@@ -979,6 +1002,7 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-186", "Add products.tier_gold_price", "ALTER TABLE products ADD COLUMN tier_gold_price DECIMAL(15, 2) NOT NULL DEFAULT 0.00;"),
         MigrationStep("MIG-187", "Add products.tier_platinum_min_qty", "ALTER TABLE products ADD COLUMN tier_platinum_min_qty INT NOT NULL DEFAULT 0;"),
         MigrationStep("MIG-188", "Add products.tier_platinum_price", "ALTER TABLE products ADD COLUMN tier_platinum_price DECIMAL(15, 2) NOT NULL DEFAULT 0.00;"),
+        MigrationStep("MIG-189", "Add dashboard_analytics permission to Cashier role", _add_cashier_dashboard_permission),
     ]
     return steps
 

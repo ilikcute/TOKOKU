@@ -431,8 +431,12 @@ class UserFormDialog(StandardModal):
         self.cb_role.grid(row=curr_row, column=1, sticky="ew", padx=(SP_8, 0), pady=SP_4, ipady=2)
 
         # 🛡️ PENCEGAHAN ESKALASI DI UI: Saring role 'Admin' jika user aktif bukan Administrator
-        app_master = getattr(self.master, "main_app", None) or self.master
-        cur_u = getattr(app_master, "current_user", None) or {}
+        cur_u = (
+            getattr(api_client, "user", None)
+            or getattr(self.master, "current_user", None)
+            or getattr(getattr(self.master, "master", None), "current_user", None)
+            or {}
+        )
         actor_role = (cur_u.get("role") or cur_u.get("role_name") or "").lower()
         actor_is_admin = "admin" in actor_role
 
@@ -605,6 +609,8 @@ class UserFormDialog(StandardModal):
             def _on_done(res):
                 self._is_saving = False
                 uid = self.user.get("id") if self.user else None
+                if isinstance(res, dict) and res.get("access_token"):
+                    api_client.set_token(res["access_token"], api_client.user)
                 messagebox.showinfo("Sukses", f"Data pengguna '{u_name}' berhasil diperbarui!", parent=self.master)
                 if self.on_saved:
                     _safe_invoke_callback(self.on_saved, target_user_id=uid)

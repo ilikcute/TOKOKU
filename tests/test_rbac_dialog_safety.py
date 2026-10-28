@@ -130,3 +130,24 @@ def test_rbac_dialog_callbacks_accept_kwargs():
 
     sig_roles = inspect.signature(RBACDialog._load_roles)
     assert any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_roles.parameters.values())
+
+
+def test_admin_user_form_password_field_enabled_for_admin(root_tk):
+    """Memastikan form edit pengguna untuk user 'admin' tidak terkunci jika diakses oleh Administrator."""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    roles = [{"id": 1, "name": "Admin"}]
+    user_admin = {"id": 1, "username": "admin", "full_name": "Administrator", "role_name": "Admin", "role_id": 1}
+
+    with patch("desktop.views.rbac_dialog.api_client.user", {"id": 1, "username": "admin", "role": "Admin"}):
+        dlg = UserFormDialog(root_tk, user=user_admin, roles=roles, stores=[])
+
+        # Password dan tombol simpan harus aktif
+        assert str(dlg.ent_password.cget("state")) != "disabled"
+        assert str(dlg.btn_save.cget("state")) != "disabled"
+        # Role tetap terkunci di Admin
+        assert str(dlg.cb_role.cget("state")) == "disabled"
+        assert dlg.cb_role.get() == "Admin"
+
+        dlg.destroy()

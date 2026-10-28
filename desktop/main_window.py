@@ -958,6 +958,10 @@ class MainWindow(tk.Tk):
                 view.load_active_promotions()
             if hasattr(view, "focus_scanner"):
                 view.focus_scanner()
+            if hasattr(view, "_load_ppn_config"):
+                view._load_ppn_config()
+            if hasattr(view, "ensure_promo_polling"):
+                view.ensure_promo_polling()
         elif tab_name == "shift":
             if hasattr(view, "refresh_shift_ui"):
                 view.refresh_shift_ui()
@@ -991,7 +995,7 @@ class MainWindow(tk.Tk):
             self.exit_kiosk_mode()
 
         # Prioritas navigasi kembali berdasarkan role permission
-        if self.has_permission(["dashboard_analytics"]):
+        if self.has_permission(["dashboard_analytics", "pos"]):
             self.switch_to_tab("dashboard")
         elif self.has_permission(["shift_view", "shift_open", "shift_close"]):
             self.switch_to_tab("shift")
@@ -1009,10 +1013,14 @@ class MainWindow(tk.Tk):
             self.close_pos_view()
             return
         if self.current_user:
-            if self.has_permission(["dashboard_analytics"]):
+            if self.has_permission(["dashboard_analytics", "pos"]):
                 self.switch_to_tab("dashboard")
+            elif self.has_permission(["inventory_opname", "inventory_stock_view"]):
+                self.switch_to_tab("inventory")
+            elif self.has_permission(["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"]):
+                self.switch_to_tab("procurement")
             else:
-                self.switch_to_tab("pos")
+                self.switch_to_tab("dashboard")
         else:
             self.active_view_key = None
             self.home_canvas.tkraise()
@@ -1310,11 +1318,9 @@ class MainWindow(tk.Tk):
         # Pastikan jendela dalam kondisi maximized penuh adaptif
         self._ensure_maximized()
 
-        # Buka Halaman Utama / Dashboard atau POS sesuai hak akses role
-        if self.has_permission(["dashboard_analytics"]):
+        # Buka Halaman Utama / Dashboard sebagai landing page default
+        if self.has_permission(["dashboard_analytics", "pos"]):
             self.switch_to_tab("dashboard")
-        elif self.has_permission(["pos"]):
-            self.switch_to_tab("pos")
         elif self.has_permission(["shift_open", "shift_close"]):
             self.switch_to_tab("shift")
         elif self.has_permission(["inventory_opname"]):
@@ -1322,7 +1328,7 @@ class MainWindow(tk.Tk):
         elif self.has_permission(["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"]):
             self.switch_to_tab("procurement")
         else:
-            self.switch_to_tab("pos")
+            self.switch_to_tab("dashboard")
 
     def _handle_session_expired(self):
         """Dipanggil saat API Client menerima status 401 Unauthorized (token kedaluwarsa)."""
@@ -1417,12 +1423,62 @@ class MainWindow(tk.Tk):
                     fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS
                 )
 
-        if hasattr(self, "lbl_status_station"):
-            station = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
+        self._update_offline_badge()
+
+    def _update_offline_badge(self):
+        if not hasattr(self, "lbl_status_station"):
+            return
+        station = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
+        if getattr(api_client, "is_offline_mode", False):
+            self.lbl_status_station.configure(
+                text=f"{station} [OFFLINE LOKAL — KLIK REKONEKSI]",
+                fg=TEXT_ERROR,
+                bg=BG_ERROR,
+                cursor="hand2"
+            )
+            self.lbl_status_station.bind("<Button-1>", lambda e: self._reconnect_to_server())
+        else:
             self.lbl_status_station.configure(
                 text=f"{station} (Online)",
-                fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
+                fg=COLOR_PRIMARY,
+                bg=BG_TEAL_TINT,
+                cursor=""
             )
+            self.lbl_status_station.unbind("<Button-1>")
+
+    def _reconnect_to_server(self):
+        """Mencoba menghubungkan kembali ke Server Pusat dari Mode Offline."""
+        from desktop.local_server import is_server_online
+        target_url = getattr(api_client, "configured_server_url", None) or client_config.get("server_url", "http://localhost:8000")
+        if not is_server_online(target_url):
+            messagebox.showwarning(
+                "Server Masih Belum Terhubung",
+                f"Server Backend Pusat di {target_url} belum aktif atau tidak merespons.\n\n"
+                "• Pastikan komputer server sudah dinyalakan dan terkoneksi ke jaringan LAN.\n"
+                "• Anda masih dapat melanjutkan transaksi kasir dalam Mode Offline Lokal.",
+                parent=self
+            )
+            return
+
+        if messagebox.askyesno(
+            "Server Pusat Terdeteksi Aktif",
+            f"Server Backend Pusat di {target_url} terdeteksi AKTIF!\n\n"
+            "Apakah Anda ingin mengunggah seluruh transaksi offline dan kembali ke Mode Online sekarang?",
+            parent=self
+        ):
+            def _upload():
+                return api_client.upload_offline_transactions()
+
+            def _done(res):
+                api_client.switch_to_online_mode()
+                self._update_offline_badge()
+                msg = res.get("message", "Transaksi offline berhasil disinkronkan ke server pusat.") if isinstance(res, dict) else "Transaksi berhasil disinkronkan."
+                messagebox.showinfo("Sinkronisasi Berhasil", f"Berhasil kembali ke Mode Online!\n\n{msg}", parent=self)
+
+            def _err(err):
+                messagebox.showerror("Gagal Sinkronisasi", f"Gagal mengunggah transaksi offline:\n{err}", parent=self)
+
+            run_in_background(_upload, on_done=_done, on_error=_err, root=self)
 
     def _open_activation_dialog(self, is_mandatory=False):
         def _on_activated(serial):
@@ -1647,7 +1703,7 @@ class MainWindow(tk.Tk):
                 # Jika terjadi gangguan jaringan/server sementara (res=None),
                 # pertahankan state active_shift yang sudah ada agar kasir tidak terkunci keluar (gemini.md Bab 5.3)
                 self._update_statusbar_user()
-                if "pos" in self.views and hasattr(self.views["pos"], "update_shift_header"):
+                if self.views.is_instantiated("pos") and hasattr(self.views["pos"], "update_shift_header"):
                     self.views["pos"].update_shift_header()
                 if callable(on_done_callback):
                     try:
@@ -1676,7 +1732,7 @@ class MainWindow(tk.Tk):
             else:
                 # Respons error/tidak terduga (misal HTTP 500 error json): pertahankan active_shift yang sudah ada
                 self._update_statusbar_user()
-                if "pos" in self.views and hasattr(self.views["pos"], "update_shift_header"):
+                if self.views.is_instantiated("pos") and hasattr(self.views["pos"], "update_shift_header"):
                     self.views["pos"].update_shift_header()
                 if callable(on_done_callback):
                     try:
@@ -1687,9 +1743,9 @@ class MainWindow(tk.Tk):
 
             self._update_statusbar_user()
 
-            if "shift" in self.views and self.active_view_key == "shift":
+            if self.views.is_instantiated("shift") and self.active_view_key == "shift":
                 self.views["shift"].refresh_shift_ui()
-            if "pos" in self.views and hasattr(self.views["pos"], "update_shift_header"):
+            if self.views.is_instantiated("pos") and hasattr(self.views["pos"], "update_shift_header"):
                 self.views["pos"].update_shift_header()
 
             if callable(on_done_callback):

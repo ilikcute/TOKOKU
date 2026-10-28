@@ -8,10 +8,9 @@ block_cipher = None
 project_root = os.path.abspath('.')
 ICON_PATH = os.path.join(project_root, "desktop", "assets", "app_icon.ico")
 
-datas = [
-    ('app', 'app'),
-    ('tools', 'tools'),
-]
+datas = []
+if os.path.exists(os.path.join(project_root, 'desktop', 'assets')):
+    datas.append(('desktop/assets', 'desktop/assets'))
 if os.path.exists(os.path.join(project_root, '.env.example')):
     datas.append(('.env.example', '.'))
 
@@ -31,6 +30,7 @@ hiddenimports = [
     'passlib',
     'passlib.handlers.bcrypt',
     'pydantic',
+    'pydantic_settings',
     'dotenv',
     'cryptography',
     'tkinter',
@@ -73,9 +73,9 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
-    runtime_tmpdir='.',
+    runtime_tmpdir=None,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,

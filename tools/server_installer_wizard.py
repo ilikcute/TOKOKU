@@ -236,15 +236,15 @@ def generate_strong_password(length=12):
             return pw
 
 
-def randomize_default_user_passwords(db_host, db_port, db_user, db_pass, db_name, usernames=("admin", "kasir")):
+def randomize_default_user_passwords(db_host, db_port, db_user, db_pass, db_name, usernames=("admin", "kasir"), admin_password=None):
     """
     Mengganti password akun bawaan hasil seed SQL (admin/kasir, default admin123/kasir123)
-    dengan password acak kuat sebelum server pernah online.
+    dengan password baru (kustom atau acak kuat) sebelum server pernah online.
 
     Kredensial `admin123`/`kasir123` tertulis di file SQL seed yang ikut didistribusikan
     bersama installer - artinya siapa pun yang punya salinan installer tahu kredensial itu.
     Fungsi ini memastikan password tersebut TIDAK PERNAH aktif di instalasi produksi: begitu
-    skema selesai dibuat, hash password akun bawaan langsung ditimpa dengan nilai acak baru
+    skema selesai dibuat, hash password akun bawaan langsung ditimpa dengan nilai baru
     (format bcrypt yang sama dengan `app.auth.get_password_hash`, sehingga kompatibel penuh
     dengan proses login server). Password baru dikembalikan ke pemanggil HANYA untuk
     ditampilkan sekali ke operator instalasi di layar - tidak pernah ditulis ke file log,
@@ -274,7 +274,10 @@ def randomize_default_user_passwords(db_host, db_port, db_user, db_pass, db_name
             update_sql = f"UPDATE users SET {', '.join(set_clauses)} WHERE username = %s;"
 
             for uname in usernames:
-                new_pw = generate_strong_password()
+                if uname == "admin" and admin_password and admin_password.strip():
+                    new_pw = admin_password.strip()
+                else:
+                    new_pw = generate_strong_password()
                 pw_bytes = new_pw.encode("utf-8")[:72]
                 pw_hash = bcrypt.hashpw(pw_bytes, bcrypt.gensalt()).decode("utf-8")
                 cur.execute(update_sql, (pw_hash, uname))
@@ -324,6 +327,7 @@ class ServerInstallerWizard(tk.Tk):
         self.var_db_name = tk.StringVar(value=DEFAULT_DB_NAME)
         self.var_store_name = tk.StringVar(value=DEFAULT_STORE_NAME)
         self.var_init_db = tk.BooleanVar(value=True)
+        self.var_admin_pass = tk.StringVar(value="")
         self.generated_credentials = {}
         self.tables_created = 0
         self.use_existing_database = False
@@ -467,7 +471,14 @@ class ServerInstallerWizard(tk.Tk):
             font=("Segoe UI", 8),
             fg="#059669"
         )
-        lbl_init_hint.pack(anchor="w", pady=(0, 4))
+        lbl_init_hint.pack(anchor="w", pady=(0, 2))
+
+        f_admin_pwd = tk.Frame(chk_box)
+        f_admin_pwd.pack(anchor="w", padx=(20, 0), pady=(0, 6))
+        tk.Label(f_admin_pwd, text="Password Akun Admin (Opsional):", font=("Segoe UI", 8, "bold"), fg="#334155").pack(side=tk.LEFT)
+        ent_admin_pwd = tk.Entry(f_admin_pwd, textvariable=self.var_admin_pass, width=16, font=("Segoe UI", 8))
+        ent_admin_pwd.pack(side=tk.LEFT, padx=(5, 5))
+        tk.Label(f_admin_pwd, text="*Kosongkan untuk acak otomatis", font=("Segoe UI", 8, "italic"), fg="#64748b").pack(side=tk.LEFT)
 
         tk.Checkbutton(chk_box, text="Buka Port 8000 di Windows Firewall otomatis (untuk Client Kasir)", variable=self.var_open_firewall, font=("Segoe UI", 9)).pack(anchor="w")
         tk.Checkbutton(chk_box, text="Buat Shortcut di Desktop (Kasir Utama & Server Console)", variable=self.var_create_desktop, font=("Segoe UI", 9)).pack(anchor="w")
@@ -570,6 +581,11 @@ class ServerInstallerWizard(tk.Tk):
         target_dir = self.var_install_dir.get().strip()
         if not target_dir:
             messagebox.showwarning("Perhatian", "Pilih folder instalasi.", parent=self)
+            return
+
+        admin_pwd = self.var_admin_pass.get().strip()
+        if admin_pwd and len(admin_pwd) < 8:
+            messagebox.showwarning("Perhatian", "Password Admin harus minimal 8 karakter (atau kosongkan untuk acak otomatis).", parent=self)
             return
 
         self.use_existing_database = False
@@ -764,7 +780,8 @@ class ServerInstallerWizard(tk.Tk):
                     try:
                         self.generated_credentials = randomize_default_user_passwords(
                             db_host=db_host, db_port=db_port, db_user=db_user,
-                            db_pass=db_pass, db_name=db_name
+                            db_pass=db_pass, db_name=db_name,
+                            admin_password=self.var_admin_pass.get().strip() or None
                         )
                     except Exception as cred_err:
                         print(f"Warning: gagal mengacak password akun bawaan: {cred_err}")

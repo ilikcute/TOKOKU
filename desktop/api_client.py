@@ -242,6 +242,8 @@ class APIClient:
 
     def __init__(self, base_url=None):
         self.base_url = (base_url or client_config.get("server_url", "http://localhost:8000")).rstrip("/")
+        self.configured_server_url = self.base_url
+        self.is_offline_mode = False
         self.token = None
         self.user = None
         self.is_maintenance_busy = False
@@ -250,6 +252,22 @@ class APIClient:
         self._cache = TTLCache(ttl_seconds=60)
         if self.session is not None:
             self._configure_session()
+
+    def switch_to_offline_mode(self, local_url="http://127.0.0.1:8000"):
+        """Beralih ke mode offline lokal menggunakan SQLite mirror."""
+        self.is_offline_mode = True
+        self.base_url = local_url.rstrip("/")
+        if hasattr(self, "_cache"):
+            self._cache.clear()
+        logger.info(f"[API] Beralih ke Mode Offline Lokal: {self.base_url}")
+
+    def switch_to_online_mode(self):
+        """Beralih kembali ke mode online server pusat."""
+        self.is_offline_mode = False
+        self.base_url = (self.configured_server_url or client_config.get("server_url", "http://localhost:8000")).rstrip("/")
+        if hasattr(self, "_cache"):
+            self._cache.clear()
+        logger.info(f"[API] Beralih kembali ke Mode Online Server: {self.base_url}")
 
     def _configure_session(self):
         """Terapkan connection pooling + retry agar reuse koneksi & tahan gangguan singkat.

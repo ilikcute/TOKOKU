@@ -762,14 +762,15 @@ class POSView(tk.Frame):
 
         self._build_ui()
         is_unauth_main = getattr(main_app, "__class__", None).__name__ == "MainWindow" and getattr(main_app, "current_user", None) is None
-        if not is_unauth_main:
+        is_pos_active = getattr(main_app, "active_view_key", None) == "pos"
+        if not is_unauth_main and is_pos_active:
             self.load_catalog()
             self.load_active_promotions()
             self._load_pending()
             self._load_ppn_config()
         self._bind_pos_shortcuts()
         self._update_clock()
-        self._start_promo_polling()
+
 
     # --- M4: Disk Persistence Helpers ---
 
@@ -849,6 +850,11 @@ class POSView(tk.Frame):
 
         run_in_background(_fetch, on_done=_done, on_error=_on_error, root=self)
 
+    def ensure_promo_polling(self):
+        """Memastikan background polling promo berjalan jika POS sedang aktif."""
+        if getattr(self, "_promo_poll_timer", None) is None:
+            self._start_promo_polling()
+
     def _start_promo_polling(self):
         """
         Auto-polling promosi aktif di background setiap 45 detik.
@@ -863,11 +869,11 @@ class POSView(tk.Frame):
             return
 
         # Cek apakah POSView sedang aktif ditampilkan ke pengguna
-        is_pos_active = False
-        if app and getattr(app, "active_view_key", None) == "pos":
-            is_pos_active = True
-        elif hasattr(self, "winfo_viewable") and self.winfo_viewable():
-            is_pos_active = True
+        is_pos_active = bool(app and getattr(app, "active_view_key", None) == "pos")
+
+
+
+
 
         if (
             is_pos_active

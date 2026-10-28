@@ -594,15 +594,15 @@ def update_user(
             detail="Akses Ditolak: Hanya pengguna dengan Role Administrator yang berhak mengubah data akun Administrator!"
         )
 
-    # Akun 'admin' utama hanya boleh diubah kata sandinya oleh akun 'admin' itu sendiri
-    if user.username.lower() == "admin" and current_user.username.lower() != "admin":
+    # Akun 'admin' utama hanya boleh diubah kata sandinya oleh akun 'admin' itu sendiri atau akun Administrator
+    if user.username.lower() == "admin" and not actor_is_admin:
         if payload.password and payload.password.strip():
             logger.warning(
                 f"[SECURITY ALERT] Percobaan ubah password admin utama oleh '{current_user.username}'."
             )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Akses Ditolak: Kata sandi akun Super Admin utama hanya dapat diubah oleh akun admin itu sendiri!"
+                detail="Akses Ditolak: Hanya pengguna dengan Role Administrator yang berhak mengubah kata sandi akun Admin!"
             )
 
     # 🛡️ PROTEKSI ADMIN TERAKHIR (Temuan Tinggi 4):
@@ -685,7 +685,27 @@ def update_user(
         user.token_version = (user.token_version or 1) + 1
 
     db.commit()
-    return {"message": "Data pengguna berhasil diperbarui", "user_id": user.id}
+
+    resp = {"message": "Data pengguna berhasil diperbarui", "user_id": user.id}
+    if token_needs_bump and user.id == current_user.id:
+        role_name = user.role.name if user.role else "Admin"
+        try:
+            user_perms = json.loads(user.role.permissions) if isinstance(user.role.permissions, str) else user.role.permissions
+        except Exception:
+            user_perms = get_default_role_permissions(role_name)
+
+        token_data = {
+            "sub": user.username,
+            "id": user.id,
+            "role": role_name,
+            "store_id": user.warehouse_store_id,
+            "permissions": user_perms,
+            "v": user.token_version or 1
+        }
+        resp["access_token"] = create_access_token(token_data)
+        resp["token_type"] = "bearer"
+
+    return resp
 
 @router.post("/users/{user_id}/unlock")
 def unlock_user(

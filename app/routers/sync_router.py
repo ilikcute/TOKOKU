@@ -55,7 +55,7 @@ def api_trigger_delta_sync(
 
 @router.post("/upload-offline-trxs")
 def api_trigger_upload_offline_trxs(
-    current_user: User = Depends(require_permission("settings_db"))
+    current_user: User = Depends(require_permission(["settings_db", "pos"]))
 ):
     """
     Mengunggah transaksi & pelanggan yang dibuat saat mode offline di SQLite

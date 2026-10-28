@@ -1,3 +1,4 @@
+import os
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -10,6 +11,7 @@ from desktop.styles import (
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     BORDER_FOCUS,
+    COLOR_WARNING,
     FONT_NAME,
     TEXT_MUTED,
     TEXT_ON_DARK,
@@ -47,7 +49,7 @@ class LoginDialog(tk.Toplevel):
         self._anim_step = 0
 
         self._build_ui()
-        center_window(self, 500, 540, parent)
+        center_window(self, 500, 580, parent)
 
     def _build_ui(self):
         # 1. Header (Deep Emerald Teal Header with Cart Icon)
@@ -122,6 +124,42 @@ class LoginDialog(tk.Toplevel):
 
         tk.Label(opts_row, text="* Wajib diisi", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="right")
 
+        # Mode Koneksi Selector: Online (Server) vs Offline (SQLite)
+        mode_box = tk.Frame(form_card, bg=BG_SURFACE_CARD)
+        mode_box.pack(fill="x", pady=(SP_0, SP_4))
+
+        tk.Label(
+            mode_box, text="Basis Data:", font=FONT_MICRO,
+            fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(0, SP_6))
+
+        self.mode_var = tk.StringVar(value="offline" if getattr(api_client, "is_offline_mode", False) else "online")
+
+        rb_online = tk.Radiobutton(
+            mode_box, text="Online (Server)", value="online", variable=self.mode_var,
+            font=FONT_MICRO, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD,
+            activebackground=BG_SURFACE_CARD, selectcolor=BG_SURFACE_CARD,
+            command=self._on_mode_toggled, cursor="hand2"
+        )
+        rb_online.pack(side="left", padx=(0, SP_6))
+
+        rb_offline = tk.Radiobutton(
+            mode_box, text="Offline (SQLite Lokal)", value="offline", variable=self.mode_var,
+            font=FONT_MICRO, fg=COLOR_WARNING, bg=BG_SURFACE_CARD,
+            activebackground=BG_SURFACE_CARD, selectcolor=BG_SURFACE_CARD,
+            command=self._on_mode_toggled, cursor="hand2"
+        )
+        rb_offline.pack(side="left")
+
+        self.lbl_mode_info = tk.Label(
+            form_card,
+            text=f"Server: {api_client.base_url}" if not getattr(api_client, "is_offline_mode", False) else "⚠️ Mode: Basis Data Lokal Offline (tokoku.db)",
+            font=FONT_MICRO,
+            fg=TEXT_MUTED if not getattr(api_client, "is_offline_mode", False) else COLOR_WARNING,
+            bg=BG_SURFACE_CARD
+        )
+        self.lbl_mode_info.pack(anchor="w", pady=(0, SP_8))
+
         # Action Buttons Frame (Batal [Esc] & Masuk ke Sistem [Enter])
         # Pinned to bottom of card so they are never clipped
         self.btn_box = tk.Frame(form_card, bg=BG_MODAL_CARD)
@@ -163,7 +201,55 @@ class LoginDialog(tk.Toplevel):
         else:
             self.ent_password.configure(show="•")
 
-    def _start_loading_animation(self):
+    def _on_mode_toggled(self):
+        val = self.mode_var.get()
+        if val == "offline":
+            self._activate_offline_mode()
+        else:
+            api_client.switch_to_online_mode()
+            self.lbl_mode_info.configure(
+                text=f"Server: {api_client.base_url}",
+                fg=TEXT_MUTED
+            )
+
+    def _activate_offline_mode(self):
+        from desktop.config import SQLITE_DB_PATH
+        if not os.path.exists(SQLITE_DB_PATH):
+            messagebox.showerror(
+                "Database Offline Tidak Ditemukan",
+                f"File database lokal '{SQLITE_DB_PATH}' belum ada.\n"
+                "Aplikasi harus pernah tersinkronisasi minimal satu kali ke Server saat online.",
+                parent=self
+            )
+            self.mode_var.set("online")
+            return
+
+        from desktop.local_server import ensure_local_offline_server
+        self._start_loading_animation(custom_msg="Menyiapkan Server Lokal")
+
+        def _bg():
+            return ensure_local_offline_server()
+
+        def _done(ok):
+            self._stop_loading_animation()
+            if ok:
+                api_client.switch_to_offline_mode()
+                self.lbl_mode_info.configure(
+                    text="⚠️ Mode: Basis Data Lokal Offline (tokoku.db)",
+                    fg=COLOR_WARNING
+                )
+            else:
+                messagebox.showerror(
+                    "Gagal Memulai Server Lokal",
+                    "Tidak dapat menginisialisasi server lokal SQLite.\nSilakan periksa izin sistem atau restart aplikasi.",
+                    parent=self
+                )
+                self.mode_var.set("online")
+
+        run_in_background(_bg, on_done=_done, on_error=lambda e: self._stop_loading_animation(), root=self)
+
+    def _start_loading_animation(self, custom_msg=None):
+        self._custom_loading_msg = custom_msg
         self.is_logging_in = True
         self.btn_login.configure(state="disabled")
         self.btn_cancel.configure(state="disabled")
@@ -183,8 +269,10 @@ class LoginDialog(tk.Toplevel):
         if not self.is_logging_in or not self.winfo_exists():
             return
         dots = "." * ((self._anim_step % 4) + 1)
-        self.btn_login.configure(text=f"Memverifikasi Akun{dots}")
-        self.lbl_loading_status.configure(text=f"Menghubungkan ke server sistem{dots}")
+        btn_txt = getattr(self, "_custom_loading_msg", None) or "Memverifikasi Akun"
+        lbl_txt = getattr(self, "_custom_loading_msg", None) or "Menghubungkan ke server sistem"
+        self.btn_login.configure(text=f"{btn_txt}{dots}")
+        self.lbl_loading_status.configure(text=f"{lbl_txt}{dots}")
         self._anim_step += 1
         self._anim_timer = self.after(300, self._update_anim_text)
 
@@ -239,7 +327,22 @@ class LoginDialog(tk.Toplevel):
                 return
             self._stop_loading_animation()
             err_str = str(err)
-            if "Tidak dapat terhubung ke Server" in err_str or "10061" in err_str or "Connection" in err_str:
+            if "Tidak dapat terhubung ke Server" in err_str or "10061" in err_str or "Connection" in err_str or "Timeout" in err_str:
+                from desktop.config import SQLITE_DB_PATH
+                if os.path.exists(SQLITE_DB_PATH) and not getattr(api_client, "is_offline_mode", False):
+                    msg = (
+                        f"Tidak dapat terhubung ke Server Backend TOKOKU ({api_client.base_url}).\n\n"
+                        "Apakah Anda ingin beralih ke Mode Kasir Offline (SQLite Lokal)?\n\n"
+                        "• Kasir tetap dapat login dan melakukan transaksi penjualan.\n"
+                        "• Data transaksi tersimpan aman di database lokal komputer ini.\n"
+                        "• Transaksi dapat disinkronkan kembali saat server pusat menyala."
+                    )
+                    if messagebox.askyesno("Server Offline — Beralih ke Mode Lokal?", msg, icon="warning", parent=self):
+                        self.mode_var.set("offline")
+                        self._activate_offline_mode()
+                        self.ent_password.delete(0, "end")
+                        self.ent_password.focus_set()
+                        return
                 msg = (
                     "Tidak dapat terhubung ke Server Backend TOKOKU:\n\n"
                     "• Pastikan database MySQL aktif (sudah di-Start di Laragon/XAMPP).\n"

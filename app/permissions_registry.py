@@ -270,7 +270,7 @@ APP_MODULE_PERMISSIONS = [
         "key": "dashboard_analytics",
         "label": "Dashboard Ringkasan Omset & Analisis",
         "group": "Laporan-Laporan",
-        "default_roles": ["Admin", "Supervisor"]
+        "default_roles": ["Admin", "Supervisor", "Cashier"]
     },
     {
         "key": "report_sales",
