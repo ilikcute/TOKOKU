@@ -97,7 +97,10 @@ class ProductSearchModal(tk.Toplevel):
         self.minsize(min(modal_w, scale_dpi(700)), min(modal_h, scale_dpi(480)))
         self.configure(bg=BG_MAIN)
         self.transient(parent_pos)
-        self.grab_set()
+        try:
+            self.grab_set()
+        except Exception:
+            pass
 
         center_window(self, modal_w, modal_h, parent=parent_pos)
 
@@ -761,8 +764,9 @@ class POSView(tk.Frame):
         self.server_pricing_valid = False
 
         self._build_ui()
-        is_unauth_main = getattr(main_app, "__class__", None).__name__ == "MainWindow" and getattr(main_app, "current_user", None) is None
-        is_pos_active = getattr(main_app, "active_view_key", None) == "pos"
+        is_main_window = getattr(main_app, "__class__", None).__name__ == "MainWindow"
+        is_unauth_main = is_main_window and getattr(main_app, "current_user", None) is None
+        is_pos_active = (getattr(main_app, "active_view_key", None) == "pos") if is_main_window else True
         if not is_unauth_main and is_pos_active:
             self.load_catalog()
             self.load_active_promotions()
@@ -880,6 +884,7 @@ class POSView(tk.Frame):
             and not getattr(self, "is_checking_out", False)
             and not getattr(api_client, "is_maintenance_busy", False)
             and getattr(api_client, "token", None)
+            and not getattr(app, "is_standby_active", False)
         ):
             self.load_active_promotions(include_customers=False)
         if is_widget_alive(self):

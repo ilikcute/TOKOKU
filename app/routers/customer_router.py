@@ -286,6 +286,8 @@ def create_customer(
             db.add(cust)
             db.flush()
             valid_uid = current_user.id if getattr(current_user, "id", None) else None
+            if valid_uid and not db.query(User.id).filter(User.id == valid_uid).first():
+                valid_uid = None
             db.add(CustomerAuditLog(
                 customer_id=cust.id,
                 action="CREATE",
@@ -321,14 +323,19 @@ def create_customer(
                 )
 
             # Benturan kode pelanggan: jika auto-code, lakukan retry dengan sequence baru
-            if is_auto_code and attempt < max_attempts - 1:
-                cust.code = generate_customer_code(db)
-                continue
+            if "code" in err_str or "duplicate" in err_str or "unique" in err_str:
+                if is_auto_code and attempt < max_attempts - 1:
+                    cust.code = generate_customer_code(db)
+                    continue
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Kode/Nomor member '{cust.code}' sudah digunakan!"
+                )
 
-            # Jika kode manual bentrok atau seluruh retry habis
+            logger.error(f"[Customer Create IntegrityError]: {ie}", exc_info=True)
             raise HTTPException(
                 status_code=400,
-                detail=f"Kode/Nomor member '{cust.code}' sudah digunakan!"
+                detail=f"Gagal menyimpan pelanggan karena benturan data integritas database."
             )
 
 

@@ -1482,7 +1482,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                     "received_qty": q,
                     "buy_price": prc,
                     "subtotal": round(q * prc, 2),
-                    "is_taxable": bool(prod.get("is_taxable", True))
+                    "is_taxable": bool(prod.get("is_taxable", True)),
+                    "rack_shelf_id": prod.get("rack_id") or prod.get("display_rack_id") or None
                 })
 
             _refresh_gr_table()
@@ -1631,7 +1632,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                     "received_qty": default_q,
                     "buy_price": b_price,
                     "subtotal": round(default_q * b_price, 2),
-                    "is_taxable": is_taxable
+                    "is_taxable": is_taxable,
+                    "rack_shelf_id": it.get("rack_shelf_id")
                 })
             _refresh_gr_table()
 
@@ -1916,6 +1918,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 messagebox.showwarning("Peringatan", "Minimal ada 1 barang yang memiliki Kuantitas Diterima > 0!", parent=dlg)
                 return
 
+            po = None
             if mode_var.get() == "PO":
                 sel_po_text = cb_po_ref.get()
                 if not sel_po_text or sel_po_text.startswith("--"):
@@ -1946,7 +1949,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                             "product_id": it["product_id"],
                             "received_qty": it["received_qty"],
                             "buy_price": it["buy_price"],
-                            "rack_shelf_id": None,
+                            "rack_shelf_id": it.get("rack_shelf_id"),
                             "notes": ""
                         }
                         for it in active_items
@@ -1983,7 +1986,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                             "product_id": it["product_id"],
                             "received_qty": it["received_qty"],
                             "buy_price": it["buy_price"],
-                            "rack_shelf_id": None,
+                            "rack_shelf_id": it.get("rack_shelf_id"),
                             "notes": ""
                         }
                         for it in active_items
@@ -2005,12 +2008,14 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 try:
                     tot_val = sum(float(it.get("received_qty", 0)) * float(it.get("buy_price", 0)) for it in active_items)
                     rcv_by = getattr(self.main_app, "current_user", {}).get("full_name", "Staff") if self.main_app else "Staff"
+                    po_no_disp = str(po.get("po_no", "-")) if po else "Direct (Tanpa PO)"
+                    supp_name_disp = str(po.get("supplier_name", "-")) if po else (cb_supp_dir.get().strip() if hasattr(cb_supp_dir, "get") else "-")
                     from desktop.views.telegram_notifier import notify_bpb_received
                     notify_bpb_received(
                         receipt_no=str(res.get("receipt_no") or res.get("data", {}).get("receipt_no", "BPB-NEW")),
-                        po_no=str(po.get("po_no", "-")),
+                        po_no=po_no_disp,
                         delivery_note=str(ent_sj.get().strip()),
-                        supplier_name=str(po.get("supplier_name", "-")),
+                        supplier_name=supp_name_disp,
                         received_by=rcv_by,
                         items_summary=[{
                             "name": it.get("name") or it.get("product_name") or f"Produk #{it['product_id']}",
@@ -2026,6 +2031,19 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 messagebox.showinfo("Sukses", res.get("message", "Penerimaan BPB berhasil disimpan!"), parent=dlg)
                 dlg.destroy()
                 self.load_data()
+
+                # Segarkan tampilan posisi stok dan rekap mutasi jika sedang aktif
+                try:
+                    if self.main_app and hasattr(self.main_app, "views"):
+                        inv_v = self.main_app.views.get("inventory")
+                        if inv_v and hasattr(inv_v, "load_data"):
+                            inv_v.load_data()
+                    open_wins = getattr(self.main_app, "_open_report_windows", {})
+                    rep_w = open_wins.get("report_movement_summary")
+                    if rep_w and hasattr(rep_w, "_report_view") and hasattr(rep_w._report_view, "load_summary_data"):
+                        rep_w._report_view.load_summary_data()
+                except Exception:
+                    pass
 
             def _on_err(err):
                 if not dlg.winfo_exists(): return

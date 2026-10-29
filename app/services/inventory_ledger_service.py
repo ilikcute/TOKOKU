@@ -433,14 +433,16 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
     start_dt = datetime.combine(today, datetime.min.time())
     end_dt = datetime.combine(today, datetime.max.time())
 
-    # Cek apakah snapshot hari ini sudah terisi untuk toko ini
+    # Cek apakah snapshot hari ini sudah terisi lengkap untuk toko ini
     today_count = db.query(DailyStockBalance.id).filter(
         DailyStockBalance.store_id == store_id,
         DailyStockBalance.balance_date == today
     ).count()
 
-    if today_count == 0:
-        # Belum pernah di-generate sama sekali hari ini: generate full baseline snapshot
+    active_prod_count = db.query(Product.id).filter(Product.is_active == True).count()
+
+    if today_count < active_prod_count:
+        # Belum lengkap / belum di-generate untuk seluruh katalog hari ini: generate full baseline snapshot
         res = generate_daily_stock_snapshot(db, store_id, today)
         db.flush()
         return res.get("products_processed", 0)

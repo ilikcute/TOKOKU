@@ -35,6 +35,13 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def setup_and_teardown():
     Base.metadata.create_all(bind=engine)
+    db = TestingSessionLocal()
+    if not db.query(Role).filter(Role.id == 1).first():
+        db.add(Role(id=1, name="Admin"))
+    if not db.query(User).filter(User.id == 1).first():
+        db.add(User(id=1, username="admin", password_hash="fakehash", full_name="Admin Test", is_active=True, role_id=1))
+    db.commit()
+    db.close()
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = mock_get_current_user
     yield

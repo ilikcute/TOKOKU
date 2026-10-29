@@ -1385,8 +1385,14 @@ def test_rbac_privilege_escalation_and_admin_protection():
             db_session.add(admin_2)
             db_session.commit()
 
-        # Pastikan hanya admin_user dan admin_2 yang aktif
-        db_session.query(User).filter(User.role_id == admin_role.id, ~User.id.in_([admin_user.id, admin_2.id])).delete(synchronize_session=False)
+        # Pastikan hanya admin_user dan admin_2 yang aktif (deaktivasi admin lain tanpa menghapus agar FK shift_logs tidak bentrok)
+        other_admins = db_session.query(User).filter(
+            User.role_id == admin_role.id,
+            ~User.id.in_([admin_user.id, admin_2.id]),
+            User.is_active == True
+        ).all()
+        for u in other_admins:
+            u.is_active = False
         db_session.commit()
 
         # Admin 2 menonaktifkan admin_user -> Berhasil karena masih ada admin_2
@@ -1401,6 +1407,8 @@ def test_rbac_privilege_escalation_and_admin_protection():
 
         # Cleanup: Pulihkan status aktif admin_user dan bersihkan user uji
         admin_user.is_active = True
+        for u in other_admins:
+            u.is_active = True
         db_session.commit()
         db_session.delete(admin_2)
         db_session.delete(manager_user)
@@ -3658,7 +3666,7 @@ def test_procurement_gr_audit_fixes():
     from app.models import (
         Supplier, Product, ProductStock, PurchaseOrder, PurchaseOrderDetail,
         GoodsReceipt, GoodsReceiptDetail, AccountsPayable, StockMovement,
-        POStatusEnum, MovementTypeEnum, DebtStatusEnum
+        POStatusEnum, MovementTypeEnum, DebtStatusEnum, DailyStockBalance
     )
     from app.database import get_db
     from desktop.locale_id import get_today_wib
@@ -3885,6 +3893,7 @@ def test_procurement_gr_audit_fixes():
         if po_id:
             db.query(PurchaseOrderDetail).filter(PurchaseOrderDetail.po_id == po_id).delete()
             db.query(PurchaseOrder).filter(PurchaseOrder.id == po_id).delete()
+        db.query(DailyStockBalance).filter(DailyStockBalance.product_id == prod.id).delete()
         db.query(StockMovement).filter(StockMovement.product_id == prod.id).delete()
         db.query(ProductStock).filter(ProductStock.product_id == prod.id).delete()
         db.delete(prod)
@@ -3912,7 +3921,7 @@ def test_purchase_return_audit_fixes():
     from app.models import (
         PurchaseReturn, PurchaseReturnDetail, GoodsReceipt, GoodsReceiptDetail,
         PurchaseOrder, PurchaseOrderDetail, AccountsPayable, StockMovement, ProductStock,
-        Supplier, Product, MovementTypeEnum, POStatusEnum
+        Supplier, Product, MovementTypeEnum, POStatusEnum, DailyStockBalance
     )
     from fastapi import HTTPException
     from app.utils.timezone import get_today_wib
@@ -4079,6 +4088,7 @@ def test_purchase_return_audit_fixes():
         if po_id:
             db.query(PurchaseOrderDetail).filter(PurchaseOrderDetail.po_id == po_id).delete()
             db.query(PurchaseOrder).filter(PurchaseOrder.id == po_id).delete()
+        db.query(DailyStockBalance).filter(DailyStockBalance.product_id == prod.id).delete()
         db.query(StockMovement).filter(StockMovement.product_id == prod.id).delete()
         db.query(ProductStock).filter(ProductStock.product_id == prod.id).delete()
         db.delete(prod)

@@ -1382,16 +1382,29 @@ def list_stock_movements(
 @router.get("/low-stock-alerts")
 def get_low_stock_alerts(
     store_id: Optional[int] = None,
+    count_only: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     from app.models import Category
 
-    tot_stock_expr = func.coalesce(func.sum(ProductStock.stock_qty), 0).label("total_stock")
-
     join_cond = (ProductStock.product_id == Product.id)
     if store_id:
         join_cond = and_(join_cond, ProductStock.warehouse_store_id == store_id)
+
+    tot_stock_expr = func.coalesce(func.sum(ProductStock.stock_qty), 0)
+
+    if count_only:
+        # Ringkas & cepat (50ms): subquery count untuk banner peringatan UI desktop
+        subq = db.query(
+            Product.id
+        ).outerjoin(ProductStock, join_cond)\
+         .filter(Product.is_active == True)\
+         .group_by(Product.id, Product.min_warehouse_stock)\
+         .having(tot_stock_expr <= func.coalesce(Product.min_warehouse_stock, 5))\
+         .subquery()
+        cnt = db.query(func.count()).select_from(subq).scalar() or 0
+        return {"count": int(cnt)}
 
     rows = db.query(
         Product.id,
@@ -1400,29 +1413,28 @@ def get_low_stock_alerts(
         Product.name,
         Product.min_warehouse_stock,
         Category.name.label("category_name"),
-        tot_stock_expr
+        tot_stock_expr.label("total_stock")
     ).outerjoin(Category, Category.id == Product.category_id)\
      .outerjoin(ProductStock, join_cond)\
      .filter(Product.is_active == True)\
      .group_by(Product.id, Product.sku, Product.barcode, Product.name, Product.min_warehouse_stock, Category.name)\
+     .having(tot_stock_expr <= func.coalesce(Product.min_warehouse_stock, 5))\
      .all()
 
     alerts = []
     for r in rows:
         total_stock = float(r.total_stock or 0.0)
         min_stock = float(r.min_warehouse_stock if r.min_warehouse_stock is not None else 5)
-
-        if total_stock <= min_stock:
-            alerts.append({
-                "product_id": r.id,
-                "sku": r.sku,
-                "barcode": r.barcode,
-                "name": r.name,
-                "category": r.category_name or "-",
-                "total_stock": total_stock,
-                "min_stock": min_stock,
-                "need_purchase_from_supplier": True
-            })
+        alerts.append({
+            "product_id": r.id,
+            "sku": r.sku,
+            "barcode": r.barcode,
+            "name": r.name,
+            "category": r.category_name or "-",
+            "total_stock": total_stock,
+            "min_stock": min_stock,
+            "need_purchase_from_supplier": True
+        })
 
     return alerts
 
@@ -1620,6 +1632,22 @@ def get_daily_stock_balances_api(
                     chunk_prods = db.query(Product).filter(Product.id.in_(pids[i:i + CHUNK])).all()
                     product_map.update({p.id: p for p in chunk_prods})
 
+            # Fallback live ProductStock jika closing_map pada d_to belum lengkap
+            fallback_stock_map = {}
+            missing_cl_pids = [pid for pid in pids if pid not in closing_map]
+            if missing_cl_pids and d_to >= today:
+                CHUNK = 2000
+                for i in range(0, len(missing_cl_pids), CHUNK):
+                    c_pids = missing_cl_pids[i:i + CHUNK]
+                    stk_rows = db.query(
+                        ProductStock.product_id,
+                        func.coalesce(func.sum(ProductStock.stock_qty), 0)
+                    ).filter(
+                        ProductStock.warehouse_store_id == store_id,
+                        ProductStock.product_id.in_(c_pids)
+                    ).group_by(ProductStock.product_id).all()
+                    fallback_stock_map.update(dict(stk_rows))
+
             results = []
             for a in agg_rows:
                 pid = a.product_id
@@ -1628,7 +1656,13 @@ def get_daily_stock_balances_api(
                 p_unit = prod.unit if prod and prod.unit else "PCS"
                 tot_in = format_qty(a.total_in_qty or 0, p_unit)
                 tot_out = format_qty(a.total_out_qty or 0, p_unit)
-                closing_qty = format_qty(cl.closing_qty if cl and cl.closing_qty is not None else 0, p_unit)
+                if cl and cl.closing_qty is not None:
+                    raw_closing = cl.closing_qty
+                elif pid in fallback_stock_map:
+                    raw_closing = fallback_stock_map[pid]
+                else:
+                    raw_closing = 0
+                closing_qty = format_qty(raw_closing, p_unit)
                 opening_qty = format_qty(to_decimal(closing_qty) - to_decimal(tot_in) + to_decimal(tot_out), p_unit)
                 buy_price = float((cl.buy_price if cl and cl.buy_price is not None else (prod.buy_price if prod else 0.0)) or 0.0)
                 cost_val = round(float(closing_qty) * buy_price, 2)

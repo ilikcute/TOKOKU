@@ -238,7 +238,7 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
 
 class APIClient:
     # Timeout per metode HTTP (detik). Pemanggil bisa menimpa lewat argumen ``timeout``.
-    DEFAULT_TIMEOUTS = {"GET": 8, "POST": 15, "PUT": 15, "DELETE": 15}
+    DEFAULT_TIMEOUTS = {"GET": 25, "POST": 25, "PUT": 25, "DELETE": 25}
 
     def __init__(self, base_url=None):
         self.base_url = (base_url or client_config.get("server_url", "http://localhost:8000")).rstrip("/")
@@ -278,8 +278,9 @@ class APIClient:
         try:
             retry = None
             if Retry is not None:
-                retry = Retry(total=2, backoff_factor=0.3, status_forcelist=(500, 502, 503, 504), raise_on_status=False)
-            adapter = HTTPAdapter(pool_connections=10, pool_maxsize=20, max_retries=retry)
+                # read=False: cegah retry otomatis saat read timeout agar tidak memperparah antrean server
+                retry = Retry(total=2, connect=2, read=False, status=2, backoff_factor=0.3, status_forcelist=(500, 502, 503, 504), raise_on_status=False)
+            adapter = HTTPAdapter(pool_connections=15, pool_maxsize=30, max_retries=retry)
             self.session.mount("http://", adapter)
             self.session.mount("https://", adapter)
         except Exception:
@@ -374,7 +375,7 @@ class APIClient:
                     )
 
                     if resp.status_code == 401:
-                        if self._on_session_expired and path not in ("/api/auth/login", "/api/auth/logout") and self.token:
+                        if self._on_session_expired and path not in ("/api/auth/login", "/api/auth/logout", "/api/auth/verify-supervisor") and self.token:
                             try:
                                 self._on_session_expired()
                             except Exception as cb_err:
@@ -1108,8 +1109,11 @@ class APIClient:
             "notes": notes
         })
 
-    def get_low_stock_alerts(self, store_id=None):
-        return self.request("GET", "/api/inventory/low-stock-alerts", params={"store_id": store_id})
+    def get_low_stock_alerts(self, store_id=None, count_only=False):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if count_only: params["count_only"] = True
+        return self.request("GET", "/api/inventory/low-stock-alerts", params=params)
 
     # --- UNIFIED INVENTORY LEDGER & STOCK CARD ---
     def get_stock_card(self, product_id, store_id=1, start_date=None, end_date=None):

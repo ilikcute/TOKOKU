@@ -75,8 +75,9 @@ from desktop.views.button_helper import (
 )
 from desktop.views.modal_helper import StandardModal, show_error
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.view_mixins import SearchDebounceMixin
 
-class InventoryView(tk.Frame):
+class InventoryView(SearchDebounceMixin, tk.Frame):
     def __init__(self, parent, main_app, compact: bool = True):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
@@ -137,7 +138,7 @@ class InventoryView(tk.Frame):
 
         # Rightmost action: Segarkan Data (PACK FIRST on right inside act_frame)
         self.btn_ref = create_btn_secondary(
-            act_frame, text="Segarkan" if self.compact else "Segarkan Data", size="sm", command=self.load_data
+            act_frame, text="Segarkan" if self.compact else "Segarkan Data", size="sm", command=lambda: self.load_data(reset_page=False, reload_metadata=True)
         )
         self.btn_ref.pack(side="right", padx=(SP_4, 0))
 
@@ -148,7 +149,7 @@ class InventoryView(tk.Frame):
             border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=170
         )
         self.ent_search.pack(side="right", padx=(SP_4, SP_4))
-        self.ent_search.bind("<KeyRelease>", lambda e: self.load_data(reset_page=True))
+        self.ent_search.bind("<KeyRelease>", lambda e: self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=350))
         attach_focus_lifecycle(self.ent_search)
 
         tk.Label(act_frame, text="Cari:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="right", padx=(0, SP_2))
@@ -279,7 +280,7 @@ class InventoryView(tk.Frame):
         if hasattr(self, "btn_so_single"):
             self.btn_so_single.configure(state=st)
 
-    def load_data(self, reset_page=True):
+    def load_data(self, reset_page=True, reload_metadata=False):
         store_id = client_config.get("store_id", 1)
 
         if reset_page:
@@ -293,27 +294,40 @@ class InventoryView(tk.Frame):
         rack_id = next((r["id"] for r in self.racks if r.get("name") == sel_rack), None) if sel_rack != "Semua Rak" else None
         page = self.paginator.current_page
         eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+        need_meta = reload_metadata or not getattr(self, "categories", None) or not getattr(self, "racks", None)
 
         def _fetch():
             prods_res = api_client.get_products(
                 store_id=store_id, query=q or None, category_id=cat_id, rack_id=rack_id,
                 page=page, limit=eff_limit, include_forecasting=False
             ) or {}
-            alerts = api_client.get_low_stock_alerts(store_id=store_id)
+            alert_count = None
+            if need_meta:
+                try:
+                    alert_res = api_client.get_low_stock_alerts(store_id=store_id, count_only=True)
+                    if isinstance(alert_res, dict):
+                        alert_count = alert_res.get("count", 0)
+                    elif isinstance(alert_res, list):
+                        alert_count = len(alert_res)
+                except Exception:
+                    alert_count = 0
             try:
                 active_kkso_res = api_client.get_active_stock_opname(store_id=store_id)
                 active_kkso = active_kkso_res.get("active_session") if active_kkso_res else None
             except Exception:
                 active_kkso = None
-            try:
-                racks = api_client.get_racks(store_id=store_id) or []
-            except Exception:
-                racks = []
-            try:
-                cats = api_client.get_categories() or []
-            except Exception:
-                cats = []
-            return {"prods": prods_res, "alerts": alerts, "active_kkso": active_kkso, "racks": racks, "categories": cats}
+            racks = None
+            cats = None
+            if need_meta:
+                try:
+                    racks = api_client.get_racks(store_id=store_id) or []
+                except Exception:
+                    racks = []
+                try:
+                    cats = api_client.get_categories() or []
+                except Exception:
+                    cats = []
+            return {"prods": prods_res, "alert_count": alert_count, "active_kkso": active_kkso, "racks": racks, "categories": cats}
 
         def _update_ui(data):
             if not data or not self.winfo_exists():
@@ -329,11 +343,13 @@ class InventoryView(tk.Frame):
                 self.page_items = []
                 self.products_total = 0
             self.products = self.page_items
-            self.racks = data.get("racks") or []
-            self.categories = data.get("categories") or []
+            if data.get("racks") is not None:
+                self.racks = data["racks"]
+            if data.get("categories") is not None:
+                self.categories = data["categories"]
+                self._update_filter_combos()
             self.active_kkso = data.get("active_kkso")
             self.paginator.set_loading(False)
-            self._update_filter_combos()
             self._render_table()
 
             # Render KKSO Banner
@@ -348,9 +364,11 @@ class InventoryView(tk.Frame):
                 self.kkso_banner_frame.pack_forget()
 
             # Render Low Stock Alert Banner
-            alerts = data.get("alerts", [])
-            if alerts:
-                self.lbl_banner.configure(text=f"Peringatan: Terdapat {len(alerts)} produk dengan stok toko di bawah batas minimum!")
+            if "alert_count" in data and data["alert_count"] is not None:
+                self._cached_alert_count = data["alert_count"]
+            cnt = getattr(self, "_cached_alert_count", 0)
+            if cnt > 0:
+                self.lbl_banner.configure(text=f"Peringatan: Terdapat {cnt:,} produk dengan stok toko di bawah batas minimum!")
                 self.banner_frame.pack(fill="x", pady=(0, 10), before=self.tree.master.master)
             else:
                 self.banner_frame.pack_forget()

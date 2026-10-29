@@ -18,7 +18,7 @@ from app.models import (
     PurchaseOrder, PurchaseOrderDetail, POStatusEnum, PaymentTermEnum,
     GoodsReceipt, GoodsReceiptDetail, PurchaseReturn, PurchaseReturnDetail,
     Product, ProductStock, StockMovement, MovementTypeEnum, User,
-    AccountsPayable, DebtStatusEnum
+    AccountsPayable, DebtStatusEnum, DailyStockBalance
 )
 
 from app.schemas import (
@@ -1647,10 +1647,11 @@ def create_goods_receipt(
                     except Exception:
                         exp_d = None
 
+                target_rack_id = itm.rack_shelf_id if itm.rack_shelf_id is not None else getattr(prod, "rack_id", None)
                 gr_detail = GoodsReceiptDetail(
                     receipt_id=new_gr.id,
                     product_id=itm.product_id,
-                    rack_shelf_id=itm.rack_shelf_id,
+                    rack_shelf_id=target_rack_id,
                     received_qty=itm.received_qty,
                     buy_price=b_price,
                     subtotal=line_sub,
@@ -1666,8 +1667,8 @@ def create_goods_receipt(
                     ProductStock.product_id == itm.product_id,
                     ProductStock.warehouse_store_id == payload.store_id
                 )
-                if itm.rack_shelf_id is not None:
-                    stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
+                if target_rack_id is not None:
+                    stock_q = stock_q.filter(ProductStock.rack_shelf_id == target_rack_id)
                 else:
                     stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
 
@@ -1676,12 +1677,14 @@ def create_goods_receipt(
                 rec_qty_dec = Decimal(str(itm.received_qty))
                 if stock_rec:
                     stock_rec.stock_qty += rec_qty_dec
+                    stock_rec.updated_at = datetime.now()
                 else:
                     stock_rec = ProductStock(
                         product_id=itm.product_id,
                         warehouse_store_id=payload.store_id,
-                        rack_shelf_id=itm.rack_shelf_id,
-                        stock_qty=rec_qty_dec
+                        rack_shelf_id=target_rack_id,
+                        stock_qty=rec_qty_dec,
+                        updated_at=datetime.now()
                     )
                     db.add(stock_rec)
 
@@ -1700,14 +1703,63 @@ def create_goods_receipt(
                     movement_no=mov_no,
                     product_id=itm.product_id,
                     to_store_id=payload.store_id,
-                    to_rack_id=itm.rack_shelf_id,
+                    to_rack_id=target_rack_id,
                     qty=rec_qty_dec,
                     unit_cost=b_price,
                     movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
                     reference_no=receipt_no,
-                    notes=f"Penerimaan BPB #{receipt_no} dari Supplier ID {payload.supplier_id}. Surat Jalan: {payload.delivery_note_no or '-'}",
+                    notes=f"Penerimaan BPB #{receipt_no} dari Supplier ID {supplier_id}. Surat Jalan: {payload.delivery_note_no or '-'}",
                     created_by=current_user.id
                 ))
+
+                # 3.5 Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk penerimaan barang (+)
+                try:
+                    updated_dsb = db.query(DailyStockBalance).filter(
+                        DailyStockBalance.store_id == payload.store_id,
+                        DailyStockBalance.product_id == itm.product_id,
+                        DailyStockBalance.balance_date == rec_date
+                    ).update({
+                        DailyStockBalance.purchase_qty: DailyStockBalance.purchase_qty + rec_qty_dec,
+                        DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + rec_qty_dec,
+                        DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + rec_qty_dec,
+                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty + rec_qty_dec) * DailyStockBalance.buy_price,
+                        DailyStockBalance.updated_at: datetime.now()
+                    }, synchronize_session=False)
+
+                    if updated_dsb == 0:
+                        prev_date = rec_date - timedelta(days=1)
+                        prev_b = db.query(DailyStockBalance.closing_qty).filter(
+                            DailyStockBalance.store_id == payload.store_id,
+                            DailyStockBalance.product_id == itm.product_id,
+                            DailyStockBalance.balance_date == prev_date
+                        ).first()
+                        op_qty = prev_b[0] if prev_b else Decimal("0.000")
+                        cl_qty = op_qty + rec_qty_dec
+                        b_p = Decimal(str(b_price or prod.buy_price or 0.0))
+                        db.add(DailyStockBalance(
+                            store_id=payload.store_id,
+                            product_id=itm.product_id,
+                            balance_date=rec_date,
+                            opening_qty=op_qty,
+                            purchase_qty=rec_qty_dec,
+                            sales_return_qty=0,
+                            opname_surplus_qty=0,
+                            transfer_in_qty=0,
+                            other_in_qty=0,
+                            total_in_qty=rec_qty_dec,
+                            sales_qty=0,
+                            purchase_return_qty=0,
+                            damage_loss_qty=0,
+                            opname_deficit_qty=0,
+                            transfer_out_qty=0,
+                            other_out_qty=0,
+                            total_out_qty=0,
+                            closing_qty=cl_qty,
+                            buy_price=b_p,
+                            total_cost_value=cl_qty * b_p
+                        ))
+                except Exception as dsb_err:
+                    logger.warning(f"[BPB-LEDGER] Gagal update snapshot DailyStockBalance: {dsb_err}")
 
                 # 3. Update Qty Received pada PO Detail jika ada
                 if payload.po_id:
@@ -2145,10 +2197,11 @@ def create_purchase_return(
                 line_sub = itm.return_qty * itm.buy_price
                 line_tax = round(line_sub * ret_tax_percent / 100.0, 2)
 
+                target_rack_id = itm.rack_shelf_id if itm.rack_shelf_id is not None else getattr(prod, "rack_id", None)
                 ret_detail = PurchaseReturnDetail(
                     return_id=new_ret.id,
                     product_id=itm.product_id,
-                    rack_shelf_id=itm.rack_shelf_id,
+                    rack_shelf_id=target_rack_id,
                     return_qty=itm.return_qty,
                     buy_price=itm.buy_price,
                     subtotal=line_sub,
@@ -2162,15 +2215,26 @@ def create_purchase_return(
                     ProductStock.product_id == itm.product_id,
                     ProductStock.warehouse_store_id == payload.store_id
                 )
-                if itm.rack_shelf_id is not None:
-                    stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
+                if target_rack_id is not None:
+                    stock_q = stock_q.filter(ProductStock.rack_shelf_id == target_rack_id)
                 else:
                     stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
 
                 stock_rec = stock_q.with_for_update().first()
 
-                current_avail = stock_rec.stock_qty if stock_rec else Decimal("0.000")
                 ret_qty_dec = Decimal(str(itm.return_qty))
+                # Fallback: jika stok di rak target kurang, cari di rak umum / rak lain yang mencukupi
+                if not stock_rec or stock_rec.stock_qty < ret_qty_dec:
+                    alt_stock = db.query(ProductStock).filter(
+                        ProductStock.product_id == itm.product_id,
+                        ProductStock.warehouse_store_id == payload.store_id,
+                        ProductStock.stock_qty >= ret_qty_dec
+                    ).with_for_update().first()
+                    if alt_stock:
+                        stock_rec = alt_stock
+                        target_rack_id = stock_rec.rack_shelf_id
+
+                current_avail = stock_rec.stock_qty if stock_rec else Decimal("0.000")
                 if current_avail < ret_qty_dec:
                     db.rollback()
                     raise HTTPException(
@@ -2180,6 +2244,7 @@ def create_purchase_return(
                     )
 
                 stock_rec.stock_qty -= ret_qty_dec
+                stock_rec.updated_at = datetime.now()
 
                 # 1.5 Kurangi kuantitas persediaan moving average
                 relieved_cost = relieve_cost(
@@ -2195,14 +2260,63 @@ def create_purchase_return(
                     movement_no=mov_no,
                     product_id=itm.product_id,
                     from_store_id=payload.store_id,
-                    from_rack_id=itm.rack_shelf_id,
+                    from_rack_id=target_rack_id,
                     qty=-ret_qty_dec,
                     unit_cost=relieved_cost,
                     movement_type=MovementTypeEnum.SUPPLIER_RETURN,
                     reference_no=return_no,
-                    notes=f"Retur Pembelian #{return_no} ke Supplier ID {payload.supplier_id}. Alasan: {payload.reason or '-'}",
+                    notes=f"Retur Pembelian #{return_no} ke Supplier ID {supplier_id}. Alasan: {payload.reason or '-'}",
                     created_by=current_user.id
                 ))
+
+                # 2.5 Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur pembelian (-)
+                try:
+                    updated_ret_dsb = db.query(DailyStockBalance).filter(
+                        DailyStockBalance.store_id == payload.store_id,
+                        DailyStockBalance.product_id == itm.product_id,
+                        DailyStockBalance.balance_date == ret_dt
+                    ).update({
+                        DailyStockBalance.purchase_return_qty: DailyStockBalance.purchase_return_qty + ret_qty_dec,
+                        DailyStockBalance.total_out_qty: DailyStockBalance.total_out_qty + ret_qty_dec,
+                        DailyStockBalance.closing_qty: DailyStockBalance.closing_qty - ret_qty_dec,
+                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty - ret_qty_dec) * DailyStockBalance.buy_price,
+                        DailyStockBalance.updated_at: datetime.now()
+                    }, synchronize_session=False)
+
+                    if updated_ret_dsb == 0:
+                        prev_date = ret_dt - timedelta(days=1)
+                        prev_b = db.query(DailyStockBalance.closing_qty).filter(
+                            DailyStockBalance.store_id == payload.store_id,
+                            DailyStockBalance.product_id == itm.product_id,
+                            DailyStockBalance.balance_date == prev_date
+                        ).first()
+                        op_qty = prev_b[0] if prev_b else Decimal("0.000")
+                        cl_qty = op_qty - ret_qty_dec
+                        b_p = Decimal(str(itm.buy_price or prod.buy_price or 0.0))
+                        db.add(DailyStockBalance(
+                            store_id=payload.store_id,
+                            product_id=itm.product_id,
+                            balance_date=ret_dt,
+                            opening_qty=op_qty,
+                            purchase_qty=0,
+                            sales_return_qty=0,
+                            opname_surplus_qty=0,
+                            transfer_in_qty=0,
+                            other_in_qty=0,
+                            total_in_qty=0,
+                            sales_qty=0,
+                            purchase_return_qty=ret_qty_dec,
+                            damage_loss_qty=0,
+                            opname_deficit_qty=0,
+                            transfer_out_qty=0,
+                            other_out_qty=0,
+                            total_out_qty=ret_qty_dec,
+                            closing_qty=cl_qty,
+                            buy_price=b_p,
+                            total_cost_value=cl_qty * b_p
+                        ))
+                except Exception as dsb_err:
+                    logger.warning(f"[RETUR-LEDGER] Gagal update snapshot DailyStockBalance: {dsb_err}")
 
             # 3. Potong sisa Utang Usaha (Accounts Payable) jika BPB asal memiliki tagihan tempo
             if new_ret.receipt_id:

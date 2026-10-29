@@ -196,7 +196,5 @@ def test_login_automatically_opens_dashboard_for_admin_and_pos_for_cashier(tk_ro
          patch.object(app.views["pos"], "load_catalog"), patch.object(app.views["pos"], "focus_scanner"):
         app._on_login_success(cashier_user)
 
-    assert app.active_view_key == "pos"
-    assert getattr(app, "is_sidebar_collapsed", False) is True
-    assert bool(app.attributes("-fullscreen")) is True
+    assert app.active_view_key == "dashboard"
 

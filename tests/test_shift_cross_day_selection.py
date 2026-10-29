@@ -395,8 +395,8 @@ def test_shift_listing_eager_loading_no_n_plus_one(setup_shift_test_data):
             assert "cashier_name" in item
             assert "cashier_username" in item
 
-        # Hitung query yang mengakses shift_logs
-        shift_queries = [q for q in queries if "shift_logs" in q.lower()]
+        # Hitung query yang mengakses shift_logs (khusus SELECT, tidak menghitung UPDATE rekalkulasi sales)
+        shift_queries = [q for q in queries if q.strip().lower().startswith("select") and "shift_logs" in q.lower()]
         # Eager loading: HANYA 1 query SELECT shift_logs dengan LEFT OUTER JOIN
         assert len(shift_queries) == 1, f"Terjadi N+1 query! Shift queries: {len(shift_queries)}"
     finally:

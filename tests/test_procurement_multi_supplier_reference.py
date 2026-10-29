@@ -93,12 +93,19 @@ def test_simulasi_dua_supplier_pr_po_bpb_dan_nomor_referensi(setup_multi_supplie
     headers = ctx["headers"]
     store_id = ctx["store_id"]
 
+    from datetime import timedelta
+    from app.utils.timezone import today_wib
+    req_date_a = (today_wib() + timedelta(days=5)).isoformat()
+    req_date_b = (today_wib() + timedelta(days=6)).isoformat()
+    exp_date_a = (today_wib() + timedelta(days=8)).isoformat()
+    exp_date_b = (today_wib() + timedelta(days=9)).isoformat()
+
     # 1. Ajukan PR-A (Supplier A - PKP)
     payload_pr_a = {
         "store_id": store_id,
         "supplier_id": ctx["supp_a_id"],
         "tax_percent": 12.0,
-        "required_date": "2026-10-25",
+        "required_date": req_date_a,
         "notes": "Pengadaan Alfa",
         "items": [{
             "product_id": ctx["prod_a_id"],
@@ -117,7 +124,7 @@ def test_simulasi_dua_supplier_pr_po_bpb_dan_nomor_referensi(setup_multi_supplie
         "store_id": store_id,
         "supplier_id": ctx["supp_b_id"],
         "tax_percent": 0.0,
-        "required_date": "2026-10-26",
+        "required_date": req_date_b,
         "notes": "Pengadaan Beta",
         "items": [{
             "product_id": ctx["prod_b_id"],
@@ -142,7 +149,7 @@ def test_simulasi_dua_supplier_pr_po_bpb_dan_nomor_referensi(setup_multi_supplie
         "store_id": store_id,
         "supplier_id": ctx["supp_a_id"],
         "request_id": pr_id_a,
-        "expected_delivery_date": "2026-10-28",
+        "expected_delivery_date": exp_date_a,
         "payment_term": "TEMPO",
         "tax_percent": 12.0,
         "notes": f"PO Alfa dari {pr_no_a}",
@@ -165,7 +172,7 @@ def test_simulasi_dua_supplier_pr_po_bpb_dan_nomor_referensi(setup_multi_supplie
         "store_id": store_id,
         "supplier_id": ctx["supp_b_id"],
         "request_id": pr_id_b,
-        "expected_delivery_date": "2026-10-29",
+        "expected_delivery_date": exp_date_b,
         "payment_term": "CASH",
         "tax_percent": 0.0,
         "notes": f"PO Beta dari {pr_no_b}",
@@ -199,7 +206,7 @@ def test_simulasi_dua_supplier_pr_po_bpb_dan_nomor_referensi(setup_multi_supplie
         "store_id": store_id,
         "supplier_id": ctx["supp_a_id"],
         "delivery_note_no": "SJ-ALFA-001",
-        "receipt_date": "2026-10-17",
+        "receipt_date": today_wib().isoformat(),
         "tax_percent": 12.0,
         "notes": f"Terima PO A {po_no_a}",
         "items": [{
@@ -219,7 +226,7 @@ def test_simulasi_dua_supplier_pr_po_bpb_dan_nomor_referensi(setup_multi_supplie
         "store_id": store_id,
         "supplier_id": ctx["supp_b_id"],
         "delivery_note_no": "SJ-BETA-001",
-        "receipt_date": "2026-10-17",
+        "receipt_date": today_wib().isoformat(),
         "tax_percent": 0.0,
         "notes": f"Terima PO B {po_no_b}",
         "items": [{

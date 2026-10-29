@@ -34,6 +34,12 @@ def setup_users():
                 is_active=True
             )
             db.add(spv_user)
+        else:
+            spv_user.password_hash = get_password_hash("spvpass123")
+            spv_user.is_active = True
+            spv_user.role_id = spv_role.id
+            spv_user.failed_login_attempts = 0
+            spv_user.locked_until = None
 
         # Create cashier user
         cashier_user = db.query(User).filter(User.username == "kasir_test").first()
@@ -46,6 +52,12 @@ def setup_users():
                 is_active=True
             )
             db.add(cashier_user)
+        else:
+            cashier_user.password_hash = get_password_hash("kasirpass123")
+            cashier_user.is_active = True
+            cashier_user.role_id = cashier_role.id
+            cashier_user.failed_login_attempts = 0
+            cashier_user.locked_until = None
 
         db.commit()
     yield

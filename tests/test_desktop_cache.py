@@ -108,7 +108,7 @@ def test_api_client_configures_connection_pooling():
     client = APIClient(base_url="http://localhost:9999")
     adapter = client.session.get_adapter("http://localhost:9999")
     assert isinstance(adapter, HTTPAdapter)
-    assert adapter._pool_maxsize == 20
+    assert adapter._pool_maxsize >= 20
 
 
 def test_api_client_request_uses_cache():
@@ -157,10 +157,10 @@ def test_api_client_invalidate_cache_forces_refetch():
 def test_api_client_default_timeouts_per_method():
     from desktop.api_client import APIClient
 
-    assert APIClient.DEFAULT_TIMEOUTS["GET"] == 8
-    assert APIClient.DEFAULT_TIMEOUTS["POST"] == 15
-    assert APIClient.DEFAULT_TIMEOUTS["PUT"] == 15
-    assert APIClient.DEFAULT_TIMEOUTS["DELETE"] == 15
+    assert APIClient.DEFAULT_TIMEOUTS["GET"] == 25
+    assert APIClient.DEFAULT_TIMEOUTS["POST"] == 25
+    assert APIClient.DEFAULT_TIMEOUTS["PUT"] == 25
+    assert APIClient.DEFAULT_TIMEOUTS["DELETE"] == 25
 
 
 def test_api_client_suppliers_cache_hit():

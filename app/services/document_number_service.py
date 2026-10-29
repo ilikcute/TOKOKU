@@ -89,6 +89,13 @@ def generate_document_number(
         # Periksa apakah nomor kandidat sudah eksis di DB (double check)
         exists = db.query(model).filter(column == candidate).first()
         if not exists:
+            try:
+                from app.models import JournalEntry
+                if db.query(JournalEntry.id).filter(JournalEntry.source_ref == candidate).first():
+                    exists = True
+            except Exception:
+                pass
+        if not exists:
             return candidate
 
         # Jika sudah ada (race condition), geser nomor urut ke atas

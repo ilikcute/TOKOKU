@@ -1722,11 +1722,14 @@ class MainWindow(tk.Tk):
         def _update_ui(res):
             if not self.winfo_exists():
                 return
+            is_pos_ready = self.views.is_instantiated("pos") if hasattr(self.views, "is_instantiated") else ("pos" in self.views)
+            is_shift_ready = self.views.is_instantiated("shift") if hasattr(self.views, "is_instantiated") else ("shift" in self.views)
+
             if res is None:
                 # Jika terjadi gangguan jaringan/server sementara (res=None),
                 # pertahankan state active_shift yang sudah ada agar kasir tidak terkunci keluar (gemini.md Bab 5.3)
                 self._update_statusbar_user()
-                if self.views.is_instantiated("pos") and hasattr(self.views["pos"], "update_shift_header"):
+                if is_pos_ready and hasattr(self.views["pos"], "update_shift_header"):
                     self.views["pos"].update_shift_header()
                 if callable(on_done_callback):
                     try:
@@ -1755,7 +1758,7 @@ class MainWindow(tk.Tk):
             else:
                 # Respons error/tidak terduga (misal HTTP 500 error json): pertahankan active_shift yang sudah ada
                 self._update_statusbar_user()
-                if self.views.is_instantiated("pos") and hasattr(self.views["pos"], "update_shift_header"):
+                if is_pos_ready and hasattr(self.views["pos"], "update_shift_header"):
                     self.views["pos"].update_shift_header()
                 if callable(on_done_callback):
                     try:
@@ -1766,9 +1769,9 @@ class MainWindow(tk.Tk):
 
             self._update_statusbar_user()
 
-            if self.views.is_instantiated("shift") and self.active_view_key == "shift":
+            if is_shift_ready and self.active_view_key == "shift":
                 self.views["shift"].refresh_shift_ui()
-            if self.views.is_instantiated("pos") and hasattr(self.views["pos"], "update_shift_header"):
+            if is_pos_ready and hasattr(self.views["pos"], "update_shift_header"):
                 self.views["pos"].update_shift_header()
 
             if callable(on_done_callback):
