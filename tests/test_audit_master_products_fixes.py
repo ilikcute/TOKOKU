@@ -133,3 +133,107 @@ def test_master_product_view_add_form_elements():
             assert "Tambah Master Data Produk" in call_kwargs.get("title", "")
     finally:
         root.destroy()
+
+
+def test_delete_product_force_requires_supervisor_role():
+    """
+    Audit Finding P2:
+    Penonaktifan paksa produk yang masih memiliki sisa stok (force=true)
+    wajib ditolak (403) jika dipanggil oleh staf tanpa role Supervisor/Admin,
+    dan hanya diizinkan untuk Supervisor/Admin dengan audit trail yang jelas.
+    """
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.database import SessionLocal
+    from app.models import Product, ProductStock, WarehouseStore
+
+    with TestClient(app) as client:
+        # 1. Login user gudang1 (role Warehouse, punya master_products tapi bukan spv/admin)
+        res_gudang = client.post("/api/auth/login", json={"username": "gudang1", "password": "gudang123"})
+        assert res_gudang.status_code == 200, res_gudang.text
+        token_gudang = res_gudang.json()["access_token"]
+        headers_gudang = {"Authorization": f"Bearer {token_gudang}"}
+
+        # 2. Login user spv1 (role Supervisor)
+        res_spv = client.post("/api/auth/login", json={"username": "spv1", "password": "spv12345"})
+        assert res_spv.status_code == 200, res_spv.text
+        token_spv = res_spv.json()["access_token"]
+        headers_spv = {"Authorization": f"Bearer {token_spv}"}
+
+        # Setup produk uji dengan stok di DB
+        db = SessionLocal()
+        try:
+            store = db.query(WarehouseStore).first()
+            prod = Product(
+                code="99887766",
+                sku="SKU-99887766",
+                name="Produk Uji Force Delete",
+                barcode="8991234567890",
+                sell_price=10000,
+                buy_price=7000,
+                is_active=True,
+            )
+            db.add(prod)
+            db.commit()
+            db.refresh(prod)
+
+            stock = ProductStock(
+                product_id=prod.id,
+                warehouse_store_id=store.id,
+                stock_qty=15,
+            )
+            db.add(stock)
+            db.commit()
+            prod_id = prod.id
+        finally:
+            db.close()
+
+        # Step A: Gudang coba delete tanpa force -> 400 Bad Request (karena sisa stok)
+        res_del_noforce = client.delete(f"/api/products/{prod_id}", headers=headers_gudang)
+        assert res_del_noforce.status_code == 400
+        assert "sisa stok" in res_del_noforce.text.lower()
+
+        # Step B: Gudang coba delete dengan force=true -> 403 Forbidden (wajib Supervisor/Admin)
+        res_del_force_gudang = client.delete(f"/api/products/{prod_id}?force=true", headers=headers_gudang)
+        assert res_del_force_gudang.status_code == 403
+        assert "supervisor atau admin" in res_del_force_gudang.text.lower()
+
+        # Step C: Supervisor coba delete dengan force=true & reason -> 200 OK
+        res_del_force_spv = client.delete(
+            f"/api/products/{prod_id}?force=true&reason=Audit%20Spv%20Test",
+            headers=headers_spv
+        )
+        assert res_del_force_spv.status_code == 200
+        data = res_del_force_spv.json()
+        assert data.get("remaining_stock") == 15.0
+
+        # Verifikasi status di DB sudah nonaktif (is_active=False)
+        db = SessionLocal()
+        try:
+            p_check = db.query(Product).filter(Product.id == prod_id).first()
+            assert p_check is not None
+            assert p_check.is_active is False
+        finally:
+            db.close()
+
+        # Step D: Buat produk dengan stok 0, staf gudang dapat menonaktifkan tanpa force=true
+        db = SessionLocal()
+        try:
+            prod_zero = Product(
+                code="99887767",
+                sku="SKU-99887767",
+                name="Produk Uji Stok Nol",
+                barcode="8991234567891",
+                sell_price=5000,
+                buy_price=3000,
+                is_active=True,
+            )
+            db.add(prod_zero)
+            db.commit()
+            prod_zero_id = prod_zero.id
+        finally:
+            db.close()
+
+        res_del_zero = client.delete(f"/api/products/{prod_zero_id}", headers=headers_gudang)
+        assert res_del_zero.status_code == 200
+        assert res_del_zero.json().get("remaining_stock") == 0.0

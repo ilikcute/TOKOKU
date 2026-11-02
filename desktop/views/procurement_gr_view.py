@@ -55,6 +55,7 @@ from desktop.views.button_helper import (
     create_btn_save, create_btn_cancel, UIButton
 )
 from desktop.views.view_mixins import SupplierResolverMixin, SearchDebounceMixin
+from desktop.views.searchable_select import SearchableSelect
 
 
 class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
@@ -1156,7 +1157,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         open_pos = [p for p in getattr(self, "po_list", []) if p.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
         if not open_pos or (preferred_po_id and not any(p.get("id") == preferred_po_id for p in open_pos)):
             try:
-                r = api_client.get_purchase_orders(store_id=store_id, limit=500) or []
+                r = api_client.get_purchase_orders(store_id=store_id, status_filter="NOT_FINISHED", limit=100) or []
                 items = r.get("items", []) if isinstance(r, dict) else (r if isinstance(r, list) else [])
                 fetched = [it for it in items if it.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
                 if fetched:
@@ -1181,7 +1182,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         if not getattr(self, "products", None):
             try:
-                self.products = api_client.get_all_products(store_id=store_id) or []
+                p_res = api_client.get_products(store_id=store_id, limit=300, include_forecasting=False) or {}
+                self.products = p_res.get("items", []) if isinstance(p_res, dict) else (p_res if isinstance(p_res, list) else [])
             except Exception:
                 self.products = []
 
@@ -1197,8 +1199,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         dlg = tk.Toplevel(self)
         dlg.title("Penerimaan Barang Supplier (BPB)")
 
-        w = scale_dpi(980)
-        h = scale_dpi(640)
+        w = scale_dpi(1000)
+        h = scale_dpi(680)
         try:
             sw = self.winfo_screenwidth()
             sh = self.winfo_screenheight()
@@ -1213,11 +1215,21 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
         dlg.resizable(True, True)
         dlg.configure(bg=BG_MODAL_HEADER)
+        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
         try:
             dlg.grab_set()
         except Exception:
             pass
-        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
+
+        # Defer maximize to after initial layout is rendered
+        def _defer_maximize():
+            if not dlg.winfo_exists():
+                return
+            try:
+                dlg.wm_state("zoomed")
+            except Exception:
+                pass
+        dlg.after(120, _defer_maximize)
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
@@ -1312,9 +1324,18 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         r1_dir = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
 
         tk.Label(r1_dir, text="Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
-        supp_options = [f"{s['id']} - {s.get('name', '-')}" for s in self.suppliers if s.get("is_active", True)]
-        cb_supp_dir = ttk.Combobox(r1_dir, values=supp_options, state="readonly", width=28)
-        cb_supp_dir.pack(side="left", padx=(SP_0, SP_12), ipady=SP_2)
+        active_supps = [s for s in self.suppliers if s.get("is_active", True)]
+        cb_supp_dir = SearchableSelect(
+            r1_dir,
+            items=active_supps,
+            search_keys=["code", "name"],
+            display_fn=lambda s: f"{s['id']} - {s.get('code', '')} {s.get('name', '-')}".strip() if isinstance(s, dict) and s.get("code") else (f"{s['id']} - {s.get('name', '-')}" if isinstance(s, dict) else str(s)),
+            value_fn=lambda s: s.get("id") if isinstance(s, dict) else s,
+            placeholder="Pilih / Cari Supplier",
+            debounce_ms=200,
+            width=28
+        )
+        cb_supp_dir.pack(side="left", padx=(SP_0, SP_12))
 
         tk.Label(r1_dir, text="Termin *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
         cb_term_dir = ttk.Combobox(r1_dir, values=["TEMPO", "CASH / TUNAI"], state="readonly", width=12)
@@ -1382,7 +1403,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tbl_frame.pack(fill="both", expand=True, pady=(SP_0, SP_4))
 
         cols = ("no", "barcode", "name", "ordered_qty", "received_qty", "buy_price", "subtotal")
-        tree_gr_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=8)
+        tree_gr_items = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=6)
         tree_gr_items.heading("no", text="No.")
         tree_gr_items.heading("barcode", text="Barcode")
         tree_gr_items.heading("name", text="Nama Produk")
@@ -1413,9 +1434,19 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         prod_add_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6, relief="solid", bd=1)
 
         tk.Label(prod_add_frame, text="Tambah Produk *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
-        prod_choices = [f"{p['id']} - {p.get('barcode', '-')} | {p.get('name', '-')}" for p in (self.products or [])]
-        cb_add_prod = ttk.Combobox(prod_add_frame, values=prod_choices, width=32)
-        cb_add_prod.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
+        cb_add_prod = SearchableSelect(
+            prod_add_frame,
+            items=self.products or [],
+            search_keys=["barcode", "name", "sku", "code"],
+            display_fn=lambda p: f"{p['id']} - {p.get('barcode', '-')} | {p.get('name', '-')}" if isinstance(p, dict) else str(p),
+            value_fn=lambda p: p.get("id") if isinstance(p, dict) else p,
+            placeholder="Pilih / Cari Barcode atau Nama Produk...",
+            allow_empty=False,
+            debounce_ms=200,
+            on_select=lambda prod: _on_add_prod_select(prod),
+            width=30
+        )
+        cb_add_prod.pack(side="left", padx=(SP_0, SP_8))
 
         tk.Label(prod_add_frame, text="Qty *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
         ent_add_qty = tk.Entry(prod_add_frame, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=6, justify="center")
@@ -1430,29 +1461,40 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         ent_add_price.insert(0, "0")
         ent_add_price.pack(side="left", padx=(SP_0, SP_8), ipady=3)
 
-        def _on_add_prod_select(e=None):
-            val = cb_add_prod.get()
-            if not val or val.startswith("--"): return
-            try:
-                p_id = int(val.split()[0])
-            except Exception:
-                return
+        def _on_add_prod_select(selected_prod=None):
+            p_id = None
+            if isinstance(selected_prod, dict):
+                p_id = selected_prod.get("id")
+            elif hasattr(cb_add_prod, "get_selected_value") and cb_add_prod.get_selected_value() is not None:
+                p_id = cb_add_prod.get_selected_value()
+            else:
+                val = cb_add_prod.get()
+                if not val or val.startswith("--"): return
+                try:
+                    p_id = int(val.split()[0])
+                except Exception:
+                    return
             prod = next((p for p in (self.products or []) if p["id"] == p_id), None)
             if prod:
                 ent_add_price.delete(0, "end")
                 ent_add_price.insert(0, str(int(prod.get("buy_price", 0) or 0)))
                 lbl_add_unit.configure(text=prod.get("unit", "PCS"))
 
-        cb_add_prod.bind("<<ComboboxSelected>>", _on_add_prod_select)
+        cb_add_prod.bind("<<ComboboxSelected>>", lambda e: _on_add_prod_select())
 
         def _add_direct_item():
-            val = cb_add_prod.get()
-            if not val or val.startswith("--"):
+            p_id = None
+            if hasattr(cb_add_prod, "get_selected_value") and cb_add_prod.get_selected_value() is not None:
+                p_id = cb_add_prod.get_selected_value()
+            if not p_id:
+                val = cb_add_prod.get()
+                if val and not val.startswith("--"):
+                    try:
+                        p_id = int(val.split()[0])
+                    except Exception:
+                        pass
+            if not p_id:
                 messagebox.showwarning("Pilih Produk", "Pilih produk dari katalog terlebih dahulu!", parent=dlg)
-                return
-            try:
-                p_id = int(val.split()[0])
-            except Exception:
                 return
             prod = next((p for p in (self.products or []) if p["id"] == p_id), None)
             if not prod:
@@ -1489,7 +1531,11 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             _refresh_gr_table()
             ent_add_qty.delete(0, "end")
             ent_add_qty.insert(0, "1")
-            cb_add_prod.set("")
+            cb_add_prod.clear_selection(trigger_callback=False)
+            cb_add_prod.entry.focus_set()
+
+        ent_add_qty.bind("<Return>", lambda e: _add_direct_item())
+        ent_add_price.bind("<Return>", lambda e: _add_direct_item())
 
         btn_add_prod = create_btn_primary(prod_add_frame, text="+ Tambah ke Daftar", size="sm", command=_add_direct_item)
         btn_add_prod.pack(side="left")
@@ -1691,7 +1737,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 r1_po.pack_forget()
                 btn_reset_item.pack_forget()
                 r1_dir.pack(fill="x", pady=(SP_0, SP_6), before=r2)
-                prod_add_frame.pack(fill="x", pady=(SP_2, SP_6), before=tbl_ctrl)
+                prod_add_frame.pack(fill="x", pady=(SP_0, SP_6), before=tbl_frame)
                 lbl_notice.configure(text="Mode Penerimaan Langsung (Tanpa PO): Masukkan No Surat Jalan, pilih supplier & termin, lalu tambahkan produk melalui form 'Tambah Produk' di bawah.")
                 gr_items_data.clear()
                 _on_supp_dir_selected()
@@ -1869,7 +1915,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                     _refresh_gr_table()
 
         tbl_ctrl = tk.Frame(card, bg=BG_SURFACE_CARD)
-        tbl_ctrl.pack(fill="x", pady=(SP_2, SP_2))
+        tbl_ctrl.pack(side="bottom", fill="x", pady=(SP_2, SP_2))
 
         btn_edit_item = create_btn_primary(
             tbl_ctrl, text="Ubah Qty Diterima", size="sm", command=_edit_selected_qty
@@ -2054,7 +2100,6 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save_gr.configure(command=_submit_gr)
-        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
 
     # -------------------------------------------------------------------------
     # CETAK & DETAIL BPB (TAB 2)

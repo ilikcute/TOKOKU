@@ -178,6 +178,15 @@ def lookup_customer(
     return sanitize_customer_out(cust, current_user)
 
 
+@router.get("/next-code")
+def get_next_customer_code(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Menghasilkan kode unik pelanggan/member berikutnya secara urut (CUST-XXXX) via document_number_service."""
+    return {"next_code": generate_customer_code(db)}
+
+
 @router.get("/{customer_id}", response_model=CustomerOut)
 def get_customer_detail(
     customer_id: int,
@@ -440,7 +449,7 @@ def update_customer(
             audit_entries.append(("CHANGE_DISCOUNT", "discount_percent", str(old_disc), str(new_disc)))
             cust.discount_percent = new_disc
 
-    if payload.points_balance is not None:
+    if payload.points_balance is not None and payload.points_balance != cust.points_balance:
         if not has_permission(current_user, "customer_points_adjust"):
             raise HTTPException(
                 status_code=403,

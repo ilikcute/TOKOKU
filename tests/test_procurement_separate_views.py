@@ -7,6 +7,7 @@ from desktop.views.procurement_pr_view import ProcurementPRView, PurchaseRequest
 from desktop.views.procurement_po_view import ProcurementPOView, PurchaseOrderView
 from desktop.views.procurement_gr_view import ProcurementGRView, GoodsReceiptView
 from desktop.views.procurement_return_view import ProcurementReturnView, PurchaseReturnView
+from desktop.views.searchable_select import SearchableSelect
 
 
 def get_safe_tk_root():
@@ -32,7 +33,7 @@ def _open_pr_dialog(pr_view, root):
 def _pr_supplier_combobox(dlg):
     combos = []
     def _walk(w):
-        if isinstance(w, ttk.Combobox):
+        if isinstance(w, (ttk.Combobox, SearchableSelect)):
             combos.append(w)
         for child in w.winfo_children():
             _walk(child)
@@ -371,7 +372,7 @@ def test_po_dialog_auto_populate_from_approved_pr(monkeypatch):
     combos = []
     trees = []
     def _find_widgets(w):
-        if isinstance(w, ttk.Combobox):
+        if isinstance(w, (ttk.Combobox, SearchableSelect)):
             combos.append(w)
         elif isinstance(w, ttk.Treeview):
             trees.append(w)
@@ -637,7 +638,7 @@ def test_open_add_gr_dialog_requires_po_and_general_stock_and_auto_items(monkeyp
     trees = []
     labels = []
     def _find_w(w):
-        if isinstance(w, ttk.Combobox):
+        if isinstance(w, (ttk.Combobox, SearchableSelect)):
             combos.append(w)
         elif isinstance(w, tk.Entry):
             entries.append(w)
@@ -682,6 +683,7 @@ def test_open_add_gr_dialog_requires_po_and_general_stock_and_auto_items(monkeyp
         "desktop.views.procurement_gr_view.api_client.create_goods_receipt",
         lambda payload: submitted_payloads.append(payload) or {"message": "Sukses", "id": 1, "receipt_no": "BPB-001"}
     )
+    monkeypatch.setattr("tkinter.messagebox.showinfo", lambda *a, **k: None)
     # Find Simpan button
     btns = []
     def _find_btns(w):
@@ -761,7 +763,7 @@ def test_open_add_ret_dialog_requires_bpb_and_auto_items(monkeypatch):
     entries = []
     trees = []
     def _find_w(w):
-        if isinstance(w, ttk.Combobox):
+        if isinstance(w, (ttk.Combobox, SearchableSelect)):
             combos.append(w)
         elif isinstance(w, tk.Entry):
             entries.append(w)
@@ -799,6 +801,7 @@ def test_open_add_ret_dialog_requires_bpb_and_auto_items(monkeypatch):
         "desktop.views.procurement_return_view.api_client.create_purchase_return",
         lambda payload: submitted_payloads.append(payload) or {"message": "Sukses", "id": 1, "return_no": "RET-001"}
     )
+    monkeypatch.setattr("tkinter.messagebox.showinfo", lambda *a, **k: None)
     # Find Proses Retur button
     btns = []
     def _find_btns(w):
@@ -935,7 +938,11 @@ def test_gr_view_po_status_tracking_and_recap_and_reprint(monkeypatch):
     assert "Detail Rekap PO" in top_dlg.title()
     top_dlg.destroy()
 
-    # Test print_selected_po
+    # Test print_selected_po & open_add_gr_dialog
+    monkeypatch.setattr("desktop.views.procurement_gr_view.ReceiptDialog", lambda *a, **k: None)
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_purchase_orders", lambda **kw: gr_view.po_status_list)
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_products", lambda **kw: [])
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_suppliers", lambda **kw: [])
     gr_view.print_selected_po(po_item)
 
     # Test open_add_gr_dialog with preferred_po_id
@@ -949,6 +956,59 @@ def test_gr_view_po_status_tracking_and_recap_and_reprint(monkeypatch):
     gr_dlg.destroy()
 
     root.destroy()
+
+
+def test_po_and_gr_dialogs_open_maximized(monkeypatch):
+    import time
+    root = get_safe_tk_root()
+    mock_app = MagicMock()
+    mock_app.winfo_toplevel.return_value = root
+    mock_app.home_canvas = tk.Frame(root, width=1000, height=700)
+    mock_app.content_container = mock_app.home_canvas
+    mock_app.view_stack = mock_app.home_canvas
+
+    # 1. Test PO Dialog opens maximized
+    po_view = ProcurementPOView(root, mock_app)
+    po_view.suppliers = [{"id": 1, "name": "PT Sumber Pangan"}]
+    po_view.products = [{"id": 1, "name": "Beras Premium 5kg", "supplier_id": 1, "unit": "SAK", "buy_price": 65000}]
+    po_view.pr_list = []
+
+    po_view.open_add_po_dialog()
+    dlg_pos = [w for w in po_view.winfo_children() if isinstance(w, tk.Toplevel)]
+    if not dlg_pos:
+        dlg_pos = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert dlg_pos, "PO dialog should be opened"
+    dlg_po = dlg_pos[-1]
+    root.update()
+    time.sleep(0.15)
+    root.update()
+    assert dlg_po.wm_state() == "zoomed", f"Expected PO dialog to be zoomed, got {dlg_po.wm_state()}"
+    dlg_po.destroy()
+
+    # 2. Test GR Dialog opens maximized
+    from desktop.views.procurement_gr_view import ProcurementGRView
+    gr_view = ProcurementGRView(root, mock_app)
+    gr_view.po_list = []
+    gr_view.suppliers = [{"id": 5, "name": "PT Wings Surya"}]
+    gr_view.products = [{"id": 20, "name": "Kopi Susu Mantap", "supplier_id": 5, "unit": "DUS", "buy_price": 120000.0}]
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_purchase_orders", lambda **kw: [])
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_suppliers", lambda **kw: gr_view.suppliers)
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_all_products", lambda **kw: gr_view.products)
+
+    gr_view.open_add_gr_dialog()
+    dlg_grs = [w for w in gr_view.winfo_children() if isinstance(w, tk.Toplevel)]
+    if not dlg_grs:
+        dlg_grs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert dlg_grs, "GR dialog should be opened"
+    dlg_gr = dlg_grs[-1]
+    root.update()
+    time.sleep(0.15)
+    root.update()
+    assert dlg_gr.wm_state() == "zoomed", f"Expected GR dialog to be zoomed, got {dlg_gr.wm_state()}"
+    dlg_gr.destroy()
+
+    root.destroy()
+
 
 
 

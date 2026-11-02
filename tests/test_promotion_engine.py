@@ -340,3 +340,80 @@ def test_pos_checkout_with_promo_and_stacking_policy(setup_promo_data):
     assert c_data["receipt"]["discount_promo"] == 3000.0 # 10% promo toko
     assert c_data["receipt"]["grand_total"] == 27000.0
     assert c_data["receipt"]["change_amount"] == 3000.0
+
+
+def test_create_promo_validation_errors(setup_promo_data):
+    """Test validasi tanggal terbalik dan larangan pengisian diskon persen + nominal sekaligus."""
+    data = setup_promo_data
+    token_res = client.post("/api/auth/login", json={"username": "admin_promo_test", "password": "password123"})
+    headers = {"Authorization": f"Bearer {token_res.json()['access_token']}"}
+
+    # 1. Inverted dates (end_date < start_date)
+    res_inv = client.post("/api/products/promotions", json={
+        "name": "Promo Tanggal Terbalik",
+        "promo_type": "DIRECT_DISCOUNT",
+        "product_id": data["prod_a"].id,
+        "discount_percent": 10.0,
+        "start_date": "2026-12-31",
+        "end_date": "2026-12-01"
+    }, headers=headers)
+    assert res_inv.status_code == 400
+    assert "tidak boleh lebih awal" in res_inv.text
+
+    # 2. Both discount_percent and discount_amount filled
+    res_dual = client.post("/api/products/promotions", json={
+        "name": "Promo Diskon Ganda",
+        "promo_type": "DIRECT_DISCOUNT",
+        "product_id": data["prod_a"].id,
+        "discount_percent": 10.0,
+        "discount_amount": 5000.0
+    }, headers=headers)
+    assert res_dual.status_code == 400
+    assert "Pilih salah satu tipe diskon" in res_dual.text
+
+    # 3. Invalid promo_type (rejection instead of silent fallback to DIRECT_DISCOUNT)
+    res_invalid_type = client.post("/api/products/promotions", json={
+        "name": "Promo Tipe Invalid",
+        "promo_type": "BOGO_INVALID",
+        "product_id": data["prod_a"].id,
+        "discount_percent": 10.0
+    }, headers=headers)
+    assert res_invalid_type.status_code == 400
+    assert "tidak valid" in res_invalid_type.text
+
+
+def test_create_promo_and_price_tag_queue_atomic_transaction(setup_promo_data):
+    """
+    Memverifikasi bahwa pembuatan promosi dan antrean price tag dieksekusi secara atomik.
+    Jika auto_price_tag=True, entri Promotion dan PriceTagQueue tercipta bersamaan dalam satu transaksi.
+    """
+    data = setup_promo_data
+    prod_a = data["prod_a"]
+    token_res = client.post("/api/auth/login", json={"username": "admin_promo_test", "password": "password123"})
+    headers = {"Authorization": f"Bearer {token_res.json()['access_token']}"}
+
+    promo_payload = {
+        "name": "Promo Atomik Price Tag Test",
+        "promo_type": "DIRECT_DISCOUNT",
+        "product_id": prod_a.id,
+        "discount_percent": 15.0,
+        "auto_price_tag": True,
+        "start_date": str(date.today()),
+        "end_date": str(date.today() + timedelta(days=3))
+    }
+
+    res = client.post("/api/products/promotions", json=promo_payload, headers=headers)
+    assert res.status_code == 200, res.text
+    promo_id = res.json()["id"]
+
+    db = next(get_db())
+    try:
+        promo = db.query(Promotion).filter(Promotion.id == promo_id).first()
+        assert promo is not None
+        pt = db.query(PriceTagQueue).filter(PriceTagQueue.product_id == prod_a.id).order_by(PriceTagQueue.id.desc()).first()
+        assert pt is not None
+        assert pt.old_price == float(prod_a.sell_price)
+        expected_new_p = float(prod_a.sell_price) * 0.85
+        assert abs(float(pt.new_price) - expected_new_p) < 0.01
+    finally:
+        db.close()

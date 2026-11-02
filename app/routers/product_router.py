@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Body
+from fastapi import APIRouter, Depends, HTTPException, Query, Body, status
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, and_, func
 from sqlalchemy.exc import IntegrityError
@@ -841,11 +841,27 @@ def create_promotion(
     promo_type_str = payload.promo_type or "DIRECT_DISCOUNT"
     try:
         promo_type_enum = PromotionTypeEnum(promo_type_str)
-    except Exception:
-        promo_type_enum = PromotionTypeEnum.DIRECT_DISCOUNT
+    except (ValueError, KeyError):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tipe promosi '{promo_type_str}' tidak valid! Pilihan: {[e.value for e in PromotionTypeEnum]}"
+        )
 
     start_d = payload.start_date
     end_d = payload.end_date
+    if start_d and end_d and end_d < start_d:
+        raise HTTPException(
+            status_code=400,
+            detail="Tanggal akhir promosi tidak boleh lebih awal dari tanggal mulai!"
+        )
+
+    disc_pct = float(payload.discount_percent or 0)
+    disc_amt = float(payload.discount_amount or 0)
+    if disc_pct > 0 and disc_amt > 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Pilih salah satu tipe diskon: diskon persen atau diskon nominal (tidak boleh keduanya sekaligus)!"
+        )
 
     auto_pt = bool(payload.auto_price_tag) if payload.auto_price_tag is not None else True
     prod_id = payload.product_id
@@ -873,11 +889,34 @@ def create_promotion(
         is_active=payload.is_active if payload.is_active is not None else True
     )
 
-    # ⚡ CONCURRENCY RESILIENCE: Retry otomatis jika terjadi race condition pada auto-generate code
+    # Hitung harga promo untuk antrean price tag jika auto_price_tag aktif
+    pt_data = None
+    if auto_pt and prod_id:
+        target_prod = db.query(Product).filter(Product.id == prod_id).first()
+        if target_prod:
+            old_p = float(target_prod.sell_price or 0.0)
+            if new_promo.discount_percent and new_promo.discount_percent > 0:
+                new_p = max(0.0, old_p - (new_promo.discount_percent / 100.0 * old_p))
+            elif new_promo.discount_amount and new_promo.discount_amount > 0:
+                new_p = max(0.0, old_p - float(new_promo.discount_amount))
+            else:
+                new_p = old_p
+            pt_data = (old_p, new_p)
+
+    # ⚡ ATOMIC TRANSACTION: Simpan promosi & antrean price tag dalam 1 transaksi DB utuh
     max_attempts = 5
     for attempt in range(max_attempts):
         try:
             db.add(new_promo)
+            if pt_data:
+                db.add(PriceTagQueue(
+                    store_id=getattr(current_user, "warehouse_store_id", None),
+                    product_id=prod_id,
+                    old_price=pt_data[0],
+                    new_price=pt_data[1],
+                    status=PriceTagStatusEnum.PENDING,
+                    created_by=getattr(current_user, "id", None)
+                ))
             db.commit()
             db.refresh(new_promo)
             break
@@ -887,29 +926,6 @@ def create_promotion(
                 new_promo.code = generate_promotion_code(db)
                 continue
             raise HTTPException(status_code=400, detail=f"Kode promo '{new_promo.code}' sudah digunakan!")
-
-    # Otomatis Masukkan ke Price Tag Queue jika auto_price_tag aktif
-    if auto_pt and prod_id:
-        target_prod = db.query(Product).filter(Product.id == prod_id).first()
-        if target_prod:
-            old_p = float(target_prod.sell_price)
-            if new_promo.discount_percent and new_promo.discount_percent > 0:
-                new_p = max(0.0, old_p - (new_promo.discount_percent / 100.0 * old_p))
-            elif new_promo.discount_amount and new_promo.discount_amount > 0:
-                new_p = max(0.0, old_p - float(new_promo.discount_amount))
-            else:
-                new_p = old_p
-
-            pt = PriceTagQueue(
-                store_id=getattr(current_user, "warehouse_store_id", None),
-                product_id=prod_id,
-                old_price=old_p,
-                new_price=new_p,
-                status=PriceTagStatusEnum.PENDING,
-                created_by=getattr(current_user, "id", None)
-            )
-            db.add(pt)
-            db.commit()
 
     invalidate_promo_cache()
     return {"message": "Promosi berhasil dibuat", "id": new_promo.id, "code": new_promo.code}
@@ -926,6 +942,23 @@ def update_promotion(
         raise HTTPException(status_code=404, detail="Promosi tidak ditemukan")
 
     data = payload.model_dump(exclude_unset=True)
+
+    new_start = data.get("start_date", pr.start_date)
+    new_end = data.get("end_date", pr.end_date)
+    if new_start and new_end and new_end < new_start:
+        raise HTTPException(
+            status_code=400,
+            detail="Tanggal akhir promosi tidak boleh lebih awal dari tanggal mulai!"
+        )
+
+    eval_pct = float(data.get("discount_percent", pr.discount_percent or 0) or 0)
+    eval_amt = float(data.get("discount_amount", pr.discount_amount or 0) or 0)
+    if eval_pct > 0 and eval_amt > 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Pilih salah satu tipe diskon: diskon persen atau diskon nominal (tidak boleh keduanya sekaligus)!"
+        )
+
     if "name" in data and data["name"]:
         pr.name = data["name"]
     if "promo_type" in data and data["promo_type"]:
@@ -1179,6 +1212,12 @@ def list_products(
         Product.safety_stock_days,
         Product.target_coverage_days,
         Product.is_taxable,
+        Product.tier_silver_min_qty,
+        Product.tier_silver_price,
+        Product.tier_gold_min_qty,
+        Product.tier_gold_price,
+        Product.tier_platinum_min_qty,
+        Product.tier_platinum_price,
         Supplier.lead_time_days.label("supplier_lead_time_days"),
         sold_expr,
         Product.is_active,
@@ -1267,6 +1306,12 @@ def list_products(
         Product.safety_stock_days,
         Product.target_coverage_days,
         Product.is_taxable,
+        Product.tier_silver_min_qty,
+        Product.tier_silver_price,
+        Product.tier_gold_min_qty,
+        Product.tier_gold_price,
+        Product.tier_platinum_min_qty,
+        Product.tier_platinum_price,
         Supplier.lead_time_days,
         Product.is_active
     ]
@@ -1878,6 +1923,7 @@ def update_product(
 def delete_product(
     product_id: int,
     force: bool = Query(False, description="Paksa nonaktifkan meski masih ada sisa stok"),
+    reason: Optional[str] = Query(None, description="Alasan penonaktifan paksa produk berstok"),
     current_user: User = Depends(require_permission("master_products")),
     db: Session = Depends(get_db)
 ):
@@ -1889,15 +1935,37 @@ def delete_product(
         ProductStock.product_id == product_id
     ).scalar() or 0
 
-    if total_stk > 0 and not force:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Produk '{prod.name}' masih memiliki sisa stok ({total_stk} unit). Harap kosongkan stok terlebih dahulu atau gunakan konfirmasi paksa (force=true)."
+    if total_stk > 0:
+        if not force:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Produk '{prod.name}' masih memiliki sisa stok ({total_stk} unit). Harap kosongkan stok terlebih dahulu atau gunakan konfirmasi paksa (force=true)."
+            )
+
+        # 🛡️ Guard Supervisor / Admin untuk penonaktifan paksa produk berstok
+        user_role = (current_user.role.name if current_user.role else "").lower()
+        if user_role not in ("admin", "supervisor"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Penonaktifan paksa produk '{prod.name}' yang masih berstok ({total_stk} unit) ditolak! Tindakan ini membutuhkan wewenang Supervisor atau Admin."
+            )
+
+        logger.warning(
+            f"[AUDIT] FORCE DEACTIVATE: Produk '{prod.name}' (ID #{prod.id}, Barcode: {prod.barcode}) dengan sisa stok {total_stk} unit "
+            f"dinonaktifkan paksa oleh '{current_user.username}' ({user_role}). Alasan: {reason or 'Tanpa keterangan'}."
         )
 
     prod.is_active = False
     db.commit()
-    return {"message": f"Produk '{prod.name}' berhasil dinonaktifkan"}
+
+    msg = f"Produk '{prod.name}' berhasil dinonaktifkan."
+    if total_stk > 0:
+        msg += f" Catatan: Masih terdapat sisa stok {total_stk} unit yang tersimpan di sistem."
+
+    return {
+        "message": msg,
+        "remaining_stock": float(total_stk)
+    }
 
 # =============================================================================
 # 3.8. BULK SET TAXABLE (PPN MASSAL PRODUK & KATEGORI)
@@ -2048,7 +2116,80 @@ def bulk_import_products(
         raw_code = row.get("code")
         code = str(raw_code).strip() if (raw_code is not None and str(raw_code).strip() != "") else None
 
-        # ⚡ SAVEPOINT PER-ROW: Mencegah kegagalan satu baris membatalkan seluruh batch import
+        # 1. Pre-validasi format numerik (SEBELUM menyentuh DB / membuat master pendukung)
+        try:
+            buy_price = float(row.get("buy_price", 0) or 0)
+            sell_price = float(row.get("sell_price", 0) or 0)
+            min_disp = int(row.get("min_display_stock") or row.get("min_stock") or 5)
+            max_disp = int(row.get("max_display_stock") or (row.get("max_stock") // 2 if row.get("max_stock") else 50))
+            min_wh = int(row.get("min_warehouse_stock") or row.get("min_stock") or 10)
+            max_wh = int(row.get("max_warehouse_stock") or row.get("max_stock") or 100)
+            initial_stock = float(row.get("initial_stock", 0) or row.get("total_stock", 0) or 0)
+
+            order_fraction = max(1, int(row.get("order_fraction") or 1))
+            min_order_qty = max(1, int(row.get("min_order_qty") or 1))
+            lead_time_days = max(1, int(row.get("lead_time_days") or 3))
+            safety_stock_days = max(1, int(row.get("safety_stock_days") or 3))
+            target_coverage_days = max(1, int(row.get("target_coverage_days") or 14))
+        except (ValueError, TypeError):
+            errors.append(f"Baris {idx + 1} ({name}): Format harga atau nilai numerik tidak valid!")
+            continue
+
+        desc_val = row.get("description")
+        description = str(desc_val).strip() if (desc_val is not None and str(desc_val).strip() != "") else None
+
+        is_active = True
+        if "is_active" in row:
+            val_act = row["is_active"]
+            if isinstance(val_act, bool):
+                is_active = val_act
+            elif isinstance(val_act, str):
+                is_active = val_act.strip().lower() not in ("nonaktif", "false", "0", "tidak aktif", "inactive")
+
+        # ⚡ PPN-001: status kena PPN
+        row_taxable = None
+        if "is_taxable" in row:
+            raw_tax = row["is_taxable"]
+            if isinstance(raw_tax, bool):
+                row_taxable = raw_tax
+            elif isinstance(raw_tax, str):
+                row_taxable = raw_tax.strip().lower() in ("ya", "true", "1", "kena", "kena ppn", "taxable")
+
+        # 2. Pre-validasi konflik barcode vs SKU
+        prod_by_barcode = db.query(Product).filter(Product.barcode == barcode).first() if barcode else None
+        prod_by_sku = db.query(Product).filter(Product.sku == sku).first() if sku else None
+
+        if prod_by_barcode and prod_by_sku and prod_by_barcode.id != prod_by_sku.id:
+            errors.append(f"Baris {idx + 1} ({name}): Konflik! Barcode '{barcode}' milik produk '{prod_by_barcode.name}', tetapi SKU '{sku}' milik produk '{prod_by_sku.name}'.")
+            continue
+
+        existing_prod = prod_by_barcode or prod_by_sku
+        has_price_perm = has_permission(current_user, "master_products_price")
+
+        # 3. Pre-validasi izin harga & margin minus
+        if existing_prod:
+            if "buy_price" in row or "sell_price" in row:
+                if not has_price_perm:
+                    errors.append(f"Baris {idx + 1} ({name}): Ditolak! Akun Anda tidak memiliki izin 'master_products_price' untuk mengubah harga.")
+                    continue
+
+                eff_sell = sell_price if "sell_price" in row else (existing_prod.sell_price or 0.0)
+                eff_buy = buy_price if "buy_price" in row else (existing_prod.buy_price or 0.0)
+                if eff_sell < eff_buy and eff_sell > 0:
+                    if not (row.get("allow_negative_margin") or payload.allow_negative_margin):
+                        errors.append(f"Baris {idx + 1} ({name}): Ditolak! Margin minus (Harga Jual {eff_sell} < HPP {eff_buy}). Sertakan allow_negative_margin jika disetujui.")
+                        continue
+        else:
+            if (buy_price > 0 or sell_price > 0) and not has_price_perm:
+                errors.append(f"Baris {idx + 1} ({name}): Ditolak! Akun Anda tidak memiliki izin 'master_products_price' untuk menetapkan harga produk baru.")
+                continue
+
+            if sell_price < buy_price and sell_price > 0:
+                if not (row.get("allow_negative_margin") or payload.allow_negative_margin):
+                    errors.append(f"Baris {idx + 1} ({name}): Ditolak! Margin minus (Harga Jual {sell_price} < HPP {buy_price}). Sertakan allow_negative_margin jika disetujui.")
+                    continue
+
+        # ⚡ SAVEPOINT PER-ROW: Hanya dibuka setelah seluruh pre-validasi lulus
         pending_cache = []
         try:
             with db.begin_nested():
@@ -2135,55 +2276,6 @@ def bulk_import_products(
                         pending_cache.append((suppliers_cache, s_key, new_supp))
                         supplier_id = new_supp.id
 
-                try:
-                    buy_price = float(row.get("buy_price", 0) or 0)
-                    sell_price = float(row.get("sell_price", 0) or 0)
-                    min_disp = int(row.get("min_display_stock") or row.get("min_stock") or 5)
-                    max_disp = int(row.get("max_display_stock") or (row.get("max_stock") // 2 if row.get("max_stock") else 50))
-                    min_wh = int(row.get("min_warehouse_stock") or row.get("min_stock") or 10)
-                    max_wh = int(row.get("max_warehouse_stock") or row.get("max_stock") or 100)
-                    initial_stock = float(row.get("initial_stock", 0) or row.get("total_stock", 0) or 0)
-
-                    order_fraction = max(1, int(row.get("order_fraction") or 1))
-                    min_order_qty = max(1, int(row.get("min_order_qty") or 1))
-                    lead_time_days = max(1, int(row.get("lead_time_days") or 3))
-                    safety_stock_days = max(1, int(row.get("safety_stock_days") or 3))
-                    target_coverage_days = max(1, int(row.get("target_coverage_days") or 14))
-                except (ValueError, TypeError):
-                    errors.append(f"Baris {idx + 1} ({name}): Format harga atau nilai numerik tidak valid!")
-                    continue
-
-                desc_val = row.get("description")
-                description = str(desc_val).strip() if (desc_val is not None and str(desc_val).strip() != "") else None
-
-                is_active = True
-                if "is_active" in row:
-                    val_act = row["is_active"]
-                    if isinstance(val_act, bool):
-                        is_active = val_act
-                    elif isinstance(val_act, str):
-                        is_active = val_act.strip().lower() not in ("nonaktif", "false", "0", "tidak aktif", "inactive")
-
-                # ⚡ PPN-001: status kena PPN
-                row_taxable = None
-                if "is_taxable" in row:
-                    raw_tax = row["is_taxable"]
-                    if isinstance(raw_tax, bool):
-                        row_taxable = raw_tax
-                    elif isinstance(raw_tax, str):
-                        row_taxable = raw_tax.strip().lower() in ("ya", "true", "1", "kena", "kena ppn", "taxable")
-
-                # Check if product exists by barcode or SKU with conflict resolution
-                prod_by_barcode = db.query(Product).filter(Product.barcode == barcode).first() if barcode else None
-                prod_by_sku = db.query(Product).filter(Product.sku == sku).first() if sku else None
-
-                if prod_by_barcode and prod_by_sku and prod_by_barcode.id != prod_by_sku.id:
-                    errors.append(f"Baris {idx + 1} ({name}): Konflik! Barcode '{barcode}' milik produk '{prod_by_barcode.name}', tetapi SKU '{sku}' milik produk '{prod_by_sku.name}'.")
-                    continue
-
-                existing_prod = prod_by_barcode or prod_by_sku
-                has_price_perm = has_permission(current_user, "master_products_price")
-
                 if existing_prod:
                     # Update existing product (Partial update: hanya field yang tercantum dalam baris)
                     if "name" in row and name:
@@ -2207,51 +2299,38 @@ def bulk_import_products(
                     old_sell_price = existing_prod.sell_price
                     old_buy_price = existing_prod.buy_price
 
-                    # Price updates & permissions
-                    if "buy_price" in row or "sell_price" in row:
-                        if not has_price_perm:
-                            errors.append(f"Baris {idx + 1} ({name}): Ditolak! Akun Anda tidak memiliki izin 'master_products_price' untuk mengubah harga.")
-                            continue
+                    # Price updates
+                    if "buy_price" in row:
+                        existing_prod.buy_price = buy_price
+                    if "sell_price" in row:
+                        existing_prod.sell_price = sell_price
 
-                        if "buy_price" in row:
-                            existing_prod.buy_price = buy_price
-                        if "sell_price" in row:
-                            existing_prod.sell_price = sell_price
+                    # Price tag queue
+                    if "sell_price" in row and existing_prod.sell_price != old_sell_price:
+                        queue_item = PriceTagQueue(
+                            store_id=store_id,
+                            product_id=existing_prod.id,
+                            old_price=old_sell_price,
+                            new_price=existing_prod.sell_price,
+                            status=PriceTagStatusEnum.PENDING,
+                            created_by=current_user.id
+                        )
+                        db.add(queue_item)
 
-                        # Check negative margin
-                        eff_sell = existing_prod.sell_price or 0.0
-                        eff_buy = existing_prod.buy_price or 0.0
-                        if eff_sell < eff_buy and eff_sell > 0:
-                            if not (row.get("allow_negative_margin") or payload.allow_negative_margin):
-                                errors.append(f"Baris {idx + 1} ({name}): Ditolak! Margin minus (Harga Jual {eff_sell} < HPP {eff_buy}). Sertakan allow_negative_margin jika disetujui.")
-                                continue
-
-                        # Price tag queue
-                        if "sell_price" in row and existing_prod.sell_price != old_sell_price:
-                            queue_item = PriceTagQueue(
-                                store_id=store_id,
-                                product_id=existing_prod.id,
-                                old_price=old_sell_price,
-                                new_price=existing_prod.sell_price,
-                                status=PriceTagStatusEnum.PENDING,
-                                created_by=current_user.id
-                            )
-                            db.add(queue_item)
-
-                        # Price history audit trail
-                        if ("sell_price" in row and existing_prod.sell_price != old_sell_price) or \
-                           ("buy_price" in row and existing_prod.buy_price != old_buy_price):
-                            from app.models import ProductPriceHistory
-                            db.add(ProductPriceHistory(
-                                product_id=existing_prod.id,
-                                old_buy_price=old_buy_price or 0.0,
-                                new_buy_price=existing_prod.buy_price or 0.0,
-                                old_sell_price=old_sell_price or 0.0,
-                                new_sell_price=existing_prod.sell_price or 0.0,
-                                reason="Impor massal produk",
-                                user_id=current_user.id,
-                                created_at=datetime.now()
-                            ))
+                    # Price history audit trail
+                    if ("sell_price" in row and existing_prod.sell_price != old_sell_price) or \
+                       ("buy_price" in row and existing_prod.buy_price != old_buy_price):
+                        from app.models import ProductPriceHistory
+                        db.add(ProductPriceHistory(
+                            product_id=existing_prod.id,
+                            old_buy_price=old_buy_price or 0.0,
+                            new_buy_price=existing_prod.buy_price or 0.0,
+                            old_sell_price=old_sell_price or 0.0,
+                            new_sell_price=existing_prod.sell_price or 0.0,
+                            reason="Impor massal produk",
+                            user_id=current_user.id,
+                            created_at=datetime.now()
+                        ))
 
                     if "min_warehouse_stock" in row or "min_stock" in row:
                         existing_prod.min_warehouse_stock = min_wh
@@ -2283,15 +2362,6 @@ def bulk_import_products(
                     updated_count += 1
                 else:
                     # Create new product
-                    if (buy_price > 0 or sell_price > 0) and not has_price_perm:
-                        errors.append(f"Baris {idx + 1} ({name}): Ditolak! Akun Anda tidak memiliki izin 'master_products_price' untuk menetapkan harga produk baru.")
-                        continue
-
-                    if sell_price < buy_price and sell_price > 0:
-                        if not (row.get("allow_negative_margin") or payload.allow_negative_margin):
-                            errors.append(f"Baris {idx + 1} ({name}): Ditolak! Margin minus (Harga Jual {sell_price} < HPP {buy_price}). Sertakan allow_negative_margin jika disetujui.")
-                            continue
-
                     if row_taxable is not None:
                         new_is_taxable = row_taxable
                     elif category_id:

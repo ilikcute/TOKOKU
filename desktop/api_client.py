@@ -401,7 +401,7 @@ class APIClient:
                 logger.warning(f"[API Retry Exhausted] {method.upper()} {path} -> Server sibuk / tidak merespons normal: {e}")
                 raise APIError("Server sedang sibuk atau sedang melakukan pemeliharaan database. Silakan coba beberapa saat lagi.", status_code=503)
             except requests.exceptions.ConnectionError as e:
-                logger.error(f"[API Connection Error] {method.upper()} {path} -> Gagal tersambung ke {self.base_url}: {e}")
+                logger.warning(f"[API Connection Notice] {method.upper()} {path} -> Gagal tersambung ke {self.base_url}: {e}")
                 raise APIError(f"Tidak dapat terhubung ke Server di {self.base_url}. Pastikan server backend sedang berjalan!", status_code=503)
             except Exception as e:
                 logger.error(f"[API Unexpected Error] {method.upper()} {path}: {e}", exc_info=True)
@@ -702,8 +702,13 @@ class APIClient:
     def update_product(self, product_id, data):
         return self.request("PUT", f"/api/products/{product_id}", data=data)
 
-    def delete_product(self, product_id, force=False):
-        return self.request("DELETE", f"/api/products/{product_id}", params={"force": force} if force else None)
+    def delete_product(self, product_id, force=False, reason=None):
+        params = {}
+        if force:
+            params["force"] = True
+        if reason:
+            params["reason"] = reason
+        return self.request("DELETE", f"/api/products/{product_id}", params=params if params else None)
 
     def bulk_import_products(self, items, store_id=1, allow_negative_margin=False):
         return self.request("POST", "/api/products/bulk-import", data={
@@ -1238,6 +1243,12 @@ class APIClient:
 
     def lookup_customer(self, query_str):
         return self.request("GET", "/api/customers/lookup/search", params={"q": query_str})
+
+    def get_next_customer_code(self):
+        res = self.request("GET", "/api/customers/next-code")
+        if isinstance(res, dict):
+            return res.get("next_code", "")
+        return ""
 
     def create_customer(self, data):
         return self.request("POST", "/api/customers", data=data)

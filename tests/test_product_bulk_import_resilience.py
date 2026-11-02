@@ -15,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 
 from main import app
 from app.database import Base, get_db
-from app.models import User, Role, WarehouseStore, Product, ProductStock, Category, Unit
+from app.models import User, Role, WarehouseStore, Product, ProductStock, Category, Unit, Supplier, RackShelf
 
 TEST_DB_URL = "sqlite:///:memory:"
 engine = create_engine(
@@ -189,3 +189,90 @@ def test_bulk_import_partial_recovery_on_integrity_error(client, setup_env):
     assert prod_crash is None
 
     db.close()
+
+
+def test_bulk_import_rejected_rows_do_not_create_orphan_master_records(client, setup_env):
+    """
+    P1 FIX VERIFICATION:
+    Memverifikasi bahwa baris yang ditolak (karena format angka tidak valid, margin negatif,
+    atau benturan constraint) TIDAK meninggalkan residu master pendukung (Category, Unit,
+    Rack, Supplier) yatim di database.
+    """
+    payload = {
+        "store_id": setup_env["store_id"],
+        "items": [
+            # 1. Baris Valid -> Kategori & Satuan baru harus terbuat
+            {
+                "barcode": "BARCODE-ORPHAN-TEST-VALID",
+                "sku": "SKU-ORPHAN-TEST-VALID",
+                "name": "Produk Valid Baru",
+                "category_name": "Kategori Legitimate",
+                "unit": "UNIT_LEGIT",
+                "rack_code": "RAK_LEGIT",
+                "supplier_name": "Supplier Legit PT",
+                "buy_price": 10000,
+                "sell_price": 15000,
+                "initial_stock": 2
+            },
+            # 2. Baris Gagal Format Numerik -> Kategori & Satuan phantom TIDAK boleh tersimpan
+            {
+                "barcode": "BARCODE-ORPHAN-NUM-FAIL",
+                "sku": "SKU-ORPHAN-NUM-FAIL",
+                "name": "Produk Rusak Angka",
+                "category_name": "Kategori Rusak Angka",
+                "unit": "UNIT_RUSAK_ANGKA",
+                "buy_price": "bukan_angka",
+                "sell_price": 15000
+            },
+            # 3. Baris Gagal Margin Negatif -> Kategori & Satuan phantom TIDAK boleh tersimpan
+            {
+                "barcode": "BARCODE-ORPHAN-MARGIN-FAIL",
+                "sku": "SKU-ORPHAN-MARGIN-FAIL",
+                "name": "Produk Rugi Margin",
+                "category_name": "Kategori Margin Negatif",
+                "unit": "UNIT_MARGIN_MINUS",
+                "supplier_name": "Supplier Margin Minus",
+                "buy_price": 50000,
+                "sell_price": 20000,
+                "allow_negative_margin": False
+            },
+            # 4. Baris Gagal Benturan Constraint di Savepoint -> Kategori phantom TIDAK boleh tersimpan
+            {
+                "code": "PRD-EXISTING",  # Sengaja bentrok unik code
+                "barcode": "BARCODE-ORPHAN-CRASH",
+                "sku": "SKU-ORPHAN-CRASH",
+                "name": "Produk Bentrok Code",
+                "category_name": "Kategori Crash Savepoint",
+                "unit": "BTL",
+                "buy_price": 10000,
+                "sell_price": 15000
+            }
+        ]
+    }
+
+    res = client.post("/api/products/bulk-import", json=payload)
+    assert res.status_code == 200, res.text
+    data = res.json()
+
+    assert data["created_count"] == 1
+    assert len(data["errors"]) >= 3
+
+    db = TestingSessionLocal()
+    try:
+        # Kategori & Satuan baris valid harus ADA
+        assert db.query(Category).filter(Category.name == "Kategori Legitimate").first() is not None
+        assert db.query(Unit).filter(Unit.code == "UNIT_LEGIT").first() is not None
+        assert db.query(RackShelf).filter(RackShelf.code == "RAK_LEGIT").first() is not None
+        assert db.query(Supplier).filter(Supplier.name == "Supplier Legit PT").first() is not None
+
+        # Kategori, Satuan, Supplier dari baris yang DITOLAK TIDAK BOLEH ADA di database
+        assert db.query(Category).filter(Category.name == "Kategori Rusak Angka").first() is None
+        assert db.query(Unit).filter(Unit.code == "UNIT_RUSAK_ANGKA").first() is None
+
+        assert db.query(Category).filter(Category.name == "Kategori Margin Negatif").first() is None
+        assert db.query(Unit).filter(Unit.code == "UNIT_MARGIN_MINUS").first() is None
+        assert db.query(Supplier).filter(Supplier.name == "Supplier Margin Minus").first() is None
+
+        assert db.query(Category).filter(Category.name == "Kategori Crash Savepoint").first() is None
+    finally:
+        db.close()

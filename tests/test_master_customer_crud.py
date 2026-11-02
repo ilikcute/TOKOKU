@@ -318,5 +318,15 @@ def test_create_customer_phone_integrity_error_handled_cleanly(monkeypatch):
     assert "nomor hp" in get_error_msg(res).lower()
 
 
+def test_get_next_customer_code_endpoint():
+    """Memverifikasi endpoint GET /api/customers/next-code menghasilkan kode auto-increment berurutan."""
+    res = client.get("/api/customers/next-code")
+    assert res.status_code == 200
+    data = res.json()
+    assert "next_code" in data
+    assert data["next_code"].startswith("CUST-")
+
+
+
 
 

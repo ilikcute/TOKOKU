@@ -17,8 +17,8 @@ RESTORE_LOCK_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."
 _SCHEMA_HEAL_LOCK = threading.Lock()
 _LAST_SCHEMA_HEAL_TS = 0.0
 
-# Auto-create MySQL database if it doesn't exist
-if db_url.startswith("mysql"):
+# Auto-create MySQL database if it doesn't exist and enabled via settings
+if db_url.startswith("mysql") and getattr(settings, "AUTO_CREATE_DB", True):
     try:
         from sqlalchemy.engine import make_url
         url_obj = make_url(db_url)
@@ -34,10 +34,10 @@ if db_url.startswith("mysql"):
                     conn.commit()
                 temp_engine.dispose()
                 logger.info(f"Database MySQL `{db_name}` siap digunakan.")
-            except Exception as ddl_err:
-                # S2: Jangan gagalkan koneksi jika user tidak punya privilege DDL tapi DB sudah ada
+            except Exception:
+                # S2: Jangan gagalkan koneksi jika user tidak punya privilege DDL tapi DB sudah ada (sanitasi log dari leak kredensial)
                 logger.warning(
-                    f"Pemeriksaan auto-create database `{db_name}` dilewati (user mungkin tanpa hak akses DDL): {ddl_err}. "
+                    f"Pemeriksaan auto-create database `{db_name}` dilewati (user runtime tanpa hak akses DDL server). "
                     "Melanjutkan koneksi langsung ke target database..."
                 )
 

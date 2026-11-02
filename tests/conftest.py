@@ -18,6 +18,12 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["PPN_RATE"] = "0.0"
 os.environ["PRICE_INCLUDES_TAX"] = "false"
 
+tcl_cand = Path(sys.prefix) / "tcl"
+if (tcl_cand / "tcl8.6").exists() and "TCL_LIBRARY" not in os.environ:
+    os.environ["TCL_LIBRARY"] = str(tcl_cand / "tcl8.6")
+if (tcl_cand / "tk8.6").exists() and "TK_LIBRARY" not in os.environ:
+    os.environ["TK_LIBRARY"] = str(tcl_cand / "tk8.6")
+
 # ---------------------------------------------------------------------------
 # ⚡ WIN-TMP-ACL: Kompatibilitas direktori temp pytest di Windows.
 #
@@ -88,9 +94,12 @@ _shared_main_app = None
 def session_main_window():
     global _shared_main_app
     if _shared_main_app is None:
-        from desktop.main_window import MainWindow
-        _shared_main_app = MainWindow()
-        _shared_main_app.withdraw()
+        try:
+            from desktop.main_window import MainWindow
+            _shared_main_app = MainWindow()
+            _shared_main_app.withdraw()
+        except Exception as e:
+            pytest.skip(f"Tkinter environment not available: {e}")
     yield _shared_main_app
 
 

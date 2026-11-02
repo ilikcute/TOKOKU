@@ -51,6 +51,12 @@ async def lifespan(app: FastAPI):
     if settings.SECRET_KEY in _INSECURE_SECRET_KEYS:
         raise RuntimeError("FATAL SECURITY CONFIGURATION: Insecure default SECRET_KEY in production environment!")
 
+    if not settings.DEBUG and "root:@" in settings.DATABASE_URL:
+        logger.warning(
+            "[SECURITY WARNING] Aplikasi berjalan di mode produksi dengan kredensial database default (root tanpa password). "
+            "Sangat disarankan mengonfigurasi user database khusus dengan privilege minimum di file .env."
+        )
+
     # Startup: Pastikan Skema Tabel Terbentuk
     logger.info("Memeriksa skema tabel database...")
     Base.metadata.create_all(bind=engine)

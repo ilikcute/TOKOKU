@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, func, desc, case
 from sqlalchemy.exc import IntegrityError
@@ -24,6 +24,7 @@ from app.config import settings
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, format_qty
 from app.services.moving_average_service import relieve_cost, receive_cost, get_avg_cost
 from app.services.journal_service import post_from_sales_return
+from app.utils.timezone import today_wib, now_wib
 
 router = APIRouter(prefix="/api/pos", tags=["POS Checkout & Transactions"])
 logger = logging.getLogger("tokoku.pos")
@@ -45,7 +46,7 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
         return _ACTIVE_PROMO_CACHE["data"]
 
     from app.models import Promotion
-    today_dt = date.today()
+    today_dt = today_wib()
     promos = db.query(Promotion).options(joinedload(Promotion.reward_product)).filter(
         Promotion.is_active == True,
         or_(Promotion.start_date.is_(None), Promotion.start_date <= today_dt),
@@ -1023,6 +1024,32 @@ def pos_checkout(
                 db.rollback()
                 raise HTTPException(status_code=400, detail="Transaksi ditolak: Sesi shift kasir ini tidak aktif atau sudah ditutup!")
 
+            # 🛡️ Validasi Keterikatan Shift & Toko (SSOT: ShiftLog)
+            if shift.store_id != payload.store_id:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Transaksi ditolak: Cabang toko pada sesi shift kasir (Store #{shift.store_id}) tidak cocok dengan cabang transaksi (Store #{payload.store_id})!"
+                )
+
+            # Shift ownership & penugasan cabang kasir: kasir reguler hanya boleh bertransaksi di sesi shift miliknya dan cabang penugasannya
+            user_role = (current_user.role.name if current_user.role else "Cashier").lower()
+            if user_role not in ("admin", "supervisor"):
+                if shift.user_id != current_user.id:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Transaksi ditolak: Sesi shift kasir ini bukan milik akun kasir yang sedang login!"
+                    )
+                if current_user.warehouse_store_id and current_user.warehouse_store_id != shift.store_id:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Transaksi ditolak: Akun kasir ditugaskan di cabang #{current_user.warehouse_store_id}, bukan cabang shift #{shift.store_id}!"
+                    )
+
+            canonical_store_id = shift.store_id
+
             # 🛡️ Temuan Kritis 2: Tolak checkout jika cabang toko nonaktif
             if shift.store and not shift.store.is_active:
                 db.rollback()
@@ -1031,7 +1058,7 @@ def pos_checkout(
                     detail=f"Transaksi ditolak: Cabang '{shift.store.name}' sedang nonaktif (tutup)!"
                 )
 
-            today_dt = date.today()
+            today_dt = today_wib()
             if shift.start_time and shift.start_time.date() != today_dt:
                 db.rollback()
                 raise HTTPException(
@@ -1045,7 +1072,7 @@ def pos_checkout(
                 )
 
             # Generate Nomor Transaksi Unik
-            trx_no = f"TRX-{datetime.now().strftime('%Y%m%d%H%M%S')}-{payload.store_id}-{current_user.id}-{int(time.time()*1000)%1000:03d}"
+            trx_no = f"TRX-{datetime.now().strftime('%Y%m%d%H%M%S')}-{canonical_store_id}-{current_user.id}-{int(time.time()*1000)%1000:03d}"
 
             # Resolusi data Member / Customer terdaftar
             cust_id = getattr(payload, "customer_id", None)
@@ -1082,7 +1109,7 @@ def pos_checkout(
                 transaction_no=trx_no,
                 idempotency_key=payload.idempotency_key,
                 shift_id=payload.shift_id,
-                store_id=payload.store_id,
+                store_id=canonical_store_id,
                 user_id=current_user.id,
                 customer_id=cust_id,
                 customer_name=canonical_customer_name,
@@ -1106,7 +1133,7 @@ def pos_checkout(
             # Sort items canonically by (store_id, product_id, is_reward)
             sorted_items = sorted(
                 validated_items,
-                key=lambda x: (payload.store_id, x["product_id"], bool(x.get("is_reward", False)))
+                key=lambda x: (canonical_store_id, x["product_id"], bool(x.get("is_reward", False)))
             )
 
             detail_records = []
@@ -1116,7 +1143,7 @@ def pos_checkout(
                 # ⚡ HPP-001: Ambil snapshot biaya pokok rata-rata bergerak (Moving Average)
                 item_unit_cost = relieve_cost(
                     db=db,
-                    store_id=payload.store_id,
+                    store_id=canonical_store_id,
                     product_id=item["product_id"],
                     qty=item["qty"]
                 )
@@ -1125,7 +1152,7 @@ def pos_checkout(
                 # ⚡ RACK-001: Alokasi stok POS berbasis store-level aggregate dengan row-lock deterministik (SELECT ... FOR UPDATE)
                 store_stocks = db.query(ProductStock).filter(
                     ProductStock.product_id == item["product_id"],
-                    ProductStock.warehouse_store_id == payload.store_id
+                    ProductStock.warehouse_store_id == canonical_store_id
                 ).order_by(ProductStock.id.asc()).with_for_update().all()
 
                 total_store_avail = sum(s.stock_qty for s in store_stocks) if store_stocks else Decimal("0.000")
@@ -1177,7 +1204,7 @@ def pos_checkout(
                     db.add(StockMovement(
                         movement_no=f"SALE-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}",
                         product_id=prod.id,
-                        from_store_id=payload.store_id,
+                        from_store_id=canonical_store_id,
                         from_rack_id=allocated_rack_id,
                         qty=-item_qty_dec,
                         unit_cost=item_unit_cost,
@@ -1211,7 +1238,7 @@ def pos_checkout(
                         db.add(StockMovement(
                             movement_no=f"SALE-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}-{mov_idx}",
                             product_id=prod.id,
-                            from_store_id=payload.store_id,
+                            from_store_id=canonical_store_id,
                             from_rack_id=st.rack_shelf_id,
                             qty=-deduct_qty,
                             unit_cost=item_unit_cost,
@@ -1229,7 +1256,7 @@ def pos_checkout(
                         db.add(StockMovement(
                             movement_no=f"SALE-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}-rem",
                             product_id=prod.id,
-                            from_store_id=payload.store_id,
+                            from_store_id=canonical_store_id,
                             from_rack_id=fallback_st.rack_shelf_id,
                             qty=-remaining_qty,
                             unit_cost=item_unit_cost,
@@ -1261,9 +1288,9 @@ def pos_checkout(
                 # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan
                 try:
                     db.query(DailyStockBalance).filter(
-                        DailyStockBalance.store_id == payload.store_id,
+                        DailyStockBalance.store_id == canonical_store_id,
                         DailyStockBalance.product_id == prod.id,
-                        DailyStockBalance.balance_date == date.today()
+                        DailyStockBalance.balance_date == today_wib()
                     ).update({
                         DailyStockBalance.sales_qty: DailyStockBalance.sales_qty + item_qty_dec,
                         DailyStockBalance.total_out_qty: DailyStockBalance.total_out_qty + item_qty_dec,
@@ -1347,15 +1374,16 @@ def pos_checkout(
                 if cust_obj and cust_obj.payment_terms_days:
                     cust_terms = cust_obj.payment_terms_days
 
-                due_dt = date.today() + timedelta(days=cust_terms)
+                curr_date = today_wib()
+                due_dt = curr_date + timedelta(days=cust_terms)
 
                 ar_record = AccountsReceivable(
                     receivable_no=f"AR-{trx_no}",
-                    store_id=payload.store_id,
+                    store_id=canonical_store_id,
                     customer_id=cust_id,
                     customer_name=canonical_customer_name,
                     transaction_id=transaction.id,
-                    transaction_date=date.today(),
+                    transaction_date=curr_date,
                     due_date=due_dt,
                     total_amount=credit_ar_amount,
                     paid_amount=0.00,
@@ -1760,7 +1788,7 @@ def get_transactions_summary(
                 query = query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
                 period_days = max(1, (ed.date() - sd.date()).days + 1)
             else:
-                period_days = max(1, (date.today() - sd.date()).days + 1)
+                period_days = max(1, (today_wib() - sd.date()).days + 1)
         elif end_date:
             try:
                 ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
@@ -2080,7 +2108,7 @@ def get_sales_by_items_summary(
                 sub_query = sub_query.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
                 period_days = max(1, (ed.date() - sd.date()).days + 1)
             else:
-                period_days = max(1, (date.today() - sd.date()).days + 1)
+                period_days = max(1, (today_wib() - sd.date()).days + 1)
         elif end_date:
             try:
                 ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
@@ -2410,6 +2438,14 @@ def get_transaction_receipt(
     if not t:
         raise HTTPException(status_code=404, detail="Transaksi tidak ditemukan")
 
+    user_role = (current_user.role.name if current_user.role else "Cashier").lower()
+    if user_role not in ("admin", "supervisor") and current_user.warehouse_store_id:
+        if t.store_id != current_user.warehouse_store_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Akses ditolak: Anda tidak memiliki izin mengakses data transaksi cabang lain!"
+            )
+
     # Hitung akumulasi retur yang sudah pernah diselesaikan untuk transaksi ini
     ret_rows = (
         db.query(
@@ -2617,6 +2653,40 @@ def pos_sales_return(
                 db.rollback()
                 raise HTTPException(status_code=400, detail="Sesi shift kasir tidak aktif atau sudah ditutup!")
 
+            # 🛡️ Validasi Keterikatan Shift & Toko (SSOT: ShiftLog)
+            if shift.store_id != payload.store_id:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Retur ditolak: Cabang toko pada sesi shift kasir (Store #{shift.store_id}) tidak cocok dengan cabang transaksi retur (Store #{payload.store_id})!"
+                )
+
+            # Validasi transaksi asal harus berasal dari cabang toko yang sama dengan shift
+            if trx.store_id != shift.store_id:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Retur ditolak: Transaksi asal '{trx.transaction_no}' berasal dari cabang #{trx.store_id}, bukan cabang shift #{shift.store_id}!"
+                )
+
+            # Shift ownership & penugasan cabang kasir: kasir reguler hanya boleh memproses retur di sesi shift miliknya dan cabang penugasannya
+            user_role = (current_user.role.name if current_user.role else "Cashier").lower()
+            if user_role not in ("admin", "supervisor"):
+                if shift.user_id != current_user.id:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Retur ditolak: Sesi shift kasir ini bukan milik akun kasir yang sedang login!"
+                    )
+                if current_user.warehouse_store_id and current_user.warehouse_store_id != shift.store_id:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Retur ditolak: Akun kasir ditugaskan di cabang #{current_user.warehouse_store_id}, bukan cabang shift #{shift.store_id}!"
+                    )
+
+            canonical_store_id = shift.store_id
+
             # 🛡️ Temuan Kritis 2: Tolak retur jika cabang toko nonaktif
             if shift.store and not shift.store.is_active:
                 db.rollback()
@@ -2661,16 +2731,16 @@ def pos_sales_return(
             # Timestamp presisi milidetik + store_id + user_id + salt (sama dengan arsitektur trx_no)
             time_ms = int(time.time() * 1000) % 1000
             salt = uuid.uuid4().hex[:4].upper()
-            return_no = f"SRET-{datetime.now().strftime('%Y%m%d%H%M%S')}-{payload.store_id}-{current_user.id}-{time_ms:03d}-{salt}"
+            return_no = f"SRET-{datetime.now().strftime('%Y%m%d%H%M%S')}-{canonical_store_id}-{current_user.id}-{time_ms:03d}-{salt}"
 
             new_sr = SalesReturn(
                 return_no=return_no,
                 idempotency_key=payload.idempotency_key,
                 transaction_id=trx.id,
-                store_id=payload.store_id,
+                store_id=canonical_store_id,
                 customer_id=trx.customer_id,
                 user_id=current_user.id,
-                return_date=date.today(),
+                return_date=today_wib(),
                 total_amount=0.00,
                 reason=main_reason,
                 notes=payload.notes or None,
@@ -2700,7 +2770,7 @@ def pos_sales_return(
                 # Kunci baris stok toko
                 stock_q = db.query(ProductStock).filter(
                     ProductStock.product_id == itm.product_id,
-                    ProductStock.warehouse_store_id == payload.store_id
+                    ProductStock.warehouse_store_id == canonical_store_id
                 )
                 if itm.rack_shelf_id is not None:
                     stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
@@ -2715,7 +2785,7 @@ def pos_sales_return(
                 else:
                     stock_rec = ProductStock(
                         product_id=itm.product_id,
-                        warehouse_store_id=payload.store_id,
+                        warehouse_store_id=canonical_store_id,
                         rack_shelf_id=itm.rack_shelf_id,
                         stock_qty=itm_qty_dec
                     )
@@ -2772,10 +2842,10 @@ def pos_sales_return(
                 ))
 
                 # Catat StockMovement (SALES_RETURN) - Kuantitas positif karena barang masuk kembali ke toko
-                ret_unit_cost = detail_rec.unit_cost if (detail_rec and detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0")) else get_avg_cost(db, payload.store_id, itm.product_id)
+                ret_unit_cost = detail_rec.unit_cost if (detail_rec and detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0")) else get_avg_cost(db, canonical_store_id, itm.product_id)
                 receive_cost(
                     db=db,
-                    store_id=payload.store_id,
+                    store_id=canonical_store_id,
                     product_id=itm.product_id,
                     qty=itm_qty_dec,
                     unit_price=ret_unit_cost
@@ -2785,7 +2855,7 @@ def pos_sales_return(
                 movement = StockMovement(
                     movement_no=mov_no,
                     product_id=itm.product_id,
-                    to_store_id=payload.store_id,
+                    to_store_id=canonical_store_id,
                     to_rack_id=itm.rack_shelf_id,
                     qty=itm_qty_dec,
                     unit_cost=ret_unit_cost,
@@ -2799,9 +2869,9 @@ def pos_sales_return(
                 # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur jual (+)
                 try:
                     db.query(DailyStockBalance).filter(
-                        DailyStockBalance.store_id == payload.store_id,
+                        DailyStockBalance.store_id == canonical_store_id,
                         DailyStockBalance.product_id == itm.product_id,
-                        DailyStockBalance.balance_date == date.today()
+                        DailyStockBalance.balance_date == today_wib()
                     ).update({
                         DailyStockBalance.sales_return_qty: DailyStockBalance.sales_return_qty + itm_qty_dec,
                         DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + itm_qty_dec,

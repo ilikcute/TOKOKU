@@ -14,7 +14,7 @@ from app.models import (
     WarehouseStore, User, Customer, Product, ProductStock, ShiftLog,
     RackShelf, Transaction, TransactionDetail, StockMovement,
     DailyClosing, MonthlyClosing, StockOpnameSession, StockOpnameItem,
-    ShiftStatusEnum, ClosingStatusEnum, OpnameStatusEnum,
+    ShiftStatusEnum, ClosingStatusEnum, OpnameStatusEnum, PaymentMethodEnum,
     MovementTypeEnum, JournalEntry, JournalLine
 )
 from app.auth import get_password_hash
@@ -716,11 +716,12 @@ def test_close_month_integrity_error_handled_cleanly(client_and_token, monkeypat
         store = db.query(WarehouseStore).first()
         store_id = store.id
         user = db.query(User).filter(User.username == "admin").first()
-        # Siapkan daily closing dummy di bulan 2026-11
+        # Siapkan daily closing dummy di periode lampau yang tidak memiliki aktivitas transaksi gantung
+        test_year, test_month = 2025, 5
         closing = DailyClosing(
-            closing_no="Z-EOD-TEST-NOV-01",
+            closing_no="Z-EOD-TEST-MAY-01",
             store_id=store_id,
-            closing_date=date(2026, 11, 1),
+            closing_date=date(test_year, test_month, 1),
             total_shifts=1,
             total_transactions=1,
             grand_total_sales=50000.0,
@@ -744,7 +745,7 @@ def test_close_month_integrity_error_handled_cleanly(client_and_token, monkeypat
 
     res = client.post(
         "/api/eod/close-month",
-        json={"store_id": store_id, "period_year": 2026, "period_month": 11},
+        json={"store_id": store_id, "period_year": test_year, "period_month": test_month},
         headers=headers
     )
     assert res.status_code == 409, res.text
@@ -756,7 +757,7 @@ def test_close_month_integrity_error_handled_cleanly(client_and_token, monkeypat
 
     # Bersihkan daily closing uji
     with TestingSessionLocal() as db:
-        db.query(DailyClosing).filter(DailyClosing.closing_no == "Z-EOD-TEST-NOV-01").delete()
+        db.query(DailyClosing).filter(DailyClosing.closing_no == "Z-EOD-TEST-MAY-01").delete()
         db.commit()
 
 
@@ -842,9 +843,170 @@ def test_opname_start_count_finalize_full_flow(client_and_token):
         mov = db.query(StockMovement).filter(
             StockMovement.movement_type == MovementTypeEnum.STOCK_OPNAME,
             StockMovement.product_id == prod_id
-        ).first()
+        ).order_by(StockMovement.id.desc()).first()
         assert mov is not None
         assert mov.qty == -2
+
+
+def test_opname_reconciliation_excludes_void_transactions_and_uses_stock_movements(client_and_token):
+    """
+    ⚡ OPNAME-SSOT: Memverifikasi rekonsiliasi KKSO menggunakan StockMovement (SSOT)
+    dan mengabaikan transaksi berstatus VOID (tidak bocor ke sales_out_qty).
+    """
+    client, headers = client_and_token
+
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        prod = db.query(Product).filter(Product.is_active == True).first()
+        rows = db.query(ProductStock).filter(
+            ProductStock.product_id == prod.id,
+            ProductStock.warehouse_store_id == store.id
+        ).all()
+        if not rows:
+            rows = [ProductStock(warehouse_store_id=store.id, product_id=prod.id, stock_qty=10)]
+            db.add(rows[0])
+        rows[0].stock_qty = 10
+        for r in rows[1:]:
+            r.stock_qty = 0
+        db.commit()
+        db.refresh(rows[0])
+        store_id = store.id
+        prod_id = prod.id
+
+        _cancel_active_opname(db, store_id)
+
+    # 1. Start sesi opname FULL_STORE (baseline stock tercatat = 10)
+    res = client.post(
+        "/api/inventory/opname/start",
+        json={"store_id": store_id, "opname_type": "FULL_STORE", "notes": "Test SSOT Void Exclusion"},
+        headers=headers
+    )
+    assert res.status_code == 200, res.text
+    session = res.json()
+    session_id = session["id"]
+    assert session["status"] == "IN_PROGRESS"
+
+    # 2. Simulasikan kejadian saat sesi opname berjalan:
+    # A. Transaksi VOID dengan detail 3 pcs (tidak ada StockMovement karena dibatalkan)
+    # B. Transaksi REAL (CASHIER_SALE) 1 pcs dengan StockMovement resmi (stok fisik berkurang 10 -> 9)
+    with TestingSessionLocal() as db:
+        user = db.query(User).filter(User.username == "admin").first()
+        shift = db.query(ShiftLog).filter(ShiftLog.store_id == store_id).first()
+        if not shift:
+            shift = ShiftLog(
+                shift_number="Shift 1",
+                register_no="POS-01",
+                store_id=store_id,
+                user_id=user.id,
+                initial_cash_float=100000.0,
+                status=ShiftStatusEnum.OPEN
+            )
+            db.add(shift)
+            db.flush()
+        shift_id = shift.id
+
+        # A: Transaksi VOID (status="VOID")
+        trx_void = Transaction(
+            transaction_no=f"TRX-VOID-OPNAME-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}",
+            shift_id=shift_id,
+            store_id=store_id,
+            user_id=user.id,
+            subtotal=30000.0,
+            grand_total=30000.0,
+            payment_method=PaymentMethodEnum.CASH,
+            pay_amount=30000.0,
+            change_amount=0.0,
+            status="VOID",
+            created_at=datetime.now()
+        )
+        db.add(trx_void)
+        db.flush()
+        db.add(TransactionDetail(
+            transaction_id=trx_void.id,
+            product_id=prod_id,
+            qty=3,
+            sell_price=10000.0,
+            subtotal=30000.0
+        ))
+
+        # B: Mutasi riil penjualan kasir (CASHIER_SALE) 1 unit
+        # Mengurangi stok fisik toko dari 10 -> 9
+        st = db.query(ProductStock).filter(
+            ProductStock.product_id == prod_id,
+            ProductStock.warehouse_store_id == store_id
+        ).first()
+        st.stock_qty = 9
+
+        db.add(StockMovement(
+            movement_no=f"SALE-OPNAME-TEST-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}",
+            product_id=prod_id,
+            from_store_id=store_id,
+            qty=-1,
+            unit_cost=1000.0,
+            movement_type=MovementTypeEnum.CASHIER_SALE,
+            reference_no="TRX-SALE-TEST",
+            notes="Penjualan Real saat Opname",
+            created_by=user.id,
+            created_at=datetime.now()
+        ))
+        db.commit()
+
+    # 3. Hitung fisik: di toko fisik tersisa 9 pcs (10 awal - 1 terjual; 3 void tidak pernah keluar)
+    with TestingSessionLocal() as db:
+        prods = db.query(Product).filter(Product.is_active == True).all()
+        item_counts = []
+        for p in prods:
+            sys_stock = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
+                ProductStock.product_id == p.id,
+                ProductStock.warehouse_store_id == store_id
+            ).scalar() or 0
+            physical = 9 if p.id == prod_id else int(sys_stock)
+            item_counts.append({
+                "product_id": p.id,
+                "physical_qty_display": physical,
+                "physical_qty_warehouse": 0
+            })
+
+    count_res = client.post(
+        f"/api/inventory/opname/{session_id}/count",
+        json={"items": item_counts},
+        headers=headers
+    )
+    assert count_res.status_code == 200, count_res.text
+
+    # 4. Verifikasi rekonsiliasi: sales_out_qty harus 1 (hanya mutasi real), BUKAN 4 (1 + 3 void)
+    recon_res = client.get(
+        f"/api/inventory/opname/{session_id}/reconciliation",
+        headers=headers
+    )
+    assert recon_res.status_code == 200, recon_res.text
+    recon_data = recon_res.json()
+    target_item = next(it for it in recon_data["items"] if it["product_id"] == prod_id)
+
+    assert float(target_item["captured_system_stock"]) == 10.0
+    assert float(target_item["sales_out_qty"]) == 1.0, f"Expected 1.0 but got {target_item['sales_out_qty']} (VOID transaction leaked!)"
+    assert float(target_item["adjusted_system_stock"]) == 9.0
+    assert float(target_item["total_physical_qty"]) == 9.0
+    assert float(target_item["difference_qty"]) == 0.0, f"Expected diff 0.0 but got {target_item['difference_qty']}"
+
+    # 5. Finalize → tidak boleh ada selisih semu (adjusted_items_count == 0)
+    fin_res = client.post(
+        f"/api/inventory/opname/{session_id}/finalize",
+        json={"notes": "Finalisasi test SSOT"},
+        headers=headers
+    )
+    assert fin_res.status_code == 200, fin_res.text
+    assert fin_res.json()["adjusted_items_count"] == 0
+
+    with TestingSessionLocal() as db:
+        sess = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+        assert sess.status == OpnameStatusEnum.FINALIZED
+
+        final_stock = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
+            ProductStock.product_id == prod_id,
+            ProductStock.warehouse_store_id == store_id
+        ).scalar() or 0
+        assert int(final_stock) == 9
 
 
 def test_opname_finalize_rejects_uncounted_items(client_and_token):

@@ -75,6 +75,7 @@ def _load_secret_key() -> str:
 
 class Settings:
     DATABASE_URL: str = os.getenv("DATABASE_URL", "mysql+pymysql://root:@localhost:3306/pos_inventory_db")
+    AUTO_CREATE_DB: bool = os.getenv("AUTO_CREATE_DB", "true").lower() in ("true", "1", "yes")
     SECRET_KEY: str = _load_secret_key()
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))

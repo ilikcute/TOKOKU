@@ -41,6 +41,7 @@ from desktop.logger import get_logger
 from desktop.locale_id import today_wib
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.view_mixins import KPICardMixin
+from desktop.views.searchable_select import SearchableSelect
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_success,
     create_btn_cancel, create_btn_danger
@@ -207,11 +208,20 @@ class ManualJournalModal(tk.Toplevel):
         row_f = tk.Frame(self.lines_scroll, bg=BG_SURFACE_CARD)
         row_f.pack(fill="x", padx=2, pady=2)
 
-        acc_options = [f"{a['code']} - {a['name']}" for a in self.accounts_list] if self.accounts_list else ["Pilih Akun"]
-        cb_acc = ttk.Combobox(row_f, values=acc_options, width=38, state="readonly", font=(FONT_NAME, 9))
-        if acc_options:
-            cb_acc.set(acc_options[0])
-        cb_acc.pack(side="left", padx=SP_4, pady=SP_4, ipady=2)
+        cb_acc = SearchableSelect(
+            row_f,
+            items=self.accounts_list,
+            search_keys=["code", "name"],
+            display_fn=lambda a: f"{a['code']} - {a['name']}" if isinstance(a, dict) else str(a),
+            value_fn=lambda a: a.get("code") if isinstance(a, dict) else a,
+            placeholder="Pilih / Cari Akun CoA...",
+            allow_empty=False,
+            debounce_ms=200,
+            width=36
+        )
+        if self.accounts_list:
+            cb_acc.set_item(self.accounts_list[0], trigger_callback=False)
+        cb_acc.pack(side="left", padx=SP_4, pady=SP_4)
 
         deb_var = tk.StringVar(value="0.00")
         ent_deb = ctk.CTkEntry(

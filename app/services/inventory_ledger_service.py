@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Optional, Dict, Any, List
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, and_, or_, case
+from sqlalchemy.exc import IntegrityError
 
 from app.models import (
     Product, ProductStock, StockMovement, MovementTypeEnum,
@@ -443,9 +444,14 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
 
     if today_count < active_prod_count:
         # Belum lengkap / belum di-generate untuk seluruh katalog hari ini: generate full baseline snapshot
-        res = generate_daily_stock_snapshot(db, store_id, today)
-        db.flush()
-        return res.get("products_processed", 0)
+        try:
+            res = generate_daily_stock_snapshot(db, store_id, today)
+            db.flush()
+            return res.get("products_processed", 0)
+        except IntegrityError:
+            db.rollback()
+            logger.info(f"[DAILY BALANCES] Snapshot hari ini untuk store #{store_id} sudah dibuat oleh sesi konkuren lain.")
+            return 0
 
     # Jika sudah ada, ambil seluruh mutasi yang terjadi hari ini untuk store ini
     today_movs = db.query(StockMovement).filter(

@@ -269,8 +269,33 @@ def test_gui_instantiation_and_rendering():
     assert vals1[9] == "0x" # Transaksi 0x
     assert vals1[11] == "Aktif"
 
+    # Test Edit Customer dialog submit (Memastikan NameError 'pts' tidak terjadi)
+    updated_payload = {}
+    mcv.api_client.update_customer = lambda cust_id, p: updated_payload.update(p) or {"id": cust_id, "name": p["name"]}
+    view.tree.selection_set(children[0])
+    view.open_edit_customer_dialog()
+
+    edit_dlg = None
+    for child in view.winfo_children() + root.winfo_children():
+        if isinstance(child, tk.Toplevel) and "Edit Pelanggan" in child.title():
+            edit_dlg = child
+            break
+    assert edit_dlg is not None
+
+    btn_save = None
+    for widget in edit_dlg.bottom_bar.winfo_children():
+        if isinstance(widget, tk.Button) and "Simpan" in widget.cget("text"):
+            btn_save = widget
+            break
+    assert btn_save is not None
+    # Invoke command simpan
+    btn_save.invoke()
+    assert "points_balance" not in updated_payload or updated_payload.get("points_balance") is None
+
     root.destroy()
     print("[SUCCESS] MasterCustomerView GUI rendering & filtering tests passed!")
+
+
 
 if __name__ == "__main__":
     test_gui_instantiation_and_rendering()

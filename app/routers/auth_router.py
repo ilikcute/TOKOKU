@@ -274,7 +274,7 @@ def verify_supervisor(
         verify_password(payload.password, DUMMY_BCRYPT_HASH)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Username atau kata sandi tidak valid!"
+            detail="Username atau kata sandi tidak valid / tidak cocok!"
         )
 
     # Cek lockout
@@ -296,7 +296,7 @@ def verify_supervisor(
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Username atau kata sandi tidak cocok!"
+            detail="Username atau kata sandi tidak valid / tidak cocok!"
         )
 
     # Reset failure counter
@@ -317,7 +317,8 @@ def verify_supervisor(
         user_perms = get_default_role_permissions(role_name)
 
     is_admin_or_spv = role_name.lower() in ("admin", "supervisor")
-    has_req_perm = payload.required_permission in user_perms if payload.required_permission else True
+    req_perm = payload.required_permission.strip() if payload.required_permission else None
+    has_req_perm = (req_perm in user_perms) if req_perm else False
 
     if not is_admin_or_spv and not has_req_perm:
         raise HTTPException(

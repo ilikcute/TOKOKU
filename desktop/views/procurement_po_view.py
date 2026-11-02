@@ -28,6 +28,7 @@ from desktop.styles import (
     COLOR_CYAN,
     COLOR_GREEN,
     COLOR_GREEN_HOVER,
+    COLOR_RED,
     COLOR_RED_HOVER,
     COLOR_SKY,
     COLOR_YELLOW,
@@ -64,6 +65,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.view_mixins import SupplierResolverMixin
 from desktop.views.modal_helper import show_error
+from desktop.views.searchable_select import SearchableSelect
 
 
 class ProcurementPOView(SupplierResolverMixin, tk.Frame):
@@ -392,11 +394,20 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
         dlg.resizable(True, True)
         dlg.configure(bg=BG_MODAL_HEADER)
+        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
         try:
             dlg.grab_set()
         except Exception:
             pass
-        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
+        # Defer maximize to after initial layout is rendered
+        def _defer_maximize():
+            if not dlg.winfo_exists():
+                return
+            try:
+                dlg.wm_state("zoomed")
+            except Exception:
+                pass
+        dlg.after(120, _defer_maximize)
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
@@ -444,10 +455,20 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         r1.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(r1, text="Pilih Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
-        s_vals = [f"{s['id']} - {s['name']}" for s in self.suppliers]
-        cb_supp = ttk.Combobox(r1, values=s_vals, state="readonly", width=28)
-        if s_vals: cb_supp.current(0)
-        cb_supp.pack(side="left", padx=(SP_6, SP_6), ipady=SP_2)
+        cb_supp = SearchableSelect(
+            r1,
+            items=self.suppliers,
+            search_keys=["code", "name"],
+            display_fn=lambda s: f"{s['id']} - {s.get('code', '')} {s['name']}".strip() if isinstance(s, dict) and s.get("code") else (f"{s['id']} - {s['name']}" if isinstance(s, dict) else str(s)),
+            value_fn=lambda s: s.get("id") if isinstance(s, dict) else s,
+            placeholder="Pilih Supplier",
+            allow_empty=False,
+            debounce_ms=200,
+            width=28
+        )
+        if self.suppliers:
+            cb_supp.set_item(self.suppliers[0], trigger_callback=False)
+        cb_supp.pack(side="left", padx=(SP_6, SP_6))
 
         lbl_supp_tax_badge = tk.Label(r1, text="", font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD)
         lbl_supp_tax_badge.pack(side="left", padx=(SP_0, SP_12))
@@ -511,25 +532,86 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         active_prod_tok = [0]
         po_items_data = []
         last_supp_idx = [cb_supp.current()]
+        all_supplier_products = []
+        search_timer = [None]
+        cb_prod = None
+        btn_add_itm = None
+        ent_price = None
+        lbl_unit = None
+        lbl_lead_note = None
+        ent_qty = None
+        ent_prod_search = None
 
-        def _apply_supplier_products(filtered_prods):
-            self.products = filtered_prods
-            if filtered_prods:
-                p_vals = [f"{p['id']} - {p['name']} ({p.get('unit','PCS')})" for p in filtered_prods]
+        def _update_product_combobox(prods, query_str="", is_barcode_scan=False):
+            if cb_prod is None:
+                return
+            if prods:
+                p_vals = [f"{p['id']} - {p['name']} ({p.get('unit','PCS')})" for p in prods]
                 cb_prod.configure(values=p_vals, state="readonly")
                 cb_prod.current(0)
                 btn_add_itm.configure(state="normal")
                 _on_prod_select()
+                if query_str:
+                    cur_note = lbl_lead_note.cget("text")
+                    lbl_lead_note.configure(text=f"[{len(prods)} cocok] {cur_note}", fg=COLOR_BLUE)
+                if is_barcode_scan:
+                    ent_qty.focus_set()
+                    ent_qty.select_range(0, "end")
             else:
-                cb_prod.configure(values=["(Tidak ada produk untuk supplier ini)"], state="disabled")
-                cb_prod.set("(Tidak ada produk untuk supplier ini)")
+                msg = f"(Tidak ditemukan: '{query_str}')" if query_str else "(Tidak ada produk untuk supplier ini)"
+                cb_prod.configure(values=[msg], state="disabled")
+                cb_prod.set(msg)
                 ent_price.delete(0, "end")
                 ent_price.insert(0, "0")
                 lbl_unit.configure(text="PCS")
-                lbl_lead_note.configure(text="")
+                lbl_lead_note.configure(
+                    text="Produk tidak ditemukan dalam katalog supplier ini." if query_str else "",
+                    fg=COLOR_RED
+                )
                 btn_add_itm.configure(state="disabled")
 
+        def _do_filter_products(immediate=False):
+            if not dlg.winfo_exists() or not ent_prod_search:
+                return
+            q = ent_prod_search.get().strip().lower()
+            if not q:
+                self.products = list(all_supplier_products)
+                _update_product_combobox(self.products)
+                return
+
+            matched = []
+            exact_match = None
+            for p in all_supplier_products:
+                bc = str(p.get("barcode") or "").strip().lower()
+                code = str(p.get("code") or "").strip().lower()
+                sku = str(p.get("sku") or "").strip().lower()
+                name = str(p.get("name") or "").strip().lower()
+                pid = str(p.get("id") or "").strip()
+
+                if q == bc or q == code or q == sku:
+                    exact_match = p
+                    matched.append(p)
+                elif q in bc or q in code or q in sku or q in name or q in pid:
+                    matched.append(p)
+
+            if exact_match and matched and matched[0] != exact_match:
+                matched.remove(exact_match)
+                matched.insert(0, exact_match)
+
+            self.products = matched
+            _update_product_combobox(matched, query_str=q, is_barcode_scan=(immediate and len(matched) == 1))
+
+        def _apply_supplier_products(filtered_prods):
+            all_supplier_products.clear()
+            all_supplier_products.extend(filtered_prods or [])
+            self.products = list(all_supplier_products)
+            if ent_prod_search and ent_prod_search.winfo_exists():
+                ent_prod_search.delete(0, "end")
+            _update_product_combobox(self.products)
+
         def _refresh_po_product_list():
+            if cb_prod is None:
+                return
             selected_supp_id = None
             if cb_supp.get():
                 try:
@@ -720,9 +802,50 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         pr_r1 = tk.Frame(prod_box, bg=BG_INPUT_MUTED)
         pr_r1.pack(fill="x", pady=(SP_0, SP_4))
 
+        tk.Label(pr_r1, text="Cari / Scan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_prod_search = tk.Entry(
+            pr_r1, font=(FONT_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=20
+        )
+        ent_prod_search.pack(side="left", padx=(SP_4, SP_10), ipady=2)
+        attach_focus_lifecycle(ent_prod_search)
+
+        def _on_prod_search_key(event=None):
+            if event and event.keysym in ("Return", "KP_Enter"):
+                if search_timer[0]:
+                    try:
+                        dlg.after_cancel(search_timer[0])
+                    except Exception:
+                        pass
+                    search_timer[0] = None
+                _do_filter_products(immediate=True)
+                return "break"
+            elif event and event.keysym == "Escape":
+                ent_prod_search.delete(0, "end")
+                _do_filter_products()
+                return "break"
+            elif event and event.keysym == "Down":
+                cb_prod.focus_set()
+                return "break"
+
+            if search_timer[0]:
+                try:
+                    dlg.after_cancel(search_timer[0])
+                except Exception:
+                    pass
+            search_timer[0] = dlg.after(250, _do_filter_products)
+
+        ent_prod_search.bind("<KeyRelease>", _on_prod_search_key)
+        ent_prod_search.bind("<Return>", lambda e: _on_prod_search_key(e))
+
         tk.Label(pr_r1, text="Pilih Produk *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
         cb_prod = ttk.Combobox(pr_r1, values=[], state="readonly", width=32)
-        cb_prod.pack(side="left", padx=(SP_6, SP_12), ipady=SP_2)
+        cb_prod.pack(side="left", padx=(SP_4, SP_10), ipady=SP_2)
+
+        dlg.ent_prod_search = ent_prod_search
+        dlg.cb_prod = cb_prod
+        dlg._do_filter_products = _do_filter_products
+        dlg._on_prod_search_key = _on_prod_search_key
 
         lbl_lead_note = tk.Label(pr_r1, text="", font=(FONT_NAME, 8, "bold"), fg=COLOR_BLUE, bg=BG_INPUT_MUTED)
         lbl_lead_note.pack(side="left", fill="x", expand=True)
@@ -742,6 +865,8 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         ent_price = tk.Entry(pr_r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=14)
         ent_price.insert(0, "0")
         ent_price.pack(side="left", padx=(SP_6, SP_12), ipady=3)
+        ent_qty.bind("<Return>", lambda e: _add_po_item())
+        ent_price.bind("<Return>", lambda e: _add_po_item())
 
         def _on_prod_select(e=None):
             if cb_prod.get() and not cb_prod.get().startswith("("):
@@ -826,6 +951,11 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                     "is_taxable": bool(prod.get("is_taxable", True))
                 })
             _refresh_po_table()
+            if ent_prod_search and ent_prod_search.winfo_exists():
+                ent_prod_search.delete(0, "end")
+                self.products = list(all_supplier_products)
+                _update_product_combobox(self.products)
+                ent_prod_search.focus_set()
 
         btn_add_itm = create_btn_primary(
             pr_r2, text="+ Tambahkan ke PO", size="sm", command=_add_po_item
@@ -833,6 +963,19 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         btn_add_itm.pack(side="right")
 
         _on_supp_change()
+        dlg.after(100, lambda: ent_prod_search.focus_set() if ent_prod_search and ent_prod_search.winfo_exists() else None)
+
+        def _on_dlg_close():
+            if search_timer[0]:
+                try:
+                    dlg.after_cancel(search_timer[0])
+                except Exception:
+                    pass
+                search_timer[0] = None
+            dlg.destroy()
+
+        btn_cancel.configure(command=_on_dlg_close)
+        dlg.protocol("WM_DELETE_WINDOW", _on_dlg_close)
 
         # Table of PO items with Scrollbar
         tbl_frame = tk.Frame(card, bg=BG_SURFACE_CARD)
@@ -1134,7 +1277,6 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
         btn_save_po.configure(command=_submit_po)
-        center_window(dlg, 980, 680, getattr(self, "main_app", None) or self.winfo_toplevel())
 
     def print_selected_po(self, target_po=None):
         if target_po:

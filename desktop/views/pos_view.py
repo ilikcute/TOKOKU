@@ -746,6 +746,7 @@ class POSView(tk.Frame):
         self.selected_payment_method = "CASH"
         self.pending_sales = []  # akan di-load dari disk di _load_pending()
         self._search_timer = None
+        self._active_checkout_key = None
         self._preview_sync_timer = None
         self._catalog_timer = None
         self._catalog_seq = 0
@@ -3060,6 +3061,7 @@ class POSView(tk.Frame):
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def render_cart(self):
+        self._active_checkout_key = None
         for row in self.cart_tree.get_children():
             self.cart_tree.delete(row)
 
@@ -3391,8 +3393,10 @@ class POSView(tk.Frame):
             "reward_promo_id": i.get("reward_promo_id")
         } for i in self.cart]
 
-        # APP-005: Client-side UUID Idempotency Key
-        idempotency_key = str(uuid.uuid4())
+        # APP-005: Client-side UUID Idempotency Key (reused across retries until cart changes or payment completes)
+        if not getattr(self, "_active_checkout_key", None):
+            self._active_checkout_key = str(uuid.uuid4())
+        idempotency_key = self._active_checkout_key
 
         ref_code = ""
         if hasattr(self, "ent_ref_code") and self.ent_ref_code:

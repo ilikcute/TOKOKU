@@ -48,6 +48,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.modal_helper import show_error
 from desktop.views.view_mixins import SupplierResolverMixin
+from desktop.views.searchable_select import SearchableSelect
 
 
 class ProcurementPRView(SupplierResolverMixin, tk.Frame):
@@ -374,8 +375,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             def _on_init_supp(supp_list):
                 if not dlg.winfo_exists(): return
                 self.suppliers = supp_list or []
-                s_choices = ["(Pilih Supplier / Bebas)"] + [f"{s['id']} - {s['name']}" for s in self.suppliers if s.get("name")]
-                cb_pr_supp.configure(values=s_choices)
+                cb_pr_supp.set_items(self.suppliers)
             run_in_background(_fetch_init_supp, on_done=_on_init_supp, root=dlg)
 
         # Maximize safely: grab_set must come BEFORE state("zoomed") to avoid
@@ -447,10 +447,17 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         top_row.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(top_row, text="Target Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
-        supp_choices = ["(Pilih Supplier / Bebas)"] + [f"{s['id']} - {s['name']}" for s in self.suppliers]
-        cb_pr_supp = ttk.Combobox(top_row, values=supp_choices, state="readonly", width=32)
-        cb_pr_supp.current(0)
-        cb_pr_supp.pack(side="left", padx=(SP_6, SP_6), ipady=2)
+        cb_pr_supp = SearchableSelect(
+            top_row,
+            items=self.suppliers,
+            search_keys=["code", "name"],
+            display_fn=lambda s: f"{s['id']} - {s.get('code', '')} {s['name']}".strip() if isinstance(s, dict) and s.get("code") else (f"{s['id']} - {s['name']}" if isinstance(s, dict) else str(s)),
+            value_fn=lambda s: s.get("id") if isinstance(s, dict) else s,
+            placeholder="(Pilih Supplier / Bebas)",
+            debounce_ms=200,
+            width=32
+        )
+        cb_pr_supp.pack(side="left", padx=(SP_6, SP_6))
 
         lbl_supp_tax_badge = tk.Label(top_row, text="", font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD)
         lbl_supp_tax_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -505,9 +512,12 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             bulk_items.clear()
             checked_states.clear()
 
-            selected_supp_id = None
-            if cb_pr_supp.current() > 0:
-                selected_supp_id = int(cb_pr_supp.get().split()[0])
+            selected_supp_id = cb_pr_supp.get_selected_value()
+            if selected_supp_id is None and cb_pr_supp.current() > 0:
+                try:
+                    selected_supp_id = int(cb_pr_supp.get().split()[0])
+                except Exception:
+                    pass
 
             supp_obj = next((s for s in self.suppliers if s["id"] == selected_supp_id), None) if selected_supp_id else None
             is_pkp = bool(supp_obj.get("is_pkp", False)) if supp_obj else False
@@ -637,8 +647,8 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             checked_count = sum(1 for v in checked_states.values() if v)
             lbl_checked.configure(text=f"Dipilih: {checked_count}/{total} item")
 
-            selected_supp_id = None
-            if cb_pr_supp.current() > 0:
+            selected_supp_id = cb_pr_supp.get_selected_value()
+            if selected_supp_id is None and cb_pr_supp.current() > 0:
                 try:
                     selected_supp_id = int(cb_pr_supp.get().split()[0])
                 except Exception:
@@ -908,9 +918,12 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 messagebox.showwarning("Peringatan", "Tidak ada item yang dipilih! Centang produk yang ingin diajukan.", parent=dlg)
                 return
 
-            supp_id = None
-            if cb_pr_supp.current() > 0:
-                supp_id = int(cb_pr_supp.get().split()[0])
+            supp_id = cb_pr_supp.get_selected_value()
+            if supp_id is None and cb_pr_supp.current() > 0:
+                try:
+                    supp_id = int(cb_pr_supp.get().split()[0])
+                except Exception:
+                    pass
 
             supp_obj = next((s for s in self.suppliers if s["id"] == supp_id), None) if supp_id else None
             is_pkp = bool(supp_obj.get("is_pkp", False)) if supp_obj else False

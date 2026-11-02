@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
+import re
 from datetime import datetime
 from desktop.locale_id import get_today_wib
 
@@ -474,7 +475,25 @@ class MasterCustomerView(tk.Frame):
         # Sub Row 0: Kode Member & Tgl Daftar
         tk.Label(sub_card, text="Kode / No Member", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=0, sticky="w", pady=SP_4)
         ent_code = tk.Entry(sub_card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_code.insert(0, f"CUST-{(len(self.customers)+1):04d}")
+        next_code = ""
+        try:
+            next_code = api_client.get_next_customer_code()
+        except Exception:
+            pass
+        if not next_code:
+            max_c = 0
+            for c in getattr(self, "customers", []):
+                c_str = str(c.get("code") or "").strip()
+                m = re.search(r"^CUST-(\d+)", c_str)
+                if m:
+                    try:
+                        val = int(m.group(1))
+                        if val > max_c:
+                            max_c = val
+                    except ValueError:
+                        pass
+            next_code = f"CUST-{(max_c + 1):04d}"
+        ent_code.insert(0, next_code)
         ent_code.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
         attach_focus_lifecycle(ent_code)
 
@@ -597,7 +616,7 @@ class MasterCustomerView(tk.Frame):
             gender_val = "L" if "L" in cb_gender.get() else "P"
 
             payload = {
-                "code": ent_code.get().strip(),
+                "code": ent_code.get().strip() or None,
                 "name": name,
                 "phone": phone,
                 "email": ent_email.get().strip() or None,
@@ -663,14 +682,14 @@ class MasterCustomerView(tk.Frame):
         # Row 0: Nama Lengkap (Spans 1 to 3)
         tk.Label(card, text="Nama Lengkap *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
         ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_name.insert(0, cust.get("name", ""))
+        ent_name.insert(0, cust.get("name") or "")
         ent_name.grid(row=0, column=1, columnspan=3, sticky="ew", pady=4, ipady=4)
         attach_focus_lifecycle(ent_name)
 
         # Row 1: No. HP / WhatsApp & Jenis Kelamin
         tk.Label(card, text="No. HP / WhatsApp *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
         ent_phone = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_phone.insert(0, cust.get("phone", ""))
+        ent_phone.insert(0, cust.get("phone") or "")
         ent_phone.grid(row=1, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=4)
         attach_focus_lifecycle(ent_phone)
 
@@ -738,19 +757,19 @@ class MasterCustomerView(tk.Frame):
         # Sub Row 0: Kode Member & Status
         tk.Label(sub_card, text="Kode / No Member", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=0, sticky="w", pady=SP_4)
         ent_code = tk.Entry(sub_card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_code.insert(0, cust.get("code", ""))
+        ent_code.insert(0, cust.get("code") or "")
         ent_code.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
         attach_focus_lifecycle(ent_code)
 
         tk.Label(sub_card, text="Status Pelanggan", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=2, sticky="w", pady=SP_4)
         cb_status = ttk.Combobox(sub_card, values=["Aktif", "Nonaktif"], state="readonly")
-        cb_status.set("Aktif" if cust.get("is_active", True) else "Nonaktif")
+        cb_status.set("Aktif" if cust.get("is_active") is not False else "Nonaktif")
         cb_status.grid(row=0, column=3, sticky="ew", pady=SP_4, ipady=3)
 
         # Sub Row 1: Tier Member & Diskon + Saldo Poin
         tk.Label(sub_card, text="Tier Member *", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_4)
         cb_tier = ttk.Combobox(sub_card, values=["REGULAR", "SILVER", "GOLD", "PLATINUM"], state="readonly")
-        cb_tier.set(cust.get("tier", "REGULAR"))
+        cb_tier.set(cust.get("tier") or "REGULAR")
         cb_tier.grid(row=1, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
 
         tk.Label(sub_card, text="Diskon & Poin", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=2, sticky="w", pady=SP_4)
@@ -838,7 +857,7 @@ class MasterCustomerView(tk.Frame):
             is_active_val = (cb_status.get() == "Aktif")
 
             payload = {
-                "code": ent_code.get().strip(),
+                "code": ent_code.get().strip() or None,
                 "name": name,
                 "phone": phone,
                 "email": ent_email.get().strip() or None,
@@ -849,7 +868,6 @@ class MasterCustomerView(tk.Frame):
                 "city": ent_city.get().strip() or None,
                 "tier": cb_tier.get(),
                 "discount_percent": disc_pct,
-                "points_balance": pts,
                 "notes": ent_notes.get().strip() or None,
                 "is_active": is_active_val
             }

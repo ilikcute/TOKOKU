@@ -18,8 +18,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import (
     Product, ProductStock, WarehouseStore, StockMovement, MovementTypeEnum,
-    User, StockOpnameSession, StockOpnameItem, StockOpnameRevision, OpnameTypeEnum, OpnameStatusEnum,
-    Transaction, TransactionDetail
+    User, StockOpnameSession, StockOpnameItem, StockOpnameRevision, OpnameTypeEnum, OpnameStatusEnum
 )
 from app.schemas import (
     StockOpnameRequest,
@@ -851,36 +850,35 @@ def get_stock_opname_reconciliation(
         joinedload(StockOpnameRevision.reviser),
     ).filter(StockOpnameRevision.session_id == session.id).order_by(StockOpnameRevision.created_at.desc()).all()
 
-    # 1. Query Transaksi Penjualan yang terjadi sejak KKSO dibuat di toko ini
-    sales_subquery = db.query(
-        TransactionDetail.product_id,
-        func.coalesce(func.sum(TransactionDetail.qty), 0).label("sales_qty")
-    ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-     .filter(
-         Transaction.store_id == session.store_id,
-         Transaction.created_at >= session.start_time
-     ).group_by(TransactionDetail.product_id).all()
-    sales_map = {r.product_id: to_decimal(r.sales_qty) for r in sales_subquery}
-
-    # 2. Query Pengurangan Stok Lainnya (SUPPLIER_RETURN & DAMAGE_WRITE_OFF) selama sesi berjalan
-    other_out_subquery = db.query(
+    # 1. Hitung seluruh mutasi keluar fisik dari toko (Penjualan Kasir, Retur Beli, Pemusnahan, Transfer Keluar) sejak KKSO dimulai
+    outbound_subquery = db.query(
         StockMovement.product_id,
         func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("out_qty")
     ).filter(
         StockMovement.from_store_id == session.store_id,
-        StockMovement.movement_type.in_([MovementTypeEnum.SUPPLIER_RETURN, MovementTypeEnum.DAMAGE_WRITE_OFF]),
+        or_(StockMovement.to_store_id.is_(None), StockMovement.to_store_id != session.store_id),
+        StockMovement.movement_type.in_([
+            MovementTypeEnum.CASHIER_SALE,
+            MovementTypeEnum.SUPPLIER_RETURN,
+            MovementTypeEnum.DAMAGE_WRITE_OFF,
+            MovementTypeEnum.INTER_STORE_TRANSFER,
+        ]),
         StockMovement.created_at >= session.start_time
     ).group_by(StockMovement.product_id).all()
-    for r in other_out_subquery:
-        sales_map[r.product_id] = sales_map.get(r.product_id, Decimal("0.000")) + to_decimal(r.out_qty)
+    sales_map = {r.product_id: to_decimal(r.out_qty) for r in outbound_subquery}
 
-    # 3. Query Penerimaan Barang Masuk (BPB Supplier & Retur Penjualan SALES_RETURN) sejak KKSO dibuat di toko ini
+    # 2. Hitung seluruh mutasi masuk fisik ke toko (BPB Supplier, Retur Penjualan POS, Transfer Masuk) sejak KKSO dimulai
     receipts_subquery = db.query(
         StockMovement.product_id,
-        func.coalesce(func.sum(StockMovement.qty), 0).label("receipt_qty")
+        func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("receipt_qty")
     ).filter(
         StockMovement.to_store_id == session.store_id,
-        StockMovement.movement_type.in_([MovementTypeEnum.PURCHASE_RECEIPT, MovementTypeEnum.SALES_RETURN]),
+        or_(StockMovement.from_store_id.is_(None), StockMovement.from_store_id != session.store_id),
+        StockMovement.movement_type.in_([
+            MovementTypeEnum.PURCHASE_RECEIPT,
+            MovementTypeEnum.SALES_RETURN,
+            MovementTypeEnum.INTER_STORE_TRANSFER,
+        ]),
         StockMovement.created_at >= session.start_time
     ).group_by(StockMovement.product_id).all()
     receipts_map = {r.product_id: to_decimal(r.receipt_qty) for r in receipts_subquery}
@@ -1065,52 +1063,43 @@ def finalize_stock_opname_session(
             detail=f"Terdapat {len(uncounted)} produk yang belum dihitung fisik. Harap lengkapi perhitungan seluruh item terlebih dahulu sebelum finalisasi."
         )
 
-    # Ambang batas pengendalian internal untuk selisih varian tinggi (> Rp 10 Juta)
-    MAX_UNCONFIRMED_VARIANCE_AMT = Decimal("10000000.00")
-    abs_total_diff = sum(abs(Decimal(str(it.difference_amount or 0.0))) for it in items)
-    user_role = current_user.role.name if getattr(current_user, "role", None) else ""
-    if abs_total_diff > MAX_UNCONFIRMED_VARIANCE_AMT and not getattr(payload, "force_finalize_high_variance", False) and user_role != "Admin":
-        raise HTTPException(
-            status_code=400,
-            detail=f"Total nilai selisih opname (Rp {int(abs_total_diff):,}) melebihi ambang batas pengendalian internal (Rp 10.000.000). Konfirmasi persetujuan supervisor diperlukan untuk finalisasi."
-        )
-
-    # 1. Hitung live sales out (POS) sejak KKSO dimulai
-    sales_subquery = db.query(
-        TransactionDetail.product_id,
-        func.coalesce(func.sum(TransactionDetail.qty), 0).label("sales_qty")
-    ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-     .filter(
-         Transaction.store_id == session.store_id,
-         Transaction.created_at >= session.start_time
-     ).group_by(TransactionDetail.product_id).all()
-    sales_map = {r.product_id: to_decimal(r.sales_qty) for r in sales_subquery}
-
-    # 2. Hitung pengurangan stok lainnya (SUPPLIER_RETURN & DAMAGE_WRITE_OFF) selama sesi berjalan
-    other_out_subquery = db.query(
+    # 1. Hitung seluruh mutasi keluar fisik dari toko (Penjualan Kasir, Retur Beli, Pemusnahan, Transfer Keluar) sejak KKSO dimulai
+    outbound_subquery = db.query(
         StockMovement.product_id,
         func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("out_qty")
     ).filter(
         StockMovement.from_store_id == session.store_id,
-        StockMovement.movement_type.in_([MovementTypeEnum.SUPPLIER_RETURN, MovementTypeEnum.DAMAGE_WRITE_OFF]),
+        or_(StockMovement.to_store_id.is_(None), StockMovement.to_store_id != session.store_id),
+        StockMovement.movement_type.in_([
+            MovementTypeEnum.CASHIER_SALE,
+            MovementTypeEnum.SUPPLIER_RETURN,
+            MovementTypeEnum.DAMAGE_WRITE_OFF,
+            MovementTypeEnum.INTER_STORE_TRANSFER,
+        ]),
         StockMovement.created_at >= session.start_time
     ).group_by(StockMovement.product_id).all()
-    for r in other_out_subquery:
-        sales_map[r.product_id] = sales_map.get(r.product_id, Decimal("0.000")) + to_decimal(r.out_qty)
+    sales_map = {r.product_id: to_decimal(r.out_qty) for r in outbound_subquery}
 
-    # 3. Hitung penerimaan live (BPB Supplier & Retur Penjualan SALES_RETURN) sejak KKSO dimulai
+    # 2. Hitung seluruh mutasi masuk fisik ke toko (BPB Supplier, Retur Penjualan POS, Transfer Masuk) sejak KKSO dimulai
     receipts_subquery = db.query(
         StockMovement.product_id,
-        func.coalesce(func.sum(StockMovement.qty), 0).label("receipt_qty")
+        func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("receipt_qty")
     ).filter(
         StockMovement.to_store_id == session.store_id,
-        StockMovement.movement_type.in_([MovementTypeEnum.PURCHASE_RECEIPT, MovementTypeEnum.SALES_RETURN]),
+        or_(StockMovement.from_store_id.is_(None), StockMovement.from_store_id != session.store_id),
+        StockMovement.movement_type.in_([
+            MovementTypeEnum.PURCHASE_RECEIPT,
+            MovementTypeEnum.SALES_RETURN,
+            MovementTypeEnum.INTER_STORE_TRANSFER,
+        ]),
         StockMovement.created_at >= session.start_time
     ).group_by(StockMovement.product_id).all()
     receipts_map = {r.product_id: to_decimal(r.receipt_qty) for r in receipts_subquery}
 
     adjusted_count = 0
     now_time = datetime.now()
+    abs_total_diff = Decimal("0.00")
+    reconciled_items = []
 
     for it in items:
         p_id = it.product_id
@@ -1130,7 +1119,19 @@ def finalize_stock_opname_session(
         it.adjusted_system_stock = adjusted_system
         it.difference_qty = diff_qty
         it.difference_amount = diff_amount
+        abs_total_diff += abs(Decimal(str(diff_amount)))
+        reconciled_items.append((it, diff_qty, p_id))
 
+    # Ambang batas pengendalian internal untuk selisih varian tinggi (> Rp 10 Juta)
+    MAX_UNCONFIRMED_VARIANCE_AMT = Decimal("10000000.00")
+    user_role = (current_user.role.name if getattr(current_user, "role", None) else "").lower()
+    if abs_total_diff > MAX_UNCONFIRMED_VARIANCE_AMT and not getattr(payload, "force_finalize_high_variance", False) and user_role not in ("admin", "supervisor"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Total nilai selisih opname (Rp {int(abs_total_diff):,}) melebihi ambang batas pengendalian internal (Rp 10.000.000). Konfirmasi persetujuan supervisor diperlukan untuk finalisasi."
+        )
+
+    for it, diff_qty, p_id in reconciled_items:
         # Jika ada selisih, posting penyesuaian stok toko
         if diff_qty != 0:
             # CONC-001: Kunci baris ProductStock toko dengan Pessimistic Row Lock (with_for_update) untuk cegah Lost Update
@@ -1541,6 +1542,9 @@ def get_daily_stock_balances_api(
         try:
             sync_today_daily_stock_balances(db, store_id)
             db.commit()
+        except IntegrityError:
+            db.rollback()
+            logger.info("[DAILY BALANCES] Snapshot hari ini sudah disinkronkan oleh sesi konkuren lain.")
         except Exception as e:
             logger.exception(f"[DAILY BALANCES] Gagal auto-sync live balance hari ini: {e}")
             db.rollback()
@@ -1773,6 +1777,9 @@ def get_monthly_stock_balances_api(
         try:
             sync_today_daily_stock_balances(db, store_id)
             db.commit()
+        except IntegrityError:
+            db.rollback()
+            logger.info("[MONTHLY BALANCES] Snapshot hari ini sudah disinkronkan oleh sesi konkuren lain.")
         except Exception as e:
             logger.exception(f"[MONTHLY BALANCES] Gagal auto-sync live balance hari ini: {e}")
             db.rollback()

@@ -53,6 +53,7 @@ from desktop.views.button_helper import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal, show_error, show_warning, show_info
 from desktop.locale_id import parse_rupiah_input, parse_qty_input
+from desktop.views.searchable_select import SearchableSelect
 
 class MasterProductView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -685,10 +686,19 @@ class MasterProductView(tk.Frame):
 
         # Row 3: Supplier Utama / Pemasok
         tk.Label(card, text="Supplier Utama", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
-        supp_vals = ["-- Tidak Ditentukan (None) --"] + [f"{s['id']} - {s['name']}" for s in self.suppliers if isinstance(s, dict)]
-        cb_supp = ttk.Combobox(card, values=supp_vals, state="readonly")
-        cb_supp.current(0)
-        cb_supp.grid(row=3, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
+        active_supps = [s for s in self.suppliers if isinstance(s, dict)]
+        cb_supp = SearchableSelect(
+            card,
+            items=active_supps,
+            search_keys=["code", "name"],
+            display_fn=lambda s: f"{s['id']} - {s.get('code', '')} {s['name']}".strip() if isinstance(s, dict) and s.get("code") else (f"{s['id']} - {s['name']}" if isinstance(s, dict) else str(s)),
+            value_fn=lambda s: s.get("id") if isinstance(s, dict) else s,
+            placeholder="-- Tidak Ditentukan (None) --",
+            allow_empty=True,
+            debounce_ms=200,
+            width=30
+        )
+        cb_supp.grid(row=3, column=1, columnspan=3, sticky="ew", pady=4)
 
         # Row 4: Harga Beli & Harga Jual
         tk.Label(card, text="Harga Beli (HPP/Modal)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=4)
@@ -1326,18 +1336,22 @@ class MasterProductView(tk.Frame):
 
         # Row 3: Supplier Utama / Pemasok
         tk.Label(card, text="Supplier Utama", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
-        supp_vals = ["-- Tidak Ditentukan (None) --"] + [f"{s['id']} - {s['name']}" for s in self.suppliers if isinstance(s, dict)]
-        cb_supp = ttk.Combobox(card, values=supp_vals, state="readonly")
-        curr_supp_idx = 0
+        active_supps = [s for s in self.suppliers if isinstance(s, dict)]
+        cb_supp = SearchableSelect(
+            card,
+            items=active_supps,
+            search_keys=["code", "name"],
+            display_fn=lambda s: f"{s['id']} - {s.get('code', '')} {s['name']}".strip() if isinstance(s, dict) and s.get("code") else (f"{s['id']} - {s['name']}" if isinstance(s, dict) else str(s)),
+            value_fn=lambda s: s.get("id") if isinstance(s, dict) else s,
+            placeholder="-- Tidak Ditentukan (None) --",
+            allow_empty=True,
+            debounce_ms=200,
+            width=30
+        )
         target_supp_id = prod.get("supplier_id")
         if target_supp_id:
-            for i, s in enumerate(self.suppliers):
-                if isinstance(s, dict) and s.get("id") == target_supp_id:
-                    curr_supp_idx = i + 1
-                    break
-        if supp_vals:
-            cb_supp.current(curr_supp_idx if curr_supp_idx < len(supp_vals) else 0)
-        cb_supp.grid(row=3, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
+            cb_supp.set_value(target_supp_id, trigger_callback=False)
+        cb_supp.grid(row=3, column=1, columnspan=3, sticky="ew", pady=4)
 
         # Row 4: Lokasi Rak Display (Planogram)
         tk.Label(card, text="Lokasi Rak Display", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=4)
@@ -1892,19 +1906,37 @@ class MasterProductView(tk.Frame):
             except Exception as e:
                 err_msg = str(e)
                 if "sisa stok" in err_msg.lower() or "force=true" in err_msg.lower():
-                    if messagebox.askyesno(
-                        "Konfirmasi Nonaktifkan Paksa",
-                        f"{err_msg}\n\nApakah Anda yakin ingin tetap menonaktifkan produk ini secara paksa?",
-                        parent=self
-                    ):
-                        try:
-                            api_client.delete_product(prod_id, force=True)
-                            messagebox.showinfo("Sukses", f"Produk '{prod_name}' telah dinonaktifkan secara paksa.", parent=self)
-                            self.load_data()
-                            return
-                        except Exception as ex2:
-                            show_error("Gagal Menonaktifkan Paksa", ex2, parent=self)
-                            return
+                    user_role = ""
+                    if hasattr(self, "main_app") and self.main_app and getattr(self.main_app, "current_user", None):
+                        user_role = str(self.main_app.current_user.get("role") or "").lower()
+
+                    if "admin" in user_role or "supervisor" in user_role:
+                        if messagebox.askyesno(
+                            "Konfirmasi Nonaktifkan Paksa (Supervisor)",
+                            f"{err_msg}\n\nSebagai Supervisor/Admin, apakah Anda yakin ingin menonaktifkan produk ini secara paksa?",
+                            parent=self
+                        ):
+                            reason = simpledialog.askstring(
+                                "Alasan Penonaktifan",
+                                "Masukkan alasan penonaktifan paksa produk berstok (opsional):",
+                                parent=self
+                            )
+                            reason_note = reason.strip() if reason and reason.strip() else "Konfirmasi langsung Admin/Supervisor"
+                            try:
+                                api_client.delete_product(prod_id, force=True, reason=reason_note)
+                                messagebox.showinfo("Sukses", f"Produk '{prod_name}' telah dinonaktifkan secara paksa.", parent=self)
+                                self.load_data()
+                                return
+                            except Exception as ex2:
+                                show_error("Gagal Menonaktifkan Paksa", ex2, parent=self)
+                                return
+                    else:
+                        messagebox.showwarning(
+                            "Wewenang Terbatas",
+                            f"{err_msg}\n\nPenonaktifan paksa produk yang masih memiliki sisa stok hanya dapat dilakukan oleh akun dengan wewenang Supervisor atau Administrator.",
+                            parent=self
+                        )
+                        return
                 show_error("Gagal Menonaktifkan Produk", e, parent=self)
 
     # =========================================================================

@@ -109,6 +109,13 @@ def test_verify_supervisor_rejected_for_regular_cashier(setup_users):
     err_msg = resp.json().get("error", {}).get("message") or resp.json().get("detail", "")
     assert "bukan supervisor" in err_msg.lower()
 
+    # Reject regular cashier even when required_permission is omitted
+    resp_empty = client.post("/api/auth/verify-supervisor", json={
+        "username": "kasir_test",
+        "password": "kasirpass123"
+    })
+    assert resp_empty.status_code == 403
+
 def test_verify_supervisor_nonexistent_user():
     """Test verify supervisor with unknown username"""
     resp = client.post("/api/auth/verify-supervisor", json={

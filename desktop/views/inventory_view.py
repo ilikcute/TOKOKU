@@ -2914,11 +2914,19 @@ class StockCardDialog(tk.Toplevel):
 
         tk.Label(row1, text="Pilih Produk:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
         
-        self.prod_options = [f"{p['barcode']} - {p['name']} ({p.get('unit', 'PCS')})" for p in self.products]
-        self.cb_prod = ttk.Combobox(row1, values=self.prod_options, font=FONT_CAPTION, width=50)
+        self.cb_prod = SearchableSelect(
+            row1,
+            items=self.products,
+            search_keys=["barcode", "name", "sku", "code"],
+            display_fn=lambda p: f"{p.get('barcode', p['id'])} - {p['name']} ({p.get('unit', 'PCS')})" if isinstance(p, dict) else str(p),
+            value_fn=lambda p: p.get("id") if isinstance(p, dict) else p,
+            placeholder="Pilih / Cari Barcode atau Nama Produk...",
+            allow_empty=False,
+            debounce_ms=250,
+            on_select=lambda _: self._on_prod_selected(),
+            width=48
+        )
         self.cb_prod.pack(side="left", padx=(0, 12))
-        self.cb_prod.bind("<<ComboboxSelected>>", self._on_prod_selected)
-        self.cb_prod.bind("<KeyRelease>", self._on_prod_selected)
 
         # Row 2: Date Filters & Preset Buttons
         row2 = tk.Frame(filter_frame, bg=BG_INPUT_MUTED)
@@ -3043,12 +3051,9 @@ class StockCardDialog(tk.Toplevel):
 
         # Select initial product
         if self.initial_product_id:
-            for idx, p in enumerate(self.products):
-                if p["id"] == self.initial_product_id:
-                    self.cb_prod.current(idx)
-                    break
+            self.cb_prod.set_value(self.initial_product_id, trigger_callback=False)
         elif self.products:
-            self.cb_prod.current(0)
+            self.cb_prod.set_item(self.products[0], trigger_callback=False)
 
         self._update_action_buttons_state()
         if self.cb_prod.get():
@@ -3069,12 +3074,16 @@ class StockCardDialog(tk.Toplevel):
         self.load_stock_card()
 
     def _get_selected_product_id(self):
-        val = self.cb_prod.get().strip()
+        if hasattr(self, "cb_prod") and hasattr(self.cb_prod, "get_selected_value"):
+            val = self.cb_prod.get_selected_value()
+            if val is not None:
+                return val
+        val = self.cb_prod.get().strip() if hasattr(self, "cb_prod") else ""
         if not val:
             return None
         bc = val.split(" - ")[0].strip()
         for p in self.products:
-            if p["barcode"] == bc or str(p["id"]) == bc:
+            if p.get("barcode") == bc or str(p.get("id")) == bc:
                 return p["id"]
         return None
 

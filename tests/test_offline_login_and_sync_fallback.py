@@ -5,6 +5,18 @@ from desktop.main_window import MainWindow
 from desktop.local_server import is_server_online, is_port_in_use
 
 
+@pytest.fixture(autouse=True)
+def restore_api_client_state():
+    """Mencegah polusi konfigurasi global api_client ke test lain."""
+    orig_cfg = api_client.configured_server_url
+    orig_base = api_client.base_url
+    orig_off = api_client.is_offline_mode
+    yield
+    api_client.configured_server_url = orig_cfg
+    api_client.base_url = orig_base
+    api_client.is_offline_mode = orig_off
+
+
 def test_api_client_mode_switching():
     """Memastikan APIClient dapat beralih antara online server pusat dan offline lokal."""
     api_client.configured_server_url = "http://192.168.1.100:8000"

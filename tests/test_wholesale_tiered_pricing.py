@@ -214,6 +214,19 @@ def test_product_crud_wholesale_tiers(setup_wholesale_test_data):
     # Restore gold tier for subsequent checkout tests
     client.put(f"/api/products/{prod_id}", json={"tier_gold_min_qty": 10, "tier_gold_price": 8500.0}, headers=headers)
 
+    # 2b. Test GET /api/products (catalog list endpoint) returns tier info
+    list_res = client.get(f"/api/products?q={barcode}", headers=headers)
+    assert list_res.status_code == 200
+    list_items = list_res.json()
+    matched_item = next((p for p in list_items if p["id"] == prod_id), None)
+    assert matched_item is not None
+    assert matched_item["tier_silver_min_qty"] == 30
+    assert matched_item["tier_silver_price"] == 9000.0
+    assert matched_item["tier_gold_min_qty"] == 10
+    assert matched_item["tier_gold_price"] == 8500.0
+    assert matched_item["tier_platinum_min_qty"] == 5
+    assert matched_item["tier_platinum_price"] == 8000.0
+
     # 3. Test POS Scan returns tier info
     store_id = data["store_id"]
     scan_res = client.get(f"/api/pos/scan?code={barcode}&store_id={store_id}", headers=headers)

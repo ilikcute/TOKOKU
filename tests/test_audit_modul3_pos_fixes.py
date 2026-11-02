@@ -802,3 +802,155 @@ def test_sales_return_reverses_customer_points_and_spent(pos_setup):
     assert cust.points_balance == 2
     assert float(cust.total_spent) == 15000.0
 
+
+def test_checkout_and_return_enforces_shift_ownership(pos_setup):
+    """Test that a regular cashier cannot checkout or return under another cashier's shift."""
+    data = pos_setup
+    db = next(get_db())
+
+    role_cashier = db.query(Role).filter(Role.name == "Cashier").first()
+    user_other_cashier = User(
+        username=f"cashier_other_{RUN_TAG}",
+        password_hash=get_password_hash("password123"),
+        full_name="Kasir Lain POS Test",
+        role_id=role_cashier.id,
+        warehouse_store_id=data["store"].id,
+        is_active=True
+    )
+    db.add(user_other_cashier)
+    db.commit()
+
+    res_login = client.post("/api/auth/login", json={"username": user_other_cashier.username, "password": "password123"})
+    headers_other = {"Authorization": f"Bearer {res_login.json()['access_token']}"}
+
+    co_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": data["store"].id,
+        "payment_method": "CASH",
+        "pay_amount": 50000.0,
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 1, "sell_price": 15000.0}
+        ]
+    }
+    res_rejected = client.post("/api/pos/checkout", json=co_payload, headers=headers_other)
+    assert res_rejected.status_code == 403
+    assert "bukan milik akun kasir yang sedang login" in res_rejected.text
+
+    headers_owner = data["headers_cashier"]
+    res_ok = client.post("/api/pos/checkout", json=co_payload, headers=headers_owner)
+    assert res_ok.status_code == 200
+
+
+def test_checkout_and_return_enforces_store_shift_binding(pos_setup):
+    """Test that POS checkout and returns strictly enforce shift and store binding."""
+    data = pos_setup
+    db = next(get_db())
+
+    store_2 = WarehouseStore(code=f"STR2-{RUN_TAG}", name="Store 2 Test POS", type="STORE", address="-", phone="-")
+    db.add(store_2)
+    db.commit()
+    db.refresh(store_2)
+
+    headers_cashier = data["headers_cashier"]
+
+    # 1. Checkout with mismatched store_id (shift belongs to store 1, payload says store 2)
+    mismatched_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": store_2.id,
+        "payment_method": "CASH",
+        "pay_amount": 50000.0,
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 1, "sell_price": 15000.0}
+        ]
+    }
+    res_mismatch = client.post("/api/pos/checkout", json=mismatched_payload, headers=headers_cashier)
+    assert res_mismatch.status_code == 400
+    assert "tidak cocok dengan cabang transaksi" in res_mismatch.text
+
+    # 2. Checkout with cashier whose warehouse_store_id != shift.store_id
+    role_cashier = db.query(Role).filter(Role.name == "Cashier").first()
+    user_store2_cashier = User(
+        username=f"cashier_s2_{RUN_TAG}",
+        password_hash=get_password_hash("password123"),
+        full_name="Kasir Cabang 2 POS Test",
+        role_id=role_cashier.id,
+        warehouse_store_id=store_2.id,
+        is_active=True
+    )
+    db.add(user_store2_cashier)
+    db.commit()
+
+    res_login_s2 = client.post("/api/auth/login", json={"username": user_store2_cashier.username, "password": "password123"})
+    headers_s2 = {"Authorization": f"Bearer {res_login_s2.json()['access_token']}"}
+
+    res_diff_store_user = client.post("/api/pos/checkout", json={
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": data["store"].id,
+        "payment_method": "CASH",
+        "pay_amount": 50000.0,
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 1, "sell_price": 15000.0}
+        ]
+    }, headers=headers_s2)
+    assert res_diff_store_user.status_code == 403
+
+    # 3. Valid checkout on store 1
+    valid_payload = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": data["store"].id,
+        "payment_method": "CASH",
+        "pay_amount": 50000.0,
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 1, "sell_price": 15000.0}
+        ]
+    }
+    res_ok = client.post("/api/pos/checkout", json=valid_payload, headers=headers_cashier)
+    assert res_ok.status_code == 200
+    trx_no = res_ok.json()["receipt"]["transaction_no"]
+
+    # 4. Return with mismatched store_id (using Admin headers since return requires pos_return perm)
+    ret_mismatch = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": data["shift"].id,
+        "store_id": store_2.id,
+        "transaction_no": trx_no,
+        "refund_method": "CASH",
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 1, "reason": "Test Mismatch"}
+        ]
+    }
+    res_ret_mismatch = client.post("/api/pos/return", json=ret_mismatch, headers=data["headers_admin"])
+    assert res_ret_mismatch.status_code == 400
+    assert "tidak cocok dengan cabang transaksi retur" in res_ret_mismatch.text
+
+    # 5. Return with shift in store 2 returning transaction from store 1 (trx.store_id != shift.store_id)
+    shift_s2 = ShiftLog(
+        shift_number="Shift 1",
+        register_no="POS-02",
+        store_id=store_2.id,
+        user_id=user_store2_cashier.id,
+        initial_cash_float=0.0,
+        status=ShiftStatusEnum.OPEN,
+        start_time=datetime.now()
+    )
+    db.add(shift_s2)
+    db.commit()
+
+    ret_cross_branch = {
+        "idempotency_key": str(uuid.uuid4()),
+        "shift_id": shift_s2.id,
+        "store_id": store_2.id,
+        "transaction_no": trx_no,
+        "refund_method": "CASH",
+        "items": [
+            {"product_id": data["prod_a"].id, "qty": 1, "reason": "Cross Store Ret"}
+        ]
+    }
+    res_cross = client.post("/api/pos/return", json=ret_cross_branch, headers=data["headers_admin"])
+    assert res_cross.status_code == 400
+    assert "berasal dari cabang" in res_cross.text
+

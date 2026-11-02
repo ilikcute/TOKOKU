@@ -28,6 +28,17 @@ _IS_CONFIGURED = False
 _LOCK = threading.Lock()
 
 
+class SafeStreamHandler(logging.StreamHandler):
+    """Stream handler yang tahan terhadap penutupan stream saat proses exit atau pytest teardown."""
+    def emit(self, record):
+        try:
+            if self.stream is None or getattr(self.stream, "closed", False):
+                return
+            super().emit(record)
+        except (ValueError, OSError):
+            pass
+
+
 def get_log_dir() -> Path:
     """Mengembalikan direktori penyimpanan file log dan memastikannya ada."""
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -101,7 +112,7 @@ def setup_logging(app_name: str = "tokoku", level: int = logging.INFO) -> loggin
             # 3. Console Stream Handler (hanya jika sys.stdout aktif dan valid)
             if sys.stdout is not None:
                 try:
-                    console_handler = logging.StreamHandler(sys.stdout)
+                    console_handler = SafeStreamHandler(sys.stdout)
                     console_handler.setLevel(level)
                     console_handler.setFormatter(formatter)
                     root_logger.addHandler(console_handler)
