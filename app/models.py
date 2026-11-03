@@ -1,4 +1,5 @@
 from datetime import datetime, date
+from app.utils.timezone import get_now_wib_naive, get_today_wib
 from enum import Enum
 from sqlalchemy import (
     Column, Integer, String, Numeric, DateTime, Date, 
@@ -134,7 +135,7 @@ class WarehouseStore(Base):
     address = Column(Text, nullable=True)
     phone = Column(String(30), nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     users = relationship("User", back_populates="store")
     racks = relationship("RackShelf", back_populates="store")
@@ -157,7 +158,7 @@ class User(Base):
     failed_login_attempts = Column(Integer, default=0, nullable=False)
     locked_until = Column(DateTime, nullable=True)
     token_version = Column(Integer, default=1, nullable=False)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     role = relationship("Role", back_populates="users")
     store = relationship("WarehouseStore", back_populates="users")
@@ -201,7 +202,7 @@ class CategoryAuditLog(Base):
     old_value = Column(String(255), nullable=True)
     new_value = Column(String(255), nullable=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     category = relationship("Category")
     user = relationship("User")
@@ -214,7 +215,7 @@ class Unit(Base):
     symbol = Column(String(20), nullable=True)                         # Simbol: pcs, bks, kg, dll.
     description = Column(String(255), nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     products = relationship("Product", back_populates="unit_rel")
 
@@ -254,8 +255,8 @@ class Product(Base):
     target_coverage_days = Column(Integer, default=14)  # Target hari kecukupan stok toko untuk barang ini
     image_url = Column(String(255), nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.now)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     @classmethod
     def generate_next_code(cls, db_session) -> str:
@@ -326,7 +327,7 @@ class ProductPriceHistory(Base):
     new_sell_price = Column(Numeric(15, 2), default=0.00)
     reason = Column(String(255), nullable=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     product = relationship("Product")
     user = relationship("User")
@@ -353,8 +354,8 @@ class Promotion(Base):
     start_date = Column(Date, nullable=True)
     end_date = Column(Date, nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.now)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     product = relationship("Product", foreign_keys=[product_id])
     category = relationship("Category", foreign_keys=[category_id])
@@ -384,13 +385,13 @@ class Customer(Base):
     total_spent = Column(Numeric(15, 2), default=0.00) # Total akumulasi nilai belanja
     total_transactions = Column(Integer, default=0) # Total frekuensi transaksi belanja
     last_transaction_date = Column(DateTime, nullable=True) # Tanggal terakhir belanja
-    join_date = Column(Date, default=date.today)
+    join_date = Column(Date, default=get_today_wib)
     
     notes = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
     is_synced = Column(Boolean, default=True, index=True)
-    created_at = Column(DateTime, default=datetime.now)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     transactions = relationship("Transaction", back_populates="customer")
 
@@ -403,7 +404,7 @@ class CustomerPointMutation(Base):
     balance_after = Column(Integer, nullable=False)
     reason = Column(String(255), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     customer = relationship("Customer")
     user = relationship("User")
@@ -418,7 +419,7 @@ class CustomerAuditLog(Base):
     old_value = Column(String(255), nullable=True)
     new_value = Column(String(255), nullable=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     customer = relationship("Customer")
     user = relationship("User")
@@ -435,7 +436,7 @@ class ProductStock(Base):
     warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
     rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True, index=True) # None = Stok Umum Gudang
     stock_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     __table_args__ = (
         UniqueConstraint("warehouse_store_id", "product_id", "rack_shelf_id", name="uq_store_product_rack"),
@@ -457,7 +458,7 @@ class ProductAvgCost(Base):
     qty_on_hand = Column(Numeric(12, 3), default=0.000, nullable=False)
     avg_cost = Column(Numeric(15, 4), default=0.0000, server_default="0.0000", nullable=False)
     total_value = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     store = relationship("WarehouseStore")
     product = relationship("Product")
@@ -483,7 +484,7 @@ class StockMovement(Base):
     reference_no = Column(String(100), nullable=True)
     notes = Column(Text, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     __table_args__ = (
         Index("idx_mov_prod_created", "product_id", "created_at"),
@@ -524,8 +525,8 @@ class DailyStockBalance(Base):
     buy_price = Column(Numeric(15, 2), default=0.00, nullable=False)
     total_cost_value = Column(Numeric(15, 2), default=0.00, nullable=False)
 
-    created_at = Column(DateTime, default=datetime.now)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     __table_args__ = (
         UniqueConstraint("store_id", "product_id", "balance_date", name="uq_store_prod_daily_balance"),
@@ -569,7 +570,7 @@ class MonthlyStockBalance(Base):
     total_cost_value = Column(Numeric(15, 2), default=0.00, nullable=False)
 
     is_locked = Column(Boolean, default=False, nullable=False)
-    closed_at = Column(DateTime, default=datetime.now)
+    closed_at = Column(DateTime, default=get_now_wib_naive)
     closed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
     __table_args__ = (
@@ -589,7 +590,7 @@ class PriceTagQueue(Base):
     old_price = Column(Numeric(15, 2), default=0.00)
     new_price = Column(Numeric(15, 2), default=0.00)
     status = Column(SQLEnum(PriceTagStatusEnum), default=PriceTagStatusEnum.PENDING)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
     printed_at = Column(DateTime, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
@@ -604,14 +605,14 @@ class StockOpnameSession(Base):
     opname_type = Column(SQLEnum(OpnameTypeEnum), nullable=False, default=OpnameTypeEnum.FULL_STORE)
     target_rack_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True, index=True)
     status = Column(SQLEnum(OpnameStatusEnum), nullable=False, default=OpnameStatusEnum.IN_PROGRESS, index=True)
-    start_time = Column(DateTime, default=datetime.now, nullable=False)
+    start_time = Column(DateTime, default=get_now_wib_naive, nullable=False)
     end_time = Column(DateTime, nullable=True)
     notes = Column(Text, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     finalized_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     session_token = Column(String(64), nullable=True, index=True)
-    created_at = Column(DateTime, default=datetime.now)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     store = relationship("WarehouseStore")
     rack = relationship("RackShelf")
@@ -675,7 +676,7 @@ class StockOpnameRevision(Base):
     
     revision_reason = Column(String(255), nullable=False)
     revised_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     session = relationship("StockOpnameSession", back_populates="revisions")
     item = relationship("StockOpnameItem", back_populates="revisions")
@@ -692,7 +693,7 @@ class ShiftLog(Base):
     register_no = Column(String(20), default="POS-01") # Station kasir
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    start_time = Column(DateTime, default=datetime.now)
+    start_time = Column(DateTime, default=get_now_wib_naive)
     end_time = Column(DateTime, nullable=True)
     initial_cash_float = Column(Numeric(15, 2), default=0.00)
     expected_cash_end = Column(Numeric(15, 2), default=0.00)
@@ -735,7 +736,7 @@ class CashMovement(Base):
     person_in_charge = Column(String(100), nullable=True) # Penerima / Penyetor Uang Kas
     notes = Column(Text, nullable=True)
     is_synced = Column(Boolean, default=True, index=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
 
     shift = relationship("ShiftLog", back_populates="cash_movements")
@@ -769,7 +770,7 @@ class Transaction(Base):
     status = Column(String(20), default="COMPLETED") # COMPLETED, REFUNDED, VOID
     reference_no = Column(String(100), nullable=True) # RRN QRIS, EDC Trx ID, No Referensi Bank / VA
     is_synced = Column(Boolean, default=True, index=True)
-    created_at = Column(DateTime, default=datetime.now, index=True)
+    created_at = Column(DateTime, default=get_now_wib_naive, index=True)
 
     shift = relationship("ShiftLog", back_populates="transactions")
     store = relationship("WarehouseStore", back_populates="transactions")
@@ -830,7 +831,7 @@ class TransactionPayment(Base):
     amount = Column(Numeric(15, 2), default=0.00, nullable=False)       # Porsi tagihan bersih untuk metode ini
     pay_amount = Column(Numeric(15, 2), default=0.00, nullable=False)   # Nominal uang diterima (khusus CASH bisa > amount)
     reference_no = Column(String(100), nullable=True)                   # RRN QRIS / Kode Approval EDC
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     transaction = relationship("Transaction", back_populates="payments")
 
@@ -867,7 +868,7 @@ class DailyClosing(Base):
     status = Column(SQLEnum(ClosingStatusEnum), default=ClosingStatusEnum.CLOSED)
     notes = Column(Text, nullable=True)
     is_synced = Column(Boolean, default=True, index=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     __table_args__ = (
         UniqueConstraint("store_id", "closing_date", name="uq_store_closing_date"),
@@ -907,7 +908,7 @@ class MonthlyClosing(Base):
     closed_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     status = Column(SQLEnum(ClosingStatusEnum), default=ClosingStatusEnum.LOCKED)
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     __table_args__ = (
         UniqueConstraint("store_id", "period_year", "period_month", name="uq_store_period_monthly_closing"),
@@ -936,8 +937,8 @@ class POSTerminal(Base):
     scanner_port = Column(String(50), nullable=True)                 # USB HID / COM Port
     is_active = Column(Boolean, default=True)
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     store = relationship("WarehouseStore", back_populates="terminals")
 
@@ -981,8 +982,8 @@ class Supplier(Base):
     bank_account = Column(String(150), nullable=True) # Legacy combined bank string
     notes = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.now)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     products = relationship("Product", back_populates="supplier")
     purchase_requests = relationship("PurchaseRequest", back_populates="supplier")
@@ -999,7 +1000,7 @@ class SupplierAuditLog(Base):
     old_value = Column(String(255), nullable=True)
     new_value = Column(String(255), nullable=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     supplier = relationship("Supplier")
     user = relationship("User")
@@ -1013,7 +1014,7 @@ class PurchaseRequest(Base):
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True) # Target / Rekomendasi Supplier PR
     requester_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     approver_id = Column(Integer, ForeignKey("users.id"), nullable=True)
-    request_date = Column(Date, default=date.today)
+    request_date = Column(Date, default=get_today_wib)
     required_date = Column(Date, nullable=True)
     notes = Column(Text, nullable=True)
     subtotal = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
@@ -1021,7 +1022,7 @@ class PurchaseRequest(Base):
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     grand_total = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     status = Column(SQLEnum(PRStatusEnum), default=PRStatusEnum.PENDING)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     store = relationship("WarehouseStore")
     supplier = relationship("Supplier", back_populates="purchase_requests")
@@ -1054,7 +1055,7 @@ class PurchaseOrder(Base):
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Pembuat PO
-    order_date = Column(Date, default=date.today)
+    order_date = Column(Date, default=get_today_wib)
     expected_delivery_date = Column(Date, nullable=True)
     payment_term = Column(SQLEnum(PaymentTermEnum), default=PaymentTermEnum.CASH)
     payment_due_date = Column(Date, nullable=True)
@@ -1065,7 +1066,7 @@ class PurchaseOrder(Base):
     grand_total = Column(Numeric(15, 2), default=0.00)
     status = Column(SQLEnum(POStatusEnum), default=POStatusEnum.ORDERED)
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     purchase_request = relationship("PurchaseRequest", back_populates="purchase_order")
     store = relationship("WarehouseStore")
@@ -1099,7 +1100,7 @@ class GoodsReceipt(Base):
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Penerima barang
     delivery_note_no = Column(String(100), nullable=True) # Nomor Surat Jalan Supplier
-    receipt_date = Column(Date, default=date.today)
+    receipt_date = Column(Date, default=get_today_wib)
     total_amount = Column(Numeric(15, 2), default=0.00)
     dpp = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     # ⚡ PPN-001 (FASE 5): PPN MASUKAN (input VAT) dari faktur pajak supplier.
@@ -1107,8 +1108,9 @@ class GoodsReceipt(Base):
     # seperti sebelumnya; nilai ini hanya terisi bila operator memasukkan tarifnya.
     tax_percent = Column(Numeric(5, 2), default=0.00, server_default="0.00", nullable=False)
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    is_cash_settlement = Column(Boolean, default=False, server_default="0", nullable=False)
     notes = Column(Text, nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     purchase_order = relationship("PurchaseOrder", back_populates="goods_receipts")
     store = relationship("WarehouseStore")
@@ -1145,7 +1147,7 @@ class PurchaseReturn(Base):
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Petugas Retur
-    return_date = Column(Date, default=date.today)
+    return_date = Column(Date, default=get_today_wib)
     total_amount = Column(Numeric(15, 2), default=0.00)
     # ⚡ PPN-001 (FASE 5): Nilai PPN masukan yang dikurangkan/dibatalkan lewat retur pembelian (Nota Retur Pajak).
     tax_percent = Column(Numeric(5, 2), default=0.00, server_default="0.00", nullable=False)
@@ -1153,7 +1155,7 @@ class PurchaseReturn(Base):
     reason = Column(String(255), nullable=True) # Rusak / Expired / Salah Kirim
     notes = Column(Text, nullable=True)
     status = Column(String(30), default="COMPLETED") # COMPLETED, PENDING_SUPPLIER_REPLACEMENT
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     goods_receipt = relationship("GoodsReceipt", back_populates="purchase_returns")
     purchase_order = relationship("PurchaseOrder")
@@ -1188,14 +1190,15 @@ class SalesReturn(Base):
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Petugas Retur
-    return_date = Column(Date, default=date.today)
+    return_date = Column(Date, default=get_today_wib)
     total_amount = Column(Numeric(15, 2), default=0.00)
     # ⚡ PPN-001: Porsi PPN yang dikembalikan (mengurangi PPN keluaran hari itu).
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    refund_method = Column(String(20), default="CASH", server_default="CASH", nullable=False)
     reason = Column(String(255), nullable=True) # Salah Kirim / Konsumen Batalkan / Rusak
     notes = Column(Text, nullable=True)
     status = Column(String(30), default="COMPLETED")
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     transaction = relationship("Transaction")
     store = relationship("WarehouseStore")
@@ -1212,6 +1215,8 @@ class SalesReturnDetail(Base):
     return_qty = Column(Numeric(12, 3), nullable=False)
     sell_price = Column(Numeric(15, 2), default=0.00)
     subtotal = Column(Numeric(15, 2), default=0.00)
+    unit_cost = Column(Numeric(15, 4), default=0.0000, server_default="0.0000", nullable=False)
+    line_cost = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     # ⚡ PPN-001: Snapshot pajak baris retur, disalin proporsional dari baris
     # transaksi asal (bukan dari status PPN produk saat retur diproses).
     tax_rate = Column(Numeric(5, 2), default=0.00, server_default="0.00", nullable=False)
@@ -1236,7 +1241,7 @@ class AccountsPayable(Base):
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False, index=True)
     purchase_order_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=True, index=True)
     goods_receipt_id = Column(Integer, ForeignKey("goods_receipts.id"), nullable=True, index=True)
-    invoice_date = Column(Date, default=date.today, nullable=False)
+    invoice_date = Column(Date, default=get_today_wib, nullable=False)
     due_date = Column(Date, nullable=False, index=True)
     total_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     paid_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
@@ -1246,8 +1251,8 @@ class AccountsPayable(Base):
     status = Column(SQLEnum(DebtStatusEnum), default=DebtStatusEnum.UNPAID, index=True, nullable=False)
     notes = Column(Text, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     store = relationship("WarehouseStore")
     supplier = relationship("Supplier")
@@ -1278,7 +1283,7 @@ class PayableInstallment(Base):
     id = Column(Integer, primary_key=True, index=True)
     installment_no = Column(String(50), unique=True, nullable=False, index=True) # PAY-AP-YYYYMMDD-XXXX
     payable_id = Column(Integer, ForeignKey("accounts_payable.id"), nullable=False, index=True)
-    payment_date = Column(DateTime, default=datetime.now, nullable=False, index=True)
+    payment_date = Column(DateTime, default=get_now_wib_naive, nullable=False, index=True)
     amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     discount_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     penalty_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
@@ -1288,7 +1293,7 @@ class PayableInstallment(Base):
     notes = Column(String(255), nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     shift_id = Column(Integer, ForeignKey("shift_logs.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     payable = relationship("AccountsPayable", back_populates="installments")
     user = relationship("User", foreign_keys=[created_by])
@@ -1304,7 +1309,7 @@ class AccountsReceivable(Base):
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
     customer_name = Column(String(100), default="Umum", nullable=False)
     transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True, index=True)
-    transaction_date = Column(Date, default=date.today, nullable=False)
+    transaction_date = Column(Date, default=get_today_wib, nullable=False)
     due_date = Column(Date, nullable=False, index=True)
     total_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     paid_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
@@ -1315,8 +1320,8 @@ class AccountsReceivable(Base):
     status = Column(SQLEnum(DebtStatusEnum), default=DebtStatusEnum.UNPAID, index=True, nullable=False)
     notes = Column(Text, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
-    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
     store = relationship("WarehouseStore")
     customer = relationship("Customer")
@@ -1347,7 +1352,7 @@ class ReceivableInstallment(Base):
     id = Column(Integer, primary_key=True, index=True)
     installment_no = Column(String(50), unique=True, nullable=False, index=True) # PAY-AR-YYYYMMDD-XXXX
     receivable_id = Column(Integer, ForeignKey("accounts_receivable.id"), nullable=False, index=True)
-    payment_date = Column(DateTime, default=datetime.now, nullable=False, index=True)
+    payment_date = Column(DateTime, default=get_now_wib_naive, nullable=False, index=True)
     amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     discount_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     penalty_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
@@ -1357,7 +1362,7 @@ class ReceivableInstallment(Base):
     notes = Column(String(255), nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     shift_id = Column(Integer, ForeignKey("shift_logs.id"), nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     receivable = relationship("AccountsReceivable", back_populates="installments")
     user = relationship("User", foreign_keys=[created_by])
@@ -1379,7 +1384,7 @@ class Account(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     is_system = Column(Boolean, default=True, nullable=False)
     parent_code = Column(String(20), nullable=True)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     lines = relationship("JournalLine", back_populates="account")
 
@@ -1401,7 +1406,7 @@ class JournalEntry(Base):
     status = Column(SQLEnum(JournalEntryStatusEnum), default=JournalEntryStatusEnum.POSTED, nullable=False)
     is_adjustment = Column(Boolean, default=False, nullable=False)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime, default=datetime.now)
+    created_at = Column(DateTime, default=get_now_wib_naive)
 
     __table_args__ = (
         UniqueConstraint("store_id", "source_type", "source_ref", name="uq_je_store_source"),

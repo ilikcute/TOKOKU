@@ -1003,6 +1003,10 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-187", "Add products.tier_platinum_min_qty", "ALTER TABLE products ADD COLUMN tier_platinum_min_qty INT NOT NULL DEFAULT 0;"),
         MigrationStep("MIG-188", "Add products.tier_platinum_price", "ALTER TABLE products ADD COLUMN tier_platinum_price DECIMAL(15, 2) NOT NULL DEFAULT 0.00;"),
         MigrationStep("MIG-189", "Add dashboard_analytics permission to Cashier role", _add_cashier_dashboard_permission),
+        MigrationStep("MIG-190", "Add sales_returns.refund_method", "ALTER TABLE sales_returns ADD COLUMN refund_method VARCHAR(20) NOT NULL DEFAULT 'CASH';"),
+        MigrationStep("MIG-191", "Add goods_receipts.is_cash_settlement", "ALTER TABLE goods_receipts ADD COLUMN is_cash_settlement TINYINT(1) NOT NULL DEFAULT 0;"),
+        MigrationStep("MIG-192", "Add sales_return_details.unit_cost", "ALTER TABLE sales_return_details ADD COLUMN unit_cost DECIMAL(15, 4) NOT NULL DEFAULT 0.0000;"),
+        MigrationStep("MIG-193", "Add sales_return_details.line_cost", "ALTER TABLE sales_return_details ADD COLUMN line_cost DECIMAL(15, 2) NOT NULL DEFAULT 0.00;"),
     ]
     return steps
 

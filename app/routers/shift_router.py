@@ -135,19 +135,24 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
         elif pm_str == "CREDIT":
             c_credit += amt_dec
 
-    # 3. Retur Penjualan Tunai
-    ret_cash_q = db.query(
+    # 3. Retur Penjualan per Metode Refund
+    ret_q = db.query(
+        func.coalesce(SalesReturn.refund_method, "CASH"),
         func.coalesce(func.sum(SalesReturn.total_amount), 0)
     ).filter(
         SalesReturn.store_id == shift.store_id,
         SalesReturn.user_id == shift.user_id
     )
     if shift.start_time:
-        ret_cash_q = ret_cash_q.filter(SalesReturn.created_at >= shift.start_time)
+        ret_q = ret_q.filter(SalesReturn.created_at >= shift.start_time)
     if shift.end_time:
-        ret_cash_q = ret_cash_q.filter(SalesReturn.created_at <= shift.end_time)
-    ret_cash_amt = to_decimal(ret_cash_q.scalar() or 0)
-    c_cash = max(ZERO_MONEY, c_cash - ret_cash_amt)
+        ret_q = ret_q.filter(SalesReturn.created_at <= shift.end_time)
+    ret_by_method = {str(row[0]).upper(): to_decimal(row[1]) for row in ret_q.group_by(SalesReturn.refund_method).all()}
+
+    c_cash = max(ZERO_MONEY, c_cash - ret_by_method.get("CASH", Decimal("0.00")))
+    c_qris = max(ZERO_MONEY, c_qris - ret_by_method.get("QRIS", Decimal("0.00")))
+    c_debit = max(ZERO_MONEY, c_debit - ret_by_method.get("DEBIT", Decimal("0.00")))
+    c_credit = max(ZERO_MONEY, c_credit - ret_by_method.get("CREDIT", Decimal("0.00")))
 
     # Simpan kembali ke kolom denormalisasi model ShiftLog
     shift.total_cash_sales = quantize_money(c_cash)
@@ -735,7 +740,10 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog) -> dict:
 
     ret_cogs_q = db.query(
         func.coalesce(func.sum(
-            SalesReturnDetail.return_qty * func.coalesce(Product.buy_price, 0.0)
+            case(
+                (SalesReturnDetail.line_cost > 0, SalesReturnDetail.line_cost),
+                else_=SalesReturnDetail.return_qty * func.coalesce(Product.buy_price, 0.0)
+            )
         ), 0)
     ).join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)\
      .outerjoin(Product, Product.id == SalesReturnDetail.product_id)\

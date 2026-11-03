@@ -56,6 +56,15 @@ def get_mysql_engine():
     return None
 
 
+def _safe_dispose_mysql(eng):
+    from app.database import engine
+    if eng and eng is not engine:
+        try:
+            eng.dispose()
+        except Exception:
+            pass
+
+
 def get_last_sync_info():
     if os.path.exists(SYNC_METADATA_FILE):
         try:
@@ -87,7 +96,7 @@ def get_sync_status():
         except Exception:
             mysql_connected = False
         finally:
-            mysql_engine.dispose()
+            _safe_dispose_mysql(mysql_engine)
 
     sqlite_exists = os.path.exists(SQLITE_DB_PATH)
     sqlite_size_kb = round(os.path.getsize(SQLITE_DB_PATH) / 1024, 1) if sqlite_exists else 0
@@ -387,12 +396,7 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None, mode="full", since_time=None
                 sqlite_db.close()
             except Exception:
                 pass
-        from app.database import engine
-        if mysql_engine and mysql_engine is not engine:
-            try:
-                mysql_engine.dispose()
-            except Exception:
-                pass
+        _safe_dispose_mysql(mysql_engine)
         if sqlite_engine:
             try:
                 sqlite_engine.dispose()
@@ -491,7 +495,7 @@ def sync_offline_trxs_to_mysql():
         for trx in offline_trxs:
             exist = mysql_db.query(Transaction).filter(Transaction.transaction_no == trx.transaction_no).first()
             if not exist:
-                trx_dict = {col.name: getattr(trx, col.name) for col in Transaction.__table__.columns if col.name != "details"}
+                trx_dict = {col.name: getattr(trx, col.name) for col in Transaction.__table__.columns if col.name not in ("id", "details", "payments")}
                 trx_dict["is_synced"] = True
                 if trx.shift_id and trx.shift_id in shift_id_map:
                     trx_dict["shift_id"] = shift_id_map[trx.shift_id]
@@ -506,6 +510,12 @@ def sync_offline_trxs_to_mysql():
                     d_dict = {col.name: getattr(d, col.name) for col in TransactionDetail.__table__.columns if col.name != "id"}
                     d_dict["transaction_id"] = new_trx.id
                     mysql_db.add(TransactionDetail(**d_dict))
+
+                # Sync multi-payment methods (split bill) ke MySQL
+                for p in getattr(trx, "payments", []):
+                    p_dict = {col.name: getattr(p, col.name) for col in TransactionPayment.__table__.columns if col.name != "id"}
+                    p_dict["transaction_id"] = new_trx.id
+                    mysql_db.add(TransactionPayment(**p_dict))
 
                     # ⚡ Update stok fisik MySQL & catat StockMovement (CASHIER_SALE)
                     stk = None
@@ -621,8 +631,7 @@ def sync_offline_trxs_to_mysql():
                 sqlite_db.close()
             except Exception:
                 pass
-        if mysql_engine:
-            mysql_engine.dispose()
+        _safe_dispose_mysql(mysql_engine)
         if sqlite_engine:
             sqlite_engine.dispose()
 
@@ -995,7 +1004,7 @@ def process_incoming_client_sync(payload: dict) -> dict:
         return {"success": False, "message": str(e)}
     finally:
         mysql_db.close()
-        mysql_engine.dispose()
+        _safe_dispose_mysql(mysql_engine)
 
 
 def get_catalog_delta(since_time: str = None) -> dict:
@@ -1060,5 +1069,5 @@ def get_catalog_delta(since_time: str = None) -> dict:
         return {"success": False, "message": str(e), "delta": {}}
     finally:
         mysql_db.close()
-        mysql_engine.dispose()
+        _safe_dispose_mysql(mysql_engine)
 

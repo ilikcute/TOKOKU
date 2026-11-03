@@ -12,6 +12,7 @@ from app.models import (
     ProductAvgCost
 )
 from app.utils.money import to_decimal, format_qty
+from app.utils.timezone import get_now_wib_naive
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ def record_stock_movement(
     if qty_dec < Decimal("0.000") and movement_type != MovementTypeEnum.STOCK_OPNAME:
         raise ValueError(f"Kuantitas pergerakan stok untuk tipe '{movement_type.value}' harus bernilai positif (> 0).")
 
-    now = created_at or datetime.now()
+    now = created_at or get_now_wib_naive()
     mov_no = f"MV-{now.strftime('%Y%m%d%H%M%S%f')[:17]}-{product_id}"
 
     if unit_cost is None:

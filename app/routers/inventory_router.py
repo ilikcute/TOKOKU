@@ -503,7 +503,7 @@ def submit_stock_opname_counts(
         op_item = db.query(StockOpnameItem).filter(
             StockOpnameItem.session_id == session.id,
             StockOpnameItem.product_id == item_input.product_id
-        ).first()
+        ).with_for_update().first()
 
         if op_item:
             new_disp = max(0, item_input.physical_qty_display)
@@ -1208,13 +1208,23 @@ def finalize_stock_opname_session(
         session.notes = f"{session.notes or ''} | Finalisasi: {payload.notes}".strip(" | ")
 
     # Auto-Journaling GL Hook (Double-Entry Engine: Beban Selisih D / Persediaan K atau sebaliknya)
-    total_diff_amt = sum(Decimal(str(it.difference_amount or 0.0)) for it in items)
-    if total_diff_amt != Decimal("0.00"):
+    total_deficit_amt = Decimal("0.00")
+    total_surplus_amt = Decimal("0.00")
+    for it in items:
+        diff_val = Decimal(str(it.difference_amount or 0.0))
+        if diff_val < Decimal("0.00"):
+            total_deficit_amt += abs(diff_val)
+        elif diff_val > Decimal("0.00"):
+            total_surplus_amt += diff_val
+
+    if total_deficit_amt > Decimal("0.00") or total_surplus_amt > Decimal("0.00"):
         post_from_stock_opname(
             db=db,
             session_opname=session,
-            diff_amount=total_diff_amt,
-            user_id=current_user.id if current_user else (session.created_by or 1)
+            diff_amount=total_surplus_amt - total_deficit_amt,
+            user_id=current_user.id if current_user else (session.created_by or 1),
+            deficit_amount=total_deficit_amt,
+            surplus_amount=total_surplus_amt
         )
 
     db.commit()

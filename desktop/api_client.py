@@ -644,13 +644,14 @@ class APIClient:
         self.invalidate_cache("units")
         return res
 
-    def get_products(self, store_id=None, query=None, category_id=None, rack_id=None, supplier_id=None, limit=None, offset=None, page=None, include_forecasting=None):
+    def get_products(self, store_id=None, query=None, category_id=None, rack_id=None, supplier_id=None, unit_id=None, limit=None, offset=None, page=None, include_forecasting=None):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if query: params["q"] = query
         if category_id is not None: params["category_id"] = category_id
         if rack_id is not None: params["rack_id"] = rack_id
         if supplier_id is not None: params["supplier_id"] = supplier_id
+        if unit_id is not None: params["unit_id"] = unit_id
         if limit is not None: params["limit"] = limit
         if offset is not None: params["offset"] = offset
         if page is not None: params["page"] = page

@@ -1118,6 +1118,7 @@ def list_products(
     category_id: Optional[int] = None,
     rack_id: Optional[int] = None,
     supplier_id: Optional[int] = None,
+    unit_id: Optional[int] = None,
     store_id: Optional[int] = None,
     limit: Optional[int] = Query(None, ge=1, le=500, description="Jumlah data per halaman (maks 500)"),
     offset: Optional[int] = None,
@@ -1263,6 +1264,8 @@ def list_products(
         query = query.filter(Product.rack_id == rack_id)
     if supplier_id:
         query = query.filter(Product.supplier_id == supplier_id)
+    if unit_id:
+        query = query.filter(Product.unit_id == unit_id)
 
     total_count = None
     if page is not None:
@@ -1275,6 +1278,8 @@ def list_products(
             count_query = count_query.filter(Product.rack_id == rack_id)
         if supplier_id:
             count_query = count_query.filter(Product.supplier_id == supplier_id)
+        if unit_id:
+            count_query = count_query.filter(Product.unit_id == unit_id)
         total_count = count_query.scalar() or 0
 
     group_cols = [

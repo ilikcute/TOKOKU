@@ -70,7 +70,10 @@ def _get_eod_financial_metrics(
 
     ret_cogs_q = db.query(
         func.coalesce(func.sum(
-            SalesReturnDetail.return_qty * func.coalesce(Product.buy_price, 0.0)
+            case(
+                (SalesReturnDetail.line_cost > 0, SalesReturnDetail.line_cost),
+                else_=SalesReturnDetail.return_qty * func.coalesce(Product.buy_price, 0.0)
+            )
         ), 0)
     ).join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)\
      .outerjoin(Product, Product.id == SalesReturnDetail.product_id)\

@@ -24,7 +24,7 @@ from app.config import settings
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, format_qty
 from app.services.moving_average_service import relieve_cost, receive_cost, get_avg_cost
 from app.services.journal_service import post_from_sales_return
-from app.utils.timezone import today_wib, now_wib
+from app.utils.timezone import today_wib, now_wib, get_now_wib_naive
 
 router = APIRouter(prefix="/api/pos", tags=["POS Checkout & Transactions"])
 logger = logging.getLogger("tokoku.pos")
@@ -1072,7 +1072,7 @@ def pos_checkout(
                 )
 
             # Generate Nomor Transaksi Unik
-            trx_no = f"TRX-{datetime.now().strftime('%Y%m%d%H%M%S')}-{canonical_store_id}-{current_user.id}-{int(time.time()*1000)%1000:03d}"
+            trx_no = f"TRX-{now_wib().strftime('%Y%m%d%H%M%S')}-{canonical_store_id}-{current_user.id}-{int(time.time()*1000)%1000:03d}"
 
             # Resolusi data Member / Customer terdaftar
             cust_id = getattr(payload, "customer_id", None)
@@ -2731,7 +2731,7 @@ def pos_sales_return(
             # Timestamp presisi milidetik + store_id + user_id + salt (sama dengan arsitektur trx_no)
             time_ms = int(time.time() * 1000) % 1000
             salt = uuid.uuid4().hex[:4].upper()
-            return_no = f"SRET-{datetime.now().strftime('%Y%m%d%H%M%S')}-{canonical_store_id}-{current_user.id}-{time_ms:03d}-{salt}"
+            return_no = f"SRET-{now_wib().strftime('%Y%m%d%H%M%S')}-{canonical_store_id}-{current_user.id}-{time_ms:03d}-{salt}"
 
             new_sr = SalesReturn(
                 return_no=return_no,
@@ -2827,6 +2827,10 @@ def pos_sales_return(
                 total_refund_amount += line_refund
                 total_return_tax_amount += line_tax_amt
 
+                # Catat StockMovement (SALES_RETURN) - Kuantitas positif karena barang masuk kembali ke toko
+                ret_unit_cost = detail_rec.unit_cost if (detail_rec and detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0")) else get_avg_cost(db, canonical_store_id, itm.product_id)
+                ret_line_cost = quantize_money(itm_qty_dec * ret_unit_cost)
+
                 # Detail dokumen SalesReturn (SSOT retur penjualan)
                 db.add(SalesReturnDetail(
                     return_id=new_sr.id,
@@ -2835,14 +2839,14 @@ def pos_sales_return(
                     return_qty=itm_qty_dec,
                     sell_price=unit_price,
                     subtotal=line_net_subtotal,
+                    unit_cost=ret_unit_cost,
+                    line_cost=ret_line_cost,
                     tax_rate=orig_tax_rate,
                     tax_base=line_tax_base,
                     tax_amount=line_tax_amt,
                     reason=itm.reason or main_reason
                 ))
 
-                # Catat StockMovement (SALES_RETURN) - Kuantitas positif karena barang masuk kembali ke toko
-                ret_unit_cost = detail_rec.unit_cost if (detail_rec and detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0")) else get_avg_cost(db, canonical_store_id, itm.product_id)
                 receive_cost(
                     db=db,
                     store_id=canonical_store_id,
@@ -2851,7 +2855,7 @@ def pos_sales_return(
                     unit_price=ret_unit_cost
                 )
 
-                mov_no = f"RET-POS-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{new_sr.id}"
+                mov_no = f"RET-POS-{now_wib().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{new_sr.id}"
                 movement = StockMovement(
                     movement_no=mov_no,
                     product_id=itm.product_id,
@@ -2896,6 +2900,7 @@ def pos_sales_return(
 
             # Tentukan metode pengembalian dana / koreksi piutang
             refund_method = payload.refund_method or trx.payment_method or PaymentMethodEnum.CASH
+            new_sr.refund_method = getattr(refund_method, "value", str(refund_method)).upper()
 
             # Validasi metode CREDIT hanya untuk transaksi yang memiliki riwayat tempo/piutang
             if payload.refund_method == PaymentMethodEnum.CREDIT and trx.payment_method != PaymentMethodEnum.CREDIT:

@@ -820,12 +820,14 @@ def get_cash_flow_statement(
     )
 
     # 2. Query transaksi kas periode berjalan (di luar OPENING_BALANCE)
+    cash_entry_ids_subq = db.query(JournalLine.journal_entry_id).filter(
+        JournalLine.account_id.in_(list(cash_account_ids))
+    ).distinct()
+
     cash_entries_q = db.query(JournalEntry).options(
         selectinload(JournalEntry.lines).joinedload(JournalLine.account)
-    ).join(
-        JournalLine, JournalLine.journal_entry_id == JournalEntry.id
     ).filter(
-        JournalLine.account_id.in_(list(cash_account_ids)),
+        JournalEntry.id.in_(cash_entry_ids_subq),
         JournalEntry.status == JournalEntryStatusEnum.POSTED,
         JournalEntry.source_type != JournalSourceTypeEnum.OPENING_BALANCE,
         JournalEntry.entry_date >= s_date,
@@ -833,7 +835,7 @@ def get_cash_flow_statement(
     )
     if effective_store_id:
         cash_entries_q = cash_entries_q.filter(JournalEntry.store_id == effective_store_id)
-    cash_entries = cash_entries_q.distinct().all()
+    cash_entries = cash_entries_q.all()
 
     # Inisialisasi ember aktivitas
     cash_from_sales = ZERO_MONEY

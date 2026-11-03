@@ -156,7 +156,7 @@ class MasterProductView(tk.Frame):
         ds_filter_label(r2, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_filter_supplier = ds_filter_combobox(
             r2, width=13,
-            on_select=lambda: self._render_table()
+            on_select=lambda: self.load_data()
         )
         self.cb_filter_supplier.pack(side="left", padx=(0, 6))
         self.cb_filter_supplier.set("Semua Supplier")
@@ -164,7 +164,7 @@ class MasterProductView(tk.Frame):
         ds_filter_label(r2, text="Satuan:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_filter_unit = ds_filter_combobox(
             r2, width=10,
-            on_select=lambda: self._render_table()
+            on_select=lambda: self.load_data()
         )
         self.cb_filter_unit.pack(side="left", padx=(0, 6))
         self.cb_filter_unit.set("Semua Satuan")
@@ -293,6 +293,24 @@ class MasterProductView(tk.Frame):
                 return r.get("id")
         return None
 
+    def _resolve_supplier_id(self):
+        sel = self.cb_filter_supplier.get()
+        if not sel or sel == "Semua Supplier":
+            return None
+        for s in self.suppliers:
+            if isinstance(s, dict) and s.get("name") == sel:
+                return s.get("id")
+        return None
+
+    def _resolve_unit_id(self):
+        sel = self.cb_filter_unit.get()
+        if not sel or sel == "Semua Satuan":
+            return None
+        for u in self.units:
+            if isinstance(u, dict) and u.get("name") == sel:
+                return u.get("id")
+        return None
+
     def load_data(self, reset_page=True):
         store_id = client_config.get("store_id", 1)
 
@@ -307,6 +325,8 @@ class MasterProductView(tk.Frame):
                 query=q,
                 category_id=self._resolve_category_id(),
                 rack_id=self._resolve_rack_id(),
+                supplier_id=self._resolve_supplier_id(),
+                unit_id=self._resolve_unit_id(),
                 page=page,
                 limit=limit,
                 include_forecasting=True
@@ -406,48 +426,7 @@ class MasterProductView(tk.Frame):
         for row in self.tree.get_children():
             self.tree.delete(row)
 
-        filtered = []
-        for p in self.products:
-            # 1. Search Query Filter
-            if q:
-                p_name = p.get("name", "").lower()
-                p_barcode = p.get("barcode", "").lower()
-                p_code = str(p.get("code") or p.get("sku") or "").lower()
-                p_rack = str(p.get("rack_code") or p.get("rack_name") or "").lower()
-                p_supp = p.get("supplier_name", "").lower()
-                if q not in p_name and q not in p_barcode and q not in p_code and q not in p_rack and q not in p_supp:
-                    continue
-
-            # 2. Category Filter
-            if cat_filter and cat_filter != "Semua Kategori":
-                if p.get("category_name") != cat_filter:
-                    continue
-
-            # 3. Rack Filter
-            if rack_filter and rack_filter != "Semua Rak":
-                p_rack_code = str(p.get("rack_code") or "").strip()
-                p_rack_name = str(p.get("rack_name") or "").strip()
-                match_rack = False
-                if p_rack_code and p_rack_code in rack_filter:
-                    match_rack = True
-                elif p_rack_name and p_rack_name in rack_filter:
-                    match_rack = True
-                if not match_rack:
-                    continue
-
-            # 4. Supplier Filter
-            if supp_filter and supp_filter != "Semua Supplier":
-                if p.get("supplier_name") != supp_filter:
-                    continue
-
-            # 5. Unit Filter
-            if unit_filter and unit_filter != "Semua Satuan":
-                p_unit = str(p.get("unit", "")).strip().upper()
-                u_target = unit_filter.strip().upper()
-                if p_unit != u_target and u_target not in p_unit:
-                    continue
-
-            filtered.append(p)
+        filtered = list(self.products)
 
         # 6. Sorting
         def _sort_key(item):

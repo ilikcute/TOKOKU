@@ -580,15 +580,12 @@ def post_eod_batch(
 # =============================================================================
 def _is_cash_goods_receipt(db: Session, receipt: Optional[GoodsReceipt]) -> bool:
     """
-    Mengecek apakah penerimaan barang (BPB) berasal dari PO bertermin CASH (Tunai)
-    dan tidak memiliki tagihan AccountsPayable.
-    Jika receipt berdiri sendiri (po_id=None) atau bertermin TEMPO, maka dicatat ke 2101 Utang Usaha.
+    Mengecek apakah penerimaan barang (BPB) berstatus tunai / cash settlement.
+    Jika ada record AccountsPayable (utang), maka wajib dicatat ke 2101 Utang Usaha.
+    Jika tidak ada record AccountsPayable dan (is_cash_settlement True, atau tanpa PO, atau PO CASH),
+    maka dicatat ke 1101 Kas Tunai.
     """
     if not receipt:
-        return False
-    if getattr(receipt, "is_cash_settlement", None) is True:
-        return True
-    if getattr(receipt, "is_cash_settlement", None) is False:
         return False
 
     # Jika sudah ada record AccountsPayable untuk BPB ini, maka wajib ke 2101 Utang Usaha
@@ -598,9 +595,17 @@ def _is_cash_goods_receipt(db: Session, receipt: Optional[GoodsReceipt]) -> bool
         ).first()
         if has_ap:
             return False
+        # Jika tidak ada AP dan is_cash_settlement True atau penerimaan langsung tanpa PO
+        if getattr(receipt, "is_cash_settlement", None) is True:
+            return True
+        if not getattr(receipt, "po_id", None):
+            return True
+
+    if getattr(receipt, "is_cash_settlement", None) is True:
+        return True
 
     if not getattr(receipt, "po_id", None):
-        return False
+        return True
 
     po_ref = getattr(receipt, "purchase_order", None)
     if not po_ref and receipt.po_id:
@@ -1022,56 +1027,63 @@ def post_from_sales_return(
 def post_from_stock_opname(
     db: Session,
     session_opname: StockOpnameSession,
-    diff_amount: Decimal,
-    user_id: int,
-    allow_locked_period: bool = False
+    diff_amount: Decimal = Decimal("0.00"),
+    user_id: int = 1,
+    allow_locked_period: bool = False,
+    deficit_amount: Optional[Decimal] = None,
+    surplus_amount: Optional[Decimal] = None
 ) -> Optional[JournalEntry]:
     """
     Jurnal Penyesuaian Selisih Stock Opname:
-    - Defisit Fisik (diff_amount < 0):
-      D: 6201 Beban Selisih Kas (Kerugian Selisih Persediaan)
-      K: 1301 Persediaan Barang Dagang
-    - Surplus Fisik (diff_amount > 0):
-      D: 1301 Persediaan Barang Dagang
-      K: 4202 Pendapatan Selisih Kas (Surplus Persediaan)
+    - Defisit Fisik: D 6201 Beban Selisih Persediaan, K 1301 Persediaan Barang Dagang
+    - Surplus Fisik: D 1301 Persediaan Barang Dagang, K 4202 Pendapatan Surplus Persediaan
     """
-    val = abs(quantize_money(to_decimal(diff_amount)))
-    if val <= Decimal("0.00"):
-        return None
+    def_val = abs(quantize_money(to_decimal(deficit_amount or 0)))
+    surp_val = abs(quantize_money(to_decimal(surplus_amount or 0)))
+
+    # Fallback jika hanya diff_amount yang dikirim dari pemanggil legacy
+    if def_val <= Decimal("0.00") and surp_val <= Decimal("0.00"):
+        val = abs(quantize_money(to_decimal(diff_amount)))
+        if val <= Decimal("0.00"):
+            return None
+        if diff_amount < Decimal("0.00"):
+            def_val = val
+        else:
+            surp_val = val
 
     entry_dt = session_opname.end_time.date() if session_opname.end_time else get_today_wib()
     ref_key = session_opname.opname_no
 
-    if diff_amount < Decimal("0.00"):
-        lines = [
-            {
-                "account_code": "6201",
-                "debit": val,
-                "credit": Decimal("0.00"),
-                "description": f"Beban Defisit Stock Opname #{session_opname.opname_no}"
-            },
-            {
-                "account_code": "1301",
-                "debit": Decimal("0.00"),
-                "credit": val,
-                "description": f"Pengurangan Persediaan Fisik Opname #{session_opname.opname_no}"
-            }
-        ]
-    else:
-        lines = [
-            {
-                "account_code": "1301",
-                "debit": val,
-                "credit": Decimal("0.00"),
-                "description": f"Penambahan Persediaan Surplus Opname #{session_opname.opname_no}"
-            },
-            {
-                "account_code": "4202",
-                "debit": Decimal("0.00"),
-                "credit": val,
-                "description": f"Pendapatan Surplus Stock Opname #{session_opname.opname_no}"
-            }
-        ]
+    lines = []
+    if def_val > Decimal("0.00"):
+        lines.append({
+            "account_code": "6201",
+            "debit": def_val,
+            "credit": Decimal("0.00"),
+            "description": f"Beban Defisit Stock Opname #{session_opname.opname_no}"
+        })
+        lines.append({
+            "account_code": "1301",
+            "debit": Decimal("0.00"),
+            "credit": def_val,
+            "description": f"Pengurangan Persediaan Fisik Opname #{session_opname.opname_no}"
+        })
+    if surp_val > Decimal("0.00"):
+        lines.append({
+            "account_code": "1301",
+            "debit": surp_val,
+            "credit": Decimal("0.00"),
+            "description": f"Penambahan Persediaan Surplus Opname #{session_opname.opname_no}"
+        })
+        lines.append({
+            "account_code": "4202",
+            "debit": Decimal("0.00"),
+            "credit": surp_val,
+            "description": f"Pendapatan Surplus Stock Opname #{session_opname.opname_no}"
+        })
+
+    if not lines:
+        return None
 
     return post_entry(
         db=db,
