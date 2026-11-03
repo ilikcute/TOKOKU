@@ -47,6 +47,12 @@ from desktop.views.button_helper import (
     create_btn_cancel, create_btn_danger
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.design_system import (
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 
 logger = get_logger("tokoku.gui.accounting_journal")
 
@@ -441,7 +447,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         self.ent_start.pack(side="left", padx=2)
         attach_focus_lifecycle(self.ent_start)
 
-        create_btn_secondary(tb, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal"), size="sm").pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(tb, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal"), size="filter").pack(side="left", padx=(0, SP_4))
         tk.Label(tb, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
 
         self.ent_end = ctk.CTkEntry(
@@ -452,29 +458,27 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         self.ent_end.pack(side="left", padx=2)
         attach_focus_lifecycle(self.ent_end)
 
-        create_btn_secondary(tb, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir"), size="sm").pack(side="left", padx=(0, SP_10))
+        create_btn_secondary(tb, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir"), size="filter").pack(side="left", padx=(0, SP_10))
 
-        tk.Label(tb, text="Sumber:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cb_source = ttk.Combobox(
+        ds_filter_label(tb, text="Sumber:").pack(side="left", padx=(0, SP_4))
+        self.cb_source = ds_filter_combobox(
             tb,
             values=["Semua Sumber", "EOD_SALES", "PURCHASE_RECEIPT", "AP_PAYMENT", "AR_PAYMENT", "MANUAL_ADJUSTMENT", "OPENING_BALANCE", "EOM_CLOSING", "SALES_RETURN", "STOCK_OPNAME"],
-            state="readonly", width=16
+            width=16,
+            command=lambda _: self.load_data()
         )
         self.cb_source.set("Semua Sumber")
-        self.cb_source.pack(side="left", padx=(0, SP_10), ipady=2)
-        self.cb_source.bind("<<ComboboxSelected>>", lambda _: self.load_data())
+        self.cb_source.pack(side="left", padx=(0, SP_10))
 
-        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_search = ctk.CTkEntry(
-            tb, placeholder_text="No. Jurnal / Ref / Ket...", width=scale_dpi(150), font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
+        ds_filter_label(tb, text="Cari:").pack(side="left", padx=(0, SP_4))
+        self.ent_search = ds_search_entry(
+            tb, placeholder_text="No. Jurnal / Ref / Ket...", width=scale_dpi(150),
+            command=self.load_data
         )
         self.ent_search.pack(side="left", padx=(0, SP_6))
-        self.ent_search.bind("<Return>", lambda _: self.load_data())
-        attach_focus_lifecycle(self.ent_search)
 
-        create_btn_primary(tb, text="Terapkan", command=self.load_data, size="sm").pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(tb, text="↺ Reset", command=self._reset_filters, size="sm").pack(side="left")
+        ds_filter_button(tb, text="Terapkan", style="primary", command=self.load_data).pack(side="left", padx=(0, SP_4))
+        ds_filter_button(tb, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left")
 
         create_btn_success(tb, text="📥 Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=(SP_4, 0))
         create_btn_primary(tb, text="+ Jurnal Manual", command=self._on_add_manual, size="sm").pack(side="right")

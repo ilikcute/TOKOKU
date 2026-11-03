@@ -42,6 +42,7 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import SP_0, SP_4, SP_8, SP_16
+from desktop.design_system import ds_search_entry, ds_filter_label, ds_filter_combobox, ds_filter_button
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
@@ -129,41 +130,46 @@ class MasterProductView(tk.Frame):
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
 
-        tk.Label(r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 4))
-        self.ent_search = ctk.CTkEntry(
-            r2, placeholder_text="Barcode/Nama/SKU...", font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=150
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(2, 4))
+        self.ent_search = ds_search_entry(
+            r2, placeholder="Barcode/Nama/SKU...", width=150,
+            on_change=lambda e: self._schedule_search_refresh()
         )
         self.ent_search.pack(side="left", padx=(0, 6))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._schedule_search_refresh())
-        attach_focus_lifecycle(self.ent_search)
 
-        tk.Label(r2, text="Kategori:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_filter_category = ttk.Combobox(r2, state="readonly", width=13)
+        ds_filter_label(r2, text="Kategori:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_filter_category = ds_filter_combobox(
+            r2, width=13,
+            on_select=lambda: self.load_data()
+        )
         self.cb_filter_category.pack(side="left", padx=(0, 6))
         self.cb_filter_category.set("Semua Kategori")
-        self.cb_filter_category.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
-        tk.Label(r2, text="Rak:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_filter_rack = ttk.Combobox(r2, state="readonly", width=13)
+        ds_filter_label(r2, text="Rak:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_filter_rack = ds_filter_combobox(
+            r2, width=13,
+            on_select=lambda: self.load_data()
+        )
         self.cb_filter_rack.pack(side="left", padx=(0, 6))
         self.cb_filter_rack.set("Semua Rak")
-        self.cb_filter_rack.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
-        tk.Label(r2, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_filter_supplier = ttk.Combobox(r2, state="readonly", width=13)
+        ds_filter_label(r2, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_filter_supplier = ds_filter_combobox(
+            r2, width=13,
+            on_select=lambda: self._render_table()
+        )
         self.cb_filter_supplier.pack(side="left", padx=(0, 6))
         self.cb_filter_supplier.set("Semua Supplier")
-        self.cb_filter_supplier.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        tk.Label(r2, text="Satuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_filter_unit = ttk.Combobox(r2, state="readonly", width=10)
+        ds_filter_label(r2, text="Satuan:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_filter_unit = ds_filter_combobox(
+            r2, width=10,
+            on_select=lambda: self._render_table()
+        )
         self.cb_filter_unit.pack(side="left", padx=(0, 6))
         self.cb_filter_unit.set("Semua Satuan")
-        self.cb_filter_unit.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        btn_reset_filter = create_btn_secondary(r2, text="↺ Reset", size="sm", command=self._reset_filters)
+        btn_reset_filter = ds_filter_button(r2, text="↺ Reset", command=self._reset_filters)
         btn_reset_filter.pack(side="left", padx=(0, 6))
 
         self.lbl_sort_info = tk.Label(

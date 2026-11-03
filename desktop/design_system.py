@@ -44,12 +44,13 @@ D. WARNA SEMANTIK
 """
 
 import tkinter as tk
+from tkinter import ttk
 import customtkinter as ctk
 
 from desktop.styles import (
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     BG_MAIN, BG_SURFACE_CARD, BG_MODAL_CARD, BG_INPUT_FIELD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
     BORDER_DEFAULT, BORDER_FOCUS,
     attach_focus_lifecycle,
 )
@@ -126,6 +127,40 @@ def auto_wrap_label(label, margin=8, min_width=120):
             pass
     except Exception:
         pass
+
+
+def resolve_widget_bg(widget, default=BG_SURFACE_CARD):
+    """
+    Mendeteksi warna background parent secara aman untuk widget native Tkinter:
+    - Mendukung tk.Widget (cget 'bg' / 'background')
+    - Mendukung customtkinter (cget 'fg_color' / '_fg_color')
+    - Mendukung traversal hierarki parent bila transparan
+    - Menjamin tidak melempar Exception (ValueError / TclError)
+    """
+    curr = widget
+    while curr is not None:
+        for attr in ("bg", "background"):
+            try:
+                val = curr.cget(attr)
+                if val and val != "transparent":
+                    return val
+            except Exception:
+                pass
+        for attr in ("fg_color", "_fg_color"):
+            try:
+                val = curr.cget(attr) if hasattr(curr, "cget") else getattr(curr, attr, None)
+                if val and val != "transparent":
+                    return val[0] if isinstance(val, (tuple, list)) else val
+            except Exception:
+                pass
+            try:
+                val = getattr(curr, attr, None)
+                if val and val != "transparent":
+                    return val[0] if isinstance(val, (tuple, list)) else val
+            except Exception:
+                pass
+        curr = getattr(curr, "master", None)
+    return default
 
 
 def ds_label(parent, text="", kind="body", fg=None, bg=None, anchor="w",
@@ -216,11 +251,12 @@ def toolbar_row(toolbar_inner, bg=BG_SURFACE_CARD, pady=(0, SP_6)):
 
 def toolbar_title(parent, text, icon_symbol=None, fg=None, bg=None, kind="section"):
     """Judul di kiri kartu toolbar + icon opsi."""
-    holder = tk.Frame(parent, bg=bg if bg is not None else parent.cget("bg"))
+    actual_bg = bg if bg is not None else resolve_widget_bg(parent)
+    holder = tk.Frame(parent, bg=actual_bg)
     holder.pack(side="left")
     if icon_symbol:
-        tk.Label(holder, text=icon_symbol, font=(FONT_NAME, 12), bg=holder.cget("bg")).pack(side="left", padx=pad(SP_0, SP_6))
-    ds_label(holder, text, kind=kind, fg=fg, bg=holder.cget("bg")).pack(side="left", padx=pad(SP_2, SP_10))
+        tk.Label(holder, text=icon_symbol, font=(FONT_NAME, 12), bg=actual_bg).pack(side="left", padx=pad(SP_0, SP_6))
+    ds_label(holder, text, kind=kind, fg=fg, bg=actual_bg).pack(side="left", padx=pad(SP_2, SP_10))
     return holder
 
 
@@ -297,6 +333,171 @@ def add_action_button(modal_or_bar, button, padx=(SP_6, SP_0)):
     """Menempatkan tombol aksi di kanan action bar modal secara seragam."""
     button.pack(side="right", padx=padx)
     return button
+
+
+# -----------------------------------------------------------------------------
+# STANDAR FORM FILTER & PENCARIAN (Search & Filter Row Standards)
+# -----------------------------------------------------------------------------
+HEIGHT_FILTER_CONTROL = 28
+CORNER_RADIUS_FILTER = 6
+FONT_FILTER_LABEL = (FONT_NAME, 9, "bold")
+FONT_FILTER_INPUT = (FONT_NAME, 9)
+
+def ds_filter_label(parent, text="Cari:", fg=TEXT_SECONDARY, bg=None, **kwargs):
+    """Label penjelas filter atau pencarian dengan hierarki font seragam."""
+    actual_bg = bg if bg is not None else resolve_widget_bg(parent)
+    return tk.Label(parent, text=text, font=FONT_FILTER_LABEL, fg=fg, bg=actual_bg, **kwargs)
+
+class DSFilterEntry(ttk.Entry):
+    """
+    Field Input Pencarian & Filter Standar TOKOKU:
+    - Selaras 100% dengan ttk.Combobox (border kotak solid 1px, font, dan tinggi rendered)
+    - Mendukung placeholder text otomatis warna abu-abu (TEXT_PLACEHOLDER)
+    - Auto-normalisasi lebar (menerima piksel > 40 maupun karakter <= 40)
+    """
+    def __init__(self, master, placeholder="", width=20, font=None, **kwargs):
+        char_width = max(10, int(round(width / 8.5))) if width > 40 else width
+        actual_font = font if font is not None else FONT_FILTER_INPUT
+        # Filter out CTkEntry/custom kwargs if passed by callers
+        for k in ("corner_radius", "border_width", "border_color", "fg_color", "text_color",
+                  "placeholder_text_color", "placeholder_text", "height"):
+            kwargs.pop(k, None)
+        super().__init__(master, width=char_width, font=actual_font, **kwargs)
+        self.placeholder = placeholder
+        self._has_placeholder = False
+        if placeholder:
+            self._show_placeholder()
+            self.bind("<FocusIn>", self._on_focus_in, add="+")
+            self.bind("<FocusOut>", self._on_focus_out, add="+")
+
+    def _show_placeholder(self):
+        if not super().get():
+            self._has_placeholder = True
+            super().insert(0, self.placeholder)
+            self.configure(foreground=TEXT_PLACEHOLDER)
+
+    def _on_focus_in(self, event=None):
+        if self._has_placeholder:
+            super().delete(0, "end")
+            self.configure(foreground=TEXT_PRIMARY)
+            self._has_placeholder = False
+
+    def _on_focus_out(self, event=None):
+        if not super().get().strip():
+            self._show_placeholder()
+
+    def get(self):
+        if self._has_placeholder:
+            return ""
+        return super().get()
+
+    def delete(self, first, last=None):
+        res = super().delete(first, last)
+        self._has_placeholder = False
+        self.configure(foreground=TEXT_PRIMARY)
+        if self.placeholder and self.focus_get() != self:
+            self._show_placeholder()
+        return res
+
+    def insert(self, index, string):
+        if self._has_placeholder:
+            super().delete(0, "end")
+            self._has_placeholder = False
+            self.configure(foreground=TEXT_PRIMARY)
+        return super().insert(index, string)
+
+
+def ds_search_entry(
+    parent,
+    placeholder="Filter...",
+    placeholder_text=None,
+    width=20,
+    height=HEIGHT_FILTER_CONTROL,
+    corner_radius=CORNER_RADIUS_FILTER,
+    on_change=None,
+    command=None,
+    font=None,
+    **kwargs
+):
+    """
+    Entry Pencarian Standar TOKOKU:
+    - Bentuk persegi/kotak kaku selaras 100% dengan ttk.Combobox (tanpa lengkungan bubble)
+    - Tinggi rendered, padding vertikal, dan border 1px solid identik dengan dropdown & tombol
+    - Mendukung teks placeholder otomatis dan auto-bind event search
+    """
+    actual_placeholder = placeholder_text if placeholder_text is not None else placeholder
+    callback = on_change or command
+    ent = DSFilterEntry(
+        parent,
+        placeholder=actual_placeholder,
+        width=width,
+        font=font,
+        **kwargs
+    )
+    if callback:
+        def _handler(e=None):
+            try:
+                import inspect
+                sig = inspect.signature(callback)
+                if len(sig.parameters) > 0:
+                    callback(e)
+                else:
+                    callback()
+            except Exception:
+                callback()
+        ent.bind("<KeyRelease>", _handler)
+        ent.bind("<Return>", _handler)
+    return ent
+
+def ds_filter_combobox(
+    parent,
+    values=None,
+    width=16,
+    state="readonly",
+    font=None,
+    on_select=None,
+    command=None,
+    **kwargs
+):
+    """Combobox filter standar dengan font dan padding selaras baris pencarian."""
+    from tkinter import ttk
+    callback = on_select or command
+    actual_font = font if font is not None else FONT_FILTER_INPUT
+    cb = ttk.Combobox(
+        parent,
+        values=values or [],
+        state=state,
+        width=width,
+        font=actual_font,
+        **kwargs
+    )
+    if callback:
+        def _handler(e=None):
+            try:
+                import inspect
+                sig = inspect.signature(callback)
+                if len(sig.parameters) > 0:
+                    callback(e)
+                else:
+                    callback()
+            except Exception:
+                callback()
+        cb.bind("<<ComboboxSelected>>", _handler)
+    return cb
+
+def ds_filter_button(
+    parent,
+    text="Batal",
+    command=None,
+    variant="secondary",
+    style=None,
+    size="filter",
+    **kwargs
+):
+    """Tombol filter terstandarisasi (size='filter', tinggi rendered 28px)."""
+    actual_variant = style or variant
+    from desktop.views.button_helper import create_btn_filter
+    return create_btn_filter(parent, text=text, command=command, variant=actual_variant, size=size, **kwargs)
 
 
 # -----------------------------------------------------------------------------

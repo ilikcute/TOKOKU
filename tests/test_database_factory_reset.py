@@ -165,6 +165,40 @@ def test_factory_reset_success_and_default_restore(db_session: Session):
     assert db_new.query(ProductAvgCost).count() == 0
     db_new.close()
 
+    # Verifikasi Celah 3 diperbaiki: Respons tidak membocorkan default_password dalam bentuk plaintext
+    for acc in data.get("default_accounts", []):
+        assert "default_password" not in acc, f"Akun {acc['username']} masih memuat plaintext default_password!"
+
+
+def test_factory_reset_aborts_if_safety_net_backup_fails(db_session: Session):
+    """
+    ⚡ Verifikasi Celah 2 diperbaiki: Jika safety net backup otomatis melempar error,
+    proses Factory Reset WAJIB fail-fast (500) dan TIDAK BOLEH melanjutkan penghapusan data!
+    """
+    from unittest.mock import patch
+    admin_user = db_session.query(User).join(Role).filter(Role.name == "Admin").first()
+    assert admin_user is not None
+    admin_user.password_hash = get_password_hash("admin123")
+    db_session.commit()
+
+    token = create_access_token(data={"sub": admin_user.username})
+    headers = {"Authorization": f"Bearer {token}"}
+    db_session.close()
+
+    with patch("tools.backup_db.run_sqlite_backup", side_effect=IOError("Simulasi disk penuh saat backup darurat")):
+        res = client.post(
+            "/api/settings/factory-reset",
+            json={"admin_password": "admin123", "include_sample_products": True, "reset_store_profile": True},
+            headers=headers
+        )
+        assert res.status_code == 500
+        assert "Safety Net Backup" in res.text or "dibatalkan" in res.text
+
+    # Pastikan data tetap utuh dan TIDAK terhapus
+    db_check = TestingSessionLocal()
+    assert db_check.query(Product).count() > 0, "Data terhapus padahal backup pengaman gagal!"
+    db_check.close()
+
 
 
 def test_database_reset_dialog_gui():

@@ -669,6 +669,13 @@ class ReconcileShiftSchema(BaseModel):
     supervisor_username: Optional[str] = Field(None, description="Username Supervisor/Admin untuk otorisasi rekonsiliasi kas")
     supervisor_password: Optional[str] = Field(None, description="Password otorisasi Supervisor jika diperlukan")
 
+class ReopenShiftSchema(BaseModel):
+    reason: Optional[str] = Field(None, max_length=500, description="Alasan pembukaan kembali sesi shift kasir")
+
+class AdjustShiftCashCountSchema(BaseModel):
+    actual_cash_counted: float = Field(..., ge=0, description="Nominal fisik kas laci yang telah dihitung ulang (wajib >= 0)")
+    reason: Optional[str] = Field(None, max_length=500, description="Alasan koreksi fisik kas laci")
+
 class CashMovementSchema(BaseModel):
     shift_id: int
     movement_type: CashMovementEnum
@@ -783,6 +790,17 @@ class CloseTheMonthSchema(BaseModel):
     period_month: int
     notes: Optional[str] = None
     force_unclosed_days: Optional[bool] = False
+
+class ReopenTheDaySchema(BaseModel):
+    store_id: int
+    closing_date: str  # Format YYYY-MM-DD
+    reason: Optional[str] = None
+
+class ReopenTheMonthSchema(BaseModel):
+    store_id: int
+    period_year: int
+    period_month: int
+    reason: Optional[str] = None
 
 # -----------------------------------------------------------------------------
 # POS TERMINAL / STATION SCHEMAS

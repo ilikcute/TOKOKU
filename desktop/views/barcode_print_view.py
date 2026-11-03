@@ -43,7 +43,8 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.design_system import (
-    FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO
+    FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
+    ds_filter_label, ds_search_entry
 )
 from desktop.spacing import SP_4, SP_16, SP_32
 from desktop.api_client import api_client, run_in_background
@@ -188,14 +189,12 @@ class BarcodePrintView(tk.Frame):
         f_box = tk.Frame(inner, bg=BG_SURFACE_CARD)
         f_box.pack(fill="x", pady=(0, 6))
 
-        tk.Label(f_box, text="Filter Antrean:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
-        self.ent_search = ctk.CTkEntry(
-            f_box, placeholder_text="Cari di antrean...", font=FONT_CAPTION,
-            height=26, width=180, fg_color=BG_INPUT_FIELD, border_color=BORDER_DEFAULT,
-            border_width=1, corner_radius=4
+        ds_filter_label(f_box, text="Filter Antrean:").pack(side="left", padx=(0, 4))
+        self.ent_search = ds_search_entry(
+            f_box, placeholder_text="Cari di antrean...", width=180,
+            command=self._filter_and_render_table
         )
         self.ent_search.pack(side="left", padx=(0, 6))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._filter_and_render_table())
 
         lbl_hint = tk.Label(
             f_box, text="Klik '+ Tambah Produk Manual' untuk menambahkan item",

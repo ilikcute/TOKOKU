@@ -851,6 +851,15 @@ class APIClient:
             payload["supervisor_username"] = supervisor_username
         return self.request("POST", f"/api/shifts/{shift_id}/reconcile", data=payload)
 
+    def reopen_shift(self, shift_id, reason=""):
+        return self.request("POST", f"/api/shifts/{shift_id}/reopen", data={"reason": reason})
+
+    def adjust_shift_cash_count(self, shift_id, actual_cash_counted, reason=""):
+        return self.request("POST", f"/api/shifts/{shift_id}/adjust-cash-count", data={
+            "actual_cash_counted": float(actual_cash_counted),
+            "reason": reason
+        })
+
     def get_shift_history(self, store_id=None, status=None, start_date=None, end_date=None, limit=500):
         params = {"limit": limit}
         if store_id is not None:
@@ -1460,6 +1469,13 @@ class APIClient:
             params["store_id"] = store_id
         return self.request("GET", "/api/eod/history", params=params)
 
+    def reopen_day(self, store_id, closing_date, reason=""):
+        return self.request("POST", "/api/eod/reopen-day", data={
+            "store_id": int(store_id),
+            "closing_date": str(closing_date),
+            "reason": reason
+        })
+
     def get_pending_eod_status(self, store_id=None):
         params = {}
         if store_id is not None:
@@ -1501,6 +1517,14 @@ class APIClient:
 
     def get_monthly_report(self, closing_no):
         return self.request("GET", f"/api/eod/monthly-report/{closing_no}")
+
+    def reopen_month(self, store_id, year, month, reason=""):
+        return self.request("POST", "/api/eod/reopen-month", data={
+            "store_id": int(store_id),
+            "period_year": int(year),
+            "period_month": int(month),
+            "reason": reason
+        })
 
     # --- DATABASE OFFLINE SYNCHRONIZATION ---
     def get_sync_status(self):

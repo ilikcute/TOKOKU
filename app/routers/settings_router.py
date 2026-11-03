@@ -110,7 +110,7 @@ def execute_database_factory_reset(
     bind_engine = db.get_bind()
     is_mysql = bind_engine.dialect.name == "mysql" if bind_engine else ("mysql" in str(engine.url))
 
-    # 4. Automatic Safety Net Backup sebelum penghapusan data
+    # 4. Automatic Safety Net Backup sebelum penghapusan data (WAJIB berhasil sebelum wipe)
     try:
         from tools.backup_db import run_mysql_backup, run_sqlite_backup
         safety_dir = os.path.join("backups", "safety_net")
@@ -121,7 +121,11 @@ def execute_database_factory_reset(
             safety_res = run_sqlite_backup(output_dir=safety_dir)
         logger.info(f"Safety net backup berhasil dibuat otomatis sebelum reset: {safety_res.get('backup_file')}")
     except Exception as bkp_err:
-        logger.warning(f"Peringatan: Pembuatan safety net backup otomatis gagal: {bkp_err}")
+        logger.error(f"Gagal membuat safety net backup otomatis sebelum factory reset: {bkp_err}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Gagal membuat cadangan darurat (Safety Net Backup): {str(bkp_err)}. Demi melindungi data dari kehilangan permanen, proses Factory Reset dibatalkan otomatis."
+        )
 
     try:
         # 5. Nonaktifkan Foreign Key Checks sementara untuk memastikan penghapusan bersih
@@ -156,12 +160,10 @@ def execute_database_factory_reset(
             if payload.reset_store_profile:
                 table_names.append("warehouses_stores")
 
+            # ⚡ ATOMIK DML: Gunakan DELETE FROM (bukan TRUNCATE) agar seluruh operasi terikat dalam 1 transaksi
+            # yang bisa di-rollback 100% jika terjadi kegagalan di tengah proses.
             for tbl in table_names:
-                try:
-                    db.execute(text(f"TRUNCATE TABLE `{tbl}`;"))
-                except Exception as ex_t:
-                    logger.debug(f"Truncate {tbl} fallback: {ex_t}")
-                    db.execute(text(f"DELETE FROM `{tbl}`;"))
+                db.execute(text(f"DELETE FROM `{tbl}`;"))
         else:
             db.query(JournalLine).delete(synchronize_session=False)
             db.query(JournalEntry).delete(synchronize_session=False)
@@ -241,10 +243,10 @@ def execute_database_factory_reset(
             "message": "Database berhasil direset ke kondisi toko baru dan seluruh Role & User default telah direstore.",
             "sample_products_included": payload.include_sample_products,
             "default_accounts": [
-                {"username": "admin", "role": "Admin", "default_password": "admin123"},
-                {"username": "kasir1", "role": "Cashier", "default_password": "kasir123"},
-                {"username": "spv1", "role": "Supervisor", "default_password": "spv123"},
-                {"username": "gudang1", "role": "Warehouse", "default_password": "gudang123"}
+                {"username": "admin", "role": "Admin"},
+                {"username": "kasir1", "role": "Cashier"},
+                {"username": "spv1", "role": "Supervisor"},
+                {"username": "gudang1", "role": "Warehouse"}
             ]
         }
 

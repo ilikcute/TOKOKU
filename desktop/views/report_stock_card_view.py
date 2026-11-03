@@ -56,6 +56,12 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
+from desktop.design_system import (
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 
 
 class ReportStockCardView(KPICardMixin, tk.Frame):
@@ -132,7 +138,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY,
             relief="solid", bd=1
         )
-        self.ent_search_prod.pack()
+        self.ent_search_prod.pack(ipady=3)
         self.ent_search_prod.insert(0, "")
         self.ent_search_prod.bind("<KeyRelease>", self._on_search_key)
         self.ent_search_prod.bind("<FocusIn>", lambda e: self._show_dropdown())
@@ -159,7 +165,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.ent_start.pack(side="left", padx=(SP_0, SP_2))
 
         btn_start_cal = create_btn_outline(
-            row2, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_start, companion_entry=self.ent_end)
+            row2, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_start, companion_entry=self.ent_end)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
@@ -172,12 +178,12 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
 
         btn_end_cal = create_btn_outline(
-            row2, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_end, companion_entry=self.ent_start)
+            row2, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_end, companion_entry=self.ent_start)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
         self.btn_query = create_btn_primary(
-            row2, text="Tampilkan Kartu Stok", size="sm", command=self.load_stock_card
+            row2, text="Tampilkan Kartu Stok", size="filter", command=self.load_stock_card
         )
         self.btn_query.pack(side="left", padx=(SP_0, SP_12))
 
@@ -186,7 +192,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.preset_btns = []
         for label, days in [("Hari Ini", 0), ("Kemarin", "yesterday"), ("7 Hari", 7), ("Minggu Ini", "week"), ("Bulan Ini", "month"), ("30 Hari", 30)]:
             b_p = create_btn_outline(
-                row2, text=label, size="sm", command=lambda d=days: self._set_date_preset(d)
+                row2, text=label, size="filter", command=lambda d=days: self._set_date_preset(d)
             )
             b_p.pack(side="left", padx=SP_2)
             self.preset_btns.append(b_p)
@@ -195,18 +201,18 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         row3 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row3.pack(fill="x", pady=(SP_6, SP_0))
 
-        tk.Label(row3, text="Filter Jenis Mutasi:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
-        self.cb_movement_type = ttk.Combobox(
+        ds_filter_label(row3, text="Filter Jenis Mutasi:").pack(side="left", padx=(SP_0, SP_6))
+        self.cb_movement_type = ds_filter_combobox(
             row3, values=["Semua Mutasi", "Pembelian (BPB)", "Penjualan", "Retur Pembelian", "Retur Penjualan", "Stok Opname (+)", "Stok Opname (-)", "Transfer Masuk", "Transfer Keluar", "Lainnya"],
-            state="readonly", width=20, font=(FONT_NAME, 9)
+            width=20,
+            command=lambda e: (setattr(self.paginator, "current_page", 1) if hasattr(self, "paginator") else None, self._render_card())
         )
         self.cb_movement_type.current(0)
-        self.cb_movement_type.pack(side="left", padx=(SP_0, SP_12), ipady=2)
-        self.cb_movement_type.bind("<<ComboboxSelected>>", lambda e: (setattr(self.paginator, "current_page", 1) if hasattr(self, "paginator") else None, self._render_card()))
+        self.cb_movement_type.pack(side="left", padx=(SP_0, SP_12))
 
         # Export Buttons
         self.btn_export_excel = create_btn_success(
-            row2, text="Export Excel", command=self._export_excel, size="sm"
+            row2, text="Export Excel", command=self._export_excel, size="filter"
         )
         self.btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
 

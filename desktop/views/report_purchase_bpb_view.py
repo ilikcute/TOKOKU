@@ -56,6 +56,12 @@ from desktop.spacing import (
     SP_6,
     SP_8,
 )
+from desktop.design_system import (
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
@@ -585,7 +591,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         attach_focus_lifecycle(self.ent_start_date)
 
         btn_pick_start = create_btn_outline(
-            filt_row, text="Pilih Tgl", size="sm",
+            filt_row, text="Pilih Tgl", size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get(), companion_entry=self.ent_end_date, max_range_days=31)
         )
         btn_pick_start.pack(side="left", padx=(SP_0, SP_6))
@@ -602,43 +608,39 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         attach_focus_lifecycle(self.ent_end_date)
 
         btn_pick_end = create_btn_outline(
-            filt_row, text="Pilih Tgl", size="sm",
+            filt_row, text="Pilih Tgl", size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get(), companion_entry=self.ent_start_date, max_range_days=31)
         )
         btn_pick_end.pack(side="left", padx=(SP_0, SP_10))
 
         # Supplier Combobox
-        tk.Label(filt_row, text="Supplier:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_supplier = ttk.Combobox(filt_row, values=["Semua Supplier"], state="readonly", width=18, font=(FONT_NAME, 9))
+        ds_filter_label(filt_row, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_supplier = ds_filter_combobox(filt_row, values=["Semua Supplier"], width=18, command=lambda e: self.apply_filters())
         self.cb_supplier.current(0)
-        self.cb_supplier.pack(side="left", padx=(SP_0, SP_10), ipady=2)
-        self.cb_supplier.bind("<<ComboboxSelected>>", lambda e: self.apply_filters())
+        self.cb_supplier.pack(side="left", padx=(SP_0, SP_10))
 
         # Search Bar
-        self.ent_search = ctk.CTkEntry(
-            filt_row, placeholder_text="Cari No. BPB / PO / Surat Jalan...", width=200, height=28, font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6
+        self.ent_search = ds_search_entry(
+            filt_row, placeholder_text="Cari No. BPB / PO / Surat Jalan...", width=200,
+            command=self.apply_filters
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
-        self.ent_search.bind("<KeyRelease>", lambda e: self.apply_filters())
-        attach_focus_lifecycle(self.ent_search)
 
         # Action Buttons
         btn_filter = create_btn_secondary(
-            filt_row, text="Filter", size="sm",
+            filt_row, text="Filter", size="filter",
             command=self.load_data
         )
         btn_filter.pack(side="left", padx=(SP_0, SP_4))
 
         btn_today = create_btn_outline(
-            filt_row, text="Hari Ini", size="sm",
+            filt_row, text="Hari Ini", size="filter",
             command=self._set_filter_today
         )
         btn_today.pack(side="left", padx=(SP_0, SP_4))
 
         btn_this_month = create_btn_outline(
-            filt_row, text="Bulan Ini", size="sm",
+            filt_row, text="Bulan Ini", size="filter",
             command=self._set_filter_this_month
         )
         btn_this_month.pack(side="left")

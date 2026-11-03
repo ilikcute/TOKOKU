@@ -39,6 +39,12 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.design_system import (
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 
 
 class ClosingArchiveView(tk.Frame):
@@ -119,10 +125,12 @@ class ClosingArchiveView(tk.Frame):
         )
         rb_monthly.pack(side="left", padx=(SP_0, SP_16))
 
-        tk.Label(f_inner, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search = ctk.CTkEntry(f_inner, placeholder_text="No. Closing / Tanggal / Kasir...", width=200, height=28)
+        ds_filter_label(f_inner, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
+        self.ent_search = ds_search_entry(
+            f_inner, placeholder_text="No. Closing / Tanggal / Kasir...", width=200,
+            command=self._on_search_changed
+        )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._on_search_changed())
 
         self.btn_view_report = create_btn_primary(
             f_inner, text="Cetak Ulang Laporan Resmi", command=self._view_selected_report

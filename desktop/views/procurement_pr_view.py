@@ -37,6 +37,7 @@ from desktop.styles import (
 from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
 )
+from desktop.design_system import ds_search_entry, ds_filter_label, ds_filter_combobox, ds_filter_button
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog
@@ -141,29 +142,30 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 
-        tk.Label(tb_r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_pr_filter = ttk.Combobox(tb_r2, values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"], state="readonly", width=14)
+        ds_filter_label(tb_r2, text="Status:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_pr_filter = ds_filter_combobox(
+            tb_r2, values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"],
+            width=14, on_select=lambda: self.load_data(reset_page=True)
+        )
         self.cb_pr_filter.current(0)
-        self.cb_pr_filter.pack(side="left", padx=(SP_0, SP_8), ipady=2)
-        self.cb_pr_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
+        self.cb_pr_filter.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(tb_r2, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_pr_supp_filter = ttk.Combobox(tb_r2, values=["Semua Supplier"], state="readonly", width=18)
+        ds_filter_label(tb_r2, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_pr_supp_filter = ds_filter_combobox(
+            tb_r2, values=["Semua Supplier"], width=18,
+            on_select=lambda: self.load_data(reset_page=True)
+        )
         self.cb_pr_supp_filter.current(0)
-        self.cb_pr_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=2)
-        self.cb_pr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
+        self.cb_pr_supp_filter.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(tb_r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search_pr = ctk.CTkEntry(
-            tb_r2, placeholder_text="No. PR / Pemohon / Catatan...", font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=160
+        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
+        self.ent_search_pr = ds_search_entry(
+            tb_r2, placeholder="No. PR / Pemohon / Catatan...", width=160,
+            on_change=self._on_search_key
         )
         self.ent_search_pr.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_pr.bind("<KeyRelease>", self._on_search_key)
-        attach_focus_lifecycle(self.ent_search_pr)
 
-        btn_reset_pr = create_btn_secondary(tb_r2, text="↺ Reset", command=self._reset_pr_filters, size="sm")
+        btn_reset_pr = ds_filter_button(tb_r2, text="↺ Reset", command=self._reset_pr_filters)
         btn_reset_pr.pack(side="left", padx=(SP_0, SP_10))
 
         # Pagination Bar (Dipack pertama di bottom card agar tidak terdorong keluar layar)

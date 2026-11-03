@@ -31,6 +31,12 @@ from desktop.views.button_helper import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
 from desktop.views.modal_helper import setup_modal_window
+from desktop.design_system import (
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 
 
 class AccountFormModal(tk.Toplevel):
@@ -256,29 +262,30 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         tb = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
-        tk.Label(tb, text="Tipe:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cb_filter_type = ttk.Combobox(tb, values=["Semua Tipe", "ASET", "KEWAJIBAN", "EKUITAS", "PENDAPATAN", "BEBAN"], state="readonly", width=14)
+        ds_filter_label(tb, text="Tipe:").pack(side="left", padx=(0, SP_4))
+        self.cb_filter_type = ds_filter_combobox(
+            tb, values=["Semua Tipe", "ASET", "KEWAJIBAN", "EKUITAS", "PENDAPATAN", "BEBAN"],
+            width=14, command=lambda _: self._apply_filters(reset_page=True)
+        )
         self.cb_filter_type.set("Semua Tipe")
-        self.cb_filter_type.pack(side="left", padx=(0, SP_10), ipady=2)
-        self.cb_filter_type.bind("<<ComboboxSelected>>", lambda _: self._apply_filters(reset_page=True))
+        self.cb_filter_type.pack(side="left", padx=(0, SP_10))
 
-        tk.Label(tb, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cb_filter_status = ttk.Combobox(tb, values=["Semua Status", "Aktif", "Nonaktif"], state="readonly", width=13)
+        ds_filter_label(tb, text="Status:").pack(side="left", padx=(0, SP_4))
+        self.cb_filter_status = ds_filter_combobox(
+            tb, values=["Semua Status", "Aktif", "Nonaktif"],
+            width=13, command=lambda _: self._apply_filters(reset_page=True)
+        )
         self.cb_filter_status.set("Semua Status")
-        self.cb_filter_status.pack(side="left", padx=(0, SP_10), ipady=2)
-        self.cb_filter_status.bind("<<ComboboxSelected>>", lambda _: self._apply_filters(reset_page=True))
+        self.cb_filter_status.pack(side="left", padx=(0, SP_10))
 
-        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_search = ctk.CTkEntry(
-            tb, placeholder_text="Kode / Nama Akun...", font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28, width=170
+        ds_filter_label(tb, text="Cari:").pack(side="left", padx=(0, SP_4))
+        self.ent_search = ds_search_entry(
+            tb, placeholder_text="Kode / Nama Akun...", width=170,
+            command=lambda: self._apply_filters(reset_page=True)
         )
         self.ent_search.pack(side="left", padx=(0, SP_8))
-        self.ent_search.bind("<KeyRelease>", lambda _: self._apply_filters(reset_page=True))
-        attach_focus_lifecycle(self.ent_search)
 
-        create_btn_secondary(tb, text="↺ Reset", command=self._reset_filters, size="sm").pack(side="left", padx=(0, SP_10))
+        ds_filter_button(tb, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left", padx=(0, SP_10))
 
         create_btn_secondary(tb, text="🗑️ Hapus Akun", command=self._on_delete, size="sm").pack(side="right", padx=(SP_4, 0))
         create_btn_secondary(tb, text="✏️ Edit Akun", command=self._on_edit, size="sm").pack(side="right", padx=(SP_4, 0))

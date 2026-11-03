@@ -41,6 +41,12 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.design_system import (
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 
 
 class ReportDeadStockView(tk.Frame):
@@ -111,29 +117,27 @@ class ReportDeadStockView(tk.Frame):
         filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         filt_inner.pack(fill="x")
 
-        tk.Label(filt_inner, text="Batas Umur Diam:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        ds_filter_label(filt_inner, text="Batas Umur Diam:").pack(side="left", padx=(SP_0, SP_6))
 
-        self.cb_preset = ttk.Combobox(
+        self.cb_preset = ds_filter_combobox(
             filt_inner,
             values=["> 30 Hari Tanpa Penjualan", "> 60 Hari Tanpa Penjualan", "> 90 Hari Tanpa Penjualan", "> 180 Hari Tanpa Penjualan"],
-            state="readonly", width=26, font=(FONT_NAME, 9)
+            width=26
         )
         self.cb_preset.current(1)  # Default > 60 hari
         self.cb_preset.pack(side="left", padx=(SP_0, SP_8))
 
         create_btn_primary(
-            filt_inner, text="Terapkan Filter", size="sm", command=self.load_data
+            filt_inner, text="Terapkan Filter", size="filter", command=self.load_data
         ).pack(side="left", padx=(SP_0, SP_12))
 
         # Search box
-        tk.Label(filt_inner, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_8, SP_4))
-        self.ent_search = ctk.CTkEntry(
-            filt_inner, width=220, height=28, font=(FONT_NAME, 9),
-            placeholder_text="Ketik SKU / Barcode / Nama...", corner_radius=4,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1
+        ds_filter_label(filt_inner, text="Cari:").pack(side="left", padx=(SP_8, SP_4))
+        self.ent_search = ds_search_entry(
+            filt_inner, width=220, placeholder_text="Ketik SKU / Barcode / Nama...",
+            command=self._apply_client_filter
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._apply_client_filter())
 
         # 3. KPI Summary Row Card
         kpi_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)

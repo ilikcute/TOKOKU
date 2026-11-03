@@ -11,11 +11,11 @@ from decimal import Decimal
 from app.database import get_db
 from app.models import (
     DailyClosing, MonthlyClosing, ShiftLog, Transaction, ShiftStatusEnum,
-    ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance, CashMovement, CashMovementEnum,
+    ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance, DailyStockBalance, CashMovement, CashMovementEnum,
     TransactionDetail, SalesReturn, Product, SalesReturnDetail,
-    PaymentMethodEnum, TransactionPayment
+    PaymentMethodEnum, TransactionPayment, JournalEntry, JournalSourceTypeEnum
 )
-from app.schemas import CloseTheDaySchema, CloseTheMonthSchema
+from app.schemas import CloseTheDaySchema, CloseTheMonthSchema, ReopenTheDaySchema, ReopenTheMonthSchema
 from app.auth import get_current_user, require_permission
 from app.services.journal_service import post_eod_batch, post_eom_closing
 from app.utils.timezone import get_today_wib, get_now_wib_naive
@@ -550,6 +550,105 @@ def close_the_day(
             "status": closing_status_val,
             **fin_metrics
         }
+    }
+
+
+@router.post("/reopen-day")
+def reopen_the_day(
+    payload: ReopenTheDaySchema,
+    current_user: User = Depends(require_permission("eod_z_report")),
+    db: Session = Depends(get_db)
+):
+    """
+    Membatalkan Tutup Hari (EOD / Z-Report) untuk dilakukan penutupan harian ulang:
+    1. Memverifikasi periode bulan belum terkunci EOM (monthly_closing_id IS NULL).
+    2. Melepaskan tautan FK transaksi (UPDATE transactions SET daily_closing_id = NULL).
+    3. Menghapus posting batch jurnal EOD (EOD_SALES) secara atomik.
+    4. Menghapus snapshot persediaan harian (DailyStockBalance).
+    5. Menghapus record DailyClosing sehingga Z-Report dapat diproses ulang dengan bersih.
+    """
+    try:
+        target_date = datetime.strptime(payload.closing_date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Format tanggal tidak valid! Gunakan format YYYY-MM-DD")
+
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).with_for_update().first()
+    if not store:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Data toko / cabang tidak ditemukan!")
+
+    d_closing = db.query(DailyClosing).filter(
+        DailyClosing.store_id == payload.store_id,
+        DailyClosing.closing_date == target_date
+    ).with_for_update().first()
+
+    if not d_closing:
+        db.rollback()
+        raise HTTPException(
+            status_code=404,
+            detail=f"Data Tutup Hari (Z-Report) untuk tanggal {payload.closing_date} tidak ditemukan di toko ini!"
+        )
+
+    # ⚡ GUARD: Cek apakah periode bulan sudah ditutup buku permanen (EOM)
+    from app.services.journal_service import is_period_locked
+    if d_closing.monthly_closing_id is not None or is_period_locked(db, payload.store_id, target_date.year, target_date.month):
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Tutup Hari tanggal {payload.closing_date} ({d_closing.closing_no}) DITOLAK untuk dibuka kembali!\n\n"
+                f"Periode bulan {target_date.year}-{target_date.month:02d} di toko ini sudah ditutup buku permanen (EOM LOCKED).\n"
+                f"Demi menjaga integritas akuntansi, harap buka kembali Tutup Buku Bulanan (Reopen EOM) periode {target_date.year}-{target_date.month:02d} terlebih dahulu."
+            )
+        )
+
+    closing_no_saved = d_closing.closing_no
+    d_closing_id = d_closing.id
+
+    try:
+        # 1. Pelepasan Tautan FK Transaksi (Unlink transactions)
+        unlinked_trxs = db.query(Transaction).filter(
+            Transaction.daily_closing_id == d_closing_id
+        ).update({"daily_closing_id": None}, synchronize_session=False)
+
+        # 2. Hapus Batch Jurnal EOD (General Ledger)
+        eod_jes = db.query(JournalEntry).filter(
+            (JournalEntry.daily_closing_id == d_closing_id) |
+            ((JournalEntry.store_id == payload.store_id) &
+             (JournalEntry.source_type == JournalSourceTypeEnum.EOD_SALES) &
+             (JournalEntry.source_ref == f"EOD-{payload.store_id}-{target_date.strftime('%Y%m%d')}"))
+        ).all()
+        for je in eod_jes:
+            db.delete(je)
+
+        # 3. Hapus Snapshot Stok Harian (DailyStockBalance)
+        db.query(DailyStockBalance).filter(
+            DailyStockBalance.store_id == payload.store_id,
+            DailyStockBalance.balance_date == target_date
+        ).delete(synchronize_session=False)
+
+        # 4. Hapus Record DailyClosing
+        db.delete(d_closing)
+
+        db.commit()
+        logger.info(
+            f"[EOD REOPEN] Tutup Hari {closing_no_saved} tanggal {target_date} "
+            f"berhasil dibuka kembali oleh {current_user.username}. Reason: {payload.reason or '-'}"
+        )
+    except Exception as err:
+        db.rollback()
+        logger.exception(f"[EOD REOPEN ERROR] Gagal membuka kembali Tutup Hari {closing_no_saved}: {err}")
+        raise HTTPException(status_code=500, detail=f"Gagal membatalkan Tutup Hari: {err}")
+
+    return {
+        "success": True,
+        "message": (
+            f"Tutup Hari ({closing_no_saved}) untuk tanggal {payload.closing_date} berhasil dibuka kembali. "
+            f"Sebanyak {unlinked_trxs} transaksi kini telah di-unlock dan siap untuk ditutup ulang."
+        ),
+        "closing_no": closing_no_saved,
+        "closing_date": payload.closing_date,
+        "unlinked_transactions": unlinked_trxs
     }
 
 @router.get("/pending-status")
@@ -1198,6 +1297,109 @@ def close_the_month(
             "status": m_status_val,
             "created_at": created_at_str
         }
+    }
+
+
+@router.post("/reopen-month")
+def reopen_the_month(
+    payload: ReopenTheMonthSchema,
+    current_user: User = Depends(require_permission("eom_closing")),
+    db: Session = Depends(get_db)
+):
+    """
+    Membatalkan Tutup Buku Bulanan (EOM) untuk mengizinkan koreksi / tutup harian susulan:
+    1. Memverifikasi periode bulan sesudahnya belum ditutup (aturan reverse chronological).
+    2. Melepaskan tautan FK DailyClosing (UPDATE daily_closings SET monthly_closing_id = NULL).
+    3. Menghapus posting jurnal penutup EOM (EOM_CLOSING).
+    4. Menghapus snapshot saldo bulanan (MonthlyStockBalance).
+    5. Menghapus record MonthlyClosing sehingga periode terbuka kembali (UNLOCKED).
+    """
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).with_for_update().first()
+    if not store:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Data toko / cabang tidak ditemukan!")
+
+    m_closing = db.query(MonthlyClosing).filter(
+        MonthlyClosing.store_id == payload.store_id,
+        MonthlyClosing.period_year == payload.period_year,
+        MonthlyClosing.period_month == payload.period_month
+    ).with_for_update().first()
+
+    if not m_closing:
+        db.rollback()
+        raise HTTPException(
+            status_code=404,
+            detail=f"Data Tutup Buku Bulanan (EOM) untuk periode {payload.period_year}-{payload.period_month:02d} tidak ditemukan di toko ini!"
+        )
+
+    # ⚡ AUDIT: Cek apakah periode bulan sesudahnya sudah ditutup buku permanen
+    next_month = 1 if payload.period_month == 12 else payload.period_month + 1
+    next_year = payload.period_year + 1 if payload.period_month == 12 else payload.period_year
+    next_eom = db.query(MonthlyClosing).filter(
+        MonthlyClosing.store_id == payload.store_id,
+        MonthlyClosing.period_year == next_year,
+        MonthlyClosing.period_month == next_month
+    ).first()
+    if next_eom:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Tidak dapat membuka periode {payload.period_year}-{payload.period_month:02d}!\n\n"
+                f"Periode bulan setelahnya ({next_year}-{next_month:02d} / {next_eom.closing_no}) sudah ditutup buku permanen.\n"
+                f"Demi konsistensi saldo akuntansi dan mutasi stok, pembukaan tutup buku wajib dilakukan berurutan mundur. "
+                f"Harap buka Tutup Buku Bulanan periode {next_year}-{next_month:02d} terlebih dahulu."
+            )
+        )
+
+    closing_no_saved = m_closing.closing_no
+    m_closing_id = m_closing.id
+
+    try:
+        # 1. Pelepasan Tautan FK DailyClosing (Unlink daily_closings)
+        unlinked_days = db.query(DailyClosing).filter(
+            DailyClosing.monthly_closing_id == m_closing_id
+        ).update({"monthly_closing_id": None}, synchronize_session=False)
+
+        # 2. Hapus Jurnal Penutup EOM (General Ledger)
+        eom_jes = db.query(JournalEntry).filter(
+            JournalEntry.store_id == payload.store_id,
+            JournalEntry.period_year == payload.period_year,
+            JournalEntry.period_month == payload.period_month,
+            JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING
+        ).all()
+        for je in eom_jes:
+            db.delete(je)
+
+        # 3. Hapus Snapshot Stok Bulanan (MonthlyStockBalance)
+        db.query(MonthlyStockBalance).filter(
+            MonthlyStockBalance.store_id == payload.store_id,
+            MonthlyStockBalance.period_year == payload.period_year,
+            MonthlyStockBalance.period_month == payload.period_month
+        ).delete(synchronize_session=False)
+
+        # 4. Hapus Record MonthlyClosing
+        db.delete(m_closing)
+
+        db.commit()
+        logger.info(
+            f"[EOM REOPEN] Tutup Buku Bulanan {closing_no_saved} ({payload.period_year}-{payload.period_month:02d}) "
+            f"berhasil dibuka kembali oleh {current_user.username}. Reason: {payload.reason or '-'}"
+        )
+    except Exception as err:
+        db.rollback()
+        logger.exception(f"[EOM REOPEN ERROR] Gagal membuka kembali Tutup Bulan {closing_no_saved}: {err}")
+        raise HTTPException(status_code=500, detail=f"Gagal membatalkan Tutup Bulan: {err}")
+
+    return {
+        "success": True,
+        "message": (
+            f"Tutup Buku Bulanan ({closing_no_saved}) periode {payload.period_year}-{payload.period_month:02d} berhasil dibuka kembali. "
+            f"Sebanyak {unlinked_days} laporan harian kini berstatus UNLOCKED dan dapat dikoreksi atau ditambah tanggal susulan."
+        ),
+        "closing_no": closing_no_saved,
+        "period": f"{payload.period_year}-{payload.period_month:02d}",
+        "unlinked_daily_closings": unlinked_days
     }
 
 

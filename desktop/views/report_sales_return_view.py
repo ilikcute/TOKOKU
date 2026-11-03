@@ -60,6 +60,12 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
 )
 from desktop.views.modal_helper import setup_modal_window
+from desktop.design_system import (
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 
 
 class SalesReturnDetailModal(tk.Toplevel):
@@ -286,7 +292,7 @@ class ReportSalesReturnView(tk.Frame):
         self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
 
         btn_start_cal = create_btn_outline(
-            tb, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
+            tb, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
@@ -301,28 +307,25 @@ class ReportSalesReturnView(tk.Frame):
         self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
 
         btn_end_cal = create_btn_outline(
-            tb, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
+            tb, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
         # Search Query
-        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search = ctk.CTkEntry(
-            tb, placeholder_text="No. Struk / Barcode / Barang...", font=(FONT_NAME, 10), width=180, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=4
+        ds_filter_label(tb, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
+        self.ent_search = ds_search_entry(
+            tb, placeholder_text="No. Struk / Barcode / Barang...", width=180,
+            command=lambda: self.load_data(reset_page=True)
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search.bind("<Return>", lambda e: self.load_data(reset_page=True))
-        attach_focus_lifecycle(self.ent_search)
 
         btn_filter = create_btn_primary(
-            tb, text="Terapkan Filter", command=self.load_data, size="sm"
+            tb, text="Terapkan Filter", command=self.load_data, size="filter"
         )
         btn_filter.pack(side="left", padx=SP_2)
 
         btn_reset = create_btn_secondary(
-            tb, text="Reset", command=self._reset_filters, size="sm"
+            tb, text="Reset", command=self._reset_filters, size="filter"
         )
         btn_reset.pack(side="left", padx=SP_2)
 

@@ -1936,6 +1936,7 @@ class POSView(tk.Frame):
             if prm.get("product_id") == product["id"] or prm.get("category_id") == product.get("category_id"):
                 self.dismissed_reward_promo_ids.discard(prm.get("id"))
 
+        self._invalidate_checkout_key()
         self._sync_bogo_rewards()
         self._recalculate_promos()
         self.render_cart()
@@ -1962,6 +1963,7 @@ class POSView(tk.Frame):
             current_item["qty"] += delta
             if current_item["qty"] <= 0:
                 self.cart.pop(idx)
+            self._invalidate_checkout_key()
             self._sync_bogo_rewards()
             self._recalculate_promos()
             self.render_cart()
@@ -1981,6 +1983,7 @@ class POSView(tk.Frame):
                 self.last_removed_cart_item = (idx, removed_item)
                 item_name = removed_item.get("name", "Barang")
                 self.show_undo_cart_banner(item_name)
+            self._invalidate_checkout_key()
             self._sync_bogo_rewards()
             self._recalculate_promos()
             self.render_cart()
@@ -2020,6 +2023,7 @@ class POSView(tk.Frame):
 
     def _do_clear_cart_confirmed(self, supervisor_name=None):
         self.cart.clear()
+        self._invalidate_checkout_key()
         self._sync_bogo_rewards()
         self._recalculate_promos()
         self.render_cart()
@@ -2051,6 +2055,7 @@ class POSView(tk.Frame):
 
     def reset_for_logout(self):
         """Mereset penuh keranjang, diskon, pelanggan, dan input bayar saat kasir logout."""
+        self._invalidate_checkout_key()
         if hasattr(self, "stock_warnings"):
             self.stock_warnings.clear()
         self.cart.clear()
@@ -2216,8 +2221,11 @@ class POSView(tk.Frame):
         self._lookup_customer(cust_query)
 
     def _lookup_customer(self, query):
+        prev_cust = self.selected_customer
         if not query or query.lower() in ("umum", "-", ""):
             self.selected_customer = None
+            if prev_cust is not None:
+                self._invalidate_checkout_key()
             self.lbl_cust_badge.configure(text="Pelanggan Umum", fg=TEXT_MUTED)
             self._sync_bogo_rewards()
             self._recalculate_promos()
@@ -2252,6 +2260,8 @@ class POSView(tk.Frame):
         else:
             self.selected_customer = None
             self.lbl_cust_badge.configure(text=f"Pelanggan: {query}", fg=TEXT_SECONDARY)
+        if prev_cust != self.selected_customer:
+            self._invalidate_checkout_key()
 
         self._sync_bogo_rewards()
         self._recalculate_promos()
@@ -2317,6 +2327,8 @@ class POSView(tk.Frame):
 
     # --- PAYMENT METHOD & SETTLEMENT LOGIC ---
     def set_payment_method(self, method):
+        if self.selected_payment_method != method:
+            self._invalidate_checkout_key()
         self.selected_payment_method = method
         for m, btn in self.btn_pay_methods.items():
             if m == method:
@@ -3060,8 +3072,11 @@ class POSView(tk.Frame):
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
-    def render_cart(self):
+    def _invalidate_checkout_key(self):
+        """Membatalkan idempotency key aktif hanya saat terjadi mutasi riil keranjang oleh pengguna atau pembayaran selesai."""
         self._active_checkout_key = None
+
+    def render_cart(self):
         for row in self.cart_tree.get_children():
             self.cart_tree.delete(row)
 
@@ -3424,6 +3439,7 @@ class POSView(tk.Frame):
                 return
             try:
                 # Transaksi Berhasil
+                self._invalidate_checkout_key()
                 if getattr(self, "_preview_sync_timer", None):
                     try:
                         self.after_cancel(self._preview_sync_timer)

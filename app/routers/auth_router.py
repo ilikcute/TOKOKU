@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Dict, Tuple, Optional
 from datetime import datetime, timedelta
 import logging
 import json
@@ -257,6 +257,9 @@ def verify_admin(
         "role": current_user.role.name if current_user.role else ""
     }
 
+# Pelacakan kegagalan verifikasi supervisor terpisah dari lockout login global (mencegah DoS akun Admin)
+_supervisor_verify_attempts: Dict[str, Tuple[int, Optional[datetime]]] = {}
+
 @router.post("/verify-supervisor")
 def verify_supervisor(
     payload: VerifySupervisorSchema,
@@ -264,7 +267,7 @@ def verify_supervisor(
 ):
     """Verifikasi otorisasi Supervisor / Administrator untuk aksi cepat di kasir (mis. Void / Diskon).
     
-    Tidak mengubah sesi login kasir yang sedang aktif.
+    Tidak mengubah sesi login kasir yang sedang aktif dan tidak mengunci login akun secara global.
     """
     clean_username = payload.username.strip()
     user = db.query(User).filter(User.username == clean_username).first()
@@ -277,7 +280,7 @@ def verify_supervisor(
             detail="Username atau kata sandi tidak valid / tidak cocok!"
         )
 
-    # Cek lockout
+    # 1. Cek lockout global login akun dari database
     if user.locked_until and user.locked_until > now:
         remaining_seconds = int((user.locked_until - now).total_seconds())
         remaining_minutes = max(1, (remaining_seconds + 59) // 60)
@@ -286,23 +289,31 @@ def verify_supervisor(
             detail=f"Akun terkunci sementara. Coba lagi dalam {remaining_minutes} menit."
         )
 
+    # 2. Cek lockout khusus fitur verifikasi supervisor (in-memory per username, tanpa melumpuhkan login global)
+    spv_key = clean_username.lower()
+    spv_attempts, spv_locked_until = _supervisor_verify_attempts.get(spv_key, (0, None))
+    if spv_locked_until and spv_locked_until > now:
+        remaining_seconds = int((spv_locked_until - now).total_seconds())
+        remaining_minutes = max(1, (remaining_seconds + 59) // 60)
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail=f"Otorisasi supervisor terkunci sementara karena 5x kesalahan kata sandi. Coba lagi dalam {remaining_minutes} menit."
+        )
+
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
 
     if not verify_password(payload.password, user.password_hash):
-        user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
-        if user.failed_login_attempts >= 5:
-            user.locked_until = now + timedelta(minutes=15)
-        db.commit()
+        new_attempts = spv_attempts + 1
+        new_locked = now + timedelta(minutes=15) if new_attempts >= 5 else None
+        _supervisor_verify_attempts[spv_key] = (new_attempts, new_locked)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Username atau kata sandi tidak valid / tidak cocok!"
         )
 
-    # Reset failure counter
-    user.failed_login_attempts = 0
-    user.locked_until = None
-    db.commit()
+    # Reset counter verifikasi supervisor saat berhasil
+    _supervisor_verify_attempts.pop(spv_key, None)
 
     role_name = user.role.name if user.role else "Cashier"
     user_perms = []

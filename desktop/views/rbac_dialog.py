@@ -21,7 +21,10 @@ from desktop.styles import (
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL
+from desktop.design_system import (
+    FONT_BODY, FONT_CAPTION, FONT_LABEL,
+    ds_search_entry, ds_filter_label, ds_filter_button
+)
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from app.permissions_registry import APP_MODULE_PERMISSIONS, get_all_registered_permissions
@@ -720,27 +723,22 @@ class RBACDialog(StandardModal):
         )
         btn_refresh_u.pack(side="left", padx=(SP_0, SP_8))
 
-        # Search Bar on right side of toolbar
+        # Search Bar on right side of toolbar (terstandarisasi height 28px)
         search_box = tk.Frame(u_toolbar, bg=BG_SURFACE_CARD)
         search_box.pack(side="right", padx=(SP_8, SP_0))
 
-        btn_clear_u = create_btn_outline(
-            search_box, text="Batal", size="sm", command=self._clear_user_search
+        btn_clear_u = ds_filter_button(
+            search_box, text="Batal", variant="outline", command=self._clear_user_search
         )
         btn_clear_u.pack(side="right", padx=(SP_2, SP_0))
 
-        self.ent_search_u = tk.Entry(
-            search_box, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
-            width=20, relief="solid", bd=1, highlightthickness=1,
-            highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        self.ent_search_u = ds_search_entry(
+            search_box, placeholder="Filter user / nama...", width=160,
+            on_change=self._on_user_search_changed
         )
-        self.ent_search_u.pack(side="right", padx=(SP_4, SP_2), ipady=2)
-        attach_focus_lifecycle(self.ent_search_u)
-        self.ent_search_u.bind("<KeyRelease>", lambda e: self._on_user_search_changed())
+        self.ent_search_u.pack(side="right", padx=(SP_4, SP_2))
 
-        tk.Label(
-            search_box, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
-        ).pack(side="right", padx=(SP_0, SP_4))
+        ds_filter_label(search_box, text="Cari:").pack(side="right", padx=(SP_0, SP_4))
 
         # Users Footer (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
         u_footer = tk.Frame(tab_users, bg=BG_SURFACE_CARD, pady=SP_4)

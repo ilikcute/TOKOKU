@@ -34,7 +34,17 @@ from desktop.styles import (
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
-from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION
+from desktop.design_system import (
+    FONT_CAPTION,
+    FONT_EMPHASIS,
+    FONT_LABEL,
+    FONT_SECTION,
+    FONT_SUB_SECTION,
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -236,28 +246,23 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         r1 = tk.Frame(flt_bar, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(0, 4))
 
-        tk.Label(r1, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.cb_status = ttk.Combobox(r1, values=["SEMUA", "BELUM LUNAS", "SEBAGIAN", "LUNAS", "JATUH TEMPO"], state="readonly", width=13)
+        ds_filter_label(r1, text="Status:").pack(side="left")
+        self.cb_status = ds_filter_combobox(r1, values=["SEMUA", "BELUM LUNAS", "SEBAGIAN", "LUNAS", "JATUH TEMPO"], width=13, command=lambda e: self.load_data())
         self.cb_status.current(0)
-        self.cb_status.pack(side="left", padx=(SP_4, SP_12), ipady=2)
-        self.cb_status.bind("<<ComboboxSelected>>", lambda e: self.load_data())
+        self.cb_status.pack(side="left", padx=(SP_4, SP_12))
 
-        tk.Label(r1, text=cfg["party_filter_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        cb_party = ttk.Combobox(r1, values=[cfg["party_all_opt"]], state="readonly", width=22)
+        ds_filter_label(r1, text=cfg["party_filter_label"]).pack(side="left")
+        cb_party = ds_filter_combobox(r1, values=[cfg["party_all_opt"]], width=22, command=lambda e: self.load_data())
         cb_party.current(0)
         setattr(self, cfg["cb_party_attr"], cb_party)
-        cb_party.pack(side="left", padx=(SP_4, SP_12), ipady=2)
-        cb_party.bind("<<ComboboxSelected>>", lambda e: self.load_data())
+        cb_party.pack(side="left", padx=(SP_4, SP_12))
 
-        tk.Label(r1, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_search = ctk.CTkEntry(
-            r1, font=(FONT_NAME, 9), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            placeholder_text="No. Bukti / Keterangan...", placeholder_text_color=TEXT_MUTED,
-            border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28, width=180
+        ds_filter_label(r1, text="Cari:").pack(side="left")
+        self.ent_search = ds_search_entry(
+            r1, placeholder_text="No. Bukti / Keterangan...", width=180,
+            command=self.load_data
         )
         self.ent_search.pack(side="left", padx=(SP_4, SP_8))
-        self.ent_search.bind("<Return>", lambda e: self.load_data())
-        attach_focus_lifecycle(self.ent_search)
 
         # Baris 2 Filter: Periode Tanggal, Terapkan, & Reset
         r2 = tk.Frame(flt_bar, bg=BG_SURFACE_CARD)
@@ -270,7 +275,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         )
         self.ent_start_date.pack(side="left", padx=(SP_2, SP_2))
         attach_focus_lifecycle(self.ent_start_date)
-        create_btn_outline(r2, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date)).pack(side="left", padx=(SP_0, SP_6))
+        create_btn_outline(r2, text="Pilih Tgl", size="filter", command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date)).pack(side="left", padx=(SP_0, SP_6))
 
         tk.Label(r2, text="s/d:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_end_date = ctk.CTkEntry(
@@ -279,10 +284,10 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         )
         self.ent_end_date.pack(side="left", padx=(SP_2, SP_2))
         attach_focus_lifecycle(self.ent_end_date)
-        create_btn_outline(r2, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date)).pack(side="left", padx=(SP_0, SP_10))
+        create_btn_outline(r2, text="Pilih Tgl", size="filter", command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date)).pack(side="left", padx=(SP_0, SP_10))
 
-        create_btn_primary(r2, text="Terapkan", size="sm", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
-        create_btn_secondary(r2, text="↺ Reset", size="sm", command=self._reset_filters).pack(side="left")
+        create_btn_primary(r2, text="Terapkan", size="filter", command=self.load_data).pack(side="left", padx=(SP_0, SP_6))
+        create_btn_secondary(r2, text="↺ Reset", size="filter", command=self._reset_filters).pack(side="left")
 
         # Bottom Action Bar
         bottom_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)

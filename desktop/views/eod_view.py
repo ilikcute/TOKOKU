@@ -292,6 +292,11 @@ class EODView(tk.Frame):
             font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
+        btn_reopen_z = create_btn_danger(
+            hist_head, text="Buka Tutup Hari (Reopen)", command=self._reopen_selected_z_report
+        )
+        btn_reopen_z.pack(side="right", padx=(SP_4, SP_0))
+
         btn_reprint_z = create_btn_primary(
             hist_head, text="Cetak Ulang Z-Report Terpilih", command=self._view_selected_z_report
         )
@@ -732,5 +737,50 @@ class EODView(tk.Frame):
             if not self.winfo_exists():
                 return
             messagebox.showerror("Error Z-Report", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _reopen_selected_z_report(self):
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showinfo("Pilih Data", "Pilih salah satu baris Z-Report yang ingin dibuka kembali!", parent=self)
+            return
+
+        closing_no = str(selected[0])
+        item_vals = self.tree.item(closing_no, "values")
+        closing_date = item_vals[2] if len(item_vals) > 2 else ""
+
+        if not closing_date:
+            messagebox.showerror("Error", "Tanggal closing tidak valid pada baris yang dipilih!", parent=self)
+            return
+
+        if not messagebox.askyesno(
+            "Konfirmasi Buka Tutup Hari",
+            f"Apakah Anda yakin ingin MEMBATALKAN / MEMBUKA KEMBALI Tutup Hari ({closing_no}) tanggal {closing_date}?\n\n"
+            f"Perhatian:\n"
+            f"• Seluruh transaksi pada tanggal tersebut akan di-unlock (status kembali terbuka).\n"
+            f"• Batch jurnal penjualan EOD pada buku besar akan dihapus/dibatalkan.\n"
+            f"• Anda dapat mengoreksi transaksi/shift lalu melakukan Tutup Hari (EOD) ulang.\n\n"
+            f"Lanjutkan pembatalan Tutup Hari?",
+            parent=self
+        ):
+            return
+
+        store_id = client_config.get("store_id", 1)
+
+        def _task():
+            return api_client.reopen_day(store_id=store_id, closing_date=closing_date, reason="Buka Tutup Hari dari Desktop UI")
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            msg = res.get("message", "Tutup Hari berhasil dibuka kembali!")
+            messagebox.showinfo("Sukses Buka Tutup Hari", msg, parent=self)
+            self.load_data()
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Buka Tutup Hari", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

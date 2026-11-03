@@ -31,7 +31,7 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_SKY_ACCENT,
 )
-from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_MICRO
+from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_MICRO, ds_filter_label, ds_search_entry
 from desktop.spacing import (
     SP_0,
     SP_10,
@@ -171,17 +171,16 @@ class LogViewerDialog(StandardModal):
         footer = tk.Frame(container, bg=BG_MODAL_CARD)
         footer.pack(fill="x", pady=(SP_8, SP_0))
 
-        tk.Label(
-            footer, text="Cari Kata Kunci:", font=(FONT_NAME, 8, "bold"),
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD
-        ).pack(side="left", padx=(SP_0, SP_4))
+        ds_filter_label(footer, text="Cari Kata Kunci:").pack(side="left", padx=(SP_0, SP_4))
 
-        self.ent_search = ttk.Entry(footer, width=28, font=FONT_CAPTION)
+        self.ent_search = ds_search_entry(
+            footer, width=200, placeholder_text="Ketik kata kunci...",
+            command=self._search_text
+        )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
-        self.ent_search.bind("<Return>", lambda e: self._search_text())
 
         btn_find = create_btn_secondary(
-            footer, text="Cari", size="sm",
+            footer, text="Cari", size="filter",
             command=self._search_text
         )
         btn_find.pack(side="left")

@@ -63,6 +63,12 @@ from desktop.spacing import (
     SP_6,
     SP_8,
 )
+from desktop.design_system import (
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
@@ -616,7 +622,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         attach_focus_lifecycle(self.ent_start_date)
 
         btn_pick_start = create_btn_outline(
-            filt_row1, text="Pilih Tgl", size="sm",
+            filt_row1, text="Pilih Tgl", size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get(), companion_entry=self.ent_end_date, max_range_days=31)
         )
         btn_pick_start.pack(side="left", padx=(SP_0, SP_4))
@@ -633,61 +639,55 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         attach_focus_lifecycle(self.ent_end_date)
 
         btn_pick_end = create_btn_outline(
-            filt_row1, text="Pilih Tgl", size="sm",
+            filt_row1, text="Pilih Tgl", size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get(), companion_entry=self.ent_start_date, max_range_days=31)
         )
         btn_pick_end.pack(side="left", padx=(SP_0, SP_10))
 
         # Kategori Combobox (Filter Kategori Spesifik seperti Rokok, Makanan, dll.)
-        tk.Label(filt_row1, text="Kategori:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_category = ttk.Combobox(filt_row1, values=["Semua Kategori"], state="readonly", width=14, font=(FONT_NAME, 9))
+        ds_filter_label(filt_row1, text="Kategori:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_category = ds_filter_combobox(filt_row1, values=["Semua Kategori"], width=14, command=lambda e: self.load_data(reset_page=True))
         self.cb_category.current(0)
-        self.cb_category.pack(side="left", padx=(SP_0, SP_10), ipady=2)
-        self.cb_category.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
+        self.cb_category.pack(side="left", padx=(SP_0, SP_10))
 
         # Pelanggan Combobox
-        tk.Label(filt_row1, text="Pelanggan:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_customer = ttk.Combobox(filt_row1, values=["Semua Pelanggan"], state="readonly", width=14, font=(FONT_NAME, 9))
+        ds_filter_label(filt_row1, text="Pelanggan:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_customer = ds_filter_combobox(filt_row1, values=["Semua Pelanggan"], width=14, command=lambda e: self.load_data(reset_page=True))
         self.cb_customer.current(0)
-        self.cb_customer.pack(side="left", padx=(SP_0, SP_10), ipady=2)
-        self.cb_customer.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
+        self.cb_customer.pack(side="left", padx=(SP_0, SP_10))
 
         # Shift Combobox
-        tk.Label(filt_row1, text="Shift:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_shift = ttk.Combobox(filt_row1, values=["Semua Shift"], state="readonly", width=22, font=(FONT_NAME, 9))
+        ds_filter_label(filt_row1, text="Shift:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_shift = ds_filter_combobox(filt_row1, values=["Semua Shift"], width=22, command=lambda e: self.load_data(reset_page=True))
         self.cb_shift.current(0)
-        self.cb_shift.pack(side="left", padx=(SP_0, SP_8), ipady=2)
-        self.cb_shift.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
+        self.cb_shift.pack(side="left", padx=(SP_0, SP_8))
 
         # Baris 2 Filter: Search Bar + Filter + Preset Hari Ini / Bulan Ini
         filt_row2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
         filt_row2.pack(fill="x")
 
         # Search Bar
-        self.ent_search = ctk.CTkEntry(
-            filt_row2, placeholder_text="Cari No. Struk / Kasir / Pelanggan...", width=260, height=28, font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6
+        self.ent_search = ds_search_entry(
+            filt_row2, placeholder_text="Cari No. Struk / Kasir / Pelanggan...", width=260,
+            command=lambda: self.load_data(reset_page=True)
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search.bind("<Return>", lambda e: self.load_data(reset_page=True))
-        attach_focus_lifecycle(self.ent_search)
 
         # Action Buttons
         btn_filter = create_btn_secondary(
-            filt_row2, text="Filter", size="sm",
+            filt_row2, text="Filter", size="filter",
             command=lambda: self.load_data(reset_page=True)
         )
         btn_filter.pack(side="left", padx=(SP_0, SP_4))
 
         btn_today = create_btn_outline(
-            filt_row2, text="Hari Ini", size="sm",
+            filt_row2, text="Hari Ini", size="filter",
             command=self._set_filter_today
         )
         btn_today.pack(side="left", padx=(SP_0, SP_4))
 
         btn_this_month = create_btn_outline(
-            filt_row2, text="Bulan Ini", size="sm",
+            filt_row2, text="Bulan Ini", size="filter",
             command=self._set_filter_this_month
         )
         btn_this_month.pack(side="left")

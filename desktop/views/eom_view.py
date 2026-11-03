@@ -170,6 +170,11 @@ class EOMView(tk.Frame):
             font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
+        btn_reopen_eom = create_btn_danger(
+            hist_head, text="Buka Tutup Bulan (Reopen)", command=self._reopen_selected_eom
+        )
+        btn_reopen_eom.pack(side="right", padx=(SP_4, SP_0))
+
         btn_reprint_eom = create_btn_primary(
             hist_head, text="Cetak Ulang Laporan EOM", command=self._view_selected_eom_report
         )
@@ -488,5 +493,64 @@ class EOMView(tk.Frame):
             if not self.winfo_exists():
                 return
             messagebox.showerror("Error EOM Report", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _reopen_selected_eom(self):
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showinfo("Pilih Data", "Pilih salah satu baris EOM Report yang ingin dibuka kembali!", parent=self)
+            return
+
+        closing_no = str(selected[0])
+        item_vals = self.tree.item(closing_no, "values")
+        period_str = str(item_vals[2]).strip() if len(item_vals) > 2 else ""
+
+        try:
+            parts = period_str.split("-")
+            year = int(parts[0])
+            month = int(parts[1])
+        except Exception:
+            messagebox.showerror("Error", f"Format periode '{period_str}' tidak valid untuk pembatalan!", parent=self)
+            return
+
+        if not messagebox.askyesno(
+            "Konfirmasi Buka Tutup Bulan (Reopen EOM)",
+            f"Apakah Anda yakin ingin MEMBATALKAN / MEMBUKA KEMBALI Tutup Bulan (EOM {period_str})?\n\n"
+            f"Perhatian:\n"
+            f"• Rekap bulanan dan jurnal penutupan EOM akan dibatalkan/dihapus.\n"
+            f"• Snapshot saldo stok bulanan periode ini akan dibersihkan.\n"
+            f"• Seluruh Tutup Hari (EOD) pada bulan tersebut akan di-unlock (status kembali terbuka).\n"
+            f"• Anda kemudian dapat membuka Tutup Hari (EOD) tertentu jika ada transaksi yang perlu diperbaiki.\n\n"
+            f"Lanjutkan pembatalan Tutup Bulan ({period_str})?",
+            parent=self
+        ):
+            return
+
+        store_id = client_config.get("store_id", 1)
+
+        def _task():
+            return api_client.reopen_month(
+                store_id=store_id,
+                year=year,
+                month=month,
+                reason="Buka Tutup Bulan dari Desktop UI"
+            )
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            messagebox.showinfo(
+                "Berhasil",
+                f"Tutup Bulan (EOM {period_str}) berhasil dibuka kembali!\n"
+                f"Status: {res.get('message', 'Sukses')}",
+                parent=self
+            )
+            self.load_data()
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Buka Tutup Bulan", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

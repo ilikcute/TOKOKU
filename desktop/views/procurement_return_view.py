@@ -38,7 +38,13 @@ from desktop.styles import (
 from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
 )
-from desktop.design_system import auto_wrap_label
+from desktop.design_system import (
+    auto_wrap_label,
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog
@@ -147,23 +153,22 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tb_filters = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_filters.pack(fill="x")
 
-        tk.Label(tb_filters, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_ret_supp_filter = ttk.Combobox(tb_filters, values=["Semua Supplier"], state="readonly", width=18)
+        ds_filter_label(tb_filters, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_ret_supp_filter = ds_filter_combobox(
+            tb_filters, values=["Semua Supplier"], width=18,
+            command=lambda e: self.load_data(reset_page=True)
+        )
         self.cb_ret_supp_filter.current(0)
-        self.cb_ret_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
-        self.cb_ret_supp_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
+        self.cb_ret_supp_filter.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(tb_filters, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search_ret = ctk.CTkEntry(
-            tb_filters, placeholder_text="No. Retur / Alasan / Supplier...", font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=170
+        ds_filter_label(tb_filters, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
+        self.ent_search_ret = ds_search_entry(
+            tb_filters, placeholder_text="No. Retur / Alasan / Supplier...", width=180,
+            command=lambda: self._debounce_search(lambda: self.load_data(reset_page=True))
         )
         self.ent_search_ret.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_ret.bind("<KeyRelease>", lambda e: self._debounce_search(lambda: self.load_data(reset_page=True)))
-        attach_focus_lifecycle(self.ent_search_ret)
 
-        btn_reset_ret = create_btn_secondary(tb_filters, text="↺ Reset", size="sm", command=self._reset_ret_filters)
+        btn_reset_ret = ds_filter_button(tb_filters, text="↺ Reset", style="secondary", command=self._reset_ret_filters)
         btn_reset_ret.pack(side="left", padx=(SP_0, SP_10))
 
         # Pagination (Dipasang lebih dulu ke sisi bawah agar tidak terpotong di layar 1366x768)

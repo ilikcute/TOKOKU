@@ -43,7 +43,13 @@ from desktop.styles import (
 from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
 )
-from desktop.design_system import auto_wrap_label
+from desktop.design_system import (
+    auto_wrap_label,
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog
@@ -217,33 +223,32 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tb_po_filters = tk.Frame(tb_po, bg=BG_SURFACE_CARD)
         tb_po_filters.pack(fill="x")
 
-        tk.Label(tb_po_filters, text="Status BPB:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_po_status_filter = ttk.Combobox(
+        ds_filter_label(tb_po_filters, text="Status BPB:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_po_status_filter = ds_filter_combobox(
             tb_po_filters,
             values=["Semua Status Penerimaan", "Menunggu BPB (Belum Diterima)", "Diterima Sebagian", "Sudah di-BPB (Selesai)"],
-            state="readonly", width=24
+            width=24,
+            command=lambda e: self.load_po_status_data(reset_page=True)
         )
         self.cb_po_status_filter.current(0)
-        self.cb_po_status_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
-        self.cb_po_status_filter.bind("<<ComboboxSelected>>", lambda e: self.load_po_status_data(reset_page=True))
+        self.cb_po_status_filter.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(tb_po_filters, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_po_supp_filter = ttk.Combobox(tb_po_filters, values=["Semua Supplier"], state="readonly", width=18)
+        ds_filter_label(tb_po_filters, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_po_supp_filter = ds_filter_combobox(
+            tb_po_filters, values=["Semua Supplier"], width=18,
+            command=lambda e: self.load_po_status_data(reset_page=True)
+        )
         self.cb_po_supp_filter.current(0)
-        self.cb_po_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
-        self.cb_po_supp_filter.bind("<<ComboboxSelected>>", lambda e: self.load_po_status_data(reset_page=True))
+        self.cb_po_supp_filter.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(tb_po_filters, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search_po = ctk.CTkEntry(
-            tb_po_filters, placeholder_text="No. PO / No. BPB / Supplier / Ref PR...", font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=200
+        ds_filter_label(tb_po_filters, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
+        self.ent_search_po = ds_search_entry(
+            tb_po_filters, placeholder_text="No. PO / No. BPB / Supplier / Ref PR...", width=200,
+            command=lambda: self._debounce_search(lambda: self.load_po_status_data(reset_page=True))
         )
         self.ent_search_po.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_po.bind("<KeyRelease>", lambda e: self._debounce_search(lambda: self.load_po_status_data(reset_page=True)))
-        attach_focus_lifecycle(self.ent_search_po)
 
-        btn_reset_po = create_btn_secondary(tb_po_filters, text="↺ Reset", size="sm", command=self._reset_po_filters)
+        btn_reset_po = ds_filter_button(tb_po_filters, text="↺ Reset", style="secondary", command=self._reset_po_filters)
         btn_reset_po.pack(side="left", padx=(SP_0, SP_10))
 
         # Pagination Tab PO
@@ -354,23 +359,22 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tb_gr_filters = tk.Frame(tb_gr, bg=BG_SURFACE_CARD)
         tb_gr_filters.pack(fill="x")
 
-        tk.Label(tb_gr_filters, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_gr_supp_filter = ttk.Combobox(tb_gr_filters, values=["Semua Supplier"], state="readonly", width=18)
+        ds_filter_label(tb_gr_filters, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_gr_supp_filter = ds_filter_combobox(
+            tb_gr_filters, values=["Semua Supplier"], width=18,
+            command=lambda e: self.load_gr_data(reset_page=True)
+        )
         self.cb_gr_supp_filter.current(0)
-        self.cb_gr_supp_filter.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
-        self.cb_gr_supp_filter.bind("<<ComboboxSelected>>", lambda e: self.load_gr_data(reset_page=True))
+        self.cb_gr_supp_filter.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(tb_gr_filters, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search_gr = ctk.CTkEntry(
-            tb_gr_filters, placeholder_text="No. BPB / No. PO / Surat Jalan...", font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=170
+        ds_filter_label(tb_gr_filters, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
+        self.ent_search_gr = ds_search_entry(
+            tb_gr_filters, placeholder_text="No. BPB / No. PO / Surat Jalan...", width=180,
+            command=lambda: self._debounce_search(lambda: self.load_gr_data(reset_page=True))
         )
         self.ent_search_gr.pack(side="left", padx=(SP_0, SP_8))
-        self.ent_search_gr.bind("<KeyRelease>", lambda e: self._debounce_search(lambda: self.load_gr_data(reset_page=True)))
-        attach_focus_lifecycle(self.ent_search_gr)
 
-        btn_reset_gr = create_btn_secondary(tb_gr_filters, text="↺ Reset", size="sm", command=self._reset_gr_filters)
+        btn_reset_gr = ds_filter_button(tb_gr_filters, text="↺ Reset", style="secondary", command=self._reset_gr_filters)
         btn_reset_gr.pack(side="left", padx=(SP_0, SP_10))
 
         # Pagination Tab GR

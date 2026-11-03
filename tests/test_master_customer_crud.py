@@ -327,6 +327,43 @@ def test_get_next_customer_code_endpoint():
     assert data["next_code"].startswith("CUST-")
 
 
+def test_invalid_customer_tier_validation():
+    """Memverifikasi bahwa tier invalid ditolak dengan HTTP 400 baik saat create maupun update."""
+    # 1. Create with invalid tier -> 400
+    res_create = client.post("/api/customers", json={
+        "name": "Member Invalid Tier",
+        "phone": "08999888777",
+        "tier": "DIAMOND"
+    })
+    assert res_create.status_code == 400
+    assert "tidak valid" in get_error_msg(res_create).lower()
+    assert "REGULAR, SILVER, GOLD, PLATINUM" in get_error_msg(res_create)
+
+    # 2. Create valid customer
+    res_ok = client.post("/api/customers", json={
+        "name": "Member Valid Tier",
+        "phone": "08999888777",
+        "tier": "REGULAR"
+    })
+    assert res_ok.status_code == 200
+    cust_id = res_ok.json()["id"]
+
+    # 3. Update with invalid tier -> 400 (not silently ignored)
+    res_update_invalid = client.put(f"/api/customers/{cust_id}", json={
+        "tier": "SUPER_VIP"
+    })
+    assert res_update_invalid.status_code == 400
+    assert "tidak valid" in get_error_msg(res_update_invalid).lower()
+
+    # 4. Update with valid tier -> 200
+    res_update_valid = client.put(f"/api/customers/{cust_id}", json={
+        "tier": "GOLD"
+    })
+    assert res_update_valid.status_code == 200
+    assert res_update_valid.json()["tier"] == "GOLD"
+
+
+
 
 
 

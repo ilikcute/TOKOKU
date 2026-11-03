@@ -43,7 +43,8 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.design_system import (
-    FONT_SECTION, FONT_BODY, FONT_LABEL, FONT_CAPTION
+    FONT_SECTION, FONT_BODY, FONT_LABEL, FONT_CAPTION,
+    ds_search_entry, ds_filter_label, ds_filter_combobox
 )
 from desktop.spacing import SP_2, SP_4, SP_16, SP_24
 from desktop.api_client import api_client, run_in_background
@@ -193,24 +194,22 @@ class PriceTagView(tk.Frame):
         filter_bar = tk.Frame(left_card, bg=BG_SURFACE_CARD, padx=12, pady=8)
         filter_bar.pack(fill="x")
 
-        tk.Label(filter_bar, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
-        self.ent_search = ctk.CTkEntry(
-            filter_bar, placeholder_text="Filter barcode / nama produk...", font=FONT_BODY,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28, width=160
+        ds_filter_label(filter_bar, text="Cari:").pack(side="left", padx=(0, 4))
+        self.ent_search = ds_search_entry(
+            filter_bar, placeholder="Filter barcode / nama...", width=160,
+            on_change=self._on_search_key
         )
         self.ent_search.pack(side="left", padx=(0, 8))
-        self.ent_search.bind("<KeyRelease>", self._on_search_key)
-        attach_focus_lifecycle(self.ent_search)
 
-        tk.Label(filter_bar, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
-        self.cb_status_filter = ttk.Combobox(
-            filter_bar, values=["Semua Antrean", "PENDING (Belum Dicetak)", "PRINTED (Sudah Dicetak)"],
-            state="readonly", width=20
+        ds_filter_label(filter_bar, text="Status:").pack(side="left", padx=(0, 4))
+        self.cb_status_filter = ds_filter_combobox(
+            filter_bar,
+            values=["Semua Antrean", "PENDING (Belum Dicetak)", "PRINTED (Sudah Dicetak)"],
+            width=20,
+            on_select=lambda: self.load_data(reset_page=True)
         )
         self.cb_status_filter.current(0)
-        self.cb_status_filter.pack(side="left", ipady=1)
-        self.cb_status_filter.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
+        self.cb_status_filter.pack(side="left")
 
         # Bottom Selection Controls (Dipack di bottom terlebih dahulu)
         sel_bar = tk.Frame(left_card, bg=BG_SURFACE_CARD, padx=12, pady=4)

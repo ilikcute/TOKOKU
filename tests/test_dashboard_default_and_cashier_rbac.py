@@ -104,3 +104,17 @@ def test_pos_view_promo_polling_only_when_pos_active():
     pos.load_active_promotions.assert_not_called()
     assert pos._promo_poll_timer == "timer-123"
 
+
+def test_lazy_view_registry_get_does_not_instantiate():
+    """Memastikan LazyViewRegistry.get() tidak memicu instansiasi on-demand."""
+    from desktop.navigation_registry import LazyViewRegistry
+    mock_stack = MagicMock()
+    mock_win = MagicMock()
+    registry = LazyViewRegistry(mock_stack, mock_win)
+
+    assert registry.is_instantiated("pos") is False
+    val = registry.get("pos")
+    assert val is None
+    assert registry.is_instantiated("pos") is False
+    assert "pos" not in registry._instances
+

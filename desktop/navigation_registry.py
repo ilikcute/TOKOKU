@@ -1177,6 +1177,14 @@ class LazyViewRegistry(dict):
         instance = view_cls(self.view_stack, self.main_window)
         instance.grid(row=0, column=0, sticky="nsew")
 
+        # Pertahankan stacking order tampilan aktif jika instansiasi terjadi di background
+        active_key = getattr(self.main_window, "active_view_key", None)
+        if active_key and active_key != canonical and active_key in self._instances:
+            try:
+                self._instances[active_key].tkraise()
+            except Exception:
+                pass
+
         self._instances[canonical] = instance
         super().__setitem__(canonical, instance)
 
@@ -1194,10 +1202,13 @@ class LazyViewRegistry(dict):
         return canonical in TAB_DEFINITIONS or super().__contains__(key)
 
     def get(self, key: str, default=None) -> Any:
-        try:
-            return self[key]
-        except (KeyError, ModuleNotFoundError, AttributeError):
-            return default
+        """
+        Mengambil instance view HANYA jika sudah pernah diinstansiasi di memori.
+        TIDAK memicu instansiasi on-demand (mencegah view tidak sengaja dibuat / muncul di layar).
+        Gunakan self.views[key] jika ingin menginstansiasi secara malas on-demand.
+        """
+        canonical = self.resolve_canonical(key)
+        return self._instances.get(canonical, default)
 
     def values(self):
         """Mengembalikan hanya view yang saat ini telah terinstansiasi."""

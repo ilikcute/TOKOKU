@@ -239,7 +239,17 @@ def create_customer(
             raise HTTPException(status_code=400, detail=f"Nomor KTP/NIK '{nik_clean}' sudah terdaftar atas nama '{existing_nik.name}'!")
 
     # 4. Resolve tier & default discount (Shielded by customer_pricing_manage)
-    is_vip = payload.tier and payload.tier.upper() != "REGULAR"
+    target_tier = None
+    if payload.tier and payload.tier.strip():
+        try:
+            target_tier = CustomerTierEnum(payload.tier.strip().upper())
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Tier pelanggan '{payload.tier}' tidak valid! Pilihan resmi: REGULAR, SILVER, GOLD, PLATINUM."
+            )
+
+    is_vip = target_tier is not None and target_tier != CustomerTierEnum.REGULAR
     has_disc = payload.discount_percent and float(payload.discount_percent) > 0.0
     if (is_vip or has_disc) and not has_permission(current_user, "customer_pricing_manage"):
         raise HTTPException(
@@ -247,12 +257,7 @@ def create_customer(
             detail="Penetapan tier member VIP atau diskon khusus memerlukan izin 'customer_pricing_manage' (Admin/Supervisor)!"
         )
 
-    tier_val = CustomerTierEnum.REGULAR
-    if payload.tier and has_permission(current_user, "customer_pricing_manage"):
-        try:
-            tier_val = CustomerTierEnum(payload.tier.upper())
-        except ValueError:
-            tier_val = CustomerTierEnum.REGULAR
+    tier_val = target_tier or CustomerTierEnum.REGULAR
 
     discount_val = 0.0
     if has_permission(current_user, "customer_pricing_manage"):
@@ -425,17 +430,20 @@ def update_customer(
 
     if payload.tier is not None:
         try:
-            target_tier = CustomerTierEnum(payload.tier.upper())
-            if cust.tier != target_tier:
-                if not has_permission(current_user, "customer_pricing_manage"):
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Perubahan tier member pelanggan memerlukan izin 'customer_pricing_manage' (Admin/Supervisor)!"
-                    )
-                audit_entries.append(("CHANGE_TIER", "tier", cust.tier.value if cust.tier else None, target_tier.value))
-                cust.tier = target_tier
+            target_tier = CustomerTierEnum(payload.tier.strip().upper())
         except ValueError:
-            pass
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Tier pelanggan '{payload.tier}' tidak valid! Pilihan resmi: REGULAR, SILVER, GOLD, PLATINUM."
+            )
+        if cust.tier != target_tier:
+            if not has_permission(current_user, "customer_pricing_manage"):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Perubahan tier member pelanggan memerlukan izin 'customer_pricing_manage' (Admin/Supervisor)!"
+                )
+            audit_entries.append(("CHANGE_TIER", "tier", cust.tier.value if cust.tier else None, target_tier.value))
+            cust.tier = target_tier
 
     if payload.discount_percent is not None:
         new_disc = float(payload.discount_percent)

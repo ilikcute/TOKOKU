@@ -36,6 +36,7 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import SP_0, SP_8, SP_16
+from desktop.design_system import ds_search_entry, ds_filter_label, ds_filter_combobox, ds_filter_button
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
@@ -111,31 +112,34 @@ class MasterSupplierView(tk.Frame):
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
 
-        tk.Label(r2, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 4))
-        self.ent_search = ctk.CTkEntry(
-            r2, placeholder_text="Cari Kode Supplier / Nama / PIC / Telp / Kota...", font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28, width=240
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(2, 4))
+        self.ent_search = ds_search_entry(
+            r2, placeholder="Cari Kode Supplier / Nama / PIC / Telp / Kota...", width=240,
+            on_change=self._on_search_key
         )
         self.ent_search.pack(side="left", padx=(0, 10))
-        self.ent_search.bind("<KeyRelease>", self._on_search_key)
         self.ent_search.bind("<Return>", lambda e: self._on_search_enter())
         self.ent_search.bind("<KP_Enter>", lambda e: self._on_search_enter())
-        attach_focus_lifecycle(self.ent_search)
 
-        tk.Label(r2, text="Status PKP:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
-        self.cb_filter_pkp = ttk.Combobox(r2, state="readonly", width=14, values=["Semua PKP", "PKP (Kena Pajak)", "Non-PKP"])
+        ds_filter_label(r2, text="Status PKP:").pack(side="left", padx=(0, 4))
+        self.cb_filter_pkp = ds_filter_combobox(
+            r2, width=14,
+            values=["Semua PKP", "PKP (Kena Pajak)", "Non-PKP"],
+            on_select=lambda: self.load_data(reset_page=True)
+        )
         self.cb_filter_pkp.pack(side="left", padx=(0, 10))
         self.cb_filter_pkp.set("Semua PKP")
-        self.cb_filter_pkp.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        tk.Label(r2, text="Termin:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
-        self.cb_filter_terms = ttk.Combobox(r2, state="readonly", width=14, values=["Semua Termin", "Cash / COD (0 Hari)", "Tempo"])
+        ds_filter_label(r2, text="Termin:").pack(side="left", padx=(0, 4))
+        self.cb_filter_terms = ds_filter_combobox(
+            r2, width=14,
+            values=["Semua Termin", "Cash / COD (0 Hari)", "Tempo"],
+            on_select=lambda: self.load_data(reset_page=True)
+        )
         self.cb_filter_terms.pack(side="left", padx=(0, 10))
         self.cb_filter_terms.set("Semua Termin")
-        self.cb_filter_terms.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
 
-        btn_reset_filter = create_btn_secondary(r2, text="↺ Reset", size="sm", command=self._reset_filters)
+        btn_reset_filter = ds_filter_button(r2, text="↺ Reset", command=self._reset_filters)
         btn_reset_filter.pack(side="left", padx=(0, 10))
 
         self.lbl_sort_indicator = tk.Label(

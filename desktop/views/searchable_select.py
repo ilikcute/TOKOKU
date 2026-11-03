@@ -23,7 +23,7 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS, COLOR_PRIMARY,
     scale_dpi, attach_focus_lifecycle
 )
-from desktop.design_system import FONT_BODY
+from desktop.design_system import FONT_BODY, resolve_widget_bg
 
 
 class SearchableSelect(tk.Frame):
@@ -50,7 +50,8 @@ class SearchableSelect(tk.Frame):
         fg=None,
         **kwargs
     ):
-        super().__init__(parent, bg=parent.cget("bg") if hasattr(parent, "cget") else BG_SURFACE_CARD, **kwargs)
+        actual_bg = bg if bg is not None else resolve_widget_bg(parent)
+        super().__init__(parent, bg=actual_bg, **kwargs)
 
         self._parent = parent
         self._raw_items = list(items or [])

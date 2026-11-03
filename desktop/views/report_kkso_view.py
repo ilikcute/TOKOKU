@@ -40,6 +40,12 @@ from desktop.views.button_helper import (
     create_btn_refresh
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.design_system import (
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 from desktop.views.view_mixins import KPICardMixin
 from desktop.views.inventory_view import (
     generate_berita_acara_text, KKSODocumentPreviewDialog,
@@ -120,25 +126,22 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         tb.pack(fill="x", pady=(SP_0, SP_10))
 
 
-        tk.Label(tb, text="Filter Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_status = ttk.Combobox(
+        ds_filter_label(tb, text="Filter Status:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_status = ds_filter_combobox(
             tb,
             values=["Semua Status", "FINALIZED (Selesai/Adjusted)", "DRAFT_RECONCILED (Draft Rekonsiliasi)", "IN_PROGRESS (Sedang Dihitung)"],
-            state="readonly", font=(FONT_NAME, 9), width=28
+            width=28,
+            command=lambda e: self._on_filter_changed()
         )
         self.cb_status.set("Semua Status")
-        self.cb_status.pack(side="left", padx=(SP_0, SP_12), ipady=2)
-        self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._on_filter_changed())
+        self.cb_status.pack(side="left", padx=(SP_0, SP_12))
 
-        tk.Label(tb, text="Cari:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_4, SP_4))
-        self.ent_search = ctk.CTkEntry(
-            tb, placeholder_text="No. KKSO / Petugas...", font=(FONT_NAME, 10), width=180, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=4
+        ds_filter_label(tb, text="Cari:").pack(side="left", padx=(SP_4, SP_4))
+        self.ent_search = ds_search_entry(
+            tb, placeholder_text="No. KKSO / Petugas...", width=180,
+            command=self._on_filter_changed
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_12))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._on_filter_changed())
-        attach_focus_lifecycle(self.ent_search)
 
         # Action Buttons on Right Toolbar
         btn_print_ba = create_btn_success(

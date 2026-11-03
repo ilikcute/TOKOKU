@@ -16,7 +16,10 @@ from app.models import (
     DailyClosing, ClosingStatusEnum, WarehouseStore, SalesReturn,
     TransactionDetail, SalesReturnDetail, Product, TransactionPayment, PaymentMethodEnum
 )
-from app.schemas import OpenShiftSchema, CloseShiftSchema, ReconcileShiftSchema, CashMovementSchema, CashMovementOut
+from app.schemas import (
+    OpenShiftSchema, CloseShiftSchema, ReconcileShiftSchema, CashMovementSchema, CashMovementOut,
+    ReopenShiftSchema, AdjustShiftCashCountSchema
+)
 from app.auth import get_current_user, require_permission, verify_password, get_user_permissions
 from app.logger import get_logger
 
@@ -1070,6 +1073,173 @@ def reconcile_shift(
         "reconciled_at": shift.reconciled_at.strftime("%Y-%m-%d %H:%M:%S") if shift.reconciled_at else None,
         "reconciliation_note": shift.reconciliation_note
     }
+
+
+@router.post("/{shift_id}/reopen")
+def reopen_shift(
+    shift_id: int,
+    payload: Optional[ReopenShiftSchema] = None,
+    current_user: User = Depends(require_permission(["shift_close", "eod_z_report"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Membuka kembali sesi shift kasir yang sudah ditutup (CLOSED -> OPEN) untuk dilakukan koreksi:
+    1. Memverifikasi transaksi pada shift ini belum dikonsolidasi ke dalam Tutup Hari (EOD Z-Report).
+    2. Memverifikasi tidak ada sesi shift OPEN lain yang sedang aktif pada terminal register yang sama.
+    3. Mengembalikan status shift menjadi OPEN dan membersihkan actual_cash_counted serta discrepancy.
+    """
+    shift = db.query(ShiftLog).filter(
+        ShiftLog.id == shift_id
+    ).with_for_update().first()
+
+    if not shift:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Data sesi shift kasir tidak ditemukan!")
+
+    if shift.status != ShiftStatusEnum.CLOSED:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Hanya sesi shift yang berstatus CLOSED yang dapat dibuka kembali (status saat ini: {shift.status.value if hasattr(shift.status, 'value') else shift.status})!"
+        )
+
+    # ⚡ GUARD 1: Cek apakah transaksi pada shift ini sudah dikunci permanen oleh Tutup Hari (EOD)
+    locked_trxs = db.query(func.count(Transaction.id)).filter(
+        Transaction.shift_id == shift.id,
+        Transaction.daily_closing_id.isnot(None)
+    ).scalar() or 0
+
+    if locked_trxs > 0:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Shift #{shift.shift_number} ({shift.register_no or 'POS'}) DITOLAK untuk dibuka kembali!\n\n"
+                f"Ditemukan {locked_trxs} transaksi pada shift ini yang sudah dikonsolidasi ke dalam Tutup Hari (EOD Z-Report).\n"
+                f"Harap buka kembali Tutup Hari tanggal tersebut terlebih dahulu sebelum membuka shift ini."
+            )
+        )
+
+    # ⚡ GUARD 2: Cek apakah terminal register saat ini sedang digunakan oleh shift OPEN lain
+    station_occupied = db.query(ShiftLog).filter(
+        ShiftLog.store_id == shift.store_id,
+        ShiftLog.register_no == shift.register_no,
+        ShiftLog.status == ShiftStatusEnum.OPEN,
+        ShiftLog.id != shift.id
+    ).first()
+
+    if station_occupied:
+        occ_user = station_occupied.user.full_name or station_occupied.user.username if station_occupied.user else "kasir lain"
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Terminal register '{shift.register_no}' saat ini sedang memiliki sesi shift aktif lain "
+                f"(#{station_occupied.shift_number} oleh {occ_user}).\n"
+                f"Tutup sesi shift yang sedang aktif tersebut terlebih dahulu sebelum membuka kembali shift ini!"
+            )
+        )
+
+    prev_end_time = shift.end_time.strftime("%Y-%m-%d %H:%M:%S") if shift.end_time else "-"
+    shift.status = ShiftStatusEnum.OPEN
+    shift.end_time = None
+    shift.actual_cash_counted = None
+    shift.discrepancy_amount = None
+    shift.is_reconciled = False
+    shift.reconciled_by = None
+    shift.reconciled_at = None
+
+    reason_txt = payload.reason.strip() if (payload and payload.reason and payload.reason.strip()) else "Koreksi kasir / transaksi susulan"
+    user_lbl = current_user.full_name or current_user.username
+    tag = f"[Buka Ulang Shift oleh {user_lbl}: {reason_txt} (tutup sebelumnya: {prev_end_time})]"
+    shift.discrepancy_note = f"{shift.discrepancy_note or ''} {tag}".strip()
+
+    db.commit()
+    db.refresh(shift)
+    logger.info(f"[SHIFT REOPEN] Shift #{shift.shift_number} ({shift.register_no}) dibuka kembali oleh {current_user.username}. Reason: {reason_txt}")
+
+    return {
+        "success": True,
+        "message": f"Sesi Shift #{shift.shift_number} ({shift.register_no}) berhasil dibuka kembali ke status TERBUKA (OPEN).",
+        "shift_id": shift.id,
+        "shift_number": shift.shift_number,
+        "register_no": shift.register_no,
+        "status": "OPEN"
+    }
+
+
+@router.post("/{shift_id}/adjust-cash-count")
+def adjust_shift_cash_count(
+    shift_id: int,
+    payload: AdjustShiftCashCountSchema,
+    current_user: User = Depends(require_permission(["shift_close", "eod_z_report"])),
+    db: Session = Depends(get_db)
+):
+    """
+    Koreksi nominal hitungan fisik kas laci pada shift CLOSED tanpa harus membuka ulang shift:
+    Sangat berguna jika kasir hanya salah ketik fisik uang laci saat X-Report.
+    1. Memverifikasi transaksi shift belum dikunci EOD.
+    2. Menghitung ulang selisih kas (discrepancy_amount = actual_cash_counted - expected_cash_end).
+    """
+    shift = db.query(ShiftLog).filter(
+        ShiftLog.id == shift_id
+    ).with_for_update().first()
+
+    if not shift:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Data sesi shift kasir tidak ditemukan!")
+
+    if shift.status != ShiftStatusEnum.CLOSED:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="Penyesuaian kas fisik hanya berlaku untuk sesi shift yang berstatus CLOSED!"
+        )
+
+    # ⚡ GUARD: Cek apakah shift sudah terkunci di EOD
+    locked_trxs = db.query(func.count(Transaction.id)).filter(
+        Transaction.shift_id == shift.id,
+        Transaction.daily_closing_id.isnot(None)
+    ).scalar() or 0
+
+    if locked_trxs > 0:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Shift #{shift.shift_number} DITOLAK untuk dikoreksi!\n\n"
+                f"Shift ini sudah dikonsolidasi ke dalam Tutup Hari (EOD Z-Report).\n"
+                f"Harap buka kembali Tutup Hari tanggal tersebut terlebih dahulu sebelum mengoreksi kas shift ini."
+            )
+        )
+
+    old_actual = Decimal(str(shift.actual_cash_counted or 0))
+    new_actual = quantize_money(Decimal(str(payload.actual_cash_counted)))
+    expected_cash = Decimal(str(shift.expected_cash_end or 0))
+    new_discrepancy = quantize_money(new_actual - expected_cash)
+
+    shift.actual_cash_counted = new_actual
+    shift.discrepancy_amount = new_discrepancy
+
+    reason_txt = payload.reason.strip() if (payload.reason and payload.reason.strip()) else "Koreksi hitungan fisik supervisor"
+    user_lbl = current_user.full_name or current_user.username
+    tag = f"[Koreksi Kas oleh {user_lbl}: Fisik Lama Rp {old_actual:,.2f} -> Fisik Baru Rp {new_actual:,.2f}, Alasan: {reason_txt}]"
+    shift.discrepancy_note = f"{shift.discrepancy_note or ''} {tag}".strip()
+
+    db.commit()
+    db.refresh(shift)
+    logger.info(f"[SHIFT ADJUST CASH] Shift #{shift.shift_number} kas fisik dikoreksi: {old_actual} -> {new_actual} oleh {current_user.username}")
+
+    return {
+        "success": True,
+        "message": f"Hitungan fisik kas laci Shift #{shift.shift_number} berhasil diperbarui menjadi Rp {float(new_actual):,.2f}.",
+        "shift_id": shift.id,
+        "shift_number": shift.shift_number,
+        "expected_cash_end": float(expected_cash),
+        "actual_cash_counted": float(new_actual),
+        "discrepancy_amount": float(new_discrepancy)
+    }
+
 
 @router.get("/{shift_id}/x-report")
 def get_x_report(

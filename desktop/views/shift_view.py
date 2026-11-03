@@ -134,6 +134,11 @@ class ShiftView(tk.Frame):
         btn_box = tk.Frame(hist_head, bg=BG_SURFACE_CARD)
         btn_box.pack(side="right")
 
+        self.btn_reopen_shift = create_btn_danger(
+            btn_box, text="Buka Tutup Shift", size="sm", command=self._reopen_selected_shift
+        )
+        self.btn_reopen_shift.pack(side="left", padx=(SP_0, SP_8))
+
         self.btn_close_selected = create_btn_danger(
             btn_box, text="Tutup Shift Terpilih", size="sm", command=self._close_selected_shift
         )
@@ -420,6 +425,66 @@ class ShiftView(tk.Frame):
             messagebox.showerror("Gagal", f"Tidak dapat mengambil rincian shift #{shift_id}: {err}", parent=self)
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
+
+    def _reopen_selected_shift(self):
+        selected = self.tree_history.selection()
+        if not selected:
+            messagebox.showinfo("Pilih Data", "Pilih baris shift dengan status CLOSED yang ingin dibuka kembali!", parent=self)
+            return
+
+        shift_id = int(selected[0])
+        target_shift_summary = None
+        for s in self.shift_history:
+            if s.get("id") == shift_id:
+                target_shift_summary = s
+                break
+
+        if not target_shift_summary:
+            messagebox.showerror("Error", "Data shift terpilih tidak ditemukan!", parent=self)
+            return
+
+        if target_shift_summary.get("status") == "OPEN":
+            messagebox.showinfo("Informasi", f"Shift #{target_shift_summary.get('shift_number')} sudah dalam status terbuka (OPEN).", parent=self)
+            return
+
+        shift_num = target_shift_summary.get("shift_number", shift_id)
+        register_no = target_shift_summary.get("register_no", "POS")
+
+        if not messagebox.askyesno(
+            "Konfirmasi Buka Kembali Shift",
+            f"Apakah Anda yakin ingin MEMBATALKAN PENUTUPAN / MEMBUKA KEMBALI Shift #{shift_num} ({register_no})?\n\n"
+            f"Perhatian:\n"
+            f"• Status shift akan kembali menjadi TERBUKA (OPEN).\n"
+            f"• Seluruh data kasir/transaksi dapat disesuaikan kembali.\n"
+            f"• Syarat: Tutup Hari (EOD Z-Report) pada tanggal shift ini belum ditutup (atau sudah di-reopen).\n"
+            f"• Register {register_no} tidak boleh sedang ditempati shift aktif lain.\n\n"
+            f"Lanjutkan membuka kembali shift #{shift_num}?",
+            parent=self
+        ):
+            return
+
+        def _task():
+            return api_client.reopen_shift(shift_id=shift_id, reason="Buka kembali shift dari Desktop UI")
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            messagebox.showinfo(
+                "Berhasil",
+                f"Shift #{shift_num} ({register_no}) berhasil dibuka kembali ke status OPEN!\n"
+                f"{res.get('message', 'Sukses')}",
+                parent=self
+            )
+            if hasattr(self.main_app, "refresh_active_shift"):
+                self.main_app.refresh_active_shift()
+            self.load_history()
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Gagal Buka Shift", str(err), parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_history(self):
         for row in self.tree_history.get_children():

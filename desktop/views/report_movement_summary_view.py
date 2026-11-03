@@ -55,6 +55,12 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
+from desktop.design_system import (
+    ds_filter_button,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+)
 
 
 class ReportMovementSummaryView(KPICardMixin, tk.Frame):
@@ -168,7 +174,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.ent_daily_from.pack(side="left", padx=(SP_0, SP_2))
 
         btn_daily_from_cal = create_btn_outline(
-            self.f_daily_inputs, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_daily_from, companion_entry=self.ent_daily_to)
+            self.f_daily_inputs, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_daily_from, companion_entry=self.ent_daily_to)
         )
         btn_daily_from_cal.pack(side="left", padx=(SP_0, SP_8))
 
@@ -180,12 +186,12 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.ent_daily_to.pack(side="left", padx=(SP_0, SP_2))
 
         btn_daily_to_cal = create_btn_outline(
-            self.f_daily_inputs, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_daily_to, companion_entry=self.ent_daily_from)
+            self.f_daily_inputs, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_daily_to, companion_entry=self.ent_daily_from)
         )
         btn_daily_to_cal.pack(side="left", padx=(SP_0, SP_12))
 
         btn_load = create_btn_primary(
-            row1, text="Tampilkan Rekap Mutasi", size="sm", command=self.load_summary_data
+            row1, text="Tampilkan Rekap Mutasi", size="filter", command=self.load_summary_data
         )
         btn_load.pack(side="left")
 
@@ -193,18 +199,15 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row2.pack(fill="x", pady=(SP_4, SP_0))
 
-        tk.Label(row2, text="Cari Produk / Barcode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
-        self.ent_search = ctk.CTkEntry(
-            row2, placeholder_text="Pencarian barcode / nama produk...", font=(FONT_NAME, 10), width=240, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=4
+        ds_filter_label(row2, text="Cari Produk / Barcode:").pack(side="left", padx=(SP_0, SP_6))
+        self.ent_search = ds_search_entry(
+            row2, placeholder_text="Pencarian barcode / nama produk...", width=240,
+            command=self._filter_table
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_10))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._filter_table())
-        attach_focus_lifecycle(self.ent_search)
 
         self.btn_open_card = create_btn_outline(
-            row2, text="Buka Kartu Stok Item", size="sm", command=self._open_selected_stock_card
+            row2, text="Buka Kartu Stok Item", size="filter", command=self._open_selected_stock_card
         )
         self.btn_open_card.pack(side="left", padx=SP_4)
         self.btn_open_card.configure(state="disabled")

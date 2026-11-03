@@ -110,6 +110,11 @@ BUTTON_VARIANTS = {
 
 # Skala Ukuran Tombol Ergonomis & Touch-Friendly (Minimalkan Missclick di Kiosk/Touchscreen)
 BUTTON_SIZES = {
+    "filter": {
+        "font": (FONT_NAME, 8, "bold"),
+        "padx": scale_dpi(8),
+        "pady": scale_dpi(5)
+    },
     "sm": {
         "font": (FONT_NAME, 9, "bold"),
         "padx": scale_dpi(10),
@@ -480,4 +485,24 @@ def create_btn_close(parent, text="Tutup", command=None, size="md", **kwargs):
     final_text = format_action_text(ACTION_ICON_CLOSE, text, default_verb="")
     variant = kwargs.pop("variant", "secondary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+def create_btn_filter(parent, text="Filter", command=None, variant="secondary", size="filter", **kwargs):
+    """
+    Tombol Filter Standar Resmi TOKOKU:
+    - Ukuran presisi 'filter' (tinggi rendered 28px) selaras dengan CTkEntry & Combobox
+    - Menggunakan varian default 'secondary' atau 'outline'
+    """
+    style = kwargs.pop("style", None)
+    actual_variant = style or variant
+    return UIButton(parent, text=text, command=command, variant=actual_variant, size=size, **kwargs)
+
+def create_btn_reset(parent, text="↺ Reset", command=None, variant="secondary", size="filter", **kwargs):
+    """
+    Tombol Reset Filter Standar Resmi TOKOKU:
+    - Ukuran presisi 'filter' (tinggi rendered 28px) sejajar dengan form pencarian
+    - Default teks '↺ Reset'
+    """
+    style = kwargs.pop("style", None)
+    actual_variant = style or variant
+    return UIButton(parent, text=text, command=command, variant=actual_variant, size=size, **kwargs)
 

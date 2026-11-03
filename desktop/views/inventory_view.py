@@ -62,7 +62,7 @@ from desktop.styles import (
 )
 from desktop.design_system import (
     FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
-    auto_wrap_label
+    auto_wrap_label, ds_search_entry, ds_filter_label, ds_filter_combobox, ds_filter_button
 )
 from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_24
 from desktop.api_client import api_client, run_in_background
@@ -138,21 +138,18 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
 
         # Rightmost action: Segarkan Data (PACK FIRST on right inside act_frame)
         self.btn_ref = create_btn_secondary(
-            act_frame, text="Segarkan" if self.compact else "Segarkan Data", size="sm", command=lambda: self.load_data(reset_page=False, reload_metadata=True)
+            act_frame, text="Segarkan" if self.compact else "Segarkan Data", size="filter", command=lambda: self.load_data(reset_page=False, reload_metadata=True)
         )
         self.btn_ref.pack(side="right", padx=(SP_4, 0))
 
-        # Search Entry next to Segarkan
-        self.ent_search = ctk.CTkEntry(
-            act_frame, placeholder_text="Filter nama/barcode...", font=FONT_BODY,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=170
+        # Search Entry next to Segarkan (terstandarisasi height 28px)
+        self.ent_search = ds_search_entry(
+            act_frame, placeholder="Filter nama/barcode...", width=170,
+            on_change=lambda e: self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=350)
         )
         self.ent_search.pack(side="right", padx=(SP_4, SP_4))
-        self.ent_search.bind("<KeyRelease>", lambda e: self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=350))
-        attach_focus_lifecycle(self.ent_search)
 
-        tk.Label(act_frame, text="Cari:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="right", padx=(0, SP_2))
+        ds_filter_label(act_frame, text="Cari:").pack(side="right", padx=(0, SP_2))
 
         # Title & Subtitle on left
         title_box = tk.Frame(header, bg=BG_SURFACE_CARD)
@@ -189,22 +186,26 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         self.btn_so_single.configure(state="disabled")
 
         # Left side filters
-        tk.Label(filt_inner, text="Filter:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_6))
+        ds_filter_label(filt_inner, text="Filter:").pack(side="left", padx=(0, SP_6))
 
-        tk.Label(filt_inner, text="Kategori:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cb_category = ttk.Combobox(filt_inner, values=["Semua Kategori"], state="readonly", width=15, font=FONT_CAPTION)
+        ds_filter_label(filt_inner, text="Kategori:").pack(side="left", padx=(0, SP_4))
+        self.cb_category = ds_filter_combobox(
+            filt_inner, values=["Semua Kategori"], width=15,
+            on_select=lambda: self.load_data(reset_page=True)
+        )
         self.cb_category.current(0)
-        self.cb_category.pack(side="left", padx=(0, SP_8), ipady=2)
-        self.cb_category.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
+        self.cb_category.pack(side="left", padx=(0, SP_8))
 
-        tk.Label(filt_inner, text="Rak:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cb_rack = ttk.Combobox(filt_inner, values=["Semua Rak"], state="readonly", width=15, font=FONT_CAPTION)
+        ds_filter_label(filt_inner, text="Rak:").pack(side="left", padx=(0, SP_4))
+        self.cb_rack = ds_filter_combobox(
+            filt_inner, values=["Semua Rak"], width=15,
+            on_select=lambda: self.load_data(reset_page=True)
+        )
         self.cb_rack.current(0)
-        self.cb_rack.pack(side="left", padx=(0, SP_8), ipady=2)
-        self.cb_rack.bind("<<ComboboxSelected>>", lambda e: self.load_data(reset_page=True))
+        self.cb_rack.pack(side="left", padx=(0, SP_8))
 
         self.btn_reset_filter = create_btn_secondary(
-            filt_inner, text="Reset" if self.compact else "Reset Filter", size="sm",
+            filt_inner, text="Reset" if self.compact else "Reset Filter", size="filter",
             command=self._reset_filters
         )
         self.btn_reset_filter.pack(side="left", padx=(0, SP_4))
@@ -2601,23 +2602,25 @@ class KKSOReportDialog(tk.Toplevel):
         filter_bar = tk.Frame(card, bg=BG_INPUT_MUTED, padx=10, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         filter_bar.pack(fill="x", pady=(0, 8))
 
-        tk.Label(filter_bar, text="Filter Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
-        self.cb_status = ttk.Combobox(filter_bar, values=["Semua Status", "FINALIZED (Selesai/Adjusted)", "DRAFT_RECONCILED (Draft Rekonsiliasi)", "IN_PROGRESS (Sedang Dihitung)"], state="readonly", font=FONT_CAPTION, width=28)
+        ds_filter_label(filter_bar, text="Filter Status:", bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
+        self.cb_status = ds_filter_combobox(
+            filter_bar,
+            values=["Semua Status", "FINALIZED (Selesai/Adjusted)", "DRAFT_RECONCILED (Draft Rekonsiliasi)", "IN_PROGRESS (Sedang Dihitung)"],
+            width=28,
+            on_select=lambda: self._render_table()
+        )
         self.cb_status.set("Semua Status")
         self.cb_status.pack(side="left", padx=(0, 12))
-        self.cb_status.bind("<<ComboboxSelected>>", lambda e: self._render_table())
 
-        tk.Label(filter_bar, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(8, 4))
-        self.ent_search = tk.Entry(
-            filter_bar, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=20,
-            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        ds_filter_label(filter_bar, text="Cari:", bg=BG_INPUT_MUTED).pack(side="left", padx=(8, 4))
+        self.ent_search = ds_search_entry(
+            filter_bar, placeholder="Filter KKSO / Petugas...", width=160,
+            on_change=lambda e: self._render_table()
         )
-        self.ent_search.pack(side="left", ipady=2)
-        self.ent_search.bind("<KeyRelease>", lambda e: self._render_table())
-        attach_focus_lifecycle(self.ent_search)
+        self.ent_search.pack(side="left")
 
         btn_refresh = create_btn_secondary(
-            filter_bar, text="Segarkan", size="sm",
+            filter_bar, text="Segarkan", size="filter",
             command=self.load_sessions
         )
         btn_refresh.pack(side="right")
@@ -3358,11 +3361,12 @@ class StockMovementSummaryDialog(tk.Toplevel):
         row2 = tk.Frame(filter_frame, bg=BG_INPUT_MUTED)
         row2.pack(fill="x", pady=(4, 0))
 
-        tk.Label(row2, text="Cari Produk / Barcode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
-        self.ent_search = tk.Entry(row2, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, width=35, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        self.ent_search.pack(side="left", padx=(0, 10), ipady=2)
-        attach_focus_lifecycle(self.ent_search)
-        self.ent_search.bind("<KeyRelease>", lambda e: self._filter_table())
+        ds_filter_label(row2, text="Cari Produk / Barcode:", bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
+        self.ent_search = ds_search_entry(
+            row2, placeholder="Ketik barcode atau nama produk...", width=260,
+            on_change=lambda e: self._filter_table()
+        )
+        self.ent_search.pack(side="left", padx=(0, 10))
 
         # 5 KPI Summary Cards
         kpi_row = tk.Frame(card, bg=BG_SURFACE_CARD)
