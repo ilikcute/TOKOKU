@@ -119,10 +119,11 @@ def start_stock_opname_session(
         raise HTTPException(status_code=404, detail="Toko / Gudang tidak ditemukan.")
 
     # Cek apakah ada sesi yang masih aktif (IN_PROGRESS atau DRAFT_RECONCILED) untuk toko ini
+    # FIX CONC-007: with_for_update locking read agar tembus snapshot MVCC REPEATABLE READ saat request paralel
     active_session = db.query(StockOpnameSession).filter(
         StockOpnameSession.store_id == payload.store_id,
         StockOpnameSession.status.in_([OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED])
-    ).first()
+    ).with_for_update().first()
 
     if active_session:
         raise HTTPException(
@@ -1268,7 +1269,7 @@ def stock_opname(
     active_so = db.query(StockOpnameSession).filter(
         StockOpnameSession.store_id == payload.store_id,
         StockOpnameSession.status.in_([OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED])
-    ).first()
+    ).with_for_update().first()
     if active_so:
         raise HTTPException(
             status_code=400,
@@ -1569,7 +1570,8 @@ def get_daily_stock_balances_api(
             )
             if product_id:
                 query = query.filter(DailyStockBalance.product_id == product_id)
-
+            if limit:
+                query = query.limit(limit)
             records = query.all()
             results = []
             for r in records:
@@ -1730,6 +1732,8 @@ def get_daily_stock_balances_api(
     )
     if limit:
         query = query.limit(limit)
+    else:
+        query = query.limit(1000)
     records = query.all()
     results = []
     for r in records:

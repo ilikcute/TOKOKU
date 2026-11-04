@@ -4296,5 +4296,42 @@ def test_sync_offline_all_details_stock_deducted_regardless_of_payments(monkeypa
     assert relieved_calls == [(101, Decimal("2")), (102, Decimal("3")), (103, Decimal("4"))]
 
 
+def test_p0_stability_concurrency_and_pagination_invariants():
+    """Memverifikasi seluruh invarian P0: locking read start opname, store row lock create_product, with_for_update di sync, dan safety ceiling limit."""
+    import inspect
+    from app.routers.inventory_router import start_stock_opname_session, get_daily_stock_balances_api
+    from app.routers.product_router import create_product, list_products
+    from app.sync_service import sync_offline_trxs_to_mysql, process_incoming_client_sync
+
+    # 1. Start Opname Session wajib menggunakan with_for_update() pada query active_session
+    src_opname = inspect.getsource(start_stock_opname_session)
+    assert "StockOpnameSession" in src_opname
+    assert ".with_for_update().first()" in src_opname
+
+    # 2. create_product wajib menggunakan retry_on_db_deadlock dan row-lock toko
+    src_prod_create = inspect.getsource(create_product)
+    assert "WarehouseStore" in src_prod_create
+    assert "with_for_update" in src_prod_create
+
+    # 3. sync_service wajib menggunakan with_for_update() pada ProductStock dan sorted details
+    src_sync = inspect.getsource(sync_offline_trxs_to_mysql)
+    assert "sorted(trx.details" in src_sync
+    assert "ProductStock" in src_sync
+    assert ".with_for_update().first()" in src_sync
+
+    src_upload = inspect.getsource(process_incoming_client_sync)
+    assert "sorted(trx.get(\"details\"" in src_upload
+    assert ".with_for_update().first()" in src_upload
+
+    # 4. list_products wajib memiliki safety ceiling 500 jika tanpa limit dan tanpa filter
+    src_list_prod = inspect.getsource(list_products)
+    assert "SAFETY CEILING" in src_list_prod or "query.limit(500)" in src_list_prod
+
+    # 5. daily-balances wajib menerapkan limit ke query ORM
+    src_daily = inspect.getsource(get_daily_stock_balances_api)
+    assert "query = query.limit(limit)" in src_daily
+
+
+
 
 

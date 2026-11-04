@@ -506,24 +506,27 @@ def sync_offline_trxs_to_mysql():
                 # Sync details & potong stok di MySQL
                 trx_date = (trx.created_at or datetime.now()).date()
                 affected_days.add((trx.store_id, trx_date, trx.user_id or 1))
-                for d in trx.details:
+                # Sort details secara deterministik (product_id asc) agar urutan lock konsisten dengan POS checkout (anti-deadlock)
+                sorted_details = sorted(trx.details, key=lambda x: (x.product_id or 0, getattr(x, 'id', 0) or 0))
+                for d in sorted_details:
                     d_dict = {col.name: getattr(d, col.name) for col in TransactionDetail.__table__.columns if col.name != "id"}
                     d_dict["transaction_id"] = new_trx.id
                     mysql_db.add(TransactionDetail(**d_dict))
 
                     # ⚡ Update stok fisik MySQL & catat StockMovement (CASHIER_SALE)
+                    # FIX P0: with_for_update() row lock mencegah lost-update saat bersamaan dengan checkout kasir lain
                     stk = None
                     if d.rack_shelf_id:
                         stk = mysql_db.query(ProductStock).filter(
                             ProductStock.warehouse_store_id == trx.store_id,
                             ProductStock.product_id == d.product_id,
                             ProductStock.rack_shelf_id == d.rack_shelf_id
-                        ).first()
+                        ).with_for_update().first()
                     if not stk:
                         stk = mysql_db.query(ProductStock).filter(
                             ProductStock.warehouse_store_id == trx.store_id,
                             ProductStock.product_id == d.product_id
-                        ).first()
+                        ).with_for_update().first()
 
                     d_qty_dec = Decimal(str(d.qty or 0))
                     if stk:
@@ -858,8 +861,9 @@ def process_incoming_client_sync(payload: dict) -> dict:
             trx_date = (new_trx.created_at or datetime.now()).date()
             affected_days.add((new_trx.store_id, trx_date, new_trx.user_id or 1))
 
-            # Details
-            for d in trx.get("details", []):
+            # Details (diurutkan product_id asc untuk canonical locking order)
+            sorted_raw_details = sorted(trx.get("details", []), key=lambda x: (x.get("product_id") or 0, x.get("id") or 0))
+            for d in sorted_raw_details:
                 d_dict = {}
                 for col in TransactionDetail.__table__.columns:
                     if col.name in ("id", "transaction_id"):
@@ -875,7 +879,7 @@ def process_incoming_client_sync(payload: dict) -> dict:
                 d_dict["transaction_id"] = new_trx.id
                 mysql_db.add(TransactionDetail(**d_dict))
 
-                # Potong stok fisik MySQL
+                # Potong stok fisik MySQL dengan row-lock with_for_update() (cegah lost update)
                 d_qty_dec = d_dict.get("qty", Decimal("0"))
                 prod_id = d.get("product_id")
                 rack_id = d.get("rack_shelf_id")
@@ -885,12 +889,12 @@ def process_incoming_client_sync(payload: dict) -> dict:
                         ProductStock.warehouse_store_id == new_trx.store_id,
                         ProductStock.product_id == prod_id,
                         ProductStock.rack_shelf_id == rack_id
-                    ).first()
+                    ).with_for_update().first()
                 if not stk:
                     stk = mysql_db.query(ProductStock).filter(
                         ProductStock.warehouse_store_id == new_trx.store_id,
                         ProductStock.product_id == prod_id
-                    ).first()
+                    ).with_for_update().first()
                 if stk:
                     stk.stock_qty -= d_qty_dec
 

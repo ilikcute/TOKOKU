@@ -11,9 +11,10 @@ logger = logging.getLogger("tokoku.products")
 
 from app.database import get_db
 from app.services.moving_average_service import receive_cost
+from app.utils.db_retry import retry_on_db_deadlock
 from app.models import (
     Product, Category, CategoryAuditLog, Unit, Supplier, ProductStock, RackShelf,
-    StockMovement, MovementTypeEnum,
+    StockMovement, MovementTypeEnum, WarehouseStore,
     PriceTagQueue, PriceTagStatusEnum, User, Promotion, PromotionTypeEnum,
     Transaction, TransactionDetail
 )
@@ -1334,6 +1335,9 @@ def list_products(
             query = query.offset(offset)
         if limit:
             query = query.limit(limit)
+        elif not (q or category_id or rack_id or supplier_id or unit_id):
+            # ⚡ SAFETY CEILING: Cegah unconstrained dump seluruh database (18K+ SKU) jika tanpa filter pencarian
+            query = query.limit(500)
 
     rows = query.all()
     can_view_cost = _can_view_product_cost(current_user)
@@ -1581,11 +1585,16 @@ def get_product(
     )
 
 @router.post("", response_model=ProductOut)
+@retry_on_db_deadlock(max_retries=3)
 def create_product(
     payload: ProductCreate,
     current_user: User = Depends(require_permission("master_products")),
     db: Session = Depends(get_db)
 ):
+    # ⚡ CONC: Serialisasi pembuatan produk per toko (row-lock) untuk mencegah deadlock FK/gap lock paralel
+    if getattr(payload, 'store_id', None):
+        db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).with_for_update().first()
+
     clean_barcode = _validate_barcode_ascii(payload.barcode)
     existing = db.query(Product).filter(Product.barcode == clean_barcode).first()
     if existing:
