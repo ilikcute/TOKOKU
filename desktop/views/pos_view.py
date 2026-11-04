@@ -1884,6 +1884,8 @@ class POSView(tk.Frame):
             existing["qty"] = round(existing["qty"] + add_q, 3)
             if available_stock is not None:
                 existing["available_stock"] = available_stock
+            if "base_price" not in existing:
+                existing["base_price"] = float(product["sell_price"])
         else:
             self.cart.append({
                 "product_id": product["id"],
@@ -1891,6 +1893,7 @@ class POSView(tk.Frame):
                 "name": prod_name,
                 "unit": unit_str,
                 "sell_price": float(product["sell_price"]),
+                "base_price": float(product["sell_price"]),
                 "rack_shelf_id": product.get("rack_shelf_id"),
                 "category_id": product.get("category_id"),
                 "qty": add_q,
@@ -2838,6 +2841,8 @@ class POSView(tk.Frame):
         member_disc_pct = float(cust_rec.get("discount_percent", 0)) if (cust_rec and cust_rec.get("discount_percent")) else tier_map.get(cust_tier, 0.0)
 
         for item in self.cart:
+            if "base_price" in item and not item.get("is_reward"):
+                item["sell_price"] = item["base_price"]
             pid = item["product_id"]
             qty = item["qty"]
             price = item["sell_price"]
@@ -2954,7 +2959,7 @@ class POSView(tk.Frame):
             "product_id": i["product_id"],
             "rack_shelf_id": i.get("rack_shelf_id"),
             "qty": i["qty"],
-            "sell_price": i["sell_price"],
+            "sell_price": i.get("base_price", i["sell_price"]),
             "discount_amount": i.get("discount_amount", 0.0),
             "is_reward": bool(i.get("is_reward", False)),
             "reward_promo_id": i.get("reward_promo_id")
@@ -3008,9 +3013,19 @@ class POSView(tk.Frame):
                             item["available_stock"] = s_item["available_stock"]
                         s_disc = float(s_item.get("discount_amount", 0.0))
                         s_tag = s_item.get("promo_tag", "")
-                        if abs(item.get("discount_amount", 0.0) - s_disc) > 0.01 or item.get("promo_tag") != s_tag:
+                        s_price = float(s_item.get("sell_price", item["sell_price"]))
+                        if (
+                            abs(item.get("discount_amount", 0.0) - s_disc) > 0.01
+                            or item.get("promo_tag") != s_tag
+                            or abs(item.get("sell_price", 0.0) - s_price) > 0.01
+                        ):
                             item["discount_amount"] = s_disc
                             item["promo_tag"] = s_tag
+                            item["sell_price"] = s_price
+                            if "is_wholesale" in s_item:
+                                item["is_wholesale"] = bool(s_item["is_wholesale"])
+                            if "normal_price" in s_item:
+                                item["normal_price"] = float(s_item["normal_price"])
                             has_change = True
             else:
                 server_item_map = {(it["product_id"], bool(it.get("is_reward", False))): it for it in server_items}
@@ -3022,9 +3037,19 @@ class POSView(tk.Frame):
                             item["available_stock"] = s_item["available_stock"]
                         s_disc = float(s_item.get("discount_amount", 0.0))
                         s_tag = s_item.get("promo_tag", "")
-                        if abs(item.get("discount_amount", 0.0) - s_disc) > 0.01 or item.get("promo_tag") != s_tag:
+                        s_price = float(s_item.get("sell_price", item["sell_price"]))
+                        if (
+                            abs(item.get("discount_amount", 0.0) - s_disc) > 0.01
+                            or item.get("promo_tag") != s_tag
+                            or abs(item.get("sell_price", 0.0) - s_price) > 0.01
+                        ):
                             item["discount_amount"] = s_disc
                             item["promo_tag"] = s_tag
+                            item["sell_price"] = s_price
+                            if "is_wholesale" in s_item:
+                                item["is_wholesale"] = bool(s_item["is_wholesale"])
+                            if "normal_price" in s_item:
+                                item["normal_price"] = float(s_item["normal_price"])
                             has_change = True
 
             warnings = res.get("stock_warnings", [])
@@ -3373,7 +3398,7 @@ class POSView(tk.Frame):
             "product_id": i["product_id"],
             "rack_shelf_id": i.get("rack_shelf_id"),
             "qty": i["qty"],
-            "sell_price": i["sell_price"],
+            "sell_price": i.get("base_price", i["sell_price"]),
             "discount_amount": i["discount_amount"],
             "is_reward": bool(i.get("is_reward", False)),
             "reward_promo_id": i.get("reward_promo_id")

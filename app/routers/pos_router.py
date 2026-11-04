@@ -759,6 +759,8 @@ def pos_checkout_preview(
             "is_stock_sufficient": item.get("is_stock_sufficient", True),
             "is_reward": bool(item.get("is_reward", False)),
             "reward_promo_id": item.get("reward_promo_id"),
+            "is_wholesale": bool(item.get("is_wholesale", False)),
+            "normal_price": float(prod.sell_price) if prod and prod.sell_price else float(item["sell_price"]),
             "is_taxable": bool(item.get("is_taxable", False)),
             "tax_rate": float(item.get("tax_rate", 0) or 0),
             "tax_base": float(item.get("tax_base", 0) or 0),
@@ -1314,7 +1316,10 @@ def pos_checkout(
                     "tax_base": float(item.get("tax_base", 0.0) or 0.0),
                     "tax_rate": float(item.get("tax_rate", 0.0) or 0.0),
                     "is_taxable": bool(item.get("is_taxable", False)),
-                    "subtotal": float(item["subtotal"])
+                    "subtotal": float(item["subtotal"]),
+                    "promo_tag": item.get("promo_tag", ""),
+                    "is_wholesale": bool(item.get("is_wholesale", False)),
+                    "normal_price": float(prod.sell_price) if prod and prod.sell_price else float(item["sell_price"])
                 })
 
             # Akumulasi omset di Shift Log, Rincian Split Bill & Hook Piutang
@@ -1431,6 +1436,11 @@ def pos_checkout(
             resp_customer_name = canonical_customer_name
             resp_points_earned = points_earned
             resp_points_balance = cust_obj.points_balance if cust_obj else 0
+            resp_total_tier_savings = float(sum(
+                max(ZERO_MONEY, (to_decimal(it["product"].sell_price) - to_decimal(it["sell_price"])) * to_decimal(it["qty"]))
+                for it in validated_items
+                if it.get("is_wholesale")
+            ))
 
             db.commit()
 
@@ -1448,6 +1458,7 @@ def pos_checkout(
                     "customer_id": cust_id,
                     "points_earned": resp_points_earned,
                     "points_balance": resp_points_balance,
+                    "total_tier_savings": resp_total_tier_savings,
                     "items": detail_records,
                     "subtotal": float(canonical_subtotal),
                     "discount_promo": float(total_discount),
@@ -1507,7 +1518,10 @@ def pos_checkout(
                         "tax_base": float(d.tax_base or 0.0),
                         "tax_rate": float(d.tax_rate or 0.0),
                         "is_taxable": bool(d.is_taxable),
-                        "subtotal": float(d.subtotal)
+                        "subtotal": float(d.subtotal),
+                        "promo_tag": "",
+                        "is_wholesale": bool(d.product and d.sell_price and float(d.sell_price) < float(d.product.sell_price)),
+                        "normal_price": float(d.product.sell_price) if d.product and d.product.sell_price else float(d.sell_price)
                     } for d in winning_trx.details]
 
                     return {
@@ -2492,6 +2506,9 @@ def get_transaction_receipt(
             "tax_rate": float(getattr(d, "tax_rate", 0.0) or 0.0),
             "tax_base": float(getattr(d, "tax_base", 0.0) or 0.0),
             "tax_amount": float(getattr(d, "tax_amount", 0.0) or 0.0),
+            "promo_tag": f"🏷️ Grosir ({getattr(getattr(t, 'customer', None), 'tier', None).value if getattr(getattr(t, 'customer', None), 'tier', None) else 'Member'})" if (d.product and d.sell_price and float(d.sell_price) < float(d.product.sell_price)) else "",
+            "is_wholesale": bool(d.product and d.sell_price and float(d.sell_price) < float(d.product.sell_price)),
+            "normal_price": float(d.product.sell_price) if d.product and d.product.sell_price else float(d.sell_price),
         })
 
     split_payments_out = [
@@ -2544,7 +2561,8 @@ def get_transaction_receipt(
         "change_amount": float(t.change_amount),
         "reference_no": t.reference_no,
         "split_payments": split_payments_out,
-        "status": t.status
+        "status": t.status,
+        "total_tier_savings": round(sum(((float(it.get("normal_price", 0)) - float(it.get("sell_price", 0))) * float(it.get("qty", 1))) for it in items if it.get("is_wholesale")), 2)
     }
 
 # --- 5. RETUR PENJUALAN KONSUMEN (SALES RETURN) ---

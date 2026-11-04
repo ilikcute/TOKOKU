@@ -402,11 +402,38 @@ class ReceiptFormatter:
                 disc_str = format_rupiah_decimal(-abs(discount))
                 lines.append(format_receipt_line("  (Diskon)", disc_str, max_width=width))
 
+            # Informasi diskon harga grosir bertingkat (Member Tier Wholesale)
+            promo_tag_str = str(it.get("promo_tag") or "").strip()
+            is_wholesale = bool(it.get("is_wholesale") or "grosir" in promo_tag_str.lower())
+            normal_price = Decimal(str(it.get("normal_price") or 0))
+            tier_savings = (normal_price - sell_price) * qty if normal_price > sell_price else Decimal("0")
+
+            if is_wholesale or tier_savings > 0:
+                tier_label = "Grosir"
+                for t_name in ("Platinum", "Gold", "Silver"):
+                    if t_name.lower() in promo_tag_str.lower():
+                        tier_label = f"Grosir {t_name}"
+                        break
+                left_lbl = f"  [{tier_label}]"
+                if tier_savings > 0:
+                    sav_txt = f"Hemat {format_rupiah_decimal(tier_savings, include_symbol=False)}"
+                    lines.append(format_receipt_line(left_lbl, sav_txt, max_width=width))
+                else:
+                    lines.append(format_receipt_line(left_lbl, "Harga Khusus", max_width=width))
+
         lines.append(dash_line)
 
         # 4. Totals & Payment Breakdown
         subtotal_val = Decimal(str(receipt_data.get("subtotal") or 0))
         total_discount = Decimal(str(receipt_data.get("discount_promo") or receipt_data.get("total_discount") or 0))
+        total_tier_savings = Decimal(str(receipt_data.get("total_tier_savings") or 0))
+        if total_tier_savings <= 0:
+            for it in items:
+                norm_p = Decimal(str(it.get("normal_price") or 0))
+                sell_p = Decimal(str(it.get("sell_price") or 0))
+                q_val = Decimal(str(it.get("qty") or 1))
+                if norm_p > sell_p and (it.get("is_wholesale") or "grosir" in str(it.get("promo_tag", "")).lower()):
+                    total_tier_savings += (norm_p - sell_p) * q_val
         tax_val = Decimal(str(receipt_data.get("tax") or 0))
         # ⚡ PPN-001 (FASE 3): DPP = dasar pengenaan pajak, dan porsi PPN yang
         # berasal dari barang hadiah (pemberian cuma-cuma) ditampilkan terpisah
@@ -470,6 +497,8 @@ class ReceiptFormatter:
 
             if total_discount > 0:
                 lines.append(_format_row("ANDA HEMAT", total_discount))
+            if total_tier_savings > 0:
+                lines.append(_format_row("HEMAT GROSIR", total_tier_savings))
 
             if tax_val > 0 or dpp_val > 0:
                 dpp_fmt = format_rupiah_decimal(dpp_val, include_symbol=False)
@@ -526,6 +555,8 @@ class ReceiptFormatter:
                     ref_lbl = "RRN QRIS  :" if "QRIS" in payment_method.upper() else "No. Ref   :"
                     lines.append(format_receipt_line(ref_lbl, str(ref_no), max_width=width))
             lines.append(_format_row("Kembalian", change_amount))
+            if total_tier_savings > 0:
+                lines.append(_format_row("HEMAT GROSIR", total_tier_savings))
             lines.append(dash_line)
 
         # 4b. Loyalty Points Pelanggan (jika member mendapatkan atau memiliki saldo poin)

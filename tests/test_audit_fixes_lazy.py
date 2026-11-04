@@ -4332,6 +4332,91 @@ def test_p0_stability_concurrency_and_pagination_invariants():
     assert "query = query.limit(limit)" in src_daily
 
 
+def test_pos_wholesale_tier_sync_and_receipt_formatting():
+    """
+    Verifikasi bahwa perbaikan harga tier wholesale:
+    1. ReceiptFormatter mencetak label [Grosir Silver/Gold/Platinum] dan rincian hemat tier di baris item serta summary struk.
+    2. Struk tanpa harga tier tidak memunculkan baris HEMAT GROSIR secara keliru.
+    """
+    from decimal import Decimal
+    from desktop.receipt_formatter import ReceiptFormatter
+
+    # Struk dengan diskon harga tier grosir member Silver
+    receipt_tier_data = {
+        "store_name": "TOKOKU MART",
+        "sale_number": "TRX-TEST-TIER-01",
+        "cashier_name": "Kasir Uji",
+        "customer_name": "Budi Santoso (SILVER)",
+        "items": [
+            {
+                "product_name": "MINYAK GORENG TROPICAL 2L",
+                "barcode": "8992775211",
+                "qty": 10,
+                "sell_price": 58200,
+                "normal_price": 58220,
+                "discount_amount": 0,
+                "subtotal": 582000,
+                "promo_tag": "🏷️ Grosir (Silver)",
+                "is_wholesale": True
+            }
+        ],
+        "subtotal": 582000,
+        "discount_promo": 0,
+        "total_tier_savings": 200,
+        "dpp": 519642.86,
+        "tax": 62357.14,
+        "grand_total": 582000,
+        "pay_amount": 600000,
+        "change_amount": 18000,
+        "payment_method": "CASH",
+        "price_includes_tax": True
+    }
+
+    # Render pada 58mm (32 char)
+    txt_58 = ReceiptFormatter.format_sale_receipt(receipt_tier_data, width=32)
+    assert "[Grosir Silver]" in txt_58
+    assert "Hemat 200" in txt_58
+    assert "HEMAT GROSIR" in txt_58
+    assert "Rp 200" in txt_58
+
+    # Render pada 80mm (48 char)
+    txt_80 = ReceiptFormatter.format_sale_receipt(receipt_tier_data, width=48)
+    assert "[Grosir Silver]" in txt_80
+    assert "Hemat 200" in txt_80
+    assert "HEMAT GROSIR" in txt_80
+
+    # Struk biasa tanpa diskon tier grosir
+    receipt_normal_data = {
+        "store_name": "TOKOKU MART",
+        "sale_number": "TRX-TEST-NORM-01",
+        "cashier_name": "Kasir Uji",
+        "customer_name": "Pelanggan Umum",
+        "items": [
+            {
+                "product_name": "GULA PASIR 1KG",
+                "barcode": "8991234567",
+                "qty": 1,
+                "sell_price": 17500,
+                "normal_price": 17500,
+                "discount_amount": 0,
+                "subtotal": 17500,
+                "is_wholesale": False
+            }
+        ],
+        "subtotal": 17500,
+        "discount_promo": 0,
+        "grand_total": 17500,
+        "pay_amount": 20000,
+        "change_amount": 2500,
+        "payment_method": "CASH",
+        "price_includes_tax": True
+    }
+    txt_normal = ReceiptFormatter.format_sale_receipt(receipt_normal_data, width=32)
+    assert "[Grosir" not in txt_normal
+    assert "HEMAT GROSIR" not in txt_normal
+
+
+
 
 
 
