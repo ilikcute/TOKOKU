@@ -511,12 +511,6 @@ def sync_offline_trxs_to_mysql():
                     d_dict["transaction_id"] = new_trx.id
                     mysql_db.add(TransactionDetail(**d_dict))
 
-                # Sync multi-payment methods (split bill) ke MySQL
-                for p in getattr(trx, "payments", []):
-                    p_dict = {col.name: getattr(p, col.name) for col in TransactionPayment.__table__.columns if col.name != "id"}
-                    p_dict["transaction_id"] = new_trx.id
-                    mysql_db.add(TransactionPayment(**p_dict))
-
                     # ⚡ Update stok fisik MySQL & catat StockMovement (CASHIER_SALE)
                     stk = None
                     if d.rack_shelf_id:
@@ -570,6 +564,12 @@ def sync_offline_trxs_to_mysql():
                         dsb.sales_qty += d_qty_dec
                         dsb.total_out_qty += d_qty_dec
                         dsb.closing_qty -= d_qty_dec
+
+                # Sync multi-payment methods (split bill) ke MySQL
+                for p in getattr(trx, "payments", []):
+                    p_dict = {col.name: getattr(p, col.name) for col in TransactionPayment.__table__.columns if col.name != "id"}
+                    p_dict["transaction_id"] = new_trx.id
+                    mysql_db.add(TransactionPayment(**p_dict))
 
             trx.is_synced = True
             synced_trxs += 1

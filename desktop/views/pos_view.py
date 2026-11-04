@@ -1216,25 +1216,13 @@ class POSView(tk.Frame):
             font=FONT_SECTION, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
             placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=scale_dpi(40)
         )
-        self.ent_scan.pack(side="left", fill="x", expand=True, padx=(6, 8))
+        self.ent_scan.pack(side="left", fill="x", expand=True, padx=(6, 0))
         self.ent_scan.bind("<Return>", lambda e: self._on_enter_pressed())
         self.ent_scan.bind("<KeyRelease>", self._on_scan_keyrelease)
         attach_focus_lifecycle(self.ent_scan)
 
         # Alias for backward compatibility
         self.ent_search = self.ent_scan
-
-        tk.Label(row_input, text="Qty:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
-        self.ent_qty = ctk.CTkEntry(
-            row_input, font=FONT_SECTION, width=55, height=scale_dpi(40),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
-        )
-        self.ent_qty.pack(side="left", padx=(4, 8))
-        self.ent_qty.insert(0, "1")
-        attach_focus_lifecycle(self.ent_qty)
-
-        btn_add = create_btn_primary(row_input, text="Tambah", command=self._on_enter_pressed, size="md")
-        btn_add.pack(side="left")
 
         # Row 2: Action Buttons (F1 Cari Produk Luas [Modal], F3 Pending, Del Hapus, +, -)
         row_actions = tk.Frame(scan_box, bg=BG_INPUT_MUTED)
@@ -1740,15 +1728,6 @@ class POSView(tk.Frame):
             return
 
         store_id = client_config.get("store_id", 1)
-        raw_q = self.ent_qty.get().strip() or "1"
-        try:
-            # Validasi format awal kuantitas (mendukung desimal misal 1,5 atau 0.75)
-            parsed_raw = parse_qty_input(raw_q, allow_decimal=True, min_value=0.001)
-            qty_val = parsed_raw
-        except ValueError as e:
-            self.show_scan_alert(str(e), is_error=True)
-            self.ent_qty.focus()
-            return
 
         # Guard: cegah scan bertumpuk saat Enter ditekan berulang cepat.
         if getattr(self, "_scan_inflight", False):
@@ -1766,17 +1745,8 @@ class POSView(tk.Frame):
             if not is_widget_alive(self):
                 return
             if item and item.get("id"):
-                unit_str = item.get("unit") or "PCS"
-                try:
-                    exact_qty = parse_qty_input(raw_q, unit=unit_str, min_value=0.001)
-                except ValueError as e:
-                    self.show_scan_alert(str(e), is_error=True)
-                    self.ent_qty.focus()
-                    return
-                added = self.add_to_cart(item, qty=exact_qty)
+                added = self.add_to_cart(item, qty=1.0)
                 self.ent_scan.delete(0, "end")
-                self.ent_qty.delete(0, "end")
-                self.ent_qty.insert(0, "1")
                 if added is not False:
                     # ⚡ Peringatan Dini Produk Mendekati Tanggal Kedaluwarsa di Kasir (Poin 8)
                     exp_warn = item.get("expiry_warning")
@@ -1786,7 +1756,7 @@ class POSView(tk.Frame):
                         self.lbl_catalog_status.configure(text=warn_msg)
                     else:
                         self._hide_scan_alert()
-                        self.lbl_catalog_status.configure(text=f"Ditambahkan ({qty_val}x): {item.get('name', '')[:25]}")
+                        self.lbl_catalog_status.configure(text=f"Ditambahkan: {item.get('name', '')[:25]}")
                 self.focus_scanner()
             else:
                 self._handle_scan_not_found(val)
@@ -2055,7 +2025,8 @@ class POSView(tk.Frame):
 
     def reset_for_logout(self):
         """Mereset penuh keranjang, diskon, pelanggan, dan input bayar saat kasir logout."""
-        self._invalidate_checkout_key()
+        if hasattr(self, "_invalidate_checkout_key"):
+            self._invalidate_checkout_key()
         if hasattr(self, "stock_warnings"):
             self.stock_warnings.clear()
         self.cart.clear()

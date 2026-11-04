@@ -44,6 +44,7 @@ class SearchableSelect(tk.Frame):
         debounce_ms: int = 200,
         max_visible_items: int = 8,
         on_select: Optional[Callable[[Any], None]] = None,
+        remote_search_fn: Optional[Callable[[str], List[Any]]] = None,
         width: int = 30,
         font=None,
         bg=None,
@@ -55,6 +56,7 @@ class SearchableSelect(tk.Frame):
 
         self._parent = parent
         self._raw_items = list(items or [])
+        self._remote_search_fn = remote_search_fn
         self._search_keys = search_keys or ["code", "name"]
         self._placeholder = placeholder
         self._allow_empty = allow_empty
@@ -208,7 +210,34 @@ class SearchableSelect(tk.Frame):
             return "break"
 
         elif event.keysym in ("Return", "KP_Enter"):
-            if self._is_popup_open():
+            if self._debounce_job:
+                try:
+                    self.after_cancel(self._debounce_job)
+                except Exception:
+                    pass
+                self._debounce_job = None
+
+            if not self._is_popup_open():
+                self._show_popup(filter_now=True)
+
+            if self._filtered_items:
+                sel = self._popup_listbox.curselection() if self._popup_listbox else None
+                if not sel:
+                    exact_match_idx = None
+                    cur_txt = self.entry.get().strip().lower()
+                    for idx, it in enumerate(self._filtered_items):
+                        if isinstance(it, dict):
+                            bcode = str(it.get("barcode") or "").lower()
+                            code = str(it.get("code") or "").lower()
+                            sku = str(it.get("sku") or "").lower()
+                            if cur_txt in (bcode, code, sku):
+                                exact_match_idx = idx
+                                break
+                    if exact_match_idx is not None and self._popup_listbox:
+                        self._popup_listbox.selection_set(exact_match_idx)
+                    elif len(self._filtered_items) == 1 and self._popup_listbox:
+                        self._popup_listbox.selection_set(0)
+
                 self._commit_active_listbox_selection()
                 return "break"
 
@@ -349,6 +378,24 @@ class SearchableSelect(tk.Frame):
             if all(tok in searchable_text for tok in tokens):
                 matched.append(self._raw_items[idx])
 
+        # Fallback ke remote search jika lokal tidak ada / sedikit dan ada remote_search_fn
+        if (not matched or len(matched) <= 2) and getattr(self, "_remote_search_fn", None) and len(q) >= 2:
+            try:
+                remote_items = self._remote_search_fn(q) or []
+                if remote_items:
+                    existing_ids = {self._value_fn(it) for it in self._raw_items}
+                    for r_it in remote_items:
+                        if self._value_fn(r_it) not in existing_ids:
+                            self._raw_items.append(r_it)
+                    self._rebuild_item_cache()
+                    # Re-filter with freshly cached items
+                    matched = []
+                    for idx, searchable_text in enumerate(self._item_search_index):
+                        if all(tok in searchable_text for tok in tokens):
+                            matched.append(self._raw_items[idx])
+            except Exception:
+                pass
+
         self._populate_listbox(matched)
 
     def _populate_listbox(self, items: List[Any]):
@@ -389,10 +436,13 @@ class SearchableSelect(tk.Frame):
 
         sel = self._popup_listbox.curselection()
         if not sel:
-            self._hide_popup()
-            return
-
-        idx = sel[0]
+            if len(self._filtered_items) == 1:
+                idx = 0
+            else:
+                self._hide_popup()
+                return
+        else:
+            idx = sel[0]
         has_placeholder = self._allow_empty and not self.entry.get().strip()
         if has_placeholder and idx == 0:
             self.clear_selection(trigger_callback=True)

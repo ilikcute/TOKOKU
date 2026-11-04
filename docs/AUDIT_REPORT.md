@@ -23,12 +23,12 @@ TOKOKU adalah aplikasi desktop enterprise retail Point of Sale (POS), manajemen 
    - **Fix:** Hapus seluruh baris `mysql_engine.dispose()` pada shared singleton engine di `app/sync_service.py`. Biarkan connection pool dikelola oleh siklus hidup aplikasi FastAPI.
    - **If we skip it:** Stasiun kasir di toko akan sering mengalami timeout atau error koneksi database putus secara acak saat ada dialog UI yang memeriksa status sinkronisasi.
 
-2. **Sinkronisasi transaksi offline menyertakan ID primary key SQLite dan mengabaikan split payments** (`app/sync_service.py:494-508`) - Selesai di perbaiki
+2. **Sinkronisasi transaksi offline menyertakan ID primary key SQLite, mengabaikan split payments, & salah indentasi loop stok** (`app/sync_service.py:494-573`) - Selesai di perbaiki
    - **Status:** - Selesai di perbaiki
    - **What this is:** Jalur sinkronisasi langsung untuk mengunggah transaksi kasir offline yang tersimpan di SQLite lokal ke server pusat MySQL saat koneksi LAN pulih.
-   - **Problem:** Baris 494 mengekstrak kolom transaksi dengan `trx_dict = {col.name: getattr(trx, col.name) for col in Transaction.__table__.columns if col.name != "details"}` tanpa mengecualikan kolom `id`. Saat transaksi offline disalin ke MySQL, sistem mencoba melakukan insert dengan ID dari SQLite lokal (misal `id=1`). Jika di database pusat MySQL sudah ada transaksi dengan ID 1 dari stasiun kasir lain, query melempar `IntegrityError: (1062, "Duplicate entry '1' for key 'transactions.PRIMARY'")` dan seluruh batch upload offline gagal. Selain itu, rincian pembayaran `TransactionPayment` sama sekali tidak disalin pada fungsi ini.
-   - **Fix:** Tambahkan pengecualian `"id"` dan `"payments"` pada `trx_dict` (sebagaimana sudah diterapkan pada rute API baris 793), lalu tambahkan loop penyalinan baris anak `TransactionPayment`.
-   - **If we skip it:** Stasiun kasir yang sempat offline tidak akan bisa mengunggah transaksi kembali ke server pusat jika nomor ID SQLite bertabrakan dengan ID MySQL di server.
+   - **Problem:** Baris 494 sebelumnya tidak mengecualikan `"id"` dan `"payments"`. Selain itu, pada verifikasi lanjutan terdeteksi blok pengurangan stok fisik, `relieve_cost`, `StockMovement`, dan `DailyStockBalance` berada di dalam loop `for p in payments` alih-alih `for d in trx.details`. Hal ini menyebabkan hanya detail terakhir yang dipotong stoknya di MySQL dan berlipat ganda jika menggunakan split payments.
+   - **Fix:** Kecualikan `"id"` dan `"payments"` pada `trx_dict`, pindahkan seluruh blok pemotongan stok ke dalam loop `for d in trx.details`, dan pisahkan loop penyalinan baris anak `TransactionPayment`.
+   - **If we skip it:** Stok di server terlalu tinggi, HPP tidak terpotong untuk sebagian besar item, dan transaksi split bill melipatgandakan potongan stok item terakhir.
 
 3. **Rekalkulasi shift memotong seluruh nilai retur (termasuk retur kredit/non-tunai) dari kas laci** (`app/routers/shift_router.py:138-150` & `app/models.py:1182-1205`) - Selesai di perbaiki
    - **Status:** - Selesai di perbaiki

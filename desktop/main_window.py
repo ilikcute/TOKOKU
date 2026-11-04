@@ -348,6 +348,8 @@ class MainWindow(tk.Tk):
             self.header.pack_forget()
         if hasattr(self, "btn_kiosk_toggle"):
             self.btn_kiosk_toggle.configure(text="Keluar Kiosk [F11]")
+        if getattr(self, "active_view_key", None) == "pos" and hasattr(self, "content_topbar") and self.content_topbar.winfo_exists():
+            self.content_topbar.pack_forget()
 
     def exit_kiosk_mode(self):
         """Keluar dari mode Kiosk Fullscreen kembali ke jendela maximized biasa."""
@@ -360,10 +362,20 @@ class MainWindow(tk.Tk):
         self.is_kiosk_mode = False
         self.is_sidebar_collapsed = False
         if hasattr(self, "header") and self.header.winfo_exists():
-            self.header.pack(fill="x", side="top", before=self.body_frame)
+            if hasattr(self, "body_frame") and self.body_frame.winfo_exists() and self.body_frame.winfo_manager() == "pack":
+                self.header.pack(fill="x", side="top", before=self.body_frame)
+            else:
+                self.header.pack(fill="x", side="top")
         if hasattr(self, "btn_kiosk_toggle"):
             self.btn_kiosk_toggle.configure(text="Kiosk [F11]")
-        self.after(50, self._apply_close_only_window_decorations)
+        if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists() and self.active_view_key:
+            if hasattr(self, "view_stack") and self.view_stack.winfo_exists() and self.view_stack.winfo_manager() == "pack":
+                self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
+            else:
+                self.content_topbar.pack(fill="x", side="top")
+        decor_fn = getattr(self, "_apply_close_only_window_decorations", None)
+        if decor_fn:
+            self.after(50, decor_fn)
 
     def toggle_kiosk_fullscreen(self, event=None):
         """Beralih (toggle) antara mode Kiosk Fullscreen dan mode Jendela Biasa."""
@@ -933,10 +945,8 @@ class MainWindow(tk.Tk):
         view = self.views[tab_name]
         view.tkraise()
 
-        self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
+        # Setup tombol kembali dan judul breadcrumb
         self.lbl_current_view_title.configure(text=get_tab_breadcrumb(tab_name))
-
-        # Tombol kembali diatur sesuai tab aktif (diletakkan di kiri sebelum teks breadcrumb)
         if tab_name in ("dashboard",):
             self.btn_back_home.pack_forget()
         elif tab_name == "pos":
@@ -948,8 +958,10 @@ class MainWindow(tk.Tk):
 
         # Trigger async data loader on-demand
         if tab_name == "pos":
-            # Mode Penjualan: Otomatis aktifkan Kiosk Fullscreen agar area kasir full-width maksimal
+            # Mode Penjualan: Otomatis aktifkan Kiosk Fullscreen & sembunyikan topbar agar layar lega
             self.enter_kiosk_mode()
+            if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists():
+                self.content_topbar.pack_forget()
             if hasattr(view, "update_shift_header"):
                 view.update_shift_header()
             if hasattr(view, "load_catalog"):
@@ -962,11 +974,16 @@ class MainWindow(tk.Tk):
                 view._load_ppn_config()
             if hasattr(view, "ensure_promo_polling"):
                 view.ensure_promo_polling()
-        elif tab_name == "shift":
-            if hasattr(view, "refresh_shift_ui"):
-                view.refresh_shift_ui()
-        elif hasattr(view, "load_data"):
-            view.load_data()
+        else:
+            if hasattr(self, "view_stack") and self.view_stack.winfo_exists() and self.view_stack.winfo_manager() == "pack":
+                self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
+            else:
+                self.content_topbar.pack(fill="x", side="top")
+            if tab_name == "shift":
+                if hasattr(view, "refresh_shift_ui"):
+                    view.refresh_shift_ui()
+            elif hasattr(view, "load_data"):
+                view.load_data()
 
 
 

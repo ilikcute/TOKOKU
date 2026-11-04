@@ -4,11 +4,15 @@ from unittest.mock import patch, MagicMock
 from desktop.views.pos_view import POSView
 
 
+_ROOT = None
+
 def get_tk_root():
+    global _ROOT
     try:
-        root = tk.Tk()
-        root.withdraw()
-        return root
+        if _ROOT is None or not _ROOT.winfo_exists():
+            _ROOT = tk.Tk()
+            _ROOT.withdraw()
+        return _ROOT
     except Exception:
         pytest.skip("Tkinter display not available")
 
@@ -50,10 +54,8 @@ def test_pos_indomaret_layout_and_settlement():
         pos._populate_promo_panel()
         assert pos.promo_listbox.size() > 0
 
-        # 3. Verify Bottom Sales Inputs (Barang & Qty)
+        # 3. Verify Bottom Sales Input (Barang Scanner)
         assert hasattr(pos, "ent_scan")
-        assert hasattr(pos, "ent_qty")
-        assert pos.ent_qty.get() == "1"
 
         # 4. Verify Right Panel Components (Customer, Methods, Totals, Settle)
         assert hasattr(pos, "ent_customer")
@@ -124,7 +126,8 @@ def test_pos_indomaret_layout_and_settlement():
             assert len(pos.cart) == 0
 
         pos.destroy()
-        root.destroy()
+        for w in root.winfo_children():
+            w.destroy()
 
 
 def test_product_search_modal_on_f1():
@@ -173,7 +176,8 @@ def test_product_search_modal_on_f1():
         assert pos.cart[0]["qty"] == 2
 
         pos.destroy()
-        root.destroy()
+        for w in root.winfo_children():
+            w.destroy()
 
 
 def test_pos_async_checkout_error_handling_and_debounce():
@@ -213,5 +217,48 @@ def test_pos_async_checkout_error_handling_and_debounce():
             assert len(pos.cart) == 1
 
         pos.destroy()
-        root.destroy()
+        for w in root.winfo_children():
+            w.destroy()
+
+def test_pos_kiosk_mode_hides_content_topbar():
+    root = get_tk_root()
+    from desktop.main_window import MainWindow
+
+    class DummyWin:
+        def __init__(self):
+            self.is_kiosk_mode = False
+            self.is_sidebar_collapsed = False
+            self.active_view_key = "pos"
+            self.content_topbar = tk.Frame(root)
+            self.content_topbar.pack()
+            self.header = tk.Frame(root)
+            self.header.pack()
+            self.btn_kiosk_toggle = MagicMock()
+        def after(self, ms, fn): pass
+        def attributes(self, *args, **kwargs): pass
+        def geometry(self, *args): pass
+        def state(self, *args): pass
+        enter_kiosk_mode = MainWindow.enter_kiosk_mode
+        exit_kiosk_mode = MainWindow.exit_kiosk_mode
+        toggle_kiosk_fullscreen = MainWindow.toggle_kiosk_fullscreen
+
+    win = DummyWin()
+
+    # 1. Entering kiosk mode in POS view hides content_topbar
+    win.enter_kiosk_mode()
+    assert win.is_kiosk_mode is True
+    assert win.content_topbar.winfo_manager() == ""
+
+    # 2. Exiting kiosk mode restores content_topbar
+    win.exit_kiosk_mode()
+    assert win.is_kiosk_mode is False
+    assert win.content_topbar.winfo_manager() == "pack"
+
+    # 3. Toggling kiosk mode hides content_topbar again
+    win.toggle_kiosk_fullscreen()
+    assert win.is_kiosk_mode is True
+    assert win.content_topbar.winfo_manager() == ""
+
+    root.destroy()
+
 

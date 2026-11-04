@@ -1337,6 +1337,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             value_fn=lambda s: s.get("id") if isinstance(s, dict) else s,
             placeholder="Pilih / Cari Supplier",
             debounce_ms=200,
+            on_select=lambda s: _on_supp_dir_selected(s),
             width=28
         )
         cb_supp_dir.pack(side="left", padx=(SP_0, SP_12))
@@ -1438,6 +1439,17 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         prod_add_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6, relief="solid", bd=1)
 
         tk.Label(prod_add_frame, text="Tambah Produk *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        def _remote_search_product(q):
+            try:
+                res = api_client.get_products(store_id=store_id, query=q, limit=50, include_forecasting=False)
+                if isinstance(res, dict):
+                    return res.get("items", [])
+                elif isinstance(res, list):
+                    return res
+            except Exception:
+                pass
+            return []
+
         cb_add_prod = SearchableSelect(
             prod_add_frame,
             items=self.products or [],
@@ -1447,8 +1459,9 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             placeholder="Pilih / Cari Barcode atau Nama Produk...",
             allow_empty=False,
             debounce_ms=200,
+            remote_search_fn=_remote_search_product,
             on_select=lambda prod: _on_add_prod_select(prod),
-            width=30
+            width=36
         )
         cb_add_prod.pack(side="left", padx=(SP_0, SP_8))
 
@@ -1467,8 +1480,10 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         def _on_add_prod_select(selected_prod=None):
             p_id = None
+            prod = None
             if isinstance(selected_prod, dict):
                 p_id = selected_prod.get("id")
+                prod = selected_prod
             elif hasattr(cb_add_prod, "get_selected_value") and cb_add_prod.get_selected_value() is not None:
                 p_id = cb_add_prod.get_selected_value()
             else:
@@ -1478,11 +1493,21 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                     p_id = int(val.split()[0])
                 except Exception:
                     return
-            prod = next((p for p in (self.products or []) if p["id"] == p_id), None)
+
+            if not prod and p_id:
+                prod = next((p for p in getattr(cb_add_prod, "_raw_items", []) if isinstance(p, dict) and p.get("id") == p_id), None)
+            if not prod and p_id:
+                prod = next((p for p in (self.products or []) if isinstance(p, dict) and p.get("id") == p_id), None)
+
             if prod:
                 ent_add_price.delete(0, "end")
                 ent_add_price.insert(0, str(int(prod.get("buy_price", 0) or 0)))
                 lbl_add_unit.configure(text=prod.get("unit", "PCS"))
+                try:
+                    ent_add_qty.focus_set()
+                    ent_add_qty.select_range(0, "end")
+                except Exception:
+                    pass
 
         cb_add_prod.bind("<<ComboboxSelected>>", lambda e: _on_add_prod_select())
 
@@ -1500,7 +1525,9 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             if not p_id:
                 messagebox.showwarning("Pilih Produk", "Pilih produk dari katalog terlebih dahulu!", parent=dlg)
                 return
-            prod = next((p for p in (self.products or []) if p["id"] == p_id), None)
+            prod = next((p for p in getattr(cb_add_prod, "_raw_items", []) if isinstance(p, dict) and p.get("id") == p_id), None)
+            if not prod:
+                prod = next((p for p in (self.products or []) if isinstance(p, dict) and p.get("id") == p_id), None)
             if not prod:
                 return
             try:
@@ -1690,20 +1717,30 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         cb_po_ref.bind("<<ComboboxSelected>>", _on_po_selected)
 
         def _on_supp_dir_selected(e=None):
-            sel_val = cb_supp_dir.get() if hasattr(cb_supp_dir, "get") else ""
-            if not sel_val or sel_val.startswith("--"):
+            s_id = None
+            if isinstance(e, dict):
+                s_id = e.get("id")
+            elif hasattr(cb_supp_dir, "get_selected_value") and cb_supp_dir.get_selected_value() is not None:
+                s_id = cb_supp_dir.get_selected_value()
+            else:
+                sel_val = cb_supp_dir.get() if hasattr(cb_supp_dir, "get") else ""
+                if sel_val and not sel_val.startswith("--"):
+                    try:
+                        s_id = int(sel_val.split()[0])
+                    except Exception:
+                        s_id = None
+
+            if not s_id:
                 ent_ppn.configure(state="normal")
                 ent_ppn.delete(0, "end")
                 ent_ppn.insert(0, "0")
                 ent_ppn.configure(state="disabled")
                 lbl_gr_tax_badge.configure(text="")
+                if self.products:
+                    cb_add_prod.set_items(self.products)
                 _refresh_gr_table()
                 return
 
-            try:
-                s_id = int(sel_val.split()[0])
-            except Exception:
-                return
             s = next((x for x in self.suppliers if x["id"] == s_id), None)
             if not s:
                 return
@@ -1724,6 +1761,16 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             def_due = (get_today_wib() + timedelta(days=term_days)).strftime("%Y-%m-%d")
             ent_due_date.delete(0, "end")
             ent_due_date.insert(0, def_due)
+
+            # Lazy load produk spesifik supplier ke dropdown jika ada
+            try:
+                supp_prods = api_client.get_products(store_id=store_id, supplier_id=s_id, limit=300, include_forecasting=False) or []
+                s_items = supp_prods.get("items", []) if isinstance(supp_prods, dict) else (supp_prods if isinstance(supp_prods, list) else [])
+                if s_items:
+                    cb_add_prod.set_items(s_items)
+            except Exception:
+                pass
+
             _refresh_gr_table()
 
         cb_supp_dir.bind("<<ComboboxSelected>>", _on_supp_dir_selected)
