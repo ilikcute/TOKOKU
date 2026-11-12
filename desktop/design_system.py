@@ -406,6 +406,51 @@ class DSFilterEntry(ttk.Entry):
             self.configure(foreground=TEXT_PRIMARY)
         return super().insert(index, string)
 
+    def set_placeholder(self, new_placeholder: str):
+        """Update teks placeholder secara dinamis."""
+        new_val = str(new_placeholder or "")
+        was_showing = self._has_placeholder
+        if was_showing:
+            super().delete(0, "end")
+            self._has_placeholder = False
+        self.placeholder = new_val
+        if was_showing or (not super().get().strip() and self.focus_get() != self):
+            if self.placeholder:
+                self._show_placeholder()
+
+    def configure(self, cnf=None, **kwargs):
+        """Dukung placeholder & placeholder_text tanpa crash Tcl unknown option."""
+        ph = kwargs.pop("placeholder_text", None)
+        if ph is None:
+            ph = kwargs.pop("placeholder", None)
+        if ph is not None:
+            self.set_placeholder(ph)
+
+        if cnf is not None:
+            if isinstance(cnf, dict):
+                cnf = dict(cnf)
+                ph2 = cnf.pop("placeholder_text", None)
+                if ph2 is None:
+                    ph2 = cnf.pop("placeholder", None)
+                if ph2 is not None:
+                    self.set_placeholder(ph2)
+            if cnf or kwargs:
+                return super().configure(cnf, **kwargs)
+            return None
+
+        if kwargs:
+            return super().configure(**kwargs)
+        if ph is not None:
+            return None
+        return super().configure()
+
+    config = configure
+
+    def cget(self, key):
+        if key in ("placeholder", "placeholder_text"):
+            return self.placeholder
+        return super().cget(key)
+
 
 def ds_search_entry(
     parent,

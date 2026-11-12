@@ -1062,3 +1062,78 @@ def get_stock_card_report(
         ),
         "movements": entries
     }
+
+
+def ensure_daily_snapshots_exist(db: Session, store_id: int, d_from: date, d_to: date) -> List[date]:
+    """
+    Memastikan snapshot saldo harian (DailyStockBalance) tersedia untuk rentang tanggal yang diminta.
+    Secara otomatis melakukan auto-heal / backfill jika terdapat tanggal lampau yang belum memiliki snapshot
+    (terutama jika terdapat mutasi stok pada tanggal tersebut atau pada tanggal penutupan d_to).
+    Mengembalikan daftar tanggal yang berhasil di-generate.
+    """
+    today = date.today()
+    if d_from > d_to:
+        d_from, d_to = d_to, d_from
+
+    eff_to = min(d_to, today)
+    eff_from = min(d_from, today)
+    if eff_from > eff_to:
+        return []
+
+    # 1. Cari tanggal yang memiliki mutasi stok dalam rentang
+    start_dt = datetime.combine(eff_from, datetime.min.time())
+    end_dt = datetime.combine(eff_to, datetime.max.time())
+    mov_dates_query = db.query(func.date(StockMovement.created_at)).filter(
+        or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id),
+        StockMovement.created_at >= start_dt,
+        StockMovement.created_at <= end_dt
+    ).distinct().all()
+
+    dates_to_check = set(r[0] for r in mov_dates_query if r[0])
+    dates_to_check.add(eff_to)
+
+    # 2. Filter tanggal yang belum memiliki record di DailyStockBalance
+    missing_dates = []
+    for dt in sorted(dates_to_check):
+        has_snap = db.query(DailyStockBalance.id).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.balance_date == dt
+        ).first() is not None
+        if not has_snap:
+            missing_dates.append(dt)
+
+    if not missing_dates:
+        return []
+
+    # 3. Preload products & avg cost map 1x untuk efisiensi
+    preloaded_products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
+    avg_costs_rows = db.query(ProductAvgCost.product_id, ProductAvgCost.avg_cost).filter(
+        ProductAvgCost.store_id == store_id
+    ).all()
+    preloaded_avg_map = {
+        pac.product_id: float(pac.avg_cost)
+        for pac in avg_costs_rows
+        if pac.avg_cost and pac.avg_cost > 0
+    }
+
+    generated = []
+    for dt in missing_dates:
+        try:
+            generate_daily_stock_snapshot(
+                db,
+                store_id,
+                dt,
+                _preloaded_products=preloaded_products,
+                _preloaded_avg_cost_map=preloaded_avg_map
+            )
+            db.flush()
+            generated.append(dt)
+            logger.info(f"[LEDGER AUTO-HEAL] Berhasil backfill snapshot harian store #{store_id} tgl {dt}")
+        except IntegrityError:
+            db.rollback()
+        except Exception as e:
+            logger.warning(f"[LEDGER AUTO-HEAL] Gagal generate snapshot tgl {dt}: {e}")
+            db.rollback()
+
+    return generated
+

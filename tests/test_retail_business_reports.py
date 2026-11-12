@@ -184,3 +184,37 @@ def test_daily_and_monthly_stock_balances_live_sales_recap(auth_client):
     if moved_month:
         for p in moved_month:
             assert p["closing_qty"] == p["opening_qty"] + p["total_in_qty"] - p["total_out_qty"]
+
+
+def test_ensure_daily_snapshots_auto_heal_past_date(auth_client):
+    """Memverifikasi bahwa tanggal lampau tanpa snapshot di-auto-heal saat diminta."""
+    from app.services.inventory_ledger_service import ensure_daily_snapshots_exist
+    from app.models import DailyStockBalance
+    from app.database import SessionLocal
+    db = SessionLocal()
+    try:
+        past_date = date.today() - timedelta(days=3)
+        # Hapus snapshot jika ada untuk simulasi gap
+        db.query(DailyStockBalance).filter(
+            DailyStockBalance.store_id == 1,
+            DailyStockBalance.balance_date == past_date
+        ).delete()
+        db.commit()
+
+        # Panggil auto-heal
+        healed = ensure_daily_snapshots_exist(db, store_id=1, d_from=past_date, d_to=past_date)
+        db.commit()
+        count_now = db.query(DailyStockBalance).filter(
+            DailyStockBalance.store_id == 1,
+            DailyStockBalance.balance_date == past_date
+        ).count()
+        assert count_now > 0
+
+        # API query ke tanggal lampau berhasil mengembalikan data lengkap (bukan kosong)
+        res = auth_client.get(f"/api/inventory/daily-balances?store_id=1&date_from={past_date}&date_to={past_date}")
+        assert res.status_code == 200
+        assert len(res.json()) > 0
+    finally:
+        db.close()
+
+

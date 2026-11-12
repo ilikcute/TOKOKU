@@ -811,17 +811,26 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
             self.sort_column = "total_qty"
             self.sort_reverse = True
             if hasattr(self, "ent_search"):
-                self.ent_search.configure(placeholder_text="Cari nama barang / barcode / kategori...")
+                try:
+                    self.ent_search.configure(placeholder_text="Cari nama barang / barcode / kategori...")
+                except Exception:
+                    pass
         elif mode == "details":
             self.sort_column = "created_at"
             self.sort_reverse = True
             if hasattr(self, "ent_search"):
-                self.ent_search.configure(placeholder_text="Cari nama barang / barcode / struk...")
+                try:
+                    self.ent_search.configure(placeholder_text="Cari nama barang / barcode / struk...")
+                except Exception:
+                    pass
         else:
             self.sort_column = "created_at"
             self.sort_reverse = True
             if hasattr(self, "ent_search"):
-                self.ent_search.configure(placeholder_text="Cari No. Struk / Kasir / Pelanggan...")
+                try:
+                    self.ent_search.configure(placeholder_text="Cari No. Struk / Kasir / Pelanggan...")
+                except Exception:
+                    pass
 
         self._update_mode_buttons()
         self._configure_tree_columns()

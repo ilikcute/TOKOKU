@@ -1134,6 +1134,19 @@ class MasterProductView(tk.Frame):
                     if not messagebox.askyesno("Peringatan Margin Minus", warn_msg, parent=dlg):
                         return
 
+                for t_name, t_min, t_prc in [("Silver", s_qty, s_price), ("Gold", g_qty, g_price), ("Platinum", p_qty, p_price)]:
+                    if t_min > 0 and t_prc > 0 and t_prc < buy_p:
+                        warn_msg = (
+                            f"PERINGATAN HARGA GROSIR DI BAWAH HPP:\n\n"
+                            f"• Tier Member : {t_name} (Minimal Beli: {t_min} item)\n"
+                            f"• Harga Beli / HPP : {format_rupiah(buy_p)}\n"
+                            f"• Harga Grosir : {format_rupiah(t_prc)}\n"
+                            f"• Potensi Kerugian : {format_rupiah(buy_p - t_prc)} / item\n\n"
+                            f"Harga grosir {t_name} lebih rendah dari modal (HPP). Apakah Anda yakin ingin tetap menyimpan?"
+                        )
+                        if not messagebox.askyesno("Peringatan Margin Minus Grosir", warn_msg, parent=dlg):
+                            return
+
                 payload = {
                     "code": code if code else None,
                     "sku": code if code else None,
@@ -1797,6 +1810,19 @@ class MasterProductView(tk.Frame):
                 g_price = parse_rupiah_input(ent_gold_price.get())
                 p_qty = int(parse_qty_input(ent_plat_qty.get(), unit="PCS", default=0))
                 p_price = parse_rupiah_input(ent_plat_price.get())
+
+                for t_name, t_min, t_prc in [("Silver", s_qty, s_price), ("Gold", g_qty, g_price), ("Platinum", p_qty, p_price)]:
+                    if t_min > 0 and t_prc > 0 and t_prc < buy_p:
+                        warn_msg = (
+                            f"PERINGATAN HARGA GROSIR DI BAWAH HPP:\n\n"
+                            f"• Tier Member : {t_name} (Minimal Beli: {t_min} item)\n"
+                            f"• Harga Beli / HPP : {format_rupiah(buy_p)}\n"
+                            f"• Harga Grosir : {format_rupiah(t_prc)}\n"
+                            f"• Potensi Kerugian : {format_rupiah(buy_p - t_prc)} / item\n\n"
+                            f"Harga grosir {t_name} lebih rendah dari modal (HPP). Apakah Anda yakin ingin tetap menyimpan perubahan ini?"
+                        )
+                        if not messagebox.askyesno("Peringatan Margin Minus Grosir", warn_msg, parent=dlg):
+                            return
 
                 payload = {
                     "code": sku if sku else None,

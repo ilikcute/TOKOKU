@@ -155,6 +155,19 @@ def test_report_sales_gui_instantiation_and_filtering(root):
     view.apply_filters()
     assert len(view.filtered_data) == 2
 
+    # Test switching report modes (Summary, Details, Items) without unknown option "-placeholder_text"
+    view.set_report_mode("items")
+    assert view.report_mode == "items"
+    assert view.ent_search.cget("placeholder") == "Cari nama barang / barcode / kategori..."
+
+    view.set_report_mode("details")
+    assert view.report_mode == "details"
+    assert view.ent_search.cget("placeholder") == "Cari nama barang / barcode / struk..."
+
+    view.set_report_mode("summary")
+    assert view.report_mode == "summary"
+    assert view.ent_search.cget("placeholder") == "Cari No. Struk / Kasir / Pelanggan..."
+
 def test_sales_detail_modal(root):
     mock_trx = {
         "id": 1,

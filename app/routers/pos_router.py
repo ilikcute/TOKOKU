@@ -448,18 +448,19 @@ def calculate_cart_pricing_and_stock(
                 wholesale_tier_price = p_prc
                 wholesale_tier_label = "Platinum"
 
+                # 🛡️ Floor Price Protection untuk harga tier grosir: tidak boleh lebih rendah dari modal HPP
+        if wholesale_tier_price > ZERO_MONEY and buy_price > ZERO_MONEY:
+            wholesale_tier_price = max(wholesale_tier_price, buy_price)
+
+        tier_savings = quantize_money(qty_dec * (to_decimal(prod.sell_price) - wholesale_tier_price)) if wholesale_tier_price > ZERO_MONEY else ZERO_MONEY
+
         if is_reward_item:
             # 🎁 Item Hadiah Promosi (BUY_X_GET_Y): 100% Gratis
             line_discount = line_gross
             matching_prm = next((p for p in active_promos if p["id"] == reward_prm_id), None)
             prm_title = matching_prm.get("name") if matching_prm else "Hadiah Promo"
             promo_tag = f"🎁 Gratis ({prm_title})"
-        elif wholesale_tier_price > ZERO_MONEY:
-            # 🏷️ Harga Grosir Bertingkat Member: Netto langsung ke harga tier tanpa tumpuk diskon member
-            canonical_price = wholesale_tier_price
-            line_gross = quantize_money(qty_dec * canonical_price)
-            line_discount = ZERO_MONEY
-            promo_tag = f"🏷️ Grosir ({wholesale_tier_label})"
+            is_wholesale_item = False
         else:
             # Evaluasi Diskon Promosi per Produk (Direct SKU Promo atau Category Promo)
             applicable_promos = []
@@ -501,7 +502,7 @@ def calculate_cart_pricing_and_stock(
 
             # Evaluasi Stacking Policy & Diskon Member Tier
             member_discount = quantize_money((member_disc_pct / Decimal("100.0")) * line_gross) if member_disc_pct > ZERO_MONEY else ZERO_MONEY
-            line_discount = ZERO_MONEY
+            promo_line_disc = ZERO_MONEY
             promo_tag = ""
 
             if applicable_promos:
@@ -512,29 +513,42 @@ def calculate_cart_pricing_and_stock(
                     for it in items
                 )
                 if top_prm["is_stackable"]:
-                    line_discount = quantize_money(top_p_disc + member_discount)
+                    promo_line_disc = quantize_money(top_p_disc + member_discount)
                     promo_tag = f"🏷️ {prm_name} + Member" if member_discount > ZERO_MONEY else f"🏷️ {prm_name}"
                 else:
                     if top_p_disc >= member_discount and top_p_disc > ZERO_MONEY:
-                        line_discount = top_p_disc
+                        promo_line_disc = top_p_disc
                         promo_tag = f"🏷️ {prm_name}"
                     elif has_bogo_reward:
-                        line_discount = member_discount
+                        promo_line_disc = member_discount
                         promo_tag = f"🏷️ {prm_name} + Member ({customer_tier})" if member_discount > ZERO_MONEY else f"🏷️ {prm_name}"
                     elif member_discount > ZERO_MONEY:
-                        line_discount = member_discount
+                        promo_line_disc = member_discount
                         promo_tag = f"⭐ Member ({customer_tier})"
                     else:
-                        line_discount = ZERO_MONEY
+                        promo_line_disc = ZERO_MONEY
                         promo_tag = f"🏷️ {prm_name}"
 
-                if top_prm["floor_price_protection"] and line_discount > ZERO_MONEY:
+                if top_prm["floor_price_protection"] and promo_line_disc > ZERO_MONEY:
                     min_floor_total = quantize_money(qty_dec * buy_price)
                     max_allowable_discount = max(ZERO_MONEY, line_gross - min_floor_total)
-                    line_discount = min(line_discount, max_allowable_discount)
+                    promo_line_disc = min(promo_line_disc, max_allowable_discount)
             elif member_discount > ZERO_MONEY:
-                line_discount = member_discount
+                promo_line_disc = member_discount
                 promo_tag = f"⭐ Member ({customer_tier})"
+
+            promo_line_disc = min(promo_line_disc, line_gross)
+
+            # ⚡ BEST VALUE: Bandingkan Penghematan Grosir Tier vs Promo/Member
+            if wholesale_tier_price > ZERO_MONEY and tier_savings >= promo_line_disc:
+                canonical_price = wholesale_tier_price
+                line_gross = quantize_money(qty_dec * canonical_price)
+                line_discount = ZERO_MONEY
+                promo_tag = f"🏷️ Grosir ({wholesale_tier_label})"
+                is_wholesale_item = True
+            else:
+                line_discount = promo_line_disc
+                is_wholesale_item = False
 
         line_discount = min(line_discount, line_gross)
         canonical_subtotal += line_gross
@@ -572,7 +586,9 @@ def calculate_cart_pricing_and_stock(
             "is_stock_sufficient": is_sufficient,
             "is_reward": is_reward_item,
             "reward_promo_id": reward_prm_id,
-            "is_wholesale": bool(wholesale_tier_price > ZERO_MONEY),
+            "is_wholesale": bool(is_wholesale_item),
+            "tier_savings": float(tier_savings) if is_wholesale_item else 0.0,
+            "normal_price": float(prod.sell_price),
             # ⚡ PPN-001 (FASE 2): data dasar untuk perhitungan pajak tahap kedua
             "is_taxable": bool(getattr(prod, "is_taxable", True)),
             "line_gross": line_gross,
@@ -1415,7 +1431,10 @@ def pos_checkout(
                     CustomerTierEnum.PLATINUM: 2.0,
                 }
                 tier_mult = tier_mult_map.get(cust_obj.tier, 1.0)
-                points_earned = int((float(grand_total) // 10000) * tier_mult)
+                # ⚡ GROSIR-002: Jika transaksi memiliki item grosir bertingkat, gunakan multiplier standar 1.0x
+                has_wholesale = any(it.get("is_wholesale") for it in validated_items)
+                effective_mult = 1.0 if has_wholesale else tier_mult
+                points_earned = int((float(grand_total) // 10000) * effective_mult)
 
                 if points_earned > 0:
                     cust_obj.points_balance = (cust_obj.points_balance or 0) + points_earned
@@ -2528,7 +2547,9 @@ def get_transaction_receipt(
         CustomerTierEnum.GOLD: 1.5,
         CustomerTierEnum.PLATINUM: 2.0,
     }.get(cust_obj.tier if cust_obj else None, 1.0)
-    pts_earned = int((float(t.grand_total or 0) // 10000) * tier_mult) if cust_obj else 0
+    has_ws = any(bool(it.get("is_wholesale")) for it in items)
+    eff_mult = 1.0 if has_ws else tier_mult
+    pts_earned = int((float(t.grand_total or 0) // 10000) * eff_mult) if cust_obj else 0
 
     calc_item_tax = round(sum(float(it.get("tax_amount", 0.0) or 0.0) for it in items), 2)
     calc_item_dpp = round(sum(float(it.get("tax_base", 0.0) or 0.0) for it in items), 2)

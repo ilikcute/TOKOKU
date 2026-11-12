@@ -739,17 +739,17 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         }
     },
     "report_movement_summary": {
-        "title": "Laporan Rekapitulasi Mutasi Stok",
+        "title": "Rekapitulasi Mutasi Stok (Rekap Transaksi / LPPTK)",
         "icon": "",
         "perm": ["report_movement_summary"],
         "category": "Laporan-laporan",
         "tab": "report_movement_summary",
         "view": {
-            "header_title": "LAPORAN REKAPITULASI MUTASI STOK",
+            "header_title": "LAPORAN REKAPITULASI MUTASI PERSEDIAAN (REKAP TRANSAKSI / LPPTK)",
             "module": "desktop.views.report_movement_summary_view",
             "class_name": "ReportMovementSummaryView",
             "loader": "load_data",
-            "aliases": ["movement_summary", "movement_summary_report", "report_movement_summary_view"]
+            "aliases": ["movement_summary", "movement_summary_report", "report_movement_summary_view", "rekap_transaksi", "lpptk"]
         }
     },
     "report_kkso": {

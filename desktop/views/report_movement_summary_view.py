@@ -99,7 +99,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
 
         tk.Label(
             head_left,
-            text="LAPORAN REKAPITULASI MUTASI PERSEDIAAN BARANG",
+            text="LAPORAN REKAPITULASI MUTASI PERSEDIAAN (REKAP TRANSAKSI / LPPTK)",
             font=(FONT_NAME, 12, "bold"),
             fg=COLOR_CYAN,
             bg=BG_SURFACE
@@ -107,7 +107,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
 
         tk.Label(
             head_left,
-            text="Matriks Terperinci: Saldo Awal | Pembelian | Retur Jual | Opname (+) | Penjualan | Retur Beli | Rusak | Opname (-) | Saldo Akhir",
+            text="Matriks Arus Barang & Valuasi HPP: Saldo Awal | Pembelian | Retur Jual | Opname (+) | Penjualan | Retur Beli | Rusak | Opname (-) | Saldo Akhir",
             font=(FONT_NAME, 9),
             fg=TEXT_SECONDARY,
             bg=BG_SURFACE
@@ -212,6 +212,22 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.btn_open_card.pack(side="left", padx=SP_4)
         self.btn_open_card.configure(state="disabled")
 
+        self.show_rp_var = tk.BooleanVar(value=False)
+        self.chk_show_rp = ctk.CTkCheckBox(
+            row2,
+            text="Tampilkan Nilai (Rp) / LPPTK",
+            variable=self.show_rp_var,
+            command=self._on_toggle_rp_display,
+            font=(FONT_NAME, 9, "bold"),
+            text_color=TEXT_PRIMARY,
+            fg_color=COLOR_PRIMARY,
+            border_color=BORDER_DEFAULT,
+            corner_radius=4,
+            width=20,
+            height=20
+        )
+        self.chk_show_rp.pack(side="left", padx=(SP_10, SP_4))
+
         btn_export_excel = create_btn_success(
             row2, text="Export Excel", size="sm", command=self._export_excel
         )
@@ -309,6 +325,34 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         st = "normal" if has_sel else "disabled"
         if hasattr(self, "btn_open_card") and self.btn_open_card.winfo_exists():
             self.btn_open_card.configure(state=st)
+
+    def _on_toggle_rp_display(self):
+        show_rp = bool(getattr(self, "show_rp_var", None) and self.show_rp_var.get())
+        if show_rp:
+            self.tree.heading("opening", text="Awal (Rp)")
+            self.tree.heading("p_qty", text="Beli(+) (Rp)")
+            self.tree.heading("s_ret", text="Ret.Jual(+) (Rp)")
+            self.tree.heading("op_surp", text="Opn(+) (Rp)")
+            self.tree.heading("tot_in", text="Tot.In (Rp)")
+            self.tree.heading("s_qty", text="Jual(-) (Rp)")
+            self.tree.heading("p_ret", text="Ret.Beli(-) (Rp)")
+            self.tree.heading("dmg", text="Rusak(-) (Rp)")
+            self.tree.heading("op_def", text="Opn(-) (Rp)")
+            self.tree.heading("tot_out", text="Tot.Out (Rp)")
+            self.tree.heading("closing", text="Akhir (Rp)")
+        else:
+            self.tree.heading("opening", text="Awal")
+            self.tree.heading("p_qty", text="Beli(+)")
+            self.tree.heading("s_ret", text="Ret.Jual(+)")
+            self.tree.heading("op_surp", text="Opn(+)")
+            self.tree.heading("tot_in", text="Tot.In")
+            self.tree.heading("s_qty", text="Jual(-)")
+            self.tree.heading("p_ret", text="Ret.Beli(-)")
+            self.tree.heading("dmg", text="Rusak(-)")
+            self.tree.heading("op_def", text="Opn(-)")
+            self.tree.heading("tot_out", text="Tot.Out")
+            self.tree.heading("closing", text="Akhir")
+        self._render_table()
 
 
 
@@ -451,6 +495,11 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         tot_cl = 0
         tot_val = 0.0
 
+        tot_op_rp = 0.0
+        tot_in_rp = 0.0
+        tot_out_rp = 0.0
+        tot_cl_rp = 0.0
+
         for r in self.filtered_data:
             op = r.get("opening_qty") or 0
             p_q = r.get("purchase_qty") or 0
@@ -466,6 +515,9 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
 
             cl = r.get("closing_qty") or 0
             c_val = float(r.get("total_cost_value") or 0.0)
+            bp = float(r.get("buy_price") or 0.0)
+            if bp == 0.0 and cl > 0 and c_val > 0:
+                bp = c_val / cl
 
             tot_op += op
             tot_in += t_in
@@ -473,10 +525,23 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
             tot_cl += cl
             tot_val += c_val
 
-        self.kpi_opening.configure(text=f"{tot_op:,}".replace(",", "."))
-        self.kpi_in.configure(text=f"+{tot_in:,}".replace(",", "."))
-        self.kpi_out.configure(text=f"-{tot_out:,}".replace(",", "."))
-        self.kpi_closing.configure(text=f"{tot_cl:,}".replace(",", "."))
+            tot_op_rp += op * bp
+            tot_in_rp += t_in * bp
+            tot_out_rp += t_out * bp
+            tot_cl_rp += c_val if c_val > 0 else (cl * bp)
+
+        show_rp = bool(getattr(self, "show_rp_var", None) and self.show_rp_var.get())
+
+        if show_rp:
+            self.kpi_opening.configure(text=format_rupiah(tot_op_rp))
+            self.kpi_in.configure(text=f"+{format_rupiah(tot_in_rp)}")
+            self.kpi_out.configure(text=f"-{format_rupiah(tot_out_rp)}")
+            self.kpi_closing.configure(text=format_rupiah(tot_cl_rp))
+        else:
+            self.kpi_opening.configure(text=f"{tot_op:,}".replace(",", "."))
+            self.kpi_in.configure(text=f"+{tot_in:,}".replace(",", "."))
+            self.kpi_out.configure(text=f"-{tot_out:,}".replace(",", "."))
+            self.kpi_closing.configure(text=f"{tot_cl:,}".replace(",", "."))
         self.kpi_cost.configure(text=format_rupiah(tot_val))
 
         if hasattr(self, "paginator"):
@@ -501,22 +566,50 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
             cl = r.get("closing_qty") or 0
             c_val = float(r.get("total_cost_value") or 0.0)
             unit = r.get("unit", "PCS")
+            bp = float(r.get("buy_price") or 0.0)
+            if bp == 0.0 and cl > 0 and c_val > 0:
+                bp = c_val / cl
+
+            if show_rp:
+                v_op = format_rupiah(op * bp)
+                v_pq = f"+{format_rupiah(p_q * bp)}" if p_q > 0 else "-"
+                v_sret = f"+{format_rupiah(s_ret * bp)}" if s_ret > 0 else "-"
+                v_opsurp = f"+{format_rupiah(op_surp * bp)}" if op_surp > 0 else "-"
+                v_tin = f"+{format_rupiah(t_in * bp)}" if t_in > 0 else "-"
+                v_sq = f"-{format_rupiah(s_q * bp)}" if s_q > 0 else "-"
+                v_pret = f"-{format_rupiah(p_ret * bp)}" if p_ret > 0 else "-"
+                v_dmg = f"-{format_rupiah(dmg * bp)}" if dmg > 0 else "-"
+                v_opdef = f"-{format_rupiah(op_def * bp)}" if op_def > 0 else "-"
+                v_tout = f"-{format_rupiah(t_out * bp)}" if t_out > 0 else "-"
+                v_cl = format_rupiah(c_val if c_val > 0 else cl * bp)
+            else:
+                v_op = op
+                v_pq = f"+{p_q}" if p_q > 0 else "-"
+                v_sret = f"+{s_ret}" if s_ret > 0 else "-"
+                v_opsurp = f"+{op_surp}" if op_surp > 0 else "-"
+                v_tin = f"+{t_in}" if t_in > 0 else "-"
+                v_sq = f"-{s_q}" if s_q > 0 else "-"
+                v_pret = f"-{p_ret}" if p_ret > 0 else "-"
+                v_dmg = f"-{dmg}" if dmg > 0 else "-"
+                v_opdef = f"-{op_def}" if op_def > 0 else "-"
+                v_tout = f"-{t_out}" if t_out > 0 else "-"
+                v_cl = cl
 
             self.tree.insert("", "end", iid=str(r.get("product_id", idx)), values=(
                 idx,
                 r.get("product_barcode", "-"),
                 r.get("product_name", "-"),
-                op,
-                f"+{p_q}" if p_q > 0 else "-",
-                f"+{s_ret}" if s_ret > 0 else "-",
-                f"+{op_surp}" if op_surp > 0 else "-",
-                f"+{t_in}" if t_in > 0 else "-",
-                f"-{s_q}" if s_q > 0 else "-",
-                f"-{p_ret}" if p_ret > 0 else "-",
-                f"-{dmg}" if dmg > 0 else "-",
-                f"-{op_def}" if op_def > 0 else "-",
-                f"-{t_out}" if t_out > 0 else "-",
-                cl,
+                v_op,
+                v_pq,
+                v_sret,
+                v_opsurp,
+                v_tin,
+                v_sq,
+                v_pret,
+                v_dmg,
+                v_opdef,
+                v_tout,
+                v_cl,
                 unit,
                 format_rupiah(c_val)
             ), tags=(get_zebra_tag(idx - 1),))
@@ -553,6 +646,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
             return
 
         filtered_data = list(self.filtered_data)
+        show_rp = bool(getattr(self, "show_rp_var", None) and self.show_rp_var.get())
         print_time_str = get_now_wib().strftime('%d/%m/%Y %H:%M:%S')
 
         def _bg_task():
@@ -568,15 +662,31 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
                 top=Side(style='thin', color='CCCCCC'), bottom=Side(style='thin', color='CCCCCC')
             )
 
-            ws["A1"] = "LAPORAN REKAPITULASI MUTASI PERSEDIAAN BARANG"
+            ws["A1"] = "LAPORAN REKAPITULASI MUTASI PERSEDIAAN (REKAP TRANSAKSI / LPPTK)"
             ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {print_time_str} | Total Item: {len(filtered_data)}"
+            ws["A2"] = f"Dicetak pada: {print_time_str} | Total Item: {len(filtered_data)}" + (" | Mode: QTY & Nilai Nominal (Rp)" if show_rp else " | Mode: QTY")
             ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
 
-            headers = [
-                "No", "Barcode", "Nama Produk", "Saldo Awal", "Beli (+)", "Ret.Jual (+)", "Opn (+)",
-                "Tot.In", "Jual (-)", "Ret.Beli (-)", "Rusak (-)", "Opn (-)", "Tot.Out", "Saldo Akhir", "Satuan", "Nilai Aset (Rp)"
-            ]
+            if show_rp:
+                headers = [
+                    "No", "Barcode", "Nama Produk", "HPP (Rp)",
+                    "Awal (Qty)", "Awal (Rp)",
+                    "Beli (Qty)", "Beli (Rp)",
+                    "Ret.Jual (Qty)", "Ret.Jual (Rp)",
+                    "Opn(+) (Qty)", "Opn(+) (Rp)",
+                    "Tot.In (Qty)", "Tot.In (Rp)",
+                    "Jual (Qty)", "Jual (Rp)",
+                    "Ret.Beli (Qty)", "Ret.Beli (Rp)",
+                    "Rusak (Qty)", "Rusak (Rp)",
+                    "Opn(-) (Qty)", "Opn(-) (Rp)",
+                    "Tot.Out (Qty)", "Tot.Out (Rp)",
+                    "Akhir (Qty)", "Akhir (Rp)", "Satuan"
+                ]
+            else:
+                headers = [
+                    "No", "Barcode", "Nama Produk", "Saldo Awal", "Beli (+)", "Ret.Jual (+)", "Opn (+)",
+                    "Tot.In", "Jual (-)", "Ret.Beli (-)", "Rusak (-)", "Opn (-)", "Tot.Out", "Saldo Akhir", "Satuan", "Nilai Aset (Rp)"
+                ]
             ws.append([])
             ws.append(headers)
 
@@ -600,21 +710,54 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
                 cl = r.get("closing_qty", 0)
                 c_val = r.get("total_cost_value", 0.0)
 
-                ws.append([
-                    idx,
-                    r.get("product_barcode", "-"),
-                    r.get("product_name", "-"),
-                    op, p_q, s_ret, op_surp, t_in,
-                    s_q, p_ret, dmg, op_def, t_out,
-                    cl, r.get("unit", "PCS"), c_val
-                ])
+                if show_rp:
+                    bp = float(r.get("buy_price") or 0.0)
+                    if bp == 0.0 and cl > 0 and c_val > 0:
+                        bp = c_val / cl
+                    cl_rp = c_val if c_val > 0 else (cl * bp)
+                    ws.append([
+                        idx,
+                        r.get("product_barcode", "-"),
+                        r.get("product_name", "-"),
+                        bp,
+                        op, round(op * bp, 2),
+                        p_q, round(p_q * bp, 2),
+                        s_ret, round(s_ret * bp, 2),
+                        op_surp, round(op_surp * bp, 2),
+                        t_in, round(t_in * bp, 2),
+                        s_q, round(s_q * bp, 2),
+                        p_ret, round(p_ret * bp, 2),
+                        dmg, round(dmg * bp, 2),
+                        op_def, round(op_def * bp, 2),
+                        t_out, round(t_out * bp, 2),
+                        cl, round(cl_rp, 2),
+                        r.get("unit", "PCS")
+                    ])
+                else:
+                    ws.append([
+                        idx,
+                        r.get("product_barcode", "-"),
+                        r.get("product_name", "-"),
+                        op, p_q, s_ret, op_surp, t_in,
+                        s_q, p_ret, dmg, op_def, t_out,
+                        cl, r.get("unit", "PCS"), c_val
+                    ])
+
                 for col_num in range(1, len(headers) + 1):
                     c = ws.cell(row=4 + idx, column=col_num)
                     c.border = thin_border
-                    if col_num in range(4, 15):
-                        c.alignment = Alignment(horizontal="center")
-                    elif col_num == 16:
-                        c.alignment = Alignment(horizontal="right")
+                    if show_rp:
+                        if col_num in (1, 2, len(headers)):
+                            c.alignment = Alignment(horizontal="center")
+                        elif col_num == 3:
+                            c.alignment = Alignment(horizontal="left")
+                        else:
+                            c.alignment = Alignment(horizontal="right")
+                    else:
+                        if col_num in range(4, 15):
+                            c.alignment = Alignment(horizontal="center")
+                        elif col_num == 16:
+                            c.alignment = Alignment(horizontal="right")
 
             for col in ws.columns:
                 max_len = max(len(str(cell.value or '')) for cell in col)
@@ -648,31 +791,80 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         if not filename:
             return
 
+        show_rp = bool(getattr(self, "show_rp_var", None) and self.show_rp_var.get())
         try:
             with open(filename, "w", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
-                writer.writerow([
-                    "No", "Barcode", "Nama Produk", "Saldo Awal", "Beli (+)", "Ret.Jual (+)", "Opn (+)",
-                    "Tot.In", "Jual (-)", "Ret.Beli (-)", "Rusak (-)", "Opn (-)", "Tot.Out", "Saldo Akhir", "Satuan", "Nilai Aset (Rp)"
-                ])
-                for idx, r in enumerate(self.filtered_data, start=1):
-                    op = r.get("opening_qty", 0)
-                    p_q = r.get("purchase_qty", 0)
-                    s_ret = r.get("sales_return_qty", 0)
-                    op_surp = r.get("opname_surplus_qty", 0)
-                    t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
-                    s_q = r.get("sales_qty", 0)
-                    p_ret = r.get("purchase_return_qty", 0)
-                    dmg = r.get("damage_loss_qty", 0)
-                    op_def = r.get("opname_deficit_qty", 0)
-                    t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
-                    cl = r.get("closing_qty", 0)
-                    c_val = r.get("total_cost_value", 0.0)
-
+                if show_rp:
                     writer.writerow([
-                        idx, r.get("product_barcode", "-"), r.get("product_name", "-"),
-                        op, p_q, s_ret, op_surp, t_in, s_q, p_ret, dmg, op_def, t_out, cl, r.get("unit", "PCS"), c_val
+                        "No", "Barcode", "Nama Produk", "HPP (Rp)",
+                        "Awal (Qty)", "Awal (Rp)",
+                        "Beli (Qty)", "Beli (Rp)",
+                        "Ret.Jual (Qty)", "Ret.Jual (Rp)",
+                        "Opn(+) (Qty)", "Opn(+) (Rp)",
+                        "Tot.In (Qty)", "Tot.In (Rp)",
+                        "Jual (Qty)", "Jual (Rp)",
+                        "Ret.Beli (Qty)", "Ret.Beli (Rp)",
+                        "Rusak (Qty)", "Rusak (Rp)",
+                        "Opn(-) (Qty)", "Opn(-) (Rp)",
+                        "Tot.Out (Qty)", "Tot.Out (Rp)",
+                        "Akhir (Qty)", "Akhir (Rp)", "Satuan"
                     ])
+                    for idx, r in enumerate(self.filtered_data, start=1):
+                        op = r.get("opening_qty", 0)
+                        p_q = r.get("purchase_qty", 0)
+                        s_ret = r.get("sales_return_qty", 0)
+                        op_surp = r.get("opname_surplus_qty", 0)
+                        t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
+                        s_q = r.get("sales_qty", 0)
+                        p_ret = r.get("purchase_return_qty", 0)
+                        dmg = r.get("damage_loss_qty", 0)
+                        op_def = r.get("opname_deficit_qty", 0)
+                        t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
+                        cl = r.get("closing_qty", 0)
+                        c_val = r.get("total_cost_value", 0.0)
+                        bp = float(r.get("buy_price") or 0.0)
+                        if bp == 0.0 and cl > 0 and c_val > 0:
+                            bp = c_val / cl
+                        cl_rp = c_val if c_val > 0 else (cl * bp)
+
+                        writer.writerow([
+                            idx, r.get("product_barcode", "-"), r.get("product_name", "-"), bp,
+                            op, round(op * bp, 2),
+                            p_q, round(p_q * bp, 2),
+                            s_ret, round(s_ret * bp, 2),
+                            op_surp, round(op_surp * bp, 2),
+                            t_in, round(t_in * bp, 2),
+                            s_q, round(s_q * bp, 2),
+                            p_ret, round(p_ret * bp, 2),
+                            dmg, round(dmg * bp, 2),
+                            op_def, round(op_def * bp, 2),
+                            t_out, round(t_out * bp, 2),
+                            cl, round(cl_rp, 2), r.get("unit", "PCS")
+                        ])
+                else:
+                    writer.writerow([
+                        "No", "Barcode", "Nama Produk", "Saldo Awal", "Beli (+)", "Ret.Jual (+)", "Opn (+)",
+                        "Tot.In", "Jual (-)", "Ret.Beli (-)", "Rusak (-)", "Opn (-)", "Tot.Out", "Saldo Akhir", "Satuan", "Nilai Aset (Rp)"
+                    ])
+                    for idx, r in enumerate(self.filtered_data, start=1):
+                        op = r.get("opening_qty", 0)
+                        p_q = r.get("purchase_qty", 0)
+                        s_ret = r.get("sales_return_qty", 0)
+                        op_surp = r.get("opname_surplus_qty", 0)
+                        t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
+                        s_q = r.get("sales_qty", 0)
+                        p_ret = r.get("purchase_return_qty", 0)
+                        dmg = r.get("damage_loss_qty", 0)
+                        op_def = r.get("opname_deficit_qty", 0)
+                        t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
+                        cl = r.get("closing_qty", 0)
+                        c_val = r.get("total_cost_value", 0.0)
+
+                        writer.writerow([
+                            idx, r.get("product_barcode", "-"), r.get("product_name", "-"),
+                            op, p_q, s_ret, op_surp, t_in, s_q, p_ret, dmg, op_def, t_out, cl, r.get("unit", "PCS"), c_val
+                        ])
             messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{filename}", parent=self)
         except Exception as e:
             messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {e}", parent=self)

@@ -366,3 +366,77 @@ def test_pos_pricing_resolution_wholesale_vs_regular(setup_wholesale_test_data):
     assert float(detail.sell_price) == 8500.0
     assert float(detail.discount_amount) == 0.0
     assert float(detail.subtotal) == 85000.0
+
+
+def test_best_value_wholesale_vs_promo(setup_wholesale_test_data):
+    """Memverifikasi bahwa sistem otomatis memilih diskon promo jika promo lebih menguntungkan daripada harga grosir (Best Value)."""
+    data = setup_wholesale_test_data
+    db = next(get_db())
+    headers = data["headers"]
+    store_id = data["store_id"]
+
+    # 1. Buat produk dengan harga jual 10.000, buy_price 6.000, tier Gold min 5 @ 9.000 (hemat 1.000/pcs)
+    ts = int(datetime.now().timestamp()) + 99
+    barcode = f"89999{ts % 1000000:06d}"
+    create_payload = {
+        "barcode": barcode,
+        "name": f"Produk Best Value Test {ts}",
+        "category_id": data["cat_id"],
+        "unit": "PCS",
+        "buy_price": 6000.0,
+        "sell_price": 10000.0,
+        "is_taxable": True,
+        "tier_gold_min_qty": 5,
+        "tier_gold_price": 9000.0,
+        "min_warehouse_stock": 5,
+        "max_warehouse_stock": 500
+    }
+    res_p = client.post("/api/products", json=create_payload, headers=headers)
+    assert res_p.status_code == 200, res_p.text
+    prod_id = res_p.json()["id"]
+
+    # Tambahkan stok
+    stk = ProductStock(
+        warehouse_store_id=store_id,
+        product_id=prod_id,
+        stock_qty=100
+    )
+    db.add(stk)
+
+    # 2. Buat Promo Cuci Gudang diskon Rp 3.000/pcs (Hemat Rp 3.000/pcs > Grosir Rp 1.000/pcs)
+    promo = Promotion(
+        code=f"PRM-BV-{uuid.uuid4().hex[:6]}",
+        name="Promo Super Hemat",
+        promo_type=PromotionTypeEnum.DIRECT_DISCOUNT,
+        product_id=prod_id,
+        discount_amount=3000.0,
+        min_purchase_qty=1,
+        target_tier="ALL",
+        start_date=datetime.now().date() - timedelta(days=1),
+        end_date=datetime.now().date() + timedelta(days=2),
+        is_active=True
+    )
+    db.add(promo)
+    db.commit()
+
+    from app.routers.pos_router import invalidate_promo_cache
+    invalidate_promo_cache()
+
+    # 3. Preview untuk Member Gold beli 5 pcs
+    payload = {
+        "store_id": store_id,
+        "customer_id": data["cust_gold_id"],
+        "customer_name": data["cust_gold_name"],
+        "items": [{"product_id": prod_id, "qty": 5, "sell_price": 10000.0, "discount_amount": 0.0}]
+    }
+    res = client.post("/api/pos/checkout/preview", json=payload, headers=headers)
+    assert res.status_code == 200, res.text
+    r_item = res.json()["items"][0]
+
+    # Karena diskon promo (5 x 3.000 = 15.000) > hemat grosir (5 x 1.000 = 5.000),
+    # sistem wajib memilih diskon promo (Best Value)!
+    assert r_item["is_wholesale"] is False
+    assert r_item["discount_amount"] == 15000.0
+    assert r_item["sell_price"] == 10000.0
+    assert r_item["subtotal"] == 35000.0
+

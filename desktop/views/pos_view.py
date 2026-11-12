@@ -1886,6 +1886,9 @@ class POSView(tk.Frame):
                 existing["available_stock"] = available_stock
             if "base_price" not in existing:
                 existing["base_price"] = float(product["sell_price"])
+            for tk in ("tier_silver_min_qty", "tier_silver_price", "tier_gold_min_qty", "tier_gold_price", "tier_platinum_min_qty", "tier_platinum_price"):
+                if tk in product and product[tk] is not None:
+                    existing[tk] = product[tk]
         else:
             self.cart.append({
                 "product_id": product["id"],
@@ -1902,7 +1905,14 @@ class POSView(tk.Frame):
                 "is_reward": False,
                 # ⚡ PPN-001 (FASE 3): penanda kena PPN dibawa sejak masuk keranjang
                 # agar total tagihan tetap benar sebelum preview server tiba.
-                "is_taxable": bool(product.get("is_taxable", True))
+                "is_taxable": bool(product.get("is_taxable", True)),
+                "tier_silver_min_qty": int(product.get("tier_silver_min_qty", 0) or 0),
+                "tier_silver_price": float(product.get("tier_silver_price", 0.0) or 0.0),
+                "tier_gold_min_qty": int(product.get("tier_gold_min_qty", 0) or 0),
+                "tier_gold_price": float(product.get("tier_gold_price", 0.0) or 0.0),
+                "tier_platinum_min_qty": int(product.get("tier_platinum_min_qty", 0) or 0),
+                "tier_platinum_price": float(product.get("tier_platinum_price", 0.0) or 0.0),
+                "is_wholesale": False,
             })
 
         for prm in getattr(self, "active_promotions", []):
@@ -2857,6 +2867,31 @@ class POSView(tk.Frame):
                 item["promo_tag"] = f"Gratis ({prm_title})"
                 continue
 
+            # 🏷️ Evaluasi Harga Grosir Bertingkat Member Tier
+            wholesale_tier_price = 0.0
+            wholesale_tier_label = ""
+            if cust_tier == "GOLD":
+                g_min = int(item.get("tier_gold_min_qty", 0) or 0)
+                g_prc = float(item.get("tier_gold_price", 0.0) or 0.0)
+                if g_min > 0 and g_prc > 0 and qty >= g_min:
+                    wholesale_tier_price = g_prc
+                    wholesale_tier_label = "Gold"
+            elif cust_tier == "SILVER":
+                s_min = int(item.get("tier_silver_min_qty", 0) or 0)
+                s_prc = float(item.get("tier_silver_price", 0.0) or 0.0)
+                if s_min > 0 and s_prc > 0 and qty >= s_min:
+                    wholesale_tier_price = s_prc
+                    wholesale_tier_label = "Silver"
+            elif cust_tier == "PLATINUM":
+                p_min = int(item.get("tier_platinum_min_qty", 0) or 0)
+                p_prc = float(item.get("tier_platinum_price", 0.0) or 0.0)
+                if p_min > 0 and p_prc > 0 and qty >= p_min:
+                    wholesale_tier_price = p_prc
+                    wholesale_tier_label = "Platinum"
+
+            base_p = item.get("base_price", price)
+            tier_savings = (base_p - wholesale_tier_price) * qty if wholesale_tier_price > 0 else 0.0
+
             applicable_promos = []
             for prm in self.active_promotions:
                 if not prm.get("is_active", True):
@@ -2926,8 +2961,21 @@ class POSView(tk.Frame):
                 line_disc = member_disc
                 promo_tag = f"Member ({cust_tier})"
 
-            item["discount_amount"] = min(line_disc, gross)
-            item["promo_tag"] = promo_tag
+            # ⚡ BEST VALUE: Bandingkan Penghematan Grosir Tier vs Promo/Member
+            if wholesale_tier_price > 0 and tier_savings >= line_disc:
+                item["sell_price"] = wholesale_tier_price
+                item["discount_amount"] = 0.0
+                item["is_wholesale"] = True
+                item["tier_savings"] = tier_savings
+                item["normal_price"] = base_p
+                item["promo_tag"] = f"🏷️ Grosir ({wholesale_tier_label})"
+            else:
+                item["sell_price"] = base_p
+                item["discount_amount"] = min(line_disc, gross)
+                item["is_wholesale"] = False
+                item["tier_savings"] = 0.0
+                item["normal_price"] = base_p
+                item["promo_tag"] = promo_tag
 
         # ⚡ Background Server Preview Sync (Canonical pricing parity & live stock check)
         self._schedule_server_preview_sync()

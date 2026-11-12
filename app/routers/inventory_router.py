@@ -1548,6 +1548,15 @@ def get_daily_stock_balances_api(
     if d_from > d_to:
         d_from, d_to = d_to, d_from
 
+    # ⚡ Auto-heal missing snapshots untuk rentang tanggal yang diminta
+    try:
+        from app.services.inventory_ledger_service import ensure_daily_snapshots_exist
+        ensure_daily_snapshots_exist(db, store_id, d_from, d_to)
+        db.commit()
+    except Exception as e:
+        logger.warning(f"[DAILY BALANCES] Gagal auto-heal snapshot harian: {e}")
+        db.rollback()
+
     # ⚡ Real-time synchronization: jika rentang memuat hari ini, selaraskan snapshot today
     if d_to >= today:
         try:
@@ -1785,6 +1794,20 @@ def get_monthly_stock_balances_api(
     target_year = year or today.year
     target_month = month or today.month
 
+    import calendar
+    last_day = calendar.monthrange(target_year, target_month)[1]
+    d_from = date(target_year, target_month, 1)
+    d_to = date(target_year, target_month, last_day)
+
+    # ⚡ Auto-heal missing snapshots untuk bulan yang diminta
+    try:
+        from app.services.inventory_ledger_service import ensure_daily_snapshots_exist
+        ensure_daily_snapshots_exist(db, store_id, d_from, d_to)
+        db.commit()
+    except Exception as e:
+        logger.warning(f"[MONTHLY BALANCES] Gagal auto-heal snapshot bulanan: {e}")
+        db.rollback()
+
     # ⚡ Real-time synchronization: jika periode adalah bulan berjalan, selaraskan snapshot today
     is_current_month = (target_year == today.year and target_month == today.month)
     if is_current_month:
@@ -1810,11 +1833,6 @@ def get_monthly_stock_balances_api(
     should_recalculate = not records or is_current_month or any(not r.is_locked for r in records)
 
     if should_recalculate:
-        import calendar
-        last_day = calendar.monthrange(target_year, target_month)[1]
-        d_from = date(target_year, target_month, 1)
-        d_to = date(target_year, target_month, last_day)
-
         daily_rows = db.query(
             DailyStockBalance.product_id,
             DailyStockBalance.opening_qty,
@@ -1838,7 +1856,7 @@ def get_monthly_stock_balances_api(
             DailyStockBalance.store_id == store_id,
             DailyStockBalance.balance_date >= d_from,
             DailyStockBalance.balance_date <= d_to,
-        ).all()
+        ).order_by(DailyStockBalance.balance_date.asc()).all()
 
         if daily_rows:
             agg = {}
@@ -1860,8 +1878,8 @@ def get_monthly_stock_balances_api(
                             "damage_loss_qty","opname_deficit_qty","transfer_out_qty","other_out_qty","total_out_qty"]:
                     a[fld] += getattr(r, fld) or 0
                 a["closing_qty"] = r.closing_qty if r.closing_qty is not None else a["closing_qty"]
-                a["total_cost_value"] += float(r.total_cost_value or 0)
                 a["buy_price"] = float(r.buy_price or 0)
+                a["total_cost_value"] = round(float(a["closing_qty"]) * a["buy_price"], 2)
 
             # Hitung saldo awal yang konsisten: opening_qty = closing_qty - total_in + total_out
             for pid, a in agg.items():

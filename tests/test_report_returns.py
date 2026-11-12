@@ -376,6 +376,20 @@ def test_report_movement_summary_gui_instantiation(root):
         assert view.kpi_closing.cget("text") == "13"
         assert len(view.tree.get_children()) == 1
 
+        # Test toggle show_rp_var: Nilai (Rp) / LPPTK
+        view.show_rp_var.set(True)
+        view._on_toggle_rp_display()
+        assert "Rp" in view.tree.heading("opening", "text")
+        assert "Rp" in view.tree.heading("p_qty", "text")
+        item_vals = view.tree.item(view.tree.get_children()[0], "values")
+        assert "Rp" in str(item_vals[3])
+
+        # Toggle back to Qty
+        view.show_rp_var.set(False)
+        view._on_toggle_rp_display()
+        assert view.tree.heading("opening", "text") == "Awal"
+        assert view.kpi_opening.cget("text") == "10"
+
 
 def test_report_kkso_gui_instantiation(root):
     """Test inisialisasi GUI ReportKKSOView sebagai tab laporan utama."""
