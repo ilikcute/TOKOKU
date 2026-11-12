@@ -3035,6 +3035,9 @@ def pos_sales_return(
                 continue
 
             raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
+        except ValueError as ve:
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(ve))
         except Exception:
             db.rollback()
             raise

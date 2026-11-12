@@ -1875,6 +1875,9 @@ def create_goods_receipt(
                 time.sleep(0.05 * (attempt + 1))
                 continue
             raise HTTPException(status_code=409, detail=f"Terjadi benturan data / nomor BPB pada database: {str(ie)}")
+        except ValueError as ve:
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(ve))
         except Exception:
             db.rollback()
             raise
@@ -2371,6 +2374,9 @@ def create_purchase_return(
                 time.sleep(0.05 * (attempt + 1))
                 continue
             raise HTTPException(status_code=409, detail=f"Terjadi benturan data / nomor Retur pada database: {str(ie)}")
+        except ValueError as ve:
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(ve))
         except Exception:
             db.rollback()
             raise

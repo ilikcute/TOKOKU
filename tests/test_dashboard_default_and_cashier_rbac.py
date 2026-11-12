@@ -118,3 +118,120 @@ def test_lazy_view_registry_get_does_not_instantiate():
     assert registry.is_instantiated("pos") is False
     assert "pos" not in registry._instances
 
+
+def test_dashboard_summary_backend_cashier_redaction():
+    """Memastikan backend /api/dashboard/summary menyembunyikan metrik sensitif laba/HPP untuk role Kasir."""
+    from app.routers.dashboard_router import get_dashboard_summary
+    from app.models import User, Role, ShiftLog, ShiftStatusEnum, Transaction, PaymentMethodEnum
+    import app.database as database
+    from datetime import datetime
+
+    with database.SessionLocal() as db:
+        # Cari atau buat role Cashier
+        cashier_role = db.query(Role).filter(Role.name == "Cashier").first()
+        if not cashier_role:
+            cashier_role = Role(id=999, name="Cashier", description="Kasir Toko")
+            db.add(cashier_role)
+            db.commit()
+
+        # Buat user kasir test
+        cashier_user = db.query(User).filter(User.username == "test_cashier_dash").first()
+        if not cashier_user:
+            cashier_user = User(
+                username="test_cashier_dash",
+                password_hash="fake",
+                full_name="Kasir Testing",
+                role_id=cashier_role.id,
+                is_active=True
+            )
+            db.add(cashier_user)
+            db.commit()
+
+        # Buat shift aktif kasir
+        active_shift = db.query(ShiftLog).filter(
+            ShiftLog.user_id == cashier_user.id,
+            ShiftLog.status == ShiftStatusEnum.OPEN
+        ).first()
+        if not active_shift:
+            active_shift = ShiftLog(
+                shift_number="SH-KASIR-01",
+                user_id=cashier_user.id,
+                store_id=1,
+                register_no="POS-01",
+                initial_cash_float=150000.0,
+                status=ShiftStatusEnum.OPEN
+            )
+            db.add(active_shift)
+            db.commit()
+
+        res = get_dashboard_summary(store_id=1, period="today", current_user=cashier_user, db=db)
+
+        # Verifikasi proteksi privasi finansial untuk kasir
+        assert res["is_manager"] is False
+        assert res["net_profit"] is None
+        assert res["total_cogs"] is None
+        assert res["gross_profit"] is None
+        assert res["gross_margin_pct"] is None
+        assert res["operating_expenses"] is None
+        assert res["sales_growth_pct"] is None
+        assert res["trx_growth_pct"] is None
+        assert res["expiring_soon_count"] is None
+
+        # Verifikasi keberadaan info shift kasir aktif
+        assert res["cashier_shift"] is not None
+        assert res["cashier_shift"]["shift_number"] == active_shift.shift_number
+        assert res["cashier_shift"]["starting_cash"] == 150000.0
+
+
+def test_desktop_dashboard_view_ui_role_adaptation():
+    """Memastikan DashboardView di desktop secara dinamis menyesuaikan tampilan antara Admin dan Kasir."""
+    from desktop.views.dashboard_view import DashboardView
+    import tkinter as tk
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except Exception:
+        pytest.skip("Tkinter display tidak tersedia di headless test")
+
+    try:
+        # 1. Skenario Kasir
+        mock_cashier_app = MagicMock()
+        mock_cashier_app.current_user = {
+            "id": 2,
+            "username": "kasir_siti",
+            "role": "Cashier",
+            "permissions": ["pos", "dashboard_analytics", "pos_return", "shift_open", "shift_close", "shift_cash_move"]
+        }
+        mock_cashier_app.has_permission = lambda perm: perm in mock_cashier_app.current_user["permissions"] or (isinstance(perm, list) and any(p in mock_cashier_app.current_user["permissions"] for p in perm))
+
+        dash_cashier = DashboardView(root, mock_cashier_app)
+        assert dash_cashier._is_manager() is False
+        assert "today_sales" in dash_cashier.cards
+        assert "net_profit" not in dash_cashier.cards
+        assert "cashier_shift_title" in dash_cashier.cards
+        assert "cashier_shift_sub" in dash_cashier.cards
+        assert dash_cashier.tree_top is None  # Sensitive top product revenue hidden for cashier
+        assert dash_cashier.tree_recent is not None
+
+        # 2. Skenario Admin / Supervisor
+        mock_admin_app = MagicMock()
+        mock_admin_app.current_user = {
+            "id": 1,
+            "username": "admin",
+            "role": "Admin",
+            "permissions": ["*"]
+        }
+        mock_admin_app.has_permission = lambda perm: True
+
+        dash_admin = DashboardView(root, mock_admin_app)
+        assert dash_admin._is_manager() is True
+        assert "today_sales" in dash_admin.cards
+        assert "net_profit" in dash_admin.cards
+        assert "net_profit_sub" in dash_admin.cards
+        assert dash_admin.tree_top is not None
+        assert dash_admin.tree_recent is not None
+    finally:
+        root.destroy()
+
+

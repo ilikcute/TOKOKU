@@ -56,6 +56,21 @@ def get_dashboard_summary(
         prior_end = today_start
         prior_label = "Kemarin"
 
+    # Evaluasi Hak Akses Role: Manager (Admin / Supervisor / Owner) vs Kasir (Non-Manager)
+    role_name = ""
+    try:
+        if getattr(current_user, "role", None) and current_user.role.name:
+            role_name = current_user.role.name.lower()
+    except Exception:
+        # Menangani detached instance: muat Role via db session jika objek detached
+        if getattr(current_user, "role_id", None) and db:
+            from app.models import Role
+            r = db.query(Role).filter(Role.id == current_user.role_id).first()
+            if r and r.name:
+                role_name = r.name.lower()
+
+    is_manager = ("admin" in role_name) or ("supervisor" in role_name) or ("owner" in role_name) or getattr(current_user, "is_superuser", False)
+
     # 1. SQL-004: Server-Side SQL Aggregation Transaksi Sesuai Periode
     base_filter = [
         Transaction.created_at >= period_start,
@@ -63,6 +78,8 @@ def get_dashboard_summary(
     ]
     if store_id:
         base_filter.append(Transaction.store_id == store_id)
+    if not is_manager:
+        base_filter.append(Transaction.user_id == current_user.id)
 
     aggreg_stats = db.query(
         # Normal (non-retur & non-void)
@@ -189,6 +206,8 @@ def get_dashboard_summary(
     ]
     if store_id:
         ret_base.append(SalesReturn.store_id == store_id)
+    if not is_manager:
+        ret_base.append(SalesReturn.user_id == current_user.id)
 
     ret_amount, ret_count = db.query(
         func.coalesce(func.sum(SalesReturn.total_amount), 0),
@@ -239,6 +258,8 @@ def get_dashboard_summary(
         )
         if store_id:
             hourly_query = hourly_query.filter(Transaction.store_id == store_id)
+        if not is_manager:
+            hourly_query = hourly_query.filter(Transaction.user_id == current_user.id)
         hourly_rows = hourly_query.group_by(hour_expr).all()
         hourly_dict = {h: {"hour": f"{h:02d}:00", "sales": 0.0, "count": 0} for h in range(0, 24)}
         for r in hourly_rows:
@@ -269,6 +290,8 @@ def get_dashboard_summary(
     )
     if store_id:
         trend_query = trend_query.filter(Transaction.store_id == store_id)
+    if not is_manager:
+        trend_query = trend_query.filter(Transaction.user_id == current_user.id)
     trend_rows = trend_query.group_by(day_key).all()
     # Normalisasi kunci tanggal string (YYYY-MM-DD) agar konsisten antara MySQL dan SQLite
     trend_data = {}
@@ -309,6 +332,8 @@ def get_dashboard_summary(
      )
     if store_id:
         cat_query = cat_query.filter(Transaction.store_id == store_id)
+    if not is_manager:
+        cat_query = cat_query.filter(Transaction.user_id == current_user.id)
 
     cat_rows = cat_query.group_by(func.coalesce(Category.name, "Umum / Non-Kategori"))\
                         .order_by(desc("revenue"))\
@@ -366,6 +391,8 @@ def get_dashboard_summary(
      )
     if store_id:
         top_selling = top_selling.filter(Transaction.store_id == store_id)
+    if not is_manager:
+        top_selling = top_selling.filter(Transaction.user_id == current_user.id)
     top_selling = top_selling.group_by(Product.id, Product.name, Product.barcode, Category.name)\
      .order_by(desc("total_qty_sold"))\
      .limit(10).all()
@@ -391,6 +418,8 @@ def get_dashboard_summary(
     )
     if store_id:
         recent_trxs_query = recent_trxs_query.filter(Transaction.store_id == store_id)
+    if not is_manager:
+        recent_trxs_query = recent_trxs_query.filter(Transaction.user_id == current_user.id)
     # APP-003: Eager load details, customer, and user to prevent 3N lazy loading queries
     recent_trxs = recent_trxs_query.options(
         joinedload(Transaction.details),
@@ -419,6 +448,8 @@ def get_dashboard_summary(
     ]
     if store_id:
         prior_filter.append(Transaction.store_id == store_id)
+    if not is_manager:
+        prior_filter.append(Transaction.user_id == current_user.id)
 
     prior_stats = db.query(
         func.coalesce(func.sum(
@@ -440,62 +471,94 @@ def get_dashboard_summary(
     prior_sales = float(prior_stats.tot_sales) if prior_stats else 0.0
     prior_count = int(prior_stats.tot_count) if prior_stats else 0
 
-    sales_growth_pct = round(((today_sales - prior_sales) / prior_sales * 100), 1) if prior_sales > 0 else 0.0
-    trx_growth_pct = round(((normal_trxs_count - prior_count) / prior_count * 100), 1) if prior_count > 0 else 0.0
+    if is_manager:
+        sales_growth_pct = round(((today_sales - prior_sales) / prior_sales * 100), 1) if prior_sales > 0 else 0.0
+        trx_growth_pct = round(((normal_trxs_count - prior_count) / prior_count * 100), 1) if prior_count > 0 else 0.0
 
-    # 13. Kalkulasi HPP, Laba Kotor, Biaya Operasional Kas, dan Laba Bersih
-    cogs_query = db.query(
-        func.coalesce(func.sum(
-            case(
-                (TransactionDetail.line_cost > 0, TransactionDetail.line_cost),
-                else_=TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)
+        # 13. Kalkulasi HPP, Laba Kotor, Biaya Operasional Kas, dan Laba Bersih (Khusus Manager / Supervisor)
+        cogs_query = db.query(
+            func.coalesce(func.sum(
+                case(
+                    (TransactionDetail.line_cost > 0, TransactionDetail.line_cost),
+                    else_=TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)
+                )
+            ), 0)
+        ).select_from(TransactionDetail)\
+         .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
+         .join(Product, TransactionDetail.product_id == Product.id)\
+         .filter(
+             Transaction.created_at >= period_start,
+             Transaction.created_at < period_end,
+             Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+             Transaction.grand_total >= 0
+         )
+        if store_id:
+            cogs_query = cogs_query.filter(Transaction.store_id == store_id)
+        total_cogs = max(0.0, float(cogs_query.scalar() or 0.0) - returned_cogs)
+
+        # Beban operasional toko dari cash movement
+        exp_query = db.query(
+            func.coalesce(func.sum(CashMovement.amount), 0)
+        ).join(ShiftLog, CashMovement.shift_id == ShiftLog.id)\
+         .filter(
+             CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE]),
+             CashMovement.created_at >= period_start,
+             CashMovement.created_at < period_end
+         )
+        if store_id:
+            exp_query = exp_query.filter(ShiftLog.store_id == store_id)
+        operating_expenses = float(exp_query.scalar() or 0.0)
+
+        # Laba kotor riil berbasis omzet sebelum PPN (tanpa max() agar kerugian tidak tersembunyi)
+        gross_revenue = today_net_revenue
+        gross_profit = gross_revenue - total_cogs
+        gross_margin_pct = round((gross_profit / gross_revenue * 100), 1) if gross_revenue > 0 else 0.0
+        net_profit = gross_profit - operating_expenses
+        net_margin_pct = round((net_profit / gross_revenue * 100), 1) if gross_revenue > 0 else 0.0
+
+        # 14. Peringatan Produk Mendekati Kedaluwarsa (< 30 Hari) dengan Sisa Stok > 0
+        exp_q = db.query(func.count(func.distinct(GoodsReceiptDetail.product_id)))\
+            .join(ProductStock, ProductStock.product_id == GoodsReceiptDetail.product_id)\
+            .filter(
+                GoodsReceiptDetail.expiry_date.isnot(None),
+                GoodsReceiptDetail.expiry_date >= today,
+                GoodsReceiptDetail.expiry_date <= today + timedelta(days=30),
+                ProductStock.stock_qty > 0
             )
-        ), 0)
-    ).select_from(TransactionDetail)\
-     .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
-     .join(Product, TransactionDetail.product_id == Product.id)\
-     .filter(
-         Transaction.created_at >= period_start,
-         Transaction.created_at < period_end,
-         Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
-         Transaction.grand_total >= 0
-     )
-    if store_id:
-        cogs_query = cogs_query.filter(Transaction.store_id == store_id)
-    total_cogs = max(0.0, float(cogs_query.scalar() or 0.0) - returned_cogs)
+        if store_id:
+            exp_q = exp_q.filter(ProductStock.warehouse_store_id == store_id)
+        expiring_soon_count = exp_q.scalar() or 0
+        cashier_shift = None
+    else:
+        # Kasir (Non-Manager): Redact informasi finansial sensitif & sertakan status shift aktif kasir
+        sales_growth_pct = None
+        trx_growth_pct = None
+        prior_sales = None
+        prior_count = None
+        total_cogs = None
+        gross_profit = None
+        gross_margin_pct = None
+        operating_expenses = None
+        net_profit = None
+        net_margin_pct = None
+        expiring_soon_count = None
 
-    # Beban operasional toko dari cash movement
-    exp_query = db.query(
-        func.coalesce(func.sum(CashMovement.amount), 0)
-    ).join(ShiftLog, CashMovement.shift_id == ShiftLog.id)\
-     .filter(
-         CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE]),
-         CashMovement.created_at >= period_start,
-         CashMovement.created_at < period_end
-     )
-    if store_id:
-        exp_query = exp_query.filter(ShiftLog.store_id == store_id)
-    operating_expenses = float(exp_query.scalar() or 0.0)
-
-    # Laba kotor riil berbasis omzet sebelum PPN (tanpa max() agar kerugian tidak tersembunyi)
-    gross_revenue = today_net_revenue
-    gross_profit = gross_revenue - total_cogs
-    gross_margin_pct = round((gross_profit / gross_revenue * 100), 1) if gross_revenue > 0 else 0.0
-    net_profit = gross_profit - operating_expenses
-    net_margin_pct = round((net_profit / gross_revenue * 100), 1) if gross_revenue > 0 else 0.0
-
-    # 14. Peringatan Produk Mendekati Kedaluwarsa (< 30 Hari) dengan Sisa Stok > 0
-    exp_q = db.query(func.count(func.distinct(GoodsReceiptDetail.product_id)))\
-        .join(ProductStock, ProductStock.product_id == GoodsReceiptDetail.product_id)\
-        .filter(
-            GoodsReceiptDetail.expiry_date.isnot(None),
-            GoodsReceiptDetail.expiry_date >= today,
-            GoodsReceiptDetail.expiry_date <= today + timedelta(days=30),
-            ProductStock.stock_qty > 0
-        )
-    if store_id:
-        exp_q = exp_q.filter(ProductStock.warehouse_store_id == store_id)
-    expiring_soon_count = exp_q.scalar() or 0
+        active_shift = db.query(ShiftLog).filter(
+            ShiftLog.user_id == current_user.id,
+            ShiftLog.status == ShiftStatusEnum.OPEN
+        ).order_by(ShiftLog.id.desc()).first()
+        if active_shift:
+            start_flt = float(getattr(active_shift, "start_cash", None) or getattr(active_shift, "initial_cash_float", None) or 0.0)
+            cashier_shift = {
+                "id": active_shift.id,
+                "shift_number": active_shift.shift_number,
+                "register_no": active_shift.register_no or "POS-01",
+                "opened_at": active_shift.start_time.strftime("%H:%M:%S") if active_shift.start_time else "-",
+                "starting_cash": start_flt,
+                "status": "OPEN"
+            }
+        else:
+            cashier_shift = None
 
     return {
         "today_date": today.strftime("%d %B %Y"),
@@ -503,17 +566,19 @@ def get_dashboard_summary(
         "period": period,
         "period_label": period_label,
         "prior_period_label": prior_label,
+        "is_manager": is_manager,
+        "cashier_shift": cashier_shift,
         "sales_growth_pct": sales_growth_pct,
         "trx_growth_pct": trx_growth_pct,
         "prior_sales": prior_sales,
         "prior_count": prior_count,
-        "total_cogs": round(total_cogs, 2),
-        "gross_profit": round(gross_profit, 2),
+        "total_cogs": round(total_cogs, 2) if total_cogs is not None else None,
+        "gross_profit": round(gross_profit, 2) if gross_profit is not None else None,
         "gross_margin_pct": gross_margin_pct,
-        "operating_expenses": round(operating_expenses, 2),
-        "net_profit": round(net_profit, 2),
+        "operating_expenses": round(operating_expenses, 2) if operating_expenses is not None else None,
+        "net_profit": round(net_profit, 2) if net_profit is not None else None,
         "net_margin_pct": net_margin_pct,
-        "expiring_soon_count": int(expiring_soon_count),
+        "expiring_soon_count": int(expiring_soon_count) if expiring_soon_count is not None else None,
         "today_sales": today_sales,
         "today_net_revenue": today_net_revenue,
         "today_return_amount": today_return_amount,
