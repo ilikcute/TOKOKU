@@ -8,7 +8,7 @@ import json
 
 from app.database import get_db
 from app.models import User, Role, WarehouseStore
-from app.schemas import Token, LoginSchema, VerifyAdminSchema, VerifySupervisorSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
+from app.schemas import Token, LoginSchema, VerifyAdminSchema, VerifySupervisorSchema, VerifySelfSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
 from app.auth import (
     verify_password, get_password_hash, create_access_token,
     get_current_user, require_permission, DUMMY_BCRYPT_HASH
@@ -254,6 +254,70 @@ def verify_admin(
     return {
         "ok": True,
         "username": current_user.username,
+        "role": current_user.role.name if current_user.role else ""
+    }
+
+@router.post("/verify-self")
+def verify_self(
+    payload: VerifySelfSchema,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Re-autentikasi akun yang sedang login (mis. membuka Mode Siaga / layar terkunci).
+
+    Berbeda dengan /verify-supervisor, endpoint ini menerima kata sandi akun sendiri
+    tanpa syarat role Supervisor/Admin.
+    """
+    now = datetime.now()
+
+    if current_user.locked_until and current_user.locked_until > now:
+        remaining_seconds = int((current_user.locked_until - now).total_seconds())
+        remaining_minutes = max(1, (remaining_seconds + 59) // 60)
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail=f"Akun terkunci sementara. Silakan coba lagi dalam {remaining_minutes} menit."
+        )
+
+    if not current_user.is_active:
+        raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
+
+    if not verify_password(payload.password, current_user.password_hash):
+        current_user.failed_login_attempts = (current_user.failed_login_attempts or 0) + 1
+        max_attempts = 5
+        lockout_minutes = 15
+
+        if current_user.failed_login_attempts >= max_attempts:
+            current_user.locked_until = now + timedelta(minutes=lockout_minutes)
+            db.commit()
+            logger.warning(
+                f"[SECURITY] Akun '{current_user.username}' DIKUNCI sementara selama {lockout_minutes} menit "
+                f"setelah {current_user.failed_login_attempts}x kegagalan verify-self berturut-turut."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail=f"Akun dikunci sementara selama {lockout_minutes} menit karena {max_attempts}x "
+                       f"kesalahan verifikasi berurutan."
+            )
+
+        db.commit()
+        remaining_attempts = max_attempts - current_user.failed_login_attempts
+        # 400 (bukan 401) agar sesi JWT yang masih valid tidak dianggap "expired" oleh klien
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Kata sandi salah! Sisa percobaan: {remaining_attempts} kali sebelum akun dikunci."
+        )
+
+    if (current_user.failed_login_attempts or 0) > 0 or current_user.locked_until is not None:
+        current_user.failed_login_attempts = 0
+        current_user.locked_until = None
+        db.commit()
+
+    logger.info(f"[SECURITY] Verify-self sukses untuk '{current_user.username}'.")
+    return {
+        "ok": True,
+        "user_id": current_user.id,
+        "username": current_user.username,
+        "full_name": current_user.full_name,
         "role": current_user.role.name if current_user.role else ""
     }
 

@@ -32,6 +32,9 @@ class VerifySupervisorSchema(BaseModel):
     password: str
     required_permission: Optional[str] = None
 
+class VerifySelfSchema(BaseModel):
+    password: str
+
 class UserCreateSchema(BaseModel):
     username: str
     password: str

@@ -534,7 +534,8 @@ def test_standby_dialog_resilience_and_close_guard(root_tk):
     dlg.ent_password.delete(0, "end")
     dlg._do_unlock()
     dlg.update()
-    assert "Kata sandi tidak boleh kosong!" in dlg.lbl_status.cget("text")
+    assert "tidak boleh kosong" in dlg.lbl_status.cget("text")
+    assert dlg.ent_username.get() == "kasir_test"
 
     # Clean up
     dlg.destroy()

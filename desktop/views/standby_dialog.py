@@ -54,7 +54,7 @@ class StandbyDialog(tk.Toplevel):
     def __init__(self, parent, current_user, active_shift=None, on_unlock=None, on_logout=None):
         super().__init__(parent)
         self.title("Mode Siaga (Standby) - TOKOKU POS")
-        self.geometry(f"{scale_dpi(480)}x{scale_dpi(420)}")
+        self.geometry(f"{scale_dpi(480)}x{scale_dpi(480)}")
         self.resizable(False, False)
         self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)
@@ -71,6 +71,7 @@ class StandbyDialog(tk.Toplevel):
 
         # Inisialisasi atribut widget secara defensif untuk mencegah AttributeError pada callback
         self.lbl_status = None
+        self.ent_username = None
         self.ent_password = None
         self.btn_unlock = None
         self.btn_logout = None
@@ -83,7 +84,7 @@ class StandbyDialog(tk.Toplevel):
         # Prevent closing via Alt+F4 or window X button without auth
         self.protocol("WM_DELETE_WINDOW", self._on_close_attempt)
 
-        center_window(self, 480, 420, parent)
+        center_window(self, 480, 480, parent)
 
     def _on_close_attempt(self):
         # Do not allow closing without unlocking or logging out
@@ -142,7 +143,20 @@ class StandbyDialog(tk.Toplevel):
         ).pack(anchor="w", pady=(SP_2, SP_0))
 
         tk.Label(
-            card, text="Kata Sandi Kasir / PIN Supervisor:",
+            card, text="Username (kasir aktif atau Supervisor/Admin):",
+            font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD
+        ).pack(anchor="w", pady=(SP_4, SP_2))
+
+        self.ent_username = tk.Entry(
+            card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
+        )
+        self.ent_username.pack(fill="x", ipady=4, pady=(SP_2, SP_6))
+        self.ent_username.insert(0, self.current_user.get("username", ""))
+        self.ent_username.bind("<Return>", lambda e: self.ent_password.focus_set())
+
+        tk.Label(
+            card, text="Kata Sandi / PIN Otorisasi:",
             font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD
         ).pack(anchor="w", pady=(SP_4, SP_2))
 
@@ -197,9 +211,10 @@ class StandbyDialog(tk.Toplevel):
             return
 
         password = self.ent_password.get() if self.ent_password else ""
-        if not password:
+        username = self.ent_username.get().strip() if self.ent_username else ""
+        if not username or not password:
             if self.lbl_status and self.lbl_status.winfo_exists():
-                self.lbl_status.configure(text="Kata sandi tidak boleh kosong!", fg=COLOR_RED)
+                self.lbl_status.configure(text="Username dan kata sandi tidak boleh kosong!", fg=COLOR_RED)
             return
 
         self.is_verifying = True
@@ -209,16 +224,20 @@ class StandbyDialog(tk.Toplevel):
             self.btn_unlock.configure(state="disabled")
         if self.btn_logout and self.btn_logout.winfo_exists():
             self.btn_logout.configure(state="disabled")
+        if self.ent_username and self.ent_username.winfo_exists():
+            self.ent_username.configure(state="disabled")
         if self.ent_password and self.ent_password.winfo_exists():
             self.ent_password.configure(state="disabled")
         if self.prog_bar and self.btn_unlock and self.btn_unlock.master:
             self.prog_bar.pack(fill="x", pady=(SP_0, SP_6), before=self.btn_unlock.master)
             self.prog_bar.start(10)
 
-        username = self.current_user.get("username", "")
+        current_username = str(self.current_user.get("username", "")).strip().lower()
 
         def _task():
-            # First attempt: verify supervisor endpoint (works for current user or supervisor)
+            # Akun sendiri diverifikasi tanpa syarat role; akun lain lewat otorisasi supervisor.
+            if username.lower() == current_username:
+                return api_client.verify_self(password=password)
             return api_client.verify_supervisor(username=username, password=password)
 
         def _on_done(res):
@@ -241,11 +260,13 @@ class StandbyDialog(tk.Toplevel):
                 self.btn_unlock.configure(state="normal")
             if self.btn_logout and self.btn_logout.winfo_exists():
                 self.btn_logout.configure(state="normal")
+            if self.ent_username and self.ent_username.winfo_exists():
+                self.ent_username.configure(state="normal")
             if self.ent_password and self.ent_password.winfo_exists():
                 self.ent_password.configure(state="normal")
                 self.ent_password.delete(0, "end")
                 self.ent_password.focus_set()
             if self.lbl_status and self.lbl_status.winfo_exists():
-                self.lbl_status.configure(text="Kata sandi salah! Coba lagi atau gunakan PIN Supervisor.", fg=COLOR_RED)
+                self.lbl_status.configure(text=str(err) or "Verifikasi gagal. Coba lagi.", fg=COLOR_RED)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

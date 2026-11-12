@@ -472,6 +472,10 @@ class APIClient:
             data["required_permission"] = required_permission
         return self.request("POST", "/api/auth/verify-supervisor", data=data)
 
+    def verify_self(self, password):
+        """Verifikasi ulang kata sandi akun yang sedang login (mis. buka Mode Siaga)."""
+        return self.request("POST", "/api/auth/verify-self", data={"password": password})
+
     # --- STORES & RACKS ---
     def get_stores(self, include_inactive: bool = False):
         params = {"include_inactive": "true"} if include_inactive else None
