@@ -11,13 +11,13 @@ import re
 import json
 import logging
 from typing import Optional
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, status, Depends
 from pydantic import BaseModel, Field
 
+from app.auth import require_permission
+from app.models import User
 from desktop.license_core import (
     calculate_activation_blocks,
-    calculate_digital_signature,
-    sign_asymmetric_license,
     verify_license_signature,
     verify_asymmetric_license,
     MASTER_ED25519_PUBLIC_KEY_HEX
@@ -28,6 +28,20 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/license", tags=["License & Activation"])
 
 HWID_REGEX = re.compile(r"^HW-[0-9A-F]{4}-[0-9A-F]{4}$", re.IGNORECASE)
+
+def sign_server_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, private_key_hex: Optional[str] = None) -> str:
+    """
+    Menandatangani lisensi menggunakan Kunci Privat Asimetris Ed25519 resmi di server.
+    Kunci HANYA dibaca dari environment variable server; tidak ada default di source code.
+    """
+    priv_hex = private_key_hex or os.getenv("DEV_LICENSE_PRIVATE_KEY", "").strip()
+    if not priv_hex:
+        raise RuntimeError("DEV_LICENSE_PRIVATE_KEY belum dikonfigurasi di server.")
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    priv_key = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(priv_hex))
+    payload = f"{app_code}|{hwid}|{user_name}|{phone}|{install_date}|{serial}".encode("utf-8")
+    sig = priv_key.sign(payload)
+    return sig.hex()
 
 
 class LicenseActivationRequest(BaseModel):
@@ -43,19 +57,23 @@ class LicenseVerificationRequest(BaseModel):
     app_code: str = Field(..., description="Kode modul aplikasi")
     hwid: str = Field(..., description="Hardware ID komputer kasir")
     serial: str = Field(..., description="Serial number aktivasi")
-    signature: str = Field(..., description="Digital signature lisensi (Ed25519 atau SHA-256)")
+    signature: str = Field(..., description="Digital signature lisensi (Ed25519)")
     user_name: Optional[str] = Field(None, description="Nama pengguna terdaftar jika ada")
     phone: Optional[str] = Field(None, description="Nomor telepon jika ada")
     install_date: Optional[str] = Field(None, description="Tanggal instalasi jika ada")
 
 
 @router.post("/activate")
-def activate_license(req: LicenseActivationRequest):
+def activate_license(
+    req: LicenseActivationRequest,
+    current_user: User = Depends(require_permission("settings_profile"))
+):
     """
     Endpoint Aktivasi Server-Side:
     Memvalidasi data aktivasi stasiun kasir, menghitung blok serial yang sah,
-    menandatangani payload dengan Private Key Asimetris Ed25519,
+    menandatangani payload dengan Private Key Asimetris Ed25519 resmi di server,
     dan mengembalikan signature digital terverifikasi.
+    Wajib autentikasi dengan role Administrator / hak akses settings_profile.
     """
     clean_hwid = req.hwid.strip().upper()
     if not HWID_REGEX.match(clean_hwid):
@@ -80,13 +98,14 @@ def activate_license(req: LicenseActivationRequest):
 
     # Server menandatangani lisensi menggunakan Kunci Privat Asimetris Ed25519
     try:
-        signature = sign_asymmetric_license(
+        signature = sign_server_asymmetric_license(
             req.app_code, clean_hwid, req.user_name, req.phone, req.install_date, clean_serial
         )
     except Exception as e:
         logger.error(f"[LicenseServer] Gagal menandatangani lisensi secara asimetris: {e}")
-        signature = calculate_digital_signature(
-            req.app_code, clean_hwid, req.user_name, req.phone, req.install_date, clean_serial
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Server lisensi belum dikonfigurasi untuk menandatangani aktivasi. Hubungi Developer."
         )
 
     logger.info(f"[LicenseServer] Lisensi berhasil diaktivasi untuk '{req.user_name}' (HWID: {clean_hwid})")

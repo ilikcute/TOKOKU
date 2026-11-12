@@ -307,7 +307,7 @@ class MasterProductView(tk.Frame):
         if not sel or sel == "Semua Satuan":
             return None
         for u in self.units:
-            if isinstance(u, dict) and u.get("name") == sel:
+            if isinstance(u, dict) and u.get("code") == sel:
                 return u.get("id")
         return None
 

@@ -161,12 +161,13 @@ def calculate_digital_signature(app_code, hwid, user_name, phone, install_date, 
 # =============================================================================
 # Kunci Publik Developer resmi: Hanya untuk verifikasi keaslian di sisi client (1-way).
 # Tidak dapat dipakai untuk menghasilkan serial atau signature baru.
-MASTER_ED25519_PUBLIC_KEY_HEX = "1390b5c9f56836fe93d3158c2c8713a26042eb1ea979f6289f17e9cb8b5750a1"
+MASTER_ED25519_PUBLIC_KEY_HEX = "52af0aefbf8f3bc8d1b1b58ab5950cefab7a0673e09298e489a21833b9eeda04"
 
 def verify_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, signature_hex: str) -> bool:
     """
     Verifikasi signature lisensi menggunakan Kriptografi Asimetris Ed25519.
     Menjamin bahwa serial number benar-benar ditandatangani oleh Developer / Server Resmi.
+    Client hanya memegang kunci publik (1-way verify) dan tidak dapat menghasilkan signature baru.
     """
     if not signature_hex or len(signature_hex) != 128:
         return False
@@ -180,30 +181,14 @@ def verify_asymmetric_license(app_code, hwid, user_name, phone, install_date, se
     except Exception:
         return False
 
-def sign_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, private_key_hex: str = None) -> str:
-    """
-    Menandatangani lisensi menggunakan Kunci Privat Ed25519 (Khusus Server & Dev Tool).
-    """
-    priv_hex = private_key_hex or os.getenv("DEV_LICENSE_PRIVATE_KEY", "0ee14bb516a02132c456e46bd4cb08cae587124468a3a3ba0f423cc76cc70754")
-    from cryptography.hazmat.primitives.asymmetric import ed25519
-    priv_key = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(priv_hex))
-    payload = f"{app_code}|{hwid}|{user_name}|{phone}|{install_date}|{serial}".encode("utf-8")
-    sig = priv_key.sign(payload)
-    return sig.hex()
-
 def verify_license_signature(app_code, hwid, user_name, phone, install_date, serial, signature: str) -> bool:
     """
-    Verifikasi gabungan:
-    1. Validasi Asymmetric Ed25519 Signature (tingkat keamanan kriptografi asimetris).
-    2. Fallback backward-compatible ke legacy HMAC/SHA-256 digital signature untuk instalasi yang sudah ada.
+    Verifikasi signature lisensi. Hanya Ed25519 yang diterima.
+    Legacy SHA-256 tidak lagi diterima karena salt-nya ada di client dan bisa dipalsukan.
     """
     if not signature:
         return False
-    if len(signature) == 128:
-        if verify_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, signature):
-            return True
-    expected_legacy = calculate_digital_signature(app_code, hwid, user_name, phone, install_date, serial)
-    return signature == expected_legacy
+    return verify_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, signature)
 
 
 def calculate_activation_blocks(app_code, install_date_str, user_name, phone, hwid=None):
@@ -605,14 +590,17 @@ def check_license_status():
 
 
 def save_registry_activation(app_code, install_date, user_name, phone, activation_key, hwid=None, signature=None):
-    """Menyimpan data aktivasi permanen ke Registry dan Persistent Backup Files (Self-Healing)"""
+    """Menyimpan data aktivasi permanen ke Registry dan Persistent Backup Files (Self-Healing).
+
+    Signature WAJIB berasal dari developer/server dan harus valid. Client tidak pernah
+    menandatangani lisensinya sendiri, sehingga signature kosong/palsu ditolak (fail-closed).
+    """
     target_hwid = hwid or get_machine_hardware_id()
     sig = signature
-    if not sig:
-        try:
-            sig = sign_asymmetric_license(app_code, target_hwid, user_name, phone, install_date, activation_key)
-        except Exception:
-            sig = calculate_digital_signature(app_code, target_hwid, user_name, phone, install_date, activation_key)
+    if not sig or not verify_asymmetric_license(
+        app_code, target_hwid, user_name, phone, install_date, activation_key, sig
+    ):
+        return False
 
     if winreg and platform.system() == "Windows":
         try:

@@ -539,14 +539,12 @@ class DatabaseConfigDialog(StandardModal):
         self.btn_mirror_sync.configure(state="disabled", text="Menyinkronkan...")
 
         def _worker():
-            from desktop.sync_worker import apply_catalog_delta, save_last_client_sync_time
-            res = api_client.request("GET", "/api/sync/pull-delta", params={})
-            if res and res.get("success") and res.get("delta"):
-                apply_catalog_delta(res.get("delta"))
-                if res.get("server_time"):
-                    save_last_client_sync_time(res["server_time"])
-                return {"success": True, "message": "Seluruh master data berhasil disinkronkan ke SQLite lokal."}
-            return res or {"success": False, "message": "Gagal mengunduh master data dari server."}
+            from desktop.sync_worker import pull_catalog_delta
+            ok, message, pages = pull_catalog_delta(full=True)
+            return {
+                "success": ok,
+                "message": f"Seluruh master data berhasil disinkronkan ke SQLite lokal ({pages} halaman)." if ok else message,
+            }
 
         def _on_done(res):
             if not self.winfo_exists():
@@ -575,16 +573,12 @@ class DatabaseConfigDialog(StandardModal):
         self.btn_delta_sync.configure(state="disabled", text="Menyinkronkan Delta...")
 
         def _worker():
-            from desktop.sync_worker import get_last_client_sync_time, apply_catalog_delta, save_last_client_sync_time
-            last_sync = get_last_client_sync_time()
-            params = {"since_time": last_sync} if last_sync else {}
-            res = api_client.request("GET", "/api/sync/pull-delta", params=params)
-            if res and res.get("success") and res.get("delta"):
-                apply_catalog_delta(res.get("delta"))
-                if res.get("server_time"):
-                    save_last_client_sync_time(res["server_time"])
-                return {"success": True, "message": "Delta master data berhasil disinkronkan."}
-            return res or {"success": False, "message": "Gagal mengunduh delta dari server."}
+            from desktop.sync_worker import pull_catalog_delta
+            ok, message, pages = pull_catalog_delta(full=False)
+            return {
+                "success": ok,
+                "message": f"Delta master data berhasil disinkronkan ({pages} halaman)." if ok else message,
+            }
 
         def _on_done(res):
             if not self.winfo_exists():

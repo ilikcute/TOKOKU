@@ -127,12 +127,14 @@ def execute_database_factory_reset(
             detail=f"Gagal membuat cadangan darurat (Safety Net Backup): {str(bkp_err)}. Demi melindungi data dari kehilangan permanen, proses Factory Reset dibatalkan otomatis."
         )
 
+    fk_disabled = False
     try:
         # 5. Nonaktifkan Foreign Key Checks sementara untuk memastikan penghapusan bersih
         if is_mysql:
             db.execute(text("SET FOREIGN_KEY_CHECKS = 0;"))
         else:
             db.execute(text("PRAGMA foreign_keys = OFF;"))
+        fk_disabled = True
 
         # 6. Hapus seluruh record dari semua tabel operasional, jurnal akuntansi, transaksi, dan master data
         if is_mysql:
@@ -218,6 +220,7 @@ def execute_database_factory_reset(
             db.execute(text("SET FOREIGN_KEY_CHECKS = 1;"))
         else:
             db.execute(text("PRAGMA foreign_keys = ON;"))
+        fk_disabled = False
 
         db.expunge_all()
         db.commit()
@@ -257,3 +260,14 @@ def execute_database_factory_reset(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Gagal mereset database: {str(e)}"
         )
+    finally:
+        # SET FOREIGN_KEY_CHECKS bersifat session-level dan TIDAK ikut rollback.
+        # Tanpa ini, koneksi pooled tetap tanpa FK check setelah reset gagal.
+        if fk_disabled:
+            try:
+                db.execute(text(
+                    "SET FOREIGN_KEY_CHECKS = 1;" if is_mysql else "PRAGMA foreign_keys = ON;"
+                ))
+                db.commit()
+            except Exception as fk_err:
+                logger.warning(f"Gagal memulihkan FOREIGN_KEY_CHECKS: {fk_err}")

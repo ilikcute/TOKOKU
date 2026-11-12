@@ -8,7 +8,7 @@ from app.database import get_db
 from app.models import (
     Transaction, TransactionDetail, TransactionPayment, Product, ShiftLog, ShiftStatusEnum,
     ProductStock, RackShelf, PriceTagQueue, PriceTagStatusEnum, WarehouseStore, User, Category,
-    PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn, CashMovement, CashMovementEnum,
+    PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn, SalesReturnDetail, CashMovement, CashMovementEnum,
     GoodsReceiptDetail
 )
 from app.auth import require_permission
@@ -179,6 +179,50 @@ def get_dashboard_summary(
 
     today_edc = today_debit  # Alias backward-compatible untuk EDC / Debit
 
+    # ⚡ RET-003: Retur penjualan nyata berasal dari dokumen SalesReturn (SSOT).
+    # KPI lama membaca Transaction.status REFUNDED/RETUR yang tidak pernah ditulis
+    # oleh endpoint /api/pos/return, sehingga retur selalu tampil 0.
+    ret_base = [
+        SalesReturn.created_at >= period_start,
+        SalesReturn.created_at < period_end,
+        SalesReturn.status != "CANCELLED",
+    ]
+    if store_id:
+        ret_base.append(SalesReturn.store_id == store_id)
+
+    ret_amount, ret_count = db.query(
+        func.coalesce(func.sum(SalesReturn.total_amount), 0),
+        func.count(SalesReturn.id)
+    ).filter(*ret_base).first()
+    today_return_amount = float(ret_amount or 0.0)
+    today_return_count = int(ret_count or 0)
+
+    ret_detail_q = db.query(
+        func.coalesce(func.sum(SalesReturnDetail.subtotal), 0),
+        func.coalesce(func.sum(SalesReturnDetail.line_cost), 0)
+    ).join(SalesReturn, SalesReturnDetail.return_id == SalesReturn.id).filter(*ret_base)
+    returned_net, returned_cogs = ret_detail_q.first()
+    returned_net = float(returned_net or 0.0)
+    returned_cogs = float(returned_cogs or 0.0)
+
+    # Omset & laba bersih harus dikurangi retur, sama seperti recalculate_shift_sales.
+    today_sales = max(0.0, today_sales - today_return_amount)
+    today_net_revenue = max(0.0, today_net_revenue - returned_net)
+
+    ret_by_method = {
+        str(row[0] or "CASH").upper(): float(row[1] or 0.0)
+        for row in db.query(
+            SalesReturn.refund_method,
+            func.coalesce(func.sum(SalesReturn.total_amount), 0)
+        ).filter(*ret_base).group_by(SalesReturn.refund_method).all()
+    }
+    if ret_by_method:
+        today_cash = max(0.0, today_cash - ret_by_method.get("CASH", 0.0))
+        today_qris = max(0.0, today_qris - ret_by_method.get("QRIS", 0.0))
+        today_debit = max(0.0, today_debit - ret_by_method.get("DEBIT", 0.0))
+        today_credit = max(0.0, today_credit - ret_by_method.get("CREDIT", 0.0))
+        today_edc = today_debit
+
     # 2. Hourly Sales Distribution (Hanya jika periode == 'today')
     hourly_sales = []
     if period == "today":
@@ -196,7 +240,7 @@ def get_dashboard_summary(
         if store_id:
             hourly_query = hourly_query.filter(Transaction.store_id == store_id)
         hourly_rows = hourly_query.group_by(hour_expr).all()
-        hourly_dict = {h: {"hour": f"{h:02d}:00", "sales": 0.0, "count": 0} for h in range(7, 23)}
+        hourly_dict = {h: {"hour": f"{h:02d}:00", "sales": 0.0, "count": 0} for h in range(0, 24)}
         for r in hourly_rows:
             h_val = int(r.h) if r.h is not None else -1
             if h_val in hourly_dict:
@@ -418,7 +462,7 @@ def get_dashboard_summary(
      )
     if store_id:
         cogs_query = cogs_query.filter(Transaction.store_id == store_id)
-    total_cogs = float(cogs_query.scalar() or 0.0)
+    total_cogs = max(0.0, float(cogs_query.scalar() or 0.0) - returned_cogs)
 
     # Beban operasional toko dari cash movement
     exp_query = db.query(

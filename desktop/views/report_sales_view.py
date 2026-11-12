@@ -70,6 +70,7 @@ from desktop.design_system import (
     ds_search_entry,
 )
 from desktop.api_client import api_client, run_in_background
+from desktop.export_helper import format_export_error
 from desktop.config import client_config
 from desktop.logger import get_logger
 
@@ -1587,7 +1588,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                 messagebox.showinfo("Export Berhasil", f"Laporan Penjualan ({sheet_title}) berhasil diekspor ke:\n{res.get('filepath')}", parent=top_parent)
 
         def _on_export_error(err):
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor data ke Excel:\n{str(err)}", parent=top_parent)
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor data ke Excel:\n{format_export_error(err, filepath)}", parent=top_parent)
 
         run_in_background(_bg_export_task, on_done=_on_export_done, on_error=_on_export_error, root=self)
 

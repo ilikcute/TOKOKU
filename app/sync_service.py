@@ -13,7 +13,8 @@ from app.models import (
     Base, Role, User, WarehouseStore, RackShelf, Category, Unit,
     Supplier, Customer, Product, ProductStock, Promotion, PriceTagQueue,
     DailyStockBalance, ShiftLog, CashMovement, Transaction, TransactionDetail,
-    TransactionPayment, DailyClosing, StockMovement, MovementTypeEnum, ShiftStatusEnum
+    TransactionPayment, DailyClosing, StockMovement, MovementTypeEnum, ShiftStatusEnum,
+    CashMovementEnum
 )
 
 logger = logging.getLogger(__name__)
@@ -650,22 +651,41 @@ def _parse_sync_dt(val):
         return None
 
 
-def _parse_sync_dec(val, default="0.00"):
+def _parse_sync_dt_strict(val, field="tanggal"):
+    dt = _parse_sync_dt(val)
+    if dt is None:
+        raise ValueError(f"Format {field} tidak valid: {val!r}")
+    return dt
+
+
+def _parse_sync_dec(val):
+    """Parse desimal dari payload client; nilai rusak harus gagal, bukan jadi 0.00."""
+    if val is None or str(val).strip() == "":
+        return Decimal("0.00")
     try:
-        return Decimal(str(val if val is not None else default))
+        dec = Decimal(str(val))
     except Exception:
-        return Decimal(default)
+        raise ValueError(f"Nilai desimal tidak valid: {val!r}")
+    if not dec.is_finite():
+        raise ValueError(f"Nilai desimal tidak valid: {val!r}")
+    return dec
 
 
-def process_incoming_client_sync(payload: dict) -> dict:
+def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
     """
     Memproses paket transaksi offline yang dikirim oleh workstation kasir client via HTTP API.
     Memasukkan pelanggan, shift, mutasi kas, transaksi, rincian, memotong stok di MySQL,
     dan merekonsiliasi jurnal EOD secara atomik.
+
+    Identitas (store_id, user_id, status) TIDAK dipercaya dari payload: nilainya
+    dipaksa dari user yang terautentikasi agar satu kasir tidak bisa menulis ke toko lain.
     """
     mysql_engine = get_mysql_engine()
     if not mysql_engine:
         return {"success": False, "message": "MySQL Server belum dikonfigurasi."}
+
+    forced_user_id = getattr(current_user, "id", None)
+    forced_store_id = getattr(current_user, "warehouse_store_id", None)
 
     MySQLSession = sessionmaker(bind=mysql_engine)
     mysql_db = MySQLSession()
@@ -687,11 +707,23 @@ def process_incoming_client_sync(payload: dict) -> dict:
             ).first() if (phone or code) else None
 
             if not exist:
+                # Hanya field identitas yang boleh datang dari client. Saldo poin,
+                # total belanja, dan counter loyalitas selalu mulai dari nol.
+                allowed_cust_fields = {
+                    "code", "name", "phone", "email", "id_card_number", "gender",
+                    "birth_date", "address", "city", "tier", "discount_percent",
+                    "payment_terms_days", "notes", "is_active",
+                }
                 cust_dict = {
                     col.name: cust[col.name]
                     for col in Customer.__table__.columns
-                    if col.name in cust and col.name != "id"
+                    if col.name in cust and col.name in allowed_cust_fields
                 }
+                cust_dict["points_balance"] = 0
+                cust_dict["lifetime_points"] = 0
+                cust_dict["total_spent"] = Decimal("0.00")
+                cust_dict["total_transactions"] = 0
+                cust_dict["last_transaction_date"] = None
                 cust_dict["is_synced"] = True
                 new_cust = Customer(**cust_dict)
                 mysql_db.add(new_cust)
@@ -710,9 +742,13 @@ def process_incoming_client_sync(payload: dict) -> dict:
         affected_shifts = set()
         for sh in payload.get("shifts", []):
             client_shift_id = sh.get("id")
+            shift_store_id = forced_store_id or sh.get("store_id")
+            shift_user_id = forced_user_id or sh.get("user_id")
+            if not shift_store_id or not shift_user_id:
+                raise ValueError("Shift offline tidak memiliki store_id/user_id yang sah.")
             sh_start_dt = _parse_sync_dt(sh.get("start_time"))
             q = mysql_db.query(ShiftLog).filter(
-                ShiftLog.store_id == sh.get("store_id"),
+                ShiftLog.store_id == shift_store_id,
                 ShiftLog.shift_number == str(sh.get("shift_number")),
                 ShiftLog.register_no == str(sh.get("register_no"))
             )
@@ -733,6 +769,13 @@ def process_incoming_client_sync(payload: dict) -> dict:
                             sh_dict[col.name] = bool(val)
                         else:
                             sh_dict[col.name] = val
+                sh_dict["store_id"] = shift_store_id
+                sh_dict["user_id"] = shift_user_id
+                sh_dict["reconciled_by"] = None
+                try:
+                    sh_dict["status"] = ShiftStatusEnum(str(sh_dict.get("status") or "CLOSED").upper())
+                except ValueError:
+                    sh_dict["status"] = ShiftStatusEnum.CLOSED
                 sh_dict["is_synced"] = True
                 new_sh = ShiftLog(**sh_dict)
                 mysql_db.add(new_sh)
@@ -766,19 +809,27 @@ def process_incoming_client_sync(payload: dict) -> dict:
                         else:
                             mov_dict[col.name] = val
                 mov_dict["is_synced"] = True
+                mov_dict["created_by"] = forced_user_id or mov.get("created_by")
+                if not mov_dict.get("created_by"):
+                    raise ValueError("Mutasi kas offline tidak memiliki created_by yang sah.")
+                if mov_dict.get("amount", Decimal("0")) <= 0:
+                    raise ValueError("Nominal mutasi kas harus lebih besar dari 0.")
+                try:
+                    mov_dict["movement_type"] = CashMovementEnum(str(mov_dict.get("movement_type")).upper())
+                except ValueError:
+                    raise ValueError(f"Tipe mutasi kas tidak valid: {mov_dict.get('movement_type')!r}")
                 if mov.get("shift_id") and mov["shift_id"] in shift_id_map:
                     mov_dict["shift_id"] = shift_id_map[mov["shift_id"]]
                 elif mov.get("shift_id"):
-                    sh_ok = mysql_db.query(ShiftLog.id).filter(ShiftLog.id == mov["shift_id"]).first()
+                    sh_q = mysql_db.query(ShiftLog.id).filter(ShiftLog.id == mov["shift_id"])
+                    if forced_store_id:
+                        sh_q = sh_q.filter(ShiftLog.store_id == forced_store_id)
+                    sh_ok = sh_q.first()
                     if not sh_ok:
-                        fallback_sh = mysql_db.query(ShiftLog.id).filter(
-                            ShiftLog.store_id == mov.get("store_id", 1),
-                            ShiftLog.status == ShiftStatusEnum.OPEN
-                        ).order_by(ShiftLog.id.desc()).first() or mysql_db.query(ShiftLog.id).filter(
-                            ShiftLog.store_id == mov.get("store_id", 1)
-                        ).order_by(ShiftLog.id.desc()).first()
-                        if fallback_sh:
-                            mov_dict["shift_id"] = fallback_sh[0]
+                        raise ValueError(f"Shift {mov['shift_id']} bukan milik toko user ini.")
+                    mov_dict["shift_id"] = sh_ok[0]
+                else:
+                    raise ValueError("Mutasi kas offline tidak memiliki shift_id.")
                 mysql_db.add(CashMovement(**mov_dict))
             if voucher_no:
                 synced_cash_mov_vouchers.append(voucher_no)
@@ -815,17 +866,43 @@ def process_incoming_client_sync(payload: dict) -> dict:
                     else:
                         trx_dict[col.name] = val
 
+            trx_store_id = forced_store_id or trx_dict.get("store_id")
+            trx_user_id = forced_user_id or trx_dict.get("user_id")
+            if not trx_store_id or not trx_user_id:
+                raise ValueError("Transaksi offline tidak memiliki store_id/user_id yang sah.")
+            trx_dict["store_id"] = trx_store_id
+            trx_dict["user_id"] = trx_user_id
+            trx_dict["status"] = "COMPLETED"
+            trx_dict["daily_closing_id"] = None
             trx_dict["is_synced"] = True
+
+            created_at = _parse_sync_dt_strict(trx.get("created_at"), "created_at")
+            now_dt = datetime.now()
+            if created_at > now_dt + timedelta(minutes=5):
+                raise ValueError(f"created_at transaksi {trx_no} berada di masa depan.")
+            if created_at < now_dt - timedelta(days=400):
+                raise ValueError(f"created_at transaksi {trx_no} terlalu lama.")
+            trx_dict["created_at"] = created_at
+
+            for money_field in ("subtotal", "discount_promo", "tax", "dpp", "grand_total", "pay_amount", "change_amount"):
+                if money_field in trx_dict and trx_dict[money_field] < 0:
+                    raise ValueError(f"{money_field} transaksi {trx_no} tidak boleh negatif.")
+
             if trx.get("shift_id") and trx["shift_id"] in shift_id_map:
                 trx_dict["shift_id"] = shift_id_map[trx["shift_id"]]
             elif trx.get("shift_id"):
-                sh_ok = mysql_db.query(ShiftLog.id).filter(ShiftLog.id == trx["shift_id"]).first()
-                if not sh_ok:
+                sh_q = mysql_db.query(ShiftLog.id).filter(ShiftLog.id == trx["shift_id"])
+                if forced_store_id:
+                    sh_q = sh_q.filter(ShiftLog.store_id == forced_store_id)
+                sh_ok = sh_q.first()
+                if sh_ok:
+                    trx_dict["shift_id"] = sh_ok[0]
+                else:
                     fallback_sh = mysql_db.query(ShiftLog.id).filter(
-                        ShiftLog.store_id == trx_dict.get("store_id", 1),
+                        ShiftLog.store_id == trx_store_id,
                         ShiftLog.status == ShiftStatusEnum.OPEN
                     ).order_by(ShiftLog.id.desc()).first() or mysql_db.query(ShiftLog.id).filter(
-                        ShiftLog.store_id == trx_dict.get("store_id", 1)
+                        ShiftLog.store_id == trx_store_id
                     ).order_by(ShiftLog.id.desc()).first()
                     if fallback_sh:
                         trx_dict["shift_id"] = fallback_sh[0]
@@ -833,9 +910,9 @@ def process_incoming_client_sync(payload: dict) -> dict:
                         recon_shift = ShiftLog(
                             shift_number="1",
                             register_no="POS-RECON",
-                            store_id=trx_dict.get("store_id", 1),
-                            user_id=trx_dict.get("user_id") or 1,
-                            start_time=trx_dict.get("created_at") or datetime.now(),
+                            store_id=trx_store_id,
+                            user_id=trx_user_id,
+                            start_time=created_at,
                             status=ShiftStatusEnum.CLOSED,
                             is_synced=True,
                             discrepancy_note="Auto-generated shift for offline transaction sync"
@@ -843,6 +920,8 @@ def process_incoming_client_sync(payload: dict) -> dict:
                         mysql_db.add(recon_shift)
                         mysql_db.flush()
                         trx_dict["shift_id"] = recon_shift.id
+            else:
+                raise ValueError(f"Transaksi offline {trx_no} tidak memiliki shift_id.")
 
             # Map customer_id
             if trx.get("customer_id") and trx["customer_id"] in cust_id_map:
@@ -876,6 +955,18 @@ def process_incoming_client_sync(payload: dict) -> dict:
                             d_dict[col.name] = bool(val)
                         else:
                             d_dict[col.name] = val
+                if d_dict.get("qty", Decimal("0")) <= 0:
+                    raise ValueError(f"Qty detail transaksi {trx_no} harus lebih besar dari 0.")
+                for money_field in ("sell_price", "discount_amount", "subtotal", "unit_cost", "tax_rate", "tax_base", "tax_amount"):
+                    if money_field in d_dict and d_dict[money_field] < 0:
+                        raise ValueError(f"{money_field} detail transaksi {trx_no} tidak boleh negatif.")
+                if d_dict.get("rack_shelf_id") and forced_store_id:
+                    rack_ok = mysql_db.query(RackShelf.id).filter(
+                        RackShelf.id == d_dict["rack_shelf_id"],
+                        RackShelf.warehouse_store_id == forced_store_id
+                    ).first()
+                    if not rack_ok:
+                        d_dict["rack_shelf_id"] = None
                 d_dict["transaction_id"] = new_trx.id
                 mysql_db.add(TransactionDetail(**d_dict))
 
@@ -945,6 +1036,9 @@ def process_incoming_client_sync(payload: dict) -> dict:
                             p_dict[col.name] = _parse_sync_dt(val) or datetime.now()
                         else:
                             p_dict[col.name] = val
+                for money_field in ("amount", "pay_amount"):
+                    if money_field in p_dict and p_dict[money_field] < 0:
+                        raise ValueError(f"{money_field} pembayaran transaksi {trx_no} tidak boleh negatif.")
                 p_dict["transaction_id"] = new_trx.id
                 mysql_db.add(TransactionPayment(**p_dict))
 
@@ -1011,9 +1105,15 @@ def process_incoming_client_sync(payload: dict) -> dict:
         _safe_dispose_mysql(mysql_engine)
 
 
-def get_catalog_delta(since_time: str = None) -> dict:
+CATALOG_PAGE_SIZE = 1000
+
+
+def get_catalog_delta(since_time: str = None, cursor: dict = None) -> dict:
     """
     Mengambil data master & katalog barang terbaru dari MySQL Server untuk memperbarui SQLite lokal client.
+
+    Dipaginasi dengan keyset (id > cursor) agar katalog besar (18 ribu+ produk)
+    tidak terpotong pada 5.000 baris pertama. Client mengulang sampai has_more=False.
     """
     mysql_engine = get_mysql_engine()
     if not mysql_engine:
@@ -1040,15 +1140,27 @@ def get_catalog_delta(since_time: str = None) -> dict:
             (Customer, "customers"),
         ]
 
+        cursor = cursor or {}
         delta = {}
+        next_cursor = {}
+        has_more = False
         for model_cls, table_name in master_models:
             q = mysql_db.query(model_cls)
             if since_dt and hasattr(model_cls, "updated_at"):
                 q = q.filter(model_cls.updated_at >= since_dt)
-            rows = q.limit(5000).all()
+
+            last_id = int(cursor.get(table_name) or 0)
+            if last_id:
+                q = q.filter(model_cls.id > last_id)
+
+            rows = q.order_by(model_cls.id.asc()).limit(CATALOG_PAGE_SIZE + 1).all()
+            page = rows[:CATALOG_PAGE_SIZE]
+            if len(rows) > CATALOG_PAGE_SIZE:
+                has_more = True
+            next_cursor[table_name] = page[-1].id if page else last_id
 
             serialized = []
-            for r in rows:
+            for r in page:
                 row_dict = {}
                 for col in model_cls.__table__.columns:
                     val = getattr(r, col.name)
@@ -1066,7 +1178,9 @@ def get_catalog_delta(since_time: str = None) -> dict:
         return {
             "success": True,
             "delta": delta,
-            "server_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            "server_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "next_cursor": next_cursor,
+            "has_more": has_more
         }
     except Exception as e:
         logger.error(f"[SYNC-PULL-DELTA] Error: {e}", exc_info=True)

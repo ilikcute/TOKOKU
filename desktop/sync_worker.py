@@ -197,6 +197,44 @@ def apply_catalog_delta(delta):
     conn.close()
 
 
+def pull_catalog_delta(full=False):
+    """
+    Menarik SELURUH halaman delta katalog dari server sampai has_more=False.
+    Tanpa loop ini, hanya 1.000 baris pertama per tabel yang sampai ke SQLite.
+    """
+    since = None if full else get_last_client_sync_time()
+    cursor = {}
+    pages = 0
+    server_time = None
+
+    while True:
+        params = {}
+        if since:
+            params["since_time"] = since
+        if cursor:
+            params["cursor"] = json.dumps(cursor)
+
+        res = api_client.request("GET", "/api/sync/pull-delta", params=params)
+        if not res or not res.get("success"):
+            return False, (res or {}).get("message", "Gagal mengunduh master data dari server."), pages
+
+        delta = res.get("delta") or {}
+        if delta:
+            apply_catalog_delta(delta)
+        pages += 1
+        server_time = res.get("server_time") or server_time
+
+        if not res.get("has_more"):
+            break
+        cursor = res.get("next_cursor") or {}
+        if not cursor or pages >= 10000:  # safety: cegah loop tak berujung
+            break
+
+    if server_time:
+        save_last_client_sync_time(server_time)
+    return True, f"Master data tersinkron ({pages} halaman).", pages
+
+
 def run_sync_cycle():
     """
     Eksekusi 1 siklus sinkronisasi dua arah otomatis:
@@ -223,16 +261,13 @@ def run_sync_cycle():
     except Exception as e:
         logger.warning(f"[SYNC] Push transaksi dilewati (server/koneksi): {e}")
 
-    # 2. PULL DELTA MASTER
+    # 2. PULL DELTA MASTER (semua halaman)
     try:
-        last_sync = get_last_client_sync_time()
-        params = {"since_time": last_sync} if last_sync else {}
-        res = api_client.request("GET", "/api/sync/pull-delta", params=params)
-        if res and res.get("success") and res.get("delta"):
-            apply_catalog_delta(res.get("delta"))
-            if res.get("server_time"):
-                save_last_client_sync_time(res["server_time"])
-            logger.info("[SYNC] Pull delta katalog barang berhasil diperbarui.")
+        ok, message, pages = pull_catalog_delta()
+        if ok:
+            logger.info(f"[SYNC] Pull delta katalog barang berhasil: {message}")
+        else:
+            logger.warning(f"[SYNC] Pull delta ditolak server: {message}")
     except Exception as e:
         logger.debug(f"[SYNC] Pull delta dilewati (server/koneksi): {e}")
 

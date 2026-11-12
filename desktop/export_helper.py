@@ -1,8 +1,156 @@
 import csv
 import os
+import sys
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, date
 from typing import List, Any
+
+def get_safe_export_dir() -> str:
+    """
+    Mengembalikan direktori aman yang pasti dapat ditulisi (writable) oleh akun non-admin.
+    Memprioritaskan folder Dokumen resmi Windows (termasuk jika dialihkan ke OneDrive),
+    lalu Desktop, lalu user home directory.
+    """
+    if sys.platform == "win32":
+        try:
+            import ctypes.wintypes
+            buf = ctypes.create_unicode_buffer(ctypes.wintypes.MAX_PATH)
+            # CSIDL_PERSONAL = 5 (My Documents)
+            ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf)
+            if buf.value and os.path.exists(buf.value) and os.access(buf.value, os.W_OK):
+                return buf.value
+        except Exception:
+            pass
+
+    candidates = [
+        os.path.join(os.path.expanduser("~"), "Documents"),
+        os.path.join(os.path.expanduser("~"), "Desktop"),
+        os.path.expanduser("~")
+    ]
+    for d in candidates:
+        if d and os.path.exists(d) and os.access(d, os.W_OK):
+            return d
+    return os.path.expanduser("~")
+
+def is_safe_export_dir(path: str) -> bool:
+    """Memeriksa apakah folder aman untuk ditulisi dan bukan folder sistem/Program Files."""
+    if not path or not isinstance(path, str):
+        return False
+    # Folder Program Files diproteksi Administrator / UAC
+    prog_files = [os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", "")]
+    abs_path = os.path.abspath(path).lower()
+    for pf in prog_files:
+        if pf and abs_path.startswith(os.path.abspath(pf).lower()):
+            return False
+    return os.path.exists(path) and os.access(path, os.W_OK)
+
+def format_export_error(err: Exception, filepath: str = "") -> str:
+    """
+    Mengubah pesan exception teknis (khususnya PermissionError / file lock) menjadi
+    instruksi bahasa Indonesia yang ramah dan solutif bagi pengguna.
+    """
+    err_str = str(err)
+    if isinstance(err, PermissionError) or "permission denied" in err_str.lower() or "[errno 13]" in err_str.lower():
+        fname = os.path.basename(filepath) if filepath else "file tersebut"
+        return (
+            f"Akses ditolak saat menyimpan {fname}.\n\n"
+            f"Penyebab umum:\n"
+            f"1. File sedang dibuka di Microsoft Excel atau program lain. Silakan tutup file terlebih dahulu.\n"
+            f"2. Folder tujuan membutuhkan izin Administrator. Silakan simpan di folder Dokumen atau Desktop Anda."
+        )
+    return err_str
+
+def ask_save_as_filename(**kwargs) -> str:
+    """Wrapper filedialog.asksaveasfilename yang memastikan default initialdir ke folder Dokumen."""
+    from tkinter import filedialog
+    init_dir = kwargs.get("initialdir")
+    if not init_dir or not is_safe_export_dir(init_dir):
+        kwargs["initialdir"] = get_safe_export_dir()
+    return filedialog.asksaveasfilename(**kwargs)
+
+def safe_save_workbook(wb: Any, filepath: str) -> str:
+    """
+    Menyimpan openpyxl workbook ke filepath.
+    Menjamin parent directory ada dan mengubah PermissionError menjadi pesan yang jelas.
+    """
+    parent_dir = os.path.dirname(filepath)
+    if parent_dir and not os.path.exists(parent_dir):
+        try:
+            os.makedirs(parent_dir, exist_ok=True)
+        except Exception:
+            pass
+    try:
+        wb.save(filepath)
+        return filepath
+    except PermissionError as pe:
+        fname = os.path.basename(filepath)
+        raise PermissionError(
+            f"Akses ditolak saat menyimpan file '{fname}'. "
+            f"Pastikan file tersebut tidak sedang dibuka di Microsoft Excel atau program lain, "
+            f"dan pastikan folder tujuan dapat ditulisi (seperti Documents atau Desktop)."
+        ) from pe
+
+_guards_installed = False
+
+def install_safe_file_export_guards() -> None:
+    """
+    Memasang proteksi global pada Tkinter filedialog dan openpyxl:
+    1. filedialog.asksaveasfilename: otomatis default ke folder Dokumen (mencegah error UAC Program Files).
+    2. openpyxl.Workbook.save: auto-create parent folder & pesan ramah saat file terkunci oleh Excel.
+    """
+    global _guards_installed
+    if _guards_installed:
+        return
+    _guards_installed = True
+
+    # 1. Guard filedialog.asksaveasfilename
+    try:
+        import tkinter.filedialog as fd
+        from tkinter import filedialog
+
+        _orig_save_as = fd.asksaveasfilename
+
+        def _safe_asksaveasfilename(**options):
+            init_dir = options.get("initialdir")
+            if not init_dir or not is_safe_export_dir(init_dir):
+                options["initialdir"] = get_safe_export_dir()
+            return _orig_save_as(**options)
+
+        fd.asksaveasfilename = _safe_asksaveasfilename
+        filedialog.asksaveasfilename = _safe_asksaveasfilename
+    except Exception:
+        pass
+
+    # 2. Guard openpyxl.Workbook.save
+    try:
+        import openpyxl
+        _orig_wb_save = openpyxl.Workbook.save
+
+        def _safe_wb_save(self, filename):
+            if isinstance(filename, (str, bytes, os.PathLike)):
+                pdir = os.path.dirname(filename)
+                if pdir and not os.path.exists(pdir):
+                    try:
+                        os.makedirs(pdir, exist_ok=True)
+                    except Exception:
+                        pass
+            try:
+                return _orig_wb_save(self, filename)
+            except PermissionError as pe:
+                fname = os.path.basename(filename) if isinstance(filename, (str, bytes, os.PathLike)) else "file"
+                raise PermissionError(
+                    f"Akses ditolak saat menyimpan file '{fname}'. "
+                    f"Pastikan file tersebut tidak sedang dibuka di Microsoft Excel atau program lain, "
+                    f"dan pastikan folder tujuan dapat ditulisi (seperti Documents atau Desktop)."
+                ) from pe
+
+        openpyxl.Workbook.save = _safe_wb_save
+    except Exception:
+        pass
+
+# Auto-install saat modul diimport
+install_safe_file_export_guards()
+
 
 def format_decimal_for_export(val: Any) -> str:
     """
@@ -67,13 +215,24 @@ def export_records_to_csv(filepath: str, headers: List[str], rows: List[List[Any
     """
     parent_dir = os.path.dirname(filepath)
     if parent_dir and not os.path.exists(parent_dir):
-        os.makedirs(parent_dir, exist_ok=True)
+        try:
+            os.makedirs(parent_dir, exist_ok=True)
+        except Exception:
+            pass
 
-    with open(filepath, mode="w", newline="", encoding="utf-8-sig") as f:
-        writer = csv.writer(f, delimiter=";", quoting=csv.QUOTE_MINIMAL)
-        writer.writerow([sanitize_csv_cell(h) for h in headers])
-        for row in rows:
-            clean_row = [sanitize_csv_cell(c) for c in row]
-            writer.writerow(clean_row)
+    try:
+        with open(filepath, mode="w", newline="", encoding="utf-8-sig") as f:
+            writer = csv.writer(f, delimiter=";", quoting=csv.QUOTE_MINIMAL)
+            writer.writerow([sanitize_csv_cell(h) for h in headers])
+            for row in rows:
+                clean_row = [sanitize_csv_cell(c) for c in row]
+                writer.writerow(clean_row)
+    except PermissionError as pe:
+        fname = os.path.basename(filepath)
+        raise PermissionError(
+            f"Akses ditolak saat menyimpan file '{fname}'. "
+            f"Pastikan file tersebut tidak sedang dibuka di program lain, "
+            f"dan pastikan folder tujuan dapat ditulisi (seperti Documents atau Desktop)."
+        ) from pe
 
     return filepath

@@ -59,7 +59,6 @@ from desktop.license_core import (
     calculate_digital_signature,
     calculate_activation_blocks,
     verify_asymmetric_license,
-    sign_asymmetric_license,
     verify_license_signature,
     get_hidden_token_paths,
     read_hidden_trial_start,
@@ -372,7 +371,13 @@ class ActivationDialog(StandardModal):
                     self.on_success(entered_key)
                 self.close_modal()
             else:
-                messagebox.showwarning("Perhatian", "Aktivasi valid, namun gagal menulis ke Registry Windows. Periksa izin akses.", parent=self)
+                messagebox.showwarning(
+                    "Aktivasi Gagal",
+                    "Signature lisensi dari server/developer tidak tersedia atau tidak valid.\n\n"
+                    "Pastikan server lisensi online dan Anda login sebagai Administrator, "
+                    "lalu coba aktivasi ulang.",
+                    parent=self
+                )
         else:
             messagebox.showerror("Aktivasi Gagal", f"Kode Aktifasi tidak valid untuk Hardware ID '{self.current_hwid}'!\n\nPastikan data pengguna dan Hardware ID sesuai saat meminta kode ke Developer ({DEVELOPER_PHONE}).", parent=self)
 

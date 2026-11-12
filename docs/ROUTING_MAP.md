@@ -40,7 +40,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |---|---|---|---|---|---|
 |  Halaman Utama / Dashboard <br>`dashboard` | `dashboard_analytics`, `pos` | `views/dashboard_view.py:58` **DashboardView** | — | 1 |  |
 |  Ganti Kasir / Logout Sesi <br>`logout` | _bebas_ | — (aksi langsung, tanpa form) | — | — |  |
-|  Aktivasi Aplikasi <br>`activation` | _bebas_ | `views/activation_dialog.py:75` **ActivationDialog** | — | 1 |  |
+|  Aktivasi Aplikasi <br>`activation` | _bebas_ | `views/activation_dialog.py:74` **ActivationDialog** | — | 1 |  |
 |  Keluar Aplikasi <br>`exit` | _bebas_ | `views/supervisor_override_dialog.py:28` **SupervisorOverrideDialog** | — | 1 |  |
 
 ### Pengaturan
@@ -127,7 +127,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 
 | Menu | Izin (perm) | Form utama | Form anak | Endpoint | Catatan |
 |---|---|---|---|---|---|
-|  Laporan Penjualan (Ringkasan per Nota) <br>`report_sales` | `report_sales` | `views/report_sales_view.py:531` **ReportSalesView** | DatePickerModal, SalesDetailModal | 8 |  |
+|  Laporan Penjualan (Ringkasan per Nota) <br>`report_sales` | `report_sales` | `views/report_sales_view.py:532` **ReportSalesView** | DatePickerModal, SalesDetailModal | 8 |  |
 |  Laporan Penjualan (Detail per Nota) <br>`report_sales_detail` | `report_sales` | — (aksi langsung, tanpa form) | — | — |  |
 |  Laporan Penjualan per Items / Produk <br>`report_sales_items` | `report_sales` | — (aksi langsung, tanpa form) | — | — |  |
 |  Laporan Retur Penjualan Konsumen <br>`report_sales_return` | `report_sales_return` | `views/report_sales_return_view.py:208` **ReportSalesReturnView** | DatePickerModal, SalesReturnDetailModal | 1 |  |
@@ -138,7 +138,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Laporan Rekapitulasi PPN & e-Faktur Pajak <br>`report_tax` | `report_tax_recap` | — (aksi langsung, tanpa form) | — | — |  |
 |  Laporan Saldo & Posisi Stok Barang <br>`report_stock_inventory` | `inventory_opname`, `report_stock_card` | `views/inventory_view.py:80` **InventoryView** | KKSODocumentPreviewDialog, KKSOPhysicalCountDialog, KKSOQRCodeDialog, KKSOReconciliationDialog, KKSOReportDialog, KKSORevisionDialog, KKSORevisionHistoryDialog, StartKKSODialog, StockCardDialog, StockMovementSummaryDialog, InventoryRecalculationDialog, SearchableSelect | 23 | Membuka tab inventory (halaman Stok & Inventori). |
 |  Kartu Stok Persediaan Barang <br>`report_stock_card` | `report_stock_card` | `views/report_stock_card_view.py:67` **ReportStockCardView** | DatePickerModal | 2 |  |
-|  Rekapitulasi Mutasi Stok (Rekap Transaksi / LPPTK) <br>`report_movement_summary` | `report_movement_summary` | `views/report_movement_summary_view.py:66` **ReportMovementSummaryView** | DatePickerModal | 2 |  |
+|  Rekapitulasi Mutasi Stok (Rekap Transaksi / LPPTK) <br>`report_movement_summary` | `report_movement_summary` | `views/report_movement_summary_view.py:67` **ReportMovementSummaryView** | DatePickerModal | 2 |  |
 |  Laporan Hasil Stock Opname (KKSO) <br>`report_kkso` | `inventory_kkso_report` | `views/report_kkso_view.py:56` **ReportKKSOView** | KKSODocumentPreviewDialog, KKSOReconciliationDialog, KKSORevisionDialog, KKSORevisionHistoryDialog | 5 |  |
 |  Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, Catatan) <br>`report_financial` | `report_financial` | `views/report_financial_view.py:92` **ReportFinancialView** | DatePickerModal | 8 |  |
 |  Laporan Analisis Pareto ABC & Kontribusi Margin <br>`report_product_abc` | `report_sales`, `dashboard_analytics` | — (aksi langsung, tanpa form) | — | — |  |
@@ -175,7 +175,7 @@ Setiap form: lokasi file, siapa yang membuka, form anak yang dibuka, dan endpoin
 
 ### `desktop/main_window.py`
 
-**MainWindow** — Window utama · baris 78 · turunan dari `tk.Tk`
+**MainWindow** — Window utama · baris 81 · turunan dari `tk.Tk`
 - Membuka: `AboutDialog`, `AccountingOpeningBalanceModal`, `ActivationDialog`, `BackupRestoreDialog`, `DatabaseConfigDialog`, `DatabaseResetDialog`, `LogViewerDialog`, `LoginDialog`, `RBACDialog`, `InventoryRecalculationDialog`, `ReceiptTemplateDialog`, `ShortcutsDialog`, `StandbyDialog`, `StationConfigDialog`, `StoreProfileDialog`, `SupervisorOverrideDialog`, `TelegramConfigDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
@@ -302,13 +302,13 @@ _Base tampilan Buku Utang/Piutang. Selisih AP-AR ditentukan subclass via CONFIG.
 
 ### `desktop/views/activation_dialog.py`
 
-**ActivationDialog** — Dialog / Modal · baris 75 · turunan dari `StandardModal`
+**ActivationDialog** — Dialog / Modal · baris 74 · turunan dari `StandardModal`
 _StandardModal: Dialog Aktivasi Lisensi Aplikasi Hardware-Locked Security._
 - Dibuka dari: `MainWindow`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `activate_license()` | `POST /api/license/activate` | `license_router.py:53` activate_license() | (publik) | — |
+| `activate_license()` | `POST /api/license/activate` | `license_router.py:67` activate_license() | settings_profile | — |
 
 ### `desktop/views/backup_restore_dialog.py`
 
@@ -323,7 +323,7 @@ _MODAL TERPADU TOKOKU:_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_sync_status()` | `GET /api/sync/status` | `sync_router.py:18` api_get_sync_status() | (semua login) | — |
+| `get_sync_status()` | `GET /api/sync/status` | `sync_router.py:20` api_get_sync_status() | (semua login) | — |
 | `verify_admin()` | `POST /api/auth/verify-admin` | `auth_router.py:183` verify_admin() | settings_database_reset, settings_db | — |
 
 ### `desktop/views/barcode_print_view.py`
@@ -373,7 +373,7 @@ _Halaman Dashboard Utama - Executive Analytics & Live Operational Reporting_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_dashboard_summary()` | `GET /api/dashboard/summary` | `dashboard_router.py:20` get_dashboard_summary() | dashboard_analytics | CashMovementEnum, PaymentMethodEnum, PriceTagStatusEnum, ShiftStatusEnum, cash_movements, categories, goods_receipt_details, price_tag_queues, product_stocks, products, shift_logs, transaction_details, transaction_payments, transactions |
+| `get_dashboard_summary()` | `GET /api/dashboard/summary` | `dashboard_router.py:20` get_dashboard_summary() | dashboard_analytics | CashMovementEnum, PaymentMethodEnum, PriceTagStatusEnum, ShiftStatusEnum, cash_movements, categories, goods_receipt_details, price_tag_queues, product_stocks, products, sales_return_details, sales_returns, shift_logs, transaction_details, transaction_payments, transactions |
 
 ### `desktop/views/database_config_dialog.py`
 
@@ -383,7 +383,7 @@ _⚡ Modern StandardModal: Dialog Pengaturan Koneksi Database MySQL & Sinkronisa
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_sync_status()` | `GET /api/sync/status` | `sync_router.py:18` api_get_sync_status() | (semua login) | — |
+| `get_sync_status()` | `GET /api/sync/status` | `sync_router.py:20` api_get_sync_status() | (semua login) | — |
 
 ### `desktop/views/database_reset_dialog.py`
 
@@ -889,7 +889,7 @@ _🔍 View Laporan Audit Kinerja Kasir & Deteksi Anomali Transaksi (Loss Prevent
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_cashier_audit()` | `GET /api/dashboard/analytics/cashier-audit` | `dashboard_router.py:780` get_cashier_audit_analysis() | dashboard_analytics, shift_close, eod_z_report | shift_logs, transactions, users |
+| `get_cashier_audit()` | `GET /api/dashboard/analytics/cashier-audit` | `dashboard_router.py:824` get_cashier_audit_analysis() | dashboard_analytics, shift_close, eod_z_report | shift_logs, transactions, users |
 
 ### `desktop/views/report_dead_stock_view.py`
 
@@ -898,7 +898,7 @@ _📦 View Laporan Barang Mati & Slow-Moving Inventory (Modal Tertahan)._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_dead_stock()` | `GET /api/dashboard/analytics/dead-stock` | `dashboard_router.py:645` get_dead_stock_analysis() | dashboard_analytics, report_stock_card, inventory_stock_view | categories, product_avg_costs, product_stocks, products, racks_shelves, transaction_details, transactions, units |
+| `get_dead_stock()` | `GET /api/dashboard/analytics/dead-stock` | `dashboard_router.py:689` get_dead_stock_analysis() | dashboard_analytics, report_stock_card, inventory_stock_view | categories, product_avg_costs, product_stocks, products, racks_shelves, transaction_details, transactions, units |
 
 ### `desktop/views/report_financial_view.py`
 
@@ -930,7 +930,7 @@ _📑 View Laporan Hasil Stock Opname (KKSO)_
 
 ### `desktop/views/report_movement_summary_view.py`
 
-**ReportMovementSummaryView** — View (halaman) · baris 66 · turunan dari `KPICardMixin, tk.Frame`
+**ReportMovementSummaryView** — View (halaman) · baris 67 · turunan dari `KPICardMixin, tk.Frame`
 _📊 View Laporan Rekapitulasi Mutasi Stok Barang (Stock Movement Summary Report)_
 - Membuka: `DatePickerModal`
 
@@ -947,7 +947,7 @@ _📊 View Laporan Analisis Pareto ABC & Kontribusi Margin Produk._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_abc_analysis()` | `GET /api/dashboard/analytics/abc-analysis` | `dashboard_router.py:504` get_product_abc_analysis() | dashboard_analytics, report_sales | categories, products, transaction_details, transactions, units |
+| `get_abc_analysis()` | `GET /api/dashboard/analytics/abc-analysis` | `dashboard_router.py:548` get_product_abc_analysis() | dashboard_analytics, report_sales | categories, products, transaction_details, transactions, units |
 
 ### `desktop/views/report_purchase_bpb_view.py`
 
@@ -997,7 +997,7 @@ _📊 View Laporan Retur Penjualan Konsumen (Sales Return Report)_
 
 ### `desktop/views/report_sales_view.py`
 
-**SalesDetailModal** — Dialog / Modal · baris 87 · turunan dari `tk.Toplevel`
+**SalesDetailModal** — Dialog / Modal · baris 88 · turunan dari `tk.Toplevel`
 _Modal Dialog Rincian Dokumen Struk Transaksi Penjualan (Read-Only)_
 - Dibuka dari: `ReportSalesView`
 
@@ -1005,7 +1005,7 @@ _Modal Dialog Rincian Dokumen Struk Transaksi Penjualan (Read-Only)_
 |---|---|---|---|---|
 | `get_pos_transaction()` | `GET /api/pos/transactions/{transaction_no}` | `pos_router.py:2458` get_transaction_receipt() | pos, pos_history, report_sales | CustomerTierEnum, sales_return_details, sales_returns, transaction_details, transactions |
 
-**ReportSalesView** — View (halaman) · baris 531 · turunan dari `KPICardMixin, ctk.CTkFrame`
+**ReportSalesView** — View (halaman) · baris 532 · turunan dari `KPICardMixin, ctk.CTkFrame`
 _Halaman Laporan Penjualan & Transaksi Kasir Toko_
 - Membuka: `DatePickerModal`, `SalesDetailModal`
 
@@ -1209,11 +1209,11 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/dashboard/summary` | `get_dashboard_summary()` :20 | dashboard_analytics | CashMovementEnum, PaymentMethodEnum, PriceTagStatusEnum, ShiftStatusEnum, cash_movements, categories, goods_receipt_details, price_tag_queues, product_stocks, products, shift_logs, transaction_details, transaction_payments, transactions | DashboardView |
-| `GET /api/dashboard/analytics/abc-analysis` | `get_product_abc_analysis()` :504 | dashboard_analytics, report_sales | categories, products, transaction_details, transactions, units | ReportProductABCView |
-| `GET /api/dashboard/analytics/dead-stock` | `get_dead_stock_analysis()` :645 | dashboard_analytics, report_stock_card, inventory_stock_view | categories, product_avg_costs, product_stocks, products, racks_shelves, transaction_details, transactions, units | ReportDeadStockView |
-| `GET /api/dashboard/analytics/cashier-audit` | `get_cashier_audit_analysis()` :780 | dashboard_analytics, shift_close, eod_z_report | shift_logs, transactions, users | ReportCashierAuditView |
-| `GET /api/dashboard/analytics/expiring-batches` | `get_expiring_batches_report()` :931 | dashboard_analytics, inventory_stock_view | categories, goods_receipt_details, product_stocks, products, units | — (tidak dipanggil desktop) |
+| `GET /api/dashboard/summary` | `get_dashboard_summary()` :20 | dashboard_analytics | CashMovementEnum, PaymentMethodEnum, PriceTagStatusEnum, ShiftStatusEnum, cash_movements, categories, goods_receipt_details, price_tag_queues, product_stocks, products, sales_return_details, sales_returns, shift_logs, transaction_details, transaction_payments, transactions | DashboardView |
+| `GET /api/dashboard/analytics/abc-analysis` | `get_product_abc_analysis()` :548 | dashboard_analytics, report_sales | categories, products, transaction_details, transactions, units | ReportProductABCView |
+| `GET /api/dashboard/analytics/dead-stock` | `get_dead_stock_analysis()` :689 | dashboard_analytics, report_stock_card, inventory_stock_view | categories, product_avg_costs, product_stocks, products, racks_shelves, transaction_details, transactions, units | ReportDeadStockView |
+| `GET /api/dashboard/analytics/cashier-audit` | `get_cashier_audit_analysis()` :824 | dashboard_analytics, shift_close, eod_z_report | shift_logs, transactions, users | ReportCashierAuditView |
+| `GET /api/dashboard/analytics/expiring-batches` | `get_expiring_batches_report()` :975 | dashboard_analytics, inventory_stock_view | categories, goods_receipt_details, product_stocks, products, units | — (tidak dipanggil desktop) |
 
 ### `app/routers/eod_router.py`
 
@@ -1282,8 +1282,8 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `POST /api/license/activate` | `activate_license()` :53 | (publik) | — | ActivationDialog |
-| `POST /api/license/verify` | `verify_license()` :106 | (publik) | — | — (tidak dipanggil desktop) |
+| `POST /api/license/activate` | `activate_license()` :67 | settings_profile | — | ActivationDialog |
+| `POST /api/license/verify` | `verify_license()` :125 | (publik) | — | — (tidak dipanggil desktop) |
 
 ### `app/routers/pos_router.py`
 
@@ -1401,12 +1401,12 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/sync/status` | `api_get_sync_status()` :18 | (semua login) | — | BackupRestoreDialog, DatabaseConfigDialog |
-| `POST /api/sync/mirror-to-sqlite` | `api_trigger_mirror_sync()` :26 | settings_db | — | — (tidak dipanggil desktop) |
-| `POST /api/sync/delta-to-sqlite` | `api_trigger_delta_sync()` :43 | settings_db | — | — (tidak dipanggil desktop) |
-| `POST /api/sync/upload-offline-trxs` | `api_trigger_upload_offline_trxs()` :59 | settings_db, pos | — | — (tidak dipanggil desktop) |
-| `POST /api/sync/push-trxs` | `api_push_offline_trxs()` :76 | settings_db, pos | — | — (tidak dipanggil desktop) |
-| `GET /api/sync/pull-delta` | `api_pull_catalog_delta()` :94 | settings_db, pos | — | — (tidak dipanggil desktop) |
+| `GET /api/sync/status` | `api_get_sync_status()` :20 | (semua login) | — | BackupRestoreDialog, DatabaseConfigDialog |
+| `POST /api/sync/mirror-to-sqlite` | `api_trigger_mirror_sync()` :28 | settings_db | — | — (tidak dipanggil desktop) |
+| `POST /api/sync/delta-to-sqlite` | `api_trigger_delta_sync()` :45 | settings_db | — | — (tidak dipanggil desktop) |
+| `POST /api/sync/upload-offline-trxs` | `api_trigger_upload_offline_trxs()` :61 | settings_db, pos | — | — (tidak dipanggil desktop) |
+| `POST /api/sync/push-trxs` | `api_push_offline_trxs()` :78 | settings_db, pos | — | — (tidak dipanggil desktop) |
+| `GET /api/sync/pull-delta` | `api_pull_catalog_delta()` :96 | settings_db, pos | — | — (tidak dipanggil desktop) |
 
 ### `app/routers/terminal_router.py`
 
@@ -1433,8 +1433,8 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
     - GET /api/procurement/suppliers/{supplier_id} → procurement_router.py:192 get_supplier()
     - GET /api/products/units/list → product_router.py:597 list_standard_units()
     - GET /api/products/{product_id} → product_router.py:1463 get_product()
-    - POST /api/sync/push-trxs → sync_router.py:76 api_push_offline_trxs()
-    - GET /api/sync/pull-delta → sync_router.py:94 api_pull_catalog_delta()
+    - POST /api/sync/push-trxs → sync_router.py:78 api_push_offline_trxs()
+    - GET /api/sync/pull-delta → sync_router.py:96 api_pull_catalog_delta()
 - ✅ **Method api_client tanpa endpoint di backend** — Semua 184 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
 
 ## 5. Checklist menambah form / menu baru

@@ -48,6 +48,7 @@ from desktop.spacing import (
     SP_8,
 )
 from desktop.api_client import api_client, run_in_background
+from desktop.export_helper import format_export_error
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
@@ -772,7 +773,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
                 messagebox.showinfo("Export Sukses", f"Laporan Rekap Mutasi disimpan ke:\n{res}", parent=self)
 
         def _on_error(err):
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel:\n{format_export_error(err, filename)}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
@@ -867,4 +868,4 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
                         ])
             messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{filename}", parent=self)
         except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {e}", parent=self)
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV:\n{format_export_error(e, filename)}", parent=self)

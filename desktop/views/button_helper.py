@@ -111,7 +111,7 @@ BUTTON_VARIANTS = {
 # Skala Ukuran Tombol Ergonomis & Touch-Friendly (Minimalkan Missclick di Kiosk/Touchscreen)
 BUTTON_SIZES = {
     "filter": {
-        "font": (FONT_NAME, 8, "bold"),
+        "font": (FONT_NAME, 9, "bold"),
         "padx": scale_dpi(8),
         "pady": scale_dpi(5)
     },

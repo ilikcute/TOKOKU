@@ -13,7 +13,6 @@ if PROJECT_ROOT not in sys.path:
 
 from desktop.license_core import (
     calculate_activation_blocks,
-    calculate_digital_signature,
     get_machine_hardware_id,
     SECRET_DEV_SALT
 )
@@ -29,6 +28,42 @@ TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_FILE_PATH = os.path.join(TOOL_DIR, "license_issued_log.json")
 CONFIG_FILE_PATH = os.path.join(TOOL_DIR, ".dev_config.json")
 DEFAULT_PIN = "2026"
+def get_developer_private_key() -> str:
+    """Mengambil Kunci Privat Developer dari ENV atau file lokal rahasia developer.
+
+    Tidak ada kunci default di source code. Bila tidak ditemukan, penandatanganan gagal.
+    """
+    priv_env = os.getenv("DEV_LICENSE_PRIVATE_KEY")
+    if priv_env and len(priv_env.strip()) == 64:
+        return priv_env.strip()
+    key_file = os.path.join(TOOL_DIR, ".dev_private_key")
+    if os.path.exists(key_file):
+        try:
+            with open(key_file, "r", encoding="utf-8") as f:
+                k = f.read().strip()
+                if len(k) == 64:
+                    return k
+        except Exception:
+            pass
+    cfg_key = load_dev_config().get("license_private_key_hex")
+    if isinstance(cfg_key, str) and len(cfg_key.strip()) == 64:
+        return cfg_key.strip()
+    raise RuntimeError(
+        "Private key lisensi tidak ditemukan. Set DEV_LICENSE_PRIVATE_KEY "
+        "atau isi license_private_key_hex di .dev_config.json."
+    )
+
+def sign_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, private_key_hex: str = None) -> str:
+    """
+    Menandatangani lisensi menggunakan Kunci Privat Asimetris Ed25519 (Khusus Offline Dev Tool).
+    Kunci ini tidak dikirimkan ke aplikasi client.
+    """
+    priv_hex = private_key_hex or get_developer_private_key()
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    priv_key = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(priv_hex))
+    payload = f"{app_code}|{hwid}|{user_name}|{phone}|{install_date}|{serial}".encode("utf-8")
+    sig = priv_key.sign(payload)
+    return sig.hex()
 
 HWID_REGEX = re.compile(r"^HW-[0-9A-F]{4}-[0-9A-F]{4}$", re.IGNORECASE)
 
@@ -388,6 +423,20 @@ class LicenseKeyGeneratorApp(tk.Tk):
             text=f"Rincian Blok: [B1: {blocks[0]}] - [B2: {blocks[1]}] - [B3: {blocks[2]}] - [B4: {blocks[3]}] - [B5: {blocks[4]}]"
         )
 
+        # Generate Ed25519 signature in developer tool (fail loudly, no legacy fallback)
+        try:
+            signature = sign_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial_key)
+        except Exception as e:
+            messagebox.showerror(
+                "Private Key Tidak Tersedia",
+                f"Gagal menandatangani lisensi:\n{e}\n\n"
+                "Set DEV_LICENSE_PRIVATE_KEY atau isi license_private_key_hex di .dev_config.json.",
+                parent=self
+            )
+            return
+
+        self.generated_signature = signature
+
         # Log to local history
         log_entry = {
             "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -396,7 +445,8 @@ class LicenseKeyGeneratorApp(tk.Tk):
             "hwid": hwid,
             "app_code": app_code,
             "install_date": install_date,
-            "serial_key": serial_key
+            "serial_key": serial_key,
+            "signature": signature
         }
         append_license_log(log_entry)
         self._load_history_table()

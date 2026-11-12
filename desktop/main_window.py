@@ -30,6 +30,9 @@ def _setup_windows_dpi():
 
 _setup_windows_dpi()
 
+from desktop.export_helper import install_safe_file_export_guards
+install_safe_file_export_guards()
+
 try:
     import customtkinter as ctk
     from desktop.styles import DPI_SCALE
@@ -1066,8 +1069,8 @@ class MainWindow(tk.Tk):
         else:
             self._open_login_modal()
 
-    def _open_login_modal(self):
-        LoginDialog(self, on_success_callback=self._on_login_success)
+    def _open_login_modal(self, on_success=None):
+        LoginDialog(self, on_success_callback=on_success or self._on_login_success)
 
     def _do_exit_app(self):
         # 1. Cegah keluar jika proses checkout pembayaran kasir sedang dikirim ke server (Temuan 5)
@@ -1291,6 +1294,14 @@ class MainWindow(tk.Tk):
                 f"Silakan hubungi Developer di nomor {DEVELOPER_PHONE} untuk dibuatkan Key Lisensi Resmi.",
                 parent=self
             )
+            if not self.current_user:
+                # Aktivasi butuh sesi Administrator yang sah (endpoint /activate terproteksi).
+                def _login_then_activate(user):
+                    self._on_login_success(user)
+                    self._open_activation_dialog(is_mandatory=True)
+
+                self._open_login_modal(on_success=_login_then_activate)
+                return
             self._open_activation_dialog(is_mandatory=True)
             return
 

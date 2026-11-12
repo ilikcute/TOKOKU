@@ -145,7 +145,7 @@ def test_get_dashboard_summary_endpoint():
     assert "today_return_count" in data
     assert data["today_return_count"] == 0
     assert "hourly_sales" in data
-    assert len(data["hourly_sales"]) == 16
+    assert len(data["hourly_sales"]) == 24
     assert "top_selling_products" in data
     assert len(data["top_selling_products"]) >= 1
     assert "recent_transactions" in data

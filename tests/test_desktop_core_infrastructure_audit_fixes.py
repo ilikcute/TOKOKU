@@ -19,11 +19,14 @@ import pytest
 from main import app
 from desktop.api_client import APIClient
 from desktop.thermal_printer import print_receipt_silent
+from app.auth import create_access_token
+from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives import serialization as _ser
 from desktop.license_core import (
     check_license_status,
     calculate_activation_blocks,
     calculate_digital_signature,
-    sign_asymmetric_license,
+    save_registry_activation,
     verify_asymmetric_license,
     verify_license_signature,
     MASTER_ED25519_PUBLIC_KEY_HEX
@@ -32,6 +35,22 @@ from desktop.navigation_registry import FEATURE_REGISTRY, get_tab_title
 
 
 client = TestClient(app)
+
+
+def _new_license_keypair():
+    priv = ed25519.Ed25519PrivateKey.generate()
+    priv_hex = priv.private_bytes(
+        _ser.Encoding.Raw, _ser.PrivateFormat.Raw, _ser.NoEncryption()
+    ).hex()
+    pub_hex = priv.public_key().public_bytes(
+        _ser.Encoding.Raw, _ser.PublicFormat.Raw
+    ).hex()
+    return priv, priv_hex, pub_hex
+
+
+def _sign(priv, app_code, hwid, user_name, phone, install_date, serial):
+    payload = f"{app_code}|{hwid}|{user_name}|{phone}|{install_date}|{serial}".encode("utf-8")
+    return priv.sign(payload).hex()
 
 
 # =============================================================================
@@ -70,7 +89,7 @@ def test_license_registry_error_fail_closed():
         assert status_info["days_remaining"] == 0
 
 
-def test_asymmetric_ed25519_signature_integrity():
+def test_asymmetric_ed25519_signature_integrity(monkeypatch):
     """
     🔴 Critical Audit Fix:
     Verifikasi Kriptografi Asimetris Ed25519:
@@ -84,8 +103,10 @@ def test_asymmetric_ed25519_signature_integrity():
     install_date = "2026-08-29"
     serial = "MT02-1812-TB90-2645-410E"
 
-    # Sign using developer private key
-    sig = sign_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial)
+    priv, _, pub_hex = _new_license_keypair()
+    monkeypatch.setattr("desktop.license_core.MASTER_ED25519_PUBLIC_KEY_HEX", pub_hex)
+
+    sig = _sign(priv, app_code, hwid, user_name, phone, install_date, serial)
     assert len(sig) == 128  # 64 bytes = 128 hex characters
 
     # Verify with embedded public key
@@ -100,11 +121,24 @@ def test_asymmetric_ed25519_signature_integrity():
     tampered_hwid = "HW-0000-0000"
     assert verify_asymmetric_license(app_code, tampered_hwid, user_name, phone, install_date, serial, sig) is False
 
+    # Legacy SHA-256 signature must no longer be accepted
+    legacy_sig = calculate_digital_signature(app_code, hwid, user_name, phone, install_date, serial)
+    assert verify_license_signature(app_code, hwid, user_name, phone, install_date, serial, legacy_sig) is False
 
-def test_server_license_activation_and_verification_api():
+    # Client refuses to store an activation without a developer signature
+    assert save_registry_activation(
+        app_code, install_date, user_name, phone, serial, hwid=hwid, signature=None
+    ) is False
+    assert save_registry_activation(
+        app_code, install_date, user_name, phone, serial, hwid=hwid, signature=legacy_sig
+    ) is False
+
+
+def test_server_license_activation_and_verification_api(monkeypatch):
     """
     🔴 Critical Audit Fix:
-    Verifikasi endpoint backend /api/license/activate dan /api/license/verify
+    Verifikasi endpoint backend /api/license/activate dan /api/license/verify.
+    Endpoint /activate wajib diotorisasi dengan token admin.
     """
     hwid = "HW-410E-D44F"
     app_code = "MT02"
@@ -112,10 +146,28 @@ def test_server_license_activation_and_verification_api():
     user_name = "Toko Berkah Sejahtera"
     phone = "081234567890"
 
+    _, priv_hex, pub_hex = _new_license_keypair()
+    monkeypatch.setenv("DEV_LICENSE_PRIVATE_KEY", priv_hex)
+    monkeypatch.setattr("desktop.license_core.MASTER_ED25519_PUBLIC_KEY_HEX", pub_hex)
+
     expected_serial, _ = calculate_activation_blocks(app_code, install_date, user_name, phone, hwid)
 
-    # 1. Request aktivasi dengan serial yang valid
-    resp = client.post("/api/license/activate", json={
+    # 1. Request aktivasi tanpa token otorisasi harus ditolak HTTP 401
+    unauth_resp = client.post("/api/license/activate", json={
+        "app_code": app_code,
+        "install_date": install_date,
+        "user_name": user_name,
+        "phone": phone,
+        "hwid": hwid,
+        "serial": expected_serial
+    })
+    assert unauth_resp.status_code == 401
+
+    # 2. Request aktivasi dengan token admin sah
+    admin_token = create_access_token({"sub": "admin", "role": "Admin", "permissions": ["*"]})
+    auth_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    resp = client.post("/api/license/activate", headers=auth_headers, json={
         "app_code": app_code,
         "install_date": install_date,
         "user_name": user_name,
@@ -129,7 +181,7 @@ def test_server_license_activation_and_verification_api():
     assert "signature" in data
     signature = data["signature"]
 
-    # 2. Verifikasi lisensi ke server
+    # 3. Verifikasi lisensi ke server (publik/read-only)
     v_resp = client.post("/api/license/verify", json={
         "app_code": app_code,
         "hwid": hwid,
@@ -144,8 +196,8 @@ def test_server_license_activation_and_verification_api():
     assert v_data["is_valid"] is True
     assert v_data["status"] == "ACTIVATED"
 
-    # 3. Request aktivasi dengan serial palsu harus ditolak HTTP 400
-    bad_resp = client.post("/api/license/activate", json={
+    # 4. Request aktivasi dengan serial palsu harus ditolak HTTP 400
+    bad_resp = client.post("/api/license/activate", headers=auth_headers, json={
         "app_code": app_code,
         "install_date": install_date,
         "user_name": user_name,

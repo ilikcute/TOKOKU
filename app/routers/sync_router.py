@@ -1,3 +1,5 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, status, Body
 from sqlalchemy.orm import Session
 
@@ -81,7 +83,7 @@ def api_push_offline_trxs(
     Menerima batch transaksi offline dari client workstation dan menyimpannya ke MySQL.
     Dapat diakses oleh user dengan hak akses POS / Kasir dan settings_db.
     """
-    res = process_incoming_client_sync(payload)
+    res = process_incoming_client_sync(payload, current_user)
     if not res.get("success"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -93,13 +95,23 @@ def api_push_offline_trxs(
 @router.get("/pull-delta")
 def api_pull_catalog_delta(
     since_time: str = None,
+    cursor: str = None,
     current_user: User = Depends(require_permission(["settings_db", "pos"]))
 ):
     """
     Mengambil data master & katalog barang yang diperbarui sejak timestamp tertentu.
     Dapat diakses oleh kasir untuk menjaga SQLite lokal tetap mutakhir.
+    Gunakan cursor dari respons sebelumnya untuk melanjutkan halaman berikutnya.
     """
-    res = get_catalog_delta(since_time)
+    cursor_obj = None
+    if cursor:
+        try:
+            cursor_obj = json.loads(cursor)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Format cursor tidak valid.")
+        if not isinstance(cursor_obj, dict):
+            raise HTTPException(status_code=400, detail="Format cursor tidak valid.")
+    res = get_catalog_delta(since_time, cursor_obj)
     if not res.get("success"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

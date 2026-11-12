@@ -289,9 +289,10 @@ def test_pr_dialog_gui_with_forecasting_indicators():
     assert tvs
     tree_bulk = tvs[0]
 
+    from desktop.views.searchable_select import SearchableSelect
     combos = []
     def _find_combos(w):
-        if isinstance(w, ttk.Combobox):
+        if isinstance(w, SearchableSelect):
             combos.append(w)
         for child in w.winfo_children():
             _find_combos(child)

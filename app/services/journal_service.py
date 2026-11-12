@@ -595,17 +595,14 @@ def _is_cash_goods_receipt(db: Session, receipt: Optional[GoodsReceipt]) -> bool
         ).first()
         if has_ap:
             return False
-        # Jika tidak ada AP dan is_cash_settlement True atau penerimaan langsung tanpa PO
-        if getattr(receipt, "is_cash_settlement", None) is True:
-            return True
-        if not getattr(receipt, "po_id", None):
-            return True
 
+    # Default konservatif: tanpa penanda tunai eksplisit, BPB dianggap utang usaha.
+    # Penerimaan tanpa PO tidak otomatis tunai — kas hanya berkurang bila is_cash_settlement True.
     if getattr(receipt, "is_cash_settlement", None) is True:
         return True
 
     if not getattr(receipt, "po_id", None):
-        return True
+        return False
 
     po_ref = getattr(receipt, "purchase_order", None)
     if not po_ref and receipt.po_id:

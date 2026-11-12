@@ -98,10 +98,12 @@ sync_metadata.json
 # Developer Tools Local Data (Customer License Logs & PIN config)
 license_tools/license_issued_log.json
 license_tools/.dev_config.json
+license_tools/.dev_private_key
 license_tools/*.xlsx
 license_tools/*.csv
 license_tools/build/
 license_tools/dist/
+*.key
 migration_tools/reports/
 migration_tools/logs/
 migration_tools/id_mapping.json
