@@ -18,14 +18,14 @@ def seed_initial_data(db: Session, include_sample_products: bool = False):
 
     # 1. ROLES (Master data yang selalu dibutuhkan sistem)
     roles_data = [
-        {"name": "Admin", "description": "Administrator Sistem & Pemilik Toko"},
-        {"name": "Supervisor", "description": "Supervisor Toko & Otorisasi Transaksi/EOD"},
-        {"name": "Cashier", "description": "Kasir Station POS"},
-        {"name": "Warehouse", "description": "Staff Gudang & Logistik"}
+        {"name": "Admin", "description": "Administrator Sistem & Pemilik Toko", "is_manager": True},
+        {"name": "Supervisor", "description": "Supervisor Toko & Otorisasi Transaksi/EOD", "is_manager": True},
+        {"name": "Cashier", "description": "Kasir Station POS", "is_manager": False},
+        {"name": "Warehouse", "description": "Staff Gudang & Logistik", "is_manager": False}
     ]
     for r in roles_data:
         if not db.query(Role).filter(Role.name == r["name"]).first():
-            db.add(Role(name=r["name"], description=r["description"]))
+            db.add(Role(name=r["name"], description=r["description"], is_manager=r["is_manager"]))
     db.commit()
 
     # 2. STORES & WAREHOUSES (Hanya diisi jika belum ada toko terdaftar)

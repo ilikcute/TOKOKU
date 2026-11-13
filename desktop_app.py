@@ -99,17 +99,24 @@ def main():
         if is_server_online(server_url):
             logger.info("Backend server terdeteksi sudah aktif dan responsif.")
         elif is_port_in_use(target_port):
-            logger.info(f"Port {target_port} terdeteksi sudah digunakan/listening. Melewati inisialisasi background server ganda.")
+            logger.info(f"Port {target_port} terdeteksi listening. Menunggu server menyelesaikan startup...")
+            for attempt in range(30):
+                if is_server_online(server_url):
+                    logger.info(f"Backend Server Siap ({attempt * 0.2:.1f}s).")
+                    break
+                time.sleep(0.2)
+            else:
+                logger.warning("Server terdeteksi di port tetapi belum merespons /api/health dalam 6 detik.")
         else:
             logger.info(f"Menyalakan backend server TOKOKU di {server_url} (Port {target_port})...")
             print(f"[*] Menyalakan backend server TOKOKU di {server_url}...")
             t = threading.Thread(target=start_background_server, daemon=True, name="BackgroundUvicornServer")
             t.start()
 
-            # Tunggu server siap secara adaptif (maksimal 6 detik jika sedang inisialisasi database)
-            for attempt in range(30):
+            # Tunggu server siap secara adaptif (maksimal 12 detik jika migrasi/seed database sedang jalan)
+            for attempt in range(60):
                 time.sleep(0.2)
-                if is_server_online(server_url) or is_port_in_use(target_port):
+                if is_server_online(server_url):
                     logger.info(f"Backend Server Siap ({attempt * 0.2:.1f}s).")
                     print(f"[✓] Backend Server Siap ({attempt * 0.2:.1f}s).")
                     break

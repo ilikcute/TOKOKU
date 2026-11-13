@@ -9,7 +9,7 @@ from app.models import (
     Transaction, TransactionDetail, TransactionPayment, Product, ShiftLog, ShiftStatusEnum,
     ProductStock, RackShelf, PriceTagQueue, PriceTagStatusEnum, WarehouseStore, User, Category,
     PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn, SalesReturnDetail, CashMovement, CashMovementEnum,
-    GoodsReceiptDetail
+    GoodsReceiptDetail, AccountsPayable, AccountsReceivable, DebtStatusEnum
 )
 from app.auth import require_permission
 from app.utils.timezone import get_today_wib, get_now_wib_naive
@@ -56,20 +56,16 @@ def get_dashboard_summary(
         prior_end = today_start
         prior_label = "Kemarin"
 
-    # Evaluasi Hak Akses Role: Manager (Admin / Supervisor / Owner) vs Kasir (Non-Manager)
-    role_name = ""
+    # Evaluasi Hak Akses Role dari tabel roles (kolom is_manager), bukan dari nama role
+    is_manager = bool(getattr(current_user, "is_superuser", False))
     try:
-        if getattr(current_user, "role", None) and current_user.role.name:
-            role_name = current_user.role.name.lower()
+        is_manager = is_manager or bool(current_user.role and current_user.role.is_manager)
     except Exception:
         # Menangani detached instance: muat Role via db session jika objek detached
         if getattr(current_user, "role_id", None) and db:
             from app.models import Role
             r = db.query(Role).filter(Role.id == current_user.role_id).first()
-            if r and r.name:
-                role_name = r.name.lower()
-
-    is_manager = ("admin" in role_name) or ("supervisor" in role_name) or ("owner" in role_name) or getattr(current_user, "is_superuser", False)
+            is_manager = is_manager or bool(r and r.is_manager)
 
     # 1. SQL-004: Server-Side SQL Aggregation Transaksi Sesuai Periode
     base_filter = [
@@ -475,6 +471,21 @@ def get_dashboard_summary(
         sales_growth_pct = round(((today_sales - prior_sales) / prior_sales * 100), 1) if prior_sales > 0 else 0.0
         trx_growth_pct = round(((normal_trxs_count - prior_count) / prior_count * 100), 1) if prior_count > 0 else 0.0
 
+        # Indikator Pertumbuhan Tekstual (Growth Indicator)
+        if prior_sales > 0:
+            if sales_growth_pct > 0:
+                sales_growth_text = f"▲ Naik {sales_growth_pct}% dari {prior_label.lower()}"
+            elif sales_growth_pct < 0:
+                sales_growth_text = f"▼ Turun {abs(sales_growth_pct)}% dari {prior_label.lower()}"
+            else:
+                sales_growth_text = f"▶ Stabil (0%) vs {prior_label.lower()}"
+        else:
+            sales_growth_text = f"Data {prior_label.lower()}: Rp 0"
+
+        # Rasio Retur (% retur terhadap omzet kotor sebelum retur)
+        gross_sales_base = today_sales + today_return_amount
+        return_ratio_pct = round((today_return_amount / gross_sales_base * 100), 1) if gross_sales_base > 0 else 0.0
+
         # 13. Kalkulasi HPP, Laba Kotor, Biaya Operasional Kas, dan Laba Bersih (Khusus Manager / Supervisor)
         cogs_query = db.query(
             func.coalesce(func.sum(
@@ -528,10 +539,95 @@ def get_dashboard_summary(
         if store_id:
             exp_q = exp_q.filter(ProductStock.warehouse_store_id == store_id)
         expiring_soon_count = exp_q.scalar() or 0
+
+        # 15. Posisi Kas Laci Aktual (Cash in Drawer) - Khusus Manager
+        # Rumus: Modal Awal Shift + Tunai Masuk - Pengeluaran/Kasbon/Setoran
+        open_shifts_q = db.query(ShiftLog).filter(ShiftLog.status == ShiftStatusEnum.OPEN)
+        if store_id:
+            open_shifts_q = open_shifts_q.filter(ShiftLog.store_id == store_id)
+        open_shifts = open_shifts_q.all()
+
+        total_initial_cash = sum(float(s.initial_cash_float or 0.0) for s in open_shifts)
+        open_shift_ids = [s.id for s in open_shifts]
+
+        total_float_in = 0.0
+        total_cash_out = 0.0
+        if open_shift_ids:
+            movements = db.query(
+                CashMovement.movement_type,
+                func.coalesce(func.sum(CashMovement.amount), 0)
+            ).filter(CashMovement.shift_id.in_(open_shift_ids))\
+             .group_by(CashMovement.movement_type).all()
+            for m_type, m_amt in movements:
+                amt = float(m_amt or 0.0)
+                if m_type in [CashMovementEnum.FLOAT_ADD, CashMovementEnum.OTHER_INCOME]:
+                    total_float_in += amt
+                elif m_type in [CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE, CashMovementEnum.CASH_DROP]:
+                    total_cash_out += amt
+
+        expected_cash_drawer = max(0.0, total_initial_cash + today_cash + total_float_in - total_cash_out)
+        cash_in_drawer = {
+            "initial_cash": total_initial_cash,
+            "cash_sales": today_cash,
+            "cash_in_other": total_float_in,
+            "cash_out": total_cash_out,
+            "expected_cash": expected_cash_drawer,
+            "active_shifts_count": len(open_shifts)
+        }
+
+        # 16. Peringatan Tagihan Supplier (AP) & Piutang Konsumen (AR) Jatuh Tempo
+        ap_base = db.query(AccountsPayable).filter(
+            AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
+            AccountsPayable.remaining_amount > 0,
+            AccountsPayable.due_date <= today
+        )
+        if store_id:
+            ap_base = ap_base.filter(AccountsPayable.store_id == store_id)
+
+        ap_due_count = ap_base.count()
+        ap_due_amount = float(ap_base.with_entities(func.coalesce(func.sum(AccountsPayable.remaining_amount), 0)).scalar() or 0.0)
+        ap_today_count = ap_base.filter(AccountsPayable.due_date == today).count()
+
+        ar_base = db.query(AccountsReceivable).filter(
+            AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
+            AccountsReceivable.remaining_amount > 0,
+            AccountsReceivable.due_date <= today
+        )
+        if store_id:
+            ar_base = ar_base.filter(AccountsReceivable.store_id == store_id)
+
+        ar_due_count = ar_base.count()
+        ar_due_amount = float(ar_base.with_entities(func.coalesce(func.sum(AccountsReceivable.remaining_amount), 0)).scalar() or 0.0)
+        ar_today_count = ar_base.filter(AccountsReceivable.due_date == today).count()
+
+        due_alerts = {
+            "ap_due_count": ap_due_count,
+            "ap_due_amount": ap_due_amount,
+            "ap_today_count": ap_today_count,
+            "ap_overdue_count": max(0, ap_due_count - ap_today_count),
+            "ar_due_count": ar_due_count,
+            "ar_due_amount": ar_due_amount,
+            "ar_today_count": ar_today_count,
+            "ar_overdue_count": max(0, ar_due_count - ar_today_count),
+        }
+
+        # 17. Jam Sibuk / Puncak Transaksi
+        peak_hour_info = None
+        if hourly_sales:
+            peak_entry = max(hourly_sales, key=lambda x: x.get("sales", 0.0))
+            if peak_entry.get("sales", 0.0) > 0:
+                peak_hour_info = {
+                    "hour": peak_entry["hour"],
+                    "sales": peak_entry["sales"],
+                    "count": peak_entry["count"],
+                    "text": f"Puncak: Jam {peak_entry['hour']} ({int(peak_entry['sales']):,} | {peak_entry['count']} Trx)".replace(",", ".")
+                }
+
         cashier_shift = None
     else:
         # Kasir (Non-Manager): Redact informasi finansial sensitif & sertakan status shift aktif kasir
         sales_growth_pct = None
+        sales_growth_text = None
         trx_growth_pct = None
         prior_sales = None
         prior_count = None
@@ -541,7 +637,11 @@ def get_dashboard_summary(
         operating_expenses = None
         net_profit = None
         net_margin_pct = None
+        return_ratio_pct = None
         expiring_soon_count = None
+        cash_in_drawer = None
+        due_alerts = None
+        peak_hour_info = None
 
         active_shift = db.query(ShiftLog).filter(
             ShiftLog.user_id == current_user.id,
@@ -560,6 +660,13 @@ def get_dashboard_summary(
         else:
             cashier_shift = None
 
+    non_cash_details = {
+        "qris": today_qris,
+        "debit": today_debit,
+        "credit": today_credit,
+        "total": today_qris + today_debit + today_credit
+    }
+
     return {
         "today_date": today.strftime("%d %B %Y"),
         "server_time": get_now_wib_naive().strftime("%H:%M:%S"),
@@ -569,6 +676,7 @@ def get_dashboard_summary(
         "is_manager": is_manager,
         "cashier_shift": cashier_shift,
         "sales_growth_pct": sales_growth_pct,
+        "sales_growth_text": sales_growth_text,
         "trx_growth_pct": trx_growth_pct,
         "prior_sales": prior_sales,
         "prior_count": prior_count,
@@ -578,7 +686,12 @@ def get_dashboard_summary(
         "operating_expenses": round(operating_expenses, 2) if operating_expenses is not None else None,
         "net_profit": round(net_profit, 2) if net_profit is not None else None,
         "net_margin_pct": net_margin_pct,
+        "return_ratio_pct": return_ratio_pct,
         "expiring_soon_count": int(expiring_soon_count) if expiring_soon_count is not None else None,
+        "cash_in_drawer": cash_in_drawer,
+        "due_alerts": due_alerts,
+        "peak_hour": peak_hour_info,
+        "non_cash_details": non_cash_details,
         "today_sales": today_sales,
         "today_net_revenue": today_net_revenue,
         "today_return_amount": today_return_amount,

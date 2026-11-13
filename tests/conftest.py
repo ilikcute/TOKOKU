@@ -64,6 +64,9 @@ _TMP_ROOT = Path(__file__).resolve().parent.parent / ".pytest_basetemp"
 try:
     _TMP_ROOT.mkdir(parents=True, exist_ok=True)
     tempfile.tempdir = str(_TMP_ROOT)
+    _TEST_LOGS = _TMP_ROOT / "logs"
+    _TEST_LOGS.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("TOKOKU_LOG_DIR", str(_TEST_LOGS))
 except Exception:  # pragma: no cover - jangan gagalkan koleksi uji karena ini
     pass
 

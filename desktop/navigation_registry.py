@@ -25,12 +25,6 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["dashboard_analytics", "pos"],
         "category": "Aplikasi",
         "tab": "dashboard",
-        "sidebar": {
-            "order": 2,
-            "title": "DASHBOARD",
-            "icon": "🏠",
-            "action": "dashboard"
-        },
         "view": {
             "header_title": "HALAMAN UTAMA / DASHBOARD OPERASIONAL",
             "module": "desktop.views.dashboard_view",
@@ -152,12 +146,6 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["pricetag_manage"],
         "category": "Operasional",
         "tab": "pricetag",
-        "sidebar": {
-            "order": 9,
-            "title": "LABEL HARGA",
-            "icon": "🏷️",
-            "action": "pricetag"
-        },
         "view": {
             "header_title": "ANTREAN LABEL HARGA",
             "module": "desktop.views.pricetag_view",
@@ -186,18 +174,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["inventory_opname"],
         "category": "Operasional",
         "tab": "inventory",
-        "sidebar": {
-            "order": 7,
-            "title": "STOK OPNAME (KKSO)",
-            "icon": "📋",
-            "action": "inventory"
-        },
         "view": {
             "header_title": "MANAJEMEN INVENTORI & STOK OPNAME TOKO",
             "module": "desktop.views.inventory_view",
             "class_name": "InventoryView",
             "loader": "load_data",
             "aliases": []
+        },
+        "sidebar": {
+            "order": 7,
+            "title": "STOK OPNAME (KKSO)",
+            "icon": "📋",
+            "action": "inventory"
         }
     },
 
@@ -210,18 +198,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["master_products"],
         "category": "Master Data",
         "tab": "master_products",
-        "sidebar": {
-            "order": 5,
-            "title": "MASTER PRODUK",
-            "icon": "📦",
-            "action": "master_products"
-        },
         "view": {
             "header_title": "MASTER DATA PRODUK",
             "module": "desktop.views.master_product_view",
             "class_name": "MasterProductView",
             "loader": "load_data",
             "aliases": ["master_data"]
+        },
+        "sidebar": {
+            "order": 5,
+            "title": "MASTER PRODUK",
+            "icon": "📦",
+            "action": "master_products"
         }
     },
     "master_customers": {
@@ -300,18 +288,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["master_promos"],
         "category": "Master Data",
         "tab": "master_promos",
-        "sidebar": {
-            "order": 8,
-            "title": "PEMBUATAN PROMOSI",
-            "icon": "🏷️",
-            "action": "master_promos"
-        },
         "view": {
             "header_title": "MASTER DATA PROMOSI & DISKON",
             "module": "desktop.views.master_promo_view",
             "class_name": "MasterPromoView",
             "loader": "load_data",
             "aliases": []
+        },
+        "sidebar": {
+            "order": 8,
+            "title": "PEMBUATAN PROMOSI",
+            "icon": "🏷️",
+            "action": "master_promos"
         }
     },
 
@@ -380,18 +368,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"],
         "category": "Pembelian",
         "tab": "procurement",
-        "sidebar": {
-            "order": 6,
-            "title": "PEMBELIAN & PO",
-            "icon": "📥",
-            "action": "_open_procurement_po"
-        },
         "view": {
             "header_title": "PENGADAAN & SIKLUS PEMBELIAN BARANG (SUPPLY CHAIN)",
             "module": "desktop.views.procurement_view",
             "class_name": "ProcurementView",
             "loader": "load_all_data",
             "aliases": []
+        },
+        "sidebar": {
+            "order": 6,
+            "title": "PEMBELIAN & PO",
+            "icon": "📥",
+            "action": "_open_procurement_po"
         }
     },
 
@@ -485,18 +473,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["pos"],
         "category": "Penjualan",
         "tab": "pos",
-        "sidebar": {
-            "order": 1,
-            "title": "KASIR PENJUALAN [F1]",
-            "icon": "🛒",
-            "action": "pos"
-        },
         "view": {
             "header_title": "TERMINAL KASIR PENJUALAN (POS)",
             "module": "desktop.views.pos_view",
             "class_name": "POSView",
             "loader": "load_catalog",
             "aliases": []
+        },
+        "sidebar": {
+            "order": 1,
+            "title": "KASIR PENJUALAN [F1]",
+            "icon": "🛒",
+            "action": "pos"
         }
     },
     "sales_return": {
@@ -505,18 +493,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["pos_return"],
         "category": "Penjualan",
         "tab": "sales_return",
-        "sidebar": {
-            "order": 2,
-            "title": "RETUR PENJUALAN",
-            "icon": "🔄",
-            "action": "open_pos_sales_return"
-        },
         "view": {
             "header_title": "RETUR PENJUALAN KONSUMEN (SALES RETURN)",
             "module": "desktop.views.pos_sales_return_view",
             "class_name": "POSSalesReturnView",
             "loader": "load_data",
             "aliases": ["pos_sales_return", "pos_return"]
+        },
+        "sidebar": {
+            "order": 4,
+            "title": "RETUR PENJUALAN [F6]",
+            "icon": "↩️",
+            "action": "open_pos_sales_return"
         }
     },
 
@@ -529,18 +517,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["shift_open", "shift_close"],
         "category": "Tutup Periode",
         "tab": "shift",
-        "sidebar": {
-            "order": 3,
-            "title": "BUKA / TUTUP SHIFT",
-            "icon": "⏱️",
-            "action": "shift"
-        },
         "view": {
             "header_title": "MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
             "module": "desktop.views.shift_view",
             "class_name": "ShiftView",
             "loader": "refresh_shift_ui",
             "aliases": []
+        },
+        "sidebar": {
+            "order": 3,
+            "title": "BUKA / TUTUP SHIFT",
+            "icon": "⏱️",
+            "action": "shift"
         }
     },
     "shift_open": {
@@ -563,18 +551,18 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["eod_z_report"],
         "category": "Tutup Periode",
         "tab": "eod",
-        "sidebar": {
-            "order": 4,
-            "title": "TUTUP HARIAN (EOD)",
-            "icon": "📊",
-            "action": "eod"
-        },
         "view": {
             "header_title": "PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
             "module": "desktop.views.eod_view",
             "class_name": "EODView",
             "loader": "load_data",
             "aliases": []
+        },
+        "sidebar": {
+            "order": 4,
+            "title": "TUTUP HARIAN (EOD)",
+            "icon": "📊",
+            "action": "eod"
         }
     },
     "eom": {
@@ -717,12 +705,28 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "tab": "report_tax",
         "action": "_open_report_tax_recap"
     },
+    "report_stock_overview": {
+        "title": "Laporan Saldo, Kartu Stok & Mutasi Persediaan",
+        "icon": "",
+        "perm": ["report_stock_card", "report_movement_summary", "inventory_opname"],
+        "category": "Laporan-laporan",
+        "tab": "report_stock_overview",
+        "action": "_open_stock_overview_dialog",
+        "view": {
+            "header_title": "LAPORAN PERSEDIAAN & MUTASI STOK BARANG",
+            "module": "desktop.views.report_stock_overview_view",
+            "class_name": "ReportStockOverviewView",
+            "loader": "load_data",
+            "aliases": ["stock_overview", "report_stock_overview_view"]
+        }
+    },
     "report_stock_inventory": {
         "title": "Laporan Saldo & Posisi Stok Barang",
         "icon": "",
         "perm": ["inventory_opname", "report_stock_card"],
         "category": "Laporan-laporan",
-        "tab": "inventory"
+        "tab": "report_stock_overview",
+        "action": "_open_stock_overview_dialog"
     },
     "report_stock_card": {
         "title": "Kartu Stok Persediaan Barang",
@@ -730,6 +734,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["report_stock_card"],
         "category": "Laporan-laporan",
         "tab": "report_stock_card",
+        "action": "_open_stock_card_dialog",
         "view": {
             "header_title": "KARTU STOK PERSEDIAAN BARANG",
             "module": "desktop.views.report_stock_card_view",
@@ -744,6 +749,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": ["report_movement_summary"],
         "category": "Laporan-laporan",
         "tab": "report_movement_summary",
+        "action": "_open_movement_summary_dialog",
         "view": {
             "header_title": "LAPORAN REKAPITULASI MUTASI PERSEDIAAN (REKAP TRANSAKSI / LPPTK)",
             "module": "desktop.views.report_movement_summary_view",
@@ -837,79 +843,6 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "perm": None,
         "category": "About",
         "action": "_open_log_folder"
-    },
-
-    # -------------------------------------------------------------------------
-    # Quick Action & Shortcut Composite Items
-    # -------------------------------------------------------------------------
-    "login": {
-        "title": "Login / Logout",
-        "icon": "",
-        "perm": None,
-        "sidebar": {
-            "order": 1,
-            "title": "LOGIN",
-            "icon": "👤",
-            "action": "_toggle_login_action"
-        }
-    },
-    "retur_sales": {
-        "title": "Retur Penjualan Kasir [F6]",
-        "icon": "",
-        "perm": ["pos_return"],
-        "sidebar": {
-            "order": 4,
-            "title": "RETUR PENJUALAN [F6]",
-            "icon": "↩️",
-            "action": "open_pos_sales_return"
-        }
-    },
-    "pembelian": {
-        "title": "Pembelian (PO)",
-        "icon": "",
-        "perm": ["purchase_order", "purchase_receipt", "purchase_request"],
-        "sidebar": {
-            "order": 5,
-            "title": "PEMBELIAN (PO)",
-            "icon": "🚚",
-            "action": "_open_procurement_po"
-        }
-    },
-    "retur_buy": {
-        "title": "Retur Pembelian",
-        "icon": "",
-        "perm": ["purchase_return"],
-        "sidebar": {
-            "order": 6,
-            "title": "RETUR PEMBELIAN",
-            "icon": "↪️",
-            "action": "_open_procurement_return"
-        }
-    },
-    "master_data": {
-        "title": "Master Data",
-        "icon": "",
-        "perm": [
-            "master_products", "master_customers", "master_suppliers",
-            "master_units", "master_categories", "master_racks", "master_promos"
-        ],
-        "sidebar": {
-            "order": 8,
-            "title": "MASTER DATA",
-            "icon": "📁",
-            "action": "master_products"
-        }
-    },
-    "keluar": {
-        "title": "Keluar Aplikasi",
-        "icon": "",
-        "perm": None,
-        "sidebar": {
-            "order": 12,
-            "title": "KELUAR",
-            "icon": "🚪",
-            "action": "_do_exit_app"
-        }
     }
 }
 
@@ -976,7 +909,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "items": [
             "report_sales", "report_sales_detail", "report_sales_items", "report_sales_return", "report_purchase_bpb",
             "report_purchase_return", "report_accounting_ap", "report_accounting_ar", "report_tax",
-            "report_stock_inventory", "report_stock_card", "report_movement_summary", "report_kkso", "report_financial",
+            "report_stock_overview", "report_kkso", "report_financial",
             "report_product_abc", "report_dead_stock", "report_cashier_audit"
         ]
     },
@@ -996,7 +929,7 @@ DASHBOARD_QUICK_ACTIONS: List[str] = [
     "master_products", "procurement", "inventory", "master_promos"
 ]
 
-# Kompatibilitas ke belakang untuk test & kode eksisting
+# Kompatibilitas ke belakang: alias untuk kode & test lama
 SIDEBAR_ORDER: List[str] = DASHBOARD_QUICK_ACTIONS
 
 

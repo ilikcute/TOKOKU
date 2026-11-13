@@ -87,11 +87,19 @@ def test_inventory_view_geometry_and_pack_order():
         assert inv.btn_kkso_start.winfo_width() >= 60
         assert inv.btn_so_single.winfo_width() >= 80
 
-        # Verifikasi Treeview terpasang dan memiliki kolom lengkap
+        # Verifikasi Treeview terpasang dan memiliki kolom lengkap serta kolom name stretchable
         cols = inv.tree["columns"]
         assert "barcode" in cols
         assert "name" in cols
         assert "total_stock" in cols
+        assert inv.tree.column("name", "stretch") in (True, 1, "1")
+        assert int(inv.tree.column("name", "width")) >= 240
+
+        # Verifikasi kontrol filter dan indikator jumlah produk terpetakan
+        assert inv.ent_search.winfo_ismapped() == 1
+        assert inv.cb_category.winfo_ismapped() == 1
+        assert inv.cb_rack.winfo_ismapped() == 1
+        assert inv.lbl_filter_count.winfo_ismapped() == 1
 
         # Clean up
         inv.destroy()

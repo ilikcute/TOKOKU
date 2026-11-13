@@ -79,6 +79,20 @@ class CustomerTierEnum(str, Enum):
     GOLD = "GOLD"             # Member Gold (Diskon 5% + Poin x1.5)
     PLATINUM = "PLATINUM"     # Member Platinum (Diskon 10% + Poin x2.0)
 
+DEFAULT_TIER_SPEND_PER_POINT = {
+    CustomerTierEnum.REGULAR: 10000.0,
+    CustomerTierEnum.SILVER: 5000.0,
+    CustomerTierEnum.GOLD: 2000.0,
+    CustomerTierEnum.PLATINUM: 1000.0,
+}
+
+DEFAULT_TIER_SPEND_PER_POINT_MAP = {
+    "REGULAR": 10000.0,
+    "SILVER": 5000.0,
+    "GOLD": 2000.0,
+    "PLATINUM": 1000.0,
+}
+
 class DebtStatusEnum(str, Enum):
     UNPAID = "BELUM_LUNAS"    # Belum ada pembayaran sama sekali
     PARTIAL = "SEBAGIAN"      # Sudah dicicil sebagian, masih ada sisa
@@ -123,6 +137,7 @@ class Role(Base):
     name = Column(String(50), unique=True, nullable=False) # Admin, Supervisor, Cashier, Warehouse
     description = Column(String(255), nullable=True)
     permissions = Column(Text, nullable=True) # JSON list of permission keys
+    is_manager = Column(Boolean, default=False, nullable=False) # Level manajerial (akses laba/HPP & laporan eksekutif)
 
     users = relationship("User", back_populates="role")
 
@@ -376,6 +391,7 @@ class Customer(Base):
     
     tier = Column(SQLEnum(CustomerTierEnum), default=CustomerTierEnum.REGULAR)
     discount_percent = Column(Float, default=0.0) # Diskon khusus member (misal 2.0%)
+    spend_per_point = Column(Numeric(15, 2), default=10000.00) # Nominal kelipatan belanja per 1 poin loyalty
     payment_terms_days = Column(Integer, default=14) # Default termin kredit pelanggan (14 hari)
 
     

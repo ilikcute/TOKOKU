@@ -291,16 +291,9 @@ def calculate_cart_pricing_and_stock(
                 Customer.is_active == True
             ).first()
 
-    tier_discount_map = {
-        "REGULAR": Decimal("0.0"),
-        "SILVER": Decimal("2.0"),
-        "GOLD": Decimal("5.0"),
-        "PLATINUM": Decimal("10.0")
-    }
     customer_tier = (customer_rec.tier.upper() if customer_rec and customer_rec.tier else "REGULAR")
-    raw_member_disc = to_decimal(customer_rec.discount_percent) if (customer_rec and customer_rec.discount_percent and customer_rec.discount_percent > 0) else tier_discount_map.get(customer_tier, Decimal("0.0"))
-    # 🛡️ Batasi diskon member maksimum 20% untuk mencegah manipulasi kerugian kasir
-    member_disc_pct = min(raw_member_disc, Decimal("20.0"))
+    # ⚡ MEMBER-001: Diskon eceran member ditiadakan. Manfaat tier (Silver/Gold/Platinum) berlaku khusus pada harga grosir bertingkat (qty >= min_qty) di Master Produk.
+    member_disc_pct = ZERO_MONEY
 
     # POS-002: Batch fetch all cart items in a single query (Eliminate N+1 queries)
     prod_ids = list({item.product_id for item in items})
@@ -549,6 +542,11 @@ def calculate_cart_pricing_and_stock(
             else:
                 line_discount = promo_line_disc
                 is_wholesale_item = False
+
+        # 🛡️ Global Floor Price Guard: Total diskon item tidak boleh membuat harga jual di bawah modal HPP (kecuali hadiah promo)
+        if buy_price > ZERO_MONEY and not is_reward_item:
+            max_line_disc = max(ZERO_MONEY, line_gross - quantize_money(qty_dec * buy_price))
+            line_discount = min(line_discount, max_line_disc)
 
         line_discount = min(line_discount, line_gross)
         canonical_subtotal += line_gross
@@ -887,7 +885,8 @@ def pos_checkout(
                 CustomerTierEnum.GOLD: 1.5,
                 CustomerTierEnum.PLATINUM: 2.0,
             }.get(existing_cust.tier if existing_cust else None, 1.0)
-            existing_pts_earned = int((float(existing_trx.grand_total or 0) // 10000) * tier_mult_replay) if existing_cust else 0
+            existing_ratio = max(100.0, float(getattr(existing_cust, "spend_per_point", 10000.0) or 10000.0)) if existing_cust else 10000.0
+            existing_pts_earned = int((float(existing_trx.grand_total or 0) // existing_ratio) * tier_mult_replay) if existing_cust else 0
 
             return {
                 "message": "Transaksi sebelumnya telah berhasil diselesaikan (Idempotent response)",
@@ -1431,10 +1430,13 @@ def pos_checkout(
                     CustomerTierEnum.PLATINUM: 2.0,
                 }
                 tier_mult = tier_mult_map.get(cust_obj.tier, 1.0)
-                # ⚡ GROSIR-002: Jika transaksi memiliki item grosir bertingkat, gunakan multiplier standar 1.0x
-                has_wholesale = any(it.get("is_wholesale") for it in validated_items)
-                effective_mult = 1.0 if has_wholesale else tier_mult
-                points_earned = int((float(grand_total) // 10000) * effective_mult)
+                spend_ratio = max(100.0, float(getattr(cust_obj, "spend_per_point", 10000.0) or 10000.0))
+                # ⚡ POIN-001: Item eceran mendapatkan multiplier tier, item grosir bertingkat mendapatkan poin flat 1.0x tanpa menurunkan poin item eceran
+                retail_subtotal = sum(float(it.get("subtotal", 0.0) or 0.0) for it in validated_items if not it.get("is_wholesale"))
+                wholesale_subtotal = sum(float(it.get("subtotal", 0.0) or 0.0) for it in validated_items if it.get("is_wholesale"))
+                retail_points = int((retail_subtotal // spend_ratio) * tier_mult)
+                wholesale_points = int(wholesale_subtotal // spend_ratio)
+                points_earned = retail_points + wholesale_points
 
                 if points_earned > 0:
                     cust_obj.points_balance = (cust_obj.points_balance or 0) + points_earned
@@ -2547,9 +2549,12 @@ def get_transaction_receipt(
         CustomerTierEnum.GOLD: 1.5,
         CustomerTierEnum.PLATINUM: 2.0,
     }.get(cust_obj.tier if cust_obj else None, 1.0)
-    has_ws = any(bool(it.get("is_wholesale")) for it in items)
-    eff_mult = 1.0 if has_ws else tier_mult
-    pts_earned = int((float(t.grand_total or 0) // 10000) * eff_mult) if cust_obj else 0
+    spend_ratio = max(100.0, float(getattr(cust_obj, "spend_per_point", 10000.0) or 10000.0)) if cust_obj else 10000.0
+    retail_subtotal = sum(float(it.get("subtotal", 0.0) or 0.0) for it in items if not it.get("is_wholesale"))
+    wholesale_subtotal = sum(float(it.get("subtotal", 0.0) or 0.0) for it in items if it.get("is_wholesale"))
+    retail_points = int((retail_subtotal // spend_ratio) * tier_mult)
+    wholesale_points = int(wholesale_subtotal // spend_ratio)
+    pts_earned = (retail_points + wholesale_points) if cust_obj else 0
 
     calc_item_tax = round(sum(float(it.get("tax_amount", 0.0) or 0.0) for it in items), 2)
     calc_item_dpp = round(sum(float(it.get("tax_base", 0.0) or 0.0) for it in items), 2)
@@ -2987,7 +2992,8 @@ def pos_sales_return(
                         CustomerTierEnum.PLATINUM: 2.0,
                     }
                     tier_mult = tier_mult_map.get(cust.tier, 1.0)
-                    pts_to_deduct = int((float(total_refund_amount) // 10000) * tier_mult)
+                    spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 10000.0) or 10000.0))
+                    pts_to_deduct = int((float(total_refund_amount) // spend_ratio) * tier_mult)
                     if pts_to_deduct > 0:
                         cust.points_balance = max(0, (cust.points_balance or 0) - pts_to_deduct)
                         cust.lifetime_points = max(0, (cust.lifetime_points or 0) - pts_to_deduct)

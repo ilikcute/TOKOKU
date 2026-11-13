@@ -92,72 +92,59 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        self.container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_16)
+        self.container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_10)
         self.container.pack(fill="both", expand=True)
 
-        # 1. Active KKSO Banner Card
+        # 1. Active KKSO Banner Card (Compact)
         self.kkso_banner_frame = ctk.CTkFrame(
-            self.container, fg_color=BG_SIDEBAR_TEAL, corner_radius=8, border_width=1, border_color=COLOR_PRIMARY
+            self.container, fg_color=BG_SIDEBAR_TEAL, corner_radius=6, border_width=1, border_color=COLOR_PRIMARY
         )
         self.lbl_kkso_banner = tk.Label(
             self.kkso_banner_frame, text="", font=FONT_EMPHASIS, fg=TEXT_TEAL_LIGHT, bg=BG_SIDEBAR_TEAL
         )
-        self.lbl_kkso_banner.pack(side="left", padx=SP_16, pady=8)
+        self.lbl_kkso_banner.pack(side="left", padx=SP_12, pady=4)
 
         self.btn_kkso_count = create_btn_warning(
             self.kkso_banner_frame, text="Input Fisik KKSO", command=self.open_active_kkso_count
         )
-        self.btn_kkso_count.pack(side="right", padx=(4, 12), pady=6)
+        self.btn_kkso_count.pack(side="right", padx=(4, 8), pady=4)
 
         self.btn_kkso_reconcile = create_btn_success(
             self.kkso_banner_frame, text="Rekonsiliasi & Finalisasi", command=self.open_active_kkso_reconciliation
         )
-        self.btn_kkso_reconcile.pack(side="right", padx=4, pady=6)
+        self.btn_kkso_reconcile.pack(side="right", padx=4, pady=4)
 
         self.btn_kkso_cancel = create_btn_danger(
             self.kkso_banner_frame, text="Batalkan KKSO", command=self._cancel_active_kkso
         )
-        self.btn_kkso_cancel.pack(side="right", padx=4, pady=6)
+        self.btn_kkso_cancel.pack(side="right", padx=4, pady=4)
 
-        # 2. Low stock alert banner
+        # 2. Low stock alert banner (Compact)
         self.banner_frame = ctk.CTkFrame(
-            self.container, fg_color=BG_DARK_AMBER, corner_radius=8, border_width=1, border_color=COLOR_YELLOW_HOVER
+            self.container, fg_color=BG_DARK_AMBER, corner_radius=6, border_width=1, border_color=COLOR_YELLOW_HOVER
         )
         self.lbl_banner = tk.Label(
             self.banner_frame, text="", font=FONT_EMPHASIS, fg=TEXT_AMBER_LIGHT, bg=BG_DARK_AMBER
         )
-        self.lbl_banner.pack(side="left", padx=SP_16, pady=8)
+        self.lbl_banner.pack(side="left", padx=SP_12, pady=4)
 
-        # 3. Header Bar Card
-        header = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header.pack(fill="x", pady=(0, SP_12))
+        # 3. Single Unified Control Toolbar Card
+        unified_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        unified_card.pack(fill="x", pady=(0, SP_8))
 
-        # Actions on right (PACK FIRST to guarantee space on 1366x768 & 1024x768)
-        act_frame = ctk.CTkFrame(header, fg_color="transparent")
-        act_frame.pack(side="right", padx=SP_16, pady=SP_8)
+        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=SP_8)
+        u_inner.pack(fill="x")
 
-        # Rightmost action: Segarkan Data (PACK FIRST on right inside act_frame)
-        self.btn_ref = create_btn_secondary(
-            act_frame, text="Segarkan" if self.compact else "Segarkan Data", size="filter", command=lambda: self.load_data(reset_page=False, reload_metadata=True)
-        )
-        self.btn_ref.pack(side="right", padx=(SP_4, 0))
+        # Row 1: Title & Action SO/KKSO Buttons
+        r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
+        r1.pack(fill="x", pady=(0, 6))
 
-        # Search Entry next to Segarkan (terstandarisasi height 28px)
-        self.ent_search = ds_search_entry(
-            act_frame, placeholder="Filter nama/barcode...", width=170,
-            on_change=lambda e: self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=350)
-        )
-        self.ent_search.pack(side="right", padx=(SP_4, SP_4))
-
-        ds_filter_label(act_frame, text="Cari:").pack(side="right", padx=(0, SP_2))
-
-        # Title & Subtitle on left
-        title_box = tk.Frame(header, bg=BG_SURFACE_CARD)
-        title_box.pack(side="left", padx=SP_16, pady=SP_8)
+        title_box = tk.Frame(r1, bg=BG_SURFACE_CARD)
+        title_box.pack(side="left", anchor="w")
 
         tk.Label(
             title_box, text="DAFTAR PRODUK & POSISI STOK",
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
         tk.Label(
@@ -165,60 +152,74 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
             font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
-        # 3b. Filter Bar (Kategori & Rak) + SO Action Buttons
-        filter_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        filter_card.pack(fill="x", pady=(0, SP_10))
-
-        filt_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
-        filt_inner.pack(fill="x")
-
-        # Right side actions on filter bar: KKSO & Koreksi Stok Satuan (PACK FIRST on right to guarantee space)
-        self.btn_kkso_start = create_btn_primary(
-            filt_inner, text="KKSO" if self.compact else "Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button,
-            padx=scale_dpi(14)
+        # Row 1 Actions on Right (PACK FIRST on right to guarantee layout on narrow screens)
+        # 1. Segarkan Data
+        self.btn_ref = create_btn_secondary(
+            r1, text="Segarkan" if self.compact else "Segarkan Data", size="filter", command=lambda: self.load_data(reset_page=False, reload_metadata=True)
         )
-        self.btn_kkso_start.pack(side="right", padx=(SP_4, 0))
+        self.btn_ref.pack(side="right", padx=(4, 0))
 
+        # 2. Koreksi Stok
         self.btn_so_single = create_btn_warning(
-            filt_inner, text="Koreksi Stok" if self.compact else "Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
+            r1, text="Koreksi Stok" if self.compact else "Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
         )
-        self.btn_so_single.pack(side="right", padx=(SP_4, SP_4))
+        self.btn_so_single.pack(side="right", padx=4)
         self.btn_so_single.configure(state="disabled")
 
-        # Left side filters
-        ds_filter_label(filt_inner, text="Filter:").pack(side="left", padx=(0, SP_6))
+        # 3. KKSO
+        self.btn_kkso_start = create_btn_primary(
+            r1, text="KKSO" if self.compact else "Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button,
+            padx=scale_dpi(14)
+        )
+        self.btn_kkso_start.pack(side="right", padx=4)
 
-        ds_filter_label(filt_inner, text="Kategori:").pack(side="left", padx=(0, SP_4))
+        # Row 2: Search, Category Filter, Rack Filter, Reset, and Live Count
+        r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
+        r2.pack(fill="x")
+
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(2, 4))
+        self.ent_search = ds_search_entry(
+            r2, placeholder="Filter nama/barcode...", width=160,
+            on_change=lambda e: self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=350)
+        )
+        self.ent_search.pack(side="left", padx=(0, 8))
+
+        ds_filter_label(r2, text="Kategori:").pack(side="left", padx=(0, 4))
         self.cb_category = ds_filter_combobox(
-            filt_inner, values=["Semua Kategori"], width=15,
+            r2, values=["Semua Kategori"], width=15,
             on_select=lambda: self.load_data(reset_page=True)
         )
         self.cb_category.current(0)
-        self.cb_category.pack(side="left", padx=(0, SP_8))
+        self.cb_category.pack(side="left", padx=(0, 8))
 
-        ds_filter_label(filt_inner, text="Rak:").pack(side="left", padx=(0, SP_4))
+        ds_filter_label(r2, text="Rak:").pack(side="left", padx=(0, 4))
         self.cb_rack = ds_filter_combobox(
-            filt_inner, values=["Semua Rak"], width=15,
+            r2, values=["Semua Rak"], width=15,
             on_select=lambda: self.load_data(reset_page=True)
         )
         self.cb_rack.current(0)
-        self.cb_rack.pack(side="left", padx=(0, SP_8))
+        self.cb_rack.pack(side="left", padx=(0, 8))
 
         self.btn_reset_filter = create_btn_secondary(
-            filt_inner, text="Reset" if self.compact else "Reset Filter", size="filter",
+            r2, text="Reset" if self.compact else "Reset Filter", size="filter",
             command=self._reset_filters
         )
-        self.btn_reset_filter.pack(side="left", padx=(0, SP_4))
+        self.btn_reset_filter.pack(side="left", padx=(0, 6))
 
-        # 4. Inventory Table
-        table_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        self.lbl_filter_count = tk.Label(
+            r2, text="0 produk", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        )
+        self.lbl_filter_count.pack(side="right", padx=2)
+
+        # 4. Inventory Table Card
+        table_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, compact=self.compact)
-        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(0, SP_8))
+        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
 
         table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
-        table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_16, SP_4))
+        table_box.pack(fill="both", expand=True, padx=12, pady=(8, 4))
 
         cols = ("no", "barcode", "name", "category", "supplier", "buy_price", "sell_price", "stock_warehouse", "stock_display", "total_stock", "min_stock", "asset_value", "status")
         self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=10)
@@ -236,19 +237,19 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         self.tree.heading("asset_value", text="Nilai Aset")
         self.tree.heading("status", text="Status")
 
-        self.tree.column("no", width=35, anchor="center")
-        self.tree.column("barcode", width=110, anchor="w")
-        self.tree.column("name", width=200, anchor="w")
-        self.tree.column("category", width=110, anchor="w")
-        self.tree.column("supplier", width=110, anchor="w")
-        self.tree.column("buy_price", width=90, anchor="e")
-        self.tree.column("sell_price", width=90, anchor="e")
-        self.tree.column("stock_warehouse", width=75, anchor="center")
-        self.tree.column("stock_display", width=75, anchor="center")
-        self.tree.column("total_stock", width=70, anchor="center")
-        self.tree.column("min_stock", width=65, anchor="center")
-        self.tree.column("asset_value", width=100, anchor="e")
-        self.tree.column("status", width=100, anchor="center")
+        self.tree.column("no", width=35, minwidth=30, anchor="center", stretch=False)
+        self.tree.column("barcode", width=120, minwidth=100, anchor="w", stretch=False)
+        self.tree.column("name", width=260, minwidth=180, anchor="w", stretch=True)
+        self.tree.column("category", width=110, minwidth=90, anchor="w", stretch=False)
+        self.tree.column("supplier", width=110, minwidth=90, anchor="w", stretch=False)
+        self.tree.column("buy_price", width=95, minwidth=80, anchor="e", stretch=False)
+        self.tree.column("sell_price", width=95, minwidth=80, anchor="e", stretch=False)
+        self.tree.column("stock_warehouse", width=80, minwidth=70, anchor="center", stretch=False)
+        self.tree.column("stock_display", width=80, minwidth=70, anchor="center", stretch=False)
+        self.tree.column("total_stock", width=75, minwidth=65, anchor="center", stretch=False)
+        self.tree.column("min_stock", width=70, minwidth=60, anchor="center", stretch=False)
+        self.tree.column("asset_value", width=110, minwidth=95, anchor="e", stretch=False)
+        self.tree.column("status", width=100, minwidth=85, anchor="center", stretch=False)
 
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(table_box, orient="horizontal", command=self.tree.xview)
@@ -259,7 +260,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
-        self.tree.bind("<Double-1>", lambda e: self._open_stock_card_dialog())
+        self.tree.bind("<Double-1>", lambda e: self._open_stock_card_dialog(product_id=int(sel[0]) if (sel := self.tree.selection()) else None))
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
 
     def set_compact_mode(self, compact: bool):
@@ -360,7 +361,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
                 self.lbl_kkso_banner.configure(
                     text=f"Sesi KKSO Aktif: {kk.get('opname_no')} ({target_str}) — {kk.get('counted_items', 0)}/{kk.get('total_items', 0)} Item Terhitung"
                 )
-                self.kkso_banner_frame.pack(fill="x", pady=(0, 10), before=self.tree.master.master)
+                self.kkso_banner_frame.pack(fill="x", pady=(0, 6), before=self.tree.master.master)
             else:
                 self.kkso_banner_frame.pack_forget()
 
@@ -370,7 +371,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
             cnt = getattr(self, "_cached_alert_count", 0)
             if cnt > 0:
                 self.lbl_banner.configure(text=f"Peringatan: Terdapat {cnt:,} produk dengan stok toko di bawah batas minimum!")
-                self.banner_frame.pack(fill="x", pady=(0, 10), before=self.tree.master.master)
+                self.banner_frame.pack(fill="x", pady=(0, 6), before=self.tree.master.master)
             else:
                 self.banner_frame.pack_forget()
 
@@ -439,6 +440,9 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
             ), tags=(get_zebra_tag(idx),))
 
         self.paginator.update_pagination(getattr(self, "products_total", len(self.page_items)))
+        if hasattr(self, "lbl_filter_count"):
+            cnt = getattr(self, "products_total", len(self.page_items))
+            self.lbl_filter_count.configure(text=f"{cnt:,} produk".replace(",", "."))
         self._on_tree_selection_changed()
 
     def _reset_filters(self):

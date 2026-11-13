@@ -171,7 +171,7 @@ def test_gui_instantiation_and_rendering():
     children = view.tree.get_children()
     assert len(children) == 3
     status_by_name = {
-        view.tree.item(i)["values"][2]: view.tree.item(i)["values"][11]
+        view.tree.item(i)["values"][2]: view.tree.item(i)["values"][-1]
         for i in children
     }
     assert status_by_name["Budi Santoso"] == "Aktif"
@@ -263,11 +263,10 @@ def test_gui_instantiation_and_rendering():
     assert vals1[1] == "P0000000"
     assert vals1[2] == "<NONE>"
     assert vals1[5] == "REGULAR"
-    assert vals1[6] == "-" # Diskon -
-    assert str(vals1[7]) == "0" # Poin 0
-    assert vals1[8] == "Rp 0" # Total belanja Rp 0
-    assert vals1[9] == "0x" # Transaksi 0x
-    assert vals1[11] == "Aktif"
+    assert str(vals1[6]) == "0" # Saldo Poin 0
+    assert vals1[7] == "Rp 0" # Total belanja Rp 0
+    assert vals1[8] == "0x" # Transaksi 0x
+    assert vals1[10] == "Aktif"
 
     # Test Edit Customer dialog submit (Memastikan NameError 'pts' tidak terjadi)
     updated_payload = {}

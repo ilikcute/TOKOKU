@@ -26,7 +26,7 @@ def override_get_db():
     finally:
         db.close()
 
-fake_admin_role = Role(id=1, name="Admin")
+fake_admin_role = Role(id=1, name="Admin", is_manager=True)
 fake_admin = User(id=1, username="admin", full_name="Administrator", is_active=True, role=fake_admin_role)
 
 def override_get_current_user():
@@ -43,7 +43,7 @@ def setup_db():
     db = TestingSessionLocal()
 
     # Create Role & User
-    role = Role(id=1, name="Admin", description="Admin Role", permissions="ALL")
+    role = Role(id=1, name="Admin", description="Admin Role", permissions="ALL", is_manager=True)
     db.add(role)
     db.commit()
 

@@ -9,6 +9,18 @@ from desktop.main_window import MainWindow
 from desktop.navigation_registry import LazyViewRegistry
 
 
+def _all_label_texts(widget):
+    """Kumpulkan teks semua Label di bawah widget (untuk memeriksa pintasan yang tampil)."""
+    import tkinter as tk
+
+    texts = []
+    for child in widget.winfo_children():
+        if isinstance(child, tk.Label):
+            texts.append(child.cget("text"))
+        texts.extend(_all_label_texts(child))
+    return texts
+
+
 def test_cashier_has_dashboard_analytics_default_permission():
     """Memastikan permission 'dashboard_analytics' aktif secara default untuk role Cashier."""
     # 1. Dari APP_MODULE_PERMISSIONS
@@ -201,6 +213,7 @@ def test_desktop_dashboard_view_ui_role_adaptation():
             "id": 2,
             "username": "kasir_siti",
             "role": "Cashier",
+            "is_manager": False,
             "permissions": ["pos", "dashboard_analytics", "pos_return", "shift_open", "shift_close", "shift_cash_move"]
         }
         mock_cashier_app.has_permission = lambda perm: perm in mock_cashier_app.current_user["permissions"] or (isinstance(perm, list) and any(p in mock_cashier_app.current_user["permissions"] for p in perm))
@@ -211,8 +224,11 @@ def test_desktop_dashboard_view_ui_role_adaptation():
         assert "net_profit" not in dash_cashier.cards
         assert "cashier_shift_title" in dash_cashier.cards
         assert "cashier_shift_sub" in dash_cashier.cards
+        assert dash_cashier.chart_canvas is None  # Panel tengah dihilangkan untuk kasir
+        assert dash_cashier.category_container is None
         assert dash_cashier.tree_top is None  # Sensitive top product revenue hidden for cashier
         assert dash_cashier.tree_recent is not None
+        assert "KASIR PENJUALAN [F1]" in _all_label_texts(dash_cashier.scroll_content)  # Pintasan khusus kasir
 
         # 2. Skenario Admin / Supervisor
         mock_admin_app = MagicMock()
@@ -220,6 +236,7 @@ def test_desktop_dashboard_view_ui_role_adaptation():
             "id": 1,
             "username": "admin",
             "role": "Admin",
+            "is_manager": True,
             "permissions": ["*"]
         }
         mock_admin_app.has_permission = lambda perm: True
@@ -229,8 +246,21 @@ def test_desktop_dashboard_view_ui_role_adaptation():
         assert "today_sales" in dash_admin.cards
         assert "net_profit" in dash_admin.cards
         assert "net_profit_sub" in dash_admin.cards
-        assert dash_admin.tree_top is not None
-        assert dash_admin.tree_recent is not None
+        assert dash_admin.tree_top is None  # Tabel produk terlaris dihapus untuk Admin/Supervisor
+        assert dash_admin.tree_recent is None  # Tabel transaksi terakhir dihapus untuk Admin/Supervisor
+        assert "KASIR PENJUALAN [F1]" not in _all_label_texts(dash_admin.scroll_content)  # Tanpa pintasan kasir
+
+        # 3. Skenario role kustom: level manajerial mengikuti flag is_manager dari tabel roles
+        mock_custom_app = MagicMock()
+        mock_custom_app.current_user = {
+            "id": 3,
+            "username": "kepala_cabang",
+            "role": "Kepala Cabang",
+            "is_manager": True,
+            "permissions": ["dashboard_analytics"]
+        }
+        dash_custom = DashboardView(root, mock_custom_app)
+        assert dash_custom._is_manager() is True
     finally:
         root.destroy()
 

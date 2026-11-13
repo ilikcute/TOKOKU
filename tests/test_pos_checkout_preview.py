@@ -234,7 +234,7 @@ def test_checkout_preview_member_discount_and_promotions(setup_preview_test_data
     from app.routers.pos_router import invalidate_promo_cache
     invalidate_promo_cache()
 
-    # 1. Test Platinum Tier (5% discount on 20,000 = 1,000 per unit)
+    # 1. Test Platinum Tier on retail purchase (Member retail discount is 0.0; tier benefits require wholesale min_qty)
     payload_member = {
         "store_id": store_id,
         "customer_name": cust_plat_name,
@@ -252,11 +252,10 @@ def test_checkout_preview_member_discount_and_promotions(setup_preview_test_data
     res_member = client.post("/api/pos/checkout/preview", json=payload_member, headers=headers)
     assert res_member.status_code == 200
     p_mem = res_member.json()
-    # 2 * 20,000 = 40,000 subtotal. 5% = 2,000 discount. Grand total = 38,000
+    # 2 * 20,000 = 40,000 subtotal. Retail purchase -> no member discount. Grand total = 40,000
     assert p_mem["subtotal"] == 40000.0
-    assert p_mem["total_discount"] == 2000.0
-    assert p_mem["grand_total"] == 38000.0
-    assert "PLATINUM" in p_mem["items"][0]["promo_tag"]
+    assert p_mem["total_discount"] == 0.0
+    assert p_mem["grand_total"] == 40000.0
 
     # 2. Add an active Direct Discount Promotion (10% on prod_1)
     promo = Promotion(
@@ -467,4 +466,53 @@ def test_pos_checkout_with_reference_no_and_reprint(setup_preview_test_data):
     matching = [it for it in items if it["transaction_no"] == trx_no]
     assert len(matching) == 1
     assert matching[0]["reference_no"] == "RRN-ASPI-9876543210"
+
+
+def test_pos_checkout_dynamic_spend_per_point(setup_preview_test_data):
+    """Memverifikasi bahwa rasio belanja per poin dinamis (spend_per_point) diterapkan akurat pada checkout POS."""
+    data = setup_preview_test_data
+    headers = data["headers"]
+    db = next(get_db())
+
+    # 1. Buat customer Gold dengan rasio belanja Rp 2.000 = 1 poin
+    ts = int(datetime.now().timestamp())
+    cust_gold = Customer(
+        code=f"CUST-SP-{ts % 100000}",
+        name=f"Member Gold Rasio 2000 {ts}",
+        phone=f"0819{ts % 10000000:08d}",
+        tier="GOLD",
+        spend_per_point=2000.0,
+        points_balance=0,
+        is_active=True
+    )
+    db.add(cust_gold)
+    db.commit()
+    db.refresh(cust_gold)
+
+    # 2. Belanja 2 pcs produk 2 @ Rp 10.000 (total Rp 20.000, tanpa promo)
+    # Rasio Rp 2.000 = 10 poin dasar. Multiplier Gold 1.5x -> int(10 * 1.5) = 15 poin
+    payload = {
+        "shift_id": data["shift_id"],
+        "store_id": data["store_id"],
+        "customer_id": cust_gold.id,
+        "customer_name": cust_gold.name,
+        "payment_method": "CASH",
+        "pay_amount": 50000.0,
+        "items": [
+            {
+                "product_id": data["prod_2_id"],
+                "qty": 2,
+                "sell_price": data["prod_2_price"],
+                "discount_amount": 0.0
+            }
+        ]
+    }
+
+    res = client.post("/api/pos/checkout", json=payload, headers=headers)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    receipt = body["receipt"]
+
+    assert receipt["points_earned"] == 15
+    assert receipt["points_balance"] == 15
 

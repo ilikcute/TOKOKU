@@ -2846,9 +2846,9 @@ class POSView(tk.Frame):
         cust_query = self.ent_customer.get().strip() if hasattr(self, "ent_customer") else "Umum"
         cust_rec = self.selected_customer
 
-        tier_map = {"REGULAR": 0.0, "SILVER": 2.0, "GOLD": 5.0, "PLATINUM": 10.0}
         cust_tier = (cust_rec.get("tier", "REGULAR").upper()) if cust_rec else "REGULAR"
-        member_disc_pct = float(cust_rec.get("discount_percent", 0)) if (cust_rec and cust_rec.get("discount_percent")) else tier_map.get(cust_tier, 0.0)
+        # ⚡ MEMBER-001: Diskon eceran member ditiadakan; keuntungan tier berlaku pada harga grosir bertingkat (qty >= min_qty)
+        member_disc_pct = 0.0
 
         for item in self.cart:
             if "base_price" in item and not item.get("is_reward"):
@@ -2888,6 +2888,10 @@ class POSView(tk.Frame):
                 if p_min > 0 and p_prc > 0 and qty >= p_min:
                     wholesale_tier_price = p_prc
                     wholesale_tier_label = "Platinum"
+
+            buy_price = float(item.get("buy_price", 0.0) or 0.0)
+            if wholesale_tier_price > 0 and buy_price > 0:
+                wholesale_tier_price = max(wholesale_tier_price, buy_price)
 
             base_p = item.get("base_price", price)
             tier_savings = (base_p - wholesale_tier_price) * qty if wholesale_tier_price > 0 else 0.0
@@ -2976,6 +2980,11 @@ class POSView(tk.Frame):
                 item["tier_savings"] = 0.0
                 item["normal_price"] = base_p
                 item["promo_tag"] = promo_tag
+
+            # 🛡️ Floor Price Guard: Total diskon tidak boleh membuat harga jual di bawah modal HPP
+            if buy_price > 0 and not item.get("is_reward"):
+                max_allowable_disc = max(0.0, (item["sell_price"] * qty) - (buy_price * qty))
+                item["discount_amount"] = min(item["discount_amount"], max_allowable_disc)
 
         # ⚡ Background Server Preview Sync (Canonical pricing parity & live stock check)
         self._schedule_server_preview_sync()

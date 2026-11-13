@@ -720,13 +720,8 @@ def simulate_promotion(
             "items": []
         }
 
-    tier_discount_map = {
-        "REGULAR": 0.0,
-        "SILVER": 2.0,
-        "GOLD": 5.0,
-        "PLATINUM": 10.0
-    }
-    member_disc_pct = tier_discount_map.get(customer_tier, 0.0)
+    # ⚡ MEMBER-001: Diskon eceran member ditiadakan. Manfaat tier berlaku khusus pada harga grosir bertingkat (qty >= min_qty).
+    member_disc_pct = 0.0
 
     reward_prod = None
     if promo_type == "BUY_X_GET_Y" and reward_product_id:

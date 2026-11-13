@@ -71,7 +71,6 @@ class MasterCustomerView(tk.Frame):
             "phone": "No. Telp / WA",
             "city": "Kota",
             "tier": "Tier Member",
-            "discount": "Diskon (%)",
             "points": "Saldo Poin",
             "spent": "Total Belanja (Rp)",
             "transactions": "Jml Belanja",
@@ -179,7 +178,7 @@ class MasterCustomerView(tk.Frame):
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True, padx=10, pady=(8, 4))
 
-        cols = ("no", "code", "name", "phone", "city", "tier", "discount", "points", "spent", "transactions", "last_trx", "status")
+        cols = ("no", "code", "name", "phone", "city", "tier", "points", "spent", "transactions", "last_trx", "status")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
 
         for col in cols:
@@ -191,7 +190,6 @@ class MasterCustomerView(tk.Frame):
         self.tree.column("phone", width=115, anchor="w")
         self.tree.column("city", width=95, anchor="w")
         self.tree.column("tier", width=85, anchor="center")
-        self.tree.column("discount", width=75, anchor="center")
         self.tree.column("points", width=85, anchor="e")
         self.tree.column("spent", width=115, anchor="e")
         self.tree.column("transactions", width=75, anchor="center")
@@ -343,8 +341,6 @@ class MasterCustomerView(tk.Frame):
             status_str = "Aktif" if is_act else "Nonaktif"
             total_spent = float(c.get("total_spent") or 0.0)
             spent_str = format_rupiah(total_spent)
-            disc_pct = float(c.get("discount_percent") or 0.0)
-            disc_str = f"{disc_pct:.1f}%" if disc_pct > 0 else "-"
             pts = int(c.get("points_balance") or 0)
             points_str = f"{pts:,}"
             trx_cnt = int(c.get("total_transactions") or 0)
@@ -360,7 +356,6 @@ class MasterCustomerView(tk.Frame):
                 c.get("phone", "-") or "-",
                 c.get("city", "-") or "-",
                 tier_str,
-                disc_str,
                 points_str,
                 spent_str,
                 trx_str,
@@ -522,40 +517,43 @@ class MasterCustomerView(tk.Frame):
         cb_tier.current(0)
         cb_tier.grid(row=1, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
 
-        tk.Label(sub_card, text="Diskon & Poin", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=2, sticky="w", pady=SP_4)
+        tk.Label(sub_card, text="Saldo Poin", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=2, sticky="w", pady=SP_4)
         f_disc_pts = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
         f_disc_pts.grid(row=1, column=3, sticky="ew", pady=SP_4)
 
-        tk.Label(f_disc_pts, text="Disc %:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
-        ent_disc = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_disc.insert(0, "0.0")
-        ent_disc.pack(side="left", padx=(0, 8), ipady=2)
-        attach_focus_lifecycle(ent_disc)
-
-        tk.Label(f_disc_pts, text="Poin:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
-        ent_points = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=6, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_points = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=8, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_points.insert(0, "0")
         ent_points.pack(side="left", ipady=2)
+        ent_points.configure(state="disabled")
         attach_focus_lifecycle(ent_points)
 
-        def _on_tier_change(e=None):
+        tk.Label(f_disc_pts, text="(Poin awal: 0)", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_8, 0))
+
+        # Sub Row 2: Ketentuan Poin (Smart Hybrid: Otomatis dari Tier, bisa di-custom)
+        tk.Label(sub_card, text="Ketentuan Poin *", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=2, column=0, sticky="w", pady=SP_4)
+        f_spend_pt = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
+        f_spend_pt.grid(row=2, column=1, columnspan=3, sticky="ew", pady=SP_4)
+
+        tk.Label(f_spend_pt, text="Belanja per Rp", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        ent_spend_ratio = tk.Entry(f_spend_pt, font=(FONT_NAME, 9, "bold"), width=9, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_spend_ratio.insert(0, "10000")
+        ent_spend_ratio.pack(side="left", ipady=2)
+        attach_focus_lifecycle(ent_spend_ratio)
+
+        tk.Label(f_spend_pt, text="= 1 Poin (Otomatis dari Tier)", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_8, 0))
+
+        from desktop.config import DEFAULT_TIER_SPEND_PER_POINT
+        def _on_tier_changed(e=None):
             t = cb_tier.get()
-            ent_disc.delete(0, "end")
-            if t == "SILVER":
-                ent_disc.insert(0, "2.0")
-            elif t == "GOLD":
-                ent_disc.insert(0, "5.0")
-            elif t == "PLATINUM":
-                ent_disc.insert(0, "10.0")
-            else:
-                ent_disc.insert(0, "0.0")
-        cb_tier.bind("<<ComboboxSelected>>", _on_tier_change)
+            default_val = int(DEFAULT_TIER_SPEND_PER_POINT.get(t, 10000.0))
+            ent_spend_ratio.delete(0, "end")
+            ent_spend_ratio.insert(0, str(default_val))
+        cb_tier.bind("<<ComboboxSelected>>", _on_tier_changed)
 
         can_manage_pricing = not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["customer_pricing_manage"])
         if not can_manage_pricing:
             cb_tier.configure(state="disabled")
-            ent_disc.configure(state="disabled")
-        ent_points.configure(state="disabled")
+            ent_spend_ratio.configure(state="disabled")
 
         # Row 6: Catatan Khusus
         tk.Label(card, text="Catatan Khusus", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=4)
@@ -595,10 +593,13 @@ class MasterCustomerView(tk.Frame):
                 return
 
             try:
-                disc_pct = float(ent_disc.get().strip()) if can_manage_pricing else 0.0
-                if disc_pct < 0 or disc_pct > 20: raise Exception()
+                raw_ratio = ent_spend_ratio.get().strip().replace(".", "").replace(",", "")
+                spend_ratio_val = float(raw_ratio) if raw_ratio else 10000.0
+                if spend_ratio_val < 100.0:
+                    raise ValueError()
             except Exception:
-                messagebox.showerror("Validasi", "Diskon member tidak boleh negatif atau melebihi batas 20%!", parent=dlg)
+                messagebox.showerror("Validasi", "Ketentuan nominal belanja per 1 poin minimal Rp 100!", parent=dlg)
+                ent_spend_ratio.focus_set()
                 return
 
             pts = 0  # 🛡️ Poin awal selalu 0; mutasi awal hanya lewat adjust-points
@@ -630,7 +631,8 @@ class MasterCustomerView(tk.Frame):
                 "address": ent_addr.get().strip() or None,
                 "city": ent_city.get().strip() or None,
                 "tier": cb_tier.get(),
-                "discount_percent": disc_pct,
+                "discount_percent": 0.0,
+                "spend_per_point": spend_ratio_val,
                 "points_balance": pts,
                 "notes": ent_notes.get().strip() or None
             }
@@ -776,27 +778,36 @@ class MasterCustomerView(tk.Frame):
         cb_tier.set(cust.get("tier") or "REGULAR")
         cb_tier.grid(row=1, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
 
-        tk.Label(sub_card, text="Diskon & Poin", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=2, sticky="w", pady=SP_4)
+        tk.Label(sub_card, text="Saldo Poin", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=2, sticky="w", pady=SP_4)
         f_disc_pts = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
         f_disc_pts.grid(row=1, column=3, sticky="ew", pady=SP_4)
 
-        tk.Label(f_disc_pts, text="Disc %:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
-        ent_disc = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_disc.insert(0, str(float(cust.get("discount_percent") or 0.0)))
-        ent_disc.pack(side="left", padx=(0, 8), ipady=2)
-        attach_focus_lifecycle(ent_disc)
-
-        tk.Label(f_disc_pts, text="Poin:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
-        ent_points = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=6, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_points = tk.Entry(f_disc_pts, font=(FONT_NAME, 9, "bold"), width=8, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_points.insert(0, str(int(cust.get("points_balance") or 0)))
         ent_points.pack(side="left", ipady=2)
+        ent_points.configure(state="disabled")
         attach_focus_lifecycle(ent_points)
+
+        tk.Label(f_disc_pts, text="pts", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_4, 0))
+
+        # Sub Row 2: Ketentuan Poin (Smart Hybrid: Otomatis dari Tier, bisa di-custom)
+        tk.Label(sub_card, text="Ketentuan Poin *", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=2, column=0, sticky="w", pady=SP_4)
+        f_spend_pt = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
+        f_spend_pt.grid(row=2, column=1, columnspan=3, sticky="ew", pady=SP_4)
+
+        tk.Label(f_spend_pt, text="Belanja per Rp", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        ent_spend_ratio = tk.Entry(f_spend_pt, font=(FONT_NAME, 9, "bold"), width=9, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        curr_ratio = int(float(cust.get("spend_per_point") or 10000.0))
+        ent_spend_ratio.insert(0, str(curr_ratio))
+        ent_spend_ratio.pack(side="left", ipady=2)
+        attach_focus_lifecycle(ent_spend_ratio)
+
+        tk.Label(f_spend_pt, text="= 1 Poin", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_8, 0))
 
         can_manage_pricing = not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["customer_pricing_manage"])
         if not can_manage_pricing:
             cb_tier.configure(state="disabled")
-            ent_disc.configure(state="disabled")
-        ent_points.configure(state="disabled")
+            ent_spend_ratio.configure(state="disabled")
 
         # Row 6: Catatan Khusus
         tk.Label(card, text="Catatan Khusus", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=4)
@@ -837,10 +848,13 @@ class MasterCustomerView(tk.Frame):
                 return
 
             try:
-                disc_pct = float(ent_disc.get().strip())
-                if disc_pct < 0 or disc_pct > 20: raise Exception()
+                raw_ratio = ent_spend_ratio.get().strip().replace(".", "").replace(",", "")
+                spend_ratio_val = float(raw_ratio) if raw_ratio else 10000.0
+                if spend_ratio_val < 100.0:
+                    raise ValueError()
             except Exception:
-                messagebox.showerror("Validasi", "Diskon member tidak boleh negatif atau melebihi batas 20%!", parent=dlg)
+                messagebox.showerror("Validasi", "Ketentuan nominal belanja per 1 poin minimal Rp 100!", parent=dlg)
+                ent_spend_ratio.focus_set()
                 return
 
             raw_birth = ent_birth.get().strip()
@@ -871,7 +885,8 @@ class MasterCustomerView(tk.Frame):
                 "address": ent_addr.get().strip() or None,
                 "city": ent_city.get().strip() or None,
                 "tier": cb_tier.get(),
-                "discount_percent": disc_pct,
+                "discount_percent": 0.0,
+                "spend_per_point": spend_ratio_val,
                 "notes": ent_notes.get().strip() or None,
                 "is_active": is_active_val
             }
@@ -1102,7 +1117,7 @@ class MasterCustomerView(tk.Frame):
 
                 headers = [
                     "No.", "Kode Member", "Nama Lengkap", "No. HP / WA", "Email", "No. KTP / NIK",
-                    "Gender", "Tgl Lahir", "Kota", "Alamat", "Tier Member", "Diskon Member (%)",
+                    "Gender", "Tgl Lahir", "Kota", "Alamat", "Tier Member", "Rasio Poin (Rp/Poin)",
                     "Saldo Poin", "Total Akumulasi Poin", "Total Belanja (Rp)", "Jml Transaksi",
                     "Terakhir Belanja", "Tgl Pendaftaran", "Status", "Catatan"
                 ]
@@ -1126,7 +1141,7 @@ class MasterCustomerView(tk.Frame):
                         c.get("city", "") or "",
                         c.get("address", "") or "",
                         c.get("tier", "REGULAR") or "REGULAR",
-                        float(c.get("discount_percent") or 0.0),
+                        float(c.get("spend_per_point") or 10000.0),
                         int(c.get("points_balance") or 0),
                         int(c.get("lifetime_points") or 0),
                         float(c.get("total_spent") or 0.0),
@@ -1150,7 +1165,7 @@ class MasterCustomerView(tk.Frame):
                     writer = csv.writer(f)
                     writer.writerow([
                         "No", "Kode Member", "Nama Lengkap", "No HP/WA", "Email", "NIK",
-                        "Gender", "Tgl Lahir", "Kota", "Alamat", "Tier", "Diskon %",
+                        "Gender", "Tgl Lahir", "Kota", "Alamat", "Tier", "Rasio Poin (Rp/Poin)",
                         "Saldo Poin", "Total Poin", "Total Belanja", "Jml Transaksi",
                         "Terakhir Belanja", "Tgl Daftar", "Status", "Catatan"
                     ])
@@ -1167,7 +1182,7 @@ class MasterCustomerView(tk.Frame):
                             c.get("city", "") or "",
                             c.get("address", "") or "",
                             c.get("tier", "REGULAR") or "REGULAR",
-                            float(c.get("discount_percent") or 0.0),
+                            float(c.get("spend_per_point") or 10000.0),
                             int(c.get("points_balance") or 0),
                             int(c.get("lifetime_points") or 0),
                             float(c.get("total_spent") or 0.0),

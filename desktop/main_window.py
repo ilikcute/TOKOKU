@@ -346,7 +346,6 @@ class MainWindow(tk.Tk):
             except Exception:
                 pass
         self.is_kiosk_mode = True
-        self.is_sidebar_collapsed = True
         if hasattr(self, "header") and self.header.winfo_exists():
             self.header.pack_forget()
         if hasattr(self, "btn_kiosk_toggle"):
@@ -363,7 +362,6 @@ class MainWindow(tk.Tk):
         except Exception:
             pass
         self.is_kiosk_mode = False
-        self.is_sidebar_collapsed = False
         if hasattr(self, "header") and self.header.winfo_exists():
             if hasattr(self, "body_frame") and self.body_frame.winfo_exists() and self.body_frame.winfo_manager() == "pack":
                 self.header.pack(fill="x", side="top", before=self.body_frame)
@@ -908,6 +906,8 @@ class MainWindow(tk.Tk):
             "report_purchase_return": self._open_report_purchase_return,
             "report_financial": self._open_report_financial,
             "report_tax": self._open_report_tax_recap,
+            "report_stock_overview": self._open_stock_overview_dialog,
+            "report_stock_inventory": self._open_stock_overview_dialog,
             "report_stock_card": self._open_stock_card_dialog,
             "report_movement_summary": self._open_movement_summary_dialog,
             "report_kkso": self._open_kkso_report_dialog,
@@ -1156,13 +1156,6 @@ class MainWindow(tk.Tk):
         logger.info("Membuka direktori logs di file explorer.")
         open_log_folder()
 
-
-    # =========================================================================
-    # 7. SIDEBAR COMPATIBILITY (DEPRECATED - REPLACED BY DASHBOARD QUICK LAUNCHER)
-    # =========================================================================
-    def toggle_sidebar(self):
-        """No-op untuk kompatibilitas ke belakang (Sidebar telah digantikan oleh Quick Action Launcher di Dashboard)."""
-        pass
 
     # =========================================================================
     # 8. SHORTCUTS & AUTHENTICATION
@@ -2031,17 +2024,37 @@ class MainWindow(tk.Tk):
         from desktop.views.report_kkso_view import ReportKKSOView
         self.open_standalone_report("report_kkso", "LAPORAN HASIL STOCK OPNAME (KKSO)", ReportKKSOView)
 
-    def _open_stock_card_dialog(self):
-        if not self._guard(feature_key="report_stock_card", deny_msg="Role akun Anda tidak memiliki hak akses ke Kartu Stok Persediaan Barang!"):
+    def _open_stock_overview_dialog(self, product_id=None, active_tab_index=0):
+        if not self._guard(feature_key="report_stock_overview", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Persediaan & Mutasi Stok!"):
             return
-        from desktop.views.report_stock_card_view import ReportStockCardView
-        self.open_standalone_report("report_stock_card", "KARTU STOK PERSEDIAAN BARANG", ReportStockCardView)
+        from desktop.views.report_stock_overview_view import ReportStockOverviewView
+        kwargs = {}
+        if product_id is not None:
+            kwargs["product_id"] = product_id
+        if active_tab_index != 0:
+            kwargs["active_tab_index"] = active_tab_index
+
+        win = self.open_standalone_report(
+            "report_stock_overview",
+            "LAPORAN PERSEDIAAN & MUTASI STOK BARANG",
+            ReportStockOverviewView,
+            init_kwargs=kwargs
+        )
+        if win and hasattr(win, "_report_view"):
+            if active_tab_index != 0 and hasattr(win._report_view, "notebook"):
+                try:
+                    win._report_view.notebook.select(active_tab_index)
+                except Exception:
+                    pass
+            if product_id is not None and hasattr(win._report_view, "switch_to_stock_card"):
+                win._report_view.switch_to_stock_card(product_id)
+        return win
+
+    def _open_stock_card_dialog(self, product_id=None):
+        return self._open_stock_overview_dialog(product_id=product_id, active_tab_index=1)
 
     def _open_movement_summary_dialog(self):
-        if not self._guard(feature_key="report_movement_summary", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Rekapitulasi Mutasi Stok!"):
-            return
-        from desktop.views.report_movement_summary_view import ReportMovementSummaryView
-        self.open_standalone_report("report_movement_summary", "LAPORAN REKAPITULASI MUTASI STOK", ReportMovementSummaryView)
+        return self._open_stock_overview_dialog(active_tab_index=2)
 
     def _open_report_sales_return(self):
         if not self._guard(feature_key="report_sales_return"):

@@ -315,7 +315,7 @@ def build():
         "retur_sales": ("sales_return", "Pintasan Quick Action 'RETUR PENJUALAN' memanggil open_pos_sales_return() -> tab sales_return."),
         "report_accounting_ap": ("accounting_ap", "Sama dengan tab accounting_ap (menu Keuangan)."),
         "report_accounting_ar": ("accounting_ar", "Sama dengan tab accounting_ar (menu Keuangan)."),
-        "report_stock_inventory": ("inventory", "Membuka tab inventory (halaman Stok & Inventori)."),
+        "report_stock_overview": ("report_stock_overview", "Laporan gabungan Saldo & Posisi Stok, Kartu Riwayat Stok, dan Rekapitulasi Mutasi (LPPTK)."),
     }
     cat_of = {}
     for m in MC:

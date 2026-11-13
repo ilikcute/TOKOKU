@@ -132,6 +132,7 @@ def login(payload: LoginSchema, db: Session = Depends(get_db)):
             "full_name": user.full_name,
             "role": role_name,
             "role_id": user.role_id,
+            "is_manager": bool(user.role and user.role.is_manager),
             "permissions": user_perms,
             "store_id": user.warehouse_store_id,
             "store_name": user.store.name if user.store else "Semua Cabang"
@@ -174,6 +175,7 @@ def get_me(current_user: User = Depends(get_current_user)):
         "email": current_user.email,
         "role": role_name,
         "role_id": current_user.role_id,
+        "is_manager": bool(current_user.role and current_user.role.is_manager),
         "permissions": user_perms,
         "store_id": current_user.warehouse_store_id,
         "store_name": current_user.store.name if current_user.store else "Semua Cabang"
@@ -428,14 +430,14 @@ def list_roles(
     if not roles:
         # Auto seed standard roles with dynamic permissions
         std_roles = [
-            ("Admin", "Super Admin dengan hak akses penuh ke seluruh modul sistem"),
-            ("Supervisor", "Supervisor Toko dengan akses Master Data, Stok, Koreksi, dan Laporan"),
-            ("Cashier", "Kasir POS dengan hak akses Transaksi Kasir, Buka/Tutup Shift, dan Cetak Struk"),
-            ("Warehouse", "Staf Gudang/Inventori dengan hak akses Penerimaan Barang dan Stock Opname")
+            ("Admin", "Super Admin dengan hak akses penuh ke seluruh modul sistem", True),
+            ("Supervisor", "Supervisor Toko dengan akses Master Data, Stok, Koreksi, dan Laporan", True),
+            ("Cashier", "Kasir POS dengan hak akses Transaksi Kasir, Buka/Tutup Shift, dan Cetak Struk", False),
+            ("Warehouse", "Staf Gudang/Inventori dengan hak akses Penerimaan Barang dan Stock Opname", False)
         ]
-        for r_name, r_desc in std_roles:
+        for r_name, r_desc, r_manager in std_roles:
             perms_json = json.dumps(get_default_role_permissions(r_name))
-            db.add(Role(name=r_name, description=r_desc, permissions=perms_json))
+            db.add(Role(name=r_name, description=r_desc, permissions=perms_json, is_manager=r_manager))
         db.commit()
         roles = db.query(Role).all()
 
@@ -456,6 +458,7 @@ def list_roles(
             "id": r.id,
             "name": r.name,
             "description": r.description or "",
+            "is_manager": bool(r.is_manager),
             "permissions": perms_list
         })
     return result
@@ -485,7 +488,8 @@ def create_role(
     new_role = Role(
         name=clean_name,
         description=payload.description.strip() if payload.description else "",
-        permissions=perms_json
+        permissions=perms_json,
+        is_manager=bool(payload.is_manager)
     )
     db.add(new_role)
     db.commit()
@@ -529,6 +533,11 @@ def update_role(
             if invalid:
                 raise HTTPException(status_code=400, detail=f"Daftar izin memuat kunci tidak valid: {', '.join(invalid)}")
             role.permissions = json.dumps(payload.permissions)
+
+    # Role Admin sistem selalu berlevel manajerial (akses penuh laba/HPP)
+    role.is_manager = True if is_admin_role else bool(
+        role.is_manager if payload.is_manager is None else payload.is_manager
+    )
 
     # 🛡️ PENCABUTAN SESI: Naikkan token_version pengguna ber-role ini agar izin lama langsung gugur
     db.query(User).filter(User.role_id == role_id).update(

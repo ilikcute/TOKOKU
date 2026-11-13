@@ -73,6 +73,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
+        self.overview = None
 
         self.raw_data = []
         self.filtered_data = []
@@ -622,8 +623,24 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         if not sel:
             messagebox.showwarning("Pilih Produk", "Silakan pilih salah satu produk dari tabel terlebih dahulu.", parent=self)
             return
-        # Switch to report_stock_card tab in main window
-        if hasattr(self.main_app, "switch_to_tab"):
+
+        try:
+            p_id = int(sel[0])
+        except (ValueError, TypeError):
+            p_id = sel[0]
+
+        matched_item = next((r for r in self.filtered_data if str(r.get("product_id")) == str(p_id)), None)
+        p_name = matched_item.get("product_name") if matched_item else None
+        p_barcode = matched_item.get("product_barcode") if matched_item else None
+        p_unit = matched_item.get("unit") if matched_item else None
+
+        if hasattr(self, "overview") and self.overview and hasattr(self.overview, "switch_to_stock_card"):
+            self.overview.switch_to_stock_card(p_id, barcode=p_barcode, name=p_name, unit=p_unit)
+            return
+
+        if hasattr(self.main_app, "_open_stock_card_dialog"):
+            self.main_app._open_stock_card_dialog(product_id=p_id)
+        elif hasattr(self.main_app, "switch_to_tab"):
             self.main_app.switch_to_tab("report_stock_card")
 
     def _export_excel(self):

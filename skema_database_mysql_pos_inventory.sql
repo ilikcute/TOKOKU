@@ -24,6 +24,7 @@ CREATE TABLE roles (
 	name VARCHAR(50) NOT NULL, 
 	description VARCHAR(255), 
 	permissions TEXT, 
+	is_manager TINYINT(1) NOT NULL DEFAULT 0, 
 	PRIMARY KEY (id), 
 	UNIQUE (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -1247,11 +1248,11 @@ CREATE TABLE journal_lines (
 -- ----------------------------------------------------------------------------
 
 -- 1. ROLES
-INSERT IGNORE INTO roles (id, name, description, permissions) VALUES
-(1, 'Admin', 'Administrator Sistem & Pemilik Toko', '*'),
-(2, 'Supervisor', 'Supervisor Toko & Otorisasi Transaksi/EOD', 'pos:*,inventory:*,eod:*'),
-(3, 'Cashier', 'Kasir Station POS', 'pos:create,pos:read,shift:manage'),
-(4, 'Warehouse', 'Staff Gudang & Logistik', 'inventory:*,procurement:*');
+INSERT IGNORE INTO roles (id, name, description, permissions, is_manager) VALUES
+(1, 'Admin', 'Administrator Sistem & Pemilik Toko', '*', 1),
+(2, 'Supervisor', 'Supervisor Toko & Otorisasi Transaksi/EOD', 'pos:*,inventory:*,eod:*', 1),
+(3, 'Cashier', 'Kasir Station POS', 'pos:create,pos:read,shift:manage', 0),
+(4, 'Warehouse', 'Staff Gudang & Logistik', 'inventory:*,procurement:*', 0);
 
 -- 2. WAREHOUSES & STORES
 INSERT IGNORE INTO warehouses_stores (id, code, name, type, address, phone, is_active, created_at) VALUES

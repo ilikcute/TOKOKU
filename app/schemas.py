@@ -77,11 +77,13 @@ class UserUpdateSchema(BaseModel):
 class RoleCreateSchema(BaseModel):
     name: str
     description: Optional[str] = None
+    is_manager: Optional[bool] = False
     permissions: Optional[List[str]] = None
 
 class RoleUpdateSchema(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
+    is_manager: Optional[bool] = None
     permissions: Optional[List[str]] = None
 
 class RoleOut(BaseModel):
@@ -999,6 +1001,7 @@ class CustomerCreate(BaseModel):
     city: Optional[str] = None
     tier: Optional[str] = "REGULAR"
     discount_percent: Optional[float] = Field(0.0, ge=0.0, le=20.0)
+    spend_per_point: Optional[float] = Field(None, ge=100.0, description="Nominal kelipatan belanja per 1 poin loyalty")
     payment_terms_days: Optional[int] = 14
     points_balance: Optional[int] = 0
     notes: Optional[str] = None
@@ -1041,6 +1044,7 @@ class CustomerUpdate(BaseModel):
     city: Optional[str] = None
     tier: Optional[str] = None
     discount_percent: Optional[float] = Field(None, ge=0.0, le=20.0)
+    spend_per_point: Optional[float] = Field(None, ge=100.0, description="Nominal kelipatan belanja per 1 poin loyalty")
     payment_terms_days: Optional[int] = None
     points_balance: Optional[int] = None
     notes: Optional[str] = None
@@ -1091,6 +1095,7 @@ class CustomerOut(BaseModel):
     city: Optional[str] = None
     tier: Optional[str] = "REGULAR"
     discount_percent: float = 0.0
+    spend_per_point: float = 10000.0
     payment_terms_days: int = 14
     points_balance: int = 0
     lifetime_points: int = 0
@@ -1107,6 +1112,11 @@ class CustomerOut(BaseModel):
     @classmethod
     def _coerce_float(cls, v):
         return 0.0 if v is None else float(v)
+
+    @field_validator("spend_per_point", mode="before")
+    @classmethod
+    def _coerce_spend_ratio(cls, v):
+        return 10000.0 if (v is None or float(v) <= 0) else float(v)
 
     @field_validator("points_balance", "lifetime_points", "total_transactions", mode="before")
     @classmethod

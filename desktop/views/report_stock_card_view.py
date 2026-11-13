@@ -70,15 +70,79 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
     Terbuka di kanvas utama (bukan dialog modal), memuat pergerakan saldo awal,
     mutasi masuk/keluar, dan saldo akhir berjalan untuk setiap barang persediaan.
     """
-    def __init__(self, parent, main_app):
+    def __init__(self, parent, main_app, product_id=None):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
+        self.product_id = product_id
+        self.overview = None
 
         self.card_data = None
         self.is_loading = False
 
         self._build_ui()
         self._init_defaults()
+        # Pre-select product if product_id provided
+        if self.product_id is not None:
+            self.after(50, lambda: self.select_product_and_load(self.product_id))
+
+    def select_product_and_load(self, product_id, product_name=None, barcode=None, unit=None):
+        """Pilih produk dan langsung muat kartu stoknya."""
+        if isinstance(product_id, dict):
+            p = product_id
+            product_id = p.get("id")
+            product_name = p.get("name")
+            barcode = p.get("barcode")
+            unit = p.get("unit")
+
+        if product_name and barcode:
+            self._selected_product = {
+                "id": product_id,
+                "name": product_name,
+                "barcode": barcode,
+                "unit": unit or "PCS"
+            }
+            label = f"{barcode} - {product_name} ({unit or 'PCS'})"
+            self.ent_search_prod.delete(0, "end")
+            self.ent_search_prod.insert(0, label)
+            self._update_action_buttons_state()
+            self.load_stock_card()
+            return
+
+        def _task():
+            res = api_client.search_products_light(query=str(product_id), limit=10)
+            if not res:
+                res_prod = api_client.get_products(limit=1, query=str(product_id))
+                if isinstance(res_prod, dict):
+                    res = res_prod.get("items") or []
+                elif isinstance(res_prod, list):
+                    res = res_prod
+            return res
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            matched = None
+            for p in (res or []):
+                if p.get("id") == product_id or str(p.get("barcode")) == str(product_id):
+                    matched = p
+                    break
+            if not matched and res:
+                matched = res[0]
+            if matched:
+                self._selected_product = matched
+                label = f"{matched.get('barcode', '')} - {matched.get('name', '')} ({matched.get('unit', 'PCS')})"
+                self.ent_search_prod.delete(0, "end")
+                self.ent_search_prod.insert(0, label)
+                self._update_action_buttons_state()
+                self.load_stock_card()
+
+        run_in_background(_task, on_done=_on_done)
+
+    set_product_id = select_product_and_load
+
+    def _select_product_by_id(self, product_id):
+        """Pilih produk di treeview berdasarkan product_id (legacy helper)."""
+        self.select_product_and_load(product_id)
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
@@ -349,6 +413,12 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.load_stock_card()
 
     def load_products_and_card(self):
+        if getattr(self, "_selected_product", None):
+            self.load_stock_card()
+            return
+        if getattr(self, "product_id", None):
+            self.select_product_and_load(self.product_id)
+            return
         self.is_loading = True
         self._selected_product = None
         self._update_action_buttons_state()

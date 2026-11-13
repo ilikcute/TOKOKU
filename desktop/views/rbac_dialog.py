@@ -112,6 +112,17 @@ class RolePermissionDialog(StandardModal):
         if self.role:
             self.ent_role_desc.insert(0, self.role.get("description", ""))
 
+        tk.Label(info_card, text="Level Manajerial:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=2, column=0, sticky="w", pady=SP_4)
+        self.var_is_manager = tk.BooleanVar(value=bool(self.role.get("is_manager")) if self.role else False)
+        self.chk_is_manager = tk.Checkbutton(
+            info_card, text="Akses Dashboard Laba/HPP & Laporan Eksekutif", variable=self.var_is_manager,
+            font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD,
+            selectcolor=BG_INPUT_FIELD, anchor="w"
+        )
+        self.chk_is_manager.grid(row=2, column=1, sticky="w", padx=SP_8, pady=SP_4)
+        if self.role and self.role.get("name", "").lower() == "admin":
+            self.chk_is_manager.configure(state="disabled")
+
         # Quick Selection Bar
         quick_bar = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_12)
         quick_bar.pack(fill="x", pady=(SP_4, SP_4))
@@ -219,6 +230,7 @@ class RolePermissionDialog(StandardModal):
         payload = {
             "name": r_name,
             "description": r_desc,
+            "is_manager": bool(self.var_is_manager.get()),
             "permissions": selected_perms
         }
 

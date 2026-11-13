@@ -89,9 +89,17 @@ client_config = load_client_config()
 # Diskon default tier member resmi sistem TOKOKU (sesuai CustomerTierEnum di app/models.py)
 CUSTOMER_TIER_DISCOUNTS = {
     "REGULAR": 0.0,
-    "SILVER": 2.0,     # Member dasar ritel (2%)
-    "GOLD": 5.0,       # Member Gold (5%)
-    "PLATINUM": 10.0,  # Member Platinum (10%)
+    "SILVER": 0.0,     # Diskon eceran ditiadakan; keuntungan tier berlaku pada harga grosir bertingkat di Master Produk
+    "GOLD": 0.0,
+    "PLATINUM": 0.0,
+}
+
+# Standar perolehan poin belanja per tier member (Smart Hybrid: belanja per Rp X = 1 Poin)
+DEFAULT_TIER_SPEND_PER_POINT = {
+    "REGULAR": 10000.0,
+    "SILVER": 5000.0,
+    "GOLD": 2000.0,
+    "PLATINUM": 1000.0,
 }
 
 def get_pricetag_member_discount_pct(customers=None) -> float:

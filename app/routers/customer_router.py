@@ -259,16 +259,21 @@ def create_customer(
 
     tier_val = target_tier or CustomerTierEnum.REGULAR
 
+    # ⚡ MEMBER-001: Diskon eceran member ditiadakan. Manfaat tier berlaku khusus pada harga grosir bertingkat (qty >= min_qty).
     discount_val = 0.0
-    if has_permission(current_user, "customer_pricing_manage"):
-        discount_val = float(payload.discount_percent or 0.0)
-        if discount_val == 0.0:
-            if tier_val == CustomerTierEnum.SILVER:
-                discount_val = 2.0
-            elif tier_val == CustomerTierEnum.GOLD:
-                discount_val = 5.0
-            elif tier_val == CustomerTierEnum.PLATINUM:
-                discount_val = 10.0
+
+    # ⚡ SMART HYBRID POIN: Nominal belanja kelipatan per 1 poin (default otomatis dari tier member)
+    from app.models import DEFAULT_TIER_SPEND_PER_POINT
+    default_spend_ratio = DEFAULT_TIER_SPEND_PER_POINT.get(tier_val, 10000.0)
+    if payload.spend_per_point is not None and float(payload.spend_per_point) >= 100.0:
+        spend_val = float(payload.spend_per_point)
+        if abs(spend_val - default_spend_ratio) > 0.01 and not has_permission(current_user, "customer_pricing_manage"):
+            raise HTTPException(
+                status_code=403,
+                detail="Kustomisasi ketentuan rasio poin belanja pelanggan memerlukan izin 'customer_pricing_manage' (Admin/Supervisor)!"
+            )
+    else:
+        spend_val = default_spend_ratio
 
     is_sqlite = (db.bind.dialect.name == "sqlite") if db.bind else False
     cust = Customer(
@@ -283,6 +288,7 @@ def create_customer(
         city=payload.city.strip() if payload.city and payload.city.strip() else None,
         tier=tier_val,
         discount_percent=discount_val,
+        spend_per_point=spend_val,
         points_balance=0,  # 🛡️ Poin awal selalu 0; penambahan hanya melalui adjust-points tercatat
         lifetime_points=0,
         total_spent=0.00,
@@ -446,16 +452,20 @@ def update_customer(
             cust.tier = target_tier
 
     if payload.discount_percent is not None:
-        new_disc = float(payload.discount_percent)
-        old_disc = float(cust.discount_percent or 0.0)
-        if abs(new_disc - old_disc) > 0.001:
+        # ⚡ MEMBER-001: Diskon eceran member ditiadakan; selalu 0.0.
+        cust.discount_percent = 0.0
+
+    if payload.spend_per_point is not None:
+        new_spend = max(100.0, float(payload.spend_per_point))
+        old_spend = float(cust.spend_per_point or 10000.0)
+        if abs(new_spend - old_spend) > 0.01:
             if not has_permission(current_user, "customer_pricing_manage"):
                 raise HTTPException(
                     status_code=403,
-                    detail="Perubahan diskon khusus pelanggan memerlukan izin 'customer_pricing_manage' (Admin/Supervisor)!"
+                    detail="Perubahan ketentuan rasio poin belanja pelanggan memerlukan izin 'customer_pricing_manage' (Admin/Supervisor)!"
                 )
-            audit_entries.append(("CHANGE_DISCOUNT", "discount_percent", str(old_disc), str(new_disc)))
-            cust.discount_percent = new_disc
+            audit_entries.append(("CHANGE_SPEND_PER_POINT", "spend_per_point", str(old_spend), str(new_spend)))
+            cust.spend_per_point = new_spend
 
     if payload.points_balance is not None and payload.points_balance != cust.points_balance:
         if not has_permission(current_user, "customer_points_adjust"):
@@ -629,13 +639,14 @@ def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
         CustomerTierEnum.PLATINUM: 2.0,
     }
     tier_mult = tier_mult_map.get(cust.tier, 1.0)
+    spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 10000.0) or 10000.0))
     trx_points = 0
 
     for t in trxs:
         g_total = to_decimal(t.grand_total)
         total_spent += g_total
         last_dt = t.created_at
-        trx_points += int((float(g_total) // 10000) * tier_mult)
+        trx_points += int((float(g_total) // spend_ratio) * tier_mult)
 
     cust.total_spent = total_spent
     cust.total_transactions = total_count
@@ -734,9 +745,10 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
             cust.last_transaction_date = None
 
         tier_mult = tier_mult_map.get(cust.tier, 1.0)
+        spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 10000.0) or 10000.0))
         trx_points = 0
         for g_tot in cust_trxs_totals.get(cust.id, []):
-            trx_points += int((float(g_tot) // 10000) * tier_mult)
+            trx_points += int((float(g_tot) // spend_ratio) * tier_mult)
 
         if (cust.lifetime_points or 0) == 0 and (cust.points_balance or 0) == 0 and trx_points > 0:
             cust.points_balance = trx_points

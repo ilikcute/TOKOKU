@@ -144,7 +144,7 @@ async def log_requests(request: Request, call_next):
     elif status_code >= 400:
         logger.warning(log_msg)
     else:
-        if path == "/api/health":
+        if path in ("/api/health", "/health"):
             logger.debug(log_msg)
         else:
             logger.info(log_msg)
@@ -363,6 +363,7 @@ app.include_router(financial_router.router)
 app.include_router(license_router.router)
 
 
+@app.get("/health", tags=["System"], include_in_schema=False)
 @app.get("/api/health", tags=["System"])
 def health_check():
     from app.database import engine

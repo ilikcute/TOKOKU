@@ -19,7 +19,9 @@ if getattr(sys, "frozen", False):
     BASE_DIR = Path(sys.executable).resolve().parent
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent
-LOG_DIR = BASE_DIR / "logs"
+
+_custom_log_dir = os.getenv("TOKOKU_LOG_DIR")
+LOG_DIR = Path(_custom_log_dir).resolve() if _custom_log_dir else (BASE_DIR / "logs")
 
 MAIN_LOG_FILE = LOG_DIR / "tokoku.log"
 ERROR_LOG_FILE = LOG_DIR / "error.log"

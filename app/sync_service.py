@@ -711,7 +711,7 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                 # total belanja, dan counter loyalitas selalu mulai dari nol.
                 allowed_cust_fields = {
                     "code", "name", "phone", "email", "id_card_number", "gender",
-                    "birth_date", "address", "city", "tier", "discount_percent",
+                    "birth_date", "address", "city", "tier", "discount_percent", "spend_per_point",
                     "payment_terms_days", "notes", "is_active",
                 }
                 cust_dict = {
