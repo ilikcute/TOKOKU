@@ -622,8 +622,6 @@ def list_promotions(
         query = query.filter(Promotion.is_active == True)
     elif is_active is False:
         query = query.filter(Promotion.is_active == False)
-    else:
-        query = query.filter(Promotion.is_active == True)
 
     if promo_type:
         query = query.filter(Promotion.promo_type == promo_type)
@@ -700,8 +698,6 @@ def simulate_promotion(
     min_purchase_qty = float(payload.min_purchase_qty or 1.0)
     reward_product_id = payload.reward_product_id
     reward_qty = float(payload.reward_qty or 1.0)
-    is_stackable = bool(payload.is_stackable or False)
-    customer_tier = str(payload.customer_tier or "REGULAR").upper()
 
     target_products = []
     if product_id:
@@ -720,9 +716,6 @@ def simulate_promotion(
             "items": []
         }
 
-    # ⚡ MEMBER-001: Diskon eceran member ditiadakan. Manfaat tier berlaku khusus pada harga grosir bertingkat (qty >= min_qty).
-    member_disc_pct = 0.0
-
     reward_prod = None
     if promo_type == "BUY_X_GET_Y" and reward_product_id:
         reward_prod = db.query(Product).filter(Product.id == reward_product_id).first()
@@ -738,40 +731,48 @@ def simulate_promotion(
         normal_margin_pct = (normal_margin_rp / normal_sell_price * 100.0) if normal_sell_price > 0 else 0.0
 
         discount_promo_rp = 0.0
+        discount_member_rp = 0.0  # MEMBER-001: diskon eceran member ditiadakan
         reward_info = None
+        effective_hpp = buy_price
 
-        if promo_type == "DIRECT_DISCOUNT":
-            if discount_percent > 0:
-                discount_promo_rp = (discount_percent / 100.0) * normal_sell_price
-            elif discount_amount > 0:
-                discount_promo_rp = discount_amount
-        elif promo_type == "BUY_X_GET_Y":
+        if promo_type == "BUY_X_GET_Y":
             reward_name = reward_prod.name if reward_prod else prod.name
             reward_price = float(reward_prod.sell_price) if reward_prod else normal_sell_price
-            reward_info = f"Beli {min_purchase_qty} unit gratis {reward_qty} unit '{reward_name}'"
+            reward_buy_price = float(reward_prod.buy_price) if reward_prod else buy_price
+            reward_info = f"Beli {min_purchase_qty:g} unit gratis {reward_qty:g} unit '{reward_name}'"
+
+            # Nilai hadiah per unit pemicu, agar normal - diskon = harga akhir tetap konsisten.
             discount_promo_rp = (reward_qty * reward_price) / min_purchase_qty if min_purchase_qty > 0 else 0.0
-        elif promo_type == "MIN_PURCHASE":
-            if discount_percent > 0:
-                discount_promo_rp = (discount_percent / 100.0) * normal_sell_price
-            elif discount_amount > 0:
-                discount_promo_rp = discount_amount
-
-        discount_member_rp = (member_disc_pct / 100.0) * normal_sell_price if member_disc_pct > 0 else 0.0
-
-        if is_stackable:
-            total_discount_rp = discount_promo_rp + discount_member_rp
+            total_bundle_rev = min_purchase_qty * normal_sell_price
+            total_bundle_cost = (min_purchase_qty * buy_price) + (reward_qty * reward_buy_price)
+            bundle_profit = total_bundle_rev - total_bundle_cost
+            new_margin_rp = bundle_profit / min_purchase_qty if min_purchase_qty > 0 else 0.0
+            new_margin_pct = (bundle_profit / total_bundle_rev * 100.0) if total_bundle_rev > 0 else 0.0
+            final_sell_price = max(0.0, normal_sell_price - discount_promo_rp)
+            total_discount_rp = discount_promo_rp
+            effective_hpp = total_bundle_cost / min_purchase_qty if min_purchase_qty > 0 else buy_price
         else:
-            total_discount_rp = max(discount_promo_rp, discount_member_rp)
+            if promo_type == "DIRECT_DISCOUNT":
+                if discount_percent > 0:
+                    discount_promo_rp = (discount_percent / 100.0) * normal_sell_price
+                elif discount_amount > 0:
+                    discount_promo_rp = discount_amount
+            elif promo_type == "MIN_PURCHASE":
+                if discount_percent > 0:
+                    discount_promo_rp = (discount_percent / 100.0) * normal_sell_price
+                elif discount_amount > 0:
+                    discount_promo_rp = discount_amount
 
-        final_sell_price = max(0.0, normal_sell_price - total_discount_rp)
-        new_margin_rp = final_sell_price - buy_price
-        new_margin_pct = (new_margin_rp / final_sell_price * 100.0) if final_sell_price > 0 else 0.0
+            total_discount_rp = discount_promo_rp
+            final_sell_price = max(0.0, normal_sell_price - total_discount_rp)
+            new_margin_rp = final_sell_price - buy_price
+            new_margin_pct = (new_margin_rp / final_sell_price * 100.0) if final_sell_price > 0 else 0.0
 
         warning_msg = None
         if new_margin_rp < 0:
             margin_status = "LOSS"
             margin_status_label = "🔴 BAHAYA / JUAL DI BAWAH MODAL"
-            warning_msg = f"Harga akhir (Rp {final_sell_price:,.0f}) di bawah modal HPP (Rp {buy_price:,.0f}). Toko merugi Rp {abs(new_margin_rp):,.0f}/pcs!"
+            warning_msg = f"Harga akhir (Rp {final_sell_price:,.0f}) di bawah modal HPP (Rp {effective_hpp:,.0f}). Toko merugi Rp {abs(new_margin_rp):,.0f}/pcs!"
             has_loss = True
         elif new_margin_pct < 5.0:
             margin_status = "LOW_MARGIN"
@@ -843,6 +844,35 @@ def create_promotion(
             detail=f"Tipe promosi '{promo_type_str}' tidak valid! Pilihan: {[e.value for e in PromotionTypeEnum]}"
         )
 
+    if promo_type_enum == PromotionTypeEnum.MIN_PURCHASE:
+        raise HTTPException(
+            status_code=400,
+            detail="Tipe promosi MIN_PURCHASE tidak lagi didukung. Promosi yang diizinkan hanya Potongan Langsung Item Tertentu atau Beli Item Tertentu Gratis Item Tertentu!"
+        )
+
+    prod_id = payload.product_id
+    if not prod_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Promosi wajib memilih produk target tertentu (product_id wajib diisi)!"
+        )
+
+    target_prod = db.query(Product).filter(Product.id == prod_id).first()
+    if not target_prod:
+        raise HTTPException(status_code=400, detail=f"Produk target dengan ID {prod_id} tidak ditemukan!")
+
+    reward_prod = None
+    reward_prod_id = payload.reward_product_id
+    if promo_type_enum == PromotionTypeEnum.BUY_X_GET_Y:
+        if not reward_prod_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Promosi Beli X Gratis Y wajib memilih produk hadiah (reward_product_id wajib diisi)!"
+            )
+        reward_prod = db.query(Product).filter(Product.id == reward_prod_id).first()
+        if not reward_prod:
+            raise HTTPException(status_code=400, detail=f"Produk hadiah dengan ID {reward_prod_id} tidak ditemukan!")
+
     start_d = payload.start_date
     end_d = payload.end_date
     if start_d and end_d and end_d < start_d:
@@ -859,10 +889,34 @@ def create_promotion(
             detail="Pilih salah satu tipe diskon: diskon persen atau diskon nominal (tidak boleh keduanya sekaligus)!"
         )
 
+    floor_prot = bool(payload.floor_price_protection if payload.floor_price_protection is not None else True)
+    if floor_prot:
+        sell_p = float(target_prod.sell_price or 0.0)
+        buy_p = float(target_prod.buy_price or 0.0)
+
+        if promo_type_enum == PromotionTypeEnum.DIRECT_DISCOUNT and buy_p > 0:
+            disc_val = (disc_pct / 100.0 * sell_p) if disc_pct > 0 else disc_amt
+            if (sell_p - disc_val) < buy_p:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Diskon promosi membuat harga jual (Rp {sell_p - disc_val:,.0f}) di bawah modal HPP (Rp {buy_p:,.0f})! Margin tidak boleh minus saat proteksi harga modal aktif."
+                )
+
+        elif promo_type_enum == PromotionTypeEnum.BUY_X_GET_Y and reward_prod:
+            min_q = float(payload.min_purchase_qty or 1.0)
+            rew_q = float(payload.reward_qty or 1.0)
+            rew_buy_p = float(reward_prod.buy_price or 0.0)
+            if buy_p > 0 or rew_buy_p > 0:
+                bundle_revenue = min_q * sell_p
+                bundle_cost = (min_q * buy_p) + (rew_q * rew_buy_p)
+                if bundle_revenue < bundle_cost:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Paket Beli {min_q:g} Gratis {rew_q:g} menghasilkan margin minus! Pendapatan paket (Rp {bundle_revenue:,.0f}) lebih kecil dari total modal HPP (Rp {bundle_cost:,.0f})."
+                    )
+
     auto_pt = bool(payload.auto_price_tag) if payload.auto_price_tag is not None else True
-    prod_id = payload.product_id
     cat_id = payload.category_id
-    reward_prod_id = payload.reward_product_id
 
     new_promo = Promotion(
         code=code.upper(),
@@ -877,7 +931,7 @@ def create_promotion(
         min_purchase_qty=float(payload.min_purchase_qty or 1.0),
         min_purchase_amount=float(payload.min_purchase_amount or 0),
         is_stackable=bool(payload.is_stackable or False),
-        floor_price_protection=bool(payload.floor_price_protection if payload.floor_price_protection is not None else True),
+        floor_price_protection=floor_prot,
         target_tier=str(payload.target_tier or "ALL"),
         auto_price_tag=auto_pt,
         start_date=start_d,
@@ -885,18 +939,17 @@ def create_promotion(
         is_active=payload.is_active if payload.is_active is not None else True
     )
 
-    # Hitung harga promo untuk antrean price tag jika auto_price_tag aktif
+    # Hitung harga promo untuk antrean price tag jika auto_price_tag aktif dan promo DIRECT_DISCOUNT
     pt_data = None
-    if auto_pt and prod_id:
-        target_prod = db.query(Product).filter(Product.id == prod_id).first()
-        if target_prod:
-            old_p = float(target_prod.sell_price or 0.0)
-            if new_promo.discount_percent and new_promo.discount_percent > 0:
-                new_p = max(0.0, old_p - (new_promo.discount_percent / 100.0 * old_p))
-            elif new_promo.discount_amount and new_promo.discount_amount > 0:
-                new_p = max(0.0, old_p - float(new_promo.discount_amount))
-            else:
-                new_p = old_p
+    if auto_pt and prod_id and promo_type_enum == PromotionTypeEnum.DIRECT_DISCOUNT:
+        old_p = float(target_prod.sell_price or 0.0)
+        if new_promo.discount_percent and new_promo.discount_percent > 0:
+            new_p = max(0.0, old_p - (new_promo.discount_percent / 100.0 * old_p))
+        elif new_promo.discount_amount and new_promo.discount_amount > 0:
+            new_p = max(0.0, old_p - float(new_promo.discount_amount))
+        else:
+            new_p = old_p
+        if new_p < old_p:
             pt_data = (old_p, new_p)
 
     # ⚡ ATOMIC TRANSACTION: Simpan promosi & antrean price tag dalam 1 transaksi DB utuh
@@ -959,18 +1012,64 @@ def update_promotion(
         pr.name = data["name"]
     if "promo_type" in data and data["promo_type"]:
         try:
-            pr.promo_type = PromotionTypeEnum(data["promo_type"])
+            new_pt = PromotionTypeEnum(data["promo_type"])
+            if new_pt == PromotionTypeEnum.MIN_PURCHASE:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Tipe promosi MIN_PURCHASE tidak lagi didukung. Promosi yang diizinkan hanya Potongan Langsung Item Tertentu atau Beli Item Tertentu Gratis Item Tertentu!"
+                )
+            pr.promo_type = new_pt
         except ValueError:
             raise HTTPException(
                 status_code=400,
                 detail=f"Tipe promosi '{data['promo_type']}' tidak valid! Pilihan: {[e.value for e in PromotionTypeEnum]}"
             )
     if "product_id" in data:
-        pr.product_id = data["product_id"] or None
+        if not data["product_id"]:
+            raise HTTPException(status_code=400, detail="Promosi wajib memilih produk target tertentu (product_id wajib diisi)!")
+        pr.product_id = data["product_id"]
     if "category_id" in data:
         pr.category_id = data["category_id"] or None
     if "reward_product_id" in data:
         pr.reward_product_id = data["reward_product_id"] or None
+
+    effective_pid = pr.product_id
+    effective_pt = pr.promo_type
+    effective_rid = pr.reward_product_id
+
+    if not effective_pid:
+        raise HTTPException(status_code=400, detail="Promosi wajib memilih produk target tertentu (product_id wajib diisi)!")
+
+    if effective_pt == PromotionTypeEnum.BUY_X_GET_Y and not effective_rid:
+        raise HTTPException(status_code=400, detail="Promosi Beli X Gratis Y wajib memilih produk hadiah (reward_product_id wajib diisi)!")
+
+    eval_floor = data.get("floor_price_protection", pr.floor_price_protection)
+    if eval_floor and effective_pid:
+        target_prod = db.query(Product).filter(Product.id == effective_pid).first()
+        if target_prod:
+            sell_p = float(target_prod.sell_price or 0.0)
+            buy_p = float(target_prod.buy_price or 0.0)
+            if effective_pt == PromotionTypeEnum.DIRECT_DISCOUNT and buy_p > 0:
+                disc_val = (eval_pct / 100.0 * sell_p) if eval_pct > 0 else eval_amt
+                if (sell_p - disc_val) < buy_p:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Diskon promosi membuat harga jual (Rp {sell_p - disc_val:,.0f}) di bawah modal HPP (Rp {buy_p:,.0f})! Margin tidak boleh minus saat proteksi harga modal aktif."
+                    )
+            elif effective_pt == PromotionTypeEnum.BUY_X_GET_Y and effective_rid:
+                reward_prod = db.query(Product).filter(Product.id == effective_rid).first()
+                if reward_prod:
+                    min_q = float(data.get("min_purchase_qty", pr.min_purchase_qty or 1.0))
+                    rew_q = float(data.get("reward_qty", pr.reward_qty or 1.0))
+                    rew_buy_p = float(reward_prod.buy_price or 0.0)
+                    if buy_p > 0 or rew_buy_p > 0:
+                        bundle_revenue = min_q * sell_p
+                        bundle_cost = (min_q * buy_p) + (rew_q * rew_buy_p)
+                        if bundle_revenue < bundle_cost:
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"Paket Beli {min_q:g} Gratis {rew_q:g} menghasilkan margin minus! Pendapatan paket (Rp {bundle_revenue:,.0f}) lebih kecil dari total modal HPP (Rp {bundle_cost:,.0f})."
+                            )
     if "reward_qty" in data and data["reward_qty"] is not None:
         pr.reward_qty = float(data["reward_qty"])
     if "discount_percent" in data and data["discount_percent"] is not None:

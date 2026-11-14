@@ -211,10 +211,14 @@ def test_promotions_q_type_active_pagination(fase5_scope):
     assert by_type.status_code == 200
     assert any(i["id"] == promo_a.id for i in by_type.json())
 
-    active = client.get("/api/products/promotions/list", headers=headers)
+    active = client.get("/api/products/promotions/list", headers=headers, params={"is_active": "true"})
     assert active.status_code == 200
     assert any(i["id"] == promo_a.id for i in active.json())
     assert all(i["id"] != promo_i.id for i in active.json())
+
+    # Default tanpa is_active = semua status (dipakai filter "Semua Status" di UI master)
+    all_status = client.get("/api/products/promotions/list", headers=headers)
+    assert any(i["id"] == promo_i.id for i in all_status.json())
 
     inactive = client.get("/api/products/promotions/list", headers=headers, params={"is_active": "false"})
     assert inactive.status_code == 200

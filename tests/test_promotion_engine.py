@@ -221,6 +221,37 @@ def test_promo_simulation_loss_warning(setup_promo_data):
     assert "di bawah modal HPP" in item["warning_message"]
 
 
+def test_promo_simulation_bogo_reward_package(setup_promo_data):
+    """Simulasi BOGO harus konsisten: normal - diskon hadiah = harga akhir, margin paket benar, tanpa 500."""
+    headers = get_auth_headers(client)
+    data = setup_promo_data
+    prod_a = data["prod_a"]  # HPP 10.000, Jual 15.000
+    prod_b = data["prod_b"]  # HPP 2.000, Jual 3.000
+
+    payload = {
+        "product_id": prod_a.id,
+        "promo_type": "BUY_X_GET_Y",
+        "reward_product_id": prod_b.id,
+        "min_purchase_qty": 1,
+        "reward_qty": 1,
+        "customer_tier": "REGULAR"
+    }
+
+    res = client.post("/api/products/promotions/simulate", json=payload, headers=headers)
+    assert res.status_code == 200
+    item = res.json()["items"][0]
+
+    # 1 pemicu (15.000) + 1 hadiah gratis (3.000) -> nilai hadiah 3.000/unit, harga akhir efektif 12.000
+    assert item["discount_promo_rp"] == 3000.0
+    assert item["final_sell_price"] == 12000.0
+    assert item["normal_sell_price"] - item["total_discount_rp"] == item["final_sell_price"]
+    # Margin paket: 15.000 - (10.000 + 2.000) = 3.000 (20%)
+    assert item["new_margin_rp"] == 3000.0
+    assert item["new_margin_pct"] == 20.0
+    assert item["margin_status"] == "SAFE"
+    assert "gratis 1 unit" in item["reward_info"]
+
+
 def test_create_promo_and_auto_price_tag(setup_promo_data):
     """Test pembuatan promo dan verifikasi otomatis masuk ke Antrean Cetak Price Tag"""
     data = setup_promo_data
@@ -417,3 +448,157 @@ def test_create_promo_and_price_tag_queue_atomic_transaction(setup_promo_data):
         assert abs(float(pt.new_price) - expected_new_p) < 0.01
     finally:
         db.close()
+
+
+def test_create_promo_strict_sku_and_bogo_rules(setup_promo_data):
+    """Memverifikasi pengetatan scope: wajib SKU spesifik, BOGO wajib ada item hadiah, tolak MIN_PURCHASE."""
+    data = setup_promo_data
+    token_res = client.post("/api/auth/login", json={"username": "admin_promo_test", "password": "password123"})
+    headers = {"Authorization": f"Bearer {token_res.json()['access_token']}"}
+
+    # 1. Tolak pembuatan promo tanpa product_id (tidak boleh promo kategori / seluruh toko)
+    res_no_prod = client.post("/api/products/promotions", json={
+        "name": "Promo Tanpa Produk",
+        "promo_type": "DIRECT_DISCOUNT",
+        "product_id": None,
+        "discount_percent": 10.0
+    }, headers=headers)
+    assert res_no_prod.status_code == 400
+    assert "product_id wajib diisi" in res_no_prod.text
+
+    # 2. Tolak pembuatan promo BUY_X_GET_Y tanpa reward_product_id
+    res_no_reward = client.post("/api/products/promotions", json={
+        "name": "Promo BOGO Tanpa Hadiah",
+        "promo_type": "BUY_X_GET_Y",
+        "product_id": data["prod_a"].id,
+        "reward_product_id": None,
+        "min_purchase_qty": 1,
+        "reward_qty": 1
+    }, headers=headers)
+    assert res_no_reward.status_code == 400
+    assert "reward_product_id wajib diisi" in res_no_reward.text
+
+    # 3. Tolak pembuatan promo MIN_PURCHASE
+    res_min_purch = client.post("/api/products/promotions", json={
+        "name": "Promo Belanja Minimal 100rb",
+        "promo_type": "MIN_PURCHASE",
+        "product_id": data["prod_a"].id,
+        "discount_percent": 5.0,
+        "min_purchase_amount": 100000.0
+    }, headers=headers)
+    assert res_min_purch.status_code == 400
+    assert "tidak lagi didukung" in res_min_purch.text
+
+
+def test_create_promo_floor_price_negative_margin_guard(setup_promo_data):
+    """Memverifikasi proteksi margin minus saat pembuatan promo."""
+    data = setup_promo_data
+    prod_a = data["prod_a"] # HPP: 10.000, Jual: 15.000
+    prod_b = data["prod_b"] # HPP: 2.000, Jual: 3.000
+
+    token_res = client.post("/api/auth/login", json={"username": "admin_promo_test", "password": "password123"})
+    headers = {"Authorization": f"Bearer {token_res.json()['access_token']}"}
+
+    # 1. DIRECT_DISCOUNT: Diskon Rp 6.000 -> Harga jual Rp 9.000 < HPP Rp 10.000 -> Tolak jika floor_price_protection=True
+    res_neg_margin = client.post("/api/products/promotions", json={
+        "name": "Promo Rugi Minyak",
+        "promo_type": "DIRECT_DISCOUNT",
+        "product_id": prod_a.id,
+        "discount_amount": 6000.0,
+        "floor_price_protection": True
+    }, headers=headers)
+    assert res_neg_margin.status_code == 400
+    assert "Margin tidak boleh minus" in res_neg_margin.text
+
+    # 2. BUY_X_GET_Y: Beli 1 A (Jual 15rb, HPP 10rb) Gratis 4 B (HPP 4 x 2rb = 8rb).
+    # Total modal = 10rb + 8rb = 18rb > Pendapatan 15rb -> Tolak jika floor_price_protection=True
+    res_neg_bogo = client.post("/api/products/promotions", json={
+        "name": "Promo BOGO Rugi",
+        "promo_type": "BUY_X_GET_Y",
+        "product_id": prod_a.id,
+        "reward_product_id": prod_b.id,
+        "min_purchase_qty": 1,
+        "reward_qty": 4,
+        "floor_price_protection": True
+    }, headers=headers)
+    assert res_neg_bogo.status_code == 400
+    assert "margin minus" in res_neg_bogo.text
+
+
+def test_bogo_no_phantom_cash_discount_and_free_reward(setup_promo_data):
+    """
+    Memverifikasi perbaikan bug phantom cash discount:
+    - Jika hadiah belum di-scan di keranjang: barang pemicu TIDAK mendapat potongan tunai (harga tetap normal).
+    - Jika hadiah di-scan: hadiah mendapatkan diskon 100% (gratis).
+    """
+    data = setup_promo_data
+    prod_a = data["prod_a"] # 15.000
+    prod_b = data["prod_b"] # 3.000
+    store_id = data["store"].id
+    shift = data["shift"]
+
+    db = next(get_db())
+    # Nonaktifkan promo lain pada prod_a agar pengujian BOGO murni dan terisolasi
+    db.query(Promotion).filter(Promotion.product_id == prod_a.id).update({"is_active": False})
+    db.query(Promotion).filter(Promotion.code == "BOGO-CLEAN-TEST").delete()
+    db.commit()
+    promo = Promotion(
+        code="BOGO-CLEAN-TEST",
+        name="Beli 1 Minyak Gratis 1 Wafer",
+        promo_type=PromotionTypeEnum.BUY_X_GET_Y,
+        product_id=prod_a.id,
+        reward_product_id=prod_b.id,
+        min_purchase_qty=1,
+        reward_qty=1,
+        discount_percent=0.0,
+        discount_amount=0.0,
+        is_active=True,
+        start_date=date.today(),
+        end_date=date.today() + timedelta(days=7)
+    )
+    db.add(promo)
+    db.commit()
+    invalidate_promo_cache()
+
+    token_res = client.post("/api/auth/login", json={"username": "admin_promo_test", "password": "password123"})
+    headers = {"Authorization": f"Bearer {token_res.json()['access_token']}"}
+
+    # Skenario 1: Kasir memindai 1 Produk A, hadiah B BELUM di-scan
+    # Produk A harus tetap bayar normal Rp 15.000 (TIDAK ADA potongan tunai siluman)
+    preview_res1 = client.post("/api/pos/checkout/preview", json={
+        "store_id": store_id,
+        "items": [{
+            "product_id": prod_a.id,
+            "qty": 1,
+            "sell_price": 15000.0
+        }]
+    }, headers=headers)
+    assert preview_res1.status_code == 200
+    p1 = preview_res1.json()
+    assert p1["total_discount"] == 0.0, "Tidak boleh ada potongan uang tunai jika hadiah belum di-scan"
+    assert p1["grand_total"] == 15000.0
+
+    # Skenario 2: Kasir memindai 1 Produk A DAN 1 Produk B sebagai hadiah (is_reward=True)
+    # Total tagihan tetap Rp 15.000, Produk B diskon 100% (Rp 3.000)
+    preview_res2 = client.post("/api/pos/checkout/preview", json={
+        "store_id": store_id,
+        "items": [
+            {
+                "product_id": prod_a.id,
+                "qty": 1,
+                "sell_price": 15000.0
+            },
+            {
+                "product_id": prod_b.id,
+                "qty": 1,
+                "sell_price": 3000.0,
+                "is_reward": True,
+                "reward_promo_id": promo.id
+            }
+        ]
+    }, headers=headers)
+    assert preview_res2.status_code == 200
+    p2 = preview_res2.json()
+    assert p2["total_discount"] == 3000.0, "Diskon 100% hanya pada barang hadiah"
+    assert p2["grand_total"] == 15000.0
+

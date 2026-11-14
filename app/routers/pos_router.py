@@ -464,32 +464,20 @@ def calculate_cart_pricing_and_stock(
                     continue
 
                 matches_product = (prm["product_id"] == prod.id)
-                matches_category = (prm["category_id"] is not None and prm["category_id"] == prod.category_id)
-
                 min_qty = to_decimal(prm["min_purchase_qty"])
-                if (matches_product or matches_category) and qty_dec >= min_qty:
+                if matches_product and qty_dec >= min_qty:
                     p_disc = ZERO_MONEY
                     p_disc_amount = to_decimal(prm["discount_amount"])
                     p_disc_pct = to_decimal(prm["discount_percent"])
 
-                    if p_disc_amount > ZERO_MONEY:
+                    if prm["promo_type"] == "BUY_X_GET_Y":
+                        # BOGO memberikan hadiah barang gratis (100% discount pada baris hadiah is_reward=True),
+                        # BUKAN diskon tunai pada barang utama. Jika belum/tidak diklaim, harga produk pemicu tetap normal.
+                        p_disc = ZERO_MONEY
+                    elif p_disc_amount > ZERO_MONEY:
                         p_disc = quantize_money(p_disc_amount * qty_dec)
                     elif p_disc_pct > ZERO_MONEY:
                         p_disc = quantize_money((p_disc_pct / Decimal("100.0")) * line_gross)
-                    elif prm["promo_type"] == "BUY_X_GET_Y":
-                        # Cek apakah hadiah BOGO sudah dimasukkan sebagai baris reward tersendiri di keranjang
-                        has_reward_line = any(
-                            bool(getattr(it, "is_reward", False)) and getattr(it, "reward_promo_id", None) == prm["id"]
-                            for it in items
-                        )
-                        if has_reward_line:
-                            # Hadiah sudah didiskon 100% pada baris hadiah; jangan kurangi harga barang utama lagi
-                            p_disc = ZERO_MONEY
-                        else:
-                            reward_qty = to_decimal(prm["reward_qty"])
-                            multiplier = to_decimal(int(qty_dec // min_qty))
-                            reward_p = to_decimal(prm["reward_product_sell_price"]) if prm["reward_product_sell_price"] is not None else canonical_price
-                            p_disc = quantize_money(multiplier * (reward_qty * reward_p))
 
                     applicable_promos.append((prm, p_disc))
 
@@ -514,13 +502,13 @@ def calculate_cart_pricing_and_stock(
                         promo_tag = f"🏷️ {prm_name}"
                     elif has_bogo_reward:
                         promo_line_disc = member_discount
-                        promo_tag = f"🏷️ {prm_name} + Member ({customer_tier})" if member_discount > ZERO_MONEY else f"🏷️ {prm_name}"
+                        promo_tag = f"🎁 {prm_name} + Member ({customer_tier})" if member_discount > ZERO_MONEY else f"🎁 {prm_name}"
                     elif member_discount > ZERO_MONEY:
                         promo_line_disc = member_discount
                         promo_tag = f"⭐ Member ({customer_tier})"
                     else:
                         promo_line_disc = ZERO_MONEY
-                        promo_tag = f"🏷️ {prm_name}"
+                        promo_tag = f"🎁 {prm_name}" if top_prm.get("promo_type") == "BUY_X_GET_Y" else f"🏷️ {prm_name}"
 
                 if top_prm["floor_price_protection"] and promo_line_disc > ZERO_MONEY:
                     min_floor_total = quantize_money(qty_dec * buy_price)
@@ -608,10 +596,23 @@ def calculate_cart_pricing_and_stock(
                     continue
                 p_disc_pct = to_decimal(prm["discount_percent"])
                 p_disc_amt = to_decimal(prm["discount_amount"])
+                curr_disc = ZERO_MONEY
                 if p_disc_pct > ZERO_MONEY:
-                    cart_discount = max(cart_discount, quantize_money((p_disc_pct / Decimal("100.0")) * retail_canonical_subtotal))
+                    curr_disc = quantize_money((p_disc_pct / Decimal("100.0")) * retail_canonical_subtotal)
                 elif p_disc_amt > ZERO_MONEY:
-                    cart_discount = max(cart_discount, p_disc_amt)
+                    curr_disc = p_disc_amt
+
+                # 🛡️ Global Floor Price Guard untuk diskon nota: jika aktif, diskon nota tidak boleh membuat total nota di bawah HPP modal
+                if prm.get("floor_price_protection", True):
+                    retail_total_cost = sum(
+                        (quantize_money(to_decimal(it["qty"]) * to_decimal(it["product"].buy_price or 0.0))
+                         for it in validated_items if not it.get("is_wholesale") and not it.get("is_reward")),
+                        ZERO_MONEY
+                    )
+                    max_cart_allowable = max(ZERO_MONEY, retail_canonical_subtotal - retail_total_cost)
+                    curr_disc = min(curr_disc, max_cart_allowable)
+
+                cart_discount = max(cart_discount, curr_disc)
 
     total_discount = min(total_line_discounts + cart_discount, canonical_subtotal)
 

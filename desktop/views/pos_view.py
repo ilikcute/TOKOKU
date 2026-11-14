@@ -479,8 +479,8 @@ class PromoDetailModal(tk.Toplevel):
     Modal Dialog Detail & Mekanisme Promosi:
     Memberikan rincian mekanisme promosi aktif secara lengkap:
     - Beli X Gratis Y: Barang target pembelian, barang hadiah gratis, kelipatan bonus, cara input kasir.
-    - Potongan Langsung: Persentase/nominal diskon, min qty pembelian, target produk/kategori.
-    - Minimal Belanja: Syarat minimum total nota belanja, besaran potongan harga.
+    - Potongan Langsung: Persentase/nominal diskon dan min qty pembelian pada SKU tertentu.
+    - Minimal Belanja: Hanya untuk data promosi lama (backend menolak pembuatan baru).
     - Dilengkapi tombol cepat untuk langsung memasukkan produk target & hadiah ke keranjang kasir.
     """
     def __init__(self, parent_pos, promo_data):
@@ -2907,32 +2907,22 @@ class POSView(tk.Frame):
                     continue
 
                 is_prod_match = (prm.get("product_id") == pid)
-                is_cat_match = (prm.get("category_id") is not None and prm.get("category_id") == item.get("category_id"))
                 min_q = prm.get("min_purchase_qty", 1) or 1
 
-                if (is_prod_match or is_cat_match) and qty >= min_q:
+                if is_prod_match and qty >= min_q:
                     p_disc = 0.0
                     ptype = prm.get("promo_type", "DIRECT_DISCOUNT")
                     if hasattr(ptype, "value"):
                         ptype = ptype.value
                     ptype = str(ptype).upper()
 
-                    if prm.get("discount_amount") and float(prm["discount_amount"]) > 0:
+                    if ptype == "BUY_X_GET_Y":
+                        # BOGO memberikan diskon 100% pada baris hadiah is_reward=True, bukan diskon tunai pada barang utama
+                        p_disc = 0.0
+                    elif prm.get("discount_amount") and float(prm["discount_amount"]) > 0:
                         p_disc = float(prm["discount_amount"]) * qty
                     elif prm.get("discount_percent") and float(prm["discount_percent"]) > 0:
                         p_disc = (float(prm["discount_percent"]) / 100.0) * gross
-                    elif ptype == "BUY_X_GET_Y":
-                        # Cek apakah hadiah BOGO sudah masuk sebagai baris terpisah di keranjang
-                        has_reward_in_cart = any(
-                            it.get("is_reward") and it.get("reward_promo_id") == prm.get("id")
-                            for it in self.cart
-                        )
-                        if has_reward_in_cart:
-                            p_disc = 0.0
-                        else:
-                            rew_q = prm.get("reward_qty", 1) or 1
-                            mult = qty // min_q
-                            p_disc = mult * (rew_q * price)
 
                     applicable_promos.append((prm, p_disc))
 

@@ -419,7 +419,7 @@ def _extract_pricetag_item_data(item: dict, products=None, promotions=None, cust
     code_display = str(prod_code).strip() if (prod_code and str(prod_code).strip()) else (f"{int(prod_id):07d}" if str(prod_id).isdigit() else str(prod_id))
 
     active_promo = next(
-        (pr for pr in (promotions or []) if pr.get("is_active") and (
+        (pr for pr in (promotions or []) if pr.get("is_active") and pr.get("promo_type", "DIRECT_DISCOUNT") == "DIRECT_DISCOUNT" and (
             pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id"))
         )),
         None

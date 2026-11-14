@@ -887,9 +887,10 @@ class PriceTagView(tk.Frame):
             except (ValueError, TypeError):
                 code_display = str(prod_id)
 
-        # 1. Cek tabel promotions untuk produk ini
+        # 1. Cek tabel promotions untuk produk ini (hanya promo potongan langsung;
+        #    BOGO bukan potongan harga sehingga tidak boleh dicetak sebagai harga promo)
         active_promo = next(
-            (pr for pr in (self.promotions or []) if pr.get("is_active") and (
+            (pr for pr in (self.promotions or []) if pr.get("is_active") and pr.get("promo_type", "DIRECT_DISCOUNT") == "DIRECT_DISCOUNT" and (
                 pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id"))
             )),
             None
@@ -1300,7 +1301,7 @@ class PriceTagView(tk.Frame):
                 now_date_str = get_now_wib().strftime("%d-%b-%Y")
 
                 active_promo = next(
-                    (pr for pr in (self.promotions or []) if pr.get("is_active") and (
+                    (pr for pr in (self.promotions or []) if pr.get("is_active") and pr.get("promo_type", "DIRECT_DISCOUNT") == "DIRECT_DISCOUNT" and (
                         pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id"))
                     )),
                     None
@@ -1796,7 +1797,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                 code_display = str(prod_id)
 
         active_promo = next(
-            (pr for pr in (self.promotions or []) if pr.get("is_active") and (
+            (pr for pr in (self.promotions or []) if pr.get("is_active") and pr.get("promo_type", "DIRECT_DISCOUNT") == "DIRECT_DISCOUNT" and (
                 pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id"))
             )),
             None
