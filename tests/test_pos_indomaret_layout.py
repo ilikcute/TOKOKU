@@ -84,15 +84,17 @@ def test_pos_indomaret_layout_and_settlement():
         pos._on_customer_change()
         assert pos.selected_customer is not None
         assert pos.selected_customer["name"] == "Budi Santoso"
-        # Gold member discount 3.5% of 30.000 = 1.050 -> Grand Total = 28.950
-        assert pos._get_grand_total() == 28950.0
+        # MEMBER-001: diskon eceran member ditiadakan -> member Gold 3.5% TIDAK lagi
+        # memotong total, jadi Grand Total tetap Rp 30.000 (harga grosir bertingkat
+        # di Master Produk yang jadi manfaat tier).
+        assert pos._get_grand_total() == 30000.0
 
         # 7. Test Quick Cash & Live Change Calculation
         pos.set_payment_method("CASH")
         pos._apply_quick_cash(50000)
         assert pos.ent_cash_paid.get() in ("50000", "50.000")
-        # Kembalian 50.000 - 28.950 = 21.050
-        assert "21.050" in pos.lbl_change.cget("text")
+        # Kembalian 50.000 - 30.000 = 20.000 (MEMBER-001: tanpa diskon eceran member)
+        assert "20.000" in pos.lbl_change.cget("text")
 
         # 8. Test Pending Sales Stash & Recall
         pos._toggle_pending_sales()
@@ -112,7 +114,7 @@ def test_pos_indomaret_layout_and_settlement():
                     "sale_number": "TRX-TEST-001",
                     "store_name": "TOKOKU",
                     "cashier_name": "Kasir",
-                    "final_amount": 28950.0
+                    "final_amount": 30000.0
                 }
             }
             pos._do_execute_checkout()

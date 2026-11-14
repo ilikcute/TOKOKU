@@ -110,9 +110,10 @@ def test_ekstraksi_data_label_menambahkan_ppn():
     # PPN aktif + produk kena PPN -> harga bayar
     info = tp._extract_pricetag_item_data({"new_price": 10000, "barcode": "899"}, produk_kena, ppn_rate=11.0)
     assert info["reg_price"] == 11100.0
-    # Harga member = (harga eksklusif - diskon member bawaan 2% / tier SILVER) + PPN.
-    # Yang diuji di sini adalah URUTANNYA: diskon dulu, baru PPN.
-    assert info["member_price"] == round(10000 * 0.98 * 1.11, 2)   # 10.878
+    # MEMBER-001: diskon eceran member (tier) tidak lagi berlaku, jadi harga member
+    # sama dengan harga regular. Urutan "diskon dulu, baru PPN" diuji terpisah di
+    # test_ekstraksi_data_label_menghitung_ppn_setelah_diskon (lewat diskon promo).
+    assert info["member_price"] == 11100.0
 
     # PPN aktif + produk bebas PPN -> tidak ditambah
     info = tp._extract_pricetag_item_data({"new_price": 10000, "barcode": "898"}, produk_bebas, ppn_rate=11.0)

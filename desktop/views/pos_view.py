@@ -978,7 +978,7 @@ class POSView(tk.Frame):
         if not self.active_promotions:
             self.promo_listbox.insert("end", " • Tidak ada promo aktif")
             self.promo_list_items.append(None)
-            self.promo_listbox.insert("end", " • Diskon Member tetap berlaku")
+            self.promo_listbox.insert("end", " • Diskon member eceran tidak berlaku (hanya harga grosir bertingkat)")
             self.promo_list_items.append(None)
             return
 
@@ -2122,9 +2122,10 @@ class POSView(tk.Frame):
         self.ent_customer.insert(0, cust_name)
         if self.selected_customer:
             tier = self.selected_customer.get("tier", "REGULAR") or "REGULAR"
-            disc = float(self.selected_customer.get("discount_percent") or 0.0)
+            # MEMBER-001: diskon eceran member ditiadakan -> badge tidak lagi
+            # menjanjikan persentase diskon; manfaat tier ada di harga grosir Master Produk.
             self.lbl_cust_badge.configure(
-                text=f"Member: {self.selected_customer['name']} ({tier} -{disc:.1f}%)",
+                text=f"Member: {self.selected_customer['name']} ({tier})",
                 fg=COLOR_CYAN
             )
         else:
@@ -2236,9 +2237,10 @@ class POSView(tk.Frame):
         if found:
             self.selected_customer = found
             tier = found.get("tier", "REGULAR") or "REGULAR"
-            disc = float(found.get("discount_percent") or 0.0)
+            # MEMBER-001: diskon eceran member ditiadakan -> badge tidak lagi
+            # menjanjikan persentase diskon; manfaat tier ada di harga grosir Master Produk.
             self.lbl_cust_badge.configure(
-                text=f"Member: {found['name']} ({tier} -{disc:.1f}%)",
+                text=f"Member: {found['name']} ({tier})",
                 fg=COLOR_CYAN
             )
         else:

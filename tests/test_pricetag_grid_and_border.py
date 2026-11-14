@@ -112,7 +112,8 @@ def test_pricetag_member_tier_discount_not_hijacked_by_outlier_vip():
     """
     Memverifikasi perbaikan bug bisnis: jika ada 200 pelanggan Silver (diskon 2%) dan 1 pelanggan VIP
     dengan diskon khusus 25%, harga 'MEMBER' pada label rak TIDAK BOLEH mengambil diskon 25% (max).
-    Harga rak harus memakai diskon tier resmi (Silver 2.0% -> Rp 14.700 untuk barang Rp 15.000).
+    MEMBER-001: diskon eceran member di label rak juga sudah DITIADAKAN, jadi harga label
+    sama dengan harga regular (Rp 15.000) dan tidak lagi berlabel "MEMBER 2%".
     """
     sample_customers = [{"id": i, "name": f"Member Silver {i}", "discount_percent": 2.0} for i in range(1, 201)]
     sample_customers.append({"id": 999, "name": "VIP Khusus", "discount_percent": 25.0})
@@ -131,9 +132,9 @@ def test_pricetag_member_tier_discount_not_hijacked_by_outlier_vip():
     from desktop.thermal_printer import _extract_pricetag_item_data
     data = _extract_pricetag_item_data(item, products=[item], promotions=[], customers=sample_customers)
     assert data["reg_price"] == 15000.0
-    assert data["member_price"] == 14700.0  # 15000 * (1 - 0.02) = 14700
+    assert data["member_price"] == 15000.0  # MEMBER-001: tanpa diskon eceran member
     assert data["member_price"] != 11250.0  # TIDAK boleh 25% (11250)
-    assert "MEMBER 2%" in data["period_str"]
+    assert data["period_str"] == "HARGA REGULER"
 
     # 2. PriceTagPrintPreviewDialog promo info helper
     from desktop.views.pricetag_view import PriceTagPrintPreviewDialog, PriceTagView
@@ -147,7 +148,7 @@ def test_pricetag_member_tier_discount_not_hijacked_by_outlier_vip():
     dummy = DummyPreview(sample_customers)
     preview_data = dummy._get_promo_info(item)
     assert preview_data["reg_price"] == 15000.0
-    assert preview_data["member_price"] == 14700.0
+    assert preview_data["member_price"] == 15000.0
     assert preview_data["member_price"] != 11250.0
 
     # 3. PriceTagView promo info helper
@@ -161,7 +162,7 @@ def test_pricetag_member_tier_discount_not_hijacked_by_outlier_vip():
     view_dummy = DummyView(sample_customers)
     view_data = view_dummy._get_promo_info_for_item(item)
     assert view_data["reg_price"] == 15000.0
-    assert view_data["member_price"] == 14700.0
+    assert view_data["member_price"] == 15000.0
     assert view_data["member_price"] != 11250.0
 
     # 4. Empty customers should maintain regular price

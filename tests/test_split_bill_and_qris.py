@@ -153,8 +153,12 @@ def setup_split_test_data():
 
 
 def test_standardized_member_tier_discounts(setup_split_test_data):
-    """Pastikan seluruh modul menggunakan persentase diskon tier yang seragam:
-    REGULAR: 0%, SILVER: 2.0%, GOLD: 5.0%, PLATINUM: 10.0%."""
+    """MEMBER-001: diskon eceran member (Silver/Gold/Platinum) DITIADAKAN.
+
+    Manfaat tier kini hanya berlaku pada harga grosir bertingkat (qty >= min_qty)
+    di Master Produk, bukan pada harga eceran di kasir. Semua tier harus
+    menghasilkan diskon eceran Rp 0 agar kasir tidak menjanjikan diskon tak berlaku.
+    """
     data = setup_split_test_data
     headers = {"Authorization": f"Bearer {data['token']}"}
 
@@ -178,21 +182,18 @@ def test_standardized_member_tier_discounts(setup_split_test_data):
     resp = client.post("/api/pos/checkout/preview", json=payload, headers=headers)
     assert resp.status_code == 200, resp.text
     res = resp.json()
-    # Gold: 5% of 100,000 = 5,000
-    assert float(res["total_discount"]) == 5000.0
-    assert float(res["grand_total"]) == 95000.0
+    # Gold: tidak ada diskon eceran -> Rp 0 dari 100.000
+    assert float(res["total_discount"]) == 0.0
+    assert float(res["grand_total"]) == 100000.0
 
-    # Silver: 2% of 100,000 = 2,000
-    cust.tier = CustomerTierEnum.SILVER
-    db.commit()
-    resp_silver = client.post("/api/pos/checkout/preview", json=payload, headers=headers)
-    assert float(resp_silver.json()["total_discount"]) == 2000.0
-
-    # Platinum: 10% of 100,000 = 10,000
-    cust.tier = CustomerTierEnum.PLATINUM
-    db.commit()
-    resp_plat = client.post("/api/pos/checkout/preview", json=payload, headers=headers)
-    assert float(resp_plat.json()["total_discount"]) == 10000.0
+    # Silver maupun Platinum juga tidak memberi diskon eceran
+    for tier in (CustomerTierEnum.SILVER, CustomerTierEnum.PLATINUM):
+        cust.tier = tier
+        db.commit()
+        resp_tier = client.post("/api/pos/checkout/preview", json=payload, headers=headers)
+        assert resp_tier.status_code == 200, resp_tier.text
+        assert float(resp_tier.json()["total_discount"]) == 0.0
+        assert float(resp_tier.json()["grand_total"]) == 100000.0
 
     # Reset back to GOLD for subsequent tests
     cust.tier = CustomerTierEnum.GOLD
@@ -242,7 +243,10 @@ def test_receipt_formatter_renders_loyalty_points():
 
 
 def test_split_bill_checkout_cash_and_qris(setup_split_test_data):
-    """Uji checkout Split Bill: Tunai Rp 45.000 + QRIS Rp 50.000 (Total Rp 95.000)."""
+    """Uji checkout Split Bill: Tunai Rp 45.000 + QRIS Rp 55.000 (Total Rp 100.000).
+
+    MEMBER-001: tanpa diskon eceran member, total tagihan Rp 100.000.
+    """
     data = setup_split_test_data
     headers = {"Authorization": f"Bearer {data['token']}"}
 
@@ -258,7 +262,7 @@ def test_split_bill_checkout_cash_and_qris(setup_split_test_data):
         "customer_id": data["customer_id"],
         "customer_name": data["customer_name"],
         "payment_method": "SPLIT",
-        "pay_amount": 95000.0,
+        "pay_amount": 100000.0,
         "items": [
             {
                 "product_id": data["product_id"],
@@ -269,7 +273,7 @@ def test_split_bill_checkout_cash_and_qris(setup_split_test_data):
         ],
         "split_payments": [
             {"payment_method": "CASH", "amount": 45000.0, "reference_no": None},
-            {"payment_method": "QRIS", "amount": 50000.0, "reference_no": "RRN-QRIS-12345"}
+            {"payment_method": "QRIS", "amount": 55000.0, "reference_no": "RRN-QRIS-12345"}
         ]
     }
 
@@ -288,18 +292,21 @@ def test_split_bill_checkout_cash_and_qris(setup_split_test_data):
     c_pay = next((p for p in trx.payments if p.payment_method == PaymentMethodEnum.CASH), None)
     q_pay = next((p for p in trx.payments if p.payment_method == PaymentMethodEnum.QRIS), None)
     assert c_pay is not None and float(c_pay.amount) == 45000.0
-    assert q_pay is not None and float(q_pay.amount) == 50000.0
+    assert q_pay is not None and float(q_pay.amount) == 55000.0
     assert q_pay.reference_no == "RRN-QRIS-12345"
 
     # Verifikasi ShiftLog terakumulasi terpisah
     fresh_shift = db.query(ShiftLog).filter(ShiftLog.id == data["shift_id"]).first()
     assert float(fresh_shift.total_cash_sales) >= 45000.0
-    assert float(fresh_shift.total_qris_sales) >= 50000.0
+    assert float(fresh_shift.total_qris_sales) >= 55000.0
 
 
 def test_split_bill_checkout_with_credit_creates_partial_ar(setup_split_test_data):
     """Uji checkout Split Bill dengan porsi KREDIT (Hutang):
-    Tunai Rp 20.000 + Piutang Rp 75.000 -> Otomatis membuat AccountsReceivable sebesar Rp 75.000."""
+    Tunai Rp 25.000 + Piutang Rp 75.000 -> Otomatis membuat AccountsReceivable sebesar Rp 75.000.
+
+    MEMBER-001: tanpa diskon eceran member, total tagihan Rp 100.000.
+    """
     data = setup_split_test_data
     headers = {"Authorization": f"Bearer {data['token']}"}
 
@@ -315,7 +322,7 @@ def test_split_bill_checkout_with_credit_creates_partial_ar(setup_split_test_dat
         "customer_id": data["customer_id"],
         "customer_name": data["customer_name"],
         "payment_method": "SPLIT",
-        "pay_amount": 95000.0,
+        "pay_amount": 100000.0,
         "items": [
             {
                 "product_id": data["product_id"],
@@ -325,7 +332,7 @@ def test_split_bill_checkout_with_credit_creates_partial_ar(setup_split_test_dat
             }
         ],
         "split_payments": [
-            {"payment_method": "CASH", "amount": 20000.0, "reference_no": None},
+            {"payment_method": "CASH", "amount": 25000.0, "reference_no": None},
             {"payment_method": "CREDIT", "amount": 75000.0, "reference_no": "PO-REF-01"}
         ]
     }
@@ -424,8 +431,9 @@ def test_split_bill_eod_journal_batch_balance(setup_split_test_data):
             store_id=setup_split_test_data["store_id"],
             closing_date=today,
             closed_by=setup_split_test_data["user_id"],
-            grand_total_sales=Decimal("95000.00"),
-            total_cash=Decimal("20000.00")
+            # MEMBER-001: 2 transaksi split bill @ Rp 100.000 (tunai 45.000 + 25.000)
+            grand_total_sales=Decimal("200000.00"),
+            total_cash=Decimal("70000.00")
         )
         db.add(dc)
         db.commit()

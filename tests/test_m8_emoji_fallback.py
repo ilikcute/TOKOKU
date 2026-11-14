@@ -145,15 +145,17 @@ class TestNavigationRegistryEmojiFallback:
         with patch.object(nav_reg, "EMOJI_SUPPORTED", False):
             icon, title, action = nav_reg.get_sidebar_item_info("dashboard")
             assert icon == ""
-            assert title == "DASHBOARD"
+            # Dashboard bukan lagi bagian sidebar/quick action (sidebar fisik
+            # digantikan Quick Action Launcher), jadi judulnya mengikuti FEATURE_REGISTRY.
+            assert title == "Halaman Utama / Dashboard"
             assert action == "dashboard"
 
     def test_get_sidebar_item_info_icon_preserved_when_supported(self):
         with patch.object(nav_reg, "EMOJI_SUPPORTED", True), \
-             patch.dict(nav_reg.FEATURE_REGISTRY["dashboard"]["sidebar"], {"icon": "🏠"}):
+             patch.dict(nav_reg.FEATURE_REGISTRY["dashboard"], {"icon": "🏠"}):
             icon, title, action = nav_reg.get_sidebar_item_info("dashboard")
             assert icon == "🏠"
-            assert title == "DASHBOARD"
+            assert title == "Halaman Utama / Dashboard"
 
 
 class TestMenuEmojiFallback:

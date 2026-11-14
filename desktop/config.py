@@ -105,9 +105,10 @@ DEFAULT_TIER_SPEND_PER_POINT = {
 def get_pricetag_member_discount_pct(customers=None) -> float:
     """
     Mengambil persentase diskon member untuk label harga rak (shelf price tag).
-    Alih-alih mengambil nilai maksimum (max) dari seluruh data pelanggan (yang rentan
-    terdistorsi oleh 1 pelanggan VIP atau kesalahan input), sistem merujuk ke diskon tier
-    resmi CustomerTierEnum (default: Silver 2.0%) atau konfigurasi aktif toko.
+    MEMBER-001: diskon eceran member (Silver/Gold/Platinum) DITIADAKAN - manfaat tier
+    hanya berlaku pada harga grosir bertingkat di Master Produk. Fungsi ini tetap
+    menjadi satu-satunya sumber angka diskon label rak: 0.0 kecuali toko mengatur
+    persentase khusus lewat konfigurasi aktif.
     Jika tidak ada data pelanggan sama sekali (customers kosong []), diskon adalah 0.0.
     """
     if customers is not None and len(customers) == 0:
@@ -123,9 +124,9 @@ def get_pricetag_member_discount_pct(customers=None) -> float:
         except (ValueError, TypeError):
             pass
 
-    # 2. Cek tier standar yang dipilih untuk label rak (default: SILVER = 2.0%)
+    # 2. Cek tier standar yang dipilih untuk label rak (MEMBER-001: default 0.0%)
     target_tier = str(client_config.get("pricetag_member_tier", "SILVER")).strip().upper()
-    return CUSTOMER_TIER_DISCOUNTS.get(target_tier, 2.0)
+    return CUSTOMER_TIER_DISCOUNTS.get(target_tier, 0.0)
 
 
 # =============================================================================
