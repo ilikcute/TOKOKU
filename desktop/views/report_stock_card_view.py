@@ -145,41 +145,10 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.select_product_and_load(product_id)
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        head_left = tk.Frame(head_row, bg=BG_SURFACE)
-        head_left.pack(side="left")
-
-        tk.Label(
-            head_left,
-            text="LAPORAN KARTU STOK PERSEDIAAN BARANG",
-            font=(FONT_NAME, 12, "bold"),
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(anchor="w")
-
-        tk.Label(
-            head_left,
-            text="Buku Besar Pergerakan Persediaan: Saldo Awal Mutasi Masuk/Keluar Saldo Akhir Berjalan",
-            font=(FONT_NAME, 9),
-            fg=TEXT_SECONDARY,
-            bg=BG_SURFACE
-        ).pack(anchor="w")
-
-        btn_refresh = create_btn_secondary(
-            head_row, text="Segarkan Data", command=self.load_products_and_card, size="sm"
-        )
-        btn_refresh.pack(side="right")
-
-        # 2. Main Content Card
+        # Main Content Card langsung (judul sudah ada di tab label & title bar window)
         main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 

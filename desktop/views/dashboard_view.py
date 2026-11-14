@@ -177,36 +177,16 @@ class DashboardView(tk.Frame):
         super().destroy()
 
     def _build_quick_actions(self, parent):
+        if self._is_manager():
+            return
+
         action_container = tk.Frame(parent, bg=BG_MAIN_CANVAS)
         action_container.pack(fill="x", pady=(SP_0, SP_6))
 
-        header_row = tk.Frame(action_container, bg=BG_MAIN_CANVAS)
-        header_row.pack(fill="x", pady=(SP_0, SP_4))
-
-        is_mgr = self._is_manager()
-        if not is_mgr:
-            tk.Label(
-                header_row, text="PINTASAN CEPAT OPERASIONAL KASIR",
-                font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_MAIN_CANVAS
-            ).pack(side="left")
-
-        # Status Sinkronisasi Realtime & Tombol Segarkan
-        sync_frame = tk.Frame(header_row, bg=BG_MAIN_CANVAS)
-        sync_frame.pack(side="right")
-
-        self.lbl_last_sync = tk.Label(
-            sync_frame, text="Diperbarui: -", font=(FONT_NAME, 8), fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS
-        )
-        self.lbl_last_sync.pack(side="left", padx=(SP_0, SP_8))
-
-        self.btn_refresh = create_btn_secondary(
-            sync_frame, text="Segarkan [F5]", command=lambda: self.load_data(force=True)
-        )
-        self.btn_refresh.pack(side="left")
-
-        # Pintasan operasional hanya untuk kasir; manager cukup status sinkronisasi & tombol segarkan.
-        if is_mgr:
-            return
+        tk.Label(
+            action_container, text="PINTASAN CEPAT OPERASIONAL KASIR",
+            font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_MAIN_CANVAS
+        ).pack(anchor="w", pady=(SP_0, SP_4))
 
         grid = tk.Frame(action_container, bg=BG_MAIN_CANVAS)
         grid.pack(fill="x")
@@ -874,8 +854,10 @@ class DashboardView(tk.Frame):
             self._last_fetch_time = time.time()
 
             now_str = data.get("server_time") or datetime.now().strftime("%H:%M:%S")
-            if hasattr(self, "lbl_last_sync"):
+            if hasattr(self, "lbl_last_sync") and self.lbl_last_sync and self.lbl_last_sync.winfo_exists():
                 self.lbl_last_sync.configure(text=f"Diperbarui: {now_str} WIB")
+            if hasattr(self.main_app, "set_topbar_sync_time"):
+                self.main_app.set_topbar_sync_time(f"{now_str} WIB")
 
             period_lbl = data.get("period_label", "Hari Ini").upper()
             if hasattr(self, "lbl_kpi_title"):

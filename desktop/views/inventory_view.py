@@ -489,15 +489,13 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
                     target_p_id = int(sel[0])
                 except Exception:
                     target_p_id = None
-        if hasattr(self, "main_app") and hasattr(self.main_app, "switch_to_tab"):
-            self.main_app.switch_to_tab("report_stock_card")
-            try:
-                view = self.main_app.views.get("report_stock_card")
-                if view and hasattr(view, "set_product_id") and target_p_id:
-                    view.set_product_id(target_p_id)
-            except Exception:
-                pass
-            return
+        if hasattr(self, "main_app"):
+            if hasattr(self.main_app, "_open_stock_card_dialog"):
+                self.main_app._open_stock_card_dialog(product_id=target_p_id)
+                return
+            elif hasattr(self.main_app, "switch_to_tab"):
+                self.main_app.switch_to_tab("report_stock_card")
+                return
         dlg = StockCardDialog(self.winfo_toplevel(), products=self.page_items, initial_product_id=target_p_id)
         center_window(dlg, 1140, 740, self.winfo_toplevel())
 

@@ -86,7 +86,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         self._init_defaults()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=SP_12, pady=SP_10)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_12, pady=SP_4)
         container.pack(fill="both", expand=True)
 
         # 1. Main Content Card
@@ -258,7 +258,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
 
         def _task():
             prods = api_client.get_all_products(store_id=store_id)
-            cats = api_client.get_categories(store_id=store_id)
+            cats = api_client.get_categories()
             return prods, cats
 
         def _on_done(result):
@@ -599,47 +599,10 @@ class ReportStockOverviewView(KPICardMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_6)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Card Terpadu
-        header_card = ctk.CTkFrame(
-            container,
-            fg_color=BG_SURFACE,
-            corner_radius=10,
-            border_width=1,
-            border_color=BORDER_DEFAULT,
-        )
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        head_left = tk.Frame(head_row, bg=BG_SURFACE)
-        head_left.pack(side="left")
-
-        tk.Label(
-            head_left,
-            text="LAPORAN PERSEDIAAN & MUTASI STOK BARANG",
-            font=(FONT_NAME, 12, "bold"),
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE,
-        ).pack(anchor="w")
-
-        tk.Label(
-            head_left,
-            text="Pusat Laporan Terpadu: Saldo & Posisi Stok  |  Kartu Riwayat Stok Barang  |  Rekapitulasi Mutasi (LPPTK)",
-            font=(FONT_NAME, 9),
-            fg=TEXT_SECONDARY,
-            bg=BG_SURFACE,
-        ).pack(anchor="w")
-
-        btn_refresh = create_btn_secondary(
-            head_row, text="Segarkan Data Tab", command=self.load_data, size="sm"
-        )
-        btn_refresh.pack(side="right")
-
-        # 2. Main Notebook Container
+        # Notebook langsung tanpa header card redundan (judul sudah di title bar window)
         self.notebook = ttk.Notebook(container)
         self.notebook.pack(fill="both", expand=True)
 

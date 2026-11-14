@@ -651,6 +651,16 @@ class MainWindow(tk.Tk):
         )
         self.btn_kiosk_toggle.pack(side="right", padx=(4, 8), pady=5)
 
+        self.btn_topbar_refresh = create_btn_secondary(
+            self.content_topbar, text="Segarkan [F5]", size="sm", command=self._shortcut_f5_refresh
+        )
+        self.btn_topbar_refresh.pack(side="right", padx=(4, 4), pady=5)
+
+        self.lbl_topbar_sync = tk.Label(
+            self.content_topbar, text="", font=(FONT_NAME, 8), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
+        )
+        self.lbl_topbar_sync.pack(side="right", padx=(4, 6), pady=5)
+
         # View Stack Container (Full Width 100%)
         self.view_stack = tk.Frame(self.content_container, bg=BG_MAIN_CANVAS)
         self.view_stack.pack(fill="both", expand=True)
@@ -987,6 +997,13 @@ class MainWindow(tk.Tk):
                     view.refresh_shift_ui()
             elif hasattr(view, "load_data"):
                 view.load_data()
+            self.set_topbar_sync_time(f"{datetime.now().strftime('%H:%M:%S')} WIB")
+
+    def set_topbar_sync_time(self, time_str: str = ""):
+        """Mengatur teks waktu sinkronisasi/pembaruan data pada content topbar."""
+        if hasattr(self, "lbl_topbar_sync") and self.lbl_topbar_sync.winfo_exists():
+            text = f"Diperbarui: {time_str}" if time_str else ""
+            self.lbl_topbar_sync.configure(text=text)
 
 
 
@@ -1187,8 +1204,11 @@ class MainWindow(tk.Tk):
                     active_view.load_data(force=True)
                 except TypeError:
                     active_view.load_data()
+            elif hasattr(active_view, "refresh_shift_ui"):
+                active_view.refresh_shift_ui()
             elif hasattr(active_view, "refresh"):
                 active_view.refresh()
+            self.set_topbar_sync_time(f"{datetime.now().strftime('%H:%M:%S')} WIB")
 
     def _setup_idle_activity_listeners(self):
         """Mendaftarkan listener pergerakan/tombol untuk reset idle timer Mode Siaga."""
@@ -1936,7 +1956,7 @@ class MainWindow(tk.Tk):
 
         lbl_badge = tk.Label(
             topbar,
-            text="📊 JENDELA LAPORAN RESMI (STANDALONE)",
+            text=f"📊 {title.upper()}",
             font=(FONT_NAME, 9, "bold"),
             fg=COLOR_PRIMARY,
             bg=BG_HEADER_WHITE
@@ -1958,8 +1978,39 @@ class MainWindow(tk.Tk):
         )
         btn_close.pack(side="right")
 
+        def _refresh_report(event=None):
+            rv = getattr(win, "_report_view", None)
+            if rv:
+                if hasattr(rv, "load_data"):
+                    try:
+                        rv.load_data(force=True)
+                    except TypeError:
+                        rv.load_data()
+                elif hasattr(rv, "load_summary_data"):
+                    rv.load_summary_data()
+            if is_widget_alive(lbl_sync):
+                lbl_sync.configure(text=f"Diperbarui: {datetime.now().strftime('%H:%M:%S')} WIB")
+
+        btn_refresh = create_btn_secondary(
+            topbar,
+            text="Segarkan [F5]",
+            size="sm",
+            command=_refresh_report
+        )
+        btn_refresh.pack(side="right", padx=(scale_dpi(4), scale_dpi(4)))
+
+        lbl_sync = tk.Label(
+            topbar,
+            text=f"Diperbarui: {datetime.now().strftime('%H:%M:%S')} WIB",
+            font=(FONT_NAME, 8),
+            fg=TEXT_PLACEHOLDER,
+            bg=BG_HEADER_WHITE
+        )
+        lbl_sync.pack(side="right", padx=(scale_dpi(4), scale_dpi(8)))
+
         win.protocol("WM_DELETE_WINDOW", _close_window)
         win.bind("<Escape>", _close_window)
+        win.bind("<F5>", _refresh_report)
 
         # Container view laporan
         content_frame = tk.Frame(win, bg=BG_MAIN)

@@ -66,9 +66,6 @@ class MasterUnitView(tk.Frame):
             font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
-        btn_refresh.pack(side="right", padx=(2, 0))
-
         self.btn_del = create_btn_danger(r1, text="Hapus Satuan", command=self._delete_selected_unit)
         self.btn_del.pack(side="right", padx=2)
         self.btn_del.configure(state="disabled")

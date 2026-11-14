@@ -559,7 +559,7 @@ class APIClient:
         return self.request("DELETE", f"/api/terminals/{terminal_id}")
 
     # --- PRODUCTS & CATEGORIES ---
-    def get_categories(self, q=None, is_active=None, page=None, limit=None):
+    def get_categories(self, q=None, is_active=None, page=None, limit=None, **kwargs):
         params = {}
         if q: params["q"] = q
         if is_active is not None: params["is_active"] = is_active
