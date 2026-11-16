@@ -77,9 +77,10 @@ hiddenimports = [
     'main',
 ]
 
-# Dynamically add all desktop and app submodules
+# Dynamically add all desktop, app, and tools submodules
 hiddenimports += collect_submodules('desktop')
 hiddenimports += collect_submodules('app')
+hiddenimports += collect_submodules('tools')
 
 a = Analysis(
     ['desktop_app.py'],

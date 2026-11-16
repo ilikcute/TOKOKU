@@ -794,6 +794,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
             f"━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🔑 *Serial Key*   : `{key}`\n"
             f"📅 *Tgl Aktivasi* : {date_str}\n"
+            f"📱 *No. WhatsApp*  : {phone}\n"
             f"🖥️ *Hardware ID*  : `{hwid}`\n"
             f"🔏 *Signature*    : `{sig}`\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"

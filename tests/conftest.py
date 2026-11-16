@@ -166,6 +166,10 @@ def isolated_test_database():
         admin_engine = create_engine(server_url, isolation_level="AUTOCOMMIT", pool_pre_ping=True)
         with admin_engine.connect() as conn:
             conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
+            try:
+                conn.execute(text("SET GLOBAL innodb_lock_wait_timeout = 60"))
+            except Exception:
+                pass
         admin_engine.dispose()
     except Exception:
         pass

@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import messagebox
 import platform
+import re
 from datetime import datetime
 
 from desktop.styles import (
@@ -430,10 +431,11 @@ class ActivationDialog(StandardModal):
             self.ent_install_date.insert(0, m_date.group(1).strip())
 
         if m_serial or m_sig:
-            messagebox.showinfo("Tersalin", "Data lisensi berhasil ditempel dari clipboard!", parent=self)
             sig_val = self.ent_signature.get().strip() if hasattr(self, "ent_signature") else ""
             if m_serial and sig_val:
                 self._do_activate()
+            else:
+                messagebox.showinfo("Tersalin", "Data lisensi berhasil ditempel dari clipboard!", parent=self)
         else:
             messagebox.showwarning("Format Tidak Dikenali", "Clipboard tidak memuat Serial Key atau Signature lisensi yang valid.", parent=self)
 

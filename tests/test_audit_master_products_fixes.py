@@ -108,8 +108,11 @@ def test_master_product_view_add_form_elements():
     2. Menghapus field Saldo Stok Awal (ent_init_stock).
     3. Mengirim initial_warehouse_stock = 0.
     """
-    root = ctk.CTk()
-    root.withdraw()
+    try:
+        root = ctk.CTk()
+        root.withdraw()
+    except tk.TclError:
+        pytest.skip("Skipped CTk GUI test due to Tcl environment")
     try:
         from desktop.views.master_product_view import MasterProductView
         main_app_mock = MagicMock()

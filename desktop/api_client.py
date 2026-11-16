@@ -1556,12 +1556,12 @@ class APIClient:
         """
         return self.request("GET", "/api/settings/ppn")
 
-    def factory_reset_database(self, admin_password: str, include_sample_products: bool = True, reset_store_profile: bool = True):
+    def factory_reset_database(self, admin_password: str, include_sample_products: bool = True, reset_store_profile: bool = True, timeout: int = 180):
         return self.request("POST", "/api/settings/factory-reset", data={
             "admin_password": admin_password,
             "include_sample_products": include_sample_products,
             "reset_store_profile": reset_store_profile
-        })
+        }, timeout=timeout)
 
     # --- ACCOUNTS PAYABLE & ACCOUNTS RECEIVABLE (HUTANG & PIUTANG) ---
     def get_accounts_payable(self, store_id=None, supplier_id=None, status=None, is_overdue=None, start_date=None, end_date=None, q=None, page=None, limit=None):

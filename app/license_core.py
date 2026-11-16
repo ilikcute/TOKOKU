@@ -308,7 +308,9 @@ def get_license_backup_paths():
     local_app = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
     search_dirs.append(os.path.join(local_app, "EMSSoft", "TOKOKU"))
     search_dirs.append(os.path.join(local_app, "EMSSoft"))
-    search_dirs.append(os.path.expanduser("~"))
+    user_home = os.path.expanduser("~")
+    search_dirs.append(user_home)
+    search_dirs.append(os.path.join(user_home, "Downloads"))
 
     # Varian nama file yang didukung (mencegah typo toko.lic vs tokoku.lic)
     filenames = ["tokoku.lic", "toko.lic", "license.lic", "license.json", "license_backup.dat"]

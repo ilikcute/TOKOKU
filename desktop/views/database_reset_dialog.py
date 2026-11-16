@@ -197,7 +197,7 @@ class DatabaseResetDialog(StandardModal):
             return
 
         self.is_running = True
-        self.btn_submit.configure(state="disabled", text="Sedang Mereset Database...")
+        self.btn_submit.configure(state="disabled", text="Sedang Backup & Reset Database (Mohon Tunggu)...")
         self.btn_cancel.configure(state="disabled")
 
         def _task():
