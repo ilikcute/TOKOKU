@@ -181,7 +181,8 @@ class ReceiptTemplateDialog(StandardModal):
             grp_paper, state="readonly", font=FONT_CAPTION
         )
         self.cb_paper_size["values"] = [
-            "80mm (Standar 48 Kolom - Thermal POS Kasir)",
+            "80mm (Standar 48 Kolom - Lebar Penuh)",
+            "80mm (Mode 42 Kolom - Epson TM-T82 / Buffer 42)",
             "58mm / 57mm (Lebar 32 Kolom - Mini Thermal / Bluetooth)"
         ]
         self.cb_paper_size.grid(row=0, column=1, sticky="ew", padx=SP_8, pady=SP_2, ipady=2)
@@ -369,7 +370,11 @@ class ReceiptTemplateDialog(StandardModal):
 
     def _load_template_into_form(self, t):
         is_80mm = t.get("paper_size") == "80mm"
-        self.cb_paper_size.current(0 if is_80mm else 1)
+        col_w = int(t.get("col_width") or (48 if is_80mm else 32))
+        if is_80mm:
+            self.cb_paper_size.current(1 if col_w <= 42 else 0)
+        else:
+            self.cb_paper_size.current(2)
         
         # 🛡️ Temuan 3: Prioritaskan profil toko stasiun dari client_config agar struk selaras
         cur_store_name = client_config.get("store_name") or t.get("store_name", "TOKOKU MINIMARKET")
@@ -411,9 +416,17 @@ class ReceiptTemplateDialog(StandardModal):
         self._update_preview()
 
     def _on_paper_size_changed(self, event):
-        is_80mm = "80mm" in self.cb_paper_size.get()
+        sel = self.cb_paper_size.get()
+        is_80mm = "80mm" in sel
         target_key = "80mm" if is_80mm else "58mm"
-        preset = self.saved_templates.get(target_key, DEFAULT_RECEIPT_TEMPLATES[target_key])
+        preset = copy.deepcopy(self.saved_templates.get(target_key, DEFAULT_RECEIPT_TEMPLATES[target_key]))
+        if "42" in sel:
+            preset["col_width"] = 42
+        elif is_80mm:
+            preset["col_width"] = 48
+        else:
+            preset["col_width"] = 32
+        preset["paper_size"] = target_key
         self._load_template_into_form(preset)
 
     def _generate_receipt_text_from_form(self):
@@ -480,7 +493,9 @@ class ReceiptTemplateDialog(StandardModal):
         self.txt_preview.configure(state="disabled")
 
     def _get_current_form_data(self):
-        is_80mm = "80mm" in self.cb_paper_size.get()
+        sel = self.cb_paper_size.get()
+        is_80mm = "80mm" in sel
+        is_42 = "42" in sel
         size_key = "80mm" if is_80mm else "58mm"
 
         try:
@@ -491,9 +506,8 @@ class ReceiptTemplateDialog(StandardModal):
         val_margin = max(0, min(8, val_margin))
 
         if is_80mm:
-            # Standar 80mm adalah 48 kolom penuh (ReceiptWidth.CHARS_80).
-            # Mengisi penuh kertas 80mm secara proporsional dan rata tengah/kanan.
-            col_w = max(36, 48 - val_margin) if val_margin > 0 else 48
+            base_col = 42 if is_42 else 48
+            col_w = max(34, base_col - val_margin) if val_margin > 0 else base_col
         else:
             col_w = 32
             if col_w + val_margin > 48:
