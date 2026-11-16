@@ -272,7 +272,7 @@ def print_receipt_silent(
     print_barcode: Optional[bool] = None,
     dark_mode: Optional[bool] = None,
     transaction_no: Optional[str] = None,
-    paper_size: str = "58mm"  # TAMBAHAN: parameter paper_size
+    paper_size: Optional[str] = None
 ) -> Tuple[bool, str]:
     """
     Mencetak struk kasir secara langsung tanpa pop-up pratinjau (Silent Direct Print).
@@ -282,6 +282,8 @@ def print_receipt_silent(
 
     # 🛡️ Temuan 2: Baca pengaturan default dari active_receipt_template jika tidak dioverride pemanggil
     active_tmpl = client_config.get("active_receipt_template") or {}
+    if not paper_size:
+        paper_size = active_tmpl.get("paper_size") or client_config.get("receipt_paper_size", "58mm")
     if auto_cut is None:
         auto_cut = active_tmpl.get("auto_cut", True)
     if print_barcode is None:
@@ -291,15 +293,16 @@ def print_receipt_silent(
     # untuk mencegah injeksi sequence ESC/POS liar dari input bebas
     receipt_text = "".join(c for c in receipt_text if ord(c) >= 32 or c in ('\n', '\r', '\t'))
 
-    # Deteksi paper_size dari teks jika tidak diberikan
-    if paper_size == "58mm":
-        max_width = 32
-        barcode_module_width = 2  # Lebih lebar untuk 58mm
-        barcode_height = 40
-    else:  # 80mm
+    # Deteksi paper_size dari konfigurasi
+    is_80 = "80" in str(paper_size).lower()
+    if is_80:
         max_width = 48
-        barcode_module_width = 3  # Lebih lebar untuk 80mm
-        barcode_height = 50
+        barcode_module_width = 3  # Proporsional untuk 80mm
+        barcode_height = 48
+    else:  # 58mm
+        max_width = 32
+        barcode_module_width = 2
+        barcode_height = 40
 
     if dark_mode is None:
         dark_mode = active_tmpl.get("dark_mode", True)

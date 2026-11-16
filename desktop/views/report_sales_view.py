@@ -284,7 +284,7 @@ class SalesDetailModal(tk.Toplevel):
                     receipt_payload["store_phone"] = client_config.get("store_phone", "")
 
                 tmpl = client_config.get("active_receipt_template") or {}
-                col_w = tmpl.get("col_width") or (42 if tmpl.get("paper_size") == "80mm" else 32)
+                col_w = tmpl.get("col_width") or (ReceiptWidth.CHARS_80 if tmpl.get("paper_size") == "80mm" else ReceiptWidth.CHARS_58)
 
                 # Format struk standar
                 base_text = ReceiptFormatter.format_sale_receipt(receipt_payload, width=col_w, template=tmpl)

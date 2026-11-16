@@ -58,7 +58,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
     "80mm": {
         "name": "Template Standar 80mm",
         "paper_size": "80mm",
-        "col_width": 38,
+        "col_width": 48,
         "store_name": "EMS SOFT",
         "header_address": "Jl. Pemuda No. 88, Semarang - Jawa Tengah",
         "header_phone": "Customer Care / WA: 0822-4331-1441",
@@ -74,7 +74,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "footer_3": "Follow IG: @tokoku.id • Layanan Pelanggan: 0822-4331-1441",
         "show_barcode": True,
         "auto_cut": True,
-        "left_margin": 3
+        "left_margin": 0
     }
 }
 
@@ -364,14 +364,8 @@ class ReceiptTemplateDialog(StandardModal):
         scroll_prev_y.pack(side="right", fill="y")
 
     def _auto_center_margin(self):
-        """Hitung margin optimal untuk centering di Epson TM-T82 roll 80mm"""
-        sel = self.cb_paper_size.get()
-        if "80mm" in sel:
-            # 80mm di printer 42 kolom: 3 spasi margin + 38 kolom = 41 karakter (center presisi)
-            self.var_left_margin.set(3)
-        else:
-            # 58mm di roll 80mm: 5 spasi margin + 32 kolom = 37 karakter (center presisi)
-            self.var_left_margin.set(5)
+        """Hitung margin optimal untuk centering di roll 80mm atau 58mm"""
+        self.var_left_margin.set(0)
 
     def _load_template_into_form(self, t):
         is_80mm = t.get("paper_size") == "80mm"
@@ -410,8 +404,8 @@ class ReceiptTemplateDialog(StandardModal):
         self.var_barcode.set(t.get("show_barcode", True))
         self.var_autocut.set(t.get("auto_cut", True))
         
-        # Default margin optimal: 80mm -> 3 spasi, 58mm -> 5 spasi
-        default_margin = 3 if is_80mm else 5
+        # Default margin optimal: 0 spasi (full-width rata tengah/kanan)
+        default_margin = 0
         self.var_left_margin.set(t.get("left_margin", default_margin))
         
         self._update_preview()
@@ -492,19 +486,18 @@ class ReceiptTemplateDialog(StandardModal):
         try:
             val_margin = int(self.var_left_margin.get())
         except Exception:
-            val_margin = 3 if is_80mm else 5
+            val_margin = 0
 
         val_margin = max(0, min(8, val_margin))
 
         if is_80mm:
-            # Batas buffer fisik Epson TM-T82 (mode 42 kolom) adalah 42 kolom.
-            # Agar teks di tengah kertas 80mm tanpa wrap: col_w = 42 - val_margin
-            col_w = max(34, 42 - val_margin) if val_margin > 0 else 42
+            # Standar 80mm adalah 48 kolom penuh (ReceiptWidth.CHARS_80).
+            # Mengisi penuh kertas 80mm secara proporsional dan rata tengah/kanan.
+            col_w = max(36, 48 - val_margin) if val_margin > 0 else 48
         else:
             col_w = 32
-            # Jika 58mm dengan margin (misal di roll 80mm), pastikan total <= 42
-            if col_w + val_margin > 42:
-                val_margin = max(0, 42 - col_w)
+            if col_w + val_margin > 48:
+                val_margin = max(0, 48 - col_w)
 
         def _clean(val: str) -> str:
             # 🛡️ Temuan 5: Sanitasi karakter kontrol ASCII non-printable (< 32)
@@ -619,7 +612,8 @@ class ReceiptTemplateDialog(StandardModal):
                 printer_name=target_p,
                 open_drawer=False,
                 auto_cut=form_data.get("auto_cut", True),
-                print_barcode=form_data.get("show_barcode", True)
+                print_barcode=form_data.get("show_barcode", True),
+                paper_size=form_data.get("paper_size", "80mm")
             )
 
         def _on_done(res):

@@ -128,10 +128,11 @@ class ReceiptDialog(StandardModal):
 
 
 def _get_active_template():
+    from desktop.receipt_formatter import ReceiptWidth
     active_tmpl = client_config.get("active_receipt_template")
     if not active_tmpl or not isinstance(active_tmpl, dict):
         size = client_config.get("receipt_paper_size", "58mm")
-        col_w = 42 if size == "80mm" else 32
+        col_w = ReceiptWidth.CHARS_80 if size == "80mm" else ReceiptWidth.CHARS_58
         active_tmpl = {
             "paper_size": size,
             "col_width": col_w,
@@ -159,17 +160,20 @@ from desktop.receipt_formatter import ReceiptFormatter, ReceiptWidth
 
 def format_receipt_text(r):
     tmpl = _get_active_template()
-    col_w = tmpl.get("col_width", ReceiptWidth.CHARS_58)
+    default_w = ReceiptWidth.CHARS_80 if tmpl.get("paper_size") == "80mm" else ReceiptWidth.CHARS_58
+    col_w = tmpl.get("col_width") or default_w
     return ReceiptFormatter.format_sale_receipt(r, width=col_w, template=tmpl)
 
 def format_x_report_text(x):
     tmpl = _get_active_template()
-    col_w = tmpl.get("col_width", ReceiptWidth.CHARS_58)
+    default_w = ReceiptWidth.CHARS_80 if tmpl.get("paper_size") == "80mm" else ReceiptWidth.CHARS_58
+    col_w = tmpl.get("col_width") or default_w
     return ReceiptFormatter.format_x_report(x, width=col_w)
 
 def format_cash_voucher_text(v):
     tmpl = _get_active_template()
-    col_w = tmpl.get("col_width", ReceiptWidth.CHARS_58)
+    default_w = ReceiptWidth.CHARS_80 if tmpl.get("paper_size") == "80mm" else ReceiptWidth.CHARS_58
+    col_w = tmpl.get("col_width") or default_w
     return ReceiptFormatter.format_cash_voucher(v, width=col_w)
 
 def format_z_report_text(z):
