@@ -176,6 +176,20 @@ class ActivationDialog(StandardModal):
 
         self.ent_k1, self.ent_k2, self.ent_k3, self.ent_k4, self.ent_k5 = self.key_entries
 
+        # Row 6: Digital Signature (Ed25519)
+        tk.Label(form_grid, text="Digital Signature", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=(SP_2, SP_2))
+        sig_box = tk.Frame(form_grid, bg=BG_MODAL_CARD)
+        sig_box.grid(row=6, column=1, sticky="ew", pady=(SP_2, SP_2))
+        sig_box.columnconfigure(0, weight=1)
+
+        self.ent_signature = tk.Entry(
+            sig_box, font=(FONT_MONO_NAME, 8), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS,
+            highlightbackground=BORDER_DEFAULT
+        )
+        self.ent_signature.grid(row=0, column=0, sticky="ew", ipady=2)
+        attach_focus_lifecycle(self.ent_signature)
+
         # Smart Auto-Advance antar kotak serial saat 4 karakter
         def _make_key_handler(curr, next_e):
             return lambda e: next_e.focus_set() if len(curr.get().strip()) >= 4 and e.keysym not in ("BackSpace", "Delete", "Left", "Right", "Tab", "Shift_L", "Shift_R") else None
@@ -240,6 +254,15 @@ class ActivationDialog(StandardModal):
         tk.Label(step3_grid, text="[3]", font=(FONT_NAME, 7, "bold"), bg=BG_MODAL_HEADER, fg=TEXT_ON_DARK, padx=2, pady=1).grid(row=0, column=0, sticky="nw")
         tk.Label(step3_grid, text="Masukkan 5 blok kode serial balasan Developer, lalu klik 'Aktifkan Sekarang'.", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, justify="left", wraplength=310).grid(row=0, column=1, sticky="w", padx=(SP_6, 0))
 
+        # Tombol aksi praktis aktivasi
+        action_row = tk.Frame(right_panel, bg=BG_MODAL_CARD)
+        action_row.pack(fill="x", pady=(SP_2, SP_4))
+        action_row.columnconfigure(0, weight=1)
+        action_row.columnconfigure(1, weight=1)
+
+        create_btn_primary(action_row, text="📋 Tempel Format WA", size="sm", command=self._paste_wa_or_sig).grid(row=0, column=0, sticky="ew", padx=(0, SP_2))
+        create_btn_outline(action_row, text="📂 Impor tokoku.lic", size="sm", command=self._import_license_file).grid(row=0, column=1, sticky="ew", padx=(SP_2, 0))
+
         notes_card = tk.Frame(right_panel, bg=BG_WARNING_LIGHT, relief="solid", bd=1, padx=SP_8, pady=SP_4)
         notes_card.pack(fill="x", pady=(SP_4, 0))
         tk.Label(notes_card, text="CATATAN KEAMANAN HARDWARE:", font=(FONT_NAME, 7, "bold"), fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, anchor="w").pack(anchor="w")
@@ -297,6 +320,10 @@ class ActivationDialog(StandardModal):
 
             for ent in (self.ent_app_code, self.ent_user_name, self.ent_phone, self.ent_install_date, *self.key_entries):
                 ent.configure(state="readonly")
+            if hasattr(self, "ent_signature"):
+                self.ent_signature.delete(0, "end")
+                self.ent_signature.insert(0, lic.get("signature", ""))
+                self.ent_signature.configure(state="readonly")
         elif lic["status"] == "EXPIRED":
             self.status_card.configure(bg=BG_ERROR)
             self.lbl_status.configure(
@@ -305,6 +332,10 @@ class ActivationDialog(StandardModal):
             )
             self.btn_activate.configure(state="normal", text="Aktifkan Sekarang")
             self.btn_cancel.configure(text="Tutup / Keluar [Esc]")
+            backup = read_license_backup()
+            if backup and hasattr(self, "ent_signature") and backup.get("signature"):
+                self.ent_signature.delete(0, "end")
+                self.ent_signature.insert(0, backup.get("signature", ""))
         else:
             self.status_card.configure(bg=BG_WARNING_LIGHT)
             self.lbl_status.configure(
@@ -313,6 +344,105 @@ class ActivationDialog(StandardModal):
             )
             self.btn_activate.configure(state="normal", text="Aktifkan Sekarang")
             self.btn_cancel.configure(text="Batal [Esc]")
+            backup = read_license_backup()
+            if backup and hasattr(self, "ent_signature") and backup.get("signature"):
+                self.ent_signature.delete(0, "end")
+                self.ent_signature.insert(0, backup.get("signature", ""))
+
+    def _paste_wa_or_sig(self):
+        try:
+            clip = self.clipboard_get().strip()
+        except Exception:
+            messagebox.showwarning("Clipboard Kosong", "Tidak ada teks yang tersalin di clipboard!", parent=self)
+            return
+
+        # 1. Deteksi Serial Key 5-blok
+        m_serial = re.search(r"([A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})", clip, re.IGNORECASE)
+        if m_serial:
+            parts = m_serial.group(1).upper().split("-")
+            for ent, p in zip(self.key_entries, parts):
+                ent.delete(0, "end")
+                ent.insert(0, p)
+
+        # 2. Deteksi Signature Ed25519 (128 char hex)
+        m_sig = re.search(r"([0-9a-fA-F]{128})", clip)
+        if m_sig and hasattr(self, "ent_signature"):
+            self.ent_signature.delete(0, "end")
+            self.ent_signature.insert(0, m_sig.group(1).lower())
+
+        # 3. Deteksi data form dari format WA (Nama, No HP, Tanggal)
+        m_name = re.search(r"(?:Bpk/Ibu|Nama Toko|Nama)\s*[:*]?\s*\*?([^\n*]+)\*?", clip)
+        if m_name and m_name.group(1).strip():
+            val = m_name.group(1).strip()
+            self.ent_user_name.delete(0, "end")
+            self.ent_user_name.insert(0, val)
+
+        m_phone = re.search(r"(?:No\.?\s*HP|WhatsApp|Telepon|Phone)\s*[:*]?\s*\*?([0-9\-]+)\*?", clip, re.IGNORECASE)
+        if m_phone:
+            val = m_phone.group(1).replace("-", "").strip()
+            if len(val) >= 9:
+                self.ent_phone.delete(0, "end")
+                self.ent_phone.insert(0, val)
+
+        m_date = re.search(r"(?:Tgl Aktivasi|Tanggal Install|Tanggal)\s*[:*]?\s*([0-9]{4}-[0-9]{2}-[0-9]{2})", clip, re.IGNORECASE)
+        if m_date:
+            self.ent_install_date.delete(0, "end")
+            self.ent_install_date.insert(0, m_date.group(1).strip())
+
+        if m_serial or m_sig:
+            messagebox.showinfo("Tersalin", "Data lisensi berhasil ditempel dari clipboard!", parent=self)
+            sig_val = self.ent_signature.get().strip() if hasattr(self, "ent_signature") else ""
+            if m_serial and sig_val:
+                self._do_activate()
+        else:
+            messagebox.showwarning("Format Tidak Dikenali", "Clipboard tidak memuat Serial Key atau Signature lisensi yang valid.", parent=self)
+
+    def _import_license_file(self):
+        from tkinter import filedialog
+        file_path = filedialog.askopenfilename(
+            parent=self,
+            title="Pilih File Lisensi Resmi TOKOKU",
+            filetypes=[("TOKOKU License File", "*.lic;*.json;*.dat"), ("Semua File", "*.*")]
+        )
+        if not file_path or not os.path.exists(file_path):
+            return
+
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError("Format file tidak valid.")
+
+            app_code = data.get("app_code", "MT02")
+            user_name = data.get("user_name", "")
+            phone = data.get("phone", "")
+            inst_date = data.get("install_date", "")
+            serial = data.get("serial", "")
+            sig = data.get("signature", "")
+
+            if user_name:
+                self.ent_user_name.delete(0, "end")
+                self.ent_user_name.insert(0, user_name)
+            if phone:
+                self.ent_phone.delete(0, "end")
+                self.ent_phone.insert(0, phone)
+            if inst_date:
+                self.ent_install_date.delete(0, "end")
+                self.ent_install_date.insert(0, inst_date)
+            if app_code:
+                self.ent_app_code.delete(0, "end")
+                self.ent_app_code.insert(0, app_code)
+            if serial and len(serial.split("-")) == 5:
+                for ent, p in zip(self.key_entries, serial.split("-")):
+                    ent.delete(0, "end")
+                    ent.insert(0, p)
+            if sig and hasattr(self, "ent_signature"):
+                self.ent_signature.delete(0, "end")
+                self.ent_signature.insert(0, sig)
+
+            self._do_activate()
+        except Exception as e:
+            messagebox.showerror("Gagal Membaca File", f"Gagal membaca file lisensi:\n{e}", parent=self)
 
     def _do_activate(self):
         app_code = self.ent_app_code.get().strip()
@@ -339,14 +469,27 @@ class ActivationDialog(StandardModal):
                     break
 
         if entered_key == expected_key:
-            server_sig = None
-            try:
-                from desktop.api_client import api_client
-                res = api_client.activate_license(app_code, inst_date, u_name, phone, target_hwid, entered_key)
-                if isinstance(res, dict) and res.get("status") == "ACTIVATED":
-                    server_sig = res.get("signature")
-            except Exception:
-                pass
+            server_sig = self.ent_signature.get().strip() if hasattr(self, "ent_signature") else None
+            if not server_sig:
+                server_sig = None
+
+            # 1. Coba request signature otomatis dari backend jika terhubung
+            if not server_sig:
+                try:
+                    from desktop.api_client import api_client
+                    res = api_client.activate_license(app_code, inst_date, u_name, phone, target_hwid, entered_key)
+                    if isinstance(res, dict) and res.get("status") == "ACTIVATED":
+                        server_sig = res.get("signature")
+                except Exception:
+                    pass
+
+            # 2. Cek apakah ada file tokoku.lic di folder aplikasi yang cocok
+            if not server_sig:
+                backup = read_license_backup()
+                if backup and backup.get("serial") == entered_key and backup.get("signature"):
+                    b_sig = backup.get("signature")
+                    if verify_asymmetric_license(app_code, target_hwid, u_name, phone, inst_date, entered_key, b_sig):
+                        server_sig = b_sig
 
             saved = save_registry_activation(app_code, inst_date, u_name, phone, entered_key, hwid=target_hwid, signature=server_sig)
             if saved:
@@ -372,10 +515,10 @@ class ActivationDialog(StandardModal):
                 self.close_modal()
             else:
                 messagebox.showwarning(
-                    "Aktivasi Gagal",
-                    "Signature lisensi dari server/developer tidak tersedia atau tidak valid.\n\n"
-                    "Pastikan server lisensi online dan Anda login sebagai Administrator, "
-                    "lalu coba aktivasi ulang.",
+                    "Aktivasi Membutuhkan Signature / File Lisensi",
+                    "Serial Key cocok dengan Hardware ID komputer ini.\n\n"
+                    "Namun, sistem membutuhkan Digital Signature Ed25519 atau file 'tokoku.lic' dari Developer untuk mengunci lisensi permanen secara aman.\n\n"
+                    "Silakan klik tombol 'Tempel Format WA' atau 'Impor tokoku.lic' yang Anda terima dari Developer.",
                     parent=self
                 )
         else:

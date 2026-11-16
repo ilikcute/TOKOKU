@@ -491,7 +491,15 @@ class LicenseKeyGeneratorApp(tk.Tk):
             activeforeground="#ffffff", relief="flat", padx=14, pady=7,
             cursor="hand2", command=self._copy_signature_to_clipboard
         )
-        btn_sig.pack(side="left")
+        btn_sig.pack(side="left", padx=(0, 10))
+
+        btn_save_lic = tk.Button(
+            btn_action_row, text="💾 Simpan tokoku.lic", font=("Segoe UI", 9, "bold"),
+            bg="#0369a1", fg="#ffffff", activebackground="#0284c7",
+            activeforeground="#ffffff", relief="flat", padx=14, pady=7,
+            cursor="hand2", command=self._export_license_file
+        )
+        btn_save_lic.pack(side="left")
 
         # 3. Breakdown Blocks Info
         self.lbl_block_info = tk.Label(
@@ -728,6 +736,45 @@ class LicenseKeyGeneratorApp(tk.Tk):
             cursor="hand2", command=dlg.destroy
         ).pack(side="right")
 
+    def _export_license_file(self):
+        key = self.lbl_serial_key.cget("text")
+        if not key or "----" in key:
+            messagebox.showwarning("Key Kosong", "Generate key terlebih dahulu sebelum mengekspor file lisensi!", parent=self)
+            return
+
+        sig = getattr(self, "generated_signature", "")
+        if not sig:
+            messagebox.showwarning("Signature Kosong", "Generate key terlebih dahulu!", parent=self)
+            return
+
+        file_path = filedialog.asksaveasfilename(
+            parent=self,
+            title="Simpan File Lisensi TOKOKU",
+            defaultextension=".lic",
+            initialfile="tokoku.lic",
+            filetypes=[("TOKOKU License File", "*.lic"), ("JSON File", "*.json"), ("All Files", "*.*")]
+        )
+        if not file_path:
+            return
+
+        lic_data = {
+            "app_code": self.cb_app_code.get().strip().upper() or "MT02",
+            "install_date": self.ent_install_date.get().strip(),
+            "user_name": self.ent_customer_name.get().strip(),
+            "phone": self.ent_customer_phone.get().strip(),
+            "serial": key,
+            "hwid": self.ent_customer_hwid.get().strip().upper(),
+            "signature": sig,
+            "is_activated": True
+        }
+
+        try:
+            with open(file_path, "w", encoding="utf-8") as f:
+                json.dump(lic_data, f, indent=2)
+            messagebox.showinfo("Sukses Ekspor", f"File lisensi resmi berhasil disimpan ke:\n{file_path}\n\nKirimkan file 'tokoku.lic' ini ke pelanggan untuk aktivasi instan 1-klik.", parent=self)
+        except Exception as e:
+            messagebox.showerror("Gagal Simpan", f"Gagal menyimpan file lisensi:\n{e}", parent=self)
+
     def _open_whatsapp_preview_dialog(self):
         key = self.lbl_serial_key.cget("text")
         if not key or "----" in key:
@@ -738,6 +785,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
         phone = self.ent_customer_phone.get().strip()
         date_str = self.ent_install_date.get().strip()
         hwid = self.ent_customer_hwid.get().strip().upper()
+        sig = getattr(self, "generated_signature", "")
 
         wa_text = (
             f"Halo Bpk/Ibu *{name}*,\n"
@@ -747,12 +795,13 @@ class LicenseKeyGeneratorApp(tk.Tk):
             f"🔑 *Serial Key*   : `{key}`\n"
             f"📅 *Tgl Aktivasi* : {date_str}\n"
             f"🖥️ *Hardware ID*  : `{hwid}`\n"
+            f"🔏 *Signature*    : `{sig}`\n"
             f"━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
             f"👉 *Petunjuk Aktivasi*:\n"
             f"1. Buka aplikasi TOKOKU di komputer Anda.\n"
             f"2. Buka menu *Aplikasi ➔ Aktivasi Aplikasi*.\n"
-            f"3. Masukkan Nama Toko, No. HP, dan salin-tempel *Serial Key* di atas.\n"
-            f"4. Klik tombol *Aktifkan Lisensi Sekarang*.\n\n"
+            f"3. Klik tombol *Tempel Format WA* (otomatis terisi) atau masukkan Serial Key di atas.\n"
+            f"4. Klik tombol *Aktifkan Sekarang*.\n\n"
             f"Jika membutuhkan bantuan teknis, hubungi kami di nomor ini.\n"
             f"Salam hangat,\n*Tim Developer TOKOKU*"
         )
