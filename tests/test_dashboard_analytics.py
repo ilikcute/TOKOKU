@@ -2,6 +2,7 @@ import pytest
 import os
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import sessionmaker
 from datetime import datetime, date
 
@@ -13,10 +14,9 @@ from app.models import (
 from app.auth import get_current_user
 from main import app
 
-TEST_DB_PATH = "test_dashboard_temp.db"
-TEST_DATABASE_URL = f"sqlite:///{TEST_DB_PATH}"
+TEST_DATABASE_URL = "sqlite:///:memory:"
 
-engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def override_get_db():
@@ -34,11 +34,6 @@ def override_get_current_user():
 
 @pytest.fixture(scope="module", autouse=True)
 def setup_db():
-    if os.path.exists(TEST_DB_PATH):
-        try:
-            os.remove(TEST_DB_PATH)
-        except Exception:
-            pass
     Base.metadata.create_all(bind=engine)
     db = TestingSessionLocal()
 
@@ -127,11 +122,6 @@ def setup_db():
     app.dependency_overrides.pop(get_current_user, None)
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
-    if os.path.exists(TEST_DB_PATH):
-        try:
-            os.remove(TEST_DB_PATH)
-        except Exception:
-            pass
 
 def test_get_dashboard_summary_endpoint():
     client = TestClient(app)

@@ -610,28 +610,41 @@ class ReceiptTemplateDialog(StandardModal):
         if target_p == "Default Windows Printer":
             target_p = None
 
-        from desktop.thermal_printer import print_receipt_silent
+        from desktop.thermal_printer import print_receipt_silent, get_default_windows_printer
+        from desktop.api_client import run_in_background
 
-        success, msg = print_receipt_silent(
-            receipt_text,
-            printer_name=target_p,
-            open_drawer=False,  # 🛡️ Temuan 4: Tes cetak TIDAK membuka laci kasir
-            auto_cut=form_data.get("auto_cut", True),
-            print_barcode=form_data.get("show_barcode", True)
-        )
-        if success:
-            messagebox.showinfo(
-                "Tes Cetak Berhasil",
-                f"Perintah cetak struk telah berhasil dikirim ke printer kasir thermal!\n\n"
-                f"• Status: {msg}\n"
-                f"• Ukuran Kertas: {form_data['paper_size']} ({form_data['col_width']} Kolom)\n"
-                f"• Printer Tujuan: {target_p or get_default_windows_printer() or 'Default Windows Printer'}\n\n"
-                "Silakan periksa kertas struk yang keluar dari printer fisik kasir Anda.",
-                parent=self
+        def _task():
+            return print_receipt_silent(
+                receipt_text,
+                printer_name=target_p,
+                open_drawer=False,
+                auto_cut=form_data.get("auto_cut", True),
+                print_barcode=form_data.get("show_barcode", True)
             )
-        else:
-            messagebox.showerror(
-                "Gagal Tes Cetak",
-                f"Gagal mengirim data cetak ke printer:\n{msg}",
-                parent=self
-            )
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            success, msg = res
+            if success:
+                messagebox.showinfo(
+                    "Tes Cetak Berhasil",
+                    f"Perintah cetak struk telah berhasil dikirim ke printer kasir thermal!\n\n"
+                    f"• Status: {msg}\n"
+                    f"• Ukuran Kertas: {form_data['paper_size']} ({form_data['col_width']} Kolom)\n"
+                    f"• Printer Tujuan: {target_p or get_default_windows_printer() or 'Default Windows Printer'}\n\n"
+                    "Silakan periksa kertas struk yang keluar dari printer fisik kasir Anda.",
+                    parent=self
+                )
+            else:
+                messagebox.showerror(
+                    "Gagal Tes Cetak",
+                    f"Gagal mengirim data cetak ke printer:\n{msg}",
+                    parent=self
+                )
+
+        def _on_err(err):
+            if self.winfo_exists():
+                messagebox.showerror("Gagal Tes Cetak", f"Pengecualian saat mencetak:\n{err}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

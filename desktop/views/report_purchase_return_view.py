@@ -4,6 +4,7 @@ import customtkinter as ctk
 import csv
 from datetime import datetime, timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
 from concurrent.futures import ThreadPoolExecutor
 
 try:
@@ -243,24 +244,9 @@ class PurchaseReturnDetailModal(tk.Toplevel):
         items_list = list(items)
 
         def _bg_task():
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = "Detail Retur"
-
-            ws["A1"] = f"DOKUMEN RETUR PEMBELIAN: {ret_no}"
-            ws["A1"].font = Font(name="Segoe UI", size=13, bold=True, color="004D40")
-            tot_amount = float(ret_data.get("total_amount", sum(float(i.get("subtotal", 0.0)) for i in items_list)) or 0.0)
-            tax_amount = float(ret_data.get("tax_amount", 0.0) or 0.0)
-            tax_pct = float(ret_data.get("tax_percent", 0.0) or 0.0)
-            grand_total = float(ret_data.get("grand_total", tot_amount + tax_amount) or (tot_amount + tax_amount))
-            ws["A2"] = f"Supplier: {ret_data.get('supplier_name', '-')} | Tgl: {ret_data.get('return_date', '-')} | DPP: Rp {tot_amount:,.2f} | PPN ({tax_pct:g}%): Rp {tax_amount:,.2f} | Grand Total: Rp {grand_total:,.2f}"
-
             headers = ["No", "Deskripsi Produk", "Barcode", "Qty Retur", "Satuan", "Harga Beli (Rp)", "Subtotal Retur (Rp)", "Alasan"]
-            ws.append([])
-            ws.append(headers)
-
-            for idx, item in enumerate(items_list, start=1):
-                ws.append([
+            rows = [
+                [
                     idx,
                     item.get("product_name", "-"),
                     item.get("barcode", "-"),
@@ -269,9 +255,15 @@ class PurchaseReturnDetailModal(tk.Toplevel):
                     item.get("buy_price", 0.0),
                     item.get("subtotal", 0.0),
                     item.get("reason", "-")
-                ])
-
-            wb.save(filename)
+                ]
+                for idx, item in enumerate(items_list, start=1)
+            ]
+            export_treeview_to_excel(
+                filepath=filename,
+                title=f"Detail Retur {ret_no}",
+                headers=headers,
+                rows=rows
+            )
             return filename
 
         def _on_done(res):
@@ -674,7 +666,6 @@ class ReportPurchaseReturnView(tk.Frame):
         end_d = self.ent_end_date.get().strip() or None
         supp_id = self.selected_supplier_id
         q = self.ent_search.get().strip() or None
-        print_time_str = get_now_wib().strftime('%d/%m/%Y %H:%M:%S')
 
         def _bg_task():
             full = api_client.get_all_purchase_returns(
@@ -684,45 +675,18 @@ class ReportPurchaseReturnView(tk.Frame):
             if not full:
                 return {"empty": True}
 
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = "Retur Pembelian"
-
-            # Header Styling
-            title_font = Font(name="Segoe UI", size=14, bold=True, color="004D40")
-            header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
-            header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
-            thin_border = Border(
-                left=Side(style='thin', color='CCCCCC'), right=Side(style='thin', color='CCCCCC'),
-                top=Side(style='thin', color='CCCCCC'), bottom=Side(style='thin', color='CCCCCC')
-            )
-
-            # Title Block
-            ws["A1"] = "LAPORAN RETUR PEMBELIAN KE SUPPLIER"
-            ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {print_time_str} WIB | Total Dokumen: {len(full)}"
-            ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
-
             headers = [
                 "No", "No. Retur", "Tanggal Retur", "Ref. BPB / LPB", "Nama Supplier",
                 "Total Qty", "DPP (Rp)", "PPN Retur (Rp)", "Grand Total (Rp)", "Alasan Retur", "Petugas"
             ]
-            ws.append([])
-            ws.append(headers)
-
-            for col_num in range(1, len(headers) + 1):
-                cell = ws.cell(row=4, column=col_num)
-                cell.font = header_font
-                cell.fill = header_fill
-                cell.alignment = Alignment(horizontal="center", vertical="center")
-
+            rows = []
             for idx, r in enumerate(full, start=1):
                 items = r.get("items", [])
                 tot_qty = sum(float(it.get("return_qty", 0)) for it in items)
                 tot_amt = float(r.get("total_amount", 0.0) or 0.0)
                 tax_amt = float(r.get("tax_amount", 0.0) or 0.0)
                 g_tot = float(r.get("grand_total", tot_amt + tax_amt) or (tot_amt + tax_amt))
-                row_vals = [
+                rows.append([
                     idx,
                     r.get("return_no", "-"),
                     r.get("return_date", "-"),
@@ -734,22 +698,13 @@ class ReportPurchaseReturnView(tk.Frame):
                     g_tot,
                     r.get("reason", "-"),
                     r.get("processed_by", "-")
-                ]
-                ws.append(row_vals)
-                for col_num in range(1, len(headers) + 1):
-                    c = ws.cell(row=4 + idx, column=col_num)
-                    c.border = thin_border
-                    if col_num in (6, 7, 8, 9):
-                        c.alignment = Alignment(horizontal="right")
-                    elif col_num in (1, 3, 4):
-                        c.alignment = Alignment(horizontal="center")
-
-            for col in ws.columns:
-                max_len = max(len(str(cell.value or '')) for cell in col)
-                col_letter = get_column_letter(col[0].column)
-                ws.column_dimensions[col_letter].width = max(max_len + 3, 12)
-
-            wb.save(filename)
+                ])
+            export_treeview_to_excel(
+                filepath=filename,
+                title="Laporan Retur Pembelian",
+                headers=headers,
+                rows=rows
+            )
             return {"empty": False, "filename": filename}
 
         def _on_done(res):
@@ -786,31 +741,31 @@ class ReportPurchaseReturnView(tk.Frame):
             return
 
         try:
-            with open(filename, "w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f)
-                writer.writerow([
-                    "No", "No. Retur", "Tanggal Retur", "Ref. BPB / LPB", "Nama Supplier",
-                    "Total Qty", "DPP (Rp)", "PPN Retur (Rp)", "Grand Total (Rp)", "Alasan Retur", "Petugas"
+            headers = [
+                "No", "No. Retur", "Tanggal Retur", "Ref. BPB / LPB", "Nama Supplier",
+                "Total Qty", "DPP (Rp)", "PPN Retur (Rp)", "Grand Total (Rp)", "Alasan Retur", "Petugas"
+            ]
+            rows = []
+            for idx, r in enumerate(full, start=1):
+                items = r.get("items", [])
+                tot_qty = sum(float(it.get("return_qty", 0)) for it in items)
+                tot_amt = float(r.get("total_amount", 0.0) or 0.0)
+                tax_amt = float(r.get("tax_amount", 0.0) or 0.0)
+                g_tot = float(r.get("grand_total", tot_amt + tax_amt) or (tot_amt + tax_amt))
+                rows.append([
+                    idx,
+                    r.get("return_no", "-"),
+                    r.get("return_date", "-"),
+                    r.get("receipt_no", "-"),
+                    r.get("supplier_name", "-"),
+                    tot_qty,
+                    tot_amt,
+                    tax_amt,
+                    g_tot,
+                    r.get("reason", "-"),
+                    r.get("processed_by", "-")
                 ])
-                for idx, r in enumerate(full, start=1):
-                    items = r.get("items", [])
-                    tot_qty = sum(float(it.get("return_qty", 0)) for it in items)
-                    tot_amt = float(r.get("total_amount", 0.0) or 0.0)
-                    tax_amt = float(r.get("tax_amount", 0.0) or 0.0)
-                    g_tot = float(r.get("grand_total", tot_amt + tax_amt) or (tot_amt + tax_amt))
-                    writer.writerow([
-                        idx,
-                        r.get("return_no", "-"),
-                        r.get("return_date", "-"),
-                        r.get("receipt_no", "-"),
-                        r.get("supplier_name", "-"),
-                        tot_qty,
-                        tot_amt,
-                        tax_amt,
-                        g_tot,
-                        r.get("reason", "-"),
-                        r.get("processed_by", "-")
-                    ])
+            export_records_to_csv(filename, headers, rows)
             messagebox.showinfo("Export Sukses", f"Laporan CSV berhasil disimpan ke:\n{filename}", parent=self)
         except Exception as e:
             messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {e}", parent=self)

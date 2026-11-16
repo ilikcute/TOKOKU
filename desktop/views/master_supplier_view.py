@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
 
 try:
     import openpyxl
@@ -46,8 +47,9 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal, show_error
+from desktop.views.view_mixins import SearchDebounceMixin
 
-class MasterSupplierView(tk.Frame):
+class MasterSupplierView(SearchDebounceMixin, tk.Frame):
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
@@ -240,12 +242,7 @@ class MasterSupplierView(tk.Frame):
         if keysym in ("Return", "KP_Enter"):
             self._on_search_enter()
             return
-        if getattr(self, "_supp_search_job", None) is not None:
-            try:
-                self.after_cancel(self._supp_search_job)
-            except Exception:
-                pass
-        self._supp_search_job = self.after(300, lambda: self.load_data(reset_page=True))
+        self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=300, job_attr="_supp_search_job")
 
     def load_data(self, reset_page=True):
         if getattr(self, "_supp_loading", False):
@@ -931,86 +928,46 @@ class MasterSupplierView(tk.Frame):
             if not full:
                 return 0, None
 
+            headers = [
+                "No", "Kode Supplier", "Nama Supplier", "PIC / Kontak", "No. Telepon / WA",
+                "Email", "Alamat", "Kota", "NPWP", "Status PKP", "Syarat Bayar (Hari)",
+                "Nama Bank", "No. Rekening", "A/N Rekening", "Jumlah Produk", "Catatan"
+            ]
+            rows = [
+                [
+                    idx,
+                    s.get("code", "-"),
+                    s.get("name", "-"),
+                    s.get("contact_person", "-") or "-",
+                    s.get("phone", "-") or "-",
+                    s.get("email", "-") or "-",
+                    s.get("address", "-") or "-",
+                    s.get("city", "-") or "-",
+                    s.get("npwp", "-") or "-",
+                    "PKP" if s.get("is_pkp") else "Non-PKP",
+                    s.get("payment_terms_days", 0),
+                    s.get("bank_name", "-") or "-",
+                    s.get("bank_account_no", "-") or "-",
+                    s.get("bank_account_name", "-") or "-",
+                    s.get("product_count", 0),
+                    s.get("notes", "-") or "-"
+                ]
+                for idx, s in enumerate(full, 1)
+            ]
+
             out_path = filepath
             if out_path.lower().endswith(".xlsx") and HAS_OPENPYXL:
-                wb = openpyxl.Workbook()
-                ws = wb.active
-                ws.title = "Master Supplier"
-
-                headers = [
-                    "No", "Kode Supplier", "Nama Supplier", "PIC / Kontak", "No. Telepon / WA",
-                    "Email", "Alamat", "Kota", "NPWP", "Status PKP", "Syarat Bayar (Hari)",
-                    "Nama Bank", "No. Rekening", "A/N Rekening", "Jumlah Produk", "Catatan"
-                ]
-                ws.append(headers)
-
-                header_fill = PatternFill(start_color="004D40", end_color="004D40", fill_type="solid")
-                header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
-
-                for col_idx, h in enumerate(headers, 1):
-                    cell = ws.cell(row=1, column=col_idx)
-                    cell.fill = header_fill
-                    cell.font = header_font
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
-
-                for idx, s in enumerate(full, 1):
-                    ws.append([
-                        idx,
-                        s.get("code", "-"),
-                        s.get("name", "-"),
-                        s.get("contact_person", "-") or "-",
-                        s.get("phone", "-") or "-",
-                        s.get("email", "-") or "-",
-                        s.get("address", "-") or "-",
-                        s.get("city", "-") or "-",
-                        s.get("npwp", "-") or "-",
-                        "PKP" if s.get("is_pkp") else "Non-PKP",
-                        s.get("payment_terms_days", 0),
-                        s.get("bank_name", "-") or "-",
-                        f"'{s.get('bank_account_no', '-')}" if s.get("bank_account_no") else "-",
-                        s.get("bank_account_name", "-") or "-",
-                        s.get("product_count", 0),
-                        s.get("notes", "-") or "-"
-                    ])
-
-                for col in ws.columns:
-                    max_len = max(len(str(cell.value or '')) for cell in col)
-                    col_letter = openpyxl.utils.get_column_letter(col[0].column)
-                    ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
-
-                wb.save(out_path)
-
+                export_treeview_to_excel(
+                    filepath=out_path,
+                    title="Master Supplier",
+                    headers=headers,
+                    rows=rows
+                )
             else:
                 if out_path.lower().endswith(".xlsx"):
                     out_path = out_path[:-5] + ".csv"
+                export_records_to_csv(out_path, headers, rows)
 
-                with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
-                    writer = csv.writer(f)
-                    headers = [
-                        "No", "Kode Supplier", "Nama Supplier", "PIC / Kontak", "No. Telepon / WA",
-                        "Email", "Alamat", "Kota", "NPWP", "Status PKP", "Syarat Bayar (Hari)",
-                        "Nama Bank", "No. Rekening", "A/N Rekening", "Jumlah Produk", "Catatan"
-                    ]
-                    writer.writerow(headers)
-                    for idx, s in enumerate(full, 1):
-                        writer.writerow([
-                            idx,
-                            s.get("code", "-"),
-                            s.get("name", "-"),
-                            s.get("contact_person", "-") or "-",
-                            f"'{s.get('phone', '-')}",
-                            s.get("email", "-") or "-",
-                            s.get("address", "-") or "-",
-                            s.get("city", "-") or "-",
-                            s.get("npwp", "-") or "-",
-                            "PKP" if s.get("is_pkp") else "Non-PKP",
-                            s.get("payment_terms_days", 0),
-                            s.get("bank_name", "-") or "-",
-                            f"'{s.get('bank_account_no', '-')}" if s.get("bank_account_no") else "-",
-                            s.get("bank_account_name", "-") or "-",
-                            s.get("product_count", 0),
-                            s.get("notes", "-") or "-"
-                        ])
             return len(full), out_path
 
         def _on_done(res):

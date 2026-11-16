@@ -103,11 +103,6 @@ def detect_scanner_ports():
     except Exception:
         pass
 
-    # Standard COM fallbacks
-    for c in ["COM1 (Serial Port)", "COM2 (Serial Port)", "COM3 (USB Serial)", "COM4 (USB Serial)"]:
-        if c not in ports:
-            ports.append(c)
-
     return ports
 
 def get_hardware_info():

@@ -27,7 +27,6 @@ from desktop.design_system import (
 )
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
-from app.permissions_registry import APP_MODULE_PERMISSIONS, get_all_registered_permissions
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
@@ -36,8 +35,12 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 
-# Master permissions dictionary fallback directly linked to central registry
-DEFAULT_ALL_PERMS = APP_MODULE_PERMISSIONS
+# Master permissions dictionary fallback (terputus aman saat berjalan di client murni tanpa app backend)
+try:
+    from app.permissions_registry import APP_MODULE_PERMISSIONS
+    DEFAULT_ALL_PERMS = APP_MODULE_PERMISSIONS
+except ImportError:
+    DEFAULT_ALL_PERMS = {}
 
 
 def _safe_invoke_callback(callback, **kwargs):

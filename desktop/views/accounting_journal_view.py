@@ -32,7 +32,7 @@ from desktop.styles import (
     COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_DANGER,
     FONT_NAME,
     format_rupiah, parse_rupiah_input, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
-    attach_focus_lifecycle
+    attach_focus_lifecycle, is_widget_alive
 )
 from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
@@ -68,7 +68,7 @@ class ManualJournalModal(tk.Toplevel):
                 accounts_list = api_client.get_coa(is_active=True) or []
             except Exception:
                 accounts_list = []
-        self.accounts_list = accounts_list
+        self.accounts_list = accounts_list if accounts_list is not None else []
         self.on_saved = on_saved
 
         self.title("Input Jurnal Manual / Koreksi Pembukuan")
@@ -727,6 +727,34 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
             )
 
     def _on_add_manual(self):
+        if not getattr(self, "accounts_list", None):
+            def _load_coa():
+                return api_client.get_coa(is_active=True) or []
+
+            def _on_coa_loaded(coa):
+                if not is_widget_alive(self):
+                    return
+                self.accounts_list = coa or []
+                if not self.accounts_list:
+                    messagebox.showwarning(
+                        "Daftar Akun Kosong",
+                        "Tidak ditemukan Chart of Accounts (CoA) aktif. Pastikan CoA sudah dikonfigurasi di menu Keuangan!",
+                        parent=self
+                    )
+                    return
+                ManualJournalModal(self, accounts_list=self.accounts_list, on_saved=self.load_data)
+
+            def _on_coa_err(err):
+                if is_widget_alive(self):
+                    messagebox.showerror(
+                        "Gagal Mengambil Data Akun",
+                        f"Gagal memuat Chart of Accounts (CoA): {err}",
+                        parent=self
+                    )
+
+            run_in_background(_load_coa, on_done=_on_coa_loaded, on_error=_on_coa_err, root=self)
+            return
+
         ManualJournalModal(self, accounts_list=self.accounts_list, on_saved=self.load_data)
 
     def _export_xlsx(self):

@@ -1427,11 +1427,8 @@ def list_products(
     else:
         if offset:
             query = query.offset(offset)
-        if limit:
-            query = query.limit(limit)
-        elif not (q or category_id or rack_id or supplier_id or unit_id):
-            # ⚡ SAFETY CEILING: Cegah unconstrained dump seluruh database (18K+ SKU) jika tanpa filter pencarian
-            query = query.limit(500)
+        # ⚡ SAFETY CEILING: Terapkan batas default 500 jika limit kosong agar query unconstrained tidak membebani server
+        query = query.limit(limit if limit is not None else 500)
 
     rows = query.all()
     can_view_cost = _can_view_product_cost(current_user)

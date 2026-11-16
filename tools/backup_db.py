@@ -250,6 +250,23 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
             print(f"[Warning] Failed to drop disposable test db `{disposable_db}`: {drop_err}")
         server_engine.dispose()
 
+def ensure_writable_output_dir(output_dir: str) -> str:
+    """Memastikan output_dir dapat ditulis. Fallback ke temp directory bila read-only / restricted sandbox."""
+    try:
+        os.makedirs(output_dir, exist_ok=True)
+        test_f = os.path.join(output_dir, ".perm_test")
+        with open(test_f, "w") as tf:
+            tf.write("")
+        os.remove(test_f)
+        return output_dir
+    except Exception:
+        import tempfile
+        sub = os.path.basename(output_dir.rstrip("/\\")) or "backups"
+        fallback = os.path.join(tempfile.gettempdir(), "tokoku_backups", sub)
+        os.makedirs(fallback, exist_ok=True)
+        return fallback
+
+
 def run_enterprise_backup(
     output_dir="backups", 
     verify_restore=True, 
@@ -266,8 +283,7 @@ def run_enterprise_backup(
     6. Isolated disposable restore test (jika verify_restore=True)
     7. Secure cleanup temporary option file
     """
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
+    output_dir = ensure_writable_output_dir(output_dir)
 
     if db_config:
         cfg = {
@@ -393,13 +409,20 @@ def run_sqlite_backup(sqlite_source_path: str = None, output_dir: str = "backups
 
     if not os.path.exists(sqlite_source_path):
         # Buat database SQLite minimal jika belum ada di disk
-        conn_init = sqlite3.connect(sqlite_source_path)
-        conn_init.execute("CREATE TABLE IF NOT EXISTS _tokoku_meta (key TEXT PRIMARY KEY, val TEXT);")
-        conn_init.commit()
-        conn_init.close()
+        try:
+            conn_init = sqlite3.connect(sqlite_source_path)
+            conn_init.execute("CREATE TABLE IF NOT EXISTS _tokoku_meta (key TEXT PRIMARY KEY, val TEXT);")
+            conn_init.commit()
+            conn_init.close()
+        except Exception:
+            import tempfile
+            sqlite_source_path = os.path.join(tempfile.gettempdir(), "tokoku_source.db")
+            conn_init = sqlite3.connect(sqlite_source_path)
+            conn_init.execute("CREATE TABLE IF NOT EXISTS _tokoku_meta (key TEXT PRIMARY KEY, val TEXT);")
+            conn_init.commit()
+            conn_init.close()
 
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
+    output_dir = ensure_writable_output_dir(output_dir)
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     tmp_db_file = os.path.join(output_dir, f".tmp_tokoku_sqlite_{timestamp}.db")

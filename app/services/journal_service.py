@@ -1753,7 +1753,16 @@ def export_eod_journal_archive(
         year_str = f"{closing_date.year:04d}"
         month_str = f"{closing_date.month:02d}"
         target_dir = os.path.join(proj_root, "journals", year_str, month_str)
-        os.makedirs(target_dir, exist_ok=True)
+        try:
+            os.makedirs(target_dir, exist_ok=True)
+            test_f = os.path.join(target_dir, ".perm_test")
+            with open(test_f, "w") as tf:
+                tf.write("")
+            os.remove(test_f)
+        except Exception:
+            import tempfile
+            target_dir = os.path.join(tempfile.gettempdir(), "tokoku_journals", year_str, month_str)
+            os.makedirs(target_dir, exist_ok=True)
 
         date_compact = closing_date.strftime("%Y%m%d")
         filename = f"JURNAL_{store_id}_{date_compact}.xlsx"

@@ -21,7 +21,20 @@ else:
     BASE_DIR = Path(__file__).resolve().parent.parent
 
 _custom_log_dir = os.getenv("TOKOKU_LOG_DIR")
-LOG_DIR = Path(_custom_log_dir).resolve() if _custom_log_dir else (BASE_DIR / "logs")
+if _custom_log_dir:
+    LOG_DIR = Path(_custom_log_dir).resolve()
+else:
+    LOG_DIR = BASE_DIR / "logs"
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        test_f = LOG_DIR / ".perm_test"
+        with open(test_f, "w") as tf:
+            tf.write("")
+        test_f.unlink(missing_ok=True)
+    except Exception:
+        import tempfile
+        LOG_DIR = Path(tempfile.gettempdir()) / "tokoku_logs"
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 MAIN_LOG_FILE = LOG_DIR / "tokoku.log"
 ERROR_LOG_FILE = LOG_DIR / "error.log"
@@ -43,7 +56,19 @@ class SafeStreamHandler(logging.StreamHandler):
 
 def get_log_dir() -> Path:
     """Mengembalikan direktori penyimpanan file log dan memastikannya ada."""
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    global LOG_DIR, MAIN_LOG_FILE, ERROR_LOG_FILE
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        test_f = LOG_DIR / ".perm_test"
+        with open(test_f, "w") as tf:
+            tf.write("")
+        test_f.unlink(missing_ok=True)
+    except Exception:
+        import tempfile
+        LOG_DIR = Path(tempfile.gettempdir()) / "tokoku_logs"
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        MAIN_LOG_FILE = LOG_DIR / "tokoku.log"
+        ERROR_LOG_FILE = LOG_DIR / "error.log"
     return LOG_DIR
 
 
@@ -84,7 +109,7 @@ def setup_logging(app_name: str = "tokoku", level: int = logging.INFO) -> loggin
             # 1. Main Application Log File (INFO, WARNING, ERROR, CRITICAL)
             try:
                 main_handler = RotatingFileHandler(
-                    filename=str(MAIN_LOG_FILE),
+                    filename=str(get_main_log_file()),
                     maxBytes=10 * 1024 * 1024,  # 10 MB
                     backupCount=5,
                     encoding="utf-8",
@@ -99,7 +124,7 @@ def setup_logging(app_name: str = "tokoku", level: int = logging.INFO) -> loggin
             # 2. Dedicated Error Log File (ERROR, CRITICAL only)
             try:
                 error_handler = RotatingFileHandler(
-                    filename=str(ERROR_LOG_FILE),
+                    filename=str(get_error_log_file()),
                     maxBytes=5 * 1024 * 1024,  # 5 MB
                     backupCount=5,
                     encoding="utf-8",
@@ -165,42 +190,13 @@ def install_global_excepthook(logger: logging.Logger = None):
         threading.excepthook = _threading_excepthook
 
 
-def install_tkinter_excepthook(root, logger: logging.Logger = None):
-    """
-    Memasang penangkap exception callback antarmuka Tkinter.
-    Menjamin error event button/keypress masuk ke log file.
-    """
-    if logger is None:
-        logger = get_logger("tokoku.gui")
-
-    _is_showing_error = False
-
-    def _tk_report_callback_exception(exc_type, exc_value, exc_traceback):
-        nonlocal _is_showing_error
-        if issubclass(exc_type, KeyboardInterrupt):
-            return
-        logger.error(
-            f"Tkinter UI Callback Exception: {exc_value}",
-            exc_info=(exc_type, exc_value, exc_traceback)
-        )
-        if _is_showing_error:
-            return
-        _is_showing_error = True
-        try:
-            from tkinter import messagebox
-            messagebox.showerror(
-                "Terjadi Kesalahan Aplikasi",
-                f"Terjadi kesalahan saat memproses antarmuka:\n\n{exc_value}\n\n"
-                f"Detail error telah disimpan ke log sistem di: logs/error.log",
-                parent=root
-            )
-        except Exception:
-            pass
-        finally:
-            _is_showing_error = False
-
-    if hasattr(root, "report_callback_exception"):
-        root.report_callback_exception = _tk_report_callback_exception
+def install_tkinter_excepthook(root, logger=None):
+    """Shim kompatibilitas mundur: delegasikan ke desktop.logger.install_tkinter_excepthook."""
+    try:
+        from desktop.logger import install_tkinter_excepthook as _real_hook
+        return _real_hook(root, logger)
+    except ImportError:
+        pass
 
 
 def open_log_folder() -> bool:
@@ -226,7 +222,7 @@ def read_recent_logs(log_type: str = "main", max_lines: int = 250) -> str:
     Membaca baris-baris terakhir dari file log (main atau error)
     untuk ditampilkan di viewer GUI.
     """
-    target_file = ERROR_LOG_FILE if log_type == "error" else MAIN_LOG_FILE
+    target_file = get_error_log_file() if log_type == "error" else get_main_log_file()
     if not target_file.exists():
         return f"[Informasi] Belum ada rekaman pada file {target_file.name}."
 

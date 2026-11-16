@@ -31,8 +31,9 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal
+from desktop.views.view_mixins import SearchDebounceMixin
 
-class MasterCategoryView(tk.Frame):
+class MasterCategoryView(SearchDebounceMixin, tk.Frame):
     """
     ⚡ Modul Master Data Kategori Barang Toko:
     - Navigasi & Toolbar CRUD Lengkap (+ Tambah, ✏️ Edit, 🗑️ Hapus)
@@ -159,15 +160,9 @@ class MasterCategoryView(tk.Frame):
         self.load_data(reset_page=True)
 
     def _on_search_key(self, event=None):
-        keysym = getattr(event, "keysym", "") if event is not None else ""
-        if keysym in ("Return", "Up", "Down"):
+        if getattr(event, "keysym", "") in ("Return", "Up", "Down"):
             return
-        if getattr(self, "_cat_search_job", None) is not None:
-            try:
-                self.after_cancel(self._cat_search_job)
-            except Exception:
-                pass
-        self._cat_search_job = self.after(320, lambda: self.load_data(reset_page=True))
+        self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=320, job_attr="_cat_search_job")
 
     def load_data(self, reset_page=True):
         if getattr(self, "_cat_loading", False):

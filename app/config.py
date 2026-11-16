@@ -114,3 +114,19 @@ class Settings:
     DB_POOL_RECYCLE: int = int(os.getenv("DB_POOL_RECYCLE", "1800"))
 
 settings = Settings()
+
+# Diskon default tier member resmi sistem TOKOKU (sesuai CustomerTierEnum di app/models.py)
+CUSTOMER_TIER_DISCOUNTS = {
+    "REGULAR": 0.0,
+    "SILVER": 0.0,     # Diskon eceran ditiadakan; keuntungan tier berlaku pada harga grosir bertingkat
+    "GOLD": 0.0,
+    "PLATINUM": 0.0,
+}
+
+# Standar perolehan poin belanja per tier member (Smart Hybrid: belanja per Rp X = 1 Poin)
+DEFAULT_TIER_SPEND_PER_POINT = {
+    "REGULAR": 10000.0,
+    "SILVER": 5000.0,
+    "GOLD": 2000.0,
+    "PLATINUM": 1000.0,
+}

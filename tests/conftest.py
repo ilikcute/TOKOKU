@@ -63,11 +63,14 @@ if sys.platform == "win32":
 _TMP_ROOT = Path(__file__).resolve().parent.parent / ".pytest_basetemp"
 try:
     _TMP_ROOT.mkdir(parents=True, exist_ok=True)
+    _probe = _TMP_ROOT / "_write_probe"
+    _probe.mkdir(parents=True, exist_ok=True)
+    _probe.rmdir()
     tempfile.tempdir = str(_TMP_ROOT)
     _TEST_LOGS = _TMP_ROOT / "logs"
     _TEST_LOGS.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("TOKOKU_LOG_DIR", str(_TEST_LOGS))
-except Exception:  # pragma: no cover - jangan gagalkan koleksi uji karena ini
+except Exception:  # pragma: no cover - jangan gagalkan koleksi uji jika _TMP_ROOT terkunci
     pass
 
 import os

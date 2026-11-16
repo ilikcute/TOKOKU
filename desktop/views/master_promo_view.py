@@ -47,8 +47,9 @@ from desktop.views.button_helper import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.modal_helper import StandardModal, show_error
+from desktop.views.view_mixins import SearchDebounceMixin
 
-class MasterPromoView(tk.Frame):
+class MasterPromoView(SearchDebounceMixin, tk.Frame):
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
@@ -254,15 +255,9 @@ class MasterPromoView(tk.Frame):
         self.load_data(reset_page=True)
 
     def _on_search_key(self, event=None):
-        keysym = getattr(event, "keysym", "") if event is not None else ""
-        if keysym in ("Return", "Up", "Down"):
+        if getattr(event, "keysym", "") in ("Return", "Up", "Down"):
             return
-        if getattr(self, "_promo_search_job", None) is not None:
-            try:
-                self.after_cancel(self._promo_search_job)
-            except Exception:
-                pass
-        self._promo_search_job = self.after(320, lambda: self.load_data(reset_page=True))
+        self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=320, job_attr="_promo_search_job")
 
     def load_data(self, reset_page=True):
         if not api_client.token:

@@ -8,6 +8,7 @@ from datetime import date
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from main import app
 from app.database import Base, get_db, ensure_schema_migrations
@@ -19,8 +20,12 @@ from app.models import (
 from app.auth import get_current_user
 
 # Test database
-TEST_DB_URL = "sqlite:///./test_procurement_supplier.db"
-engine = create_engine(TEST_DB_URL, connect_args={"check_same_thread": False})
+TEST_DB_URL = "sqlite:///:memory:"
+engine = create_engine(
+    TEST_DB_URL,
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool
+)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def override_get_db():
@@ -107,12 +112,8 @@ def setup_db():
 
     app.dependency_overrides.pop(get_db, None)
     app.dependency_overrides.pop(get_current_user, None)
+    Base.metadata.drop_all(bind=engine)
     engine.dispose()
-    try:
-        if os.path.exists("./test_procurement_supplier.db"):
-            os.remove("./test_procurement_supplier.db")
-    except Exception:
-        pass
 
 
 def test_create_pr_with_supplier():

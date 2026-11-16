@@ -41,13 +41,16 @@ os.makedirs(REPORT_DIR, exist_ok=True)
 
 LOG_FILE = os.path.join(LOG_DIR, "integrity_check.log")
 
+_log_handlers = [logging.StreamHandler(sys.stdout)]
+try:
+    _log_handlers.append(logging.FileHandler(LOG_FILE, encoding="utf-8", delay=True))
+except Exception:
+    pass
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[
-        logging.FileHandler(LOG_FILE, encoding="utf-8"),
-        logging.StreamHandler(sys.stdout),
-    ],
+    handlers=_log_handlers,
 )
 
 

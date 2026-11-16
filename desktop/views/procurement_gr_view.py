@@ -37,6 +37,7 @@ from desktop.styles import (
     center_window,
     format_rupiah,
     get_zebra_tag,
+    is_widget_alive,
     scale_dpi,
     setup_treeview_zebra_striping,
 )
@@ -1156,19 +1157,57 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             return
 
         store_id = client_config.get("store_id", 1)
+        if getattr(self, "po_list", None) is None and getattr(self, "po_status_list", None) is not None:
+            self.po_list = [p for p in self.po_status_list if p.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
 
-        # Muat daftar PO terbuka (status ORDERED, PARTIAL_RECEIVED, APPROVED)
         open_pos = [p for p in getattr(self, "po_list", []) if p.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
-        if not open_pos or (preferred_po_id and not any(p.get("id") == preferred_po_id for p in open_pos)):
-            try:
-                r = api_client.get_purchase_orders(store_id=store_id, status_filter="NOT_FINISHED", limit=100) or []
-                items = r.get("items", []) if isinstance(r, dict) else (r if isinstance(r, list) else [])
-                fetched = [it for it in items if it.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
-                if fetched:
-                    self.po_list = fetched
-                    open_pos = fetched
-            except Exception:
-                pass
+        needs_po = (getattr(self, "po_list", None) is None) or (preferred_po_id and not any(p.get("id") == preferred_po_id for p in getattr(self, "po_list", [])) and not any(p.get("id") == preferred_po_id for p in getattr(self, "po_status_list", [])))
+        needs_supp = getattr(self, "suppliers", None) is None
+        needs_prod = getattr(self, "products", None) is None
+
+        if needs_po or needs_supp or needs_prod:
+            def _load_gr_data():
+                res = {}
+                if needs_po:
+                    try:
+                        r = api_client.get_purchase_orders(store_id=store_id, status_filter="NOT_FINISHED", limit=100) or []
+                        res["po"] = r.get("items", []) if isinstance(r, dict) else (r if isinstance(r, list) else [])
+                    except Exception:
+                        res["po"] = []
+                if needs_supp:
+                    try:
+                        res["suppliers"] = api_client.get_suppliers() or []
+                    except Exception:
+                        res["suppliers"] = []
+                if needs_prod:
+                    try:
+                        p_res = api_client.get_products(store_id=store_id, limit=300, include_forecasting=False) or {}
+                        res["products"] = p_res.get("items", []) if isinstance(p_res, dict) else (p_res if isinstance(p_res, list) else [])
+                    except Exception:
+                        res["products"] = []
+                return res
+
+            def _on_gr_data_loaded(res):
+                if not is_widget_alive(self):
+                    return
+                if "po" in res:
+                    fetched = [it for it in res["po"] if it.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
+                    if fetched:
+                        self.po_list = fetched
+                if "suppliers" in res:
+                    self.suppliers = res["suppliers"]
+                if "products" in res:
+                    self.products = res["products"]
+                self._open_add_gr_dialog_ui(preferred_po_id)
+
+            run_in_background(_load_gr_data, on_done=_on_gr_data_loaded, root=self)
+            return
+
+        self._open_add_gr_dialog_ui(preferred_po_id)
+
+    def _open_add_gr_dialog_ui(self, preferred_po_id=None):
+        store_id = client_config.get("store_id", 1)
+        open_pos = [p for p in getattr(self, "po_list", []) if p.get("status") in ("ORDERED", "PARTIAL_RECEIVED", "APPROVED")]
 
         # Bila preferred_po_id ada di self.po_status_list, sisipkan langsung
         if preferred_po_id and not any(p.get("id") == preferred_po_id for p in open_pos):
@@ -1177,19 +1216,6 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 open_pos.insert(0, target_pref)
                 if not any(p.get("id") == preferred_po_id for p in getattr(self, "po_list", [])):
                     self.po_list.insert(0, target_pref)
-
-        if not getattr(self, "suppliers", None):
-            try:
-                self.suppliers = api_client.get_suppliers() or []
-            except Exception:
-                self.suppliers = []
-
-        if not getattr(self, "products", None):
-            try:
-                p_res = api_client.get_products(store_id=store_id, limit=300, include_forecasting=False) or {}
-                self.products = p_res.get("items", []) if isinstance(p_res, dict) else (p_res if isinstance(p_res, list) else [])
-            except Exception:
-                self.products = []
 
         preferred_mode = "PO" if (open_pos or preferred_po_id) else "DIRECT"
         mode_var = tk.StringVar(value=preferred_mode)

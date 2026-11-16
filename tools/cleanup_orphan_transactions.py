@@ -36,10 +36,10 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
         start_dt = f"{retain_start} 00:00:00"
         end_dt = f"{retain_end} 23:59:59"
 
-        valid_t_count = conn.execute(text(f"""
+        valid_t_count = conn.execute(text("""
             SELECT COUNT(*) FROM transactions 
-            WHERE created_at >= '{start_dt}' AND created_at <= '{end_dt}'
-        """)).scalar()
+            WHERE created_at >= :start_dt AND created_at <= :end_dt
+        """), {"start_dt": start_dt, "end_dt": end_dt}).scalar()
         outside_t_count = tot_t - valid_t_count
 
         print(f"  - Total Produk di Master       : {tot_p:,}")
@@ -53,38 +53,38 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
             print(f"\n[2/5] Menghapus {outside_t_count:,} transaksi di luar periode {retain_start} s.d. {retain_end}...")
             
             # 2a. Lepaskan FK sales_returns dari transaksi di luar periode
-            sr_res = conn.execute(text(f"""
+            sr_res = conn.execute(text("""
                 UPDATE sales_returns sr
                 SET sr.transaction_id = NULL
                 WHERE sr.transaction_id IN (
                     SELECT t.id FROM transactions t
-                    WHERE t.created_at < '{start_dt}' 
-                       OR t.created_at > '{end_dt}' 
+                    WHERE t.created_at < :start_dt 
+                       OR t.created_at > :end_dt 
                        OR t.created_at IS NULL
                 )
-            """))
+            """), {"start_dt": start_dt, "end_dt": end_dt})
             conn.commit()
             if sr_res.rowcount > 0:
                 print(f"  - Melepaskan referensi {sr_res.rowcount:,} sales_returns...")
 
             # 2b. Hapus transaction_details milik transaksi di luar periode
-            td_del_res = conn.execute(text(f"""
+            td_del_res = conn.execute(text("""
                 DELETE td FROM transaction_details td
                 JOIN transactions t ON td.transaction_id = t.id
-                WHERE t.created_at < '{start_dt}' 
-                   OR t.created_at > '{end_dt}' 
+                WHERE t.created_at < :start_dt 
+                   OR t.created_at > :end_dt 
                    OR t.created_at IS NULL
-            """))
+            """), {"start_dt": start_dt, "end_dt": end_dt})
             conn.commit()
             print(f"  - Terhapus {td_del_res.rowcount:,} baris transaction_details di luar periode...")
 
             # 2c. Hapus transactions di luar periode
-            t_del_res = conn.execute(text(f"""
+            t_del_res = conn.execute(text("""
                 DELETE FROM transactions
-                WHERE created_at < '{start_dt}' 
-                   OR created_at > '{end_dt}' 
+                WHERE created_at < :start_dt 
+                   OR created_at > :end_dt 
                    OR created_at IS NULL
-            """))
+            """), {"start_dt": start_dt, "end_dt": end_dt})
             conn.commit()
             print(f"  [OK] Selesai menghapus {t_del_res.rowcount:,} transaksi di luar periode.")
         else:
@@ -169,20 +169,20 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
         # 6. Sinkronisasi total omset penjualan kas & non-kas di shift_logs & Z-Reports
         print("\n[6/7] Sinkronisasi shift_logs & Z-Reports (Daily Closings)...")
         # 6a. Bersihkan shift_logs kosong (0 transaksi & 0 cash movements & 0 piutang/utang)
-        del_empty_shifts = conn.execute(text(f"""
+        del_empty_shifts = conn.execute(text("""
             DELETE s FROM shift_logs s
             LEFT JOIN transactions t ON s.id = t.shift_id
             LEFT JOIN cash_movements cm ON s.id = cm.shift_id
             LEFT JOIN payable_installments pi ON s.id = pi.shift_id
             LEFT JOIN receivable_installments ri ON s.id = ri.shift_id
             WHERE t.id IS NULL AND cm.id IS NULL AND pi.id IS NULL AND ri.id IS NULL
-              AND s.start_time >= '{start_dt}' AND s.start_time <= '{end_dt}'
-        """))
+              AND s.start_time >= :start_dt AND s.start_time <= :end_dt
+        """), {"start_dt": start_dt, "end_dt": end_dt})
         conn.commit()
         if del_empty_shifts.rowcount > 0:
             print(f"  - Membersihkan {del_empty_shifts.rowcount:,} shift_logs kosong tanpa transaksi...")
 
-        sync_shift_res = conn.execute(text(f"""
+        sync_shift_res = conn.execute(text("""
             UPDATE shift_logs s
             JOIN (
                 SELECT 
@@ -203,27 +203,27 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
                 s.expected_cash_end = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
                 s.actual_cash_counted = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
                 s.discrepancy_amount = 0.00
-            WHERE s.start_time >= '{start_dt}' AND s.start_time <= '{end_dt}'
-        """))
+            WHERE s.start_time >= :start_dt AND s.start_time <= :end_dt
+        """), {"start_dt": start_dt, "end_dt": end_dt})
         conn.commit()
         print(f"  [OK] Selesai sinkronisasi shift_logs ({sync_shift_res.rowcount:,} shift diperbarui).")
 
         # 7. Sinkronisasi dan Pembersihan EOD & EOM (Monthly & Daily Closings)
         print(f"\n[7/7] Menyesuaikan EOD (Z-Report) & EOM dengan data transaksi valid ({retain_start} s.d. {retain_end})...")
-        dc_del = conn.execute(text(f"DELETE FROM daily_closings WHERE closing_date < '{retain_start}' OR closing_date > '{retain_end}'"))
-        sl_del = conn.execute(text(f"DELETE FROM shift_logs WHERE start_time < '{start_dt}' OR start_time > '{end_dt}'"))
+        dc_del = conn.execute(text("DELETE FROM daily_closings WHERE closing_date < :retain_start OR closing_date > :retain_end"), {"retain_start": retain_start, "retain_end": retain_end})
+        sl_del = conn.execute(text("DELETE FROM shift_logs WHERE start_time < :start_dt OR start_time > :end_dt"), {"start_dt": start_dt, "end_dt": end_dt})
         mc_del = conn.execute(text("DELETE FROM monthly_closings WHERE NOT (period_year = 2026 AND period_month = 8)"))
 
         # Tautkan seluruh transaksi ke daily_closings berdasarkan tanggal
-        conn.execute(text(f"""
+        conn.execute(text("""
             UPDATE transactions t
             JOIN daily_closings d ON DATE(t.created_at) = d.closing_date
             SET t.daily_closing_id = d.id
-            WHERE t.created_at >= '{start_dt}' AND t.created_at <= '{end_dt}'
-        """))
+            WHERE t.created_at >= :start_dt AND t.created_at <= :end_dt
+        """), {"start_dt": start_dt, "end_dt": end_dt})
 
         # Sinkronisasi seluruh daily_closings dalam rentang dari transaksi valid & shift_logs
-        sync_dc_res = conn.execute(text(f"""
+        sync_dc_res = conn.execute(text("""
             UPDATE daily_closings d
             JOIN (
                 SELECT 
@@ -236,7 +236,7 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
                     SUM(CASE WHEN UPPER(payment_method) = 'CREDIT' THEN grand_total ELSE 0 END) as credit_sales,
                     COUNT(DISTINCT shift_id) as shifts_cnt
                 FROM transactions
-                WHERE created_at >= '{start_dt}' AND created_at <= '{end_dt}'
+                WHERE created_at >= :start_dt AND created_at <= :end_dt
                 GROUP BY DATE(created_at)
             ) t ON d.closing_date = t.trx_date
             SET 
@@ -249,8 +249,8 @@ def run_cleanup(retain_start: str = "2026-08-01", retain_end: str = "2026-09-20"
                 d.total_shifts = t.shifts_cnt,
                 d.total_discrepancy = 0.00,
                 d.status = 'LOCKED'
-            WHERE d.closing_date >= '{retain_start}' AND d.closing_date <= '{retain_end}'
-        """))
+            WHERE d.closing_date >= :retain_start AND d.closing_date <= :retain_end
+        """), {"start_dt": start_dt, "end_dt": end_dt, "retain_start": retain_start, "retain_end": retain_end})
 
         # Tautkan daily_closings Agustus 2026 ke monthly_closings
         conn.execute(text("""
@@ -309,15 +309,15 @@ def sync_shifts_and_z_reports(retain_start: str = "2026-08-01", retain_end: str 
 
     with engine.connect() as conn:
         # 1. Hapus shift_logs kosong tanpa transaksi dan pergerakan kas
-        del_empty = conn.execute(text(f"""
+        del_empty = conn.execute(text("""
             DELETE s FROM shift_logs s
             LEFT JOIN transactions t ON s.id = t.shift_id
             LEFT JOIN cash_movements cm ON s.id = cm.shift_id
             LEFT JOIN payable_installments pi ON s.id = pi.shift_id
             LEFT JOIN receivable_installments ri ON s.id = ri.shift_id
             WHERE t.id IS NULL AND cm.id IS NULL AND pi.id IS NULL AND ri.id IS NULL
-              AND s.start_time >= '{start_dt}' AND s.start_time <= '{end_dt}'
-        """))
+              AND s.start_time >= :start_dt AND s.start_time <= :end_dt
+        """), {"start_dt": start_dt, "end_dt": end_dt})
         conn.commit()
         if del_empty.rowcount > 0:
             print(f"  [1/4] Membersihkan {del_empty.rowcount:,} shift_logs kosong tanpa transaksi.")
@@ -325,7 +325,7 @@ def sync_shifts_and_z_reports(retain_start: str = "2026-08-01", retain_end: str 
             print("  [1/4] Tidak ada shift_logs kosong tanpa transaksi.")
 
         # 2. Sinkronkan total omset pada shift_logs
-        res_shift = conn.execute(text(f"""
+        res_shift = conn.execute(text("""
             UPDATE shift_logs s
             JOIN (
                 SELECT 
@@ -346,23 +346,23 @@ def sync_shifts_and_z_reports(retain_start: str = "2026-08-01", retain_end: str 
                 s.expected_cash_end = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
                 s.actual_cash_counted = COALESCE(s.initial_cash_float, 200000.00) + t_sum.cash_sales,
                 s.discrepancy_amount = 0.00
-            WHERE s.start_time >= '{start_dt}' AND s.start_time <= '{end_dt}'
-        """))
+            WHERE s.start_time >= :start_dt AND s.start_time <= :end_dt
+        """), {"start_dt": start_dt, "end_dt": end_dt})
         conn.commit()
         print(f"  [2/4] {res_shift.rowcount:,} baris shift_logs berhasil disinkronkan dengan transaksi.")
 
         # 3. Tautkan transaksi ke daily_closings
-        res_link = conn.execute(text(f"""
+        res_link = conn.execute(text("""
             UPDATE transactions t
             JOIN daily_closings d ON DATE(t.created_at) = d.closing_date
             SET t.daily_closing_id = d.id
-            WHERE t.created_at >= '{start_dt}' AND t.created_at <= '{end_dt}'
-        """))
+            WHERE t.created_at >= :start_dt AND t.created_at <= :end_dt
+        """), {"start_dt": start_dt, "end_dt": end_dt})
         conn.commit()
         print(f"  [3/4] {res_link.rowcount:,} transaksi ditautkan ke daily_closing_id.")
 
         # 4. Sinkronkan daily_closings (Z-Report)
-        res_dc = conn.execute(text(f"""
+        res_dc = conn.execute(text("""
             UPDATE daily_closings d
             JOIN (
                 SELECT 
@@ -375,7 +375,7 @@ def sync_shifts_and_z_reports(retain_start: str = "2026-08-01", retain_end: str 
                     SUM(CASE WHEN UPPER(payment_method) = 'CREDIT' THEN grand_total ELSE 0 END) as credit_sales,
                     COUNT(DISTINCT shift_id) as shifts_cnt
                 FROM transactions
-                WHERE created_at >= '{start_dt}' AND created_at <= '{end_dt}'
+                WHERE created_at >= :start_dt AND created_at <= :end_dt
                 GROUP BY DATE(created_at)
             ) t ON d.closing_date = t.trx_date
             SET 
@@ -388,8 +388,8 @@ def sync_shifts_and_z_reports(retain_start: str = "2026-08-01", retain_end: str 
                 d.total_shifts = t.shifts_cnt,
                 d.total_discrepancy = 0.00,
                 d.status = 'LOCKED'
-            WHERE d.closing_date >= '{retain_start}' AND d.closing_date <= '{retain_end}'
-        """))
+            WHERE d.closing_date >= :retain_start AND d.closing_date <= :retain_end
+        """), {"start_dt": start_dt, "end_dt": end_dt, "retain_start": retain_start, "retain_end": retain_end})
         conn.commit()
         print(f"  [4/4] {res_dc.rowcount:,} data Z-Report (daily_closings) berhasil disinkronkan 100% konsisten dengan shift_logs.")
 
@@ -426,7 +426,7 @@ def sync_eom_august():
             conn.commit()
 
         # 3. Sinkronisasi nilai riil dari transactions & daily_closings
-        conn.execute(text(f"""
+        conn.execute(text("""
             UPDATE monthly_closings m
             JOIN (
                 SELECT 
@@ -440,7 +440,7 @@ def sync_eom_august():
                     SUM(CASE WHEN UPPER(payment_method) = 'CREDIT' THEN grand_total ELSE 0 END) as credit_sales
                 FROM transactions
                 WHERE created_at >= '2026-08-01 00:00:00' AND created_at <= '2026-08-31 23:59:59'
-            ) t ON m.id = {eom_id}
+            ) t ON m.id = :eom_id
             SET 
                 m.total_days_operated = t.active_days,
                 m.total_shifts = t.total_shifts,
@@ -454,8 +454,8 @@ def sync_eom_august():
                 m.total_inventory_items = 966,
                 m.total_inventory_cost_value = 57205880.00,
                 m.status = 'LOCKED'
-            WHERE m.id = {eom_id}
-        """))
+            WHERE m.id = :eom_id
+        """), {"eom_id": eom_id})
         conn.commit()
         print(f"  [OK] EOM Agustus 2026 (ID #{eom_id}) berhasil disinkronkan dengan tabel transactions.")
 
@@ -489,16 +489,18 @@ def seed_transactions(
         return
 
     with engine.connect() as conn:
+        start_dt_seed = f"{start_date_str} 00:00:00"
+        end_dt_seed = f"{end_date_str} 23:59:59"
         # Reset / un-link DailyClosing uji coba di rentang seeding agar tanggal siap ditutup di EOD
-        conn.execute(text(f"""
+        conn.execute(text("""
             UPDATE transactions 
             SET daily_closing_id = NULL 
-            WHERE created_at >= '{start_date_str} 00:00:00' AND created_at <= '{end_date_str} 23:59:59'
-        """))
-        conn.execute(text(f"""
+            WHERE created_at >= :start_dt AND created_at <= :end_dt
+        """), {"start_dt": start_dt_seed, "end_dt": end_dt_seed})
+        conn.execute(text("""
             DELETE FROM daily_closings 
-            WHERE closing_date >= '{start_date_str}' AND closing_date <= '{end_date_str}'
-        """))
+            WHERE closing_date >= :start_date AND closing_date <= :end_date
+        """), {"start_date": start_date_str, "end_date": end_date_str})
         conn.commit()
 
         # Ambil daftar produk aktif yang valid dan memiliki harga jual > 0
@@ -532,14 +534,14 @@ def seed_transactions(
             shift_number = f"{curr_date.strftime('%y%m%d')}U00101"
 
             # 1. Pastikan shift_logs tersedia untuk hari ini
-            shift_id = conn.execute(text(f"SELECT id FROM shift_logs WHERE shift_number = '{shift_number}'")).scalar()
+            shift_id = conn.execute(text("SELECT id FROM shift_logs WHERE shift_number = :sn"), {"sn": shift_number}).scalar()
             if not shift_id:
                 s_start = f"{date_str} 07:00:00"
                 s_end = f"{date_str} 22:00:00"
-                ins_shift = conn.execute(text(f"""
+                ins_shift = conn.execute(text("""
                     INSERT INTO shift_logs (shift_number, register_no, store_id, user_id, start_time, end_time, initial_cash_float, status, is_synced)
-                    VALUES ('{shift_number}', 'REG-01', {store_id}, {user_id}, '{s_start}', '{s_end}', 200000.00, 'CLOSED', 1)
-                """))
+                    VALUES (:sn, 'REG-01', :store_id, :uid, :s_start, :s_end, 200000.00, 'CLOSED', 1)
+                """), {"sn": shift_number, "store_id": store_id, "uid": user_id, "s_start": s_start, "s_end": s_end})
                 shift_id = ins_shift.lastrowid
                 conn.commit()
 
@@ -632,34 +634,51 @@ def seed_transactions(
                 change_amount = pay_amount - grand_tot
 
                 # Insert Transaksi
-                cust_id_val = f"{c_id}" if c_id else "NULL"
-                c_name_escaped = c_name.replace("'", "''")
                 dt_formatted = trx_datetime.strftime("%Y-%m-%d %H:%M:%S")
 
-                ins_t = conn.execute(text(f"""
+                ins_t = conn.execute(text("""
                     INSERT INTO transactions (
                         transaction_no, shift_id, store_id, user_id, 
                         customer_id, customer_name, subtotal, discount_promo, 
                         tax, grand_total, payment_method, pay_amount, 
                         change_amount, status, is_synced, created_at
                     ) VALUES (
-                        '{trx_no}', {shift_id}, {store_id}, {user_id},
-                        {cust_id_val}, '{c_name_escaped}', {trx_subtotal}, 0.00,
-                        0.00, {grand_tot}, '{pay_method}', {pay_amount},
-                        {change_amount}, 'COMPLETED', 1, '{dt_formatted}'
+                        :trx_no, :shift_id, :store_id, :user_id,
+                        :cust_id, :c_name, :trx_subtotal, 0.00,
+                        0.00, :grand_tot, :pay_method, :pay_amount,
+                        :change_amount, 'COMPLETED', 1, :created_at
                     )
-                """))
+                """), {
+                    "trx_no": trx_no,
+                    "shift_id": shift_id,
+                    "store_id": store_id,
+                    "user_id": user_id,
+                    "cust_id": c_id,
+                    "c_name": c_name,
+                    "trx_subtotal": trx_subtotal,
+                    "grand_tot": grand_tot,
+                    "pay_method": pay_method,
+                    "pay_amount": pay_amount,
+                    "change_amount": change_amount,
+                    "created_at": dt_formatted,
+                })
                 trx_id = ins_t.lastrowid
 
                 # Insert Detail Transaksi
                 for itm in trx_items:
-                    conn.execute(text(f"""
+                    conn.execute(text("""
                         INSERT INTO transaction_details (
                             transaction_id, product_id, qty, sell_price, discount_amount, subtotal
                         ) VALUES (
-                            {trx_id}, {itm['product_id']}, {itm['qty']}, {itm['sell_price']}, 0.00, {itm['subtotal']}
+                            :trx_id, :product_id, :qty, :sell_price, 0.00, :subtotal
                         )
-                    """))
+                    """), {
+                        "trx_id": trx_id,
+                        "product_id": itm["product_id"],
+                        "qty": itm["qty"],
+                        "sell_price": itm["sell_price"],
+                        "subtotal": itm["subtotal"],
+                    })
 
                 if pay_method == "CASH":
                     day_cash += float(grand_tot)
@@ -675,20 +694,26 @@ def seed_transactions(
                 total_seeded_items += len(trx_items)
 
             # Perbarui akumulasi penjualan dan status kas laci pada shift_logs hari ini
-            conn.execute(text(f"""
+            conn.execute(text("""
                 UPDATE shift_logs
                 SET 
-                    total_cash_sales = {day_cash},
-                    total_qris_sales = {day_qris},
-                    total_debit_sales = {day_debit},
-                    total_credit_sales = {day_credit},
+                    total_cash_sales = :day_cash,
+                    total_qris_sales = :day_qris,
+                    total_debit_sales = :day_debit,
+                    total_credit_sales = :day_credit,
                     initial_cash_float = 200000.00,
-                    expected_cash_end = 200000.00 + {day_cash},
-                    actual_cash_counted = 200000.00 + {day_cash},
+                    expected_cash_end = 200000.00 + :day_cash,
+                    actual_cash_counted = 200000.00 + :day_cash,
                     discrepancy_amount = 0.00,
                     status = 'CLOSED'
-                WHERE id = {shift_id}
-            """))
+                WHERE id = :shift_id
+            """), {
+                "day_cash": day_cash,
+                "day_qris": day_qris,
+                "day_debit": day_debit,
+                "day_credit": day_credit,
+                "shift_id": shift_id,
+            })
             conn.commit()
 
             total_seeded_trxs += day_trxs_inserted

@@ -62,7 +62,10 @@ def test_license_non_windows_anti_bypass():
     Memastikan bahwa jika dijalankan di platform non-Windows atau tanpa modul winreg,
     sistem TIDAK PERNAH mengembalikan status 'ACTIVATED' secara cuma-cuma tanpa file lisensi sah.
     """
-    with patch("desktop.license_core.platform.system", return_value="Linux"), \
+    with patch("app.license_core.platform.system", return_value="Linux"), \
+         patch("app.license_core.read_license_backup", return_value=None), \
+         patch("app.license_core.read_hidden_trial_start", return_value="2020-01-01"), \
+         patch("desktop.license_core.platform.system", return_value="Linux"), \
          patch("desktop.license_core.read_license_backup", return_value=None), \
          patch("desktop.license_core.read_hidden_trial_start", return_value="2020-01-01"):
         
@@ -79,7 +82,11 @@ def test_license_registry_error_fail_closed():
     Memastikan error Registry apapun TIDAK membuat sistem fail-open ke 30 hari trial baru,
     melainkan fail-closed (status EXPIRED / LOCKED).
     """
-    with patch("desktop.license_core.winreg.OpenKey", side_effect=PermissionError("Access Denied")), \
+    with patch("app.license_core.winreg.OpenKey", side_effect=PermissionError("Access Denied")), \
+         patch("app.license_core.winreg.CreateKey", side_effect=PermissionError("Access Denied")), \
+         patch("app.license_core.read_license_backup", return_value=None), \
+         patch("app.license_core.read_hidden_trial_start", return_value=None), \
+         patch("desktop.license_core.winreg.OpenKey", side_effect=PermissionError("Access Denied")), \
          patch("desktop.license_core.winreg.CreateKey", side_effect=PermissionError("Access Denied")), \
          patch("desktop.license_core.read_license_backup", return_value=None), \
          patch("desktop.license_core.read_hidden_trial_start", return_value=None):

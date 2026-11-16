@@ -5,6 +5,7 @@ import csv
 import re
 from datetime import datetime
 from desktop.locale_id import get_today_wib
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
 
 try:
     import openpyxl
@@ -53,9 +54,10 @@ from desktop.views.button_helper import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.modal_helper import StandardModal
+from desktop.views.view_mixins import SearchDebounceMixin
 
 
-class MasterCustomerView(tk.Frame):
+class MasterCustomerView(SearchDebounceMixin, tk.Frame):
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
@@ -244,15 +246,9 @@ class MasterCustomerView(tk.Frame):
         self.load_data(reset_page=True)
 
     def _on_search_key(self, event=None):
-        keysym = getattr(event, "keysym", "") if event is not None else ""
-        if keysym in ("Return", "Up", "Down"):
+        if getattr(event, "keysym", "") in ("Return", "Up", "Down"):
             return
-        if getattr(self, "_cust_search_job", None) is not None:
-            try:
-                self.after_cancel(self._cust_search_job)
-            except Exception:
-                pass
-        self._cust_search_job = self.after(320, lambda: self.load_data(reset_page=True))
+        self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=320, job_attr="_cust_search_job")
 
     def load_data(self, reset_page=True):
         if getattr(self, "_cust_loading", False):
@@ -474,27 +470,31 @@ class MasterCustomerView(tk.Frame):
         # Sub Row 0: Kode Member & Tgl Daftar
         tk.Label(sub_card, text="Kode / No Member", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=0, sticky="w", pady=SP_4)
         ent_code = tk.Entry(sub_card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        next_code = ""
-        try:
-            next_code = api_client.get_next_customer_code()
-        except Exception:
-            pass
-        if not next_code:
-            max_c = 0
-            for c in getattr(self, "customers", []):
-                c_str = str(c.get("code") or "").strip()
-                m = re.search(r"^CUST-(\d+)", c_str)
-                if m:
-                    try:
-                        val = int(m.group(1))
-                        if val > max_c:
-                            max_c = val
-                    except ValueError:
-                        pass
-            next_code = f"CUST-{(max_c + 1):04d}"
-        ent_code.insert(0, next_code)
+        max_c = 0
+        for c in getattr(self, "customers", []):
+            c_str = str(c.get("code") or "").strip()
+            m = re.search(r"^CUST-(\d+)", c_str)
+            if m:
+                try:
+                    val = int(m.group(1))
+                    if val > max_c:
+                        max_c = val
+                except ValueError:
+                    pass
+        fallback_code = f"CUST-{(max_c + 1):04d}"
+        ent_code.insert(0, fallback_code)
         ent_code.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4, ipady=3)
         attach_focus_lifecycle(ent_code)
+
+        def _update_code_from_api(server_code):
+            try:
+                if server_code and ent_code.winfo_exists() and ent_code.get().strip() == fallback_code:
+                    ent_code.delete(0, "end")
+                    ent_code.insert(0, str(server_code))
+            except Exception:
+                pass
+
+        run_in_background(api_client.get_next_customer_code, on_done=_update_code_from_api, root=dlg)
 
         tk.Label(sub_card, text="Tgl Pendaftaran", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=0, column=2, sticky="w", pady=SP_4)
         f_join = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
@@ -1100,98 +1100,47 @@ class MasterCustomerView(tk.Frame):
             if not full:
                 return 0, None
 
-            if file_path.endswith(".xlsx") and HAS_OPENPYXL:
-                wb = openpyxl.Workbook()
-                ws = wb.active
-                ws.title = "Master Pelanggan"
-
-                # Header Style
-                header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-                header_fill = PatternFill(start_color="004D40", end_color="004D40", fill_type="solid")
-                border = Border(
-                    left=Side(style='thin', color='CBD5E1'),
-                    right=Side(style='thin', color='CBD5E1'),
-                    top=Side(style='thin', color='CBD5E1'),
-                    bottom=Side(style='thin', color='CBD5E1')
-                )
-
-                headers = [
-                    "No.", "Kode Member", "Nama Lengkap", "No. HP / WA", "Email", "No. KTP / NIK",
-                    "Gender", "Tgl Lahir", "Kota", "Alamat", "Tier Member", "Rasio Poin (Rp/Poin)",
-                    "Saldo Poin", "Total Akumulasi Poin", "Total Belanja (Rp)", "Jml Transaksi",
-                    "Terakhir Belanja", "Tgl Pendaftaran", "Status", "Catatan"
+            headers = [
+                "No.", "Kode Member", "Nama Lengkap", "No. HP / WA", "Email", "No. KTP / NIK",
+                "Gender", "Tgl Lahir", "Kota", "Alamat", "Tier Member", "Rasio Poin (Rp/Poin)",
+                "Saldo Poin", "Total Akumulasi Poin", "Total Belanja (Rp)", "Jml Transaksi",
+                "Terakhir Belanja", "Tgl Pendaftaran", "Status", "Catatan"
+            ]
+            rows = [
+                [
+                    idx + 1,
+                    c.get("code", ""),
+                    c.get("name", ""),
+                    c.get("phone", ""),
+                    c.get("email", "") or "",
+                    c.get("id_card_number", "") or "",
+                    c.get("gender", "L"),
+                    str(c.get("birth_date") or ""),
+                    c.get("city", "") or "",
+                    c.get("address", "") or "",
+                    c.get("tier", "REGULAR") or "REGULAR",
+                    float(c.get("spend_per_point") or 10000.0),
+                    int(c.get("points_balance") or 0),
+                    int(c.get("lifetime_points") or 0),
+                    float(c.get("total_spent") or 0.0),
+                    int(c.get("total_transactions") or 0),
+                    str(c.get("last_transaction_date") or "")[:19],
+                    str(c.get("join_date") or ""),
+                    "Aktif" if c.get("is_active", True) else "Nonaktif",
+                    c.get("notes", "") or ""
                 ]
-                ws.append(headers)
+                for idx, c in enumerate(full)
+            ]
 
-                for cell in ws[1]:
-                    cell.font = header_font
-                    cell.fill = header_fill
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
-
-                for idx, c in enumerate(full):
-                    row_data = [
-                        idx + 1,
-                        c.get("code", ""),
-                        c.get("name", ""),
-                        c.get("phone", ""),
-                        c.get("email", "") or "",
-                        c.get("id_card_number", "") or "",
-                        c.get("gender", "L"),
-                        str(c.get("birth_date") or ""),
-                        c.get("city", "") or "",
-                        c.get("address", "") or "",
-                        c.get("tier", "REGULAR") or "REGULAR",
-                        float(c.get("spend_per_point") or 10000.0),
-                        int(c.get("points_balance") or 0),
-                        int(c.get("lifetime_points") or 0),
-                        float(c.get("total_spent") or 0.0),
-                        int(c.get("total_transactions") or 0),
-                        str(c.get("last_transaction_date") or "")[:19],
-                        str(c.get("join_date") or ""),
-                        "Aktif" if c.get("is_active", True) else "Nonaktif",
-                        c.get("notes", "") or ""
-                    ]
-                    ws.append(row_data)
-
-                # Adjust column widths
-                for col in ws.columns:
-                    max_len = max(len(str(cell.value or '')) for cell in col)
-                    col_letter = openpyxl.utils.get_column_letter(col[0].column)
-                    ws.column_dimensions[col_letter].width = max(max_len + 3, 12)
-
-                wb.save(file_path)
+            if file_path.endswith(".xlsx") and HAS_OPENPYXL:
+                export_treeview_to_excel(
+                    filepath=file_path,
+                    title="Master Pelanggan",
+                    headers=headers,
+                    rows=rows
+                )
             else:
-                with open(file_path, "w", newline="", encoding="utf-8") as f:
-                    writer = csv.writer(f)
-                    writer.writerow([
-                        "No", "Kode Member", "Nama Lengkap", "No HP/WA", "Email", "NIK",
-                        "Gender", "Tgl Lahir", "Kota", "Alamat", "Tier", "Rasio Poin (Rp/Poin)",
-                        "Saldo Poin", "Total Poin", "Total Belanja", "Jml Transaksi",
-                        "Terakhir Belanja", "Tgl Daftar", "Status", "Catatan"
-                    ])
-                    for idx, c in enumerate(full):
-                        writer.writerow([
-                            idx + 1,
-                            c.get("code", ""),
-                            c.get("name", ""),
-                            c.get("phone", ""),
-                            c.get("email", "") or "",
-                            c.get("id_card_number", "") or "",
-                            c.get("gender", "L"),
-                            str(c.get("birth_date") or ""),
-                            c.get("city", "") or "",
-                            c.get("address", "") or "",
-                            c.get("tier", "REGULAR") or "REGULAR",
-                            float(c.get("spend_per_point") or 10000.0),
-                            int(c.get("points_balance") or 0),
-                            int(c.get("lifetime_points") or 0),
-                            float(c.get("total_spent") or 0.0),
-                            int(c.get("total_transactions") or 0),
-                            str(c.get("last_transaction_date") or ""),
-                            str(c.get("join_date") or ""),
-                            "Aktif" if c.get("is_active", True) else "Nonaktif",
-                            c.get("notes", "") or ""
-                        ])
+                export_records_to_csv(file_path, headers, rows)
             return len(full), file_path
 
         def _on_done(res):

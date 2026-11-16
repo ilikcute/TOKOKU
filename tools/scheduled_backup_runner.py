@@ -11,17 +11,22 @@ if PROJECT_ROOT not in sys.path:
 
 CONFIG_PATH = os.path.join(PROJECT_ROOT, "backup_schedule_config.json")
 LOG_DIR = os.path.join(PROJECT_ROOT, "logs")
-os.makedirs(LOG_DIR, exist_ok=True)
 LOG_FILE = os.path.join(LOG_DIR, "scheduled_backup.log")
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[
-        logging.FileHandler(LOG_FILE, encoding="utf-8"),
-        logging.StreamHandler(sys.stdout)
-    ]
-)
+def setup_runner_logging():
+    """Mengonfigurasi logging file runner hanya saat dijalankan aktif (bukan saat diimpor)."""
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s [%(levelname)s] %(message)s",
+            handlers=[
+                logging.FileHandler(LOG_FILE, encoding="utf-8"),
+                logging.StreamHandler(sys.stdout)
+            ]
+        )
+    except Exception:
+        logging.basicConfig(level=logging.INFO, stream=sys.stdout)
 
 def load_schedule_config() -> dict:
     default_cfg = {
@@ -81,6 +86,7 @@ def check_mysql_connection_preflight() -> tuple[bool, str]:
         return False, str(e)
 
 def run_scheduled_backup():
+    setup_runner_logging()
     logging.info("=" * 60)
     logging.info("MEMULAI RUNNER BACKUP TERJADWAL TOKOKU")
     logging.info("=" * 60)

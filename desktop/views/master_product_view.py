@@ -38,6 +38,7 @@ from desktop.styles import (
     attach_focus_lifecycle,
     set_entry_state,
     format_rupiah,
+    is_widget_alive,
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
@@ -55,8 +56,9 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal, show_error, show_warning, show_info
 from desktop.locale_id import parse_rupiah_input, parse_qty_input
 from desktop.views.searchable_select import SearchableSelect
+from desktop.views.view_mixins import SearchDebounceMixin
 
-class MasterProductView(tk.Frame):
+class MasterProductView(SearchDebounceMixin, tk.Frame):
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
@@ -267,12 +269,7 @@ class MasterProductView(tk.Frame):
         self.load_data()
 
     def _schedule_search_refresh(self):
-        if getattr(self, "_search_after_id", None):
-            try:
-                self.after_cancel(self._search_after_id)
-            except Exception:
-                pass
-        self._search_after_id = self.after(350, self.load_data)
+        self._debounce_search(self.load_data, delay_ms=350, job_attr="_search_after_id")
 
     def _resolve_category_id(self):
         sel = self.cb_filter_category.get()
@@ -1287,12 +1284,6 @@ class MasterProductView(tk.Frame):
         ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_name)
 
-        if not self.suppliers:
-            try:
-                self.suppliers = api_client.get_suppliers() or []
-            except Exception:
-                self.suppliers = []
-
         # Row 2: Kategori & Satuan
         tk.Label(card, text="Kategori Produk *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
         cat_vals = [f"{c['id']} - {c['name']}" for c in self.categories]
@@ -1350,6 +1341,21 @@ class MasterProductView(tk.Frame):
         if target_supp_id:
             cb_supp.set_value(target_supp_id, trigger_callback=False)
         cb_supp.grid(row=3, column=1, columnspan=3, sticky="ew", pady=4)
+
+        if not self.suppliers:
+            def _load_supps():
+                return api_client.get_suppliers() or []
+
+            def _on_supps_loaded(supps):
+                if not is_widget_alive(dlg):
+                    return
+                self.suppliers = supps or []
+                active = [s for s in self.suppliers if isinstance(s, dict)]
+                cb_supp.set_items(active)
+                if target_supp_id:
+                    cb_supp.set_value(target_supp_id, trigger_callback=False)
+
+            run_in_background(_load_supps, on_done=_on_supps_loaded, root=dlg)
 
         # Row 4: Lokasi Rak Display (Planogram)
         tk.Label(card, text="Lokasi Rak Display", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=4)
@@ -1910,11 +1916,18 @@ class MasterProductView(tk.Frame):
         prod_name = prod["name"] if prod else f"ID {prod_id}"
 
         if messagebox.askyesno("Konfirmasi", f"Anda yakin ingin menonaktifkan produk '{prod_name}'?", parent=self):
-            try:
-                api_client.delete_product(prod_id)
+            def _task_delete():
+                return api_client.delete_product(prod_id)
+
+            def _on_done_delete(_res):
+                if not is_widget_alive(self):
+                    return
                 messagebox.showinfo("Sukses", f"Produk '{prod_name}' telah dinonaktifkan.", parent=self)
                 self.load_data()
-            except Exception as e:
+
+            def _on_err_delete(e):
+                if not is_widget_alive(self):
+                    return
                 err_msg = str(e)
                 if "sisa stok" in err_msg.lower() or "force=true" in err_msg.lower():
                     user_role = ""
@@ -1933,14 +1946,21 @@ class MasterProductView(tk.Frame):
                                 parent=self
                             )
                             reason_note = reason.strip() if reason and reason.strip() else "Konfirmasi langsung Admin/Supervisor"
-                            try:
-                                api_client.delete_product(prod_id, force=True, reason=reason_note)
-                                messagebox.showinfo("Sukses", f"Produk '{prod_name}' telah dinonaktifkan secara paksa.", parent=self)
-                                self.load_data()
-                                return
-                            except Exception as ex2:
-                                show_error("Gagal Menonaktifkan Paksa", ex2, parent=self)
-                                return
+
+                            def _task_force():
+                                return api_client.delete_product(prod_id, force=True, reason=reason_note)
+
+                            def _on_done_force(_r):
+                                if is_widget_alive(self):
+                                    messagebox.showinfo("Sukses", f"Produk '{prod_name}' telah dinonaktifkan secara paksa.", parent=self)
+                                    self.load_data()
+
+                            def _on_err_force(ex2):
+                                if is_widget_alive(self):
+                                    show_error("Gagal Menonaktifkan Paksa", ex2, parent=self)
+
+                            run_in_background(_task_force, on_done=_on_done_force, on_error=_on_err_force, root=self)
+                            return
                     else:
                         messagebox.showwarning(
                             "Wewenang Terbatas",
@@ -1949,6 +1969,8 @@ class MasterProductView(tk.Frame):
                         )
                         return
                 show_error("Gagal Menonaktifkan Produk", e, parent=self)
+
+            run_in_background(_task_delete, on_done=_on_done_delete, on_error=_on_err_delete, root=self)
 
     # =========================================================================
     # EXPORT PRODUCTS TO EXCEL / CSV

@@ -751,6 +751,7 @@ class POSView(tk.Frame):
         self._catalog_timer = None
         self._catalog_seq = 0
         self._scan_inflight = False
+        self._scan_queue = []
         self.stock_warnings = []
         self.is_checking_out = False
         self._promo_poll_timer = None
@@ -1325,7 +1326,7 @@ class POSView(tk.Frame):
 
         self.btn_pay_methods = {}
         methods = [
-            ("CASH", "TUNAI [F4]"),
+            ("CASH", "TUNAI [F4 / Alt+C]"),
             ("QRIS", "QRIS [F8]"),
             ("DEBIT", "DEBIT / EDC [F7]"),
             ("CREDIT", "KREDIT [Alt+K]"),
@@ -1547,6 +1548,8 @@ class POSView(tk.Frame):
         self.bind("<F2>", _wrap(lambda e: self.focus_scanner()))
         self.bind("<F3>", _wrap(lambda e: self._toggle_pending_sales()))
         self.bind("<F4>", _wrap(lambda e: self.set_payment_method("CASH")))
+        self.bind("<Alt-c>", _wrap(lambda e: self.set_payment_method("CASH")))
+        self.bind("<Alt-C>", _wrap(lambda e: self.set_payment_method("CASH")))
         self.bind("<F5>", _wrap(lambda e: self._clear_cart()))
         self.bind("<F6>", _wrap(lambda e: self.open_sales_return_modal()))
         self.bind("<F7>", _wrap(lambda e: self.set_payment_method("DEBIT")))
@@ -1699,6 +1702,15 @@ class POSView(tk.Frame):
         except Exception:
             pass
 
+    def _flash_scan_success(self):
+        """Umpan balik visual kilatan border hijau 180ms pada input scan saat barcode berhasil dibaca."""
+        try:
+            if hasattr(self, "ent_scan") and self.ent_scan.winfo_exists():
+                self.ent_scan.configure(border_color=COLOR_GREEN, border_width=2)
+                self.after(180, lambda: self.ent_scan.configure(border_color=BORDER_DEFAULT, border_width=1) if is_widget_alive(self.ent_scan) else None)
+        except Exception:
+            pass
+
     def _reset_search(self):
         self.ent_scan.delete(0, "end")
         self.load_catalog(query="")
@@ -1727,11 +1739,22 @@ class POSView(tk.Frame):
                     self._do_execute_checkout()
             return
 
-        store_id = client_config.get("store_id", 1)
+        # Segera kosongkan kotak input agar scan berikutnya dari barcode gun tidak tertumpuk
+        self.ent_scan.delete(0, "end")
+        if not hasattr(self, "_scan_queue"):
+            self._scan_queue = []
+        self._scan_queue.append(val)
+        self._process_scan_queue()
 
-        # Guard: cegah scan bertumpuk saat Enter ditekan berulang cepat.
+    def _process_scan_queue(self):
+        """FIFO queue processing untuk barcode scan agar pemindaian beruntun cepat tidak hilang."""
         if getattr(self, "_scan_inflight", False):
             return
+        if not getattr(self, "_scan_queue", None):
+            return
+
+        val = self._scan_queue.pop(0)
+        store_id = client_config.get("store_id", 1)
         self._scan_inflight = True
 
         # 1. Coba scan barcode / SKU / kode produk eksak di background thread
@@ -1746,8 +1769,8 @@ class POSView(tk.Frame):
                 return
             if item and item.get("id"):
                 added = self.add_to_cart(item, qty=1.0)
-                self.ent_scan.delete(0, "end")
                 if added is not False:
+                    self._flash_scan_success()
                     # ⚡ Peringatan Dini Produk Mendekati Tanggal Kedaluwarsa di Kasir (Poin 8)
                     exp_warn = item.get("expiry_warning")
                     if exp_warn and (exp_warn.get("is_near_expiry") or exp_warn.get("is_expired")):
@@ -1760,6 +1783,8 @@ class POSView(tk.Frame):
                 self.focus_scanner()
             else:
                 self._handle_scan_not_found(val)
+            # Lanjutkan antrean scan berikutnya
+            self._process_scan_queue()
 
         def _on_err(err):
             self._scan_inflight = False
@@ -1779,13 +1804,17 @@ class POSView(tk.Frame):
             )
 
             if is_conn_error:
-                # Error Jaringan / Server: JANGAN hapus input, beri tahu kasir bahwa server tidak terjangkau
+                # Error Jaringan / Server: beri tahu kasir dan batalkan sisa antrean
                 self.show_scan_alert(
                     f"Server tidak terjangkau (koneksi terputus/timeout). Barcode '{val}' belum dapat diproses!",
                     is_error=True
                 )
                 self.lbl_catalog_status.configure(text=f"Server tidak terjangkau saat scan '{val}'")
+                self.ent_scan.delete(0, "end")
+                self.ent_scan.insert(0, val)
                 self.focus_scanner()
+                if hasattr(self, "_scan_queue"):
+                    self._scan_queue.clear()
                 return
 
             is_not_found = (
@@ -1801,7 +1830,14 @@ class POSView(tk.Frame):
                 # Error server lainnya
                 self.show_scan_alert(f"Gagal memproses barcode '{val}': {err}", is_error=True)
                 self.lbl_catalog_status.configure(text=f"Error scan: {err}")
+                self.ent_scan.delete(0, "end")
+                self.ent_scan.insert(0, val)
                 self.focus_scanner()
+                if hasattr(self, "_scan_queue"):
+                    self._scan_queue.clear()
+
+            # Lanjutkan antrean scan berikutnya
+            self._process_scan_queue()
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -1809,9 +1845,13 @@ class POSView(tk.Frame):
         clean_num = val.replace(" ", "").replace("-", "")
         if clean_num.isdigit() and len(clean_num) >= 5:
             # Barcode fisik tidak ditemukan: Jangan hapus input, biarkan kasir melihat nomor barcode yang di-scan
+            self.ent_scan.delete(0, "end")
+            self.ent_scan.insert(0, val)
             self.show_scan_alert(f"Barcode '{val}' TIDAK DITEMUKAN dalam katalog barang toko!", is_error=True)
             self.lbl_catalog_status.configure(text=f"Barcode '{val}' tidak terdaftar")
             self.focus_scanner()
+            if hasattr(self, "_scan_queue"):
+                self._scan_queue.clear()
             return
 
         # Jika bukan barcode fisik angka (misal nama produk 'indomie' / 'aqua'), buka Modal Pencarian Luas [F1]

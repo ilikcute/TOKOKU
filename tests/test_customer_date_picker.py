@@ -3,6 +3,7 @@ import os
 from datetime import date
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import sessionmaker
 
 from app.database import Base, get_db
@@ -11,10 +12,9 @@ from app.auth import get_current_user, require_role
 from app.schemas import CustomerCreate, CustomerUpdate
 from main import app
 
-TEST_DB_PATH = "test_date_picker_temp.db"
-TEST_DATABASE_URL = f"sqlite:///{TEST_DB_PATH}"
+TEST_DATABASE_URL = "sqlite:///:memory:"
 
-engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def override_get_db():
@@ -49,11 +49,6 @@ def setup_and_teardown():
     app.dependency_overrides.pop(get_current_user, None)
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
-    if os.path.exists(TEST_DB_PATH):
-        try:
-            os.remove(TEST_DB_PATH)
-        except Exception:
-            pass
 
 def test_customer_schema_birth_date_flexible_formats():
     # Test 1: None or empty string -> None

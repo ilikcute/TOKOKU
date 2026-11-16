@@ -69,3 +69,42 @@ def format_qty(val: Any, unit: Optional[str] = None) -> Union[int, float]:
         return round(f, 3)
     return int(f)
 
+
+def produk_kena_ppn(product) -> bool:
+    """
+    True bila produk ini kena PPN.
+    Bila produk tidak dapat diresolusi (None) atau penanda is_taxable tidak
+    tersedia, produk dianggap KENA PPN (konservatif).
+    """
+    if not isinstance(product, dict):
+        return True
+    val = product.get("is_taxable")
+    if val is None:
+        return True
+    if isinstance(val, str):
+        return val.strip().lower() not in ("0", "false", "no", "tidak", "")
+    return bool(val)
+
+
+def hitung_harga_bayar(price, product=None, ppn_rate=0.0) -> float:
+    """
+    Konversi harga jual EKSKLUSIF PPN menjadi harga yang dibayar konsumen.
+    - ppn_rate <= 0 (PPN nonaktif / tarif belum diketahui) -> harga apa adanya.
+    - Produk diketahui & is_taxable False (bebas PPN) -> harga apa adanya.
+    - Selain itu -> round(price * (1 + rate/100), 2).
+    """
+    try:
+        nilai = float(price or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    try:
+        rate = float(ppn_rate or 0.0)
+    except (TypeError, ValueError):
+        rate = 0.0
+    if rate <= 0.0:
+        return nilai
+    if product is not None and not produk_kena_ppn(product):
+        return nilai
+    return round(nilai * (1.0 + rate / 100.0), 2)
+
+

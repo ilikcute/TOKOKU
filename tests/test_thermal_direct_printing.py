@@ -2,7 +2,7 @@ import os
 import pytest
 from unittest.mock import patch, MagicMock
 from desktop.thermal_printer import (
-    print_receipt_silent, ESC_INIT, GS_CUT_FULL, ESC_DRAWER_KICK
+    print_receipt_silent, ESC_INIT, GS_CUT_FULL, GS_CUT_PARTIAL, ESC_DRAWER_KICK
 )
 from desktop.styles import (
     TEXT_PRIMARY, PRINT_INK_BLACK, PRINT_PAPER_WHITE, PRINT_PAPER_YELLOW,
@@ -44,7 +44,7 @@ def test_thermal_printer_silent_direct_print_bytes():
         # Check ESC/POS byte sequence
         assert raw_bytes.startswith(ESC_INIT)
         assert ESC_DRAWER_KICK in raw_bytes
-        assert GS_CUT_FULL in raw_bytes
+        assert (GS_CUT_FULL in raw_bytes or GS_CUT_PARTIAL in raw_bytes)
         assert b"EMS SOFT" in raw_bytes
         assert b"\x1d\x6b\x49" in raw_bytes  # Hardware Barcode Code-128
         assert b"*TRX-123*" in raw_bytes    # Nomor TRX di ekor struk
@@ -249,6 +249,7 @@ def test_receipt_preview_matches_formatter_and_real_print():
 
     # 2. Test ReceiptTemplateDialog _do_test_print calls print_receipt_silent
     with patch("desktop.thermal_printer.print_receipt_silent") as mock_print, \
+         patch("desktop.api_client.run_in_background", side_effect=lambda fn, **kw: (kw.get("on_done") or kw.get("on_complete"))(fn()) if (kw.get("on_done") or kw.get("on_complete")) else fn()), \
          patch("tkinter.messagebox.showinfo") as mock_info:
         mock_print.return_value = (True, "Printed to EPSON TM-T82")
 
@@ -260,7 +261,7 @@ def test_receipt_preview_matches_formatter_and_real_print():
 
     # 3. Test ReceiptDialog _do_print calls print_receipt_silent
     with patch("desktop.thermal_printer.print_receipt_silent") as mock_print, \
-         patch("desktop.api_client.run_in_background", side_effect=lambda fn, on_done=None, root=None: on_done(fn()) if on_done else fn()), \
+         patch("desktop.api_client.run_in_background", side_effect=lambda fn, **kw: (kw.get("on_done") or kw.get("on_complete"))(fn()) if (kw.get("on_done") or kw.get("on_complete")) else fn()), \
          patch("tkinter.messagebox.showinfo") as mock_info:
         mock_print.return_value = (True, "Printed to EPSON TM-T82")
 

@@ -4,16 +4,20 @@ from datetime import date, datetime
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.models import Customer, CustomerTierEnum, User, Role
 from app.auth import get_current_user, require_role
 from main import app
 
-TEST_DB_PATH = "test_customer_temp.db"
-TEST_DATABASE_URL = f"sqlite:///{TEST_DB_PATH}"
+TEST_DATABASE_URL = "sqlite:///:memory:"
 
-engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(
+    TEST_DATABASE_URL,
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool
+)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def override_get_db():
@@ -49,11 +53,6 @@ def setup_database():
     app.dependency_overrides.pop(get_current_user, None)
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
-    if os.path.exists(TEST_DB_PATH):
-        try:
-            os.remove(TEST_DB_PATH)
-        except Exception:
-            pass
 
 def get_error_msg(res):
     body = res.json()

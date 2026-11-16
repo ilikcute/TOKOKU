@@ -2,7 +2,9 @@
 """
 Script Migrasi Mandiri TOKOKU: Penambahan Composite Index Kinerja Tinggi
 Mendukung MySQL (Online DDL INPLACE/LOCK=NONE) dan SQLite (test environment).
-Aman dijalankan berulang kali (idempotent).
+Catatan: Seluruh indeks di bawah ini sudah otomatis dibuat dan dirawat oleh
+MIG-080 s/d MIG-085 di app/migrations.py saat server dijalankan.
+File ini dipertahankan hanya sebagai utilitas manual eksternal mandiri (idempotent).
 """
 import sys
 import os

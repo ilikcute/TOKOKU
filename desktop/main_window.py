@@ -1186,6 +1186,8 @@ class MainWindow(tk.Tk):
         # Pintasan refresh data aktif [F5]
         self.bind("<F5>", lambda e: self._shortcut_f5_refresh())
         self.bind("<F4>", lambda e: self._shortcut_pay())
+        self.bind("<Alt-c>", lambda e: self._shortcut_pay())
+        self.bind("<Alt-C>", lambda e: self._shortcut_pay())
         self.bind("<F8>", lambda e: self._shortcut_pay_qris())
         self.bind("<F11>", lambda e: self.toggle_kiosk_fullscreen())
         # Mode Siaga / Standby Screen [Ctrl+L] (Terinspirasi FrmSiaga POSMain)

@@ -46,9 +46,16 @@ def test_format_export_error():
     ve = ValueError("Invalid data")
     assert format_export_error(ve) == "Invalid data"
 
-def test_safe_save_workbook_and_guard(tmp_path):
+import tempfile
+from pathlib import Path
+
+def test_safe_save_workbook_and_guard():
     import openpyxl
 
+    install_safe_file_export_guards()
+    test_dir = os.path.join(tempfile.gettempdir(), "tokoku_test_export")
+    os.makedirs(test_dir, exist_ok=True)
+    tmp_path = Path(test_dir)
     wb = openpyxl.Workbook()
     target_file = str(tmp_path / "subfolder" / "test_out.xlsx")
     
@@ -61,7 +68,10 @@ def test_safe_save_workbook_and_guard(tmp_path):
     wb.save(target_file2)
     assert os.path.exists(target_file2)
 
-def test_export_records_to_csv(tmp_path):
+def test_export_records_to_csv():
+    test_dir = os.path.join(tempfile.gettempdir(), "tokoku_test_export")
+    os.makedirs(test_dir, exist_ok=True)
+    tmp_path = Path(test_dir)
     target_csv = str(tmp_path / "sub" / "test.csv")
     headers = ["Col1", "Col2"]
     rows = [["Val1", "Val2"]]

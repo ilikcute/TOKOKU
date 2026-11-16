@@ -236,3 +236,101 @@ def export_records_to_csv(filepath: str, headers: List[str], rows: List[List[Any
         ) from pe
 
     return filepath
+
+
+def export_treeview_to_csv(
+    tree: Any = None,
+    filepath: str = "",
+    headers: Any = None,
+    rows: Any = None
+) -> str:
+    """
+    Ekspor data Treeview (atau headers & rows kustom) ke CSV ber-BOM UTF-8 (utf-8-sig)
+    dan sanitasi formula injection (CWE-1236).
+    """
+    if headers is None and tree is not None:
+        cols = tree["columns"]
+        headers = [tree.heading(c)["text"] for c in cols]
+    if rows is None and tree is not None:
+        rows = [tree.item(item_id)["values"] for item_id in tree.get_children()]
+    return export_records_to_csv(filepath, headers or [], rows or [])
+
+
+def export_treeview_to_excel(
+    tree: Any = None,
+    filepath: str = "",
+    title: str = "Laporan",
+    headers: Any = None,
+    header_color: str = "0F766E",
+    rows: Any = None
+) -> str:
+    """
+    Ekspor data Treeview (atau rows kustom) ke file Excel (.xlsx) dengan styling resmi TOKOKU:
+    - Header warna tegas, font bold putih, zebra striping #F8FAFC.
+    - Kolom otomatis disesuaikan lebarnya (auto-width).
+    - Ditulis dengan proteksi aman folder Dokumen & penanganan izin.
+    """
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = title[:31]
+
+    if headers is None and tree is not None:
+        cols = tree["columns"]
+        headers = [tree.heading(c)["text"] for c in cols]
+    headers = headers or []
+
+    # Title row
+    ws.append([title])
+    ws.cell(row=1, column=1).font = Font(name="Segoe UI", size=13, bold=True, color="0F766E")
+    ws.append([])
+
+    start_row = 3
+    ws.append(headers)
+    header_fill = PatternFill(start_color=header_color, end_color=header_color, fill_type="solid")
+    header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
+    thin_border = Border(
+        left=Side(style='thin', color='CBD5E1'),
+        right=Side(style='thin', color='CBD5E1'),
+        top=Side(style='thin', color='CBD5E1'),
+        bottom=Side(style='thin', color='CBD5E1')
+    )
+
+    for col_idx in range(1, len(headers) + 1):
+        c = ws.cell(row=start_row, column=col_idx)
+        c.fill = header_fill
+        c.font = header_font
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.border = thin_border
+
+    if rows is None and tree is not None:
+        rows = [tree.item(item_id)["values"] for item_id in tree.get_children()]
+    rows = rows or []
+
+    alt_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+    regular_font = Font(name="Segoe UI", size=9)
+
+    for r_idx, row_vals in enumerate(rows, start=start_row + 1):
+        ws.append(list(row_vals))
+        is_alt = (r_idx % 2 == 0)
+        for c_idx in range(1, len(row_vals) + 1):
+            cell = ws.cell(row=r_idx, column=c_idx)
+            cell.font = regular_font
+            cell.border = thin_border
+            if is_alt:
+                cell.fill = alt_fill
+
+    for col in ws.columns:
+        col_letter = get_column_letter(col[0].column)
+        max_len = 0
+        for cell in col:
+            val_str = str(cell.value or "")
+            if len(val_str) > max_len:
+                max_len = len(val_str)
+        ws.column_dimensions[col_letter].width = min(45, max(10, max_len + 3))
+
+    safe_save_workbook(wb, filepath)
+    return filepath

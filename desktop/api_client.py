@@ -668,12 +668,12 @@ class APIClient:
             params["q"] = query
         return self.request("GET", "/api/products/search", params=params)
 
-    def get_all_products(self, store_id=1, query=None, category_id=None, rack_id=None, supplier_id=None, chunk_size=500, include_forecasting=False):
+    def get_all_products(self, store_id=1, query=None, category_id=None, rack_id=None, supplier_id=None, chunk_size=500, include_forecasting=False, max_pages=100):
         """Ambil seluruh katalog secara chunked (server-side bounded) tanpa forecasting.
         Dipakai dialog yang butuh katalog lengkap (kartu stok, ringkasan mutasi, export)."""
         items = []
         page = 1
-        while True:
+        while page <= max_pages:
             chunk = self.get_products(
                 store_id=store_id, query=query, category_id=category_id, rack_id=rack_id,
                 supplier_id=supplier_id, page=page, limit=chunk_size, include_forecasting=include_forecasting
@@ -684,7 +684,7 @@ class APIClient:
                 batch = chunk.get("items") or []
                 items.extend(batch)
                 total_count = chunk.get("total_count") or len(batch)
-                if not batch or len(batch) == 0 or total_count <= len(items):
+                if not batch or len(batch) < chunk_size or total_count <= len(items):
                     break
             elif isinstance(chunk, list):
                 items.extend(chunk)

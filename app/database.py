@@ -104,10 +104,12 @@ import sqlite3
 
 @event.listens_for(Engine, "connect")
 def set_sqlite_pragma(dbapi_connection, connection_record):
-    """Menegakkan integritas Foreign Key (FK) di SQLite seperti halnya InnoDB MySQL."""
+    """Menegakkan integritas Foreign Key (FK), WAL concurrency mode, dan busy timeout di SQLite."""
     if isinstance(dbapi_connection, sqlite3.Connection):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON;")
+        cursor.execute("PRAGMA journal_mode=WAL;")
+        cursor.execute("PRAGMA busy_timeout=5000;")
         cursor.close()
 
 

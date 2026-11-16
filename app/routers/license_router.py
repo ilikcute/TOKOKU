@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import require_permission
 from app.models import User
-from desktop.license_core import (
+from app.license_core import (
     calculate_activation_blocks,
     verify_license_signature,
     verify_asymmetric_license,

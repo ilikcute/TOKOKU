@@ -63,7 +63,7 @@ def get_customer_tiers_summary(
     db: Session = Depends(get_db)
 ):
     """Ringkasan tier & diskon member aman tanpa membocorkan NIK / PII pelanggan."""
-    from desktop.config import CUSTOMER_TIER_DISCOUNTS
+    from app.config import CUSTOMER_TIER_DISCOUNTS
     has_active = db.query(Customer.id).filter(Customer.is_active == True).first() is not None
     return CustomerTierSummaryOut(
         has_active_members=has_active,

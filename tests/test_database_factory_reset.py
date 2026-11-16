@@ -1,5 +1,6 @@
 import os
 import pytest
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
@@ -10,13 +11,13 @@ from app.models import (
     User, Role, WarehouseStore, Unit, Category, Product,
     Transaction, TransactionPayment, JournalEntry, JournalLine, ProductAvgCost
 )
+from sqlalchemy.pool import StaticPool
 from app.auth import get_password_hash, create_access_token
 from app.seed_data import seed_initial_data
 
-TEST_DB_PATH = "test_factory_reset.db"
-TEST_DATABASE_URL = f"sqlite:///{TEST_DB_PATH}"
+TEST_DATABASE_URL = "sqlite:///:memory:"
 
-test_engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
+test_engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
 
 def override_get_db():
@@ -39,11 +40,6 @@ def setup_teardown_test_db():
     Base.metadata.drop_all(bind=test_engine)
     app.dependency_overrides.pop(get_db, None)
     test_engine.dispose()
-    if os.path.exists(TEST_DB_PATH):
-        try:
-            os.remove(TEST_DB_PATH)
-        except Exception:
-            pass
 
 @pytest.fixture
 def db_session():
@@ -114,11 +110,13 @@ def test_factory_reset_success_and_default_restore(db_session: Session):
     headers = {"Authorization": f"Bearer {token}"}
     db_session.close()
 
-    res = client.post(
-        "/api/settings/factory-reset",
-        json={"admin_password": "admin123", "include_sample_products": True, "reset_store_profile": True},
-        headers=headers
-    )
+    with patch("tools.backup_db.run_sqlite_backup", return_value={"backup_file": "safety_net.db"}), \
+         patch("tools.backup_db.run_mysql_backup", return_value={"backup_file": "safety_net.sql"}):
+        res = client.post(
+            "/api/settings/factory-reset",
+            json={"admin_password": "admin123", "include_sample_products": True, "reset_store_profile": True},
+            headers=headers
+        )
     assert res.status_code == 200
     data = res.json()
     assert data["status"] == "success"

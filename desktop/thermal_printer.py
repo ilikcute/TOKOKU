@@ -23,6 +23,7 @@ from datetime import datetime
 import re
 import html
 import shutil
+import tempfile
 import subprocess
 try:
     from PIL import Image
@@ -114,12 +115,12 @@ else:
 _PRINTERS_CACHE = {"data": None, "timestamp": 0.0}
 _PRINTERS_CACHE_TTL = 60.0  # seconds
 
-def get_installed_windows_printers() -> List[str]:
+def get_installed_windows_printers(force_refresh: bool = False) -> List[str]:
     """IO-001: Mendeteksi printer terpasang di Windows via Win32 EnumPrintersW API (Ultra-fast <1ms)."""
     import time
     global _PRINTERS_CACHE
     now_ts = time.time()
-    if _PRINTERS_CACHE["data"] is not None and (now_ts - _PRINTERS_CACHE["timestamp"]) < _PRINTERS_CACHE_TTL:
+    if not force_refresh and _PRINTERS_CACHE["data"] is not None and (now_ts - _PRINTERS_CACHE["timestamp"]) < _PRINTERS_CACHE_TTL:
         return list(_PRINTERS_CACHE["data"])
 
     printers = []
@@ -156,7 +157,7 @@ def get_installed_windows_printers() -> List[str]:
 
 
 def send_raw_to_printer(printer_name: str, raw_data: bytes, doc_name: str = "Struk POS Tokoku") -> Tuple[bool, str]:
-    """Mengirim byte raw ESC/POS langsung ke Windows Print Spooler."""
+    """Mengirim byte raw ESC/POS langsung ke Windows Print Spooler dengan proteksi AbortPrinter."""
     if not _HAS_CTYPES or sys.platform != "win32":
         return False, "Sistem operasi bukan Windows atau ctypes tidak tersedia"
 
@@ -165,8 +166,10 @@ def send_raw_to_printer(printer_name: str, raw_data: bytes, doc_name: str = "Str
         h_printer = wintypes.HANDLE()
 
         if not winspool.OpenPrinterW(printer_name, ctypes.byref(h_printer), None):
-            return False, f"Gagal membuka koneksi ke printer '{printer_name}'"
+            err_code = ctypes.GetLastError()
+            return False, f"Gagal membuka koneksi ke printer '{printer_name}' (Kode Win32: {err_code})"
 
+        doc_active = False
         try:
             doc_info = DOC_INFO_1()
             doc_info.pDocName = doc_name
@@ -175,33 +178,91 @@ def send_raw_to_printer(printer_name: str, raw_data: bytes, doc_name: str = "Str
 
             job_id = winspool.StartDocPrinterW(h_printer, 1, ctypes.byref(doc_info))
             if job_id == 0:
-                return False, f"Gagal memulai pekerjaan cetak di '{printer_name}'"
+                err_code = ctypes.GetLastError()
+                return False, f"Gagal memulai pekerjaan cetak di '{printer_name}' (Kode Win32: {err_code})"
+            doc_active = True
 
-            try:
-                if not winspool.StartPagePrinter(h_printer):
-                    return False, f"Gagal memulai halaman cetak di '{printer_name}'"
+            if not winspool.StartPagePrinter(h_printer):
+                err_code = ctypes.GetLastError()
+                winspool.AbortPrinter(h_printer)
+                doc_active = False
+                return False, f"Gagal memulai halaman cetak di '{printer_name}' (Kode Win32: {err_code})"
 
-                try:
-                    bytes_written = wintypes.DWORD()
-                    success = winspool.WritePrinter(
-                        h_printer,
-                        raw_data,
-                        len(raw_data),
-                        ctypes.byref(bytes_written)
-                    )
-                    if not success:
-                        return False, "Gagal menulis byte data ke spooler printer"
-                finally:
-                    winspool.EndPagePrinter(h_printer)
-            finally:
-                winspool.EndDocPrinter(h_printer)
+            bytes_written = wintypes.DWORD()
+            success = winspool.WritePrinter(
+                h_printer,
+                raw_data,
+                len(raw_data),
+                ctypes.byref(bytes_written)
+            )
+            if not success or bytes_written.value < len(raw_data):
+                err_code = ctypes.GetLastError()
+                winspool.AbortPrinter(h_printer)
+                doc_active = False
+                return False, f"Gagal menulis byte data ke spooler printer (Kode Win32: {err_code})"
+
+            winspool.EndPagePrinter(h_printer)
+            winspool.EndDocPrinter(h_printer)
+            doc_active = False
         finally:
+            if doc_active:
+                try:
+                    winspool.AbortPrinter(h_printer)
+                except Exception:
+                    pass
             winspool.ClosePrinter(h_printer)
 
         return True, f"Berhasil dikirim ke printer '{printer_name}'"
 
     except Exception as err:
         return False, f"Pengecualian sistem cetak: {err}"
+
+_last_receipt_cleanup_ts = 0.0
+
+def get_receipts_dir() -> str:
+    receipts_dir = os.path.abspath("receipts")
+    try:
+        os.makedirs(receipts_dir, exist_ok=True)
+        test_file = os.path.join(receipts_dir, ".perm_test")
+        with open(test_file, "w") as f:
+            f.write("")
+        os.remove(test_file)
+        return receipts_dir
+    except Exception:
+        fallback = os.path.join(tempfile.gettempdir(), "tokoku_receipts")
+        os.makedirs(fallback, exist_ok=True)
+        return fallback
+
+
+def cleanup_old_receipt_files(max_days: int = 60) -> int:
+    """IO-008: Membersihkan file struk (.txt) dan file render HTML lama (> max_days) di folder receipts/."""
+    global _last_receipt_cleanup_ts
+    import time
+    now_ts = time.time()
+    if (now_ts - _last_receipt_cleanup_ts) < 86400.0:  # Throttling sehari sekali
+        return 0
+    _last_receipt_cleanup_ts = now_ts
+
+    deleted = 0
+    cutoff = now_ts - (max_days * 86400)
+    receipts_dir = get_receipts_dir()
+    if not os.path.exists(receipts_dir):
+        return 0
+    try:
+        for root, dirs, files in os.walk(receipts_dir):
+            for fname in files:
+                if fname.endswith((".txt", ".html", ".png", ".pdf")):
+                    fpath = os.path.join(root, fname)
+                    try:
+                        if os.path.getmtime(fpath) < cutoff:
+                            os.remove(fpath)
+                            deleted += 1
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+    return deleted
+
 
 def print_receipt_silent(
     receipt_text: str,
@@ -246,7 +307,8 @@ def print_receipt_silent(
     # 1. Simpan salinan struk dengan presisi mikrodetik dan ID station (mencegah bentrok jaringan antar-kasir)
     try:
         now_dt = datetime.now()
-        month_folder = os.path.join("receipts", now_dt.strftime("%Y-%m"))
+        out_dir = get_receipts_dir()
+        month_folder = os.path.join(out_dir, now_dt.strftime("%Y-%m"))
         os.makedirs(month_folder, exist_ok=True)
         station_id = re.sub(r'[^A-Za-z0-9_-]', '', str(client_config.get("station_id") or client_config.get("register_no") or "POS")).strip() or "POS"
         clean_trx = ""
@@ -265,6 +327,7 @@ def print_receipt_silent(
 
         with open(os.path.join(month_folder, file_name), "w", encoding="utf-8") as f:
             f.write(receipt_text)
+        cleanup_old_receipt_files(max_days=60)
     except Exception as log_err:
         print(f"[ThermalPrinter] Gagal simpan salinan struk: {log_err}")
 
@@ -288,6 +351,8 @@ def print_receipt_silent(
     
     # INIT & RESET
     payload.extend(ESC_INIT)
+    # IO-004: Pilih Code Page PC437 (USA / Standard Europe) agar karakter garis ─ ═ • tercetak benar
+    payload.extend(b"\x1b\x74\x00")
     
     # RESET margin hardware ke default
     payload.extend(b"\x1d\x4c\x00\x00")  # GS L: Left margin = 0
@@ -371,7 +436,8 @@ def print_receipt_silent(
     payload.extend(b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n")
 
     if auto_cut:
-        payload.extend(GS_CUT_FULL)
+        # IO-005: Gunakan Partial Cut (ESC/POS: GS V 1) agar struk tetap menggantung rapi dan tidak jatuh ke lantai
+        payload.extend(b"\x1d\x56\x01")
 
     # 4. Kirim ke printer
     if target_printer:
@@ -744,15 +810,26 @@ def print_pricetag_label_printer(
     if not items:
         return False, "Tidak ada item label harga untuk dicetak."
 
-    target_printer = printer_name or client_config.get("printer_name")
+    target_printer = printer_name or client_config.get("label_printer_name") or client_config.get("printer_name")
     installed = get_installed_windows_printers()
     default_p = get_default_windows_printer()
 
     if not target_printer or target_printer not in installed or target_printer in ["Default Printer", "Default Windows Printer"]:
-        target_printer = default_p or (installed[0] if installed else None)
+        # Cari printer label khusus jika ada di daftar terpasang
+        label_printers = [p for p in installed if any(k in p.lower() for k in ["label", "tsc", "xprinter", "barcode", "zebra", "gprinter", "panda"])]
+        target_printer = label_printers[0] if label_printers else (default_p or (installed[0] if installed else None))
 
     if not target_printer:
         return False, "Printer tujuan tidak ditemukan atau belum terhubung."
+
+    # IO-002: Tolak pengiriman perintah TSPL ke printer kasir thermal roll (ESC/POS) agar tidak merusak kertas struk
+    p_lower = str(target_printer).lower()
+    if is_thermal_printer(target_printer) and not any(k in p_lower for k in ["label", "tsc", "barcode", "sticker", "xp-"]):
+        return False, (
+            f"Printer '{target_printer}' adalah printer kasir thermal roll (ESC/POS), "
+            f"bukan printer label barcode (TSPL). Silakan gunakan opsi 'Thermal POS (ESC/POS)' atau "
+            f"pilih printer label yang sesuai di pengaturan."
+        )
 
     store_name = client_config.get("store_name", "TOKOKU MINIMARKET").upper()
     is_promo = "PROMOSI" in tag_style.upper() or "KUNING" in tag_style.upper()
@@ -1202,9 +1279,9 @@ window.onload = function() {{ window.print(); }};
 </body>
 </html>"""
 
-    os.makedirs("receipts", exist_ok=True)
-    now_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-    file_path = os.path.abspath(f"receipts/pricetag_a4_{now_str}.html")
+    out_dir = get_receipts_dir()
+    now_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    file_path = os.path.join(out_dir, f"pricetag_a4_{now_str}.html")
     with open(file_path, "w", encoding="utf-8") as f:
         f.write(html_content)
 
@@ -1225,7 +1302,7 @@ window.onload = function() {{ window.print(); }};
             edge_bin = shutil.which("msedge") or shutil.which("chrome") or shutil.which("brave")
 
         if edge_bin:
-            png_path = os.path.abspath(f"receipts/pricetag_a4_{now_str}.png")
+            png_path = os.path.join(out_dir, f"pricetag_a4_{now_str}.png")
             try:
                 cmd = [
                     edge_bin,
@@ -1365,9 +1442,9 @@ def print_barcode_labels_to_printer(
 
     else:
         # A4 Sheet
-        os.makedirs("receipts", exist_ok=True)
-        now_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-        file_path = os.path.abspath(f"receipts/barcodes_a4_{now_str}.html")
+        out_dir = get_receipts_dir()
+        now_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        file_path = os.path.join(out_dir, f"barcodes_a4_{now_str}.html")
         esc_store = html.escape(store_name)
 
         cards_html = []

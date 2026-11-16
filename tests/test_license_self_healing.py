@@ -20,6 +20,17 @@ from desktop.views.activation_dialog import (
     get_license_backup_paths,
 )
 
+def _can_write_reg():
+    try:
+        k = winreg.CreateKey(winreg.HKEY_CURRENT_USER, REG_PATH)
+        winreg.CloseKey(k)
+        return True
+    except (PermissionError, OSError):
+        return False
+
+if not _can_write_reg():
+    pytest.skip("HKCU Registry write access denied in sandbox/restricted environment", allow_module_level=True)
+
 TEST_APP_CODE = "MT02"
 TEST_INSTALL_DATE = "2026-08-29"
 TEST_USER = "Toko Test"

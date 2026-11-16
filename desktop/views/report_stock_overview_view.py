@@ -1,4 +1,5 @@
 import csv
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -441,42 +442,14 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             return
 
         prods_to_export = list(self.filtered_products)
-        print_time_str = get_now_wib().strftime("%d/%m/%Y %H:%M:%S")
 
         def _bg_task():
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = "Posisi Saldo Stok"
-
-            title_font = Font(name="Segoe UI", size=14, bold=True, color="004D40")
-            header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
-            header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
-            thin_border = Border(
-                left=Side(style="thin", color="CCCCCC"),
-                right=Side(style="thin", color="CCCCCC"),
-                top=Side(style="thin", color="CCCCCC"),
-                bottom=Side(style="thin", color="CCCCCC"),
-            )
-
-            ws["A1"] = "LAPORAN POSISI & SALDO PERSEDIAAN BARANG"
-            ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {print_time_str} | Total Item: {len(prods_to_export)}"
-            ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
-
             headers = [
                 "No", "Barcode / SKU", "Nama Produk", "Kategori", "Satuan",
                 "Stok Gudang", "Stok Display", "Total Stok", "Stok Min",
                 "Harga Beli / HPP", "Nilai Aset Persediaan", "Status"
             ]
-            ws.append([])
-            ws.append(headers)
-
-            for col_num in range(1, len(headers) + 1):
-                cell = ws.cell(row=4, column=col_num)
-                cell.font = header_font
-                cell.fill = header_fill
-                cell.alignment = Alignment(horizontal="center", vertical="center")
-
+            rows = []
             for idx, p in enumerate(prods_to_export, start=1):
                 wh_s = p.get("stock_warehouse") or 0
                 disp_s = p.get("stock_display") or 0
@@ -485,10 +458,9 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
                 bp = float(p.get("buy_price") or 0.0)
                 asset_v = float(tot_s) * bp if float(tot_s) > 0 else 0.0
                 status_txt = "Aman" if float(tot_s) > float(min_s) else ("Habis (0)" if float(tot_s) <= 0 else "Menipis")
-
                 cat_name = p.get("category_name") or (p.get("category") or {}).get("name") or "-"
 
-                ws.append([
+                rows.append([
                     idx,
                     p.get("barcode", "-"),
                     p.get("name", "-"),
@@ -503,22 +475,12 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
                     status_txt,
                 ])
 
-                for col_num in range(1, len(headers) + 1):
-                    c = ws.cell(row=4 + idx, column=col_num)
-                    c.border = thin_border
-                    if col_num in (1, 5, 6, 7, 8, 9, 12):
-                        c.alignment = Alignment(horizontal="center")
-                    elif col_num in (10, 11):
-                        c.alignment = Alignment(horizontal="right")
-                    else:
-                        c.alignment = Alignment(horizontal="left")
-
-            for col in ws.columns:
-                max_len = max(len(str(cell.value or "")) for cell in col)
-                col_letter = get_column_letter(col[0].column)
-                ws.column_dimensions[col_letter].width = max(max_len + 3, 11)
-
-            wb.save(filename)
+            export_treeview_to_excel(
+                filepath=filename,
+                title="Posisi Saldo Stok",
+                headers=headers,
+                rows=rows
+            )
             return filename
 
         def _on_done(res):
@@ -546,37 +508,37 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             return
 
         try:
-            with open(filename, "w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f)
-                writer.writerow([
-                    "No", "Barcode / SKU", "Nama Produk", "Kategori", "Satuan",
-                    "Stok Gudang", "Stok Display", "Total Stok", "Stok Min",
-                    "Harga Beli / HPP", "Nilai Aset Persediaan", "Status"
-                ])
-                for idx, p in enumerate(self.filtered_products, start=1):
-                    wh_s = p.get("stock_warehouse") or 0
-                    disp_s = p.get("stock_display") or 0
-                    tot_s = p.get("total_stock") or 0
-                    min_s = p.get("min_stock") or 0
-                    bp = float(p.get("buy_price") or 0.0)
-                    asset_v = float(tot_s) * bp if float(tot_s) > 0 else 0.0
-                    status_txt = "Aman" if float(tot_s) > float(min_s) else ("Habis (0)" if float(tot_s) <= 0 else "Menipis")
-                    cat_name = p.get("category_name") or (p.get("category") or {}).get("name") or "-"
+            headers = [
+                "No", "Barcode / SKU", "Nama Produk", "Kategori", "Satuan",
+                "Stok Gudang", "Stok Display", "Total Stok", "Stok Min",
+                "Harga Beli / HPP", "Nilai Aset Persediaan", "Status"
+            ]
+            rows = []
+            for idx, p in enumerate(self.filtered_products, start=1):
+                wh_s = p.get("stock_warehouse") or 0
+                disp_s = p.get("stock_display") or 0
+                tot_s = p.get("total_stock") or 0
+                min_s = p.get("min_stock") or 0
+                bp = float(p.get("buy_price") or 0.0)
+                asset_v = float(tot_s) * bp if float(tot_s) > 0 else 0.0
+                status_txt = "Aman" if float(tot_s) > float(min_s) else ("Habis (0)" if float(tot_s) <= 0 else "Menipis")
+                cat_name = p.get("category_name") or (p.get("category") or {}).get("name") or "-"
 
-                    writer.writerow([
-                        idx,
-                        p.get("barcode", "-"),
-                        p.get("name", "-"),
-                        cat_name,
-                        p.get("unit", "PCS"),
-                        wh_s,
-                        disp_s,
-                        tot_s,
-                        min_s,
-                        bp,
-                        asset_v,
-                        status_txt,
-                    ])
+                rows.append([
+                    idx,
+                    p.get("barcode", "-"),
+                    p.get("name", "-"),
+                    cat_name,
+                    p.get("unit", "PCS"),
+                    wh_s,
+                    disp_s,
+                    tot_s,
+                    min_s,
+                    bp,
+                    asset_v,
+                    status_txt,
+                ])
+            export_records_to_csv(filename, headers, rows)
             messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{filename}", parent=self)
         except Exception as e:
             messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV:\n{format_export_error(e, filename)}", parent=self)

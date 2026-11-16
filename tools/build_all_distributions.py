@@ -13,6 +13,7 @@ import sys
 import shutil
 import subprocess
 import time
+import tempfile
 
 try:
     if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -111,6 +112,8 @@ def build_pos_app():
     if not os.path.exists(spec_path):
         raise FileNotFoundError(f"File spec tidak ditemukan: {spec_path}")
 
+    work_dir = os.path.join(tempfile.gettempdir(), "tokoku_pyi_work", "pos")
+    os.makedirs(work_dir, exist_ok=True)
     cmd = [
         sys.executable,
         "-m",
@@ -118,6 +121,7 @@ def build_pos_app():
         spec_path,
         "--noconfirm",
         "--clean",
+        f"--workpath={work_dir}",
     ]
     t0 = time.time()
     res = subprocess.run(cmd, cwd=PROJECT_ROOT)
@@ -150,6 +154,8 @@ def build_server_wizard():
     log("MEMULAI TAHAP 2: Kompilasi Setup_Server.exe (Wizard Database MySQL)...")
     src = os.path.join(PROJECT_ROOT, "tools", "server_installer_wizard.py")
     icon = os.path.join(PROJECT_ROOT, "desktop", "assets", "app_icon.ico")
+    work_dir = os.path.join(tempfile.gettempdir(), "tokoku_pyi_work", "server_wizard")
+    os.makedirs(work_dir, exist_ok=True)
     cmd = [
         sys.executable,
         "-m",
@@ -161,6 +167,7 @@ def build_server_wizard():
         "--hidden-import=pymysql",
         "--hidden-import=bcrypt",
         f"--distpath={DIST_DIR}",
+        f"--workpath={work_dir}",
     ]
     if os.path.exists(icon):
         cmd.append(f"--icon={icon}")
@@ -177,6 +184,8 @@ def build_production_migrator():
     """Meng-compile Migrasi_Database_Produksi_TOKOKU.exe menggunakan tokoku_production_migrator.spec."""
     log("MEMULAI TAHAP 3: Kompilasi Migrasi_Database_Produksi_TOKOKU.exe...")
     spec_path = os.path.join(PROJECT_ROOT, "tokoku_production_migrator.spec")
+    work_dir = os.path.join(tempfile.gettempdir(), "tokoku_pyi_work", "migrator")
+    os.makedirs(work_dir, exist_ok=True)
     cmd = [
         sys.executable,
         "-m",
@@ -185,6 +194,7 @@ def build_production_migrator():
         "--noconfirm",
         "--clean",
         f"--distpath={DIST_DIR}",
+        f"--workpath={work_dir}",
     ]
     t0 = time.time()
     res = subprocess.run(cmd, cwd=PROJECT_ROOT)
@@ -197,6 +207,8 @@ def build_license_generator():
     """Meng-compile TOKOKU_License_Generator.exe menggunakan license_tools/license_key_generator.spec."""
     log("MEMULAI TAHAP 4: Kompilasi TOKOKU_License_Generator.exe...")
     spec_path = os.path.join(PROJECT_ROOT, "license_tools", "license_key_generator.spec")
+    work_dir = os.path.join(tempfile.gettempdir(), "tokoku_pyi_work", "license_gen")
+    os.makedirs(work_dir, exist_ok=True)
     cmd = [
         sys.executable,
         "-m",
@@ -205,6 +217,7 @@ def build_license_generator():
         "--noconfirm",
         "--clean",
         f"--distpath={DIST_DIR}",
+        f"--workpath={work_dir}",
     ]
     t0 = time.time()
     res = subprocess.run(cmd, cwd=PROJECT_ROOT)

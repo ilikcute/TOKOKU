@@ -274,13 +274,13 @@ class TestM7HorizontalScrollTables:
 # Regression: existing tests still compile
 # ============================================================================
 def test_button_helper_compiles():
-    import py_compile, tempfile
-    py_compile.compile("desktop/views/button_helper.py", doraise=True)
+    with open("desktop/views/button_helper.py", "r", encoding="utf-8") as f:
+        compile(f.read(), "desktop/views/button_helper.py", "exec")
 
 def test_styles_compiles():
-    import py_compile
-    py_compile.compile("desktop/styles.py", doraise=True)
+    with open("desktop/styles.py", "r", encoding="utf-8") as f:
+        compile(f.read(), "desktop/styles.py", "exec")
 
 def test_pos_sales_return_compiles():
-    import py_compile
-    py_compile.compile("desktop/views/pos_sales_return_view.py", doraise=True)
+    with open("desktop/views/pos_sales_return_view.py", "r", encoding="utf-8") as f:
+        compile(f.read(), "desktop/views/pos_sales_return_view.py", "exec")

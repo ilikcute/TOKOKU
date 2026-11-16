@@ -15,7 +15,7 @@ if exist "dist\Migrasi_Database_Produksi_TOKOKU.exe" (
     start "" "migration_tools\dist\Migrasi_Database_Produksi_TOKOKU.exe"
 ) else (
     echo Executable belum dikompilasi, menjalankan via Python environment...
-    python run_production_migrator.py
+    python migration_tools\run_production_migrator.py
 )
 
 exit /b 0

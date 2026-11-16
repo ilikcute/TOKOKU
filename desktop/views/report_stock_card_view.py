@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
 from datetime import date, datetime, timedelta
 
 try:
@@ -630,36 +631,10 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             return
 
         def _bg_task():
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = "Kartu Stok"
-
-            title_font = Font(name="Segoe UI", size=14, bold=True, color="004D40")
-            header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
-            header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
-            thin_border = Border(
-                left=Side(style='thin', color='CCCCCC'), right=Side(style='thin', color='CCCCCC'),
-                top=Side(style='thin', color='CCCCCC'), bottom=Side(style='thin', color='CCCCCC')
-            )
-
-            ws["A1"] = f"LAPORAN KARTU STOK: [{prod.get('barcode')}] {prod.get('name')}"
-            ws["A1"].font = title_font
-            ws["A2"] = f"Periode: {s_date} s/d {e_date} | Saldo Awal: {card_data.get('opening_balance', 0)} | Saldo Akhir: {card_data.get('closing_balance', 0)}"
-            ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
-
             headers = ["No", "Waktu & Tanggal", "No. Dokumen", "Jenis Mutasi", "Masuk (+)", "Keluar (-)", "Saldo Berjalan", "Petugas", "Catatan"]
-            ws.append([])
-            ws.append(headers)
-
-            for col_num in range(1, len(headers) + 1):
-                cell = ws.cell(row=4, column=col_num)
-                cell.font = header_font
-                cell.fill = header_fill
-                cell.alignment = Alignment(horizontal="center", vertical="center")
-
             movements = card_data.get("movements", [])
-            for idx, m in enumerate(movements, start=1):
-                ws.append([
+            rows = [
+                [
                     idx,
                     m.get("created_at", "-"),
                     m.get("reference_no", "-"),
@@ -669,21 +644,15 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
                     m.get("running_balance", 0),
                     m.get("processed_by", "-"),
                     m.get("notes", "-")
-                ])
-                for col_num in range(1, len(headers) + 1):
-                    c = ws.cell(row=4 + idx, column=col_num)
-                    c.border = thin_border
-                    if col_num in (5, 6, 7):
-                        c.alignment = Alignment(horizontal="right")
-                    elif col_num in (1, 2):
-                        c.alignment = Alignment(horizontal="center")
-
-            for col in ws.columns:
-                max_len = max(len(str(cell.value or '')) for cell in col)
-                col_letter = get_column_letter(col[0].column)
-                ws.column_dimensions[col_letter].width = max(max_len + 3, 11)
-
-            wb.save(filename)
+                ]
+                for idx, m in enumerate(movements, start=1)
+            ]
+            export_treeview_to_excel(
+                filepath=filename,
+                title=f"Kartu Stok - {prod.get('name', 'Barang')}",
+                headers=headers,
+                rows=rows
+            )
             return filename
 
         def _on_done(res):
@@ -712,22 +681,23 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             return
 
         try:
-            with open(filename, "w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f)
-                writer.writerow(["No", "Waktu & Tanggal", "No. Dokumen", "Jenis Mutasi", "Masuk (+)", "Keluar (-)", "Saldo Berjalan", "Petugas", "Catatan"])
-                movements = self.card_data.get("movements", [])
-                for idx, m in enumerate(movements, start=1):
-                    writer.writerow([
-                        idx,
-                        m.get("created_at", "-"),
-                        m.get("reference_no", "-"),
-                        m.get("movement_type_display", m.get("movement_type", "-")),
-                        m.get("qty_in", 0),
-                        m.get("qty_out", 0),
-                        m.get("running_balance", 0),
-                        m.get("processed_by", "-"),
-                        m.get("notes", "-")
-                    ])
+            headers = ["No", "Waktu & Tanggal", "No. Dokumen", "Jenis Mutasi", "Masuk (+)", "Keluar (-)", "Saldo Berjalan", "Petugas", "Catatan"]
+            movements = self.card_data.get("movements", [])
+            rows = [
+                [
+                    idx,
+                    m.get("created_at", "-"),
+                    m.get("reference_no", "-"),
+                    m.get("movement_type_display", m.get("movement_type", "-")),
+                    m.get("qty_in", 0),
+                    m.get("qty_out", 0),
+                    m.get("running_balance", 0),
+                    m.get("processed_by", "-"),
+                    m.get("notes", "-")
+                ]
+                for idx, m in enumerate(movements, start=1)
+            ]
+            export_records_to_csv(filename, headers, rows)
             messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{filename}", parent=self)
         except Exception as e:
             messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {e}", parent=self)

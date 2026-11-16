@@ -1,24 +1,5 @@
-fastapi>=0.110.0,<1.0
-uvicorn[standard]>=0.28.0,<1.0
-sqlalchemy>=2.0.28,<3.0
-pymysql>=1.1.0,<2.0
-pydantic>=2.6.4,<3.0
-pyjwt>=2.8.0,<3.0
-bcrypt>=4.1.2,<6.0
-python-dotenv>=1.0.1,<2.0
-python-multipart>=0.0.9,<1.0
-requests>=2.31.0,<3.0
-customtkinter>=5.2.2,<7.0
-pillow>=10.0.0,<13.0
-openpyxl>=3.1.2,<4.0
-qrcode>=8.0.0,<9.0
-cryptography>=41.0.0,<51.0
-ttkbootstrap>=1.10.1
-
-
-# Dev only - tidak perlu di environment customer
-pyinstaller>=6.0.0,<7.0
-pytest>=8.0.0,<11.0
-pytest-timeout>=2.2.0,<4.0
-httpx>=0.25.0,<1.0
-starlette>=0.37.2,<1.0
+# TOKOKU POS & RETAIL SUITE - MASTER REQUIREMENTS
+# Pemisahan dependensi per peran:
+-r requirements-server.txt
+-r requirements-desktop.txt
+-r requirements-dev.txt

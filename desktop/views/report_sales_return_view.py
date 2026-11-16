@@ -4,6 +4,7 @@ import customtkinter as ctk
 import csv
 from datetime import datetime, timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
 
 try:
     import openpyxl
@@ -547,7 +548,6 @@ class ReportSalesReturnView(tk.Frame):
         start_d = self.ent_start_date.get().strip() or None
         end_d = self.ent_end_date.get().strip() or None
         q = self.ent_search.get().strip() or None
-        print_time_str = get_now_wib().strftime('%d/%m/%Y %H:%M:%S')
 
         def _bg_task():
             full = api_client.get_all_sales_returns(
@@ -556,40 +556,12 @@ class ReportSalesReturnView(tk.Frame):
             if not full:
                 return {"empty": True}
 
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = "Retur Penjualan"
-
-            # Header Styling
-            title_font = Font(name="Segoe UI", size=14, bold=True, color="004D40")
-            header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
-            header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
-            thin_border = Border(
-                left=Side(style='thin', color='CCCCCC'), right=Side(style='thin', color='CCCCCC'),
-                top=Side(style='thin', color='CCCCCC'), bottom=Side(style='thin', color='CCCCCC')
-            )
-
-            # Title Block
-            ws["A1"] = "LAPORAN RETUR PENJUALAN KONSUMEN"
-            ws["A1"].font = title_font
-            ws["A2"] = f"Dicetak pada: {print_time_str} WIB | Total Transaksi: {len(full)}"
-            ws["A2"].font = Font(name="Segoe UI", size=9, italic=True)
-
             headers = [
                 "No", "No. Struk Asal", "Waktu Retur", "Deskripsi Barang", "Barcode/SKU",
                 "Qty", "Satuan", "Harga Satuan (Rp)", "Nilai Refund (Rp)", "Metode Bayar", "Kasir", "Alasan Retur"
             ]
-            ws.append([]) # Row 3 blank
-            ws.append(headers) # Row 4 Header
-
-            for col_num in range(1, len(headers) + 1):
-                cell = ws.cell(row=4, column=col_num)
-                cell.font = header_font
-                cell.fill = header_fill
-                cell.alignment = Alignment(horizontal="center", vertical="center")
-
-            for idx, r in enumerate(full, start=1):
-                row_vals = [
+            rows = [
+                [
                     idx,
                     r.get("transaction_no", "-"),
                     r.get("created_at", "-"),
@@ -603,21 +575,14 @@ class ReportSalesReturnView(tk.Frame):
                     r.get("cashier_name", "-"),
                     r.get("reason", "-")
                 ]
-                ws.append(row_vals)
-                for col_num in range(1, len(headers) + 1):
-                    c = ws.cell(row=4 + idx, column=col_num)
-                    c.border = thin_border
-                    if col_num in (6, 8, 9):
-                        c.alignment = Alignment(horizontal="right")
-                    elif col_num in (1, 3, 5, 7, 10):
-                        c.alignment = Alignment(horizontal="center")
-
-            for col in ws.columns:
-                max_len = max(len(str(cell.value or '')) for cell in col)
-                col_letter = get_column_letter(col[0].column)
-                ws.column_dimensions[col_letter].width = max(max_len + 3, 11)
-
-            wb.save(filename)
+                for idx, r in enumerate(full, start=1)
+            ]
+            export_treeview_to_excel(
+                filepath=filename,
+                title="Laporan Retur Penjualan",
+                headers=headers,
+                rows=rows
+            )
             return {"empty": False, "filename": filename}
 
         def _on_done(res):
@@ -654,27 +619,28 @@ class ReportSalesReturnView(tk.Frame):
             return
 
         try:
-            with open(filename, "w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f)
-                writer.writerow([
-                    "No", "No. Struk Asal", "Waktu Retur", "Deskripsi Barang", "Barcode/SKU",
-                    "Qty", "Satuan", "Harga Satuan (Rp)", "Nilai Refund (Rp)", "Metode Bayar", "Kasir", "Alasan Retur"
-                ])
-                for idx, r in enumerate(full, start=1):
-                    writer.writerow([
-                        idx,
-                        r.get("transaction_no", "-"),
-                        r.get("created_at", "-"),
-                        r.get("product_name", "-"),
-                        r.get("barcode", "-"),
-                        r.get("return_qty", 0),
-                        r.get("unit", "PCS"),
-                        r.get("unit_price", 0.0),
-                        r.get("refund_subtotal", 0.0),
-                        r.get("payment_method", "CASH"),
-                        r.get("cashier_name", "-"),
-                        r.get("reason", "-")
-                    ])
+            headers = [
+                "No", "No. Struk Asal", "Waktu Retur", "Deskripsi Barang", "Barcode/SKU",
+                "Qty", "Satuan", "Harga Satuan (Rp)", "Nilai Refund (Rp)", "Metode Bayar", "Kasir", "Alasan Retur"
+            ]
+            rows = [
+                [
+                    idx,
+                    r.get("transaction_no", "-"),
+                    r.get("created_at", "-"),
+                    r.get("product_name", "-"),
+                    r.get("barcode", "-"),
+                    r.get("return_qty", 0),
+                    r.get("unit", "PCS"),
+                    r.get("unit_price", 0.0),
+                    r.get("refund_subtotal", 0.0),
+                    r.get("payment_method", "CASH"),
+                    r.get("cashier_name", "-"),
+                    r.get("reason", "-")
+                ]
+                for idx, r in enumerate(full, start=1)
+            ]
+            export_records_to_csv(filename, headers, rows)
             messagebox.showinfo("Export Sukses", f"Laporan CSV berhasil disimpan ke:\n{filename}", parent=self)
         except Exception as e:
             messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {e}", parent=self)
