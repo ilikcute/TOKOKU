@@ -332,10 +332,30 @@ class ActivationDialog(StandardModal):
             )
             self.btn_activate.configure(state="normal", text="Aktifkan Sekarang")
             self.btn_cancel.configure(text="Tutup / Keluar [Esc]")
+
+            # Auto-load jika ada file lisensi di folder instalasi (tokoku.lic / toko.lic)
             backup = read_license_backup()
-            if backup and hasattr(self, "ent_signature") and backup.get("signature"):
-                self.ent_signature.delete(0, "end")
-                self.ent_signature.insert(0, backup.get("signature", ""))
+            if backup:
+                b_code = backup.get("app_code", "MT02")
+                b_user = backup.get("user_name", "")
+                b_phone = backup.get("phone", "")
+                b_date = backup.get("install_date", "")
+                b_ser = backup.get("serial", "")
+                b_sig = backup.get("signature", "")
+
+                if b_user:
+                    self.ent_user_name.delete(0, "end"); self.ent_user_name.insert(0, b_user)
+                if b_phone:
+                    self.ent_phone.delete(0, "end"); self.ent_phone.insert(0, b_phone)
+                if b_date:
+                    self.ent_install_date.delete(0, "end"); self.ent_install_date.insert(0, b_date)
+                if b_code:
+                    self.ent_app_code.delete(0, "end"); self.ent_app_code.insert(0, b_code)
+                if b_ser and len(b_ser.split("-")) == 5:
+                    for ent, part in zip(self.key_entries, b_ser.split("-")):
+                        ent.delete(0, "end"); ent.insert(0, part)
+                if b_sig and hasattr(self, "ent_signature"):
+                    self.ent_signature.delete(0, "end"); self.ent_signature.insert(0, b_sig)
         else:
             self.status_card.configure(bg=BG_WARNING_LIGHT)
             self.lbl_status.configure(
@@ -344,10 +364,30 @@ class ActivationDialog(StandardModal):
             )
             self.btn_activate.configure(state="normal", text="Aktifkan Sekarang")
             self.btn_cancel.configure(text="Batal [Esc]")
+
+            # Auto-load jika ada file lisensi di folder instalasi (tokoku.lic / toko.lic)
             backup = read_license_backup()
-            if backup and hasattr(self, "ent_signature") and backup.get("signature"):
-                self.ent_signature.delete(0, "end")
-                self.ent_signature.insert(0, backup.get("signature", ""))
+            if backup:
+                b_code = backup.get("app_code", "MT02")
+                b_user = backup.get("user_name", "")
+                b_phone = backup.get("phone", "")
+                b_date = backup.get("install_date", "")
+                b_ser = backup.get("serial", "")
+                b_sig = backup.get("signature", "")
+
+                if b_user:
+                    self.ent_user_name.delete(0, "end"); self.ent_user_name.insert(0, b_user)
+                if b_phone:
+                    self.ent_phone.delete(0, "end"); self.ent_phone.insert(0, b_phone)
+                if b_date:
+                    self.ent_install_date.delete(0, "end"); self.ent_install_date.insert(0, b_date)
+                if b_code:
+                    self.ent_app_code.delete(0, "end"); self.ent_app_code.insert(0, b_code)
+                if b_ser and len(b_ser.split("-")) == 5:
+                    for ent, part in zip(self.key_entries, b_ser.split("-")):
+                        ent.delete(0, "end"); ent.insert(0, part)
+                if b_sig and hasattr(self, "ent_signature"):
+                    self.ent_signature.delete(0, "end"); self.ent_signature.insert(0, b_sig)
 
     def _paste_wa_or_sig(self):
         try:
@@ -483,12 +523,15 @@ class ActivationDialog(StandardModal):
                 except Exception:
                     pass
 
-            # 2. Cek apakah ada file tokoku.lic di folder aplikasi yang cocok
+            # 2. Cek apakah ada file lisensi (tokoku.lic / toko.lic) di folder aplikasi yang cocok
             if not server_sig:
                 backup = read_license_backup()
-                if backup and backup.get("serial") == entered_key and backup.get("signature"):
-                    b_sig = backup.get("signature")
-                    if verify_asymmetric_license(app_code, target_hwid, u_name, phone, inst_date, entered_key, b_sig):
+                if backup and backup.get("signature"):
+                    b_sig = str(backup.get("signature", "")).strip()
+                    b_ser = str(backup.get("serial", "")).strip().upper()
+                    if (not b_ser or b_ser == entered_key) and verify_asymmetric_license(
+                        app_code, target_hwid, u_name, phone, inst_date, entered_key, b_sig
+                    ):
                         server_sig = b_sig
 
             saved = save_registry_activation(app_code, inst_date, u_name, phone, entered_key, hwid=target_hwid, signature=server_sig)

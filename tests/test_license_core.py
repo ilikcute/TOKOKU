@@ -41,3 +41,11 @@ def test_hardware_id_format():
     assert hwid.startswith("HW-")
     assert len(hwid) == 12  # HW-XXXX-XXXX
     assert is_hardware_id_matched(hwid) is True
+
+def test_license_backup_paths_includes_toko_and_tokoku_lic():
+    from app.license_core import get_license_backup_paths
+    paths = get_license_backup_paths()
+    basenames = {p.split("\\")[-1].split("/")[-1] for p in paths}
+    assert "tokoku.lic" in basenames
+    assert "toko.lic" in basenames
+

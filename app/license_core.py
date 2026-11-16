@@ -280,19 +280,47 @@ def save_hidden_trial_start(trial_start_str):
 
 
 def get_license_backup_paths():
-    paths = []
-    prog_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
-    paths.append(os.path.join(prog_data, "EMSSoft", "TOKOKU", "tokoku.lic"))
-
+    """Mengembalikan seluruh kemungkinan lokasi file lisensi (tokoku.lic / toko.lic / backup.dat)."""
+    search_dirs = []
     try:
         if getattr(sys, "frozen", False):
             app_dir = os.path.dirname(os.path.abspath(sys.executable))
         else:
             app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        paths.append(os.path.join(app_dir, "tokoku.lic"))
+        search_dirs.append(app_dir)
+        parent_dir = os.path.dirname(app_dir)
+        if parent_dir and parent_dir not in search_dirs:
+            search_dirs.append(parent_dir)
     except Exception:
         pass
 
+    try:
+        cwd = os.getcwd()
+        if cwd not in search_dirs:
+            search_dirs.append(cwd)
+    except Exception:
+        pass
+
+    prog_data = os.environ.get("PROGRAMDATA", r"C:\ProgramData")
+    search_dirs.append(os.path.join(prog_data, "EMSSoft", "TOKOKU"))
+    search_dirs.append(os.path.join(prog_data, "EMSSoft"))
+
+    local_app = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
+    search_dirs.append(os.path.join(local_app, "EMSSoft", "TOKOKU"))
+    search_dirs.append(os.path.join(local_app, "EMSSoft"))
+    search_dirs.append(os.path.expanduser("~"))
+
+    # Varian nama file yang didukung (mencegah typo toko.lic vs tokoku.lic)
+    filenames = ["tokoku.lic", "toko.lic", "license.lic", "license.json", "license_backup.dat"]
+
+    seen = set()
+    paths = []
+    for d in search_dirs:
+        for fn in filenames:
+            p = os.path.normpath(os.path.join(d, fn))
+            if p not in seen:
+                seen.add(p)
+                paths.append(p)
     return paths
 
 
@@ -300,9 +328,11 @@ def save_license_backup(data: dict):
     """Menyimpan backup lisensi terenkripsi/terlindungi ke beberapa lokasi aman"""
     for p in get_license_backup_paths():
         try:
-            os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
+            # Hanya simpan ke path resmi utama
+            if os.path.basename(p) == "tokoku.lic":
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2)
         except Exception:
             pass
 
@@ -314,8 +344,9 @@ def read_license_backup() -> dict:
             if os.path.exists(p):
                 with open(p, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    if isinstance(data, dict) and data.get("is_activated"):
-                        return data
+                    if isinstance(data, dict):
+                        if data.get("is_activated") or (data.get("signature") and data.get("serial")):
+                            return data
         except Exception:
             pass
     return None
