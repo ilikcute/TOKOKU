@@ -223,6 +223,16 @@ def build_license_generator():
     res = subprocess.run(cmd, cwd=PROJECT_ROOT)
     if res.returncode != 0:
         raise RuntimeError("Build TOKOKU_License_Generator.exe gagal!")
+    
+    # Salin .dev_config.json ke direktori dist untuk kemudahan akses dev tool
+    src_dev_cfg = os.path.join(PROJECT_ROOT, "license_tools", ".dev_config.json")
+    dst_dev_cfg = os.path.join(DIST_DIR, ".dev_config.json")
+    if os.path.exists(src_dev_cfg):
+        try:
+            shutil.copy2(src_dev_cfg, dst_dev_cfg)
+        except Exception:
+            pass
+
     log(f"TOKOKU_License_Generator.exe selesai ({time.time() - t0:.1f}s).")
 
 

@@ -5,6 +5,9 @@ import os
 PROJECT_ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 ICON_PATH = os.path.join(PROJECT_ROOT, "desktop", "assets", "app_icon.ico")
 
+dev_cfg_path = os.path.join(SPECPATH, ".dev_config.json")
+datas_list = [(dev_cfg_path, ".")] if os.path.exists(dev_cfg_path) else []
+
 a = Analysis(
     ['license_key_generator.py'],
     pathex=[
@@ -13,7 +16,7 @@ a = Analysis(
         SPECPATH
     ],
     binaries=[],
-    datas=[],
+    datas=datas_list,
     hiddenimports=[
         'desktop',
         'desktop.license_core',

@@ -11,11 +11,20 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from desktop.license_core import (
-    calculate_activation_blocks,
-    get_machine_hardware_id,
-    SECRET_DEV_SALT
-)
+try:
+    from app.license_core import (
+        calculate_activation_blocks,
+        get_machine_hardware_id,
+        SECRET_DEV_SALT,
+        MASTER_ED25519_PUBLIC_KEY_HEX
+    )
+except ImportError:
+    from desktop.license_core import (
+        calculate_activation_blocks,
+        get_machine_hardware_id,
+        SECRET_DEV_SALT,
+        MASTER_ED25519_PUBLIC_KEY_HEX
+    )
 
 try:
     import openpyxl
@@ -24,57 +33,106 @@ try:
 except ImportError:
     HAS_OPENPYXL = False
 
-TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
-LOG_FILE_PATH = os.path.join(TOOL_DIR, "license_issued_log.json")
-CONFIG_FILE_PATH = os.path.join(TOOL_DIR, ".dev_config.json")
+import shutil
+import tempfile
+
+# Deteksi apakah berjalan sebagai file EXE PyInstaller beku (frozen) atau script biasa
+if getattr(sys, "frozen", False):
+    APP_DIR = os.path.dirname(os.path.abspath(sys.executable))
+    BUNDLE_DIR = getattr(sys, "_MEIPASS", APP_DIR)
+else:
+    APP_DIR = os.path.dirname(os.path.abspath(__file__))
+    BUNDLE_DIR = APP_DIR
+
+TOOL_DIR = APP_DIR
 DEFAULT_PIN = "2026"
-def get_developer_private_key() -> str:
-    """Mengambil Kunci Privat Developer dari ENV atau file lokal rahasia developer.
+CONFIG_FILE_PATH = os.path.join(APP_DIR, ".dev_config.json")
 
-    Tidak ada kunci default di source code. Bila tidak ditemukan, penandatanganan gagal.
-    """
-    priv_env = os.getenv("DEV_LICENSE_PRIVATE_KEY")
-    if priv_env and len(priv_env.strip()) == 64:
-        return priv_env.strip()
-    key_file = os.path.join(TOOL_DIR, ".dev_private_key")
-    if os.path.exists(key_file):
-        try:
-            with open(key_file, "r", encoding="utf-8") as f:
-                k = f.read().strip()
-                if len(k) == 64:
-                    return k
-        except Exception:
-            pass
-    cfg_key = load_dev_config().get("license_private_key_hex")
-    if isinstance(cfg_key, str) and len(cfg_key.strip()) == 64:
-        return cfg_key.strip()
-    raise RuntimeError(
-        "Private key lisensi tidak ditemukan. Set DEV_LICENSE_PRIVATE_KEY "
-        "atau isi license_private_key_hex di .dev_config.json."
-    )
 
-def sign_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, private_key_hex: str = None) -> str:
-    """
-    Menandatangani lisensi menggunakan Kunci Privat Asimetris Ed25519 (Khusus Offline Dev Tool).
-    Kunci ini tidak dikirimkan ke aplikasi client.
-    """
-    priv_hex = private_key_hex or get_developer_private_key()
-    from cryptography.hazmat.primitives.asymmetric import ed25519
-    priv_key = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(priv_hex))
-    payload = f"{app_code}|{hwid}|{user_name}|{phone}|{install_date}|{serial}".encode("utf-8")
-    sig = priv_key.sign(payload)
-    return sig.hex()
+def get_config_candidates():
+    candidates = [
+        CONFIG_FILE_PATH,
+        os.path.join(BUNDLE_DIR, ".dev_config.json"),
+        os.path.join(PROJECT_ROOT, "license_tools", ".dev_config.json"),
+        os.path.join(PROJECT_ROOT, ".dev_config.json"),
+        os.path.join(os.getcwd(), ".dev_config.json"),
+        os.path.join(os.getcwd(), "license_tools", ".dev_config.json"),
+    ]
+    seen = set()
+    result = []
+    for c in candidates:
+        norm = os.path.normpath(c)
+        if norm not in seen:
+            seen.add(norm)
+            result.append(norm)
+    return result
 
-HWID_REGEX = re.compile(r"^HW-[0-9A-F]{4}-[0-9A-F]{4}$", re.IGNORECASE)
+
+def get_log_file_path() -> str:
+    # Cek apakah direktori APP_DIR dapat ditulis untuk menyimpan log riwayat lisensi
+    try:
+        test_file = os.path.join(APP_DIR, ".write_test")
+        with open(test_file, "w") as f:
+            f.write("ok")
+        if os.path.exists(test_file):
+            os.remove(test_file)
+        return os.path.join(APP_DIR, "license_issued_log.json")
+    except Exception:
+        fallback_dir = os.path.join(tempfile.gettempdir(), "tokoku_license_tools")
+        os.makedirs(fallback_dir, exist_ok=True)
+        return os.path.join(fallback_dir, "license_issued_log.json")
+
+
+LOG_FILE_PATH = get_log_file_path()
+
+
+def try_load_env():
+    candidates = [
+        os.path.join(APP_DIR, ".env"),
+        os.path.join(PROJECT_ROOT, ".env"),
+        os.path.join(os.getcwd(), ".env"),
+    ]
+    for p in candidates:
+        if os.path.exists(p):
+            try:
+                from dotenv import load_dotenv
+                load_dotenv(p)
+                return
+            except Exception:
+                try:
+                    with open(p, "r", encoding="utf-8") as f:
+                        for line in f:
+                            line = line.strip()
+                            if line and not line.startswith("#") and "=" in line:
+                                k, v = line.split("=", 1)
+                                k = k.strip()
+                                v = v.strip().strip("'\"")
+                                if k and k not in os.environ:
+                                    os.environ[k] = v
+                    return
+                except Exception:
+                    pass
+
+
+try_load_env()
 
 
 def load_dev_config() -> dict:
-    if os.path.exists(CONFIG_FILE_PATH):
-        try:
-            with open(CONFIG_FILE_PATH, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
+    for path in get_config_candidates():
+        if os.path.exists(path):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    cfg = json.load(f)
+                    if isinstance(cfg, dict):
+                        # Jika terbaca dari bundle/fallback dan di APP_DIR belum ada, salin ke APP_DIR jika writable
+                        if path != CONFIG_FILE_PATH and not os.path.exists(CONFIG_FILE_PATH):
+                            try:
+                                save_dev_config(cfg)
+                            except Exception:
+                                pass
+                        return cfg
+            except Exception:
+                pass
     default_cfg = {"pin": DEFAULT_PIN, "default_app_code": "MT02"}
     save_dev_config(default_cfg)
     return default_cfg
@@ -88,10 +146,69 @@ def save_dev_config(cfg: dict):
         print(f"Failed to save dev config: {e}")
 
 
+def get_developer_private_key() -> str:
+    """Mengambil Kunci Privat Developer dari ENV atau file lokal rahasia developer.
+
+    Mendukung resolusi otomatis dari:
+    1. Environment Variable (DEV_LICENSE_PRIVATE_KEY)
+    2. File .dev_private_key
+    3. File .dev_config.json (APP_DIR, bundled _MEIPASS, atau workspace repo)
+    """
+    priv_env = os.getenv("DEV_LICENSE_PRIVATE_KEY")
+    if priv_env and len(priv_env.strip()) == 64:
+        return priv_env.strip()
+
+    search_dirs = [APP_DIR, BUNDLE_DIR, os.path.join(PROJECT_ROOT, "license_tools"), PROJECT_ROOT, os.getcwd()]
+    for d in search_dirs:
+        key_file = os.path.join(d, ".dev_private_key")
+        if os.path.exists(key_file):
+            try:
+                with open(key_file, "r", encoding="utf-8") as f:
+                    k = f.read().strip()
+                    if len(k) == 64:
+                        return k
+            except Exception:
+                pass
+
+    cfg_key = load_dev_config().get("license_private_key_hex")
+    if isinstance(cfg_key, str) and len(cfg_key.strip()) == 64:
+        return cfg_key.strip()
+
+    raise RuntimeError(
+        "Private key lisensi tidak ditemukan. Set DEV_LICENSE_PRIVATE_KEY "
+        "atau isi license_private_key_hex di .dev_config.json."
+    )
+
+
+def has_developer_private_key() -> bool:
+    try:
+        get_developer_private_key()
+        return True
+    except Exception:
+        return False
+
+
+def sign_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial, private_key_hex: str = None) -> str:
+    """
+    Menandatangani lisensi menggunakan Kunci Privat Asimetris Ed25519 (Khusus Offline Dev Tool).
+    Kunci ini tidak dikirimkan ke aplikasi client.
+    """
+    priv_hex = private_key_hex or get_developer_private_key()
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    priv_key = ed25519.Ed25519PrivateKey.from_private_bytes(bytes.fromhex(priv_hex))
+    payload = f"{app_code}|{hwid}|{user_name}|{phone}|{install_date}|{serial}".encode("utf-8")
+    sig = priv_key.sign(payload)
+    return sig.hex()
+
+
+HWID_REGEX = re.compile(r"^HW-[0-9A-F]{4}-[0-9A-F]{4}$", re.IGNORECASE)
+
+
 def load_license_logs() -> list:
-    if os.path.exists(LOG_FILE_PATH):
+    log_path = get_log_file_path()
+    if os.path.exists(log_path):
         try:
-            with open(LOG_FILE_PATH, "r", encoding="utf-8") as f:
+            with open(log_path, "r", encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
             pass
@@ -99,8 +216,9 @@ def load_license_logs() -> list:
 
 
 def save_license_logs(logs: list):
+    log_path = get_log_file_path()
     try:
-        with open(LOG_FILE_PATH, "w", encoding="utf-8") as f:
+        with open(log_path, "w", encoding="utf-8") as f:
             json.dump(logs, f, indent=2)
     except Exception as e:
         print(f"Failed to save license logs: {e}")
@@ -207,15 +325,37 @@ class LicenseKeyGeneratorApp(tk.Tk):
         header = tk.Frame(self, bg="#0f766e", padx=20, pady=12)
         header.pack(fill="x")
 
+        hdr_left = tk.Frame(header, bg="#0f766e")
+        hdr_left.pack(side="left", fill="both", expand=True)
+
         tk.Label(
-            header, text="🔑 GENERATOR KEY AKTIVASI LISENSI TOKOKU",
+            hdr_left, text="🔑 GENERATOR KEY AKTIVASI LISENSI TOKOKU",
             font=("Segoe UI", 14, "bold"), fg="#ffffff", bg="#0f766e"
         ).pack(anchor="w")
 
         tk.Label(
-            header, text="Tools Internal Developer — Menghasilkan Serial Key 5-Blok Resmi & Log Pencatatan Customer",
+            hdr_left, text="Tools Internal Developer — Menghasilkan Serial Key 5-Blok Resmi & Log Pencatatan Customer",
             font=("Segoe UI", 9), fg="#ccfbf1", bg="#0f766e"
         ).pack(anchor="w", pady=(2, 0))
+
+        hdr_right = tk.Frame(header, bg="#0f766e")
+        hdr_right.pack(side="right", anchor="e")
+
+        self.lbl_key_status = tk.Label(
+            hdr_right, font=("Segoe UI", 8, "bold"), padx=10, pady=4
+        )
+        self.lbl_key_status.pack(side="left", padx=(0, 10))
+
+        btn_settings = tk.Button(
+            hdr_right, text="⚙️ Pengaturan Developer",
+            font=("Segoe UI", 9, "bold"), bg="#115e59", fg="#ffffff",
+            activebackground="#0f766e", activeforeground="#ffffff",
+            relief="solid", bd=1, padx=12, pady=5, cursor="hand2",
+            command=self._open_developer_settings
+        )
+        btn_settings.pack(side="left")
+
+        self._refresh_key_status_badge()
 
         # 2. Notebook Tabs
         self.notebook = ttk.Notebook(self)
@@ -343,7 +483,15 @@ class LicenseKeyGeneratorApp(tk.Tk):
             activeforeground="#ffffff", relief="flat", padx=16, pady=7,
             cursor="hand2", command=self._open_whatsapp_preview_dialog
         )
-        btn_wa.pack(side="left")
+        btn_wa.pack(side="left", padx=(0, 10))
+
+        btn_sig = tk.Button(
+            btn_action_row, text="🔏 Salin Signature Ed25519", font=("Segoe UI", 9, "bold"),
+            bg="#0f766e", fg="#ffffff", activebackground="#0d9488",
+            activeforeground="#ffffff", relief="flat", padx=14, pady=7,
+            cursor="hand2", command=self._copy_signature_to_clipboard
+        )
+        btn_sig.pack(side="left")
 
         # 3. Breakdown Blocks Info
         self.lbl_block_info = tk.Label(
@@ -427,12 +575,14 @@ class LicenseKeyGeneratorApp(tk.Tk):
         try:
             signature = sign_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial_key)
         except Exception as e:
-            messagebox.showerror(
+            ans = messagebox.askyesno(
                 "Private Key Tidak Tersedia",
                 f"Gagal menandatangani lisensi:\n{e}\n\n"
-                "Set DEV_LICENSE_PRIVATE_KEY atau isi license_private_key_hex di .dev_config.json.",
+                "Apakah Anda ingin membuka menu Pengaturan Developer untuk memasukkan Private Key sekarang?",
                 parent=self
             )
+            if ans:
+                self._open_developer_settings()
             return
 
         self.generated_signature = signature
@@ -459,6 +609,124 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self.clipboard_clear()
         self.clipboard_append(key)
         messagebox.showinfo("Tersalin", f"Serial Key `{key}` telah disalin ke clipboard!", parent=self)
+
+    def _copy_signature_to_clipboard(self):
+        sig = getattr(self, "generated_signature", "")
+        if not sig:
+            messagebox.showwarning("Signature Kosong", "Generate key terlebih dahulu sebelum menyalin signature!", parent=self)
+            return
+        self.clipboard_clear()
+        self.clipboard_append(sig)
+        messagebox.showinfo("Tersalin", "Digital Signature Ed25519 (128 karakter) telah disalin ke clipboard!", parent=self)
+
+    def _refresh_key_status_badge(self):
+        if hasattr(self, "lbl_key_status"):
+            if has_developer_private_key():
+                self.lbl_key_status.config(
+                    text="🔒 Ed25519: Siap",
+                    bg="#047857", fg="#ecfdf5"
+                )
+            else:
+                self.lbl_key_status.config(
+                    text="⚠️ Private Key: Kosong",
+                    bg="#b91c1c", fg="#fef2f2"
+                )
+
+    def _open_developer_settings(self):
+        dlg = tk.Toplevel(self)
+        dlg.title("⚙️ Pengaturan Developer Suite")
+        dlg.geometry("560x380")
+        dlg.configure(bg="#f8fafc")
+        dlg.transient(self)
+        dlg.grab_set()
+        self._center_subwindow(dlg, 560, 380)
+
+        card = tk.LabelFrame(
+            dlg, text=" Konfigurasi Kunci & Akses Developer ",
+            font=("Segoe UI", 9, "bold"), fg="#0f766e", bg="#ffffff",
+            padx=16, pady=14, relief="solid", bd=1
+        )
+        card.pack(fill="both", expand=True, padx=16, pady=16)
+
+        grid = tk.Frame(card, bg="#ffffff")
+        grid.pack(fill="x")
+        grid.columnconfigure(1, weight=1)
+
+        tk.Label(grid, text="PIN Developer:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=0, sticky="w", pady=6)
+        ent_pin = tk.Entry(grid, font=("Segoe UI", 10), relief="solid", bd=1, width=14)
+        ent_pin.grid(row=0, column=1, sticky="w", pady=6, ipady=2)
+        ent_pin.insert(0, str(self.cfg.get("pin", DEFAULT_PIN)))
+
+        tk.Label(grid, text="Default Kode App:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=1, column=0, sticky="w", pady=6)
+        cbo_app = ttk.Combobox(grid, values=["MT02", "MT01", "POS01"], state="readonly", width=12)
+        cbo_app.grid(row=1, column=1, sticky="w", pady=6)
+        cbo_app.set(self.cfg.get("default_app_code", "MT02"))
+
+        tk.Label(grid, text="Private Key Ed25519 (Hex 64-char):", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 4))
+        ent_key = tk.Entry(grid, font=("Consolas", 9), relief="solid", bd=1)
+        ent_key.grid(row=3, column=0, columnspan=2, sticky="ew", pady=2, ipady=4)
+        curr_key = self.cfg.get("license_private_key_hex", "")
+        if not curr_key:
+            try:
+                curr_key = get_developer_private_key()
+            except Exception:
+                curr_key = ""
+        ent_key.insert(0, curr_key)
+
+        lbl_info = tk.Label(
+            card,
+            text=f"Lokasi File Konfigurasi: {CONFIG_FILE_PATH}",
+            font=("Segoe UI", 8), fg="#64748b", bg="#ffffff", wraplength=500, justify="left"
+        )
+        lbl_info.pack(anchor="w", pady=(10, 0))
+
+        btn_box = tk.Frame(dlg, bg="#f8fafc")
+        btn_box.pack(fill="x", padx=16, pady=(0, 14))
+
+        def _save():
+            new_pin = ent_pin.get().strip() or DEFAULT_PIN
+            new_app = cbo_app.get().strip() or "MT02"
+            new_key = ent_key.get().strip()
+
+            if new_key:
+                if len(new_key) != 64:
+                    messagebox.showerror(
+                        "Format Salah",
+                        "Private key Ed25519 harus berupa string heksadesimal 64 karakter (32 bytes).",
+                        parent=dlg
+                    )
+                    return
+                try:
+                    bytes.fromhex(new_key)
+                except ValueError:
+                    messagebox.showerror(
+                        "Format Salah",
+                        "Private key harus berisi karakter heksadesimal yang valid (0-9, a-f).",
+                        parent=dlg
+                    )
+                    return
+
+            self.cfg["pin"] = new_pin
+            self.cfg["default_app_code"] = new_app
+            if new_key:
+                self.cfg["license_private_key_hex"] = new_key
+            self.correct_pin = new_pin
+            save_dev_config(self.cfg)
+            self._refresh_key_status_badge()
+            messagebox.showinfo("Berhasil", "Pengaturan developer berhasil disimpan!", parent=dlg)
+            dlg.destroy()
+
+        tk.Button(
+            btn_box, text="Simpan Pengaturan", font=("Segoe UI", 9, "bold"),
+            bg="#0f766e", fg="#ffffff", relief="flat", padx=16, pady=7,
+            cursor="hand2", command=_save
+        ).pack(side="right", padx=(8, 0))
+
+        tk.Button(
+            btn_box, text="Batal", font=("Segoe UI", 9),
+            bg="#e2e8f0", fg="#334155", relief="flat", padx=14, pady=7,
+            cursor="hand2", command=dlg.destroy
+        ).pack(side="right")
 
     def _open_whatsapp_preview_dialog(self):
         key = self.lbl_serial_key.cget("text")
