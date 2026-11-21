@@ -49,7 +49,7 @@ from desktop.styles import (
     BG_HEADER_WHITE, BG_SURFACE_CARD, BORDER_DEFAULT, COLOR_PRIMARY,
     COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
     TEXT_DARK, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BG_TEAL_TINT, COLOR_YELLOW, TEXT_SKY_ACCENT,
+    BG_TEAL_TINT, COLOR_YELLOW,
     is_widget_alive, scale_dpi,
     TEXT_ERROR, BG_ERROR, COLOR_SUCCESS, BG_SUCCESS, COLOR_WARNING, BG_WARNING_LIGHT,
     TEXT_EMERALD_LIGHT, BG_WARNING_CONTAINER, BG_ERROR_CONTAINER, BG_SUCCESS_LIGHT
@@ -140,7 +140,7 @@ class MainWindow(tk.Tk):
 
         self._build_menu_bar()
         self._build_header()
-        self._build_footer_ticker()
+        self._build_footer_status()
         self._build_app_body()
         self._bind_global_shortcuts()
         self._setup_idle_activity_listeners()
@@ -579,20 +579,12 @@ class MainWindow(tk.Tk):
             self._header_logo_img = None
 
     # =========================================================================
-    # 2.5 FOOTER RUNNING TEXT TICKER & STATUS BAR (Terinspirasi lblRunningText POSMain)
+    # 2.5 FOOTER STATUS BAR (info running text dipindah ke Layar Pelanggan/CFD)
     # =========================================================================
-    def _build_footer_ticker(self):
+    def _build_footer_status(self):
         self.footer_ticker_bar = tk.Frame(self, bg=TEXT_PRIMARY, height=28)
         self.footer_ticker_bar.pack(side="bottom", fill="x")
         self.footer_ticker_bar.pack_propagate(False)
-
-        # Left Badge: 📢 INFO TOKO
-        badge_lbl = tk.Label(
-            self.footer_ticker_bar, text="INFO TOKO",
-            font=(FONT_NAME, 8, "bold"), fg=TEXT_ON_DARK, bg=COLOR_PRIMARY,
-            padx=8, pady=2
-        )
-        badge_lbl.pack(side="left", fill="y")
 
         # Right Status / Quick Actions:
         right_box = tk.Frame(self.footer_ticker_bar, bg=TEXT_PRIMARY)
@@ -613,44 +605,6 @@ class MainWindow(tk.Tk):
             fg=BORDER_DEFAULT, bg=TEXT_PRIMARY, padx=4
         )
         self.lbl_server_status.pack(side="right", pady=2)
-
-        # Center Running Text Container
-        ticker_frame = tk.Frame(self.footer_ticker_bar, bg=TEXT_PRIMARY)
-        ticker_frame.pack(side="left", fill="both", expand=True, padx=8)
-
-        self.lbl_running_text = tk.Label(
-            ticker_frame, text="", font=(FONT_NAME, 8),
-            fg=TEXT_SKY_ACCENT, bg=TEXT_PRIMARY, anchor="w"
-        )
-        self.lbl_running_text.pack(side="left", fill="both", expand=True)
-
-        self._ticker_messages = [
-            "Selamat bertugas! Pastikan seluruh barang ter-scan dengan benar dan struk diserahkan ke pelanggan.",
-            "Tips Keamanan: Tekan [Ctrl+L] untuk mengunci terminal ke Mode Siaga saat meninggalkan meja kasir sejenak.",
-            "Promosi Aktif: Cek katalog promo [F3] dan diskon member otomatis saat memasukkan nomor pelanggan.",
-            "Mode Layar Penuh: Tekan [F11] untuk beralih antara Mode Kiosk Fullscreen dan Jendela Biasa.",
-            "Penting: Periksa keaslian uang tunai pecahan besar dan jaga kebersihan laci kasir (cash drawer)."
-        ]
-        self._ticker_index = 0
-        self._update_ticker_message()
-
-    def _update_ticker_message(self):
-        if not hasattr(self, "lbl_running_text") or not self.lbl_running_text.winfo_exists():
-            return
-        custom_memo = client_config.get("store_memo")
-        if custom_memo:
-            self.lbl_running_text.configure(text=f"MEMO TOKO: {custom_memo}")
-        elif self._ticker_messages:
-            msg = self._ticker_messages[self._ticker_index % len(self._ticker_messages)]
-            self.lbl_running_text.configure(text=msg)
-            self._ticker_index += 1
-        self.after(8000, self._update_ticker_message)
-
-    def set_store_memo(self, memo_text):
-        """Menyetel memo/pengumuman toko khusus untuk ditampilkan di running text."""
-        client_config["store_memo"] = memo_text
-        if hasattr(self, "lbl_running_text") and self.lbl_running_text.winfo_exists():
-            self.lbl_running_text.configure(text=f"MEMO TOKO: {memo_text}" if memo_text else "")
 
     # =========================================================================
     # 3. BODY LAYOUT: FULL-WIDTH MAIN CANVAS & QUICK LAUNCHER (ZERO-SIDEBAR REFLOW)
