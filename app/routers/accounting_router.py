@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Union
 from datetime import datetime, date
 from decimal import Decimal
-from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
+from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
 
 from app.database import get_db
 from app.models import (
@@ -64,11 +64,11 @@ def _serialize_ap(ap: AccountsPayable, today_val: Optional[date] = None):
         invoice_date=ap.invoice_date,
         due_date=ap.due_date,
         days_until_due=days_left,
-        total_amount=float(ap.total_amount),
-        paid_amount=float(ap.paid_amount),
-        discount_amount=float(ap.discount_amount),
-        return_deduction_amount=float(getattr(ap, "return_deduction_amount", 0.0) or 0.0),
-        remaining_amount=float(ap.remaining_amount),
+        total_amount=money_to_float(ap.total_amount),
+        paid_amount=money_to_float(ap.paid_amount),
+        discount_amount=money_to_float(ap.discount_amount),
+        return_deduction_amount=money_to_float(getattr(ap, "return_deduction_amount", 0.0) or 0.0),
+        remaining_amount=money_to_float(ap.remaining_amount),
         status=ap.status.value,
         notes=ap.notes,
         created_by=ap.created_by,
@@ -81,9 +81,9 @@ def _serialize_ap(ap: AccountsPayable, today_val: Optional[date] = None):
                 installment_no=inst.installment_no,
                 payable_id=inst.payable_id,
                 payment_date=inst.payment_date,
-                amount=float(inst.amount),
-                discount_amount=float(inst.discount_amount),
-                penalty_amount=float(inst.penalty_amount),
+                amount=money_to_float(inst.amount),
+                discount_amount=money_to_float(inst.discount_amount),
+                penalty_amount=money_to_float(inst.penalty_amount),
                 payment_method=inst.payment_method.value,
                 bank_name=inst.bank_name,
                 reference_no=inst.reference_no,
@@ -109,12 +109,12 @@ def _serialize_ar(ar: AccountsReceivable, today_val: Optional[date] = None):
         transaction_date=ar.transaction_date,
         due_date=ar.due_date,
         days_until_due=days_left,
-        total_amount=float(ar.total_amount),
-        paid_amount=float(ar.paid_amount),
-        discount_amount=float(ar.discount_amount),
-        penalty_amount=float(ar.penalty_amount),
-        return_deduction_amount=float(getattr(ar, "return_deduction_amount", 0.0) or 0.0),
-        remaining_amount=float(ar.remaining_amount),
+        total_amount=money_to_float(ar.total_amount),
+        paid_amount=money_to_float(ar.paid_amount),
+        discount_amount=money_to_float(ar.discount_amount),
+        penalty_amount=money_to_float(ar.penalty_amount),
+        return_deduction_amount=money_to_float(getattr(ar, "return_deduction_amount", 0.0) or 0.0),
+        remaining_amount=money_to_float(ar.remaining_amount),
         status=ar.status.value,
         notes=ar.notes,
         created_by=ar.created_by,
@@ -127,9 +127,9 @@ def _serialize_ar(ar: AccountsReceivable, today_val: Optional[date] = None):
                 installment_no=inst.installment_no,
                 receivable_id=inst.receivable_id,
                 payment_date=inst.payment_date,
-                amount=float(inst.amount),
-                discount_amount=float(inst.discount_amount),
-                penalty_amount=float(inst.penalty_amount),
+                amount=money_to_float(inst.amount),
+                discount_amount=money_to_float(inst.discount_amount),
+                penalty_amount=money_to_float(inst.penalty_amount),
                 payment_method=inst.payment_method.value,
                 bank_name=inst.bank_name,
                 reference_no=inst.reference_no,
@@ -148,9 +148,9 @@ def _serialize_ap_installment(inst: PayableInstallment) -> PayableInstallmentOut
         installment_no=inst.installment_no,
         payable_id=inst.payable_id,
         payment_date=inst.payment_date,
-        amount=float(inst.amount),
-        discount_amount=float(inst.discount_amount),
-        penalty_amount=float(inst.penalty_amount),
+        amount=money_to_float(inst.amount),
+        discount_amount=money_to_float(inst.discount_amount),
+        penalty_amount=money_to_float(inst.penalty_amount),
         payment_method=inst.payment_method.value,
         bank_name=inst.bank_name,
         reference_no=inst.reference_no,
@@ -167,9 +167,9 @@ def _serialize_ar_installment(inst: ReceivableInstallment) -> ReceivableInstallm
         installment_no=inst.installment_no,
         receivable_id=inst.receivable_id,
         payment_date=inst.payment_date,
-        amount=float(inst.amount),
-        discount_amount=float(inst.discount_amount),
-        penalty_amount=float(inst.penalty_amount),
+        amount=money_to_float(inst.amount),
+        discount_amount=money_to_float(inst.discount_amount),
+        penalty_amount=money_to_float(inst.penalty_amount),
         payment_method=inst.payment_method.value,
         bank_name=inst.bank_name,
         reference_no=inst.reference_no,
@@ -890,12 +890,12 @@ def get_tax_details(
                     "product_code": prod_code,
                     "product_name": prod_name,
                     "qty": float(d.qty),
-                    "sell_price": float(d.sell_price),
-                    "discount": float(d.discount_amount or 0.0),
-                    "subtotal": float(d.subtotal),
+                    "sell_price": money_to_float(d.sell_price),
+                    "discount": money_to_float(d.discount_amount or 0.0),
+                    "subtotal": money_to_float(d.subtotal),
                     "is_taxable": bool(getattr(d, "is_taxable", True)),
-                    "dpp": float(dpp_item or 0.0),
-                    "tax_amount": float(tax_item or 0.0),
+                    "dpp": money_to_float(dpp_item or 0.0),
+                    "tax_amount": money_to_float(tax_item or 0.0),
                 })
 
         invoices_keluaran.append({
@@ -905,9 +905,9 @@ def get_tax_details(
             "customer_name": cust_name,
             "customer_nik_npwp": cust_nik or "000000000000000",
             "customer_address": cust_address,
-            "dpp": float(trx.dpp or 0.0),
-            "tax_amount": float(trx.tax or 0.0),
-            "grand_total": float(trx.grand_total or 0.0),
+            "dpp": money_to_float(trx.dpp or 0.0),
+            "tax_amount": money_to_float(trx.tax or 0.0),
+            "grand_total": money_to_float(trx.grand_total or 0.0),
             "payment_method": trx.payment_method.value if hasattr(trx.payment_method, "value") else str(trx.payment_method),
             "items_count": len(items),
             "items": items,
@@ -933,8 +933,8 @@ def get_tax_details(
         supp_name = gr.supplier.name if gr.supplier else "-"
         supp_npwp = gr.supplier.npwp if gr.supplier and gr.supplier.npwp else "000000000000000"
         supp_is_pkp = bool(gr.supplier.is_pkp) if gr.supplier else False
-        dpp_val = float(gr.dpp if gr.dpp and gr.dpp > 0 else (gr.total_amount or 0.0))
-        tax_val = float(gr.tax_amount or 0.0)
+        dpp_val = money_to_float(gr.dpp if gr.dpp and gr.dpp > 0 else (gr.total_amount or 0.0))
+        tax_val = money_to_float(gr.tax_amount or 0.0)
         invoices_masukan.append({
             "id": gr.id,
             "receipt_no": gr.receipt_no,
@@ -944,9 +944,9 @@ def get_tax_details(
             "supplier_npwp": supp_npwp,
             "is_pkp": supp_is_pkp,
             "dpp": dpp_val,
-            "tax_percent": float(gr.tax_percent or 0.0),
+            "tax_percent": money_to_float(gr.tax_percent or 0.0),
             "tax_amount": tax_val,
-            "grand_total": round(dpp_val + tax_val, 2),
+            "grand_total": money_to_float(dpp_val + tax_val),
             "items_count": len(gr.details) if gr.details else 0,
         })
 
@@ -962,8 +962,8 @@ def get_tax_details(
 
     sales_returns = []
     for sr in sr_rows:
-        sr_total = float(getattr(sr, "total_amount", None) or getattr(sr, "total_refund", None) or 0.0)
-        sr_tax = float(sr.tax_amount or 0.0)
+        sr_total = money_to_float(getattr(sr, "total_amount", None) or getattr(sr, "total_refund", None) or 0.0)
+        sr_tax = money_to_float(sr.tax_amount or 0.0)
         sales_returns.append({
             "id": sr.id,
             "return_no": sr.return_no,
@@ -971,7 +971,7 @@ def get_tax_details(
             "ref_transaction_no": sr.transaction.transaction_no if sr.transaction else "-",
             "total_refund": sr_total,
             "total_amount": sr_total,
-            "dpp": round(max(0.0, sr_total - sr_tax), 2),
+            "dpp": money_to_float(max(0.0, sr_total - sr_tax)),
             "tax_amount": sr_tax,
             "notes": sr.notes or "-",
         })
@@ -991,8 +991,8 @@ def get_tax_details(
 
     purchase_returns = []
     for pr in pr_rows:
-        dpp_ret = float(pr.total_amount or 0.0)
-        tax_ret = float(pr.tax_amount or 0.0)
+        dpp_ret = money_to_float(pr.total_amount or 0.0)
+        tax_ret = money_to_float(pr.tax_amount or 0.0)
         purchase_returns.append({
             "id": pr.id,
             "return_no": pr.return_no,
@@ -1002,9 +1002,9 @@ def get_tax_details(
             "supplier_name": pr.supplier.name if pr.supplier else "-",
             "supplier_npwp": pr.supplier.npwp if pr.supplier and pr.supplier.npwp else "000000000000000",
             "dpp": dpp_ret,
-            "tax_percent": float(pr.tax_percent or 0.0),
+            "tax_percent": money_to_float(pr.tax_percent or 0.0),
             "tax_amount": tax_ret,
-            "grand_total": round(dpp_ret + tax_ret, 2),
+            "grand_total": money_to_float(dpp_ret + tax_ret),
             "reason": pr.reason or "-",
         })
 

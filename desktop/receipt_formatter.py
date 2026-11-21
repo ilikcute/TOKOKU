@@ -608,10 +608,17 @@ class ReceiptFormatter:
         import html
         txt = ReceiptFormatter.format_sale_receipt(receipt_data, width=width, template=template)
         escaped_txt = html.escape(txt)
+        logo_html = ""
+        tmpl = template or {}
+        if tmpl.get("show_logo", True):
+            from desktop.config import client_config
+            logo_uri = receipt_data.get("store_logo") or client_config.get("store_logo")
+            if logo_uri:
+                logo_html = f"<div style='text-align:center; margin-bottom:8px;'><img src='{logo_uri}' style='max-height:60px; max-width:200px;'/></div>"
         return (
             "<!DOCTYPE html><html><head><meta charset='utf-8'>"
             "<style>body { font-family: monospace; font-size: 12px; line-height: 1.2; margin: 10px; background: #fff; color: #000; }</style>"
-            f"</head><body><pre>{escaped_txt}</pre></body></html>"
+            f"</head><body>{logo_html}<pre>{escaped_txt}</pre></body></html>"
         )
 
     @staticmethod

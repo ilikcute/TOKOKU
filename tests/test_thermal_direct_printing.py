@@ -535,6 +535,55 @@ def test_thermal_printer_pricetag_and_barcode_print_tokens():
     assert '"Consolas"' not in view_code, "pricetag_view.py tidak boleh memiliki string 'Consolas' hardcoded"
 
 
+def test_thermal_printer_logo_raster_generation_and_payload():
+    """Memverifikasi pembangkitan perintah ESC/POS GS v 0 raster bit image untuk logo toko."""
+    import io
+    import base64
+    from PIL import Image
+    from desktop.thermal_printer import generate_escpos_raster_image, print_receipt_silent
+    from desktop.config import client_config
+
+    # Buat gambar uji 16x8
+    img = Image.new("RGBA", (16, 8), (0, 0, 0, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    b64_logo = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+    # 1. Uji fungsi konversi raster
+    raster_bytes = generate_escpos_raster_image(b64_logo, max_width_dots=360, max_height_dots=120)
+    assert b"\x1d\x76\x30\x00" in raster_bytes
+    assert raster_bytes.startswith(b"\x1b\x61\x01")  # Rata tengah
+    assert raster_bytes.endswith(b"\r\n\x1b\x61\x00")  # Reset rata kiri
+
+    # 2. Uji injeksi logo ke print_receipt_silent
+    orig_logo = client_config.get("store_logo")
+    client_config["store_logo"] = b64_logo
+    try:
+        with patch("desktop.thermal_printer.send_raw_to_printer") as mock_send, \
+             patch("desktop.thermal_printer.get_installed_windows_printers", return_value=["POS-58 USB Thermal Printer"]):
+            mock_send.return_value = (True, "OK")
+
+            # Cetak dengan logo aktif
+            dummy_text = "TOKOKU RETAIL\nNo. Trx : TRX-999\nTotal : Rp 10.000\n"
+            ok, _ = print_receipt_silent(dummy_text, printer_name="POS-58 USB Thermal Printer", print_logo=True)
+            assert ok is True
+            raw_payload = mock_send.call_args[0][1]
+            assert b"\x1d\x76\x30\x00" in raw_payload
+            # Posisi logo harus SEBELUM teks nama toko
+            idx_logo = raw_payload.find(b"\x1d\x76\x30\x00")
+            idx_text = raw_payload.find(b"TOKOKU RETAIL")
+            assert idx_logo < idx_text, "Logo raster harus dicetak di atas teks header toko"
+
+            # Cetak dengan logo dinonaktifkan
+            mock_send.reset_mock()
+            ok2, _ = print_receipt_silent(dummy_text, printer_name="POS-58 USB Thermal Printer", print_logo=False)
+            assert ok2 is True
+            raw_payload2 = mock_send.call_args[0][1]
+            assert b"\x1d\x76\x30\x00" not in raw_payload2
+    finally:
+        client_config["store_logo"] = orig_logo
+
+
 if __name__ == "__main__":
     test_thermal_printer_silent_direct_print_bytes()
     test_thermal_printer_ignores_social_media_footer_asterisks()

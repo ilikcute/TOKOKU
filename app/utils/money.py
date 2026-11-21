@@ -40,12 +40,13 @@ def money_to_float(val: Any, default: float = 0.0) -> float:
     """
     Boundary converter: Mengonversi Decimal ke float untuk serialisasi
     response JSON atau grafik visual pada client UI.
+    Memastikan pembulatan 2 desimal akuntansi (ROUND_HALF_UP) untuk mencegah float drift.
     """
-    if val is None:
+    if val is None or val == "":
         return default
     try:
-        return float(val)
-    except (ValueError, TypeError):
+        return float(quantize_money(val))
+    except (ValueError, TypeError, InvalidOperation):
         return default
 
 

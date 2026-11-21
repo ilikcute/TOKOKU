@@ -264,6 +264,64 @@ def cleanup_old_receipt_files(max_days: int = 60) -> int:
     return deleted
 
 
+def generate_escpos_raster_image(img_input, max_width_dots: int = 360, max_height_dots: int = 120) -> bytes:
+    """
+    Mengonversi gambar (PIL Image atau base64 string) menjadi byte sequence perintah
+    ESC/POS raster bit image (GS v 0) untuk dicetak langsung pada printer thermal POS.
+    """
+    if not img_input or Image is None:
+        return b""
+    try:
+        import io
+        import base64
+        if isinstance(img_input, str):
+            raw_b64 = img_input
+            if "," in raw_b64:
+                raw_b64 = raw_b64.split(",", 1)[1]
+            img = Image.open(io.BytesIO(base64.b64decode(raw_b64)))
+        else:
+            img = img_input
+
+        # Tangani channel transparansi (alpha channel) agar latar belakang menjadi putih
+        if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+            bg = Image.new("RGBA", img.size, (255, 255, 255, 255))
+            bg.paste(img, (0, 0), img.convert("RGBA"))
+            img = bg.convert("RGB")
+        else:
+            img = img.convert("RGB")
+
+        # Resize proporsional sesuai batas maksimum kertas
+        img.thumbnail((max_width_dots, max_height_dots), Image.Resampling.LANCZOS)
+        img_gray = img.convert("L")
+
+        w, h = img_gray.size
+        # Lebar harus kelipatan 8 (1 byte = 8 dots)
+        pad_w = ((w + 7) // 8) * 8
+        if pad_w != w:
+            canvas = Image.new("L", (pad_w, h), 255)
+            canvas.paste(img_gray, ((pad_w - w) // 2, 0))
+            img_gray = canvas
+
+        # Thresholding jernih: piksel gelap (< 160) menjadi titik hitam (1 di ESC/POS)
+        mono = img_gray.point(lambda p: 255 if p > 160 else 0, "1")
+        raw_bytes = mono.tobytes()
+        # Invert: di PIL "1", 0 = hitam, 1 = putih. Di ESC/POS GS v 0, 1 = dot/hitam, 0 = putih.
+        esc_data = bytes([b ^ 0xFF for b in raw_bytes])
+
+        xl = (pad_w // 8) % 256
+        xh = (pad_w // 8) // 256
+        yl = h % 256
+        yh = h // 256
+
+        # ESC a 1 (center) + GS v 0 0 (raster) + bytes
+        header = b"\x1b\x61\x01\x1d\x76\x30\x00" + bytes([xl, xh, yl, yh])
+        footer = b"\r\n\x1b\x61\x00"
+        return header + esc_data + footer
+    except Exception as e:
+        print(f"[ThermalPrinter] Gagal generate ESC/POS raster logo: {e}")
+        return b""
+
+
 def print_receipt_silent(
     receipt_text: str,
     printer_name: Optional[str] = None,
@@ -272,7 +330,8 @@ def print_receipt_silent(
     print_barcode: Optional[bool] = None,
     dark_mode: Optional[bool] = None,
     transaction_no: Optional[str] = None,
-    paper_size: Optional[str] = None
+    paper_size: Optional[str] = None,
+    print_logo: Optional[bool] = None
 ) -> Tuple[bool, str]:
     """
     Mencetak struk kasir secara langsung tanpa pop-up pratinjau (Silent Direct Print).
@@ -288,6 +347,8 @@ def print_receipt_silent(
         auto_cut = active_tmpl.get("auto_cut", True)
     if print_barcode is None:
         print_barcode = active_tmpl.get("show_barcode", True)
+    if print_logo is None:
+        print_logo = active_tmpl.get("show_logo", True)
 
     # 🛡️ Temuan 5: Sanitasi karakter kontrol ASCII non-printable (< 32 kecuali \n, \r, \t)
     # untuk mencegah injeksi sequence ESC/POS liar dari input bebas
@@ -368,6 +429,21 @@ def print_receipt_silent(
     # Buka laci kasir
     if open_drawer:
         payload.extend(ESC_DRAWER_KICK)
+
+    # Cetak Logo Toko (ESC/POS Raster Bit Image GS v 0) jika aktif & logo tersedia
+    if print_logo and client_config.get("store_logo"):
+        try:
+            max_w_dots = 480 if is_80 else 360
+            logo_bytes = generate_escpos_raster_image(
+                client_config["store_logo"],
+                max_width_dots=max_w_dots,
+                max_height_dots=120
+            )
+            if logo_bytes:
+                payload.extend(logo_bytes)
+                payload.extend(b"\r\n")
+        except Exception as logo_err:
+            print(f"[ThermalPrinter] Gagal generate ESC/POS logo struk: {logo_err}")
 
     # Normalisasi text
     normalized_text = receipt_text.replace("\r\n", "\n").replace("\n", "\r\n")

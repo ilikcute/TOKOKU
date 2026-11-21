@@ -744,6 +744,13 @@ class POSCheckoutSchema(BaseModel):
     items: List[CartItemSchema] = Field(..., min_length=1, description="Daftar item belanja (wajib minimal 1 item)")
 
 
+class POSQRISGenerateSchema(BaseModel):
+    amount: float = Field(..., gt=0, description="Nominal pembayaran (wajib > 0)")
+    order_id: Optional[str] = Field(None, description="Nomor transaksi / order reference")
+    customer_name: Optional[str] = Field("", description="Nama pelanggan")
+    description: Optional[str] = Field("", description="Keterangan transaksi")
+
+
 class POSReturnItemSchema(BaseModel):
     product_id: int
     qty: float = Field(..., gt=0, description="Kuantitas barang yang diretur (wajib > 0)")

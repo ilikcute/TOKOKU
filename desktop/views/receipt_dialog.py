@@ -36,6 +36,7 @@ class ReceiptDialog(StandardModal):
         )
 
         self._barcode_photo = None
+        self._logo_photo = None
         self.text_content = text_content
         self.transaction_no = transaction_no
         self.open_drawer = open_drawer
@@ -71,6 +72,26 @@ class ReceiptDialog(StandardModal):
 
         text_widget.tag_configure("center", justify="center")
         text_widget.insert("1.0", text_content)
+
+        # Sisipkan Logo Toko di bagian paling atas struk jika aktif & tersedia
+        active_tmpl = client_config.get("active_receipt_template") or {}
+        show_logo = active_tmpl.get("show_logo", True)
+        logo_data = client_config.get("store_logo")
+        if show_logo and logo_data:
+            try:
+                import io, base64
+                from PIL import Image
+                raw_b64 = str(logo_data)
+                if "," in raw_b64:
+                    raw_b64 = raw_b64.split(",", 1)[1]
+                logo_pil = Image.open(io.BytesIO(base64.b64decode(raw_b64)))
+                logo_pil.thumbnail((160, 48), Image.Resampling.LANCZOS)
+                self._logo_photo = ImageTk.PhotoImage(logo_pil)
+                text_widget.insert("1.0", "\n\n", "center")
+                text_widget.image_create("1.0", image=self._logo_photo)
+                text_widget.insert("1.0", "\n", "center")
+            except Exception:
+                pass
 
         # Detect transaction number for barcode generation
         trx_match = re.search(r"(?:No\.?\s*(?:Trx|Nota|Struk)\s*[:=]\s*|\*)([A-Za-z0-9\-]+)(?:\*|$)", text_content, re.IGNORECASE)

@@ -42,6 +42,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "header_address": "Griya Beringin Asri E/12, Semarang",
         "header_phone": "Telp/WA: 0822-4331-1441",
         "header_npwp": "",
+        "show_logo": True,
         "show_trx_no": True,
         "show_datetime": True,
         "show_cashier": True,
@@ -63,6 +64,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "header_address": "Jl. Pemuda No. 88, Semarang - Jawa Tengah",
         "header_phone": "Customer Care / WA: 0822-4331-1441",
         "header_npwp": "",
+        "show_logo": True,
         "show_trx_no": True,
         "show_datetime": True,
         "show_cashier": True,
@@ -106,6 +108,8 @@ class ReceiptTemplateDialog(StandardModal):
         self.saved_templates = copy.deepcopy(client_config.get("receipt_templates", DEFAULT_RECEIPT_TEMPLATES))
         active_size = client_config.get("receipt_paper_size", "58mm")
         self.current_template = client_config.get("active_receipt_template", self.saved_templates.get(active_size, DEFAULT_RECEIPT_TEMPLATES["58mm"]))
+        self._logo_photo = None
+        self._barcode_photo = None
 
         self._build_ui()
         self._load_template_into_form(self.current_template)
@@ -261,6 +265,7 @@ class ReceiptTemplateDialog(StandardModal):
         self.ent_phone.bind("<KeyRelease>", lambda e: self._update_preview())
 
         # Checkboxes Header
+        self.var_logo = tk.BooleanVar(value=True)
         self.var_trx_no = tk.BooleanVar(value=True)
         self.var_datetime = tk.BooleanVar(value=True)
         self.var_cashier = tk.BooleanVar(value=True)
@@ -274,6 +279,7 @@ class ReceiptTemplateDialog(StandardModal):
         chk_f = tk.Frame(grp_header, bg=BG_SURFACE_CARD)
         chk_f.grid(row=4, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
 
+        tk.Checkbutton(chk_f, text="Logo Toko", variable=self.var_logo, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_8))
         tk.Checkbutton(chk_f, text="No. Struk", variable=self.var_trx_no, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_8))
         tk.Checkbutton(chk_f, text="Waktu Trx", variable=self.var_datetime, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_8))
         tk.Checkbutton(chk_f, text="Nama Kasir", variable=self.var_cashier, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_8))
@@ -392,6 +398,7 @@ class ReceiptTemplateDialog(StandardModal):
         self.ent_npwp.delete(0, "end")
         self.ent_npwp.insert(0, cur_store_npwp or "")
         
+        self.var_logo.set(t.get("show_logo", True))
         self.var_trx_no.set(t.get("show_trx_no", True))
         self.var_datetime.set(t.get("show_datetime", True))
         self.var_cashier.set(t.get("show_cashier", True))
@@ -468,6 +475,23 @@ class ReceiptTemplateDialog(StandardModal):
         self.txt_preview.tag_configure("center", justify="center")
         self.txt_preview.insert("1.0", receipt_text)
 
+        # Sisipkan Logo Toko jika aktif & logo tersedia
+        if self.var_logo.get() and client_config.get("store_logo"):
+            try:
+                import io, base64
+                from PIL import Image
+                raw_b64 = str(client_config["store_logo"])
+                if "," in raw_b64:
+                    raw_b64 = raw_b64.split(",", 1)[1]
+                logo_pil = Image.open(io.BytesIO(base64.b64decode(raw_b64)))
+                logo_pil.thumbnail((160, 48), Image.Resampling.LANCZOS)
+                self._logo_photo = ImageTk.PhotoImage(logo_pil)
+                self.txt_preview.insert("1.0", "\n\n", "center")
+                self.txt_preview.image_create("1.0", image=self._logo_photo)
+                self.txt_preview.insert("1.0", "\n", "center")
+            except Exception:
+                pass
+
         # Render Barcode Asli Code-128 (Scannable 1D Barcode)
         if self.var_barcode.get():
             try:
@@ -525,6 +549,7 @@ class ReceiptTemplateDialog(StandardModal):
             "header_address": _clean(self.ent_address.get()),
             "header_phone": _clean(self.ent_phone.get()),
             "header_npwp": _clean(self.ent_npwp.get()),
+            "show_logo": self.var_logo.get(),
             "show_trx_no": self.var_trx_no.get(),
             "show_datetime": self.var_datetime.get(),
             "show_cashier": self.var_cashier.get(),

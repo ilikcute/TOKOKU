@@ -16,7 +16,7 @@ from app.models import (
     Category, DailyStockBalance
 )
 
-from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema
+from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, POSQRISGenerateSchema
 from app.auth import require_permission
 from app.utils.db_retry import retry_on_db_deadlock
 from decimal import Decimal, ROUND_DOWN
@@ -118,6 +118,29 @@ def scan_product(
         or_(Product.barcode == code_str, Product.code == code_str, Product.sku == code_str)
     ).first()
 
+    scale_info = None
+    if not prod and len(code_str) == 13 and code_str.isdigit() and code_str[:2] in ("20", "21", "22", "23", "24", "25", "26", "27", "28", "29"):
+        # ⚡ SCALE-001: Auto-resolusi Barcode Timbangan Digital In-Store (GS1 Variable Measure)
+        plu_cand = [code_str[2:7], code_str[2:7].lstrip("0")]
+        if plu_cand[1]:
+            plu_cand.append(str(int(code_str[2:7])))
+        prod = db.query(Product).options(joinedload(Product.category)).filter(
+            Product.is_active == True,
+            or_(
+                Product.barcode.in_(plu_cand),
+                Product.code.in_(plu_cand),
+                Product.sku.in_(plu_cand),
+                Product.id == (int(code_str[2:7]) if code_str[2:7].isdigit() else -1)
+            )
+        ).first()
+        if prod:
+            prefix = code_str[:2]
+            if prefix in ("20", "28"):
+                weight_g = int(code_str[7:12])
+                scale_info = {"type": "weight", "qty": round(weight_g / 1000.0, 3), "raw_barcode": code_str}
+            elif prefix in ("21", "29"):
+                scale_info = {"type": "price", "total_price": float(code_str[7:12]), "raw_barcode": code_str}
+
     if not prod:
         raise HTTPException(status_code=404, detail=f"Produk dengan Kode/Barcode '{code}' tidak ditemukan!")
 
@@ -198,7 +221,8 @@ def scan_product(
         "warehouse_stock_qty": total_qty,
         "is_out_of_display_stock": total_qty <= 0,
         "is_out_of_stock": total_qty <= 0,
-        "expiry_warning": expiry_warning
+        "expiry_warning": expiry_warning,
+        "scale_info": scale_info
     }
 
 # --- 2. POS PREVIEW & CHECKOUT TRANSAKSI ---
@@ -801,6 +825,52 @@ def pos_checkout_preview(
         "stock_warnings": result["stock_warnings"],
         "customer": result["customer"]
     }
+
+
+@router.post("/qris/generate")
+def generate_pos_qris(
+    payload: POSQRISGenerateSchema,
+    current_user: User = Depends(require_permission("pos")),
+    db: Session = Depends(get_db)
+):
+    """Menghasilkan string QRIS dinamis untuk pembayaran digital POS kasir."""
+    from app.services.payment_gateway_adapter import get_payment_gateway_adapter
+    adapter = get_payment_gateway_adapter()
+    order_id = payload.order_id or f"TRX-{uuid.uuid4().hex[:10].upper()}"
+    store_name = "TOKOKU"
+    if current_user and getattr(current_user, "store", None):
+        store_name = current_user.store.name or "TOKOKU"
+    return adapter.generate_qris(
+        order_id=order_id,
+        amount=to_decimal(payload.amount),
+        customer_name=payload.customer_name or "",
+        store_name=store_name
+    )
+
+
+@router.get("/qris/status/{order_id}")
+def check_pos_qris_status(
+    order_id: str,
+    current_user: User = Depends(require_permission("pos"))
+):
+    """Mengecek status pembayaran QRIS transaksi (PENDING, PAID, EXPIRED)."""
+    from app.services.payment_gateway_adapter import get_payment_gateway_adapter
+    adapter = get_payment_gateway_adapter()
+    return adapter.check_status(order_id)
+
+
+@router.post("/qris/simulate/{order_id}")
+def simulate_pos_qris_pay(
+    order_id: str,
+    current_user: User = Depends(require_permission("pos"))
+):
+    """Simulasi pembayaran QRIS sukses (khusus testing dan development offline)."""
+    from app.services.payment_gateway_adapter import get_payment_gateway_adapter
+    adapter = get_payment_gateway_adapter()
+    success = adapter.simulate_payment(order_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Order ID QRIS tidak ditemukan.")
+    return {"order_id": order_id, "status": "PAID", "message": "Simulasi pembayaran QRIS berhasil."}
 
 
 @router.post("/checkout")

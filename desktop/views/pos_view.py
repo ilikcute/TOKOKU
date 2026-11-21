@@ -989,8 +989,11 @@ class POSView(tk.Frame):
             self._cfd_active = True
             client_config["cfd_enabled"] = True
             save_client_config(client_config)
-            if hasattr(self, "btn_toggle_cfd"):
-                self.btn_toggle_cfd.configure(text="🖥️ CFD: ON", bg=POSNET_GREEN, fg=TEXT_ON_DARK)
+            if hasattr(self, "btn_toggle_cfd") and is_widget_alive(self.btn_toggle_cfd):
+                try:
+                    self.btn_toggle_cfd.configure(text="🖥️ CFD: ON", bg=POSNET_GREEN, fg=TEXT_ON_DARK)
+                except Exception:
+                    pass
             self._sync_customer_display()
         except Exception as err:
             logger.error(f"Gagal membuka Customer Display: {err}")
@@ -1012,8 +1015,11 @@ class POSView(tk.Frame):
         self._cfd_active = False
         client_config["cfd_enabled"] = False
         save_client_config(client_config)
-        if hasattr(self, "btn_toggle_cfd"):
-            self.btn_toggle_cfd.configure(text="🖥️ CFD: OFF", bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        if hasattr(self, "btn_toggle_cfd") and is_widget_alive(self.btn_toggle_cfd):
+            try:
+                self.btn_toggle_cfd.configure(text="🖥️ CFD: OFF", bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+            except Exception:
+                pass
 
     def _sync_customer_display(self):
         """Sinkronisasi data keranjang belanja kasir ke CFD secara real-time."""

@@ -914,6 +914,21 @@ class APIClient:
             payload["split_payments"] = split_payments
         return self.request("POST", "/api/pos/checkout", data=payload)
 
+    def generate_pos_qris(self, amount, order_id=None, customer_name="Umum", description=""):
+        payload = {
+            "amount": float(amount),
+            "order_id": order_id,
+            "customer_name": customer_name,
+            "description": description,
+        }
+        return self.request("POST", "/api/pos/qris/generate", data=payload)
+
+    def check_pos_qris_status(self, order_id):
+        return self.request("GET", f"/api/pos/qris/status/{order_id}")
+
+    def simulate_pos_qris_pay(self, order_id):
+        return self.request("POST", f"/api/pos/qris/simulate/{order_id}")
+
 
     def get_pos_transactions(self, store_id=None, start_date=None, end_date=None, customer_id=None, customer_name=None, shift_id=None, shift_number=None, payment_method=None, category_id=None, category_name=None, status=None, q=None, page=None, limit=None):
         params = {}
