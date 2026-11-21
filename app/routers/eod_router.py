@@ -282,6 +282,7 @@ def close_the_day(
     shift_ids = [s.id for s in closed_shifts]
 
     # ⚡ PERBAIKAN: Sinkronkan akumulasi penjualan pada shift_logs dari transaksi jika belum terisi / nol
+    from app.routers.shift_router import recalculate_shift_sales
     for s in closed_shifts:
         s_sales = (
             Decimal(str(s.total_cash_sales or 0)) +
@@ -290,54 +291,11 @@ def close_the_day(
             Decimal(str(s.total_credit_sales or 0))
         )
         if s_sales == Decimal("0"):
-            trx_aggr = db.query(
-                Transaction.payment_method,
-                func.sum(Transaction.grand_total).label("total_pay")
-            ).filter(Transaction.shift_id == s.id, Transaction.status != "VOID").group_by(Transaction.payment_method).all()
-            if trx_aggr:
-                c_cash = Decimal("0.00")
-                c_qris = Decimal("0.00")
-                c_debit = Decimal("0.00")
-                c_credit = Decimal("0.00")
-                for pay_m, pay_val in trx_aggr:
-                    pm_str = getattr(pay_m, "value", str(pay_m or "")).upper()
-                    if pm_str == "CASH":
-                        c_cash += Decimal(str(pay_val or 0))
-                    elif pm_str == "QRIS":
-                        c_qris += Decimal(str(pay_val or 0))
-                    elif pm_str == "DEBIT":
-                        c_debit += Decimal(str(pay_val or 0))
-                    elif pm_str == "CREDIT":
-                        c_credit += Decimal(str(pay_val or 0))
-                    elif pm_str == "SPLIT":
-                        sp_rows = (
-                            db.query(TransactionPayment.payment_method, func.coalesce(func.sum(TransactionPayment.amount), 0))
-                            .join(Transaction, Transaction.id == TransactionPayment.transaction_id)
-                            .filter(Transaction.shift_id == s.id, Transaction.payment_method == PaymentMethodEnum.SPLIT, Transaction.status != "VOID")
-                            .group_by(TransactionPayment.payment_method)
-                            .all()
-                        )
-                        if sp_rows:
-                            for sp_m, sp_v in sp_rows:
-                                sp_str = getattr(sp_m, "value", str(sp_m or "")).upper()
-                                if sp_str == "CASH":
-                                    c_cash += Decimal(str(sp_v or 0))
-                                elif sp_str == "QRIS":
-                                    c_qris += Decimal(str(sp_v or 0))
-                                elif sp_str == "DEBIT":
-                                    c_debit += Decimal(str(sp_v or 0))
-                                elif sp_str == "CREDIT":
-                                    c_credit += Decimal(str(sp_v or 0))
-                        else:
-                            c_cash += Decimal(str(pay_val or 0))
-                s.total_cash_sales = c_cash
-                s.total_qris_sales = c_qris
-                s.total_debit_sales = c_debit
-                s.total_credit_sales = c_credit
-                if s.actual_cash_counted is None:
-                    s.expected_cash_end = float(Decimal(str(s.initial_cash_float or 0)) + c_cash)
-                    s.actual_cash_counted = s.expected_cash_end
-                    s.discrepancy_amount = 0.00
+            recalculate_shift_sales(db, s)
+            if s.actual_cash_counted is None:
+                s.expected_cash_end = quantize_money(to_decimal(s.initial_cash_float or 0) + to_decimal(s.total_cash_sales or 0))
+                s.actual_cash_counted = s.expected_cash_end
+                s.discrepancy_amount = Decimal("0.00")
             db.flush()
 
     # ⚡ EOD-001: DECIMAL-SAFE FINANCIAL AGGREGATION

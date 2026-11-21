@@ -77,7 +77,17 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
         return {"cash": ZERO_MONEY, "qris": ZERO_MONEY, "debit": ZERO_MONEY, "credit": ZERO_MONEY}
 
     has_any_trx = db.query(Transaction.id).filter(Transaction.shift_id == shift.id).first() is not None
-    if not has_any_trx:
+    ret_filter = [
+        SalesReturn.store_id == shift.store_id,
+        SalesReturn.user_id == shift.user_id
+    ]
+    if shift.start_time:
+        ret_filter.append(SalesReturn.created_at >= shift.start_time)
+    if shift.end_time:
+        ret_filter.append(SalesReturn.created_at <= shift.end_time)
+    has_any_return = db.query(SalesReturn.id).filter(*ret_filter).first() is not None
+
+    if not has_any_trx and not has_any_return:
         return {
             "cash": to_decimal(shift.total_cash_sales or 0),
             "qris": to_decimal(shift.total_qris_sales or 0),
@@ -149,10 +159,10 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
         ret_q = ret_q.filter(SalesReturn.created_at <= shift.end_time)
     ret_by_method = {str(row[0]).upper(): to_decimal(row[1]) for row in ret_q.group_by(SalesReturn.refund_method).all()}
 
-    c_cash = max(ZERO_MONEY, c_cash - ret_by_method.get("CASH", Decimal("0.00")))
-    c_qris = max(ZERO_MONEY, c_qris - ret_by_method.get("QRIS", Decimal("0.00")))
-    c_debit = max(ZERO_MONEY, c_debit - ret_by_method.get("DEBIT", Decimal("0.00")))
-    c_credit = max(ZERO_MONEY, c_credit - ret_by_method.get("CREDIT", Decimal("0.00")))
+    c_cash = c_cash - ret_by_method.get("CASH", Decimal("0.00"))
+    c_qris = c_qris - ret_by_method.get("QRIS", Decimal("0.00"))
+    c_debit = c_debit - ret_by_method.get("DEBIT", Decimal("0.00"))
+    c_credit = c_credit - ret_by_method.get("CREDIT", Decimal("0.00"))
 
     # Simpan kembali ke kolom denormalisasi model ShiftLog
     shift.total_cash_sales = quantize_money(c_cash)

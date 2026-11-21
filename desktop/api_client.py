@@ -195,16 +195,32 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
 
     def _worker():
         task_name = getattr(task_fn, "__name__", str(task_fn))
+
+        def _dispatch_error(err):
+            if on_error:
+                _UI_QUEUE.put((on_error, (err,)))
+            elif on_done:
+                try:
+                    import inspect
+                    sig = inspect.signature(on_done)
+                    has_var = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
+                    pos_params = [p for p in sig.parameters.values() if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
+                    if has_var or len(pos_params) >= 2:
+                        _UI_QUEUE.put((on_done, (None, err)))
+                    else:
+                        _UI_QUEUE.put((on_done, (None,)))
+                except Exception:
+                    _UI_QUEUE.put((on_done, (None,)))
+            else:
+                print(f"[Background Task Error]: {err}")
+
         try:
             res = task_fn()
             if on_done:
                 _UI_QUEUE.put((on_done, (res,)))
         except UnauthenticatedError as e:
             logger.warning(f"[Background Task Auth Warning] task={task_name}: {e}")
-            if on_error:
-                _UI_QUEUE.put((on_error, (e,)))
-            elif on_done:
-                _UI_QUEUE.put((on_done, (None, e)))
+            _dispatch_error(e)
         except APIError as e:
             # Expected API response (404 Not Found, 400, timeout, connection issue)
             # Ditangani resmi oleh on_error callback di UI, tidak perlu dump traceback internal
@@ -218,20 +234,10 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
                 logger.warning(f"[Background Task Network Notice] task={task_name}: {e}")
             else:
                 logger.error(f"[Background Task Error] task={task_name}: {e}")
-            if on_error:
-                _UI_QUEUE.put((on_error, (e,)))
-            elif on_done:
-                _UI_QUEUE.put((on_done, (None, e)))
-            else:
-                print(f"[Background Task Error]: {e}")
+            _dispatch_error(e)
         except Exception as e:
             logger.error(f"[Background Task Error] task={task_name}: {e}", exc_info=True)
-            if on_error:
-                _UI_QUEUE.put((on_error, (e,)))
-            elif on_done:
-                _UI_QUEUE.put((on_done, (None, e)))
-            else:
-                print(f"[Background Task Error]: {e}")
+            _dispatch_error(e)
 
     t = threading.Thread(target=_worker, daemon=True)
     t.start()

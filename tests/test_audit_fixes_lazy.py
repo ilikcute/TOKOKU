@@ -373,7 +373,7 @@ def test_pos_scan_near_expiry_warning():
     """Group 3 Point 8: Memastikan endpoint scan POS menghasilkan expiry_warning saat batch produk mendekati kedaluwarsa."""
     from app.models import Product, GoodsReceipt, GoodsReceiptDetail, WarehouseStore, StoreTypeEnum, Supplier, ProductStock
     from app.routers.pos_router import scan_product
-    from app.utils.timezone import get_today_wib
+    from app.utils.timezone import get_today_wib, now_wib
     from datetime import timedelta
 
     db = next(get_db())
@@ -4418,6 +4418,170 @@ def test_pos_wholesale_tier_sync_and_receipt_formatting():
     txt_normal = ReceiptFormatter.format_sale_receipt(receipt_normal_data, width=32)
     assert "[Grosir" not in txt_normal
     assert "HEMAT GROSIR" not in txt_normal
+
+
+def test_shift_recalculate_unclamped_sales_return():
+    """Audit Fix: Memastikan retur tunai yang melebihi penjualan kotor tidak di-clamp ke 0 agar rekonsiliasi kas laci akurat."""
+    from app.routers.shift_router import recalculate_shift_sales
+    from app.models import SalesReturn, ShiftLog, ShiftStatusEnum, WarehouseStore, StoreTypeEnum, User
+    from app.database import SessionLocal
+    from decimal import Decimal
+    from app.utils.timezone import now_wib, today_wib
+
+    db = SessionLocal()
+    store = db.query(WarehouseStore).first()
+    if not store:
+        store = WarehouseStore(code="TK-TEST-SHF", name="Toko Shift Test", store_type=StoreTypeEnum.STORE)
+        db.add(store)
+        db.commit()
+        db.refresh(store)
+
+    user = db.query(User).first()
+
+    shift = ShiftLog(
+        store_id=store.id,
+        user_id=user.id if user else 1,
+        shift_number="Shift Audit Retur",
+        register_no="POS-RET-01",
+        status=ShiftStatusEnum.OPEN,
+        initial_cash_float=Decimal("200000.00"),
+        start_time=now_wib()
+    )
+    db.add(shift)
+    db.commit()
+    db.refresh(shift)
+
+    sr = SalesReturn(
+        return_no=f"SRET-TEST-{shift.id}-{int(now_wib().timestamp())}",
+        store_id=store.id,
+        user_id=user.id if user else 1,
+        return_date=today_wib(),
+        total_amount=Decimal("80000.00"),
+        refund_method="CASH",
+        status="COMPLETED",
+        created_at=now_wib()
+    )
+    db.add(sr)
+    db.commit()
+
+    res = recalculate_shift_sales(db, shift)
+    assert res["cash"] == Decimal("-80000.00")
+    assert shift.total_cash_sales == Decimal("-80000.00")
+
+    # Cleanup
+    db.delete(sr)
+    db.delete(shift)
+    db.commit()
+    db.close()
+
+
+def test_pos_scan_ancient_expired_batch_ignored():
+    """Audit Fix: Memastikan batch historis yang sudah kedaluwarsa > 30 hari lalu tidak memicu warning palsu pada scan kasir."""
+    from app.models import Product, GoodsReceipt, GoodsReceiptDetail, WarehouseStore, StoreTypeEnum, Supplier, ProductStock
+    from app.routers.pos_router import scan_product
+    from app.utils.timezone import get_today_wib, now_wib
+    from datetime import timedelta
+    from decimal import Decimal
+    from app.database import SessionLocal
+
+    db = SessionLocal()
+    today_wib = get_today_wib()
+
+    store = db.query(WarehouseStore).first()
+    if not store:
+        store = WarehouseStore(code="TK-TEST-EXP", name="Toko Exp Test", store_type=StoreTypeEnum.STORE)
+        db.add(store)
+        db.commit()
+        db.refresh(store)
+
+    supp = db.query(Supplier).first()
+    if not supp:
+        supp = Supplier(code="SUP-EXP", name="Supplier Exp")
+        db.add(supp)
+        db.commit()
+        db.refresh(supp)
+
+    b_code = f"999888{int(now_wib().timestamp()) % 100000}"
+    prod = Product(
+        barcode=b_code,
+        sku=b_code,
+        name="Produk Uji Batch Lama",
+        sell_price=Decimal("10000.00"),
+        buy_price=Decimal("7000.00"),
+        is_active=True
+    )
+    db.add(prod)
+    db.commit()
+    db.refresh(prod)
+
+    pstock = ProductStock(product_id=prod.id, warehouse_store_id=store.id, stock_qty=Decimal("10.000"))
+    db.add(pstock)
+    db.commit()
+
+    # Batch purba: lewat kedaluwarsa 120 hari lalu
+    gr = GoodsReceipt(
+        receipt_no=f"BPB-OLD-{int(now_wib().timestamp())}",
+        supplier_id=supp.id,
+        store_id=store.id,
+        receipt_date=today_wib,
+        user_id=1
+    )
+    db.add(gr)
+    db.commit()
+    db.refresh(gr)
+
+    grd = GoodsReceiptDetail(
+        receipt_id=gr.id,
+        product_id=prod.id,
+        received_qty=10,
+        buy_price=Decimal("7000.00"),
+        subtotal=Decimal("70000.00"),
+        batch_no="BATCH-ANCIENT-120D",
+        expiry_date=today_wib - timedelta(days=120)
+    )
+    db.add(grd)
+    db.commit()
+
+    class MockUser:
+        id = 1
+        username = "kasir_test"
+
+    res = scan_product(code=prod.barcode, store_id=store.id, current_user=MockUser(), db=db)
+    assert res["expiry_warning"] is None
+
+    # Cleanup
+    db.delete(grd)
+    db.delete(gr)
+    db.delete(pstock)
+    db.delete(prod)
+    db.commit()
+    db.close()
+
+
+def test_run_in_background_safe_error_dispatch():
+    """Audit Fix: Memastikan run_in_background dengan on_done 1 argumen tidak melempar TypeError saat error terjadi."""
+    import time
+    from desktop.api_client import run_in_background, _UI_QUEUE, APIError
+
+    received = []
+
+    def single_arg_done(res):
+        received.append(res)
+
+    def failing_task():
+        raise APIError("Test network timeout", status_code=504)
+
+    run_in_background(failing_task, on_done=single_arg_done)
+    time.sleep(0.15)
+
+    # Ambil item dari _UI_QUEUE
+    while not _UI_QUEUE.empty():
+        cb, args = _UI_QUEUE.get_nowait()
+        cb(*args)
+
+    assert len(received) == 1
+    assert received[0] is None
+
 
 
 
