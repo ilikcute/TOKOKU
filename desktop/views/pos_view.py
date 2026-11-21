@@ -68,10 +68,11 @@ from desktop.design_system import (
 )
 from desktop.spacing import SP_16
 from desktop.api_client import api_client, run_in_background
-from desktop.config import client_config
+from desktop.config import client_config, save_client_config
 from desktop.views.payment_dialog import PaymentDialog
 from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
 from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
+from desktop.views.customer_display_view import CustomerDisplayWindow
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_cancel,
@@ -764,6 +765,10 @@ class POSView(tk.Frame):
         self.price_includes_tax = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
         self.server_pricing = None
         self.server_pricing_valid = False
+        self._cfd_active = client_config.get("cfd_enabled", False)
+        self.customer_display = None
+        self._active_qris_order_id = None
+        self._qris_poll_timer = None
 
         self._build_ui()
         is_main_window = getattr(main_app, "__class__", None).__name__ == "MainWindow"
@@ -774,6 +779,8 @@ class POSView(tk.Frame):
             self.load_active_promotions()
             self._load_pending()
             self._load_ppn_config()
+            if self._cfd_active:
+                self.after(500, self.open_customer_display)
         self._bind_pos_shortcuts()
         self._update_clock()
 
@@ -941,6 +948,7 @@ class POSView(tk.Frame):
                 parent=self
             ):
                 return
+        self.close_customer_display()
         if hasattr(self.main_app, "close_pos_view"):
             self.main_app.close_pos_view()
         elif hasattr(self.main_app, "switch_to_tab"):
@@ -948,6 +956,108 @@ class POSView(tk.Frame):
                 self.main_app.exit_kiosk_mode()
             dest = "dashboard" if self.main_app.has_permission(["dashboard_analytics"]) else "shift"
             self.main_app.switch_to_tab(dest)
+
+    def toggle_customer_display(self):
+        """Toggle aktif/nonaktif Layar Pelanggan (CFD Dual-Monitor)."""
+        if self.customer_display and is_widget_alive(self.customer_display):
+            self.close_customer_display()
+        else:
+            self.open_customer_display()
+
+    def open_customer_display(self):
+        """Buka jendela Layar Pelanggan pada monitor sekunder / preview."""
+        if self.customer_display and is_widget_alive(self.customer_display):
+            try:
+                self.customer_display.lift()
+                self.customer_display.focus_force()
+            except Exception:
+                pass
+            return
+
+        store_name = "TOKOKU"
+        if hasattr(self.main_app, "current_user") and self.main_app.current_user:
+            store_obj = getattr(self.main_app.current_user, "store", None)
+            if store_obj:
+                store_name = getattr(store_obj, "name", "TOKOKU") or "TOKOKU"
+
+        try:
+            self.customer_display = CustomerDisplayWindow(
+                self,
+                on_close=self._on_cfd_closed,
+                store_name=store_name
+            )
+            self._cfd_active = True
+            client_config["cfd_enabled"] = True
+            save_client_config(client_config)
+            if hasattr(self, "btn_toggle_cfd"):
+                self.btn_toggle_cfd.configure(text="🖥️ CFD: ON", bg=POSNET_GREEN, fg=TEXT_ON_DARK)
+            self._sync_customer_display()
+        except Exception as err:
+            logger.error(f"Gagal membuka Customer Display: {err}")
+            self.customer_display = None
+            self._cfd_active = False
+
+    def close_customer_display(self):
+        """Tutup jendela Layar Pelanggan."""
+        if self.customer_display and is_widget_alive(self.customer_display):
+            try:
+                self.customer_display.destroy()
+            except Exception:
+                pass
+        self._on_cfd_closed()
+
+    def _on_cfd_closed(self):
+        """Callback saat jendela CFD ditutup (klik X atau programmatically)."""
+        self.customer_display = None
+        self._cfd_active = False
+        client_config["cfd_enabled"] = False
+        save_client_config(client_config)
+        if hasattr(self, "btn_toggle_cfd"):
+            self.btn_toggle_cfd.configure(text="🖥️ CFD: OFF", bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+
+    def _sync_customer_display(self):
+        """Sinkronisasi data keranjang belanja kasir ke CFD secara real-time."""
+        if not (self.customer_display and is_widget_alive(self.customer_display)):
+            return
+
+        if not self.cart:
+            store_name = "TOKOKU"
+            if hasattr(self.main_app, "current_user") and self.main_app.current_user:
+                store_obj = getattr(self.main_app.current_user, "store", None)
+                if store_obj:
+                    store_name = getattr(store_obj, "name", "TOKOKU") or "TOKOKU"
+            self.customer_display.show_welcome(store_name)
+            return
+
+        subtotal = 0.0
+        total_discount = 0.0
+        for item in self.cart:
+            subtotal += round(item["qty"] * item["sell_price"])
+            total_discount += item.get("discount_amount", 0.0)
+
+        if self.server_pricing_valid and self.server_pricing:
+            if self.server_pricing.get("subtotal") is not None:
+                subtotal = float(self.server_pricing["subtotal"])
+            if self.server_pricing.get("total_discount") is not None:
+                total_discount = float(self.server_pricing["total_discount"])
+            tax_val = float(self.server_pricing.get("tax") or 0.0)
+            grand_total = float(self.server_pricing.get("grand_total") or 0.0)
+        else:
+            _, tax_val = self._estimate_tax_local()
+            grand_total = self._estimate_grand_total_local()
+
+        cashier_name = ""
+        if hasattr(self.main_app, "current_user") and self.main_app.current_user:
+            cashier_name = getattr(self.main_app.current_user, "full_name", "") or getattr(self.main_app.current_user, "username", "")
+
+        self.customer_display.update_cart(
+            items=self.cart,
+            subtotal=subtotal,
+            total_discount=total_discount,
+            tax_amount=tax_val,
+            grand_total=grand_total,
+            cashier_name=cashier_name,
+        )
 
     def _on_promo_listbox_click(self, event=None):
         sel = self.promo_listbox.curselection()
@@ -1079,6 +1189,14 @@ class POSView(tk.Frame):
             size="sm", command=self.close_pos
         )
         self.btn_close_pos.pack(side="right", padx=(6, 10), pady=4)
+
+        # Tombol Trigger CFD (Customer-Facing Display) Layar Kedua
+        cfd_label = "🖥️ CFD: ON" if getattr(self, "_cfd_active", False) else "🖥️ CFD: OFF"
+        self.btn_toggle_cfd = create_btn_secondary(
+            header_frame, text=cfd_label,
+            size="sm", command=self.toggle_customer_display
+        )
+        self.btn_toggle_cfd.pack(side="right", padx=(4, 6), pady=4)
 
         h_right = tk.Frame(header_frame, bg=POSNET_NAVY)
         h_right.pack(side="right", padx=10, pady=3)
@@ -1556,6 +1674,9 @@ class POSView(tk.Frame):
         self.bind("<F8>", _wrap(lambda e: self.set_payment_method("QRIS")))
         self.bind("<F9>", _wrap(lambda e: self.ent_customer.focus_set()))
         self.bind("<F10>", _wrap(lambda e: self.reprint_last_receipt()))
+        self.bind("<F11>", _wrap(lambda e: self.toggle_customer_display()))
+        self.bind("<Control-d>", _wrap(lambda e: self.toggle_customer_display()))
+        self.bind("<Control-D>", _wrap(lambda e: self.toggle_customer_display()))
         self.bind("<F12>", _wrap(lambda e: self._do_execute_checkout()))
         self.bind("<Delete>", _wrap(lambda e: self._remove_selected_cart()))
         self.bind("<Control-plus>", _wrap(lambda e: self._change_cart_qty(1)))
@@ -1768,7 +1889,9 @@ class POSView(tk.Frame):
             if not is_widget_alive(self):
                 return
             if item and item.get("id"):
-                added = self.add_to_cart(item, qty=1.0)
+                scale_info = item.get("scale_info")
+                add_qty = float(scale_info["qty"]) if (scale_info and scale_info.get("type") == "weight" and scale_info.get("qty")) else 1.0
+                added = self.add_to_cart(item, qty=add_qty)
                 if added is not False:
                     self._flash_scan_success()
                     # ⚡ Peringatan Dini Produk Mendekati Tanggal Kedaluwarsa di Kasir (Poin 8)
@@ -1779,7 +1902,10 @@ class POSView(tk.Frame):
                         self.lbl_catalog_status.configure(text=warn_msg)
                     else:
                         self._hide_scan_alert()
-                        self.lbl_catalog_status.configure(text=f"Ditambahkan: {item.get('name', '')[:25]}")
+                        if scale_info and scale_info.get("type") == "weight":
+                            self.lbl_catalog_status.configure(text=f"⚖️ Timbangan: {item.get('name', '')[:20]} ({add_qty:g} KG)")
+                        else:
+                            self.lbl_catalog_status.configure(text=f"Ditambahkan: {item.get('name', '')[:25]}")
                 self.focus_scanner()
             else:
                 self._handle_scan_not_found(val)
@@ -2420,6 +2546,12 @@ class POSView(tk.Frame):
                         except Exception:
                             pass
 
+        if method != "QRIS":
+            self._stop_qris_polling()
+            if getattr(self, "customer_display", None) and is_widget_alive(self.customer_display):
+                if getattr(self.customer_display, "current_state", "") == "QRIS":
+                    self._sync_customer_display()
+
     @staticmethod
     def _format_cash_input(raw: str) -> str:
         """
@@ -2474,16 +2606,85 @@ class POSView(tk.Frame):
             return img
 
     def _update_inline_qris_qr(self, amount_val: float):
-        if not hasattr(self, "lbl_qris_qr_img"):
+        if hasattr(self, "lbl_qris_qr_img"):
+            try:
+                from PIL import ImageTk
+                img = self._make_qris_pil_image(amount_val, size_px=120)
+                self._inline_qris_photo = ImageTk.PhotoImage(img, master=self)
+                self.lbl_qris_qr_img.configure(image=self._inline_qris_photo, text="")
+                self.lbl_qris_qr_caption.configure(text=f"Scan QRIS: {format_rupiah(amount_val)} (Klik Perbesar)")
+            except Exception:
+                self.lbl_qris_qr_img.configure(text=f"[ QRIS {format_rupiah(amount_val)} ]", font=(FONT_NAME, 9, "bold"), fg=POSNET_NAVY)
+
+        if getattr(self, "customer_display", None) and is_widget_alive(self.customer_display):
+            payload_str = self._build_qris_payload_string(amount_val)
+            self.customer_display.show_qris(payload_str, amount_val)
+
+        # Generate QRIS via backend adapter dan mulai polling status pembayaran
+        self._start_qris_polling(amount_val)
+
+    def _start_qris_polling(self, amount_val: float):
+        """Generate QRIS order via backend dan mulai polling status 3 detik sekali."""
+        self._stop_qris_polling()
+        order_id = f"TRX-{uuid.uuid4().hex[:10].upper()}"
+        self._active_qris_order_id = order_id
+
+        def _gen():
+            return api_client.generate_pos_qris(amount=amount_val, order_id=order_id)
+
+        def _on_gen(res):
+            if not is_widget_alive(self):
+                return
+            if isinstance(res, dict) and res.get("status") == "PENDING":
+                self._poll_qris_status()
+
+        run_in_background(_gen, on_done=_on_gen, root=self)
+
+    def _poll_qris_status(self):
+        """Polling periodik status QRIS; otomatis checkout jika PAID."""
+        if not is_widget_alive(self):
             return
-        try:
-            from PIL import ImageTk
-            img = self._make_qris_pil_image(amount_val, size_px=120)
-            self._inline_qris_photo = ImageTk.PhotoImage(img, master=self)
-            self.lbl_qris_qr_img.configure(image=self._inline_qris_photo, text="")
-            self.lbl_qris_qr_caption.configure(text=f"Scan QRIS: {format_rupiah(amount_val)} (Klik Perbesar)")
-        except Exception:
-            self.lbl_qris_qr_img.configure(text=f"[ QRIS {format_rupiah(amount_val)} ]", font=(FONT_NAME, 9, "bold"), fg=POSNET_NAVY)
+        order_id = getattr(self, "_active_qris_order_id", None)
+        if not order_id or self.selected_payment_method != "QRIS":
+            return
+
+        def _check():
+            return api_client.check_pos_qris_status(order_id)
+
+        def _on_result(res):
+            if not is_widget_alive(self):
+                return
+            if not isinstance(res, dict):
+                return
+            st = res.get("status", "")
+            if st == "PAID":
+                self._stop_qris_polling()
+                self.show_scan_alert(
+                    f"✅ QRIS #{order_id} LUNAS — Memproses transaksi...",
+                    is_error=False
+                )
+                self._do_execute_checkout()
+            elif st == "EXPIRED":
+                self._stop_qris_polling()
+                self.show_scan_alert(
+                    f"⏰ QRIS #{order_id} KEDALUWARSA. Silakan generate ulang.",
+                    is_warning=True
+                )
+            elif st == "PENDING":
+                # Poll lagi 3 detik kemudian
+                self._qris_poll_timer = self.after(3000, self._poll_qris_status)
+
+        run_in_background(_check, on_done=_on_result, root=self)
+
+    def _stop_qris_polling(self):
+        """Hentikan polling QRIS aktif."""
+        if getattr(self, "_qris_poll_timer", None):
+            try:
+                self.after_cancel(self._qris_poll_timer)
+            except Exception:
+                pass
+            self._qris_poll_timer = None
+        self._active_qris_order_id = None
 
     def open_qris_display_modal(self, amount_override=None):
         """Membuka jendela pop-up QR Code QRIS berukuran besar agar mudah dipindai kamera HP konsumen."""
@@ -3210,6 +3411,7 @@ class POSView(tk.Frame):
         self._render_tax_rows(dpp_val, tax_val)
         self.lbl_grand_total.configure(text=format_rupiah(grand_total))
         self._on_cash_paid_change()
+        self._sync_customer_display()
 
     def load_catalog(self, query=None, limit=None, update_status=True, debounce=False):
         """Memuat katalog produk secara terbatas (lazy-loading) untuk performa instan.
@@ -3609,6 +3811,15 @@ class POSView(tk.Frame):
                 change_amt = float(receipt_data.get("change_amount", 0.0))
                 grand_total = float(receipt_data.get("grand_total") or receipt_data.get("final_amount", 0.0))
                 paid_val = float(receipt_data.get("pay_amount", pay_amount))
+
+                # Notifikasi Layar Pelanggan (CFD Dual-Monitor)
+                if getattr(self, "customer_display", None) and is_widget_alive(self.customer_display):
+                    self.customer_display.show_success(
+                        grand_total=grand_total,
+                        cash_paid=paid_val,
+                        change_amount=change_amt,
+                        payment_method=payment_method
+                    )
 
                 if payment_method == "CASH" or (payment_method == "SPLIT" and change_amt > 0):
                     ChangeReturnModal(
