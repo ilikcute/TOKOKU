@@ -259,8 +259,8 @@ def create_customer(
 
     tier_val = target_tier or CustomerTierEnum.REGULAR
 
-    # ⚡ MEMBER-001: Diskon eceran member ditiadakan. Manfaat tier berlaku khusus pada harga grosir bertingkat (qty >= min_qty).
-    discount_val = 0.0
+    # Diskon khusus member; bila 0, POS memakai default tier (SILVER 2%, GOLD 5%, PLATINUM 10%).
+    discount_val = float(payload.discount_percent or 0.0)
 
     # ⚡ SMART HYBRID POIN: Nominal belanja kelipatan per 1 poin (default otomatis dari tier member)
     from app.models import DEFAULT_TIER_SPEND_PER_POINT
@@ -452,8 +452,16 @@ def update_customer(
             cust.tier = target_tier
 
     if payload.discount_percent is not None:
-        # ⚡ MEMBER-001: Diskon eceran member ditiadakan; selalu 0.0.
-        cust.discount_percent = 0.0
+        new_disc = float(payload.discount_percent)
+        old_disc = float(cust.discount_percent or 0.0)
+        if abs(new_disc - old_disc) > 0.01:
+            if not has_permission(current_user, "customer_pricing_manage"):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Perubahan diskon khusus pelanggan memerlukan izin 'customer_pricing_manage' (Admin/Supervisor)!"
+                )
+            audit_entries.append(("CHANGE_DISCOUNT", "discount_percent", str(old_disc), str(new_disc)))
+            cust.discount_percent = new_disc
 
     if payload.spend_per_point is not None:
         new_spend = max(100.0, float(payload.spend_per_point))

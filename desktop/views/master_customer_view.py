@@ -885,7 +885,6 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 "address": ent_addr.get().strip() or None,
                 "city": ent_city.get().strip() or None,
                 "tier": cb_tier.get(),
-                "discount_percent": 0.0,
                 "spend_per_point": spend_ratio_val,
                 "notes": ent_notes.get().strip() or None,
                 "is_active": is_active_val

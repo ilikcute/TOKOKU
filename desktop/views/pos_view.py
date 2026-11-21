@@ -2162,10 +2162,10 @@ class POSView(tk.Frame):
         self.ent_customer.insert(0, cust_name)
         if self.selected_customer:
             tier = self.selected_customer.get("tier", "REGULAR") or "REGULAR"
-            # MEMBER-001: diskon eceran member ditiadakan -> badge tidak lagi
-            # menjanjikan persentase diskon; manfaat tier ada di harga grosir Master Produk.
+            disc = float(self.selected_customer.get("discount_percent") or 0.0) or {"SILVER": 2.0, "GOLD": 5.0, "PLATINUM": 10.0}.get(tier.upper(), 0.0)
+            disc_txt = f" -{disc:g}%" if disc > 0 else ""
             self.lbl_cust_badge.configure(
-                text=f"Member: {self.selected_customer['name']} ({tier})",
+                text=f"Member: {self.selected_customer['name']} ({tier}{disc_txt})",
                 fg=COLOR_CYAN
             )
         else:
@@ -2277,10 +2277,10 @@ class POSView(tk.Frame):
         if found:
             self.selected_customer = found
             tier = found.get("tier", "REGULAR") or "REGULAR"
-            # MEMBER-001: diskon eceran member ditiadakan -> badge tidak lagi
-            # menjanjikan persentase diskon; manfaat tier ada di harga grosir Master Produk.
+            disc = float(found.get("discount_percent") or 0.0) or {"SILVER": 2.0, "GOLD": 5.0, "PLATINUM": 10.0}.get(tier.upper(), 0.0)
+            disc_txt = f" -{disc:g}%" if disc > 0 else ""
             self.lbl_cust_badge.configure(
-                text=f"Member: {found['name']} ({tier})",
+                text=f"Member: {found['name']} ({tier}{disc_txt})",
                 fg=COLOR_CYAN
             )
         else:
@@ -2889,8 +2889,12 @@ class POSView(tk.Frame):
         cust_rec = self.selected_customer
 
         cust_tier = (cust_rec.get("tier", "REGULAR").upper()) if cust_rec else "REGULAR"
-        # ⚡ MEMBER-001: Diskon eceran member ditiadakan; keuntungan tier berlaku pada harga grosir bertingkat (qty >= min_qty)
-        member_disc_pct = 0.0
+        # ⚡ Member mendapat potongan harga; harga grosir bertingkat berlaku untuk semua konsumen.
+        tier_map = {"REGULAR": 0.0, "SILVER": 2.0, "GOLD": 5.0, "PLATINUM": 10.0}
+        raw_member_disc = float(cust_rec.get("discount_percent") or 0.0) if cust_rec else 0.0
+        if raw_member_disc <= 0:
+            raw_member_disc = tier_map.get(cust_tier, 0.0)
+        member_disc_pct = min(raw_member_disc, 20.0)
 
         for item in self.cart:
             if "base_price" in item and not item.get("is_reward"):
@@ -2909,34 +2913,34 @@ class POSView(tk.Frame):
                 item["promo_tag"] = f"Gratis ({prm_title})"
                 continue
 
-            # 🏷️ Evaluasi Harga Grosir Bertingkat Member Tier
-            wholesale_tier_price = 0.0
-            wholesale_tier_label = ""
-            if cust_tier == "GOLD":
-                g_min = int(item.get("tier_gold_min_qty", 0) or 0)
-                g_prc = float(item.get("tier_gold_price", 0.0) or 0.0)
-                if g_min > 0 and g_prc > 0 and qty >= g_min:
-                    wholesale_tier_price = g_prc
-                    wholesale_tier_label = "Gold"
-            elif cust_tier == "SILVER":
-                s_min = int(item.get("tier_silver_min_qty", 0) or 0)
-                s_prc = float(item.get("tier_silver_price", 0.0) or 0.0)
-                if s_min > 0 and s_prc > 0 and qty >= s_min:
-                    wholesale_tier_price = s_prc
-                    wholesale_tier_label = "Silver"
-            elif cust_tier == "PLATINUM":
-                p_min = int(item.get("tier_platinum_min_qty", 0) or 0)
-                p_prc = float(item.get("tier_platinum_price", 0.0) or 0.0)
-                if p_min > 0 and p_prc > 0 and qty >= p_min:
-                    wholesale_tier_price = p_prc
-                    wholesale_tier_label = "Platinum"
+            # 🏷️ Harga grosir bertingkat berlaku untuk SEMUA konsumen (berdasarkan qty).
+            candidates = []
+            for label, min_key, price_key in (
+                ("Silver", "tier_silver_min_qty", "tier_silver_price"),
+                ("Gold", "tier_gold_min_qty", "tier_gold_price"),
+                ("Platinum", "tier_platinum_min_qty", "tier_platinum_price"),
+            ):
+                min_q = int(item.get(min_key, 0) or 0)
+                prc = float(item.get(price_key, 0.0) or 0.0)
+                if min_q > 0 and prc > 0 and qty >= min_q:
+                    candidates.append((prc, label))
+            wholesale_tier_price, wholesale_tier_label = min(candidates, key=lambda c: c[0]) if candidates else (0.0, "")
+
+            base_p = item.get("base_price", price)
+            # Harga tier yang tidak lebih murah dari harga normal diabaikan (salah konfigurasi).
+            if wholesale_tier_price >= base_p:
+                wholesale_tier_price, wholesale_tier_label = 0.0, ""
 
             buy_price = float(item.get("buy_price", 0.0) or 0.0)
             if wholesale_tier_price > 0 and buy_price > 0:
                 wholesale_tier_price = max(wholesale_tier_price, buy_price)
+            if wholesale_tier_price >= base_p:
+                wholesale_tier_price, wholesale_tier_label = 0.0, ""
 
-            base_p = item.get("base_price", price)
-            tier_savings = (base_p - wholesale_tier_price) * qty if wholesale_tier_price > 0 else 0.0
+            price = wholesale_tier_price if wholesale_tier_price > 0 else base_p
+            item["sell_price"] = price
+            gross = qty * price
+            tier_savings = (base_p - price) * qty if wholesale_tier_price > 0 else 0.0
 
             applicable_promos = []
             for prm in self.active_promotions:
@@ -2997,20 +3001,14 @@ class POSView(tk.Frame):
                 line_disc = member_disc
                 promo_tag = f"Member ({cust_tier})"
 
-            # ⚡ BEST VALUE: Bandingkan Penghematan Grosir Tier vs Promo/Member
-            if wholesale_tier_price > 0 and tier_savings >= line_disc:
-                item["sell_price"] = wholesale_tier_price
-                item["discount_amount"] = 0.0
-                item["is_wholesale"] = True
-                item["tier_savings"] = tier_savings
-                item["normal_price"] = base_p
-                item["promo_tag"] = f"🏷️ Grosir ({wholesale_tier_label})"
+            item["discount_amount"] = min(line_disc, gross)
+            item["is_wholesale"] = wholesale_tier_price > 0
+            item["tier_savings"] = tier_savings if wholesale_tier_price > 0 else 0.0
+            item["normal_price"] = base_p
+            if wholesale_tier_price > 0:
+                # Harga grosir sudah menjadi harga dasar; diskon promo/member tetap dihitung di atasnya.
+                item["promo_tag"] = f"🏷️ Grosir ({wholesale_tier_label})" + (f" + {promo_tag}" if promo_tag else "")
             else:
-                item["sell_price"] = base_p
-                item["discount_amount"] = min(line_disc, gross)
-                item["is_wholesale"] = False
-                item["tier_savings"] = 0.0
-                item["normal_price"] = base_p
                 item["promo_tag"] = promo_tag
 
             # 🛡️ Floor Price Guard: Total diskon tidak boleh membuat harga jual di bawah modal HPP

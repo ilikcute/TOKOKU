@@ -277,7 +277,7 @@ def test_pos_pricing_resolution_wholesale_vs_regular(setup_wholesale_test_data):
     db.commit()
 
     # Case A: Non-member (Umum) buying 30 pcs
-    # Even though qty >= 30, non-member does not qualify for wholesale tier
+    # Harga grosir bertingkat kini berlaku untuk semua konsumen -> tier termurah yang memenuhi qty (Platinum 5+ @ 8.000)
     res_umum = client.post("/api/pos/checkout/preview", json={
         "store_id": store_id,
         "customer_name": "Umum",
@@ -285,14 +285,15 @@ def test_pos_pricing_resolution_wholesale_vs_regular(setup_wholesale_test_data):
     }, headers=headers)
     assert res_umum.status_code == 200
     p_umum = res_umum.json()
-    assert p_umum["items"][0]["sell_price"] == 10000.0
-    assert p_umum["items"][0]["promo_tag"] == ""
-    assert p_umum["subtotal"] == 300000.0
-    assert p_umum["total_discount"] == 15000.0  # 5% general retail promo min 50k
-    assert p_umum["grand_total"] == 285000.0
+    assert p_umum["items"][0]["sell_price"] == 8000.0
+    assert p_umum["items"][0]["promo_tag"] == "🏷️ Grosir (Platinum)"
+    assert p_umum["items"][0]["is_wholesale"] is True
+    assert p_umum["subtotal"] == 240000.0
+    assert p_umum["total_discount"] == 0.0
+    assert p_umum["grand_total"] == 240000.0
 
     # Case B: Member Gold buying 5 pcs (< min 10)
-    # Does NOT reach min 10 -> gets regular price 10,000 with 5% Gold member discount
+    # Tetap dapat harga tier termurah (Platinum 5+ @ 8.000) + potongan member Gold 5%
     res_gold_below = client.post("/api/pos/checkout/preview", json={
         "store_id": store_id,
         "customer_id": data["cust_gold_id"],
@@ -301,13 +302,13 @@ def test_pos_pricing_resolution_wholesale_vs_regular(setup_wholesale_test_data):
     }, headers=headers)
     assert res_gold_below.status_code == 200
     p_gold_below = res_gold_below.json()
-    assert p_gold_below["items"][0]["sell_price"] == 10000.0
-    assert p_gold_below["subtotal"] == 50000.0
-    assert p_gold_below["total_discount"] == 2500.0  # 5% of 50,000
-    assert p_gold_below["grand_total"] == 47500.0
+    assert p_gold_below["items"][0]["sell_price"] == 8000.0
+    assert p_gold_below["subtotal"] == 40000.0
+    assert p_gold_below["total_discount"] == 2000.0  # 5% member dari 40.000
+    assert p_gold_below["grand_total"] == 38000.0
 
     # Case C: Member Gold buying 10 pcs (>= min 10)
-    # Reaches min 10 -> gets net wholesale price 8,500 without double member discount
+    # Harga tier termurah tetap 8.000 + potongan member 5%
     res_gold_qual = client.post("/api/pos/checkout/preview", json={
         "store_id": store_id,
         "customer_id": data["cust_gold_id"],
@@ -316,14 +317,14 @@ def test_pos_pricing_resolution_wholesale_vs_regular(setup_wholesale_test_data):
     }, headers=headers)
     assert res_gold_qual.status_code == 200
     p_gold_qual = res_gold_qual.json()
-    assert p_gold_qual["items"][0]["sell_price"] == 8500.0
-    assert p_gold_qual["items"][0]["promo_tag"] == "🏷️ Grosir (Gold)"
-    assert p_gold_qual["subtotal"] == 85000.0
-    assert p_gold_qual["total_discount"] == 0.0
-    assert p_gold_qual["grand_total"] == 85000.0
+    assert p_gold_qual["items"][0]["sell_price"] == 8000.0
+    assert "Grosir (Platinum)" in p_gold_qual["items"][0]["promo_tag"]
+    assert p_gold_qual["subtotal"] == 80000.0
+    assert p_gold_qual["total_discount"] == 4000.0
+    assert p_gold_qual["grand_total"] == 76000.0
 
     # Case D: Member Silver buying 30 pcs (>= min 30)
-    # Gets wholesale Silver 9,000
+    # Harga tier termurah 8.000 + potongan member Silver 2%
     res_silv_qual = client.post("/api/pos/checkout/preview", json={
         "store_id": store_id,
         "customer_id": data["cust_silver_id"],
@@ -332,11 +333,11 @@ def test_pos_pricing_resolution_wholesale_vs_regular(setup_wholesale_test_data):
     }, headers=headers)
     assert res_silv_qual.status_code == 200
     p_silv_qual = res_silv_qual.json()
-    assert p_silv_qual["items"][0]["sell_price"] == 9000.0
-    assert p_silv_qual["items"][0]["promo_tag"] == "🏷️ Grosir (Silver)"
-    assert p_silv_qual["subtotal"] == 270000.0
-    assert p_silv_qual["total_discount"] == 0.0
-    assert p_silv_qual["grand_total"] == 270000.0
+    assert p_silv_qual["items"][0]["sell_price"] == 8000.0
+    assert "Grosir (Platinum)" in p_silv_qual["items"][0]["promo_tag"]
+    assert p_silv_qual["subtotal"] == 240000.0
+    assert p_silv_qual["total_discount"] == 4800.0
+    assert p_silv_qual["grand_total"] == 235200.0
 
     # Case E: Real Checkout for Member Gold 10 pcs
     checkout_payload = {
@@ -353,9 +354,9 @@ def test_pos_pricing_resolution_wholesale_vs_regular(setup_wholesale_test_data):
     assert checkout_res.status_code == 200, checkout_res.text
     resp = checkout_res.json()
     trx = resp["receipt"]
-    assert trx["subtotal"] == 85000.0
-    assert trx["grand_total"] == 85000.0
-    assert trx["change_amount"] == 15000.0
+    assert trx["subtotal"] == 80000.0
+    assert trx["grand_total"] == 76000.0
+    assert trx["change_amount"] == 24000.0
 
     # Verify detail in database
     db.expire_all()
@@ -363,9 +364,9 @@ def test_pos_pricing_resolution_wholesale_vs_regular(setup_wholesale_test_data):
     assert trx_obj is not None
     detail = db.query(TransactionDetail).filter(TransactionDetail.transaction_id == trx_obj.id).first()
     assert detail is not None
-    assert float(detail.sell_price) == 8500.0
-    assert float(detail.discount_amount) == 0.0
-    assert float(detail.subtotal) == 85000.0
+    assert float(detail.sell_price) == 8000.0
+    assert float(detail.discount_amount) == 4000.0
+    assert float(detail.subtotal) == 76000.0
 
 
 def test_best_value_wholesale_vs_promo(setup_wholesale_test_data):
@@ -433,10 +434,11 @@ def test_best_value_wholesale_vs_promo(setup_wholesale_test_data):
     assert res.status_code == 200, res.text
     r_item = res.json()["items"][0]
 
-    # Karena diskon promo (5 x 3.000 = 15.000) > hemat grosir (5 x 1.000 = 5.000),
-    # sistem wajib memilih diskon promo (Best Value)!
-    assert r_item["is_wholesale"] is False
+    # Harga tier (9.000) kini menjadi harga dasar semua konsumen, lalu diskon promo 3.000/pcs
+    # tetap dihitung di atasnya. Potongan member Gold 5% (2.250) kalah dari promo (15.000).
+    assert r_item["is_wholesale"] is True
+    assert r_item["sell_price"] == 9000.0
     assert r_item["discount_amount"] == 15000.0
-    assert r_item["sell_price"] == 10000.0
-    assert r_item["subtotal"] == 35000.0
+    assert r_item["subtotal"] == 30000.0
+    assert "Grosir (Gold)" in r_item["promo_tag"]
 

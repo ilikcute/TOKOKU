@@ -139,13 +139,14 @@ Full suite di `b2c2975` awalnya **MERAH: 9 failed, 1052 passed, 1 skipped**. Sem
 **Status:** full suite **1060 passed, 2 skipped** (399 s) di `e9f29e2` — baseline hijau.
 Tes yang semula gagal: `tests/test_m8_emoji_fallback.py tests/test_pos_indomaret_layout.py tests/test_ppn_fase3_pricetag.py tests/test_pricetag_grid_and_border.py tests/test_split_bill_and_qris.py` → **51 passed**.
 
-## 10. Catatan kebijakan MEMBER-001 (supaya tidak salah lagi)
+## 10. Kebijakan harga aktif (menggantikan MEMBER-001, 21 Nov 2026)
 
-- **Diskon eceran member = 0** di server (`app/routers/pos_router.py`, `member_disc_pct = ZERO_MONEY`) **dan** desktop (`desktop/views/pos_view.py`, `member_disc_pct = 0.0`). Jangan menambahkan diskon tier di jalur eceran.
-- **Manfaat tier pindah ke harga grosir bertingkat** di Master Produk (`tier_silver_min_qty/price`, `tier_gold_*`, `tier_platinum_*`) — dipakai desktop saat qty ≥ min_qty.
-- Label rak (`thermal_printer.py`, `pricetag_view.py`) memakai `get_pricetag_member_discount_pct()`; defaultnya sekarang **0.0** (badge "KHUSUS MEMBER" hanya muncul bila toko mengonfigurasi diskon label rak eksplisit).
-- Promo `is_stackable` masih ada di server (`pos_router.py`), tapi pasangannya (diskon member) sudah nol → praktis tidak memberi efek apa-apa.
-- Istilah tier masih muncul di modal kebijakan promo (`pos_view.py` ≈ baris 649–655: "Boleh Digabung dengan Diskon Member", "Hak Member Tier"). **Belum** disentuh — perlu keputusan copy/toko terpisah.
+- **Harga grosir bertingkat berlaku untuk SEMUA konsumen** tanpa melihat tier pelanggan. `tier_silver_min_qty/price`, `tier_gold_*`, `tier_platinum_*` di Master Produk kini dipilih berdasarkan qty: tier dengan `min_qty` terpenuhi dan harga termurah yang dipakai (server: `resolve_wholesale_tier_price()` di `app/routers/pos_router.py`; desktop: `pos_view._recalculate_promos()`).
+- **Member hanya mendapat potongan harga** di atas harga efektif (grosir bila qty memenuhi, jika tidak harga normal). Sumber persentase: `customers.discount_percent` bila > 0, jika tidak `CUSTOMER_TIER_DISCOUNTS` (Silver 2%, Gold 5%, Platinum 10%), dibatasi maksimum 20%. `MEMBER-001` (diskon member nol) sudah tidak berlaku. Nilai `discount_percent` diisi lewat API customer oleh Admin/Supervisor (`customer_pricing_manage`); form edit desktop tidak mengirim field ini sehingga diskon khusus yang sudah ada tidak terhapus.
+- **Promosi dihitung setelah harga grosir** (persentase/ Nominal promo memakai harga efektif). Promo `is_stackable` tetap digabung dengan potongan member; jika tidak stackable, dipilih yang lebih besar. Urutan ini menjaga laba: semua diskon tetap melewati floor HPP per baris, dan diskon nota selalu dibatasi HPP (flag `floor_price_protection` tidak lagi bisa mematikan proteksi ini).
+- **Harga tier / promo tidak boleh di bawah HPP.** Harga tier di-clamp ke `buy_price`; tier yang tidak lebih murah dari `sell_price` diabaikan. Jika hasil akhir tetap di bawah HPP karena data lama, server memotong diskon sampai batas HPP, bukan membiarkan margin minus.
+- Label rak (`thermal_printer.py`, `pricetag_view.py`) memakai `get_pricetag_member_discount_pct()` yang membaca `CUSTOMER_TIER_DISCOUNTS` (default tier label Silver 2%).
+- Istilah tier di modal kebijakan promo POS (`pos_view.py` ≈ baris 649–655) masih memakai kata "Member Tier"; perlu penyesuaian copy bila toko ingin istilah "Grosir".
 
 ## 11. Yang belum dikerjakan / catatan terbuka
 

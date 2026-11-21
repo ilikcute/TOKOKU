@@ -81,7 +81,7 @@ def test_create_customer_and_unique_phone_validation():
     assert data1["name"] == "Budi Santoso"
     assert data1["phone"] == "081234567890" # Normalized
     assert data1["tier"] == "SILVER"
-    assert data1["discount_percent"] == 0.0 # Retail member discount is 0.0 (tier benefits are wholesale based)
+    assert data1["discount_percent"] == 0.0 # Tidak diisi -> 0.0 (POS memakai default tier)
     assert data1["spend_per_point"] == 5000.0 # Smart hybrid default for SILVER
     assert data1["points_balance"] == 0 # Initial points always 0 for fraud protection
     assert data1["code"].startswith("CUST-")
@@ -111,7 +111,7 @@ def test_create_customer_and_unique_phone_validation():
     data2 = res2.json()
     assert data2["name"] == "Siti Rahma"
     assert data2["tier"] == "GOLD"
-    assert data2["discount_percent"] == 0.0 # Retail member discount is 0.0 (tier benefits are wholesale based)
+    assert data2["discount_percent"] == 0.0 # Tidak diisi -> 0.0 (POS memakai default tier)
     assert data2["spend_per_point"] == 2000.0 # Smart hybrid default for GOLD
 
 def test_list_customers_and_filtering():
@@ -190,7 +190,7 @@ def test_update_and_delete_customer():
     res_upd = client.put(f"/api/customers/{cust_id}", json=upd_payload)
     assert res_upd.status_code == 200
     assert res_upd.json()["tier"] == "PLATINUM"
-    assert res_upd.json()["discount_percent"] == 0.0
+    assert res_upd.json()["discount_percent"] == 10.0
     assert res_upd.json()["spend_per_point"] == 1500.0
     assert res_upd.json()["city"] == "Jakarta Pusat"
 

@@ -153,11 +153,9 @@ def setup_split_test_data():
 
 
 def test_standardized_member_tier_discounts(setup_split_test_data):
-    """MEMBER-001: diskon eceran member (Silver/Gold/Platinum) DITIADAKAN.
+    """Member mendapat potongan harga; harga grosir bertingkat berlaku untuk semua konsumen.
 
-    Manfaat tier kini hanya berlaku pada harga grosir bertingkat (qty >= min_qty)
-    di Master Produk, bukan pada harga eceran di kasir. Semua tier harus
-    menghasilkan diskon eceran Rp 0 agar kasir tidak menjanjikan diskon tak berlaku.
+    Potongan eceran mengikuti tier: Silver 2%, Gold 5%, Platinum 10%.
     """
     data = setup_split_test_data
     headers = {"Authorization": f"Bearer {data['token']}"}
@@ -182,18 +180,18 @@ def test_standardized_member_tier_discounts(setup_split_test_data):
     resp = client.post("/api/pos/checkout/preview", json=payload, headers=headers)
     assert resp.status_code == 200, resp.text
     res = resp.json()
-    # Gold: tidak ada diskon eceran -> Rp 0 dari 100.000
-    assert float(res["total_discount"]) == 0.0
-    assert float(res["grand_total"]) == 100000.0
+    # Gold: potongan 5% dari 100.000
+    assert float(res["total_discount"]) == 5000.0
+    assert float(res["grand_total"]) == 95000.0
 
-    # Silver maupun Platinum juga tidak memberi diskon eceran
-    for tier in (CustomerTierEnum.SILVER, CustomerTierEnum.PLATINUM):
+    # Silver 2%, Platinum 10%
+    for tier, disc in ((CustomerTierEnum.SILVER, 2000.0), (CustomerTierEnum.PLATINUM, 10000.0)):
         cust.tier = tier
         db.commit()
         resp_tier = client.post("/api/pos/checkout/preview", json=payload, headers=headers)
         assert resp_tier.status_code == 200, resp_tier.text
-        assert float(resp_tier.json()["total_discount"]) == 0.0
-        assert float(resp_tier.json()["grand_total"]) == 100000.0
+        assert float(resp_tier.json()["total_discount"]) == disc
+        assert float(resp_tier.json()["grand_total"]) == 100000.0 - disc
 
     # Reset back to GOLD for subsequent tests
     cust.tier = CustomerTierEnum.GOLD
@@ -243,9 +241,10 @@ def test_receipt_formatter_renders_loyalty_points():
 
 
 def test_split_bill_checkout_cash_and_qris(setup_split_test_data):
-    """Uji checkout Split Bill: Tunai Rp 45.000 + QRIS Rp 55.000 (Total Rp 100.000).
+    """Uji checkout Split Bill: Tunai Rp 45.000 + QRIS Rp 55.000.
 
-    MEMBER-001: tanpa diskon eceran member, total tagihan Rp 100.000.
+    Member Gold mendapat potongan 5% (total tagihan Rp 95.000); kembalian Rp 5.000
+    dipotongkan dari porsi tunai sehingga tercatat Tunai Rp 40.000 + QRIS Rp 55.000.
     """
     data = setup_split_test_data
     headers = {"Authorization": f"Bearer {data['token']}"}
@@ -291,13 +290,13 @@ def test_split_bill_checkout_cash_and_qris(setup_split_test_data):
 
     c_pay = next((p for p in trx.payments if p.payment_method == PaymentMethodEnum.CASH), None)
     q_pay = next((p for p in trx.payments if p.payment_method == PaymentMethodEnum.QRIS), None)
-    assert c_pay is not None and float(c_pay.amount) == 45000.0
+    assert c_pay is not None and float(c_pay.amount) == 40000.0
     assert q_pay is not None and float(q_pay.amount) == 55000.0
     assert q_pay.reference_no == "RRN-QRIS-12345"
 
     # Verifikasi ShiftLog terakumulasi terpisah
     fresh_shift = db.query(ShiftLog).filter(ShiftLog.id == data["shift_id"]).first()
-    assert float(fresh_shift.total_cash_sales) >= 45000.0
+    assert float(fresh_shift.total_cash_sales) >= 40000.0
     assert float(fresh_shift.total_qris_sales) >= 55000.0
 
 

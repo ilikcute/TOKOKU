@@ -994,12 +994,12 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         wholesale_card.columnconfigure(3, weight=1)
 
         tk.Label(
-            wholesale_card, text="🏷️ PENGATURAN HARGA GROSIR MEMBER (OPSIONAL - NETTO)",
+            wholesale_card, text="🏷️ PENGATURAN HARGA GROSIR BERTINGKAT (SEMUA KONSUMEN - NETTO)",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED
         ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
 
         # Silver Tier
-        tk.Label(wholesale_card, text="Member Silver", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Silver", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=3)
         f_silver = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_silver.grid(row=1, column=1, sticky="w", padx=(0, 12), pady=3)
         tk.Label(f_silver, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
@@ -1017,7 +1017,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         _bind_currency_autoformat(ent_silver_price)
 
         # Gold Tier
-        tk.Label(wholesale_card, text="Member Gold", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Gold", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
         f_gold = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_gold.grid(row=2, column=1, sticky="w", padx=(0, 12), pady=3)
         tk.Label(f_gold, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
@@ -1035,7 +1035,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         _bind_currency_autoformat(ent_gold_price)
 
         # Platinum Tier
-        tk.Label(wholesale_card, text="Member Platinum", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Platinum", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
         f_plat = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_plat.grid(row=3, column=1, sticky="w", padx=(0, 12), pady=3)
         tk.Label(f_plat, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
@@ -1670,12 +1670,12 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         wholesale_card.columnconfigure(3, weight=1)
 
         tk.Label(
-            wholesale_card, text="🏷️ PENGATURAN HARGA GROSIR MEMBER (OPSIONAL - NETTO)",
+            wholesale_card, text="🏷️ PENGATURAN HARGA GROSIR BERTINGKAT (SEMUA KONSUMEN - NETTO)",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED
         ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
 
         # Silver Tier
-        tk.Label(wholesale_card, text="Member Silver", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Silver", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=3)
         f_silver = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_silver.grid(row=1, column=1, sticky="w", padx=(0, 12), pady=3)
         tk.Label(f_silver, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
@@ -1694,7 +1694,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         _bind_currency_autoformat_edit(ent_silver_price)
 
         # Gold Tier
-        tk.Label(wholesale_card, text="Member Gold", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Gold", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
         f_gold = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_gold.grid(row=2, column=1, sticky="w", padx=(0, 12), pady=3)
         tk.Label(f_gold, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
@@ -1713,7 +1713,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         _bind_currency_autoformat_edit(ent_gold_price)
 
         # Platinum Tier
-        tk.Label(wholesale_card, text="Member Platinum", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Platinum", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
         f_plat = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_plat.grid(row=3, column=1, sticky="w", padx=(0, 12), pady=3)
         tk.Label(f_plat, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")

@@ -118,9 +118,9 @@ settings = Settings()
 # Diskon default tier member resmi sistem TOKOKU (sesuai CustomerTierEnum di app/models.py)
 CUSTOMER_TIER_DISCOUNTS = {
     "REGULAR": 0.0,
-    "SILVER": 0.0,     # Diskon eceran ditiadakan; keuntungan tier berlaku pada harga grosir bertingkat
-    "GOLD": 0.0,
-    "PLATINUM": 0.0,
+    "SILVER": 2.0,     # Potongan harga member; harga grosir bertingkat berlaku untuk semua konsumen
+    "GOLD": 5.0,
+    "PLATINUM": 10.0,
 }
 
 # Standar perolehan poin belanja per tier member (Smart Hybrid: belanja per Rp X = 1 Poin)

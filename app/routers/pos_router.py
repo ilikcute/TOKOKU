@@ -20,7 +20,7 @@ from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema
 from app.auth import require_permission
 from app.utils.db_retry import retry_on_db_deadlock
 from decimal import Decimal, ROUND_DOWN
-from app.config import settings
+from app.config import settings, CUSTOMER_TIER_DISCOUNTS
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, format_qty
 from app.services.moving_average_service import relieve_cost, receive_cost, get_avg_cost
 from app.services.journal_service import post_from_sales_return
@@ -32,6 +32,27 @@ logger = logging.getLogger("tokoku.pos")
 # In-memory thread-safe cache for active promotions snapshot (POS-004)
 _ACTIVE_PROMO_CACHE = {"data": None, "timestamp": 0.0}
 _ACTIVE_PROMO_TTL = 30.0  # seconds
+
+# Harga grosir bertingkat: field lama bernama tier_*_ tetapi kini berlaku untuk semua konsumen.
+_WHOLESALE_TIERS = (
+    ("Silver", "tier_silver_min_qty", "tier_silver_price"),
+    ("Gold", "tier_gold_min_qty", "tier_gold_price"),
+    ("Platinum", "tier_platinum_min_qty", "tier_platinum_price"),
+)
+
+
+def resolve_wholesale_tier_price(prod, qty_dec: Decimal):
+    """Ambil harga tier termurah yang min_qty-nya sudah terpenuhi oleh qty (bukan berdasarkan tier pelanggan)."""
+    candidates = []
+    for label, min_attr, price_attr in _WHOLESALE_TIERS:
+        min_q = int(getattr(prod, min_attr, 0) or 0)
+        price = to_decimal(getattr(prod, price_attr, 0) or 0)
+        if min_q > 0 and price > ZERO_MONEY and qty_dec >= Decimal(min_q):
+            candidates.append((price, label))
+    if not candidates:
+        return ZERO_MONEY, ""
+    return min(candidates, key=lambda c: c[0])
+
 
 def invalidate_promo_cache():
     global _ACTIVE_PROMO_CACHE
@@ -127,6 +148,7 @@ def scan_product(
                 GoodsReceipt.store_id == store_id,
                 GoodsReceiptDetail.product_id == prod.id,
                 GoodsReceiptDetail.expiry_date.isnot(None),
+                GoodsReceiptDetail.expiry_date >= today_wib - timedelta(days=30),
                 GoodsReceiptDetail.expiry_date <= today_wib + timedelta(days=30)
             )\
             .order_by(GoodsReceiptDetail.expiry_date.asc())\
@@ -292,8 +314,12 @@ def calculate_cart_pricing_and_stock(
             ).first()
 
     customer_tier = (customer_rec.tier.upper() if customer_rec and customer_rec.tier else "REGULAR")
-    # ⚡ MEMBER-001: Diskon eceran member ditiadakan. Manfaat tier (Silver/Gold/Platinum) berlaku khusus pada harga grosir bertingkat (qty >= min_qty) di Master Produk.
-    member_disc_pct = ZERO_MONEY
+    # ⚡ Member mendapat potongan harga; harga grosir bertingkat kini berlaku untuk semua konsumen.
+    raw_member_disc = to_decimal(getattr(customer_rec, "discount_percent", 0) or 0) if customer_rec else ZERO_MONEY
+    if raw_member_disc <= ZERO_MONEY:
+        raw_member_disc = to_decimal(CUSTOMER_TIER_DISCOUNTS.get(customer_tier, 0.0))
+    # 🛡️ Batasi diskon member maksimum 20% agar tidak menjadi celah kerugian.
+    member_disc_pct = min(raw_member_disc, Decimal("20.0"))
 
     # POS-002: Batch fetch all cart items in a single query (Eliminate N+1 queries)
     prod_ids = list({item.product_id for item in items})
@@ -410,42 +436,28 @@ def calculate_cart_pricing_and_stock(
             raise HTTPException(status_code=400, detail=f"Jumlah beli untuk '{prod.name}' harus lebih dari 0!")
 
         qty_dec = Decimal(item.qty)
-        canonical_price = to_decimal(prod.sell_price)
         buy_price = to_decimal(prod.buy_price or 0.0)
-        line_gross = quantize_money(qty_dec * canonical_price)
 
         is_reward_item = bool(getattr(item, "is_reward", False))
         reward_prm_id = getattr(item, "reward_promo_id", None)
 
-        # ⚡ GROSIR-001: Evaluasi Harga Grosir Bertingkat Khusus Member Tier (Silver, Gold, Platinum)
-        wholesale_tier_price = ZERO_MONEY
-        wholesale_tier_label = ""
-        c_tier_upper = (customer_tier or "").upper()
+        # ⚡ GROSIR-001: Harga grosir bertingkat berlaku untuk SEMUA konsumen berdasarkan qty.
+        sell_price = to_decimal(prod.sell_price)
+        wholesale_tier_price, wholesale_tier_label = resolve_wholesale_tier_price(prod, qty_dec)
+        # Harga tier yang tidak lebih murah dari harga normal diabaikan (salah konfigurasi Master Produk).
+        if wholesale_tier_price >= sell_price:
+            wholesale_tier_price, wholesale_tier_label = ZERO_MONEY, ""
 
-        if c_tier_upper == "GOLD":
-            g_min = int(getattr(prod, "tier_gold_min_qty", 0) or 0)
-            g_prc = to_decimal(getattr(prod, "tier_gold_price", 0) or 0)
-            if g_min > 0 and g_prc > ZERO_MONEY and qty_dec >= Decimal(g_min):
-                wholesale_tier_price = g_prc
-                wholesale_tier_label = "Gold"
-        elif c_tier_upper == "SILVER":
-            s_min = int(getattr(prod, "tier_silver_min_qty", 0) or 0)
-            s_prc = to_decimal(getattr(prod, "tier_silver_price", 0) or 0)
-            if s_min > 0 and s_prc > ZERO_MONEY and qty_dec >= Decimal(s_min):
-                wholesale_tier_price = s_prc
-                wholesale_tier_label = "Silver"
-        elif c_tier_upper == "PLATINUM":
-            p_min = int(getattr(prod, "tier_platinum_min_qty", 0) or 0)
-            p_prc = to_decimal(getattr(prod, "tier_platinum_price", 0) or 0)
-            if p_min > 0 and p_prc > ZERO_MONEY and qty_dec >= Decimal(p_min):
-                wholesale_tier_price = p_prc
-                wholesale_tier_label = "Platinum"
-
-                # 🛡️ Floor Price Protection untuk harga tier grosir: tidak boleh lebih rendah dari modal HPP
+        # 🛡️ Harga tier tidak boleh lebih rendah dari modal HPP.
         if wholesale_tier_price > ZERO_MONEY and buy_price > ZERO_MONEY:
             wholesale_tier_price = max(wholesale_tier_price, buy_price)
+        if wholesale_tier_price >= sell_price:
+            wholesale_tier_price, wholesale_tier_label = ZERO_MONEY, ""
 
-        tier_savings = quantize_money(qty_dec * (to_decimal(prod.sell_price) - wholesale_tier_price)) if wholesale_tier_price > ZERO_MONEY else ZERO_MONEY
+        is_wholesale_item = wholesale_tier_price > ZERO_MONEY
+        canonical_price = wholesale_tier_price if is_wholesale_item else sell_price
+        line_gross = quantize_money(qty_dec * canonical_price)
+        tier_savings = quantize_money(qty_dec * (sell_price - canonical_price)) if is_wholesale_item else ZERO_MONEY
 
         if is_reward_item:
             # 🎁 Item Hadiah Promosi (BUY_X_GET_Y): 100% Gratis
@@ -520,16 +532,11 @@ def calculate_cart_pricing_and_stock(
 
             promo_line_disc = min(promo_line_disc, line_gross)
 
-            # ⚡ BEST VALUE: Bandingkan Penghematan Grosir Tier vs Promo/Member
-            if wholesale_tier_price > ZERO_MONEY and tier_savings >= promo_line_disc:
-                canonical_price = wholesale_tier_price
-                line_gross = quantize_money(qty_dec * canonical_price)
-                line_discount = ZERO_MONEY
-                promo_tag = f"🏷️ Grosir ({wholesale_tier_label})"
-                is_wholesale_item = True
-            else:
-                line_discount = promo_line_disc
-                is_wholesale_item = False
+            line_discount = promo_line_disc
+            if is_wholesale_item:
+                # Harga grosir sudah menjadi harga dasar; diskon promo/member tetap dihitung di atasnya.
+                suffix = promo_tag.replace("🏷️ ", "").replace("⭐ ", "").replace("🎁 ", "")
+                promo_tag = f"🏷️ Grosir ({wholesale_tier_label})" + (f" + {suffix}" if suffix else "")
 
         # 🛡️ Global Floor Price Guard: Total diskon item tidak boleh membuat harga jual di bawah modal HPP (kecuali hadiah promo)
         if buy_price > ZERO_MONEY and not is_reward_item:
@@ -602,15 +609,14 @@ def calculate_cart_pricing_and_stock(
                 elif p_disc_amt > ZERO_MONEY:
                     curr_disc = p_disc_amt
 
-                # 🛡️ Global Floor Price Guard untuk diskon nota: jika aktif, diskon nota tidak boleh membuat total nota di bawah HPP modal
-                if prm.get("floor_price_protection", True):
-                    retail_total_cost = sum(
-                        (quantize_money(to_decimal(it["qty"]) * to_decimal(it["product"].buy_price or 0.0))
-                         for it in validated_items if not it.get("is_wholesale") and not it.get("is_reward")),
-                        ZERO_MONEY
-                    )
-                    max_cart_allowable = max(ZERO_MONEY, retail_canonical_subtotal - retail_total_cost)
-                    curr_disc = min(curr_disc, max_cart_allowable)
+                # 🛡️ Floor Price Guard untuk diskon nota: harga akhir tidak boleh di bawah HPP modal.
+                retail_total_cost = sum(
+                    (quantize_money(to_decimal(it["qty"]) * to_decimal(it["product"].buy_price or 0.0))
+                     for it in validated_items if not it.get("is_wholesale") and not it.get("is_reward")),
+                    ZERO_MONEY
+                )
+                max_cart_allowable = max(ZERO_MONEY, retail_canonical_subtotal - retail_total_cost)
+                curr_disc = min(curr_disc, max_cart_allowable)
 
                 cart_discount = max(cart_discount, curr_disc)
 

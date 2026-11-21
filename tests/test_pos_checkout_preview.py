@@ -234,7 +234,7 @@ def test_checkout_preview_member_discount_and_promotions(setup_preview_test_data
     from app.routers.pos_router import invalidate_promo_cache
     invalidate_promo_cache()
 
-    # 1. Test Platinum Tier on retail purchase (Member retail discount is 0.0; tier benefits require wholesale min_qty)
+    # 1. Test potongan harga member Platinum (5% dari pelanggan) pada pembelian eceran
     payload_member = {
         "store_id": store_id,
         "customer_name": cust_plat_name,
@@ -252,10 +252,10 @@ def test_checkout_preview_member_discount_and_promotions(setup_preview_test_data
     res_member = client.post("/api/pos/checkout/preview", json=payload_member, headers=headers)
     assert res_member.status_code == 200
     p_mem = res_member.json()
-    # 2 * 20,000 = 40,000 subtotal. Retail purchase -> no member discount. Grand total = 40,000
+    # 2 * 20,000 = 40,000 subtotal. Member Platinum -> potongan 5% = 2,000
     assert p_mem["subtotal"] == 40000.0
-    assert p_mem["total_discount"] == 0.0
-    assert p_mem["grand_total"] == 40000.0
+    assert p_mem["total_discount"] == 2000.0
+    assert p_mem["grand_total"] == 38000.0
 
     # 2. Add an active Direct Discount Promotion (10% on prod_1)
     promo = Promotion(
@@ -489,8 +489,8 @@ def test_pos_checkout_dynamic_spend_per_point(setup_preview_test_data):
     db.commit()
     db.refresh(cust_gold)
 
-    # 2. Belanja 2 pcs produk 2 @ Rp 10.000 (total Rp 20.000, tanpa promo)
-    # Rasio Rp 2.000 = 10 poin dasar. Multiplier Gold 1.5x -> int(10 * 1.5) = 15 poin
+    # 2. Belanja 2 pcs produk 2 @ Rp 10.000 = Rp 20.000; member Gold potongan 5% = Rp 1.000
+    # Rasio Rp 2.000 = 9 poin dasar (19.000 // 2.000). Multiplier Gold 1.5x -> int(9 * 1.5) = 13 poin
     payload = {
         "shift_id": data["shift_id"],
         "store_id": data["store_id"],
@@ -513,6 +513,6 @@ def test_pos_checkout_dynamic_spend_per_point(setup_preview_test_data):
     body = res.json()
     receipt = body["receipt"]
 
-    assert receipt["points_earned"] == 15
-    assert receipt["points_balance"] == 15
+    assert receipt["points_earned"] == 13
+    assert receipt["points_balance"] == 13
 
