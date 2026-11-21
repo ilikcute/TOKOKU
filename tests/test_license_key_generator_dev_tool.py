@@ -93,7 +93,9 @@ def test_developer_generator_and_client_dialog_parity():
 
 def test_license_log_storage_lifecycle(tmp_path):
     log_file = tmp_path / "test_issued_log.json"
-    with patch("license_tools.license_key_generator.LOG_FILE_PATH", str(log_file)):
+    # load/save_license_logs memanggil get_log_file_path() saat runtime,
+    # jadi yang dipatch adalah fungsi itu (bukan konstanta LOG_FILE_PATH).
+    with patch("license_tools.license_key_generator.get_log_file_path", return_value=str(log_file)):
         # Initially empty
         assert load_license_logs() == []
 
