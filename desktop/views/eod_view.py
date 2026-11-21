@@ -69,33 +69,14 @@ class EODView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_10)
         container.pack(fill="both", expand=True)
 
-        # 1. Ramping Top Header
-        top_header = tk.Frame(container, bg=BG_MAIN)
-        top_header.pack(fill="x", pady=(SP_0, SP_8))
-
-        lbl_badge = tk.Label(
-            top_header, text="Grafik", font=(FONT_NAME, 13),
-            bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, width=2, height=1, relief="flat"
-        )
-        lbl_badge.pack(side="left", padx=(SP_0, SP_8))
-
-        t_box = tk.Frame(top_header, bg=BG_MAIN)
-        t_box.pack(side="left", fill="y")
-
-        tk.Label(
-            t_box, text="PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_PRIMARY, bg=BG_MAIN
-        ).pack(anchor="w")
-
-        lbl_eod_subtitle = tk.Label(
-            t_box, text="Konsolidasi harian seluruh shift kasir, penguncian transaksi permanen, dan rekonsiliasi kas register",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_MAIN
-        )
-        lbl_eod_subtitle.pack(anchor="w")
-
-        # 2. Tab Switcher Bar (Modern Segmented Navigation)
+        # 1. Tab Switcher Bar & Title (Single Compact Header)
         nav_tab_bar = tk.Frame(container, bg=BG_MAIN)
         nav_tab_bar.pack(fill="x", pady=(SP_0, SP_8))
+
+        tk.Label(
+            nav_tab_bar, text="PENUTUPAN HARI (END OF DAY / Z-REPORT)",
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_PRIMARY, bg=BG_MAIN
+        ).pack(side="left", padx=(SP_2, SP_12))
 
         self.btn_tab_exec = UIButton(
             nav_tab_bar,
@@ -148,7 +129,7 @@ class EODView(tk.Frame):
         self.lbl_pending_badge.pack(side="left", padx=(SP_8, SP_0))
 
         btn_refresh_pending = create_btn_secondary(
-            p_head_row, text="Segarkan Data", command=self.load_data
+            p_head_row, text="Segarkan", command=self.load_data
         )
         btn_refresh_pending.pack(side="right")
 

@@ -70,97 +70,84 @@ class ReportProductABCView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Card
-        head_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        head_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_inner = tk.Frame(head_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
-        head_inner.pack(fill="x")
-
-        head_left = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
-        head_left.pack(side="left")
-
-        tk.Label(
-            head_left,
-            text="ANALISIS PARETO ABC & KONTRIBUSI MARGIN PRODUK",
-            font=FONT_SECTION,
-            fg=COLOR_PRIMARY,
-            bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
-
-        tk.Label(
-            head_left,
-            text="Klasifikasi Kontribusi Omset & Laba Kotor: Kelas A (Pilar 80%), Kelas B (Pendukung 15%), Kelas C (Long-Tail 5%)",
-            font=FONT_CAPTION,
-            fg=TEXT_MUTED,
-            bg=BG_SURFACE_CARD
-        ).pack(anchor="w", pady=(1, 0))
-
-        head_right = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
-        head_right.pack(side="right")
-
-        self.btn_export_csv = create_btn_outline(
-            head_right, text="Ekspor CSV", size="sm", command=self._export_csv
-        )
-        self.btn_export_csv.pack(side="left", padx=(SP_0, SP_8))
-
-        self.btn_refresh = create_btn_secondary(
-            head_right, text="Segarkan Data", size="sm", command=self.load_data
-        )
-        self.btn_refresh.pack(side="left")
-
-        # 2. Filter Bar Card
+        # 1. Filter Bar & Action Card (Unified Single Card)
         filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         filt_card.pack(fill="x", pady=(SP_0, SP_10))
 
-        filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
+        filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         filt_inner.pack(fill="x")
 
-        tk.Label(filt_inner, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        # Row 1: Judul Modul & Tombol Aksi
+        tb_r1 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
+        tb_r1.pack(fill="x", pady=(0, 8))
+
+        tk.Label(
+            tb_r1,
+            text="ANALISIS PARETO ABC & KONTRIBUSI MARGIN PRODUK",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_PRIMARY,
+            bg=BG_SURFACE_CARD
+        ).pack(side="left")
+
+        self.btn_refresh = create_btn_secondary(
+            tb_r1, text="Segarkan", size="sm", command=self.load_data
+        )
+        self.btn_refresh.pack(side="right")
+
+        self.btn_export_csv = create_btn_outline(
+            tb_r1, text="Ekspor CSV", size="sm", command=self._export_csv
+        )
+        self.btn_export_csv.pack(side="right", padx=(0, SP_4))
+
+        # Row 2: Filter Controls
+        tb_r2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
+        tb_r2.pack(fill="x")
+
+        tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         self.ent_start_date = ctk.CTkEntry(
-            filt_inner, width=95, height=28, font=(FONT_NAME, 9),
+            tb_r2, width=95, height=28, font=(FONT_NAME, 9),
             corner_radius=4, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
             border_color=BORDER_DEFAULT, border_width=1
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
 
         create_btn_outline(
-            filt_inner, text="Pilih Tgl", size="filter",
+            tb_r2, text="Pilih Tgl", size="filter",
             command=lambda: DatePickerModal(self, target_entry=self.ent_start_date, companion_entry=self.ent_end_date)
         ).pack(side="left", padx=(SP_0, SP_4))
 
-        tk.Label(filt_inner, text="s.d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
+        tk.Label(tb_r2, text="s.d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
 
         self.ent_end_date = ctk.CTkEntry(
-            filt_inner, width=95, height=28, font=(FONT_NAME, 9),
+            tb_r2, width=95, height=28, font=(FONT_NAME, 9),
             corner_radius=4, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
             border_color=BORDER_DEFAULT, border_width=1
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
 
         create_btn_outline(
-            filt_inner, text="Pilih Tgl", size="filter",
+            tb_r2, text="Pilih Tgl", size="filter",
             command=lambda: DatePickerModal(self, target_entry=self.ent_end_date, companion_entry=self.ent_start_date)
         ).pack(side="left", padx=(SP_0, SP_8))
 
         create_btn_primary(
-            filt_inner, text="Terapkan Filter", size="filter", command=self.load_data
+            tb_r2, text="Terapkan Filter", size="filter", command=self.load_data
         ).pack(side="left", padx=(SP_0, SP_8))
 
         # Filter Kelas ABC
-        ds_filter_label(filt_inner, text="Kelas:").pack(side="left", padx=(SP_8, SP_4))
+        ds_filter_label(tb_r2, text="Kelas:").pack(side="left", padx=(SP_8, SP_4))
         self.cb_class = ds_filter_combobox(
-            filt_inner, values=["Semua Kelas", "Kelas A (80%)", "Kelas B (15%)", "Kelas C (5%)"],
+            tb_r2, values=["Semua Kelas", "Kelas A (80%)", "Kelas B (15%)", "Kelas C (5%)"],
             width=14, command=lambda e: self._apply_client_filter()
         )
         self.cb_class.current(0)
         self.cb_class.pack(side="left", padx=(SP_0, SP_10))
 
         # Search box
-        ds_filter_label(filt_inner, text="Cari:").pack(side="left", padx=(SP_4, SP_4))
+        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_4, SP_4))
         self.ent_search = ds_search_entry(
-            filt_inner, width=220, placeholder_text="Ketik SKU / Barcode / Nama...",
+            tb_r2, width=220, placeholder_text="Ketik SKU / Barcode / Nama...",
             command=self._apply_client_filter
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))

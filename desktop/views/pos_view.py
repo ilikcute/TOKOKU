@@ -51,6 +51,7 @@ from desktop.styles import (
     center_window,
     format_date_id,
     format_rupiah,
+    parse_rupiah_input,
     get_now_wib,
     get_today_wib,
     get_zebra_tag,
@@ -817,8 +818,8 @@ class POSView(tk.Frame):
             tmp = _PENDING_FILE.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.pending_sales, ensure_ascii=False, indent=2), encoding="utf-8")
             tmp.replace(_PENDING_FILE)
-        except Exception:
-            pass  # Kegagalan write tidak boleh crash aplikasi POS
+        except Exception as e:
+            logger.error("[POS Pending Persist Error]: %s", e)
 
     def _update_clock(self):
         if not is_widget_alive(self):
@@ -1795,10 +1796,9 @@ class POSView(tk.Frame):
 
     def show_change_modal(self):
         """Membuka Modal Baru Kembalian (Font Besar dan Tebal Hitam)."""
-        val_str = self.ent_cash_paid.get().strip().replace(".", "").replace(",", "")
         try:
-            paid = float(val_str) if val_str else 0.0
-        except ValueError:
+            paid = parse_rupiah_input(self.ent_cash_paid.get().strip() or "0")
+        except Exception:
             paid = 0.0
 
         grand_total = self._get_grand_total()
@@ -2377,35 +2377,9 @@ class POSView(tk.Frame):
         cust_query = self.ent_customer.get().strip()
         self._lookup_customer(cust_query)
 
-    def _lookup_customer(self, query):
-        prev_cust = self.selected_customer
-        if not query or query.lower() in ("umum", "-", ""):
-            self.selected_customer = None
-            if prev_cust is not None:
-                self._invalidate_checkout_key()
-            self.lbl_cust_badge.configure(text="Pelanggan Umum", fg=TEXT_MUTED)
-            self._sync_bogo_rewards()
-            self._recalculate_promos()
-            self.render_cart()
+    def _apply_customer(self, found, query, prev_cust):
+        if not is_widget_alive(self):
             return
-
-        found = None
-        for c in self.customers:
-            if query.lower() in c.get("name", "").lower() or query == c.get("phone") or query == c.get("code"):
-                found = c
-                break
-
-        if not found and hasattr(api_client, "lookup_customer"):
-            try:
-                found = api_client.lookup_customer(query)
-                if found and isinstance(found, dict) and found.get("id"):
-                    if not any(c.get("id") == found["id"] for c in self.customers):
-                        self.customers.append(found)
-                else:
-                    found = None
-            except Exception:
-                found = None
-
         if found:
             self.selected_customer = found
             tier = found.get("tier", "REGULAR") or "REGULAR"
@@ -2424,6 +2398,43 @@ class POSView(tk.Frame):
         self._sync_bogo_rewards()
         self._recalculate_promos()
         self.render_cart()
+
+    def _lookup_customer(self, query):
+        prev_cust = self.selected_customer
+        if not query or query.lower() in ("umum", "-", ""):
+            self.selected_customer = None
+            if prev_cust is not None:
+                self._invalidate_checkout_key()
+            self.lbl_cust_badge.configure(text="Pelanggan Umum", fg=TEXT_MUTED)
+            self._sync_bogo_rewards()
+            self._recalculate_promos()
+            self.render_cart()
+            return
+
+        found = None
+        for c in self.customers:
+            if query.lower() in c.get("name", "").lower() or query == c.get("phone") or query == c.get("code"):
+                found = c
+                break
+
+        if found:
+            self._apply_customer(found, query, prev_cust)
+            return
+
+        if hasattr(api_client, "lookup_customer"):
+            self.lbl_cust_badge.configure(text=f"Mencari member '{query}'...", fg=TEXT_MUTED)
+            def _bg_lookup():
+                return api_client.lookup_customer(query)
+
+            def _on_lookup_done(res):
+                cust = res if isinstance(res, dict) and res.get("id") else None
+                if cust and not any(c.get("id") == cust["id"] for c in self.customers):
+                    self.customers.append(cust)
+                self._apply_customer(cust, query, prev_cust)
+
+            run_in_background(_bg_lookup, on_done=_on_lookup_done, on_error=lambda e: self._apply_customer(None, query, prev_cust), root=self)
+        else:
+            self._apply_customer(None, query, prev_cust)
 
     def _show_customer_picker(self):
         if not self.customers:
@@ -2725,10 +2736,9 @@ class POSView(tk.Frame):
     def _get_split_amount(self, method_code: str) -> float:
         if not hasattr(self, "split_entries") or method_code not in self.split_entries:
             return 0.0
-        raw = self.split_entries[method_code].get().strip().replace(".", "").replace(",", "")
         try:
-            return max(0.0, float(raw)) if raw else 0.0
-        except ValueError:
+            return max(0.0, parse_rupiah_input(self.split_entries[method_code].get().strip() or "0"))
+        except Exception:
             return 0.0
 
     def _fill_split_remainder(self, target_method: str):
@@ -2810,10 +2820,9 @@ class POSView(tk.Frame):
         except Exception:
             pass
 
-        val_str = self.ent_cash_paid.get().strip().replace(".", "").replace(",", "")
         try:
-            paid = float(val_str) if val_str else 0.0
-        except ValueError:
+            paid = parse_rupiah_input(self.ent_cash_paid.get().strip() or "0")
+        except Exception:
             paid = 0.0
 
         grand_total = self._get_grand_total()
@@ -3580,10 +3589,9 @@ class POSView(tk.Frame):
         split_payments_payload = None
 
         if method == "CASH":
-            val_str = self.ent_cash_paid.get().strip().replace(".", "").replace(",", "")
             try:
-                pay_amount = float(val_str) if val_str else 0.0
-            except ValueError:
+                pay_amount = parse_rupiah_input(self.ent_cash_paid.get().strip() or "0")
+            except Exception:
                 pay_amount = 0.0
 
             if pay_amount < grand_total:

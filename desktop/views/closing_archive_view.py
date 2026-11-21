@@ -70,80 +70,67 @@ class ClosingArchiveView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
-        head_inner.pack(fill="x")
-
-        lbl_badge = tk.Label(
-            head_inner, text="", font=(FONT_NAME, 16),
-            bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(SP_0, SP_12))
-
-        t_box = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
-        t_box.pack(side="left", fill="y")
-
-        tk.Label(
-            t_box, text="ARSIP LAPORAN & RIWAYAT PENUTUPAN PERIODE",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
-
-        tk.Label(
-            t_box, text="Pusat arsip dan cetak ulang dokumen resmi: Z-Report Harian, X-Report Shift Kasir, dan EOM Report Bulanan",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
-
-        # 2. Filter & Selection Toolbar Card
+        # 1. Filter & Selection Toolbar Card (Unified Single Card)
         filter_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         filter_card.pack(fill="x", pady=(SP_0, SP_10))
 
         f_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         f_inner.pack(fill="x")
 
-        tk.Label(f_inner, text="Kategori Arsip:", font=(FONT_NAME, 10, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_10))
+        # Row 1: Judul Modul & Tombol Aksi Cetak Ulang / Segarkan
+        f_r1 = tk.Frame(f_inner, bg=BG_SURFACE_CARD)
+        f_r1.pack(fill="x", pady=(0, 6))
+
+        tk.Label(
+            f_r1, text="ARSIP LAPORAN & RIWAYAT PENUTUPAN PERIODE",
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_2, SP_10))
+
+        self.btn_refresh = create_btn_secondary(
+            f_r1, text="Segarkan", command=self.load_data, size="sm"
+        )
+        self.btn_refresh.pack(side="right")
+
+        self.btn_view_report = create_btn_primary(
+            f_r1, text="Cetak Ulang Laporan Resmi", command=self._view_selected_report, size="sm"
+        )
+        self.btn_view_report.pack(side="right", padx=SP_4)
+
+        self.lbl_loading = tk.Label(f_r1, text="", font=(FONT_NAME, 9, "italic"), fg=COLOR_AMBER, bg=BG_SURFACE_CARD)
+        self.lbl_loading.pack(side="right", padx=(SP_0, SP_10))
+
+        # Row 2: Kategori Arsip & Pencarian
+        f_r2 = tk.Frame(f_inner, bg=BG_SURFACE_CARD)
+        f_r2.pack(fill="x")
+
+        tk.Label(f_r2, text="Kategori Arsip:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_10))
 
         self.arch_mode_var = tk.StringVar(value="SHIFT")
         
         rb_shift = tk.Radiobutton(
-            f_inner, text="X-Report Shift", variable=self.arch_mode_var, value="SHIFT",
+            f_r2, text="X-Report Shift", variable=self.arch_mode_var, value="SHIFT",
             font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_AMBER, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_shift.pack(side="left", padx=(SP_0, SP_8))
 
         rb_daily = tk.Radiobutton(
-            f_inner, text="Z-Report Harian", variable=self.arch_mode_var, value="DAILY",
+            f_r2, text="Z-Report Harian", variable=self.arch_mode_var, value="DAILY",
             font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_BLUE, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_daily.pack(side="left", padx=(SP_0, SP_8))
 
         rb_monthly = tk.Radiobutton(
-            f_inner, text="EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
+            f_r2, text="EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
             font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_PURPLE, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_monthly.pack(side="left", padx=(SP_0, SP_16))
 
-        ds_filter_label(f_inner, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
+        ds_filter_label(f_r2, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
         self.ent_search = ds_search_entry(
-            f_inner, placeholder_text="No. Closing / Tanggal / Kasir...", width=200,
+            f_r2, placeholder_text="No. Closing / Tanggal / Kasir...", width=200,
             command=self._on_search_changed
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
-
-        self.btn_view_report = create_btn_primary(
-            f_inner, text="Cetak Ulang Laporan Resmi", command=self._view_selected_report
-        )
-        self.btn_view_report.pack(side="right", padx=(SP_4, SP_0))
-
-        self.btn_refresh = create_btn_secondary(
-            f_inner, text="Segarkan Data", command=self.load_data
-        )
-        self.btn_refresh.pack(side="right")
-
-        self.lbl_loading = tk.Label(f_inner, text="", font=(FONT_NAME, 9, "italic"), fg=COLOR_AMBER, bg=BG_SURFACE_CARD)
-        self.lbl_loading.pack(side="right", padx=(SP_0, SP_10))
 
         # 3. Main Archive Table Card
         table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)

@@ -297,7 +297,21 @@ def test_manager_desktop_gui_cards_layout():
                 "count": 34
             },
             "hourly_sales": [],
-            "category_sales": []
+            "category_sales": [],
+            "top_selling_products": [
+                {
+                    "product_id": 1,
+                    "name": "Minyak Goreng 2L",
+                    "barcode": "899000111222",
+                    "category": "Sembako",
+                    "total_sold": 20,
+                    "revenue": 700000.0,
+                    "pct": 7.0
+                }
+            ],
+            "expiring_soon_count": 3,
+            "today_void_count": 1,
+            "today_void_amount": 35000.0
         }
 
         # Jalankan callback update UI
@@ -319,8 +333,34 @@ def test_manager_desktop_gui_cards_layout():
         assert "Rp 3.300.000" in dash.cards["cash_in_drawer"].cget("text")
         assert "Non-Tunai: Rp 7.000.000" in dash.cards["pay_breakdown_title"].cget("text")
         assert "15.222 Item, Kritis: 5" in dash.cards["total_products"].cget("text")
+        assert "Exp <30hr: 3" in dash.cards["stock_sub"].cget("text")
+        assert "Void: 1 Trx" in dash.cards["shift_sub"].cget("text")
         assert "Hutang: 3 | Piutang: 1" in dash.cards["due_alerts_title"].cget("text")
         assert "17:00" in dash.lbl_peak_hour.cget("text")
+
+        # Verifikasi tabel produk terlaris terisi
+        assert dash.tree_top is not None
+        top_children = dash.tree_top.get_children()
+        assert len(top_children) == 1
+        item_vals = [str(v) for v in dash.tree_top.item(top_children[0])["values"]]
+        assert "Minyak Goreng 2L" in item_vals
+
+        # Verifikasi adaptasi grafik saat periode week
+        dash.current_period = "week"
+        mock_data_week = dict(mock_data)
+        mock_data_week["daily_trend"] = [
+            {"date": "15/11", "full_date": "2026-11-15", "sales": 1000000.0, "count": 10},
+            {"date": "16/11", "full_date": "2026-11-16", "sales": 1500000.0, "count": 15},
+        ]
+        mock_data_week["hourly_sales"] = []
+        if fetch_done_cb:
+            fetch_done_cb(mock_data_week)
+        assert "7 HARI TERAKHIR" in dash.chart_box.cget("text")
+
+        # Verifikasi event resize canvas tidak memicu NameError ('charts_row')
+        mock_event = MagicMock()
+        mock_event.width = 600
+        dash._on_chart_canvas_resize(mock_event)
 
     finally:
         root.destroy()

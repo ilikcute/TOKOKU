@@ -17,7 +17,7 @@ from desktop.styles import (
     BORDER_DEFAULT,
     COLOR_BLUE, COLOR_GREEN, COLOR_PRIMARY, COLOR_CYAN,
     FONT_NAME,
-    format_rupiah, center_window, set_window_icon, scale_dpi,
+    format_rupiah, parse_rupiah_input, center_window, set_window_icon, scale_dpi,
     attach_focus_lifecycle
 )
 from desktop.spacing import SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
@@ -275,12 +275,8 @@ class AccountingOpeningBalanceModal(tk.Toplevel):
     def _parse_val(self, text: str) -> float:
         if not text:
             return 0.0
-        clean = text.replace(",", "").replace(" ", "").strip()
-        try:
-            val = float(clean)
-            return val if val >= 0 else 0.0
-        except ValueError:
-            return 0.0
+        val = parse_rupiah_input(text)
+        return max(0.0, val)
 
     def _recalculate(self):
         tot_deb = 0.0

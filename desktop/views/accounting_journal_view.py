@@ -40,6 +40,7 @@ from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.locale_id import today_wib
 from desktop.views.datepicker_modal import DatePickerModal
+from desktop.views.modal_helper import setup_modal_window
 from desktop.views.view_mixins import KPICardMixin
 from desktop.views.searchable_select import SearchableSelect
 from desktop.views.button_helper import (
@@ -63,25 +64,15 @@ class ManualJournalModal(tk.Toplevel):
     def __init__(self, parent, accounts_list=None, on_saved=None):
         super().__init__(parent)
         self.parent = parent
-        if not accounts_list:
-            try:
-                accounts_list = api_client.get_coa(is_active=True) or []
-            except Exception:
-                accounts_list = []
         self.accounts_list = accounts_list if accounts_list is not None else []
         self.on_saved = on_saved
 
-        self.title("Input Jurnal Manual / Koreksi Pembukuan")
-        w, h = scale_dpi(880), scale_dpi(660)
-        center_window(self, w, h, parent)
+        setup_modal_window(
+            self, parent, width=880, height=660,
+            title="Input Jurnal Manual / Koreksi Pembukuan",
+            resizable=True
+        )
         self.minsize(scale_dpi(800), scale_dpi(560))
-        self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
-        set_window_icon(self)
 
         self.line_rows = []
         self._build_ui()
@@ -400,67 +391,67 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Header Card
-        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_12, SP_8))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        title_box = tk.Frame(head_row, bg=BG_SURFACE)
-        title_box.pack(side="left")
-
-        tk.Label(title_box, text="BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(anchor="w")
-        tk.Label(
-            title_box,
-            text="Pusat pencatatan seluruh mutasi debit dan kredit otomatis (Penjualan EOD, Pembelian PB, Utang/Piutang, Kasir) & jurnal penyesuaian manual.",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
-        ).pack(anchor="w", pady=(2, 0))
-
-        # 2. KPI Summary Bar
+        # 1. KPI Summary Bar
         kpi_bar = tk.Frame(self, bg=BG_MAIN)
-        kpi_bar.pack(fill="x", padx=SP_16, pady=(0, SP_8))
+        kpi_bar.pack(fill="x", padx=SP_16, pady=(SP_10, SP_8))
 
         self.kpi_count = self._create_kpi_card(kpi_bar, "Total Jurnal", "0 Entri", COLOR_BLUE)
         self.kpi_debit = self._create_kpi_card(kpi_bar, "Total Mutasi Debit", "Rp 0", COLOR_GREEN)
         self.kpi_credit = self._create_kpi_card(kpi_bar, "Total Mutasi Kredit", "Rp 0", COLOR_GREEN)
         self.kpi_status = self._create_kpi_card(kpi_bar, "Status Integritas GL", "Seimbang", COLOR_CYAN)
 
-        # 3. Filter Bar Card
+        # 2. Filter Bar Card (Unified Single Card)
         filter_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         filter_card.pack(fill="x", padx=SP_16, pady=(0, SP_8))
 
         tb = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
+        # Row 1: Judul Modul & Tombol Aksi
+        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r1.pack(fill="x", pady=(0, 6))
+
+        tk.Label(
+            tb_r1, text="BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)",
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_2, SP_10))
+
+        create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
+        create_btn_success(tb_r1, text="📥 Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=SP_4)
+        create_btn_primary(tb_r1, text="+ Jurnal Manual", command=self._on_add_manual, size="sm").pack(side="right", padx=SP_4)
+
+        # Row 2: Filter Period & Search
+        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r2.pack(fill="x")
+
         today = today_wib()
         first_day = date(today.year, today.month, 1)
 
-        tk.Label(tb, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_start = ctk.CTkEntry(
-            tb, width=scale_dpi(95), font=(FONT_NAME, 9),
+            tb_r2, width=scale_dpi(95), font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
         )
         self.ent_start.insert(0, str(first_day))
         self.ent_start.pack(side="left", padx=2)
         attach_focus_lifecycle(self.ent_start)
 
-        create_btn_secondary(tb, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal"), size="filter").pack(side="left", padx=(0, SP_4))
-        tk.Label(tb, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
+        create_btn_secondary(tb_r2, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal"), size="filter").pack(side="left", padx=(0, SP_4))
+        tk.Label(tb_r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
 
         self.ent_end = ctk.CTkEntry(
-            tb, width=scale_dpi(95), font=(FONT_NAME, 9),
+            tb_r2, width=scale_dpi(95), font=(FONT_NAME, 9),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
         )
         self.ent_end.insert(0, str(today))
         self.ent_end.pack(side="left", padx=2)
         attach_focus_lifecycle(self.ent_end)
 
-        create_btn_secondary(tb, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir"), size="filter").pack(side="left", padx=(0, SP_10))
+        create_btn_secondary(tb_r2, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir"), size="filter").pack(side="left", padx=(0, SP_10))
 
-        ds_filter_label(tb, text="Sumber:").pack(side="left", padx=(0, SP_4))
+        ds_filter_label(tb_r2, text="Sumber:").pack(side="left", padx=(0, SP_4))
         self.cb_source = ds_filter_combobox(
-            tb,
+            tb_r2,
             values=["Semua Sumber", "EOD_SALES", "PURCHASE_RECEIPT", "AP_PAYMENT", "AR_PAYMENT", "MANUAL_ADJUSTMENT", "OPENING_BALANCE", "EOM_CLOSING", "SALES_RETURN", "STOCK_OPNAME"],
             width=16,
             command=lambda _: self.load_data()
@@ -468,18 +459,15 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         self.cb_source.set("Semua Sumber")
         self.cb_source.pack(side="left", padx=(0, SP_10))
 
-        ds_filter_label(tb, text="Cari:").pack(side="left", padx=(0, SP_4))
+        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(0, SP_4))
         self.ent_search = ds_search_entry(
-            tb, placeholder_text="No. Jurnal / Ref / Ket...", width=scale_dpi(150),
+            tb_r2, placeholder_text="No. Jurnal / Ref / Ket...", width=scale_dpi(150),
             command=self.load_data
         )
         self.ent_search.pack(side="left", padx=(0, SP_6))
 
-        ds_filter_button(tb, text="Terapkan", style="primary", command=self.load_data).pack(side="left", padx=(0, SP_4))
-        ds_filter_button(tb, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left")
-
-        create_btn_success(tb, text="📥 Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=(SP_4, 0))
-        create_btn_primary(tb, text="+ Jurnal Manual", command=self._on_add_manual, size="sm").pack(side="right")
+        ds_filter_button(tb_r2, text="Terapkan", style="primary", command=self.load_data).pack(side="left", padx=(0, SP_4))
+        ds_filter_button(tb_r2, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left")
 
         # 4. Master-Detail Paned Window
         main_split = tk.PanedWindow(self, orient="vertical", bg=BG_MAIN, sashwidth=6, sashrelief="flat")

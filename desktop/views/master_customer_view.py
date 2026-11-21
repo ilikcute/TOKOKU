@@ -39,6 +39,7 @@ from desktop.styles import (
     attach_focus_lifecycle,
     set_entry_state,
     format_rupiah,
+    parse_rupiah_input,
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
@@ -605,8 +606,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 return
 
             try:
-                raw_ratio = ent_spend_ratio.get().strip().replace(".", "").replace(",", "")
-                spend_ratio_val = float(raw_ratio) if raw_ratio else 10000.0
+                spend_ratio_val = parse_rupiah_input(ent_spend_ratio.get()) or 10000.0
                 if spend_ratio_val < 100.0:
                     raise ValueError()
             except Exception:
@@ -620,8 +620,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             discount_val = 0.0
             if ent_discount is not None:
                 try:
-                    raw_disc = ent_discount.get().strip().replace(".", "").replace(",", "")
-                    discount_val = float(raw_disc) if raw_disc else 0.0
+                    disc_str = ent_discount.get().strip().replace(",", ".")
+                    discount_val = float(disc_str) if disc_str else 0.0
                     if discount_val < 0.0 or discount_val > 20.0:
                         raise ValueError()
                 except Exception:
@@ -889,8 +889,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 return
 
             try:
-                raw_ratio = ent_spend_ratio.get().strip().replace(".", "").replace(",", "")
-                spend_ratio_val = float(raw_ratio) if raw_ratio else 10000.0
+                spend_ratio_val = parse_rupiah_input(ent_spend_ratio.get()) or 10000.0
                 if spend_ratio_val < 100.0:
                     raise ValueError()
             except Exception:
@@ -902,8 +901,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             discount_val = None
             if ent_discount is not None:
                 try:
-                    raw_disc = ent_discount.get().strip().replace(".", "").replace(",", "")
-                    discount_val = float(raw_disc) if raw_disc else 0.0
+                    disc_str = ent_discount.get().strip().replace(",", ".")
+                    discount_val = float(disc_str) if disc_str else 0.0
                     if discount_val < 0.0 or discount_val > 20.0:
                         raise ValueError()
                 except Exception:

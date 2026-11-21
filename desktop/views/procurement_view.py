@@ -55,48 +55,25 @@ class ProcurementView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Title & Supply Chain Flow Banner
-        header_card = ctk.CTkFrame(
-            container,
-            fg_color=BG_SURFACE,
-            corner_radius=10,
-            border_width=1,
-            border_color=BORDER_DEFAULT
-        )
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_12, SP_8))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        # Info Box (Kiri)
-        title_box = tk.Frame(head_row, bg=BG_SURFACE)
-        title_box.pack(side="left", fill="x", expand=True)
+        # 1. Header Toolbar (Slim Unified Layout)
+        head_row = tk.Frame(container, bg=BG_MAIN)
+        head_row.pack(fill="x", padx=SP_16, pady=(SP_10, SP_6))
 
         tk.Label(
-            title_box,
-            text="🚚 SIKLUS PENGADAAN & PEMBELIAN BARANG (SUPPLY CHAIN)",
-            font=(FONT_NAME, 12, "bold"),
+            head_row,
+            text="SIKLUS PENGADAAN & PEMBELIAN BARANG (SUPPLY CHAIN)",
+            font=(FONT_NAME, 11, "bold"),
             fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(anchor="w")
+            bg=BG_MAIN
+        ).pack(side="left")
 
-        flow_lbl = tk.Label(
-            title_box,
-            text="Alur Terpadu: 1. Permintaan (PR) ➔ 2. Pesanan (PO) ➔ 3. Penerimaan (BPB / GR) ➔ 4. Retur Supplier",
-            font=(FONT_NAME, 9),
-            fg=TEXT_SECONDARY,
-            bg=BG_SURFACE
-        )
-        flow_lbl.pack(anchor="w", pady=(2, 0))
-
-        # Tombol Refresh Semua Data (Kanan)
         btn_refresh = create_btn_secondary(
             head_row,
-            text="🔄 Refresh Semua Data",
+            text="Refresh Semua Data",
             command=self.load_all_data,
             size="sm"
         )
-        btn_refresh.pack(side="right", padx=(SP_8, SP_0))
+        btn_refresh.pack(side="right")
 
         # 2. Main Notebook Container untuk 4 Tahapan
         self.notebook = ttk.Notebook(container)

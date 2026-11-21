@@ -175,7 +175,7 @@ class PriceTagView(tk.Frame):
         btn_clear_done.pack(side="left", padx=4)
 
         btn_ref = create_btn_secondary(
-            act_frame, text="Segarkan Data", command=self.load_data
+            act_frame, text="Segarkan", command=self.load_data
         )
         btn_ref.pack(side="left", padx=4)
 

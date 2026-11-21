@@ -75,42 +75,11 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        head_left = tk.Frame(head_row, bg=BG_SURFACE)
-        head_left.pack(side="left")
-
-        tk.Label(
-            head_left,
-            text="LAPORAN HASIL STOCK OPNAME (KKSO)",
-            font=(FONT_NAME, 12, "bold"),
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(anchor="w")
-
-        tk.Label(
-            head_left,
-            text="Arsip & Riwayat Seluruh Sesi Audit Fisik Toko, Penyesuaian Saldo, Analisis Akurasi, dan Cetak Berita Acara",
-            font=(FONT_NAME, 9),
-            fg=TEXT_SECONDARY,
-            bg=BG_SURFACE
-        ).pack(anchor="w")
-
-        btn_refresh = create_btn_refresh(
-            head_row, command=self.load_sessions, size="sm"
-        )
-        btn_refresh.pack(side="right")
-
-        # 2. Main Content Card
+        # 1. Main Content Card
         main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
-        # 3. KPI Summary Row (4 Cards)
+        # 2. KPI Summary Row (4 Cards)
         kpi_row = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         kpi_row.pack(fill="x")
         for i in range(4):
@@ -121,14 +90,49 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         self.kpi_total_items = self._create_kpi_card(kpi_row, 2, "Total Item Diaudit", "0 Item", COLOR_CYAN)
         self.kpi_net_variance = self._create_kpi_card(kpi_row, 3, "Total Nilai Varian", "Rp 0", COLOR_YELLOW)
 
-        # 4. Filter Toolbar & Action Buttons
+        # 3. Filter Toolbar & Action Buttons (Unified Single Card)
         tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
         tb.pack(fill="x", pady=(SP_0, SP_10))
 
+        # Row 1: Judul Modul & Tombol Aksi
+        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r1.pack(fill="x", pady=(0, 6))
 
-        ds_filter_label(tb, text="Filter Status:").pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(
+            tb_r1,
+            text="LAPORAN HASIL STOCK OPNAME (KKSO)",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE_CARD
+        ).pack(side="left")
+
+        btn_refresh = create_btn_refresh(
+            tb_r1, command=self.load_sessions, size="sm"
+        )
+        btn_refresh.pack(side="right")
+
+        btn_print_ba = create_btn_success(
+            tb_r1, text="Cetak Berita Acara KKSO", size="sm", command=self._print_selected_session
+        )
+        btn_print_ba.pack(side="right", padx=(0, SP_4))
+
+        btn_open_recon = create_btn_primary(
+            tb_r1, text="Buka Detail / Rekonsiliasi", size="sm", command=self._open_selected_recon
+        )
+        btn_open_recon.pack(side="right", padx=(0, SP_4))
+
+        btn_history = create_btn_outline(
+            tb_r1, text="Riwayat Log Revisi", size="sm", command=self._open_selected_revisions
+        )
+        btn_history.pack(side="right", padx=(0, SP_4))
+
+        # Row 2: Filter Controls
+        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r2.pack(fill="x")
+
+        ds_filter_label(tb_r2, text="Filter Status:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_status = ds_filter_combobox(
-            tb,
+            tb_r2,
             values=["Semua Status", "FINALIZED (Selesai/Adjusted)", "DRAFT_RECONCILED (Draft Rekonsiliasi)", "IN_PROGRESS (Sedang Dihitung)"],
             width=28,
             command=lambda e: self._on_filter_changed()
@@ -136,28 +140,12 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         self.cb_status.set("Semua Status")
         self.cb_status.pack(side="left", padx=(SP_0, SP_12))
 
-        ds_filter_label(tb, text="Cari:").pack(side="left", padx=(SP_4, SP_4))
+        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_4, SP_4))
         self.ent_search = ds_search_entry(
-            tb, placeholder_text="No. KKSO / Petugas...", width=180,
+            tb_r2, placeholder_text="No. KKSO / Petugas...", width=180,
             command=self._on_filter_changed
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_12))
-
-        # Action Buttons on Right Toolbar
-        btn_print_ba = create_btn_success(
-            tb, text="Cetak Berita Acara KKSO", size="sm", command=self._print_selected_session
-        )
-        btn_print_ba.pack(side="right", padx=(SP_4, SP_0))
-
-        btn_open_recon = create_btn_primary(
-            tb, text="Buka Detail / Rekonsiliasi", size="sm", command=self._open_selected_recon
-        )
-        btn_open_recon.pack(side="right", padx=SP_2)
-
-        btn_history = create_btn_outline(
-            tb, text="Riwayat Log Revisi", size="sm", command=self._open_selected_revisions
-        )
-        btn_history.pack(side="right", padx=SP_2)
 
         # 5. Treeview Table
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)

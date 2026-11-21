@@ -227,69 +227,64 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Header Card
-        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_12, SP_8))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        title_box = tk.Frame(head_row, bg=BG_SURFACE)
-        title_box.pack(side="left")
-
-        tk.Label(title_box, text="BAGAN AKUN STANDAR (CHART OF ACCOUNTS / COA)", font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(anchor="w")
-        tk.Label(
-            title_box,
-            text="Daftar akun buku besar untuk pembukuan double-entry, jurnal transaksi otomatis, dan penyusunan laporan keuangan.",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
-        ).pack(anchor="w", pady=(2, 0))
-
-        create_btn_secondary(head_row, text="Segarkan Data", command=self.load_data, size="sm").pack(side="right", padx=(SP_6, SP_0))
-
-        # 2. KPI Summary Cards
+        # 1. KPI Summary Cards
         kpi_container = tk.Frame(self, bg=BG_MAIN)
-        kpi_container.pack(fill="x", padx=SP_16, pady=(0, SP_8))
+        kpi_container.pack(fill="x", padx=SP_16, pady=(SP_10, SP_8))
 
         self.kpi_total = self._create_kpi_card(kpi_container, "Total Akun", "0 Akun", COLOR_BLUE)
         self.kpi_cash = self._create_kpi_card(kpi_container, "Akun Kas & Bank", "0 Akun", COLOR_GREEN)
         self.kpi_bs = self._create_kpi_card(kpi_container, "Akun Neraca (A/L/E)", "0 Akun", COLOR_CYAN)
         self.kpi_pnl = self._create_kpi_card(kpi_container, "Akun Nominal (P/B)", "0 Akun", COLOR_PRIMARY)
 
-        # 3. Filter & Toolbar Card
+        # 2. Filter & Toolbar Card (Unified Single Card)
         filter_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         filter_card.pack(fill="x", padx=SP_16, pady=(0, SP_8))
 
         tb = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
-        ds_filter_label(tb, text="Tipe:").pack(side="left", padx=(0, SP_4))
+        # Row 1: Judul Modul & Tombol Aksi
+        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r1.pack(fill="x", pady=(0, 6))
+
+        tk.Label(
+            tb_r1, text="BAGAN AKUN STANDAR (CHART OF ACCOUNTS / COA)",
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_2, SP_10))
+
+        create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
+        create_btn_secondary(tb_r1, text="🗑️ Hapus Akun", command=self._on_delete, size="sm").pack(side="right", padx=SP_4)
+        create_btn_secondary(tb_r1, text="✏️ Edit Akun", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
+        create_btn_success(tb_r1, text="+ Tambah Akun", command=self._on_add, size="sm").pack(side="right", padx=SP_4)
+
+        # Row 2: Filter Controls
+        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r2.pack(fill="x")
+
+        ds_filter_label(tb_r2, text="Tipe:").pack(side="left", padx=(0, SP_4))
         self.cb_filter_type = ds_filter_combobox(
-            tb, values=["Semua Tipe", "ASET", "KEWAJIBAN", "EKUITAS", "PENDAPATAN", "BEBAN"],
+            tb_r2, values=["Semua Tipe", "ASET", "KEWAJIBAN", "EKUITAS", "PENDAPATAN", "BEBAN"],
             width=14, command=lambda _: self._apply_filters(reset_page=True)
         )
         self.cb_filter_type.set("Semua Tipe")
         self.cb_filter_type.pack(side="left", padx=(0, SP_10))
 
-        ds_filter_label(tb, text="Status:").pack(side="left", padx=(0, SP_4))
+        ds_filter_label(tb_r2, text="Status:").pack(side="left", padx=(0, SP_4))
         self.cb_filter_status = ds_filter_combobox(
-            tb, values=["Semua Status", "Aktif", "Nonaktif"],
+            tb_r2, values=["Semua Status", "Aktif", "Nonaktif"],
             width=13, command=lambda _: self._apply_filters(reset_page=True)
         )
         self.cb_filter_status.set("Semua Status")
         self.cb_filter_status.pack(side="left", padx=(0, SP_10))
 
-        ds_filter_label(tb, text="Cari:").pack(side="left", padx=(0, SP_4))
+        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(0, SP_4))
         self.ent_search = ds_search_entry(
-            tb, placeholder_text="Kode / Nama Akun...", width=170,
+            tb_r2, placeholder_text="Kode / Nama Akun...", width=170,
             command=lambda: self._apply_filters(reset_page=True)
         )
         self.ent_search.pack(side="left", padx=(0, SP_8))
 
-        ds_filter_button(tb, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left", padx=(0, SP_10))
-
-        create_btn_secondary(tb, text="🗑️ Hapus Akun", command=self._on_delete, size="sm").pack(side="right", padx=(SP_4, 0))
-        create_btn_secondary(tb, text="✏️ Edit Akun", command=self._on_edit, size="sm").pack(side="right", padx=(SP_4, 0))
-        create_btn_success(tb, text="+ Tambah Akun", command=self._on_add, size="sm").pack(side="right")
+        ds_filter_button(tb_r2, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left")
 
         # 4. Table Card (Treeview)
         table_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)

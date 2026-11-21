@@ -85,31 +85,28 @@ class POSSalesReturnView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Title Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=TEXT_MUTED)
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        tk.Label(
-            head_row,
-            text="RETUR PENJUALAN KONSUMEN (SALES RETURN)",
-            font=FONT_SECTION,
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(side="left")
-
-        btn_new_search = create_btn_secondary(
-            head_row, text="↺ Nota Baru / Reset", command=self._reset_form
-        )
-        btn_new_search.pack(side="right")
-
-        # 2. Main Content Card
+        # 1. Main Content Card
         main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         card = main_card
+
+        # Row 1: Judul Modul & Tombol Reset
+        tb_r1 = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=(SP_10, SP_4))
+        tb_r1.pack(fill="x")
+
+        tk.Label(
+            tb_r1,
+            text="RETUR PENJUALAN KONSUMEN (SALES RETURN)",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE_CARD
+        ).pack(side="left")
+
+        btn_new_search = create_btn_secondary(
+            tb_r1, text="↺ Nota Baru / Reset", command=self._reset_form, size="sm"
+        )
+        btn_new_search.pack(side="right")
 
         # Validasi Shift Kasir Warning Box
         self.warn_shift_box = tk.Frame(card, bg=BG_ERROR, padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=COLOR_RED)

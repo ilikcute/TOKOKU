@@ -101,14 +101,26 @@ class SupplierResolverMixin:
 class SearchDebounceMixin:
     """
     Mixin terpadu untuk mendebounce kueri input pencarian teks pada tampilan data master & laporan.
+    Mendukung pembatalan otomatis (cancel) timer job saat widget dihancurkan (destroy).
     """
     def _debounce_search(self, callback, delay_ms: int = 300, job_attr: str = "_search_job"):
+        self.cancel_debounce(job_attr)
+        new_job = self.after(delay_ms, callback)
+        setattr(self, job_attr, new_job)
+
+    def cancel_debounce(self, job_attr: str = "_search_job"):
         existing_job = getattr(self, job_attr, None)
         if existing_job:
             try:
                 self.after_cancel(existing_job)
             except Exception:
                 pass
-        new_job = self.after(delay_ms, callback)
-        setattr(self, job_attr, new_job)
+            setattr(self, job_attr, None)
+
+    def destroy(self):
+        self.cancel_debounce()
+        try:
+            super().destroy()
+        except Exception:
+            pass
 

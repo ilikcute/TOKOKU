@@ -231,29 +231,9 @@ class ReportSalesReturnView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        tk.Label(
-            head_row,
-            text="LAPORAN RETUR PENJUALAN KONSUMEN",
-            font=(FONT_NAME, 12, "bold"),
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(side="left")
-
-        btn_refresh = create_btn_secondary(
-            head_row, text="Segarkan Data", command=self.load_data, size="sm"
-        )
-        btn_refresh.pack(side="right")
-
-        # 2. KPI Cards Frame (3 Kolom Ringkasan Finansial)
+        # 1. KPI Cards Frame (3 Kolom Ringkasan Finansial)
         kpi_frame = tk.Frame(container, bg=BG_MAIN)
-        kpi_frame.pack(fill="x", pady=(SP_0, SP_10))
+        kpi_frame.pack(fill="x", pady=(SP_0, SP_8))
         for i in range(3):
             kpi_frame.columnconfigure(i, weight=1)
 
@@ -275,71 +255,90 @@ class ReportSalesReturnView(tk.Frame):
             lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
             self.kpi_cards[key] = lbl_val
 
-        # 3. Main Content Card
+        # 2. Main Content Card
         main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
-        # 4. Toolbar Filter
+        # 3. Toolbar & Filter (Unified Single Card)
         tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         tb.pack(fill="x")
 
+        # Row 1: Judul Modul & Tombol Aksi
+        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r1.pack(fill="x", pady=(0, 6))
+
+        tk.Label(
+            tb_r1,
+            text="LAPORAN RETUR PENJUALAN KONSUMEN",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE_CARD
+        ).pack(side="left")
+
+        create_btn_secondary(
+            tb_r1, text="Segarkan", command=self.load_data, size="sm"
+        ).pack(side="right")
+
+        btn_export_excel = create_btn_success(
+            tb_r1, text="Export Excel", command=self._export_excel, size="sm"
+        )
+        btn_export_excel.pack(side="right", padx=(0, SP_4))
+
+        btn_export_csv = create_btn_outline(
+            tb_r1, text="CSV", command=self._export_csv, size="sm"
+        )
+        btn_export_csv.pack(side="right", padx=(0, SP_4))
+
+        # Row 2: Filter Controls
+        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r2.pack(fill="x")
+
         # Start Date
-        tk.Label(tb, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_start_date = ctk.CTkEntry(
-            tb, font=(FONT_NAME, 10), width=95, height=28,
+            tb_r2, font=(FONT_NAME, 10), width=95, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
 
         btn_start_cal = create_btn_outline(
-            tb, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
+            tb_r2, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
-        tk.Label(tb, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(tb_r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         # End Date
         self.ent_end_date = ctk.CTkEntry(
-            tb, font=(FONT_NAME, 10), width=95, height=28,
+            tb_r2, font=(FONT_NAME, 10), width=95, height=28,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
 
         btn_end_cal = create_btn_outline(
-            tb, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
+            tb_r2, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
         # Search Query
-        ds_filter_label(tb, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
+        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
         self.ent_search = ds_search_entry(
-            tb, placeholder_text="No. Struk / Barcode / Barang...", width=180,
+            tb_r2, placeholder_text="No. Struk / Barcode / Barang...", width=180,
             command=lambda: self.load_data(reset_page=True)
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
 
         btn_filter = create_btn_primary(
-            tb, text="Terapkan Filter", command=self.load_data, size="filter"
+            tb_r2, text="Terapkan Filter", command=self.load_data, size="filter"
         )
         btn_filter.pack(side="left", padx=SP_2)
 
         btn_reset = create_btn_secondary(
-            tb, text="Reset", command=self._reset_filters, size="filter"
+            tb_r2, text="Reset", command=self._reset_filters, size="filter"
         )
         btn_reset.pack(side="left", padx=SP_2)
-
-        # Export Buttons
-        btn_export_excel = create_btn_success(
-            tb, text="Export Excel", command=self._export_excel, size="sm"
-        )
-        btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
-
-        btn_export_csv = create_btn_outline(
-            tb, text="CSV", command=self._export_csv, size="sm"
-        )
-        btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 
         # 6. Pagination Footer (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
         self.paginator = TablePaginator(

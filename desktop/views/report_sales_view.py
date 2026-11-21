@@ -563,44 +563,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         container.pack(fill="both", expand=True)
 
         # ---------------------------------------------------------------------
-        # 1. HEADER BANNER & ACTIONS
-        # ---------------------------------------------------------------------
-        head_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        head_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_inner = tk.Frame(head_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
-        head_inner.pack(fill="x")
-
-        title_box = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
-        title_box.pack(side="left")
-
-        tk.Label(
-            title_box, text="LAPORAN TRANSAKSI PENJUALAN KASIR",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Audit Detail Struk Transaksi, Omzet per Kasir & Shift",
-            font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
-
-        act_box = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
-        act_box.pack(side="right")
-
-        self.btn_refresh = create_btn_refresh(
-            act_box, size="md",
-            command=self.load_data
-        )
-        self.btn_refresh.pack(side="left", padx=(SP_0, SP_8))
-
-        self.btn_excel = create_btn_export(
-            act_box, size="md",
-            command=self.export_excel
-        )
-        self.btn_excel.pack(side="left")
-
-        # ---------------------------------------------------------------------
-        # 2. FILTER & SEARCH CONTROLS CARD
+        # 1. FILTER & SEARCH CONTROLS CARD (Unified Single Card)
         # ---------------------------------------------------------------------
         filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         filt_card.pack(fill="x", pady=(SP_0, SP_10))
@@ -608,7 +571,28 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         filt_inner.pack(fill="x")
 
-        # Baris 1 Filter: Rentang Tanggal + Kategori + Pelanggan + Shift
+        # Row 1: Judul Modul & Tombol Aksi Utama
+        tb_r1 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
+        tb_r1.pack(fill="x", pady=(0, 8))
+
+        tk.Label(
+            tb_r1, text="LAPORAN TRANSAKSI PENJUALAN KASIR",
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+        ).pack(side="left")
+
+        self.btn_refresh = create_btn_refresh(
+            tb_r1, size="sm",
+            command=self.load_data
+        )
+        self.btn_refresh.pack(side="right")
+
+        self.btn_excel = create_btn_export(
+            tb_r1, size="sm",
+            command=self.export_excel
+        )
+        self.btn_excel.pack(side="right", padx=(0, SP_6))
+
+        # Baris 2 Filter: Rentang Tanggal + Kategori + Pelanggan + Shift
         filt_row1 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
         filt_row1.pack(fill="x", pady=(0, 6))
 

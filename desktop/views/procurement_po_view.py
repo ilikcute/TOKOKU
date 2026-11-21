@@ -88,27 +88,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Title Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        tk.Label(
-            head_row,
-            text="PURCHASE ORDER SUPPLIER RESMI (PO)",
-            font=(FONT_NAME, 12, "bold"),
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(side="left")
-
-        btn_refresh = create_btn_secondary(
-            head_row, text="Segarkan Data", command=self.load_data
-        )
-        btn_refresh.pack(side="right")
-
-        # 2. Main Content Card
+        # Main Content Card
         main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
@@ -117,32 +97,45 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
-        # Row 1: Tombol Aksi CRUD PO
+        # Row 1: Judul Modul & Tombol Aksi CRUD PO
         tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r1.pack(fill="x", pady=(0, 4))
 
-        btn_add = create_btn_success(
-            tb_r1, text="+ Terbitkan PO Resmi", command=self.open_add_po_dialog, size="sm"
-        )
-        btn_add.pack(side="left", padx=(0, SP_4))
+        tk.Label(
+            tb_r1,
+            text="PURCHASE ORDER SUPPLIER RESMI (PO)",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_2, SP_10))
 
-        self.btn_view = create_btn_primary(
-            tb_r1, text="Detail PO", command=self.view_selected_po_details, size="sm"
+        btn_refresh = create_btn_secondary(
+            tb_r1, text="Segarkan", command=self.load_data, size="sm"
         )
-        self.btn_view.pack(side="left", padx=SP_4)
-        self.btn_view.configure(state="disabled")
-
-        self.btn_print = create_btn_secondary(
-            tb_r1, text="Cetak PO", command=self.print_selected_po, size="sm"
-        )
-        self.btn_print.pack(side="left", padx=SP_4)
-        self.btn_print.configure(state="disabled")
+        btn_refresh.pack(side="right")
 
         self.btn_cancel_po = create_btn_danger(
             tb_r1, text="Batalkan PO", command=self.cancel_selected_po, size="sm"
         )
-        self.btn_cancel_po.pack(side="left", padx=SP_4)
+        self.btn_cancel_po.pack(side="right", padx=SP_4)
         self.btn_cancel_po.configure(state="disabled")
+
+        self.btn_print = create_btn_secondary(
+            tb_r1, text="Cetak PO", command=self.print_selected_po, size="sm"
+        )
+        self.btn_print.pack(side="right", padx=SP_4)
+        self.btn_print.configure(state="disabled")
+
+        self.btn_view = create_btn_primary(
+            tb_r1, text="Detail PO", command=self.view_selected_po_details, size="sm"
+        )
+        self.btn_view.pack(side="right", padx=SP_4)
+        self.btn_view.configure(state="disabled")
+
+        btn_add = create_btn_success(
+            tb_r1, text="+ Terbitkan PO Resmi", command=self.open_add_po_dialog, size="sm"
+        )
+        btn_add.pack(side="right", padx=SP_4)
 
         # Row 2: Filter Pencarian & Status
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)

@@ -85,27 +85,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Title Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        tk.Label(
-            head_row,
-            text="RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
-            font=(FONT_NAME, 12, "bold"),
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(side="left")
-
-        btn_refresh = create_btn_secondary(
-            head_row, text="Segarkan Data", command=self.load_data
-        )
-        btn_refresh.pack(side="right")
-
-        # 2. Main Content Card
+        # Main Content Card
         main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
@@ -128,26 +108,39 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         tb.pack(fill="x")
 
-        # Baris 1: Tombol Aksi Utama
+        # Baris 1: Judul Modul & Tombol Aksi Utama
         tb_actions = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_actions.pack(fill="x", pady=(0, SP_4))
 
-        btn_add = create_btn_danger(
-            tb_actions, text="Proses Retur", command=self.open_add_ret_dialog
-        )
-        btn_add.pack(side="left", padx=(0, SP_6))
+        tk.Label(
+            tb_actions,
+            text="RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_2, SP_10))
 
-        self.btn_view = create_btn_primary(
-            tb_actions, text="Detail Retur", command=self.view_selected_ret_details
+        btn_refresh = create_btn_secondary(
+            tb_actions, text="Segarkan", command=self.load_data, size="sm"
         )
-        self.btn_view.pack(side="left", padx=SP_4)
-        self.btn_view.configure(state="disabled")
+        btn_refresh.pack(side="right")
 
         self.btn_print = create_btn_secondary(
-            tb_actions, text="Cetak Retur", command=self.print_selected_ret
+            tb_actions, text="Cetak Retur", command=self.print_selected_ret, size="sm"
         )
-        self.btn_print.pack(side="left", padx=SP_4)
+        self.btn_print.pack(side="right", padx=SP_4)
         self.btn_print.configure(state="disabled")
+
+        self.btn_view = create_btn_primary(
+            tb_actions, text="Detail Retur", command=self.view_selected_ret_details, size="sm"
+        )
+        self.btn_view.pack(side="right", padx=SP_4)
+        self.btn_view.configure(state="disabled")
+
+        btn_add = create_btn_danger(
+            tb_actions, text="Proses Retur", command=self.open_add_ret_dialog, size="sm"
+        )
+        btn_add.pack(side="right", padx=SP_4)
 
         # Baris 2: Filter Data
         tb_filters = tk.Frame(tb, bg=BG_SURFACE_CARD)
@@ -907,13 +900,13 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         ret = next((r for r in self.ret_list if r["id"] == int(sel[0])), None)
         if not ret: return
         if not ret.get("items"):
-            try:
-                full_ret = api_client.get_purchase_return(ret["id"])
-                if full_ret:
-                    ret = full_ret
-            except Exception:
-                pass
-        self.open_view_ret_detail_dialog(ret)
+            def _task():
+                return api_client.get_purchase_return(ret["id"])
+            def _done(full_ret):
+                self.open_view_ret_detail_dialog(full_ret or ret)
+            run_in_background(_task, on_done=_done, on_error=lambda e: self.open_view_ret_detail_dialog(ret), root=self)
+        else:
+            self.open_view_ret_detail_dialog(ret)
 
     def open_view_ret_detail_dialog(self, ret):
         dlg = tk.Toplevel(self)

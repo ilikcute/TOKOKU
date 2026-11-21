@@ -246,8 +246,8 @@ def test_desktop_dashboard_view_ui_role_adaptation():
         assert "today_sales" in dash_admin.cards
         assert "net_profit" in dash_admin.cards
         assert "net_profit_sub" in dash_admin.cards
-        assert dash_admin.tree_top is None  # Tabel produk terlaris dihapus untuk Admin/Supervisor
-        assert dash_admin.tree_recent is None  # Tabel transaksi terakhir dihapus untuk Admin/Supervisor
+        assert dash_admin.tree_top is not None  # Tabel produk terlaris ditampilkan untuk Admin/Supervisor
+        assert dash_admin.tree_recent is None  # Tabel transaksi terakhir kasir disembunyikan untuk Admin/Supervisor
         assert "KASIR PENJUALAN [F1]" not in _all_label_texts(dash_admin.scroll_content)  # Tanpa pintasan kasir
 
         # 3. Skenario role kustom: level manajerial mengikuti flag is_manager dari tabel roles

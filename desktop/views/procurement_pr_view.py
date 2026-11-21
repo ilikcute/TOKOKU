@@ -79,27 +79,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Title Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        tk.Label(
-            head_row,
-            text="PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
-            font=(FONT_NAME, 12, "bold"),
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(side="left")
-
-        btn_refresh = create_btn_secondary(
-            head_row, text="Segarkan Data", command=self.load_data
-        )
-        btn_refresh.pack(side="right")
-
-        # 2. Main Content Card
+        # Main Content Card
         main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
@@ -109,34 +89,42 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
-        # Row 1: Tombol Aksi CRUD & Approval
+        # Row 1: Judul Modul & Tombol Aksi CRUD / Approval
         tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r1.pack(fill="x", pady=(0, 4))
 
-        btn_add = create_btn_success(
-            tb_r1, text="+ Buat Pengajuan (PR)", command=self.open_add_pr_dialog, size="sm"
-        )
-        btn_add.pack(side="left", padx=(0, SP_4))
-
-        self.btn_appr = create_btn_primary(
-            tb_r1, text="Setujui (Approve)", command=self.approve_selected_pr, size="sm"
-        )
-        self.btn_appr.pack(side="left", padx=SP_4)
-
-        self.btn_rej = create_btn_danger(
-            tb_r1, text="Tolak PR", command=self.reject_selected_pr, size="sm"
-        )
-        self.btn_rej.pack(side="left", padx=SP_4)
-
-        self.btn_view = create_btn_secondary(
-            tb_r1, text="Detail PR", command=self.view_selected_pr_details, size="sm"
-        )
-        self.btn_view.pack(side="left", padx=SP_4)
+        tk.Label(
+            tb_r1,
+            text="PENGAJUAN PERMINTAAN PEMBELIAN (PR)",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_2, SP_10))
 
         btn_refresh = create_btn_secondary(
             tb_r1, text="Segarkan", command=self.load_data, size="sm"
         )
         btn_refresh.pack(side="right")
+
+        self.btn_view = create_btn_secondary(
+            tb_r1, text="Detail PR", command=self.view_selected_pr_details, size="sm"
+        )
+        self.btn_view.pack(side="right", padx=SP_4)
+
+        self.btn_rej = create_btn_danger(
+            tb_r1, text="Tolak PR", command=self.reject_selected_pr, size="sm"
+        )
+        self.btn_rej.pack(side="right", padx=SP_4)
+
+        self.btn_appr = create_btn_primary(
+            tb_r1, text="Setujui (Approve)", command=self.approve_selected_pr, size="sm"
+        )
+        self.btn_appr.pack(side="right", padx=SP_4)
+
+        btn_add = create_btn_success(
+            tb_r1, text="+ Buat Pengajuan (PR)", command=self.open_add_pr_dialog, size="sm"
+        )
+        btn_add.pack(side="right", padx=SP_4)
 
         # Row 2: Filter Pencarian, Status, & Supplier
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)

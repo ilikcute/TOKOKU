@@ -304,14 +304,6 @@ class UserFormDialog(StandardModal):
         self.stores = stores or []
         self.on_saved = on_saved
 
-        if not self.roles:
-            try:
-                fetched = api_client.get_roles()
-                if isinstance(fetched, list) and fetched:
-                    self.roles = fetched
-            except Exception:
-                pass
-
         is_edit = bool(user)
         title_txt = f"Edit Pengguna: {user.get('username', '')}" if is_edit else "Tambah Pengguna Baru"
         subtitle_txt = (

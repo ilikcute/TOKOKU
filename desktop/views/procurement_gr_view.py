@@ -101,40 +101,17 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Title Card
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(SP_0, SP_8))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        title_box = tk.Frame(head_row, bg=BG_SURFACE)
-        title_box.pack(side="left")
-
-        tk.Label(
-            title_box,
-            text="PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
-            font=(FONT_NAME, 12, "bold"),
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box,
-            text="Monitoring status realisasi Purchase Order (PO) & pencatatan Bukti Penerimaan Barang ke gudang",
-            font=(FONT_NAME, 9),
-            fg=TEXT_MUTED,
-            bg=BG_SURFACE
-        ).pack(anchor="w")
-
-        btn_refresh = create_btn_secondary(
-            head_row, text="Segarkan Data", command=self.load_data
-        )
-        btn_refresh.pack(side="right")
-
-        # 2. Sub-tab / Segmented Bar
+        # 1. Sub-tab / Segmented Bar & Actions
         subtab_bar = tk.Frame(container, bg=BG_MAIN)
         subtab_bar.pack(fill="x", pady=(SP_0, SP_8))
+
+        tk.Label(
+            subtab_bar,
+            text="PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_MAIN
+        ).pack(side="left", padx=(SP_2, SP_12))
 
         self.btn_tab_po = UIButton(
             subtab_bar,
@@ -161,6 +138,11 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             command=lambda: self._switch_subtab("gr")
         )
         self.btn_tab_gr.pack(side="left")
+
+        btn_refresh = create_btn_secondary(
+            subtab_bar, text="Segarkan", command=self.load_data, size="sm"
+        )
+        btn_refresh.pack(side="right")
 
         # 3. Main Content Container
         # -------------------------------------------------------------------------
@@ -1788,14 +1770,16 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             ent_due_date.delete(0, "end")
             ent_due_date.insert(0, def_due)
 
-            # Lazy load produk spesifik supplier ke dropdown jika ada
-            try:
+            # Lazy load produk spesifik supplier ke dropdown secara non-blocking di background
+            def _fetch_supp_prods():
                 supp_prods = api_client.get_products(store_id=store_id, supplier_id=s_id, limit=300, include_forecasting=False) or []
-                s_items = supp_prods.get("items", []) if isinstance(supp_prods, dict) else (supp_prods if isinstance(supp_prods, list) else [])
-                if s_items:
+                return supp_prods.get("items", []) if isinstance(supp_prods, dict) else (supp_prods if isinstance(supp_prods, list) else [])
+
+            def _on_supp_prods_loaded(s_items):
+                if is_widget_alive(dlg) and s_items:
                     cb_add_prod.set_items(s_items)
-            except Exception:
-                pass
+
+            run_in_background(_fetch_supp_prods, on_done=_on_supp_prods_loaded, root=dlg)
 
             _refresh_gr_table()
 

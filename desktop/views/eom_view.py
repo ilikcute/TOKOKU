@@ -65,35 +65,7 @@ class EOMView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Banner
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        head_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
-        head_inner.pack(fill="x")
-
-        lbl_badge = tk.Label(
-            head_inner, text="Pilih Tgl", font=(FONT_NAME, 16),
-            bg=COLOR_PURPLE, fg=TEXT_ON_DARK, width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(SP_0, SP_12))
-
-        t_box = tk.Frame(head_inner, bg=BG_SURFACE_CARD)
-        t_box.pack(side="left", fill="y")
-
-        tk.Label(
-            t_box, text="PENUTUPAN BUKU BULANAN TOKO (MONTH END / EOM REPORT)",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
-
-        lbl_eom_subtitle = tk.Label(
-            t_box, text="Konsolidasi omset bulanan dari seluruh Z-Report harian, penguncian saldo persediaan bulanan, dan penerbitan Laporan EOM",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        )
-        lbl_eom_subtitle.pack(anchor="w")
-        auto_wrap_label(lbl_eom_subtitle)
-
-        # 2. Form Eksekusi Tutup Bulan (EOM)
+        # 1. Form Eksekusi Tutup Bulan (EOM) - Unified Single Card
         exec_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         exec_card.pack(fill="x", pady=(SP_0, SP_10))
 
@@ -101,8 +73,8 @@ class EOMView(tk.Frame):
         exec_inner.pack(fill="x")
 
         tk.Label(
-            exec_inner, text="EKSEKUSI PENUTUPAN BUKU BULANAN (MONTH END CLOSING):",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_PURPLE, bg=BG_SURFACE_CARD
+            exec_inner, text="PENUTUPAN BUKU BULANAN (MONTH END / EOM REPORT)",
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_PURPLE, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_6))
 
         input_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)

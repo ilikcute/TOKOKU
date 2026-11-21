@@ -702,19 +702,23 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         def _bind_currency_autoformat(ent):
             def _on_focus_out(e):
-                raw = ent.get().replace("Rp", "").replace(".", "").replace(",", "").strip()
-                if raw:
+                val = ent.get().strip()
+                if val:
                     try:
-                        num = float(raw)
+                        num = parse_rupiah_input(val)
                         ent.delete(0, "end")
                         ent.insert(0, f"{int(num):,}".replace(",", "."))
                     except Exception:
                         pass
             def _on_focus_in(e):
-                raw = ent.get().replace("Rp", "").replace(".", "").replace(",", "").strip()
-                if raw:
-                    ent.delete(0, "end")
-                    ent.insert(0, raw)
+                val = ent.get().strip()
+                if val:
+                    try:
+                        num = parse_rupiah_input(val)
+                        ent.delete(0, "end")
+                        ent.insert(0, str(int(num)) if num == int(num) else str(num))
+                    except Exception:
+                        pass
             ent.bind("<FocusOut>", _on_focus_out, add="+")
             ent.bind("<FocusIn>", _on_focus_in, add="+")
 
@@ -759,20 +763,13 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     parent=dlg
                 )
                 if val:
-                    clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
-                    if clean:
-                        try:
-                            t_dpp = float(clean)
-                            rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
-                            if var_is_taxable.get() and rate > 0:
-                                c_price = round(t_dpp * (1.0 + (rate / 100.0)))
-                            else:
-                                c_price = round(t_dpp)
-                            ent_sell.delete(0, "end")
-                            ent_sell.insert(0, f"{int(c_price):,}".replace(",", "."))
-                            _update_margin_indicator()
-                        except Exception:
-                            pass
+                    t_dpp = parse_rupiah_input(val)
+                    if t_dpp > 0:
+                        rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+                        c_price = round(t_dpp * (1.0 + (rate / 100.0))) if var_is_taxable.get() and rate > 0 else round(t_dpp)
+                        ent_sell.delete(0, "end")
+                        ent_sell.insert(0, f"{int(c_price):,}".replace(",", "."))
+                        _update_margin_indicator()
             else:
                 val = simpledialog.askstring(
                     "Kalkulator DPP dari Harga Jual",
@@ -780,20 +777,13 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     parent=dlg
                 )
                 if val:
-                    clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
-                    if clean:
-                        try:
-                            c_price = float(clean)
-                            rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
-                            if var_is_taxable.get() and rate > 0:
-                                dpp = round(c_price / (1.0 + (rate / 100.0)))
-                            else:
-                                dpp = round(c_price)
-                            ent_sell.delete(0, "end")
-                            ent_sell.insert(0, f"{int(dpp):,}".replace(",", "."))
-                            _update_margin_indicator()
-                        except Exception:
-                            pass
+                    c_price = parse_rupiah_input(val)
+                    if c_price > 0:
+                        rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+                        dpp = round(c_price / (1.0 + (rate / 100.0))) if var_is_taxable.get() and rate > 0 else round(c_price)
+                        ent_sell.delete(0, "end")
+                        ent_sell.insert(0, f"{int(dpp):,}".replace(",", "."))
+                        _update_margin_indicator()
 
         btn_helper_text = "Hitung dr DPP" if price_inc else "Dari Harga Jual"
         btn_from_kasir = create_btn_outline(
@@ -1390,19 +1380,23 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         def _bind_currency_autoformat_edit(ent):
             def _on_focus_out(e):
-                raw = ent.get().replace("Rp", "").replace(".", "").replace(",", "").strip()
-                if raw:
+                val = ent.get().strip()
+                if val:
                     try:
-                        num = float(raw)
+                        num = parse_rupiah_input(val)
                         ent.delete(0, "end")
                         ent.insert(0, f"{int(num):,}".replace(",", "."))
                     except Exception:
                         pass
             def _on_focus_in(e):
-                raw = ent.get().replace("Rp", "").replace(".", "").replace(",", "").strip()
-                if raw:
-                    ent.delete(0, "end")
-                    ent.insert(0, raw)
+                val = ent.get().strip()
+                if val:
+                    try:
+                        num = parse_rupiah_input(val)
+                        ent.delete(0, "end")
+                        ent.insert(0, str(int(num)) if num == int(num) else str(num))
+                    except Exception:
+                        pass
             ent.bind("<FocusOut>", _on_focus_out, add="+")
             ent.bind("<FocusIn>", _on_focus_in, add="+")
 
@@ -1447,20 +1441,13 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     parent=dlg
                 )
                 if val:
-                    clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
-                    if clean:
-                        try:
-                            t_dpp = float(clean)
-                            rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
-                            if var_edit_taxable.get() and rate > 0:
-                                c_price = round(t_dpp * (1.0 + (rate / 100.0)))
-                            else:
-                                c_price = round(t_dpp)
-                            ent_sell.delete(0, "end")
-                            ent_sell.insert(0, f"{int(c_price):,}".replace(",", "."))
-                            _update_margin_indicator_edit()
-                        except Exception:
-                            pass
+                    t_dpp = parse_rupiah_input(val)
+                    if t_dpp > 0:
+                        rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+                        c_price = round(t_dpp * (1.0 + (rate / 100.0))) if var_edit_taxable.get() and rate > 0 else round(t_dpp)
+                        ent_sell.delete(0, "end")
+                        ent_sell.insert(0, f"{int(c_price):,}".replace(",", "."))
+                        _update_margin_indicator_edit()
             else:
                 val = simpledialog.askstring(
                     "Kalkulator DPP dari Harga Jual",
@@ -1468,20 +1455,13 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     parent=dlg
                 )
                 if val:
-                    clean = val.replace("Rp", "").replace(".", "").replace(",", "").strip()
-                    if clean:
-                        try:
-                            c_price = float(clean)
-                            rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
-                            if var_edit_taxable.get() and rate > 0:
-                                dpp = round(c_price / (1.0 + (rate / 100.0)))
-                            else:
-                                dpp = round(c_price)
-                            ent_sell.delete(0, "end")
-                            ent_sell.insert(0, f"{int(dpp):,}".replace(",", "."))
-                            _update_margin_indicator_edit()
-                        except Exception:
-                            pass
+                    c_price = parse_rupiah_input(val)
+                    if c_price > 0:
+                        rate = float(getattr(self, "ppn_rate", 12.0) or 12.0)
+                        dpp = round(c_price / (1.0 + (rate / 100.0))) if var_edit_taxable.get() and rate > 0 else round(c_price)
+                        ent_sell.delete(0, "end")
+                        ent_sell.insert(0, f"{int(dpp):,}".replace(",", "."))
+                        _update_margin_indicator_edit()
 
         btn_helper_text = "Hitung dr DPP" if price_inc else "Dari Harga Jual"
         btn_from_kasir = create_btn_outline(
@@ -2514,9 +2494,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
                 def _parse_num(v, default=0.0):
                     if v is None or v == "": return default
-                    s = str(v).strip().replace("Rp", "").replace(" ", "").replace(".", "").replace(",", ".")
                     try:
-                        return float(s)
+                        return parse_rupiah_input(v)
                     except Exception:
                         return default
 

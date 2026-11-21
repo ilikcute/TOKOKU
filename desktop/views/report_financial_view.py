@@ -137,46 +137,37 @@ class ReportFinancialView(ctk.CTkFrame):
         return txt
 
     def _build_ui(self):
-        # 1. Header Card (Deep Teal Brand Header)
-        header_card = tk.Frame(self, bg=BG_MODAL_HEADER)
-        header_card.pack(fill="x", padx=SP_0, pady=SP_0)
-
-        tk.Label(
-            header_card,
-            text="LAPORAN KEUANGAN BACKOFFICE (FINANCIAL STATEMENTS)",
-            font=(FONT_NAME, 13, "bold"),
-            fg=TEXT_ON_DARK,
-            bg=BG_MODAL_HEADER
-        ).pack(anchor="w", padx=SP_20, pady=(SP_12, SP_4))
-
-        tk.Label(
-            header_card,
-            text="Laporan murni bersumber dari Buku Besar GL (General Ledger). Menyajikan 5 Laporan Keuangan Pokok & Catatan Atas Laporan Keuangan (CALK) sesuai standar akuntansi ritel.",
-            font=(FONT_NAME, 10),
-            fg=TEXT_TEAL_LIGHT,
-            bg=BG_MODAL_HEADER
-        ).pack(anchor="w", padx=SP_20, pady=(SP_0, SP_12))
-
-        # 2. Control Toolbar (Ergonomic 2-Row Layout to prevent horizontal clipping)
+        # 1. Control Toolbar (Unified Single Card)
         toolbar = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        toolbar.pack(fill="x", padx=SP_16, pady=SP_12)
+        toolbar.pack(fill="x", padx=SP_16, pady=(SP_10, SP_8))
 
-        # Baris 1: Filter Toko, Cut-off Neraca, Tahun Buku & Action Buttons
-        tb_row1 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
-        tb_row1.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
+        # Row 1: Judul Modul & Tombol Aksi
+        tb_r0 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
+        tb_r0.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
 
-        # Action Buttons di kanan (dipack FIRST agar tidak terpotong pada layar sempit)
-        btn_print = create_btn_secondary(tb_row1, text="Cetak / PDF", command=self._print_html, size="sm")
+        tk.Label(
+            tb_r0,
+            text="LAPORAN KEUANGAN BACKOFFICE (FINANCIAL STATEMENTS)",
+            font=(FONT_NAME, 11, "bold"),
+            fg=COLOR_CYAN,
+            bg=BG_SURFACE_CARD
+        ).pack(side="left")
+
+        btn_print = create_btn_secondary(tb_r0, text="Cetak / PDF", command=self._print_html, size="sm")
         btn_print.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_xlsx = create_btn_success(tb_row1, text="Ekspor XLSX", command=self._export_xlsx, size="sm")
+        btn_xlsx = create_btn_success(tb_r0, text="Ekspor XLSX", command=self._export_xlsx, size="sm")
         btn_xlsx.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_recalc = create_btn_outline(tb_row1, text="Rekalkulasi GL", command=self._run_financial_recalculation, size="sm")
+        btn_recalc = create_btn_outline(tb_r0, text="Rekalkulasi GL", command=self._run_financial_recalculation, size="sm")
         btn_recalc.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_refresh = create_btn_primary(tb_row1, text="Segarkan Laporan", command=self.load_data, size="sm")
+        btn_refresh = create_btn_secondary(tb_r0, text="Segarkan", command=self.load_data, size="sm")
         btn_refresh.pack(side="right", padx=(SP_4, SP_0))
+
+        # Baris 2: Filter Toko, Cut-off Neraca, Tahun Buku & Bulan
+        tb_row1 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
+        tb_row1.pack(fill="x", padx=SP_12, pady=(SP_4, SP_4))
 
         # Toko / Cabang
         tk.Label(tb_row1, text="Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))

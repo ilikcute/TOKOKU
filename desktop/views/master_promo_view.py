@@ -383,16 +383,21 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         promo_name = promo["name"] if promo else f"ID {promo_id}"
 
         if messagebox.askyesno("Konfirmasi Hapus", f"Anda yakin ingin menghapus promosi '{promo_name}'?", parent=self):
-            try:
-                api_client.delete_promotion(promo_id)
+            def _task():
+                return api_client.delete_promotion(promo_id)
+
+            def _on_done(res):
                 messagebox.showinfo("Sukses", f"Promosi '{promo_name}' berhasil dinonaktifkan.", parent=self)
                 self.load_data()
                 # Sinkronkan update promosi ke POSView jika sedang berjalan
                 pos_v = getattr(self.main_app, "views", {}).get("pos") if hasattr(self.main_app, "views") else None
                 if pos_v and hasattr(pos_v, "load_active_promotions"):
                     pos_v.load_active_promotions()
-            except Exception as e:
+
+            def _on_err(e):
                 show_error("Gagal Menonaktifkan Promosi", e, parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _edit_selected_promo(self):
         selected = self.tree.selection()

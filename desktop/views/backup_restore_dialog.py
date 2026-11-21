@@ -653,8 +653,15 @@ class BackupRestoreDialog(StandardModal):
                 )
                 if not messagebox.askyesno("Peringatan Antrian Offline", warn_offline, parent=self, icon="warning"):
                     return
-        except Exception:
-            pass
+        except Exception as err:
+            warn_sync_fail = (
+                f"PERINGATAN PEMERIKSAAN SINKRONISASI GAGAL\n\n"
+                f"Sistem tidak dapat memeriksa status transaksi offline lokal ({err}).\n\n"
+                f"Jika terdapat transaksi kasir offline yang belum terunggah, proses restore akan menimpanya secara permanen!\n\n"
+                f"Apakah Anda yakin ingin mengabaikan dan tetap melanjutkan proses restore?"
+            )
+            if not messagebox.askyesno("Peringatan Status Offline", warn_sync_fail, parent=self, icon="warning"):
+                return
 
         # 2. Pengecekan file checksum .sha256
         sha_path = fpath + ".sha256"

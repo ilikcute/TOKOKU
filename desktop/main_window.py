@@ -505,6 +505,15 @@ class MainWindow(tk.Tk):
         store_box = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
         store_box.pack(anchor="e", pady=(0, 2))
 
+        # Shortcut Siaga [Ctrl+L] di Header Atas
+        self.btn_ticker_standby = UIButton(
+            store_box, text="Siaga [Ctrl+L]", font=(FONT_NAME, 7, "bold"),
+            bg=BG_WARNING_CONTAINER, fg=COLOR_WARNING, activebackground=BG_WARNING_LIGHT, activeforeground=COLOR_WARNING,
+            relief="flat", cursor="hand2", padx=6, pady=1,
+            command=self.enter_standby_mode
+        )
+        self.btn_ticker_standby.pack(side="left", padx=(0, 6))
+
         tk.Label(store_box, text="Cabang Toko:", font=(FONT_NAME, 8, "bold"), fg=TEXT_DARK, bg=BG_HEADER_WHITE).pack(side="left", padx=(0, 4))
         self.cb_store = ttk.Combobox(store_box, state="readonly", width=22)
         self.cb_store.pack(side="left", ipady=1)
@@ -579,32 +588,11 @@ class MainWindow(tk.Tk):
             self._header_logo_img = None
 
     # =========================================================================
-    # 2.5 FOOTER STATUS BAR (info running text dipindah ke Layar Pelanggan/CFD)
+    # 2.5 FOOTER STATUS BAR (Ditiadakan: redundan dengan status header)
     # =========================================================================
     def _build_footer_status(self):
-        self.footer_ticker_bar = tk.Frame(self, bg=TEXT_PRIMARY, height=28)
-        self.footer_ticker_bar.pack(side="bottom", fill="x")
-        self.footer_ticker_bar.pack_propagate(False)
-
-        # Right Status / Quick Actions:
-        right_box = tk.Frame(self.footer_ticker_bar, bg=TEXT_PRIMARY)
-        right_box.pack(side="right", fill="y", padx=6)
-
-        # Quick Mode Siaga Button
-        self.btn_ticker_standby = UIButton(
-            right_box, text="Siaga [Ctrl+L]", font=(FONT_NAME, 7, "bold"),
-            bg=TEXT_SECONDARY, fg=COLOR_YELLOW, activebackground=TEXT_MUTED, activeforeground=TEXT_ON_DARK,
-            relief="flat", cursor="hand2", padx=6, pady=1,
-            command=self.enter_standby_mode
-        )
-        self.btn_ticker_standby.pack(side="right", padx=(4, 0), pady=2)
-
-        # Server Status Badge
-        self.lbl_server_status = tk.Label(
-            right_box, text="Server :8000 Online", font=(FONT_NAME, 7),
-            fg=BORDER_DEFAULT, bg=TEXT_PRIMARY, padx=4
-        )
-        self.lbl_server_status.pack(side="right", pady=2)
+        self.footer_ticker_bar = None
+        self.lbl_server_status = None
 
     # =========================================================================
     # 3. BODY LAYOUT: FULL-WIDTH MAIN CANVAS & QUICK LAUNCHER (ZERO-SIDEBAR REFLOW)
@@ -845,6 +833,13 @@ class MainWindow(tk.Tk):
         # 3. Update Statusbar User Display
         self._update_statusbar_user()
 
+        # Update status tombol Siaga di header
+        if hasattr(self, "btn_ticker_standby") and self.btn_ticker_standby:
+            try:
+                self.btn_ticker_standby.configure(state="normal" if is_logged_in else "disabled")
+            except Exception:
+                pass
+
         # 4. Lock Screen Frame on Home Canvas
         if hasattr(self, "lock_screen_frame"):
             if not is_logged_in:
@@ -954,19 +949,22 @@ class MainWindow(tk.Tk):
         # Setup tombol kembali dan judul breadcrumb
         self.lbl_current_view_title.configure(text=get_tab_breadcrumb(tab_name))
         if tab_name in ("dashboard",):
-            self.btn_back_home.pack_forget()
+            if hasattr(self, "btn_back_home") and self.btn_back_home.winfo_ismapped():
+                self.btn_back_home.pack_forget()
         elif tab_name == "pos":
             self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_pos_view)
-            self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
+            if hasattr(self, "btn_back_home") and not self.btn_back_home.winfo_ismapped():
+                self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
         else:
             self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_active_view)
-            self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
+            if hasattr(self, "btn_back_home") and not self.btn_back_home.winfo_ismapped():
+                self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
 
         # Trigger async data loader on-demand
         if tab_name == "pos":
             # Mode Penjualan: Otomatis aktifkan Kiosk Fullscreen & sembunyikan topbar agar layar lega
             self.enter_kiosk_mode()
-            if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists():
+            if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists() and self.content_topbar.winfo_ismapped():
                 self.content_topbar.pack_forget()
             if hasattr(view, "update_shift_header"):
                 view.update_shift_header()
@@ -981,15 +979,22 @@ class MainWindow(tk.Tk):
             if hasattr(view, "ensure_promo_polling"):
                 view.ensure_promo_polling()
         else:
-            if hasattr(self, "view_stack") and self.view_stack.winfo_exists() and self.view_stack.winfo_manager() == "pack":
-                self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
-            else:
-                self.content_topbar.pack(fill="x", side="top")
+            if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists():
+                if not self.content_topbar.winfo_ismapped():
+                    if hasattr(self, "view_stack") and self.view_stack.winfo_exists() and self.view_stack.winfo_manager() == "pack":
+                        self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
+                    else:
+                        self.content_topbar.pack(fill="x", side="top")
             if tab_name == "shift":
                 if hasattr(view, "refresh_shift_ui"):
                     view.refresh_shift_ui()
             elif hasattr(view, "load_data"):
-                view.load_data()
+                # Freshness guard 20 detik: cegah pengosongan & render ulang tabel jika baru dibuka
+                now_ts = time.time()
+                last_load = getattr(view, "_last_nav_load_ts", 0)
+                if now_ts - last_load > 20:
+                    view._last_nav_load_ts = now_ts
+                    view.load_data()
             self.set_topbar_sync_time(f"{datetime.now().strftime('%H:%M:%S')} WIB")
 
     def set_topbar_sync_time(self, time_str: str = ""):
@@ -1371,6 +1376,33 @@ class MainWindow(tk.Tk):
         if not getattr(self, "_sync_loop_started", False):
             self._sync_loop_started = True
             self.after(60000, self._schedule_periodic_sync)
+
+        # Pre-warm view utama ritel secara bertahap di idle time agar saat diklik tidak freeze
+        self.after(1000, self._warmup_priority_views)
+
+    def _warmup_priority_views(self):
+        """Pre-warm view utama ritel secara bertahap di idle time agar saat diklik tidak ada freeze."""
+        if not getattr(self, "current_user", None):
+            return
+        # Prioritas: Shift, Master Produk, dan Inventori (POS tetap on-demand untuk kasir)
+        priority_views = ["shift", "master_products", "inventory"]
+        idx = 0
+
+        def _warm_step():
+            nonlocal idx
+            if not getattr(self, "current_user", None) or idx >= len(priority_views):
+                return
+            key = priority_views[idx]
+            idx += 1
+            if hasattr(self, "views") and not self.views.is_instantiated(key) and self.has_permission(key):
+                try:
+                    # Instansiasi di bawah tumpukan view_stack tanpa mengubah active_view_key
+                    _ = self.views[key]
+                except Exception as e:
+                    logger.debug(f"[Warmup] Lewati warmup '{key}': {e}")
+            self.after(300, _warm_step)
+
+        self.after_idle(_warm_step)
 
     def _trigger_background_sync(self):
         """Memicu siklus sinkronisasi dua arah otomatis di background thread non-blocking."""

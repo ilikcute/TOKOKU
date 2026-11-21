@@ -123,10 +123,14 @@ class DashboardView(tk.Frame):
         self._build_reporting_tables(self.scroll_content)
 
     def _on_canvas_resize(self, event):
-        """Debounce resize kanvas agar perpindahan sidebar instan tanpa stutter/freeze."""
+        """Sesuaikan lebar kanvas secara instan saat dibuka, dan debounce saat drag resize."""
         if getattr(self, "_last_canvas_width", None) == event.width:
             return
+        is_first = getattr(self, "_last_canvas_width", None) is None
         self._last_canvas_width = event.width
+        if is_first:
+            self._apply_canvas_width(event.width)
+            return
         if getattr(self, "_resize_job", None) is not None:
             self.after_cancel(self._resize_job)
         self._resize_job = self.after(25, lambda w=event.width: self._apply_canvas_width(w))
@@ -177,124 +181,208 @@ class DashboardView(tk.Frame):
         super().destroy()
 
     def _build_quick_actions(self, parent):
-        if self._is_manager():
-            return
-
+        is_mgr = self._is_manager()
         action_container = tk.Frame(parent, bg=BG_MAIN_CANVAS)
         action_container.pack(fill="x", pady=(SP_0, SP_6))
 
+        title_text = "PINTASAN CEPAT EKSEKUTIF & MANAJEMEN" if is_mgr else "PINTASAN CEPAT OPERASIONAL KASIR"
         tk.Label(
-            action_container, text="PINTASAN CEPAT OPERASIONAL KASIR",
+            action_container, text=title_text,
             font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_MAIN_CANVAS
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
         grid = tk.Frame(action_container, bg=BG_MAIN_CANVAS)
         grid.pack(fill="x")
 
-        # Menu Operasional - Difilter berdasarkan hak akses RBAC pengguna aktif
-        all_actions = [
-            {
-                "key": "pos",
-                "title": "KASIR PENJUALAN [F1]",
-                "icon": "🛒",
-                "color": COLOR_PRIMARY,
-                "bg_card": BG_CARD_PRIMARY,
-                "border_color": BORDER_CARD_PRIMARY,
-                "is_primary": True,
-                "cmd": lambda: self.main_app.switch_to_tab("pos"),
-                "perm": "pos"
-            },
-            {
-                "key": "sales_return",
-                "title": "RETUR PENJUALAN [F4]",
-                "icon": "🔄",
-                "color": COLOR_ORANGE,
-                "bg_card": BG_SURFACE_CARD,
-                "border_color": BORDER_DEFAULT,
-                "cmd": lambda: self.main_app.open_pos_sales_return() if hasattr(self.main_app, "open_pos_sales_return") else None,
-                "perm": "pos_return"
-            },
-            {
-                "key": "shift",
-                "title": "BUKA / TUTUP SHIFT [F2]",
-                "icon": "⏱️",
-                "color": COLOR_GREEN_ACCENT,
-                "bg_card": BG_SURFACE_CARD,
-                "border_color": BORDER_DEFAULT,
-                "cmd": lambda: self.main_app.switch_to_tab("shift"),
-                "perm": ["shift_open", "shift_close", "shift_history"]
-            },
-            {
-                "key": "cash_movement",
-                "title": "KAS LACI (BKK/BKM)",
-                "icon": "💵",
-                "color": COLOR_AMBER,
-                "bg_card": BG_SURFACE_CARD,
-                "border_color": BORDER_DEFAULT,
-                "cmd": lambda: self.main_app._open_cash_movement_modal() if hasattr(self.main_app, "_open_cash_movement_modal") else None,
-                "perm": "shift_cash_move"
-            },
-            {
-                "key": "master_customers",
-                "title": "PELANGGAN / MEMBER [F3]",
-                "icon": "👥",
-                "color": COLOR_SKY,
-                "bg_card": BG_SURFACE_CARD,
-                "border_color": BORDER_DEFAULT,
-                "cmd": lambda: self.main_app.switch_to_tab("master_customers"),
-                "perm": "master_customers"
-            },
-            {
-                "key": "master_products",
-                "title": "MASTER PRODUK",
-                "icon": "📦",
-                "color": COLOR_SKY_DARK,
-                "bg_card": BG_SURFACE_CARD,
-                "border_color": BORDER_DEFAULT,
-                "cmd": lambda: self.main_app.switch_to_tab("master_products"),
-                "perm": "master_products"
-            },
-            {
-                "key": "eod",
-                "title": "TUTUP HARIAN (EOD)",
-                "icon": "📊",
-                "color": COLOR_RED_DARK,
-                "bg_card": BG_SURFACE_CARD,
-                "border_color": BORDER_DEFAULT,
-                "cmd": lambda: self.main_app.switch_to_tab("eod"),
-                "perm": "eod_z_report"
-            },
-            {
-                "key": "procurement",
-                "title": "PEMBELIAN & PO",
-                "icon": "📥",
-                "color": COLOR_INDIGO_ACCENT,
-                "bg_card": BG_SURFACE_CARD,
-                "border_color": BORDER_DEFAULT,
-                "cmd": lambda: self.main_app._open_procurement_tab(1) if hasattr(self.main_app, "_open_procurement_tab") else None,
-                "perm": ["procurement_po_create", "procurement_history"]
-            },
-            {
-                "key": "inventory",
-                "title": "STOK OPNAME (KKSO)",
-                "icon": "📋",
-                "color": COLOR_PURPLE_ACCENT,
-                "bg_card": BG_SURFACE_CARD,
-                "border_color": BORDER_DEFAULT,
-                "cmd": lambda: self.main_app.switch_to_tab("inventory"),
-                "perm": ["inventory_opname_start", "inventory_stock_view"]
-            },
-            {
-                "key": "master_promos",
-                "title": "PEMBUATAN PROMOSI",
-                "icon": "🏷️",
-                "color": COLOR_AMBER,
-                "bg_card": BG_SURFACE_CARD,
-                "border_color": BORDER_DEFAULT,
-                "cmd": lambda: self.main_app.switch_to_tab("master_promos"),
-                "perm": "master_promos"
-            },
-        ]
+        # Menu Pintasan - Sesuai peran pengguna & hak akses RBAC
+        if is_mgr:
+            all_actions = [
+                {
+                    "key": "report_sales",
+                    "title": "LAPORAN PENJUALAN",
+                    "icon": "📈",
+                    "color": COLOR_PRIMARY,
+                    "bg_card": BG_CARD_PRIMARY,
+                    "border_color": BORDER_CARD_PRIMARY,
+                    "is_primary": True,
+                    "cmd": lambda: self.main_app.switch_to_tab("report_sales") if hasattr(self.main_app, "switch_to_tab") else None,
+                    "perm": "report_sales"
+                },
+                {
+                    "key": "financial",
+                    "title": "LABA RUGI & NERACA",
+                    "icon": "📑",
+                    "color": COLOR_GREEN_ACCENT,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("financial") if hasattr(self.main_app, "switch_to_tab") else None,
+                    "perm": "report_financial"
+                },
+                {
+                    "key": "eod",
+                    "title": "TUTUP HARIAN (EOD)",
+                    "icon": "📊",
+                    "color": COLOR_RED_DARK,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("eod") if hasattr(self.main_app, "switch_to_tab") else None,
+                    "perm": "eod_z_report"
+                },
+                {
+                    "key": "inventory",
+                    "title": "STOK OPNAME (KKSO)",
+                    "icon": "📋",
+                    "color": COLOR_PURPLE_ACCENT,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("inventory") if hasattr(self.main_app, "switch_to_tab") else None,
+                    "perm": ["inventory_opname_start", "inventory_stock_view"]
+                },
+                {
+                    "key": "procurement",
+                    "title": "PENERIMAAN BARANG",
+                    "icon": "📥",
+                    "color": COLOR_INDIGO_ACCENT,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app._open_procurement_tab(3) if hasattr(self.main_app, "_open_procurement_tab") else (self.main_app.switch_to_tab("procurement") if hasattr(self.main_app, "switch_to_tab") else None),
+                    "perm": "procurement_gr_create"
+                },
+                {
+                    "key": "accounting_ap",
+                    "title": "BUKU UTANG (AP)",
+                    "icon": "💳",
+                    "color": COLOR_WARNING,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("accounting_ap") if hasattr(self.main_app, "switch_to_tab") else None,
+                    "perm": "accounting_ap"
+                },
+                {
+                    "key": "accounting_ar",
+                    "title": "BUKU PIUTANG (AR)",
+                    "icon": "💰",
+                    "color": COLOR_SKY,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("accounting_ar") if hasattr(self.main_app, "switch_to_tab") else None,
+                    "perm": "accounting_ar"
+                },
+                {
+                    "key": "master_products",
+                    "title": "MASTER PRODUK",
+                    "icon": "📦",
+                    "color": COLOR_SKY_DARK,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("master_products") if hasattr(self.main_app, "switch_to_tab") else None,
+                    "perm": "master_products"
+                },
+            ]
+        else:
+            all_actions = [
+                {
+                    "key": "pos",
+                    "title": "KASIR PENJUALAN [F1]",
+                    "icon": "🛒",
+                    "color": COLOR_PRIMARY,
+                    "bg_card": BG_CARD_PRIMARY,
+                    "border_color": BORDER_CARD_PRIMARY,
+                    "is_primary": True,
+                    "cmd": lambda: self.main_app.switch_to_tab("pos"),
+                    "perm": "pos"
+                },
+                {
+                    "key": "sales_return",
+                    "title": "RETUR PENJUALAN [F4]",
+                    "icon": "🔄",
+                    "color": COLOR_ORANGE,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.open_pos_sales_return() if hasattr(self.main_app, "open_pos_sales_return") else None,
+                    "perm": "pos_return"
+                },
+                {
+                    "key": "shift",
+                    "title": "BUKA / TUTUP SHIFT [F2]",
+                    "icon": "⏱️",
+                    "color": COLOR_GREEN_ACCENT,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("shift"),
+                    "perm": ["shift_open", "shift_close", "shift_history"]
+                },
+                {
+                    "key": "cash_movement",
+                    "title": "KAS LACI (BKK/BKM)",
+                    "icon": "💵",
+                    "color": COLOR_AMBER,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app._open_cash_movement_modal() if hasattr(self.main_app, "_open_cash_movement_modal") else None,
+                    "perm": "shift_cash_move"
+                },
+                {
+                    "key": "master_customers",
+                    "title": "PELANGGAN / MEMBER [F3]",
+                    "icon": "👥",
+                    "color": COLOR_SKY,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("master_customers"),
+                    "perm": "master_customers"
+                },
+                {
+                    "key": "master_products",
+                    "title": "MASTER PRODUK",
+                    "icon": "📦",
+                    "color": COLOR_SKY_DARK,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("master_products"),
+                    "perm": "master_products"
+                },
+                {
+                    "key": "eod",
+                    "title": "TUTUP HARIAN (EOD)",
+                    "icon": "📊",
+                    "color": COLOR_RED_DARK,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("eod"),
+                    "perm": "eod_z_report"
+                },
+                {
+                    "key": "procurement",
+                    "title": "PEMBELIAN & PO",
+                    "icon": "📥",
+                    "color": COLOR_INDIGO_ACCENT,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app._open_procurement_tab(1) if hasattr(self.main_app, "_open_procurement_tab") else None,
+                    "perm": ["procurement_po_create", "procurement_history"]
+                },
+                {
+                    "key": "inventory",
+                    "title": "STOK OPNAME (KKSO)",
+                    "icon": "📋",
+                    "color": COLOR_PURPLE_ACCENT,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("inventory"),
+                    "perm": ["inventory_opname_start", "inventory_stock_view"]
+                },
+                {
+                    "key": "master_promos",
+                    "title": "PEMBUATAN PROMOSI",
+                    "icon": "🏷️",
+                    "color": COLOR_AMBER,
+                    "bg_card": BG_SURFACE_CARD,
+                    "border_color": BORDER_DEFAULT,
+                    "cmd": lambda: self.main_app.switch_to_tab("master_promos"),
+                    "perm": "master_promos"
+                },
+            ]
 
         # Saring aksi yang diizinkan untuk pengguna aktif
         actions = []
@@ -402,24 +490,39 @@ class DashboardView(tk.Frame):
         if is_mgr:
             # Baris 1: Kinerja Finansial Real-Time (Omset, Laba Bersih, Rasio Retur, Kas Laci Aktual)
             # Card 1: Omset Penjualan Bersih Toko + Indikator Pertumbuhan
+            def _on_click_sales():
+                if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("report_sales"):
+                    self.main_app.switch_to_tab("report_sales")
+
             c1 = self._create_metric_card(
                 grid, "OMSET PENJUALAN", "today_sales", "Rp 0", COLOR_SUCCESS,
                 sub_key="today_sales_sub", sub_default="0 Trx | Avg: Rp 0",
-                growth_key="today_sales_growth"
+                growth_key="today_sales_growth",
+                on_click=_on_click_sales
             )
             c1.grid(row=0, column=0, padx=SP_2, pady=SP_2, sticky="nsew")
 
             # Card 2: Laba Bersih & Margin Real-Time
+            def _on_click_profit():
+                if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("report_financial"):
+                    self.main_app.switch_to_tab("financial")
+
             c2 = self._create_metric_card(
                 grid, "LABA BERSIH", "net_profit", "Rp 0", COLOR_GREEN_ACCENT,
-                sub_key="net_profit_sub", sub_default="Margin: 0.0% | HPP: Rp 0"
+                sub_key="net_profit_sub", sub_default="Margin: 0.0% | HPP: Rp 0",
+                on_click=_on_click_profit
             )
             c2.grid(row=0, column=1, padx=SP_2, pady=SP_2, sticky="nsew")
 
             # Card 3: Retur Penjualan & Rasio Retur
+            def _on_click_return():
+                if hasattr(self.main_app, "open_pos_sales_return") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("pos_return"):
+                    self.main_app.open_pos_sales_return()
+
             c3 = self._create_metric_card(
                 grid, "RETUR PENJUALAN", "today_return", "Rp 0", COLOR_DANGER,
-                sub_key="today_return_sub", sub_default="0 Kasus Retur | Rasio: 0.0%"
+                sub_key="today_return_sub", sub_default="0 Kasus Retur | Rasio: 0.0%",
+                on_click=_on_click_return
             )
             c3.grid(row=0, column=2, padx=SP_2, pady=SP_2, sticky="nsew")
 
@@ -465,10 +568,15 @@ class DashboardView(tk.Frame):
             )
             c7.grid(row=1, column=2, padx=SP_2, pady=SP_2, sticky="nsew")
 
-            # Card 8: Sesi Kasir & Stasiun
+            # Card 8: Sesi Kasir & Stasiun (Clickable ke Shift)
+            def _on_click_shift():
+                if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission(["shift_history", "shift_open"]):
+                    self.main_app.switch_to_tab("shift")
+
             c8 = self._create_metric_card(
                 grid, "OPERASIONAL SHIFT", "active_shifts", "0 Shift Aktif", COLOR_SKY_DARK,
-                sub_key="shift_sub", sub_default=f"Station: {client_config.get('station_id', 'POS-01')}"
+                sub_key="shift_sub", sub_default=f"Station: {client_config.get('station_id', 'POS-01')}",
+                on_click=_on_click_shift
             )
             c8.grid(row=1, column=3, padx=SP_2, pady=SP_2, sticky="nsew")
 
@@ -585,6 +693,7 @@ class DashboardView(tk.Frame):
             bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 8, "bold"), padx=SP_8, pady=SP_6
         )
         left_box.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_4))
+        self.chart_box = left_box
 
         # Header bar for Peak Hour insight
         self.lbl_peak_hour = tk.Label(
@@ -597,6 +706,7 @@ class DashboardView(tk.Frame):
         self.chart_canvas.pack(fill="both", expand=True)
         self.chart_canvas.bind("<Motion>", self._on_chart_hover)
         self.chart_canvas.bind("<Leave>", self._on_chart_leave)
+        self.chart_canvas.bind("<Configure>", self._on_chart_canvas_resize)
 
         # Right: Category Distribution
         right_box = tk.LabelFrame(
@@ -615,47 +725,82 @@ class DashboardView(tk.Frame):
         )
         self.lbl_cat_placeholder.pack(pady=SP_16)
 
-    def _build_reporting_tables(self, parent):
-        # Tabel Produk Terlaris & Transaksi Terakhir tidak ditampilkan untuk Admin/Supervisor.
-        self.tree_top = None
-        self.tree_recent = None
-        if self._is_manager():
-            return
+    def _on_chart_canvas_resize(self, event):
+        """Redraw grafik saat kontainer grafik berubah ukuran secara signifikan."""
+        if abs(event.width - getattr(self, "_last_rendered_chart_w", 0)) > 15:
+            if getattr(self, "hourly_data", None):
+                self._draw_hourly_chart(self.hourly_data)
 
+    def _build_reporting_tables(self, parent):
         split_frame = tk.Frame(parent, bg=BG_MAIN_CANVAS)
         split_frame.pack(fill="both", expand=True)
 
-        # Cashier View: Tabel Transaksi Terakhir Kasir Full Width
-        recent_box = tk.LabelFrame(
-            split_frame, text="10 TRANSAKSI PENJUALAN TERAKHIR SAYA (HARI INI)",
-            bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 8, "bold"), padx=SP_6, pady=SP_6
-        )
-        recent_box.pack(side="left", fill="both", expand=True)
+        if self._is_manager():
+            # Manager View: Tabel 10 Produk Terlaris Toko
+            self.tree_recent = None
+            top_box = tk.LabelFrame(
+                split_frame, text="10 PRODUK TERLARIS SESUAI PERIODE",
+                bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 8, "bold"), padx=SP_6, pady=SP_6
+            )
+            top_box.pack(side="left", fill="both", expand=True)
 
-        cols_rec = ("trx_no", "time", "cashier", "cust", "method", "items", "total")
-        self.tree_recent = ttk.Treeview(recent_box, columns=cols_rec, show="headings", selectmode="browse", height=8)
-        self.tree_recent.heading("trx_no", text="No. Struk")
-        self.tree_recent.heading("time", text="Waktu")
-        self.tree_recent.heading("cashier", text="Kasir")
-        self.tree_recent.heading("cust", text="Pelanggan")
-        self.tree_recent.heading("method", text="Metode")
-        self.tree_recent.heading("items", text="Qty")
-        self.tree_recent.heading("total", text="Total Bayar")
+            cols_top = ("no", "barcode", "name", "category", "sold", "revenue", "pct")
+            self.tree_top = ttk.Treeview(top_box, columns=cols_top, show="headings", selectmode="browse", height=7)
+            self.tree_top.heading("no", text="#")
+            self.tree_top.heading("barcode", text="Barcode")
+            self.tree_top.heading("name", text="Nama Produk")
+            self.tree_top.heading("category", text="Kategori")
+            self.tree_top.heading("sold", text="Terjual")
+            self.tree_top.heading("revenue", text="Total Omset")
+            self.tree_top.heading("pct", text="Kontribusi (%)")
 
-        self.tree_recent.column("trx_no", width=120, anchor="w")
-        self.tree_recent.column("time", width=60, anchor="center")
-        self.tree_recent.column("cashier", width=70, anchor="center")
-        self.tree_recent.column("cust", width=100, anchor="w")
-        self.tree_recent.column("method", width=70, anchor="center")
-        self.tree_recent.column("items", width=45, anchor="center")
-        self.tree_recent.column("total", width=95, anchor="e")
+            self.tree_top.column("no", width=30, anchor="center")
+            self.tree_top.column("barcode", width=100, anchor="center")
+            self.tree_top.column("name", width=220, anchor="w")
+            self.tree_top.column("category", width=90, anchor="center")
+            self.tree_top.column("sold", width=65, anchor="center")
+            self.tree_top.column("revenue", width=110, anchor="e")
+            self.tree_top.column("pct", width=85, anchor="center")
 
-        sc_rec = ttk.Scrollbar(recent_box, orient="vertical", command=self.tree_recent.yview)
-        sc_rec_x = ttk.Scrollbar(recent_box, orient="horizontal", command=self.tree_recent.xview)
-        self.tree_recent.configure(yscrollcommand=sc_rec.set, xscrollcommand=sc_rec_x.set)
-        sc_rec_x.pack(side="bottom", fill="x")
-        self.tree_recent.pack(side="left", fill="both", expand=True)
-        sc_rec.pack(side="right", fill="y")
+            sc_top = ttk.Scrollbar(top_box, orient="vertical", command=self.tree_top.yview)
+            sc_top_x = ttk.Scrollbar(top_box, orient="horizontal", command=self.tree_top.xview)
+            self.tree_top.configure(yscrollcommand=sc_top.set, xscrollcommand=sc_top_x.set)
+            sc_top_x.pack(side="bottom", fill="x")
+            self.tree_top.pack(side="left", fill="both", expand=True)
+            sc_top.pack(side="right", fill="y")
+        else:
+            # Cashier View: Tabel Transaksi Terakhir Kasir Full Width
+            self.tree_top = None
+            recent_box = tk.LabelFrame(
+                split_frame, text="10 TRANSAKSI PENJUALAN TERAKHIR SAYA (HARI INI)",
+                bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 8, "bold"), padx=SP_6, pady=SP_6
+            )
+            recent_box.pack(side="left", fill="both", expand=True)
+
+            cols_rec = ("trx_no", "time", "cashier", "cust", "method", "items", "total")
+            self.tree_recent = ttk.Treeview(recent_box, columns=cols_rec, show="headings", selectmode="browse", height=8)
+            self.tree_recent.heading("trx_no", text="No. Struk")
+            self.tree_recent.heading("time", text="Waktu")
+            self.tree_recent.heading("cashier", text="Kasir")
+            self.tree_recent.heading("cust", text="Pelanggan")
+            self.tree_recent.heading("method", text="Metode")
+            self.tree_recent.heading("items", text="Qty")
+            self.tree_recent.heading("total", text="Total Bayar")
+
+            self.tree_recent.column("trx_no", width=120, anchor="w")
+            self.tree_recent.column("time", width=60, anchor="center")
+            self.tree_recent.column("cashier", width=70, anchor="center")
+            self.tree_recent.column("cust", width=100, anchor="w")
+            self.tree_recent.column("method", width=70, anchor="center")
+            self.tree_recent.column("items", width=45, anchor="center")
+            self.tree_recent.column("total", width=95, anchor="e")
+
+            sc_rec = ttk.Scrollbar(recent_box, orient="vertical", command=self.tree_recent.yview)
+            sc_rec_x = ttk.Scrollbar(recent_box, orient="horizontal", command=self.tree_recent.xview)
+            self.tree_recent.configure(yscrollcommand=sc_rec.set, xscrollcommand=sc_rec_x.set)
+            sc_rec_x.pack(side="bottom", fill="x")
+            self.tree_recent.pack(side="left", fill="both", expand=True)
+            sc_rec.pack(side="right", fill="y")
 
     def _draw_hourly_chart(self, hourly_data):
         """
@@ -670,7 +815,10 @@ class DashboardView(tk.Frame):
         w = self.chart_canvas.winfo_width()
         h = self.chart_canvas.winfo_height()
         if w < 50 or h < 50:
-            w, h = 540, 125
+            parent_w = getattr(self, "_last_canvas_width", None) or (self.canvas_bg.winfo_width() if hasattr(self, "canvas_bg") else 0)
+            w = max(540, parent_w - 380) if parent_w > 400 else 540
+            h = 125
+        self._last_rendered_chart_w = w
 
         pad_left = 50
         pad_right = 16
@@ -704,6 +852,9 @@ class DashboardView(tk.Frame):
         poly_coords = [pad_left, pad_top + chart_h]
         line_coords = []
 
+        # Tentukan interval penulisan label sumbu X agar rapi
+        step = 1 if n <= 7 else (2 if n <= 14 else max(1, n // 8))
+
         for i, item in enumerate(hourly_data):
             sales = float(item.get("sales") or 0.0)
             cx = pad_left + i * slot_w
@@ -713,11 +864,11 @@ class DashboardView(tk.Frame):
             line_coords.extend([cx, cy])
             self.chart_points.append((cx, cy, item))
 
-            # Hour label (every 3 hours to stay neat and clean)
-            hour_str = item.get("hour", "")
-            if i % 3 == 0 or i == n - 1:
+            # Label jam atau tanggal (multi-period support)
+            lbl_str = item.get("hour") or item.get("date") or ""
+            if i % step == 0 or i == n - 1:
                 self.chart_canvas.create_text(
-                    cx, pad_top + chart_h + 10, text=hour_str, font=(FONT_NAME, 8, "bold"), fill=TEXT_PLACEHOLDER, anchor="center"
+                    cx, pad_top + chart_h + 10, text=lbl_str, font=(FONT_NAME, 8, "bold"), fill=TEXT_PLACEHOLDER, anchor="center"
                 )
 
         # Close polygon under the line for soft green area fill
@@ -763,7 +914,9 @@ class DashboardView(tk.Frame):
 
             sales_txt = format_rupiah(hovered_item.get("sales") or 0)
             count_txt = f"{hovered_item.get('count') or 0} trx"
-            text = f"Jam {hovered_item.get('hour')}: {sales_txt} ({count_txt})"
+            time_lbl = hovered_item.get("hour") or hovered_item.get("date") or ""
+            prefix = "Jam " if ":" in time_lbl else "Tgl "
+            text = f"{prefix}{time_lbl}: {sales_txt} ({count_txt})"
             
             box_x = int(min(max(active_cx, 65), self.chart_canvas.winfo_width() - 80))
             box_y = int(max(18, active_cy - 20))
@@ -979,7 +1132,9 @@ class DashboardView(tk.Frame):
                 else:
                     self.cards["total_products"].configure(fg=COLOR_PRIMARY)
             if "stock_sub" in self.cards:
-                self.cards["stock_sub"].configure(text="Klik untuk cek barang kritis & PO ➔")
+                exp_soon = data.get("expiring_soon_count") or 0
+                exp_str = f" | Exp <30hr: {exp_soon}" if exp_soon > 0 else ""
+                self.cards["stock_sub"].configure(text=f"Kritis: {low_stock}{exp_str} (Cek ➔)")
 
             # 7. Update Card 7: Peringatan Jatuh Tempo Tagihan Supplier / Piutang (Khusus Manager)
             if curr_mgr and "due_alerts_title" in self.cards:
@@ -1011,28 +1166,64 @@ class DashboardView(tk.Frame):
                 act_shifts = data.get("active_shifts", 0) or 0
                 self.cards["active_shifts"].configure(text=f"{act_shifts} Shift Aktif")
             if "shift_sub" in self.cards:
-                station_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
-                self.cards["shift_sub"].configure(text=f"Station: {station_id} (Online)")
+                void_cnt = data.get("today_void_count", 0) or 0
+                void_amt = data.get("today_void_amount", 0.0) or 0.0
+                if void_cnt > 0:
+                    self.cards["shift_sub"].configure(text=f"⚠️ Void: {void_cnt} Trx ({format_rupiah(void_amt)})", fg=COLOR_DANGER)
+                else:
+                    station_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
+                    self.cards["shift_sub"].configure(text=f"Station: {station_id} (Online)", fg=TEXT_PLACEHOLDER)
 
             # Jam Sibuk / Puncak Transaksi
+            curr_period = getattr(self, "current_period", "today")
             if curr_mgr and hasattr(self, "lbl_peak_hour") and self.lbl_peak_hour:
-                peak_h = data.get("peak_hour")
-                if peak_h:
-                    self.lbl_peak_hour.configure(
-                        text=f"🔥 Jam Sibuk / Puncak Transaksi: Jam {peak_h.get('hour')} ({format_rupiah(peak_h.get('sales', 0))}, {peak_h.get('count', 0)} Trx)"
-                    )
+                if curr_period == "today":
+                    peak_h = data.get("peak_hour")
+                    if peak_h:
+                        self.lbl_peak_hour.configure(
+                            text=f"🔥 Jam Sibuk / Puncak Transaksi: Jam {peak_h.get('hour')} ({format_rupiah(peak_h.get('sales', 0))}, {peak_h.get('count', 0)} Trx)"
+                        )
+                    else:
+                        self.lbl_peak_hour.configure(text="")
                 else:
                     self.lbl_peak_hour.configure(text="")
 
-            # 7. Draw Linear Hourly Chart (Khusus Manager)
+            # 7. Draw Linear Trend Chart (Jam jika Hari Ini, Harian jika 7 Hari / Bulan Ini)
             if curr_mgr and getattr(self, "chart_canvas", None) is not None:
-                hourly_list = data.get("hourly_sales", [])
-                self.after(50, lambda: self._draw_hourly_chart(hourly_list))
+                if curr_period == "today":
+                    trend_list = data.get("hourly_sales", [])
+                    box_title = "GRAFIK TREN PENJUALAN PER JAM (HARI INI)"
+                elif curr_period == "week":
+                    trend_list = data.get("daily_trend", [])
+                    box_title = "GRAFIK TREN PENJUALAN HARIAN (7 HARI TERAKHIR)"
+                else:
+                    trend_list = data.get("daily_trend", [])
+                    box_title = "GRAFIK TREN PENJUALAN HARIAN (BULAN INI)"
+
+                if hasattr(self, "chart_box") and self.chart_box and self.chart_box.winfo_exists():
+                    self.chart_box.configure(text=box_title)
+
+                self._draw_hourly_chart(trend_list)
 
             # 8. Render Category Breakdown (Khusus Manager)
             if curr_mgr and getattr(self, "category_container", None) is not None:
                 cat_list = data.get("category_sales", [])
                 self._render_category_breakdown(cat_list, today_sales)
+
+            # 9. Update Top Selling Products Table (Khusus Manager)
+            if curr_mgr and getattr(self, "tree_top", None) is not None:
+                for row in self.tree_top.get_children():
+                    self.tree_top.delete(row)
+                for i, p in enumerate(data.get("top_selling_products", []), start=1):
+                    self.tree_top.insert("", "end", values=(
+                        f"#{i}",
+                        p.get("barcode", "-"),
+                        p.get("name", "-"),
+                        p.get("category", "Umum"),
+                        f"{p.get('total_sold', 0)} pcs",
+                        format_rupiah(p.get("revenue", 0)),
+                        f"{p.get('pct', 0.0)}%"
+                    ))
 
             # 9. Update Recent Transactions Table (Khusus Kasir)
             if getattr(self, "tree_recent", None) is not None:

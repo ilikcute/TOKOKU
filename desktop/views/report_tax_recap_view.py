@@ -257,95 +257,93 @@ class ReportTaxRecapView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Header Card
-        header_card = tk.Frame(self, bg=BG_SURFACE, padx=SP_16, pady=SP_12)
-        header_card.pack(fill="x", side="top", padx=SP_16, pady=(SP_12, SP_8))
-
-        title_left = tk.Frame(header_card, bg=BG_SURFACE)
-        title_left.pack(side="left")
-
-        tk.Label(
-            title_left, text="REKAPITULASI PPN & e-FAKTUR PAJAK",
-            font=(FONT_NAME, 13, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_left,
-            text="Rekonsiliasi Pajak Keluaran, Pajak Masukan, Pembalikan Retur, dan Ekspor e-Faktur DJP (SPT Masa)",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
-        ).pack(anchor="w", pady=(SP_2, SP_0))
-
-        self.lbl_status_sync = tk.Label(
-            header_card, text="● Siap Memuat", font=(FONT_NAME, 9, "bold"),
-            fg=COLOR_GREEN, bg=BG_SURFACE
-        )
-        self.lbl_status_sync.pack(side="right")
-
-        # 2. Filter Toolbar Frame
+        # 1. Filter & Action Toolbar Card (Unified Single Card)
         filter_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        filter_card.pack(fill="x", padx=SP_16, pady=(SP_0, SP_8))
+        filter_card.pack(fill="x", padx=SP_16, pady=(SP_10, SP_8))
 
-        tb = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
+        tb = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
+        # Row 1: Judul Modul, Status Sync, & Tombol Ekspor
+        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r1.pack(fill="x", pady=(0, 6))
+
+        tk.Label(
+            tb_r1, text="REKAPITULASI PPN & e-FAKTUR PAJAK",
+            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_2, SP_10))
+
+        create_btn_secondary(
+            tb_r1, text="Segarkan", command=self.load_data, size="sm"
+        ).pack(side="right")
+
+        btn_efaktur = create_btn_success(
+            tb_r1, text="Export e-Faktur (CSV)", command=self._export_efaktur_modal, size="sm"
+        )
+        btn_efaktur.pack(side="right", padx=SP_4)
+
+        btn_export_excel = create_btn_outline(
+            tb_r1, text="Export Rekap (Excel)", command=self._export_excel, size="sm"
+        )
+        btn_export_excel.pack(side="right", padx=SP_4)
+
+        self.lbl_status_sync = tk.Label(
+            tb_r1, text="● Siap Memuat", font=(FONT_NAME, 9, "bold"),
+            fg=COLOR_GREEN, bg=BG_SURFACE_CARD
+        )
+        self.lbl_status_sync.pack(side="right", padx=(SP_0, SP_10))
+
+        # Row 2: Filter Controls
+        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r2.pack(fill="x")
+
         # Store Combobox
-        tk.Label(tb, text="Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_store = ttk.Combobox(tb, values=["Semua Cabang / Toko"], state="readonly", width=18)
+        tk.Label(tb_r2, text="Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.cb_store = ttk.Combobox(tb_r2, values=["Semua Cabang / Toko"], state="readonly", width=18)
         self.cb_store.current(0)
         self.cb_store.pack(side="left", padx=(SP_0, SP_10), ipady=2)
         self.cb_store.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
         # Shortcut Buttons
-        btn_this_month = create_btn_outline(tb, text="Bulan Ini", size="sm", command=self._set_this_month)
+        btn_this_month = create_btn_outline(tb_r2, text="Bulan Ini", size="sm", command=self._set_this_month)
         btn_this_month.pack(side="left", padx=(SP_0, SP_4))
 
-        btn_last_month = create_btn_outline(tb, text="Bulan Lalu", size="sm", command=self._set_last_month)
+        btn_last_month = create_btn_outline(tb_r2, text="Bulan Lalu", size="sm", command=self._set_last_month)
         btn_last_month.pack(side="left", padx=(SP_0, SP_8))
 
         # Date Pickers
-        tk.Label(tb, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
 
         first_day_month = get_today_wib().replace(day=1)
         self.ent_start_date = ctk.CTkEntry(
-            tb, font=(FONT_NAME, 9), width=90, height=26, fg_color=BG_INPUT_FIELD,
+            tb_r2, font=(FONT_NAME, 9), width=90, height=26, fg_color=BG_INPUT_FIELD,
             text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_start_date.insert(0, first_day_month.strftime("%Y-%m-%d"))
 
         btn_start_cal = create_btn_outline(
-            tb, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
+            tb_r2, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_4))
 
-        tk.Label(tb, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
 
         self.ent_end_date = ctk.CTkEntry(
-            tb, font=(FONT_NAME, 9), width=90, height=26, fg_color=BG_INPUT_FIELD,
+            tb_r2, font=(FONT_NAME, 9), width=90, height=26, fg_color=BG_INPUT_FIELD,
             text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
 
         btn_end_cal = create_btn_outline(
-            tb, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
+            tb_r2, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
         # Action Buttons on Right
-        btn_filter = create_btn_primary(tb, text="Tampilkan", command=self.load_data, size="sm")
+        btn_filter = create_btn_primary(tb_r2, text="Tampilkan", command=self.load_data, size="sm")
         btn_filter.pack(side="left", padx=SP_2)
-
-        # Export Buttons
-        btn_efaktur = create_btn_success(
-            tb, text="Export e-Faktur (CSV)", command=self._export_efaktur_modal, size="sm"
-        )
-        btn_efaktur.pack(side="right", padx=(SP_4, SP_0))
-
-        btn_export_excel = create_btn_outline(
-            tb, text="Export Rekap (Excel)", command=self._export_excel, size="sm"
-        )
-        btn_export_excel.pack(side="right", padx=(SP_0, SP_4))
 
         # 3. KPI Cards Banner
         self.kpi_banner = tk.Frame(self, bg=BG_MAIN)
@@ -813,7 +811,9 @@ class ReportTaxRecapView(tk.Frame):
             self.tree_keluaran.delete(item)
 
         invoices = self.tax_details.get("output_tax_invoices", [])
-        for idx, inv in enumerate(invoices, 1):
+        display_limit = 200
+        # shortcut: batasi render tabel maksimal 200 faktur di UI agar widget tidak freeze pada toko bervolume ribuan nota, gunakan ekspor e-Faktur/Excel untuk data lengkap
+        for idx, inv in enumerate(invoices[:display_limit], 1):
             tag = get_zebra_tag(idx)
             val = (
                 idx,
@@ -828,6 +828,11 @@ class ReportTaxRecapView(tk.Frame):
                 inv.get("items_count", 0),
             )
             self.tree_keluaran.insert("", "end", values=val, tags=(tag,), iid=str(inv.get("id")))
+
+        if len(invoices) > display_limit:
+            self.tree_keluaran.insert("", "end", values=(
+                "", f"... Menampilkan {display_limit} dari total {len(invoices)} faktur ...", "", "", "", "", "", "", "Gunakan Ekspor Excel / e-Faktur untuk data lengkap.", ""
+            ))
 
     def _render_tab_masukan(self):
         for item in self.tree_masukan.get_children():
