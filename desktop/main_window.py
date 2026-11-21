@@ -3,8 +3,10 @@ from tkinter import ttk, messagebox
 import time
 from datetime import datetime
 import os
-
 import sys
+import base64
+import io
+from PIL import Image, ImageTk
 
 def _setup_windows_dpi():
     if sys.platform == "win32":
@@ -453,24 +455,29 @@ class MainWindow(tk.Tk):
         self.header = tk.Frame(self, bg=BG_HEADER_WHITE, padx=16, pady=4, relief="flat")
         self.header.pack(fill="x", side="top")
 
-        # Left Info: Store Name, Address, Telp (Loaded dynamically from database)
-        info_frame = tk.Frame(self.header, bg=BG_HEADER_WHITE)
-        info_frame.pack(side="left", fill="y")
+        # Left Info: Store Logo + Store Name, Address, Telp (Loaded dynamically from database)
+        self.store_header_box = tk.Frame(self.header, bg=BG_HEADER_WHITE)
+        self.store_header_box.pack(side="left", fill="y")
+
+        self.lbl_store_logo = tk.Label(self.store_header_box, bg=BG_HEADER_WHITE)
+
+        self.info_frame = tk.Frame(self.store_header_box, bg=BG_HEADER_WHITE)
+        self.info_frame.pack(side="left", fill="y")
 
         self.lbl_store_title = tk.Label(
-            info_frame, text="EMS SOFT",
+            self.info_frame, text="EMS SOFT",
             font=(FONT_NAME, 13, "bold"), fg=COLOR_STORE_TITLE, bg=BG_HEADER_WHITE
         )
         self.lbl_store_title.pack(anchor="w")
 
         self.lbl_store_addr = tk.Label(
-            info_frame, text="GRIYA BERINGIN ASRI BLOCK E, NO 29 RT 02 RW 13 SEMARANG",
+            self.info_frame, text="GRIYA BERINGIN ASRI BLOCK E, NO 29 RT 02 RW 13 SEMARANG",
             font=(FONT_NAME, 8), fg=COLOR_STORE_ADDR, bg=BG_HEADER_WHITE
         )
         self.lbl_store_addr.pack(anchor="w")
 
         self.lbl_store_phone = tk.Label(
-            info_frame, text="Telp. 082243311441",
+            self.info_frame, text="Telp. 082243311441",
             font=(FONT_NAME, 8), fg=COLOR_STORE_PHONE, bg=BG_HEADER_WHITE
         )
         self.lbl_store_phone.pack(anchor="w")
@@ -538,6 +545,38 @@ class MainWindow(tk.Tk):
             fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, padx=6, pady=1, relief="flat"
         )
         self.lbl_status_station.grid(row=1, column=1, padx=1, pady=1, sticky="nsew")
+
+        self._update_store_logo()
+
+    def _update_store_logo(self, logo_data=None):
+        if not hasattr(self, "lbl_store_logo") or not self.lbl_store_logo.winfo_exists():
+            return
+        if logo_data is None and client_config.get("store_logo"):
+            logo_data = client_config.get("store_logo")
+
+        if not logo_data:
+            self.lbl_store_logo.pack_forget()
+            self._header_logo_img = None
+            return
+
+        try:
+            raw_b64 = str(logo_data)
+            if "," in raw_b64:
+                raw_b64 = raw_b64.split(",", 1)[1]
+            img_bytes = base64.b64decode(raw_b64)
+            img = Image.open(io.BytesIO(img_bytes))
+            # Proporsional tinggi maks 48px dan lebar maks 80px agar sejajar dengan 3 baris teks header
+            img.thumbnail((80, 48), Image.Resampling.LANCZOS)
+            self._header_logo_img = ImageTk.PhotoImage(img)
+            self.lbl_store_logo.configure(image=self._header_logo_img)
+            if hasattr(self, "info_frame") and self.info_frame.winfo_exists():
+                self.lbl_store_logo.pack(side="left", padx=(0, 10), before=self.info_frame, anchor="center")
+            else:
+                self.lbl_store_logo.pack(side="left", padx=(0, 10), anchor="center")
+        except Exception as e:
+            logger.warning(f"Gagal memuat logo toko di header: {e}")
+            self.lbl_store_logo.pack_forget()
+            self._header_logo_img = None
 
     # =========================================================================
     # 2.5 FOOTER RUNNING TEXT TICKER & STATUS BAR (Terinspirasi lblRunningText POSMain)
@@ -1592,6 +1631,8 @@ class MainWindow(tk.Tk):
                     self.lbl_store_addr.configure(text=f"Alamat: {updated_data.get('address') or '-'}")
                 if "phone" in updated_data and hasattr(self, "lbl_store_phone"):
                     self.lbl_store_phone.configure(text=f"Telp: {updated_data.get('phone') or '-'}")
+                if "logo" in updated_data:
+                    self._update_store_logo(updated_data.get("logo"))
             self._load_stores()
 
         from desktop.views.store_profile_dialog import StoreProfileDialog
@@ -1715,6 +1756,7 @@ class MainWindow(tk.Tk):
                 selected_store = self.stores[selected_idx]
                 client_config["store_id"] = selected_store["id"]
                 client_config["store_name"] = selected_store["name"]
+                client_config["store_logo"] = selected_store.get("logo")
                 save_client_config(client_config)
 
                 # SET HEADER SECARA DINAMIS DARI DATABASE!
@@ -1723,6 +1765,7 @@ class MainWindow(tk.Tk):
                     self.lbl_store_addr.configure(text=selected_store["address"].upper())
                 if selected_store.get("phone"):
                     self.lbl_store_phone.configure(text=selected_store["phone"])
+                self._update_store_logo(selected_store.get("logo"))
 
         run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: None, root=self)
 
@@ -1734,11 +1777,13 @@ class MainWindow(tk.Tk):
             selected_store = next((s for s in self.stores if s["id"] == new_store_id), None)
             if selected_store:
                 client_config["store_name"] = selected_store["name"]
+                client_config["store_logo"] = selected_store.get("logo")
                 self.lbl_store_title.configure(text=f"{selected_store['name'].upper()}")
                 if selected_store.get("address"):
                     self.lbl_store_addr.configure(text=selected_store["address"].upper())
                 if selected_store.get("phone"):
                     self.lbl_store_phone.configure(text=selected_store["phone"])
+                self._update_store_logo(selected_store.get("logo"))
             save_client_config(client_config)
 
             self.refresh_active_shift()

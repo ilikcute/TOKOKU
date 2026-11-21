@@ -149,6 +149,7 @@ class WarehouseStore(Base):
     type = Column(SQLEnum(StoreTypeEnum), default=StoreTypeEnum.STORE)
     address = Column(Text, nullable=True)
     phone = Column(String(30), nullable=True)
+    logo = Column(Text, nullable=True)                       # Base64 string / Data URI logo toko
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=get_now_wib_naive)
 

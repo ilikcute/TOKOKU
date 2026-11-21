@@ -119,6 +119,7 @@ class StoreCreate(BaseModel):
     type: StoreTypeEnum = StoreTypeEnum.STORE
     address: Optional[str] = Field(None, max_length=500)
     phone: Optional[str] = Field(None, max_length=50)
+    logo: Optional[str] = Field(None, description="Base64 Data URI string logo toko")
     is_active: Optional[bool] = True
 
 class StoreUpdate(BaseModel):
@@ -127,6 +128,7 @@ class StoreUpdate(BaseModel):
     type: Optional[StoreTypeEnum] = None
     address: Optional[str] = Field(None, max_length=500)
     phone: Optional[str] = Field(None, max_length=50)
+    logo: Optional[str] = Field(None, description="Base64 Data URI string logo toko")
     is_active: Optional[bool] = None
 
 class StoreOut(BaseModel):
@@ -136,6 +138,7 @@ class StoreOut(BaseModel):
     type: str
     address: Optional[str] = None
     phone: Optional[str] = None
+    logo: Optional[str] = None
     is_active: bool
 
     class Config:

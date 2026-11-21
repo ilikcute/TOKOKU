@@ -1,5 +1,8 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
+import base64
+import io
+from PIL import Image, ImageTk
 
 from desktop.styles import (
     BG_INPUT_MUTED,
@@ -88,7 +91,7 @@ class StoreProfileDialog(StandardModal):
             parent,
             title="Pengaturan Profil Toko & Cabang",
             width=700,
-            height=465,
+            height=545,
             icon_symbol="",
             resizable=True
         )
@@ -97,6 +100,8 @@ class StoreProfileDialog(StandardModal):
 
         self.stores_list = []
         self.selected_store = None
+        self.current_logo_data = ""
+        self._preview_img_ref = None
 
         self._build_ui()
         self._load_stores_data()
@@ -202,11 +207,89 @@ class StoreProfileDialog(StandardModal):
         self.cb_status.grid(row=7, column=1, sticky="ew", pady=SP_4, ipady=3)
         self.cb_status.current(0)
 
+        # 7. Logo Toko (Header)
+        tk.Label(
+            card_container, text="Logo Toko (Header)", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=8, column=0, sticky="w", pady=SP_4)
+
+        logo_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
+        logo_box.grid(row=8, column=1, sticky="w", pady=SP_4)
+
+        self.lbl_logo_preview = tk.Label(
+            logo_box, text="Belum Ada Logo", font=FONT_CAPTION, fg=TEXT_MUTED,
+            bg=BG_INPUT_MUTED, width=16, height=2, relief="solid", bd=1
+        )
+        self.lbl_logo_preview.pack(side="left", padx=(SP_0, SP_8))
+
+        btn_choose = tk.Button(
+            logo_box, text="Pilih Gambar Logo...", font=FONT_CAPTION,
+            bg=BG_MODAL_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, padx=8, pady=3,
+            cursor="hand2", command=self._choose_logo
+        )
+        btn_choose.pack(side="left", padx=(SP_0, SP_6))
+
+        btn_remove = tk.Button(
+            logo_box, text="Hapus Logo", font=FONT_CAPTION,
+            bg=BG_MODAL_CARD, fg=TEXT_MUTED, relief="solid", bd=1, padx=8, pady=3,
+            cursor="hand2", command=self._remove_logo
+        )
+        btn_remove.pack(side="left")
+
         # ACTION BUTTON IN BOTTOM BAR
         self.btn_save = create_btn_save(
             self.bottom_bar, text="Simpan Profil Toko", size="sm", command=self._do_save
         )
         self.btn_save.pack(side="right", padx=(SP_8, SP_0))
+
+    def _choose_logo(self):
+        file_path = filedialog.askopenfilename(
+            parent=self,
+            title="Pilih Gambar Logo Toko",
+            filetypes=[
+                ("File Gambar", "*.png *.jpg *.jpeg *.webp *.bmp"),
+                ("Semua File", "*.*")
+            ]
+        )
+        if not file_path:
+            return
+        try:
+            with Image.open(file_path) as img:
+                img = img.convert("RGBA")
+                # Thumbnail proporsional maks 240x120 agar ukuran string base64 tetap hemat
+                img.thumbnail((240, 120), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                img.save(buf, format="PNG", optimize=True)
+                b64_str = base64.b64encode(buf.getvalue()).decode("ascii")
+                self.current_logo_data = f"data:image/png;base64,{b64_str}"
+                self._update_logo_preview()
+        except Exception as e:
+            messagebox.showerror("Format Tidak Didukung", f"Gagal membaca file gambar:\n{e}", parent=self)
+
+    def _remove_logo(self):
+        self.current_logo_data = ""
+        self._update_logo_preview()
+
+    def _update_logo_preview(self):
+        if not hasattr(self, "lbl_logo_preview"):
+            return
+        if self.current_logo_data:
+            try:
+                raw_b64 = self.current_logo_data
+                if "," in raw_b64:
+                    raw_b64 = raw_b64.split(",", 1)[1]
+                img_data = base64.b64decode(raw_b64)
+                img = Image.open(io.BytesIO(img_data))
+                img.thumbnail((110, 36), Image.Resampling.LANCZOS)
+                # master=self: pakai interpreter dialog, bukan default root global
+                # (bisa menunjuk root milik modul lain saat suite berjalan).
+                self._preview_img_ref = ImageTk.PhotoImage(img, master=self)
+                self.lbl_logo_preview.configure(image=self._preview_img_ref, text="")
+                return
+            except Exception:
+                pass
+        self._preview_img_ref = None
+        self.lbl_logo_preview.configure(image="", text="Belum Ada Logo")
 
     def _load_stores_data(self):
         def _fetch():
@@ -260,6 +343,9 @@ class StoreProfileDialog(StandardModal):
         is_act = store.get("is_active", True)
         self.cb_status.current(0 if is_act else 1)
 
+        self.current_logo_data = store.get("logo") or ""
+        self._update_logo_preview()
+
     def _reset_to_new_store(self):
         self.selected_store = None
         self.ent_code.delete(0, "end")
@@ -270,6 +356,8 @@ class StoreProfileDialog(StandardModal):
         self.ent_address.delete(0, "end")
         self.ent_phone.delete(0, "end")
         self.cb_status.current(0)
+        self.current_logo_data = ""
+        self._update_logo_preview()
         self.cb_store_select.set("— Daftarkan Cabang / Toko Baru —")
         self.ent_name.focus_set()
 
@@ -303,6 +391,7 @@ class StoreProfileDialog(StandardModal):
             "type": st_type,
             "address": addr,
             "phone": phone,
+            "logo": self.current_logo_data if self.current_logo_data else None,
             "is_active": is_active
         }
 
@@ -340,6 +429,7 @@ class StoreProfileDialog(StandardModal):
                     client_config["store_name"] = name
                     client_config["store_address"] = addr
                     client_config["store_phone"] = phone
+                    client_config["store_logo"] = self.current_logo_data if self.current_logo_data else None
                     save_client_config(client_config)
 
                 messagebox.showinfo("Sukses", f"Profil Toko '{name}' berhasil diperbarui!", parent=self.master)

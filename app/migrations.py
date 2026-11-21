@@ -1010,6 +1010,7 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-194", "Add roles.is_manager", "ALTER TABLE roles ADD COLUMN is_manager TINYINT(1) NOT NULL DEFAULT 0;"),
         MigrationStep("MIG-195", "Flag default Admin/Supervisor/Owner roles as manager", "UPDATE roles SET is_manager = 1 WHERE LOWER(name) IN ('admin', 'supervisor', 'owner');"),
         MigrationStep("MIG-196", "Add customers.spend_per_point", "ALTER TABLE customers ADD COLUMN spend_per_point DECIMAL(15, 2) NOT NULL DEFAULT 10000.00;"),
+        MigrationStep("MIG-197", "Add warehouses_stores.logo", "ALTER TABLE warehouses_stores ADD COLUMN logo TEXT NULL;"),
     ]
     return steps
 

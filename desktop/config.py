@@ -22,6 +22,7 @@ DEFAULT_CONFIG = {
     "register_no": "POS-01",
     "store_id": 1,
     "store_name": "TOKOKU - Cabang Utama Merdeka",
+    "store_logo": None,
     "auto_print_receipt": True
 }
 

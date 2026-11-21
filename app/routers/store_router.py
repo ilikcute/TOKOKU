@@ -384,6 +384,7 @@ def create_store(
         type=st_type.upper(),
         address=payload.address.strip() if payload.address else None,
         phone=payload.phone.strip() if payload.phone else None,
+        logo=payload.logo.strip() if payload.logo else None,
         is_active=payload.is_active if payload.is_active is not None else True
     )
     db.add(new_store)
@@ -439,6 +440,8 @@ def update_store(
         store.address = payload.address.strip()
     if payload.phone is not None:
         store.phone = payload.phone.strip()
+    if payload.logo is not None:
+        store.logo = payload.logo.strip() if payload.logo else None
     if payload.is_active is not None:
         store.is_active = payload.is_active
 

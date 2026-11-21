@@ -65,3 +65,38 @@ def test_store_profile_dialog_no_redundant_footer(tk_root):
             assert "footer" not in payload
 
         dlg.destroy()
+
+
+def test_store_profile_dialog_logo_handling(tk_root):
+    import io
+    import base64
+    from PIL import Image
+
+    admin_user = {"id": 1, "username": "admin", "role": "Admin"}
+    with patch("desktop.views.store_profile_dialog.api_client.get_stores", return_value=[]):
+        dlg = StoreProfileDialog(tk_root, current_user=admin_user)
+        tk_root.update_idletasks()
+
+        assert hasattr(dlg, "lbl_logo_preview")
+        assert hasattr(dlg, "_choose_logo")
+        assert hasattr(dlg, "_remove_logo")
+        assert dlg.lbl_logo_preview.cget("text") == "Belum Ada Logo"
+
+        # Generate a sample 10x10 red square image base64
+        sample_img = Image.new("RGBA", (10, 10), (255, 0, 0, 255))
+        buf = io.BytesIO()
+        sample_img.save(buf, format="PNG")
+        b64 = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        # Simulate setting logo data
+        dlg.current_logo_data = b64
+        dlg._update_logo_preview()
+        tk_root.update_idletasks()
+        assert dlg._preview_img_ref is not None
+
+        # Simulate clearing logo
+        dlg._remove_logo()
+        assert dlg.current_logo_data == ""
+        assert dlg.lbl_logo_preview.cget("text") == "Belum Ada Logo"
+
+        dlg.destroy()
