@@ -555,6 +555,18 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             cb_tier.configure(state="disabled")
             ent_spend_ratio.configure(state="disabled")
 
+        # Diskon member khusus (%), hanya pengguna dengan izin customer_pricing_manage.
+        ent_discount = None
+        if can_manage_pricing:
+            tk.Label(sub_card, text="Diskon Member (%)", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=3, column=0, sticky="w", pady=SP_4)
+            f_disc = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
+            f_disc.grid(row=3, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4)
+            ent_discount = tk.Entry(f_disc, font=(FONT_NAME, 9, "bold"), width=8, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+            ent_discount.insert(0, "0")
+            ent_discount.pack(side="left", ipady=2)
+            attach_focus_lifecycle(ent_discount)
+            tk.Label(f_disc, text="(0-20, 0 = pakai default tier)", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_8, 0))
+
         # Row 6: Catatan Khusus
         tk.Label(card, text="Catatan Khusus", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=4)
         ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
@@ -604,6 +616,20 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
 
             pts = 0  # 🛡️ Poin awal selalu 0; mutasi awal hanya lewat adjust-points
 
+            # Validasi diskon member (%) 0-20
+            discount_val = 0.0
+            if ent_discount is not None:
+                try:
+                    raw_disc = ent_discount.get().strip().replace(".", "").replace(",", "")
+                    discount_val = float(raw_disc) if raw_disc else 0.0
+                    if discount_val < 0.0 or discount_val > 20.0:
+                        raise ValueError()
+                except Exception:
+                    messagebox.showerror("Validasi", "Diskon Member (%) harus angka 0-20!", parent=dlg)
+                    if ent_discount.winfo_exists():
+                        ent_discount.focus_set()
+                    return
+
             raw_birth = ent_birth.get().strip()
             b_date = None
             if raw_birth:
@@ -631,7 +657,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 "address": ent_addr.get().strip() or None,
                 "city": ent_city.get().strip() or None,
                 "tier": cb_tier.get(),
-                "discount_percent": 0.0,
+                "discount_percent": discount_val,
                 "spend_per_point": spend_ratio_val,
                 "points_balance": pts,
                 "notes": ent_notes.get().strip() or None
@@ -809,6 +835,21 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             cb_tier.configure(state="disabled")
             ent_spend_ratio.configure(state="disabled")
 
+        # Diskon member khusus (%), hanya pengguna dengan izin customer_pricing_manage.
+        ent_discount = None
+        if can_manage_pricing:
+            tk.Label(sub_card, text="Diskon Member (%)", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=3, column=0, sticky="w", pady=SP_4)
+            f_disc = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
+            f_disc.grid(row=3, column=1, sticky="ew", padx=(SP_0, SP_16), pady=SP_4)
+            ent_discount = tk.Entry(f_disc, font=(FONT_NAME, 9, "bold"), width=8, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+            try:
+                ent_discount.insert(0, str(float(cust.get("discount_percent") or 0.0)))
+            except Exception:
+                ent_discount.insert(0, "0")
+            ent_discount.pack(side="left", ipady=2)
+            attach_focus_lifecycle(ent_discount)
+            tk.Label(f_disc, text="(0-20, 0 = pakai default tier)", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_8, 0))
+
         # Row 6: Catatan Khusus
         tk.Label(card, text="Catatan Khusus", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=4)
         ent_notes = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
@@ -857,6 +898,20 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 ent_spend_ratio.focus_set()
                 return
 
+            # Validasi diskon member (%) 0-20
+            discount_val = None
+            if ent_discount is not None:
+                try:
+                    raw_disc = ent_discount.get().strip().replace(".", "").replace(",", "")
+                    discount_val = float(raw_disc) if raw_disc else 0.0
+                    if discount_val < 0.0 or discount_val > 20.0:
+                        raise ValueError()
+                except Exception:
+                    messagebox.showerror("Validasi", "Diskon Member (%) harus angka 0-20!", parent=dlg)
+                    if ent_discount.winfo_exists():
+                        ent_discount.focus_set()
+                    return
+
             raw_birth = ent_birth.get().strip()
             b_date = None
             if raw_birth:
@@ -889,6 +944,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 "notes": ent_notes.get().strip() or None,
                 "is_active": is_active_val
             }
+            if ent_discount is not None and discount_val is not None:
+                payload["discount_percent"] = discount_val
 
             btn_save.configure(state="disabled", text="Menyimpan...")
             lbl_loading.configure(text="Sedang memperbarui data pelanggan...")
