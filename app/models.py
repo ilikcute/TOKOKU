@@ -507,6 +507,7 @@ class StockMovement(Base):
         Index("idx_mov_prod_created", "product_id", "created_at"),
         Index("idx_mov_from_store_created", "from_store_id", "created_at"),
         Index("idx_mov_to_store_created", "to_store_id", "created_at"),
+        Index("idx_mov_ref_type", "reference_no", "movement_type"),
     )
 
     product = relationship("Product")
@@ -759,6 +760,10 @@ class CashMovement(Base):
     created_at = Column(DateTime, default=get_now_wib_naive)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
 
+    __table_args__ = (
+        Index("idx_cash_mov_shift_id", "shift_id"),
+    )
+
     shift = relationship("ShiftLog", back_populates="cash_movements")
     user = relationship("User")
 
@@ -803,6 +808,8 @@ class Transaction(Base):
     __table_args__ = (
         Index("idx_trx_store_created", "store_id", "created_at"),
         Index("idx_trx_created_id", desc("created_at"), desc("id")),
+        Index("idx_trx_store_pay_created", "store_id", "payment_method", "created_at"),
+        Index("idx_trx_shift_id", "shift_id"),
     )
 
 class TransactionDetail(Base):
@@ -836,6 +843,7 @@ class TransactionDetail(Base):
 
     __table_args__ = (
         Index("idx_td_trx_prod", "transaction_id", "product_id"),
+        Index("idx_td_prod_trx", "product_id", "transaction_id"),
     )
 
 

@@ -76,7 +76,7 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Auto-seed awal database: {_seed_err}")
 
     # Auto-Sync Master Data ke SQLite Lokal jika MySQL Aktif (dijalankan di background thread agar server langsung siap)
-    if "mysql" in str(engine.url):
+    if "mysql" in str(engine.url) and not os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("TOKOKU_TESTING"):
         try:
             import threading
             from app.sync_service import sync_mysql_to_sqlite_mirror

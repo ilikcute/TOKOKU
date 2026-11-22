@@ -3,7 +3,7 @@
 Script Migrasi Mandiri TOKOKU: Penambahan Composite Index Kinerja Tinggi
 Mendukung MySQL (Online DDL INPLACE/LOCK=NONE) dan SQLite (test environment).
 Catatan: Seluruh indeks di bawah ini sudah otomatis dibuat dan dirawat oleh
-MIG-080 s/d MIG-085 di app/migrations.py saat server dijalankan.
+MIG-080 s/d MIG-209 di app/migrations.py saat server dijalankan.
 File ini dipertahankan hanya sebagai utilitas manual eksternal mandiri (idempotent).
 """
 import sys
@@ -78,6 +78,20 @@ def migrate():
             print("[SUCCESS] Index idx_trx_store_pay_created berhasil dibuat.")
         else:
             print("[INFO] Index idx_trx_store_pay_created sudah ada, dilewati.")
+
+        # 5. Cek index idx_cash_mov_shift_id pada tabel cash_movements (shift_id)
+        cm_indexes = [idx["name"] for idx in inspector.get_indexes("cash_movements")]
+        if "idx_cash_mov_shift_id" not in cm_indexes:
+            print("[RUN] Menambahkan index idx_cash_mov_shift_id pada tabel cash_movements...")
+            if is_mysql:
+                sql = "ALTER TABLE cash_movements ADD INDEX idx_cash_mov_shift_id (shift_id), ALGORITHM=INPLACE, LOCK=NONE;"
+            else:
+                sql = "CREATE INDEX idx_cash_mov_shift_id ON cash_movements (shift_id);"
+            conn.execute(text(sql))
+            conn.commit()
+            print("[SUCCESS] Index idx_cash_mov_shift_id berhasil dibuat.")
+        else:
+            print("[INFO] Index idx_cash_mov_shift_id sudah ada, dilewati.")
 
     print("[DONE] Migrasi index selesai dengan sukses.")
 

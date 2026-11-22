@@ -76,6 +76,7 @@ pyvenv.cfg
 
 # Local Databases & Logs
 *.db
+*.db-*
 *.sqlite
 *.sqlite3
 *.log

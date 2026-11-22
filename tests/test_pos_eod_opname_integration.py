@@ -1134,3 +1134,50 @@ def test_mobile_opname_unauthenticated_flow(client_and_token):
     assert client.get("/api/inventory/daily-balances").status_code == 401
     assert client.post(f"/api/inventory/opname/{session_id}/lock-draft").status_code == 401
     assert client.post(f"/api/inventory/opname/{session_id}/finalize", json={}).status_code == 401
+
+
+def test_opname_count_batch_with_duplicate_products_applies_all(client_and_token):
+    """
+    Memverifikasi bahwa pengiriman hitungan fisik yang memuat product_id yang sama berulang kali
+    dalam satu payload batch diproses berurutan tanpa ada item yang hilang/dropped.
+    """
+    client, headers = client_and_token
+
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        prod = db.query(Product).filter(Product.is_active == True).first()
+        store_id = store.id
+        prod_id = prod.id
+        _cancel_active_opname(db, store_id)
+
+    # Start session
+    res = client.post("/api/inventory/opname/start",
+                      json={"store_id": store_id, "opname_type": "FULL_STORE", "notes": "Test Dupl"},
+                      headers=headers)
+    assert res.status_code == 200, res.text
+    session_id = res.json()["id"]
+
+    # Kirim 2 update untuk produk yang sama dalam 1 batch
+    batch_items = [
+        {"product_id": prod_id, "physical_qty_display": 5, "physical_qty_warehouse": 0, "notes": "Count 1"},
+        {"product_id": prod_id, "physical_qty_display": 5, "physical_qty_warehouse": 7, "notes": "Count 2"}
+    ]
+    count_res = client.post(
+        f"/api/inventory/opname/{session_id}/count",
+        json={"items": batch_items},
+        headers=headers
+    )
+    assert count_res.status_code == 200, count_res.text
+    # Seluruh 2 pembaruan harus diproses (updated_items == 2)
+    assert count_res.json()["updated_items"] == 2
+
+    with TestingSessionLocal() as db:
+        op_item = db.query(StockOpnameItem).filter(
+            StockOpnameItem.session_id == session_id,
+            StockOpnameItem.product_id == prod_id
+        ).first()
+        assert op_item is not None
+        assert op_item.physical_qty_display == 5
+        assert op_item.physical_qty_warehouse == 7
+        assert op_item.total_physical_qty == 12
+        _cancel_active_opname(db, store_id)

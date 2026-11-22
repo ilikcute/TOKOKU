@@ -500,11 +500,23 @@ def submit_stock_opname_counts(
     updated_count = 0
     now_time = datetime.now()
 
-    for item_input in payload.items:
-        op_item = db.query(StockOpnameItem).filter(
+    # ⚡ CONC-002: Deterministic canonical lock ordering (product_id ASC) & batch fetch to eliminate N+1
+    unique_pids = sorted({item_input.product_id for item_input in payload.items})
+
+    op_items = (
+        db.query(StockOpnameItem)
+        .filter(
             StockOpnameItem.session_id == session.id,
-            StockOpnameItem.product_id == item_input.product_id
-        ).with_for_update().first()
+            StockOpnameItem.product_id.in_(unique_pids)
+        )
+        .order_by(StockOpnameItem.product_id.asc())
+        .with_for_update()
+        .all()
+    ) if unique_pids else []
+    op_items_map = {item.product_id: item for item in op_items}
+
+    for item_input in payload.items:
+        op_item = op_items_map.get(item_input.product_id)
 
         if op_item:
             new_disp = max(0, item_input.physical_qty_display)
@@ -519,11 +531,11 @@ def submit_stock_opname_counts(
                 # Catat jejak audit revisi hitungan fisik
                 prev_disp = op_item.physical_qty_display
                 prev_wh = op_item.physical_qty_warehouse
-                prev_tot = op_item.total_physical_qty
-                adj_sys = op_item.adjusted_system_stock or op_item.captured_system_stock or Decimal("0.000")
+                prev_tot = to_decimal(op_item.total_physical_qty)
+                adj_sys = to_decimal(op_item.adjusted_system_stock or op_item.captured_system_stock or Decimal("0.000"))
                 buy_p = float(op_item.buy_price or 0.0)
                 init_var_qty = prev_tot - adj_sys
-                rev_var_qty = new_tot - adj_sys
+                rev_var_qty = to_decimal(new_tot) - adj_sys
 
                 db.add(StockOpnameRevision(
                     session_id=session.id,
@@ -1054,7 +1066,10 @@ def finalize_stock_opname_session(
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS atau DRAFT_RECONCILED yang dapat difinalisasi.")
 
     # CONC-002: Deterministic canonical lock ordering (product_id ASC) to eliminate deadlock cycles with POS checkout
-    items = db.query(StockOpnameItem).filter(
+    # and eager load product to eliminate N+1 queries during reconciliation
+    items = db.query(StockOpnameItem).options(
+        joinedload(StockOpnameItem.product)
+    ).filter(
         StockOpnameItem.session_id == session.id
     ).order_by(StockOpnameItem.product_id.asc()).all()
     uncounted = [it for it in items if not it.is_counted]
@@ -1132,14 +1147,21 @@ def finalize_stock_opname_session(
             detail=f"Total nilai selisih opname (Rp {int(abs_total_diff):,}) melebihi ambang batas pengendalian internal (Rp 10.000.000). Konfirmasi persetujuan supervisor diperlukan untuk finalisasi."
         )
 
+    # Pre-fetch & lock ProductStock rows in deterministic canonical order for items with difference (eliminates N+1)
+    diff_pids = [p_id for it, diff_qty, p_id in reconciled_items if diff_qty != 0]
+    stock_rows_by_pid = {}
+    if diff_pids:
+        all_diff_stocks = db.query(ProductStock).filter(
+            ProductStock.product_id.in_(diff_pids),
+            ProductStock.warehouse_store_id == session.store_id
+        ).order_by(ProductStock.product_id.asc(), ProductStock.id.asc()).with_for_update().all()
+        for s in all_diff_stocks:
+            stock_rows_by_pid.setdefault(s.product_id, []).append(s)
+
     for it, diff_qty, p_id in reconciled_items:
         # Jika ada selisih, posting penyesuaian stok toko
         if diff_qty != 0:
-            # CONC-001: Kunci baris ProductStock toko dengan Pessimistic Row Lock (with_for_update) untuk cegah Lost Update
-            stock_rows = db.query(ProductStock).filter(
-                ProductStock.product_id == p_id,
-                ProductStock.warehouse_store_id == session.store_id
-            ).order_by(ProductStock.id.asc()).with_for_update().all()
+            stock_rows = stock_rows_by_pid.get(p_id, [])
 
             old_total = sum((to_decimal(r.stock_qty) or Decimal("0.000")) for r in stock_rows)
             # Cegah saldo stok negatif; catat selisih murni vs penyesuaian efektif

@@ -1015,6 +1015,14 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-199", "Add idx_mov_to_store_created on stock_movements", "CREATE INDEX idx_mov_to_store_created ON stock_movements (to_store_id, created_at DESC);"),
         MigrationStep("MIG-200", "Add idx_shift_store_start on shift_logs", "CREATE INDEX idx_shift_store_start ON shift_logs (store_id, start_time DESC);"),
         MigrationStep("MIG-201", "Add idx_je_store_status_date on journal_entries", "CREATE INDEX idx_je_store_status_date ON journal_entries (store_id, status, entry_date);"),
+        MigrationStep("MIG-202", "Add idx_mov_ref_type on stock_movements", "CREATE INDEX idx_mov_ref_type ON stock_movements (reference_no, movement_type);"),
+        MigrationStep("MIG-203", "Add idx_trx_store_pay_created on transactions", "CREATE INDEX idx_trx_store_pay_created ON transactions (store_id, payment_method, created_at);"),
+        MigrationStep("MIG-204", "Add idx_shift_user_status on shift_logs", "CREATE INDEX idx_shift_user_status ON shift_logs (user_id, status);"),
+        MigrationStep("MIG-205", "Add idx_shift_store_status_date on shift_logs", "CREATE INDEX idx_shift_store_status_date ON shift_logs (store_id, status, start_time);"),
+        MigrationStep("MIG-206", "Add idx_shift_auto_closed_reconciled on shift_logs", "CREATE INDEX idx_shift_auto_closed_reconciled ON shift_logs (is_auto_closed, is_reconciled);"),
+        MigrationStep("MIG-207", "Add idx_trx_shift_id on transactions", "CREATE INDEX idx_trx_shift_id ON transactions (shift_id);"),
+        MigrationStep("MIG-208", "Add idx_td_prod_trx on transaction_details", "CREATE INDEX idx_td_prod_trx ON transaction_details (product_id, transaction_id);"),
+        MigrationStep("MIG-209", "Add idx_cash_mov_shift_id on cash_movements", "CREATE INDEX idx_cash_mov_shift_id ON cash_movements (shift_id);"),
     ]
     return steps
 

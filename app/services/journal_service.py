@@ -1527,15 +1527,23 @@ def recalculate_and_heal_financial_journals(
             op_q = op_q.filter(
                 StockOpnameSession.start_time >= datetime.combine(start_from_date, datetime.min.time())
             )
-        for sess in op_q.order_by(StockOpnameSession.start_time.asc(), StockOpnameSession.id.asc()).all():
+        op_sessions = op_q.order_by(StockOpnameSession.start_time.asc(), StockOpnameSession.id.asc()).all()
+        needed_op_ids = [s.id for s in op_sessions if (JournalSourceTypeEnum.STOCK_OPNAME, s.opname_no) not in existing_refs]
+        diff_sums_map = {}
+        if needed_op_ids:
+            diff_rows = db.query(
+                StockOpnameItem.session_id,
+                func.coalesce(func.sum(StockOpnameItem.difference_amount), 0.0)
+            ).filter(
+                StockOpnameItem.session_id.in_(needed_op_ids),
+                StockOpnameItem.is_counted == True
+            ).group_by(StockOpnameItem.session_id).all()
+            diff_sums_map = {r[0]: r[1] for r in diff_rows}
+
+        for sess in op_sessions:
             if (JournalSourceTypeEnum.STOCK_OPNAME, sess.opname_no) not in existing_refs:
                 try:
-                    diff_sum = db.query(
-                        func.coalesce(func.sum(StockOpnameItem.difference_amount), 0.0)
-                    ).filter(
-                        StockOpnameItem.session_id == sess.id,
-                        StockOpnameItem.is_counted == True
-                    ).scalar() or 0.0
+                    diff_sum = diff_sums_map.get(sess.id, 0.0)
                     diff_dec = quantize_money(to_decimal(diff_sum))
                     if diff_dec != Decimal("0.00"):
                         dt_op = sess.end_time.date() if sess.end_time else today

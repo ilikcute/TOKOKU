@@ -510,6 +510,21 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
     ).all()
     rec_map = {r.product_id: r for r in existing_recs}
 
+    # Pre-fetch master buy_price dan closing_qty kemarin untuk produk baru (eliminasi 2N queries)
+    missing_pids = [pid for pid in p_moves if pid not in rec_map]
+    missing_prod_map = {}
+    prev_balance_map = {}
+    if missing_pids:
+        missing_prods = db.query(Product.id, Product.buy_price).filter(Product.id.in_(missing_pids)).all()
+        missing_prod_map = {p.id: float(p.buy_price or 0.0) for p in missing_prods}
+        prev_date = today - timedelta(days=1)
+        prev_b_rows = db.query(DailyStockBalance.product_id, DailyStockBalance.closing_qty).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.product_id.in_(missing_pids),
+            DailyStockBalance.balance_date == prev_date
+        ).all()
+        prev_balance_map = {r.product_id: r.closing_qty for r in prev_b_rows}
+
     updated_count = 0
     now = datetime.now()
     for pid, d in p_moves.items():
@@ -533,19 +548,12 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
             rec.total_out_qty = tot_out
 
             rec.closing_qty = rec.opening_qty + tot_in - tot_out
-            rec.total_cost_value = float(max(0, rec.closing_qty)) * float(rec.buy_price or 0.0)
+            rec.total_cost_value = float(quantize_money(to_decimal(max(0, rec.closing_qty)) * to_decimal(rec.buy_price or 0.0)))
             rec.updated_at = now
             updated_count += 1
         else:
-            prod = db.query(Product).filter(Product.id == pid).first()
-            buy_p = float(prod.buy_price or 0.0) if prod else 0.0
-            prev_date = today - timedelta(days=1)
-            prev_b = db.query(DailyStockBalance.closing_qty).filter(
-                DailyStockBalance.store_id == store_id,
-                DailyStockBalance.product_id == pid,
-                DailyStockBalance.balance_date == prev_date
-            ).first()
-            op_qty = prev_b[0] if prev_b else 0
+            buy_p = missing_prod_map.get(pid, 0.0)
+            op_qty = prev_balance_map.get(pid, 0)
             cl_qty = op_qty + tot_in - tot_out
             db.add(DailyStockBalance(
                 store_id=store_id,
@@ -567,7 +575,7 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
                 total_out_qty=tot_out,
                 closing_qty=cl_qty,
                 buy_price=buy_p,
-                total_cost_value=float(cl_qty) * buy_p,
+                total_cost_value=float(quantize_money(to_decimal(max(0, cl_qty)) * to_decimal(buy_p))),
                 created_at=now,
                 updated_at=now
             ))
@@ -848,13 +856,31 @@ def recalculate_and_heal_inventory_ledger(
         DailyStockBalance.balance_date == today
     ).order_by(DailyStockBalance.product_id.asc()).all()
 
+    # Pre-fetch and lock ProductStock and ProductAvgCost in chunked batches (eliminates 2N queries)
+    b_pids = [b.product_id for b in latest_balances]
+    p_stock_map = {}
+    pac_map = {}
+    CHUNK_SIZE = 1000
+    for i in range(0, len(b_pids), CHUNK_SIZE):
+        chunk = b_pids[i:i + CHUNK_SIZE]
+        p_stocks = db.query(ProductStock).filter(
+            ProductStock.warehouse_store_id == store_id,
+            ProductStock.product_id.in_(chunk),
+            ProductStock.rack_shelf_id.is_(None)
+        ).order_by(ProductStock.product_id.asc(), ProductStock.id.asc()).with_for_update().all()
+        for ps in p_stocks:
+            p_stock_map[ps.product_id] = ps
+
+        pacs = db.query(ProductAvgCost).filter(
+            ProductAvgCost.store_id == store_id,
+            ProductAvgCost.product_id.in_(chunk)
+        ).order_by(ProductAvgCost.product_id.asc()).with_for_update().all()
+        for pac in pacs:
+            pac_map[pac.product_id] = pac
+
     discrepancies_fixed = 0
     for b in latest_balances:
-        p_stock = db.query(ProductStock).filter(
-            ProductStock.product_id == b.product_id,
-            ProductStock.warehouse_store_id == store_id,
-            ProductStock.rack_shelf_id.is_(None)
-        ).with_for_update().first()
+        p_stock = p_stock_map.get(b.product_id)
 
         if p_stock:
             if p_stock.stock_qty != b.closing_qty:
@@ -873,10 +899,7 @@ def recalculate_and_heal_inventory_ledger(
             discrepancies_fixed += 1
 
         # 🛡️ Sinkronkan saldo akun Moving Average (ProductAvgCost) agar kuantitas berjalan 100% klop
-        pac = db.query(ProductAvgCost).filter(
-            ProductAvgCost.store_id == store_id,
-            ProductAvgCost.product_id == b.product_id
-        ).with_for_update().first()
+        pac = pac_map.get(b.product_id)
         if pac:
             b_closing_dec = to_decimal(b.closing_qty)
             if pac.qty_on_hand != b_closing_dec:
@@ -1092,15 +1115,12 @@ def ensure_daily_snapshots_exist(db: Session, store_id: int, d_from: date, d_to:
     dates_to_check = set(r[0] for r in mov_dates_query if r[0])
     dates_to_check.add(eff_to)
 
-    # 2. Filter tanggal yang belum memiliki record di DailyStockBalance
-    missing_dates = []
-    for dt in sorted(dates_to_check):
-        has_snap = db.query(DailyStockBalance.id).filter(
-            DailyStockBalance.store_id == store_id,
-            DailyStockBalance.balance_date == dt
-        ).first() is not None
-        if not has_snap:
-            missing_dates.append(dt)
+    # 2. Filter tanggal yang belum memiliki record di DailyStockBalance (1 query IN)
+    existing_dates = set(r[0] for r in db.query(DailyStockBalance.balance_date).filter(
+        DailyStockBalance.store_id == store_id,
+        DailyStockBalance.balance_date.in_(list(dates_to_check))
+    ).distinct().all())
+    missing_dates = [dt for dt in sorted(dates_to_check) if dt not in existing_dates]
 
     if not missing_dates:
         return []

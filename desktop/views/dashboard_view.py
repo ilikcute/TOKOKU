@@ -468,21 +468,33 @@ class DashboardView(tk.Frame):
         )
         self.lbl_kpi_title.pack(side="left")
 
-        # Period Selector Buttons (Khusus Manager / Supervisor)
+        # Period Selector Buttons (Khusus Manager / Supervisor) & Refresh Control
         self.period_buttons = {}
-        if is_mgr:
-            period_frame = tk.Frame(kpi_header, bg=BG_MAIN_CANVAS)
-            period_frame.pack(side="right")
+        controls_frame = tk.Frame(kpi_header, bg=BG_MAIN_CANVAS)
+        controls_frame.pack(side="right")
 
+        self.lbl_last_sync = tk.Label(
+            controls_frame, text="",
+            font=(FONT_NAME, 7), fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS
+        )
+        self.lbl_last_sync.pack(side="left", padx=(0, SP_8))
+
+        if is_mgr:
             for p_code, p_label in [("today", "Hari Ini"), ("week", "7 Hari"), ("month", "Bulan Ini")]:
                 btn = UIButton(
-                    period_frame, text=p_label, variant="outline", size="sm",
+                    controls_frame, text=p_label, variant="outline", size="sm",
                     command=lambda p=p_code: self._set_period(p)
                 )
                 btn.pack(side="left", padx=SP_2)
                 self.period_buttons[p_code] = btn
 
             self._update_period_buttons()
+
+        btn_refresh = UIButton(
+            controls_frame, text="🔄 Segarkan [F5]", variant="outline", size="sm",
+            command=lambda: self.load_data(force=True)
+        )
+        btn_refresh.pack(side="left", padx=(SP_4, 0))
 
         grid = tk.Frame(parent, bg=BG_MAIN_CANVAS)
         grid.pack(fill="x", pady=(SP_0, SP_10))
@@ -527,17 +539,31 @@ class DashboardView(tk.Frame):
             c3.grid(row=0, column=2, padx=SP_2, pady=SP_2, sticky="nsew")
 
             # Card 4: Posisi Kas Laci Aktual (Cash in Drawer: Modal + Masuk - Keluar)
+            def _on_click_cash_drawer():
+                if hasattr(self.main_app, "_open_cash_movement_modal") and (
+                    not hasattr(self.main_app, "has_permission") or self.main_app.has_permission("shift_cash_move")
+                ):
+                    self.main_app._open_cash_movement_modal()
+                elif hasattr(self.main_app, "switch_to_tab"):
+                    self.main_app.switch_to_tab("shift")
+
             c4 = self._create_metric_card(
                 grid, "KAS LACI AKTUAL (FISIK)", "cash_in_drawer", "Rp 0", COLOR_AMBER,
-                sub_key="cash_in_drawer_sub", sub_default="Modal: Rp 0 + Masuk: Rp 0 - Keluar: Rp 0"
+                sub_key="cash_in_drawer_sub", sub_default="Modal: Rp 0 + Masuk: Rp 0 - Keluar: Rp 0",
+                on_click=_on_click_cash_drawer
             )
             c4.grid(row=0, column=3, padx=SP_2, pady=SP_2, sticky="nsew")
 
             # Baris 2: Likuiditas, Persediaan & Operasional Toko
             # Card 5: Rincian Non-Tunai (Rekonsiliasi Bank: QRIS, EDC Debit, Kredit)
+            def _on_click_non_cash():
+                if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("report_sales"):
+                    self.main_app.switch_to_tab("report_sales")
+
             c5 = self._create_metric_card(
                 grid, "PEMBAYARAN NON-TUNAI", "pay_breakdown_title", "Rp 0", COLOR_BLUE,
-                sub_key="pay_breakdown_sub", sub_default="QRIS: Rp 0 | EDC: Rp 0 | Bon: Rp 0"
+                sub_key="pay_breakdown_sub", sub_default="QRIS: Rp 0 | EDC: Rp 0 | Bon: Rp 0",
+                on_click=_on_click_non_cash
             )
             c5.grid(row=1, column=0, padx=SP_2, pady=SP_2, sticky="nsew")
 
@@ -584,27 +610,49 @@ class DashboardView(tk.Frame):
                 grid.columnconfigure(c, weight=1)
         else:
             # Layout 4 Kartu Bersih untuk Kasir (ZERO Laba Bersih / HPP / Margin Sensitif)
+            def _on_click_my_sales():
+                if hasattr(self.main_app, "switch_to_tab"):
+                    self.main_app.switch_to_tab("pos")
+
+            def _on_click_my_shift():
+                if hasattr(self.main_app, "switch_to_tab"):
+                    self.main_app.switch_to_tab("shift")
+
+            def _on_click_my_return():
+                if hasattr(self.main_app, "open_pos_sales_return"):
+                    self.main_app.open_pos_sales_return()
+
+            def _on_click_my_cash():
+                if hasattr(self.main_app, "_open_cash_movement_modal"):
+                    self.main_app._open_cash_movement_modal()
+                elif hasattr(self.main_app, "switch_to_tab"):
+                    self.main_app.switch_to_tab("shift")
+
             c1 = self._create_metric_card(
                 grid, "PENJUALAN SAYA", "today_sales", "Rp 0", COLOR_SUCCESS,
-                sub_key="today_sales_sub", sub_default="0 Trx | Avg: Rp 0"
+                sub_key="today_sales_sub", sub_default="0 Trx | Avg: Rp 0",
+                on_click=_on_click_my_sales
             )
             c1.grid(row=0, column=0, padx=SP_4, pady=SP_2, sticky="nsew")
 
             c2 = self._create_metric_card(
                 grid, "SESI SHIFT SAYA", "cashier_shift_title", "Shift Aktif", COLOR_SKY,
-                sub_key="cashier_shift_sub", sub_default="Register: POS-01"
+                sub_key="cashier_shift_sub", sub_default="Register: POS-01",
+                on_click=_on_click_my_shift
             )
             c2.grid(row=0, column=1, padx=SP_4, pady=SP_2, sticky="nsew")
 
             c3 = self._create_metric_card(
                 grid, "RETUR PENJUALAN SAYA", "today_return", "Rp 0", COLOR_DANGER,
-                sub_key="today_return_sub", sub_default="0 Kasus Retur"
+                sub_key="today_return_sub", sub_default="0 Kasus Retur",
+                on_click=_on_click_my_return
             )
             c3.grid(row=0, column=2, padx=SP_4, pady=SP_2, sticky="nsew")
 
             c4 = self._create_metric_card(
                 grid, "PENERIMAAN KAS LACI", "pay_breakdown_title", "Rp 0", COLOR_BLUE,
-                sub_key="pay_breakdown_sub", sub_default="Non-Tunai: Rp 0"
+                sub_key="pay_breakdown_sub", sub_default="Non-Tunai: Rp 0",
+                on_click=_on_click_my_cash
             )
             c4.grid(row=0, column=3, padx=SP_4, pady=SP_2, sticky="nsew")
 
@@ -640,7 +688,7 @@ class DashboardView(tk.Frame):
         lbl_title.pack(anchor="w")
 
         lbl_main = tk.Label(
-            card, text=default_val, font=(FONT_NAME, 11, "bold"), fg=accent_color, bg=BG_SURFACE_CARD
+            card, text=default_val, font=(FONT_NAME, 12, "bold"), fg=accent_color, bg=BG_SURFACE_CARD
         )
         lbl_main.pack(anchor="w", pady=(SP_2, SP_2))
         self.cards[main_key] = lbl_main
@@ -1213,36 +1261,53 @@ class DashboardView(tk.Frame):
             if curr_mgr and getattr(self, "tree_top", None) is not None:
                 for row in self.tree_top.get_children():
                     self.tree_top.delete(row)
-                for i, p in enumerate(data.get("top_selling_products", []), start=1):
-                    self.tree_top.insert("", "end", tags=(get_zebra_tag(i),), values=(
-                        f"#{i}",
-                        p.get("barcode", "-"),
-                        p.get("name", "-"),
-                        p.get("category", "Umum"),
-                        f"{p.get('total_sold', 0)} pcs",
-                        format_rupiah(p.get("revenue", 0)),
-                        f"{p.get('pct', 0.0)}%"
+                top_prods = data.get("top_selling_products", [])
+                if not top_prods:
+                    self.tree_top.insert("", "end", values=(
+                        "-", "-", "Belum ada penjualan produk pada periode ini", "-", "0 pcs", "Rp 0", "0%"
                     ))
+                else:
+                    for i, p in enumerate(top_prods, start=1):
+                        self.tree_top.insert("", "end", tags=(get_zebra_tag(i),), values=(
+                            f"#{i}",
+                            p.get("barcode", "-"),
+                            p.get("name", "-"),
+                            p.get("category", "Umum"),
+                            f"{p.get('total_sold', 0)} pcs",
+                            format_rupiah(p.get("revenue", 0)),
+                            f"{p.get('pct', 0.0)}%"
+                        ))
 
             # 9. Update Recent Transactions Table (Khusus Kasir)
             if getattr(self, "tree_recent", None) is not None:
                 for row in self.tree_recent.get_children():
                     self.tree_recent.delete(row)
-                for idx, t in enumerate(data.get("recent_transactions", [])):
-                    self.tree_recent.insert("", "end", tags=(get_zebra_tag(idx),), values=(
-                        t.get("transaction_no", "-"),
-                        t.get("time", "-"),
-                        t.get("cashier", "-"),
-                        t.get("customer", "Umum"),
-                        t.get("method", "CASH"),
-                        f"{t.get('items_count', 1)} item",
-                        format_rupiah(t.get("grand_total", 0))
+                rec_trxs = data.get("recent_transactions", [])
+                if not rec_trxs:
+                    self.tree_recent.insert("", "end", values=(
+                        "-", "-", "-", "Belum ada transaksi pada shift ini [F1: Mulai Kasir]", "-", "-", "Rp 0"
                     ))
+                else:
+                    for idx, t in enumerate(rec_trxs):
+                        self.tree_recent.insert("", "end", tags=(get_zebra_tag(idx),), values=(
+                            t.get("transaction_no", "-"),
+                            t.get("time", "-"),
+                            t.get("cashier", "-"),
+                            t.get("customer", "Umum"),
+                            t.get("method", "CASH"),
+                            f"{t.get('items_count', 1)} item",
+                            format_rupiah(t.get("grand_total", 0))
+                        ))
 
         def _on_error(err):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "lbl_last_sync") and self.lbl_last_sync and self.lbl_last_sync.winfo_exists():
+                self.lbl_last_sync.configure(text="Gagal memuat data")
             logger.error(f"[Dashboard] Gagal memuat ringkasan KPI bisnis: {err}")
             messagebox.showerror("Gagal Memuat Dashboard", f"Gagal memuat data ringkasan KPI dashboard:\n{err}", parent=self)
+
+        if hasattr(self, "lbl_last_sync") and self.lbl_last_sync and self.lbl_last_sync.winfo_exists():
+            self.lbl_last_sync.configure(text="Memuat...")
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)

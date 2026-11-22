@@ -276,3 +276,47 @@ def test_bulk_import_rejected_rows_do_not_create_orphan_master_records(client, s
         assert db.query(Category).filter(Category.name == "Kategori Crash Savepoint").first() is None
     finally:
         db.close()
+
+
+def test_bulk_import_empty_sku_falls_back_to_barcode_and_matches_db(client, setup_env):
+    """
+    Memverifikasi bahwa baris import tanpa field 'sku' otomatis fallback menggunakan 'barcode'
+    dan berhasil di-resolve oleh pre-fetch O(1) tanpa memicu unhandled collision.
+    """
+    db = TestingSessionLocal()
+    try:
+        # Tambahkan produk dengan sku spesifik
+        p = Product(
+            code="PRD-FALLBACK-TEST",
+            sku="BARCODE-FALLBACK-001",
+            barcode="BARCODE-FALLBACK-001",
+            name="Produk Fallback SKU",
+            unit="BTL",
+            buy_price=3000.0,
+            sell_price=4500.0,
+            is_active=True
+        )
+        db.add(p)
+        db.commit()
+    finally:
+        db.close()
+
+    payload = {
+        "store_id": setup_env["store_id"],
+        "items": [
+            {
+                "barcode": "BARCODE-FALLBACK-001",
+                # 'sku' sengaja dikosongkan agar memicu fallback sku = barcode
+                "name": "Produk Fallback SKU (Updated)",
+                "sell_price": 5000.0
+            }
+        ]
+    }
+
+    res = client.post("/api/products/bulk-import", json=payload)
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["created_count"] == 0
+    assert data["updated_count"] == 1
+    assert len(data["errors"]) == 0
+

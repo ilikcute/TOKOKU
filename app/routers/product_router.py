@@ -2191,8 +2191,10 @@ def bulk_import_products(
 
     # Cache categories, units, racks, and suppliers to minimize DB queries
     cats = {c.name.strip().lower(): c for c in db.query(Category).all()}
-    units_cache = {u.code.strip().upper(): u for u in db.query(Unit).all()}
-    for u in db.query(Unit).all():
+    cats_by_id = {c.id: c for c in cats.values()}
+    all_units = db.query(Unit).all()
+    units_cache = {u.code.strip().upper(): u for u in all_units}
+    for u in all_units:
         units_cache[u.name.strip().lower()] = u
 
     racks_cache = {}
@@ -2201,10 +2203,25 @@ def bulk_import_products(
             racks_cache[r.code.strip().lower()] = r
             racks_cache[r.name.strip().lower()] = r
 
-    suppliers_cache = {s.name.strip().lower(): s for s in db.query(Supplier).all()}
-    for s in db.query(Supplier).all():
+    all_suppliers = db.query(Supplier).all()
+    suppliers_cache = {s.name.strip().lower(): s for s in all_suppliers}
+    for s in all_suppliers:
         if s.code:
             suppliers_cache[s.code.strip().lower()] = s
+
+    # ⚡ Batch pre-fetch existing products by barcode and SKU to eliminate 2N queries in loop
+    all_barcodes = {str(row.get("barcode") or "").strip() for row in items if row.get("barcode")}
+    all_skus = {str(row.get("sku") or row.get("barcode") or "").strip() for row in items if (row.get("sku") or row.get("barcode"))}
+    existing_prods_list = []
+    if all_barcodes or all_skus:
+        conditions = []
+        if all_barcodes:
+            conditions.append(Product.barcode.in_(list(all_barcodes)))
+        if all_skus:
+            conditions.append(Product.sku.in_(list(all_skus)))
+        existing_prods_list = db.query(Product).filter(or_(*conditions)).all()
+    barcode_map = {p.barcode: p for p in existing_prods_list if p.barcode}
+    sku_map = {p.sku: p for p in existing_prods_list if p.sku}
 
     for idx, row in enumerate(items):
         barcode = str(row.get("barcode") or "").strip()
@@ -2260,9 +2277,9 @@ def bulk_import_products(
             elif isinstance(raw_tax, str):
                 row_taxable = raw_tax.strip().lower() in ("ya", "true", "1", "kena", "kena ppn", "taxable")
 
-        # 2. Pre-validasi konflik barcode vs SKU
-        prod_by_barcode = db.query(Product).filter(Product.barcode == barcode).first() if barcode else None
-        prod_by_sku = db.query(Product).filter(Product.sku == sku).first() if sku else None
+        # 2. Pre-validasi konflik barcode vs SKU (O(1) dictionary lookup)
+        prod_by_barcode = barcode_map.get(barcode) if barcode else None
+        prod_by_sku = sku_map.get(sku) if sku else None
 
         if prod_by_barcode and prod_by_sku and prod_by_barcode.id != prod_by_sku.id:
             errors.append(f"Baris {idx + 1} ({name}): Konflik! Barcode '{barcode}' milik produk '{prod_by_barcode.name}', tetapi SKU '{sku}' milik produk '{prod_by_sku.name}'.")
@@ -2310,6 +2327,7 @@ def bulk_import_products(
                         db.add(new_cat)
                         db.flush()
                         pending_cache.append((cats, c_key, new_cat))
+                        pending_cache.append((cats_by_id, new_cat.id, new_cat))
                         category_id = new_cat.id
 
                 unit_str = str(row.get("unit") or "PCS").strip().upper() or "PCS"
@@ -2470,7 +2488,7 @@ def bulk_import_products(
                     if row_taxable is not None:
                         new_is_taxable = row_taxable
                     elif category_id:
-                        _cat_obj = db.query(Category).filter(Category.id == category_id).first()
+                        _cat_obj = cats_by_id.get(category_id)
                         new_is_taxable = bool(_cat_obj.default_is_taxable) if _cat_obj else True
                     else:
                         new_is_taxable = True
@@ -2532,6 +2550,11 @@ def bulk_import_products(
             # Savepoint commit: Update cache in-memory
             for c_dict, c_k, c_obj in pending_cache:
                 c_dict[c_k] = c_obj
+            if not existing_prod:
+                if barcode:
+                    barcode_map[barcode] = new_prod
+                if sku:
+                    sku_map[sku] = new_prod
 
         except Exception as e:
             err_msg = str(e)

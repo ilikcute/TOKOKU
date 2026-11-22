@@ -277,3 +277,18 @@ def test_callable_migration_failure_causes_fatal_abort_t1():
             assert "MIG-131-TEST" in str(excinfo.value)
 
 
+def test_mig_202_to_209_registered_and_valid():
+    """Memverifikasi bahwa migrasi composite indexes MIG-202 s/d MIG-209 terdaftar dan valid."""
+    steps = {s.step_id: s for s in get_all_migration_steps()}
+    expected_ids = [
+        "MIG-202", "MIG-203", "MIG-204", "MIG-205",
+        "MIG-206", "MIG-207", "MIG-208", "MIG-209"
+    ]
+    for mid in expected_ids:
+        assert mid in steps, f"Step {mid} harus terdaftar di get_all_migration_steps()"
+        step = steps[mid]
+        assert isinstance(step.action, str)
+        assert "CREATE INDEX" in step.action.upper()
+
+
+

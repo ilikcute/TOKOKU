@@ -762,12 +762,19 @@ def create_purchase_request(
             db.add(new_pr)
             db.flush()
 
+            # Pre-fetch buy_prices in batch to eliminate N+1 queries
+            pids_to_lookup = [itm.product_id for itm in payload.items if not itm.buy_price or float(itm.buy_price) <= 0.0]
+            prod_price_map = {}
+            if pids_to_lookup:
+                prod_price_map = {
+                    p.id: float(p.buy_price or 0.0)
+                    for p in db.query(Product.id, Product.buy_price).filter(Product.id.in_(pids_to_lookup)).all()
+                }
+
             for itm in payload.items:
                 itm_bprice = float(itm.buy_price or 0.0)
                 if itm_bprice <= 0.0:
-                    prod_ref = db.query(Product.buy_price).filter(Product.id == itm.product_id).first()
-                    if prod_ref and prod_ref[0]:
-                        itm_bprice = float(prod_ref[0])
+                    itm_bprice = prod_price_map.get(itm.product_id, 0.0)
                 itm_subtotal = float(quantize_money(Decimal(str(itm.requested_qty)) * Decimal(str(itm_bprice))))
                 det = PurchaseRequestDetail(
                     request_id=new_pr.id,
