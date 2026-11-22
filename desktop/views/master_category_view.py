@@ -22,7 +22,18 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import SP_8
-from desktop.design_system import ds_search_entry, ds_filter_label, ds_filter_combobox, ds_filter_button
+from desktop.design_system import (
+    FONT_BODY,
+    FONT_CAPTION,
+    FONT_EMPHASIS,
+    FONT_LABEL,
+    FONT_MICRO,
+    FONT_SUB_SECTION,
+    ds_search_entry,
+    ds_filter_label,
+    ds_filter_combobox,
+    ds_filter_button,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
@@ -65,7 +76,7 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             r1, text="MASTER DATA KATEGORI PRODUK",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(2, 10))
 
         self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_category)
@@ -104,7 +115,7 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         btn_reset_filter.pack(side="left", padx=(0, 10))
 
         self.lbl_count_info = tk.Label(
-            r2, text="Total: 0 kategori", font=(FONT_NAME, 9, "bold"),
+            r2, text="Total: 0 kategori", font=FONT_LABEL,
             fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         )
         self.lbl_count_info.pack(side="right", padx=(0, 4))
@@ -265,27 +276,27 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         inner.columnconfigure(1, weight=1)
 
         # Row 0: Nama Kategori
-        tk.Label(inner, text="Nama Kategori *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
-        ent_name = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        tk.Label(inner, text="Nama Kategori *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_name.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
 
         # Row 1: Deskripsi
-        tk.Label(inner, text="Deskripsi", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
-        ent_desc = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        tk.Label(inner, text="Deskripsi", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
 
         # Row 2: ⚡ Default PPN (FASE 1) — produk BARU di kategori ini mewarisi nilai ini.
         var_taxable = tk.BooleanVar(value=True)
-        tk.Label(inner, text="Default PPN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        tk.Label(inner, text="Default PPN", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
         chk_taxable = tk.Checkbutton(
             inner, text="Produk baru di kategori ini kena PPN", variable=var_taxable,
-            font=(FONT_NAME, 9), bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
+            font=FONT_BODY, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
             activebackground=BG_MODAL_CARD, activeforeground=TEXT_PRIMARY,
             selectcolor=BG_INPUT_MUTED, anchor="w", justify="left"
         )
         chk_taxable.grid(row=2, column=1, sticky="w", pady=8)
 
-        lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar Button
@@ -361,32 +372,32 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         inner.columnconfigure(1, weight=1)
 
         # Row 0: Nama Kategori
-        tk.Label(inner, text="Nama Kategori *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
-        ent_name = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        tk.Label(inner, text="Nama Kategori *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_name.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
         ent_name.insert(0, cat.get("name", ""))
 
         # Row 1: Deskripsi
-        tk.Label(inner, text="Deskripsi", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
-        ent_desc = tk.Entry(inner, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        tk.Label(inner, text="Deskripsi", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
         ent_desc.insert(0, cat.get("description", "") or "")
 
         # Row 2: Status Aktif Checkbutton
         var_active = tk.BooleanVar(value=cat.get("is_active", True))
-        tk.Label(inner, text="Status Kategori", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        tk.Label(inner, text="Status Kategori", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
         chk_active = tk.Checkbutton(
             inner, text="Aktif Digunakan pada Produk Retail", variable=var_active,
-            font=(FONT_NAME, 9), bg=BG_MODAL_CARD, fg=TEXT_PRIMARY
+            font=FONT_BODY, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY
         )
         chk_active.grid(row=2, column=1, sticky="w", pady=8)
 
         # Row 3: ⚡ Default PPN untuk produk BARU di kategori ini (FASE 1)
         var_default_taxable = tk.BooleanVar(value=bool(cat.get("default_is_taxable", True)))
-        tk.Label(inner, text="Default PPN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
+        tk.Label(inner, text="Default PPN", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
         chk_default_taxable = tk.Checkbutton(
             inner, text="Produk baru di kategori ini kena PPN", variable=var_default_taxable,
-            font=(FONT_NAME, 9), bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
+            font=FONT_BODY, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
             activebackground=BG_MODAL_CARD, activeforeground=TEXT_PRIMARY,
             selectcolor=BG_INPUT_MUTED, anchor="w", justify="left"
         )
@@ -397,7 +408,7 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         var_apply_all = tk.BooleanVar(value=False)
         chk_apply_all = tk.Checkbutton(
             inner, text="Terapkan sekarang ke SEMUA produk di kategori ini", variable=var_apply_all,
-            font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_CARD, fg=COLOR_BLUE,
+            font=FONT_LABEL, bg=BG_MODAL_CARD, fg=COLOR_BLUE,
             activebackground=BG_MODAL_CARD, activeforeground=COLOR_BLUE,
             selectcolor=BG_INPUT_MUTED, anchor="w", justify="left"
         )
@@ -405,7 +416,7 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         if not can_bulk:
             chk_apply_all.configure(state="disabled")
 
-        lbl_loading = tk.Label(inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar Button

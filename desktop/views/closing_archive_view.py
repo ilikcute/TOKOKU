@@ -22,12 +22,13 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
-    SP_12,
-    SP_16,
+    SP_2,
     SP_4,
     SP_6,
     SP_8,
+    SP_10,
+    SP_12,
+    SP_16,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config

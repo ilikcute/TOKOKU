@@ -394,7 +394,8 @@ def post_eod_batch(
         from app.models import ShiftLog, CashMovement, CashMovementTypeEnum, ShiftStatusEnum
         day_shifts = db.query(ShiftLog).filter(
             ShiftLog.store_id == store_id,
-            func.date(ShiftLog.start_time) == closing_date
+            ShiftLog.start_time >= start_dt,
+            ShiftLog.start_time <= end_dt
         ).all()
         shift_ids = [s.id for s in day_shifts]
         shift_discrepancy = quantize_money(

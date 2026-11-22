@@ -39,6 +39,14 @@ from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
 )
 from desktop.design_system import (
+    FONT_BODY,
+    FONT_CAPTION,
+    FONT_EMPHASIS,
+    FONT_LABEL,
+    FONT_MICRO,
+    FONT_PAGE_TITLE,
+    FONT_SECTION,
+    FONT_SUB_SECTION,
     auto_wrap_label,
     ds_filter_button,
     ds_filter_combobox,
@@ -97,7 +105,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         lbl_info = tk.Label(
             info,
             text="Retur Pembelian: Jika ada barang cacat/rusak/expired saat penerimaan, proses retur ini OTOMATIS MENGURANGI STOK & mencatat riwayat retur.",
-            font=(FONT_NAME, 9, "bold"),
+            font=FONT_LABEL,
             fg=TEXT_RED_LIGHT,
             bg=BG_DARK_RED
         )
@@ -115,7 +123,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tk.Label(
             tb_actions,
             text="RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_SUB_SECTION,
             fg=COLOR_CYAN,
             bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
@@ -382,7 +390,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="", font=(FONT_NAME, 16),
+            header, text="", font=FONT_PAGE_TITLE,
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -392,12 +400,12 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
         tk.Label(
             title_box, text="Retur Pembelian Barang ke Supplier",
-            font=(FONT_NAME, 14, "bold"), fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Pengembalian Barang Rusak / Expired ke Supplier Berdasarkan Dokumen BPB Resmi",
-            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM ACTION BUTTONS (PINNED TO BOTTOM FIRST)
@@ -426,29 +434,29 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         r1 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
         r1.pack(fill="x", pady=(SP_0, SP_6))
 
-        tk.Label(r1, text="Rujukan BPB *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
+        tk.Label(r1, text="Rujukan BPB *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
         gr_vals = [f"{g['id']} - {g['receipt_no']} ({g.get('supplier_name', '-')})" for g in self.gr_list]
         cb_gr_ref = ttk.Combobox(r1, values=gr_vals, state="readonly", width=36)
         cb_gr_ref.current(0)
         cb_gr_ref.pack(side="left", padx=(SP_0, SP_16), ipady=SP_2)
 
-        tk.Label(r1, text="Supplier (Terkunci):", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=16, anchor="w").pack(side="left")
-        ent_supp = tk.Entry(r1, font=(FONT_NAME, 10, "bold"), bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=36)
+        tk.Label(r1, text="Supplier (Terkunci):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=16, anchor="w").pack(side="left")
+        ent_supp = tk.Entry(r1, font=FONT_EMPHASIS, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=36)
         ent_supp.pack(side="left", ipady=3)
 
         # Row 2: No Surat Jalan, Tgl BPB, & Alasan Utama Retur
         r2 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
         r2.pack(fill="x", pady=(SP_0, SP_2))
 
-        tk.Label(r2, text="No. Surat Jalan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
-        ent_sj = tk.Entry(r2, font=(FONT_NAME, 9), bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, relief="solid", bd=1, state="readonly", width=18)
+        tk.Label(r2, text="No. Surat Jalan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
+        ent_sj = tk.Entry(r2, font=FONT_CAPTION, bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, relief="solid", bd=1, state="readonly", width=18)
         ent_sj.pack(side="left", padx=(SP_0, SP_16), ipady=3)
 
-        tk.Label(r2, text="Tgl BPB:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
-        ent_gr_date = tk.Entry(r2, font=(FONT_NAME, 9), bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, relief="solid", bd=1, state="readonly", width=12)
+        tk.Label(r2, text="Tgl BPB:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
+        ent_gr_date = tk.Entry(r2, font=FONT_CAPTION, bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, relief="solid", bd=1, state="readonly", width=12)
         ent_gr_date.pack(side="left", padx=(SP_0, SP_16), ipady=3)
 
-        tk.Label(r2, text="Alasan Utama Retur *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=18, anchor="w").pack(side="left")
+        tk.Label(r2, text="Alasan Utama Retur *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=18, anchor="w").pack(side="left")
         reasons = [
             "Barang Rusak / Cacat Pabrik",
             "Kemasan Pecah / Bocor / Rusak",
@@ -465,8 +473,8 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         r3 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
         r3.pack(fill="x", pady=(SP_4, SP_0))
 
-        tk.Label(r3, text="PPN Masukan BPB:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
-        lbl_gr_tax_info = tk.Label(r3, text="-", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_INPUT_MUTED)
+        tk.Label(r3, text="PPN Masukan BPB:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
+        lbl_gr_tax_info = tk.Label(r3, text="-", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_INPUT_MUTED)
         lbl_gr_tax_info.pack(side="left", padx=(SP_0, SP_16))
 
         # Notice Card
@@ -476,7 +484,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         lbl_notice = tk.Label(
             notice_box,
             text="DAFTAR BARANG DARI BPB: Klik ganda baris atau tombol ' Ubah Qty Retur' untuk menyesuaikan barang yang dikembalikan. Hapus baris barang yang TIDAK diretur.",
-            font=(FONT_NAME, 9), fg=COLOR_RED, bg=BG_ERROR
+            font=FONT_CAPTION, fg=COLOR_RED, bg=BG_ERROR
         )
         lbl_notice.pack(anchor="w")
         auto_wrap_label(lbl_notice)
@@ -636,34 +644,34 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
             tk.Label(
                 eq_dlg, text="Ubah Kuantitas & Alasan Retur",
-                font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
+                font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
             ).pack(pady=(SP_16, SP_4))
 
             tk.Label(
                 eq_dlg, text=it['name'],
-                font=(FONT_NAME, 10, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD, wraplength=360
+                font=FONT_EMPHASIS, fg=COLOR_BLUE, bg=BG_SURFACE_CARD, wraplength=360
             ).pack(pady=(SP_0, SP_10))
 
             f_inf = tk.Frame(eq_dlg, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
             f_inf.pack(fill="x", padx=SP_20, pady=(SP_0, SP_12))
 
-            tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-            tk.Label(f_inf, text=f"Qty Diterima di BPB: {it['received_qty']} {it['unit']}", font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack(anchor="w")
-            tk.Label(f_inf, text=f"Harga Beli Satuan: {format_rupiah(it['buy_price'])}", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+            tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+            tk.Label(f_inf, text=f"Qty Diterima di BPB: {it['received_qty']} {it['unit']}", font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack(anchor="w")
+            tk.Label(f_inf, text=f"Harga Beli Satuan: {format_rupiah(it['buy_price'])}", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
 
             f_in = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD)
             f_in.pack(padx=SP_20, pady=(SP_0, SP_10), fill="x")
 
-            tk.Label(f_in, text=f"Qty Diretur ({it['unit']}) *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=16, anchor="w").grid(row=0, column=0, pady=SP_4, sticky="w")
-            ent_new_q = tk.Entry(f_in, font=(FONT_NAME, 10, "bold"), width=12, relief="solid", bd=1, justify="center")
+            tk.Label(f_in, text=f"Qty Diretur ({it['unit']}) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=16, anchor="w").grid(row=0, column=0, pady=SP_4, sticky="w")
+            ent_new_q = tk.Entry(f_in, font=FONT_EMPHASIS, width=12, relief="solid", bd=1, justify="center")
             disp_ret_q = str(int(it['return_qty'])) if (isinstance(it['return_qty'], (int, float)) and float(it['return_qty']).is_integer()) else str(it['return_qty'])
             ent_new_q.insert(0, disp_ret_q)
             ent_new_q.grid(row=0, column=1, pady=SP_4, sticky="w")
             ent_new_q.focus_set()
             ent_new_q.select_range(0, "end")
 
-            tk.Label(f_in, text="Keterangan / Alasan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=16, anchor="w").grid(row=1, column=0, pady=SP_4, sticky="w")
-            ent_item_reason = tk.Entry(f_in, font=(FONT_NAME, 9), width=22, relief="solid", bd=1)
+            tk.Label(f_in, text="Keterangan / Alasan:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=16, anchor="w").grid(row=1, column=0, pady=SP_4, sticky="w")
+            ent_item_reason = tk.Entry(f_in, font=FONT_CAPTION, width=22, relief="solid", bd=1)
             ent_item_reason.insert(0, it.get("reason") or cb_reason.get())
             ent_item_reason.grid(row=1, column=1, pady=SP_4, sticky="w")
 
@@ -742,10 +750,10 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         )
         btn_reset_item.pack(side="left")
 
-        lbl_loading = tk.Label(tbl_ctrl, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        lbl_loading = tk.Label(tbl_ctrl, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         lbl_loading.pack(side="left", padx=SP_10)
 
-        lbl_total = tk.Label(tbl_ctrl, text="Total Nilai Retur: Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_RED, bg=BG_SURFACE_CARD)
+        lbl_total = tk.Label(tbl_ctrl, text="Total Nilai Retur: Rp 0", font=FONT_SUB_SECTION, fg=COLOR_RED, bg=BG_SURFACE_CARD)
         lbl_total.pack(side="right")
 
         # Initial loading from first BPB
@@ -940,7 +948,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="", font=(FONT_NAME, 16),
+            header, text="", font=FONT_PAGE_TITLE,
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -950,12 +958,12 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
         tk.Label(
             title_box, text=f"Detail Retur Pembelian: {ret.get('return_no', '-')}",
-            font=(FONT_NAME, 14, "bold"), fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Rincian Dokumen Pengembalian Barang Rusak/Expired ke Supplier Mitra",
-            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM ACTION BUTTONS
@@ -991,18 +999,18 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
         c1_r1 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         c1_r1.pack(fill="x", pady=SP_2)
-        tk.Label(c1_r1, text="Nomor Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c1_r1, text=ret.get("return_no", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
+        tk.Label(c1_r1, text="Nomor Retur:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r1, text=ret.get("return_no", "-"), font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         c1_r2 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         c1_r2.pack(fill="x", pady=SP_2)
-        tk.Label(c1_r2, text="Tgl Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c1_r2, text=ret.get("return_date", "-"), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
+        tk.Label(c1_r2, text="Tgl Retur:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r2, text=ret.get("return_date", "-"), font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         c1_r3 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         c1_r3.pack(fill="x", pady=SP_2)
-        tk.Label(c1_r3, text="Alasan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c1_r3, text=ret.get("reason", "-"), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
+        tk.Label(c1_r3, text="Alasan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r3, text=ret.get("reason", "-"), font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         # Column 2: Supplier, Petugas, Catatan
         col2 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
@@ -1010,18 +1018,18 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
         c2_r1 = tk.Frame(col2, bg=BG_INPUT_MUTED)
         c2_r1.pack(fill="x", pady=SP_2)
-        tk.Label(c2_r1, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c2_r1, text=ret.get("supplier_name", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
+        tk.Label(c2_r1, text="Supplier:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r1, text=ret.get("supplier_name", "-"), font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         c2_r2 = tk.Frame(col2, bg=BG_INPUT_MUTED)
         c2_r2.pack(fill="x", pady=SP_2)
-        tk.Label(c2_r2, text="Petugas:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c2_r2, text=ret.get("processed_by", "-"), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
+        tk.Label(c2_r2, text="Petugas:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r2, text=ret.get("processed_by", "-"), font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         c2_r3 = tk.Frame(col2, bg=BG_INPUT_MUTED)
         c2_r3.pack(fill="x", pady=SP_2)
-        tk.Label(c2_r3, text="Catatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c2_r3, text=ret.get("notes", "-"), font=(FONT_NAME, 9, "italic"), fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
+        tk.Label(c2_r3, text="Catatan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r3, text=ret.get("notes", "-"), font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED, anchor="w").pack(side="left")
 
         # Column 3: Status / Info Badge
         col3 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
@@ -1029,10 +1037,10 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
         c3_r1 = tk.Frame(col3, bg=BG_INPUT_MUTED)
         c3_r1.pack(fill="x", pady=SP_2)
-        tk.Label(c3_r1, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c3_r1, text="Status:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         tk.Label(
             c3_r1, text="  SELESAI (DIPOTONG STOK)  ",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_RED, bg=BG_ERROR, relief="solid", bd=1, padx=SP_6, pady=SP_2
+            font=FONT_LABEL, fg=COLOR_RED, bg=BG_ERROR, relief="solid", bd=1, padx=SP_6, pady=SP_2
         ).pack(side="left")
 
         # Rekapan Summary Box
@@ -1051,7 +1059,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tk.Label(
             recap_box,
             text=f"REKAPAN RETUR: {total_items_count} Macam Produk | Total Diretur: {unit_summary_str}",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_RED, bg=BG_ERROR
+            font=FONT_LABEL, fg=COLOR_RED, bg=BG_ERROR
         ).pack(side="left")
 
         tot_amt = float(ret.get("total_amount", 0.0) or 0.0)
@@ -1066,7 +1074,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tk.Label(
             recap_box,
             text=recap_str,
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_RED, bg=BG_ERROR
+            font=FONT_EMPHASIS, fg=COLOR_RED, bg=BG_ERROR
         ).pack(side="right")
 
         # Table of Items

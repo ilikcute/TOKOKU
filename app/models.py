@@ -505,6 +505,8 @@ class StockMovement(Base):
 
     __table_args__ = (
         Index("idx_mov_prod_created", "product_id", "created_at"),
+        Index("idx_mov_from_store_created", "from_store_id", "created_at"),
+        Index("idx_mov_to_store_created", "to_store_id", "created_at"),
     )
 
     product = relationship("Product")
@@ -733,6 +735,7 @@ class ShiftLog(Base):
     __table_args__ = (
         Index("idx_shift_user_status", "user_id", "status"),
         Index("idx_shift_store_status_date", "store_id", "status", "start_time"),
+        Index("idx_shift_store_start", "store_id", "start_time"),
         Index("idx_shift_auto_closed_reconciled", "is_auto_closed", "is_reconciled"),
     )
 
@@ -1429,6 +1432,7 @@ class JournalEntry(Base):
         UniqueConstraint("store_id", "source_type", "source_ref", name="uq_je_store_source"),
         Index("idx_je_period", "store_id", "period_year", "period_month"),
         Index("idx_je_date", "store_id", "entry_date"),
+        Index("idx_je_store_status_date", "store_id", "status", "entry_date"),
     )
 
     store = relationship("WarehouseStore")

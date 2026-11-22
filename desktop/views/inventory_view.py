@@ -42,8 +42,10 @@ from desktop.styles import (
     COLOR_RED,
     COLOR_YELLOW,
     COLOR_YELLOW_HOVER,
+    FONT_MONO,
     FONT_MONO_NAME,
     FONT_NAME,
+    FONT_PAGE_TITLE,
     FONT_SMALL,
     TEXT_AMBER_LIGHT,
     TEXT_MUTED,
@@ -61,7 +63,8 @@ from desktop.styles import (
     scale_dpi,
 )
 from desktop.design_system import (
-    FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
+    FONT_PAGE_TITLE, FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
+    build_page_container, build_toolbar, build_tree_card,
     auto_wrap_label, ds_search_entry, ds_filter_label, ds_filter_combobox, ds_filter_button
 )
 from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_24
@@ -92,8 +95,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        self.container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_10)
-        self.container.pack(fill="both", expand=True)
+        self.container = build_page_container(self)
 
         # 1. Active KKSO Banner Card (Compact)
         self.kkso_banner_frame = ctk.CTkFrame(
@@ -129,11 +131,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         self.lbl_banner.pack(side="left", padx=SP_12, pady=4)
 
         # 3. Single Unified Control Toolbar Card
-        unified_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        unified_card.pack(fill="x", pady=(0, SP_8))
-
-        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=SP_8)
-        u_inner.pack(fill="x")
+        unified_card, u_inner = build_toolbar(self.container)
 
         # Row 1: Title & Action SO/KKSO Buttons
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
@@ -144,7 +142,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             title_box, text="DAFTAR PRODUK & POSISI STOK",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
         tk.Label(
@@ -207,19 +205,15 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         self.btn_reset_filter.pack(side="left", padx=(0, 6))
 
         self.lbl_filter_count = tk.Label(
-            r2, text="0 produk", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            r2, text="0 produk", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         )
         self.lbl_filter_count.pack(side="right", padx=2)
 
         # 4. Inventory Table Card
-        table_card = ctk.CTkFrame(self.container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        table_card.pack(fill="both", expand=True)
+        table_card, table_box = build_tree_card(self.container)
 
         self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, compact=self.compact)
-        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
-
-        table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
-        table_box.pack(fill="both", expand=True, padx=12, pady=(8, 4))
+        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6), before=table_box)
 
         cols = ("no", "barcode", "name", "category", "supplier", "buy_price", "sell_price", "stock_warehouse", "stock_display", "total_stock", "min_stock", "asset_value", "status")
         self.tree = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse", height=10)
@@ -555,7 +549,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Cari", font=("Segoe UI Emoji", 14),
+            header, text="Cari", font=FONT_PAGE_TITLE,
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -565,7 +559,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             title_box, text="Quick Stock Opname Satuan",
-            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -1013,7 +1007,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Cari", font=("Segoe UI Emoji", 14),
+            header, text="Cari", font=FONT_PAGE_TITLE,
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -1023,7 +1017,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text=f"Lembar Hitung Fisik KKSO: {self.session_data.get('opname_no')}",
-            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         target_name = f"Rak: {self.session_data.get('target_rack_name')}" if self.session_data.get('opname_type') == "BY_RACK" else "Seluruh Stok Toko"
@@ -1127,7 +1121,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.var_auto_sync = tk.BooleanVar(value=True)
         self.chk_auto_sync = tk.Checkbutton(
             mid_bar, text="Auto-Sync Live Monitor (4 dtk)", variable=self.var_auto_sync,
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
             selectcolor=BG_SURFACE_CARD
         )
         self.chk_auto_sync.pack(side="left", padx=4)
@@ -1768,7 +1762,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         header = tk.Frame(self, bg=BG_MODAL_HEADER, height=60, padx=16, pady=10)
         header.pack(fill="x", side="top")
 
-        lbl_badge = tk.Label(header, text="", font=("Segoe UI Emoji", 14), bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1)
+        lbl_badge = tk.Label(header, text="", font=FONT_PAGE_TITLE, bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1)
         lbl_badge.pack(side="left", padx=(0, 12))
 
         title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
@@ -1897,7 +1891,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Grafik", font=("Segoe UI Emoji", 14),
+            header, text="Grafik", font=FONT_PAGE_TITLE,
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -1907,7 +1901,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text=f"Draft Rekonsiliasi & Finalisasi: {self.session_data.get('opname_no')}",
-            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -1974,7 +1968,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         formula_lbl = tk.Label(
             info_bar,
             text="Rumus: Saldo Disesuaikan = Saldo Awal - Jual Berjalan + Masuk Berjalan | Selisih Final = Total Fisik - Saldo Disesuaikan",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED
         )
         formula_lbl.pack(side="left")
 
@@ -2044,7 +2038,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
     def _create_kpi_card(self, parent, col, title, initial_val, text_color, bg_color):
         f = tk.Frame(parent, bg=bg_color, padx=10, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         f.grid(row=0, column=col, sticky="ew", padx=SP_4)
-        tk.Label(f, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
+        tk.Label(f, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
         lbl_val = tk.Label(f, text=initial_val, font=FONT_SUB_SECTION, fg=text_color, bg=bg_color)
         lbl_val.pack(anchor="w", pady=(2, 0))
         return lbl_val
@@ -2384,7 +2378,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Cetak", font=("Segoe UI Emoji", 14),
+            header, text="Cetak", font=FONT_PAGE_TITLE,
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -2394,7 +2388,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text=f"Pratinjau Dokumen Berita Acara KKSO: {self.opname_no}",
-            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -2437,7 +2431,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         txt_frame.pack(fill="both", expand=True)
 
         self.txt = tk.Text(
-            txt_frame, font=(FONT_MONO_NAME, 10), bg=TEXT_PRIMARY, fg=BG_INPUT_MUTED,
+            txt_frame, font=FONT_MONO, bg=TEXT_PRIMARY, fg=BG_INPUT_MUTED,
             insertbackground=TEXT_ON_DARK, selectbackground=COLOR_BLUE, selectforeground=TEXT_ON_DARK,
             wrap="none", padx=12, pady=12
         )
@@ -2551,7 +2545,7 @@ class KKSOReportDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="", font=("Segoe UI Emoji", 14),
+            header, text="", font=FONT_PAGE_TITLE,
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -2561,7 +2555,7 @@ class KKSOReportDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Laporan Hasil Stock Opname (KKSO)",
-            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -2690,7 +2684,7 @@ class KKSOReportDialog(tk.Toplevel):
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, bg_color):
         card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=12, pady=8, highlightbackground=BORDER_DEFAULT)
         card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4)
-        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
+        tk.Label(card, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
         lbl_val = tk.Label(card, text=default_val, font=FONT_SECTION, fg=text_color, bg=bg_color)
         lbl_val.pack(anchor="w", pady=(2, 0))
         return lbl_val
@@ -2885,7 +2879,7 @@ class StockCardDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Daftar", font=(FONT_NAME, 16),
+            header, text="Daftar", font=FONT_PAGE_TITLE,
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -2895,7 +2889,7 @@ class StockCardDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Kartu Stok Barang (Inventory Stock Card)",
-            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -2967,7 +2961,7 @@ class StockCardDialog(tk.Toplevel):
         self.btn_query.pack(side="left", padx=(0, 12))
 
         # Quick Presets
-        tk.Label(row2, text="Preset:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(6, 4))
+        tk.Label(row2, text="Preset:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(6, 4))
         self.preset_btns = []
         for label, days in [("Hari Ini", 0), ("7 Hari", 7), ("Bulan Ini", "month"), ("30 Hari", 30)]:
             b_p = create_btn_outline(
@@ -3040,7 +3034,7 @@ class StockCardDialog(tk.Toplevel):
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, bg_color):
         card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=12, pady=8, highlightbackground=BORDER_DEFAULT)
         card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4)
-        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
+        tk.Label(card, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
         lbl_val = tk.Label(card, text=default_val, font=FONT_SECTION, fg=text_color, bg=bg_color)
         lbl_val.pack(anchor="w", pady=(2, 0))
         return lbl_val
@@ -3277,7 +3271,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Grafik", font=(FONT_NAME, 16),
+            header, text="Grafik", font=FONT_PAGE_TITLE,
             bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
@@ -3287,7 +3281,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="Laporan Rekapitulasi Mutasi Persediaan Barang",
-            font=(FONT_NAME, 14, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -3457,7 +3451,7 @@ class StockMovementSummaryDialog(tk.Toplevel):
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, bg_color):
         card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=10, pady=6, highlightbackground=BORDER_DEFAULT)
         card.grid(row=0, column=col_idx, sticky="ew", padx=2)
-        tk.Label(card, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
+        tk.Label(card, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
         lbl_val = tk.Label(card, text=default_val, font=FONT_SECTION, fg=text_color, bg=bg_color)
         lbl_val.pack(anchor="w", pady=(1, 0))
         return lbl_val

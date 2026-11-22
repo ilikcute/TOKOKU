@@ -45,6 +45,14 @@ from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
 )
 from desktop.design_system import (
+    FONT_BODY,
+    FONT_CAPTION,
+    FONT_EMPHASIS,
+    FONT_LABEL,
+    FONT_MICRO,
+    FONT_PAGE_TITLE,
+    FONT_SECTION,
+    FONT_SUB_SECTION,
     auto_wrap_label,
     ds_filter_button,
     ds_filter_combobox,
@@ -108,7 +116,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tk.Label(
             subtab_bar,
             text="PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_SUB_SECTION,
             fg=COLOR_CYAN,
             bg=BG_MAIN
         ).pack(side="left", padx=(SP_2, SP_12))
@@ -116,7 +124,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         self.btn_tab_po = UIButton(
             subtab_bar,
             text="Status PO & Penerimaan Barang (BPB)",
-            font=(FONT_NAME, 10, "bold"),
+            font=FONT_EMPHASIS,
             bg=BG_SURFACE_CARD,
             fg=COLOR_CYAN,
             relief="groove",
@@ -129,7 +137,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         self.btn_tab_gr = UIButton(
             subtab_bar,
             text="Riwayat Dokumen BPB Terbit",
-            font=(FONT_NAME, 10),
+            font=FONT_BODY,
             bg=BG_INPUT_MUTED,
             fg=TEXT_MUTED,
             relief="flat",
@@ -157,7 +165,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         lbl_info_po = tk.Label(
             info_po,
             text=" Status Penerimaan PO: Centang nomor PO yang akan diterima atau dicetak, lalu klik 'Terima Barang (BPB)' atau 'Cetak / Reprint'.",
-            font=(FONT_NAME, 9, "bold"),
+            font=FONT_LABEL,
             fg=TEXT_EMERALD_LIGHT,
             bg=BG_DARK_TEAL
         )
@@ -306,7 +314,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         lbl_info_gr = tk.Label(
             info_gr,
             text=" Bukti Penerimaan Barang (BPB): Saat barang supplier tiba & diverifikasi, saldo stok gudang otomatis bertambah di database.",
-            font=(FONT_NAME, 9, "bold"),
+            font=FONT_LABEL,
             fg=TEXT_EMERALD_LIGHT,
             bg=BG_DARK_TEAL
         )
@@ -677,7 +685,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="", font=(FONT_NAME, 16),
+            header, text="", font=FONT_PAGE_TITLE,
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -687,12 +695,12 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             title_box, text=f"Detail Rekap PO & Status Penerimaan BPB: {po.get('po_no', '-')}",
-            font=(FONT_NAME, 14, "bold"), fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Rincian realisasi kedatangan pasokan fisik barang ke gudang berdasarkan Purchase Order",
-            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. Bottom Action Bar
@@ -742,18 +750,18 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         r_p1 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         r_p1.pack(fill="x", pady=SP_2)
-        tk.Label(r_p1, text="Nomor PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(r_p1, text=po.get("po_no", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(r_p1, text="Nomor PO:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(r_p1, text=po.get("po_no", "-"), font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         r_p2 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         r_p2.pack(fill="x", pady=SP_2)
-        tk.Label(r_p2, text="Ref. PR:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(r_p2, text=po.get("pr_no") or po.get("request_no") or "-", font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(r_p2, text="Ref. PR:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(r_p2, text=po.get("pr_no") or po.get("request_no") or "-", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         r_p3 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         r_p3.pack(fill="x", pady=SP_2)
-        tk.Label(r_p3, text="Tgl Order:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(r_p3, text=po.get("order_date", "-"), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(r_p3, text="Tgl Order:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(r_p3, text=po.get("order_date", "-"), font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         # Col 2
         col2 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
@@ -761,18 +769,18 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         r_s1 = tk.Frame(col2, bg=BG_INPUT_MUTED)
         r_s1.pack(fill="x", pady=SP_2)
-        tk.Label(r_s1, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(r_s1, text=po.get("supplier_name", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(r_s1, text="Supplier:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(r_s1, text=po.get("supplier_name", "-"), font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         r_s2 = tk.Frame(col2, bg=BG_INPUT_MUTED)
         r_s2.pack(fill="x", pady=SP_2)
-        tk.Label(r_s2, text="Termin Bayar:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(r_s2, text=f"{po.get('payment_term', 'TEMPO')} (Jatuh Tempo: {po.get('payment_due_date', '-')})", font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(r_s2, text="Termin Bayar:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(r_s2, text=f"{po.get('payment_term', 'TEMPO')} (Jatuh Tempo: {po.get('payment_due_date', '-')})", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         r_s3 = tk.Frame(col2, bg=BG_INPUT_MUTED)
         r_s3.pack(fill="x", pady=SP_2)
-        tk.Label(r_s3, text="Pembuat PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(r_s3, text=po.get("created_by", "Admin"), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(r_s3, text="Pembuat PO:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(r_s3, text=po.get("created_by", "Admin"), font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         # Col 3
         col3 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
@@ -780,15 +788,15 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         r_t1 = tk.Frame(col3, bg=BG_INPUT_MUTED)
         r_t1.pack(fill="x", pady=SP_2)
-        tk.Label(r_t1, text="Status PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=13, anchor="w").pack(side="left")
+        tk.Label(r_t1, text="Status PO:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=13, anchor="w").pack(side="left")
         st_val = po.get("status", "-")
         st_fg = COLOR_GREEN if st_val == "RECEIVED" else (COLOR_YELLOW if st_val == "PARTIAL_RECEIVED" else COLOR_BLUE)
-        tk.Label(r_t1, text=st_val, font=(FONT_NAME, 9, "bold"), fg=st_fg, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(r_t1, text=st_val, font=FONT_LABEL, fg=st_fg, bg=BG_INPUT_MUTED).pack(side="left")
 
         r_t2 = tk.Frame(col3, bg=BG_INPUT_MUTED)
         r_t2.pack(fill="x", pady=SP_2)
-        tk.Label(r_t2, text="No. BPB Terkait:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=13, anchor="w").pack(side="left")
-        tk.Label(r_t2, text=po.get("bpb_no", "-"), font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(r_t2, text="No. BPB Terkait:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=13, anchor="w").pack(side="left")
+        tk.Label(r_t2, text=po.get("bpb_no", "-"), font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left")
 
         # Rekapitulasi Banner Box
         items = po.get("items", [])
@@ -813,7 +821,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tk.Label(
             recap_box,
             text=f"REKAPAN REALISASI: {total_items_count} Produk | Pesan: {tot_ord_str} Unit | Diterima: {tot_rec_str} Unit | Sisa: {tot_rem_str} Unit",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
+            font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_SUCCESS
         ).pack(side="left")
 
         if tax_amt_val > 0 or dpp_val > 0:
@@ -824,7 +832,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tk.Label(
             recap_box,
             text=summary_tot_str,
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
+            font=FONT_EMPHASIS, fg=COLOR_SUCCESS, bg=BG_SUCCESS
         ).pack(side="right")
 
         # Tabel Items
@@ -908,13 +916,13 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             dlg, text="PILIH DOKUMEN CETAK",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(pady=(SP_16, SP_4))
 
         tk.Label(
             dlg,
             text=f"PO: {target_po.get('po_no')} | Supplier: {target_po.get('supplier_name')}\nStatus BPB Terkait: {', '.join(bpb_list) if bpb_list else '-'}",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, justify="center"
+            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, justify="center"
         ).pack(pady=(SP_0, SP_16))
 
         btn_box = tk.Frame(dlg, bg=BG_SURFACE_CARD)
@@ -1248,7 +1256,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="", font=(FONT_NAME, 16),
+            header, text="", font=FONT_PAGE_TITLE,
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -1258,12 +1266,12 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             title_box, text="Bukti Penerimaan Barang (BPB)",
-            font=(FONT_NAME, 14, "bold"), fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         lbl_header_sub = tk.Label(
             title_box, text="Catat Masuknya Pasokan Barang Supplier (PO Resmi atau Penerimaan Langsung/DSD) ke Gudang",
-            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         )
         lbl_header_sub.pack(anchor="w")
 
@@ -1291,13 +1299,13 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             mode_frame, text="Alur Penerimaan:",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_0, SP_8))
 
         rb_po = tk.Radiobutton(
             mode_frame, text="Berdasarkan PO Resmi (PR -> PO -> BPB)",
             variable=mode_var, value="PO",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD,
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD,
             activebackground=BG_SURFACE_CARD, selectcolor=BG_INPUT_FIELD
         )
         rb_po.pack(side="left", padx=(SP_0, SP_12))
@@ -1305,7 +1313,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         rb_direct = tk.Radiobutton(
             mode_frame, text="Penerimaan Langsung (Tanpa PO / Kanvaser / DSD / COD)",
             variable=mode_var, value="DIRECT",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD,
+            font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_SURFACE_CARD,
             activebackground=BG_SURFACE_CARD, selectcolor=BG_INPUT_FIELD
         )
         rb_direct.pack(side="left")
@@ -1317,25 +1325,25 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         # Row 1 PO: Rujukan PO, Tombol Refresh, Supplier PO, Ref PR
         r1_po = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
 
-        tk.Label(r1_po, text="Rujukan PO *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
+        tk.Label(r1_po, text="Rujukan PO *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
         cb_po_ref = ttk.Combobox(r1_po, state="readonly", width=38)
         cb_po_ref.pack(side="left", padx=(SP_0, SP_4), ipady=SP_2)
 
         btn_refresh_pos = create_btn_outline(r1_po, text="Segarkan", size="sm")
         btn_refresh_pos.pack(side="left", padx=(SP_0, SP_12))
 
-        tk.Label(r1_po, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
-        ent_supp = tk.Entry(r1_po, font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=20)
+        tk.Label(r1_po, text="Supplier:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
+        ent_supp = tk.Entry(r1_po, font=FONT_LABEL, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=20)
         ent_supp.pack(side="left", padx=(SP_0, SP_12), ipady=3)
 
-        tk.Label(r1_po, text="Ref. PR:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
-        ent_pr = tk.Entry(r1_po, font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=16)
+        tk.Label(r1_po, text="Ref. PR:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
+        ent_pr = tk.Entry(r1_po, font=FONT_LABEL, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=16)
         ent_pr.pack(side="left", ipady=3)
 
         # Row 1 DIRECT: Supplier Dropdown, Termin Pembayaran, Jatuh Tempo
         r1_dir = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
 
-        tk.Label(r1_dir, text="Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
+        tk.Label(r1_dir, text="Supplier *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
         active_supps = [s for s in self.suppliers if s.get("is_active", True)]
         cb_supp_dir = SearchableSelect(
             r1_dir,
@@ -1350,13 +1358,13 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         )
         cb_supp_dir.pack(side="left", padx=(SP_0, SP_12))
 
-        tk.Label(r1_dir, text="Termin *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
+        tk.Label(r1_dir, text="Termin *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
         cb_term_dir = ttk.Combobox(r1_dir, values=["TEMPO", "CASH / TUNAI"], state="readonly", width=12)
         cb_term_dir.set("TEMPO")
         cb_term_dir.pack(side="left", padx=(SP_0, SP_12), ipady=SP_2)
 
-        tk.Label(r1_dir, text="Jatuh Tempo:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        ent_due_date = tk.Entry(r1_dir, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=12)
+        tk.Label(r1_dir, text="Jatuh Tempo:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        ent_due_date = tk.Entry(r1_dir, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=12)
         def_due_init = (get_today_wib() + timedelta(days=30)).strftime("%Y-%m-%d")
         ent_due_date.insert(0, def_due_init)
         ent_due_date.pack(side="left", ipady=3)
@@ -1371,13 +1379,13 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         r2 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
         r2.pack(fill="x", pady=(SP_4, SP_2))
 
-        tk.Label(r2, text="No. Surat Jalan *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
-        ent_sj = tk.Entry(r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=20)
+        tk.Label(r2, text="No. Surat Jalan *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
+        ent_sj = tk.Entry(r2, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=20)
         ent_sj.insert(0, f"SJ-{get_today_wib().strftime('%Y%m%d')}-01")
         ent_sj.pack(side="left", padx=(SP_0, SP_16), ipady=3)
 
-        tk.Label(r2, text="Tgl Terima *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        ent_rec_date = tk.Entry(r2, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=12)
+        tk.Label(r2, text="Tgl Terima *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        ent_rec_date = tk.Entry(r2, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=12)
         ent_rec_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         ent_rec_date.pack(side="left", ipady=3)
 
@@ -1387,16 +1395,16 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         )
         btn_cal.pack(side="left", padx=(SP_2, SP_16))
 
-        tk.Label(r2, text="PPN Masukan (%):", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=15, anchor="w").pack(side="left")
-        ent_ppn = tk.Entry(r2, font=(FONT_NAME, 10, "bold"), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=6, justify="center")
+        tk.Label(r2, text="PPN Masukan (%):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=15, anchor="w").pack(side="left")
+        ent_ppn = tk.Entry(r2, font=FONT_EMPHASIS, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=6, justify="center")
         ent_ppn.insert(0, "0")
         ent_ppn.pack(side="left", padx=(SP_0, SP_4), ipady=3)
 
-        lbl_gr_tax_badge = tk.Label(r2, text="", font=(FONT_NAME, 8, "bold"), bg=BG_INPUT_MUTED)
+        lbl_gr_tax_badge = tk.Label(r2, text="", font=FONT_LABEL, bg=BG_INPUT_MUTED)
         lbl_gr_tax_badge.pack(side="left", padx=(SP_0, SP_16))
 
-        tk.Label(r2, text="Penempatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        lbl_lokasi = tk.Label(r2, text="Stok Umum Gudang (Wajib)", font=(FONT_NAME, 9, "bold"), bg=BG_INFO_CONTAINER, fg=TEXT_INFO, relief="solid", bd=1, padx=SP_6, pady=SP_2)
+        tk.Label(r2, text="Penempatan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        lbl_lokasi = tk.Label(r2, text="Stok Umum Gudang (Wajib)", font=FONT_LABEL, bg=BG_INFO_CONTAINER, fg=TEXT_INFO, relief="solid", bd=1, padx=SP_6, pady=SP_2)
         lbl_lokasi.pack(side="left")
 
         # Notice Card
@@ -1406,7 +1414,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         lbl_notice = tk.Label(
             notice_box,
             text="Seluruh item berasal dari PO resmi supplier. Klik ganda baris atau tombol 'Ubah Qty Diterima' jika barang yang datang sebagian / parsial.",
-            font=(FONT_NAME, 9), fg=COLOR_SUCCESS, bg=BG_SUCCESS
+            font=FONT_CAPTION, fg=COLOR_SUCCESS, bg=BG_SUCCESS
         )
         lbl_notice.pack(anchor="w")
         auto_wrap_label(lbl_notice)
@@ -1446,7 +1454,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         # Product Picker Frame for Direct Mode
         prod_add_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6, relief="solid", bd=1)
 
-        tk.Label(prod_add_frame, text="Tambah Produk *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(prod_add_frame, text="Tambah Produk *:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
         def _remote_search_product(q):
             try:
                 res = api_client.get_products(store_id=store_id, query=q, limit=50, include_forecasting=False)
@@ -1473,16 +1481,16 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         )
         cb_add_prod.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(prod_add_frame, text="Qty *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
-        ent_add_qty = tk.Entry(prod_add_frame, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=6, justify="center")
+        tk.Label(prod_add_frame, text="Qty *:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        ent_add_qty = tk.Entry(prod_add_frame, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=6, justify="center")
         ent_add_qty.insert(0, "1")
         ent_add_qty.pack(side="left", padx=(SP_0, SP_4), ipady=3)
 
-        lbl_add_unit = tk.Label(prod_add_frame, text="PCS", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        lbl_add_unit = tk.Label(prod_add_frame, text="PCS", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         lbl_add_unit.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(prod_add_frame, text="Harga Beli (Rp) *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
-        ent_add_price = tk.Entry(prod_add_frame, font=(FONT_NAME, 10), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=12, justify="right")
+        tk.Label(prod_add_frame, text="Harga Beli (Rp) *:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        ent_add_price = tk.Entry(prod_add_frame, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=12, justify="right")
         ent_add_price.insert(0, "0")
         ent_add_price.pack(side="left", padx=(SP_0, SP_8), ipady=3)
 
@@ -1883,12 +1891,12 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
             tk.Label(
                 eq_dlg, text="Ubah Kuantitas Diterima",
-                font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
+                font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
             ).pack(pady=(SP_16, SP_4))
 
             tk.Label(
                 eq_dlg, text=it['name'],
-                font=(FONT_NAME, 10, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD, wraplength=340
+                font=FONT_EMPHASIS, fg=COLOR_BLUE, bg=BG_SURFACE_CARD, wraplength=340
             ).pack(pady=(SP_0, SP_10))
 
             f_inf = tk.Frame(eq_dlg, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
@@ -1897,18 +1905,18 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             ord_disp = f"{int(it['ordered_qty']) if it['ordered_qty'] == int(it['ordered_qty']) else it['ordered_qty']:g}"
             rem_qty_val = it.get('remaining_qty', it['ordered_qty'])
             rem_disp = f"{int(rem_qty_val) if rem_qty_val == int(rem_qty_val) else rem_qty_val:g}"
-            tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+            tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
             if mode_var.get() == "PO":
-                tk.Label(f_inf, text=f"Qty PO: {ord_disp} {it['unit']}  (Sisa Belum Datang: {rem_disp} {it['unit']})", font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack(anchor="w")
+                tk.Label(f_inf, text=f"Qty PO: {ord_disp} {it['unit']}  (Sisa Belum Datang: {rem_disp} {it['unit']})", font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack(anchor="w")
             else:
-                tk.Label(f_inf, text=f"Mode: Penerimaan Langsung (Tanpa PO)", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_INPUT_MUTED).pack(anchor="w")
-            tk.Label(f_inf, text=f"Harga Beli: {format_rupiah(it['buy_price'])}", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+                tk.Label(f_inf, text=f"Mode: Penerimaan Langsung (Tanpa PO)", font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_INPUT_MUTED).pack(anchor="w")
+            tk.Label(f_inf, text=f"Harga Beli: {format_rupiah(it['buy_price'])}", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
 
             f_in = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD)
             f_in.pack(pady=(SP_0, SP_16))
 
-            tk.Label(f_in, text=f"Qty Datang ({it['unit']}) *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_8))
-            ent_new_q = tk.Entry(f_in, font=(FONT_NAME, 11, "bold"), width=10, relief="solid", bd=1, justify="center")
+            tk.Label(f_in, text=f"Qty Datang ({it['unit']}) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_8))
+            ent_new_q = tk.Entry(f_in, font=FONT_SUB_SECTION, width=10, relief="solid", bd=1, justify="center")
             curr_q = it['received_qty']
             ent_new_q.insert(0, f"{int(curr_q) if curr_q == int(curr_q) else curr_q:g}")
             ent_new_q.pack(side="left")
@@ -1993,10 +2001,10 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         )
         btn_reset_item.pack(side="left")
 
-        lbl_loading = tk.Label(tbl_ctrl, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        lbl_loading = tk.Label(tbl_ctrl, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         lbl_loading.pack(side="left", padx=SP_10)
 
-        lbl_total = tk.Label(tbl_ctrl, text="Total Nilai BPB: Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_SUCCESS, bg=BG_SURFACE_CARD)
+        lbl_total = tk.Label(tbl_ctrl, text="Total Nilai BPB: Rp 0", font=FONT_SUB_SECTION, fg=COLOR_SUCCESS, bg=BG_SURFACE_CARD)
         lbl_total.pack(side="right")
 
         # Initialize Mode
@@ -2278,7 +2286,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Daftar", font=(FONT_NAME, 16),
+            header, text="Daftar", font=FONT_PAGE_TITLE,
             bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -2288,12 +2296,12 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             title_box, text=f"Detail Bukti Penerimaan Barang: {gr.get('receipt_no', '-')}",
-            font=(FONT_NAME, 14, "bold"), fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Rincian Dokumen Penerimaan Barang (BPB / LPB) Masuk Gudang",
-            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
+            font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM ACTION BUTTONS
@@ -2329,18 +2337,18 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         c1_r1 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         c1_r1.pack(fill="x", pady=SP_2)
-        tk.Label(c1_r1, text="Nomor BPB:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c1_r1, text=gr.get("receipt_no", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(c1_r1, text="Nomor BPB:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r1, text=gr.get("receipt_no", "-"), font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         c1_r2 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         c1_r2.pack(fill="x", pady=SP_2)
-        tk.Label(c1_r2, text="Nomor PO:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c1_r2, text=gr.get("po_no", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(c1_r2, text="Nomor PO:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r2, text=gr.get("po_no", "-"), font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         c1_r3 = tk.Frame(col1, bg=BG_INPUT_MUTED)
         c1_r3.pack(fill="x", pady=SP_2)
-        tk.Label(c1_r3, text="Tgl Terima:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c1_r3, text=gr.get("receipt_date", "-"), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(c1_r3, text="Tgl Terima:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c1_r3, text=gr.get("receipt_date", "-"), font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         # Col 2
         col2 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
@@ -2348,18 +2356,18 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         c2_r1 = tk.Frame(col2, bg=BG_INPUT_MUTED)
         c2_r1.pack(fill="x", pady=SP_2)
-        tk.Label(c2_r1, text="Supplier:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c2_r1, text=gr.get("supplier_name", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(c2_r1, text="Supplier:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r1, text=gr.get("supplier_name", "-"), font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         c2_r2 = tk.Frame(col2, bg=BG_INPUT_MUTED)
         c2_r2.pack(fill="x", pady=SP_2)
-        tk.Label(c2_r2, text="Surat Jalan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c2_r2, text=gr.get("delivery_note_no", "-"), font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(c2_r2, text="Surat Jalan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r2, text=gr.get("delivery_note_no", "-"), font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         c2_r3 = tk.Frame(col2, bg=BG_INPUT_MUTED)
         c2_r3.pack(fill="x", pady=SP_2)
-        tk.Label(c2_r3, text="Catatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c2_r3, text=gr.get("notes", "-"), font=(FONT_NAME, 9, "italic"), fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(c2_r3, text="Catatan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c2_r3, text=gr.get("notes", "-"), font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED).pack(side="left")
 
         # Col 3
         col3 = tk.Frame(info_frame, bg=BG_INPUT_MUTED)
@@ -2367,8 +2375,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         c3_r1 = tk.Frame(col3, bg=BG_INPUT_MUTED)
         c3_r1.pack(fill="x", pady=SP_2)
-        tk.Label(c3_r1, text="Penerima:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
-        tk.Label(c3_r1, text=gr.get("received_by", "-"), font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(c3_r1, text="Penerima:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
+        tk.Label(c3_r1, text=gr.get("received_by", "-"), font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         # Rekapan Summary Box
         items = gr.get("items", [])
@@ -2392,7 +2400,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tk.Label(
             recap_box,
             text=f"REKAPAN PENERIMAAN: {total_items_count} Macam Produk | Total Diterima: {unit_summary_str}",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
+            font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_SUCCESS
         ).pack(side="left")
 
         if tax_amt_val > 0 or dpp_val > 0:
@@ -2403,7 +2411,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tk.Label(
             recap_box,
             text=summary_tot_str,
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
+            font=FONT_EMPHASIS, fg=COLOR_SUCCESS, bg=BG_SUCCESS
         ).pack(side="right")
 
         # Table of Items

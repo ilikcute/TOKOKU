@@ -265,7 +265,9 @@ def toolbar_title(parent, text, icon_symbol=None, fg=None, bg=None, kind="sectio
 
 def build_tree_card(parent, *, expand=True, pady=(0, SP_8)):
     # shortcut: tidak dipakai di view lama; pakai di view baru untuk pola card+treeview seragam
-    """Kartu tabel + box pohon ber-padding standar. Kembalikan (card, tree_box)."""
+    """Kartu tabel + box pohon ber-padding standar. Kembalikan (card, tree_box).
+    Catatan: Jika menambahkan widget bawah (misal paginator) ke card, pack dengan `side='bottom', before=tree_box`.
+    """
     card = build_card(parent, expand=expand, pady=pady)
     tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
     tree_box.pack(fill="both", expand=True, padx=TREE_VIEW_PADDING[0], pady=TREE_VIEW_PADDING[1])

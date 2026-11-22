@@ -30,7 +30,7 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
     BORDER_DEFAULT,
     COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_DANGER,
-    FONT_NAME,
+    FONT_SUB_SECTION,
     format_rupiah, parse_rupiah_input, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
     attach_focus_lifecycle, is_widget_alive
 )
@@ -49,6 +49,14 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import (
+    FONT_BODY,
+    FONT_CAPTION,
+    FONT_EMPHASIS,
+    FONT_LABEL,
+    FONT_MICRO,
+    FONT_PAGE_TITLE,
+    FONT_SECTION,
+    FONT_SUB_SECTION,
     ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
@@ -86,11 +94,11 @@ class ManualJournalModal(tk.Toplevel):
         head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
         head_row.pack(fill="x")
 
-        tk.Label(head_row, text="INPUT JURNAL MANUAL / PENYESUAIAN (MANUAL ADJUSTMENT)", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(anchor="w")
+        tk.Label(head_row, text="INPUT JURNAL MANUAL / PENYESUAIAN (MANUAL ADJUSTMENT)", font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE).pack(anchor="w")
         tk.Label(
             head_row,
             text="Buat entri penyesuaian buku besar. Total Debit WAJIB sama persis dengan Total Kredit (Balance).",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
+            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE
         ).pack(anchor="w", pady=(2, 0))
 
         # 2. Top Form Card
@@ -104,9 +112,9 @@ class ManualJournalModal(tk.Toplevel):
         r1 = tk.Frame(f_top, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(0, SP_6))
 
-        tk.Label(r1, text="Tanggal:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r1, text="Tanggal:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_date = ctk.CTkEntry(
-            r1, width=scale_dpi(105), font=(FONT_NAME, 9),
+            r1, width=scale_dpi(105), font=FONT_CAPTION,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
         )
         self.ent_date.insert(0, str(today_wib()))
@@ -114,9 +122,9 @@ class ManualJournalModal(tk.Toplevel):
         attach_focus_lifecycle(self.ent_date)
         create_btn_secondary(r1, text="Pilih Tgl", command=self._pick_date, size="sm").pack(side="left", padx=(0, SP_16))
 
-        tk.Label(r1, text="Toko ID:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r1, text="Toko ID:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_store = ctk.CTkEntry(
-            r1, width=scale_dpi(50), font=(FONT_NAME, 9),
+            r1, width=scale_dpi(50), font=FONT_CAPTION,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
         )
         self.ent_store.insert(0, str(client_config.get("store_id", 1)))
@@ -124,9 +132,9 @@ class ManualJournalModal(tk.Toplevel):
         self.ent_store.pack(side="left", padx=(0, SP_16))
         attach_focus_lifecycle(self.ent_store)
 
-        tk.Label(r1, text="No. Ref:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r1, text="No. Ref:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_ref = ctk.CTkEntry(
-            r1, width=scale_dpi(150), placeholder_text="Misal: KOR-2026-01", font=(FONT_NAME, 9),
+            r1, width=scale_dpi(150), placeholder_text="Misal: KOR-2026-01", font=FONT_CAPTION,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6, height=28
         )
@@ -136,9 +144,9 @@ class ManualJournalModal(tk.Toplevel):
         # Baris 2: Deskripsi
         r2 = tk.Frame(f_top, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
-        tk.Label(r2, text="Keterangan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r2, text="Keterangan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_desc = ctk.CTkEntry(
-            r2, placeholder_text="Deskripsi transaksi penyesuaian / jurnal koreksi...", font=(FONT_NAME, 9),
+            r2, placeholder_text="Deskripsi transaksi penyesuaian / jurnal koreksi...", font=FONT_CAPTION,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
             border_color=BORDER_DEFAULT, corner_radius=6, height=28
         )
@@ -158,7 +166,7 @@ class ManualJournalModal(tk.Toplevel):
         for text, width, anchor in col_defs:
             ctk.CTkLabel(
                 lines_header, text=text, width=scale_dpi(width), anchor=anchor,
-                font=ctk.CTkFont(family=FONT_NAME, size=11, weight="bold"), text_color=COLOR_CYAN
+                font=FONT_SUB_SECTION, text_color=COLOR_CYAN
             ).pack(side="left", padx=SP_8, pady=SP_4)
 
         self.lines_scroll = ctk.CTkScrollableFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -175,16 +183,16 @@ class ManualJournalModal(tk.Toplevel):
         summary_box = ctk.CTkFrame(bottom_card, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         summary_box.pack(fill="x", pady=(0, SP_8))
 
-        self.lbl_tot_deb = tk.Label(summary_box, text="Total Debit: Rp 0", font=(FONT_NAME, 10, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD)
+        self.lbl_tot_deb = tk.Label(summary_box, text="Total Debit: Rp 0", font=FONT_EMPHASIS, fg=COLOR_BLUE, bg=BG_SURFACE_CARD)
         self.lbl_tot_deb.pack(side="left", padx=SP_12, pady=SP_8)
 
-        self.lbl_tot_cred = tk.Label(summary_box, text="Total Kredit: Rp 0", font=(FONT_NAME, 10, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD)
+        self.lbl_tot_cred = tk.Label(summary_box, text="Total Kredit: Rp 0", font=FONT_EMPHASIS, fg=COLOR_BLUE, bg=BG_SURFACE_CARD)
         self.lbl_tot_cred.pack(side="left", padx=SP_12, pady=SP_8)
 
-        self.lbl_diff = tk.Label(summary_box, text="Selisih: Rp 0", font=(FONT_NAME, 10, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
+        self.lbl_diff = tk.Label(summary_box, text="Selisih: Rp 0", font=FONT_EMPHASIS, fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
         self.lbl_diff.pack(side="left", padx=SP_12, pady=SP_8)
 
-        self.lbl_status = tk.Label(summary_box, text="Belum Diisi", font=(FONT_NAME, 10, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_status = tk.Label(summary_box, text="Belum Diisi", font=FONT_EMPHASIS, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_status.pack(side="right", padx=SP_12, pady=SP_8)
 
         act_box = tk.Frame(bottom_card, bg=BG_MAIN)
@@ -222,7 +230,7 @@ class ManualJournalModal(tk.Toplevel):
 
         deb_var = tk.StringVar(value="0.00")
         ent_deb = ctk.CTkEntry(
-            row_f, textvariable=deb_var, width=scale_dpi(130), font=(FONT_NAME, 9),
+            row_f, textvariable=deb_var, width=scale_dpi(130), font=FONT_CAPTION,
             justify="right", fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
         )
         ent_deb.pack(side="left", padx=SP_4, pady=SP_4)
@@ -230,14 +238,14 @@ class ManualJournalModal(tk.Toplevel):
 
         cred_var = tk.StringVar(value="0.00")
         ent_cred = ctk.CTkEntry(
-            row_f, textvariable=cred_var, width=scale_dpi(130), font=(FONT_NAME, 9),
+            row_f, textvariable=cred_var, width=scale_dpi(130), font=FONT_CAPTION,
             justify="right", fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
         )
         ent_cred.pack(side="left", padx=SP_4, pady=SP_4)
         attach_focus_lifecycle(ent_cred)
 
         ent_note = ctk.CTkEntry(
-            row_f, width=scale_dpi(170), placeholder_text="Catatan baris...", font=(FONT_NAME, 9),
+            row_f, width=scale_dpi(170), placeholder_text="Catatan baris...", font=FONT_CAPTION,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=28
         )
         ent_note.pack(side="left", padx=SP_4, pady=SP_4)
@@ -391,20 +399,11 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        # 1. KPI Summary Bar
-        kpi_bar = tk.Frame(self, bg=BG_MAIN)
-        kpi_bar.pack(fill="x", padx=SP_16, pady=(SP_10, SP_8))
+        # 1. Unified Header Card (Title + Actions + KPI + Filters)
+        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        header_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_2))
 
-        self.kpi_count = self._create_kpi_card(kpi_bar, "Total Jurnal", "0 Entri", COLOR_BLUE)
-        self.kpi_debit = self._create_kpi_card(kpi_bar, "Total Mutasi Debit", "Rp 0", COLOR_GREEN)
-        self.kpi_credit = self._create_kpi_card(kpi_bar, "Total Mutasi Kredit", "Rp 0", COLOR_GREEN)
-        self.kpi_status = self._create_kpi_card(kpi_bar, "Status Integritas GL", "Seimbang", COLOR_CYAN)
-
-        # 2. Filter Bar Card (Unified Single Card)
-        filter_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        filter_card.pack(fill="x", padx=SP_16, pady=(0, SP_8))
-
-        tb = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
+        tb = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
         # Row 1: Judul Modul & Tombol Aksi
@@ -413,23 +412,31 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
 
         tk.Label(
             tb_r1, text="BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
         create_btn_success(tb_r1, text="📥 Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=SP_4)
         create_btn_primary(tb_r1, text="+ Jurnal Manual", command=self._on_add_manual, size="sm").pack(side="right", padx=SP_4)
 
-        # Row 2: Filter Period & Search
+        # Row 2: KPI Summary Cards (compact row in the header card)
+        kpi_bar = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        kpi_bar.pack(fill="x", pady=(0, 6))
+        self.kpi_count = self._create_kpi_card(kpi_bar, "Total Jurnal", "0 Entri", COLOR_BLUE)
+        self.kpi_debit = self._create_kpi_card(kpi_bar, "Total Mutasi Debit", "Rp 0", COLOR_GREEN)
+        self.kpi_credit = self._create_kpi_card(kpi_bar, "Total Mutasi Kredit", "Rp 0", COLOR_GREEN)
+        self.kpi_status = self._create_kpi_card(kpi_bar, "Status Integritas GL", "Seimbang", COLOR_CYAN)
+
+        # Row 3: Filter Period & Search
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 
         today = today_wib()
         first_day = date(today.year, today.month, 1)
 
-        tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_start = ctk.CTkEntry(
-            tb_r2, width=scale_dpi(95), font=(FONT_NAME, 9),
+            tb_r2, width=scale_dpi(95), font=FONT_CAPTION,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
         )
         self.ent_start.insert(0, str(first_day))
@@ -437,10 +444,10 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         attach_focus_lifecycle(self.ent_start)
 
         create_btn_secondary(tb_r2, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal"), size="filter").pack(side="left", padx=(0, SP_4))
-        tk.Label(tb_r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
+        tk.Label(tb_r2, text="s/d", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
 
         self.ent_end = ctk.CTkEntry(
-            tb_r2, width=scale_dpi(95), font=(FONT_NAME, 9),
+            tb_r2, width=scale_dpi(95), font=FONT_CAPTION,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
         )
         self.ent_end.insert(0, str(today))
@@ -479,7 +486,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
 
         master_hdr = tk.Frame(master_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         master_hdr.pack(fill="x")
-        tk.Label(master_hdr, text="DAFTAR ENTRI JURNAL UMUM", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(master_hdr, text="DAFTAR ENTRI JURNAL UMUM", font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
 
         tree_container = tk.Frame(master_frame, bg=BG_SURFACE_CARD)
         tree_container.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_2))
@@ -506,7 +513,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         m_scroll.pack(side="right", fill="y")
         self.tree_master.bind("<<TreeviewSelect>>", self._on_master_selected)
 
-        self.lbl_cutoff_notice = tk.Label(master_frame, text="", font=(FONT_NAME, 9, "italic"), fg=COLOR_DANGER, bg=BG_SURFACE_CARD)
+        self.lbl_cutoff_notice = tk.Label(master_frame, text="", font=FONT_MICRO, fg=COLOR_DANGER, bg=BG_SURFACE_CARD)
         self.lbl_cutoff_notice.pack(fill="x", padx=SP_8, pady=(0, 2))
 
         self.paginator = TablePaginator(
@@ -527,7 +534,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         detail_hdr.pack(fill="x")
         self.lbl_detail_title = tk.Label(
             detail_hdr, text="RINCIAN BARIS DEBIT / KREDIT (Pilih jurnal di atas)",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         )
         self.lbl_detail_title.pack(side="left")
 

@@ -28,7 +28,7 @@ from desktop.styles import (
     COLOR_RED,
     COLOR_YELLOW,
     FONT_MONO,
-    FONT_NAME,
+    FONT_NAME, FONT_SUB_SECTION,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
@@ -47,6 +47,16 @@ from desktop.spacing import (
     SP_4,
     SP_6,
     SP_8,
+)
+from desktop.design_system import (
+    FONT_BODY,
+    FONT_CAPTION,
+    FONT_EMPHASIS,
+    FONT_LABEL,
+    FONT_MICRO,
+    FONT_PAGE_TITLE,
+    FONT_SECTION,
+    FONT_SUB_SECTION,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -80,12 +90,12 @@ class TaxInvoiceStandardModal(tk.Toplevel):
 
         tk.Label(
             header, text="DOKUMEN FAKTUR PAJAK STANDAR / KOMERSIAL",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         lbl_no = tk.Label(
             header, text=f"Ref. {self.invoice_data.get('transaction_no', '-')}",
-            font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
+            font=FONT_SUB_SECTION, fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
             padx=SP_12, pady=SP_4, relief="solid", bd=1
         )
         lbl_no.pack(side="right")
@@ -270,7 +280,7 @@ class ReportTaxRecapView(tk.Frame):
 
         tk.Label(
             tb_r1, text="REKAPITULASI PPN & e-FAKTUR PAJAK",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(
@@ -288,7 +298,7 @@ class ReportTaxRecapView(tk.Frame):
         btn_export_excel.pack(side="right", padx=SP_4)
 
         self.lbl_status_sync = tk.Label(
-            tb_r1, text="● Siap Memuat", font=(FONT_NAME, 9, "bold"),
+            tb_r1, text="● Siap Memuat", font=FONT_LABEL,
             fg=COLOR_GREEN, bg=BG_SURFACE_CARD
         )
         self.lbl_status_sync.pack(side="right", padx=(SP_0, SP_10))
@@ -298,7 +308,7 @@ class ReportTaxRecapView(tk.Frame):
         tb_r2.pack(fill="x")
 
         # Store Combobox
-        tk.Label(tb_r2, text="Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_r2, text="Cabang:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_store = ttk.Combobox(tb_r2, values=["Semua Cabang / Toko"], state="readonly", width=18)
         self.cb_store.current(0)
         self.cb_store.pack(side="left", padx=(SP_0, SP_10), ipady=2)
@@ -312,11 +322,11 @@ class ReportTaxRecapView(tk.Frame):
         btn_last_month.pack(side="left", padx=(SP_0, SP_8))
 
         # Date Pickers
-        tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
 
         first_day_month = get_today_wib().replace(day=1)
         self.ent_start_date = ctk.CTkEntry(
-            tb_r2, font=(FONT_NAME, 9), width=90, height=26, fg_color=BG_INPUT_FIELD,
+            tb_r2, font=FONT_CAPTION, width=90, height=26, fg_color=BG_INPUT_FIELD,
             text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
@@ -327,10 +337,10 @@ class ReportTaxRecapView(tk.Frame):
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_4))
 
-        tk.Label(tb_r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_r2, text="s/d", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
 
         self.ent_end_date = ctk.CTkEntry(
-            tb_r2, font=(FONT_NAME, 9), width=90, height=26, fg_color=BG_INPUT_FIELD,
+            tb_r2, font=FONT_CAPTION, width=90, height=26, fg_color=BG_INPUT_FIELD,
             text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
@@ -392,10 +402,10 @@ class ReportTaxRecapView(tk.Frame):
         c1.grid(row=0, column=0, sticky="nsew", padx=(0, SP_4), pady=0)
         p1 = tk.Frame(c1, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p1.pack(fill="both", expand=True)
-        tk.Label(p1, text="PPN KELUARAN BRUTO", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        self.lbl_kpi_keluaran_bruto = tk.Label(p1, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD)
+        tk.Label(p1, text="PPN KELUARAN BRUTO", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        self.lbl_kpi_keluaran_bruto = tk.Label(p1, text="Rp 0", font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD)
         self.lbl_kpi_keluaran_bruto.pack(anchor="w", pady=(SP_2, SP_0))
-        self.lbl_sub_keluaran = tk.Label(p1, text="DPP: Rp 0 | 0 Trx", font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_sub_keluaran = tk.Label(p1, text="DPP: Rp 0 | 0 Trx", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_sub_keluaran.pack(anchor="w")
 
         # 2. Retur Penjualan
@@ -403,10 +413,10 @@ class ReportTaxRecapView(tk.Frame):
         c2.grid(row=0, column=1, sticky="nsew", padx=SP_4, pady=0)
         p2 = tk.Frame(c2, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p2.pack(fill="both", expand=True)
-        tk.Label(p2, text="RETUR PENJUALAN", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        self.lbl_kpi_retur_jual = tk.Label(p2, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        tk.Label(p2, text="RETUR PENJUALAN", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        self.lbl_kpi_retur_jual = tk.Label(p2, text="Rp 0", font=FONT_SUB_SECTION, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.lbl_kpi_retur_jual.pack(anchor="w", pady=(SP_2, SP_0))
-        self.lbl_sub_retur_jual = tk.Label(p2, text="Pengurang Keluaran", font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_sub_retur_jual = tk.Label(p2, text="Pengurang Keluaran", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_sub_retur_jual.pack(anchor="w")
 
         # 3. PPN Masukan Bruto
@@ -414,10 +424,10 @@ class ReportTaxRecapView(tk.Frame):
         c3.grid(row=0, column=2, sticky="nsew", padx=SP_4, pady=0)
         p3 = tk.Frame(c3, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p3.pack(fill="both", expand=True)
-        tk.Label(p3, text="PPN MASUKAN BRUTO", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        self.lbl_kpi_masukan_bruto = tk.Label(p3, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD)
+        tk.Label(p3, text="PPN MASUKAN BRUTO", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        self.lbl_kpi_masukan_bruto = tk.Label(p3, text="Rp 0", font=FONT_SUB_SECTION, fg=COLOR_BLUE, bg=BG_SURFACE_CARD)
         self.lbl_kpi_masukan_bruto.pack(anchor="w", pady=(SP_2, SP_0))
-        self.lbl_sub_masukan = tk.Label(p3, text="DPP: Rp 0 | 0 BPB", font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_sub_masukan = tk.Label(p3, text="DPP: Rp 0 | 0 BPB", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_sub_masukan.pack(anchor="w")
 
         # 4. Retur Pembelian
@@ -425,10 +435,10 @@ class ReportTaxRecapView(tk.Frame):
         c4.grid(row=0, column=3, sticky="nsew", padx=SP_4, pady=0)
         p4 = tk.Frame(c4, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p4.pack(fill="both", expand=True)
-        tk.Label(p4, text="RETUR PEMBELIAN", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        self.lbl_kpi_retur_beli = tk.Label(p4, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        tk.Label(p4, text="RETUR PEMBELIAN", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        self.lbl_kpi_retur_beli = tk.Label(p4, text="Rp 0", font=FONT_SUB_SECTION, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.lbl_kpi_retur_beli.pack(anchor="w", pady=(SP_2, SP_0))
-        self.lbl_sub_retur_beli = tk.Label(p4, text="Pengurang Masukan", font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_sub_retur_beli = tk.Label(p4, text="Pengurang Masukan", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_sub_retur_beli.pack(anchor="w")
 
         # 5. Status Kurang / Lebih Bayar
@@ -436,11 +446,11 @@ class ReportTaxRecapView(tk.Frame):
         c5.grid(row=0, column=4, sticky="nsew", padx=(SP_4, 0), pady=0)
         p5 = tk.Frame(c5, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p5.pack(fill="both", expand=True)
-        self.lbl_kpi_badge_title = tk.Label(p5, text="STATUS SPT MASA", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_kpi_badge_title = tk.Label(p5, text="STATUS SPT MASA", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_kpi_badge_title.pack(anchor="w")
-        self.lbl_kpi_status_nominal = tk.Label(p5, text="Rp 0", font=(FONT_NAME, 11, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
+        self.lbl_kpi_status_nominal = tk.Label(p5, text="Rp 0", font=FONT_SUB_SECTION, fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
         self.lbl_kpi_status_nominal.pack(anchor="w", pady=(SP_2, SP_0))
-        self.lbl_sub_status = tk.Label(p5, text="Nihil (Seimbang)", font=(FONT_NAME, 7, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
+        self.lbl_sub_status = tk.Label(p5, text="Nihil (Seimbang)", font=FONT_MICRO, fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
         self.lbl_sub_status.pack(anchor="w")
 
     def _build_tab_spt(self):
@@ -449,7 +459,7 @@ class ReportTaxRecapView(tk.Frame):
 
         info_header = tk.Label(
             container, text="RINGKASAN REKONSILIASI FISKAL SPT MASA PPN (FORMULIR INDUK 1111)",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         )
         info_header.pack(anchor="w", pady=(0, SP_8))
 
@@ -491,7 +501,7 @@ class ReportTaxRecapView(tk.Frame):
 
         tk.Label(
             action_bar, text="* Klik ganda baris untuk melihat rincian item & mencetak Faktur Pajak Standar",
-            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=SP_12)
 
         # Treeview Keluaran
@@ -938,18 +948,18 @@ class ReportTaxRecapView(tk.Frame):
 
         header = tk.Frame(dialog, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
         header.pack(fill="x")
-        tk.Label(header, text="EKSPOR CSV e-FAKTUR DJP", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER).pack(side="left")
+        tk.Label(header, text="EKSPOR CSV e-FAKTUR DJP", font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER).pack(side="left")
 
         body = tk.Frame(dialog, bg=BG_MAIN, padx=SP_16, pady=SP_16)
         body.pack(fill="both", expand=True)
 
-        tk.Label(body, text="Pilih jenis data yang akan diekspor ke format impor e-Faktur:", font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(0, SP_8))
+        tk.Label(body, text="Pilih jenis data yang akan diekspor ke format impor e-Faktur:", font=FONT_BODY, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(0, SP_8))
 
         doc_type_var = tk.StringVar(value="keluaran")
-        r1 = tk.Radiobutton(body, text="1. Faktur Pajak Keluaran (FK & OF - Penjualan Kasir)", variable=doc_type_var, value="keluaran", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN, selectcolor=BG_SURFACE)
+        r1 = tk.Radiobutton(body, text="1. Faktur Pajak Keluaran (FK & OF - Penjualan Kasir)", variable=doc_type_var, value="keluaran", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, selectcolor=BG_SURFACE)
         r1.pack(anchor="w", pady=SP_4)
 
-        r2 = tk.Radiobutton(body, text="2. Faktur Pajak Masukan (FM - Penerimaan BPB Supplier)", variable=doc_type_var, value="masukan", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN, selectcolor=BG_SURFACE)
+        r2 = tk.Radiobutton(body, text="2. Faktur Pajak Masukan (FM - Penerimaan BPB Supplier)", variable=doc_type_var, value="masukan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, selectcolor=BG_SURFACE)
         r2.pack(anchor="w", pady=SP_4)
 
         btn_box = tk.Frame(dialog, bg=BG_MAIN, padx=SP_16, pady=SP_12)

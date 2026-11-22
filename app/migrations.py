@@ -1011,6 +1011,10 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-195", "Flag default Admin/Supervisor/Owner roles as manager", "UPDATE roles SET is_manager = 1 WHERE LOWER(name) IN ('admin', 'supervisor', 'owner');"),
         MigrationStep("MIG-196", "Add customers.spend_per_point", "ALTER TABLE customers ADD COLUMN spend_per_point DECIMAL(15, 2) NOT NULL DEFAULT 10000.00;"),
         MigrationStep("MIG-197", "Add warehouses_stores.logo", "ALTER TABLE warehouses_stores ADD COLUMN logo TEXT NULL;"),
+        MigrationStep("MIG-198", "Add idx_mov_from_store_created on stock_movements", "CREATE INDEX idx_mov_from_store_created ON stock_movements (from_store_id, created_at DESC);"),
+        MigrationStep("MIG-199", "Add idx_mov_to_store_created on stock_movements", "CREATE INDEX idx_mov_to_store_created ON stock_movements (to_store_id, created_at DESC);"),
+        MigrationStep("MIG-200", "Add idx_shift_store_start on shift_logs", "CREATE INDEX idx_shift_store_start ON shift_logs (store_id, start_time DESC);"),
+        MigrationStep("MIG-201", "Add idx_je_store_status_date on journal_entries", "CREATE INDEX idx_je_store_status_date ON journal_entries (store_id, status, entry_date);"),
     ]
     return steps
 

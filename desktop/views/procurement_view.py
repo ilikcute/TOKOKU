@@ -22,10 +22,11 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
+    SP_6,
+    SP_8,
     SP_10,
     SP_12,
     SP_16,
-    SP_8,
 )
 from desktop.views.button_helper import create_btn_secondary
 

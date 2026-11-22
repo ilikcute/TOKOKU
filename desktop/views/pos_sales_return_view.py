@@ -26,7 +26,7 @@ from desktop.styles import (
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SUB_SECTION
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -92,13 +92,13 @@ class POSSalesReturnView(tk.Frame):
         card = main_card
 
         # Row 1: Judul Modul & Tombol Reset
-        tb_r1 = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=(SP_10, SP_4))
-        tb_r1.pack(fill="x")
+        tb_r1 = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
+        tb_r1.pack(fill="x", pady=(SP_10, SP_4))
 
         tk.Label(
             tb_r1,
             text="RETUR PENJUALAN KONSUMEN (SALES RETURN)",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_SUB_SECTION,
             fg=COLOR_CYAN,
             bg=BG_SURFACE_CARD
         ).pack(side="left")
@@ -145,7 +145,7 @@ class POSSalesReturnView(tk.Frame):
 
         self.lbl_trx_meta = tk.Label(
             self.info_frame, text="Silakan masukkan nomor nota transaksi asal untuk memuat daftar belanjaan.",
-            font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w"
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w"
         )
         self.lbl_trx_meta.pack(fill="x")
 
@@ -196,8 +196,8 @@ class POSSalesReturnView(tk.Frame):
         total_badge = tk.Frame(settle_box, bg=BG_SUCCESS, padx=SP_12, pady=SP_2, relief="solid", bd=1, highlightbackground=COLOR_GREEN)
         total_badge.grid(row=1, column=2, columnspan=2, sticky="ew", padx=SP_6, pady=SP_2)
 
-        tk.Label(total_badge, text="TOTAL REFUND:", font=(FONT_NAME, 8, "bold"), fg=COLOR_GREEN, bg=BG_SUCCESS).pack(side="left")
-        self.lbl_total_refund = tk.Label(total_badge, text="Rp 0", font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_SUCCESS)
+        tk.Label(total_badge, text="TOTAL REFUND:", font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SUCCESS).pack(side="left")
+        self.lbl_total_refund = tk.Label(total_badge, text="Rp 0", font=FONT_SECTION, fg=COLOR_GREEN, bg=BG_SUCCESS)
         self.lbl_total_refund.pack(side="right")
 
         # Qty Adjust Toolbar (Dipack di atas settle_box)
@@ -215,7 +215,7 @@ class POSSalesReturnView(tk.Frame):
 
         tk.Label(
             adjust_bar, text="* Klik ganda atau [Spasi] untuk centang item",
-            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(side="right")
 
         # --- 3. TABEL DAFTAR BARANG NOTA ASAL (Mengisi sisa ruang) ---
@@ -273,7 +273,7 @@ class POSSalesReturnView(tk.Frame):
         self.cb_refund_method.set("CASH")
         self.lbl_trx_meta.configure(
             text="Silakan masukkan nomor nota transaksi asal untuk memuat daftar belanjaan.",
-            font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED
+            font=FONT_MICRO, fg=TEXT_MUTED
         )
         self.lbl_total_refund.configure(text="Rp 0")
         for r in self.tree.get_children():

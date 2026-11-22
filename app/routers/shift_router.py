@@ -635,9 +635,9 @@ def list_cash_movements_history(
             query = query.filter(CashMovement.movement_type == CashMovementEnum[movement_type])
 
     if start_date:
-        query = query.filter(func.date(CashMovement.created_at) >= start_date)
+        query = query.filter(CashMovement.created_at >= datetime.combine(start_date, time.min))
     if end_date:
-        query = query.filter(func.date(CashMovement.created_at) <= end_date)
+        query = query.filter(CashMovement.created_at <= datetime.combine(end_date, time.max))
 
     movs = query.order_by(CashMovement.id.desc()).limit(limit).all()
     results = []

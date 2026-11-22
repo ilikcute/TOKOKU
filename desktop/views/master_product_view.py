@@ -43,7 +43,23 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import SP_0, SP_4, SP_8, SP_16
-from desktop.design_system import ds_search_entry, ds_filter_label, ds_filter_combobox, ds_filter_button
+from desktop.design_system import (
+    FONT_BODY,
+    FONT_CAPTION,
+    FONT_EMPHASIS,
+    FONT_LABEL,
+    FONT_MICRO,
+    FONT_PAGE_TITLE,
+    FONT_SECTION,
+    FONT_SUB_SECTION,
+    build_page_container,
+    build_toolbar,
+    build_tree_card,
+    ds_search_entry,
+    ds_filter_label,
+    ds_filter_combobox,
+    ds_filter_button,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
@@ -92,21 +108,16 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
-        container.pack(fill="both", expand=True)
+        container = build_page_container(self)
 
         # Single Unified Control Toolbar Card
-        unified_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        unified_card.pack(fill="x", pady=(0, 8))
-
-        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=SP_8)
-        u_inner.pack(fill="x")
+        unified_card, u_inner = build_toolbar(container)
 
         # Row 1: Title & Action CRUD Buttons
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(0, 6))
 
-        tk.Label(r1, text="MASTER DATA PRODUK & SATUAN", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 10))
+        tk.Label(r1, text="MASTER DATA PRODUK & SATUAN", font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 10))
 
         btn_refresh = create_btn_refresh(r1, command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
@@ -175,25 +186,21 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         btn_reset_filter.pack(side="left", padx=(0, 6))
 
         self.lbl_sort_info = tk.Label(
-            r2, text="Urutan: Nama (A-Z)", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            r2, text="Urutan: Nama (A-Z)", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         )
         self.lbl_sort_info.pack(side="left")
 
         self.lbl_filter_count = tk.Label(
-            r2, text="0 produk", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            r2, text="0 produk", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         )
         self.lbl_filter_count.pack(side="right", padx=2)
 
         # Treeview Card
-        tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        tree_card.pack(fill="both", expand=True)
+        tree_card, tree_box = build_tree_card(container)
 
-        # Pagination Bar (Dipack pertama di dasar tree_card)
+        # Pagination Bar
         self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
-
-        tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
-        tree_box.pack(fill="both", expand=True, padx=12, pady=(8, 4))
+        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6), before=tree_box)
 
         cols = ("no", "sku", "barcode", "name", "category", "rack", "supplier", "unit", "buy_price", "sell_price", "margin", "ppn", "min_stock", "max_stock")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
@@ -626,32 +633,32 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         card.columnconfigure(3, weight=1)
 
         # Row 0: Kode Produk (8 Digit) & Barcode
-        tk.Label(card, text="Kode Produk (8 Digit)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
-        ent_sku = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Kode Produk (8 Digit)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
+        ent_sku = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         init_sku = getattr(self, "_next_product_code", "") or "00000001"
         ent_sku.insert(0, str(init_sku))
         ent_sku.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_sku)
 
-        tk.Label(card, text="Barcode *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=2, sticky="w", pady=4)
-        ent_bc = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Barcode *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=2, sticky="w", pady=4)
+        ent_bc = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_bc.grid(row=0, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_bc)
 
         # Row 1: Nama Produk (Spans across)
-        tk.Label(card, text="Nama Produk *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
-        ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Nama Produk *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
+        ent_name = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_name)
 
         # Row 2: Kategori & Satuan
-        tk.Label(card, text="Kategori Produk *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Kategori Produk *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
         cat_vals = [f"{c['id']} - {c['name']}" for c in self.categories]
         cb_cat = ttk.Combobox(card, values=cat_vals, state="readonly")
         if cat_vals: cb_cat.current(0)
         cb_cat.grid(row=2, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
 
-        tk.Label(card, text="Satuan Produk *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=2, sticky="w", pady=4)
+        tk.Label(card, text="Satuan Produk *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=2, sticky="w", pady=4)
         unit_vals = []
         if self.units:
             for u in self.units:
@@ -667,7 +674,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         cb_unit.grid(row=2, column=3, sticky="ew", pady=4, ipady=3)
 
         # Row 3: Supplier Utama / Pemasok
-        tk.Label(card, text="Supplier Utama", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Supplier Utama", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
         active_supps = [s for s in self.suppliers if isinstance(s, dict)]
         cb_supp = SearchableSelect(
             card,
@@ -683,8 +690,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         cb_supp.grid(row=3, column=1, columnspan=3, sticky="ew", pady=4)
 
         # Row 4: Harga Beli & Harga Jual
-        tk.Label(card, text="Harga Beli (HPP/Modal)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=4)
-        ent_buy = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Harga Beli (HPP/Modal)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=4)
+        ent_buy = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_buy.insert(0, "0")
         ent_buy.grid(row=4, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_buy)
@@ -694,8 +701,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         rate_str = f"{int(ppn_rate_val)}%" if ppn_rate_val.is_integer() else f"{ppn_rate_val:.1f}%"
 
         sell_lbl_text = "Harga Jual (Konsumen) *" if price_inc else "DPP (Sebelum PPN) *"
-        tk.Label(card, text=sell_lbl_text, font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=2, sticky="w", pady=4)
-        ent_sell = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_GREEN, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text=sell_lbl_text, font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=2, sticky="w", pady=4)
+        ent_sell = tk.Entry(card, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_GREEN, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_sell.insert(0, "0")
         ent_sell.grid(row=4, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_sell)
@@ -726,7 +733,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         _bind_currency_autoformat(ent_sell)
 
         # Row 5: ⚡ Status PPN & Rincian Dasar Pajak
-        tk.Label(card, text="Status PPN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Status PPN", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=0, sticky="w", pady=4)
         f_tax_opt = tk.Frame(card, bg=BG_SURFACE_CARD)
         f_tax_opt.grid(row=5, column=1, sticky="w", padx=(SP_0, SP_16), pady=4)
 
@@ -734,14 +741,14 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         chk_caption = f"Barang Kena PPN (BKP - Inklusif {rate_str})" if price_inc else f"Barang Kena PPN (BKP - Eksklusif {rate_str})"
         chk_taxable = tk.Checkbutton(
             f_tax_opt, text=chk_caption,
-            variable=var_is_taxable, font=(FONT_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            variable=var_is_taxable, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
             activebackground=BG_SURFACE_CARD, activeforeground=TEXT_PRIMARY,
             selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
         )
         chk_taxable.pack(anchor="w")
 
         rincian_lbl_text = "DPP & Rincian PPN" if price_inc else "Harga Jual (Konsumen)"
-        tk.Label(card, text=rincian_lbl_text, font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
+        tk.Label(card, text=rincian_lbl_text, font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
 
         f_inc_tax_box = tk.Frame(card, bg=BG_TEAL_TINT, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         f_inc_tax_box.grid(row=5, column=3, sticky="ew", pady=4)
@@ -750,7 +757,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         f_inc_top.pack(fill="x")
 
         lbl_sell_inc_tax = tk.Label(
-            f_inc_top, text="Rp 0", font=(FONT_NAME, 10, "bold"),
+            f_inc_top, text="Rp 0", font=FONT_EMPHASIS,
             fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, anchor="w"
         )
         lbl_sell_inc_tax.pack(side="left", fill="x", expand=True)
@@ -793,7 +800,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         lbl_tax_detail = tk.Label(
             f_inc_tax_box, text=f"PPN {rate_str}: Rp 0",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_TEAL_TINT, anchor="w"
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_TEAL_TINT, anchor="w"
         )
         lbl_tax_detail.pack(fill="x", pady=(2, 0))
 
@@ -802,7 +809,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         margin_card.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(4, 6))
 
         lbl_margin_badge = tk.Label(
-            margin_card, text="Gross Margin: 0.00% (Rp 0) • Net Margin: 0.00% (Rp 0)", font=(FONT_NAME, 9, "bold"),
+            margin_card, text="Gross Margin: 0.00% (Rp 0) • Net Margin: 0.00% (Rp 0)", font=FONT_LABEL,
             fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=4, pady=2
         )
         lbl_margin_badge.pack(side="left", fill="x", expand=True, anchor="w")
@@ -810,13 +817,13 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         f_calc = tk.Frame(margin_card, bg=BG_INPUT_MUTED)
         f_calc.pack(side="right", padx=(8, 0))
 
-        tk.Label(f_calc, text="Target Margin:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
-        ent_target_margin = tk.Entry(f_calc, font=(FONT_NAME, 9, "bold"), width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(f_calc, text="Target Margin:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        ent_target_margin = tk.Entry(f_calc, font=FONT_LABEL, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_target_margin.insert(0, "25")
         ent_target_margin.pack(side="left", padx=(0, 2), ipady=2)
         attach_focus_lifecycle(ent_target_margin)
 
-        tk.Label(f_calc, text="%", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
+        tk.Label(f_calc, text="%", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
 
         def _apply_target_margin():
             try:
@@ -943,33 +950,33 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         cb_cat.bind("<<ComboboxSelected>>", _sync_taxable_to_category)
 
         # Row 7: Batas Min Stok & Batas Maks Stok
-        tk.Label(card, text="Batas Min. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=0, sticky="w", pady=4)
-        ent_min_stk = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Batas Min. Stok", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=0, sticky="w", pady=4)
+        ent_min_stk = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_min_stk.insert(0, "10")
         ent_min_stk.grid(row=7, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_min_stk)
 
-        tk.Label(card, text="Batas Maks. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=2, sticky="w", pady=4)
-        ent_max_stk = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Batas Maks. Stok", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=7, column=2, sticky="w", pady=4)
+        ent_max_stk = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_max_stk.insert(0, "100")
         ent_max_stk.grid(row=7, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_max_stk)
 
         # Row 8: Kelipatan Order (Fraction) & Min Order Qty (MOQ) Supplier
-        tk.Label(card, text="Kelipatan Order", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=0, sticky="w", pady=4)
-        ent_fraction = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Kelipatan Order", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=0, sticky="w", pady=4)
+        ent_fraction = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_fraction.insert(0, "1")
         ent_fraction.grid(row=8, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_fraction)
 
-        tk.Label(card, text="Min. Order (MOQ)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=2, sticky="w", pady=4)
-        ent_moq = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Min. Order (MOQ)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=2, sticky="w", pady=4)
+        ent_moq = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_moq.insert(0, "1")
         ent_moq.grid(row=8, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_moq)
 
         # Row 9: Lokasi Rak Display (Planogram)
-        tk.Label(card, text="Lokasi Rak Display", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Lokasi Rak Display", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=0, sticky="w", pady=4)
         rack_vals = ["-- Tidak Ditentukan (Tanpa Rak) --"] + [f"{r['id']} - {r['code']} ({r['name']})" for r in self.racks if isinstance(r, dict)]
         cb_init_rack = ttk.Combobox(card, values=rack_vals, state="readonly")
         cb_init_rack.current(0)
@@ -985,64 +992,64 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             wholesale_card, text="🏷️ PENGATURAN HARGA GROSIR BERTINGKAT (SEMUA KONSUMEN - NETTO)",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED
+            font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED
         ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
 
         # Silver Tier
-        tk.Label(wholesale_card, text="Tier Silver", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Silver", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=3)
         f_silver = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_silver.grid(row=1, column=1, sticky="w", padx=(0, 12), pady=3)
-        tk.Label(f_silver, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
-        ent_silver_qty = tk.Entry(f_silver, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(f_silver, text="Min:", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_silver_qty = tk.Entry(f_silver, font=FONT_BODY, width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_silver_qty.insert(0, "0")
         ent_silver_qty.pack(side="left", padx=3, ipady=2)
         attach_focus_lifecycle(ent_silver_qty)
-        tk.Label(f_silver, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(f_silver, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
 
-        tk.Label(wholesale_card, text="Harga Silver (Rp)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=3)
-        ent_silver_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(wholesale_card, text="Harga Silver (Rp)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=3)
+        ent_silver_price = tk.Entry(wholesale_card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_silver_price.insert(0, "0")
         ent_silver_price.grid(row=1, column=3, sticky="ew", pady=3, ipady=2)
         attach_focus_lifecycle(ent_silver_price)
         _bind_currency_autoformat(ent_silver_price)
 
         # Gold Tier
-        tk.Label(wholesale_card, text="Tier Gold", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Gold", font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
         f_gold = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_gold.grid(row=2, column=1, sticky="w", padx=(0, 12), pady=3)
-        tk.Label(f_gold, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
-        ent_gold_qty = tk.Entry(f_gold, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(f_gold, text="Min:", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_gold_qty = tk.Entry(f_gold, font=FONT_BODY, width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_gold_qty.insert(0, "0")
         ent_gold_qty.pack(side="left", padx=3, ipady=2)
         attach_focus_lifecycle(ent_gold_qty)
-        tk.Label(f_gold, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(f_gold, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
 
-        tk.Label(wholesale_card, text="Harga Gold (Rp)", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=2, sticky="w", pady=3)
-        ent_gold_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(wholesale_card, text="Harga Gold (Rp)", font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=2, sticky="w", pady=3)
+        ent_gold_price = tk.Entry(wholesale_card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_gold_price.insert(0, "0")
         ent_gold_price.grid(row=2, column=3, sticky="ew", pady=3, ipady=2)
         attach_focus_lifecycle(ent_gold_price)
         _bind_currency_autoformat(ent_gold_price)
 
         # Platinum Tier
-        tk.Label(wholesale_card, text="Tier Platinum", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Platinum", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
         f_plat = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_plat.grid(row=3, column=1, sticky="w", padx=(0, 12), pady=3)
-        tk.Label(f_plat, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
-        ent_plat_qty = tk.Entry(f_plat, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(f_plat, text="Min:", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_plat_qty = tk.Entry(f_plat, font=FONT_BODY, width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_plat_qty.insert(0, "0")
         ent_plat_qty.pack(side="left", padx=3, ipady=2)
         attach_focus_lifecycle(ent_plat_qty)
-        tk.Label(f_plat, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(f_plat, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
 
-        tk.Label(wholesale_card, text="Harga Plat (Rp)", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=2, sticky="w", pady=3)
-        ent_plat_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(wholesale_card, text="Harga Plat (Rp)", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=2, sticky="w", pady=3)
+        ent_plat_price = tk.Entry(wholesale_card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_plat_price.insert(0, "0")
         ent_plat_price.grid(row=3, column=3, sticky="ew", pady=3, ipady=2)
         attach_focus_lifecycle(ent_plat_price)
         _bind_currency_autoformat(ent_plat_price)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=11, column=0, columnspan=4, sticky="ew", pady=(2, 0))
 
         _update_margin_indicator()
@@ -1255,27 +1262,27 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         card.columnconfigure(3, weight=1)
 
         # Row 0: Kode Produk (8 Digit) & Barcode
-        tk.Label(card, text="Kode Produk (8 Digit) *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
-        ent_sku = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Kode Produk (8 Digit) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
+        ent_sku = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_sku.insert(0, str(prod.get("code") or prod.get("sku", "")))
         ent_sku.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_sku)
 
-        tk.Label(card, text="Barcode *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=2, sticky="w", pady=4)
-        ent_bc = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Barcode *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=2, sticky="w", pady=4)
+        ent_bc = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_bc.insert(0, prod["barcode"])
         ent_bc.grid(row=0, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_bc)
 
         # Row 1: Nama
-        tk.Label(card, text="Nama Produk *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
-        ent_name = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Nama Produk *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
+        ent_name = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_name.insert(0, prod["name"])
         ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_name)
 
         # Row 2: Kategori & Satuan
-        tk.Label(card, text="Kategori Produk *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Kategori Produk *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
         cat_vals = [f"{c['id']} - {c['name']}" for c in self.categories]
         cb_cat = ttk.Combobox(card, values=cat_vals, state="readonly")
         curr_cat_idx = 0
@@ -1286,7 +1293,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         if cat_vals: cb_cat.current(curr_cat_idx)
         cb_cat.grid(row=2, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
 
-        tk.Label(card, text="Satuan Produk *", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=2, sticky="w", pady=4)
+        tk.Label(card, text="Satuan Produk *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=2, sticky="w", pady=4)
         unit_vals = []
         if self.units:
             for u in self.units:
@@ -1314,7 +1321,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         cb_unit.grid(row=2, column=3, sticky="ew", pady=4, ipady=3)
 
         # Row 3: Supplier Utama / Pemasok
-        tk.Label(card, text="Supplier Utama", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Supplier Utama", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
         active_supps = [s for s in self.suppliers if isinstance(s, dict)]
         cb_supp = SearchableSelect(
             card,
@@ -1348,7 +1355,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             run_in_background(_load_supps, on_done=_on_supps_loaded, root=dlg)
 
         # Row 4: Lokasi Rak Display (Planogram)
-        tk.Label(card, text="Lokasi Rak Display", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Lokasi Rak Display", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=4)
         rack_vals = ["-- Tidak Ditentukan (Tanpa Rak) --"] + [f"{r['id']} - {r['code']} ({r['name']})" for r in self.racks if isinstance(r, dict)]
         cb_rack = ttk.Combobox(card, values=rack_vals, state="readonly")
         curr_rack_idx = 0
@@ -1363,16 +1370,16 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         cb_rack.grid(row=4, column=1, columnspan=3, sticky="ew", pady=4, ipady=3)
 
         # Row 5: Harga Beli & Harga Jual
-        tk.Label(card, text="Harga Beli (HPP/Modal)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=0, sticky="w", pady=4)
-        ent_buy = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Harga Beli (HPP/Modal)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=0, sticky="w", pady=4)
+        ent_buy = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         init_buy_val = float(prod.get("buy_price", 0) or 0)
         ent_buy.insert(0, f"{int(init_buy_val):,}".replace(",", ".") if init_buy_val > 0 else "0")
         ent_buy.grid(row=5, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_buy)
 
         sell_lbl_text = "Harga Jual (Konsumen) *" if price_inc else "DPP (Sebelum PPN) *"
-        tk.Label(card, text=sell_lbl_text, font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
-        ent_sell = tk.Entry(card, font=(FONT_NAME, 10, "bold"), bg=BG_INPUT_FIELD, fg=COLOR_GREEN, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text=sell_lbl_text, font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
+        ent_sell = tk.Entry(card, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_GREEN, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         init_sell_val = float(prod.get("sell_price", 0) or 0)
         ent_sell.insert(0, f"{int(init_sell_val):,}".replace(",", ".") if init_sell_val > 0 else "0")
         ent_sell.grid(row=5, column=3, sticky="ew", pady=4, ipady=3)
@@ -1404,7 +1411,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         _bind_currency_autoformat_edit(ent_sell)
 
         # Row 6: ⚡ Status PPN & Rincian Dasar Pajak
-        tk.Label(card, text="Status PPN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=4)
+        tk.Label(card, text="Status PPN", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=4)
         f_tax_opt = tk.Frame(card, bg=BG_SURFACE_CARD)
         f_tax_opt.grid(row=6, column=1, sticky="w", padx=(SP_0, SP_16), pady=4)
 
@@ -1412,14 +1419,14 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         chk_caption = f"Barang Kena PPN (BKP - Inklusif {rate_str})" if price_inc else f"Barang Kena PPN (BKP - Eksklusif {rate_str})"
         chk_taxable = tk.Checkbutton(
             f_tax_opt, text=chk_caption,
-            variable=var_edit_taxable, font=(FONT_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            variable=var_edit_taxable, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
             activebackground=BG_SURFACE_CARD, activeforeground=TEXT_PRIMARY,
             selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
         )
         chk_taxable.pack(anchor="w")
 
         rincian_lbl_text = "DPP & Rincian PPN" if price_inc else "Harga Jual (Konsumen)"
-        tk.Label(card, text=rincian_lbl_text, font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=2, sticky="w", pady=4)
+        tk.Label(card, text=rincian_lbl_text, font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=6, column=2, sticky="w", pady=4)
 
         f_inc_tax_box = tk.Frame(card, bg=BG_TEAL_TINT, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         f_inc_tax_box.grid(row=6, column=3, sticky="ew", pady=4)
@@ -1428,7 +1435,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         f_inc_top.pack(fill="x")
 
         lbl_sell_inc_tax = tk.Label(
-            f_inc_top, text="Rp 0", font=(FONT_NAME, 10, "bold"),
+            f_inc_top, text="Rp 0", font=FONT_EMPHASIS,
             fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, anchor="w"
         )
         lbl_sell_inc_tax.pack(side="left", fill="x", expand=True)
@@ -1471,7 +1478,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         lbl_tax_detail = tk.Label(
             f_inc_tax_box, text=f"PPN {rate_str}: Rp 0",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_TEAL_TINT, anchor="w"
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_TEAL_TINT, anchor="w"
         )
         lbl_tax_detail.pack(fill="x", pady=(2, 0))
 
@@ -1480,7 +1487,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         margin_card.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(4, 6))
 
         lbl_margin_badge = tk.Label(
-            margin_card, text="Gross Margin: 0.00% (Rp 0) • Net Margin: 0.00% (Rp 0)", font=(FONT_NAME, 9, "bold"),
+            margin_card, text="Gross Margin: 0.00% (Rp 0) • Net Margin: 0.00% (Rp 0)", font=FONT_LABEL,
             fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=4, pady=2
         )
         lbl_margin_badge.pack(side="left", fill="x", expand=True, anchor="w")
@@ -1488,13 +1495,13 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         f_calc = tk.Frame(margin_card, bg=BG_INPUT_MUTED)
         f_calc.pack(side="right", padx=(8, 0))
 
-        tk.Label(f_calc, text="Target Margin:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
-        ent_target_margin = tk.Entry(f_calc, font=(FONT_NAME, 9, "bold"), width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(f_calc, text="Target Margin:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        ent_target_margin = tk.Entry(f_calc, font=FONT_LABEL, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_target_margin.insert(0, "25")
         ent_target_margin.pack(side="left", padx=(0, 2), ipady=2)
         attach_focus_lifecycle(ent_target_margin)
 
-        tk.Label(f_calc, text="%", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
+        tk.Label(f_calc, text="%", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
 
         def _apply_target_margin_edit():
             try:
@@ -1616,27 +1623,27 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         _update_margin_indicator_edit()
 
         # Row 8: Min & Max Stok
-        tk.Label(card, text="Batas Min. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=0, sticky="w", pady=4)
-        ent_min_stk = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Batas Min. Stok", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=0, sticky="w", pady=4)
+        ent_min_stk = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_min_stk.insert(0, str(prod.get("min_warehouse_stock", 10)))
         ent_min_stk.grid(row=8, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_min_stk)
 
-        tk.Label(card, text="Batas Maks. Stok", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=2, sticky="w", pady=4)
-        ent_max_stk = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Batas Maks. Stok", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=8, column=2, sticky="w", pady=4)
+        ent_max_stk = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_max_stk.insert(0, str(prod.get("max_warehouse_stock", 100)))
         ent_max_stk.grid(row=8, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_max_stk)
 
         # Row 9: Kelipatan Order (Fraction) & Min. Order Qty (MOQ)
-        tk.Label(card, text="Kelipatan Order", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=0, sticky="w", pady=4)
-        ent_fraction = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Kelipatan Order", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=0, sticky="w", pady=4)
+        ent_fraction = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_fraction.insert(0, str(prod.get("order_fraction", 1) or 1))
         ent_fraction.grid(row=9, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_fraction)
 
-        tk.Label(card, text="Min. Order (MOQ)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=2, sticky="w", pady=4)
-        ent_moq = tk.Entry(card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(card, text="Min. Order (MOQ)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=9, column=2, sticky="w", pady=4)
+        ent_moq = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_moq.insert(0, str(prod.get("min_order_qty", 1) or 1))
         ent_moq.grid(row=9, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_moq)
@@ -1651,22 +1658,22 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             wholesale_card, text="🏷️ PENGATURAN HARGA GROSIR BERTINGKAT (SEMUA KONSUMEN - NETTO)",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED
+            font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED
         ).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 6))
 
         # Silver Tier
-        tk.Label(wholesale_card, text="Tier Silver", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Silver", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=3)
         f_silver = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_silver.grid(row=1, column=1, sticky="w", padx=(0, 12), pady=3)
-        tk.Label(f_silver, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
-        ent_silver_qty = tk.Entry(f_silver, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(f_silver, text="Min:", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_silver_qty = tk.Entry(f_silver, font=FONT_BODY, width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_silver_qty.insert(0, str(prod.get("tier_silver_min_qty", 0) or 0))
         ent_silver_qty.pack(side="left", padx=3, ipady=2)
         attach_focus_lifecycle(ent_silver_qty)
-        tk.Label(f_silver, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(f_silver, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
 
-        tk.Label(wholesale_card, text="Harga Silver (Rp)", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=3)
-        ent_silver_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(wholesale_card, text="Harga Silver (Rp)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=3)
+        ent_silver_price = tk.Entry(wholesale_card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         s_p_val = int(prod.get("tier_silver_price", 0) or 0)
         ent_silver_price.insert(0, f"{s_p_val:,}".replace(",", ".") if s_p_val > 0 else "0")
         ent_silver_price.grid(row=1, column=3, sticky="ew", pady=3, ipady=2)
@@ -1674,18 +1681,18 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         _bind_currency_autoformat_edit(ent_silver_price)
 
         # Gold Tier
-        tk.Label(wholesale_card, text="Tier Gold", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Gold", font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=3)
         f_gold = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_gold.grid(row=2, column=1, sticky="w", padx=(0, 12), pady=3)
-        tk.Label(f_gold, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
-        ent_gold_qty = tk.Entry(f_gold, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(f_gold, text="Min:", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_gold_qty = tk.Entry(f_gold, font=FONT_BODY, width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_gold_qty.insert(0, str(prod.get("tier_gold_min_qty", 0) or 0))
         ent_gold_qty.pack(side="left", padx=3, ipady=2)
         attach_focus_lifecycle(ent_gold_qty)
-        tk.Label(f_gold, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(f_gold, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
 
-        tk.Label(wholesale_card, text="Harga Gold (Rp)", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=2, sticky="w", pady=3)
-        ent_gold_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(wholesale_card, text="Harga Gold (Rp)", font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=2, sticky="w", pady=3)
+        ent_gold_price = tk.Entry(wholesale_card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         g_p_val = int(prod.get("tier_gold_price", 0) or 0)
         ent_gold_price.insert(0, f"{g_p_val:,}".replace(",", ".") if g_p_val > 0 else "0")
         ent_gold_price.grid(row=2, column=3, sticky="ew", pady=3, ipady=2)
@@ -1693,25 +1700,25 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         _bind_currency_autoformat_edit(ent_gold_price)
 
         # Platinum Tier
-        tk.Label(wholesale_card, text="Tier Platinum", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
+        tk.Label(wholesale_card, text="Tier Platinum", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=0, sticky="w", pady=3)
         f_plat = tk.Frame(wholesale_card, bg=BG_INPUT_MUTED)
         f_plat.grid(row=3, column=1, sticky="w", padx=(0, 12), pady=3)
-        tk.Label(f_plat, text="Min:", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
-        ent_plat_qty = tk.Entry(f_plat, font=(FONT_NAME, 9), width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(f_plat, text="Min:", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        ent_plat_qty = tk.Entry(f_plat, font=FONT_BODY, width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_plat_qty.insert(0, str(prod.get("tier_platinum_min_qty", 0) or 0))
         ent_plat_qty.pack(side="left", padx=3, ipady=2)
         attach_focus_lifecycle(ent_plat_qty)
-        tk.Label(f_plat, text="pcs", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(f_plat, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
 
-        tk.Label(wholesale_card, text="Harga Plat (Rp)", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=2, sticky="w", pady=3)
-        ent_plat_price = tk.Entry(wholesale_card, font=(FONT_NAME, 9), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        tk.Label(wholesale_card, text="Harga Plat (Rp)", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=2, sticky="w", pady=3)
+        ent_plat_price = tk.Entry(wholesale_card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         p_p_val = int(prod.get("tier_platinum_price", 0) or 0)
         ent_plat_price.insert(0, f"{p_p_val:,}".replace(",", ".") if p_p_val > 0 else "0")
         ent_plat_price.grid(row=3, column=3, sticky="ew", pady=3, ipady=2)
         attach_focus_lifecycle(ent_plat_price)
         _bind_currency_autoformat_edit(ent_plat_price)
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=11, column=0, columnspan=4, sticky="ew", pady=(2, 0))
 
         def _submit_edit_prod():
@@ -2393,11 +2400,11 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         )
         btn_dl.pack(side="left", padx=(0, 10))
 
-        lbl_file_info = tk.Label(ctrl_frame, text="Belum ada file yang dipilih", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CANVAS)
+        lbl_file_info = tk.Label(ctrl_frame, text="Belum ada file yang dipilih", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS)
         lbl_file_info.pack(side="left", padx=4)
 
         # Preview Table Section
-        tk.Label(card, text="Preview Data Terdeteksi:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 4))
+        tk.Label(card, text="Preview Data Terdeteksi:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 4))
 
         preview_box = tk.Frame(card, bg=BG_SURFACE_CARD)
         preview_box.pack(fill="both", expand=True, pady=(0, 8))
@@ -2443,10 +2450,10 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         tree_prev.pack(side="left", fill="both", expand=True)
         scroll_prev_y.pack(side="right", fill="y")
 
-        lbl_summary = tk.Label(card, text="Silakan pilih file Excel (.xlsx) atau CSV (.csv) untuk memulai.", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        lbl_summary = tk.Label(card, text="Silakan pilih file Excel (.xlsx) atau CSV (.csv) untuk memulai.", font=FONT_BODY, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
         lbl_summary.pack(anchor="w", pady=(0, 2))
 
-        lbl_loading = tk.Label(card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.pack(anchor="w", pady=(0, 2))
 
         def _pick_file():

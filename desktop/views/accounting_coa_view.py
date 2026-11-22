@@ -19,7 +19,7 @@ from desktop.styles import (
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
     BORDER_DEFAULT,
     COLOR_BLUE, COLOR_GREEN, COLOR_PRIMARY, COLOR_CYAN,
-    FONT_NAME,
+    FONT_NAME, FONT_SUB_SECTION,
     center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
     attach_focus_lifecycle
 )
@@ -227,20 +227,11 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        # 1. KPI Summary Cards
-        kpi_container = tk.Frame(self, bg=BG_MAIN)
-        kpi_container.pack(fill="x", padx=SP_16, pady=(SP_10, SP_8))
+        # 1. Unified Header Card (Title + Actions + KPI + Filters)
+        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        header_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_2))
 
-        self.kpi_total = self._create_kpi_card(kpi_container, "Total Akun", "0 Akun", COLOR_BLUE)
-        self.kpi_cash = self._create_kpi_card(kpi_container, "Akun Kas & Bank", "0 Akun", COLOR_GREEN)
-        self.kpi_bs = self._create_kpi_card(kpi_container, "Akun Neraca (A/L/E)", "0 Akun", COLOR_CYAN)
-        self.kpi_pnl = self._create_kpi_card(kpi_container, "Akun Nominal (P/B)", "0 Akun", COLOR_PRIMARY)
-
-        # 2. Filter & Toolbar Card (Unified Single Card)
-        filter_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        filter_card.pack(fill="x", padx=SP_16, pady=(0, SP_8))
-
-        tb = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
+        tb = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
         # Row 1: Judul Modul & Tombol Aksi
@@ -249,7 +240,7 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
 
         tk.Label(
             tb_r1, text="BAGAN AKUN STANDAR (CHART OF ACCOUNTS / COA)",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
@@ -257,7 +248,15 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         create_btn_secondary(tb_r1, text="✏️ Edit Akun", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
         create_btn_success(tb_r1, text="+ Tambah Akun", command=self._on_add, size="sm").pack(side="right", padx=SP_4)
 
-        # Row 2: Filter Controls
+        # Row 2: KPI Summary Cards (compact row in the header card)
+        kpi_container = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        kpi_container.pack(fill="x", pady=(0, 6))
+        self.kpi_total = self._create_kpi_card(kpi_container, "Total Akun", "0 Akun", COLOR_BLUE)
+        self.kpi_cash = self._create_kpi_card(kpi_container, "Akun Kas & Bank", "0 Akun", COLOR_GREEN)
+        self.kpi_bs = self._create_kpi_card(kpi_container, "Akun Neraca (A/L/E)", "0 Akun", COLOR_CYAN)
+        self.kpi_pnl = self._create_kpi_card(kpi_container, "Akun Nominal (P/B)", "0 Akun", COLOR_PRIMARY)
+
+        # Row 3: Filter Controls
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 

@@ -37,7 +37,20 @@ from desktop.styles import (
 from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
 )
-from desktop.design_system import ds_search_entry, ds_filter_label, ds_filter_combobox, ds_filter_button
+from desktop.design_system import (
+    FONT_BODY,
+    FONT_CAPTION,
+    FONT_EMPHASIS,
+    FONT_LABEL,
+    FONT_MICRO,
+    FONT_PAGE_TITLE,
+    FONT_SECTION,
+    FONT_SUB_SECTION,
+    ds_search_entry,
+    ds_filter_label,
+    ds_filter_combobox,
+    ds_filter_button,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog
@@ -96,7 +109,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         tk.Label(
             tb_r1,
             text="PENGAJUAN PERMINTAAN PEMBELIAN (PR)",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_SUB_SECTION,
             fg=COLOR_CYAN,
             bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
@@ -390,7 +403,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Catatan", font=(FONT_NAME, 16),
+            header, text="Catatan", font=FONT_PAGE_TITLE,
             bg=COLOR_CYAN_ACCENT, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -400,12 +413,12 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
         tk.Label(
             title_box, text="Pengajuan Permintaan Pembelian (PR)",
-            font=(FONT_NAME, 14, "bold"), fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Buat Formulir Permintaan Pengadaan Barang Retail ke Purchasing",
-            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
+            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM ACTION BUTTONS
@@ -413,7 +426,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         bottom_bar.pack(fill="x", side="bottom")
 
         lbl_loading = tk.Label(
-            bottom_bar, text="", font=(FONT_NAME, 9, "bold"),
+            bottom_bar, text="", font=FONT_LABEL,
             fg=COLOR_YELLOW, bg=BG_MODAL_HEADER
         )
         lbl_loading.pack(side="left", padx=SP_4)
@@ -436,7 +449,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         top_row = tk.Frame(card, bg=BG_SURFACE_CARD)
         top_row.pack(fill="x", pady=(SP_0, SP_6))
 
-        tk.Label(top_row, text="Target Supplier *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(top_row, text="Target Supplier *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         cb_pr_supp = SearchableSelect(
             top_row,
             items=self.suppliers,
@@ -449,11 +462,11 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         )
         cb_pr_supp.pack(side="left", padx=(SP_6, SP_6))
 
-        lbl_supp_tax_badge = tk.Label(top_row, text="", font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD)
+        lbl_supp_tax_badge = tk.Label(top_row, text="", font=FONT_LABEL, bg=BG_SURFACE_CARD)
         lbl_supp_tax_badge.pack(side="left", padx=(SP_0, SP_16))
 
-        tk.Label(top_row, text="Tgl Dibutuhkan *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
-        ent_due = tk.Entry(top_row, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
+        tk.Label(top_row, text="Tgl Dibutuhkan *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
+        ent_due = tk.Entry(top_row, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
         ent_due.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         ent_due.pack(side="left", padx=(SP_6, SP_2), ipady=3)
 
@@ -466,8 +479,8 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         notes_row = tk.Frame(card, bg=BG_SURFACE_CARD)
         notes_row.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(notes_row, text="Catatan Keperluan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
-        ent_notes = tk.Entry(notes_row, font=(FONT_NAME, 10), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        tk.Label(notes_row, text="Catatan Keperluan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
+        ent_notes = tk.Entry(notes_row, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_notes.insert(0, "Pengisian stok reguler toko")
         ent_notes.pack(side="left", fill="x", expand=True, padx=(SP_6, SP_0), ipady=3)
 
@@ -723,13 +736,13 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
         lbl_checked = tk.Label(
             toolbar, text="Dipilih: 0/0 item",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS
+            font=FONT_EMPHASIS, fg=COLOR_SUCCESS, bg=BG_SUCCESS
         )
         lbl_checked.pack(side="left", padx=(SP_12, SP_0))
 
         lbl_status = tk.Label(
             toolbar, text="Pilih supplier terlebih dahulu",
-            font=(FONT_NAME, 9, "italic"), fg=TEXT_PLACEHOLDER, bg=BG_SUCCESS
+            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SUCCESS
         )
         lbl_status.pack(side="right")
 
@@ -772,16 +785,16 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         tax_summary_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6, relief="solid", bd=1)
         tax_summary_frame.pack(fill="x", pady=(SP_2, SP_2))
 
-        lbl_sum_subtotal = tk.Label(tax_summary_frame, text="Subtotal: Rp 0", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        lbl_sum_subtotal = tk.Label(tax_summary_frame, text="Subtotal: Rp 0", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         lbl_sum_subtotal.pack(side="left", padx=(SP_0, SP_12))
 
-        lbl_sum_dpp = tk.Label(tax_summary_frame, text="DPP (BKP): Rp 0", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        lbl_sum_dpp = tk.Label(tax_summary_frame, text="DPP (BKP): Rp 0", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         lbl_sum_dpp.pack(side="left", padx=(SP_0, SP_12))
 
-        lbl_sum_tax = tk.Label(tax_summary_frame, text="PPN Masukan (12%): Rp 0", font=(FONT_NAME, 9), fg=COLOR_YELLOW, bg=BG_INPUT_MUTED)
+        lbl_sum_tax = tk.Label(tax_summary_frame, text="PPN Masukan (12%): Rp 0", font=FONT_MICRO, fg=COLOR_YELLOW, bg=BG_INPUT_MUTED)
         lbl_sum_tax.pack(side="left", padx=(SP_0, SP_12))
 
-        lbl_sum_grand = tk.Label(tax_summary_frame, text="Total Estimasi PR: Rp 0", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_INPUT_MUTED)
+        lbl_sum_grand = tk.Label(tax_summary_frame, text="Total Estimasi PR: Rp 0", font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_INPUT_MUTED)
         lbl_sum_grand.pack(side="right", padx=(SP_0, SP_4))
 
         # Qty editor row
@@ -790,26 +803,26 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
         lbl_edit_name = tk.Label(
             editor_frame, text="Klik baris untuk edit qty:",
-            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED
+            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED
         )
         lbl_edit_name.pack(side="left", padx=(SP_0, SP_6))
 
         lbl_selected_name = tk.Label(
             editor_frame, text="-",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, width=30, anchor="w"
+            font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, width=30, anchor="w"
         )
         lbl_selected_name.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(editor_frame, text="Qty:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_4, SP_2))
+        tk.Label(editor_frame, text="Qty:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_4, SP_2))
         ent_edit_qty = tk.Entry(
-            editor_frame, font=(FONT_NAME, 10, "bold"), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            editor_frame, font=FONT_EMPHASIS, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
             relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS,
             width=8, justify="center"
         )
         ent_edit_qty.insert(0, "0")
         ent_edit_qty.pack(side="left", padx=(SP_0, SP_4), ipady=2)
 
-        lbl_edit_unit = tk.Label(editor_frame, text="PCS", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        lbl_edit_unit = tk.Label(editor_frame, text="PCS", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         lbl_edit_unit.pack(side="left", padx=(SP_0, SP_8))
 
         _selected_edit_pid = [None]
