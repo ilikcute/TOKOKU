@@ -70,10 +70,21 @@ class ReceiptDialog(StandardModal):
         text_widget.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
-        text_widget.tag_configure("center", justify="center")
-        text_widget.insert("1.0", text_content)
+        # Detect transaction number for barcode generation & clean duplicate text
+        display_content = text_content
+        trx_match = re.search(r"(?:No\.?\s*(?:Trx|Nota|Struk)\s*[:=]\s*|\*)([A-Za-z0-9\-]+)(?:\*|$)", text_content, re.IGNORECASE)
+        trx_code = None
+        if trx_match:
+            trx_code = trx_match.group(1).strip()
+            if len(trx_code) >= 4:
+                # Hapus baris *TRX...* dari teks agar tidak dobel karena barcode image sudah menyertakan teksnya
+                pattern = re.compile(rf"\r?\n\s*\*{re.escape(trx_code)}\*\s*$", re.MULTILINE)
+                display_content = pattern.sub("", text_content)
 
-        # Sisipkan Logo Toko di bagian paling atas struk jika aktif & tersedia
+        text_widget.tag_configure("center", justify="center")
+        text_widget.insert("1.0", display_content)
+
+        # Sisipkan Logo Toko di bagian paling atas struk jika aktif & tersedia (Rata Tengah)
         active_tmpl = client_config.get("active_receipt_template") or {}
         show_logo = active_tmpl.get("show_logo", True)
         logo_data = client_config.get("store_logo")
@@ -87,27 +98,26 @@ class ReceiptDialog(StandardModal):
                 logo_pil = Image.open(io.BytesIO(base64.b64decode(raw_b64)))
                 logo_pil.thumbnail((160, 48), Image.Resampling.LANCZOS)
                 self._logo_photo = ImageTk.PhotoImage(logo_pil)
-                text_widget.insert("1.0", "\n\n", "center")
+                text_widget.insert("1.0", "\n")
                 text_widget.image_create("1.0", image=self._logo_photo)
-                text_widget.insert("1.0", "\n", "center")
+                text_widget.insert("1.0", "\n")
+                text_widget.tag_add("center", "1.0", "3.0")
             except Exception:
                 pass
 
-        # Detect transaction number for barcode generation
-        trx_match = re.search(r"(?:No\.?\s*(?:Trx|Nota|Struk)\s*[:=]\s*|\*)([A-Za-z0-9\-]+)(?:\*|$)", text_content, re.IGNORECASE)
-        if trx_match:
-            trx_code = trx_match.group(1).strip()
-            if len(trx_code) >= 4:
-                try:
-                    barcode_pil = Code128Generator.generate_image(
-                        trx_code, module_width=1, height=42, show_text=True, bg_color=BG_INPUT_MUTED
-                    )
-                    self._barcode_photo = ImageTk.PhotoImage(barcode_pil)
-                    text_widget.insert("end", "\n\n", "center")
-                    text_widget.image_create("end", image=self._barcode_photo)
-                    text_widget.insert("end", "\n", "center")
-                except Exception:
-                    pass
+        if trx_code and len(trx_code) >= 4:
+            try:
+                barcode_pil = Code128Generator.generate_image(
+                    trx_code, module_width=1, height=42, show_text=True, bg_color=BG_INPUT_MUTED
+                )
+                self._barcode_photo = ImageTk.PhotoImage(barcode_pil)
+                text_widget.insert("end", "\n")
+                bc_start = text_widget.index("end-1c")
+                text_widget.image_create("end", image=self._barcode_photo)
+                text_widget.insert("end", "\n")
+                text_widget.tag_add("center", bc_start, "end")
+            except Exception:
+                pass
 
         text_widget.configure(state="disabled")
 

@@ -1091,6 +1091,7 @@ class ReportFinancialView(ctk.CTkFrame):
             text=f"Neraca Saldo per {tb.get('as_of_date')} — Status: {status_txt} (ΣD: {format_rupiah(tot_d_mut)} == ΣK: {format_rupiah(tot_c_mut)})"
         )
 
+        # shortcut: Neraca Saldo menampilkan rekap saldo per akun CoA (~50-100 baris tetap), tidak membutuhkan paginasi tabel; untuk rincian mutasi gunakan Buku Besar / Jurnal Umum
         rows = tb.get("rows", [])
         for idx, r in enumerate(rows):
             tag = get_zebra_tag(idx)

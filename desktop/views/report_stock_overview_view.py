@@ -20,6 +20,7 @@ from desktop.styles import (
     BG_MAIN,
     BG_SURFACE,
     BG_SURFACE_CARD,
+    BG_WARNING_CONTAINER,
     BORDER_DEFAULT,
     COLOR_BLUE,
     COLOR_CYAN,
@@ -27,6 +28,7 @@ from desktop.styles import (
     COLOR_PRIMARY,
     COLOR_RED,
     COLOR_RED_HOVER,
+    COLOR_WARNING,
     COLOR_YELLOW_HOVER,
     FONT_NAME,
     TEXT_MUTED,
@@ -208,7 +210,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         self.tree.column("status", width=105, anchor="center")
 
         setup_treeview_zebra_striping(self.tree)
-        self.tree.tag_configure("warning", background="#FEF3C7", foreground="#B45309", font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("warning", background=BG_WARNING_CONTAINER, foreground=COLOR_WARNING, font=(FONT_NAME, 9, "bold"))
         self.tree.tag_configure("danger", background=BG_ERROR_CONTAINER, foreground=COLOR_RED_HOVER, font=(FONT_NAME, 9, "bold"))
 
         scroll_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)

@@ -249,7 +249,7 @@ def generate_receipt_string(data: dict, paper_size: str = "80mm", max_width: Opt
     for sp in data.get("split_payments") or []:
         sp_m = str(sp.get("payment_method", "-")).upper()
         sp_amt = Decimal(str(sp.get("pay_amount") or sp.get("amount") or 0))
-        split_lines.append(format_receipt_line(f"  • {sp_m}", format_rupiah_decimal(sp_amt), max_width))
+        split_lines.append(format_receipt_line(f"  - {sp_m}", format_rupiah_decimal(sp_amt), max_width))
 
     pts_earned = int(data.get("points_earned") or 0)
     pts_balance = int(data.get("points_balance") or 0)
@@ -482,7 +482,7 @@ class ReceiptFormatter:
                 for sp in split_payments:
                     sp_m = str(sp.get("payment_method", "-")).upper()
                     sp_val = Decimal(str(sp.get("pay_amount") or sp.get("amount") or 0))
-                    lines.append(_format_row(f"  • {sp_m}", sp_val))
+                    lines.append(_format_row(f"  - {sp_m}", sp_val))
                     if sp.get("reference_no"):
                         lines.append(format_receipt_line(f"    Ref {sp_m}:", str(sp["reference_no"]), max_width=width))
                 lines.append(_format_row("Total Bayar", pay_amount))
@@ -543,7 +543,7 @@ class ReceiptFormatter:
                 for sp in split_payments:
                     sp_m = str(sp.get("payment_method", "-")).upper()
                     sp_val = Decimal(str(sp.get("pay_amount") or sp.get("amount") or 0))
-                    lines.append(_format_row(f"  • {sp_m}", sp_val))
+                    lines.append(_format_row(f"  - {sp_m}", sp_val))
                     if sp.get("reference_no"):
                         lines.append(format_receipt_line(f"    Ref {sp_m}:", str(sp["reference_no"]), max_width=width))
                 lines.append(_format_row("Total Bayar", pay_amount))

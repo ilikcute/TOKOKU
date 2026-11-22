@@ -33,11 +33,14 @@ from desktop.styles import (
     COLOR_SKY_DARK,
     COLOR_SUCCESS,
     COLOR_WARNING,
+    FONT_NAME,
     TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     format_rupiah,
+    setup_treeview_zebra_striping,
+    get_zebra_tag,
 )
 from desktop.spacing import (
     SP_0,
@@ -51,9 +54,7 @@ from desktop.spacing import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
-from desktop.views.button_helper import create_btn_secondary
-
-FONT_NAME = "Segoe UI"
+from desktop.views.button_helper import create_btn_secondary, UIButton
 
 class DashboardView(tk.Frame):
     """
@@ -474,9 +475,8 @@ class DashboardView(tk.Frame):
             period_frame.pack(side="right")
 
             for p_code, p_label in [("today", "Hari Ini"), ("week", "7 Hari"), ("month", "Bulan Ini")]:
-                btn = tk.Button(
-                    period_frame, text=p_label, font=(FONT_NAME, 8, "bold"),
-                    relief="flat", bd=0, padx=SP_8, pady=SP_2, cursor="hand2",
+                btn = UIButton(
+                    period_frame, text=p_label, variant="outline", size="sm",
                     command=lambda p=p_code: self._set_period(p)
                 )
                 btn.pack(side="left", padx=SP_2)
@@ -621,10 +621,7 @@ class DashboardView(tk.Frame):
     def _update_period_buttons(self):
         cur = getattr(self, "current_period", "today")
         for p_code, btn in getattr(self, "period_buttons", {}).items():
-            if p_code == cur:
-                btn.configure(bg=COLOR_PRIMARY, fg=TEXT_ON_DARK)
-            else:
-                btn.configure(bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+            btn.set_variant("primary" if p_code == cur else "outline")
 
     def _create_metric_card(self, parent, title, main_key, default_val, accent_color, sub_key=None, sub_default="", growth_key=None, on_click=None):
         card = tk.Frame(
@@ -762,6 +759,7 @@ class DashboardView(tk.Frame):
             self.tree_top.column("revenue", width=110, anchor="e")
             self.tree_top.column("pct", width=85, anchor="center")
 
+            setup_treeview_zebra_striping(self.tree_top)
             sc_top = ttk.Scrollbar(top_box, orient="vertical", command=self.tree_top.yview)
             sc_top_x = ttk.Scrollbar(top_box, orient="horizontal", command=self.tree_top.xview)
             self.tree_top.configure(yscrollcommand=sc_top.set, xscrollcommand=sc_top_x.set)
@@ -795,6 +793,7 @@ class DashboardView(tk.Frame):
             self.tree_recent.column("items", width=45, anchor="center")
             self.tree_recent.column("total", width=95, anchor="e")
 
+            setup_treeview_zebra_striping(self.tree_recent)
             sc_rec = ttk.Scrollbar(recent_box, orient="vertical", command=self.tree_recent.yview)
             sc_rec_x = ttk.Scrollbar(recent_box, orient="horizontal", command=self.tree_recent.xview)
             self.tree_recent.configure(yscrollcommand=sc_rec.set, xscrollcommand=sc_rec_x.set)
@@ -1215,7 +1214,7 @@ class DashboardView(tk.Frame):
                 for row in self.tree_top.get_children():
                     self.tree_top.delete(row)
                 for i, p in enumerate(data.get("top_selling_products", []), start=1):
-                    self.tree_top.insert("", "end", values=(
+                    self.tree_top.insert("", "end", tags=(get_zebra_tag(i),), values=(
                         f"#{i}",
                         p.get("barcode", "-"),
                         p.get("name", "-"),
@@ -1229,8 +1228,8 @@ class DashboardView(tk.Frame):
             if getattr(self, "tree_recent", None) is not None:
                 for row in self.tree_recent.get_children():
                     self.tree_recent.delete(row)
-                for t in data.get("recent_transactions", []):
-                    self.tree_recent.insert("", "end", values=(
+                for idx, t in enumerate(data.get("recent_transactions", [])):
+                    self.tree_recent.insert("", "end", tags=(get_zebra_tag(idx),), values=(
                         t.get("transaction_no", "-"),
                         t.get("time", "-"),
                         t.get("cashier", "-"),

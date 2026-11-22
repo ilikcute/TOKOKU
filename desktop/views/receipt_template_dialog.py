@@ -73,7 +73,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "show_item_discount": True,
         "footer_1": "TERIMA KASIH ATAS KUNJUNGAN ANDA",
         "footer_2": "Barang yang sudah dibeli tidak dapat ditukar/dikembalikan",
-        "footer_3": "Follow IG: @tokoku.id • Layanan Pelanggan: 0822-4331-1441",
+        "footer_3": "Follow IG: @tokoku.id | CS: 0822-4331-1441",
         "show_barcode": True,
         "auto_cut": True,
         "left_margin": 0
@@ -411,7 +411,7 @@ class ReceiptTemplateDialog(StandardModal):
         self.ent_footer_2.delete(0, "end")
         self.ent_footer_2.insert(0, t.get("footer_2", "Barang yang sudah dibeli tidak dapat ditukar/dikembalikan"))
         self.ent_footer_3.delete(0, "end")
-        self.ent_footer_3.insert(0, t.get("footer_3", "Follow IG: @tokoku.id • Layanan Pelanggan: 0822-4331-1441"))
+        self.ent_footer_3.insert(0, t.get("footer_3", "Follow IG: @tokoku.id | CS: 0822-4331-1441"))
         
         self.var_barcode.set(t.get("show_barcode", True))
         self.var_autocut.set(t.get("auto_cut", True))
@@ -438,6 +438,13 @@ class ReceiptTemplateDialog(StandardModal):
 
     def _generate_receipt_text_from_form(self):
         form_data = self._get_current_form_data()
+        active_user = None
+        if hasattr(self, "parent") and getattr(self.parent, "current_user", None):
+            active_user = self.parent.current_user
+        elif hasattr(self, "main_app") and getattr(self.main_app, "current_user", None):
+            active_user = self.main_app.current_user
+        cashier_name = (active_user.get("full_name") or active_user.get("username")) if active_user else "Kasir"
+
         sample_receipt = {
             "store_name": form_data.get("store_name"),
             "store_address": form_data.get("header_address"),
@@ -445,7 +452,7 @@ class ReceiptTemplateDialog(StandardModal):
             "store_npwp": form_data.get("header_npwp"),
             "sale_number": "TRX-TEST-001",
             "created_at": get_now_wib().strftime("%d/%m/%Y %H:%M WIB"),
-            "cashier_name": "Kasir",
+            "cashier_name": cashier_name,
             "customer_name": "Umum",
             "items": [
                 {"name": "Minyak Goreng Bimoli 2L", "barcode": "8991002101", "qty": 1, "sell_price": 28950, "discount_amount": 0, "subtotal": 28950}
@@ -469,13 +476,18 @@ class ReceiptTemplateDialog(StandardModal):
 
         receipt_text = self._generate_receipt_text_from_form()
 
+        # Hapus baris teks *TRX-TEST-001* jika barcode aktif agar tidak tercetak dobel di atas barcode image
+        if self.var_barcode.get():
+            pattern = re.compile(r"\r?\n\s*\*TRX-TEST-001\*\s*$", re.MULTILINE)
+            receipt_text = pattern.sub("", receipt_text)
+
         # Font normal jernih dan tajam standar thermal
         self.txt_preview.configure(state="normal", font=(FONT_MONO_NAME, 9, "normal"))
         self.txt_preview.delete("1.0", "end")
         self.txt_preview.tag_configure("center", justify="center")
         self.txt_preview.insert("1.0", receipt_text)
 
-        # Sisipkan Logo Toko jika aktif & logo tersedia
+        # Sisipkan Logo Toko jika aktif & logo tersedia (Rata Tengah)
         if self.var_logo.get() and client_config.get("store_logo"):
             try:
                 import io, base64
@@ -486,13 +498,14 @@ class ReceiptTemplateDialog(StandardModal):
                 logo_pil = Image.open(io.BytesIO(base64.b64decode(raw_b64)))
                 logo_pil.thumbnail((160, 48), Image.Resampling.LANCZOS)
                 self._logo_photo = ImageTk.PhotoImage(logo_pil)
-                self.txt_preview.insert("1.0", "\n\n", "center")
+                self.txt_preview.insert("1.0", "\n")
                 self.txt_preview.image_create("1.0", image=self._logo_photo)
-                self.txt_preview.insert("1.0", "\n", "center")
+                self.txt_preview.insert("1.0", "\n")
+                self.txt_preview.tag_add("center", "1.0", "3.0")
             except Exception:
                 pass
 
-        # Render Barcode Asli Code-128 (Scannable 1D Barcode)
+        # Render Barcode Asli Code-128 (Scannable 1D Barcode Rata Tengah)
         if self.var_barcode.get():
             try:
                 barcode_pil = Code128Generator.generate_image(
@@ -504,9 +517,11 @@ class ReceiptTemplateDialog(StandardModal):
                     fg_color=TEXT_PRIMARY
                 )
                 self._barcode_photo = ImageTk.PhotoImage(barcode_pil)
-                self.txt_preview.insert("end", "\n\n", "center")
+                self.txt_preview.insert("end", "\n")
+                bc_start = self.txt_preview.index("end-1c")
                 self.txt_preview.image_create("end", image=self._barcode_photo)
-                self.txt_preview.insert("end", "\n", "center")
+                self.txt_preview.insert("end", "\n")
+                self.txt_preview.tag_add("center", bc_start, "end")
             except Exception as e:
                 self.txt_preview.insert("end", f"\n*TRX-TEST-001*\n", "center")
 

@@ -25,7 +25,7 @@ from desktop.spacing import (
 from desktop.config import client_config, save_client_config
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_save, create_btn_add
+from desktop.views.button_helper import create_btn_save, create_btn_add, create_btn_outline
 
 
 class MultilineEntry(tk.Text):
@@ -222,17 +222,13 @@ class StoreProfileDialog(StandardModal):
         )
         self.lbl_logo_preview.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_choose = tk.Button(
-            logo_box, text="Pilih Gambar Logo...", font=FONT_CAPTION,
-            bg=BG_MODAL_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, padx=8, pady=3,
-            cursor="hand2", command=self._choose_logo
+        btn_choose = create_btn_outline(
+            logo_box, text="Pilih Gambar Logo...", size="sm", command=self._choose_logo
         )
         btn_choose.pack(side="left", padx=(SP_0, SP_6))
 
-        btn_remove = tk.Button(
-            logo_box, text="Hapus Logo", font=FONT_CAPTION,
-            bg=BG_MODAL_CARD, fg=TEXT_MUTED, relief="solid", bd=1, padx=8, pady=3,
-            cursor="hand2", command=self._remove_logo
+        btn_remove = create_btn_outline(
+            logo_box, text="Hapus Logo", size="sm", command=self._remove_logo
         )
         btn_remove.pack(side="left")
 

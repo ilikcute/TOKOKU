@@ -353,6 +353,8 @@ def print_receipt_silent(
     # 🛡️ Temuan 5: Sanitasi karakter kontrol ASCII non-printable (< 32 kecuali \n, \r, \t)
     # untuk mencegah injeksi sequence ESC/POS liar dari input bebas
     receipt_text = "".join(c for c in receipt_text if ord(c) >= 32 or c in ('\n', '\r', '\t'))
+    # Sanitasi karakter Unicode bullet agar tidak tercetak rusak di printer ESC/POS fisik
+    receipt_text = receipt_text.replace("•", "-")
 
     # Deteksi paper_size dari konfigurasi
     is_80 = "80" in str(paper_size).lower()

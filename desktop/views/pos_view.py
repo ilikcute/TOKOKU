@@ -1461,13 +1461,9 @@ class POSView(tk.Frame):
             col = idx % 2
             rw = idx // 2
             colspan = 2 if m_code == "SPLIT" else 1
-            b = ctk.CTkButton(
-                btn_grid, text=m_lbl, font=(FONT_NAME, 9, "bold"), height=scale_dpi(28),
-                fg_color=POSNET_NAVY if m_code == "CASH" else BG_INPUT_FIELD,
-                text_color=TEXT_ON_DARK if m_code == "CASH" else TEXT_PRIMARY,
-                border_color=COLOR_CYAN if m_code == "CASH" else BORDER_DEFAULT,
-                border_width=2 if m_code == "CASH" else 1, corner_radius=6,
-                command=lambda m=m_code: self.set_payment_method(m)
+            b = UIButton(
+                btn_grid, text=m_lbl, variant="primary" if m_code == "CASH" else "outline",
+                size="sm", command=lambda m=m_code: self.set_payment_method(m)
             )
             b.grid(row=rw, column=0 if m_code == "SPLIT" else col, columnspan=colspan, sticky="ew", padx=2, pady=1)
             btn_grid.columnconfigure(col, weight=1)
@@ -2500,10 +2496,7 @@ class POSView(tk.Frame):
             self._invalidate_checkout_key()
         self.selected_payment_method = method
         for m, btn in self.btn_pay_methods.items():
-            if m == method:
-                btn.configure(border_color=COLOR_CYAN, border_width=2, fg_color=POSNET_NAVY, text_color=TEXT_ON_DARK)
-            else:
-                btn.configure(border_color=BORDER_DEFAULT, border_width=1, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY)
+            btn.set_variant("primary" if m == method else "outline")
 
         if hasattr(self, "frame_split_input"):
             self.frame_split_input.pack_forget()

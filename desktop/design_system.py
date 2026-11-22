@@ -43,6 +43,7 @@ D. WARNA SEMANTIK
    oleh modul ini (TEXT_PRIMARY, BG_MODAL_CARD, BORDER_DEFAULT, dst).
 """
 
+import inspect
 import tkinter as tk
 from tkinter import ttk
 import customtkinter as ctk
@@ -205,6 +206,7 @@ def divider(parent, color=BORDER_DEFAULT, pady=SP_8):
 # C. LAYOUT BUILDERS
 # -----------------------------------------------------------------------------
 def build_page_container(root_frame, padding=PAGE_PADDING, bg=BG_MAIN):
+    # shortcut: tidak dipakai di view lama (semua pakai tk.Frame manual); pakai di view baru atau saat refactor view lama
     """Wrapper luar view dengan padding halaman standar."""
     container = tk.Frame(root_frame, bg=bg, padx=padding[0], pady=padding[1])
     container.pack(fill="both", expand=True)
@@ -234,6 +236,7 @@ def card_inner(card, padding=CARD_PADDING, bg=BG_SURFACE_CARD):
 
 
 def build_toolbar(parent, padding=CARD_PADDING, pady=SECTION_GAP_Y):
+    # shortcut: tidak dipakai di view lama; pakai di view baru untuk konsistensi card toolbar
     """
     Kartu toolbar seragam untuk view ber-tabel.
     Mengembalikan (card, inner) — pakai inner untuk baris judul / aksi / filter.
@@ -261,6 +264,7 @@ def toolbar_title(parent, text, icon_symbol=None, fg=None, bg=None, kind="sectio
 
 
 def build_tree_card(parent, *, expand=True, pady=(0, SP_8)):
+    # shortcut: tidak dipakai di view lama; pakai di view baru untuk pola card+treeview seragam
     """Kartu tabel + box pohon ber-padding standar. Kembalikan (card, tree_box)."""
     card = build_card(parent, expand=expand, pady=pady)
     tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
@@ -480,16 +484,9 @@ def ds_search_entry(
         **kwargs
     )
     if callback:
+        _takes_event = len(inspect.signature(callback).parameters) > 0
         def _handler(e=None):
-            try:
-                import inspect
-                sig = inspect.signature(callback)
-                if len(sig.parameters) > 0:
-                    callback(e)
-                else:
-                    callback()
-            except Exception:
-                callback()
+            callback(e) if _takes_event else callback()
         ent.bind("<KeyRelease>", _handler)
         ent.bind("<Return>", _handler)
     return ent
@@ -505,7 +502,6 @@ def ds_filter_combobox(
     **kwargs
 ):
     """Combobox filter standar dengan font dan padding selaras baris pencarian."""
-    from tkinter import ttk
     callback = on_select or command
     actual_font = font if font is not None else FONT_FILTER_INPUT
     cb = ttk.Combobox(
@@ -517,16 +513,9 @@ def ds_filter_combobox(
         **kwargs
     )
     if callback:
+        _takes_event_cb = len(inspect.signature(callback).parameters) > 0
         def _handler(e=None):
-            try:
-                import inspect
-                sig = inspect.signature(callback)
-                if len(sig.parameters) > 0:
-                    callback(e)
-                else:
-                    callback()
-            except Exception:
-                callback()
+            callback(e) if _takes_event_cb else callback()
         cb.bind("<<ComboboxSelected>>", _handler)
     return cb
 
