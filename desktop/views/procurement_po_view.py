@@ -74,7 +74,7 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline,
+    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_datepicker,
     create_btn_save, create_btn_cancel
 )
 from desktop.views.view_mixins import SupplierResolverMixin
@@ -509,8 +509,8 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         ent_exp_date.insert(0, (get_today_wib() + timedelta(days=3)).strftime("%Y-%m-%d"))
         ent_exp_date.pack(side="left", padx=(SP_6, SP_2), ipady=3)
 
-        btn_exp_cal = create_btn_outline(
-            r2, text="Pilih Tgl", size="sm",
+        btn_exp_cal = create_btn_datepicker(
+            r2, size="sm",
             command=lambda: DatePickerModal(dlg, ent_exp_date, ent_exp_date.get(), title="Pilih Tanggal Estimasi Kirim")
         )
         btn_exp_cal.pack(side="left", padx=(SP_0, SP_10))
@@ -518,8 +518,8 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         lbl_due_title = tk.Label(r2, text="Jatuh Tempo *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         ent_due_date = tk.Entry(r2, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
         ent_due_date.insert(0, (get_today_wib() + timedelta(days=30)).strftime("%Y-%m-%d"))
-        btn_due_cal = create_btn_outline(
-            r2, text="Pilih Tgl", size="sm",
+        btn_due_cal = create_btn_datepicker(
+            r2, size="sm",
             command=lambda: DatePickerModal(dlg, ent_due_date, ent_due_date.get(), title="Pilih Tanggal Jatuh Tempo")
         )
 

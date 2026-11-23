@@ -240,3 +240,36 @@ def test_delete_product_force_requires_supervisor_role():
         res_del_zero = client.delete(f"/api/products/{prod_zero_id}", headers=headers_gudang)
         assert res_del_zero.status_code == 200
         assert res_del_zero.json().get("remaining_stock") == 0.0
+
+
+def test_master_product_view_double_click_triggers_edit():
+    """Memverifikasi bahwa double-click pada baris tabel MasterProductView membuka modal Edit Produk."""
+    try:
+        root = ctk.CTk()
+        root.withdraw()
+    except tk.TclError:
+        pytest.skip("Skipped CTk GUI test due to Tcl environment")
+    try:
+        from desktop.views.master_product_view import MasterProductView
+        main_app_mock = MagicMock()
+        view = MasterProductView(root, main_app_mock)
+        view.products = [{"id": 1, "code": "P001", "name": "Produk Test", "barcode": "123456", "buy_price": 1000, "sell_price": 2000}]
+        view.tree.insert("", "end", iid="1", values=(1, "P001", "123456", "Produk Test", "-", "-", "-", "PCS", "1.000", "2.000", "+100%", "Ya", "10 PCS", "1", "100"))
+        view.tree.selection_set("1")
+
+        with patch.object(view, "open_edit_product_dialog") as mock_edit:
+            # 1. Double-click pada cell/row data harus memicu open_edit_product_dialog
+            mock_event = MagicMock()
+            mock_event.x = 50
+            mock_event.y = 20
+            with patch.object(view.tree, "identify_region", return_value="cell"):
+                view._on_tree_double_click(mock_event)
+                assert mock_edit.called
+
+            # 2. Double-click pada heading/kolom header tidak boleh memicu edit
+            mock_edit.reset_mock()
+            with patch.object(view.tree, "identify_region", return_value="heading"):
+                view._on_tree_double_click(mock_event)
+                assert not mock_edit.called
+    finally:
+        root.destroy()

@@ -358,7 +358,7 @@ class ReceiptTemplateDialog(StandardModal):
         paper_bg.pack(fill="both", expand=True)
 
         paper_sheet = tk.Frame(paper_bg, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=SP_4, pady=SP_6)
-        paper_sheet.pack(fill="both", expand=True)
+        paper_sheet.pack(side="top", anchor="center", fill="y", expand=True, pady=SP_4)
 
         self.txt_preview = tk.Text(
             paper_sheet, font=(FONT_MONO_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
@@ -367,7 +367,7 @@ class ReceiptTemplateDialog(StandardModal):
         scroll_prev_y = ttk.Scrollbar(paper_sheet, orient="vertical", command=self.txt_preview.yview)
         self.txt_preview.configure(yscrollcommand=scroll_prev_y.set)
 
-        self.txt_preview.pack(side="left", fill="both", expand=True)
+        self.txt_preview.pack(side="left", fill="y", expand=True)
         scroll_prev_y.pack(side="right", fill="y")
 
     def _auto_center_margin(self):
@@ -482,12 +482,12 @@ class ReceiptTemplateDialog(StandardModal):
             receipt_text = pattern.sub("", receipt_text)
 
         # Font normal jernih dan tajam standar thermal
-        self.txt_preview.configure(state="normal", font=(FONT_MONO_NAME, 9, "normal"))
+        self.txt_preview.configure(state="normal", font=(FONT_MONO_NAME, 9, "normal"), width=max(32, col_w + margin_kiri))
         self.txt_preview.delete("1.0", "end")
         self.txt_preview.tag_configure("center", justify="center")
         self.txt_preview.insert("1.0", receipt_text)
 
-        # Sisipkan Logo Toko jika aktif & logo tersedia (Rata Tengah)
+        # Sisipkan Logo Toko jika aktif & logo tersedia (Rata Tengah Simetris)
         if self.var_logo.get() and client_config.get("store_logo"):
             try:
                 import io, base64
@@ -496,6 +496,12 @@ class ReceiptTemplateDialog(StandardModal):
                 if "," in raw_b64:
                     raw_b64 = raw_b64.split(",", 1)[1]
                 logo_pil = Image.open(io.BytesIO(base64.b64decode(raw_b64)))
+                if logo_pil.mode in ("RGBA", "LA") or (logo_pil.mode == "P" and "transparency" in logo_pil.info):
+                    bg_w = Image.new("RGBA", logo_pil.size, (255, 255, 255, 255))
+                    bg_w.paste(logo_pil, (0, 0), logo_pil.convert("RGBA"))
+                    logo_pil = bg_w.convert("RGB")
+                else:
+                    logo_pil = logo_pil.convert("RGB")
                 logo_pil.thumbnail((160, 48), Image.Resampling.LANCZOS)
                 self._logo_photo = ImageTk.PhotoImage(logo_pil)
                 self.txt_preview.insert("1.0", "\n")

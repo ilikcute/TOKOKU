@@ -13,17 +13,20 @@ from desktop.styles import (
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
+    BG_MODAL_CARD,
     BG_MODAL_HEADER,
     BG_SIDEBAR_TEAL,
     BG_SURFACE_CARD,
     BG_TEAL_TINT,
     BORDER_DEFAULT,
+    BORDER_FOCUS,
     COLOR_BLUE,
     COLOR_CYAN,
     COLOR_GREEN,
     COLOR_PRIMARY,
     COLOR_SKY,
     COLOR_SUCCESS,
+    COLOR_WARNING,
     FONT_MONO,
     FONT_NAME,
     PRINT_INK_BLACK,
@@ -40,18 +43,20 @@ from desktop.styles import (
     center_window,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.design_system import (
     FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
-    ds_filter_label, ds_search_entry
+    ds_filter_label, ds_search_entry, ds_filter_combobox
 )
-from desktop.spacing import SP_4, SP_16, SP_32
+from desktop.spacing import SP_0, SP_4, SP_6, SP_8, SP_12, SP_16, SP_24, SP_32
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.thermal_printer import (
     print_barcode_labels_to_printer, is_thermal_printer, get_default_windows_printer
 )
+from desktop.views.modal_helper import StandardModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.views.button_helper import (
@@ -73,7 +78,7 @@ class BarcodePrintView(tk.Frame):
     Performa Cepat: Tidak memuat seluruh master produk di awal secara otomatis. Antrean dimulai dalam
     keadaan bersih dan produk ditambahkan secara spesifik sesuai kebutuhan pencetakan.
     """
-    def __init__(self, parent, main_app):
+    def __init__(self, parent, main_app=None):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
         self.catalog_cache = None  # Cache on-demand untuk master katalog
@@ -131,7 +136,7 @@ class BarcodePrintView(tk.Frame):
         btn_print_preview.pack(side="right", padx=(4, 0))
 
         btn_add_manual = create_btn_success(
-            act_frame, text="Tambah Manual", size="sm", command=self._open_add_manual_dialog
+            act_frame, text="Tambah Produk Manual", size="sm", command=self._open_add_manual_dialog
         )
         btn_add_manual.pack(side="right", padx=SP_4)
 
@@ -299,13 +304,12 @@ class BarcodePrintView(tk.Frame):
         ).pack(side="left")
 
         self.cb_paper_mode = ttk.Combobox(
-            m_top, state="readonly", font=FONT_MICRO, width=32,
+            m_top, state="readonly", font=FONT_MICRO, width=36,
             values=[
+                "Label Roll 33x15 mm (3 Line / Kolom)",
+                "Label Roll 33x15 mm (2 Line / Kolom)",
                 "Handbook Kasir A4 (Grid 4 Kolom)",
-                "Handbook Kasir A4 (Grid 3 Kolom)",
-                "Stiker Label Thermal 40x30 mm (1 Kolom)",
-                "Stiker Label Thermal 50x30 mm (1 Kolom)",
-                "Stiker Kertas A4 (Tom & Jerry 108 - 3 Kolom)"
+                "Handbook Kasir A4 (Grid 3 Kolom)"
             ]
         )
         self.cb_paper_mode.current(0)
@@ -562,7 +566,8 @@ class BarcodePrintView(tk.Frame):
         """Membuka dialog tambah produk manual (on-demand loading)"""
         AddManualBarcodeDialog(
             self,
-            on_add_product=self._add_product_to_queue
+            on_add_product=self._add_product_to_queue,
+            on_add_batch=self._add_products_batch_to_queue
         )
 
     def _add_product_to_queue(self, prod_dict, qty=1):
@@ -581,6 +586,31 @@ class BarcodePrintView(tk.Frame):
 
         self._filter_and_render_table()
         self._render_live_mockup()
+
+    def _add_products_batch_to_queue(self, prod_list, default_qty=1):
+        """Menambahkan banyak produk sekaligus ke antrean cetak barcode secara batch"""
+        added_count = 0
+        for item in prod_list:
+            if isinstance(item, (list, tuple)) and len(item) == 2:
+                prod_dict, q = item
+            else:
+                prod_dict, q = item, default_qty
+            p_id = prod_dict.get("id")
+            if not p_id:
+                p_id = f"custom_{len(self.queue_data) + 1}_{datetime.now().strftime('%M%S%f')}"
+                prod_dict["id"] = p_id
+
+            self.queue_data[p_id] = {
+                "product": prod_dict,
+                "qty": max(1, int(q or 1)),
+                "selected": True
+            }
+            added_count += 1
+
+        self._save_queue_to_disk()
+        self._filter_and_render_table()
+        self._render_live_mockup()
+        return added_count
 
     def _get_barcode_photo(self, barcode_str: str, module_width: int = 1, height: int = 34):
         if not barcode_str or not str(barcode_str).strip():
@@ -649,25 +679,34 @@ class BarcodePrintView(tk.Frame):
 
         if "Grid 4 Kolom" in mode:
             num_cols = 4
-        elif "Grid 3 Kolom" in mode or "Tom & Jerry 108" in mode:
+        elif "2 Line" in mode:
+            num_cols = 2
+        elif "3 Line" in mode:
             num_cols = 3
-        elif "1 Kolom" in mode:
-            num_cols = 1
+        elif "Grid 3 Kolom" in mode:
+            num_cols = 3
         else:
             num_cols = 3
 
         for i in range(num_cols):
             grid_frame.columnconfigure(i, weight=1, uniform="mockup_col")
 
+        is_mini = "33x15" in mode or "Line" in mode
         for idx, prod in enumerate(expanded_items):
             r = idx // num_cols
             c = idx % num_cols
 
-            card = self._create_barcode_label_widget(grid_frame, prod, show_price, show_store, store_name, is_compact=(num_cols >= 3))
+            card = self._create_barcode_label_widget(
+                grid_frame, prod, show_price, show_store, store_name,
+                is_compact=(num_cols >= 3),
+                is_mini_sticker=is_mini
+            )
             card.grid(row=r, column=c, padx=3, pady=3, sticky="nsew")
 
-    def _create_barcode_label_widget(self, parent, prod, show_price, show_store, store_name, is_compact=False):
-        card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, padx=6, pady=5, relief="solid", bd=1)
+    def _create_barcode_label_widget(self, parent, prod, show_price, show_store, store_name, is_compact=False, is_mini_sticker=False):
+        pad_x = 4 if is_mini_sticker else 6
+        pad_y = 3 if is_mini_sticker else 5
+        card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, padx=pad_x, pady=pad_y, relief="solid", bd=1)
 
         p_name = str(prod.get("name", "NAMA PRODUK")).upper()
         p_code = prod.get("code") or prod.get("sku") or (f"{prod.get('id', 1):08d}" if prod.get('id') else "")
@@ -680,45 +719,53 @@ class BarcodePrintView(tk.Frame):
         if show_store:
             tk.Label(
                 card, text=store_name,
-                font=(FONT_NAME, 6 if is_compact else 7, "bold"), fg=TEXT_PLACEHOLDER, bg=PRINT_PAPER_WHITE
+                font=(FONT_NAME, 5 if is_mini_sticker else (6 if is_compact else 7), "bold"),
+                fg=TEXT_PLACEHOLDER, bg=PRINT_PAPER_WHITE
             ).pack(anchor="center")
 
         # 2. Product Name (Bold & Crisp)
+        max_name_len = 18 if is_mini_sticker else (24 if is_compact else 32)
+        wrap_w = 110 if is_mini_sticker else (140 if is_compact else 220)
         lbl_name = tk.Label(
-            card, text=p_name[:24] + ("..." if len(p_name) > 24 else ""),
-            font=(FONT_NAME, 7 if is_compact else 9, "bold"), fg=TEXT_PRIMARY, bg=PRINT_PAPER_WHITE,
-            wraplength=140 if is_compact else 220, justify="center"
+            card, text=p_name[:max_name_len] + ("..." if len(p_name) > max_name_len else ""),
+            font=(FONT_NAME, 6 if is_mini_sticker else (7 if is_compact else 9), "bold"),
+            fg=TEXT_PRIMARY, bg=PRINT_PAPER_WHITE,
+            wraplength=wrap_w, justify="center"
         )
-        lbl_name.pack(anchor="center", pady=(1, 2))
+        lbl_name.pack(anchor="center", pady=(1, 1 if is_mini_sticker else 2))
 
         # 3. Real 1D Barcode Image Graphic
-        photo = self._get_barcode_photo(barcode_str, module_width=1, height=28 if is_compact else 36)
+        bc_h = 22 if is_mini_sticker else (28 if is_compact else 36)
+        photo = self._get_barcode_photo(barcode_str, module_width=1, height=bc_h)
         if photo:
             lbl_bc_img = tk.Label(card, image=photo, bg=PRINT_PAPER_WHITE)
             lbl_bc_img.pack(anchor="center", pady=(1, 1))
         else:
-            tk.Label(card, text="|||||||||||||||||||||||||||||", font=(FONT_MONO, 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE).pack()
+            tk.Label(card, text="|||||||||||||||||||||||||||||", font=(FONT_MONO, 7 if is_mini_sticker else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE).pack()
 
         # 4. Barcode String Human-Readable Text
         tk.Label(
             card, text=f"*{barcode_str}*",
-            font=("Consolas", 7 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+            font=("Consolas", 6 if is_mini_sticker else (7 if is_compact else 8), "bold"),
+            fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
         ).pack(anchor="center")
 
         # 5. Bottom Metadata Row: 8-Digit Product Code + Price & Unit
         b_frame = tk.Frame(card, bg=PRINT_PAPER_WHITE)
-        b_frame.pack(fill="x", pady=(2, 0))
+        b_frame.pack(fill="x", pady=(1 if is_mini_sticker else 2, 0))
 
         tk.Label(
-            b_frame, text=f"PLU: {p_code}",
-            font=("Consolas", 6 if is_compact else 7, "bold"), fg=COLOR_BLUE, bg=PRINT_PAPER_WHITE
+            b_frame, text=f"PLU:{p_code}",
+            font=("Consolas", 5 if is_mini_sticker else (6 if is_compact else 7), "bold"),
+            fg=COLOR_BLUE, bg=PRINT_PAPER_WHITE
         ).pack(side="left")
 
         if show_price and sell_p > 0:
             price_text = f"{format_rupiah(sell_p)}/{unit}"
             tk.Label(
                 b_frame, text=price_text,
-                font=(FONT_NAME, 7 if is_compact else 8, "bold"), fg=COLOR_SUCCESS, bg=PRINT_PAPER_WHITE
+                font=(FONT_NAME, 6 if is_mini_sticker else (7 if is_compact else 8), "bold"),
+                fg=COLOR_SUCCESS, bg=PRINT_PAPER_WHITE
             ).pack(side="right")
 
         return card
@@ -743,216 +790,113 @@ class BarcodePrintView(tk.Frame):
         )
 
 
-class AddManualBarcodeDialog(tk.Toplevel):
+class AddManualBarcodeDialog(StandardModal):
     """
-    Dialog untuk menambahkan produk ke antrean cetak barcode secara manual:
-    1. Memilih dari katalog master produk dengan visual loading & pencarian cepat
-    2. Input produk curah / repack kustom ad-hoc
+    ⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Barcode.
+    Mendukung 5 Tab seragam dengan Cetak Price Tag:
+    1. 🔍 Scan / Item Satuan
+    2. 📂 Per Kategori Produk (Multi-Select Batch)
+    3. 📍 Per Rak Display (Multi-Select Batch)
+    4. ⚡ Promosi Aktif (Multi-Select Batch)
+    5. 🏷️ Input Curah / Custom (Ad-hoc Repack)
     """
-    def __init__(self, parent_view, on_add_product):
-        super().__init__(parent_view)
+    def __init__(self, parent_view, on_add_product=None, on_add_batch=None):
         self.parent_view = parent_view
-        self.on_add_product = on_add_product
-        self.products = self.parent_view.catalog_cache or []
-        self.categories = self.parent_view.category_cache or []
+        self.on_add_product = on_add_product or getattr(parent_view, "_add_product_to_queue", None)
+        self.on_add_batch = on_add_batch or getattr(parent_view, "_add_products_batch_to_queue", None)
+        self.products = getattr(self.parent_view, "catalog_cache", None) or []
+        self.categories = getattr(self.parent_view, "category_cache", None) or []
         self.filtered_prods = list(self.products)
-        self._cat_search_token = 0
-        self._cat_search_job = None
-        self._last_cat_results = []
+        self._search_token = 0
+        self._search_job = None
+        self._last_results = []
+        self._selected_prod = None
 
-        self.title("Tambah Produk Manual ke Antrean Barcode")
-        self.geometry("720x560")
-        self.minsize(620, 480)
-        self.resizable(True, True)
-        self.configure(bg=BG_MODAL_HEADER)
-        self.transient(parent_view)
-        self.grab_set()
+        # Data lookup & filter batch
+        self.categories_list = []
+        self.cat_products_raw = []
+        self.cat_checked = {}  # prod_id -> bool
+
+        self.racks_list = []
+        self.rack_products_raw = []
+        self.rack_checked = {}  # prod_id -> bool
+
+        self.promotions_list = []
+        self.promo_products_raw = []
+        self.promo_checked = {}  # prod_id -> bool
+
+        screen_w = parent_view.winfo_screenwidth() if hasattr(parent_view, "winfo_screenwidth") else 1280
+        screen_h = parent_view.winfo_screenheight() if hasattr(parent_view, "winfo_screenheight") else 800
+        dlg_w = min(1040, max(880, screen_w - 60))
+        dlg_h = min(720, max(560, screen_h - 80))
+
+        super().__init__(
+            parent_view,
+            title="Tambah Produk ke Antrean Cetak Barcode",
+            width=dlg_w,
+            height=dlg_h,
+            icon_symbol="",
+            subtitle="Pilih metode: Scan Manual Satuan, Per Kategori Produk, Per Rak Display, Promosi Aktif, atau Input Curah/Custom",
+            resizable=True,
+            min_width=860,
+            min_height=540
+        )
 
         self._build_ui()
-        center_window(self, 720, 560, parent_view.winfo_toplevel())
+        self._load_master_lookups()
 
-        # Load catalog asynchronously if not cached
-        if not self.products:
-            self._load_catalog_async()
-
-    def _build_ui(self):
-        # Header
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=60, padx=16, pady=10)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="Label", font=(FONT_NAME, 16),
-            bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, 12))
-
-        title_f = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_f.pack(side="left", fill="y")
-
-        tk.Label(
-            title_f, text="Tambah Produk Manual ke Antrean Barcode",
-            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_f, text="Pilih produk dari master data atau buat entri kustom barang curah",
-            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        # Notebook Tabs
-        self.notebook = ttk.Notebook(self)
-        self.notebook.pack(fill="both", expand=True, padx=SP_16, pady=8)
-
-        # Tab 1: Pilih dari Master Produk
-        self.tab_catalog = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=12, pady=10)
-        self.notebook.add(self.tab_catalog, text="Pilih dari Master Data")
-        self._build_catalog_tab(self.tab_catalog)
-
-        # Tab 2: Entri Produk Curah / Custom Ad-Hoc
-        self.tab_custom = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=16, pady=12)
-        self.notebook.add(self.tab_custom, text="Input Produk Curah Baru / Custom")
-        self._build_custom_tab(self.tab_custom)
-
-        # Bottom Close Button
-        bot = tk.Frame(self, bg=BG_MODAL_HEADER, padx=16, pady=8)
-        bot.pack(fill="x", side="bottom")
-
-        create_btn_secondary(
-            bot, text="Tutup", size="sm", command=self.destroy
-        ).pack(side="right")
-
-    def _build_catalog_tab(self, parent):
-        # Loading banner
-        self.lbl_loading_banner = tk.Label(
-            parent, text="", font=(FONT_NAME, 8, "bold"),
-            fg=COLOR_BLUE, bg=BG_INFO, padx=8, pady=SP_4, relief="solid", bd=1
-        )
-
-        # Filter row
-        f_row = tk.Frame(parent, bg=BG_SURFACE_CARD)
-        f_row.pack(fill="x", pady=(0, 6))
-
-        tk.Label(f_row, text="Cari Produk:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
-        self.ent_cat_search = tk.Entry(f_row, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=22)
-        self.ent_cat_search.pack(side="left", padx=(0, 6), ipady=3)
-        self.ent_cat_search.bind("<KeyRelease>", self._on_cat_search_key)
-        self.ent_cat_search.bind("<Return>", self._on_cat_enter)
-
-        self.cb_dialog_cat = ttk.Combobox(f_row, state="readonly", width=14, font=FONT_MICRO)
-        self.cb_dialog_cat.set("Semua Kategori")
-        self.cb_dialog_cat.pack(side="left", padx=(0, 6))
-        self.cb_dialog_cat.bind("<<ComboboxSelected>>", lambda e: self._filter_catalog())
-
-        self.var_curah_filter = tk.BooleanVar(value=True)
-        chk_curah = tk.Checkbutton(
-            f_row, text="Hanya Barang Curah", variable=self.var_curah_filter,
-            font=(FONT_NAME, 8, "bold"), fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD,
-            activebackground=BG_SURFACE_CARD, activeforeground=BG_SIDEBAR_TEAL,
-            command=self._filter_catalog
-        )
-        chk_curah.pack(side="left", padx=(2, 0))
-
-        # Hint default: field kosong sampai pengguna mengetik / scan
-        self.lbl_cat_hint = tk.Label(
-            parent, text="Default kosong — ketik SKU / kode / barcode / nama (atau scan barcode), hasil muncul otomatis lalu Enter untuk mengunci, atau klik dua kali untuk menambah.",
-            font=(FONT_NAME, 8, "italic"), fg=COLOR_SKY, bg=BG_SURFACE_CARD, justify="left", anchor="w", wraplength=680
-        )
-        self.lbl_cat_hint.pack(fill="x", pady=(0, 6))
-
-        # Table
-        t_frame = tk.Frame(parent, bg=BG_SURFACE_CARD)
-        t_frame.pack(fill="both", expand=True)
-
-        cols = ("code", "barcode", "name", "category", "unit", "price")
-        self.catalog_tree = ttk.Treeview(t_frame, columns=cols, show="headings", selectmode="browse")
-
-        self.catalog_tree.heading("code", text="Kode (8 Digit)")
-        self.catalog_tree.heading("barcode", text="Barcode")
-        self.catalog_tree.heading("name", text="Nama Produk")
-        self.catalog_tree.heading("category", text="Kategori")
-        self.catalog_tree.heading("unit", text="Satuan")
-        self.catalog_tree.heading("price", text="Harga Jual")
-
-        self.catalog_tree.column("code", width=95, anchor="center")
-        self.catalog_tree.column("barcode", width=110, anchor="center")
-        self.catalog_tree.column("name", width=200, anchor="w")
-        self.catalog_tree.column("category", width=95, anchor="w")
-        self.catalog_tree.column("unit", width=55, anchor="center")
-        self.catalog_tree.column("price", width=85, anchor="e")
-
-        sb = ttk.Scrollbar(t_frame, orient="vertical", command=self.catalog_tree.yview)
-        sb_x = ttk.Scrollbar(t_frame, orient="horizontal", command=self.catalog_tree.xview)
-        self.catalog_tree.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
-
-        sb_x.pack(side="bottom", fill="x")
-        self.catalog_tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-
-        setup_treeview_zebra_striping(self.catalog_tree)
-        self.catalog_tree.bind("<Double-1>", lambda e: self._submit_from_catalog())
-
-        # Bottom Action Bar
-        act_box = tk.Frame(parent, bg=BG_INPUT_MUTED, padx=10, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        act_box.pack(fill="x", pady=(8, 0))
-
-        tk.Label(act_box, text="Jumlah Stiker (Qty):", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 6))
-        self.ent_cat_qty = tk.Entry(act_box, font=FONT_EMPHASIS, width=5, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
-        self.ent_cat_qty.insert(0, "1")
-        self.ent_cat_qty.pack(side="left", padx=(0, 12), ipady=2)
-
-        self.lbl_cat_count = tk.Label(act_box, text="0 produk", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
-        self.lbl_cat_count.pack(side="left")
-
-        btn_add = create_btn_success(
-            act_box, text="Masukkan ke Antrean Cetak", size="md", command=self._submit_from_catalog
-        )
-        btn_add.pack(side="right")
-
-    def _load_catalog_async(self):
-        self.lbl_loading_banner.configure(text="Sedang memuat katalog master produk...")
-        self.lbl_loading_banner.pack(fill="x", pady=(0, 6), before=self.tab_catalog.winfo_children()[1])
-
-        store_id = client_config.get("store_id", 1)
-
+    def _load_master_lookups(self):
+        """Memuat master kategori, rak, dan promosi aktif secara asinkron."""
         def _fetch():
-            prods = api_client.get_all_products(store_id=store_id)
-            cats = []
-            try:
-                cats = api_client.get_categories() or []
-            except Exception:
-                pass
-            return prods, cats
+            cats = api_client.get_categories() or []
+            racks = api_client.get_racks() or []
+            promos = api_client.get_promotions(is_active=True) or []
+            return (
+                cats.get("items", cats) if isinstance(cats, dict) else cats,
+                racks.get("items", racks) if isinstance(racks, dict) else racks,
+                promos.get("items", promos) if isinstance(promos, dict) else promos
+            )
 
-        def _on_done(result):
+        def _on_done(res):
             if not self.winfo_exists():
                 return
-            prods, cats = result
-            self.products = prods
-            self.categories = cats
-            self.parent_view.catalog_cache = prods
-            self.parent_view.category_cache = cats
+            cats, racks, promos = res
+            self.categories_list = cats or []
+            self.racks_list = racks or []
+            self.promotions_list = promos or []
+            if hasattr(self.parent_view, "category_cache"):
+                self.parent_view.category_cache = self.categories_list
 
-            self.lbl_loading_banner.pack_forget()
+            # Populate Kategori Combobox
+            cat_vals = ["Semua Kategori"] + [c.get("name", "") for c in self.categories_list if c.get("name")]
+            if hasattr(self, "cb_cat"):
+                self.cb_cat.configure(values=cat_vals)
+                if cat_vals:
+                    self.cb_cat.current(0)
 
-            cat_names = sorted(list(set([c.get("name") for c in self.categories if isinstance(c, dict) and c.get("name")])))
-            self.cb_dialog_cat["values"] = ["Semua Kategori"] + cat_names
+            # Populate Rak Combobox
+            rack_vals = ["Pilih Rak Display..."] + [f"{r.get('code', '')} - {r.get('name', '')}" for r in self.racks_list if r.get("name")]
+            if hasattr(self, "cb_rack"):
+                self.cb_rack.configure(values=rack_vals)
+                if rack_vals:
+                    self.cb_rack.current(0)
 
-            self._filter_catalog()
+            # Populate Promosi Combobox
+            promo_vals = ["SEMUA PROMOSI AKTIF"] + [f"[{p.get('code', '')}] {p.get('name', '')}" for p in self.promotions_list if p.get("name")]
+            if hasattr(self, "cb_promo"):
+                self.cb_promo.configure(values=promo_vals)
+                if promo_vals:
+                    self.cb_promo.current(0)
 
-        def _on_error(err):
-            if not self.winfo_exists():
-                return
-            if hasattr(self, "lbl_loading_banner"):
-                self.lbl_loading_banner.pack_forget()
-            messagebox.showerror("Gagal Memuat Katalog", f"Gagal memuat katalog produk untuk cetak barcode:\n{err}", parent=self)
+        def _on_err(err):
+            pass
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
     def _is_curah_prod(self, p):
-        bc = str(p.get("barcode", "")).strip()
-        name = str(p.get("name", "")).lower()
-        unit = str(p.get("unit", "")).upper()
-        
+        bc = str(p.get("barcode", "") or "").strip()
+        name = str(p.get("name", "") or "").lower()
+        unit = str(p.get("unit", "") or "").upper()
         curah_keywords = ["curah", "timbang", "kiloan", "ecer", "repack", "plastik", "sak", "karung", "bungkus", "beras", "gula", "telur", "minyak"]
         if any(kw in name for kw in curah_keywords):
             return True
@@ -962,187 +906,298 @@ class AddManualBarcodeDialog(tk.Toplevel):
             return True
         return False
 
-    def _on_cat_search_key(self, event=None):
-        keysym = getattr(event, "keysym", "") if event is not None else ""
-        if keysym in ("Return", "Up", "Down"):
+    def _value_text(self, p):
+        code = str(p.get("code") or p.get("sku") or "-").strip()
+        raw_bc = p.get("barcode")
+        barcode = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
+        desc = str(p.get("name") or "").strip()
+        price = float(p.get("sell_price") or 0)
+        return f"{code} - {barcode} - {desc} - {format_rupiah(price)}"
+
+    def _build_ui(self):
+        # 1. Universal Bottom Bar Action Button
+        self.lbl_global_status = tk.Label(
+            self.bottom_bar, text="", font=FONT_LABEL, fg=COLOR_CYAN, bg=self.bottom_bar.cget("bg")
+        )
+        self.lbl_global_status.pack(side="left", padx=SP_4)
+
+        self.btn_submit = create_btn_success(
+            self.bottom_bar, text="Masukkan ke Antrean", size="sm", command=self._submit_single
+        )
+        self.btn_submit.pack(side="right", padx=(0, 8))
+
+        # 2. Main Notebook inside card_container
+        self.notebook = ttk.Notebook(self.card_container)
+        self.notebook.pack(fill="both", expand=True, padx=SP_4, pady=SP_4)
+        self.notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
+
+        # Tab 1: Scan / Satuan Manual
+        self.tab_single = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
+        self.notebook.add(self.tab_single, text="  🔍 Scan / Item Satuan  ")
+        self._build_tab_single()
+
+        # Tab 2: Per Kategori Produk
+        self.tab_cat = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
+        self.notebook.add(self.tab_cat, text="  📂 Per Kategori Produk  ")
+        self._build_tab_category()
+
+        # Tab 3: Per Rak Display
+        self.tab_rack = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
+        self.notebook.add(self.tab_rack, text="  📍 Per Rak Display  ")
+        self._build_tab_rack()
+
+        # Tab 4: Promosi Aktif
+        self.tab_promo = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
+        self.notebook.add(self.tab_promo, text="  ⚡ Promosi Aktif  ")
+        self._build_tab_promo()
+
+        # Tab 5: Input Produk Curah Baru / Custom
+        self.tab_custom = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        self.notebook.add(self.tab_custom, text="  🏷️ Input Curah / Custom  ")
+        self._build_tab_custom()
+
+        # Alias backward-compatibility
+        self.tab_catalog = self.tab_single
+
+    def _on_tab_changed(self, event=None):
+        try:
+            idx = self.notebook.index(self.notebook.select())
+        except Exception:
+            idx = 0
+        if idx == 0:
+            self.btn_submit.configure(text="Masukkan ke Antrean", command=self._submit_single, state="normal")
+            if hasattr(self, "ent_prod"):
+                self.ent_prod.focus_set()
+        elif idx == 1:
+            self._update_cat_count()
+            if not self.cat_products_raw:
+                self._load_cat_products()
+        elif idx == 2:
+            self._update_rack_count()
+        elif idx == 3:
+            self._update_promo_count()
+            if not self.promo_products_raw:
+                self._load_promo_products()
+        elif idx == 4:
+            self.btn_submit.configure(text="+ Tambahkan Custom Barcode", command=self._submit_custom, state="normal")
+
+    # -------------------------------------------------------------------------
+    # TAB 1: SCAN / ITEM SATUAN MANUAL
+    # -------------------------------------------------------------------------
+    def _build_tab_single(self):
+        card = tk.Frame(self.tab_single, bg=BG_MODAL_CARD, padx=SP_24, pady=SP_16)
+        card.pack(fill="both", expand=True)
+
+        tk.Label(
+            card, text="Cari Produk — ketik nama, SKU, kode, atau scan barcode *",
+            font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD
+        ).pack(anchor="w", pady=(0, 4))
+
+        self.ent_prod = tk.Entry(
+            card, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, insertbackground=TEXT_PRIMARY
+        )
+        self.ent_prod.pack(fill="x", pady=(0, 2), ipady=4)
+        self.ent_prod.bind("<KeyRelease>", self._on_search_key)
+        self.ent_prod.bind("<Return>", self._on_enter)
+
+        self.listbox_wrap = tk.Frame(card, bg=BG_MODAL_CARD)
+        self.lb_results = tk.Listbox(
+            self.listbox_wrap, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_DEFAULT,
+            activestyle="dotbox", selectmode="single", height=6
+        )
+        self.lb_scroll = ttk.Scrollbar(self.listbox_wrap, orient="vertical", command=self.lb_results.yview)
+        self.lb_results.configure(yscrollcommand=self.lb_scroll.set)
+        self.lb_results.pack(side="left", fill="both", expand=True)
+        self.lb_scroll.pack(side="right", fill="y")
+        self.lb_results.bind("<<ListboxSelect>>", self._on_product_selected)
+        self.lb_results.bind("<Double-Button-1>", lambda e: self._on_enter())
+        self.lb_results.bind("<Return>", self._on_enter)
+
+        lbl_hint = tk.Label(
+            card,
+            text="* Ketik nama/barcode atau scan langsung, lalu tekan Enter untuk memilih produk.",
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD, justify="left", anchor="w"
+        )
+        lbl_hint.pack(anchor="w", pady=(6, 10))
+
+        # Selected product info card
+        info_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        info_card.pack(fill="x", pady=(0, 12))
+
+        self.lbl_selected_info = tk.Label(
+            info_card, text="Belum ada produk dipilih. Silakan scan barcode atau cari di atas.",
+            font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, justify="left", anchor="w"
+        )
+        self.lbl_selected_info.pack(fill="x")
+
+        # Qty row
+        q_row = tk.Frame(card, bg=BG_MODAL_CARD)
+        q_row.pack(fill="x", pady=(0, 10))
+
+        tk.Label(q_row, text="Jumlah Stiker Barcode (Qty) * :", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 8))
+        self.ent_single_qty = tk.Entry(
+            q_row, font=FONT_EMPHASIS, width=6, justify="center",
+            bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1
+        )
+        self.ent_single_qty.insert(0, "1")
+        self.ent_single_qty.pack(side="left", ipady=3)
+        self.ent_single_qty.bind("<Return>", lambda e: self._submit_single())
+
+        self.lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_MODAL_CARD)
+        self.lbl_loading.pack(anchor="w", pady=(4, 0))
+
+        self.ent_prod.focus_set()
+
+    def _apply_results(self, res, prefer_first=False):
+        self._last_results = list(res)
+        self.listbox_wrap.pack(fill="x", pady=(0, 2))
+        self.lb_results.delete(0, "end")
+        for p in res:
+            self.lb_results.insert("end", self._value_text(p))
+        if res:
+            if prefer_first:
+                self.lb_results.selection_set(0)
+                self.lb_results.activate(0)
+            else:
+                self.lb_results.selection_clear(0, "end")
+        else:
+            self.lb_results.selection_clear(0, "end")
+
+    def _on_search_key(self, event=None):
+        if event is not None and getattr(event, "keysym", "") == "Return":
             return
-        if self._cat_search_job is not None:
+        if event is not None and getattr(event, "keysym", "") in ("Up", "Down"):
+            self._move_listbox_selection(event.keysym)
+            return
+        self._selected_prod = None
+        if self._search_job is not None:
             try:
-                self.after_cancel(self._cat_search_job)
+                self.after_cancel(self._search_job)
             except Exception:
                 pass
-            self._cat_search_job = None
-        q = self.ent_cat_search.get().strip()
-        self._cat_search_job = self.after(320, lambda: self._do_cat_search(q))
+            self._search_job = None
+        q = self.ent_prod.get().strip()
+        self._search_job = self.after(320, lambda: self._do_search(q))
 
-    def _do_cat_search(self, q):
-        self._clear_cat_search_job()
-        token = self._cat_search_token = self._cat_search_token + 1
-        cat = self.cb_dialog_cat.get()
-        only_curah = self.var_curah_filter.get()
+    def _move_listbox_selection(self, direction):
+        count = self.lb_results.size()
+        if count == 0:
+            return
+        sel = self.lb_results.curselection()
+        idx = sel[0] if sel else 0
+        new_idx = max(0, idx - 1) if direction == "Up" else min(count - 1, idx + 1)
+        self.lb_results.selection_clear(0, "end")
+        self.lb_results.selection_set(new_idx)
+        self.lb_results.activate(new_idx)
+        self.lb_results.see(new_idx)
 
+    def _do_search(self, q):
+        token = self._search_token = self._search_token + 1
         if not q:
-            self._clear_catalog_results()
+            self.lbl_loading.configure(text="")
+            self.listbox_wrap.pack_forget()
+            self._apply_results([], prefer_first=False)
             return
 
-        def _show_banner():
-            if not self.winfo_exists():
-                return
-            self.lbl_loading_banner.configure(text="Mencari produk...")
-            self.lbl_loading_banner.pack(fill="x", pady=(0, 6), before=self.tab_catalog.winfo_children()[1])
-
-        try:
-            _show_banner()
-        except Exception:
-            pass
+        self.lbl_loading.configure(text="Mencari produk...")
 
         def _task():
             return api_client.search_products_light(query=q, limit=50) or []
 
         def _done(res):
-            if not self.winfo_exists() or token != self._cat_search_token:
+            if not self.winfo_exists() or token != self._search_token:
                 return
-            try:
-                self.lbl_loading_banner.pack_forget()
-            except Exception:
-                pass
-            self._last_cat_results = list(res)
-            self._apply_result_filters(res, cat, only_curah)
+            self.lbl_loading.configure(text="")
+            if not res:
+                self.listbox_wrap.pack_forget()
+                self._apply_results([], prefer_first=False)
+                return
+            self._apply_results(res, prefer_first=False)
 
         def _err(err):
-            if not self.winfo_exists() or token != self._cat_search_token:
-                return
-            try:
-                self.lbl_loading_banner.pack_forget()
-            except Exception:
-                pass
-            # Fallback offline: filter katalog yang sudah dimuat di memori
-            ql = q.lower()
-            res = []
-            for p in self.products:
-                p_name = str(p.get("name", "")).lower()
-                p_code = str(p.get("code") or p.get("sku") or "").lower()
-                p_bc = str(p.get("barcode", "")).lower()
-                if ql in p_name or ql in p_code or ql in p_bc:
-                    res.append(p)
-            self._last_cat_results = list(res)
-            self._apply_result_filters(res, cat, only_curah)
+            if self.winfo_exists() and token == self._search_token:
+                self.lbl_loading.configure(text="")
+                self.listbox_wrap.pack_forget()
+                self._apply_results([], prefer_first=False)
 
         run_in_background(_task, on_done=_done, on_error=_err, root=self)
 
-    def _clear_cat_search_job(self):
-        if self._cat_search_job is not None:
-            try:
-                self.after_cancel(self._cat_search_job)
-            except Exception:
-                pass
-            self._cat_search_job = None
-
-    def _apply_result_filters(self, res, cat, only_curah):
-        prod_map = {p["id"]: p for p in self.products}
-        filtered = []
-        for p in res:
-            src = prod_map.get(p.get("id"))
-            p = dict(p)
-            if src and src.get("category_name"):
-                p["category_name"] = src.get("category_name")
-            if cat and cat != "Semua Kategori" and p.get("category_name") != cat:
-                continue
-            if only_curah and not self._is_curah_prod(p):
-                continue
-            filtered.append(p)
-        self.filtered_prods = filtered
-        self._populate_catalog_tree()
-        if filtered:
-            self._set_cat_hint(False)
-            first_id = str(filtered[0]["id"])
-            self.catalog_tree.selection_set(first_id)
-            try:
-                self.catalog_tree.see(first_id)
-            except Exception:
-                pass
-        else:
-            self._set_cat_hint(True)
-
-    def _clear_catalog_results(self):
-        self.filtered_prods = []
-        self._populate_catalog_tree()
-        self._set_cat_hint(True)
-
-    def _set_cat_hint(self, show):
-        if getattr(self, "lbl_cat_hint", None) is None:
-            return
-        if show:
-            self.lbl_cat_hint.pack(fill="x", pady=(0, 6))
-        else:
-            self.lbl_cat_hint.pack_forget()
-
-    def _on_cat_enter(self, event=None):
-        q = self.ent_cat_search.get().strip()
+    def _on_enter(self, event=None):
+        q = self.ent_prod.get().strip()
         if not q:
             return
-        if self.catalog_tree.selection():
-            self.catalog_tree.focus_set()
+        if self._selected_prod is not None:
+            self.ent_single_qty.focus_set()
             return
-        if getattr(self, "_cat_search_job", None) is not None:
-            self._clear_cat_search_job()
-        self._do_cat_search(q)
-        # Jika belum ada hasil (masih dalam pencarian), tunggu lalu kunci baris pertama
-        self.after(400, lambda: self._lock_first_row())
-
-    def _lock_first_row(self):
-        if not self.winfo_exists():
+        for p in self._last_results:
+            for key in ("barcode", "sku", "code"):
+                val = str(p.get(key) or "")
+                if val and val.lower() == q.lower():
+                    self._select_product(p)
+                    return
+        idx = self.lb_results.curselection()
+        if idx:
+            self._select_product(self._last_results[idx[0]])
             return
-        if self.filtered_prods:
-            self.catalog_tree.selection_set(str(self.filtered_prods[0]["id"]))
-            self.catalog_tree.focus_set()
 
-    def _filter_catalog(self):
-        # Dipanggil saat kategori / filter curah berubah → filter ulang hasil terakhir
-        q = self.ent_cat_search.get().strip()
-        if not q and not self._last_cat_results:
-            self._clear_catalog_results()
-            return
-        self._apply_result_filters(self._last_cat_results, self.cb_dialog_cat.get(), self.var_curah_filter.get())
+        token = self._search_token = self._search_token + 1
 
-    def _populate_catalog_tree(self):
-        for r in self.catalog_tree.get_children():
-            self.catalog_tree.delete(r)
+        def _task():
+            return api_client.search_products_light(query=q, limit=8) or []
 
-        for idx, p in enumerate(self.filtered_prods[:150]):
-            p_id = p["id"]
-            p_code = p.get("code") or p.get("sku") or f"{p_id:08d}"
-            sell_p = float(p.get("sell_price", 0) or 0)
-            raw_bc = p.get("barcode")
-            bc_display = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
-            self.catalog_tree.insert("", "end", iid=str(p_id), values=(
-                p_code,
-                bc_display,
-                p.get("name", "-"),
-                p.get("category_name", "-"),
-                p.get("unit", "PCS"),
-                format_rupiah(sell_p)
-            ), tags=(get_zebra_tag(idx),))
+        def _done(res):
+            if not self.winfo_exists() or token != self._search_token:
+                return
+            if not res:
+                self.lbl_loading.configure(text="")
+                messagebox.showwarning("Tidak Ditemukan", f"Produk dengan kata kunci '{q}' tidak ditemukan.", parent=self)
+                return
+            self._apply_results(res, prefer_first=True)
+            self._select_product(res[0])
 
-        self.lbl_cat_count.configure(text=f"Menampilkan {len(self.filtered_prods)} produk")
-        if self.filtered_prods:
-            first_id = str(self.filtered_prods[0]["id"])
-            self.catalog_tree.selection_set(first_id)
+        def _err(err):
+            if self.winfo_exists() and token == self._search_token:
+                self.lbl_loading.configure(text="")
+                messagebox.showerror("Gagal Mencari", str(err), parent=self)
 
-    def _submit_from_catalog(self):
-        sel = self.catalog_tree.selection()
-        if not sel:
-            messagebox.showwarning("Peringatan", "Pilih produk dari tabel terlebih dahulu!", parent=self)
-            return
-        p_id = int(sel[0])
-        prod = next((p for p in self.filtered_prods if p["id"] == p_id), None)
-        if prod is None:
-            prod = next((p for p in self.products if p["id"] == p_id), None)
+        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+
+    def _select_product(self, p):
+        self._selected_prod = p
+        self.ent_prod.delete(0, "end")
+        self.ent_prod.insert(0, self._value_text(p))
+
+        p_name = p.get("name", "-")
+        p_code = p.get("code") or p.get("sku") or (f"{p['id']:08d}" if p.get('id') else "-")
+        raw_bc = p.get("barcode")
+        bc_disp = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
+        cat_disp = p.get("category_name", "-")
+        unit_disp = p.get("unit", "PCS")
+        price_disp = format_rupiah(float(p.get("sell_price") or 0))
+
+        info_txt = (
+            f"• Nama Produk : {p_name}\n"
+            f"• Kode / Barcode : {p_code} | {bc_disp}\n"
+            f"• Kategori / Satuan : {cat_disp} ({unit_disp})\n"
+            f"• Harga Jual : {price_disp}"
+        )
+        self.lbl_selected_info.configure(text=info_txt, fg=TEXT_PRIMARY)
+        self.ent_single_qty.focus_set()
+
+    def _on_product_selected(self, event=None):
+        idx = self.lb_results.curselection()
+        if idx and 0 <= idx[0] < len(self._last_results):
+            self._select_product(self._last_results[idx[0]])
+
+    def _submit_single(self):
+        prod = self._selected_prod
         if not prod:
-            messagebox.showwarning("Peringatan", "Produk tidak ditemukan di hasil pencarian.", parent=self)
+            messagebox.showwarning("Peringatan", "Cari dan pilih produk terlebih dahulu!", parent=self)
+            self.ent_prod.focus_set()
             return
 
-        # Pastikan produk memiliki barcode valid atau fallback code
         p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get('id') else "")
         raw_bc = prod.get("barcode")
         eff_bc = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
@@ -1155,17 +1210,753 @@ class AddManualBarcodeDialog(tk.Toplevel):
             return
 
         try:
-            qty = int(self.ent_cat_qty.get().strip())
+            qty = int(self.ent_single_qty.get().strip() or "1")
             if qty < 1:
                 qty = 1
         except Exception:
             qty = 1
 
-        self.on_add_product(prod, qty=qty)
-        messagebox.showinfo("Berhasil", f"'{prod.get('name')}' berhasil ditambahkan ke antrean cetak ({qty} label)!", parent=self)
-        self.destroy()
+        if self.on_add_product:
+            self.on_add_product(prod, qty=qty)
 
-    def _build_custom_tab(self, parent):
+        messagebox.showinfo("Berhasil", f"'{prod.get('name')}' berhasil ditambahkan ke antrean cetak ({qty} label)!", parent=self)
+        self.ent_prod.delete(0, "end")
+        self._selected_prod = None
+        self.lbl_selected_info.configure(text="Produk berhasil ditambahkan! Silakan cari produk berikutnya atau tutup jendela.", fg=COLOR_GREEN)
+        self.ent_prod.focus_set()
+
+    def _submit_from_catalog(self):
+        """Backward-compatibility wrapper."""
+        self._submit_single()
+
+    # -------------------------------------------------------------------------
+    # TAB 2: PER KATEGORI PRODUK (BATCH)
+    # -------------------------------------------------------------------------
+    def _build_tab_category(self):
+        top_bar = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
+        top_bar.pack(fill="x")
+
+        ds_filter_label(top_bar, text="Pilih Kategori:").pack(side="left", padx=(0, SP_4))
+        self.cb_cat = ds_filter_combobox(
+            top_bar, values=["Semua Kategori"], width=20,
+            command=lambda _: self._load_cat_products()
+        )
+        self.cb_cat.pack(side="left", padx=(0, SP_8))
+
+        ds_filter_label(top_bar, text="Cari:").pack(side="left", padx=(0, SP_4))
+        self.ent_cat_q = ds_search_entry(
+            top_bar, placeholder="Ketik nama / barcode...", width=140,
+            command=self._filter_cat_tree
+        )
+        self.ent_cat_q.pack(side="left", padx=(0, SP_8))
+
+        self.var_curah_filter = tk.BooleanVar(value=False)
+        chk_curah = tk.Checkbutton(
+            top_bar, text="Hanya Barang Curah", variable=self.var_curah_filter,
+            font=(FONT_NAME, 8, "bold"), fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD,
+            activebackground=BG_SURFACE_CARD, activeforeground=BG_SIDEBAR_TEAL,
+            command=self._filter_cat_tree
+        )
+        chk_curah.pack(side="left", padx=(0, SP_8))
+
+        ds_filter_label(top_bar, text="Qty/Item:").pack(side="left", padx=(0, 2))
+        self.ent_cat_qty = tk.Entry(top_bar, font=FONT_EMPHASIS, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_cat_qty.insert(0, "1")
+        self.ent_cat_qty.pack(side="left", padx=(0, SP_8), ipady=1)
+
+        create_btn_primary(top_bar, text="Muat Produk", size="filter", command=self._load_cat_products).pack(side="left")
+
+        # Bottom Bar Inside Tab
+        bot_bar = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        bot_bar.pack(fill="x", side="bottom")
+
+        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=self._cat_select_all).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=self._cat_deselect_all).pack(side="left", padx=(0, SP_12))
+
+        self.lbl_cat_sel = tk.Label(bot_bar, text="0 produk dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
+        self.lbl_cat_sel.pack(side="left", padx=SP_4)
+
+        self.btn_cat_tab_submit = create_btn_success(
+            bot_bar, text="+ Masukkan (0) Produk ke Antrean", size="sm", command=self._do_cat_submit
+        )
+        self.btn_cat_tab_submit.pack(side="right")
+
+        # Treeview Table
+        tree_box = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
+        tree_box.pack(fill="both", expand=True)
+
+        cols = ("check", "code", "barcode", "name", "category", "unit", "price")
+        self.tree_cat = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=12)
+        specs = (
+            ("check", "Pilih", scale_dpi(48), "center"),
+            ("code", "Kode (8 Digit)", scale_dpi(95), "center"),
+            ("barcode", "Barcode", scale_dpi(120), "center"),
+            ("name", "Nama Produk", scale_dpi(250), "w"),
+            ("category", "Kategori", scale_dpi(120), "w"),
+            ("unit", "Satuan", scale_dpi(65), "center"),
+            ("price", "Harga Jual", scale_dpi(105), "e"),
+        )
+        for col_id, heading, w, anch in specs:
+            self.tree_cat.heading(col_id, text=heading)
+            self.tree_cat.column(col_id, width=w, anchor=anch)
+
+        setup_treeview_zebra_striping(self.tree_cat)
+        sb_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree_cat.yview)
+        sb_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree_cat.xview)
+        self.tree_cat.configure(yscrollcommand=sb_y.set, xscrollcommand=sb_x.set)
+
+        sb_x.pack(fill="x", side="bottom")
+        self.tree_cat.pack(side="left", fill="both", expand=True)
+        sb_y.pack(side="right", fill="y")
+
+        self.tree_cat.bind("<Button-1>", self._on_cat_tree_click)
+        self.tree_cat.bind("<space>", self._on_cat_tree_space)
+
+    def _load_cat_products(self):
+        sel_cat_str = self.cb_cat.get().strip()
+        cat_id = None
+        if sel_cat_str and sel_cat_str != "Semua Kategori":
+            for c in self.categories_list:
+                if c.get("name") == sel_cat_str:
+                    cat_id = c.get("id")
+                    break
+
+        self.lbl_global_status.configure(text="Memuat produk kategori...")
+
+        def _task():
+            st_id = client_config.get("store_id")
+            res = api_client.get_products(store_id=st_id, category_id=cat_id, limit=500, include_forecasting=False)
+            return res.get("items", res) if isinstance(res, dict) else (res or [])
+
+        def _done(items):
+            if not self.winfo_exists():
+                return
+            self.lbl_global_status.configure(text="")
+            self.cat_products_raw = items or []
+            self.cat_checked.clear()
+            self._filter_cat_tree()
+
+        def _err(err):
+            if self.winfo_exists():
+                self.lbl_global_status.configure(text="")
+                messagebox.showerror("Error", f"Gagal memuat produk:\n{err}", parent=self)
+
+        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+
+    def _filter_cat_tree(self):
+        q = self.ent_cat_q.get().strip().lower()
+        only_curah = self.var_curah_filter.get()
+        self.tree_cat.delete(*self.tree_cat.get_children())
+        idx = 0
+        for p in self.cat_products_raw:
+            if only_curah and not self._is_curah_prod(p):
+                continue
+            p_name = str(p.get("name") or "").lower()
+            p_code = str(p.get("code") or p.get("sku") or "").lower()
+            p_bar = str(p.get("barcode") or "").lower()
+            if q and (q not in p_name and q not in p_code and q not in p_bar):
+                continue
+            pid = p.get("id")
+            chk = self.cat_checked.get(pid, False)
+            sym = "☑" if chk else "☐"
+            code = p.get("code") or p.get("sku") or f"{pid:08d}"
+            raw_bc = p.get("barcode")
+            barcode = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
+            name = p.get("name") or "-"
+            cat_name = p.get("category_name") or "-"
+            unit = p.get("unit") or "PCS"
+            price_str = format_rupiah(float(p.get("sell_price") or 0))
+            self.tree_cat.insert("", "end", iid=str(pid), values=(sym, code, barcode, name, cat_name, unit, price_str), tags=(get_zebra_tag(idx),))
+            idx += 1
+        self._update_cat_count()
+
+    def _on_cat_tree_click(self, event):
+        row_id = self.tree_cat.identify_row(event.y)
+        if row_id:
+            try:
+                pid = int(row_id)
+                self.cat_checked[pid] = not self.cat_checked.get(pid, False)
+                self._update_tree_row_symbol(self.tree_cat, row_id, self.cat_checked[pid])
+                self._update_cat_count()
+            except Exception:
+                pass
+
+    def _on_cat_tree_space(self, event):
+        sel = self.tree_cat.selection()
+        if sel:
+            row_id = sel[0]
+            try:
+                pid = int(row_id)
+                self.cat_checked[pid] = not self.cat_checked.get(pid, False)
+                self._update_tree_row_symbol(self.tree_cat, row_id, self.cat_checked[pid])
+                self._update_cat_count()
+            except Exception:
+                pass
+
+    def _update_tree_row_symbol(self, tree, row_id, is_checked):
+        vals = list(tree.item(row_id, "values"))
+        if vals:
+            vals[0] = "☑" if is_checked else "☐"
+            tree.item(row_id, values=vals)
+
+    def _cat_select_all(self):
+        for item_id in self.tree_cat.get_children():
+            try:
+                pid = int(item_id)
+                self.cat_checked[pid] = True
+                self._update_tree_row_symbol(self.tree_cat, item_id, True)
+            except Exception:
+                pass
+        self._update_cat_count()
+
+    def _cat_deselect_all(self):
+        for item_id in self.tree_cat.get_children():
+            try:
+                pid = int(item_id)
+                self.cat_checked[pid] = False
+                self._update_tree_row_symbol(self.tree_cat, item_id, False)
+            except Exception:
+                pass
+        self._update_cat_count()
+
+    def _update_cat_count(self):
+        sel_count = sum(1 for chk in self.cat_checked.values() if chk)
+        total_shown = len(self.tree_cat.get_children())
+        self.lbl_cat_sel.configure(text=f"{sel_count} dari {total_shown} produk dipilih")
+        btn_text = f"+ Masukkan ({sel_count}) Produk ke Antrean"
+        self.btn_cat_tab_submit.configure(text=btn_text)
+        self.btn_submit.configure(text=btn_text, command=self._do_cat_submit)
+
+    def _do_cat_submit(self):
+        selected_prods = [p for p in self.cat_products_raw if self.cat_checked.get(p.get("id"), False)]
+        if not selected_prods:
+            messagebox.showwarning("Peringatan", "Pilih setidaknya satu produk untuk dimasukkan ke antrean!", parent=self)
+            return
+
+        try:
+            qty = int(self.ent_cat_qty.get().strip() or "1")
+            if qty < 1:
+                qty = 1
+        except Exception:
+            qty = 1
+
+        items = [(p, qty) for p in selected_prods]
+        if self.on_add_batch:
+            self.on_add_batch(items)
+        elif self.on_add_product:
+            for p in selected_prods:
+                self.on_add_product(p, qty=qty)
+
+        messagebox.showinfo(
+            "Berhasil",
+            f"Sebanyak {len(selected_prods)} produk ({len(selected_prods) * qty} label) berhasil dimasukkan ke antrean cetak!",
+            parent=self
+        )
+        self.close_modal()
+
+    # -------------------------------------------------------------------------
+    # TAB 3: PER RAK DISPLAY (BATCH)
+    # -------------------------------------------------------------------------
+    def _build_tab_rack(self):
+        top_bar = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
+        top_bar.pack(fill="x")
+
+        ds_filter_label(top_bar, text="Pilih Rak Display:").pack(side="left", padx=(0, SP_4))
+        self.cb_rack = ds_filter_combobox(
+            top_bar, values=["Pilih Rak Display..."], width=24,
+            command=lambda _: self._load_rack_products()
+        )
+        self.cb_rack.pack(side="left", padx=(0, SP_8))
+
+        ds_filter_label(top_bar, text="Cari:").pack(side="left", padx=(0, SP_4))
+        self.ent_rack_q = ds_search_entry(
+            top_bar, placeholder="Ketik nama / barcode...", width=140,
+            command=self._filter_rack_tree
+        )
+        self.ent_rack_q.pack(side="left", padx=(0, SP_8))
+
+        ds_filter_label(top_bar, text="Qty/Item:").pack(side="left", padx=(0, 2))
+        self.ent_rack_qty = tk.Entry(top_bar, font=FONT_EMPHASIS, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_rack_qty.insert(0, "1")
+        self.ent_rack_qty.pack(side="left", padx=(0, SP_8), ipady=1)
+
+        create_btn_primary(top_bar, text="Muat Produk Rak", size="filter", command=self._load_rack_products).pack(side="left")
+
+        # Bottom Bar Inside Tab
+        bot_bar = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        bot_bar.pack(fill="x", side="bottom")
+
+        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=self._rack_select_all).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=self._rack_deselect_all).pack(side="left", padx=(0, SP_12))
+
+        self.lbl_rack_sel = tk.Label(bot_bar, text="0 produk dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
+        self.lbl_rack_sel.pack(side="left", padx=SP_4)
+
+        self.btn_rack_tab_submit = create_btn_success(
+            bot_bar, text="+ Masukkan (0) Produk ke Antrean", size="sm", command=self._do_rack_submit
+        )
+        self.btn_rack_tab_submit.pack(side="right")
+
+        # Treeview Table
+        tree_box = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
+        tree_box.pack(fill="both", expand=True)
+
+        cols = ("check", "code", "barcode", "name", "rack", "unit", "price")
+        self.tree_rack = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=12)
+        specs = (
+            ("check", "Pilih", scale_dpi(48), "center"),
+            ("code", "Kode (8 Digit)", scale_dpi(95), "center"),
+            ("barcode", "Barcode", scale_dpi(120), "center"),
+            ("name", "Nama Produk", scale_dpi(260), "w"),
+            ("rack", "Lokasi Rak", scale_dpi(120), "center"),
+            ("unit", "Satuan", scale_dpi(75), "center"),
+            ("price", "Harga Jual", scale_dpi(105), "e"),
+        )
+        for col_id, heading, w, anch in specs:
+            self.tree_rack.heading(col_id, text=heading)
+            self.tree_rack.column(col_id, width=w, anchor=anch)
+
+        setup_treeview_zebra_striping(self.tree_rack)
+        sb_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree_rack.yview)
+        sb_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree_rack.xview)
+        self.tree_rack.configure(yscrollcommand=sb_y.set, xscrollcommand=sb_x.set)
+
+        sb_x.pack(fill="x", side="bottom")
+        self.tree_rack.pack(side="left", fill="both", expand=True)
+        sb_y.pack(side="right", fill="y")
+
+        self.tree_rack.bind("<Button-1>", self._on_rack_tree_click)
+        self.tree_rack.bind("<space>", self._on_rack_tree_space)
+
+    def _load_rack_products(self):
+        sel_rack_str = self.cb_rack.get().strip()
+        rack_id = None
+        for r in self.racks_list:
+            if f"{r.get('code', '')} - {r.get('name', '')}" == sel_rack_str:
+                rack_id = r.get("id")
+                break
+
+        if not rack_id:
+            messagebox.showinfo("Petunjuk", "Silakan pilih salah satu Rak Display terlebih dahulu.", parent=self)
+            return
+
+        self.lbl_global_status.configure(text="Memuat produk di rak...")
+
+        def _task():
+            st_id = client_config.get("store_id")
+            res = api_client.get_products(store_id=st_id, rack_id=rack_id, limit=500, include_forecasting=False)
+            return res.get("items", res) if isinstance(res, dict) else (res or [])
+
+        def _done(items):
+            if not self.winfo_exists():
+                return
+            self.lbl_global_status.configure(text="")
+            self.rack_products_raw = items or []
+            self.rack_checked.clear()
+            self._filter_rack_tree()
+
+        def _err(err):
+            if self.winfo_exists():
+                self.lbl_global_status.configure(text="")
+                messagebox.showerror("Error", f"Gagal memuat produk rak:\n{err}", parent=self)
+
+        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+
+    def _filter_rack_tree(self):
+        q = self.ent_rack_q.get().strip().lower()
+        self.tree_rack.delete(*self.tree_rack.get_children())
+        idx = 0
+        for p in self.rack_products_raw:
+            p_name = str(p.get("name") or "").lower()
+            p_code = str(p.get("code") or p.get("sku") or "").lower()
+            p_bar = str(p.get("barcode") or "").lower()
+            if q and (q not in p_name and q not in p_code and q not in p_bar):
+                continue
+            pid = p.get("id")
+            chk = self.rack_checked.get(pid, False)
+            sym = "☑" if chk else "☐"
+            code = p.get("code") or p.get("sku") or f"{pid:08d}"
+            raw_bc = p.get("barcode")
+            barcode = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
+            name = p.get("name") or "-"
+            rack_name = p.get("rack_name") or "-"
+            unit = p.get("unit") or "PCS"
+            price_str = format_rupiah(float(p.get("sell_price") or 0))
+            self.tree_rack.insert("", "end", iid=str(pid), values=(sym, code, barcode, name, rack_name, unit, price_str), tags=(get_zebra_tag(idx),))
+            idx += 1
+        self._update_rack_count()
+
+    def _on_rack_tree_click(self, event):
+        row_id = self.tree_rack.identify_row(event.y)
+        if row_id:
+            try:
+                pid = int(row_id)
+                self.rack_checked[pid] = not self.rack_checked.get(pid, False)
+                self._update_tree_row_symbol(self.tree_rack, row_id, self.rack_checked[pid])
+                self._update_rack_count()
+            except Exception:
+                pass
+
+    def _on_rack_tree_space(self, event):
+        sel = self.tree_rack.selection()
+        if sel:
+            row_id = sel[0]
+            try:
+                pid = int(row_id)
+                self.rack_checked[pid] = not self.rack_checked.get(pid, False)
+                self._update_tree_row_symbol(self.tree_rack, row_id, self.rack_checked[pid])
+                self._update_rack_count()
+            except Exception:
+                pass
+
+    def _rack_select_all(self):
+        for item_id in self.tree_rack.get_children():
+            try:
+                pid = int(item_id)
+                self.rack_checked[pid] = True
+                self._update_tree_row_symbol(self.tree_rack, item_id, True)
+            except Exception:
+                pass
+        self._update_rack_count()
+
+    def _rack_deselect_all(self):
+        for item_id in self.tree_rack.get_children():
+            try:
+                pid = int(item_id)
+                self.rack_checked[pid] = False
+                self._update_tree_row_symbol(self.tree_rack, item_id, False)
+            except Exception:
+                pass
+        self._update_rack_count()
+
+    def _update_rack_count(self):
+        sel_count = sum(1 for chk in self.rack_checked.values() if chk)
+        total_shown = len(self.tree_rack.get_children())
+        self.lbl_rack_sel.configure(text=f"{sel_count} dari {total_shown} produk dipilih")
+        btn_text = f"+ Masukkan ({sel_count}) Produk ke Antrean"
+        self.btn_rack_tab_submit.configure(text=btn_text)
+        self.btn_submit.configure(text=btn_text, command=self._do_rack_submit)
+
+    def _do_rack_submit(self):
+        selected_prods = [p for p in self.rack_products_raw if self.rack_checked.get(p.get("id"), False)]
+        if not selected_prods:
+            messagebox.showwarning("Peringatan", "Pilih setidaknya satu produk untuk dimasukkan ke antrean!", parent=self)
+            return
+
+        try:
+            qty = int(self.ent_rack_qty.get().strip() or "1")
+            if qty < 1:
+                qty = 1
+        except Exception:
+            qty = 1
+
+        items = [(p, qty) for p in selected_prods]
+        if self.on_add_batch:
+            self.on_add_batch(items)
+        elif self.on_add_product:
+            for p in selected_prods:
+                self.on_add_product(p, qty=qty)
+
+        messagebox.showinfo(
+            "Berhasil",
+            f"Sebanyak {len(selected_prods)} produk ({len(selected_prods) * qty} label) berhasil dimasukkan ke antrean cetak!",
+            parent=self
+        )
+        self.close_modal()
+
+    # -------------------------------------------------------------------------
+    # TAB 4: PROMOSI AKTIF (BATCH)
+    # -------------------------------------------------------------------------
+    def _build_tab_promo(self):
+        top_bar = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
+        top_bar.pack(fill="x")
+
+        ds_filter_label(top_bar, text="Pilih Promosi:").pack(side="left", padx=(0, SP_4))
+        self.cb_promo = ds_filter_combobox(
+            top_bar, values=["SEMUA PROMOSI AKTIF"], width=24,
+            command=lambda _: self._load_promo_products()
+        )
+        self.cb_promo.pack(side="left", padx=(0, SP_8))
+
+        ds_filter_label(top_bar, text="Cari:").pack(side="left", padx=(0, SP_4))
+        self.ent_promo_q = ds_search_entry(
+            top_bar, placeholder="Ketik nama / barcode...", width=140,
+            command=self._filter_promo_tree
+        )
+        self.ent_promo_q.pack(side="left", padx=(0, SP_8))
+
+        ds_filter_label(top_bar, text="Qty/Item:").pack(side="left", padx=(0, 2))
+        self.ent_promo_qty = tk.Entry(top_bar, font=FONT_EMPHASIS, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_promo_qty.insert(0, "1")
+        self.ent_promo_qty.pack(side="left", padx=(0, SP_8), ipady=1)
+
+        create_btn_primary(top_bar, text="Muat Produk Promo", size="filter", command=self._load_promo_products).pack(side="left")
+
+        # Bottom Bar Inside Tab
+        bot_bar = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        bot_bar.pack(fill="x", side="bottom")
+
+        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=self._promo_select_all).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=self._promo_deselect_all).pack(side="left", padx=(0, SP_12))
+
+        self.lbl_promo_sel = tk.Label(bot_bar, text="0 produk promo dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
+        self.lbl_promo_sel.pack(side="left", padx=SP_4)
+
+        self.btn_promo_tab_submit = create_btn_success(
+            bot_bar, text="+ Masukkan (0) Produk Promo ke Antrean", size="sm", command=self._do_promo_submit
+        )
+        self.btn_promo_tab_submit.pack(side="right")
+
+        # Treeview Table
+        tree_box = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
+        tree_box.pack(fill="both", expand=True)
+
+        cols = ("check", "promo", "type", "code", "name", "reg_price", "promo_price", "period")
+        self.tree_promo = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=12)
+        specs = (
+            ("check", "Pilih", scale_dpi(48), "center"),
+            ("promo", "Nama Promosi", scale_dpi(160), "w"),
+            ("type", "Tipe Promo", scale_dpi(105), "center"),
+            ("code", "Kode (8 Digit)", scale_dpi(95), "center"),
+            ("name", "Nama Produk", scale_dpi(230), "w"),
+            ("reg_price", "Harga Normal", scale_dpi(105), "e"),
+            ("promo_price", "Harga Promo", scale_dpi(105), "e"),
+            ("period", "Periode Promo", scale_dpi(130), "center"),
+        )
+        for col_id, heading, w, anch in specs:
+            self.tree_promo.heading(col_id, text=heading)
+            self.tree_promo.column(col_id, width=w, anchor=anch)
+
+        setup_treeview_zebra_striping(self.tree_promo)
+        sb_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree_promo.yview)
+        sb_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree_promo.xview)
+        self.tree_promo.configure(yscrollcommand=sb_y.set, xscrollcommand=sb_x.set)
+
+        sb_x.pack(fill="x", side="bottom")
+        self.tree_promo.pack(side="left", fill="both", expand=True)
+        sb_y.pack(side="right", fill="y")
+
+        self.tree_promo.bind("<Button-1>", self._on_promo_tree_click)
+        self.tree_promo.bind("<space>", self._on_promo_tree_space)
+
+    def _load_promo_products(self):
+        sel_promo_str = self.cb_promo.get().strip()
+
+        target_promos = []
+        if sel_promo_str == "SEMUA PROMOSI AKTIF" or not sel_promo_str:
+            target_promos = self.promotions_list
+        else:
+            for pr in self.promotions_list:
+                if f"[{pr.get('code', '')}] {pr.get('name', '')}" == sel_promo_str:
+                    target_promos = [pr]
+                    break
+
+        self.lbl_global_status.configure(text="Mengumpulkan produk promosi...")
+
+        def _task():
+            promo_items = []
+            seen_pids = set()
+
+            for pr in target_promos:
+                p_id = pr.get("product_id")
+                c_id = pr.get("category_id")
+                disc_amt = float(pr.get("discount_amount") or 0)
+                disc_pct = float(pr.get("discount_percent") or 0)
+                p_name = pr.get("name") or "Promosi"
+                p_type = pr.get("promo_type") or "DIRECT_DISCOUNT"
+                period_str = f"{str(pr.get('start_date') or '')[:10]} s/d {str(pr.get('end_date') or '')[:10]}"
+
+                prods_to_process = []
+                if p_id:
+                    p = api_client.get_product(p_id) if hasattr(api_client, "get_product") else None
+                    if p:
+                        prods_to_process.append(p)
+                    elif pr.get("product_name"):
+                        prods_to_process.append({
+                            "id": p_id,
+                            "name": pr.get("product_name"),
+                            "code": pr.get("product_sku"),
+                            "barcode": pr.get("product_barcode"),
+                            "sell_price": float(pr.get("product_sell_price") or pr.get("sell_price") or 0)
+                        })
+                elif c_id:
+                    st_id = client_config.get("store_id")
+                    cat_res = api_client.get_products(store_id=st_id, category_id=c_id, limit=200, include_forecasting=False)
+                    cat_items = cat_res.get("items", cat_res) if isinstance(cat_res, dict) else (cat_res or [])
+                    prods_to_process.extend(cat_items)
+
+                for prod in prods_to_process:
+                    pid = prod.get("id")
+                    if not pid or pid in seen_pids:
+                        continue
+                    seen_pids.add(pid)
+                    reg_p = float(prod.get("sell_price") or 0)
+                    if disc_amt > 0:
+                        promo_p = max(0.0, reg_p - disc_amt)
+                    elif disc_pct > 0:
+                        promo_p = max(0.0, reg_p * (1.0 - (disc_pct / 100.0)))
+                    else:
+                        promo_p = reg_p
+
+                    raw_bc = prod.get("barcode")
+                    bc_val = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
+
+                    promo_items.append({
+                        "id": pid,
+                        "product_id": pid,
+                        "product_raw": prod,
+                        "code": prod.get("code") or prod.get("sku") or f"{pid:08d}",
+                        "barcode": bc_val,
+                        "name": prod.get("name") or "-",
+                        "unit": prod.get("unit") or "PCS",
+                        "reg_price": reg_p,
+                        "promo_price": promo_p,
+                        "promo_name": p_name,
+                        "promo_type": p_type,
+                        "period": period_str
+                    })
+
+            return promo_items
+
+        def _done(items):
+            if not self.winfo_exists():
+                return
+            self.lbl_global_status.configure(text="")
+            self.promo_products_raw = items or []
+            self.promo_checked.clear()
+            self._filter_promo_tree()
+
+        def _err(err):
+            if self.winfo_exists():
+                self.lbl_global_status.configure(text="")
+                messagebox.showerror("Error", f"Gagal memuat produk promosi:\n{err}", parent=self)
+
+        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+
+    def _filter_promo_tree(self):
+        q = self.ent_promo_q.get().strip().lower()
+        self.tree_promo.delete(*self.tree_promo.get_children())
+        idx = 0
+        for it in self.promo_products_raw:
+            p_name = str(it.get("name") or "").lower()
+            p_code = str(it.get("code") or "").lower()
+            p_bar = str(it.get("barcode") or "").lower()
+            pr_name = str(it.get("promo_name") or "").lower()
+            if q and (q not in p_name and q not in p_code and q not in p_bar and q not in pr_name):
+                continue
+            pid = it.get("product_id")
+            chk = self.promo_checked.get(pid, False)
+            sym = "☑" if chk else "☐"
+            self.tree_promo.insert(
+                "", "end", iid=str(pid),
+                values=(
+                    sym,
+                    it.get("promo_name", "-"),
+                    it.get("promo_type", "-"),
+                    it.get("code", "-"),
+                    it.get("name", "-"),
+                    format_rupiah(it.get("reg_price", 0)),
+                    format_rupiah(it.get("promo_price", 0)),
+                    it.get("period", "-")
+                ),
+                tags=(get_zebra_tag(idx),)
+            )
+            idx += 1
+        self._update_promo_count()
+
+    def _on_promo_tree_click(self, event):
+        row_id = self.tree_promo.identify_row(event.y)
+        if row_id:
+            try:
+                pid = int(row_id)
+                self.promo_checked[pid] = not self.promo_checked.get(pid, False)
+                self._update_tree_row_symbol(self.tree_promo, row_id, self.promo_checked[pid])
+                self._update_promo_count()
+            except Exception:
+                pass
+
+    def _on_promo_tree_space(self, event):
+        sel = self.tree_promo.selection()
+        if sel:
+            row_id = sel[0]
+            try:
+                pid = int(row_id)
+                self.promo_checked[pid] = not self.promo_checked.get(pid, False)
+                self._update_tree_row_symbol(self.tree_promo, row_id, self.promo_checked[pid])
+                self._update_promo_count()
+            except Exception:
+                pass
+
+    def _promo_select_all(self):
+        for item_id in self.tree_promo.get_children():
+            try:
+                pid = int(item_id)
+                self.promo_checked[pid] = True
+                self._update_tree_row_symbol(self.tree_promo, item_id, True)
+            except Exception:
+                pass
+        self._update_promo_count()
+
+    def _promo_deselect_all(self):
+        for item_id in self.tree_promo.get_children():
+            try:
+                pid = int(item_id)
+                self.promo_checked[pid] = False
+                self._update_tree_row_symbol(self.tree_promo, item_id, False)
+            except Exception:
+                pass
+        self._update_promo_count()
+
+    def _update_promo_count(self):
+        sel_count = sum(1 for chk in self.promo_checked.values() if chk)
+        total_shown = len(self.tree_promo.get_children())
+        self.lbl_promo_sel.configure(text=f"{sel_count} dari {total_shown} produk promo dipilih")
+        btn_text = f"+ Masukkan ({sel_count}) Produk Promo ke Antrean"
+        self.btn_promo_tab_submit.configure(text=btn_text)
+        self.btn_submit.configure(text=btn_text, command=self._do_promo_submit)
+
+    def _do_promo_submit(self):
+        selected_items = [it for it in self.promo_products_raw if self.promo_checked.get(it.get("product_id"), False)]
+        if not selected_items:
+            messagebox.showwarning("Peringatan", "Pilih setidaknya satu produk promosi untuk dimasukkan ke antrean!", parent=self)
+            return
+
+        try:
+            qty = int(self.ent_promo_qty.get().strip() or "1")
+            if qty < 1:
+                qty = 1
+        except Exception:
+            qty = 1
+
+        batch_list = []
+        for it in selected_items:
+            p_dict = dict(it.get("product_raw") or {})
+            p_dict["id"] = it.get("product_id")
+            p_dict["name"] = it.get("name")
+            p_dict["code"] = it.get("code")
+            p_dict["barcode"] = it.get("barcode") if it.get("barcode") != "-" else None
+            p_dict["sell_price"] = it.get("promo_price")
+            p_dict["unit"] = it.get("unit", "PCS")
+            batch_list.append((p_dict, qty))
+
+        if self.on_add_batch:
+            self.on_add_batch(batch_list)
+        elif self.on_add_product:
+            for p, q in batch_list:
+                self.on_add_product(p, qty=q)
+
+        messagebox.showinfo(
+            "Berhasil",
+            f"Sebanyak {len(selected_items)} produk promo ({len(selected_items) * qty} label) berhasil dimasukkan ke antrean cetak!",
+            parent=self
+        )
+        self.close_modal()
+
+    # -------------------------------------------------------------------------
+    # TAB 5: INPUT PRODUK CURAH / CUSTOM AD-HOC
+    # -------------------------------------------------------------------------
+    def _build_tab_custom(self):
+        parent = self.tab_custom
         grid_f = tk.Frame(parent, bg=BG_SURFACE_CARD)
         grid_f.pack(fill="both", expand=True)
 
@@ -1188,11 +1979,12 @@ class AddManualBarcodeDialog(tk.Toplevel):
         tk.Label(grid_f, text="Kode Produk (8 Digit)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=6)
         self.ent_cust_code = tk.Entry(grid_f, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
         self.ent_cust_code.grid(row=2, column=1, sticky="ew", pady=6, ipady=3)
-        self.ent_cust_code.insert(0, f"000000{len(self.parent_view.queue_data) + 1:02d}")
+        queue_len = len(getattr(self.parent_view, "queue_data", {}) or {})
+        self.ent_cust_code.insert(0, f"000000{queue_len + 1:02d}")
 
         # Row 3: Harga Jual & Satuan
         tk.Label(grid_f, text="Harga Jual (Rp)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=6)
-        
+
         p_row = tk.Frame(grid_f, bg=BG_SURFACE_CARD)
         p_row.grid(row=3, column=1, sticky="ew", pady=6)
 
@@ -1219,7 +2011,8 @@ class AddManualBarcodeDialog(tk.Toplevel):
     def _submit_custom(self):
         name = self.ent_cust_name.get().strip()
         bc = self.ent_cust_barcode.get().strip()
-        code = self.ent_cust_code.get().strip() or f"{len(self.parent_view.queue_data) + 1:08d}"
+        queue_len = len(getattr(self.parent_view, "queue_data", {}) or {})
+        code = self.ent_cust_code.get().strip() or f"{queue_len + 1:08d}"
         unit = self.cb_cust_unit.get().strip() or "PCS"
 
         if not name or not bc:
@@ -1255,9 +2048,10 @@ class AddManualBarcodeDialog(tk.Toplevel):
             "category_name": "Barang Curah / Kustom"
         }
 
-        self.on_add_product(custom_prod, qty=qty)
+        if self.on_add_product:
+            self.on_add_product(custom_prod, qty=qty)
         messagebox.showinfo("Berhasil", f"'{name}' berhasil ditambahkan ke antrean cetak ({qty} label)!", parent=self)
-        self.destroy()
+        self.close_modal()
 
 
 def _load_font(size):
@@ -1412,17 +2206,15 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.photo_refs = []
         self.printer_list = detect_installed_printers() or ["Default Windows Printer"]
 
-        # Pastikan format awal sesuai mode yang dikirim dari halaman utama
+        # Format kertas standar: Roll Label (3-Line & 2-Line 33x15 mm) dan Kertas Lembaran A4
         self.paper_formats = [
+            "Label Roll 33x15 mm (3 Line / Kolom)",
+            "Label Roll 33x15 mm (2 Line / Kolom)",
             "Handbook Kasir A4 (Grid 4 Kolom)",
-            "Handbook Kasir A4 (Grid 3 Kolom)",
-            "Stiker Kertas A4 (Tom & Jerry 108 - 3 Kolom)",
-            "Struk Kasir Thermal Roll (58/80 mm)",
-            "Stiker Label Thermal 40x30 mm (1 Kolom)",
-            "Stiker Label Thermal 50x30 mm (1 Kolom)"
+            "Handbook Kasir A4 (Grid 3 Kolom)"
         ]
         if self.mode not in self.paper_formats:
-            self.mode = "Handbook Kasir A4 (Grid 4 Kolom)"
+            self.mode = "Label Roll 33x15 mm (3 Line / Kolom)"
 
         self.title("Dialog Cetak Barcode Produk & Handbook Kasir")
         
@@ -1450,18 +2242,18 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         if "Grid 4 Kolom" in self.mode:
             self.items_per_page = 24
             self.num_cols = 4
+        elif "2 Line" in self.mode:
+            self.items_per_page = 20
+            self.num_cols = 2
+        elif "3 Line" in self.mode:
+            self.items_per_page = 30
+            self.num_cols = 3
         elif "Grid 3 Kolom" in self.mode:
             self.items_per_page = 18
             self.num_cols = 3
-        elif "Tom & Jerry 108" in self.mode:
+        else:
             self.items_per_page = 30
             self.num_cols = 3
-        elif "1 Kolom" in self.mode:
-            self.items_per_page = 10
-            self.num_cols = 1
-        else:
-            self.items_per_page = 24
-            self.num_cols = 4
 
         self.total_pages = max(1, (len(self.all_expanded_products) + self.items_per_page - 1) // self.items_per_page)
 
@@ -1628,7 +2420,8 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
             card = self.parent_view._create_barcode_label_widget(
                 grid, prod, self.show_price, self.show_store, store_name,
-                is_compact=(self.num_cols >= 3)
+                is_compact=(self.num_cols >= 3),
+                is_mini_sticker=("33x15" in self.mode or "Line" in self.mode)
             )
             card.grid(row=r, column=c, padx=4, pady=4, sticky="nsew")
 
@@ -1646,7 +2439,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         mode = mode or self.mode
         if "A4" in mode:
             return "a4"
-        if "Roll" in mode or "Struk" in mode:
+        if "Struk" in mode or "58/80" in mode:
             return "roll"
         return "label"
 
@@ -1706,7 +2499,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             )
         elif kind == "label" and is_label_p:
             self.lbl_printer_paper_hint.configure(
-                text=f"Sesuai: {actual} (Printer Label Stiker)",
+                text=f"Sesuai: {actual} (Printer Label Stiker TSPL)",
                 fg=TEXT_EMERALD_LIGHT
             )
         elif kind == "label" and is_thermal_p:
@@ -1733,26 +2526,26 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         if is_thermal_p and kind == "a4":
             if messagebox.askyesno(
                 "Sesuaikan Format Kertas",
-                f"Printer '{prn}' adalah printer kasir thermal roll (80/58 mm) dan tidak bisa memuat kertas A4.\n\n"
-                f"Ubah format kertas ke ' Struk Kasir Thermal Roll (58/80 mm)'?",
+                f"Printer '{prn}' adalah printer kasir thermal roll dan tidak bisa memuat kertas A4.\n\n"
+                f"Ubah format kertas ke 'Label Roll 33x15 mm (3 Line / Kolom)'?",
                 parent=self
             ):
-                self.cb_paper_format.set("Struk Kasir Thermal Roll (58/80 mm)")
+                self.cb_paper_format.set("Label Roll 33x15 mm (3 Line / Kolom)")
                 self._on_paper_format_changed()
         elif is_label_p and kind != "label":
             if messagebox.askyesno(
                 "Sesuaikan Format Kertas",
                 f"Printer '{prn}' terdeteksi sebagai printer label/stiker thermal (TSPL).\n\n"
-                f"Ubah format kertas ke ' Stiker Label Thermal 50x30 mm (1 Kolom)'?",
+                f"Ubah format kertas ke 'Label Roll 33x15 mm (3 Line / Kolom)'?",
                 parent=self
             ):
-                self.cb_paper_format.set("Stiker Label Thermal 50x30 mm (1 Kolom)")
+                self.cb_paper_format.set("Label Roll 33x15 mm (3 Line / Kolom)")
                 self._on_paper_format_changed()
-        elif not is_thermal_p and not is_label_p and kind == "roll":
+        elif not is_thermal_p and not is_label_p and kind == "label":
             if messagebox.askyesno(
                 "Sesuaikan Format Kertas",
-                f"Printer '{prn}' terdeteksi sebagai printer standar/kantor (bukan thermal).\n\n"
-                f"Ubah format kertas ke ' Handbook Kasir A4 (Grid 4 Kolom)'?",
+                f"Printer '{prn}' terdeteksi sebagai printer standar/kantor (bukan printer label roll).\n\n"
+                f"Ubah format kertas ke 'Handbook Kasir A4 (Grid 4 Kolom)'?",
                 parent=self
             ):
                 self.cb_paper_format.set("Handbook Kasir A4 (Grid 4 Kolom)")
@@ -1764,12 +2557,14 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.mode = self.cb_paper_format.get()
         if "Grid 4 Kolom" in self.mode:
             self.items_per_page, self.num_cols = 24, 4
+        elif "2 Line" in self.mode:
+            self.items_per_page, self.num_cols = 20, 2
+        elif "3 Line" in self.mode:
+            self.items_per_page, self.num_cols = 30, 3
         elif "Grid 3 Kolom" in self.mode:
             self.items_per_page, self.num_cols = 18, 3
-        elif "Tom & Jerry 108" in self.mode:
-            self.items_per_page, self.num_cols = 30, 3
         else:
-            self.items_per_page, self.num_cols = 10, 1
+            self.items_per_page, self.num_cols = 30, 3
         self.total_pages = max(1, (len(self.all_expanded_products) + self.items_per_page - 1) // self.items_per_page)
         self.current_page = min(self.current_page, self.total_pages - 1)
         self.lbl_page_info.configure(text=f"Halaman {self.current_page + 1} / {self.total_pages}")
@@ -1807,28 +2602,29 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         kind = self._paper_kind(format_name)
         actual = self._resolve_printer()
         is_thermal_p = is_thermal_printer(actual)
+        is_label_p = self._is_label_printer(prn or actual)
 
         # Validasi kesesuaian kertas & printer (sama seperti halaman cetak price tag)
-        if kind == "a4" and is_thermal_p:
+        if kind == "a4" and (is_thermal_p or is_label_p):
             msg = (
                 f"PERINGATAN KETIDAKSESUAIAN KERTAS & PRINTER!\n\n"
                 f"• Format Kertas Dipilih : {format_name}\n"
-                f"• Printer Tujuan        : {actual} (terdeteksi PRINTER KASIR THERMAL ROLL)\n\n"
-                f"Printer thermal kasir hanya memakai kertas roll, TIDAK BISA mencetak lembaran A4.\n\n"
-                f"Ubah otomatis ke ' Struk Kasir Thermal Roll (58/80 mm)'?"
+                f"• Printer Tujuan        : {actual} (terdeteksi PRINTER THERMAL / LABEL ROLL)\n\n"
+                f"Printer label/thermal hanya memakai kertas roll, TIDAK BISA mencetak lembaran A4.\n\n"
+                f"Ubah otomatis ke 'Label Roll 33x15 mm (3 Line / Kolom)'?"
             )
             resp = messagebox.askyesnocancel("Periksa Printer & Format Kertas", msg, icon="warning", parent=self)
             if resp is True:
-                self.cb_paper_format.set("Struk Kasir Thermal Roll (58/80 mm)")
+                self.cb_paper_format.set("Label Roll 33x15 mm (3 Line / Kolom)")
                 self._on_paper_format_changed()
             else:
                 return
-        elif kind == "roll" and not is_thermal_p and actual not in ("", "Default"):
+        elif kind == "label" and not is_thermal_p and not is_label_p and actual not in ("", "Default"):
             msg = (
                 f"ℹ KONFIRMASI PRINTER TUJUAN:\n\n"
                 f"• Format Kertas Dipilih : {format_name}\n"
-                f"• Printer Tujuan        : {actual} (Bukan Printer Thermal Roll)\n\n"
-                f"Format Struk Roll dipilih pada printer standar/kantor. Lanjutkan mencetak?"
+                f"• Printer Tujuan        : {actual} (Bukan Printer Label Stiker)\n\n"
+                f"Format Roll Label dipilih pada printer standar/kantor. Lanjutkan mencetak?"
             )
             if not messagebox.askyesno("Konfirmasi Printer", msg, icon="question", parent=self):
                 return

@@ -94,23 +94,12 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "category": "Pengaturan",
         "action": "_open_receipt_template_dialog"
     },
-    "settings_theme": {
-        "title": "Tema Tabel & Elemen Native",
-        "icon": "",
-        "perm": ["settings_profile", "settings_station"],
-        "category": "Pengaturan",
-        "separator_before": True,
-        "sub_items": [
-            {"code": "5.a", "theme": "flatly", "title": "Flatly (Light - Default)", "icon": "", "perm": ["settings_profile", "settings_station"]},
-            {"code": "5.b", "theme": "darkly", "title": "Darkly (Dark Tabel & Tab)", "icon": "", "perm": ["settings_profile", "settings_station"]},
-            {"code": "5.c", "theme": "litera", "title": "Litera (Light Typography)", "icon": "", "perm": ["settings_profile", "settings_station"]}
-        ]
-    },
     "settings_station": {
         "title": "Konfigurasi Station POS",
         "icon": "",
         "perm": ["settings_station"],
         "category": "Pengaturan",
+        "separator_before": True,
         "action": "_open_station_config_dialog"
     },
     "inventory_recalculation": {
@@ -861,7 +850,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "label": "Pengaturan",
         "items": [
             "settings_db", "settings_backup_restore", "settings_rbac",
-            "settings_profile", "settings_receipt", "settings_theme",
+            "settings_profile", "settings_receipt",
             "settings_station", "settings_telegram", "inventory_recalculation", "settings_database_reset"
         ]
     },

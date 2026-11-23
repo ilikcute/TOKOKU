@@ -269,8 +269,7 @@ def test_receipt_preview_matches_formatter_and_real_print():
         r_dlg._do_print()
         assert mock_print.called
         assert mock_info.called
-
-    root.destroy()
+        r_dlg.destroy()
 
 
 def test_thermal_printer_ignores_social_media_footer_asterisks():
@@ -534,6 +533,20 @@ def test_thermal_printer_pricetag_and_barcode_print_tokens():
     assert '"Arial"' not in view_code, "pricetag_view.py tidak boleh memiliki string 'Arial' hardcoded"
     assert '"Consolas"' not in view_code, "pricetag_view.py tidak boleh memiliki string 'Consolas' hardcoded"
 
+    # 4. Uji Direct Thermal Roll barcode label memiliki 7 baris feed aman sebelum GS_CUT_FULL
+    with patch("desktop.thermal_printer.send_raw_to_printer", return_value=(True, "OK")) as mock_raw:
+        ok, msg = tp.print_barcode_labels_to_printer(sample_prods, printer_name="POS-80", mode="Thermal Roll")
+        assert ok is True
+        assert mock_raw.called
+        raw_payload = mock_raw.call_args[0][1]
+        assert b"------------------------------------------\r\n" in raw_payload
+        assert b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n" in raw_payload
+        assert tp.GS_CUT_FULL in raw_payload
+        idx_price = raw_payload.find(b"Rp 4.000")
+        idx_feed = raw_payload.find(b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n")
+        assert idx_price != -1
+        assert idx_price < idx_feed
+
 
 def test_thermal_printer_logo_raster_generation_and_payload():
     """Memverifikasi pembangkitan perintah ESC/POS GS v 0 raster bit image untuk logo toko."""
@@ -580,6 +593,73 @@ def test_thermal_printer_logo_raster_generation_and_payload():
             assert ok2 is True
             raw_payload2 = mock_send.call_args[0][1]
             assert b"\x1d\x76\x30\x00" not in raw_payload2
+    finally:
+        client_config["store_logo"] = orig_logo
+
+
+def test_logo_symmetry_thermal_inkjet_and_dialog_preview():
+    """Memastikan logo diposisikan simetris (rata tengah) pada ESC/POS thermal, Inkjet GDI, dan dialog preview."""
+    import io, base64
+    from PIL import Image
+    from desktop.thermal_printer import generate_escpos_raster_image, render_receipt_to_image
+    from desktop.receipt_formatter import ReceiptFormatter
+    from desktop.views.receipt_dialog import ReceiptDialog
+    from desktop.config import client_config
+
+    test_img = Image.new("RGB", (120, 50), (100, 100, 100))
+    buf = io.BytesIO()
+    test_img.save(buf, format="PNG")
+    b64_logo = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+    # 1. ESC/POS 58mm (384 dots) & 80mm (576 dots)
+    raster_58 = generate_escpos_raster_image(b64_logo, max_width_dots=280, max_height_dots=100, paper_width_dots=384)
+    assert len(raster_58) > 0
+    header_58 = raster_58[:11]
+    dots_58 = (header_58[8] * 256 + header_58[7]) * 8
+    assert dots_58 == 384, f"Lebar raster 58mm harus 384 dots untuk simetri penuh, didapat {dots_58}"
+
+    raster_80 = generate_escpos_raster_image(b64_logo, max_width_dots=360, max_height_dots=100, paper_width_dots=576)
+    header_80 = raster_80[:11]
+    dots_80 = (header_80[8] * 256 + header_80[7]) * 8
+    assert dots_80 == 576, f"Lebar raster 80mm harus 576 dots untuk simetri penuh, didapat {dots_80}"
+
+    # 2. Inkjet / GDI image rendering
+    orig_logo = client_config.get("store_logo")
+    client_config["store_logo"] = b64_logo
+    try:
+        sample_x_report = (
+            "           SURYA MAJU (TOSERBA)         \n"
+            "       LAPORAN TUTUP SHIFT (X-REPORT)   \n"
+            "          SESI: Shift 1 (POS-01)        \n"
+            "========================================\n"
+            "Kasir      :                    ADMIN   \n"
+        )
+        img = render_receipt_to_image(sample_x_report, is_80=False, print_logo=True)
+        assert img is not None
+        assert img.width > 300
+
+        # 3. HTML receipt container & logo
+        html_out = ReceiptFormatter.format_sale_receipt_html(
+            {"sale_number": "TRX-101", "store_logo": b64_logo, "items": []}
+        )
+        assert "receipt-container" in html_out
+        assert "receipt-logo" in html_out
+        assert "width: fit-content" in html_out
+
+        # 4. ReceiptDialog paper card sizing
+        root = get_tk_root()
+        r_dlg = ReceiptDialog(root, "X-Report Shift #Shift 1", sample_x_report)
+        # Pastikan text_widget dibuat dengan lebar target kolom sesuai lebar laporan
+        text_widget = None
+        for child in r_dlg.card_container.winfo_children():
+            for sub in child.winfo_children():
+                import tkinter as tk
+                if isinstance(sub, tk.Text):
+                    text_widget = sub
+                    break
+        assert text_widget is not None, "Text widget receipt preview harus ada"
+        assert int(text_widget.cget("width")) == 40, f"Lebar text widget harus 40 kolom, didapat {text_widget.cget('width')}"
+        r_dlg.destroy()
     finally:
         client_config["store_logo"] = orig_logo
 

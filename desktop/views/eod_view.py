@@ -39,7 +39,8 @@ from desktop.logger import get_logger
 from desktop.views.receipt_dialog import ReceiptDialog, format_z_report_text
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_datepicker,
+    create_tab_button, set_tab_button_state
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import auto_wrap_label
@@ -78,21 +79,19 @@ class EODView(tk.Frame):
             font=(FONT_NAME, 11, "bold"), fg=COLOR_PRIMARY, bg=BG_MAIN
         ).pack(side="left", padx=(SP_2, SP_12))
 
-        self.btn_tab_exec = UIButton(
+        self.btn_tab_exec = create_tab_button(
             nav_tab_bar,
             text="EKSEKUSI TUTUP HARI (EOD)",
-            variant="dark",
-            size="md",
-            command=lambda: self._switch_tab("exec")
+            command=lambda: self._switch_tab("exec"),
+            is_active=True
         )
         self.btn_tab_exec.pack(side="left", padx=(SP_0, SP_6))
 
-        self.btn_tab_hist = UIButton(
+        self.btn_tab_hist = create_tab_button(
             nav_tab_bar,
             text="RIWAYAT Z-REPORT TOKO",
-            variant="secondary",
-            size="md",
-            command=lambda: self._switch_tab("hist")
+            command=lambda: self._switch_tab("hist"),
+            is_active=False
         )
         self.btn_tab_hist.pack(side="left")
 
@@ -221,8 +220,8 @@ class EODView(tk.Frame):
         self.ent_eod_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         self.ent_eod_date.pack(side="left", padx=(SP_6, SP_4))
 
-        self.btn_eod_cal = create_btn_primary(
-            input_row, text="Pilih Tgl", size="sm",
+        self.btn_eod_cal = create_btn_datepicker(
+            input_row, size="sm",
             command=lambda: DatePickerModal(
                 self, target_entry=self.ent_eod_date, title="Pilih Tanggal Tutup Hari",
                 on_select=self._on_datepicker_selected
@@ -340,28 +339,14 @@ class EODView(tk.Frame):
     def _switch_tab(self, tab_name: str):
         """Beralih tampilan antara Tab Eksekusi EOD dan Tab Riwayat Z-Report."""
         self._active_tab = tab_name
+        set_tab_button_state(self.btn_tab_exec, is_active=(tab_name == "exec"))
+        set_tab_button_state(self.btn_tab_hist, is_active=(tab_name == "hist"))
         if tab_name == "exec":
             self.tab_frame_hist.pack_forget()
             self.tab_frame_exec.pack(fill="both", expand=True)
-            self.btn_tab_exec.configure(
-                bg=COLOR_PRIMARY, fg=TEXT_ON_DARK,
-                activebackground=COLOR_PRIMARY, activeforeground=TEXT_ON_DARK
-            )
-            self.btn_tab_hist.configure(
-                bg=BG_STATUS_BAR, fg=TEXT_SECONDARY,
-                activebackground=BORDER_DEFAULT, activeforeground=TEXT_SECONDARY
-            )
         else:
             self.tab_frame_exec.pack_forget()
             self.tab_frame_hist.pack(fill="both", expand=True)
-            self.btn_tab_hist.configure(
-                bg=COLOR_PRIMARY, fg=TEXT_ON_DARK,
-                activebackground=COLOR_PRIMARY, activeforeground=TEXT_ON_DARK
-            )
-            self.btn_tab_exec.configure(
-                bg=BG_STATUS_BAR, fg=TEXT_SECONDARY,
-                activebackground=BORDER_DEFAULT, activeforeground=TEXT_SECONDARY
-            )
 
 
     def load_data(self):

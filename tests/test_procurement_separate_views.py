@@ -1010,6 +1010,117 @@ def test_po_and_gr_dialogs_open_maximized(monkeypatch):
     root.destroy()
 
 
+def test_edit_gr_item_qty_and_invoice_buy_price(monkeypatch):
+    from desktop.views.procurement_gr_view import ProcurementGRView
+
+    root = get_safe_tk_root()
+    mock_app = MagicMock()
+    mock_app.winfo_toplevel.return_value = root
+
+    gr_view = ProcurementGRView(root, mock_app)
+    gr_view.po_list = [
+        {
+            "id": 105,
+            "po_no": "PO-20261123-0005",
+            "supplier_id": 10,
+            "supplier_name": "CV Sumber Makmur",
+            "order_date": "2026-11-23",
+            "status": "ORDERED",
+            "items": [
+                {
+                    "product_id": 50,
+                    "barcode": "8999888777",
+                    "product_name": "Minyak Goreng 2L",
+                    "unit": "POUCH",
+                    "ordered_qty": 10,
+                    "received_qty": 0,
+                    "buy_price": 32000.0,
+                    "subtotal": 320000.0
+                }
+            ]
+        }
+    ]
+    gr_view.suppliers = [{"id": 10, "name": "CV Sumber Makmur", "is_pkp": False}]
+
+    gr_view.open_add_gr_dialog()
+    dialogs = [w for w in gr_view.winfo_children() if isinstance(w, tk.Toplevel)]
+    if not dialogs:
+        dialogs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert dialogs
+    dlg = dialogs[-1]
+
+    # Find treeview and button
+    trees = []
+    btns = []
+    def _find(w):
+        if isinstance(w, ttk.Treeview): trees.append(w)
+        elif isinstance(w, tk.Button): btns.append(w)
+        for c in w.winfo_children(): _find(c)
+    _find(dlg)
+
+    tree_items = trees[0]
+    assert len(tree_items.get_children()) == 1
+    tree_items.selection_set("0")
+
+    btn_edit = next(b for b in btns if "Ubah Qty & Harga Faktur" in b.cget("text"))
+    btn_edit.invoke()
+
+    eq_dialogs = [w for w in dlg.winfo_children() if isinstance(w, tk.Toplevel)]
+    assert eq_dialogs
+    eq_dlg = eq_dialogs[-1]
+    assert "Ubah Qty & Harga Beli Faktur" in eq_dlg.title()
+
+    # Find entry widgets in eq_dlg
+    eq_entries = []
+    def _find_entries(w):
+        if isinstance(w, tk.Entry): eq_entries.append(w)
+        for c in w.winfo_children(): _find_entries(c)
+    _find_entries(eq_dlg)
+    assert len(eq_entries) == 2
+
+    ent_q, ent_p = eq_entries[0], eq_entries[1]
+    # Update qty to 8 and invoice price to 34500 (kenaikan harga dari 32.000)
+    ent_q.delete(0, "end")
+    ent_q.insert(0, "8")
+    ent_p.delete(0, "end")
+    ent_p.insert(0, "34500")
+
+    # Find Save button in eq_dlg
+    eq_btns = []
+    def _find_eq_btns(w):
+        if isinstance(w, tk.Button): eq_btns.append(w)
+        for c in w.winfo_children(): _find_eq_btns(c)
+    _find_eq_btns(eq_dlg)
+
+    btn_save_item = next(b for b in eq_btns if "Simpan Perubahan" in b.cget("text"))
+    btn_save_item.invoke()
+
+    # Verify updated row in treeview
+    row_val = tree_items.item("0")["values"]
+    assert "8 POUCH" in str(row_val[4])  # received qty
+    assert "34.500" in str(row_val[5])  # buy_price
+    assert "276.000" in str(row_val[6]) # subtotal = 8 * 34500
+
+    # Test submit payload carries updated buy_price
+    submitted = []
+    monkeypatch.setattr(
+        "desktop.views.procurement_gr_view.api_client.create_goods_receipt",
+        lambda p: submitted.append(p) or {"message": "Sukses", "id": 1, "receipt_no": "BPB-NEW"}
+    )
+    monkeypatch.setattr("tkinter.messagebox.showinfo", lambda *a, **k: None)
+
+    btn_save_gr = next(b for b in btns if "Simpan Penerimaan" in b.cget("text"))
+    btn_save_gr.invoke()
+
+    assert len(submitted) == 1
+    sp = submitted[0]
+    assert sp["items"][0]["received_qty"] == 8.0
+    assert sp["items"][0]["buy_price"] == 34500.0
+
+    dlg.destroy()
+    root.destroy()
+
+
 
 
 

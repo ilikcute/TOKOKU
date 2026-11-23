@@ -81,7 +81,7 @@ from desktop.views.view_mixins import KPICardMixin
 from desktop.views.modal_helper import setup_modal_window
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline, UIButton,
-    create_btn_refresh, create_btn_export
+    create_btn_refresh, create_btn_export, create_btn_datepicker
 )
 
 
@@ -606,8 +606,8 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         self.ent_start_date.insert(0, str(get_today_wib()))
         attach_focus_lifecycle(self.ent_start_date)
 
-        btn_pick_start = create_btn_outline(
-            filt_row1, text="Pilih Tgl", size="filter",
+        btn_pick_start = create_btn_datepicker(
+            filt_row1, size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get(), companion_entry=self.ent_end_date, max_range_days=31)
         )
         btn_pick_start.pack(side="left", padx=(SP_0, SP_4))
@@ -623,8 +623,8 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         self.ent_end_date.insert(0, str(get_today_wib()))
         attach_focus_lifecycle(self.ent_end_date)
 
-        btn_pick_end = create_btn_outline(
-            filt_row1, text="Pilih Tgl", size="filter",
+        btn_pick_end = create_btn_datepicker(
+            filt_row1, size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get(), companion_entry=self.ent_start_date, max_range_days=31)
         )
         btn_pick_end.pack(side="left", padx=(SP_0, SP_10))

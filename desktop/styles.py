@@ -738,9 +738,6 @@ def apply_ttk_theme(root, theme_name="flatly"):
 
     return style
 
-def switch_theme(root, theme_name="flatly"):
-    """Mengganti tema antarmuka secara realtime (flatly, darkly, atau litera)."""
-    return apply_ttk_theme(root, theme_name=theme_name)
 
 def setup_treeview_zebra_striping(tree):
     """

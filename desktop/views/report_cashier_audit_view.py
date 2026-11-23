@@ -40,7 +40,7 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_secondary, create_btn_outline
+    create_btn_primary, create_btn_secondary, create_btn_outline, create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import (
@@ -117,7 +117,7 @@ class ReportCashierAuditView(tk.Frame):
             border_color=BORDER_DEFAULT, border_width=1
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_4))
-        self.btn_cal_start = create_btn_outline(tb_r2, text="📅", size="filter", command=lambda: self._open_datepicker(self.ent_start_date))
+        self.btn_cal_start = create_btn_datepicker(tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_start_date))
         self.btn_cal_start.pack(side="left", padx=(SP_0, SP_8))
 
         tk.Label(tb_r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_8))
@@ -128,7 +128,7 @@ class ReportCashierAuditView(tk.Frame):
             border_color=BORDER_DEFAULT, border_width=1
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_4))
-        self.btn_cal_end = create_btn_outline(tb_r2, text="📅", size="filter", command=lambda: self._open_datepicker(self.ent_end_date))
+        self.btn_cal_end = create_btn_datepicker(tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_end_date))
         self.btn_cal_end.pack(side="left", padx=(SP_0, SP_12))
 
         create_btn_primary(

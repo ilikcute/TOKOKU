@@ -751,6 +751,16 @@ class APIClient:
             data["store_id"] = store_id
         return self.request("POST", "/api/products/price-tags/queue", data=data)
 
+    def add_batch_to_price_tag_queue(self, product_ids=None, items=None, store_id=None):
+        data = {}
+        if store_id is not None:
+            data["store_id"] = store_id
+        if product_ids is not None:
+            data["product_ids"] = list(product_ids)
+        if items is not None:
+            data["items"] = items
+        return self.request("POST", "/api/products/price-tags/queue-batch", data=data)
+
     def mark_price_tags_printed(self, ids):
         if isinstance(ids, dict):
             payload = ids

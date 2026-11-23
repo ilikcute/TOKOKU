@@ -22,7 +22,7 @@ from app.schemas import (
     CategoryCreate, CategoryUpdate, CategoryOut, CategoryPaginationOut,
     UnitCreate, UnitUpdate, UnitOut,
     ProductCreate, ProductUpdate, ProductOut, ProductTaxableBulkUpdate,
-    PriceTagQueueCreate, PriceTagMarkPrintedRequest, PriceTagQueueOut,
+    PriceTagQueueCreate, PriceTagQueueBatchCreate, PriceTagMarkPrintedRequest, PriceTagQueueOut,
     PromotionCreate, PromotionUpdate, PromoSimulationRequest,
     BulkImportProductsRequest
 )
@@ -535,6 +535,74 @@ def add_to_price_tag_queue(
     db.commit()
     db.refresh(queue_item)
     return {"message": f"Produk '{prod.name}' berhasil ditambahkan ke antrean cetak label rak", "id": queue_item.id}
+
+@router.post("/price-tags/queue-batch")
+def add_batch_to_price_tag_queue(
+    payload: PriceTagQueueBatchCreate,
+    current_user: User = Depends(require_permission("pricetag_manage")),
+    db: Session = Depends(get_db)
+):
+    target_store_id = payload.store_id or getattr(current_user, "warehouse_store_id", None)
+    
+    prod_ids = []
+    custom_prices = {}
+    if payload.items:
+        for it in payload.items:
+            pid = it.get("product_id")
+            if pid:
+                prod_ids.append(pid)
+                custom_prices[pid] = (it.get("old_price"), it.get("new_price"))
+    elif payload.product_ids:
+        prod_ids = list(payload.product_ids)
+        
+    if not prod_ids:
+        raise HTTPException(status_code=400, detail="Daftar ID produk tidak boleh kosong!")
+        
+    products = db.query(Product).filter(Product.id.in_(prod_ids), Product.is_active == True).all()
+    if not products:
+        raise HTTPException(status_code=404, detail="Tidak ada produk valid yang ditemukan!")
+        
+    created_count = 0
+    now = now_wib().replace(tzinfo=None)
+    user_id = getattr(current_user, "id", None)
+    
+    # Mencegah duplikasi item antrean yang masih berstatus PENDING
+    existing_pending_pids = set(
+        r[0] for r in db.query(PriceTagQueue.product_id).filter(
+            PriceTagQueue.product_id.in_(prod_ids),
+            PriceTagQueue.status == PriceTagStatusEnum.PENDING,
+            or_(PriceTagQueue.store_id == target_store_id, PriceTagQueue.store_id.is_(None)) if target_store_id else True
+        ).all()
+    )
+    
+    for prod in products:
+        if prod.id in existing_pending_pids:
+            continue
+        if prod.id in custom_prices:
+            op, np = custom_prices[prod.id]
+            old_p = float(op if op is not None else prod.sell_price)
+            new_p = float(np if np is not None else prod.sell_price)
+        else:
+            old_p = float(prod.sell_price or 0)
+            new_p = float(prod.sell_price or 0)
+            
+        queue_item = PriceTagQueue(
+            store_id=target_store_id,
+            product_id=prod.id,
+            old_price=old_p,
+            new_price=new_p,
+            status=PriceTagStatusEnum.PENDING,
+            created_at=now,
+            created_by=user_id
+        )
+        db.add(queue_item)
+        created_count += 1
+        
+    db.commit()
+    msg = f"{created_count} produk berhasil ditambahkan ke antrean cetak label rak"
+    if len(existing_pending_pids) > 0:
+        msg += f" ({len(existing_pending_pids)} produk dilewati karena sudah ada dalam antrean PENDING)"
+    return {"message": msg, "count": created_count}
 
 @router.post("/price-tags/mark-printed")
 def mark_price_tags_printed(

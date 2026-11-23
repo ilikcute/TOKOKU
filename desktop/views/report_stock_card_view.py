@@ -53,7 +53,8 @@ from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.locale_id import get_today_wib, get_now_wib
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
+    create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
@@ -198,8 +199,8 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         )
         self.ent_start.pack(side="left", padx=(SP_0, SP_2))
 
-        btn_start_cal = create_btn_outline(
-            row2, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_start, companion_entry=self.ent_end)
+        btn_start_cal = create_btn_datepicker(
+            row2, size="filter", command=lambda: self._open_datepicker(self.ent_start, companion_entry=self.ent_end)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
@@ -211,8 +212,8 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         )
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
 
-        btn_end_cal = create_btn_outline(
-            row2, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_end, companion_entry=self.ent_start)
+        btn_end_cal = create_btn_datepicker(
+            row2, size="filter", command=lambda: self._open_datepicker(self.ent_end, companion_entry=self.ent_start)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 

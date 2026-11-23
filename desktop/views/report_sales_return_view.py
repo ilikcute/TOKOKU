@@ -58,7 +58,8 @@ from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
+    create_btn_datepicker
 )
 from desktop.views.modal_helper import setup_modal_window
 from desktop.design_system import (
@@ -302,8 +303,8 @@ class ReportSalesReturnView(tk.Frame):
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
 
-        btn_start_cal = create_btn_outline(
-            tb_r2, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
+        btn_start_cal = create_btn_datepicker(
+            tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
@@ -317,8 +318,8 @@ class ReportSalesReturnView(tk.Frame):
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
 
-        btn_end_cal = create_btn_outline(
-            tb_r2, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
+        btn_end_cal = create_btn_datepicker(
+            tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 

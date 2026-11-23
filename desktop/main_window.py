@@ -44,7 +44,7 @@ except Exception:
     pass
 
 from desktop.styles import (
-    apply_ttk_theme, switch_theme, set_window_icon, FONT_NAME,
+    apply_ttk_theme, set_window_icon, FONT_NAME,
     BG_MAIN, BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_DARK_TEAL,
     BG_HEADER_WHITE, BG_SURFACE_CARD, BORDER_DEFAULT, COLOR_PRIMARY,
     COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
@@ -408,26 +408,6 @@ class MainWindow(tk.Tk):
                 if feat.get("separator_before"):
                     menu.add_separator()
 
-                # Kasus khusus: Submenu Tema ttkbootstrap
-                if feat_key == "settings_theme":
-                    self.menu_theme = AutoNumberedMenu(menu)
-                    for sub in feat.get("sub_items", []):
-                        sub_theme = sub["theme"]
-                        self.menu_theme.add_sub_action(
-                            sub.get("icon", ""),
-                            sub["code"],
-                            sub["title"],
-                            command=lambda t=sub_theme: self._change_theme(t),
-                            perm_keys=sub.get("perm")
-                        )
-                    menu.add_cascade_menu(
-                        feat.get("icon", ""),
-                        feat["title"],
-                        menu=self.menu_theme,
-                        perm_keys=feat.get("perm")
-                    )
-                    continue
-
                 # Resolusi aksi perintah (metode MainWindow atau switch_to_tab)
                 if "action" in feat:
                     cmd = getattr(self, feat["action"])
@@ -669,19 +649,6 @@ class MainWindow(tk.Tk):
         self.lbl_clock_date.configure(text=date_str)
         self.lbl_clock_time.configure(text=f"{time_str} WIB")
         self.after(1000, self._update_clock)
-
-    def _change_theme(self, theme_name):
-        try:
-            switch_theme(self, theme_name=theme_name)
-            client_config["theme"] = theme_name
-            save_client_config(client_config)
-            logger.info(f"Tema native diubah ke [{theme_name.upper()}]: berlaku pada tabel, scrollbar, dan tab")
-            if hasattr(self, "lbl_current_view_title") and self.lbl_current_view_title.winfo_exists():
-                orig_text = self.lbl_current_view_title.cget("text")
-                self.lbl_current_view_title.configure(text=f"Tema [{theme_name.upper()}] aktif (Tabel/Scrollbar/Tab)")
-                self.after(4000, lambda: self.lbl_current_view_title.configure(text=orig_text) if hasattr(self, "lbl_current_view_title") and self.lbl_current_view_title.winfo_exists() else None)
-        except Exception as e:
-            messagebox.showerror("Error Tema", f"Gagal mengubah tema: {e}", parent=self)
 
 
     def _build_lock_screen(self):

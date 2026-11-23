@@ -126,3 +126,45 @@ def test_create_btn_delete_and_add_factories(root_tk):
 
     btn_del.destroy()
     btn_add.destroy()
+
+
+def test_uibutton_disabled_state_styling_consistency(root_tk):
+    """Menguji penanganan state disabled dan normal pada UIButton mencegah teks coklat default Windows."""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    from desktop.views.button_helper import (
+        UIButton, create_tab_button, set_tab_button_state,
+        TAB_ACTIVE_BG, TAB_ACTIVE_FG, TAB_INACTIVE_BG, TAB_INACTIVE_FG
+    )
+
+    btn = UIButton(root_tk, text="Detail PO", variant="primary")
+    # Default normal state
+    assert btn.cget("state") == "normal"
+    assert btn.cget("bg") == "#0369a1"
+    assert btn.cget("fg") == "#ffffff"
+
+    # Set disabled
+    btn.configure(state="disabled")
+    assert btn.cget("state") == "disabled"
+    assert btn.cget("bg") == "#e2e8f0"
+    assert btn.cget("disabledforeground") == "#64748b"
+
+    # Set normal again
+    btn.configure(state="normal")
+    assert btn.cget("state") == "normal"
+    assert btn.cget("bg") == "#0369a1"
+    assert btn.cget("fg") == "#ffffff"
+
+    # Test Tab Button
+    tab_btn = create_tab_button(root_tk, "Tab Eksekusi", is_active=True)
+    assert tab_btn.cget("bg") == TAB_ACTIVE_BG
+    assert tab_btn.cget("fg") == TAB_ACTIVE_FG
+
+    set_tab_button_state(tab_btn, is_active=False)
+    assert tab_btn.cget("bg") == TAB_INACTIVE_BG
+    assert tab_btn.cget("fg") == TAB_INACTIVE_FG
+
+    btn.destroy()
+    tab_btn.destroy()
+

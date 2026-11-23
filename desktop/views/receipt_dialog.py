@@ -9,7 +9,7 @@ from desktop.styles import (
     FONT_MONO_NAME,
     TEXT_PRIMARY,
 )
-from desktop.spacing import SP_0, SP_8, SP_10, SP_12
+from desktop.spacing import SP_0, SP_4, SP_8, SP_10, SP_12
 from desktop.config import client_config
 from desktop.utils.barcode_generator import Code128Generator
 from desktop.views.modal_helper import StandardModal
@@ -49,27 +49,6 @@ class ReceiptDialog(StandardModal):
         )
         btn_print.pack(side="right", padx=(SP_0, SP_8))
 
-        # 2. MAIN CARD CONTAINER (WHITE CARD ON CANVAS)
-        paper_card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_10, relief="solid", bd=1)
-        paper_card.pack(fill="both", expand=True)
-
-        text_widget = tk.Text(
-            paper_card, font=(FONT_MONO_NAME, 9), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            wrap="none", relief="solid", bd=1, padx=SP_12, pady=SP_10
-        )
-        scroll_y = tk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)
-        scroll_x = tk.Scrollbar(paper_card, orient="horizontal", command=text_widget.xview)
-        text_widget.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
-
-        # Mousewheel scroll support
-        def _on_mousewheel(event):
-            text_widget.yview_scroll(int(-1 * (event.delta / 120)), "units")
-        text_widget.bind("<MouseWheel>", _on_mousewheel)
-
-        scroll_x.pack(side="bottom", fill="x")
-        text_widget.pack(side="left", fill="both", expand=True)
-        scroll_y.pack(side="right", fill="y")
-
         # Detect transaction number for barcode generation & clean duplicate text
         display_content = text_content
         trx_match = re.search(r"(?:No\.?\s*(?:Trx|Nota|Struk)\s*[:=]\s*|\*)([A-Za-z0-9\-]+)(?:\*|$)", text_content, re.IGNORECASE)
@@ -81,10 +60,33 @@ class ReceiptDialog(StandardModal):
                 pattern = re.compile(rf"\r?\n\s*\*{re.escape(trx_code)}\*\s*$", re.MULTILINE)
                 display_content = pattern.sub("", text_content)
 
+        lines = [l for l in display_content.splitlines() if l.strip()]
+        max_line_len = max((len(l) for l in lines), default=40)
+        target_cols = max(34, min(max_line_len, 56))
+
+        # 2. MAIN CARD CONTAINER (WHITE SIMULATED THERMAL SLIP - CENTERED)
+        paper_card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_10, relief="solid", bd=1)
+        paper_card.pack(side="top", anchor="center", fill="y", expand=True, pady=SP_8)
+
+        text_widget = tk.Text(
+            paper_card, font=(FONT_MONO_NAME, 9), bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
+            width=target_cols, wrap="none", relief="flat", bd=0, padx=SP_4, pady=SP_4
+        )
+        scroll_y = tk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)
+        text_widget.configure(yscrollcommand=scroll_y.set)
+
+        # Mousewheel scroll support
+        def _on_mousewheel(event):
+            text_widget.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        text_widget.bind("<MouseWheel>", _on_mousewheel)
+
+        scroll_y.pack(side="right", fill="y")
+        text_widget.pack(side="left", fill="y", expand=True)
+
         text_widget.tag_configure("center", justify="center")
         text_widget.insert("1.0", display_content)
 
-        # Sisipkan Logo Toko di bagian paling atas struk jika aktif & tersedia (Rata Tengah)
+        # Sisipkan Logo Toko di bagian paling atas struk jika aktif & tersedia (Rata Tengah Simetris)
         active_tmpl = client_config.get("active_receipt_template") or {}
         show_logo = active_tmpl.get("show_logo", True)
         logo_data = client_config.get("store_logo")
@@ -96,6 +98,12 @@ class ReceiptDialog(StandardModal):
                 if "," in raw_b64:
                     raw_b64 = raw_b64.split(",", 1)[1]
                 logo_pil = Image.open(io.BytesIO(base64.b64decode(raw_b64)))
+                if logo_pil.mode in ("RGBA", "LA") or (logo_pil.mode == "P" and "transparency" in logo_pil.info):
+                    bg_w = Image.new("RGBA", logo_pil.size, (255, 255, 255, 255))
+                    bg_w.paste(logo_pil, (0, 0), logo_pil.convert("RGBA"))
+                    logo_pil = bg_w.convert("RGB")
+                else:
+                    logo_pil = logo_pil.convert("RGB")
                 logo_pil.thumbnail((160, 48), Image.Resampling.LANCZOS)
                 self._logo_photo = ImageTk.PhotoImage(logo_pil)
                 text_widget.insert("1.0", "\n")
@@ -108,7 +116,7 @@ class ReceiptDialog(StandardModal):
         if trx_code and len(trx_code) >= 4:
             try:
                 barcode_pil = Code128Generator.generate_image(
-                    trx_code, module_width=1, height=42, show_text=True, bg_color=BG_INPUT_MUTED
+                    trx_code, module_width=1, height=42, show_text=True, bg_color=BG_MODAL_CARD
                 )
                 self._barcode_photo = ImageTk.PhotoImage(barcode_pil)
                 text_widget.insert("end", "\n")

@@ -26,9 +26,11 @@ import shutil
 import tempfile
 import subprocess
 try:
-    from PIL import Image
+    from PIL import Image, ImageDraw, ImageFont
 except Exception:
     Image = None
+    ImageDraw = None
+    ImageFont = None
 
 from desktop.config import client_config, get_pricetag_member_discount_pct, hitung_harga_bayar
 from desktop.styles import (
@@ -264,10 +266,17 @@ def cleanup_old_receipt_files(max_days: int = 60) -> int:
     return deleted
 
 
-def generate_escpos_raster_image(img_input, max_width_dots: int = 360, max_height_dots: int = 120) -> bytes:
+def generate_escpos_raster_image(
+    img_input,
+    max_width_dots: int = 360,
+    max_height_dots: int = 120,
+    paper_width_dots: Optional[int] = None
+) -> bytes:
     """
     Mengonversi gambar (PIL Image atau base64 string) menjadi byte sequence perintah
     ESC/POS raster bit image (GS v 0) untuk dicetak langsung pada printer thermal POS.
+    Jika paper_width_dots ditentukan, logo otomatis diletakkan persis di tengah kanvas
+    selebar kertas agar tercetak simetris di semua printer thermal (termasuk yang mengabaikan ESC a).
     """
     if not img_input or Image is None:
         return b""
@@ -295,12 +304,19 @@ def generate_escpos_raster_image(img_input, max_width_dots: int = 360, max_heigh
         img_gray = img.convert("L")
 
         w, h = img_gray.size
-        # Lebar harus kelipatan 8 (1 byte = 8 dots)
-        pad_w = ((w + 7) // 8) * 8
-        if pad_w != w:
+        # Jika paper_width_dots diberikan, posisikan logo tepat di tengah kanvas selebar kertas
+        if paper_width_dots and paper_width_dots > w:
+            pad_w = ((paper_width_dots + 7) // 8) * 8
             canvas = Image.new("L", (pad_w, h), 255)
             canvas.paste(img_gray, ((pad_w - w) // 2, 0))
             img_gray = canvas
+        else:
+            # Lebar harus kelipatan 8 (1 byte = 8 dots)
+            pad_w = ((w + 7) // 8) * 8
+            if pad_w != w:
+                canvas = Image.new("L", (pad_w, h), 255)
+                canvas.paste(img_gray, ((pad_w - w) // 2, 0))
+                img_gray = canvas
 
         # Thresholding jernih: piksel gelap (< 160) menjadi titik hitam (1 di ESC/POS)
         mono = img_gray.point(lambda p: 255 if p > 160 else 0, "1")
@@ -320,6 +336,117 @@ def generate_escpos_raster_image(img_input, max_width_dots: int = 360, max_heigh
     except Exception as e:
         print(f"[ThermalPrinter] Gagal generate ESC/POS raster logo: {e}")
         return b""
+
+
+def render_receipt_to_image(
+    receipt_text: str,
+    is_80: bool = False,
+    print_logo: bool = True,
+    print_barcode: bool = True,
+    transaction_no: Optional[str] = None
+) -> Optional["Image.Image"]:
+    """
+    Merender teks struk, logo toko simetris, dan barcode menjadi PIL Image
+    untuk dicetak ke printer Inkjet/Standar via Windows GDI Spooler.
+    """
+    if not receipt_text or Image is None or ImageDraw is None:
+        return None
+    try:
+        from desktop.utils.barcode_generator import Code128Generator
+        
+        # Ekstraksi nomor transaksi jika barcode aktif
+        trx_no = transaction_no.strip() if transaction_no else None
+        clean_text = receipt_text
+        if print_barcode:
+            if not trx_no:
+                m_trx = re.search(r'No\.\s*(?:Nota|Trx)\s*:\s*([A-Za-z0-9\-_]+)', clean_text)
+                if m_trx:
+                    trx_no = m_trx.group(1).strip()
+            if trx_no:
+                pattern = re.compile(rf"\r?\n\s*\*{re.escape(trx_no)}\*\s*$", re.MULTILINE)
+                clean_text = pattern.sub("", clean_text)
+
+        lines = clean_text.splitlines()
+        max_cols = max((len(l) for l in lines), default=40 if not is_80 else 48)
+
+        font_size = 20
+        try:
+            font = ImageFont.truetype("consola.ttf", font_size)
+        except Exception:
+            try:
+                font = ImageFont.truetype("cour.ttf", font_size)
+            except Exception:
+                font = ImageFont.load_default()
+
+        bbox = font.getbbox("A")
+        char_w = max(10, bbox[2] - bbox[0])
+        line_h = int(font_size * 1.35)
+
+        padding_x = 24
+        padding_y = 24
+        img_w = max_cols * char_w + (padding_x * 2)
+
+        # Siapkan logo jika ada
+        logo_img = None
+        logo_h = 0
+        if print_logo and client_config.get("store_logo"):
+            try:
+                import io, base64
+                raw_b64 = str(client_config["store_logo"])
+                if "," in raw_b64:
+                    raw_b64 = raw_b64.split(",", 1)[1]
+                logo_raw = Image.open(io.BytesIO(base64.b64decode(raw_b64)))
+                if logo_raw.mode in ("RGBA", "LA") or (logo_raw.mode == "P" and "transparency" in logo_raw.info):
+                    bg_w = Image.new("RGBA", logo_raw.size, (255, 255, 255, 255))
+                    bg_w.paste(logo_raw, (0, 0), logo_raw.convert("RGBA"))
+                    logo_raw = bg_w.convert("RGB")
+                else:
+                    logo_raw = logo_raw.convert("RGB")
+                max_logo_w = int(img_w * 0.6)
+                logo_raw.thumbnail((max_logo_w, 90), Image.Resampling.LANCZOS)
+                logo_img = logo_raw
+                logo_h = logo_img.height + 16
+            except Exception as e:
+                print(f"[render_receipt_to_image] Logo load error: {e}")
+
+        # Siapkan barcode jika ada
+        bc_img = None
+        bc_h = 0
+        if print_barcode and trx_no and len(trx_no) >= 4:
+            try:
+                bc_pil = Code128Generator.generate_image(
+                    trx_no, module_width=2, height=48, show_text=True, bg_color="#ffffff"
+                )
+                bc_img = bc_pil
+                bc_h = bc_img.height + 16
+            except Exception as e:
+                print(f"[render_receipt_to_image] Barcode error: {e}")
+
+        total_h = padding_y * 2 + logo_h + (len(lines) * line_h) + bc_h
+        img = Image.new("RGB", (img_w, total_h), (255, 255, 255))
+        draw = ImageDraw.Draw(img)
+
+        curr_y = padding_y
+        # Paste Logo Tepat di Tengah (Simetris)
+        if logo_img:
+            logo_x = (img_w - logo_img.width) // 2
+            img.paste(logo_img, (logo_x, curr_y))
+            curr_y += logo_h
+
+        # Draw lines of text
+        for line in lines:
+            draw.text((padding_x, curr_y), line, fill=(0, 0, 0), font=font)
+            curr_y += line_h
+
+        # Paste Barcode Tepat di Tengah (Simetris)
+        if bc_img:
+            bc_x = (img_w - bc_img.width) // 2
+            img.paste(bc_img, (bc_x, curr_y + 8))
+
+        return img
+    except Exception as e:
+        print(f"[render_receipt_to_image] Render error: {e}")
+        return None
 
 
 def print_receipt_silent(
@@ -432,14 +559,16 @@ def print_receipt_silent(
     if open_drawer:
         payload.extend(ESC_DRAWER_KICK)
 
-    # Cetak Logo Toko (ESC/POS Raster Bit Image GS v 0) jika aktif & logo tersedia
+    # Cetak Logo Toko (ESC/POS Raster Bit Image GS v 0) jika aktif & logo tersedia (Simetris Sempurna)
     if print_logo and client_config.get("store_logo"):
         try:
-            max_w_dots = 480 if is_80 else 360
+            target_dots = 576 if is_80 else 384
+            max_w_dots = 360 if is_80 else 280
             logo_bytes = generate_escpos_raster_image(
                 client_config["store_logo"],
                 max_width_dots=max_w_dots,
-                max_height_dots=120
+                max_height_dots=120,
+                paper_width_dots=target_dots
             )
             if logo_bytes:
                 payload.extend(logo_bytes)
@@ -522,6 +651,22 @@ def print_receipt_silent(
 
     # 4. Kirim ke printer
     if target_printer:
+        # Fallback cetak GDI beresolusi tinggi jika printer tujuan bukan printer thermal roll (misal Inkjet/Office printer)
+        if not is_thermal_printer(target_printer):
+            rendered_img = render_receipt_to_image(
+                receipt_text,
+                is_80=is_80,
+                print_logo=print_logo,
+                print_barcode=print_barcode,
+                transaction_no=trx_no
+            )
+            if rendered_img:
+                return print_image_via_windows_gdi(
+                    target_printer, rendered_img,
+                    doc_name=f"Struk - {trx_no or 'TOKOKU'}",
+                    is_receipt=True
+                )
+
         success, msg = send_raw_to_printer(target_printer, bytes(payload))
         if success:
             return True, f"Struk berhasil dicetak ke '{target_printer}'"
@@ -864,8 +1009,8 @@ def print_pricetag_thermal_pos(
 
             payload.extend(f"Update: {now_date_str}\r\n".encode("ascii", errors="replace"))
             payload.extend(f"{sep_line}\r\n".encode("ascii", errors="replace"))
-            # Feed spasi & gunting label
-            payload.extend(b"\r\n\r\n\r\n\r\n\r\n")
+            # Feed spasi & gunting label (7 baris aman agar seluruh teks melewati pisau auto-cutter)
+            payload.extend(b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n")
             payload.extend(GS_CUT_FULL)
 
     success, msg = send_raw_to_printer(target_printer, bytes(payload), doc_name="PriceTag Tokoku POS")
@@ -1015,7 +1160,7 @@ def print_cup_sticker(
         return send_raw_to_printer(target_printer, bytes(payload), doc_name="Cup Sticker ESCPOS")
 
 
-def print_image_via_windows_gdi(printer_name: str, img: "Image.Image", doc_name: str = "Price Tag A4") -> Tuple[bool, str]:
+def print_image_via_windows_gdi(printer_name: str, img: "Image.Image", doc_name: str = "Price Tag A4", is_receipt: bool = False) -> Tuple[bool, str]:
     """
     Mengirim gambar lembar cetak dokumen (A4 / label) langsung ke Windows Print Spooler
     menggunakan Win32 GDI API (gdi32.dll + winspool.drv).
@@ -1129,11 +1274,19 @@ def print_image_via_windows_gdi(printer_name: str, img: "Image.Image", doc_name:
         # Mode HALFTONE (4) untuk ketajaman teks & barcode
         SetStretchBltMode(hdc, 4)
 
-        scale = min(pw / w, ph / h)
-        dest_w = int(w * scale)
-        dest_h = int(h * scale)
-        dest_x = (pw - dest_w) // 2
-        dest_y = (ph - dest_h) // 2
+        if is_receipt:
+            max_w_ratio = 0.45
+            scale = min((pw * max_w_ratio) / w, ph / h, 2.5)
+            dest_w = int(w * scale)
+            dest_h = int(h * scale)
+            dest_x = (pw - dest_w) // 2
+            dest_y = int(ph * 0.04)
+        else:
+            scale = min(pw / w, ph / h)
+            dest_w = int(w * scale)
+            dest_h = int(h * scale)
+            dest_x = (pw - dest_w) // 2
+            dest_y = (ph - dest_h) // 2
 
         DIB_RGB_COLORS = 0
         SRCCOPY = 0x00CC0020
@@ -1439,7 +1592,73 @@ def print_barcode_labels_to_printer(
 
     store_name = client_config.get("store_name", "TOKOKU MART").upper()
 
-    if "Thermal" in mode or "Roll" in mode or ("Receipt" in (target_printer or "") or "POS" in (target_printer or "")):
+    if "Line" in mode or "Label" in mode or "TSPL" in mode or "Sticker" in mode:
+        payload = bytearray()
+        store_title = clean_tspl_text(store_name)
+
+        # Cek tipe Roll Label (3 Line vs 2 Line 33x15 mm)
+        is_2_line = "2 Line" in mode
+        cols_per_line = 2 if is_2_line else 3
+
+        # Ukuran roll label 33x15 mm:
+        # 3 Line: roll ~106 mm (3 x 33mm + 2 x 2mm gap + margin), gap 2 mm
+        # 2 Line: roll 73 mm (2 x 33mm + 2mm gap + margin), gap 2 mm
+        roll_width_mm = 73 if is_2_line else 106
+        gap_mm = 2
+
+        # Dot offset horizontal pada 203 DPI (8 dots/mm, pitch kolom 35mm = 280 dots):
+        x_offsets = [20, 300] if is_2_line else [12, 292, 572]
+
+        for i in range(0, len(expanded_products), cols_per_line):
+            chunk = expanded_products[i : i + cols_per_line]
+
+            tspl_lines = [
+                f"SIZE {roll_width_mm} mm, 15 mm",
+                f"GAP {gap_mm} mm, 0 mm",
+                "DIRECTION 1",
+                "CLS",
+            ]
+
+            for k, prod in enumerate(chunk):
+                ox = x_offsets[k]
+                p_name = clean_tspl_text(str(prod.get("name", "PRODUK")).upper())[:18]
+                p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get('id') else "")
+                raw_bc = prod.get("barcode")
+                barcode_str = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
+                barcode = clean_tspl_text(barcode_str)
+                price = float(prod.get("sell_price", 0) or 0)
+                price_str = f"Rp {int(price):,}".replace(",", ".")
+
+                # Header nama toko (font 1 kecil)
+                if show_store:
+                    tspl_lines.append(f'TEXT {ox + 6}, 4, "1", 0, 1, 1, "{store_title[:18]}"')
+
+                # Nama produk
+                y_name = 16 if show_store else 6
+                tspl_lines.append(f'TEXT {ox + 6}, {y_name}, "1", 0, 1, 1, "{p_name}"')
+
+                # Barcode 1D (Code 128) tinggi 34 dots
+                y_bc = y_name + 14
+                if barcode and barcode != "0000000":
+                    tspl_lines.append(f'BARCODE {ox + 6}, {y_bc}, "128", 34, 0, 0, 1, 2, "{barcode}"')
+                    tspl_lines.append(f'TEXT {ox + 6}, {y_bc + 38}, "1", 0, 1, 1, "*{barcode}*"')
+
+                # Harga jual (font 2)
+                if show_price and price > 0:
+                    y_price = y_bc + 52 if (barcode and barcode != "0000000") else y_name + 20
+                    tspl_lines.append(f'TEXT {ox + 6}, {y_price}, "2", 0, 1, 1, "{price_str}"')
+
+            tspl_lines.append("PRINT 1, 1\r\n")
+            payload.extend("\r\n".join(tspl_lines).encode("ascii", errors="replace"))
+
+        if target_printer:
+            success, msg = send_raw_to_printer(target_printer, bytes(payload), doc_name="Barcode Label TSPL")
+            if success:
+                return True, f"Berhasil mengirim {len(expanded_products)} label barcode TSPL ke '{target_printer}'"
+            return False, f"Gagal kirim ke printer '{target_printer}': {msg}"
+        return True, "Data label barcode TSPL berhasil diproses."
+
+    elif "Thermal" in mode or "Roll" in mode or "Struk" in mode or ("Receipt" in (target_printer or "") or "POS" in (target_printer or "")):
         from desktop.utils.barcode_generator import Code128Generator
         payload = bytearray()
         payload.extend(ESC_INIT)
@@ -1475,7 +1694,9 @@ def print_barcode_labels_to_printer(
                 payload.extend(f"{price_str}\r\n".encode("ascii", errors="replace"))
                 payload.extend(ESC_EMPHASIZE_OFF)
 
-            payload.extend(b"------------------------------------------\r\n\r\n\r\n")
+            payload.extend(b"------------------------------------------\r\n")
+            # FEED sebelum cut (7 baris aman agar teks harga & garis pemisah melewati pisau auto-cutter)
+            payload.extend(b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n")
             payload.extend(GS_CUT_FULL)
 
         if target_printer:
@@ -1485,44 +1706,9 @@ def print_barcode_labels_to_printer(
             return False, f"Gagal kirim ke printer '{target_printer}': {msg}"
         return True, "Data barcode thermal berhasil diproses."
 
-    elif "Label" in mode or "TSPL" in mode or "Sticker" in mode:
-        payload = bytearray()
-        store_title = clean_tspl_text(store_name)
-        for prod in expanded_products:
-            p_name = clean_tspl_text(str(prod.get("name", "PRODUK")).upper())[:24]
-            p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get("id") else "")
-            raw_bc = prod.get("barcode")
-            barcode_str = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
-            barcode = clean_tspl_text(barcode_str)
-            price = float(prod.get("sell_price", 0))
-            price_str = f"Rp {int(price):,}".replace(",", ".")
-
-            tspl_lines = [
-                "SIZE 40 mm, 30 mm",
-                "GAP 2 mm, 0 mm",
-                "DIRECTION 1",
-                "CLS",
-            ]
-            if show_store:
-                tspl_lines.append(f'TEXT 15, 10, "2", 0, 1, 1, "{store_title}"')
-            tspl_lines.append(f'TEXT 15, 30, "2", 0, 1, 1, "{p_name}"')
-            if barcode and barcode != "0000000":
-                tspl_lines.append(f'BARCODE 15, 55, "128", 40, 1, 0, 2, 2, "{barcode}"')
-            if show_price and price > 0:
-                tspl_lines.append(f'TEXT 15, 115, "3", 0, 1, 1, "{price_str}"')
-            tspl_lines.append("PRINT 1, 1\r\n")
-
-            payload.extend("\r\n".join(tspl_lines).encode("ascii", errors="replace"))
-
-        if target_printer:
-            success, msg = send_raw_to_printer(target_printer, bytes(payload), doc_name="Barcode Label TSPL")
-            if success:
-                return True, f"Berhasil mengirim {len(expanded_products)} label barcode TSPL ke '{target_printer}'"
-            return False, f"Gagal kirim ke printer '{target_printer}': {msg}"
-        return True, "Data label barcode TSPL berhasil diproses."
-
     else:
         # A4 Sheet
+        cols = 3 if "Grid 3 Kolom" in mode else 4
         out_dir = get_receipts_dir()
         now_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         file_path = os.path.join(out_dir, f"barcodes_a4_{now_str}.html")
@@ -1556,7 +1742,7 @@ def print_barcode_labels_to_printer(
 <style>
 @page {{ size: A4 portrait; margin: 10mm; }}
 body {{ font-family: {FONT_NAME}, Arial, sans-serif; margin: 0; padding: 0; background: {PRINT_PAPER_WHITE}; }}
-.grid-container {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 4mm; }}
+.grid-container {{ display: grid; grid-template-columns: repeat({cols}, 1fr); gap: 4mm; }}
 .bc-card {{ border: 1px dashed {PRINT_LABEL_OUTLINE}; border-radius: 4px; padding: 4px; text-align: center; min-height: 25mm; box-sizing: border-box; }}
 .bc-store {{ font-size: 7pt; font-weight: bold; color: #555; }}
 .bc-name {{ font-size: 8pt; font-weight: bold; margin: 2px 0; color: {PRINT_INK_BLACK}; }}

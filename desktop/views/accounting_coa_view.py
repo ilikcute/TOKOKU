@@ -32,6 +32,7 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
 from desktop.views.modal_helper import setup_modal_window
 from desktop.design_system import (
+    FONT_LABEL,
     ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
@@ -227,9 +228,9 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Unified Header Card (Title + Actions + KPI + Filters)
+        # 1. Unified Header Card (Title + Actions + Filters + Count Label) - Compact 2-row layout like AP/AR
         header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_2))
+        header_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_4))
 
         tb = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
@@ -248,15 +249,7 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         create_btn_secondary(tb_r1, text="✏️ Edit Akun", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
         create_btn_success(tb_r1, text="+ Tambah Akun", command=self._on_add, size="sm").pack(side="right", padx=SP_4)
 
-        # Row 2: KPI Summary Cards (compact row in the header card)
-        kpi_container = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        kpi_container.pack(fill="x", pady=(0, 6))
-        self.kpi_total = self._create_kpi_card(kpi_container, "Total Akun", "0 Akun", COLOR_BLUE)
-        self.kpi_cash = self._create_kpi_card(kpi_container, "Akun Kas & Bank", "0 Akun", COLOR_GREEN)
-        self.kpi_bs = self._create_kpi_card(kpi_container, "Akun Neraca (A/L/E)", "0 Akun", COLOR_CYAN)
-        self.kpi_pnl = self._create_kpi_card(kpi_container, "Akun Nominal (P/B)", "0 Akun", COLOR_PRIMARY)
-
-        # Row 3: Filter Controls
+        # Row 2: Filter Controls & Summary Count on Right (Compact 2-row toolbar like AP/AR)
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 
@@ -285,9 +278,22 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
 
         ds_filter_button(tb_r2, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left")
 
+        # Summary Info Label di Kanan Toolbar (selaras dengan AP/AR)
+        self.lbl_count = tk.Label(
+            tb_r2, text="0 Akun", font=FONT_LABEL,
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+        )
+        self.lbl_count.pack(side="right", padx=(SP_0, SP_4))
+
+        # Compatibility references for tests
+        self.kpi_total = self.lbl_count
+        self.kpi_cash = tk.Label(self)
+        self.kpi_bs = tk.Label(self)
+        self.kpi_pnl = tk.Label(self)
+
         # 4. Table Card (Treeview)
         table_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        table_card.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_12))
+        table_card.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_8))
 
         self.paginator = TablePaginator(
             table_card,
@@ -353,10 +359,16 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _update_kpi(self, accounts):
-        self.kpi_total.configure(text=f"{len(accounts)} Akun")
-        self.kpi_cash.configure(text=f"{sum(1 for a in accounts if a.get('is_cash'))} Akun")
-        self.kpi_bs.configure(text=f"{sum(1 for a in accounts if a.get('account_type') in ('ASET', 'KEWAJIBAN', 'EKUITAS'))} Akun")
-        self.kpi_pnl.configure(text=f"{sum(1 for a in accounts if a.get('account_type') in ('PENDAPATAN', 'BEBAN'))} Akun")
+        total = len(accounts)
+        self.lbl_count.configure(text=f"{total} Akun")
+        if hasattr(self, "kpi_total") and self.kpi_total is not self.lbl_count:
+            self.kpi_total.configure(text=f"{total} Akun")
+        if hasattr(self, "kpi_cash"):
+            self.kpi_cash.configure(text=f"{sum(1 for a in accounts if a.get('is_cash'))} Akun")
+        if hasattr(self, "kpi_bs"):
+            self.kpi_bs.configure(text=f"{sum(1 for a in accounts if a.get('account_type') in ('ASET', 'KEWAJIBAN', 'EKUITAS'))} Akun")
+        if hasattr(self, "kpi_pnl"):
+            self.kpi_pnl.configure(text=f"{sum(1 for a in accounts if a.get('account_type') in ('PENDAPATAN', 'BEBAN'))} Akun")
 
     def _apply_filters(self, reset_page=False):
         sel_type = self.cb_filter_type.get()

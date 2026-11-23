@@ -58,7 +58,8 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline, create_btn_cancel
+    create_btn_secondary, create_btn_outline, create_btn_cancel,
+    create_btn_datepicker
 )
 from desktop.views.modal_helper import show_error
 from desktop.views.view_mixins import SupplierResolverMixin
@@ -470,8 +471,8 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         ent_due.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         ent_due.pack(side="left", padx=(SP_6, SP_2), ipady=3)
 
-        btn_due_cal = create_btn_outline(
-            top_row, text="Pilih Tgl", size="sm",
+        btn_due_cal = create_btn_datepicker(
+            top_row, size="sm",
             command=lambda: DatePickerModal(dlg, ent_due, ent_due.get(), title="Pilih Tanggal Dibutuhkan")
         )
         btn_due_cal.pack(side="left", padx=(SP_0, SP_10))

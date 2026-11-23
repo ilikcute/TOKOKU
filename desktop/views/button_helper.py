@@ -11,7 +11,8 @@ from desktop.styles import (
     BG_INFO, BG_INFO_CONTAINER,
     BG_ERROR, BG_ERROR_CONTAINER,
     TEXT_ON_DARK,
-    COLOR_TEAL_DARK, COLOR_TEAL_DEEPEST
+    COLOR_TEAL_DARK, COLOR_TEAL_DEEPEST,
+    BORDER_DEFAULT, BORDER_FOCUS
 )
 
 # Standard Palette matching RBAC Management Modal & Desktop Theme
@@ -82,9 +83,12 @@ BUTTON_VARIANTS = {
         "hover": BG_APP_CANVAS,
         "active_bg": BG_INPUT_DISABLED,
         "active_fg": TEXT_PRIMARY,
-        "relief": "solid",
-        "bd": 1,
-        "highlightthickness": 0
+        "relief": "flat",
+        "bd": 0,
+        "highlightthickness": 1,
+        "highlightbackground": BORDER_DEFAULT,
+        "highlightcolor": BORDER_FOCUS,
+        "hover_border": BORDER_FOCUS
     },
     "outline_primary": {
         "bg": BG_SURFACE_CARD,
@@ -92,9 +96,12 @@ BUTTON_VARIANTS = {
         "hover": BG_INFO,
         "active_bg": BG_INFO_CONTAINER,
         "active_fg": COLOR_BLUE,
-        "relief": "solid",
-        "bd": 1,
-        "highlightthickness": 0
+        "relief": "flat",
+        "bd": 0,
+        "highlightthickness": 1,
+        "highlightbackground": COLOR_BLUE,
+        "highlightcolor": COLOR_BLUE_HOVER,
+        "hover_border": COLOR_BLUE_HOVER
     },
     "outline_danger": {
         "bg": BG_SURFACE_CARD,
@@ -102,9 +109,12 @@ BUTTON_VARIANTS = {
         "hover": BG_ERROR,
         "active_bg": BG_ERROR_CONTAINER,
         "active_fg": COLOR_DANGER,
-        "relief": "solid",
-        "bd": 1,
-        "highlightthickness": 0
+        "relief": "flat",
+        "bd": 0,
+        "highlightthickness": 1,
+        "highlightbackground": COLOR_DANGER,
+        "highlightcolor": COLOR_RED_HOVER,
+        "hover_border": COLOR_RED_HOVER
     }
 }
 
@@ -178,17 +188,26 @@ class UIButton(tk.Button):
         self._active_bg = custom_active_bg if custom_active_bg is not None else var_spec["active_bg"]
         self._active_fg = custom_active_fg if custom_active_fg is not None else var_spec["active_fg"]
 
+        self._highlightbackground = var_spec.get("highlightbackground", None)
+        self._highlightcolor = var_spec.get("highlightcolor", None)
+        self._hover_border = var_spec.get("hover_border", None)
+
+        self._disabled_bg = kwargs.pop("disabled_bg", BG_INPUT_DISABLED)
+        self._disabled_fg = kwargs.pop("disabled_fg", TEXT_PLACEHOLDER)
+
         actual_padx = padx if padx is not None else size_spec["padx"]
         actual_pady = pady if pady is not None else size_spec["pady"]
         actual_font = font if font is not None else size_spec["font"]
 
+        is_disabled = (state == "disabled")
         btn_kwargs = {
             "text": sanitize_emoji(text) if text else text,
             "command": command,
 
             "font": actual_font,
-            "bg": self._normal_bg,
-            "fg": self._normal_fg,
+            "bg": self._disabled_bg if is_disabled else self._normal_bg,
+            "fg": self._disabled_fg if is_disabled else self._normal_fg,
+            "disabledforeground": self._disabled_fg,
             "activebackground": self._active_bg,
             "activeforeground": self._active_fg,
             "relief": var_spec["relief"],
@@ -196,9 +215,13 @@ class UIButton(tk.Button):
             "highlightthickness": var_spec["highlightthickness"],
             "padx": actual_padx,
             "pady": actual_pady,
-            "cursor": "hand2" if state == "normal" else "arrow",
+            "cursor": "arrow" if is_disabled else "hand2",
             "state": state
         }
+        if self._highlightbackground:
+            btn_kwargs["highlightbackground"] = self._highlightbackground
+        if self._highlightcolor:
+            btn_kwargs["highlightcolor"] = self._highlightcolor
         if width is not None:
             btn_kwargs["width"] = width
         if height is not None:
@@ -215,12 +238,18 @@ class UIButton(tk.Button):
     def _on_enter(self, event=None):
         if self.cget("state") == "normal":
             self._is_hovered = True
-            self.configure(bg=self._hover_bg)
+            cfg = {"bg": self._hover_bg}
+            if self._hover_border:
+                cfg["highlightbackground"] = self._hover_border
+            self.configure(**cfg)
 
     def _on_leave(self, event=None):
         if self.cget("state") == "normal":
             self._is_hovered = False
-            self.configure(bg=self._normal_bg)
+            cfg = {"bg": self._normal_bg}
+            if self._highlightbackground:
+                cfg["highlightbackground"] = self._highlightbackground
+            self.configure(**cfg)
 
     def set_variant(self, variant):
         """Ubah styling variant secara dinamis (primary, success, danger, secondary, dll)"""
@@ -232,27 +261,45 @@ class UIButton(tk.Button):
             self._hover_bg = spec["hover"]
             self._active_bg = spec["active_bg"]
             self._active_fg = spec["active_fg"]
-            self.configure(
-                bg=self._normal_bg,
-                fg=self._normal_fg,
-                activebackground=self._active_bg,
-                activeforeground=self._active_fg,
-                relief=spec["relief"],
-                bd=spec["bd"]
-            )
+            self._highlightbackground = spec.get("highlightbackground", None)
+            self._highlightcolor = spec.get("highlightcolor", None)
+            self._hover_border = spec.get("hover_border", None)
+            cfg = {
+                "bg": self._normal_bg,
+                "fg": self._normal_fg,
+                "activebackground": self._active_bg,
+                "activeforeground": self._active_fg,
+                "relief": spec["relief"],
+                "bd": spec["bd"],
+                "highlightthickness": spec.get("highlightthickness", 0)
+            }
+            if self._highlightbackground:
+                cfg["highlightbackground"] = self._highlightbackground
+            if self._highlightcolor:
+                cfg["highlightcolor"] = self._highlightcolor
+            self.configure(**cfg)
 
     def configure(self, **kwargs):
+        if not kwargs:
+            return super().configure()
         if "text" in kwargs and kwargs["text"]:
             kwargs["text"] = sanitize_emoji(kwargs["text"])
         if "state" in kwargs:
             new_state = kwargs["state"]
             if new_state == "disabled":
                 kwargs.setdefault("cursor", "arrow")
+                kwargs.setdefault("bg", self._disabled_bg)
+                kwargs.setdefault("disabledforeground", self._disabled_fg)
             elif new_state == "normal":
                 kwargs.setdefault("cursor", "hand2")
                 kwargs.setdefault("bg", self._normal_bg)
                 kwargs.setdefault("fg", self._normal_fg)
-        super().configure(**kwargs)
+        elif self.cget("state") == "normal":
+            if "bg" in kwargs and kwargs["bg"] is not None:
+                self._normal_bg = kwargs["bg"]
+            if "fg" in kwargs and kwargs["fg"] is not None:
+                self._normal_fg = kwargs["fg"]
+        return super().configure(**kwargs)
 
 
     config = configure
@@ -295,6 +342,7 @@ LABEL_PRINT = "Cetak"
 LABEL_EXPORT = "Ekspor Excel"
 LABEL_SEARCH = "Cari"
 LABEL_CLOSE = "Tutup"
+LABEL_PICK_DATE = "Pilih Tgl"
 
 
 def format_action_text(icon: str = "", text: str = "", default_verb: str = "") -> str:
@@ -505,4 +553,75 @@ def create_btn_reset(parent, text="↺ Reset", command=None, variant="secondary"
     style = kwargs.pop("style", None)
     actual_variant = style or variant
     return UIButton(parent, text=text, command=command, variant=actual_variant, size=size, **kwargs)
+
+def create_btn_datepicker(parent, text=LABEL_PICK_DATE, command=None, size="filter", **kwargs):
+    """
+    Tombol Pemilih Tanggal (Kalender) Standar Resmi TOKOKU:
+    - Ukuran default 'filter' (tinggi rendered 28px) untuk toolbar/filter bar, atau 'sm' untuk modal dialog
+    - Menggunakan varian 'outline' terstandarisasi dengan soft border (#cbd5e1)
+    - Teks seragam 'Pilih Tgl'
+    """
+    variant = kwargs.pop("variant", "outline")
+    final_text = text if text else LABEL_PICK_DATE
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
+
+# =============================================================================
+# STANDAR TAB NAVIGATION BUTTON (SUB-TAB & MODAL TABS SERAGAM DENGAN NOTEBOOK)
+# =============================================================================
+TAB_ACTIVE_BG = COLOR_TEAL_DARK      # #004d40 (Brand Dark Teal resmi)
+TAB_ACTIVE_FG = TEXT_ON_DARK         # #ffffff (Putih tebal)
+TAB_INACTIVE_BG = BG_INPUT_DISABLED  # #e2e8f0 (Slate-200)
+TAB_INACTIVE_FG = TEXT_MUTED         # #475569 (Slate-600)
+
+def set_tab_button_state(button, is_active: bool):
+    """Menyeragamkan state visual tab aktif dan nonaktif agar 100% konsisten antar halaman & modal."""
+    if is_active:
+        button.configure(
+            bg=TAB_ACTIVE_BG,
+            fg=TAB_ACTIVE_FG,
+            activebackground=TAB_ACTIVE_BG,
+            activeforeground=TAB_ACTIVE_FG,
+            font=(FONT_NAME, 10, "bold"),
+            relief="flat",
+            bd=0,
+            cursor="arrow"
+        )
+    else:
+        button.configure(
+            bg=TAB_INACTIVE_BG,
+            fg=TAB_INACTIVE_FG,
+            activebackground="#cbd5e1",
+            activeforeground=TEXT_PRIMARY,
+            font=(FONT_NAME, 10, "normal"),
+            relief="flat",
+            bd=0,
+            cursor="hand2"
+        )
+
+def create_tab_button(parent, text, command=None, is_active=False, **kwargs):
+    """
+    Membuat tombol navigasi sub-tab seragam yang selaras dengan ttk.Notebook.
+    Tab aktif: Dark Teal (#004d40) teks Putih tebal.
+    Tab non-aktif: Slate-200 (#e2e8f0) teks Slate-600 normal.
+    """
+    initial_bg = TAB_ACTIVE_BG if is_active else TAB_INACTIVE_BG
+    initial_fg = TAB_ACTIVE_FG if is_active else TAB_INACTIVE_FG
+    initial_font = (FONT_NAME, 10, "bold" if is_active else "normal")
+    btn = UIButton(
+        parent,
+        text=text,
+        command=command,
+        bg=initial_bg,
+        fg=initial_fg,
+        font=initial_font,
+        size="sm",
+        padx=scale_dpi(16),
+        pady=scale_dpi(7),
+        **kwargs
+    )
+    set_tab_button_state(btn, is_active)
+    return btn
+
+
 

@@ -43,7 +43,8 @@ from desktop.views.modal_helper import StandardModal, setup_treeview_zebra_strip
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_save
+    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_save,
+    create_btn_datepicker
 )
 from desktop.locale_id import format_datetime_id
 
@@ -175,8 +176,8 @@ class ShiftView(tk.Frame):
             width=11, relief="solid", bd=1
         )
         self.ent_filter_start.pack(side="left", padx=(SP_0, SP_2), ipady=2)
-        btn_start_cal = create_btn_outline(
-            filter_bar, text="Pilih Tgl", size="sm",
+        btn_start_cal = create_btn_datepicker(
+            filter_bar, size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_filter_start, initial_date_str=self.ent_filter_start.get().strip() or None, companion_entry=self.ent_filter_end)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_8))
@@ -188,8 +189,8 @@ class ShiftView(tk.Frame):
             width=11, relief="solid", bd=1
         )
         self.ent_filter_end.pack(side="left", padx=(SP_0, SP_2), ipady=2)
-        btn_end_cal = create_btn_outline(
-            filter_bar, text="Pilih Tgl", size="sm",
+        btn_end_cal = create_btn_datepicker(
+            filter_bar, size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_filter_end, initial_date_str=self.ent_filter_end.get().strip() or None, companion_entry=self.ent_filter_start)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_12))

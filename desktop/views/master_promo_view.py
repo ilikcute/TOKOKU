@@ -55,7 +55,8 @@ from desktop.config import client_config
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit
+    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit,
+    create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
@@ -613,8 +614,8 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         attach_focus_lifecycle(ent_start_date)
         if is_edit and promo.get("start_date") and promo["start_date"] != "-":
             ent_start_date.insert(0, str(promo["start_date"]))
-        btn_pick_start = create_btn_primary(
-            f_start, text="Pilih Tgl", size="sm",
+        btn_pick_start = create_btn_datepicker(
+            f_start, size="sm",
             command=lambda: DatePickerModal(dlg, ent_start_date, ent_start_date.get(), title="Pilih Tanggal Mulai Promo")
         )
         btn_pick_start.pack(side="right", padx=(4, 0))
@@ -627,8 +628,8 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         attach_focus_lifecycle(ent_end_date)
         if is_edit and promo.get("end_date") and promo["end_date"] != "-":
             ent_end_date.insert(0, str(promo["end_date"]))
-        btn_pick_end = create_btn_primary(
-            f_end, text="Pilih Tgl", size="sm",
+        btn_pick_end = create_btn_datepicker(
+            f_end, size="sm",
             command=lambda: DatePickerModal(dlg, ent_end_date, ent_end_date.get(), title="Pilih Tanggal Berakhir Promo")
         )
         btn_pick_end.pack(side="right", padx=(4, 0))

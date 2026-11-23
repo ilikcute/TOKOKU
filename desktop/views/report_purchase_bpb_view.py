@@ -74,7 +74,8 @@ from desktop.views.button_helper import (
     create_btn_success,
     create_btn_outline,
     create_btn_refresh,
-    create_btn_export
+    create_btn_export,
+    create_btn_datepicker
 )
 from desktop.design_system import auto_wrap_label
 
@@ -590,8 +591,8 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         self.ent_start_date.insert(0, str(today_30_days_ago))
         attach_focus_lifecycle(self.ent_start_date)
 
-        btn_pick_start = create_btn_outline(
-            filt_row, text="Pilih Tgl", size="filter",
+        btn_pick_start = create_btn_datepicker(
+            filt_row, size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get(), companion_entry=self.ent_end_date, max_range_days=31)
         )
         btn_pick_start.pack(side="left", padx=(SP_0, SP_6))
@@ -607,8 +608,8 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         self.ent_end_date.insert(0, str(today_wib))
         attach_focus_lifecycle(self.ent_end_date)
 
-        btn_pick_end = create_btn_outline(
-            filt_row, text="Pilih Tgl", size="filter",
+        btn_pick_end = create_btn_datepicker(
+            filt_row, size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get(), companion_entry=self.ent_start_date, max_range_days=31)
         )
         btn_pick_end.pack(side="left", padx=(SP_0, SP_10))

@@ -497,11 +497,10 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
        3. `settings_rbac` (`RBACDialog` — Manajemen Pengguna, Sandi, & Matriks Izin Akses).
        4. `settings_profile` (`StoreProfileDialog` — Identitas Cabang Toko, Alamat, & Telepon).
        5. `settings_receipt` (`ReceiptTemplateDialog` — Pengaturan Template & Kustomisasi Nota Struk).
-       6. `settings_theme` (Aksi ganti tema visual instan).
-       7. `settings_station` (`StationConfigDialog` — Pengaturan Register POS-01 & Periferal Kasir).
-       8. `settings_telegram` (`TelegramConfigDialog` — Token Bot Telegram & Notifikasi Owner).
-       9. `inventory_recalculation` (`InventoryRecalculationDialog` — Dialog Progress Rekalkulasi Persediaan).
-       10. `settings_database_reset` (`DatabaseResetDialog` — Factory Reset Database Khusus Admin).
+       6. `settings_station` (`StationConfigDialog` — Pengaturan Register POS-01 & Periferal Kasir).
+       7. `settings_telegram` (`TelegramConfigDialog` — Token Bot Telegram & Notifikasi Owner).
+       8. `inventory_recalculation` (`InventoryRecalculationDialog` — Dialog Progress Rekalkulasi Persediaan).
+       9. `settings_database_reset` (`DatabaseResetDialog` — Factory Reset Database Khusus Admin).
      * **Menu F. Keuangan**: `accounting_opening_balance` (`AccountingOpeningBalanceModal` — Wizard Pengisian Modal Awal).
      * **Menu I. Transaksi Lain-lain**: `cash_movement` (`CashMovementDialog` — Kas Masuk / Kas Keluar Non-POS).
      * **Formulir Input / Edit Data Master & Transaksi**: Form Tambah/Ubah Produk, Form Pelanggan, Form Supplier, Form Rak/Kategori, Form Bayar Cicilan Hutang/Piutang, Form Buka/Tutup Shift Kasir, DatePickerModal.

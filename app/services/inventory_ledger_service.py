@@ -11,7 +11,7 @@ from app.models import (
     DailyStockBalance, MonthlyStockBalance, WarehouseStore, User,
     ProductAvgCost
 )
-from app.utils.money import to_decimal, format_qty
+from app.utils.money import to_decimal, format_qty, quantize_money
 from app.utils.timezone import get_now_wib_naive
 
 logger = logging.getLogger(__name__)

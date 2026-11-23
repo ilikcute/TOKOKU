@@ -614,11 +614,21 @@ class ReceiptFormatter:
             from desktop.config import client_config
             logo_uri = receipt_data.get("store_logo") or client_config.get("store_logo")
             if logo_uri:
-                logo_html = f"<div style='text-align:center; margin-bottom:8px;'><img src='{logo_uri}' style='max-height:60px; max-width:200px;'/></div>"
+                logo_html = f"<div class='receipt-logo'><img src='{logo_uri}' alt='Logo Toko'/></div>"
         return (
             "<!DOCTYPE html><html><head><meta charset='utf-8'>"
-            "<style>body { font-family: monospace; font-size: 12px; line-height: 1.2; margin: 10px; background: #fff; color: #000; }</style>"
-            f"</head><body>{logo_html}<pre>{escaped_txt}</pre></body></html>"
+            "<style>"
+            "body { margin: 0; padding: 20px; background: #f1f5f9; display: flex; justify-content: center; font-family: monospace; font-size: 12px; }"
+            ".receipt-container { width: fit-content; max-width: 100%; background: #fff; padding: 16px 20px; border: 1px solid #cbd5e1; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin: 0 auto; }"
+            ".receipt-logo { text-align: center; margin-bottom: 10px; }"
+            ".receipt-logo img { max-height: 60px; max-width: 220px; display: inline-block; vertical-align: middle; }"
+            "pre { margin: 0; font-family: monospace; font-size: 12px; line-height: 1.25; color: #000; }"
+            "@media print {"
+            "  body { margin: 0; padding: 0; background: #fff; display: block; }"
+            "  .receipt-container { border: none; box-shadow: none; padding: 0; margin: 0 auto; width: fit-content; }"
+            "}"
+            "</style>"
+            f"</head><body><div class='receipt-container'>{logo_html}<pre>{escaped_txt}</pre></div></body></html>"
         )
 
     @staticmethod

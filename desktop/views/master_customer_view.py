@@ -66,7 +66,7 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline,
     create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit,
-    create_btn_refresh, create_btn_export
+    create_btn_refresh, create_btn_export, create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
@@ -438,8 +438,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         ent_birth.pack(side="left", fill="x", expand=True, ipady=4)
         attach_focus_lifecycle(ent_birth)
 
-        btn_pick_birth = create_btn_primary(
-            f_birth, text="Pilih Tgl", size="sm",
+        btn_pick_birth = create_btn_datepicker(
+            f_birth, size="sm",
             command=lambda: DatePickerModal(dlg, ent_birth, ent_birth.get(), title="Pilih Tanggal Lahir")
         )
         btn_pick_birth.pack(side="left", padx=(4, 0))
@@ -513,8 +513,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         ent_join.pack(side="left", fill="x", expand=True, ipady=3)
         attach_focus_lifecycle(ent_join)
 
-        btn_pick_join = create_btn_primary(
-            f_join, text="Pilih Tgl", size="sm",
+        btn_pick_join = create_btn_datepicker(
+            f_join, size="sm",
             command=lambda: DatePickerModal(dlg, ent_join, ent_join.get(), title="Pilih Tgl Pendaftaran")
         )
         btn_pick_join.pack(side="left", padx=(4, 0))
@@ -753,8 +753,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         ent_birth.pack(side="left", fill="x", expand=True, ipady=4)
         attach_focus_lifecycle(ent_birth)
 
-        btn_pick_birth_edit = create_btn_primary(
-            f_birth_edit, text="Pilih Tgl", size="sm",
+        btn_pick_birth_edit = create_btn_datepicker(
+            f_birth_edit, size="sm",
             command=lambda: DatePickerModal(dlg, ent_birth, ent_birth.get(), title="Pilih Tanggal Lahir")
         )
         btn_pick_birth_edit.pack(side="left", padx=(4, 0))

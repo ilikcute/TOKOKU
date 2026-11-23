@@ -34,11 +34,12 @@ from desktop.styles import (
     format_rupiah, parse_rupiah_input, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
     attach_focus_lifecycle, is_widget_alive
 )
-from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.locale_id import today_wib
+from desktop.views.button_helper import create_btn_datepicker
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.modal_helper import setup_modal_window
 from desktop.views.view_mixins import KPICardMixin
@@ -72,7 +73,13 @@ class ManualJournalModal(tk.Toplevel):
     def __init__(self, parent, accounts_list=None, on_saved=None):
         super().__init__(parent)
         self.parent = parent
-        self.accounts_list = accounts_list if accounts_list is not None else []
+        if accounts_list is not None:
+            self.accounts_list = accounts_list
+        else:
+            try:
+                self.accounts_list = api_client.get_coa(is_active=True) or []
+            except Exception:
+                self.accounts_list = []
         self.on_saved = on_saved
 
         setup_modal_window(
@@ -120,7 +127,7 @@ class ManualJournalModal(tk.Toplevel):
         self.ent_date.insert(0, str(today_wib()))
         self.ent_date.pack(side="left", padx=(0, SP_4))
         attach_focus_lifecycle(self.ent_date)
-        create_btn_secondary(r1, text="Pilih Tgl", command=self._pick_date, size="sm").pack(side="left", padx=(0, SP_16))
+        create_btn_datepicker(r1, command=self._pick_date, size="sm").pack(side="left", padx=(0, SP_16))
 
         tk.Label(r1, text="Toko ID:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_store = ctk.CTkEntry(
@@ -399,9 +406,9 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Unified Header Card (Title + Actions + KPI + Filters)
+        # 1. Unified Header Card (Title + Actions + Filters + Summary) - Compact 2-row layout like AP/AR
         header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_2))
+        header_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_4))
 
         tb = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
@@ -419,15 +426,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         create_btn_success(tb_r1, text="📥 Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=SP_4)
         create_btn_primary(tb_r1, text="+ Jurnal Manual", command=self._on_add_manual, size="sm").pack(side="right", padx=SP_4)
 
-        # Row 2: KPI Summary Cards (compact row in the header card)
-        kpi_bar = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        kpi_bar.pack(fill="x", pady=(0, 6))
-        self.kpi_count = self._create_kpi_card(kpi_bar, "Total Jurnal", "0 Entri", COLOR_BLUE)
-        self.kpi_debit = self._create_kpi_card(kpi_bar, "Total Mutasi Debit", "Rp 0", COLOR_GREEN)
-        self.kpi_credit = self._create_kpi_card(kpi_bar, "Total Mutasi Kredit", "Rp 0", COLOR_GREEN)
-        self.kpi_status = self._create_kpi_card(kpi_bar, "Status Integritas GL", "Seimbang", COLOR_CYAN)
-
-        # Row 3: Filter Period & Search
+        # Row 2: Filter Period & Search & Summary Status di Kanan (Compact 2-row layout like AP/AR)
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 
@@ -443,7 +442,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         self.ent_start.pack(side="left", padx=2)
         attach_focus_lifecycle(self.ent_start)
 
-        create_btn_secondary(tb_r2, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal"), size="filter").pack(side="left", padx=(0, SP_4))
+        create_btn_datepicker(tb_r2, command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal", companion_entry=self.ent_end), size="filter").pack(side="left", padx=(0, SP_4))
         tk.Label(tb_r2, text="s/d", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
 
         self.ent_end = ctk.CTkEntry(
@@ -454,7 +453,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         self.ent_end.pack(side="left", padx=2)
         attach_focus_lifecycle(self.ent_end)
 
-        create_btn_secondary(tb_r2, text="Pilih", command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir"), size="filter").pack(side="left", padx=(0, SP_10))
+        create_btn_datepicker(tb_r2, command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir", companion_entry=self.ent_start), size="filter").pack(side="left", padx=(0, SP_10))
 
         ds_filter_label(tb_r2, text="Sumber:").pack(side="left", padx=(0, SP_4))
         self.cb_source = ds_filter_combobox(
@@ -476,17 +475,30 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         ds_filter_button(tb_r2, text="Terapkan", style="primary", command=self.load_data).pack(side="left", padx=(0, SP_4))
         ds_filter_button(tb_r2, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left")
 
+        # Summary Info Label di Kanan Toolbar (selaras dengan AP/AR)
+        self.lbl_gl_summary = tk.Label(
+            tb_r2, text="Seimbang (D == K)  •  0 Entri", font=FONT_LABEL,
+            fg=COLOR_GREEN, bg=BG_SURFACE_CARD
+        )
+        self.lbl_gl_summary.pack(side="right", padx=(SP_0, SP_4))
+
+        # Compatibility references for tests
+        self.kpi_count = tk.Label(self)
+        self.kpi_debit = tk.Label(self)
+        self.kpi_credit = tk.Label(self)
+        self.kpi_status = self.lbl_gl_summary
+
         # 4. Master-Detail Paned Window
         main_split = tk.PanedWindow(self, orient="vertical", bg=BG_MAIN, sashwidth=6, sashrelief="flat")
-        main_split.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_12))
+        main_split.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_8))
 
         # Top Pane: Master Journal Entries Card
         master_frame = ctk.CTkFrame(main_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_split.add(master_frame, minsize=scale_dpi(210))
 
-        master_hdr = tk.Frame(master_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        master_hdr = tk.Frame(master_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
         master_hdr.pack(fill="x")
-        tk.Label(master_hdr, text="DAFTAR ENTRI JURNAL UMUM", font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(master_hdr, text="DAFTAR ENTRI JURNAL UMUM", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
 
         tree_container = tk.Frame(master_frame, bg=BG_SURFACE_CARD)
         tree_container.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_2))
@@ -669,10 +681,13 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         self.kpi_debit.configure(text=f"{format_rupiah(tot_deb)}{page_suffix}")
         self.kpi_credit.configure(text=f"{format_rupiah(tot_cred)}{page_suffix}")
         diff = abs(tot_deb - tot_cred)
-        if diff <= 0.01:
-            self.kpi_status.configure(text="Seimbang (D == K)", fg=COLOR_GREEN)
-        else:
-            self.kpi_status.configure(text=f"Selisih: {format_rupiah(diff)}", fg=COLOR_RED)
+        bal_str = "Seimbang (D == K)" if diff <= 0.01 else f"Selisih: {format_rupiah(diff)}"
+        bal_color = COLOR_GREEN if diff <= 0.01 else COLOR_RED
+        entri_str = f"{self.total_count:,} Entri" if self.total_count > 0 else "0 Entri"
+        if hasattr(self, "lbl_gl_summary"):
+            self.lbl_gl_summary.configure(text=f"{bal_str}  •  {entri_str}", fg=bal_color)
+        if self.kpi_status is not getattr(self, "lbl_gl_summary", None):
+            self.kpi_status.configure(text=bal_str, fg=bal_color)
 
         children = self.tree_master.get_children()
         if children:

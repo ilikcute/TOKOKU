@@ -51,7 +51,8 @@ from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
+    create_btn_datepicker
 )
 from desktop.views.view_mixins import KPICardMixin
 from desktop.views.modal_helper import setup_modal_window
@@ -301,8 +302,8 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         attach_focus_lifecycle(self.ent_start_date)
-        create_btn_outline(
-            tb_r2, text="Pilih Tgl", size="filter",
+        create_btn_datepicker(
+            tb_r2, size="filter",
             command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date)
         ).pack(side="left", padx=(SP_0, SP_6))
 
@@ -313,8 +314,8 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         attach_focus_lifecycle(self.ent_end_date)
-        create_btn_outline(
-            tb_r2, text="Pilih Tgl", size="filter",
+        create_btn_datepicker(
+            tb_r2, size="filter",
             command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date)
         ).pack(side="left", padx=(SP_0, SP_6))
 

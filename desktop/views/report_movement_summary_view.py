@@ -52,7 +52,8 @@ from desktop.export_helper import format_export_error
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
+    create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
@@ -144,8 +145,8 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         )
         self.ent_daily_from.pack(side="left", padx=(SP_0, SP_2))
 
-        btn_daily_from_cal = create_btn_outline(
-            self.f_daily_inputs, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_daily_from, companion_entry=self.ent_daily_to)
+        btn_daily_from_cal = create_btn_datepicker(
+            self.f_daily_inputs, size="filter", command=lambda: self._open_datepicker(self.ent_daily_from, companion_entry=self.ent_daily_to)
         )
         btn_daily_from_cal.pack(side="left", padx=(SP_0, SP_8))
 
@@ -156,8 +157,8 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         )
         self.ent_daily_to.pack(side="left", padx=(SP_0, SP_2))
 
-        btn_daily_to_cal = create_btn_outline(
-            self.f_daily_inputs, text="Pilih Tgl", size="filter", command=lambda: self._open_datepicker(self.ent_daily_to, companion_entry=self.ent_daily_from)
+        btn_daily_to_cal = create_btn_datepicker(
+            self.f_daily_inputs, size="filter", command=lambda: self._open_datepicker(self.ent_daily_to, companion_entry=self.ent_daily_from)
         )
         btn_daily_to_cal.pack(side="left", padx=(SP_0, SP_12))
 

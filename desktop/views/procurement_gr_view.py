@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import datetime, timedelta
-from desktop.locale_id import get_today_wib
+from desktop.locale_id import get_today_wib, parse_rupiah_input
 from concurrent.futures import ThreadPoolExecutor
 
 from desktop.styles import (
@@ -66,8 +66,9 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline,
-    create_btn_save, create_btn_cancel, UIButton
+    create_btn_secondary, create_btn_outline, create_btn_datepicker,
+    create_btn_save, create_btn_cancel, create_tab_button, set_tab_button_state,
+    UIButton
 )
 from desktop.views.view_mixins import SupplierResolverMixin, SearchDebounceMixin
 from desktop.views.searchable_select import SearchableSelect
@@ -121,29 +122,19 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             bg=BG_MAIN
         ).pack(side="left", padx=(SP_2, SP_12))
 
-        self.btn_tab_po = UIButton(
+        self.btn_tab_po = create_tab_button(
             subtab_bar,
             text="Status PO & Penerimaan Barang (BPB)",
-            font=FONT_EMPHASIS,
-            bg=BG_SURFACE_CARD,
-            fg=COLOR_CYAN,
-            relief="groove",
-            padx=SP_12,
-            pady=SP_6,
-            command=lambda: self._switch_subtab("po")
+            command=lambda: self._switch_subtab("po"),
+            is_active=True
         )
         self.btn_tab_po.pack(side="left", padx=(SP_0, SP_6))
 
-        self.btn_tab_gr = UIButton(
+        self.btn_tab_gr = create_tab_button(
             subtab_bar,
             text="Riwayat Dokumen BPB Terbit",
-            font=FONT_BODY,
-            bg=BG_INPUT_MUTED,
-            fg=TEXT_MUTED,
-            relief="flat",
-            padx=SP_12,
-            pady=SP_6,
-            command=lambda: self._switch_subtab("gr")
+            command=lambda: self._switch_subtab("gr"),
+            is_active=False
         )
         self.btn_tab_gr.pack(side="left")
 
@@ -181,18 +172,18 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tb_po_actions.pack(fill="x", pady=(0, SP_4))
 
         self.btn_po_bpb = create_btn_success(
-            tb_po_actions, text=" Terima Barang (BPB)", command=self._on_action_po_bpb
+            tb_po_actions, text=" Terima Barang (BPB)", command=self._on_action_po_bpb, size="sm"
         )
         self.btn_po_bpb.pack(side="left", padx=(0, SP_6))
 
         self.btn_po_detail = create_btn_primary(
-            tb_po_actions, text="Detail Rekap PO / BPB", command=self.view_selected_po_status_details
+            tb_po_actions, text="Detail Rekap PO / BPB", command=self.view_selected_po_status_details, size="sm"
         )
         self.btn_po_detail.pack(side="left", padx=SP_4)
         self.btn_po_detail.configure(state="disabled")
 
         self.btn_po_reprint = create_btn_secondary(
-            tb_po_actions, text="Cetak / Reprint", command=self.reprint_selected_po_or_bpb
+            tb_po_actions, text="Cetak / Reprint", command=self.reprint_selected_po_or_bpb, size="sm"
         )
         self.btn_po_reprint.pack(side="left", padx=SP_4)
         self.btn_po_reprint.configure(state="disabled")
@@ -330,18 +321,18 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tb_gr_actions.pack(fill="x", pady=(0, SP_4))
 
         btn_add = create_btn_success(
-            tb_gr_actions, text=" Terima Barang (BPB)", command=self.open_add_gr_dialog
+            tb_gr_actions, text=" Terima Barang (BPB)", command=self.open_add_gr_dialog, size="sm"
         )
         btn_add.pack(side="left", padx=(0, SP_6))
 
         self.btn_view = create_btn_primary(
-            tb_gr_actions, text="Detail BPB", command=self.view_selected_gr_details
+            tb_gr_actions, text="Detail BPB", command=self.view_selected_gr_details, size="sm"
         )
         self.btn_view.pack(side="left", padx=SP_4)
         self.btn_view.configure(state="disabled")
 
         self.btn_print = create_btn_secondary(
-            tb_gr_actions, text="Cetak BPB", command=self.print_selected_gr
+            tb_gr_actions, text="Cetak BPB", command=self.print_selected_gr, size="sm"
         )
         self.btn_print.pack(side="left", padx=SP_4)
         self.btn_print.configure(state="disabled")
@@ -410,24 +401,14 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
     def _switch_subtab(self, tab_key):
         self.active_subtab = tab_key
+        set_tab_button_state(self.btn_tab_po, is_active=(tab_key == "po"))
+        set_tab_button_state(self.btn_tab_gr, is_active=(tab_key == "gr"))
         if tab_key == "po":
-            self.btn_tab_po.configure(
-                bg=BG_SURFACE_CARD, fg=COLOR_CYAN, relief="groove"
-            )
-            self.btn_tab_gr.configure(
-                bg=BG_INPUT_MUTED, fg=TEXT_MUTED, relief="flat"
-            )
             self.card_gr.pack_forget()
             self.card_po.pack(fill="both", expand=True)
             if not self.po_status_list:
                 self.load_po_status_data()
         else:
-            self.btn_tab_gr.configure(
-                bg=BG_SURFACE_CARD, fg=COLOR_CYAN, relief="groove"
-            )
-            self.btn_tab_po.configure(
-                bg=BG_INPUT_MUTED, fg=TEXT_MUTED, relief="flat"
-            )
             self.card_po.pack_forget()
             self.card_gr.pack(fill="both", expand=True)
             if not self.gr_list:
@@ -1369,8 +1350,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         ent_due_date.insert(0, def_due_init)
         ent_due_date.pack(side="left", ipady=3)
 
-        btn_due_cal = create_btn_outline(
-            r1_dir, text="Pilih", size="sm",
+        btn_due_cal = create_btn_datepicker(
+            r1_dir, size="sm",
             command=lambda: DatePickerModal(dlg, ent_due_date, ent_due_date.get(), title="Pilih Tanggal Jatuh Tempo")
         )
         btn_due_cal.pack(side="left", padx=(SP_2, SP_0))
@@ -1389,8 +1370,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         ent_rec_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         ent_rec_date.pack(side="left", ipady=3)
 
-        btn_cal = create_btn_outline(
-            r2, text="Pilih Tgl", size="sm",
+        btn_cal = create_btn_datepicker(
+            r2, size="sm",
             command=lambda: DatePickerModal(dlg, ent_rec_date, ent_rec_date.get(), title="Pilih Tanggal Terima")
         )
         btn_cal.pack(side="left", padx=(SP_2, SP_16))
@@ -1569,6 +1550,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                     "already_received_qty": 0.0,
                     "remaining_qty": 9999999.0,
                     "received_qty": q,
+                    "po_buy_price": float(prod.get("buy_price") or prc),
                     "buy_price": prc,
                     "subtotal": round(q * prc, 2),
                     "is_taxable": bool(prod.get("is_taxable", True)),
@@ -1723,6 +1705,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                     "already_received_qty": rec_q,
                     "remaining_qty": rem_q,
                     "received_qty": default_q,
+                    "po_buy_price": b_price,
                     "buy_price": b_price,
                     "subtotal": round(default_q * b_price, 2),
                     "is_taxable": is_taxable,
@@ -1871,7 +1854,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         def _edit_selected_qty():
             sel = tree_gr_items.selection()
             if not sel:
-                messagebox.showinfo("Pilih Item", "Pilih baris produk yang ingin diubah kuantitas diterimanya!", parent=dlg)
+                messagebox.showinfo("Pilih Item", "Pilih baris produk yang ingin diubah kuantitas dan harga fakturnya!", parent=dlg)
                 return
             idx = int(sel[0])
             if idx < 0 or idx >= len(gr_items_data):
@@ -1879,47 +1862,103 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             it = gr_items_data[idx]
 
             eq_dlg = tk.Toplevel(dlg)
-            eq_dlg.title("Ubah Qty Diterima")
-            eq_dlg.geometry("380x280")
+            eq_dlg.title("Ubah Qty & Harga Beli Faktur")
+            eq_dlg.geometry("450x420")
             eq_dlg.resizable(False, False)
             eq_dlg.configure(bg=BG_SURFACE_CARD)
             try:
                 eq_dlg.grab_set()
             except Exception:
                 pass
-            center_window(eq_dlg, 380, 280, dlg)
+            center_window(eq_dlg, 450, 420, dlg)
 
             tk.Label(
-                eq_dlg, text="Ubah Kuantitas Diterima",
+                eq_dlg, text="Ubah Kuantitas & Harga Satuan Faktur",
                 font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
             ).pack(pady=(SP_16, SP_4))
 
             tk.Label(
                 eq_dlg, text=it['name'],
-                font=FONT_EMPHASIS, fg=COLOR_BLUE, bg=BG_SURFACE_CARD, wraplength=340
-            ).pack(pady=(SP_0, SP_10))
+                font=FONT_EMPHASIS, fg=COLOR_BLUE, bg=BG_SURFACE_CARD, wraplength=410
+            ).pack(pady=(SP_0, SP_8))
 
             f_inf = tk.Frame(eq_dlg, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
-            f_inf.pack(fill="x", padx=SP_20, pady=(SP_0, SP_12))
+            f_inf.pack(fill="x", padx=SP_20, pady=(SP_0, SP_10))
 
             ord_disp = f"{int(it['ordered_qty']) if it['ordered_qty'] == int(it['ordered_qty']) else it['ordered_qty']:g}"
             rem_qty_val = it.get('remaining_qty', it['ordered_qty'])
             rem_disp = f"{int(rem_qty_val) if rem_qty_val == int(rem_qty_val) else rem_qty_val:g}"
+            base_po_price = float(it.get('po_buy_price', it['buy_price']) or 0.0)
+
             tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
             if mode_var.get() == "PO":
                 tk.Label(f_inf, text=f"Qty PO: {ord_disp} {it['unit']}  (Sisa Belum Datang: {rem_disp} {it['unit']})", font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack(anchor="w")
+                tk.Label(f_inf, text=f"Harga PO: {format_rupiah(base_po_price)}", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
             else:
                 tk.Label(f_inf, text=f"Mode: Penerimaan Langsung (Tanpa PO)", font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_INPUT_MUTED).pack(anchor="w")
-            tk.Label(f_inf, text=f"Harga Beli: {format_rupiah(it['buy_price'])}", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+                tk.Label(f_inf, text=f"Harga Master: {format_rupiah(base_po_price)}", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
 
-            f_in = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD)
-            f_in.pack(pady=(SP_0, SP_16))
+            f_in = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD, padx=SP_20)
+            f_in.pack(fill="x", pady=(SP_0, SP_6))
+            f_in.columnconfigure(1, weight=1)
 
-            tk.Label(f_in, text=f"Qty Datang ({it['unit']}) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_8))
-            ent_new_q = tk.Entry(f_in, font=FONT_SUB_SECTION, width=10, relief="solid", bd=1, justify="center")
+            # Row 0: Qty Datang
+            tk.Label(f_in, text=f"Qty Datang ({it['unit']}) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
+            ent_new_q = tk.Entry(f_in, font=FONT_SUB_SECTION, width=12, relief="solid", bd=1, justify="right")
             curr_q = it['received_qty']
             ent_new_q.insert(0, f"{int(curr_q) if curr_q == int(curr_q) else curr_q:g}")
-            ent_new_q.pack(side="left")
+            ent_new_q.grid(row=0, column=1, sticky="w", padx=(SP_10, 0), pady=SP_4)
+
+            # Row 1: Harga Satuan Faktur
+            tk.Label(f_in, text="Harga Satuan Faktur (Rp) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_4)
+            ent_new_p = tk.Entry(f_in, font=FONT_SUB_SECTION, width=18, relief="solid", bd=1, justify="right")
+            curr_p = it['buy_price']
+            ent_new_p.insert(0, f"{int(curr_p) if curr_p == int(curr_p) else curr_p:g}")
+            ent_new_p.grid(row=1, column=1, sticky="w", padx=(SP_10, 0), pady=SP_4)
+
+            # Feedback label (selisih harga dan preview subtotal)
+            f_prev = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD, padx=SP_20)
+            f_prev.pack(fill="x", pady=(SP_0, SP_10))
+
+            lbl_diff = tk.Label(f_prev, text="", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w", justify="left")
+            lbl_diff.pack(fill="x", pady=(SP_0, SP_2))
+
+            lbl_subtot = tk.Label(f_prev, text="", font=FONT_EMPHASIS, fg=COLOR_SUCCESS, bg=BG_SURFACE_CARD, anchor="w", justify="left")
+            lbl_subtot.pack(fill="x")
+
+            def _update_preview(event=None):
+                q_text = ent_new_q.get().strip().replace(",", ".")
+                p_text = ent_new_p.get().strip()
+                try:
+                    q_val = float(q_text) if q_text else 0.0
+                except ValueError:
+                    q_val = 0.0
+
+                try:
+                    p_val = float(parse_rupiah_input(p_text)) if p_text else 0.0
+                except Exception:
+                    p_val = 0.0
+
+                est_subtot = round(q_val * p_val, 2)
+                lbl_subtot.configure(text=f"Estimasi Subtotal: {format_rupiah(est_subtot)}")
+
+                if p_val > 0 and base_po_price > 0:
+                    diff = p_val - base_po_price
+                    if abs(diff) < 0.01:
+                        lbl_diff.configure(text="Harga faktur sesuai dengan rujukan PO / Master.", fg=TEXT_MUTED)
+                    elif diff > 0:
+                        pct = (diff / base_po_price) * 100
+                        lbl_diff.configure(text=f"Perhatian: Kenaikan harga faktur +{format_rupiah(diff)} (+{pct:.1f}% dari PO/Master)", fg=COLOR_YELLOW)
+                    else:
+                        pct = (abs(diff) / base_po_price) * 100
+                        lbl_diff.configure(text=f"Penurunan harga faktur -{format_rupiah(abs(diff))} (-{pct:.1f}% dari PO/Master)", fg=COLOR_SUCCESS)
+                else:
+                    lbl_diff.configure(text="", fg=TEXT_MUTED)
+
+            ent_new_q.bind("<KeyRelease>", _update_preview)
+            ent_new_p.bind("<KeyRelease>", _update_preview)
+            _update_preview()
+
             ent_new_q.focus_set()
             ent_new_q.select_range(0, "end")
 
@@ -1946,16 +1985,27 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                         )
                         return
 
+                p_raw = ent_new_p.get().strip()
+                try:
+                    np = float(parse_rupiah_input(p_raw))
+                except Exception:
+                    messagebox.showerror("Error", "Harga satuan faktur harus berupa angka valid!", parent=eq_dlg)
+                    return
+                if np < 0:
+                    messagebox.showerror("Error", "Harga satuan faktur tidak boleh bernilai negatif!", parent=eq_dlg)
+                    return
+
                 it['received_qty'] = nq
-                it['subtotal'] = round(nq * it['buy_price'], 2)
+                it['buy_price'] = np
+                it['subtotal'] = round(nq * np, 2)
                 _refresh_gr_table()
                 eq_dlg.destroy()
 
             f_btn = tk.Frame(eq_dlg, bg=BG_SURFACE_CARD)
-            f_btn.pack()
+            f_btn.pack(pady=(SP_4, SP_12))
 
             create_btn_save(
-                f_btn, text="Simpan Qty", size="sm", command=_save_qty
+                f_btn, text="Simpan Perubahan", size="sm", command=_save_qty
             ).pack(side="left", padx=SP_4)
 
             create_btn_cancel(
@@ -1987,7 +2037,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tbl_ctrl.pack(side="bottom", fill="x", pady=(SP_2, SP_2))
 
         btn_edit_item = create_btn_primary(
-            tbl_ctrl, text="Ubah Qty Diterima", size="sm", command=_edit_selected_qty
+            tbl_ctrl, text="Ubah Qty & Harga Faktur", size="sm", command=_edit_selected_qty
         )
         btn_edit_item.pack(side="left", padx=(SP_0, SP_6))
 
@@ -2143,7 +2193,14 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 except Exception as tg_err:
                     print(f"[Telegram BPB Error]: {tg_err}")
 
-                messagebox.showinfo("Sukses", res.get("message", "Penerimaan BPB berhasil disimpan!"), parent=dlg)
+                price_changed_items = [
+                    it for it in active_items
+                    if it.get("po_buy_price") is not None and round(it["buy_price"], 2) != round(it.get("po_buy_price", 0), 2)
+                ]
+                success_msg = res.get("message", "Penerimaan BPB berhasil disimpan!")
+                if price_changed_items:
+                    success_msg += f"\n\nCatatan: Terdapat {len(price_changed_items)} produk dengan penyesuaian harga faktur baru. Harga beli master & HPP telah diperbarui otomatis."
+                messagebox.showinfo("Sukses", success_msg, parent=dlg)
                 dlg.destroy()
                 self.load_data()
 

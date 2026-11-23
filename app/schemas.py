@@ -628,6 +628,11 @@ class PriceTagQueueCreate(BaseModel):
     old_price: Optional[float] = Field(None, ge=0, description="Harga jual lama")
     store_id: Optional[int] = Field(None, description="ID cabang toko target antrean label")
 
+class PriceTagQueueBatchCreate(BaseModel):
+    store_id: Optional[int] = Field(None, description="ID cabang toko target antrean label")
+    product_ids: Optional[List[int]] = Field(default_factory=list, description="Daftar ID produk yang akan dimasukkan ke antrean")
+    items: Optional[List[Dict[str, Any]]] = Field(default_factory=list, description="Daftar item custom beserta harga opsional")
+
 class PriceTagMarkPrintedRequest(BaseModel):
     ids: List[int] = Field(default_factory=list, description="Daftar ID antrean price tag yang sudah dicetak")
 

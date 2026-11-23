@@ -63,7 +63,7 @@ from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
-    create_btn_save, create_btn_cancel
+    create_btn_save, create_btn_cancel, create_btn_datepicker
 )
 from desktop.views.modal_helper import setup_modal_window
 
@@ -267,9 +267,9 @@ class ReportTaxRecapView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Filter & Action Toolbar Card (Unified Single Card)
+        # 1. Filter & Action Toolbar Card (Compact 2-row layout like AP/AR)
         filter_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        filter_card.pack(fill="x", padx=SP_16, pady=(SP_10, SP_8))
+        filter_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_4))
 
         tb = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
@@ -332,8 +332,8 @@ class ReportTaxRecapView(tk.Frame):
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_start_date.insert(0, first_day_month.strftime("%Y-%m-%d"))
 
-        btn_start_cal = create_btn_outline(
-            tb_r2, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
+        btn_start_cal = create_btn_datepicker(
+            tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_4))
 
@@ -346,8 +346,8 @@ class ReportTaxRecapView(tk.Frame):
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
 
-        btn_end_cal = create_btn_outline(
-            tb_r2, text="Pilih Tgl", size="sm", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
+        btn_end_cal = create_btn_datepicker(
+            tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
         )
         btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
 
@@ -355,14 +355,20 @@ class ReportTaxRecapView(tk.Frame):
         btn_filter = create_btn_primary(tb_r2, text="Tampilkan", command=self.load_data, size="sm")
         btn_filter.pack(side="left", padx=SP_2)
 
-        # 3. KPI Cards Banner
+        # Summary Info Label di Kanan Toolbar (selaras dengan AP/AR)
+        self.lbl_spt_summary = tk.Label(
+            tb_r2, text="SPT: NIHIL (Rp 0)", font=FONT_LABEL,
+            fg=COLOR_GREEN, bg=BG_SURFACE_CARD
+        )
+        self.lbl_spt_summary.pack(side="right", padx=(SP_0, SP_4))
+
+        # 3. KPI Cards Banner (Unmapped for compact layout like AP/AR, kept for compatibility)
         self.kpi_banner = tk.Frame(self, bg=BG_MAIN)
-        self.kpi_banner.pack(fill="x", padx=SP_16, pady=(SP_0, SP_8))
         self._build_kpi_cards()
 
         # 4. Main Notebook Tabs
         main_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        main_card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_12))
+        main_card.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_8))
 
         self.notebook = ttk.Notebook(main_card)
         self.notebook.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
@@ -765,14 +771,20 @@ class ReportTaxRecapView(tk.Frame):
         self.lbl_sub_retur_beli.config(text=f"Netto: {format_rupiah(masuk_bruto - retur_masuk)} | {jml_ret_beli} Dok")
 
         if kurang_bayar > 0:
+            if hasattr(self, "lbl_spt_summary"):
+                self.lbl_spt_summary.config(text=f"SPT: KURANG BAYAR ({format_rupiah(kurang_bayar)})", fg=COLOR_RED)
             self.lbl_kpi_badge_title.config(text="SPT: KURANG BAYAR (KB)", fg=COLOR_RED)
             self.lbl_kpi_status_nominal.config(text=format_rupiah(kurang_bayar), fg=COLOR_RED)
             self.lbl_sub_status.config(text="Harus Disetor ke Kas Negara", fg=COLOR_RED)
         elif lebih_bayar > 0:
+            if hasattr(self, "lbl_spt_summary"):
+                self.lbl_spt_summary.config(text=f"SPT: LEBIH BAYAR ({format_rupiah(lebih_bayar)})", fg=COLOR_CYAN)
             self.lbl_kpi_badge_title.config(text="SPT: LEBIH BAYAR (LB)", fg=COLOR_CYAN)
             self.lbl_kpi_status_nominal.config(text=format_rupiah(lebih_bayar), fg=COLOR_CYAN)
             self.lbl_sub_status.config(text="Dapat Dikompensasikan", fg=COLOR_CYAN)
         else:
+            if hasattr(self, "lbl_spt_summary"):
+                self.lbl_spt_summary.config(text="SPT: NIHIL (Rp 0)", fg=COLOR_GREEN)
             self.lbl_kpi_badge_title.config(text="SPT: NIHIL (SEIMBANG)", fg=COLOR_GREEN)
             self.lbl_kpi_status_nominal.config(text="Rp 0", fg=COLOR_GREEN)
             self.lbl_sub_status.config(text="PPN Keluaran = Masukan", fg=COLOR_GREEN)

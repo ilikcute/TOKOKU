@@ -101,6 +101,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             "sell_price": "Harga Jual" if self.price_includes_tax else "DPP (Harga Dasar)",
             "margin": "Margin (Profit)",
             "ppn": "PPN",
+            "stock": "Stok Fisik",
             "min_stock": "Batas Min",
             "max_stock": "Batas Maks"
         }
@@ -202,7 +203,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6), before=tree_box)
 
-        cols = ("no", "sku", "barcode", "name", "category", "rack", "supplier", "unit", "buy_price", "sell_price", "margin", "ppn", "min_stock", "max_stock")
+        cols = ("no", "sku", "barcode", "name", "category", "rack", "supplier", "unit", "buy_price", "sell_price", "margin", "ppn", "stock", "min_stock", "max_stock")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
 
         self._update_tree_headings()
@@ -219,13 +220,14 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         self.tree.column("sell_price", width=125, anchor="e")
         self.tree.column("margin", width=115, anchor="center")
         self.tree.column("ppn", width=60, anchor="center")
+        self.tree.column("stock", width=85, anchor="center")
         self.tree.column("min_stock", width=70, anchor="center")
         self.tree.column("max_stock", width=70, anchor="center")
 
-        # Treeview row tag colors for margin
+        # Treeview row tag colors for margin (produk untung memakai TEXT_PRIMARY agar kontras & terbaca jelas di background zebra)
         self.tree.tag_configure("margin_minus", foreground=COLOR_RED)
         self.tree.tag_configure("margin_bep", foreground=COLOR_WARNING)
-        self.tree.tag_configure("margin_plus", foreground=COLOR_GREEN)
+        self.tree.tag_configure("margin_plus", foreground=TEXT_PRIMARY)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll_y.set)
@@ -237,6 +239,15 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
+        self.tree.bind("<Double-1>", self._on_tree_double_click)
+
+    def _on_tree_double_click(self, event=None):
+        if event and hasattr(self.tree, "identify_region"):
+            region = self.tree.identify_region(event.x, event.y)
+            if region not in ("tree", "cell"):
+                return
+        if self.tree.selection():
+            self.open_edit_product_dialog()
 
     def _on_tree_selection_changed(self, event=None):
         has_sel = bool(self.tree.selection())
@@ -442,6 +453,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 buy_p = float(item.get("buy_price", 0) or 0)
                 sell_p = float(item.get("sell_price", 0) or 0)
                 return sell_p - buy_p
+            elif self.sort_col == "stock":
+                return float(item.get("total_stock", 0) or 0)
             elif self.sort_col == "min_stock":
                 return float(item.get("min_warehouse_stock", item.get("min_stock", 0)) or 0)
             elif self.sort_col == "max_stock":
@@ -501,6 +514,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 tag = "margin_plus"
 
             ppn_str = "Ya" if p.get("is_taxable", True) else "— Tidak"
+            tot_stk = float(p.get("total_stock", 0) or 0)
+            stock_str = f"{tot_stk:g} {p.get('unit', 'PCS')}"
 
             self.tree.insert("", "end", iid=str(p["id"]), values=(
                 start_idx + idx + 1,
@@ -515,6 +530,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 format_rupiah(sell_p),
                 margin_str,
                 ppn_str,
+                stock_str,
                 f"{min_stk} {p.get('unit', 'PCS')}",
                 f"{max_stk} {p.get('unit', 'PCS')}"
             ), tags=(get_zebra_tag(idx), tag))
@@ -2032,6 +2048,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     buy_p = float(item.get("buy_price", 0) or 0)
                     sell_p = float(item.get("sell_price", 0) or 0)
                     return sell_p - buy_p
+                elif sort_col == "stock":
+                    return float(item.get("total_stock", 0) or 0)
                 elif sort_col == "min_stock":
                     return float(item.get("min_warehouse_stock", item.get("min_stock", 0)) or 0)
                 elif sort_col == "max_stock":

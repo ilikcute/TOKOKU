@@ -34,7 +34,8 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline
+    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
+    create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import (
@@ -112,8 +113,8 @@ class ReportProductABCView(tk.Frame):
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
 
-        create_btn_outline(
-            tb_r2, text="Pilih Tgl", size="filter",
+        create_btn_datepicker(
+            tb_r2, size="filter",
             command=lambda: DatePickerModal(self, target_entry=self.ent_start_date, companion_entry=self.ent_end_date)
         ).pack(side="left", padx=(SP_0, SP_4))
 
@@ -126,8 +127,8 @@ class ReportProductABCView(tk.Frame):
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
 
-        create_btn_outline(
-            tb_r2, text="Pilih Tgl", size="filter",
+        create_btn_datepicker(
+            tb_r2, size="filter",
             command=lambda: DatePickerModal(self, target_entry=self.ent_end_date, companion_entry=self.ent_start_date)
         ).pack(side="left", padx=(SP_0, SP_8))
 

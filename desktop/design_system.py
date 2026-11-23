@@ -535,6 +535,17 @@ def ds_filter_button(
     from desktop.views.button_helper import create_btn_filter
     return create_btn_filter(parent, text=text, command=command, variant=actual_variant, size=size, **kwargs)
 
+def ds_datepicker_button(
+    parent,
+    command=None,
+    text="Pilih Tgl",
+    size="filter",
+    **kwargs
+):
+    """Tombol pemilih tanggal terstandarisasi TOKOKU."""
+    from desktop.views.button_helper import create_btn_datepicker
+    return create_btn_datepicker(parent, text=text, command=command, size=size, **kwargs)
+
 
 # -----------------------------------------------------------------------------
 # D. ALIAS KEBELAKANG (Backward Compatibility)

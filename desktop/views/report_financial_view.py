@@ -83,7 +83,8 @@ from desktop.logger import get_logger
 from desktop.locale_id import today_wib
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_secondary, create_btn_success, create_btn_outline
+    create_btn_primary, create_btn_secondary, create_btn_success, create_btn_outline,
+    create_btn_datepicker
 )
 
 logger = get_logger("tokoku.gui.report_financial")
@@ -203,10 +204,9 @@ class ReportFinancialView(ctk.CTkFrame):
         attach_focus_lifecycle(self.ent_as_of)
         self.ent_as_of.bind("<Return>", lambda e: self.load_data())
 
-        create_btn_outline(
+        create_btn_datepicker(
             tb_row1,
-            text="Pilih Tgl",
-            size="sm",
+            size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_as_of, title="Pilih Tanggal Cut-Off")
         ).pack(side="left", padx=(SP_0, SP_12))
 
@@ -272,10 +272,9 @@ class ReportFinancialView(ctk.CTkFrame):
         attach_focus_lifecycle(self.ent_start)
         self.ent_start.bind("<Return>", lambda e: self.load_data())
 
-        create_btn_outline(
+        create_btn_datepicker(
             tb_row2,
-            text="Pilih Tgl",
-            size="sm",
+            size="filter",
             command=lambda: DatePickerModal(
                 self.winfo_toplevel(),
                 target_entry=self.ent_start,
@@ -304,10 +303,9 @@ class ReportFinancialView(ctk.CTkFrame):
         attach_focus_lifecycle(self.ent_end)
         self.ent_end.bind("<Return>", lambda e: self._on_custom_period_changed())
 
-        create_btn_outline(
+        create_btn_datepicker(
             tb_row2,
-            text="Pilih Tgl",
-            size="sm",
+            size="filter",
             command=lambda: DatePickerModal(
                 self.winfo_toplevel(),
                 target_entry=self.ent_end,
