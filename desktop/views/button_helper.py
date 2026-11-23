@@ -560,7 +560,15 @@ def create_btn_datepicker(parent, text=LABEL_PICK_DATE, command=None, size="filt
     - Ukuran default 'filter' (tinggi rendered 28px) untuk toolbar/filter bar, atau 'sm' untuk modal dialog
     - Menggunakan varian 'outline' terstandarisasi dengan soft border (#cbd5e1)
     - Teks seragam 'Pilih Tgl'
+    - Opsional: mendukung target_entry & parent_modal langsung tanpa perlu lambda manual
     """
+    target_entry = kwargs.pop("target_entry", None)
+    parent_modal = kwargs.pop("parent_modal", None)
+    if command is None and target_entry is not None:
+        from desktop.views.datepicker_modal import DatePickerModal
+        p_win = parent_modal or parent.winfo_toplevel()
+        command = lambda: DatePickerModal(p_win, target_entry=target_entry)
+
     variant = kwargs.pop("variant", "outline")
     final_text = text if text else LABEL_PICK_DATE
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)

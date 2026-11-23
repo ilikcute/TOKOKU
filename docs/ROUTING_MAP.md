@@ -2,7 +2,7 @@
 
 > **Dibuat otomatis** oleh `tools/generate_routing_map.py` langsung dari kode. Jangan edit manual — jalankan ulang skripnya setelah mengubah form/endpoint.
 
-**Ringkasan:** 65 fitur menu · 105 kelas form/view · 189 method `api_client` · 192 endpoint di 16 router · 49 model tabel.
+**Ringkasan:** 66 fitur menu · 108 kelas form/view · 195 method `api_client` · 198 endpoint di 16 router · 50 model tabel.
 
 ## 0. Alur satu klik
 
@@ -62,7 +62,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 | Menu | Izin (perm) | Form utama | Form anak | Endpoint | Catatan |
 |---|---|---|---|---|---|
 |  Cetak Price Tag (Label Rak) <br>`pricetag` | `pricetag_manage` | `views/pricetag_view.py:123` **PriceTagView** | AddPriceTagQueueDialog, DashedGridCell, PriceTagPrintPreviewDialog | 13 |  |
-|  Cetak Barcode Produk & Handbook Kasir <br>`barcode_print` | `barcode_print` | `views/barcode_print_view.py:67` **BarcodePrintView** | AddManualBarcodeDialog, BarcodePrintPreviewDialog | 3 |  |
+|  Cetak Barcode Produk & Handbook Kasir <br>`barcode_print` | `barcode_print` | `views/barcode_print_view.py:72` **BarcodePrintView** | AddManualBarcodeDialog, BarcodePrintPreviewDialog | 5 |  |
 |  Stock Opname Fisik (KKSO / Koreksi Stok) <br>`inventory` | `inventory_opname` | `views/inventory_view.py:83` **InventoryView** | KKSODocumentPreviewDialog, KKSOPhysicalCountDialog, KKSOQRCodeDialog, KKSOReconciliationDialog, KKSOReportDialog, KKSORevisionDialog, KKSORevisionHistoryDialog, StartKKSODialog, StockCardDialog, StockMovementSummaryDialog, InventoryRecalculationDialog, SearchableSelect | 23 |  |
 
 ### Master Data
@@ -83,7 +83,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |---|---|---|---|---|---|
 |  Pengajuan Permintaan Pembelian (PR) <br>`procurement_pr` | `purchase_request` | `views/procurement_pr_view.py:69` **ProcurementPRView** | DatePickerModal, ReceiptDialog, SearchableSelect | 5 |  |
 |  Purchase Order (PO Supplier Resmi) <br>`procurement_po` | `purchase_order` | `views/procurement_po_view.py:85` **ProcurementPOView** | DatePickerModal, ReceiptDialog, SearchableSelect | 6 |  |
-|  Penerimaan Barang Supplier (BPB / LPB) <br>`procurement_gr` | `purchase_receipt` | `views/procurement_gr_view.py:76` **ProcurementGRView** | DatePickerModal, ReceiptDialog, SearchableSelect | 6 |  |
+|  Penerimaan Barang Supplier (BPB / LPB) <br>`procurement_gr` | `purchase_receipt` | `views/procurement_gr_view.py:77` **ProcurementGRView** | DatePickerModal, ReceiptDialog, SearchableSelect | 6 |  |
 |  Retur Pembelian ke Supplier <br>`procurement_return` | `purchase_return` | `views/procurement_return_view.py:68` **ProcurementReturnView** | ReceiptDialog | 5 |  |
 |  Pengadaan & Siklus Pembelian Barang <br>`procurement` | `purchase_request`, `purchase_order`, `purchase_receipt`, `purchase_return` | `views/procurement_view.py:39` **ProcurementView** | DatePickerModal, ProcurementGRView, ProcurementPOView, ProcurementPRView, ProcurementReturnView, ReceiptDialog, SearchableSelect | 14 |  |
 
@@ -96,6 +96,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Rekapitulasi PPN & e-Faktur Pajak <br>`report_tax_recap` | `report_tax_recap` | `views/report_tax_recap_view.py:239` **ReportTaxRecapView** | DatePickerModal, TaxInvoiceStandardModal | 3 |  |
 |  Bagan Akun (Chart of Accounts) <br>`accounting_coa` | `accounting_coa` | `views/accounting_coa_view.py:219` **AccountingCoAView** | AccountFormModal | 4 |  |
 |  Buku Besar & Jurnal Umum (General Ledger) <br>`accounting_journal` | `accounting_journal` | `views/accounting_journal_view.py:394` **AccountingJournalView** | ManualJournalModal, DatePickerModal, SearchableSelect | 3 |  |
+|  Aktiva Tetap (Asset Register) <br>`accounting_fixed_asset` | `accounting_coa`, `accounting_journal` | `views/accounting_fixed_asset_view.py:470` **AccountingFixedAssetView** | DepreciationPostingModal, FixedAssetFormModal | 5 |  |
 |  Saldo Awal & Modal Usaha <br>`accounting_opening_balance` | `accounting_opening_balance` | `views/accounting_opening_balance_modal.py:34` **AccountingOpeningBalanceModal** | — | 4 |  |
 
 ### Penjualan
@@ -112,7 +113,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Buka Shift Kasir Baru <br>`shift_open` | `shift_open`, `shift_close` | — (aksi langsung, tanpa form) | — | — |  |
 |  Tutup Sesi Shift Kasir <br>`shift_close` | `shift_close` | — (aksi langsung, tanpa form) | — | — |  |
 |  Riwayat & Monitoring Sesi Shift (X-Report) <br>`shift` | `shift_open`, `shift_close` | `views/shift_view.py:51` **ShiftView** | DatePickerModal, ReceiptDialog | 9 |  |
-|  Tutup Hari / End of Day (Z-Report) <br>`eod` | `eod_z_report` | `views/eod_view.py:53` **EODView** | DatePickerModal, ReceiptDialog | 5 |  |
+|  Tutup Hari / End of Day (Z-Report) <br>`eod` | `eod_z_report` | `views/eod_view.py:54` **EODView** | DatePickerModal, ReceiptDialog | 5 |  |
 |  Tutup Bulan / Month End (EOM Report) <br>`eom` | `eom_closing` | `views/eom_view.py:50` **EOMView** | ReceiptDialog | 5 |  |
 |  Arsip Riwayat Penutupan Periode <br>`closing_archive` | `period_archive` | `views/closing_archive_view.py:51` **ClosingArchiveView** | ReceiptDialog | 6 |  |
 
@@ -201,7 +202,7 @@ _Tampilan Utama Buku Utang Usaha (Accounts Payable)._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:631` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
+| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:637` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
 
 ### `desktop/views/accounting_ar_view.py`
 
@@ -215,7 +216,7 @@ _Tampilan Utama Buku Piutang Dagang (Accounts Receivable)._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:631` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
+| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:637` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
 
 ### `desktop/views/accounting_coa_view.py`
 
@@ -237,6 +238,34 @@ _Tampilan Layar Utama Bagan Akun (Chart of Accounts)._
 | `delete_account()` | `DELETE /api/financial/coa/{account_id}` | `financial_router.py:216` delete_chart_of_account() | accounting_coa | accounts, journal_lines |
 | `get_coa()` | `GET /api/financial/coa` | `financial_router.py:97` get_chart_of_accounts() | accounting_coa, accounting_journal | accounts |
 
+### `desktop/views/accounting_fixed_asset_view.py`
+
+**FixedAssetFormModal** — Dialog / Modal · baris 58 · turunan dari `tk.Toplevel`
+_Modal Formulir Tambah / Ubah Aktiva Tetap._
+- Dibuka dari: `AccountingFixedAssetView`
+
+| api_client | Endpoint | Fungsi router | Role | Tabel |
+|---|---|---|---|---|
+| `create_fixed_asset()` | `POST /api/accounting/fixed-assets` | `accounting_router.py:1481` create_fixed_asset() | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets |
+| `update_fixed_asset()` | `PUT /api/accounting/fixed-assets/{asset_id}` | `accounting_router.py:1537` update_fixed_asset() | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets |
+
+**DepreciationPostingModal** — Dialog / Modal · baris 357 · turunan dari `tk.Toplevel`
+_Modal Posting Beban Penyusutan Bulanan ke Jurnal Umum._
+- Dibuka dari: `AccountingFixedAssetView`
+
+| api_client | Endpoint | Fungsi router | Role | Tabel |
+|---|---|---|---|---|
+| `post_fixed_assets_depreciation()` | `POST /api/accounting/fixed-assets/depreciation/post` | `accounting_router.py:1294` post_fixed_assets_depreciation() | accounting_coa, accounting_journal | AccountTypeEnum, FixedAssetStatusEnum, JournalEntryStatusEnum, JournalSourceTypeEnum, NormalBalanceEnum, accounts, fixed_assets, journal_entries, journal_lines |
+
+**AccountingFixedAssetView** — View (halaman) · baris 470 · turunan dari `KPICardMixin, tk.Frame`
+_Tampilan Layar Utama Aktiva Tetap (Fixed Asset Register)._
+- Membuka: `DepreciationPostingModal`, `FixedAssetFormModal`
+
+| api_client | Endpoint | Fungsi router | Role | Tabel |
+|---|---|---|---|---|
+| `delete_fixed_asset()` | `DELETE /api/accounting/fixed-assets/{asset_id}` | `accounting_router.py:1573` delete_fixed_asset() | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets |
+| `get_fixed_assets()` | `GET /api/accounting/fixed-assets` | `accounting_router.py:1431` list_fixed_assets() | accounting_coa, accounting_journal | fixed_assets |
+
 ### `desktop/views/accounting_installment_modal.py`
 
 **InstallmentPaymentModal** — Dialog / Modal · baris 32 · turunan dari `tk.Toplevel`
@@ -245,8 +274,8 @@ _Modal Dialog Transaksi Pembayaran Cicilan Utang (AP) atau Penerimaan Setoran Pi
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `pay_accounts_payable_installment()` | `POST /api/accounting/payables/{payable_id}/installments` | `accounting_router.py:311` pay_accounts_payable_installment() | accounting_ap | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_payable, cash_movements, payable_installments, shift_logs |
-| `pay_accounts_receivable_installment()` | `POST /api/accounting/receivables/{receivable_id}/installments` | `accounting_router.py:511` pay_accounts_receivable_installment() | accounting_ar | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, cash_movements, receivable_installments, shift_logs |
+| `pay_accounts_payable_installment()` | `POST /api/accounting/payables/{payable_id}/installments` | `accounting_router.py:317` pay_accounts_payable_installment() | accounting_ap | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_payable, cash_movements, payable_installments, shift_logs |
+| `pay_accounts_receivable_installment()` | `POST /api/accounting/receivables/{receivable_id}/installments` | `accounting_router.py:517` pay_accounts_receivable_installment() | accounting_ar | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, cash_movements, receivable_installments, shift_logs |
 
 ### `desktop/views/accounting_journal_view.py`
 
@@ -295,7 +324,7 @@ _Base tampilan Buku Utang/Piutang. Selisih AP-AR ditentukan subclass via CONFIG.
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:631` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
+| `get_accounting_summary()` | `GET /api/accounting/summary` | `accounting_router.py:637` get_accounting_summary() | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable |
 
 ### `desktop/views/activation_dialog.py`
 
@@ -325,21 +354,23 @@ _MODAL TERPADU TOKOKU:_
 
 ### `desktop/views/barcode_print_view.py`
 
-**BarcodePrintView** — View (halaman) · baris 67 · turunan dari `tk.Frame`
+**BarcodePrintView** — View (halaman) · baris 72 · turunan dari `tk.Frame`
 _Modul Cetak Barcode Produk & Handbook Kasir POS_
 - Membuka: `AddManualBarcodeDialog`, `BarcodePrintPreviewDialog`
 
-**AddManualBarcodeDialog** — Dialog / Modal · baris 746 · turunan dari `tk.Toplevel`
-_Dialog untuk menambahkan produk ke antrean cetak barcode secara manual:_
+**AddManualBarcodeDialog** — Dialog / Modal · baris 793 · turunan dari `StandardModal`
+_⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Barcode._
 - Dibuka dari: `BarcodePrintView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_all_products()` | `GET /api/products` | `product_router.py:1279` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
 | `get_categories()` | `GET /api/products/categories` | `product_router.py:39` list_categories() | (semua login) | categories |
+| `get_products()` | `GET /api/products` | `product_router.py:1279` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, transaction_details, transactions, units |
+| `get_promotions()` | `GET /api/products/promotions/list` | `product_router.py:675` list_promotions() | (semua login) | products, promotions |
+| `get_racks()` | `GET /api/stores/racks` | `store_router.py:24` list_racks() | (semua login) | product_stocks, products, racks_shelves |
 | `search_products_light()` | `GET /api/products/search` | `product_router.py:1208` search_products_light() | (semua login) | products |
 
-**BarcodePrintPreviewDialog** — Dialog / Modal · baris 1398 · turunan dari `tk.Toplevel`
+**BarcodePrintPreviewDialog** — Dialog / Modal · baris 2192 · turunan dari `tk.Toplevel`
 _Dialog Preview & Eksekusi Cetak Barcode Produk / Handbook Kasir A4_
 - Dibuka dari: `BarcodePrintView`
 
@@ -406,7 +437,7 @@ _Modern, lightweight Tkinter calendar date picker modal._
 
 ### `desktop/views/eod_view.py`
 
-**EODView** — View (halaman) · baris 53 · turunan dari `tk.Frame`
+**EODView** — View (halaman) · baris 54 · turunan dari `tk.Frame`
 _Halaman Khusus Penutupan Hari Toko (End of Day / EOD / Z-Report)_
 - Membuka: `DatePickerModal`, `ReceiptDialog`
 
@@ -764,7 +795,7 @@ _⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Price Tag (Scan
 
 ### `desktop/views/procurement_gr_view.py`
 
-**ProcurementGRView** — View (halaman) · baris 76 · turunan dari `SupplierResolverMixin, SearchDebounceMixin, tk.Frame`
+**ProcurementGRView** — View (halaman) · baris 77 · turunan dari `SupplierResolverMixin, SearchDebounceMixin, tk.Frame`
 _Halaman Penerimaan Barang Supplier (BPB / LPB)_
 - Dibuka dari: `ProcurementView`
 - Membuka: `DatePickerModal`, `ReceiptDialog`, `SearchableSelect`
@@ -1071,9 +1102,9 @@ _⚡ Layar Khusus Rekapitulasi PPN & Dokumen e-Faktur Pajak (SPT Masa PPN 1111).
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `export_efaktur_csv()` | `GET /api/accounting/efaktur/export-csv` | `accounting_router.py:1024` export_efaktur_csv() | report_tax_recap | goods_receipts, transaction_details, transactions |
+| `export_efaktur_csv()` | `GET /api/accounting/efaktur/export-csv` | `accounting_router.py:1030` export_efaktur_csv() | report_tax_recap | goods_receipts, transaction_details, transactions |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
-| `get_tax_details()` | `GET /api/accounting/tax-details` | `accounting_router.py:830` get_tax_details() | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transaction_details, transactions |
+| `get_tax_details()` | `GET /api/accounting/tax-details` | `accounting_router.py:836` get_tax_details() | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transaction_details, transactions |
 
 ### `desktop/views/searchable_select.py`
 
@@ -1181,18 +1212,24 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/accounting/payables` | `list_accounts_payable()` :230 | accounting_ap | accounts_payable, suppliers | — (tidak dipanggil desktop) |
-| `GET /api/accounting/payables/{payable_id}` | `get_payable_detail()` :293 | accounting_ap | accounts_payable | — (tidak dipanggil desktop) |
-| `POST /api/accounting/payables/{payable_id}/installments` | `pay_accounts_payable_installment()` :311 | accounting_ap | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_payable, cash_movements, payable_installments, shift_logs | InstallmentPaymentModal |
-| `GET /api/accounting/receivables` | `list_accounts_receivable()` :429 | accounting_ar | accounts_receivable, customers | — (tidak dipanggil desktop) |
-| `GET /api/accounting/receivables/{receivable_id}` | `get_receivable_detail()` :493 | accounting_ar | accounts_receivable | — (tidak dipanggil desktop) |
-| `POST /api/accounting/receivables/{receivable_id}/installments` | `pay_accounts_receivable_installment()` :511 | accounting_ar | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, cash_movements, receivable_installments, shift_logs | InstallmentPaymentModal |
-| `GET /api/accounting/summary` | `get_accounting_summary()` :631 | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable | AccountingAPView, AccountingARView, AccountingLedgerView |
-| `GET /api/accounting/tax-summary` | `get_tax_summary()` :685 | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transactions | — (tidak dipanggil desktop) |
-| `GET /api/accounting/tax-details` | `get_tax_details()` :830 | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transaction_details, transactions | ReportTaxRecapView |
-| `GET /api/accounting/efaktur/export-csv` | `export_efaktur_csv()` :1024 | report_tax_recap | goods_receipts, transaction_details, transactions | ReportTaxRecapView |
-| `POST /api/accounting/journals/manual` | `create_manual_journal_entry()` :1224 | accounting_journal | — | — (tidak dipanggil desktop) |
-| `POST /api/accounting/journals/opening-balance` | `create_opening_balance_journal()` :1237 | accounting_opening_balance | — | — (tidak dipanggil desktop) |
+| `GET /api/accounting/payables` | `list_accounts_payable()` :236 | accounting_ap | accounts_payable, suppliers | — (tidak dipanggil desktop) |
+| `GET /api/accounting/payables/{payable_id}` | `get_payable_detail()` :299 | accounting_ap | accounts_payable | — (tidak dipanggil desktop) |
+| `POST /api/accounting/payables/{payable_id}/installments` | `pay_accounts_payable_installment()` :317 | accounting_ap | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_payable, cash_movements, payable_installments, shift_logs | InstallmentPaymentModal |
+| `GET /api/accounting/receivables` | `list_accounts_receivable()` :435 | accounting_ar | accounts_receivable, customers | — (tidak dipanggil desktop) |
+| `GET /api/accounting/receivables/{receivable_id}` | `get_receivable_detail()` :499 | accounting_ar | accounts_receivable | — (tidak dipanggil desktop) |
+| `POST /api/accounting/receivables/{receivable_id}/installments` | `pay_accounts_receivable_installment()` :517 | accounting_ar | CashMovementEnum, DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, cash_movements, receivable_installments, shift_logs | InstallmentPaymentModal |
+| `GET /api/accounting/summary` | `get_accounting_summary()` :637 | accounting_ap, accounting_ar | DebtStatusEnum, accounts_payable, accounts_receivable | AccountingAPView, AccountingARView, AccountingLedgerView |
+| `GET /api/accounting/tax-summary` | `get_tax_summary()` :691 | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transactions | — (tidak dipanggil desktop) |
+| `GET /api/accounting/tax-details` | `get_tax_details()` :836 | report_tax_recap | goods_receipts, purchase_returns, sales_returns, transaction_details, transactions | ReportTaxRecapView |
+| `GET /api/accounting/efaktur/export-csv` | `export_efaktur_csv()` :1030 | report_tax_recap | goods_receipts, transaction_details, transactions | ReportTaxRecapView |
+| `POST /api/accounting/journals/manual` | `create_manual_journal_entry()` :1230 | accounting_journal | — | — (tidak dipanggil desktop) |
+| `POST /api/accounting/journals/opening-balance` | `create_opening_balance_journal()` :1243 | accounting_opening_balance | — | — (tidak dipanggil desktop) |
+| `GET /api/accounting/fixed-assets/summary` | `get_fixed_assets_summary()` :1284 | accounting_coa, accounting_journal | — | — (tidak dipanggil desktop) |
+| `POST /api/accounting/fixed-assets/depreciation/post` | `post_fixed_assets_depreciation()` :1294 | accounting_coa, accounting_journal | AccountTypeEnum, FixedAssetStatusEnum, JournalEntryStatusEnum, JournalSourceTypeEnum, NormalBalanceEnum, accounts, fixed_assets, journal_entries, journal_lines | DepreciationPostingModal |
+| `GET /api/accounting/fixed-assets` | `list_fixed_assets()` :1431 | accounting_coa, accounting_journal | fixed_assets | AccountingFixedAssetView |
+| `POST /api/accounting/fixed-assets` | `create_fixed_asset()` :1481 | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets | FixedAssetFormModal |
+| `PUT /api/accounting/fixed-assets/{asset_id}` | `update_fixed_asset()` :1537 | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets | FixedAssetFormModal |
+| `DELETE /api/accounting/fixed-assets/{asset_id}` | `delete_fixed_asset()` :1573 | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets | AccountingFixedAssetView |
 
 ### `app/routers/auth_router.py`
 
@@ -1373,7 +1410,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 | `DELETE /api/products/price-tags/queue/{queue_id}` | `delete_price_tag_queue()` :631 | pricetag_manage | price_tag_queues | PriceTagView |
 | `DELETE /api/products/price-tags/clear-completed` | `clear_completed_price_tags()` :643 | pricetag_manage | PriceTagStatusEnum, price_tag_queues | PriceTagView |
 | `GET /api/products/units/list` | `list_standard_units()` :665 | (semua login) | units | — (tidak dipanggil desktop) |
-| `GET /api/products/promotions/list` | `list_promotions()` :675 | (semua login) | products, promotions | AddPriceTagQueueDialog, MasterPromoView, POSView, PriceTagView |
+| `GET /api/products/promotions/list` | `list_promotions()` :675 | (semua login) | products, promotions | AddManualBarcodeDialog, AddPriceTagQueueDialog, MasterPromoView, POSView, PriceTagView |
 | `POST /api/products/promotions/simulate` | `simulate_promotion()` :756 | (semua login) | products | MasterPromoView |
 | `POST /api/products/promotions` | `create_promotion()` :888 | master_promos | PriceTagStatusEnum, PromotionTypeEnum, price_tag_queues, products, promotions | MasterPromoView |
 | `PUT /api/products/promotions/{promo_id}` | `update_promotion()` :1051 | master_promos | PromotionTypeEnum, products, promotions | MasterPromoView |
@@ -1417,7 +1454,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/stores/racks` | `list_racks()` :24 | (semua login) | product_stocks, products, racks_shelves | AddPriceTagQueueDialog, InventoryView, MasterProductView, MasterRackView |
+| `GET /api/stores/racks` | `list_racks()` :24 | (semua login) | product_stocks, products, racks_shelves | AddManualBarcodeDialog, AddPriceTagQueueDialog, InventoryView, MasterProductView, MasterRackView |
 | `GET /api/stores/racks/{rack_id}/planogram` | `get_rack_planogram()` :98 | (semua login) | product_stocks, products, racks_shelves | MasterRackView |
 | `POST /api/stores/racks` | `create_rack()` :192 | master_racks | racks_shelves, warehouses_stores | MasterRackView |
 | `PUT /api/stores/racks/{rack_id}` | `update_rack()` :240 | master_racks | racks_shelves, warehouses_stores | MasterRackView |
@@ -1455,8 +1492,8 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 - ℹ️ **Permission tidak dipakai menu, tapi dicek langsung di kode** — customer_points_adjust, customer_pricing_manage, inventory_opname_cancel, inventory_opname_count, inventory_opname_finalize, inventory_opname_start, master_products_price, pos_history, pos_void, purchase_request_approval, supplier_bank_manage — bukan lewat FEATURE_REGISTRY (mis. dicek di dalam view).
 - ✅ **Aksi menu tanpa handler di MainWindow** — Semua 'action' di FEATURE_REGISTRY punya handler (method atau cabang if/elif di MainWindow).
 - ℹ️ **11 endpoint backend tidak dipanggil oleh desktop/api_client.py** — Bukan error. /api/inventory/mobile/opname melayani halaman web mobile (app/templates/mobile_opname.html); sisanya tidak dipakai desktop (cadangan/legacy). Aman diabaikan, atau dihapus bila sudah tidak perlu.
-    - POST /api/accounting/journals/manual → accounting_router.py:1224 create_manual_journal_entry()
-    - POST /api/accounting/journals/opening-balance → accounting_router.py:1237 create_opening_balance_journal()
+    - POST /api/accounting/journals/manual → accounting_router.py:1230 create_manual_journal_entry()
+    - POST /api/accounting/journals/opening-balance → accounting_router.py:1243 create_opening_balance_journal()
     - POST /api/auth/token → auth_router.py:143 login_form()
     - GET /api/auth/me → auth_router.py:158 get_me()
     - GET /api/inventory/movements → inventory_router.py:1378 list_stock_movements()
@@ -1466,7 +1503,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
     - GET /api/products/{product_id} → product_router.py:1622 get_product()
     - POST /api/sync/push-trxs → sync_router.py:78 api_push_offline_trxs()
     - GET /api/sync/pull-delta → sync_router.py:96 api_pull_catalog_delta()
-- ✅ **Method api_client tanpa endpoint di backend** — Semua 189 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
+- ✅ **Method api_client tanpa endpoint di backend** — Semua 195 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
 
 ## 5. Checklist menambah form / menu baru
 

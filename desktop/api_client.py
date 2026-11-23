@@ -1638,6 +1638,40 @@ class APIClient:
         if store_id is not None: params["store_id"] = store_id
         return self.request("GET", "/api/accounting/summary", params=params)
 
+    # -------------------------------------------------------------------------
+    # FIXED ASSETS (AKTIVA TETAP)
+    # -------------------------------------------------------------------------
+    def get_fixed_assets(self, page=1, limit=25, category=None, status=None, search=None, store_id=None):
+        params = {"page": page, "limit": limit}
+        if category: params["category"] = category
+        if status: params["status"] = status
+        if search: params["search"] = search
+        if store_id is not None: params["store_id"] = store_id
+        return self.request("GET", "/api/accounting/fixed-assets", params=params)
+
+    def get_fixed_assets_summary(self, store_id=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        return self.request("GET", "/api/accounting/fixed-assets/summary", params=params)
+
+    def create_fixed_asset(self, payload: dict):
+        return self.request("POST", "/api/accounting/fixed-assets", data=payload)
+
+    def update_fixed_asset(self, asset_id: int, payload: dict):
+        return self.request("PUT", f"/api/accounting/fixed-assets/{asset_id}", data=payload)
+
+    def delete_fixed_asset(self, asset_id: int):
+        return self.request("DELETE", f"/api/accounting/fixed-assets/{asset_id}")
+
+    def post_fixed_assets_depreciation(self, year: int, month: int, store_id=None, create_journal=True):
+        payload = {
+            "year": year,
+            "month": month,
+            "store_id": store_id,
+            "create_journal": create_journal
+        }
+        return self.request("POST", "/api/accounting/fixed-assets/depreciation/post", data=payload)
+
     def get_tax_summary(self, store_id=None, start_date=None, end_date=None):
         """⚡ PPN-001 (FASE 4 & 5): Rekapitulasi PPN Keluaran & PPN Masukan (Netto Retur)"""
         params = {}

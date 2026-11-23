@@ -1,4 +1,5 @@
 from datetime import datetime, date
+from typing import Optional, Union, List, Dict, Any
 from app.utils.timezone import get_now_wib_naive, get_today_wib
 from enum import Enum
 from sqlalchemy import (
@@ -127,6 +128,11 @@ class JournalEntryStatusEnum(str, Enum):
     POSTED = "POSTED"
     REVERSED = "REVERSED"
 
+class FixedAssetStatusEnum(str, Enum):
+    ACTIVE = "ACTIVE"
+    FULLY_DEPRECIATED = "FULLY_DEPRECIATED"
+    DISPOSED = "DISPOSED"
+
 
 # -----------------------------------------------------------------------------
 # MASTER MODELS
@@ -180,6 +186,15 @@ class User(Base):
     store = relationship("WarehouseStore", back_populates="users")
     shifts = relationship("ShiftLog", back_populates="user", foreign_keys="[ShiftLog.user_id]")
     transactions = relationship("Transaction", back_populates="user")
+
+    @property
+    def store_id(self) -> Optional[int]:
+        """Alias kompatibilitas untuk warehouse_store_id."""
+        return self.warehouse_store_id
+
+    @store_id.setter
+    def store_id(self, val: Optional[int]) -> None:
+        self.warehouse_store_id = val
 
 class RackShelf(Base):
     __tablename__ = "racks_shelves"
@@ -1467,6 +1482,40 @@ class JournalLine(Base):
     entry = relationship("JournalEntry", back_populates="lines")
     account = relationship("Account", back_populates="lines")
     store = relationship("WarehouseStore")
+
+
+class FixedAsset(Base):
+    __tablename__ = "fixed_assets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    asset_code = Column(String(32), unique=True, nullable=False, index=True)
+    name = Column(String(128), nullable=False, index=True)
+    brand = Column(String(64), nullable=True)          # Merk barang (cth: Epson, Samsung, Honda, dsb)
+    model_type = Column(String(64), nullable=True)     # Tipe / Model barang (cth: TM-T82, Core i5, dsb)
+    category = Column(String(64), default="Peralatan", nullable=False, index=True)
+    acquisition_date = Column(Date, default=get_today_wib, nullable=False, index=True)
+    acquisition_cost = Column(Numeric(15, 2), default=0.00, nullable=False)
+    useful_life_months = Column(Integer, default=48, nullable=False)
+    salvage_value = Column(Numeric(15, 2), default=0.00, nullable=False)
+    depreciation_method = Column(String(32), default="STRAIGHT_LINE", nullable=False)
+    accumulated_depreciation = Column(Numeric(15, 2), default=0.00, nullable=False)
+    book_value = Column(Numeric(15, 2), default=0.00, nullable=False)
+    status = Column(SQLEnum(FixedAssetStatusEnum), default=FixedAssetStatusEnum.ACTIVE, nullable=False, index=True)
+    last_depreciation_date = Column(Date, nullable=True)
+    notes = Column(Text, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
+
+    __table_args__ = (
+        Index("idx_fa_store_status", "store_id", "status"),
+        Index("idx_fa_category", "store_id", "category"),
+    )
+
+    store = relationship("WarehouseStore")
+    creator = relationship("User", foreign_keys=[created_by])
+
 
 
 

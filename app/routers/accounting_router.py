@@ -1,12 +1,13 @@
 import io
 import csv
+import calendar
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, desc, func, and_, case
 from sqlalchemy.exc import IntegrityError
-from typing import List, Optional, Union
+from typing import List, Optional, Union, Dict, Any
 from datetime import datetime, date
 from decimal import Decimal
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
@@ -22,7 +23,9 @@ from app.models import (
     SalesReturn, PurchaseReturn,
     Account, JournalEntry, JournalLine,
     AccountTypeEnum, NormalBalanceEnum,
-    CashMovement, CashMovementEnum
+    JournalSourceTypeEnum, JournalEntryStatusEnum,
+    CashMovement, CashMovementEnum,
+    FixedAsset, FixedAssetStatusEnum
 )
 
 from app.schemas import (
@@ -31,7 +34,10 @@ from app.schemas import (
     PaginatedAccountsPayableOut, PaginatedAccountsReceivableOut,
     JournalLineOut,
     JournalEntryManualCreate, OpeningBalanceCreate,
-    JournalEntryOut, PaginatedJournalEntriesOut
+    JournalEntryOut, PaginatedJournalEntriesOut,
+    FixedAssetCreate, FixedAssetUpdate, FixedAssetOut,
+    FixedAssetSummaryOut, PaginatedFixedAssetsOut,
+    FixedAssetDepreciationRequest, FixedAssetDepreciationResult
 )
 from app.auth import get_current_user, require_permission
 from app.utils.timezone import get_today_wib
@@ -1244,3 +1250,343 @@ def create_opening_balance_journal(
     Mendelegasikan langsung ke set_opening_balance pada financial_router untuk menjamin konsistensi logika (Single Source of Truth).
     """
     return set_opening_balance(payload=payload, current_user=current_user, db=db)
+
+
+# =============================================================================
+# 7. AKTIVA TETAP & PENYUSUTAN (FIXED ASSET REGISTER)
+# =============================================================================
+
+def _calc_fixed_asset_summary(db: Session, store_id: Optional[int] = None) -> FixedAssetSummaryOut:
+    query = db.query(FixedAsset)
+    if store_id:
+        query = query.filter(FixedAsset.store_id == store_id)
+
+    assets = query.all()
+    total_assets = len(assets)
+    active_assets = sum(1 for a in assets if a.status == FixedAssetStatusEnum.ACTIVE)
+    fully_depr = sum(1 for a in assets if a.status == FixedAssetStatusEnum.FULLY_DEPRECIATED)
+
+    total_cost = sum((to_decimal(a.acquisition_cost) for a in assets), ZERO_MONEY)
+    total_depr = sum((to_decimal(a.accumulated_depreciation) for a in assets), ZERO_MONEY)
+    total_book = sum((to_decimal(a.book_value) for a in assets), ZERO_MONEY)
+
+    return FixedAssetSummaryOut(
+        total_assets=total_assets,
+        active_assets=active_assets,
+        fully_depreciated_assets=fully_depr,
+        total_acquisition_cost=quantize_money(total_cost),
+        total_accumulated_depreciation=quantize_money(total_depr),
+        total_book_value=quantize_money(total_book)
+    )
+
+
+@router.get("/fixed-assets/summary", response_model=FixedAssetSummaryOut, summary="Ringkasan Aktiva Tetap")
+def get_fixed_assets_summary(
+    store_id: Optional[int] = Query(None),
+    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
+    db: Session = Depends(get_db)
+):
+    effective_store = store_id if isinstance(store_id, int) else None
+    target_store = effective_store or getattr(current_user, "warehouse_store_id", None) or getattr(current_user, "store_id", None)
+    return _calc_fixed_asset_summary(db, target_store)
+
+
+@router.post("/fixed-assets/depreciation/post", response_model=FixedAssetDepreciationResult, summary="Posting Penyusutan Bulanan Aktiva Tetap")
+def post_fixed_assets_depreciation(
+    payload: FixedAssetDepreciationRequest,
+    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
+    db: Session = Depends(get_db)
+):
+    target_store = payload.store_id or getattr(current_user, "warehouse_store_id", None) or getattr(current_user, "store_id", None) or 1
+    year = payload.year
+    month = payload.month
+
+    if month < 1 or month > 12:
+        raise HTTPException(status_code=400, detail="Bulan harus antara 1 sampai 12")
+
+    last_day = calendar.monthrange(year, month)[1]
+    depr_date = date(year, month, last_day)
+
+    # Ambil aset aktif yang dibeli pada atau sebelum akhir bulan ini
+    assets = db.query(FixedAsset).filter(
+        FixedAsset.store_id == target_store,
+        FixedAsset.status == FixedAssetStatusEnum.ACTIVE,
+        FixedAsset.acquisition_date <= depr_date
+    ).all()
+
+    processed_details = []
+    total_depr = ZERO_MONEY
+
+    for asset in assets:
+        cost = to_decimal(asset.acquisition_cost)
+        salvage = to_decimal(asset.salvage_value or ZERO_MONEY)
+        useful_months = max(1, asset.useful_life_months)
+        cur_book = to_decimal(asset.book_value)
+
+        depreciable = max(ZERO_MONEY, cost - salvage)
+        monthly_rate = quantize_money(depreciable / Decimal(useful_months))
+        allowed_depr = max(ZERO_MONEY, cur_book - salvage)
+        actual_depr = min(monthly_rate, allowed_depr)
+
+        if actual_depr > ZERO_MONEY:
+            asset.accumulated_depreciation = quantize_money(to_decimal(asset.accumulated_depreciation) + actual_depr)
+            asset.book_value = quantize_money(cost - to_decimal(asset.accumulated_depreciation))
+            asset.last_depreciation_date = depr_date
+            if asset.book_value <= salvage:
+                asset.status = FixedAssetStatusEnum.FULLY_DEPRECIATED
+
+            total_depr += actual_depr
+            processed_details.append({
+                "asset_id": asset.id,
+                "asset_code": asset.asset_code,
+                "name": asset.name,
+                "depreciation_amount": float(actual_depr),
+                "ending_book_value": float(asset.book_value)
+            })
+
+    journal_entry_no = None
+    if total_depr > ZERO_MONEY and payload.create_journal:
+        # Posting Jurnal ke General Ledger:
+        # Debit 6105 Beban Penyusutan, Kredit 1502 Akumulasi Penyusutan Peralatan
+        acc_expense = db.query(Account).filter(Account.code == "6105").first()
+        acc_accum = db.query(Account).filter(Account.code == "1502").first()
+
+        if not acc_expense:
+            acc_expense = Account(
+                code="6105", name="Beban Penyusutan", account_type=AccountTypeEnum.BEBAN,
+                normal_balance=NormalBalanceEnum.DEBIT, report_group="Beban Usaha", is_cash=False, is_system=True
+            )
+            db.add(acc_expense)
+            db.flush()
+
+        if not acc_accum:
+            acc_accum = Account(
+                code="1502", name="Akumulasi Penyusutan Peralatan", account_type=AccountTypeEnum.ASET,
+                normal_balance=NormalBalanceEnum.KREDIT, report_group="Aset Kontra", is_cash=False, is_system=True
+            )
+            db.add(acc_accum)
+            db.flush()
+
+        source_ref = f"EOM-DEP-{target_store}-{year}{month:02d}"
+        existing_je = db.query(JournalEntry).filter(
+            JournalEntry.store_id == target_store,
+            JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
+            JournalEntry.source_ref == source_ref
+        ).first()
+
+        entry_no = f"JE-{target_store}-{year}{month:02d}-DEP"
+        if existing_je:
+            journal_entry_no = existing_je.entry_no
+        else:
+            je = JournalEntry(
+                entry_no=entry_no,
+                store_id=target_store,
+                entry_date=depr_date,
+                period_year=year,
+                period_month=month,
+                source_type=JournalSourceTypeEnum.EOM_CLOSING,
+                source_ref=source_ref,
+                description=f"Penyusutan Aktiva Tetap Periode {year}-{month:02d} ({len(processed_details)} Aset)",
+                total_debit=quantize_money(total_depr),
+                total_credit=quantize_money(total_depr),
+                status=JournalEntryStatusEnum.POSTED,
+                is_adjustment=True,
+                created_by=current_user.id
+            )
+            db.add(je)
+            db.flush()
+
+            line_dr = JournalLine(
+                journal_entry_id=je.id,
+                account_id=acc_expense.id,
+                store_id=target_store,
+                debit=quantize_money(total_depr),
+                credit=ZERO_MONEY,
+                description=f"Beban Penyusutan Aktiva Tetap {year}-{month:02d}"
+            )
+            line_cr = JournalLine(
+                journal_entry_id=je.id,
+                account_id=acc_accum.id,
+                store_id=target_store,
+                debit=ZERO_MONEY,
+                credit=quantize_money(total_depr),
+                description=f"Akumulasi Penyusutan Aktiva Tetap {year}-{month:02d}"
+            )
+            db.add_all([line_dr, line_cr])
+            journal_entry_no = je.entry_no
+
+    db.commit()
+
+    return FixedAssetDepreciationResult(
+        year=year,
+        month=month,
+        store_id=target_store,
+        total_assets_processed=len(processed_details),
+        total_depreciation_amount=quantize_money(total_depr),
+        journal_entry_no=journal_entry_no,
+        details=processed_details
+    )
+
+
+@router.get("/fixed-assets", response_model=PaginatedFixedAssetsOut, summary="Daftar Aktiva Tetap")
+def list_fixed_assets(
+    page: int = Query(1, ge=1),
+    limit: int = Query(25, ge=1, le=200),
+    category: Optional[str] = Query(None),
+    status: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    store_id: Optional[int] = Query(None),
+    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
+    db: Session = Depends(get_db)
+):
+    effective_store = store_id if isinstance(store_id, int) else None
+    target_store = effective_store or getattr(current_user, "warehouse_store_id", None) or getattr(current_user, "store_id", None)
+    query = db.query(FixedAsset)
+    if target_store:
+        query = query.filter(FixedAsset.store_id == target_store)
+
+    if isinstance(category, str) and category and category != "Semua Kategori":
+        query = query.filter(FixedAsset.category == category)
+
+    if isinstance(status, str) and status and status != "Semua Status":
+        query = query.filter(FixedAsset.status == status)
+
+    if isinstance(search, str) and search.strip():
+        s = f"%{search.strip()}%"
+        query = query.filter(
+            or_(
+                FixedAsset.name.ilike(s),
+                FixedAsset.asset_code.ilike(s),
+                FixedAsset.brand.ilike(s),
+                FixedAsset.model_type.ilike(s)
+            )
+        )
+
+    total_count = query.count()
+    total_pages = max(1, (total_count + limit - 1) // limit)
+    offset = (page - 1) * limit
+    items = query.order_by(desc(FixedAsset.acquisition_date), desc(FixedAsset.id)).offset(offset).limit(limit).all()
+
+    summary = _calc_fixed_asset_summary(db, target_store)
+
+    return PaginatedFixedAssetsOut(
+        total_count=total_count,
+        page=page,
+        limit=limit,
+        total_pages=total_pages,
+        summary=summary,
+        items=items
+    )
+
+
+@router.post("/fixed-assets", response_model=FixedAssetOut, summary="Tambah Aktiva Tetap")
+def create_fixed_asset(
+    payload: FixedAssetCreate,
+    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
+    db: Session = Depends(get_db)
+):
+    target_store = payload.store_id or getattr(current_user, "warehouse_store_id", None) or getattr(current_user, "store_id", None) or 1
+    cost = quantize_money(to_decimal(payload.acquisition_cost))
+    if cost <= ZERO_MONEY:
+        raise HTTPException(status_code=400, detail="Nilai perolehan harus lebih besar dari 0")
+
+    salvage = quantize_money(to_decimal(payload.salvage_value))
+    if salvage < ZERO_MONEY or salvage >= cost:
+        raise HTTPException(status_code=400, detail="Nilai residu tidak boleh melebihi nilai perolehan")
+
+    useful_months = max(1, payload.useful_life_months)
+
+    # Generate asset_code otomatis jika tidak diinput
+    code = (payload.asset_code or "").strip()
+    if not code:
+        yr = payload.acquisition_date.year if payload.acquisition_date else get_today_wib().year
+        cnt = db.query(func.count(FixedAsset.id)).filter(FixedAsset.store_id == target_store).scalar() or 0
+        code = f"AST-{target_store}-{yr}-{cnt + 1:04d}"
+        # Antisipasi collision
+        while db.query(FixedAsset).filter(FixedAsset.asset_code == code).first():
+            cnt += 1
+            code = f"AST-{target_store}-{yr}-{cnt + 1:04d}"
+
+    existing = db.query(FixedAsset).filter(FixedAsset.asset_code == code).first()
+    if existing:
+        raise HTTPException(status_code=409, detail=f"Kode aset '{code}' sudah terdaftar")
+
+    asset = FixedAsset(
+        store_id=target_store,
+        asset_code=code,
+        name=payload.name.strip(),
+        brand=(payload.brand or "").strip() or None,
+        model_type=(payload.model_type or "").strip() or None,
+        category=(payload.category or "Peralatan").strip(),
+        acquisition_date=payload.acquisition_date or get_today_wib(),
+        acquisition_cost=cost,
+        useful_life_months=useful_months,
+        salvage_value=salvage,
+        depreciation_method="STRAIGHT_LINE",
+        accumulated_depreciation=ZERO_MONEY,
+        book_value=cost,
+        status=FixedAssetStatusEnum.ACTIVE,
+        notes=payload.notes,
+        created_by=current_user.id
+    )
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return asset
+
+
+@router.put("/fixed-assets/{asset_id}", response_model=FixedAssetOut, summary="Update Aktiva Tetap")
+def update_fixed_asset(
+    asset_id: int,
+    payload: FixedAssetUpdate,
+    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
+    db: Session = Depends(get_db)
+):
+    asset = db.query(FixedAsset).filter(FixedAsset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Aktiva tetap tidak ditemukan")
+
+    if payload.name is not None and payload.name.strip():
+        asset.name = payload.name.strip()
+    if payload.brand is not None:
+        asset.brand = payload.brand.strip() or None
+    if payload.model_type is not None:
+        asset.model_type = payload.model_type.strip() or None
+    if payload.category is not None and payload.category.strip():
+        asset.category = payload.category.strip()
+    if payload.useful_life_months is not None and payload.useful_life_months > 0:
+        asset.useful_life_months = payload.useful_life_months
+    if payload.salvage_value is not None:
+        asset.salvage_value = quantize_money(to_decimal(payload.salvage_value))
+    if payload.status is not None:
+        try:
+            asset.status = FixedAssetStatusEnum(payload.status)
+        except ValueError:
+            pass
+    if payload.notes is not None:
+        asset.notes = payload.notes
+
+    db.commit()
+    db.refresh(asset)
+    return asset
+
+
+@router.delete("/fixed-assets/{asset_id}", summary="Hapus / Disposed Aktiva Tetap")
+def delete_fixed_asset(
+    asset_id: int,
+    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
+    db: Session = Depends(get_db)
+):
+    asset = db.query(FixedAsset).filter(FixedAsset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Aktiva tetap tidak ditemukan")
+
+    # Jika sudah pernah disusutkan, tandai DISPOSED demi audit trail akuntansi
+    if to_decimal(asset.accumulated_depreciation) > ZERO_MONEY:
+        asset.status = FixedAssetStatusEnum.DISPOSED
+        db.commit()
+        return {"status": "success", "message": f"Aktiva '{asset.name}' telah disusutkan sebelumnya. Status diubah menjadi DIJUAL/DISPOSED (Audit Trail terjaga)."}
+
+    db.delete(asset)
+    db.commit()
+    return {"status": "success", "message": f"Aktiva '{asset.name}' berhasil dihapus."}

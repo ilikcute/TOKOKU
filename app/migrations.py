@@ -1023,6 +1023,67 @@ def get_all_migration_steps() -> List[MigrationStep]:
         MigrationStep("MIG-207", "Add idx_trx_shift_id on transactions", "CREATE INDEX idx_trx_shift_id ON transactions (shift_id);"),
         MigrationStep("MIG-208", "Add idx_td_prod_trx on transaction_details", "CREATE INDEX idx_td_prod_trx ON transaction_details (product_id, transaction_id);"),
         MigrationStep("MIG-209", "Add idx_cash_mov_shift_id on cash_movements", "CREATE INDEX idx_cash_mov_shift_id ON cash_movements (shift_id);"),
+        MigrationStep(
+            "MIG-210",
+            "Create fixed_assets table for Fixed Asset Register (MySQL)",
+            """
+            CREATE TABLE IF NOT EXISTS fixed_assets (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                store_id INT NOT NULL,
+                asset_code VARCHAR(32) NOT NULL,
+                name VARCHAR(128) NOT NULL,
+                brand VARCHAR(64) NULL,
+                model_type VARCHAR(64) NULL,
+                category VARCHAR(64) NOT NULL DEFAULT 'Peralatan',
+                acquisition_date DATE NOT NULL,
+                acquisition_cost DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+                useful_life_months INT NOT NULL DEFAULT 48,
+                salvage_value DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+                depreciation_method VARCHAR(32) NOT NULL DEFAULT 'STRAIGHT_LINE',
+                accumulated_depreciation DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+                book_value DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
+                status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+                last_depreciation_date DATE NULL,
+                notes TEXT NULL,
+                created_by INT NULL,
+                created_at DATETIME NULL,
+                updated_at DATETIME NULL,
+                UNIQUE KEY uq_fixed_assets_code (asset_code),
+                INDEX idx_fa_store_status (store_id, status),
+                INDEX idx_fa_category (store_id, category)
+            );
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-210-SQLITE",
+            "Create fixed_assets table for Fixed Asset Register (SQLite)",
+            """
+            CREATE TABLE IF NOT EXISTS fixed_assets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                store_id INTEGER NOT NULL,
+                asset_code VARCHAR(32) NOT NULL UNIQUE,
+                name VARCHAR(128) NOT NULL,
+                brand VARCHAR(64),
+                model_type VARCHAR(64),
+                category VARCHAR(64) NOT NULL DEFAULT 'Peralatan',
+                acquisition_date DATE NOT NULL,
+                acquisition_cost NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
+                useful_life_months INTEGER NOT NULL DEFAULT 48,
+                salvage_value NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
+                depreciation_method VARCHAR(32) NOT NULL DEFAULT 'STRAIGHT_LINE',
+                accumulated_depreciation NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
+                book_value NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
+                status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+                last_depreciation_date DATE,
+                notes TEXT,
+                created_by INTEGER,
+                created_at DATETIME,
+                updated_at DATETIME
+            );
+            """,
+            dialect="sqlite"
+        ),
     ]
     return steps
 

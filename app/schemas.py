@@ -1743,3 +1743,95 @@ class NotesToFinancialStatementsOut(BaseModel):
     costing_cutover_date: Optional[date] = None
     costing_bootstrap_note: Optional[str] = None
 
+
+# =============================================================================
+# FIXED ASSETS (AKTIVA TETAP) SCHEMAS
+# =============================================================================
+class FixedAssetCreate(BaseModel):
+    store_id: Optional[int] = None
+    asset_code: Optional[str] = None
+    name: str
+    brand: Optional[str] = None
+    model_type: Optional[str] = None
+    category: str = "Peralatan"
+    acquisition_date: date
+    acquisition_cost: Decimal
+    useful_life_months: int = 48
+    salvage_value: Decimal = Decimal("0.00")
+    notes: Optional[str] = None
+
+
+class FixedAssetUpdate(BaseModel):
+    name: Optional[str] = None
+    brand: Optional[str] = None
+    model_type: Optional[str] = None
+    category: Optional[str] = None
+    useful_life_months: Optional[int] = None
+    salvage_value: Optional[Decimal] = None
+    status: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class FixedAssetOut(BaseModel):
+    id: int
+    store_id: int
+    asset_code: str
+    name: str
+    brand: Optional[str] = None
+    model_type: Optional[str] = None
+    category: str
+    acquisition_date: date
+    acquisition_cost: Decimal
+    useful_life_months: int
+    salvage_value: Decimal
+    depreciation_method: str
+    accumulated_depreciation: Decimal
+    book_value: Decimal
+    status: str
+    last_depreciation_date: Optional[date] = None
+    notes: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class FixedAssetSummaryOut(BaseModel):
+    total_assets: int
+    active_assets: int
+    fully_depreciated_assets: int
+    total_acquisition_cost: Decimal
+    total_accumulated_depreciation: Decimal
+    total_book_value: Decimal
+
+
+class PaginatedFixedAssetsOut(BaseModel):
+    total_count: int
+    page: int
+    limit: int
+    total_pages: int
+    summary: FixedAssetSummaryOut
+    items: List[FixedAssetOut]
+
+    class Config:
+        from_attributes = True
+
+
+class FixedAssetDepreciationRequest(BaseModel):
+    store_id: Optional[int] = None
+    year: int
+    month: int
+    create_journal: bool = True
+
+
+class FixedAssetDepreciationResult(BaseModel):
+    year: int
+    month: int
+    store_id: int
+    total_assets_processed: int
+    total_depreciation_amount: Decimal
+    journal_entry_no: Optional[str] = None
+    details: List[Dict[str, Any]]
+
+

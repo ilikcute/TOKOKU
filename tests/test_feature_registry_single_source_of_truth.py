@@ -252,7 +252,7 @@ def test_menu_f_keuangan_embedded_views_compliance(session_main_window):
     # 2. Periksa seluruh item operasional di Menu F
     expected_embedded_tabs = [
         "accounting_ap", "accounting_ar", "report_tax_recap",
-        "accounting_coa", "accounting_journal"
+        "accounting_coa", "accounting_journal", "accounting_fixed_asset"
     ]
     for tab_key in expected_embedded_tabs:
         assert tab_key in menu_f["items"], f"'{tab_key}' harus ada di items Menu F"

@@ -445,6 +445,20 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "aliases": ["journal", "general_ledger"]
         }
     },
+    "accounting_fixed_asset": {
+        "title": "Aktiva Tetap (Asset Register)",
+        "icon": "",
+        "perm": ["accounting_coa", "accounting_journal"],
+        "category": "Keuangan",
+        "tab": "accounting_fixed_asset",
+        "view": {
+            "header_title": "DAFTAR AKTIVA TETAP (FIXED ASSET REGISTER)",
+            "module": "desktop.views.accounting_fixed_asset_view",
+            "class_name": "AccountingFixedAssetView",
+            "loader": "load_data",
+            "aliases": ["fixed_assets", "assets", "aktiva_tetap"]
+        }
+    },
     "accounting_opening_balance": {
         "title": "Saldo Awal & Modal Usaha",
         "icon": "",
@@ -875,7 +889,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
     {
         "attr": "menu_accounting",
         "label": "Keuangan",
-        "items": ["accounting_ap", "accounting_ar", "report_tax_recap", "accounting_coa", "accounting_journal", "accounting_opening_balance"]
+        "items": ["accounting_ap", "accounting_ar", "report_tax_recap", "accounting_coa", "accounting_journal", "accounting_fixed_asset", "accounting_opening_balance"]
     },
     {
         "attr": "menu_pos",

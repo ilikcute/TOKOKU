@@ -35,6 +35,11 @@ class TablePaginator:
         self.frame = tk.Frame(parent_frame, bg=self.bg, pady=SP_4)
         self._build_ui()
 
+    @property
+    def limit(self) -> int:
+        """Alias kompatibilitas untuk page_size."""
+        return self.page_size
+
     def _build_ui(self):
         # 1. Right: Pagination Buttons & Page Indicator (PACK FIRST on right to guarantee visibility)
         btn_box = tk.Frame(self.frame, bg=self.bg)
