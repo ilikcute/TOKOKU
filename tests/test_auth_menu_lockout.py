@@ -14,8 +14,8 @@ def test_menu_and_sidebar_locked_when_logged_out(tk_root):
     app.current_user = None
     app._update_auth_ui_state()
 
-    # 1. Verify menubar operational cascades are disabled (1: Pengaturan, 2: Ops, 3: Master, 4: Buy, 5: Keuangan, 6: POS, 7: Tutup, 8: Trx Lain, 9: Laporan)
-    for idx in range(1, 10):
+    # 1. Verify menubar operational cascades are disabled (1: Penjualan, 2: Ops, 3: Pembelian, 4: Master, 5: Keuangan, 6: Tutup, 7: Laporan, 8: Pengaturan)
+    for idx in range(1, 9):
         state = app.menubar.entrycget(idx, "state")
         assert state == "disabled", f"Cascade index {idx} should be disabled when logged out, got {state}"
 
@@ -56,7 +56,7 @@ def test_menu_and_sidebar_unlocked_when_logged_in(tk_root):
     assert app.current_user == fake_user
 
     # 1. Verify all menubar cascades are normal for Admin
-    for idx in range(1, 10):
+    for idx in range(1, 9):
         state = app.menubar.entrycget(idx, "state")
         assert state == "normal", f"Cascade index {idx} should be enabled when logged in as Admin, got {state}"
 
@@ -99,40 +99,39 @@ def test_granular_cashier_rbac_menu_lockout(tk_root):
     # 1. Cascade Keuangan (index 5) harus DISABLED karena Cashier tidak punya hak akses AP/AR
     assert app.menubar.entrycget(5, "state") == "disabled", "Menu Keuangan harus disabled untuk Kasir"
 
-    # 2. Cascade Pengaturan (index 1) harus DISABLED untuk Kasir
-    assert app.menubar.entrycget(1, "state") == "disabled", "Menu Pengaturan harus disabled untuk Kasir"
+    # 2. Cascade Pengaturan (index 8) harus DISABLED untuk Kasir
+    assert app.menubar.entrycget(8, "state") == "disabled", "Menu Pengaturan harus disabled untuk Kasir"
 
-    # 3. Cascade Pembelian (index 4) harus DISABLED untuk Kasir
-    assert app.menubar.entrycget(4, "state") == "disabled", "Menu Pembelian harus disabled untuk Kasir"
+    # 3. Cascade Pembelian (index 3) harus DISABLED untuk Kasir
+    assert app.menubar.entrycget(3, "state") == "disabled", "Menu Pembelian harus disabled untuk Kasir"
 
-    # 4. Cascade Master Data (index 3) AKTIF karena Kasir memiliki hak akses Pelanggan,
-    # tetapi item Master Produk, Supplier, Satuan, Kategori, Rak, Promosi wajib DISABLED!
-    assert app.menubar.entrycget(3, "state") == "normal", "Menu Master Data harus normal karena Kasir bisa buka Pelanggan"
+    # 4. Cascade Master Data (index 4) AKTIF karena Kasir memiliki hak akses Pelanggan,
+    # tetapi item Produk/Kategori/Satuan/Rak/Promosi & Supplier wajib DISABLED!
+    # Urutan: 0:Produk, 1:Kategori, 2:Satuan, 3:Rak, 4:Promosi, 5:separator, 6:Pelanggan, 7:Supplier
+    assert app.menubar.entrycget(4, "state") == "normal", "Menu Master Data harus normal karena Kasir bisa buka Pelanggan"
     assert app.menu_master.entrycget(0, "state") == "disabled", "Master Produk harus disabled untuk Kasir"
-    assert app.menu_master.entrycget(1, "state") == "normal", "Master Pelanggan harus normal untuk Kasir"
-    assert app.menu_master.entrycget(2, "state") == "disabled", "Master Supplier harus disabled untuk Kasir"
-    assert app.menu_master.entrycget(3, "state") == "disabled", "Master Satuan harus disabled untuk Kasir"
-    assert app.menu_master.entrycget(4, "state") == "disabled", "Master Kategori harus disabled untuk Kasir"
-    assert app.menu_master.entrycget(5, "state") == "disabled", "Master Rak harus disabled untuk Kasir"
-    assert app.menu_master.entrycget(6, "state") == "disabled", "Master Promosi harus disabled untuk Kasir"
+    assert app.menu_master.entrycget(1, "state") == "disabled", "Master Kategori harus disabled untuk Kasir"
+    assert app.menu_master.entrycget(2, "state") == "disabled", "Master Satuan harus disabled untuk Kasir"
+    assert app.menu_master.entrycget(3, "state") == "disabled", "Master Rak harus disabled untuk Kasir"
+    assert app.menu_master.entrycget(4, "state") == "disabled", "Master Promosi harus disabled untuk Kasir"
+    assert app.menu_master.entrycget(6, "state") == "normal", "Master Pelanggan harus normal untuk Kasir"
+    assert app.menu_master.entrycget(7, "state") == "disabled", "Master Supplier harus disabled untuk Kasir"
 
-    # 5. Cascade Penjualan (index 6): Layar POS AKTIF, Retur Penjualan DISABLED
-    assert app.menubar.entrycget(6, "state") == "normal"
+    # 5. Cascade Penjualan (index 1): Layar POS, Shift, dan Kas Laci AKTIF; Retur Penjualan DISABLED
+    # Urutan: 0:POS, 1:Retur, 2:separator, 3:Buka Shift, 4:Tutup Shift, 5:Riwayat Shift, 6:Kas Laci
+    assert app.menubar.entrycget(1, "state") == "normal"
     assert app.menu_pos.entrycget(0, "state") == "normal", "Layar Kasir POS harus normal untuk Kasir"
     assert app.menu_pos.entrycget(1, "state") == "disabled", "Retur Penjualan harus disabled untuk Kasir (butuh Supervisor/Admin)"
+    assert app.menu_pos.entrycget(3, "state") == "normal", "Buka Shift harus normal untuk Kasir"
+    assert app.menu_pos.entrycget(4, "state") == "normal", "Tutup Sesi Shift harus normal untuk Kasir"
+    assert app.menu_pos.entrycget(5, "state") == "normal", "Riwayat Shift harus normal untuk Kasir"
+    assert app.menu_pos.entrycget(6, "state") == "normal", "Kas Laci Non-POS harus normal untuk Kasir"
 
-    # 6. Cascade Tutup Periode (index 7): Shift AKTIF, Tutup Hari (Z-Report) / EOM / Arsip DISABLED
-    assert app.menubar.entrycget(7, "state") == "normal"
-    assert app.menu_period.entrycget(0, "state") == "normal", "Buka Shift harus normal untuk Kasir"
-    assert app.menu_period.entrycget(1, "state") == "normal", "Tutup Sesi Shift harus normal untuk Kasir"
-    assert app.menu_period.entrycget(2, "state") == "normal", "Sesi Shift harus normal untuk Kasir"
-    assert app.menu_period.entrycget(3, "state") == "disabled", "Tutup Hari Z-Report harus disabled untuk Kasir"
-    assert app.menu_period.entrycget(4, "state") == "disabled", "Tutup Bulan EOM harus disabled untuk Kasir"
-    assert app.menu_period.entrycget(6, "state") == "disabled", "Arsip Penutupan harus disabled untuk Kasir"
-
-    # 7. Cascade Transaksi Lain-lain (index 8): Kas Masuk / Kas Keluar Laci AKTIF
-    assert app.menubar.entrycget(8, "state") == "normal"
-    assert app.menu_trx_lain.entrycget(0, "state") == "normal"
+    # 6. Cascade Tutup Periode (index 6): Tutup Hari (Z-Report) / EOM / Arsip seluruhnya DISABLED
+    assert app.menubar.entrycget(6, "state") == "disabled", "Menu Tutup Periode harus disabled untuk Kasir"
+    assert app.menu_period.entrycget(0, "state") == "disabled", "Tutup Hari Z-Report harus disabled untuk Kasir"
+    assert app.menu_period.entrycget(1, "state") == "disabled", "Tutup Bulan EOM harus disabled untuk Kasir"
+    assert app.menu_period.entrycget(3, "state") == "disabled", "Arsip Penutupan harus disabled untuk Kasir"
 
 def test_logout_relocks_menus_and_sidebar(tk_root):
     app = tk_root
@@ -153,7 +152,7 @@ def test_logout_relocks_menus_and_sidebar(tk_root):
     assert app.active_view_key is None
 
     # 3. Verify re-locked state
-    for idx in range(1, 10):
+    for idx in range(1, 9):
         assert app.menubar.entrycget(idx, "state") == "disabled"
     assert app.menu_app.entrycget(0, "state") == "disabled"
     assert "Login" in app.menu_app.entrycget(1, "label")

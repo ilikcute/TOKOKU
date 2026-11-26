@@ -648,3 +648,63 @@ def test_live_realtime_uvicorn_and_gui_views(monkeypatch):
         api_client.set_token(prev_tok, prev_usr)
         server.should_exit = True
         srv_thread.join(timeout=5)
+
+
+def test_menu_order_dashboard_quick_actions_and_shortcuts():
+    import tkinter as tk
+    from desktop.navigation_registry import FEATURE_REGISTRY, MENU_CASCADES, get_feature_permissions
+    from desktop.views.dashboard_view import DashboardView
+    from desktop.views.shortcuts_dialog import ShortcutsDialog
+
+    # 1. Urutan cascade: Penjualan langsung setelah Aplikasi; Pengaturan di akhir sebelum About
+    labels = [c["label"] for c in MENU_CASCADES]
+    assert labels == [
+        "Aplikasi", "Penjualan", "Operasional", "Pembelian", "Master Data",
+        "Keuangan", "Tutup Periode", "Laporan-laporan", "Pengaturan", "About"
+    ]
+    assert FEATURE_REGISTRY["inventory_recalculation"]["category"] == "Operasional"
+    assert "settings_rbac" in (get_feature_permissions("employee_schedule") or [])
+
+    # 2. Dashboard Quick Actions Manager & Kasir: target tab, tab BPB index=2, & label shortcut valid
+    root = tk.Tk()
+    root.geometry("1100x800+-30000+-30000")
+    try:
+        def _collect_widgets(w):
+            out = [w]
+            for ch in w.winfo_children():
+                out.extend(_collect_widgets(ch))
+            return out
+
+        mgr_app = MagicMock()
+        mgr_app.current_user = {"id": 1, "username": "spv", "role": "Supervisor", "is_manager": True, "permissions": ["report_sales", "report_financial", "purchase_receipt", "eod_z_report"]}
+        mgr_app.has_permission = lambda p: any(x in mgr_app.current_user["permissions"] for x in ([p] if isinstance(p, str) else p))
+        dash_mgr = DashboardView(root, mgr_app)
+        dash_mgr.pack(fill="both", expand=True)
+        root.update()
+        lbl_texts = [w.cget("text") for w in _collect_widgets(dash_mgr) if isinstance(w, tk.Label)]
+        assert "PENERIMAAN BARANG" in lbl_texts
+        for w in _collect_widgets(dash_mgr):
+            if isinstance(w, tk.Label) and w.cget("text") in ("LABA RUGI & NERACA", "PENERIMAAN BARANG"):
+                w.event_generate("<Button-1>")
+        root.update()
+        mgr_app.switch_to_tab.assert_any_call("report_financial")
+        mgr_app._open_procurement_tab.assert_called_with(2)
+        dash_mgr.destroy()
+
+        kasir_app = MagicMock()
+        kasir_app.current_user = {"id": 2, "username": "kasir", "role": "Cashier", "is_manager": False, "permissions": ["pos", "pos_return", "shift_open", "shift_close", "shift_cash_move", "master_customers"]}
+        kasir_app.has_permission = lambda p: any(x in kasir_app.current_user["permissions"] for x in ([p] if isinstance(p, str) else p))
+        dash_kasir = DashboardView(root, kasir_app)
+        kasir_labels = [w.cget("text") for w in _collect_widgets(dash_kasir) if isinstance(w, tk.Label)]
+        assert "RETUR PENJUALAN [F6]" in kasir_labels
+        assert "PELANGGAN / MEMBER [F9]" in kasir_labels
+        assert "BUKA / TUTUP SHIFT" in kasir_labels
+        assert not any("[F2]" in t or "[F3]" in t or "[F4]" in t for t in kasir_labels)
+
+        dlg = ShortcutsDialog(root)
+        dlg_texts = [w.cget("text") for w in _collect_widgets(dlg) if isinstance(w, tk.Label)]
+        assert "Toggle Sidebar Menu" not in dlg_texts
+        assert "Buka Halaman Dashboard" in dlg_texts
+        dlg.destroy()
+    finally:
+        root.destroy()

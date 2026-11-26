@@ -869,7 +869,7 @@ def get_dead_stock_analysis(
     days_threshold: int = Query(60, ge=7, le=365),
     category_id: Optional[int] = None,
     limit: int = Query(500, ge=1, le=5000),
-    current_user: User = Depends(require_permission(["dashboard_analytics", "report_stock_card", "inventory_stock_view"])),
+    current_user: User = Depends(require_permission(["dashboard_analytics", "report_stock_card", "inventory_opname"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -1161,7 +1161,7 @@ def get_cashier_audit_analysis(
 def get_expiring_batches_report(
     store_id: Optional[int] = None,
     days_threshold: int = Query(30, ge=1, le=180),
-    current_user: User = Depends(require_permission(["dashboard_analytics", "inventory_stock_view"])),
+    current_user: User = Depends(require_permission(["dashboard_analytics", "report_stock_card", "inventory_opname"])),
     db: Session = Depends(get_db)
 ):
     """

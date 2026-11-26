@@ -21,8 +21,8 @@ def test_managerial_reports_registered_in_navigation_registry():
     assert "report_dead_stock" in reports_cascade["items"]
     assert "report_cashier_audit" in reports_cascade["items"]
 
-    # Invarian jumlah cascade dan sidebar
-    assert len(MENU_CASCADES) == 11
+    # Invarian jumlah cascade
+    assert len(MENU_CASCADES) == 10
 
 
 def test_api_client_managerial_reports_methods():

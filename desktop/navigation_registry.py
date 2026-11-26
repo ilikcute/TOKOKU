@@ -64,6 +64,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["settings_db"],
         "category": "Pengaturan",
+        "separator_before": True,
         "action": "_open_database_config_dialog"
     },
     "settings_backup_restore": {
@@ -78,6 +79,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["settings_rbac"],
         "category": "Pengaturan",
+        "separator_before": True,
         "action": "_open_rbac_dialog"
     },
     "settings_profile": {
@@ -99,14 +101,13 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["settings_station"],
         "category": "Pengaturan",
-        "separator_before": True,
         "action": "_open_station_config_dialog"
     },
     "inventory_recalculation": {
         "title": "Rekalkulasi & Sinkronisasi Saldo Persediaan",
         "icon": "",
         "perm": ["inventory_recalculation"],
-        "category": "Pengaturan",
+        "category": "Operasional",
         "action": "_run_inventory_recalculation"
     },
     "settings_database_reset": {
@@ -134,6 +135,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["pricetag_manage"],
         "category": "Operasional",
+        "separator_before": True,
         "tab": "pricetag",
         "view": {
             "header_title": "ANTREAN LABEL HARGA",
@@ -180,7 +182,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     "attendance": {
         "title": "Absensi Karyawan [Scan QR]",
         "icon": "",
-        "perm": ["attendance_manage", "pos", "settings_users_roles"],
+        "perm": ["attendance_manage", "pos", "settings_rbac"],
         "category": "Operasional",
         "tab": "attendance",
         "view": {
@@ -194,7 +196,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     "employee_id_card": {
         "title": "Cetak ID Card Karyawan [QR Code]",
         "icon": "",
-        "perm": ["attendance_manage", "settings_users_roles"],
+        "perm": ["attendance_manage", "settings_rbac"],
         "category": "Operasional",
         "tab": "employee_id_card",
         "view": {
@@ -208,8 +210,9 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     "employee_schedule": {
         "title": "Jadwal Kerja Karyawan [Shift Roster]",
         "icon": "",
-        "perm": ["attendance_manage", "settings_users_roles"],
+        "perm": ["attendance_manage", "settings_rbac"],
         "category": "Operasional",
+        "separator_before": True,
         "tab": "employee_schedule",
         "view": {
             "header_title": "JADWAL KERJA KARYAWAN & SHIFT ROSTER",
@@ -248,6 +251,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["master_customers"],
         "category": "Master Data",
+        "separator_before": True,
         "tab": "master_customers",
         "view": {
             "header_title": "MASTER DATA PELANGGAN & LOYALTY MEMBER",
@@ -342,6 +346,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["purchase_request"],
         "category": "Pembelian",
+        "separator_before": True,
         "tab": "procurement_pr",
         "view": {
             "header_title": "PENGAJUAN PERMINTAAN PEMBELIAN (PURCHASE REQUEST / PR)",
@@ -410,7 +415,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "order": 6,
             "title": "PEMBELIAN & PO",
             "icon": "📥",
-            "action": "_open_procurement_po"
+            "action": "procurement"
         }
     },
 
@@ -418,7 +423,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     # 6. Keuangan & Akuntansi
     # -------------------------------------------------------------------------
     "accounting_ap": {
-        "title": "Buku Utang Usaha (Accounts Payable)",
+        "title": "Kelola Utang Usaha (AP & Cicilan)",
         "icon": "",
         "perm": ["accounting_ap"],
         "category": "Keuangan",
@@ -432,7 +437,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         }
     },
     "accounting_ar": {
-        "title": "Buku Piutang Dagang (Accounts Receivable)",
+        "title": "Kelola Piutang Dagang (AR & Cicilan)",
         "icon": "",
         "perm": ["accounting_ar"],
         "category": "Keuangan",
@@ -446,7 +451,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         }
     },
     "report_tax_recap": {
-        "title": "Rekapitulasi PPN & e-Faktur Pajak",
+        "title": "Kelola Rekap PPN & e-Faktur Pajak",
         "icon": "",
         "perm": ["report_tax_recap"],
         "category": "Keuangan",
@@ -464,6 +469,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["accounting_coa"],
         "category": "Keuangan",
+        "separator_before": True,
         "tab": "accounting_coa",
         "view": {
             "header_title": "BAGAN AKUN STANDAR (CHART OF ACCOUNTS)",
@@ -553,7 +559,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "aliases": ["pos_sales_return", "pos_return"]
         },
         "sidebar": {
-            "order": 4,
+            "order": 2,
             "title": "RETUR PENJUALAN [F6]",
             "icon": "↩️",
             "action": "open_pos_sales_return"
@@ -567,7 +573,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "title": "Riwayat & Monitoring Sesi Shift (X-Report)",
         "icon": "",
         "perm": ["shift_open", "shift_close"],
-        "category": "Tutup Periode",
+        "category": "Penjualan",
         "tab": "shift",
         "view": {
             "header_title": "MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
@@ -587,14 +593,15 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "title": "Buka Shift Kasir Baru",
         "icon": "",
         "perm": ["shift_open", "shift_close"],
-        "category": "Tutup Periode",
+        "category": "Penjualan",
+        "separator_before": True,
         "action": "_open_shift_modal"
     },
     "shift_close": {
         "title": "Tutup Sesi Shift Kasir",
         "icon": "",
         "perm": ["shift_close"],
-        "category": "Tutup Periode",
+        "category": "Penjualan",
         "action": "_open_close_shift_modal"
     },
     "eod": {
@@ -654,7 +661,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "title": "Kas Masuk & Kas Keluar Laci (Non-POS)",
         "icon": "",
         "perm": ["shift_cash_move"],
-        "category": "Transaksi Lain-lain",
+        "category": "Penjualan",
         "action": "_open_cash_movement_modal"
     },
 
@@ -665,9 +672,8 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "title": "Laporan Penjualan (Ringkasan per Nota)",
         "icon": "",
         "perm": ["report_sales"],
-        "category": "Penjualan",
+        "category": "Laporan-laporan",
         "tab": "report_sales",
-        "separator_before": True,
         "action": "_open_report_sales_summary",
         "view": {
             "header_title": "LAPORAN TRANSAKSI PENJUALAN KASIR",
@@ -681,14 +687,14 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "title": "Laporan Penjualan (Detail per Nota)",
         "icon": "",
         "perm": ["report_sales"],
-        "category": "Penjualan",
+        "category": "Laporan-laporan",
         "action": "_open_report_sales_detail"
     },
     "report_sales_items": {
         "title": "Laporan Penjualan per Items / Produk",
         "icon": "",
         "perm": ["report_sales"],
-        "category": "Penjualan",
+        "category": "Laporan-laporan",
         "action": "_open_report_sales_items"
     },
     "report_sales_return": {
@@ -710,6 +716,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["report_purchase_bpb"],
         "category": "Laporan-laporan",
+        "separator_before": True,
         "tab": "report_purchase_bpb",
         "view": {
             "header_title": "LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
@@ -738,6 +745,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["accounting_ap"],
         "category": "Laporan-laporan",
+        "separator_before": True,
         "tab": "report_accounting_ap",
         "action": "_open_report_accounting_ap"
     },
@@ -762,6 +770,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["report_stock_card", "report_movement_summary", "inventory_opname"],
         "category": "Laporan-laporan",
+        "separator_before": True,
         "tab": "report_stock_overview",
         "action": "_open_stock_overview_dialog",
         "view": {
@@ -771,14 +780,6 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "loader": "load_data",
             "aliases": ["stock_overview", "report_stock_overview_view"]
         }
-    },
-    "report_stock_inventory": {
-        "title": "Laporan Saldo & Posisi Stok Barang",
-        "icon": "",
-        "perm": ["inventory_opname", "report_stock_card"],
-        "category": "Laporan-laporan",
-        "tab": "report_stock_overview",
-        "action": "_open_stock_overview_dialog"
     },
     "report_stock_card": {
         "title": "Kartu Stok Persediaan Barang",
@@ -829,6 +830,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["report_financial"],
         "category": "Laporan-laporan",
+        "separator_before": True,
         "tab": "report_financial",
         "view": {
             "header_title": "LAPORAN KEUANGAN BACKOFFICE (NERACA, LABA RUGI, ARUS KAS)",
@@ -866,8 +868,9 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     "report_attendance": {
         "title": "Laporan Rekapitulasi Absensi & Kehadiran Karyawan",
         "icon": "",
-        "perm": ["report_audit", "report_sales", "dashboard_analytics"],
+        "perm": ["attendance_manage", "report_sales", "dashboard_analytics"],
         "category": "Laporan-laporan",
+        "separator_before": True,
         "tab": "report_attendance",
         "action": "_open_report_attendance",
         "view": {
@@ -915,7 +918,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
 
 
 # =============================================================================
-# STRUKTUR MENU CASCADES (TOP-LEVEL MENUBAR A - K)
+# STRUKTUR MENU CASCADES (TOP-LEVEL MENUBAR A - J, URUTAN OPERASIONAL HARIAN)
 # =============================================================================
 MENU_CASCADES: List[Dict[str, Any]] = [
     {
@@ -924,60 +927,65 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "items": ["dashboard", "logout", "activation", "exit"]
     },
     {
-        "attr": "menu_setting",
-        "label": "Pengaturan",
-        "items": [
-            "settings_db", "settings_backup_restore", "settings_rbac",
-            "settings_profile", "settings_receipt",
-            "settings_station", "settings_telegram", "inventory_recalculation", "settings_database_reset"
-        ]
+        "attr": "menu_pos",
+        "label": "Penjualan",
+        "items": ["pos", "sales_return", "shift_open", "shift_close", "shift", "cash_movement"]
     },
     {
         "attr": "menu_ops",
         "label": "Operasional",
-        "items": ["pricetag", "barcode_print", "inventory", "attendance", "employee_schedule", "employee_id_card"]
-    },
-    {
-        "attr": "menu_master",
-        "label": "Master Data",
         "items": [
-            "master_products", "master_customers", "master_suppliers",
-            "master_units", "master_categories", "master_racks", "master_promos"
+            "inventory", "inventory_recalculation",
+            "pricetag", "barcode_print",
+            "employee_schedule", "employee_id_card", "attendance"
         ]
     },
     {
         "attr": "menu_buy",
         "label": "Pembelian",
-        "items": ["procurement_pr", "procurement_po", "procurement_gr", "procurement_return", "procurement"]
+        "items": ["procurement", "procurement_pr", "procurement_po", "procurement_gr", "procurement_return"]
+    },
+    {
+        "attr": "menu_master",
+        "label": "Master Data",
+        "items": [
+            "master_products", "master_categories", "master_units", "master_racks",
+            "master_promos", "master_customers", "master_suppliers"
+        ]
     },
     {
         "attr": "menu_accounting",
         "label": "Keuangan",
-        "items": ["accounting_ap", "accounting_ar", "report_tax_recap", "accounting_coa", "accounting_journal", "accounting_fixed_asset", "accounting_opening_balance"]
-    },
-    {
-        "attr": "menu_pos",
-        "label": "Penjualan",
-        "items": ["pos", "sales_return"]
+        "items": [
+            "accounting_ap", "accounting_ar", "report_tax_recap",
+            "accounting_coa", "accounting_journal", "accounting_fixed_asset", "accounting_opening_balance"
+        ]
     },
     {
         "attr": "menu_period",
         "label": "Tutup Periode",
-        "items": ["shift_open", "shift_close", "shift", "eod", "eom", "closing_archive"]
-    },
-    {
-        "attr": "menu_trx_lain",
-        "label": "Transaksi Lain-lain",
-        "items": ["cash_movement"]
+        "items": ["eod", "eom", "closing_archive"]
     },
     {
         "attr": "menu_reports",
         "label": "Laporan-laporan",
         "items": [
-            "report_sales", "report_sales_detail", "report_sales_items", "report_sales_return", "report_purchase_bpb",
-            "report_purchase_return", "report_accounting_ap", "report_accounting_ar", "report_tax",
-            "report_stock_overview", "report_kkso", "report_financial",
-            "report_product_abc", "report_dead_stock", "report_cashier_audit", "report_attendance"
+            "report_sales", "report_sales_detail", "report_sales_items", "report_sales_return",
+            "report_purchase_bpb", "report_purchase_return",
+            "report_accounting_ap", "report_accounting_ar", "report_tax",
+            "report_stock_overview", "report_kkso",
+            "report_financial",
+            "report_product_abc", "report_dead_stock", "report_cashier_audit",
+            "report_attendance"
+        ]
+    },
+    {
+        "attr": "menu_setting",
+        "label": "Pengaturan",
+        "items": [
+            "settings_profile", "settings_receipt", "settings_station",
+            "settings_rbac", "settings_telegram",
+            "settings_db", "settings_backup_restore", "settings_database_reset"
         ]
     },
     {

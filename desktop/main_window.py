@@ -873,7 +873,6 @@ class MainWindow(tk.Tk):
             "report_financial": self._open_report_financial,
             "report_tax": self._open_report_tax_recap,
             "report_stock_overview": self._open_stock_overview_dialog,
-            "report_stock_inventory": self._open_stock_overview_dialog,
             "report_stock_card": self._open_stock_card_dialog,
             "report_movement_summary": self._open_movement_summary_dialog,
             "report_kkso": self._open_kkso_report_dialog,
@@ -882,6 +881,7 @@ class MainWindow(tk.Tk):
             "report_product_abc": self._open_report_product_abc,
             "report_dead_stock": self._open_report_dead_stock,
             "report_cashier_audit": self._open_report_cashier_audit,
+            "report_attendance": self._open_report_attendance,
         }
 
         if tab_name not in self.views and tab_name not in standalone_dispatch:
@@ -1018,7 +1018,7 @@ class MainWindow(tk.Tk):
         if self.current_user:
             if self.has_permission(["dashboard_analytics", "pos"]):
                 self.switch_to_tab("dashboard")
-            elif self.has_permission(["inventory_opname", "inventory_stock_view"]):
+            elif self.has_permission(["inventory_opname", "report_stock_card"]):
                 self.switch_to_tab("inventory")
             elif self.has_permission(["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"]):
                 self.switch_to_tab("procurement")
@@ -2220,8 +2220,13 @@ class MainWindow(tk.Tk):
         )
 
     def _open_report_attendance(self):
-        """Membuka halaman Laporan Rekapitulasi Absensi & Kehadiran Karyawan."""
+        """Membuka Laporan Rekapitulasi Absensi & Kehadiran Karyawan secara standalone."""
         if not self._guard(feature_key="report_attendance"):
             return
-        self.switch_to_tab("report_attendance")
+        from desktop.views.report_attendance_view import ReportAttendanceView
+        self.open_standalone_report(
+            "report_attendance",
+            "LAPORAN REKAPITULASI ABSENSI & KEHADIRAN KARYAWAN",
+            ReportAttendanceView
+        )
 

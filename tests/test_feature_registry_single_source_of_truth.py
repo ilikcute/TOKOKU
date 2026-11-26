@@ -63,17 +63,33 @@ def test_sidebar_rules_derived_from_feature_registry():
 
 
 def test_menu_cascades_reference_valid_features():
-    """Memastikan setiap item di MENU_CASCADES terdaftar di FEATURE_REGISTRY."""
-    assert len(MENU_CASCADES) == 11
+    """Memastikan setiap item di MENU_CASCADES terdaftar di FEATURE_REGISTRY, bermeta valid, dan bertaut izin resmi."""
+    from app.permissions_registry import APP_MODULE_PERMISSIONS
+
+    valid_perms = {p["key"] for p in APP_MODULE_PERMISSIONS}
+    assert len(MENU_CASCADES) == 10
 
     for cascade in MENU_CASCADES:
         assert "attr" in cascade
         assert "label" in cascade
         assert "items" in cascade
-        for item_key in cascade["items"]:
+        assert len(cascade["items"]) >= 2, f"Cascade '{cascade['label']}' tidak boleh hanya berisi 1 item"
+        for idx, item_key in enumerate(cascade["items"]):
             assert item_key in FEATURE_REGISTRY, (
                 f"Item '{item_key}' pada cascade '{cascade['label']}' tidak terdaftar di FEATURE_REGISTRY"
             )
+            feat = FEATURE_REGISTRY[item_key]
+            assert feat.get("category") == cascade["label"], (
+                f"Kategori '{feat.get('category')}' untuk '{item_key}' tidak sesuai cascade '{cascade['label']}'"
+            )
+            if idx == 0:
+                assert not feat.get("separator_before"), (
+                    f"Item pertama '{item_key}' di cascade '{cascade['label']}' tidak boleh memiliki separator_before"
+                )
+            for perm_key in (feat.get("perm") or []):
+                assert perm_key in valid_perms, (
+                    f"Permission '{perm_key}' pada fitur '{item_key}' tidak terdaftar di APP_MODULE_PERMISSIONS"
+                )
 
 
 def test_get_feature_and_helpers():

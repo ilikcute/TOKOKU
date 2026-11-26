@@ -53,6 +53,7 @@ from desktop.spacing import (
     SP_8,
 )
 from desktop.api_client import api_client, run_in_background
+from desktop.navigation_registry import get_feature_permissions
 from desktop.config import client_config
 from desktop.views.button_helper import create_btn_secondary, UIButton
 
@@ -195,195 +196,50 @@ class DashboardView(tk.Frame):
         grid = tk.Frame(action_container, bg=BG_MAIN_CANVAS)
         grid.pack(fill="x")
 
-        # Menu Pintasan - Sesuai peran pengguna & hak akses RBAC
+        # Menu Pintasan - Sumber izin dari FEATURE_REGISTRY + aksi sesuai peran pengguna
         if is_mgr:
-            all_actions = [
-                {
-                    "key": "report_sales",
-                    "title": "LAPORAN PENJUALAN",
-                    "icon": "📈",
-                    "color": COLOR_PRIMARY,
-                    "bg_card": BG_CARD_PRIMARY,
-                    "border_color": BORDER_CARD_PRIMARY,
-                    "is_primary": True,
-                    "cmd": lambda: self.main_app.switch_to_tab("report_sales") if hasattr(self.main_app, "switch_to_tab") else None,
-                    "perm": "report_sales"
-                },
-                {
-                    "key": "financial",
-                    "title": "LABA RUGI & NERACA",
-                    "icon": "📑",
-                    "color": COLOR_GREEN_ACCENT,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("financial") if hasattr(self.main_app, "switch_to_tab") else None,
-                    "perm": "report_financial"
-                },
-                {
-                    "key": "eod",
-                    "title": "TUTUP HARIAN (EOD)",
-                    "icon": "📊",
-                    "color": COLOR_RED_DARK,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("eod") if hasattr(self.main_app, "switch_to_tab") else None,
-                    "perm": "eod_z_report"
-                },
-                {
-                    "key": "inventory",
-                    "title": "STOK OPNAME (KKSO)",
-                    "icon": "📋",
-                    "color": COLOR_PURPLE_ACCENT,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("inventory") if hasattr(self.main_app, "switch_to_tab") else None,
-                    "perm": ["inventory_opname_start", "inventory_stock_view"]
-                },
-                {
-                    "key": "procurement",
-                    "title": "PENERIMAAN BARANG",
-                    "icon": "📥",
-                    "color": COLOR_INDIGO_ACCENT,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app._open_procurement_tab(3) if hasattr(self.main_app, "_open_procurement_tab") else (self.main_app.switch_to_tab("procurement") if hasattr(self.main_app, "switch_to_tab") else None),
-                    "perm": "procurement_gr_create"
-                },
-                {
-                    "key": "accounting_ap",
-                    "title": "BUKU UTANG (AP)",
-                    "icon": "💳",
-                    "color": COLOR_WARNING,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("accounting_ap") if hasattr(self.main_app, "switch_to_tab") else None,
-                    "perm": "accounting_ap"
-                },
-                {
-                    "key": "accounting_ar",
-                    "title": "BUKU PIUTANG (AR)",
-                    "icon": "💰",
-                    "color": COLOR_SKY,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("accounting_ar") if hasattr(self.main_app, "switch_to_tab") else None,
-                    "perm": "accounting_ar"
-                },
-                {
-                    "key": "master_products",
-                    "title": "MASTER PRODUK",
-                    "icon": "📦",
-                    "color": COLOR_SKY_DARK,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("master_products") if hasattr(self.main_app, "switch_to_tab") else None,
-                    "perm": "master_products"
-                },
+            action_specs = [
+                ("report_sales", "LAPORAN PENJUALAN", "📈", COLOR_PRIMARY, True, None, None),
+                ("report_financial", "LABA RUGI & NERACA", "📑", COLOR_GREEN_ACCENT, False, None, None),
+                ("eod", "TUTUP HARIAN (EOD)", "📊", COLOR_RED_DARK, False, None, None),
+                ("inventory", "STOK OPNAME (KKSO)", "📋", COLOR_PURPLE_ACCENT, False, ["inventory_opname_start", "inventory_opname"], None),
+                ("procurement", "PENERIMAAN BARANG", "📥", COLOR_INDIGO_ACCENT, False, ["purchase_receipt"],
+                 lambda: self.main_app._open_procurement_tab(2) if hasattr(self.main_app, "_open_procurement_tab") else (self.main_app.switch_to_tab("procurement") if hasattr(self.main_app, "switch_to_tab") else None)),
+                ("accounting_ap", "BUKU UTANG (AP)", "💳", COLOR_WARNING, False, None, None),
+                ("accounting_ar", "BUKU PIUTANG (AR)", "💰", COLOR_SKY, False, None, None),
+                ("master_products", "MASTER PRODUK", "📦", COLOR_SKY_DARK, False, None, None),
             ]
         else:
-            all_actions = [
-                {
-                    "key": "pos",
-                    "title": "KASIR PENJUALAN [F1]",
-                    "icon": "🛒",
-                    "color": COLOR_PRIMARY,
-                    "bg_card": BG_CARD_PRIMARY,
-                    "border_color": BORDER_CARD_PRIMARY,
-                    "is_primary": True,
-                    "cmd": lambda: self.main_app.switch_to_tab("pos"),
-                    "perm": "pos"
-                },
-                {
-                    "key": "sales_return",
-                    "title": "RETUR PENJUALAN [F4]",
-                    "icon": "🔄",
-                    "color": COLOR_ORANGE,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.open_pos_sales_return() if hasattr(self.main_app, "open_pos_sales_return") else None,
-                    "perm": "pos_return"
-                },
-                {
-                    "key": "shift",
-                    "title": "BUKA / TUTUP SHIFT [F2]",
-                    "icon": "⏱️",
-                    "color": COLOR_GREEN_ACCENT,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("shift"),
-                    "perm": ["shift_open", "shift_close", "shift_history"]
-                },
-                {
-                    "key": "cash_movement",
-                    "title": "KAS LACI (BKK/BKM)",
-                    "icon": "💵",
-                    "color": COLOR_AMBER,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app._open_cash_movement_modal() if hasattr(self.main_app, "_open_cash_movement_modal") else None,
-                    "perm": "shift_cash_move"
-                },
-                {
-                    "key": "master_customers",
-                    "title": "PELANGGAN / MEMBER [F3]",
-                    "icon": "👥",
-                    "color": COLOR_SKY,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("master_customers"),
-                    "perm": "master_customers"
-                },
-                {
-                    "key": "master_products",
-                    "title": "MASTER PRODUK",
-                    "icon": "📦",
-                    "color": COLOR_SKY_DARK,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("master_products"),
-                    "perm": "master_products"
-                },
-                {
-                    "key": "eod",
-                    "title": "TUTUP HARIAN (EOD)",
-                    "icon": "📊",
-                    "color": COLOR_RED_DARK,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("eod"),
-                    "perm": "eod_z_report"
-                },
-                {
-                    "key": "procurement",
-                    "title": "PEMBELIAN & PO",
-                    "icon": "📥",
-                    "color": COLOR_INDIGO_ACCENT,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app._open_procurement_tab(1) if hasattr(self.main_app, "_open_procurement_tab") else None,
-                    "perm": ["procurement_po_create", "procurement_history"]
-                },
-                {
-                    "key": "inventory",
-                    "title": "STOK OPNAME (KKSO)",
-                    "icon": "📋",
-                    "color": COLOR_PURPLE_ACCENT,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("inventory"),
-                    "perm": ["inventory_opname_start", "inventory_stock_view"]
-                },
-                {
-                    "key": "master_promos",
-                    "title": "PEMBUATAN PROMOSI",
-                    "icon": "🏷️",
-                    "color": COLOR_AMBER,
-                    "bg_card": BG_SURFACE_CARD,
-                    "border_color": BORDER_DEFAULT,
-                    "cmd": lambda: self.main_app.switch_to_tab("master_promos"),
-                    "perm": "master_promos"
-                },
+            action_specs = [
+                ("pos", "KASIR PENJUALAN [F1]", "🛒", COLOR_PRIMARY, True, None, None),
+                ("sales_return", "RETUR PENJUALAN [F6]", "🔄", COLOR_ORANGE, False, None,
+                 lambda: self.main_app.open_pos_sales_return() if hasattr(self.main_app, "open_pos_sales_return") else None),
+                ("shift", "BUKA / TUTUP SHIFT", "⏱️", COLOR_GREEN_ACCENT, False, None, None),
+                ("cash_movement", "KAS LACI (BKK/BKM)", "💵", COLOR_AMBER, False, None,
+                 lambda: self.main_app._open_cash_movement_modal() if hasattr(self.main_app, "_open_cash_movement_modal") else None),
+                ("master_customers", "PELANGGAN / MEMBER [F9]", "👥", COLOR_SKY, False, None, None),
+                ("master_products", "MASTER PRODUK", "📦", COLOR_SKY_DARK, False, None, None),
+                ("eod", "TUTUP HARIAN (EOD)", "📊", COLOR_RED_DARK, False, None, None),
+                ("procurement", "PEMBELIAN & PO", "📥", COLOR_INDIGO_ACCENT, False, None,
+                 lambda: self.main_app._open_procurement_tab(1) if hasattr(self.main_app, "_open_procurement_tab") else None),
+                ("inventory", "STOK OPNAME (KKSO)", "📋", COLOR_PURPLE_ACCENT, False, ["inventory_opname_start", "inventory_opname"], None),
+                ("master_promos", "PEMBUATAN PROMOSI", "🏷️", COLOR_AMBER, False, None, None),
             ]
+
+        all_actions = [
+            {
+                "key": key,
+                "title": title,
+                "icon": icon,
+                "color": color,
+                "bg_card": BG_CARD_PRIMARY if is_primary else BG_SURFACE_CARD,
+                "border_color": BORDER_CARD_PRIMARY if is_primary else BORDER_DEFAULT,
+                "is_primary": is_primary,
+                "cmd": cmd_override if cmd_override is not None else (lambda k=key: self.main_app.switch_to_tab(k) if hasattr(self.main_app, "switch_to_tab") else None),
+                "perm": perm_override if perm_override is not None else get_feature_permissions(key),
+            }
+            for key, title, icon, color, is_primary, perm_override, cmd_override in action_specs
+        ]
 
         # Saring aksi yang diizinkan untuk pengguna aktif
         actions = []
@@ -517,7 +373,7 @@ class DashboardView(tk.Frame):
             # Card 2: Laba Bersih & Margin Real-Time
             def _on_click_profit():
                 if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("report_financial"):
-                    self.main_app.switch_to_tab("financial")
+                    self.main_app.switch_to_tab("report_financial")
 
             c2 = self._create_metric_card(
                 grid, "LABA BERSIH", "net_profit", "Rp 0", COLOR_GREEN_ACCENT,
@@ -596,7 +452,7 @@ class DashboardView(tk.Frame):
 
             # Card 8: Sesi Kasir & Stasiun (Clickable ke Shift)
             def _on_click_shift():
-                if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission(["shift_history", "shift_open"]):
+                if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission(["shift_open", "shift_close"]):
                     self.main_app.switch_to_tab("shift")
 
             c8 = self._create_metric_card(

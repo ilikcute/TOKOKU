@@ -550,7 +550,7 @@ def _raise_schedule_conflict(conflicts, date_fn, action_label: str):
 @router.post("/schedules", status_code=status.HTTP_201_CREATED)
 def create_batch_schedules(
     payload: ScheduleCreateSchema,
-    current_user: User = Depends(require_permission(["attendance_manage", "settings_users_roles"])),
+    current_user: User = Depends(require_permission(["attendance_manage", "settings_rbac"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -611,7 +611,7 @@ def create_batch_schedules(
 @router.post("/schedules/copy-week")
 def copy_week_schedules(
     payload: ScheduleCopyWeekSchema,
-    current_user: User = Depends(require_permission(["attendance_manage", "settings_users_roles"])),
+    current_user: User = Depends(require_permission(["attendance_manage", "settings_rbac"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -672,7 +672,7 @@ def copy_week_schedules(
 def update_schedule(
     schedule_id: int,
     payload: ScheduleUpdateSchema,
-    current_user: User = Depends(require_permission(["attendance_manage", "settings_users_roles"])),
+    current_user: User = Depends(require_permission(["attendance_manage", "settings_rbac"])),
     db: Session = Depends(get_db)
 ):
     """Mengedit detail jadwal kerja karyawan yang sudah ada (karyawan & tanggal tetap)."""
@@ -707,7 +707,7 @@ def update_schedule(
 @router.delete("/schedules/{schedule_id}")
 def delete_schedule(
     schedule_id: int,
-    current_user: User = Depends(require_permission(["attendance_manage", "settings_users_roles"])),
+    current_user: User = Depends(require_permission(["attendance_manage", "settings_rbac"])),
     db: Session = Depends(get_db)
 ):
     """Menghapus jadwal kerja karyawan tertentu."""
@@ -722,7 +722,7 @@ def delete_schedule(
 @router.post("/schedules/batch-delete")
 def batch_delete_schedules(
     ids: List[int],
-    current_user: User = Depends(require_permission(["attendance_manage", "settings_users_roles"])),
+    current_user: User = Depends(require_permission(["attendance_manage", "settings_rbac"])),
     db: Session = Depends(get_db)
 ):
     """Menghapus banyak jadwal kerja sekaligus."""
