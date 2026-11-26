@@ -6,6 +6,7 @@ from sqlalchemy import (
     Column, Integer, BigInteger, String, Numeric, DateTime, Date, 
     Enum as SQLEnum, ForeignKey, Text, Boolean, Float, Index, UniqueConstraint, event, desc
 )
+from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -132,6 +133,9 @@ class FixedAssetStatusEnum(str, Enum):
     ACTIVE = "ACTIVE"
     FULLY_DEPRECIATED = "FULLY_DEPRECIATED"
     DISPOSED = "DISPOSED"
+    DAMAGED = "DAMAGED"
+    LOST = "LOST"
+    SOLD = "SOLD"
 
 class AttendanceStatusEnum(str, Enum):
     PRESENT = "PRESENT"       # Hadir / Tepat Waktu
@@ -182,6 +186,7 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     full_name = Column(String(100), nullable=False)
     email = Column(String(100), nullable=True)
+    photo = Column(Text().with_variant(LONGTEXT, "mysql"), nullable=True)
     role_id = Column(Integer, ForeignKey("roles.id"), nullable=True)
     warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=True)
     is_active = Column(Boolean, default=True)
@@ -1532,9 +1537,14 @@ class FixedAsset(Base):
     name = Column(String(128), nullable=False, index=True)
     brand = Column(String(64), nullable=True)          # Merk barang (cth: Epson, Samsung, Honda, dsb)
     model_type = Column(String(64), nullable=True)     # Tipe / Model barang (cth: TM-T82, Core i5, dsb)
+    serial_no = Column(String(64), nullable=True)      # Nomor seri pabrikan
+    location = Column(String(128), nullable=True)      # Lokasi penempatan fisik di toko
     category = Column(String(64), default="Peralatan", nullable=False, index=True)
     acquisition_date = Column(Date, default=get_today_wib, nullable=False, index=True)
     acquisition_cost = Column(Numeric(15, 2), default=0.00, nullable=False)
+    acquisition_source = Column(String(32), default="SALDO_AWAL", nullable=False)
+    supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=True)
+    purchase_ref = Column(String(64), nullable=True)
     useful_life_months = Column(Integer, default=48, nullable=False)
     salvage_value = Column(Numeric(15, 2), default=0.00, nullable=False)
     depreciation_method = Column(String(32), default="STRAIGHT_LINE", nullable=False)
@@ -1542,6 +1552,10 @@ class FixedAsset(Base):
     book_value = Column(Numeric(15, 2), default=0.00, nullable=False)
     status = Column(SQLEnum(FixedAssetStatusEnum), default=FixedAssetStatusEnum.ACTIVE, nullable=False, index=True)
     last_depreciation_date = Column(Date, nullable=True)
+    disposal_type = Column(String(32), nullable=True)
+    disposal_date = Column(Date, nullable=True)
+    disposal_proceeds = Column(Numeric(15, 2), nullable=True)
+    disposal_reason = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=get_now_wib_naive)

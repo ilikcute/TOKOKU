@@ -43,6 +43,7 @@ class UserCreateSchema(BaseModel):
     email: Optional[str] = None
     role_id: int
     warehouse_store_id: Optional[int] = None
+    photo: Optional[str] = None
 
     @field_validator("password")
     @classmethod
@@ -63,6 +64,7 @@ class UserUpdateSchema(BaseModel):
     warehouse_store_id: Optional[int] = None
     password: Optional[str] = None
     is_active: Optional[bool] = None
+    photo: Optional[str] = None
 
     @field_validator("password")
     @classmethod
@@ -75,6 +77,10 @@ class UserUpdateSchema(BaseModel):
             if not (has_letter and has_digit):
                 raise ValueError("Kata sandi baru harus mengandung kombinasi huruf dan angka!")
         return v
+
+
+class UserPhotoUpdateSchema(BaseModel):
+    photo: Optional[str] = None
 
 class RoleCreateSchema(BaseModel):
     name: str
@@ -109,6 +115,7 @@ class UserOut(BaseModel):
     is_active: bool
     failed_login_attempts: Optional[int] = 0
     locked_until: Optional[datetime] = None
+    photo: Optional[str] = None
     is_locked: Optional[bool] = False
 
     class Config:
@@ -1757,9 +1764,15 @@ class FixedAssetCreate(BaseModel):
     name: str
     brand: Optional[str] = None
     model_type: Optional[str] = None
+    serial_no: Optional[str] = None
+    location: Optional[str] = None
     category: str = "Peralatan"
     acquisition_date: date
     acquisition_cost: Decimal
+    acquisition_source: str = "SALDO_AWAL"
+    supplier_id: Optional[int] = None
+    due_date: Optional[date] = None
+    purchase_ref: Optional[str] = None
     useful_life_months: int = 48
     salvage_value: Decimal = Decimal("0.00")
     notes: Optional[str] = None
@@ -1769,11 +1782,22 @@ class FixedAssetUpdate(BaseModel):
     name: Optional[str] = None
     brand: Optional[str] = None
     model_type: Optional[str] = None
+    serial_no: Optional[str] = None
+    location: Optional[str] = None
+    purchase_ref: Optional[str] = None
     category: Optional[str] = None
     useful_life_months: Optional[int] = None
     salvage_value: Optional[Decimal] = None
     status: Optional[str] = None
     notes: Optional[str] = None
+
+
+class FixedAssetDisposeRequest(BaseModel):
+    disposal_type: str  # DAMAGED, LOST, WRITTEN_OFF, SOLD
+    disposal_date: Optional[date] = None
+    proceeds_amount: Decimal = Decimal("0.00")
+    proceeds_account_code: str = "1101"
+    reason: Optional[str] = None
 
 
 class FixedAssetOut(BaseModel):
@@ -1783,9 +1807,14 @@ class FixedAssetOut(BaseModel):
     name: str
     brand: Optional[str] = None
     model_type: Optional[str] = None
+    serial_no: Optional[str] = None
+    location: Optional[str] = None
     category: str
     acquisition_date: date
     acquisition_cost: Decimal
+    acquisition_source: str = "SALDO_AWAL"
+    supplier_id: Optional[int] = None
+    purchase_ref: Optional[str] = None
     useful_life_months: int
     salvage_value: Decimal
     depreciation_method: str
@@ -1793,6 +1822,10 @@ class FixedAssetOut(BaseModel):
     book_value: Decimal
     status: str
     last_depreciation_date: Optional[date] = None
+    disposal_type: Optional[str] = None
+    disposal_date: Optional[date] = None
+    disposal_proceeds: Optional[Decimal] = None
+    disposal_reason: Optional[str] = None
     notes: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -1805,6 +1838,7 @@ class FixedAssetSummaryOut(BaseModel):
     total_assets: int
     active_assets: int
     fully_depreciated_assets: int
+    disposed_assets: int = 0
     total_acquisition_cost: Decimal
     total_accumulated_depreciation: Decimal
     total_book_value: Decimal

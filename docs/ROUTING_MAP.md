@@ -2,7 +2,7 @@
 
 > **Dibuat otomatis** oleh `tools/generate_routing_map.py` langsung dari kode. Jangan edit manual — jalankan ulang skripnya setelah mengubah form/endpoint.
 
-**Ringkasan:** 69 fitur menu · 119 kelas form/view · 205 method `api_client` · 209 endpoint di 17 router · 52 model tabel.
+**Ringkasan:** 69 fitur menu · 121 kelas form/view · 207 method `api_client` · 211 endpoint di 17 router · 52 model tabel.
 
 ## 0. Alur satu klik
 
@@ -63,7 +63,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Cetak Price Tag (Label Rak) <br>`pricetag` | `pricetag_manage` | `views/pricetag_view.py:123` **PriceTagView** | AddPriceTagQueueDialog, DashedGridCell, PriceTagPrintPreviewDialog | 13 |  |
 |  Cetak Barcode Produk & Handbook Kasir <br>`barcode_print` | `barcode_print` | `views/barcode_print_view.py:72` **BarcodePrintView** | AddManualBarcodeDialog, BarcodePrintPreviewDialog | 5 |  |
 |  Jadwal Kerja Karyawan [Shift Roster] <br>`employee_schedule` | `attendance_manage`, `settings_rbac` | `views/employee_schedule_view.py:835` **EmployeeScheduleView** | BatchScheduleModal, CopyWeekModal, EditScheduleModal | 5 |  |
-|  Cetak ID Card Karyawan [QR Code] <br>`employee_id_card` | `attendance_manage`, `settings_rbac` | `views/employee_id_card_view.py:51` **EmployeeIdCardView** | — | 2 |  |
+|  Cetak ID Card Karyawan [QR Code] <br>`employee_id_card` | `attendance_manage`, `settings_rbac` | `views/employee_id_card_view.py:109` **EmployeeIdCardView** | — | 3 |  |
 |  Absensi Karyawan [Scan QR] <br>`attendance` | `attendance_manage`, `pos`, `settings_rbac` | `views/attendance_view.py:360` **AttendanceView** | EmployeeIdCardModal | 5 |  |
 
 ### Pembelian
@@ -97,7 +97,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Kelola Rekap PPN & e-Faktur Pajak <br>`report_tax_recap` | `report_tax_recap` | `views/report_tax_recap_view.py:239` **ReportTaxRecapView** | DatePickerModal, TaxInvoiceStandardModal | 3 |  |
 |  Bagan Akun (Chart of Accounts) <br>`accounting_coa` | `accounting_coa` | `views/accounting_coa_view.py:219` **AccountingCoAView** | AccountFormModal | 4 |  |
 |  Buku Besar & Jurnal Umum (General Ledger) <br>`accounting_journal` | `accounting_journal` | `views/accounting_journal_view.py:394` **AccountingJournalView** | ManualJournalModal, DatePickerModal, SearchableSelect | 3 |  |
-|  Aktiva Tetap (Asset Register) <br>`accounting_fixed_asset` | `accounting_coa`, `accounting_journal` | `views/accounting_fixed_asset_view.py:459` **AccountingFixedAssetView** | DepreciationPostingModal, FixedAssetFormModal | 5 |  |
+|  Aktiva Tetap (Asset Register) <br>`accounting_fixed_asset` | `accounting_fixed_asset`, `accounting_coa`, `accounting_journal` | `views/accounting_fixed_asset_view.py:792` **AccountingFixedAssetView** | AssetDisposalModal, AssetLabelPrintModal, DepreciationPostingModal, FixedAssetFormModal | 7 |  |
 |  Saldo Awal & Modal Usaha <br>`accounting_opening_balance` | `accounting_opening_balance` | `views/accounting_opening_balance_modal.py:415` **AccountingOpeningBalanceView** | — | 4 |  |
 
 ### Tutup Periode
@@ -180,7 +180,7 @@ Setiap form: lokasi file, siapa yang membuka, form anak yang dibuka, dan endpoin
 | `get_active_shift()` | `GET /api/shifts/active` | `shift_router.py:181` get_active_shift() | (semua login) | ShiftStatusEnum, shift_logs |
 | `get_pending_eod_status()` | `GET /api/eod/pending-status` | `eod_router.py:616` get_pending_eod_status() | (semua login) | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, transactions |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
-| `logout()` | `POST /api/auth/logout` | `auth_router.py:147` logout() | (semua login) | — |
+| `logout()` | `POST /api/auth/logout` | `auth_router.py:169` logout() | (semua login) | — |
 
 ### `desktop/views/about_dialog.py`
 
@@ -239,31 +239,44 @@ _Tampilan Layar Utama Bagan Akun (Chart of Accounts)._
 
 ### `desktop/views/accounting_fixed_asset_view.py`
 
-**FixedAssetFormModal** — Dialog / Modal · baris 58 · turunan dari `StandardModal`
+**FixedAssetFormModal** — Dialog / Modal · baris 73 · turunan dari `StandardModal`
 _Modal Formulir Tambah / Ubah Aktiva Tetap (Seragam dengan Design System TOKOKU)._
 - Dibuka dari: `AccountingFixedAssetView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_fixed_asset()` | `POST /api/accounting/fixed-assets` | `accounting_router.py:1523` create_fixed_asset() | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets |
-| `update_fixed_asset()` | `PUT /api/accounting/fixed-assets/{asset_id}` | `accounting_router.py:1579` update_fixed_asset() | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets |
+| `create_fixed_asset()` | `POST /api/accounting/fixed-assets` | `accounting_router.py:1532` create_fixed_asset() | (publik) | DebtStatusEnum, FixedAssetStatusEnum, JournalSourceTypeEnum, accounts_payable, fixed_assets, suppliers |
+| `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:94` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
+| `update_fixed_asset()` | `PUT /api/accounting/fixed-assets/{asset_id}` | `accounting_router.py:1643` update_fixed_asset() | (publik) | FixedAssetStatusEnum, fixed_assets |
 
-**DepreciationPostingModal** — Dialog / Modal · baris 346 · turunan dari `tk.Toplevel`
+**DepreciationPostingModal** — Dialog / Modal · baris 479 · turunan dari `tk.Toplevel`
 _Modal Posting Beban Penyusutan Bulanan ke Jurnal Umum._
 - Dibuka dari: `AccountingFixedAssetView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `post_fixed_assets_depreciation()` | `POST /api/accounting/fixed-assets/depreciation/post` | `accounting_router.py:1453` post_fixed_assets_depreciation() | accounting_coa, accounting_journal | — |
+| `post_fixed_assets_depreciation()` | `POST /api/accounting/fixed-assets/depreciation/post` | `accounting_router.py:1460` post_fixed_assets_depreciation() | (publik) | — |
 
-**AccountingFixedAssetView** — View (halaman) · baris 459 · turunan dari `KPICardMixin, tk.Frame`
-_Tampilan Layar Utama Aktiva Tetap (Fixed Asset Register)._
-- Membuka: `DepreciationPostingModal`, `FixedAssetFormModal`
+**AssetDisposalModal** — Dialog / Modal · baris 594 · turunan dari `StandardModal`
+_Modal Pelepasan / Penghapusan Aktiva Tetap (Rusak, Hilang, Afkir, atau Dijual)._
+- Dibuka dari: `AccountingFixedAssetView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `delete_fixed_asset()` | `DELETE /api/accounting/fixed-assets/{asset_id}` | `accounting_router.py:1618` delete_fixed_asset() | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets |
-| `get_fixed_assets()` | `GET /api/accounting/fixed-assets` | `accounting_router.py:1472` list_fixed_assets() | accounting_coa, accounting_journal | fixed_assets |
+| `dispose_fixed_asset()` | `POST /api/accounting/fixed-assets/{asset_id}/dispose` | `accounting_router.py:1688` dispose_fixed_asset() | (publik) | FixedAssetStatusEnum, JournalSourceTypeEnum, fixed_assets |
+
+**AssetLabelPrintModal** — Dialog / Modal · baris 719 · turunan dari `StandardModal`
+_Modal Cetak Label QR & Identitas Aktiva Tetap (A4 HTML / Printer Label Thermal TSPL)._
+- Dibuka dari: `AccountingFixedAssetView`
+
+**AccountingFixedAssetView** — View (halaman) · baris 792 · turunan dari `KPICardMixin, tk.Frame`
+_Tampilan Layar Utama Aktiva Tetap (Fixed Asset Register)._
+- Membuka: `AssetDisposalModal`, `AssetLabelPrintModal`, `DepreciationPostingModal`, `FixedAssetFormModal`
+
+| api_client | Endpoint | Fungsi router | Role | Tabel |
+|---|---|---|---|---|
+| `delete_fixed_asset()` | `DELETE /api/accounting/fixed-assets/{asset_id}` | `accounting_router.py:1770` delete_fixed_asset() | (publik) | JournalSourceTypeEnum, fixed_assets, journal_entries |
+| `get_fixed_assets()` | `GET /api/accounting/fixed-assets` | `accounting_router.py:1479` list_fixed_assets() | (publik) | fixed_assets |
 
 ### `desktop/views/accounting_installment_modal.py`
 
@@ -362,7 +375,7 @@ _Dialog Modal Pratinjau & Cetak ID Card Karyawan Ber-QR Code._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_users()` | `GET /api/auth/users` | `auth_router.py:588` list_users() | settings_rbac | users |
+| `get_users()` | `GET /api/auth/users` | `auth_router.py:610` list_users() | settings_rbac | users |
 
 **AttendanceView** — View (halaman) · baris 360 · turunan dari `tk.Frame`
 _Tampilan Layar Utama Absensi Karyawan & Scan ID Card QR Code._
@@ -373,7 +386,7 @@ _Tampilan Layar Utama Absensi Karyawan & Scan ID Card QR Code._
 | `get_attendance_history()` | `GET /api/attendance/history` | `attendance_router.py:331` get_attendance_history() | (semua login) | employee_attendances, users |
 | `get_attendance_today_summary()` | `GET /api/attendance/today-summary` | `attendance_router.py:397` get_today_attendance_summary() | (semua login) | employee_attendances, users |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
-| `get_users()` | `GET /api/auth/users` | `auth_router.py:588` list_users() | settings_rbac | users |
+| `get_users()` | `GET /api/auth/users` | `auth_router.py:610` list_users() | settings_rbac | users |
 | `scan_attendance()` | `POST /api/attendance/scan` | `attendance_router.py:185` scan_employee_attendance() | (semua login) | AttendanceStatusEnum, employee_attendances, employee_schedules |
 
 ### `desktop/views/backup_restore_dialog.py`
@@ -390,7 +403,7 @@ _MODAL TERPADU TOKOKU:_
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_sync_status()` | `GET /api/sync/status` | `sync_router.py:20` api_get_sync_status() | (semua login) | — |
-| `verify_admin()` | `POST /api/auth/verify-admin` | `auth_router.py:185` verify_admin() | settings_database_reset, settings_db | — |
+| `verify_admin()` | `POST /api/auth/verify-admin` | `auth_router.py:207` verify_admin() | settings_database_reset, settings_db | — |
 
 ### `desktop/views/barcode_print_view.py`
 
@@ -477,13 +490,14 @@ _Modern, lightweight Tkinter calendar date picker modal._
 
 ### `desktop/views/employee_id_card_view.py`
 
-**EmployeeIdCardView** — View (halaman) · baris 51 · turunan dari `tk.Frame`
-_Tampilan Layar Utama Cetak ID Card Karyawan ber-QR Code._
+**EmployeeIdCardView** — View (halaman) · baris 109 · turunan dari `tk.Frame`
+_Tampilan Layar Utama Cetak ID Card Karyawan ISO/KTP ber-QR Code & Foto 6x8._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
-| `get_users()` | `GET /api/auth/users` | `auth_router.py:588` list_users() | settings_rbac | users |
+| `get_users()` | `GET /api/auth/users` | `auth_router.py:610` list_users() | settings_rbac | users |
+| `update_user_photo()` | `PUT /api/auth/users/{user_id}/photo` | `auth_router.py:867` update_user_photo() | attendance_manage, settings_rbac | users |
 
 ### `desktop/views/employee_schedule_view.py`
 
@@ -656,7 +670,7 @@ _Dialog Login Kasir / Staff Toko_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `login()` | `POST /api/auth/login` | `auth_router.py:29` login() | (publik) | users |
+| `login()` | `POST /api/auth/login` | `auth_router.py:51` login() | (publik) | users |
 
 ### `desktop/views/master_category_view.py`
 
@@ -955,8 +969,8 @@ _⚡ Modern StandardModal: Dialog Atur Hak Akses Role & Otoritas Form._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_role()` | `POST /api/auth/roles` | `auth_router.py:481` create_role() | settings_rbac | roles |
-| `update_role()` | `PUT /api/auth/roles/{role_id}` | `auth_router.py:514` update_role() | settings_rbac | roles, users |
+| `create_role()` | `POST /api/auth/roles` | `auth_router.py:503` create_role() | settings_rbac | roles |
+| `update_role()` | `PUT /api/auth/roles/{role_id}` | `auth_router.py:536` update_role() | settings_rbac | roles, users |
 
 **UserFormDialog** — Dialog / Modal · baris 299 · turunan dari `StandardModal`
 _⚡ Modern StandardModal: Dialog Form Tambah / Edit Pengguna._
@@ -964,9 +978,9 @@ _⚡ Modern StandardModal: Dialog Form Tambah / Edit Pengguna._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_user()` | `POST /api/auth/users` | `auth_router.py:621` create_user() | settings_rbac | roles, users, warehouses_stores |
-| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:439` list_roles() | settings_rbac | roles |
-| `update_user()` | `PUT /api/auth/users/{user_id}` | `auth_router.py:689` update_user() | settings_rbac | roles, users, warehouses_stores |
+| `create_user()` | `POST /api/auth/users` | `auth_router.py:644` create_user() | settings_rbac | roles, users, warehouses_stores |
+| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:461` list_roles() | settings_rbac | roles |
+| `update_user()` | `PUT /api/auth/users/{user_id}` | `auth_router.py:713` update_user() | settings_rbac | roles, users, warehouses_stores |
 
 **RBACDialog** — Dialog / Modal · baris 673 · turunan dari `StandardModal`
 _⚡ Modern StandardModal: Dialog Manajemen Hak Akses & Pengguna (RBAC)._
@@ -975,13 +989,13 @@ _⚡ Modern StandardModal: Dialog Manajemen Hak Akses & Pengguna (RBAC)._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `delete_role()` | `DELETE /api/auth/roles/{role_id}` | `auth_router.py:566` delete_role() | settings_rbac | roles, users |
-| `delete_user()` | `DELETE /api/auth/users/{user_id}` | `auth_router.py:855` delete_user() | settings_rbac | roles, users |
-| `get_available_permissions()` | `GET /api/auth/permissions/list` | `auth_router.py:434` list_available_permissions() | (semua login) | — |
-| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:439` list_roles() | settings_rbac | roles |
+| `delete_role()` | `DELETE /api/auth/roles/{role_id}` | `auth_router.py:588` delete_role() | settings_rbac | roles, users |
+| `delete_user()` | `DELETE /api/auth/users/{user_id}` | `auth_router.py:900` delete_user() | settings_rbac | roles, users |
+| `get_available_permissions()` | `GET /api/auth/permissions/list` | `auth_router.py:456` list_available_permissions() | (semua login) | — |
+| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:461` list_roles() | settings_rbac | roles |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
-| `get_users()` | `GET /api/auth/users` | `auth_router.py:588` list_users() | settings_rbac | users |
-| `unlock_user()` | `POST /api/auth/users/{user_id}/unlock` | `auth_router.py:839` unlock_user() | settings_rbac | users |
+| `get_users()` | `GET /api/auth/users` | `auth_router.py:610` list_users() | settings_rbac | users |
+| `unlock_user()` | `POST /api/auth/users/{user_id}/unlock` | `auth_router.py:884` unlock_user() | settings_rbac | users |
 
 ### `desktop/views/recalculation_dialog.py`
 
@@ -1018,7 +1032,7 @@ _Halaman Laporan Rekapitulasi Absensi & Kehadiran Karyawan Retail._
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_attendance_history()` | `GET /api/attendance/history` | `attendance_router.py:331` get_attendance_history() | (semua login) | employee_attendances, users |
-| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:439` list_roles() | settings_rbac | roles |
+| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:461` list_roles() | settings_rbac | roles |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
 
 ### `desktop/views/report_cashier_audit_view.py`
@@ -1245,8 +1259,8 @@ _Dialog Mode Siaga / Idle Terminal Lock Screen_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `verify_self()` | `POST /api/auth/verify-self` | `auth_router.py:263` verify_self() | (semua login) | — |
-| `verify_supervisor()` | `POST /api/auth/verify-supervisor` | `auth_router.py:342` verify_supervisor() | (semua login) | users |
+| `verify_self()` | `POST /api/auth/verify-self` | `auth_router.py:285` verify_self() | (semua login) | — |
+| `verify_supervisor()` | `POST /api/auth/verify-supervisor` | `auth_router.py:364` verify_supervisor() | (semua login) | users |
 
 ### `desktop/views/station_config_dialog.py`
 
@@ -1287,7 +1301,7 @@ _Dialog Otorisasi Cepat Supervisor / Asisten Toko (Quick Supervisor Override)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `verify_supervisor()` | `POST /api/auth/verify-supervisor` | `auth_router.py:342` verify_supervisor() | (semua login) | users |
+| `verify_supervisor()` | `POST /api/auth/verify-supervisor` | `auth_router.py:364` verify_supervisor() | (semua login) | users |
 
 ### `desktop/views/telegram_config_dialog.py`
 
@@ -1326,12 +1340,13 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 | `GET /api/accounting/efaktur/export-csv` | `export_efaktur_csv()` :966 | report_tax_recap | goods_receipts, transaction_details, transactions | ReportTaxRecapView |
 | `POST /api/accounting/journals/manual` | `create_manual_journal_entry()` :1172 | accounting_journal | — | — (tidak dipanggil desktop) |
 | `POST /api/accounting/journals/opening-balance` | `create_opening_balance_journal()` :1185 | accounting_opening_balance | — | — (tidak dipanggil desktop) |
-| `GET /api/accounting/fixed-assets/summary` | `get_fixed_assets_summary()` :1226 | accounting_coa, accounting_journal | — | — (tidak dipanggil desktop) |
-| `POST /api/accounting/fixed-assets/depreciation/post` | `post_fixed_assets_depreciation()` :1453 | accounting_coa, accounting_journal | — | DepreciationPostingModal |
-| `GET /api/accounting/fixed-assets` | `list_fixed_assets()` :1472 | accounting_coa, accounting_journal | fixed_assets | AccountingFixedAssetView |
-| `POST /api/accounting/fixed-assets` | `create_fixed_asset()` :1523 | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets | FixedAssetFormModal |
-| `PUT /api/accounting/fixed-assets/{asset_id}` | `update_fixed_asset()` :1579 | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets | FixedAssetFormModal |
-| `DELETE /api/accounting/fixed-assets/{asset_id}` | `delete_fixed_asset()` :1618 | accounting_coa, accounting_journal | FixedAssetStatusEnum, fixed_assets | AccountingFixedAssetView |
+| `GET /api/accounting/fixed-assets/summary` | `get_fixed_assets_summary()` :1232 | (publik) | — | — (tidak dipanggil desktop) |
+| `POST /api/accounting/fixed-assets/depreciation/post` | `post_fixed_assets_depreciation()` :1460 | (publik) | — | DepreciationPostingModal |
+| `GET /api/accounting/fixed-assets` | `list_fixed_assets()` :1479 | (publik) | fixed_assets | AccountingFixedAssetView |
+| `POST /api/accounting/fixed-assets` | `create_fixed_asset()` :1532 | (publik) | DebtStatusEnum, FixedAssetStatusEnum, JournalSourceTypeEnum, accounts_payable, fixed_assets, suppliers | FixedAssetFormModal |
+| `PUT /api/accounting/fixed-assets/{asset_id}` | `update_fixed_asset()` :1643 | (publik) | FixedAssetStatusEnum, fixed_assets | FixedAssetFormModal |
+| `POST /api/accounting/fixed-assets/{asset_id}/dispose` | `dispose_fixed_asset()` :1688 | (publik) | FixedAssetStatusEnum, JournalSourceTypeEnum, fixed_assets | AssetDisposalModal |
+| `DELETE /api/accounting/fixed-assets/{asset_id}` | `delete_fixed_asset()` :1770 | (publik) | JournalSourceTypeEnum, fixed_assets, journal_entries | AccountingFixedAssetView |
 
 ### `app/routers/attendance_router.py`
 
@@ -1353,23 +1368,24 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `POST /api/auth/login` | `login()` :29 | (publik) | users | LoginDialog |
-| `POST /api/auth/token` | `login_form()` :143 | (publik) | — | — (tidak dipanggil desktop) |
-| `POST /api/auth/logout` | `logout()` :147 | (semua login) | — | MainWindow |
-| `GET /api/auth/me` | `get_me()` :158 | (semua login) | — | — (tidak dipanggil desktop) |
-| `POST /api/auth/verify-admin` | `verify_admin()` :185 | settings_database_reset, settings_db | — | BackupRestoreDialog |
-| `POST /api/auth/verify-self` | `verify_self()` :263 | (semua login) | — | StandbyDialog |
-| `POST /api/auth/verify-supervisor` | `verify_supervisor()` :342 | (semua login) | users | StandbyDialog, SupervisorOverrideDialog |
-| `GET /api/auth/permissions/list` | `list_available_permissions()` :434 | (semua login) | — | RBACDialog |
-| `GET /api/auth/roles` | `list_roles()` :439 | settings_rbac | roles | RBACDialog, ReportAttendanceView, UserFormDialog |
-| `POST /api/auth/roles` | `create_role()` :481 | settings_rbac | roles | RolePermissionDialog |
-| `PUT /api/auth/roles/{role_id}` | `update_role()` :514 | settings_rbac | roles, users | RolePermissionDialog |
-| `DELETE /api/auth/roles/{role_id}` | `delete_role()` :566 | settings_rbac | roles, users | RBACDialog |
-| `GET /api/auth/users` | `list_users()` :588 | settings_rbac | users | AttendanceView, EmployeeIdCardModal, EmployeeIdCardView, RBACDialog |
-| `POST /api/auth/users` | `create_user()` :621 | settings_rbac | roles, users, warehouses_stores | UserFormDialog |
-| `PUT /api/auth/users/{user_id}` | `update_user()` :689 | settings_rbac | roles, users, warehouses_stores | UserFormDialog |
-| `POST /api/auth/users/{user_id}/unlock` | `unlock_user()` :839 | settings_rbac | users | RBACDialog |
-| `DELETE /api/auth/users/{user_id}` | `delete_user()` :855 | settings_rbac | roles, users | RBACDialog |
+| `POST /api/auth/login` | `login()` :51 | (publik) | users | LoginDialog |
+| `POST /api/auth/token` | `login_form()` :165 | (publik) | — | — (tidak dipanggil desktop) |
+| `POST /api/auth/logout` | `logout()` :169 | (semua login) | — | MainWindow |
+| `GET /api/auth/me` | `get_me()` :180 | (semua login) | — | — (tidak dipanggil desktop) |
+| `POST /api/auth/verify-admin` | `verify_admin()` :207 | settings_database_reset, settings_db | — | BackupRestoreDialog |
+| `POST /api/auth/verify-self` | `verify_self()` :285 | (semua login) | — | StandbyDialog |
+| `POST /api/auth/verify-supervisor` | `verify_supervisor()` :364 | (semua login) | users | StandbyDialog, SupervisorOverrideDialog |
+| `GET /api/auth/permissions/list` | `list_available_permissions()` :456 | (semua login) | — | RBACDialog |
+| `GET /api/auth/roles` | `list_roles()` :461 | settings_rbac | roles | RBACDialog, ReportAttendanceView, UserFormDialog |
+| `POST /api/auth/roles` | `create_role()` :503 | settings_rbac | roles | RolePermissionDialog |
+| `PUT /api/auth/roles/{role_id}` | `update_role()` :536 | settings_rbac | roles, users | RolePermissionDialog |
+| `DELETE /api/auth/roles/{role_id}` | `delete_role()` :588 | settings_rbac | roles, users | RBACDialog |
+| `GET /api/auth/users` | `list_users()` :610 | settings_rbac | users | AttendanceView, EmployeeIdCardModal, EmployeeIdCardView, RBACDialog |
+| `POST /api/auth/users` | `create_user()` :644 | settings_rbac | roles, users, warehouses_stores | UserFormDialog |
+| `PUT /api/auth/users/{user_id}` | `update_user()` :713 | settings_rbac | roles, users, warehouses_stores | UserFormDialog |
+| `PUT /api/auth/users/{user_id}/photo` | `update_user_photo()` :867 | attendance_manage, settings_rbac | users | EmployeeIdCardView |
+| `POST /api/auth/users/{user_id}/unlock` | `unlock_user()` :884 | settings_rbac | users | RBACDialog |
+| `DELETE /api/auth/users/{user_id}` | `delete_user()` :900 | settings_rbac | roles, users | RBACDialog |
 
 ### `app/routers/customer_router.py`
 
@@ -1489,7 +1505,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/procurement/suppliers` | `list_suppliers()` :94 | (semua login) | POStatusEnum, products, purchase_orders, suppliers | MasterProductView, MasterSupplierView, ProcurementGRView, ProcurementPOView, ProcurementPRView, ProcurementReturnView, ReportPurchaseBPBView, ReportPurchaseReturnView |
+| `GET /api/procurement/suppliers` | `list_suppliers()` :94 | (semua login) | POStatusEnum, products, purchase_orders, suppliers | FixedAssetFormModal, MasterProductView, MasterSupplierView, ProcurementGRView, ProcurementPOView, ProcurementPRView, ProcurementReturnView, ReportPurchaseBPBView, ReportPurchaseReturnView |
 | `GET /api/procurement/suppliers/{supplier_id}` | `get_supplier()` :193 | (semua login) | POStatusEnum, products, purchase_orders, suppliers | — (tidak dipanggil desktop) |
 | `POST /api/procurement/suppliers` | `create_supplier()` :211 | master_suppliers | supplier_audit_logs, suppliers | MasterSupplierView |
 | `PUT /api/procurement/suppliers/{supplier_id}` | `update_supplier()` :278 | master_suppliers | supplier_audit_logs, suppliers | MasterSupplierView |
@@ -1613,8 +1629,8 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
     - POST /api/accounting/journals/manual → accounting_router.py:1172 create_manual_journal_entry()
     - POST /api/accounting/journals/opening-balance → accounting_router.py:1185 create_opening_balance_journal()
     - GET /api/attendance/qr-code/{user_id} → attendance_router.py:433 generate_user_qr_code()
-    - POST /api/auth/token → auth_router.py:143 login_form()
-    - GET /api/auth/me → auth_router.py:158 get_me()
+    - POST /api/auth/token → auth_router.py:165 login_form()
+    - GET /api/auth/me → auth_router.py:180 get_me()
     - GET /api/inventory/movements → inventory_router.py:1386 list_stock_movements()
     - GET /api/inventory/mobile/opname → inventory_router.py:1497 get_mobile_opname_page()
     - GET /api/procurement/suppliers/{supplier_id} → procurement_router.py:193 get_supplier()
@@ -1622,7 +1638,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
     - GET /api/products/{product_id} → product_router.py:1623 get_product()
     - POST /api/sync/push-trxs → sync_router.py:78 api_push_offline_trxs()
     - GET /api/sync/pull-delta → sync_router.py:96 api_pull_catalog_delta()
-- ✅ **Method api_client tanpa endpoint di backend** — Semua 205 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
+- ✅ **Method api_client tanpa endpoint di backend** — Semua 207 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
 
 ## 5. Checklist menambah form / menu baru
 

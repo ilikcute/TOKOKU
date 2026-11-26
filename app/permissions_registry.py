@@ -257,6 +257,12 @@ APP_MODULE_PERMISSIONS = [
         "default_roles": ["Admin", "Supervisor"]
     },
     {
+        "key": "accounting_fixed_asset",
+        "label": "Manajemen Aktiva Tetap, Penyusutan & Pelepasan Aset",
+        "group": "Akuntansi & Keuangan",
+        "default_roles": ["Admin", "Supervisor"]
+    },
+    {
         "key": "accounting_opening_balance",
         "label": "Input Saldo Awal & Modal Usaha",
         "group": "Akuntansi & Keuangan",

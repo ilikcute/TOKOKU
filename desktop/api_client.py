@@ -1266,6 +1266,9 @@ class APIClient:
     def update_user(self, user_id, user_data):
         return self.request("PUT", f"/api/auth/users/{user_id}", data=user_data)
 
+    def update_user_photo(self, user_id, photo):
+        return self.request("PUT", f"/api/auth/users/{user_id}/photo", data={"photo": photo})
+
     def delete_user(self, user_id):
         return self.request("DELETE", f"/api/auth/users/{user_id}")
 
@@ -1666,6 +1669,9 @@ class APIClient:
 
     def delete_fixed_asset(self, asset_id: int):
         return self.request("DELETE", f"/api/accounting/fixed-assets/{asset_id}")
+
+    def dispose_fixed_asset(self, asset_id: int, payload: dict):
+        return self.request("POST", f"/api/accounting/fixed-assets/{asset_id}/dispose", data=payload)
 
     def post_fixed_assets_depreciation(self, year: int, month: int, store_id=None, create_journal=True):
         payload = {

@@ -11,30 +11,31 @@ Menyediakan pengelolaan buku pembantu aktiva tetap toko:
 """
 
 import os
-import calendar
 import tkinter as tk
 from tkinter import ttk, messagebox
 from datetime import datetime, date
-from decimal import Decimal
 import customtkinter as ctk
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BG_INPUT_FIELD,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
     BORDER_DEFAULT,
-    COLOR_BLUE, COLOR_GREEN, COLOR_PRIMARY, COLOR_CYAN, COLOR_SUCCESS, COLOR_DANGER,
+    COLOR_BLUE, COLOR_GREEN, COLOR_PRIMARY, COLOR_CYAN, COLOR_SUCCESS, COLOR_DANGER, COLOR_WARNING,
     FONT_NAME, FONT_SUB_SECTION, FONT_MICRO, FONT_LABEL,
-    center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
-    attach_focus_lifecycle
+    scale_dpi, attach_focus_lifecycle
 )
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.config import client_config
 from desktop.api_client import api_client, run_in_background
-from desktop.locale_id import format_rupiah, parse_rupiah_input, format_tanggal_pendek
+from desktop.export_helper import export_treeview_to_excel
+from desktop.locale_id import format_rupiah, parse_rupiah_input, parse_date_input
+from desktop.thermal_printer import get_installed_windows_printers, print_fixed_asset_labels
 from desktop.views.button_helper import (
     create_btn_success, create_btn_secondary, create_btn_save, create_btn_cancel, create_btn_primary,
     create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.table_helper import create_scrolled_treeview
 from desktop.views.view_mixins import KPICardMixin
 from desktop.views.modal_helper import setup_modal_window, StandardModal
 from desktop.design_system import (
@@ -52,6 +53,20 @@ ASSET_CATEGORIES = [
     "Kendaraan",
     "Gedung & Bangunan",
     "Perlengkapan Lain"
+]
+
+_ACQ_SOURCES = [
+    "SALDO_AWAL — Aset Lama / Saldo Awal (Tanpa Jurnal Baru)",
+    "CASH — Beli Tunai (D: 1501 / K: 1101 Kas Tunai)",
+    "BANK — Transfer Bank (D: 1501 / K: 1102 Bank)",
+    "CREDIT_AP — Beli Kredit / Utang Supplier (D: 1501 / K: 2101 AP)",
+]
+
+_DISPOSAL_TYPES = [
+    "DAMAGED — Rusak Total (Hapus Buku / Kerugian)",
+    "LOST — Hilang (Hapus Buku / Kerugian)",
+    "WRITTEN_OFF — Afkir / Tidak Layak Pakai",
+    "SOLD — Dijual ke Pihak Lain",
 ]
 
 
@@ -74,15 +89,18 @@ class FixedAssetFormModal(StandardModal):
             title=title,
             subtitle=subtitle,
             icon_symbol="🏢",
-            width=680,
-            height=660,
+            width=700,
+            height=720,
             resizable=False,
             scrollable=True
         )
 
+        self._suppliers_map = {}
         self._build_form()
         if self.is_edit:
             self._fill_form()
+        else:
+            self._load_suppliers_async()
 
     def _build_form(self):
         f_inner = tk.Frame(self.card, bg=self.card.cget("fg_color"), padx=SP_16, pady=SP_12)
@@ -147,20 +165,84 @@ class FixedAssetFormModal(StandardModal):
         self.ent_model.pack(fill="x")
         attach_focus_lifecycle(self.ent_model)
 
-        # Baris 4: Tanggal Perolehan (Beli)
-        tk.Label(f_inner, text="Tanggal Perolehan (Beli):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
+        # Baris 3b: No. Seri Pabrikan & Lokasi Penempatan Fisik
+        r3b = tk.Frame(f_inner, bg=card_bg)
+        r3b.pack(fill="x", pady=(0, SP_8))
+
+        c3c = tk.Frame(r3b, bg=card_bg)
+        c3c.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
+        tk.Label(c3c, text="No. Seri Pabrikan (SN):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
+        self.ent_serial = ctk.CTkEntry(
+            c3c, placeholder_text="Opsional (untuk pelacakan garansi & label)", font=(FONT_NAME, 10),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        )
+        self.ent_serial.pack(fill="x")
+        attach_focus_lifecycle(self.ent_serial)
+
+        c3d = tk.Frame(r3b, bg=card_bg)
+        c3d.pack(side="right", fill="x", expand=True)
+        tk.Label(c3d, text="Lokasi Penempatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
+        self.ent_location = ctk.CTkEntry(
+            c3d, placeholder_text="Misal: Meja Kasir 1, Gudang Belakang", font=(FONT_NAME, 10),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        )
+        self.ent_location.pack(fill="x")
+        attach_focus_lifecycle(self.ent_location)
+
+        # Baris 4: Tanggal Perolehan (Beli) & Sumber Perolehan (Pengadaan / GL)
+        r4_hdr = tk.Frame(f_inner, bg=card_bg)
+        r4_hdr.pack(fill="x", pady=(0, 2))
+        tk.Label(r4_hdr, text="Tanggal Perolehan (Beli):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left")
+
         r4 = tk.Frame(f_inner, bg=card_bg)
         r4.pack(fill="x", pady=(0, SP_8))
 
         self.ent_acq_date = ctk.CTkEntry(
-            r4, font=(FONT_NAME, 10), width=160,
+            r4, font=(FONT_NAME, 10), width=140,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
         )
         self.ent_acq_date.insert(0, date.today().strftime("%Y-%m-%d"))
         self.ent_acq_date.pack(side="left", padx=(0, SP_6))
         attach_focus_lifecycle(self.ent_acq_date)
 
-        create_btn_datepicker(r4, target_entry=self.ent_acq_date, parent_modal=self, size="sm").pack(side="left")
+        create_btn_datepicker(r4, target_entry=self.ent_acq_date, parent_modal=self, size="sm").pack(side="left", padx=(0, SP_10))
+
+        tk.Label(r4, text="Sumber Perolehan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_6))
+        self.cb_acq_source = ctk.CTkComboBox(
+            r4, values=_ACQ_SOURCES, font=(FONT_NAME, 9), width=330,
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28,
+            command=lambda _: self._toggle_acq_source_fields()
+        )
+        self.cb_acq_source.set(_ACQ_SOURCES[0])
+        self.cb_acq_source.pack(side="left", fill="x", expand=True)
+
+        # Sub-frame dinamis untuk Ref Faktur / Pembelian Kredit (Utang Supplier AP)
+        r4_holder = tk.Frame(f_inner, bg=card_bg)
+        r4_holder.pack(fill="x")
+        self.frm_acq_extra = tk.Frame(r4_holder, bg=card_bg)
+        self.ent_purchase_ref = ctk.CTkEntry(
+            self.frm_acq_extra, placeholder_text="No. Faktur / Nota / PO Pembelian (opsional)", font=(FONT_NAME, 10),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        )
+        self.frm_ap_row = tk.Frame(self.frm_acq_extra, bg=card_bg)
+        self.cb_supplier = ctk.CTkComboBox(
+            self.frm_ap_row, values=["-- Memuat Supplier --"], font=(FONT_NAME, 10), width=260,
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        )
+        self.ent_due_date = ctk.CTkEntry(
+            self.frm_ap_row, font=(FONT_NAME, 10), width=110,
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        )
+        self.ent_due_date.insert(0, date.today().strftime("%Y-%m-%d"))
+
+        tk.Label(self.frm_acq_extra, text="No. Faktur / Ref Beli:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w")
+        self.ent_purchase_ref.pack(fill="x", pady=(0, SP_4))
+        attach_focus_lifecycle(self.ent_purchase_ref)
+        tk.Label(self.frm_ap_row, text="Supplier (AP):", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_4))
+        self.cb_supplier.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
+        tk.Label(self.frm_ap_row, text="Jatuh Tempo:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_4))
+        self.ent_due_date.pack(side="left", padx=(0, SP_4))
+        create_btn_datepicker(self.frm_ap_row, target_entry=self.ent_due_date, parent_modal=self, size="sm").pack(side="left")
 
         # Baris 5: Nilai Perolehan & Umur Ekonomis (Bulan)
         r5 = tk.Frame(f_inner, bg=card_bg)
@@ -210,6 +292,36 @@ class FixedAssetFormModal(StandardModal):
         self.btn_save = create_btn_save(self.bottom_bar, text="Simpan Aktiva", command=self._save, size="sm")
         self.btn_save.pack(side="right", padx=(scale_dpi(6), 0))
 
+    def _get_acq_source_code(self) -> str:
+        return (self.cb_acq_source.get() or "SALDO_AWAL").split(" — ")[0].strip()
+
+    def _toggle_acq_source_fields(self):
+        code = self._get_acq_source_code()
+        if code == "SALDO_AWAL":
+            self.frm_ap_row.pack_forget()
+            self.frm_acq_extra.pack_forget()
+        else:
+            self.frm_acq_extra.pack(fill="x", pady=(0, SP_8))
+            if code == "CREDIT_AP" and not self.is_edit:
+                self.frm_ap_row.pack(fill="x", pady=(SP_4, 0))
+            else:
+                self.frm_ap_row.pack_forget()
+
+    def _load_suppliers_async(self):
+        def _fetch():
+            res = api_client.get_suppliers(is_active=True, limit=200)
+            return res.get("items", res) if isinstance(res, dict) else (res or [])
+
+        def _done(rows):
+            if not self.winfo_exists():
+                return
+            self._suppliers_map = {f"{s.get('id')} - {s.get('name', '-')}": s.get("id") for s in rows if isinstance(s, dict) and s.get("id")}
+            vals = list(self._suppliers_map.keys()) or ["-- Belum ada Supplier Aktif --"]
+            self.cb_supplier.configure(values=vals)
+            self.cb_supplier.set(vals[0])
+
+        run_in_background(_fetch, on_done=_done, on_error=lambda _: None, root=self)
+
     def _fill_form(self):
         d = self.asset_data or {}
         if d.get("asset_code"):
@@ -220,17 +332,17 @@ class FixedAssetFormModal(StandardModal):
         if d.get("category") in ASSET_CATEGORIES:
             self.cb_category.set(d["category"])
 
-        if d.get("name"):
-            self.ent_name.delete(0, "end")
-            self.ent_name.insert(0, d["name"])
+        for attr, key in (("ent_name", "name"), ("ent_brand", "brand"), ("ent_model", "model_type"), ("ent_serial", "serial_no"), ("ent_location", "location"), ("ent_purchase_ref", "purchase_ref"), ("ent_notes", "notes")):
+            if d.get(key):
+                w = getattr(self, attr)
+                w.delete(0, "end")
+                w.insert(0, d[key])
 
-        if d.get("brand"):
-            self.ent_brand.delete(0, "end")
-            self.ent_brand.insert(0, d["brand"])
-
-        if d.get("model_type"):
-            self.ent_model.delete(0, "end")
-            self.ent_model.insert(0, d["model_type"])
+        src = (d.get("acquisition_source") or "SALDO_AWAL").upper()
+        matched_src = next((s for s in _ACQ_SOURCES if s.startswith(src)), _ACQ_SOURCES[0])
+        self.cb_acq_source.set(matched_src)
+        self.cb_acq_source.configure(state="disabled")
+        self._toggle_acq_source_fields()
 
         if d.get("acquisition_date"):
             self.ent_acq_date.delete(0, "end")
@@ -250,10 +362,6 @@ class FixedAssetFormModal(StandardModal):
             self.ent_salvage.delete(0, "end")
             self.ent_salvage.insert(0, str(int(float(d["salvage_value"]))))
 
-        if d.get("notes"):
-            self.ent_notes.delete(0, "end")
-            self.ent_notes.insert(0, d["notes"])
-
     def _save(self):
         name = self.ent_name.get().strip()
         if not name:
@@ -262,6 +370,9 @@ class FixedAssetFormModal(StandardModal):
 
         brand = self.ent_brand.get().strip() or None
         model_type = self.ent_model.get().strip() or None
+        serial_no = self.ent_serial.get().strip() or None
+        location = self.ent_location.get().strip() or None
+        purchase_ref = self.ent_purchase_ref.get().strip() or None
         category = self.cb_category.get()
         code = self.ent_code.get().strip() or None
 
@@ -285,6 +396,9 @@ class FixedAssetFormModal(StandardModal):
                 "name": name,
                 "brand": brand,
                 "model_type": model_type,
+                "serial_no": serial_no,
+                "location": location,
+                "purchase_ref": purchase_ref,
                 "category": category,
                 "useful_life_months": life_months,
                 "salvage_value": salvage_val,
@@ -303,21 +417,40 @@ class FixedAssetFormModal(StandardModal):
                 messagebox.showwarning("Perhatian", "Nilai residu tidak boleh melebihi nilai perolehan!", parent=self)
                 return
 
-            acq_date = self.ent_acq_date.get().strip()
-            try:
-                datetime.strptime(acq_date, "%Y-%m-%d")
-            except ValueError:
-                messagebox.showwarning("Perhatian", "Format tanggal harus YYYY-MM-DD!", parent=self)
+            acq_dt = parse_date_input(self.ent_acq_date.get().strip())
+            if not acq_dt:
+                messagebox.showwarning("Perhatian", "Format tanggal perolehan harus YYYY-MM-DD atau DD/MM/YYYY!", parent=self)
                 return
 
+            acq_source = self._get_acq_source_code()
+            supplier_id = None
+            due_date_str = None
+            if acq_source == "CREDIT_AP":
+                supplier_id = self._suppliers_map.get(self.cb_supplier.get())
+                if not supplier_id:
+                    messagebox.showwarning("Perhatian", "Pembelian kredit (Utang Supplier) wajib memilih Supplier!", parent=self)
+                    return
+                due_dt = parse_date_input(self.ent_due_date.get().strip())
+                if not due_dt:
+                    messagebox.showwarning("Perhatian", "Format tanggal jatuh tempo tidak valid!", parent=self)
+                    return
+                due_date_str = due_dt.strftime("%Y-%m-%d")
+
             payload = {
+                "store_id": client_config.get("store_id", 1),
                 "asset_code": code,
                 "name": name,
                 "brand": brand,
                 "model_type": model_type,
+                "serial_no": serial_no,
+                "location": location,
                 "category": category,
-                "acquisition_date": acq_date,
+                "acquisition_date": acq_dt.strftime("%Y-%m-%d"),
                 "acquisition_cost": cost_val,
+                "acquisition_source": acq_source,
+                "supplier_id": supplier_id,
+                "due_date": due_date_str,
+                "purchase_ref": purchase_ref,
                 "useful_life_months": life_months,
                 "salvage_value": salvage_val,
                 "notes": notes
@@ -430,7 +563,9 @@ class DepreciationPostingModal(tk.Toplevel):
         self.btn_post.configure(state="disabled", text="Memproses...")
 
         def _call_api():
-            return api_client.post_fixed_assets_depreciation(year=year, month=month, create_journal=True)
+            return api_client.post_fixed_assets_depreciation(
+                year=year, month=month, store_id=client_config.get("store_id", 1), create_journal=True
+            )
 
         def _on_done(res):
             total_assets = res.get("total_assets_processed", 0)
@@ -454,6 +589,204 @@ class DepreciationPostingModal(tk.Toplevel):
             messagebox.showerror("Gagal Posting", f"Penyusutan tidak dapat diposting:\n{err}", parent=self)
 
         run_in_background(_call_api, on_done=_on_done, on_error=_on_error, root=self)
+
+
+class AssetDisposalModal(StandardModal):
+    """Modal Pelepasan / Penghapusan Aktiva Tetap (Rusak, Hilang, Afkir, atau Dijual)."""
+
+    def __init__(self, parent, asset_data: dict, on_disposed=None):
+        self.asset_data = asset_data
+        self.on_disposed = on_disposed
+        super().__init__(
+            parent,
+            title="Pelepasan / Penghapusan Aktiva Tetap",
+            subtitle=f"[{asset_data.get('asset_code', '-')}] {asset_data.get('name', '-')}",
+            icon_symbol="⚠️",
+            width=560,
+            height=520,
+            resizable=False,
+            scrollable=True
+        )
+        self._build_ui()
+
+    def _build_ui(self):
+        bg = self.card.cget("fg_color")
+        f = tk.Frame(self.card, bg=bg, padx=SP_16, pady=SP_12)
+        f.pack(fill="both", expand=True)
+
+        cost = float(self.asset_data.get("acquisition_cost") or 0)
+        accum = float(self.asset_data.get("accumulated_depreciation") or 0)
+        book = float(self.asset_data.get("book_value") or 0)
+
+        info = tk.Frame(f, bg=BG_MAIN, padx=SP_10, pady=SP_8, relief="solid", bd=1)
+        info.pack(fill="x", pady=(0, SP_10))
+        tk.Label(
+            info,
+            text=f"Perolehan: {format_rupiah(cost)}  |  Akum. Susut: {format_rupiah(accum)}\nNilai Buku Saat Ini: {format_rupiah(book)}",
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_MAIN, justify="left"
+        ).pack(anchor="w")
+
+        tk.Label(f, text="Jenis Perlakuan / Kejadian:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 2))
+        self.cb_type = ctk.CTkComboBox(
+            f, values=_DISPOSAL_TYPES, font=(FONT_NAME, 10),
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28,
+            command=lambda _: self._toggle_sold_fields()
+        )
+        self.cb_type.set(_DISPOSAL_TYPES[0])
+        self.cb_type.pack(fill="x", pady=(0, SP_8))
+
+        tk.Label(f, text="Tanggal Kejadian:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 2))
+        d_row = tk.Frame(f, bg=bg)
+        d_row.pack(fill="x", pady=(0, SP_8))
+        self.ent_date = ctk.CTkEntry(d_row, font=(FONT_NAME, 10), width=150, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=28)
+        self.ent_date.insert(0, date.today().strftime("%Y-%m-%d"))
+        self.ent_date.pack(side="left", padx=(0, SP_6))
+        create_btn_datepicker(d_row, target_entry=self.ent_date, parent_modal=self, size="sm").pack(side="left")
+
+        self.sold_holder = tk.Frame(f, bg=bg)
+        self.sold_holder.pack(fill="x")
+        self.frm_sold = tk.Frame(self.sold_holder, bg=bg)
+        tk.Label(self.frm_sold, text="Nominal Harga Jual:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 2))
+        self.ent_proceeds = ctk.CTkEntry(self.frm_sold, placeholder_text="Rp 0", font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=28)
+        self.ent_proceeds.insert(0, "0")
+        self.ent_proceeds.pack(fill="x", pady=(0, SP_6))
+        tk.Label(self.frm_sold, text="Masuk ke Akun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 2))
+        self.cb_cash_acc = ctk.CTkComboBox(self.frm_sold, values=["1101 - Kas Tunai", "1102 - Bank"], font=(FONT_NAME, 10), height=28)
+        self.cb_cash_acc.set("1101 - Kas Tunai")
+        self.cb_cash_acc.pack(fill="x", pady=(0, SP_8))
+
+        tk.Label(f, text="Berita Acara / Alasan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 2))
+        self.ent_reason = ctk.CTkEntry(f, placeholder_text="Kronologi rusak/hilang atau nama pembeli...", font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=28)
+        self.ent_reason.pack(fill="x", pady=(0, SP_8))
+
+        self.lbl_journal_info = tk.Label(
+            f, text="Jurnal otomatis menutup akun 1501 & 1502 serta membukukan Laba/Rugi ke Buku Besar.",
+            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=bg, anchor="w", wraplength=490, justify="left"
+        )
+        self.lbl_journal_info.pack(fill="x")
+
+        self.btn_confirm = create_btn_save(self.bottom_bar, text="Proses Pelepasan & Jurnal", command=self._submit, size="sm")
+        self.btn_confirm.pack(side="right", padx=(scale_dpi(6), 0))
+        self._toggle_sold_fields()
+
+    def _toggle_sold_fields(self):
+        dtype = (self.cb_type.get() or "DAMAGED").split(" — ")[0].strip()
+        if dtype == "SOLD":
+            self.frm_sold.pack(fill="x")
+        else:
+            self.frm_sold.pack_forget()
+
+    def _submit(self):
+        dtype = (self.cb_type.get() or "DAMAGED").split(" — ")[0].strip()
+        dt = parse_date_input(self.ent_date.get().strip())
+        if not dt:
+            messagebox.showwarning("Perhatian", "Format tanggal kejadian tidak valid!", parent=self)
+            return
+        try:
+            proceeds = float(parse_rupiah_input(self.ent_proceeds.get().strip() or "0")) if dtype == "SOLD" else 0.0
+        except Exception:
+            proceeds = 0.0
+        if proceeds < 0:
+            messagebox.showwarning("Perhatian", "Nominal hasil jual tidak boleh negatif!", parent=self)
+            return
+
+        payload = {
+            "disposal_type": dtype,
+            "disposal_date": dt.strftime("%Y-%m-%d"),
+            "proceeds_amount": proceeds,
+            "proceeds_account_code": (self.cb_cash_acc.get() or "1101").split(" - ")[0].strip(),
+            "reason": self.ent_reason.get().strip() or None,
+        }
+        self.btn_confirm.configure(state="disabled", text="Memproses...")
+
+        def _call():
+            return api_client.dispose_fixed_asset(self.asset_data["id"], payload)
+
+        def _done(res):
+            msg = res.get("message", "Aktiva berhasil dilepas.") if isinstance(res, dict) else "Aktiva berhasil dilepas."
+            messagebox.showinfo("Berhasil", msg, parent=self)
+            if self.on_disposed:
+                self.on_disposed()
+            self.close_modal()
+
+        def _err(err):
+            self.btn_confirm.configure(state="normal", text="Proses Pelepasan & Jurnal")
+            messagebox.showerror("Gagal", f"Gagal memproses pelepasan aktiva:\n{err}", parent=self)
+
+        run_in_background(_call, on_done=_done, on_error=_err, root=self)
+
+
+class AssetLabelPrintModal(StandardModal):
+    """Modal Cetak Label QR & Identitas Aktiva Tetap (A4 HTML / Printer Label Thermal TSPL)."""
+
+    def __init__(self, parent, assets: list):
+        self.assets = assets
+        super().__init__(
+            parent,
+            title="Cetak Label & QR Aktiva Tetap",
+            subtitle=f"{len(assets)} unit aktiva dipilih untuk pelabelan fisik",
+            icon_symbol="🏷️",
+            width=480,
+            height=340,
+            resizable=False,
+        )
+        self._build_ui()
+
+    def _build_ui(self):
+        bg = self.card.cget("fg_color")
+        f = tk.Frame(self.card, bg=bg, padx=SP_16, pady=SP_12)
+        f.pack(fill="both", expand=True)
+
+        tk.Label(f, text="Format Output Cetak:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 4))
+        self.cb_mode = ctk.CTkComboBox(
+            f, values=["Lembar Stiker A4 (QR Code Print)", "Printer Label Thermal (TSPL 50x30mm)"],
+            font=(FONT_NAME, 10), height=28, command=lambda _: self._toggle_printer()
+        )
+        self.cb_mode.set("Lembar Stiker A4 (QR Code Print)")
+        self.cb_mode.pack(fill="x", pady=(0, SP_10))
+
+        self.frm_prn = tk.Frame(f, bg=bg)
+        tk.Label(self.frm_prn, text="Pilih Printer Label TSPL:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 4))
+        printers = get_installed_windows_printers() or ["(Tidak ada printer terdeteksi)"]
+        self.cb_printer = ctk.CTkComboBox(self.frm_prn, values=printers, font=(FONT_NAME, 10), height=28)
+        self.cb_printer.set(printers[0])
+        self.cb_printer.pack(fill="x", pady=(0, SP_8))
+
+        self.btn_print = create_btn_primary(self.bottom_bar, text="🖨️ Cetak Label", command=self._do_print, size="sm")
+        self.btn_print.pack(side="right", padx=(scale_dpi(6), 0))
+
+    def _toggle_printer(self):
+        if "TSPL" in self.cb_mode.get():
+            self.frm_prn.pack(fill="x")
+        else:
+            self.frm_prn.pack_forget()
+
+    def _do_print(self):
+        is_tspl = "TSPL" in self.cb_mode.get()
+        printer = self.cb_printer.get() if is_tspl and "Tidak ada" not in self.cb_printer.get() else None
+        if is_tspl and not printer:
+            messagebox.showwarning("Perhatian", "Pilih printer label thermal TSPL yang valid!", parent=self)
+            return
+
+        self.btn_print.configure(state="disabled", text="Mencetak...")
+
+        def _work():
+            return print_fixed_asset_labels(self.assets, mode="TSPL" if is_tspl else "A4_HTML", target_printer=printer)
+
+        def _done(res):
+            ok, msg = res
+            self.btn_print.configure(state="normal", text="🖨️ Cetak Label")
+            if ok:
+                messagebox.showinfo("Selesai", msg, parent=self)
+                self.close_modal()
+            else:
+                messagebox.showerror("Gagal Cetak", msg, parent=self)
+
+        def _err(err):
+            self.btn_print.configure(state="normal", text="🖨️ Cetak Label")
+            messagebox.showerror("Error Cetak", str(err), parent=self)
+
+        run_in_background(_work, on_done=_done, on_error=_err, root=self)
 
 
 class AccountingFixedAssetView(KPICardMixin, tk.Frame):
@@ -485,9 +818,12 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
-        create_btn_secondary(tb_r1, text="🗑️ Hapus", command=self._on_delete, size="sm").pack(side="right", padx=SP_4)
-        create_btn_secondary(tb_r1, text="✏️ Edit Aset", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
         create_btn_secondary(tb_r1, text="📥 Ekspor XLSX", command=self._on_export_excel, size="sm").pack(side="right", padx=SP_4)
+        create_btn_secondary(tb_r1, text="🗑️ Hapus", command=self._on_delete, size="sm").pack(side="right", padx=SP_4)
+        create_btn_secondary(tb_r1, text="⚠️ Rusak / Lepas", command=self._on_dispose, size="sm").pack(side="right", padx=SP_4)
+        create_btn_secondary(tb_r1, text="✏️ Edit", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
+        create_btn_secondary(tb_r1, text="🏷️ Cetak Label", command=self._on_print_labels, size="sm").pack(side="right", padx=SP_4)
+        create_btn_primary(tb_r1, text="⚡ Penyusutan", command=self._on_open_depreciation_modal, size="sm").pack(side="right", padx=SP_4)
         create_btn_success(tb_r1, text="+ Tambah Aset", command=self._on_add, size="sm").pack(side="right", padx=SP_4)
 
         # Row 2: Filter Controls & Compact Live Metric
@@ -504,15 +840,15 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
 
         ds_filter_label(tb_r2, text="Status:").pack(side="left", padx=(0, SP_4))
         self.cb_filter_status = ds_filter_combobox(
-            tb_r2, values=["Semua Status", "ACTIVE", "FULLY_DEPRECIATED", "DISPOSED"],
-            width=16, command=lambda _: self._apply_filters(reset_page=True)
+            tb_r2, values=["Semua Status", "ACTIVE", "FULLY_DEPRECIATED", "DAMAGED", "LOST", "SOLD", "DISPOSED"],
+            width=18, command=lambda _: self._apply_filters(reset_page=True)
         )
         self.cb_filter_status.set("Semua Status")
         self.cb_filter_status.pack(side="left", padx=(0, SP_10))
 
         ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(0, SP_4))
         self.ent_search = ds_search_entry(
-            tb_r2, placeholder_text="Kode / Nama / Merk / Tipe...", width=210,
+            tb_r2, placeholder_text="Kode / Nama / Merk / Tipe / SN / Lokasi...", width=230,
             command=lambda: self._apply_filters(reset_page=True)
         )
         self.ent_search.pack(side="left", padx=(0, SP_8))
@@ -521,51 +857,41 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
 
         # KPI Ringkas di Sisi Kanan Toolbar
         self.lbl_kpi_summary = tk.Label(
-            tb_r2, text="Total: 0 Aset | Nilai Buku: Rp 0",
+            tb_r2, text="Aktif: 0 Aset | Nilai Buku: Rp 0",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
         self.lbl_kpi_summary.pack(side="right", padx=(SP_10, SP_4))
 
-        # 2. Main Table Card & Treeview
+        # 2. Main Table Card & Treeview (Auto-Fit + Zebra Striping Global via table_helper)
         table_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_4, SP_8))
 
         columns = [
             ("no", "No.", 45, "center"),
-            ("code", "Kode Aset", 110, "center"),
-            ("name", "Nama Aset", 180, "w"),
-            ("brand", "Merk", 110, "w"),
-            ("model", "Tipe / Model", 130, "w"),
-            ("category", "Kategori", 120, "center"),
+            ("code", "Kode Aset", 115, "center"),
+            ("name", "Nama Aset", 170, "w"),
+            ("brand", "Merk", 100, "w"),
+            ("model", "Tipe / Model", 120, "w"),
+            ("location", "Lokasi", 115, "w"),
+            ("category", "Kategori", 115, "center"),
             ("acq_date", "Tgl Beli", 85, "center"),
             ("cost", "Nilai Perolehan", 110, "e"),
             ("useful_life", "Umur", 65, "center"),
             ("depr", "Akumulasi Susut", 110, "e"),
             ("book_val", "Nilai Buku", 110, "e"),
-            ("status", "Status", 95, "center"),
+            ("status", "Status", 105, "center"),
         ]
 
         tree_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True, padx=SP_8, pady=(SP_8, SP_4))
 
-        self.tree = ttk.Treeview(
-            tree_box, columns=[col[0] for col in columns], show="headings",
-            selectmode="browse"
+        self.tree = create_scrolled_treeview(
+            tree_box,
+            columns_spec=columns,
+            selectmode="extended",
+            flex_cols=("name", "brand", "model", "location"),
+            fixed_cols=("no", "code", "category", "acq_date", "cost", "useful_life", "depr", "book_val", "status"),
         )
-        setup_treeview_zebra_striping(self.tree)
-
-        for col_id, col_name, width, align in columns:
-            self.tree.heading(col_id, text=col_name)
-            self.tree.column(col_id, width=scale_dpi(width), anchor=align)
-
-        scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
-        scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
-        self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
-
-        scroll_y.pack(side="right", fill="y")
-        scroll_x.pack(side="bottom", fill="x")
-        self.tree.pack(side="left", fill="both", expand=True)
-
         self.tree.bind("<Double-1>", lambda _: self._on_edit() if self.tree.selection() else None)
 
         # 3. Paginator
@@ -600,12 +926,13 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         status = st if st != "Semua Status" else None
 
         search = self.ent_search.get().strip() or None
+        store_id = client_config.get("store_id", 1)
 
         self.paginator.set_loading(True)
 
         def _fetch():
             return api_client.get_fixed_assets(
-                page=page, limit=limit, category=category, status=status, search=search
+                page=page, limit=limit, category=category, status=status, search=search, store_id=store_id
             )
 
         def _on_done(res):
@@ -629,10 +956,12 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _update_kpi(self, summary):
-        total_assets = summary.get("total_assets", len(self.raw_assets))
+        active_cnt = summary.get("active_assets", 0) + summary.get("fully_depreciated_assets", 0)
+        disp_cnt = summary.get("disposed_assets", 0)
         total_book = summary.get("total_book_value", 0.0)
+        extra = f" | Keluar: {disp_cnt}" if disp_cnt else ""
         self.lbl_kpi_summary.configure(
-            text=f"Total: {total_assets} Aset | Nilai Buku: {format_rupiah(total_book)}"
+            text=f"Dimiliki: {active_cnt} Aset{extra} | Nilai Buku: {format_rupiah(total_book)}"
         )
 
     def _render_table(self, assets, total_count):
@@ -644,8 +973,6 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         start_no = (page - 1) * effective_page_size + 1 if total_count > 0 else 1
 
         for idx, a in enumerate(assets):
-            tag = get_zebra_tag(idx)
-
             st = str(a.get("status", "ACTIVE")).upper()
             cost_val = float(a.get("acquisition_cost", 0) or 0)
             depr_val = float(a.get("accumulated_depreciation", 0) or 0)
@@ -658,6 +985,7 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
                 a.get("name", "-"),
                 a.get("brand") or "-",
                 a.get("model_type") or "-",
+                a.get("location") or "-",
                 a.get("category", "-"),
                 str(a.get("acquisition_date", "-")),
                 format_rupiah(cost_val),
@@ -666,19 +994,17 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
                 format_rupiah(book_val),
                 st
             )
-            self.tree.insert("", "end", iid=str(a.get("id")), values=row_values, tags=(tag,))
+            self.tree.insert("", "end", iid=str(a.get("id")), values=row_values)
 
         self.paginator.update_pagination(total_count)
 
+    def _get_selected_assets(self):
+        sel_ids = {int(i) for i in self.tree.selection()}
+        return [a for a in self.raw_assets if a.get("id") in sel_ids]
+
     def _get_selected_asset(self):
-        sel = self.tree.selection()
-        if not sel:
-            return None
-        asset_id = int(sel[0])
-        for a in self.raw_assets:
-            if a.get("id") == asset_id:
-                return a
-        return None
+        items = self._get_selected_assets()
+        return items[0] if items else None
 
     def _on_add(self):
         FixedAssetFormModal(self, on_saved=self.load_data)
@@ -690,6 +1016,28 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
             return
         FixedAssetFormModal(self, asset_data=asset, on_saved=self.load_data)
 
+    def _on_dispose(self):
+        asset = self._get_selected_asset()
+        if not asset:
+            messagebox.showinfo("Perhatian", "Pilih aktiva tetap yang rusak, hilang, afkir, atau dijual!", parent=self)
+            return
+        if str(asset.get("status", "ACTIVE")).upper() not in ("ACTIVE", "FULLY_DEPRECIATED"):
+            messagebox.showinfo("Informasi", f"Aktiva '{asset.get('name')}' sudah berstatus {asset.get('status')}.", parent=self)
+            return
+        AssetDisposalModal(self, asset_data=asset, on_disposed=self.load_data)
+
+    def _on_print_labels(self):
+        assets = self._get_selected_assets()
+        if not assets:
+            if not self.raw_assets:
+                messagebox.showinfo("Info", "Tidak ada data aktiva untuk dicetak labelnya.", parent=self)
+                return
+            if messagebox.askyesno("Cetak Semua di Halaman?", f"Tidak ada baris yang disorot.\nCetak label QR untuk seluruh {len(self.raw_assets)} aset pada halaman ini?", parent=self):
+                assets = list(self.raw_assets)
+            else:
+                return
+        AssetLabelPrintModal(self, assets=assets)
+
     def _on_delete(self):
         asset = self._get_selected_asset()
         if not asset:
@@ -699,9 +1047,10 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         name = asset.get("name", "")
         code = asset.get("asset_code", "")
         if not messagebox.askyesno(
-            "Konfirmasi Hapus",
+            "Konfirmasi Hapus Draft Aset",
             f"Yakin ingin menghapus aktiva tetap:\n[{code}] {name}?\n\n"
-            f"Catatan: Jika aktiva sudah pernah didepresiasi, status akan diubah menjadi DISPOSED demi audit trail.",
+            f"Catatan: Hapus hanya berlaku untuk draft salah input tanpa jurnal/penyusutan.\n"
+            f"Untuk aset rusak, hilang, atau dijual, gunakan tombol '⚠️ Rusak / Lepas'.",
             parent=self
         ):
             return
@@ -727,66 +1076,31 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
             messagebox.showinfo("Info", "Tidak ada data aktiva tetap untuk diekspor.", parent=self)
             return
 
-        try:
-            import openpyxl
-            from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-            has_openpyxl = True
-        except ImportError:
-            has_openpyxl = False
-
         os.makedirs("reports", exist_ok=True)
-        now_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"reports/daftar_aktiva_tetap_{now_str}.xlsx" if has_openpyxl else f"reports/daftar_aktiva_tetap_{now_str}.csv"
-
-        if has_openpyxl:
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = "Aktiva Tetap"
-
-            headers = [
-                "No", "Kode Aset", "Nama Aset", "Merk", "Tipe/Model", "Kategori",
-                "Tgl Perolehan", "Nilai Perolehan", "Masa Manfaat (Bln)",
-                "Akumulasi Penyusutan", "Nilai Buku", "Status", "Catatan"
+        filename = f"reports/daftar_aktiva_tetap_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+        headers = [
+            "No", "Kode Aset", "Nama Aset", "Merk", "Tipe/Model", "No Seri", "Lokasi",
+            "Kategori", "Sumber Beli", "Tgl Perolehan", "Nilai Perolehan",
+            "Masa Manfaat (Bln)", "Akumulasi Penyusutan", "Nilai Buku", "Status", "Catatan"
+        ]
+        rows = [
+            [
+                idx, a.get("asset_code", ""), a.get("name", ""), a.get("brand") or "",
+                a.get("model_type") or "", a.get("serial_no") or "", a.get("location") or "",
+                a.get("category", ""), a.get("acquisition_source") or "SALDO_AWAL",
+                str(a.get("acquisition_date", "")), float(a.get("acquisition_cost", 0) or 0),
+                a.get("useful_life_months", 48), float(a.get("accumulated_depreciation", 0) or 0),
+                float(a.get("book_value", 0) or 0), a.get("status", ""), a.get("notes") or ""
             ]
-            ws.append(headers)
+            for idx, a in enumerate(self.raw_assets, 1)
+        ]
 
-            for col_idx in range(1, len(headers) + 1):
-                cell = ws.cell(row=1, column=col_idx)
-                cell.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-                cell.fill = PatternFill(start_color="107C41", end_color="107C41", fill_type="solid")
-                cell.alignment = Alignment(horizontal="center", vertical="center")
+        def _export():
+            return export_treeview_to_excel(None, filepath=filename, title="DAFTAR AKTIVA TETAP (FIXED ASSET REGISTER)", headers=headers, rows=rows)
 
-            for idx, a in enumerate(self.raw_assets, 1):
-                cost = float(a.get("acquisition_cost", 0) or 0)
-                depr = float(a.get("accumulated_depreciation", 0) or 0)
-                book = float(a.get("book_value", 0) or 0)
-                ws.append([
-                    idx,
-                    a.get("asset_code", ""),
-                    a.get("name", ""),
-                    a.get("brand", "") or "",
-                    a.get("model_type", "") or "",
-                    a.get("category", ""),
-                    str(a.get("acquisition_date", "")),
-                    cost,
-                    a.get("useful_life_months", 48),
-                    depr,
-                    book,
-                    a.get("status", ""),
-                    a.get("notes", "") or ""
-                ])
-
-            wb.save(filename)
-        else:
-            import csv
-            with open(filename, "w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f, delimiter=";")
-                writer.writerow(["No", "Kode Aset", "Nama Aset", "Merk", "Tipe", "Kategori", "Tgl Beli", "Nilai Perolehan", "Umur", "Akumulasi Susut", "Nilai Buku", "Status"])
-                for idx, a in enumerate(self.raw_assets, 1):
-                    writer.writerow([
-                        idx, a.get("asset_code", ""), a.get("name", ""), a.get("brand", "") or "", a.get("model_type", "") or "",
-                        a.get("category", ""), str(a.get("acquisition_date", "")), a.get("acquisition_cost", 0),
-                        a.get("useful_life_months", 48), a.get("accumulated_depreciation", 0), a.get("book_value", 0), a.get("status", "")
-                    ])
-
-        messagebox.showinfo("Ekspor Berhasil", f"Daftar Aktiva Tetap berhasil diekspor ke:\n{filename}", parent=self)
+        run_in_background(
+            _export,
+            on_done=lambda p: messagebox.showinfo("Ekspor Berhasil", f"Daftar Aktiva Tetap berhasil diekspor ke:\n{p}", parent=self),
+            on_error=lambda err: messagebox.showerror("Gagal Ekspor", str(err), parent=self),
+            root=self,
+        )

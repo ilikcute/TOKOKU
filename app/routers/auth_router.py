@@ -8,7 +8,7 @@ import json
 
 from app.database import get_db
 from app.models import User, Role, WarehouseStore
-from app.schemas import Token, LoginSchema, VerifyAdminSchema, VerifySupervisorSchema, VerifySelfSchema, UserCreateSchema, UserUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
+from app.schemas import Token, LoginSchema, VerifyAdminSchema, VerifySupervisorSchema, VerifySelfSchema, UserCreateSchema, UserUpdateSchema, UserPhotoUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
 from app.auth import (
     verify_password, get_password_hash, create_access_token,
     get_current_user, require_permission, DUMMY_BCRYPT_HASH
@@ -21,6 +21,28 @@ from app.permissions_registry import (
 
 logger = logging.getLogger("tokoku.security.auth")
 router = APIRouter(prefix="/api/auth", tags=["Authentication & Users"])
+
+MAX_USER_PHOTO_CHARS = 600_000
+
+
+def _validate_user_photo_data_uri(photo: Optional[str]) -> Optional[str]:
+    """Validate and normalize optional employee photo Data URI."""
+    if photo is None:
+        return None
+    cleaned = photo.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > MAX_USER_PHOTO_CHARS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ukuran foto karyawan terlalu besar (maksimal ~400 KB)."
+        )
+    if not cleaned.startswith("data:image/"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Format foto harus berupa Data URI gambar (data:image/...)."
+        )
+    return cleaned
 
 # -----------------------------------------------------------------------------
 # AUTHENTICATION ENDPOINTS
@@ -605,6 +627,7 @@ def list_users(
             "display_nik": u.display_nik,
             "full_name": u.full_name,
             "email": u.email,
+            "photo": u.photo,
             "role_id": u.role_id,
             "role_name": u.role.name if u.role else "-",
             "store_id": u.warehouse_store_id,
@@ -674,6 +697,7 @@ def create_user(
         password_hash=get_password_hash(payload.password),
         full_name=payload.full_name.strip(),
         email=payload.email,
+        photo=_validate_user_photo_data_uri(payload.photo),
         role_id=payload.role_id,
         warehouse_store_id=payload.warehouse_store_id,
         is_active=True,
@@ -800,6 +824,9 @@ def update_user(
         user.full_name = payload.full_name.strip()
     if payload.email is not None:
         user.email = payload.email
+    fields_set = getattr(payload, "model_fields_set", getattr(payload, "__fields_set__", set()))
+    if "photo" in fields_set:
+        user.photo = _validate_user_photo_data_uri(payload.photo)
     if payload.is_active is not None and user.is_active != payload.is_active:
         user.is_active = payload.is_active
         token_needs_bump = True
@@ -834,6 +861,24 @@ def update_user(
         resp["token_type"] = "bearer"
 
     return resp
+
+
+@router.put("/users/{user_id}/photo")
+def update_user_photo(
+    user_id: int,
+    payload: UserPhotoUpdateSchema,
+    current_user: User = Depends(require_permission(["attendance_manage", "settings_rbac"])),
+    db: Session = Depends(get_db)
+):
+    """Simpan atau hapus foto karyawan (Base64 PNG Data URI rasio 6:8 / 3:4) untuk cetak ID Card."""
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User tidak ditemukan!")
+    user.photo = _validate_user_photo_data_uri(payload.photo)
+    db.commit()
+    db.refresh(user)
+    return {"message": "Foto karyawan berhasil diperbarui.", "user_id": user.id, "photo": user.photo}
+
 
 @router.post("/users/{user_id}/unlock")
 def unlock_user(

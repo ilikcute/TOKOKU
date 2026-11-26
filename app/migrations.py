@@ -1266,6 +1266,24 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "ALTER TABLE employee_attendances ADD COLUMN shift_name VARCHAR(50);",
             dialect="sqlite"
         ),
+        MigrationStep(
+            "MIG-217-STATUS",
+            "Widen fixed_assets.status enum/varchar to support DAMAGED, LOST, SOLD (MySQL)",
+            "ALTER TABLE fixed_assets MODIFY COLUMN status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE';",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-218-USER-PHOTO",
+            "Add photo column to users for employee ID cards (MySQL)",
+            "ALTER TABLE users ADD COLUMN photo LONGTEXT NULL AFTER email;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-219-USER-PHOTO-SQLITE",
+            "Add photo column to users for employee ID cards (SQLite)",
+            "ALTER TABLE users ADD COLUMN photo TEXT;",
+            dialect="sqlite"
+        ),
     ]
     return steps
 

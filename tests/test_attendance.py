@@ -736,3 +736,213 @@ def test_schedule_cannot_be_reset_only_edited(db_session, monkeypatch, attendanc
         db_session.delete(u2)
         db_session.commit()
 
+
+def test_user_photo_endpoint_persistence_and_rbac(db_session):
+    """Memastikan upload/hapus foto karyawan (proporsi 6:8) memeriksa RBAC & memvalidasi Data URI."""
+    import base64
+    import io
+    from PIL import Image
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.auth import create_access_token
+    from desktop.views.employee_id_card_view import _prepare_photo_6x8_data_uri
+
+    client = TestClient(app)
+    store = db_session.query(WarehouseStore).first()
+    ts = int(datetime.now().timestamp() * 1000)
+
+    r_hr = Role(name=f"HR_Test_{ts}", permissions='["attendance_manage"]')
+    r_kasir = Role(name=f"Kasir_Test_{ts}", permissions='["pos"]')
+    r_admin = Role(name=f"Admin_Photo_{ts}", permissions='["settings_rbac", "attendance_manage"]')
+    db_session.add_all([r_hr, r_kasir, r_admin])
+    db_session.commit()
+    for r in (r_hr, r_kasir, r_admin):
+        db_session.refresh(r)
+
+    u_hr = User(username=f"hr_{ts}", password_hash="h", full_name="HR Staff", role_id=r_hr.id, warehouse_store_id=store.id, is_active=True)
+    u_kasir = User(username=f"ks_{ts}", password_hash="h", full_name="Kasir Biasa", role_id=r_kasir.id, warehouse_store_id=store.id, is_active=True)
+    u_admin = User(username=f"adm_{ts}", password_hash="h", full_name="Admin Photo", role_id=r_admin.id, warehouse_store_id=store.id, is_active=True)
+    u_emp = User(username=f"emp_{ts}", password_hash="h", full_name="Budi Santoso", role_id=r_kasir.id, warehouse_store_id=store.id, is_active=True)
+    db_session.add_all([u_hr, u_kasir, u_admin, u_emp])
+    db_session.commit()
+    for u in (u_hr, u_kasir, u_admin, u_emp):
+        db_session.refresh(u)
+
+    def _hdr(u):
+        tok = create_access_token(data={"sub": u.username, "id": u.id})
+        return {"Authorization": f"Bearer {tok}"}
+
+    try:
+        # 1. Buat gambar landscape 400x200 -> harus terpotong tepat rasio 6:8 (180x240)
+        src_img = Image.new("RGB", (400, 200), (15, 118, 110))
+        data_uri = _prepare_photo_6x8_data_uri(src_img)
+        assert data_uri.startswith("data:image/jpeg;base64,")
+        raw = base64.b64decode(data_uri.split(",", 1)[1])
+        decoded = Image.open(io.BytesIO(raw))
+        assert decoded.size == (180, 240)
+
+        # 2. Kasir tanpa permission attendance_manage/settings_rbac ditolak (403)
+        r_forbid = client.put(f"/api/auth/users/{u_emp.id}/photo", json={"photo": data_uri}, headers=_hdr(u_kasir))
+        assert r_forbid.status_code == 403
+
+        # 3. Payload bukan Data URI gambar ditolak (400)
+        r_bad = client.put(f"/api/auth/users/{u_emp.id}/photo", json={"photo": "javascript:alert(1)"}, headers=_hdr(u_hr))
+        assert r_bad.status_code == 400
+
+        # 4. HR (attendance_manage) berhasil simpan foto
+        r_ok = client.put(f"/api/auth/users/{u_emp.id}/photo", json={"photo": data_uri}, headers=_hdr(u_hr))
+        assert r_ok.status_code == 200, r_ok.text
+        assert r_ok.json()["photo"] == data_uri
+
+        # 5. GET /api/auth/users mengembalikan kolom photo karyawan tersebut
+        r_list = client.get("/api/auth/users", headers=_hdr(u_admin))
+        assert r_list.status_code == 200
+        emp_row = next(item for item in r_list.json() if item["id"] == u_emp.id)
+        assert emp_row["photo"] == data_uri
+
+        # 6. Hapus foto (None)
+        r_clr = client.put(f"/api/auth/users/{u_emp.id}/photo", json={"photo": None}, headers=_hdr(u_hr))
+        assert r_clr.status_code == 200
+        assert r_clr.json()["photo"] is None
+    finally:
+        db_session.expire_all()
+        for uid in (u_hr.id, u_kasir.id, u_admin.id, u_emp.id):
+            u_obj = db_session.query(User).filter(User.id == uid).first()
+            if u_obj:
+                db_session.delete(u_obj)
+        for rid in (r_hr.id, r_kasir.id, r_admin.id):
+            r_obj = db_session.query(Role).filter(Role.id == rid).first()
+            if r_obj:
+                db_session.delete(r_obj)
+        db_session.commit()
+
+
+def test_employee_id_card_iso_ktp_vertical_photo_and_print_layout(monkeypatch, attendance_tk_root, tmp_path):
+    """Memverifikasi pratinjau & cetakan HTML ID Card ISO/KTP (53.98x85.60 mm vertikal & horizontal) beserta foto 6x8 dan urutan elemen."""
+    import os
+    import io
+    import base64
+    from PIL import Image
+    from desktop.views import employee_id_card_view as eicv
+
+    # Siapkan logo perusahaan (PNG Data URI) & foto karyawan 6x8 sementara di tmp_path
+    logo_img = Image.new("RGBA", (64, 64), (15, 118, 110, 255))
+    lbuf = io.BytesIO()
+    logo_img.save(lbuf, format="PNG")
+    logo_uri = "data:image/png;base64," + base64.b64encode(lbuf.getvalue()).decode("ascii")
+
+    photo_path = tmp_path / "karyawan_src.png"
+    Image.new("RGB", (600, 400), (30, 64, 175)).save(photo_path, format="PNG")
+    photo_uri = eicv._prepare_photo_6x8_data_uri(photo_path)
+
+    sample_stores = [{"id": 1, "name": "PT <Maju> Jaya", "logo": logo_uri}]
+    sample_users = [{
+        "id": 99,
+        "username": "budi",
+        "nik": 2026110099,
+        "full_name": "Budi <Santoso>",
+        "role_name": "Kasir Senior",
+        "store_id": 1,
+        "store_name": "PT <Maju> Jaya",
+        "photo": photo_uri,
+        "is_active": True,
+    }]
+    saved_calls = []
+
+    monkeypatch.setattr(eicv.api_client, "get_stores", lambda: list(sample_stores))
+    monkeypatch.setattr(eicv.api_client, "get_users", lambda: [dict(u) for u in sample_users])
+    monkeypatch.setattr(
+        eicv.api_client,
+        "update_user_photo",
+        lambda uid, p: (saved_calls.append((uid, p)) or {"user_id": uid, "photo": p})
+    )
+    monkeypatch.setattr(
+        eicv,
+        "run_in_background",
+        lambda fn, on_done=None, on_error=None, root=None, **kw: on_done(fn()) if on_done else None
+    )
+
+    temp_files = []
+    try:
+        view = eicv.EmployeeIdCardView(attendance_tk_root, main_window=None)
+        attendance_tk_root.update_idletasks()
+
+        # 1. Default harus Vertikal ISO/KTP & memuat logo, foto 6:8, nama, NIK, bagian, QR tanpa error Tk
+        assert view.cb_orientation.get() == eicv.ORIENTATION_VERTICAL
+        assert view.cb_paper_mode.get() == eicv.PAPER_ISO_KTP
+        assert view.photo_image_tk is not None
+        assert view.logo_image_tk is not None
+        assert view.qr_image_tk is not None
+        assert "NIK: 2026110099" in view.lbl_card_nik.cget("text")
+        assert "Bagian: Kasir Senior" in view.lbl_card_role.cget("text")
+        assert view.tree.item("99", "values")[6] == "Ada"
+
+        # 2. Cetak HTML Vertikal ISO/KTP Langsung -> verifikasi ukuran, rasio foto 6:8, escape HTML & urutan
+        html_vert_path = view._build_and_open_html_cards(
+            view.filtered_users, open_browser=False,
+            orientation=eicv.ORIENTATION_VERTICAL, paper_mode=eicv.PAPER_ISO_KTP
+        )
+        assert html_vert_path and os.path.exists(html_vert_path)
+        temp_files.append(html_vert_path)
+        with open(html_vert_path, "r", encoding="utf-8") as fh:
+            html_vert = fh.read()
+
+        assert "size: 53.98mm 85.60mm; margin: 0;" in html_vert
+        assert "width: 53.98mm;" in html_vert
+        assert "height: 85.60mm;" in html_vert
+        assert "width: 21mm;" in html_vert
+        assert "height: 28mm;" in html_vert
+        assert "aspect-ratio: 3 / 4;" in html_vert
+        assert "PT &lt;MAJU&gt; JAYA" in html_vert
+        assert "BUDI &lt;SANTOSO&gt;" in html_vert
+
+        # Urutan wajib di dalam kartu vertikal: (Logo/Nama) -> Foto -> Nama -> NIK & Bagian -> QR
+        idx_hdr = html_vert.index('class="card-header card-header-vert"')
+        idx_photo = html_vert.index('class="photo-wrap-vert"')
+        idx_name = html_vert.index('class="emp-name"')
+        idx_nik = html_vert.index('>NIK:<')
+        idx_role = html_vert.index('>Bagian:<')
+        idx_qr = html_vert.index('class="qr-box-vert"')
+        assert idx_hdr < idx_photo < idx_name < idx_nik < idx_role < idx_qr
+
+        # 3. Switch pratinjau ke Horizontal + cetak A4 Grid
+        view.cb_orientation.set(eicv.ORIENTATION_HORIZONTAL)
+        view._on_layout_change()
+        attendance_tk_root.update_idletasks()
+        assert view.photo_image_tk is not None
+
+        html_horiz_path = view._build_and_open_html_cards(
+            view.filtered_users, open_browser=False,
+            orientation=eicv.ORIENTATION_HORIZONTAL, paper_mode=eicv.PAPER_A4_GRID
+        )
+        assert html_horiz_path and os.path.exists(html_horiz_path)
+        temp_files.append(html_horiz_path)
+        with open(html_horiz_path, "r", encoding="utf-8") as fh:
+            html_horiz = fh.read()
+
+        assert "size: A4 portrait; margin: 10mm;" in html_horiz
+        assert "width: 85.60mm;" in html_horiz
+        assert "height: 53.98mm;" in html_horiz
+        assert "card-horizontal" in html_horiz
+
+        # 4. Unggah foto ulang lewat dialog & hapus foto memperbarui tree + backend mock
+        monkeypatch.setattr(eicv.filedialog, "askopenfilename", lambda **kw: str(photo_path))
+        view._choose_photo()
+        assert len(saved_calls) == 1
+        assert saved_calls[0][0] == 99 and saved_calls[0][1].startswith("data:image/jpeg;base64,")
+
+        monkeypatch.setattr(eicv.messagebox, "askyesno", lambda *a, **kw: True)
+        view._remove_photo()
+        assert len(saved_calls) == 2 and saved_calls[1] == (99, None)
+        assert view.tree.item("99", "values")[6] == "-"
+    finally:
+        for p in temp_files:
+            try:
+                if os.path.exists(p):
+                    os.unlink(p)
+            except OSError:
+                pass
+        for child in list(attendance_tk_root.winfo_children()):
+            child.destroy()
+
+

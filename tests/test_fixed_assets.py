@@ -302,3 +302,215 @@ def test_fixed_asset_depreciation_revert(db: Session, setup_accounting_data):
     assert to_decimal(asset.book_value) == Decimal("4800000.00")
     assert asset.last_depreciation_date is None
 
+
+def test_fixed_asset_credit_ap_and_damaged_sold_disposal_lifecycle(db: Session, setup_accounting_data):
+    """Uji siklus lengkap aktiva: Beli Kredit (AP + Jurnal 1501/2101), Beli Tunai, Rusak Total, Dijual Laba, & Summary SQL."""
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.auth import create_access_token
+    from app.models import AccountsPayable, Supplier, DebtStatusEnum
+    from app.routers.accounting_router import execute_fixed_assets_depreciation, _calc_fixed_asset_summary
+
+    user = setup_accounting_data["user"]
+    token = create_access_token(data={"sub": user.username, "user_id": user.id, "role": "Admin", "permissions": ["*"]})
+    headers = {"Authorization": f"Bearer {token}"}
+    client = TestClient(app)
+
+    supp = db.query(Supplier).filter(Supplier.code == "SUP-AST-01").first()
+    if not supp:
+        supp = Supplier(code="SUP-AST-01", name="PT Vendor Aktiva Test", is_active=True)
+        db.add(supp)
+        db.commit()
+        db.refresh(supp)
+
+    # 1. Tambah Aset via Kredit Supplier (CREDIT_AP) -> harus bikin Jurnal 1501/2101 + Utang AP
+    r_ap = client.post(
+        "/api/accounting/fixed-assets",
+        json={
+            "store_id": 1,
+            "name": "Printer Label Barcode TSPL",
+            "brand": "Xprinter",
+            "model_type": "XP-420B",
+            "serial_no": "SN-XP-9988",
+            "location": "Meja Gudang 1",
+            "category": "Peralatan & POS",
+            "acquisition_date": "2026-04-01",
+            "acquisition_cost": 1200000.0,
+            "acquisition_source": "CREDIT_AP",
+            "supplier_id": supp.id,
+            "due_date": "2026-05-01",
+            "purchase_ref": "INV-XP-001",
+            "useful_life_months": 12,
+            "salvage_value": 0.0,
+        },
+        headers=headers,
+    )
+    assert r_ap.status_code == 200, r_ap.text
+    asset_ap = r_ap.json()
+    assert asset_ap["acquisition_source"] == "CREDIT_AP"
+    assert asset_ap["serial_no"] == "SN-XP-9988"
+
+    db.commit()
+    db.expire_all()
+    ap_rec = db.query(AccountsPayable).filter(AccountsPayable.payable_no == f"AP-{asset_ap['asset_code']}").first()
+    assert ap_rec is not None
+    assert to_decimal(ap_rec.total_amount) == Decimal("1200000.00")
+    assert ap_rec.status == DebtStatusEnum.UNPAID
+
+    je_acq = db.query(JournalEntry).filter(
+        JournalEntry.store_id == 1,
+        JournalEntry.source_ref == f"FA-ACQ-{asset_ap['id']}"
+    ).first()
+    assert je_acq is not None
+    assert to_decimal(je_acq.total_debit) == Decimal("1200000.00")
+
+    # 2. Aset terjurnal dilarang dihapus fisik
+    r_del = client.delete(f"/api/accounting/fixed-assets/{asset_ap['id']}", headers=headers)
+    assert r_del.status_code == 400
+
+    # 3. Susutkan 1 bulan (Rp 100.000) -> lalu lepaskan sebagai RUSAK TOTAL (DAMAGED)
+    execute_fixed_assets_depreciation(db=db, store_id=1, year=2026, month=4, user_id=user.id, create_journal=True)
+    db.commit()
+    sum_before = _calc_fixed_asset_summary(db, store_id=1)
+
+    r_dmg = client.post(
+        f"/api/accounting/fixed-assets/{asset_ap['id']}/dispose",
+        json={"disposal_type": "DAMAGED", "disposal_date": "2026-05-10", "reason": "Konslet listrik"},
+        headers=headers,
+    )
+    assert r_dmg.status_code == 200, r_dmg.text
+    dmg_json = r_dmg.json()
+    assert dmg_json["asset"]["status"] == "DAMAGED"
+    assert Decimal(str(dmg_json["asset"]["book_value"])) == Decimal("0.00")
+    assert Decimal(str(dmg_json["loss_or_gain"])) == Decimal("-1100000.00")
+
+    db.commit()
+    db.expire_all()
+    je_disp = db.query(JournalEntry).filter(JournalEntry.entry_no == dmg_json["journal_entry_no"]).first()
+    assert je_disp is not None
+    assert to_decimal(je_disp.total_debit) == Decimal("1200000.00")
+    loss_line = next((l for l in je_disp.lines if l.account.code == "6104" and l.debit > ZERO_MONEY), None)
+    assert loss_line is not None and loss_line.debit == Decimal("1100000.00")
+
+    # 4. Summary aktif tidak boleh memasukkan aset DAMAGED ke nilai buku aktif
+    sum_after = _calc_fixed_asset_summary(db, store_id=1)
+    assert sum_after.disposed_assets == sum_before.disposed_assets + 1
+    assert sum_after.total_book_value == sum_before.total_book_value - Decimal("1100000.00")
+
+    # 5. Beli Tunai (CASH) lalu DIJUAL untung via Bank (1102 -> Laba 4201)
+    r_cash = client.post(
+        "/api/accounting/fixed-assets",
+        json={
+            "store_id": 1,
+            "name": "Showcase Freezer Dijual",
+            "category": "Pendingin & Freezer",
+            "acquisition_date": "2026-06-01",
+            "acquisition_cost": 5000000.0,
+            "acquisition_source": "CASH",
+            "useful_life_months": 60,
+            "salvage_value": 0.0,
+        },
+        headers=headers,
+    )
+    assert r_cash.status_code == 200
+    asset_cash_id = r_cash.json()["id"]
+
+    r_sold = client.post(
+        f"/api/accounting/fixed-assets/{asset_cash_id}/dispose",
+        json={
+            "disposal_type": "SOLD",
+            "disposal_date": "2026-06-20",
+            "proceeds_amount": 5500000.0,
+            "proceeds_account_code": "1102",
+            "reason": "Upgrade unit kapasitas besar",
+        },
+        headers=headers,
+    )
+    assert r_sold.status_code == 200, r_sold.text
+    assert r_sold.json()["asset"]["status"] == "SOLD"
+    assert Decimal(str(r_sold.json()["loss_or_gain"])) == Decimal("500000.00")
+    db.commit()
+    db.expire_all()
+    je_sold = db.query(JournalEntry).filter(JournalEntry.entry_no == r_sold.json()["journal_entry_no"]).first()
+    gain_line = next((l for l in je_sold.lines if l.account.code == "4201" and l.credit > ZERO_MONEY), None)
+    bank_line = next((l for l in je_sold.lines if l.account.code == "1102" and l.debit > ZERO_MONEY), None)
+    assert gain_line is not None and gain_line.credit == Decimal("500000.00")
+    assert bank_line is not None and bank_line.debit == Decimal("5500000.00")
+
+
+def test_fixed_asset_label_printing_and_gui_lifecycle():
+    """Uji cetak label QR (A4 HTML + TSPL) dan render UI lengkap toolbar & semua modal aktiva tetap."""
+    import os
+    import tkinter as tk
+    from unittest.mock import MagicMock, patch
+    from desktop.thermal_printer import generate_tspl_asset_label, print_fixed_asset_labels
+    from desktop.views.accounting_fixed_asset_view import (
+        AccountingFixedAssetView, FixedAssetFormModal, AssetDisposalModal, AssetLabelPrintModal
+    )
+
+    sample_asset = {
+        "id": 99,
+        "asset_code": "AST-1-2026-0099",
+        "name": "Komputer Kasir Utama <Test>",
+        "brand": "Asus",
+        "model_type": "D500",
+        "serial_no": "SN-9901",
+        "location": "Meja Kasir 1",
+        "category": "Peralatan & POS",
+        "acquisition_date": "2026-05-01",
+        "acquisition_cost": 8000000.0,
+        "accumulated_depreciation": 500000.0,
+        "book_value": 7500000.0,
+        "useful_life_months": 48,
+        "salvage_value": 0.0,
+        "status": "ACTIVE",
+        "acquisition_source": "CASH",
+    }
+
+    tspl = generate_tspl_asset_label(sample_asset, store_name="TOKOKU TEST").decode("ascii")
+    assert "QRCODE" in tspl and "AST-1-2026-0099" in tspl and "Meja Kasir 1" in tspl
+
+    ok, msg = print_fixed_asset_labels([sample_asset], mode="A4_HTML", store_name="TOKOKU TEST", open_browser=False)
+    assert ok is True
+    out_path = msg.split(": ", 1)[1].strip()
+    assert os.path.exists(out_path)
+    with open(out_path, encoding="utf-8") as f:
+        html_doc = f.read()
+    assert "AST-1-2026-0099" in html_doc and "&lt;Test&gt;" in html_doc
+    os.remove(out_path)
+
+    root = tk.Tk()
+    root.geometry("1200x800+-30000+-30000")
+    try:
+        with patch("desktop.views.accounting_fixed_asset_view.api_client.get_fixed_assets", return_value={"items": [sample_asset], "total_count": 1, "summary": {"active_assets": 1, "fully_depreciated_assets": 0, "disposed_assets": 0, "total_book_value": 7500000.0}}), \
+             patch("desktop.views.accounting_fixed_asset_view.api_client.get_suppliers", return_value=[]):
+            view = AccountingFixedAssetView(root, main_window=MagicMock())
+            view.pack(fill="both", expand=True)
+            root.update()
+            view._render_table([sample_asset], 1)
+
+            def _all_texts(w):
+                out = []
+                if hasattr(w, "cget"):
+                    try:
+                        out.append(str(w.cget("text")))
+                    except Exception:
+                        pass
+                for ch in w.winfo_children():
+                    out.extend(_all_texts(ch))
+                return out
+
+            texts = " | ".join(_all_texts(view))
+            assert "Penyusutan" in texts and "Cetak Label" in texts and "Rusak / Lepas" in texts
+
+            m_add = FixedAssetFormModal(root)
+            m_disp = AssetDisposalModal(root, sample_asset)
+            m_lbl = AssetLabelPrintModal(root, [sample_asset])
+            root.update()
+            assert m_add.winfo_exists() and m_disp.winfo_exists() and m_lbl.winfo_exists()
+            m_lbl.destroy()
+            m_disp.destroy()
+            m_add.destroy()
+    finally:
+        root.destroy()
+

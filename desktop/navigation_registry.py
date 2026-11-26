@@ -496,7 +496,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
     "accounting_fixed_asset": {
         "title": "Aktiva Tetap (Asset Register)",
         "icon": "",
-        "perm": ["accounting_coa", "accounting_journal"],
+        "perm": ["accounting_fixed_asset", "accounting_coa", "accounting_journal"],
         "category": "Keuangan",
         "tab": "accounting_fixed_asset",
         "view": {

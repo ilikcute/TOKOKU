@@ -1772,3 +1772,151 @@ window.onload = function() {{ window.print(); }};
             pass
 
         return True, f"File Barcode A4 disimpan di '{file_path}'"
+
+
+def generate_tspl_asset_label(asset: dict, store_name: Optional[str] = None) -> bytes:
+    """Menghasilkan perintah TSPL (50x30 mm, 203 DPI) berisi QR Code dan identitas Aktiva Tetap."""
+    s_name = clean_tspl_text(store_name or client_config.get("store_name") or "TOKOKU")[:22].upper()
+    code = clean_tspl_text(asset.get("asset_code") or "AST-0000")[:30]
+    name = clean_tspl_text(asset.get("name") or "AKTIVA TETAP")[:22]
+    brand_model = clean_tspl_text(" ".join(x for x in [asset.get("brand"), asset.get("model_type")] if x))[:22]
+    loc = clean_tspl_text(asset.get("location") or asset.get("category") or "-")[:22]
+    acq = clean_tspl_text(str(asset.get("acquisition_date") or "-"))[:12]
+
+    lines = [
+        "SIZE 50 mm, 30 mm",
+        "GAP 2 mm, 0 mm",
+        "DIRECTION 1",
+        "CLS",
+        f'TEXT 12, 8, "1", 0, 1, 1, "{s_name}"',
+        f'QRCODE 12, 28, L, 4, A, 0, "{code}"',
+        f'TEXT 130, 32, "2", 0, 1, 1, "{code[:16]}"',
+        f'TEXT 130, 60, "1", 0, 1, 1, "{name}"',
+    ]
+    if brand_model:
+        lines.append(f'TEXT 130, 82, "1", 0, 1, 1, "{brand_model}"')
+    lines.append(f'TEXT 130, 104, "1", 0, 1, 1, "Lok: {loc}"')
+    lines.append(f'TEXT 130, 126, "1", 0, 1, 1, "Beli: {acq}"')
+    lines.append("PRINT 1, 1\r\n")
+    return "\r\n".join(lines).encode("ascii", errors="replace")
+
+
+def print_fixed_asset_labels(
+    assets: List[dict],
+    mode: str = "A4_HTML",
+    target_printer: Optional[str] = None,
+    store_name: Optional[str] = None,
+    open_browser: bool = True,
+) -> Tuple[bool, str]:
+    """Mencetak label identifikasi QR Code Aktiva Tetap ke Stiker Thermal (TSPL) atau Lembar A4 HTML."""
+    if not assets:
+        return False, "Tidak ada aktiva tetap yang dipilih untuk dicetak labelnya."
+
+    eff_store = store_name or client_config.get("store_name") or "TOKOKU POS"
+
+    if mode.upper() == "TSPL":
+        payload = bytearray()
+        for ast in assets:
+            payload.extend(generate_tspl_asset_label(ast, store_name=eff_store))
+        if target_printer:
+            ok, msg = send_raw_to_printer(target_printer, bytes(payload), doc_name="Label Aktiva Tetap TSPL")
+            if ok:
+                return True, f"Berhasil mengirim {len(assets)} label aktiva TSPL ke '{target_printer}'."
+            return False, f"Gagal mengirim label TSPL ke '{target_printer}': {msg}"
+        return True, f"Payload TSPL untuk {len(assets)} label aktiva berhasil disusun."
+
+    # Default: A4 HTML QR Grid (printer kantor/inkjet biasa)
+    import io
+    import base64
+    out_dir = get_receipts_dir()
+    now_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    file_path = os.path.join(out_dir, f"asset_labels_a4_{now_str}.html")
+
+    try:
+        import qrcode
+        has_qr = True
+    except ImportError:
+        qrcode = None
+        has_qr = False
+
+    cards_html = []
+    esc_store = html.escape(str(eff_store).upper())
+    for ast in assets:
+        code = str(ast.get("asset_code") or "-")
+        esc_code = html.escape(code)
+        esc_name = html.escape(str(ast.get("name") or "-"))
+        bm = " ".join(x for x in [ast.get("brand"), ast.get("model_type")] if x)
+        esc_bm = html.escape(bm or "-")
+        esc_loc = html.escape(str(ast.get("location") or "-"))
+        esc_ser = html.escape(str(ast.get("serial_no") or "-"))
+        esc_acq = html.escape(str(ast.get("acquisition_date") or "-"))
+
+        if has_qr:
+            qr = qrcode.QRCode(version=1, box_size=4, border=1)
+            qr.add_data(code)
+            qr.make(fit=True)
+            img = qr.make_image(fill_color="black", back_color="white")
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            b64_qr = base64.b64encode(buf.getvalue()).decode("ascii")
+            qr_block = f'<img class="qr" src="data:image/png;base64,{b64_qr}" alt="{esc_code}"/>'
+        else:
+            qr_block = f'<div class="qr-fallback">{esc_code}</div>'
+
+        cards_html.append(f"""
+        <div class="asset-tag">
+            <div class="tag-hdr"><span>{esc_store}</span><span>INVENTARIS ASET</span></div>
+            <div class="tag-body">
+                {qr_block}
+                <div class="tag-info">
+                    <div class="code">{esc_code}</div>
+                    <div class="name">{esc_name}</div>
+                    <div class="meta">Merk/Tipe: {esc_bm}</div>
+                    <div class="meta">Lokasi: {esc_loc}</div>
+                    <div class="meta">SN: {esc_ser} | Beli: {esc_acq}</div>
+                </div>
+            </div>
+        </div>""")
+
+    html_content = f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Label Aktiva Tetap - {esc_store}</title>
+<style>
+@page {{ size: A4 portrait; margin: 10mm; }}
+body {{ font-family: {FONT_NAME}, Arial, sans-serif; margin: 0; padding: 10px; background: #ffffff; }}
+.toolbar {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #cbd5e1; }}
+.grid {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 5mm; }}
+.asset-tag {{ border: 1px solid #0f766e; border-radius: 6px; padding: 6px 8px; page-break-inside: avoid; background: #ffffff; }}
+.tag-hdr {{ display: flex; justify-content: space-between; font-size: 7pt; font-weight: bold; color: #0f766e; border-bottom: 1px solid #ccfbf1; padding-bottom: 3px; margin-bottom: 5px; }}
+.tag-body {{ display: flex; gap: 8px; align-items: center; }}
+.qr {{ width: 64px; height: 64px; flex-shrink: 0; }}
+.qr-fallback {{ width: 64px; height: 64px; border: 1px dashed #64748b; display: flex; align-items: center; justify-content: center; font-size: 7pt; text-align: center; }}
+.tag-info {{ font-size: 8pt; line-height: 1.3; overflow: hidden; }}
+.code {{ font-family: '{FONT_MONO_NAME}', monospace; font-size: 9pt; font-weight: bold; color: #0f172a; }}
+.name {{ font-weight: bold; color: #0f172a; margin-bottom: 2px; }}
+.meta {{ font-size: 7.5pt; color: #475569; }}
+@media print {{ .toolbar {{ display: none; }} body {{ padding: 0; }} }}
+</style>
+</head>
+<body>
+<div class="toolbar">
+    <b>Cetak Label Aktiva Tetap ({len(assets)} Unit)</b>
+    <button onclick="window.print()">Cetak Sekarang</button>
+</div>
+<div class="grid">{''.join(cards_html)}</div>
+</body>
+</html>"""
+
+    with open(file_path, "w", encoding="utf-8") as f:
+        f.write(html_content)
+
+    if open_browser:
+        try:
+            import webbrowser
+            webbrowser.open(f"file:///{os.path.abspath(file_path)}")
+        except Exception:
+            pass
+
+    return True, f"Label Aktiva Tetap ({len(assets)} unit) siap dicetak: {file_path}"
