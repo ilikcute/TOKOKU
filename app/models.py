@@ -142,6 +142,24 @@ class AttendanceStatusEnum(str, Enum):
     LATE = "LATE"             # Terlambat
     HALF_DAY = "HALF_DAY"     # Setengah Hari
     OVERTIME = "OVERTIME"     # Lembur
+    LEAVE = "LEAVE"           # Cuti Resmi Disetujui
+    PERMIT = "PERMIT"         # Izin Resmi Disetujui
+    SICK = "SICK"             # Sakit Resmi
+    ABSENT = "ABSENT"         # Alfa / Mangkir
+
+
+class LeaveTypeEnum(str, Enum):
+    ANNUAL_LEAVE = "ANNUAL_LEAVE"    # Cuti Tahunan (mengurangi kuota tahunan)
+    PERMIT = "PERMIT"                # Izin Pribadi
+    SICK = "SICK"                    # Sakit (opsional surat dokter)
+    SPECIAL_LEAVE = "SPECIAL_LEAVE"  # Cuti Khusus (tidak mengurangi kuota tahunan)
+
+
+class RequestStatusEnum(str, Enum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    CANCELLED = "CANCELLED"
 
 
 
@@ -190,6 +208,7 @@ class User(Base):
     role_id = Column(Integer, ForeignKey("roles.id"), nullable=True)
     warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=True)
     is_active = Column(Boolean, default=True)
+    annual_leave_quota = Column(Integer, default=12, server_default="12", nullable=False)
     failed_login_attempts = Column(Integer, default=0, nullable=False)
     locked_until = Column(DateTime, nullable=True)
     token_version = Column(Integer, default=1, nullable=False)
@@ -1596,6 +1615,74 @@ class EmployeeAttendance(Base):
     store = relationship("WarehouseStore")
 
 
+class EmployeeLeave(Base):
+    """
+    Pengajuan Cuti, Izin, & Sakit Karyawan dengan approval Supervisor/Admin
+    serta sinkronisasi otomatis ke Jadwal Shift dan Absensi Harian.
+    """
+    __tablename__ = "employee_leaves"
+
+    id = Column(Integer, primary_key=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    leave_type = Column(SQLEnum(LeaveTypeEnum), nullable=False, index=True)
+    start_date = Column(Date, nullable=False, index=True)
+    end_date = Column(Date, nullable=False, index=True)
+    total_days = Column(Integer, nullable=False, default=1)
+    reason = Column(String(255), nullable=False)
+    attachment = Column(Text().with_variant(LONGTEXT, "mysql"), nullable=True)
+    status = Column(SQLEnum(RequestStatusEnum), default=RequestStatusEnum.PENDING, nullable=False, index=True)
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    rejection_reason = Column(String(255), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
+
+    __table_args__ = (
+        Index("idx_leave_user_dates", "user_id", "start_date", "end_date"),
+        Index("idx_leave_store_status", "store_id", "status"),
+    )
+
+    user = relationship("User", foreign_keys=[user_id])
+    store = relationship("WarehouseStore")
+    approver = relationship("User", foreign_keys=[approved_by])
+    creator = relationship("User", foreign_keys=[created_by])
+
+
+class EmployeeOvertime(Base):
+    """
+    Pengajuan Surat Perintah Kerja Lembur (SPKL / Overtime Terencana) karyawan.
+    """
+    __tablename__ = "employee_overtimes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    overtime_date = Column(Date, nullable=False, index=True)
+    start_time = Column(String(8), nullable=False)
+    end_time = Column(String(8), nullable=False)
+    planned_minutes = Column(Integer, nullable=False, default=60)
+    reason = Column(String(255), nullable=False)
+    status = Column(SQLEnum(RequestStatusEnum), default=RequestStatusEnum.PENDING, nullable=False, index=True)
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    rejection_reason = Column(String(255), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
+
+    __table_args__ = (
+        Index("idx_ot_store_date", "store_id", "overtime_date"),
+        Index("idx_ot_user_date", "user_id", "overtime_date"),
+    )
+
+    user = relationship("User", foreign_keys=[user_id])
+    store = relationship("WarehouseStore")
+    approver = relationship("User", foreign_keys=[approved_by])
+    creator = relationship("User", foreign_keys=[created_by])
+
+
 class EmployeeSchedule(Base):
     """
     ⚡ JADWAL KERJA & SHIFT ROSTER KARYAWAN RETAIL
@@ -1613,6 +1700,7 @@ class EmployeeSchedule(Base):
     end_time = Column(String(8), nullable=False, default="15:00:00")
     grace_period_minutes = Column(Integer, default=5, nullable=False)
     notes = Column(String(255), nullable=True)
+    leave_id = Column(Integer, ForeignKey("employee_leaves.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at = Column(DateTime, default=get_now_wib_naive)
     updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
 
@@ -1623,6 +1711,7 @@ class EmployeeSchedule(Base):
 
     user = relationship("User")
     store = relationship("WarehouseStore")
+    leave = relationship("EmployeeLeave", foreign_keys=[leave_id])
 
 
 

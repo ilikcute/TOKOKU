@@ -1920,6 +1920,7 @@ class AttendanceSummaryOut(BaseModel):
     total_checked_out: int
     total_late: int
     total_absent: int
+    total_on_leave: int = 0
 
 
 class PaginatedAttendanceOut(BaseModel):
@@ -1928,6 +1929,32 @@ class PaginatedAttendanceOut(BaseModel):
     limit: int
     total_pages: int
     items: List[AttendanceOut]
+    summary: Optional[Dict[str, Any]] = None
+
+
+class ManualAttendanceSchema(BaseModel):
+    user_id: int
+    store_id: Optional[int] = None
+    attendance_date: date
+    status: str = "PRESENT"
+    check_in_time: Optional[str] = None
+    check_out_time: Optional[str] = None
+    shift_name: Optional[str] = None
+    late_minutes: int = 0
+    notes: Optional[str] = None
+
+
+def _normalize_hhmmss(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    s = v.strip()
+    if len(s) == 5:
+        s = f"{s}:00"
+    try:
+        datetime.strptime(s, "%H:%M:%S")
+    except ValueError as exc:
+        raise ValueError("Format jam harus HH:MM atau HH:MM:SS yang valid (00:00:00 - 23:59:59).") from exc
+    return s
 
 
 # =============================================================================
@@ -1945,6 +1972,25 @@ class ScheduleCreateSchema(BaseModel):
     days_of_week: Optional[List[int]] = None  # [0, 1, 2, 3, 4, 5, 6] (0 = Senin, 6 = Minggu)
     notes: Optional[str] = None
 
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def validate_times(cls, v: str) -> str:
+        return _normalize_hhmmss(v) or "07:00:00"
+
+    @field_validator("grace_period_minutes")
+    @classmethod
+    def validate_grace(cls, v: int) -> int:
+        if v < 0 or v > 240:
+            raise ValueError("Toleransi keterlambatan harus antara 0 sampai 240 menit.")
+        return v
+
+    @field_validator("days_of_week")
+    @classmethod
+    def validate_days_of_week(cls, v: Optional[List[int]]) -> Optional[List[int]]:
+        if v is not None and any(d < 0 or d > 6 for d in v):
+            raise ValueError("days_of_week hanya menerima nilai 0 (Senin) sampai 6 (Minggu).")
+        return v
+
 
 class ScheduleUpdateSchema(BaseModel):
     store_id: Optional[int] = None
@@ -1953,6 +1999,18 @@ class ScheduleUpdateSchema(BaseModel):
     end_time: Optional[str] = None
     grace_period_minutes: Optional[int] = None
     notes: Optional[str] = None
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def validate_opt_times(cls, v: Optional[str]) -> Optional[str]:
+        return _normalize_hhmmss(v)
+
+    @field_validator("grace_period_minutes")
+    @classmethod
+    def validate_opt_grace(cls, v: Optional[int]) -> Optional[int]:
+        if v is not None and (v < 0 or v > 240):
+            raise ValueError("Toleransi keterlambatan harus antara 0 sampai 240 menit.")
+        return v
 
 
 class ScheduleOut(BaseModel):
@@ -1972,6 +2030,7 @@ class ScheduleOut(BaseModel):
     end_time: str
     grace_period_minutes: int = 5
     notes: Optional[str] = None
+    leave_id: Optional[int] = None
     created_at: Optional[datetime] = None
 
     class Config:
@@ -1990,6 +2049,118 @@ class ScheduleCopyWeekSchema(BaseModel):
     store_id: Optional[int] = None
     source_start_date: date
     target_start_date: date
+
+
+# =============================================================================
+# EMPLOYEE LEAVE, PERMIT, SICK & OVERTIME SCHEMAS
+# =============================================================================
+class LeaveCreateSchema(BaseModel):
+    user_id: Optional[int] = None
+    store_id: Optional[int] = None
+    leave_type: str
+    start_date: date
+    end_date: date
+    reason: str
+    attachment: Optional[str] = None
+
+
+class LeaveRejectSchema(BaseModel):
+    rejection_reason: Optional[str] = None
+
+
+class LeaveQuotaUpdateSchema(BaseModel):
+    annual_leave_quota: int
+
+    @field_validator("annual_leave_quota")
+    @classmethod
+    def validate_quota(cls, v: int) -> int:
+        if v < 0 or v > 60:
+            raise ValueError("Kuota cuti tahunan harus antara 0 sampai 60 hari.")
+        return v
+
+
+class LeaveOut(BaseModel):
+    id: int
+    store_id: int
+    store_name: Optional[str] = None
+    user_id: int
+    nik: Optional[int] = None
+    display_nik: Optional[str] = None
+    user_name: str
+    user_role: Optional[str] = None
+    leave_type: str
+    leave_type_label: str
+    start_date: date
+    end_date: date
+    total_days: int
+    reason: str
+    has_attachment: bool = False
+    attachment: Optional[str] = None
+    status: str
+    approved_by: Optional[int] = None
+    approved_by_name: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    rejection_reason: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class PaginatedLeaveOut(BaseModel):
+    total_count: int
+    page: int
+    limit: int
+    total_pages: int
+    items: List[LeaveOut]
+
+
+class OvertimeCreateSchema(BaseModel):
+    user_id: Optional[int] = None
+    store_id: Optional[int] = None
+    overtime_date: date
+    start_time: str
+    end_time: str
+    reason: str
+
+    @field_validator("start_time", "end_time")
+    @classmethod
+    def validate_ot_times(cls, v: str) -> str:
+        return _normalize_hhmmss(v) or "17:00:00"
+
+
+class OvertimeOut(BaseModel):
+    id: int
+    store_id: int
+    store_name: Optional[str] = None
+    user_id: int
+    nik: Optional[int] = None
+    display_nik: Optional[str] = None
+    user_name: str
+    user_role: Optional[str] = None
+    overtime_date: date
+    start_time: str
+    end_time: str
+    planned_minutes: int
+    planned_duration_display: str
+    reason: str
+    status: str
+    approved_by: Optional[int] = None
+    approved_by_name: Optional[str] = None
+    approved_at: Optional[datetime] = None
+    rejection_reason: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class PaginatedOvertimeOut(BaseModel):
+    total_count: int
+    page: int
+    limit: int
+    total_pages: int
+    items: List[OvertimeOut]
 
 
 

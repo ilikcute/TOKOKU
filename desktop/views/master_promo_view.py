@@ -32,6 +32,7 @@ from desktop.styles import (
     attach_focus_lifecycle,
     format_rupiah,
     get_zebra_tag,
+    is_widget_alive,
     set_entry_state,
     setup_treeview_zebra_striping,
 )
@@ -62,6 +63,13 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.modal_helper import StandardModal, show_error
 from desktop.views.view_mixins import SearchDebounceMixin
+
+PROMO_TYPE_LABELS = {
+    "DIRECT_DISCOUNT": "Potongan Langsung",
+    "BUY_X_GET_Y": "Beli X Gratis Y",
+}
+PROMO_LABEL_TO_TYPE = {label: code for code, label in PROMO_TYPE_LABELS.items()}
+
 
 class MasterPromoView(SearchDebounceMixin, tk.Frame):
     def __init__(self, parent, main_app):
@@ -118,7 +126,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
 
         def _done(res):
             self._metadata_loading = False
-            if not self.winfo_exists():
+            if not is_widget_alive(self):
                 return
             prods, cats = res
             self.products = prods
@@ -186,7 +194,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         ds_filter_label(r2, text="Tipe:").pack(side="left", padx=(0, 4))
         self.cb_filter_type = ds_filter_combobox(
             r2, width=18,
-            values=["Semua Tipe", "Potongan Langsung", "Beli X Gratis Y", "Minimal Belanja"],
+            values=["Semua Tipe", *PROMO_TYPE_LABELS.values()],
             on_select=lambda: self.load_data(reset_page=True)
         )
         self.cb_filter_type.pack(side="left", padx=(0, 8))
@@ -286,14 +294,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         q = self.ent_search.get().strip() or None
 
         ft = self.cb_filter_type.get() if hasattr(self, "cb_filter_type") else "Semua Tipe"
-        if ft == "Potongan Langsung":
-            promo_type = "DIRECT_DISCOUNT"
-        elif ft == "Beli X Gratis Y":
-            promo_type = "BUY_X_GET_Y"
-        elif ft == "Minimal Belanja":
-            promo_type = "MIN_PURCHASE"
-        else:
-            promo_type = None
+        promo_type = PROMO_LABEL_TO_TYPE.get(ft)
 
         st = self.cb_filter_status.get() if hasattr(self, "cb_filter_status") else "Semua Status"
         if st == "Aktif":
@@ -351,17 +352,14 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
             ptype = pr.get("promo_type", "DIRECT_DISCOUNT")
             if ptype == "DIRECT_DISCOUNT":
                 disc_str = f"{pr['discount_percent']}%" if pr.get("discount_percent") else format_rupiah(pr.get("discount_amount", 0))
-                type_label = "Potongan Langsung"
             elif ptype == "BUY_X_GET_Y":
                 rew_name = pr.get("reward_product_name") or "Item Sama"
                 disc_str = f"Gratis {pr.get('reward_qty', 1)} {rew_name}"
-                type_label = "Beli X Gratis Y"
             elif ptype == "MIN_PURCHASE":
                 disc_str = f"{pr['discount_percent']}%" if pr.get("discount_percent") else format_rupiah(pr.get("discount_amount", 0))
-                type_label = "Minimal Belanja"
             else:
                 disc_str = format_rupiah(pr.get("discount_amount", 0))
-                type_label = ptype
+            type_label = PROMO_TYPE_LABELS.get(ptype, "Minimal Belanja" if ptype == "MIN_PURCHASE" else ptype)
 
             sd = pr.get("start_date") or "-"
             ed = pr.get("end_date") or "-"
@@ -436,7 +434,8 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
             height=720,
             icon_symbol="",
             subtitle="Konfigurasi target item, tipe diskon, jagaan margin, dan integrasi price tag POS",
-            resizable=True
+            resizable=True,
+            scrollable=True
         )
 
         btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Promosi" if not is_edit else "Simpan Perubahan", size="sm")
@@ -477,26 +476,13 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         if is_edit:
             ent_name.insert(0, promo.get("name", ""))
 
-        # Row 1: Tipe Promo & Target Scope
+        # Row 1: Tipe Promo (Target selalu per SKU spesifik)
         tk.Label(card1, text="Tipe Promo *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_4)
-        cb_type = ttk.Combobox(card1, values=[
-            "Potongan Langsung (Direct Discount)",
-            "Beli X Gratis Y (Buy X Get Y)"
-        ], state="readonly", font=FONT_BODY)
-        cb_type.grid(row=1, column=1, sticky="ew", padx=(0, 10), pady=SP_4, ipady=3)
+        cb_type = ttk.Combobox(card1, values=list(PROMO_TYPE_LABELS.values()), state="readonly", font=FONT_BODY)
+        cb_type.grid(row=1, column=1, columnspan=3, sticky="ew", pady=SP_4, ipady=3)
 
         ptype_val = promo.get("promo_type", "DIRECT_DISCOUNT") if is_edit else "DIRECT_DISCOUNT"
-        if ptype_val == "BUY_X_GET_Y":
-            cb_type.current(1)
-        else:
-            cb_type.current(0)
-
-        tk.Label(card1, text="Target Promo *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_4)
-        cb_target_scope = ttk.Combobox(card1, values=[
-            "Produk Spesifik (Pilih SKU)"
-        ], state="readonly", font=FONT_BODY)
-        cb_target_scope.grid(row=1, column=3, sticky="ew", pady=SP_4, ipady=3)
-        cb_target_scope.current(0)
+        cb_type.set(PROMO_TYPE_LABELS.get(ptype_val, PROMO_TYPE_LABELS["DIRECT_DISCOUNT"]))
 
         # Row 2: Dynamic Target Selector & Search
         tk.Label(card1, text="Pilih Produk Target", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_4)
@@ -510,8 +496,8 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         ent_search_prod.insert(0, PROD_SEARCH_HINT)
         ent_search_prod.pack(side="left", fill="x", expand=True, padx=(6, 2), ipady=3)
 
-        btn_clear_prod = UIButton(f_search_prod, text="Batal", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
-        btn_clear_prod.pack(side="right", padx=(2, 6))
+        btn_clear_prod = UIButton(f_search_prod, text="Batal", variant="outline", size="filter", padx=6, pady=1, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_FIELD, hover_bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
+        btn_clear_prod.pack(side="right", padx=(2, 4))
 
         has_prods = bool(self.products)
         prod_placeholder = ["-- Pilih Produk --"] if has_prods else ["-- Memuat produk dari server... --"]
@@ -527,42 +513,24 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     cb_product.current(idx + 1)
                     break
 
-        # Row 3: Category / Reward Product Selector & Search
-        lbl_cat_rew = tk.Label(card1, text="Kategori / Hadiah", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
-        lbl_cat_rew.grid(row=3, column=0, sticky="w", pady=SP_4)
-
-        has_cats = bool(self.categories)
-        cat_placeholder = ["-- Pilih Kategori --"] if has_cats else ["-- Memuat kategori... --"]
-        cat_items = ["-- Pilih Kategori --"] + [f"{c['id']} | {c['name']}" for c in self.categories] if has_cats else cat_placeholder
-        cb_category = ttk.Combobox(card1, values=cat_items, state="readonly", font=FONT_MICRO)
-        cb_category.grid(row=3, column=1, sticky="ew", padx=(0, 10), pady=SP_4, ipady=3)
-        cb_category.current(0)
-        if is_edit and promo.get("category_id") and has_cats:
-            target_cid = promo["category_id"]
-            for idx, c in enumerate(self.categories):
-                if c["id"] == target_cid:
-                    cb_category.current(idx + 1)
-                    break
-
+        # Row 3: Reward Product Selector & Search (Simetris dengan Baris Target Produk)
         lbl_rew_prod = tk.Label(card1, text="Item Hadiah (Gratis)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
-        lbl_rew_prod.grid(row=3, column=2, sticky="w", pady=SP_4)
+        lbl_rew_prod.grid(row=3, column=0, sticky="w", pady=SP_4)
 
-        f_rew_box = tk.Frame(card1, bg=BG_SURFACE_CARD)
-        f_rew_box.grid(row=3, column=3, sticky="ew", pady=SP_4)
+        f_search_rew = tk.Frame(card1, bg=BG_INPUT_FIELD, relief="solid", bd=1, highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS)
+        f_search_rew.grid(row=3, column=1, sticky="ew", padx=(0, 10), pady=SP_4)
 
-        f_search_rew = tk.Frame(f_rew_box, bg=BG_INPUT_FIELD, relief="solid", bd=1, highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS)
-        f_search_rew.pack(side="left", padx=(0, 4))
-
-        REW_SEARCH_HINT = "Cari..."
-        ent_search_rew = tk.Entry(f_search_rew, font=FONT_MICRO, bg=BG_INPUT_FIELD, fg=TEXT_MUTED, relief="flat", bd=0, width=11)
+        REW_SEARCH_HINT = "Cari Nama / Barcode / SKU / Kode..."
+        ent_search_rew = tk.Entry(f_search_rew, font=FONT_MICRO, bg=BG_INPUT_FIELD, fg=TEXT_MUTED, relief="flat", bd=0)
         ent_search_rew.insert(0, REW_SEARCH_HINT)
-        ent_search_rew.pack(side="left", fill="x", expand=True, padx=(4, 2), ipady=3)
+        ent_search_rew.pack(side="left", fill="x", expand=True, padx=(6, 2), ipady=3)
 
-        btn_clear_rew = UIButton(f_search_rew, text="Batal", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_FIELD, activebackground=BG_INPUT_FIELD, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
+        btn_clear_rew = UIButton(f_search_rew, text="Batal", variant="outline", size="filter", padx=6, pady=1, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_FIELD, hover_bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
         btn_clear_rew.pack(side="right", padx=(2, 4))
 
-        cb_reward_prod = ttk.Combobox(f_rew_box, values=prod_items, state="readonly", font=FONT_MICRO)
-        cb_reward_prod.pack(side="left", fill="x", expand=True, ipady=3)
+        rew_items = ["-- Pilih Produk Hadiah --"] + prod_items[1:] if has_prods else prod_placeholder
+        cb_reward_prod = ttk.Combobox(card1, values=rew_items, state="readonly", font=FONT_MICRO)
+        cb_reward_prod.grid(row=3, column=2, columnspan=2, sticky="ew", pady=SP_4, ipady=3)
         cb_reward_prod.current(0)
         if is_edit and promo.get("reward_product_id") and has_prods:
             target_rid = promo["reward_product_id"]
@@ -592,18 +560,12 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         ent_disc_amt.insert(0, str(int(promo.get("discount_amount", 0))) if is_edit else "0")
         attach_focus_lifecycle(ent_disc_amt)
 
-        # Row 1: Min Qty & Min Spend
+        # Row 1: Min Qty
         tk.Label(card2, text="Min Beli (Qty)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_4)
         ent_min_qty = tk.Entry(card2, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_min_qty.grid(row=1, column=1, sticky="ew", padx=(0, 10), pady=SP_4, ipady=3)
         ent_min_qty.insert(0, str(promo.get("min_purchase_qty", 1)) if is_edit else "1")
         attach_focus_lifecycle(ent_min_qty)
-
-        tk.Label(card2, text="Min Belanja (Rp)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_4)
-        ent_min_spend = tk.Entry(card2, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_min_spend.grid(row=1, column=3, sticky="ew", pady=SP_4, ipady=3)
-        ent_min_spend.insert(0, str(int(promo.get("min_purchase_amount", 0))) if is_edit else "0")
-        attach_focus_lifecycle(ent_min_spend)
 
         # Row 2: Dates with Calendar Picker
         tk.Label(card2, text="Tanggal Mulai", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_4)
@@ -674,11 +636,11 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         card4 = tk.LabelFrame(content_frame, text=" 4. LIVE SIMULATOR HARGA & PROTEKSI MARGIN KONSUMEN ", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card4.pack(fill="both", expand=True)
 
-        self.lbl_sim_status = tk.Label(
-            card4, text="Status Margin: AMAN (Siap Disimulasikan)", font=FONT_LABEL,
-            fg=COLOR_GREEN, bg=BG_SUCCESS, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT
+        lbl_sim_status = tk.Label(
+            card4, text="Pilih produk target untuk melihat simulasi margin", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT
         )
-        self.lbl_sim_status.pack(fill="x", pady=(0, 6))
+        lbl_sim_status.pack(fill="x", pady=(0, 6))
 
         # Simulation Grid Display
         f_sim_grid = tk.Frame(card4, bg=BG_INPUT_MUTED)
@@ -761,7 +723,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 return ""
 
         def _render_product_matches(matches, q, auto_select):
-            if not dlg.winfo_exists():
+            if not is_widget_alive(dlg):
                 return
             if matches:
                 p_list = [f"-- {len(matches)} Produk Cocok (Pilih) --"] + [
@@ -781,9 +743,10 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     cb_product.current(1)
                     _sync_form_state("product")
                     if auto_select:
-                        if "Potongan Langsung" in cb_type.get():
+                        sel_code = PROMO_LABEL_TO_TYPE.get(cb_type.get(), "DIRECT_DISCOUNT")
+                        if sel_code == "DIRECT_DISCOUNT":
                             ent_disc_pct.focus_set()
-                        elif "Beli X" in cb_type.get():
+                        elif sel_code == "BUY_X_GET_Y":
                             ent_min_qty.focus_set()
                 else:
                     cb_product.current(0)
@@ -793,7 +756,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
 
         def _apply_product_search(auto_select=False, preserve_id=None, prods_list=None):
             """Memfilter opsi produk pada cb_product secara instan berdasarkan pencarian."""
-            if not dlg.winfo_exists():
+            if not is_widget_alive(dlg):
                 return
             prods = list(prods_list if prods_list is not None else getattr(self, "products", []) or [])
             q = _get_prod_search_query()
@@ -826,7 +789,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 dlg._latest_prod_search_q = search_q
 
                 def _on_server_done(server_matches):
-                    if not dlg.winfo_exists() or getattr(dlg, "_latest_prod_search_q", None) != search_q:
+                    if not is_widget_alive(dlg) or getattr(dlg, "_latest_prod_search_q", None) != search_q:
                         return
                     all_prods = getattr(self, "products", []) or []
                     if server_matches:
@@ -845,7 +808,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 _render_product_matches([], q, auto_select)
 
         def _render_reward_matches(matches, q, auto_select):
-            if not dlg.winfo_exists():
+            if not is_widget_alive(dlg):
                 return
             if matches:
                 val_list = [f"-- {len(matches)} Item Hadiah Cocok --"] + [
@@ -871,16 +834,10 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 cb_reward_prod.current(0)
 
         def _apply_reward_search(auto_select=False, preserve_product_id=None):
-            """Memfilter item hadiah di cb_reward_prod berdasarkan kategori dan kata kunci cari."""
-            if not dlg.winfo_exists():
+            """Memfilter item hadiah di cb_reward_prod langsung berdasarkan kata kunci cari produk."""
+            if not is_widget_alive(dlg):
                 return
-            prods = getattr(self, "products", []) or []
-            selected_cat_id = _get_combo_id(cb_category)
-            if selected_cat_id is not None:
-                candidates = [p for p in prods if p.get("category_id") == selected_cat_id]
-            else:
-                candidates = list(prods)
-
+            candidates = list(getattr(self, "products", []) or [])
             q = _get_rew_search_query()
             current_chosen = preserve_product_id or _get_combo_id(cb_reward_prod)
 
@@ -888,7 +845,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 val_list = ["-- Pilih Produk Hadiah --"] + [
                     f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}"
                     for p in candidates
-                ] if candidates else ["-- Tidak ada produk di kategori ini --"]
+                ] if candidates else ["-- Memuat produk dari server... --"]
                 cb_reward_prod.configure(values=val_list)
 
                 sel_idx = 0
@@ -912,15 +869,13 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 dlg._latest_rew_search_q = search_q
 
                 def _on_rew_server_done(server_matches):
-                    if not dlg.winfo_exists() or getattr(dlg, "_latest_rew_search_q", None) != search_q:
+                    if not is_widget_alive(dlg) or getattr(dlg, "_latest_rew_search_q", None) != search_q:
                         return
                     all_prods = getattr(self, "products", []) or []
                     if server_matches:
                         for sm in server_matches:
                             if not any(p["id"] == sm["id"] for p in all_prods):
                                 all_prods.append(sm)
-                        if selected_cat_id is not None:
-                            server_matches = [p for p in server_matches if p.get("category_id") == selected_cat_id]
                     _render_reward_matches(server_matches or [], search_q, auto_select)
 
                 run_in_background(
@@ -931,9 +886,6 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 )
             else:
                 _render_reward_matches([], q, auto_select)
-
-        def _filter_reward_products(selected_cat_id=None, preserve_product_id=None):
-            _apply_reward_search(auto_select=False, preserve_product_id=preserve_product_id)
 
         def _clear_prod_search():
             cur_st = ent_search_prod.cget("state")
@@ -1034,63 +986,59 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         ent_search_rew._trigger_search = _apply_reward_search
 
         def _populate_dropdown_items(prods=None, cats=None):
-            """Mengisi ulang opsi produk dan kategori ke combobox secara dinamis & reaktif."""
-            if not dlg.winfo_exists():
+            """Mengisi ulang opsi produk target & hadiah ke combobox secara dinamis & reaktif."""
+            if not is_widget_alive(dlg):
                 return
             if prods is not None and isinstance(prods, list):
                 self.products = prods
             if cats is not None and isinstance(cats, list):
                 self.categories = cats
             prods = prods if prods is not None else getattr(self, "products", [])
-            cats = cats if cats is not None else getattr(self, "categories", [])
 
             curr_pid = promo.get("product_id") if (is_edit and not _get_combo_id(cb_product)) else _get_combo_id(cb_product)
-            curr_cid = promo.get("category_id") if (is_edit and not _get_combo_id(cb_category)) else _get_combo_id(cb_category)
             curr_rid = promo.get("reward_product_id") if (is_edit and not _get_combo_id(cb_reward_prod)) else _get_combo_id(cb_reward_prod)
 
             if prods:
                 _apply_product_search(auto_select=False, preserve_id=curr_pid, prods_list=prods)
 
-            if cats:
-                c_list = ["-- Pilih Kategori --"] + [f"{c['id']} | {c['name']}" for c in cats]
-                cb_category.configure(values=c_list)
-                sel_c_idx = 0
-                if curr_cid:
-                    for idx, c in enumerate(cats):
-                        if c["id"] == curr_cid:
-                            sel_c_idx = idx + 1
-                            break
-                cb_category.current(sel_c_idx)
+            _apply_reward_search(preserve_product_id=curr_rid)
 
-            _filter_reward_products(selected_cat_id=curr_cid, preserve_product_id=curr_rid)
-
-        # Pasang postcommand agar list opsi produk & kategori selalu segar sebelum dropdown dibuka pengguna
+        # Pasang postcommand agar list opsi produk selalu segar sebelum dropdown dibuka pengguna
         cb_product.configure(postcommand=lambda: (
             _populate_dropdown_items(self.products, self.categories) if (self.products and len(cb_product["values"]) <= 1)
             else (self._load_metadata(callback=lambda p, c: dlg.after(0, lambda: _populate_dropdown_items(p, c))) if not self.products else None)
         ))
-        cb_category.configure(postcommand=lambda: (
-            _populate_dropdown_items(self.products, self.categories) if (self.categories and len(cb_category["values"]) <= 1)
-            else (self._load_metadata(callback=lambda p, c: dlg.after(0, lambda: _populate_dropdown_items(p, c))) if not self.categories else None)
-        ))
         cb_reward_prod.configure(postcommand=lambda: _apply_reward_search())
 
         # Simulation runner function
+        def _reset_sim_display(status_text):
+            lbl_sim_status.configure(text=status_text, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS)
+            lbl_sim_hpp.configure(text="Rp 0")
+            lbl_sim_normal.configure(text="Rp 0 (0%)")
+            lbl_sim_disc.configure(text="- Rp 0")
+            lbl_sim_final.configure(text="Rp 0")
+            lbl_sim_margin.configure(text="Rp 0 (0%)", fg=TEXT_MUTED)
+            lbl_sim_warning.configure(text="", fg=TEXT_SECONDARY)
+
         def _run_live_simulation():
+            if not is_widget_alive(dlg):
+                return
             try:
                 sel_pid = _get_combo_id(cb_product)
-                sel_cid = _get_combo_id(cb_category)
                 sel_rid = _get_combo_id(cb_reward_prod)
 
-                ptype_str = cb_type.get()
-                if "BUY_X_GET_Y" in ptype_str or "Gratis" in ptype_str:
-                    clean_type = "BUY_X_GET_Y"
-                else:
-                    clean_type = "DIRECT_DISCOUNT"
+                clean_type = PROMO_LABEL_TO_TYPE.get(cb_type.get(), "DIRECT_DISCOUNT")
+
+                if not sel_pid:
+                    _reset_sim_display("Pilih produk target untuk melihat simulasi margin")
+                    return
+                if clean_type == "BUY_X_GET_Y" and not sel_rid:
+                    _reset_sim_display("Pilih item hadiah (gratis) untuk menghitung simulasi margin paket")
+                    return
 
                 sim_payload = {
                     "product_id": sel_pid,
-                    "category_id": sel_cid,
+                    "category_id": None,
                     "reward_product_id": sel_rid,
                     "promo_type": clean_type,
                     "discount_percent": float(ent_disc_pct.get().strip().replace(",", ".") or "0"),
@@ -1102,14 +1050,11 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     return api_client.simulate_promotion(sim_payload)
 
                 def _sim_done(res):
-                    if not dlg.winfo_exists():
+                    if not is_widget_alive(dlg):
                         return
                     items = res.get("items") or []
                     if not items:
-                        self.lbl_sim_status.configure(
-                            text="ℹ Pilih produk target untuk melihat simulasi margin realtime",
-                            fg=TEXT_MUTED, bg=BG_MODAL_CANVAS
-                        )
+                        _reset_sim_display(res.get("summary") or "Pilih produk target untuk melihat simulasi margin")
                         return
 
                     first_item = items[0]
@@ -1122,21 +1067,21 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     st = first_item["margin_status"]
                     reward_txt = first_item.get("reward_info") or ""
                     if st == "LOSS":
-                        self.lbl_sim_status.configure(
+                        lbl_sim_status.configure(
                             text=f"{first_item['margin_status_label']} - Toko Merugi!",
                             fg=TEXT_ON_DARK, bg=COLOR_DANGER
                         )
                         lbl_sim_margin.configure(fg=COLOR_DANGER)
                         lbl_sim_warning.configure(text=first_item.get("warning_message") or "Peringatan: Harga jual di bawah modal HPP!", fg=COLOR_RED)
                     elif st == "LOW_MARGIN":
-                        self.lbl_sim_status.configure(
+                        lbl_sim_status.configure(
                             text=f"{first_item['margin_status_label']} - Laba Sangat Rendah",
                             fg=TEXT_WARNING, bg=BG_WARNING
                         )
                         lbl_sim_margin.configure(fg=COLOR_WARNING)
                         lbl_sim_warning.configure(text=first_item.get("warning_message") or "", fg=COLOR_RED)
                     else:
-                        self.lbl_sim_status.configure(
+                        lbl_sim_status.configure(
                             text=f"{first_item['margin_status_label']} - Margin Profit Memadai (≥ 5%)",
                             fg=TEXT_SUCCESS, bg=BG_SUCCESS
                         )
@@ -1144,9 +1089,9 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                         lbl_sim_warning.configure(text=reward_txt, fg=TEXT_SECONDARY)
 
                 def _sim_error(err):
-                    if not dlg.winfo_exists():
+                    if not is_widget_alive(dlg):
                         return
-                    self.lbl_sim_status.configure(
+                    lbl_sim_status.configure(
                         text=f"Gagal simulasi: {err}",
                         fg=TEXT_ERROR, bg=BG_ERROR
                     )
@@ -1161,10 +1106,9 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         def _sync_form_state(trigger=None, is_initial=False):
             """
             Menyinkronkan status dropdown dan field berdasarkan Tipe Promo.
-            Target promo selalu SKU spesifik; MIN_PURCHASE & promo kategori tidak didukung backend.
+            Target & hadiah dipilh independen agar scan target tidak mengisi item hadiah otomatis.
             """
-            ptype_str = cb_type.get()
-            is_buy_x = ("BUY_X_GET_Y" in ptype_str or "Gratis" in ptype_str)
+            is_buy_x = PROMO_LABEL_TO_TYPE.get(cb_type.get(), "DIRECT_DISCOUNT") == "BUY_X_GET_Y"
 
             # Produk target selalu aktif (SKU spesifik)
             cb_product.configure(state="readonly")
@@ -1177,13 +1121,10 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     self._load_metadata(callback=lambda p, c: dlg.after(0, lambda: _populate_dropdown_items(p, c)))
 
             if is_buy_x:
-                lbl_cat_rew.configure(text="Kategori / Filter Hadiah:")
-                cb_category.configure(state="readonly")
                 cb_reward_prod.configure(state="readonly")
                 set_entry_state(ent_search_rew, "normal")
                 btn_clear_rew.configure(state="normal")
 
-                # Saat Produk Target dipilih: auto-nama & auto-pilih hadiah
                 if trigger == "product":
                     prod_id = _get_combo_id(cb_product)
                     if prod_id:
@@ -1194,40 +1135,19 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                                 ent_name.delete(0, "end")
                                 ent_name.insert(0, f"BELI {ent_min_qty.get().strip() or '1'} GRATIS 1 {sel_p['name']}")
 
-                            p_cat_id = sel_p.get("category_id")
-                            if _get_combo_id(cb_category) is None and p_cat_id:
-                                for c_idx, c in enumerate(self.categories):
-                                    if c["id"] == p_cat_id:
-                                        cb_category.current(c_idx + 1)
-                                        break
-                                _filter_reward_products(selected_cat_id=p_cat_id, preserve_product_id=prod_id)
-
-                            if _get_combo_id(cb_reward_prod) is None:
-                                _filter_reward_products(selected_cat_id=_get_combo_id(cb_category), preserve_product_id=prod_id)
-
-                # Saat Kategori Hadiah dipilih -> filter daftar produk hadiah
-                if trigger == "category":
-                    _filter_reward_products(selected_cat_id=_get_combo_id(cb_category))
-
-                # BOGO tidak memakai Diskon Persen / Rupiah / Min Belanja (selalu nonaktif, termasuk saat edit)
+                # BOGO tidak memakai Diskon Persen / Rupiah (selalu nonaktif, termasuk saat edit)
                 set_entry_state(ent_disc_pct, "disabled")
                 set_entry_state(ent_disc_amt, "disabled")
                 set_entry_state(ent_min_qty, "normal")
-                set_entry_state(ent_min_spend, "disabled")
                 if not is_initial or not is_edit:
                     ent_disc_pct.delete(0, "end")
                     ent_disc_pct.insert(0, "0")
                     ent_disc_amt.delete(0, "end")
                     ent_disc_amt.insert(0, "0")
-                    ent_min_spend.delete(0, "end")
-                    ent_min_spend.insert(0, "0")
                     if not ent_min_qty.get().strip() or ent_min_qty.get().strip() == "0":
                         ent_min_qty.delete(0, "end")
                         ent_min_qty.insert(0, "1")
             else:
-                lbl_cat_rew.configure(text="Kategori / Hadiah:")
-                cb_category.configure(state="disabled")
-                cb_category.current(0)
                 cb_reward_prod.configure(state="disabled")
                 cb_reward_prod.current(0)
                 set_entry_state(ent_search_rew, "disabled")
@@ -1246,13 +1166,10 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 set_entry_state(ent_disc_pct, "normal")
                 set_entry_state(ent_disc_amt, "normal")
                 set_entry_state(ent_min_qty, "normal")
-                set_entry_state(ent_min_spend, "disabled")
                 if not is_initial or not is_edit:
                     if not ent_min_qty.get().strip() or ent_min_qty.get().strip() == "0":
                         ent_min_qty.delete(0, "end")
                         ent_min_qty.insert(0, "1")
-                    ent_min_spend.delete(0, "end")
-                    ent_min_spend.insert(0, "0")
 
             # Kebijakan promo: proteksi HPP & price tag aktif, target semua tier
             if not is_edit:
@@ -1263,35 +1180,28 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
             # Update kalkulasi margin realtime di live simulator
             _run_live_simulation()
 
-        # Inisialisasi filter hadiah dan state awal
-        init_cat_id = promo.get("category_id") if is_edit else None
+        # Inisialisasi dropdown hadiah & state awal
         init_rew_id = promo.get("reward_product_id") if is_edit else None
-        if init_cat_id:
-            _filter_reward_products(selected_cat_id=init_cat_id, preserve_product_id=init_rew_id)
+        if init_rew_id:
+            _apply_reward_search(preserve_product_id=init_rew_id)
 
         _sync_form_state(trigger=None, is_initial=True)
 
-        # Jika metadata produk/kategori belum siap saat dialog dibuka, muat secara reaktif dan isi otomatis
-        if not self.products or not self.categories:
+        # Jika metadata produk belum siap saat dialog dibuka, muat secara reaktif dan isi otomatis
+        if not self.products:
             self._load_metadata(callback=lambda p, c: dlg.after(0, lambda: _populate_dropdown_items(p, c)))
 
         # Bind live change events
         ent_disc_pct.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
         ent_disc_amt.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
         ent_min_qty.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
-        ent_min_spend.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
 
         cb_type.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("type"))
-        cb_target_scope.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("target"))
         cb_product.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("product"))
-        cb_category.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("category"))
         cb_reward_prod.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("reward"))
 
         cb_tier.bind("<<ComboboxSelected>>", lambda e: _run_live_simulation())
         chk_floor.configure(command=_run_live_simulation)
-
-        # Trigger initial simulation
-        dlg.after(350, _run_live_simulation)
 
         # Submit Action
         def _submit_promo():
@@ -1301,11 +1211,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 if not name:
                     raise Exception("Nama Promosi wajib diisi!")
 
-                ptype_str = cb_type.get()
-                if "BUY_X_GET_Y" in ptype_str or "Gratis" in ptype_str:
-                    clean_type = "BUY_X_GET_Y"
-                else:
-                    clean_type = "DIRECT_DISCOUNT"
+                clean_type = PROMO_LABEL_TO_TYPE.get(cb_type.get(), "DIRECT_DISCOUNT")
 
                 sel_pid = _get_combo_id(cb_product)
                 sel_rid = _get_combo_id(cb_reward_prod)
@@ -1334,7 +1240,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     "discount_percent": float(ent_disc_pct.get().strip().replace(",", ".") or "0"),
                     "discount_amount": float(ent_disc_amt.get().strip().replace(",", ".") or "0"),
                     "min_purchase_qty": float(ent_min_qty.get().strip().replace(",", ".") or "1"),
-                    "min_purchase_amount": float(ent_min_spend.get().strip().replace(",", ".") or "0"),
+                    "min_purchase_amount": 0.0,
                     "start_date": ent_start_date.get().strip() or None,
                     "end_date": ent_end_date.get().strip() or None,
                     "floor_price_protection": var_floor.get(),
@@ -1355,7 +1261,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     return api_client.create_promotion(payload)
 
             def _on_done(res):
-                if not dlg.winfo_exists():
+                if not is_widget_alive(dlg):
                     return
                 msg = f"Promosi '{name}' berhasil diperbarui!" if is_edit else f"Promosi '{name}' berhasil didaftarkan!"
                 messagebox.showinfo("Sukses", msg, parent=dlg)
@@ -1367,7 +1273,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     pos_v.load_active_promotions()
 
             def _on_err(err):
-                if not dlg.winfo_exists():
+                if not is_widget_alive(dlg):
                     return
                 btn_save.configure(state="normal", text="Simpan Perubahan" if is_edit else "Simpan Promosi")
                 show_error("Gagal Simpan Promosi", err, parent=dlg)

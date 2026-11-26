@@ -1,6 +1,7 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 import inspect
+from PIL import Image, ImageOps, ImageTk
 
 from desktop.styles import (
     BG_INPUT_FIELD,
@@ -34,6 +35,7 @@ from desktop.views.button_helper import (
     create_btn_save, create_btn_add, create_btn_delete, create_btn_edit, create_btn_refresh
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.employee_id_card_view import _prepare_photo_6x8_data_uri, _decode_data_uri_image
 
 # Master permissions dictionary fallback (terputus aman saat berjalan di client murni tanpa app backend)
 try:
@@ -303,19 +305,20 @@ class UserFormDialog(StandardModal):
         self.roles = roles or []
         self.stores = stores or []
         self.on_saved = on_saved
+        self.photo_data_uri = (user.get("photo") if user else None)
+        self._photo_dirty = False
+        self._photo_img_tk = None
 
         is_edit = bool(user)
         title_txt = f"Edit Pengguna: {user.get('username', '')}" if is_edit else "Tambah Pengguna Baru"
         subtitle_txt = (
-            f"Perbarui Kredensial, Role, & Status Akun: {user.get('full_name') or user.get('username', '')}"
+            f"Perbarui Kredensial, Role, Foto, & Status Akun: {user.get('full_name') or user.get('username', '')}"
             if is_edit else
-            "Atur Kredensial Login, Role Hak Akses, & Lokasi Penugasan Toko"
+            "Atur Kredensial Login, Role Hak Akses, Foto Karyawan (6x8), & Penugasan Toko"
         )
-        # Sizing presisi tanpa scroll:
-        # Form pas dalam 1 layar kartu modal, ukuran disesuaikan secara proporsional.
-        # Mode Edit memiliki 1 field tambahan (Status Akun).
-        modal_w = 540
-        modal_h = 490 if is_edit else 445
+        # Sizing presisi tanpa scroll: ditambah ruang baris pratinjau Foto 6x8 (60x80 px).
+        modal_w = 560
+        modal_h = 595 if is_edit else 550
 
         super().__init__(
             parent,
@@ -519,12 +522,94 @@ class UserFormDialog(StandardModal):
                 self.cb_status.configure(state="disabled")
             curr_row += 1
 
+        # --- 8. FOTO KARYAWAN (6x8 UNTUK ID CARD) ---
+        tk.Label(
+            card, text="Foto Profil (6x8)", font=FONT_LABEL, fg=TEXT_SECONDARY,
+            bg=BG_MODAL_CARD, anchor="nw"
+        ).grid(row=curr_row, column=0, sticky="nw", pady=SP_4)
+
+        photo_wrap = tk.Frame(card, bg=BG_MODAL_CARD)
+        photo_wrap.grid(row=curr_row, column=1, sticky="ew", padx=(SP_8, 0), pady=SP_4)
+
+        photo_box = tk.Frame(
+            photo_wrap, width=60, height=80, bg=BG_INPUT_MUTED,
+            highlightbackground=BORDER_DEFAULT, highlightthickness=1
+        )
+        photo_box.pack(side="left", padx=(0, SP_10))
+        photo_box.pack_propagate(False)
+
+        self.lbl_photo_preview = tk.Label(
+            photo_box, text="6x8", font=(FONT_NAME, 9, "bold"),
+            fg=TEXT_MUTED, bg=BG_INPUT_MUTED
+        )
+        self.lbl_photo_preview.pack(fill="both", expand=True)
+
+        photo_ctrl = tk.Frame(photo_wrap, bg=BG_MODAL_CARD)
+        photo_ctrl.pack(side="left", fill="y", expand=True)
+
+        p_btn_row = tk.Frame(photo_ctrl, bg=BG_MODAL_CARD)
+        p_btn_row.pack(anchor="w", pady=(SP_2, SP_4))
+
+        self.btn_choose_photo = create_btn_secondary(
+            p_btn_row, text="📷 Pilih Foto", size="sm", command=self._choose_photo
+        )
+        self.btn_choose_photo.pack(side="left", padx=(0, SP_6))
+
+        self.btn_remove_photo = create_btn_secondary(
+            p_btn_row, text="🗑️ Hapus", size="sm", command=self._remove_photo
+        )
+        self.btn_remove_photo.pack(side="left")
+
+        tk.Label(
+            photo_ctrl, text="Otomatis dipotong rasio 6:8 & disinkronkan ke Cetak ID Card",
+            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).pack(anchor="w")
+
+        self._update_photo_preview()
+        if is_edit and target_is_admin and not actor_is_admin:
+            self.btn_choose_photo.configure(state="disabled")
+            self.btn_remove_photo.configure(state="disabled")
+
+        curr_row += 1
+
         # Keyboard Navigation: Enter untuk menyimpan, fokus ke input awal
         self.bind("<Return>", lambda e: self._do_save())
         if is_edit:
             self.ent_fullname.focus_set()
         else:
             self.ent_username.focus_set()
+
+    def _update_photo_preview(self):
+        img = _decode_data_uri_image(self.photo_data_uri)
+        if img is not None:
+            thumb = ImageOps.fit(img.convert("RGB"), (60, 80), Image.Resampling.LANCZOS)
+            self._photo_img_tk = ImageTk.PhotoImage(thumb, master=self)
+            self.lbl_photo_preview.configure(image=self._photo_img_tk, text="")
+            self.btn_remove_photo.configure(state="normal")
+        else:
+            self._photo_img_tk = None
+            self.lbl_photo_preview.configure(image="", text="6x8")
+            self.btn_remove_photo.configure(state="disabled")
+
+    def _choose_photo(self):
+        path = filedialog.askopenfilename(
+            parent=self,
+            title="Pilih Foto Karyawan / Pengguna (rasio 6x8)",
+            filetypes=[("Gambar", "*.png *.jpg *.jpeg *.webp *.bmp"), ("Semua File", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            self.photo_data_uri = _prepare_photo_6x8_data_uri(path)
+            self._photo_dirty = True
+            self._update_photo_preview()
+        except Exception as exc:
+            messagebox.showerror("Gagal Memproses Foto", f"File gambar tidak valid:\n{exc}", parent=self)
+
+    def _remove_photo(self):
+        self.photo_data_uri = None
+        self._photo_dirty = True
+        self._update_photo_preview()
 
     def _do_save(self):
         if getattr(self, "_is_saving", False):
@@ -607,6 +692,8 @@ class UserFormDialog(StandardModal):
                 "warehouse_store_id": store_id,
                 "is_active": is_act
             }
+            if getattr(self, "_photo_dirty", False):
+                payload["photo"] = self.photo_data_uri
             if pwd:
                 payload["password"] = pwd
 
@@ -643,6 +730,8 @@ class UserFormDialog(StandardModal):
                 "role_id": role_id,
                 "warehouse_store_id": store_id
             }
+            if self.photo_data_uri:
+                payload["photo"] = self.photo_data_uri
 
             def _task():
                 try:
@@ -764,7 +853,7 @@ class RBACDialog(StandardModal):
         u_tree_frame = tk.Frame(tab_users, bg=BG_SURFACE_CARD)
         u_tree_frame.pack(fill="both", expand=True, pady=(SP_6, SP_0))
 
-        cols = ("no", "username", "fullname", "role", "store", "email", "status")
+        cols = ("no", "username", "fullname", "role", "store", "email", "photo", "status")
         self.tree_users = ttk.Treeview(u_tree_frame, columns=cols, show="headings", height=13)
 
         self.tree_users.heading("no", text="No.", anchor="center", command=lambda: self._sort_users_by("id"))
@@ -773,15 +862,17 @@ class RBACDialog(StandardModal):
         self.tree_users.heading("role", text="Hak Akses (Role)", anchor="w", command=lambda: self._sort_users_by("role_name"))
         self.tree_users.heading("store", text="Cabang Toko", anchor="w", command=lambda: self._sort_users_by("store_name"))
         self.tree_users.heading("email", text="Email", anchor="w", command=lambda: self._sort_users_by("email"))
+        self.tree_users.heading("photo", text="Foto", anchor="center", command=lambda: self._sort_users_by("photo"))
         self.tree_users.heading("status", text="Status", anchor="center", command=lambda: self._sort_users_by("is_active"))
 
         self.tree_users.column("no", width=42, anchor="center")
-        self.tree_users.column("username", width=120, anchor="w")
-        self.tree_users.column("fullname", width=180, anchor="w")
-        self.tree_users.column("role", width=140, anchor="w")
-        self.tree_users.column("store", width=180, anchor="w")
-        self.tree_users.column("email", width=160, anchor="w")
-        self.tree_users.column("status", width=90, anchor="center")
+        self.tree_users.column("username", width=115, anchor="w")
+        self.tree_users.column("fullname", width=170, anchor="w")
+        self.tree_users.column("role", width=130, anchor="w")
+        self.tree_users.column("store", width=165, anchor="w")
+        self.tree_users.column("email", width=150, anchor="w")
+        self.tree_users.column("photo", width=55, anchor="center")
+        self.tree_users.column("status", width=85, anchor="center")
 
         scroll_u_y = ttk.Scrollbar(u_tree_frame, orient="vertical", command=self.tree_users.yview)
         scroll_u_x = ttk.Scrollbar(u_tree_frame, orient="horizontal", command=self.tree_users.xview)
@@ -917,6 +1008,8 @@ class RBACDialog(StandardModal):
         def _sort_key(u):
             if col in ("no", "id"):
                 return u.get("id") or 0
+            if col == "photo":
+                return "1" if u.get("photo") else "0"
             val = u.get(col, "")
             return "" if val is None else str(val).lower()
 
@@ -999,6 +1092,7 @@ class RBACDialog(StandardModal):
                 role_txt,
                 u.get("store_name", "Semua Cabang"),
                 u.get("email") or "-",
+                "Ada" if u.get("photo") else "-",
                 status_txt
             ), tags=(get_zebra_tag(idx),))
 

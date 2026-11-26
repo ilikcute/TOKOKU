@@ -222,6 +222,20 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "aliases": ["jadwal_karyawan", "shift_roster", "schedules"]
         }
     },
+    "employee_leave": {
+        "title": "Pengajuan Cuti, Izin & Lembur Karyawan",
+        "icon": "",
+        "perm": ["hr_leave_request", "hr_leave_approve", "attendance_manage", "settings_rbac"],
+        "category": "Operasional",
+        "tab": "employee_leave",
+        "view": {
+            "header_title": "PENGAJUAN CUTI, IZIN, SAKIT & LEMBUR KARYAWAN",
+            "module": "desktop.views.employee_leave_view",
+            "class_name": "EmployeeLeaveView",
+            "loader": "load_data",
+            "aliases": ["cuti", "izin", "leave", "lembur"]
+        }
+    },
 
     # -------------------------------------------------------------------------
     # 4. Master Data
@@ -937,7 +951,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "items": [
             "inventory", "inventory_recalculation",
             "pricetag", "barcode_print",
-            "employee_schedule", "employee_id_card", "attendance"
+            "employee_schedule", "employee_leave", "employee_id_card", "attendance"
         ]
     },
     {

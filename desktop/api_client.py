@@ -1931,6 +1931,74 @@ class APIClient:
         """Menghapus banyak jadwal kerja terpilih sekaligus."""
         return self.request("POST", "/api/attendance/schedules/batch-delete", data=ids)
 
+    def get_attendance_staff_options(self):
+        """Lookup aman toko, bagian/role, & daftar staf untuk modul HRIS tanpa memerlukan settings_rbac."""
+        return self.request("GET", "/api/attendance/staff-options")
+
+    def record_manual_attendance(self, payload: dict):
+        """Pencatatan atau koreksi manual kehadiran karyawan oleh Supervisor / Admin."""
+        return self.request("POST", "/api/attendance/manual", data=payload)
+
+    def get_schedule_conflicts(self, start_date: str, end_date: str, store_id=None, days_of_week=None):
+        params = {"start_date": start_date, "end_date": end_date}
+        if store_id:
+            params["store_id"] = store_id
+        if days_of_week is not None:
+            params["days_of_week"] = ",".join(str(d) for d in days_of_week)
+        return self.request("GET", "/api/attendance/schedules/conflicts", params=params)
+
+    # -------------------------------------------------------------------------
+    # CUTI, IZIN, SAKIT & LEMBUR KARYAWAN (HRIS)
+    # -------------------------------------------------------------------------
+    def get_leaves(self, store_id=None, user_id=None, status=None, leave_type=None, start_date=None, end_date=None, search=None, page=1, limit=50):
+        params = {"page": page, "limit": limit}
+        if store_id: params["store_id"] = store_id
+        if user_id: params["user_id"] = user_id
+        if status and status != "Semua": params["status"] = status
+        if leave_type and leave_type != "Semua": params["leave_type"] = leave_type
+        if start_date: params["start_date"] = start_date
+        if end_date: params["end_date"] = end_date
+        if search: params["search"] = search
+        return self.request("GET", "/api/attendance/leaves", params=params)
+
+    def get_leave_quota(self, user_id: int, year=None):
+        params = {"year": year} if year else None
+        return self.request("GET", f"/api/attendance/leaves/quota/{user_id}", params=params)
+
+    def update_leave_quota(self, user_id: int, annual_leave_quota: int):
+        return self.request("PUT", f"/api/attendance/leaves/quota/{user_id}", data={"annual_leave_quota": int(annual_leave_quota)})
+
+    def create_leave(self, payload: dict):
+        return self.request("POST", "/api/attendance/leaves", data=payload)
+
+    def approve_leave(self, leave_id: int):
+        return self.request("POST", f"/api/attendance/leaves/{leave_id}/approve")
+
+    def reject_leave(self, leave_id: int, reason=None):
+        return self.request("POST", f"/api/attendance/leaves/{leave_id}/reject", data={"rejection_reason": reason})
+
+    def cancel_leave(self, leave_id: int):
+        return self.request("POST", f"/api/attendance/leaves/{leave_id}/cancel")
+
+    def get_overtimes(self, store_id=None, user_id=None, status=None, start_date=None, end_date=None, search=None, page=1, limit=50):
+        params = {"page": page, "limit": limit}
+        if store_id: params["store_id"] = store_id
+        if user_id: params["user_id"] = user_id
+        if status and status != "Semua": params["status"] = status
+        if start_date: params["start_date"] = start_date
+        if end_date: params["end_date"] = end_date
+        if search: params["search"] = search
+        return self.request("GET", "/api/attendance/overtimes", params=params)
+
+    def create_overtime(self, payload: dict):
+        return self.request("POST", "/api/attendance/overtimes", data=payload)
+
+    def approve_overtime(self, ot_id: int):
+        return self.request("POST", f"/api/attendance/overtimes/{ot_id}/approve")
+
+    def reject_overtime(self, ot_id: int, reason=None):
+        return self.request("POST", f"/api/attendance/overtimes/{ot_id}/reject", data={"rejection_reason": reason})
+
 
 api_client = APIClient()
 

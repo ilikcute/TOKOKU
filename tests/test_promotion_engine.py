@@ -252,6 +252,32 @@ def test_promo_simulation_bogo_reward_package(setup_promo_data):
     assert "gratis 1 unit" in item["reward_info"]
 
 
+def test_promo_simulation_incomplete_inputs_do_not_fabricate_loss(setup_promo_data):
+    """Simulasi tanpa product_id atau BOGO tanpa reward_product_id tidak boleh mengembalikan item/loss palsu."""
+    headers = get_auth_headers(client)
+    prod_a = setup_promo_data["prod_a"]
+
+    res_no_prod = client.post("/api/products/promotions/simulate", json={
+        "promo_type": "DIRECT_DISCOUNT",
+        "discount_percent": 10.0,
+    }, headers=headers)
+    assert res_no_prod.status_code == 200
+    d1 = res_no_prod.json()
+    assert d1["success"] is False
+    assert d1["items"] == []
+
+    res_bogo_no_reward = client.post("/api/products/promotions/simulate", json={
+        "product_id": prod_a.id,
+        "promo_type": "BUY_X_GET_Y",
+        "min_purchase_qty": 1,
+        "reward_qty": 1,
+    }, headers=headers)
+    assert res_bogo_no_reward.status_code == 200
+    d2 = res_bogo_no_reward.json()
+    assert d2["success"] is False
+    assert d2["items"] == []
+
+
 def test_create_promo_and_auto_price_tag(setup_promo_data):
     """Test pembuatan promo dan verifikasi otomatis masuk ke Antrean Cetak Price Tag"""
     data = setup_promo_data

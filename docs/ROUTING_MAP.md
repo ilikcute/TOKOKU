@@ -2,7 +2,7 @@
 
 > **Dibuat otomatis** oleh `tools/generate_routing_map.py` langsung dari kode. Jangan edit manual — jalankan ulang skripnya setelah mengubah form/endpoint.
 
-**Ringkasan:** 69 fitur menu · 121 kelas form/view · 207 method `api_client` · 211 endpoint di 17 router · 52 model tabel.
+**Ringkasan:** 70 fitur menu · 124 kelas form/view · 221 method `api_client` · 225 endpoint di 17 router · 54 model tabel.
 
 ## 0. Alur satu klik
 
@@ -62,9 +62,10 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Rekalkulasi & Sinkronisasi Saldo Persediaan <br>`inventory_recalculation` | `inventory_recalculation` | `views/recalculation_dialog.py:54` **InventoryRecalculationDialog** | — | 2 |  |
 |  Cetak Price Tag (Label Rak) <br>`pricetag` | `pricetag_manage` | `views/pricetag_view.py:123` **PriceTagView** | AddPriceTagQueueDialog, DashedGridCell, PriceTagPrintPreviewDialog | 13 |  |
 |  Cetak Barcode Produk & Handbook Kasir <br>`barcode_print` | `barcode_print` | `views/barcode_print_view.py:72` **BarcodePrintView** | AddManualBarcodeDialog, BarcodePrintPreviewDialog | 5 |  |
-|  Jadwal Kerja Karyawan [Shift Roster] <br>`employee_schedule` | `attendance_manage`, `settings_rbac` | `views/employee_schedule_view.py:835` **EmployeeScheduleView** | BatchScheduleModal, CopyWeekModal, EditScheduleModal | 5 |  |
-|  Cetak ID Card Karyawan [QR Code] <br>`employee_id_card` | `attendance_manage`, `settings_rbac` | `views/employee_id_card_view.py:109` **EmployeeIdCardView** | — | 3 |  |
-|  Absensi Karyawan [Scan QR] <br>`attendance` | `attendance_manage`, `pos`, `settings_rbac` | `views/attendance_view.py:360` **AttendanceView** | EmployeeIdCardModal | 5 |  |
+|  Jadwal Kerja Karyawan [Shift Roster] <br>`employee_schedule` | `attendance_manage`, `settings_rbac` | `views/employee_schedule_view.py:850` **EmployeeScheduleView** | BatchScheduleModal, CopyWeekModal, EditScheduleModal | 5 |  |
+|  Pengajuan Cuti, Izin & Lembur Karyawan <br>`employee_leave` | `hr_leave_request`, `hr_leave_approve`, `attendance_manage`, `settings_rbac` | `views/employee_leave_view.py:409` **EmployeeLeaveView** | LeaveRequestModal, OvertimeRequestModal | 11 |  |
+|  Cetak ID Card Karyawan [QR Code] <br>`employee_id_card` | `attendance_manage`, `settings_rbac` | `views/employee_id_card_view.py:109` **EmployeeIdCardView** | — | 4 |  |
+|  Absensi Karyawan [Scan QR] <br>`attendance` | `attendance_manage`, `pos`, `settings_rbac` | `views/attendance_view.py:209` **AttendanceView** | ManualAttendanceModal | 7 |  |
 
 ### Pembelian
 
@@ -127,7 +128,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Laporan Analisis Pareto ABC & Kontribusi Margin <br>`report_product_abc` | `report_sales`, `dashboard_analytics` | — (aksi langsung, tanpa form) | — | — |  |
 |  Laporan Barang Mati & Slow-Moving (Modal Tertahan) <br>`report_dead_stock` | `report_stock_card`, `inventory_opname`, `dashboard_analytics` | — (aksi langsung, tanpa form) | — | — |  |
 |  Laporan Audit Kinerja Kasir & Anomali Transaksi <br>`report_cashier_audit` | `shift_close`, `eod_z_report`, `dashboard_analytics` | — (aksi langsung, tanpa form) | — | — |  |
-|  Laporan Rekapitulasi Absensi & Kehadiran Karyawan <br>`report_attendance` | `attendance_manage`, `report_sales`, `dashboard_analytics` | `views/report_attendance_view.py:103` **ReportAttendanceView** | AttendanceDetailModal | 3 |  |
+|  Laporan Rekapitulasi Absensi & Kehadiran Karyawan <br>`report_attendance` | `attendance_manage`, `report_sales`, `dashboard_analytics` | `views/report_attendance_view.py:104` **ReportAttendanceView** | AttendanceDetailModal | 4 |  |
 
 ### Pengaturan
 
@@ -369,25 +370,26 @@ _StandardModal: Dialog Aktivasi Lisensi Aplikasi Hardware-Locked Security._
 
 ### `desktop/views/attendance_view.py`
 
-**EmployeeIdCardModal** — Dialog / Modal · baris 48 · turunan dari `StandardModal`
-_Dialog Modal Pratinjau & Cetak ID Card Karyawan Ber-QR Code._
+**ManualAttendanceModal** — Dialog / Modal · baris 66 · turunan dari `StandardModal`
+_Modal Input / Koreksi Absensi Manual oleh Supervisor & Admin._
 - Dibuka dari: `AttendanceView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_users()` | `GET /api/auth/users` | `auth_router.py:610` list_users() | settings_rbac | users |
+| `record_manual_attendance()` | `POST /api/attendance/manual` | `attendance_router.py:514` upsert_manual_attendance() | attendance_manage, hr_leave_approve, settings_rbac | AttendanceStatusEnum, employee_attendances, users |
 
-**AttendanceView** — View (halaman) · baris 360 · turunan dari `tk.Frame`
+**AttendanceView** — View (halaman) · baris 209 · turunan dari `tk.Frame`
 _Tampilan Layar Utama Absensi Karyawan & Scan ID Card QR Code._
-- Membuka: `EmployeeIdCardModal`
+- Membuka: `ManualAttendanceModal`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_attendance_history()` | `GET /api/attendance/history` | `attendance_router.py:331` get_attendance_history() | (semua login) | employee_attendances, users |
-| `get_attendance_today_summary()` | `GET /api/attendance/today-summary` | `attendance_router.py:397` get_today_attendance_summary() | (semua login) | employee_attendances, users |
+| `get_attendance_history()` | `GET /api/attendance/history` | `attendance_router.py:595` get_attendance_history() | (semua login) | AttendanceStatusEnum, employee_attendances, users |
+| `get_attendance_staff_options()` | `GET /api/attendance/staff-options` | `attendance_router.py:252` get_hr_staff_options() | attendance_manage, hr_leave_request, hr_leave_approve, settings_rbac, report_sales, dashboard_analytics | roles, users, warehouses_stores |
+| `get_attendance_today_summary()` | `GET /api/attendance/today-summary` | `attendance_router.py:685` get_today_attendance_summary() | (semua login) | AttendanceStatusEnum, employee_attendances, users |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
 | `get_users()` | `GET /api/auth/users` | `auth_router.py:610` list_users() | settings_rbac | users |
-| `scan_attendance()` | `POST /api/attendance/scan` | `attendance_router.py:185` scan_employee_attendance() | (semua login) | AttendanceStatusEnum, employee_attendances, employee_schedules |
+| `scan_attendance()` | `POST /api/attendance/scan` | `attendance_router.py:366` scan_employee_attendance() | (semua login) | AttendanceStatusEnum, employee_attendances, employee_schedules |
 
 ### `desktop/views/backup_restore_dialog.py`
 
@@ -495,45 +497,81 @@ _Tampilan Layar Utama Cetak ID Card Karyawan ISO/KTP ber-QR Code & Foto 6x8._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
+| `get_attendance_staff_options()` | `GET /api/attendance/staff-options` | `attendance_router.py:252` get_hr_staff_options() | attendance_manage, hr_leave_request, hr_leave_approve, settings_rbac, report_sales, dashboard_analytics | roles, users, warehouses_stores |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
 | `get_users()` | `GET /api/auth/users` | `auth_router.py:610` list_users() | settings_rbac | users |
 | `update_user_photo()` | `PUT /api/auth/users/{user_id}/photo` | `auth_router.py:867` update_user_photo() | attendance_manage, settings_rbac | users |
 
+### `desktop/views/employee_leave_view.py`
+
+**LeaveRequestModal** — Dialog / Modal · baris 109 · turunan dari `StandardModal`
+_Modal Pengajuan Cuti, Izin, & Sakit Karyawan._
+- Dibuka dari: `EmployeeLeaveView`
+
+| api_client | Endpoint | Fungsi router | Role | Tabel |
+|---|---|---|---|---|
+| `create_leave()` | `POST /api/attendance/leaves` | `attendance_router.py:1339` create_leave_request() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves, users |
+| `get_leave_quota()` | `GET /api/attendance/leaves/quota/{user_id}` | `attendance_router.py:1297` get_user_leave_quota() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | users |
+
+**OvertimeRequestModal** — Dialog / Modal · baris 295 · turunan dari `StandardModal`
+_Modal Pengajuan Lembur Terencana (SPKL)._
+- Dibuka dari: `EmployeeLeaveView`
+
+| api_client | Endpoint | Fungsi router | Role | Tabel |
+|---|---|---|---|---|
+| `create_overtime()` | `POST /api/attendance/overtimes` | `attendance_router.py:1547` create_overtime_request() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_overtimes, users |
+
+**EmployeeLeaveView** — View (halaman) · baris 409 · turunan dari `tk.Frame`
+_Halaman Terpadu Manajemen Cuti, Izin, Sakit & Lembur Karyawan (Menu C Operasional)._
+- Membuka: `LeaveRequestModal`, `OvertimeRequestModal`
+
+| api_client | Endpoint | Fungsi router | Role | Tabel |
+|---|---|---|---|---|
+| `approve_leave()` | `POST /api/attendance/leaves/{leave_id}/approve` | `attendance_router.py:1411` approve_leave_request() | hr_leave_approve, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves |
+| `approve_overtime()` | `POST /api/attendance/overtimes/{ot_id}/approve` | `attendance_router.py:1594` approve_overtime_request() | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes |
+| `cancel_leave()` | `POST /api/attendance/leaves/{leave_id}/cancel` | `attendance_router.py:1460` cancel_leave_request() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_leaves |
+| `get_leave_quota()` | `GET /api/attendance/leaves/quota/{user_id}` | `attendance_router.py:1297` get_user_leave_quota() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | users |
+| `get_leaves()` | `GET /api/attendance/leaves` | `attendance_router.py:1238` get_leaves() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_leaves, users |
+| `get_overtimes()` | `GET /api/attendance/overtimes` | `attendance_router.py:1491` get_overtimes() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_overtimes, users |
+| `reject_leave()` | `POST /api/attendance/leaves/{leave_id}/reject` | `attendance_router.py:1438` reject_leave_request() | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_leaves |
+| `reject_overtime()` | `POST /api/attendance/overtimes/{ot_id}/reject` | `attendance_router.py:1613` reject_overtime_request() | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes |
+| `update_leave_quota()` | `PUT /api/attendance/leaves/quota/{user_id}` | `attendance_router.py:1324` update_user_leave_quota() | hr_leave_approve, settings_rbac | users |
+
 ### `desktop/views/employee_schedule_view.py`
 
-**BatchScheduleModal** — Dialog / Modal · baris 155 · turunan dari `StandardModal`
+**BatchScheduleModal** — Dialog / Modal · baris 164 · turunan dari `StandardModal`
 _Dialog Modal untuk Pembuatan Jadwal Kerja Shift secara Massal._
 - Dibuka dari: `EmployeeScheduleView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_batch_schedules()` | `POST /api/attendance/schedules` | `attendance_router.py:551` create_batch_schedules() | attendance_manage, settings_rbac | employee_schedules |
-| `get_schedules()` | `GET /api/attendance/schedules` | `attendance_router.py:474` get_schedules() | (semua login) | employee_schedules, users |
+| `create_batch_schedules()` | `POST /api/attendance/schedules` | `attendance_router.py:928` create_batch_schedules() | attendance_manage, settings_rbac | employee_schedules |
+| `get_schedules()` | `GET /api/attendance/schedules` | `attendance_router.py:813` get_schedules() | (semua login) | employee_schedules, users |
 
-**CopyWeekModal** — Dialog / Modal · baris 600 · turunan dari `StandardModal`
+**CopyWeekModal** — Dialog / Modal · baris 615 · turunan dari `StandardModal`
 _Dialog Modal untuk Menyalin Jadwal Roster 1 Minggu Penuh._
 - Dibuka dari: `EmployeeScheduleView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `copy_schedules_week()` | `POST /api/attendance/schedules/copy-week` | `attendance_router.py:612` copy_week_schedules() | attendance_manage, settings_rbac | employee_schedules |
+| `copy_schedules_week()` | `POST /api/attendance/schedules/copy-week` | `attendance_router.py:994` copy_week_schedules() | attendance_manage, settings_rbac | employee_schedules |
 
-**EditScheduleModal** — Dialog / Modal · baris 698 · turunan dari `StandardModal`
+**EditScheduleModal** — Dialog / Modal · baris 713 · turunan dari `StandardModal`
 _Dialog Modal untuk Mengedit 1 Jadwal Shift yang Sudah Tersetting (Karyawan & Tanggal Tetap)._
 - Dibuka dari: `EmployeeScheduleView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `update_schedule()` | `PUT /api/attendance/schedules/{schedule_id}` | `attendance_router.py:672` update_schedule() | attendance_manage, settings_rbac | employee_schedules |
+| `update_schedule()` | `PUT /api/attendance/schedules/{schedule_id}` | `attendance_router.py:1059` update_schedule() | attendance_manage, settings_rbac | employee_schedules |
 
-**EmployeeScheduleView** — View (halaman) · baris 835 · turunan dari `tk.Frame`
+**EmployeeScheduleView** — View (halaman) · baris 850 · turunan dari `tk.Frame`
 _Halaman Utama Pengelolaan Jadwal Kerja & Shift Roster Karyawan._
 - Membuka: `BatchScheduleModal`, `CopyWeekModal`, `EditScheduleModal`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `batch_delete_schedules()` | `POST /api/attendance/schedules/batch-delete` | `attendance_router.py:723` batch_delete_schedules() | attendance_manage, settings_rbac | employee_schedules |
-| `get_schedules()` | `GET /api/attendance/schedules` | `attendance_router.py:474` get_schedules() | (semua login) | employee_schedules, users |
+| `batch_delete_schedules()` | `POST /api/attendance/schedules/batch-delete` | `attendance_router.py:1116` batch_delete_schedules() | attendance_manage, settings_rbac | employee_schedules |
+| `get_schedules()` | `GET /api/attendance/schedules` | `attendance_router.py:813` get_schedules() | (semua login) | employee_schedules, users |
 
 ### `desktop/views/eod_view.py`
 
@@ -1021,17 +1059,18 @@ _⚡ Modern StandardModal: Dialog CRUD Template & Tampilan Nota Kasir Thermal (5
 
 ### `desktop/views/report_attendance_view.py`
 
-**AttendanceDetailModal** — Dialog / Modal · baris 63 · turunan dari `StandardModal`
+**AttendanceDetailModal** — Dialog / Modal · baris 64 · turunan dari `StandardModal`
 _Dialog Modal Detail Log Absensi Karyawan._
 - Dibuka dari: `ReportAttendanceView`
 
-**ReportAttendanceView** — View (halaman) · baris 103 · turunan dari `tk.Frame`
+**ReportAttendanceView** — View (halaman) · baris 104 · turunan dari `tk.Frame`
 _Halaman Laporan Rekapitulasi Absensi & Kehadiran Karyawan Retail._
 - Membuka: `AttendanceDetailModal`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_attendance_history()` | `GET /api/attendance/history` | `attendance_router.py:331` get_attendance_history() | (semua login) | employee_attendances, users |
+| `get_attendance_history()` | `GET /api/attendance/history` | `attendance_router.py:595` get_attendance_history() | (semua login) | AttendanceStatusEnum, employee_attendances, users |
+| `get_attendance_staff_options()` | `GET /api/attendance/staff-options` | `attendance_router.py:252` get_hr_staff_options() | attendance_manage, hr_leave_request, hr_leave_approve, settings_rbac, report_sales, dashboard_analytics | roles, users, warehouses_stores |
 | `get_roles()` | `GET /api/auth/roles` | `auth_router.py:461` list_roles() | settings_rbac | roles |
 | `get_stores()` | `GET /api/stores` | `store_router.py:355` list_stores() | (semua login) | warehouses_stores |
 
@@ -1352,17 +1391,31 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `POST /api/attendance/scan` | `scan_employee_attendance()` :185 | (semua login) | AttendanceStatusEnum, employee_attendances, employee_schedules | AttendanceView |
-| `GET /api/attendance/history` | `get_attendance_history()` :331 | (semua login) | employee_attendances, users | AttendanceView, ReportAttendanceView |
-| `GET /api/attendance/today-summary` | `get_today_attendance_summary()` :397 | (semua login) | employee_attendances, users | AttendanceView |
-| `GET /api/attendance/qr-code/{user_id}` | `generate_user_qr_code()` :433 | (semua login) | users | — (tidak dipanggil desktop) |
-| `GET /api/attendance/shifts/presets` | `get_shift_presets()` :468 | (semua login) | — | — (tidak dipanggil desktop) |
-| `GET /api/attendance/schedules` | `get_schedules()` :474 | (semua login) | employee_schedules, users | BatchScheduleModal, EmployeeScheduleView |
-| `POST /api/attendance/schedules` | `create_batch_schedules()` :551 | attendance_manage, settings_rbac | employee_schedules | BatchScheduleModal |
-| `POST /api/attendance/schedules/copy-week` | `copy_week_schedules()` :612 | attendance_manage, settings_rbac | employee_schedules | CopyWeekModal |
-| `PUT /api/attendance/schedules/{schedule_id}` | `update_schedule()` :672 | attendance_manage, settings_rbac | employee_schedules | EditScheduleModal |
-| `DELETE /api/attendance/schedules/{schedule_id}` | `delete_schedule()` :708 | attendance_manage, settings_rbac | employee_schedules | — (tidak dipanggil desktop) |
-| `POST /api/attendance/schedules/batch-delete` | `batch_delete_schedules()` :723 | attendance_manage, settings_rbac | employee_schedules | EmployeeScheduleView |
+| `GET /api/attendance/staff-options` | `get_hr_staff_options()` :252 | attendance_manage, hr_leave_request, hr_leave_approve, settings_rbac, report_sales, dashboard_analytics | roles, users, warehouses_stores | AttendanceView, EmployeeIdCardView, ReportAttendanceView |
+| `POST /api/attendance/scan` | `scan_employee_attendance()` :366 | (semua login) | AttendanceStatusEnum, employee_attendances, employee_schedules | AttendanceView |
+| `POST /api/attendance/manual` | `upsert_manual_attendance()` :514 | attendance_manage, hr_leave_approve, settings_rbac | AttendanceStatusEnum, employee_attendances, users | ManualAttendanceModal |
+| `GET /api/attendance/history` | `get_attendance_history()` :595 | (semua login) | AttendanceStatusEnum, employee_attendances, users | AttendanceView, ReportAttendanceView |
+| `GET /api/attendance/today-summary` | `get_today_attendance_summary()` :685 | (semua login) | AttendanceStatusEnum, employee_attendances, users | AttendanceView |
+| `GET /api/attendance/qr-code/{user_id}` | `generate_user_qr_code()` :729 | (semua login) | users | — (tidak dipanggil desktop) |
+| `GET /api/attendance/shifts/presets` | `get_shift_presets()` :763 | (semua login) | — | — (tidak dipanggil desktop) |
+| `GET /api/attendance/schedules/conflicts` | `get_schedule_conflicts()` :769 | attendance_manage, hr_leave_approve, settings_rbac | RequestStatusEnum, employee_leaves, employee_schedules | — (tidak dipanggil desktop) |
+| `GET /api/attendance/schedules` | `get_schedules()` :813 | (semua login) | employee_schedules, users | BatchScheduleModal, EmployeeScheduleView |
+| `POST /api/attendance/schedules` | `create_batch_schedules()` :928 | attendance_manage, settings_rbac | employee_schedules | BatchScheduleModal |
+| `POST /api/attendance/schedules/copy-week` | `copy_week_schedules()` :994 | attendance_manage, settings_rbac | employee_schedules | CopyWeekModal |
+| `PUT /api/attendance/schedules/{schedule_id}` | `update_schedule()` :1059 | attendance_manage, settings_rbac | employee_schedules | EditScheduleModal |
+| `DELETE /api/attendance/schedules/{schedule_id}` | `delete_schedule()` :1100 | attendance_manage, settings_rbac | employee_schedules | — (tidak dipanggil desktop) |
+| `POST /api/attendance/schedules/batch-delete` | `batch_delete_schedules()` :1116 | attendance_manage, settings_rbac | employee_schedules | EmployeeScheduleView |
+| `GET /api/attendance/leaves` | `get_leaves()` :1238 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_leaves, users | EmployeeLeaveView |
+| `GET /api/attendance/leaves/quota/{user_id}` | `get_user_leave_quota()` :1297 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | users | EmployeeLeaveView, LeaveRequestModal |
+| `PUT /api/attendance/leaves/quota/{user_id}` | `update_user_leave_quota()` :1324 | hr_leave_approve, settings_rbac | users | EmployeeLeaveView |
+| `POST /api/attendance/leaves` | `create_leave_request()` :1339 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves, users | LeaveRequestModal |
+| `POST /api/attendance/leaves/{leave_id}/approve` | `approve_leave_request()` :1411 | hr_leave_approve, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves | EmployeeLeaveView |
+| `POST /api/attendance/leaves/{leave_id}/reject` | `reject_leave_request()` :1438 | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_leaves | EmployeeLeaveView |
+| `POST /api/attendance/leaves/{leave_id}/cancel` | `cancel_leave_request()` :1460 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_leaves | EmployeeLeaveView |
+| `GET /api/attendance/overtimes` | `get_overtimes()` :1491 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_overtimes, users | EmployeeLeaveView |
+| `POST /api/attendance/overtimes` | `create_overtime_request()` :1547 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_overtimes, users | OvertimeRequestModal |
+| `POST /api/attendance/overtimes/{ot_id}/approve` | `approve_overtime_request()` :1594 | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes | EmployeeLeaveView |
+| `POST /api/attendance/overtimes/{ot_id}/reject` | `reject_overtime_request()` :1613 | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes | EmployeeLeaveView |
 
 ### `app/routers/auth_router.py`
 
@@ -1380,7 +1433,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 | `POST /api/auth/roles` | `create_role()` :503 | settings_rbac | roles | RolePermissionDialog |
 | `PUT /api/auth/roles/{role_id}` | `update_role()` :536 | settings_rbac | roles, users | RolePermissionDialog |
 | `DELETE /api/auth/roles/{role_id}` | `delete_role()` :588 | settings_rbac | roles, users | RBACDialog |
-| `GET /api/auth/users` | `list_users()` :610 | settings_rbac | users | AttendanceView, EmployeeIdCardModal, EmployeeIdCardView, RBACDialog |
+| `GET /api/auth/users` | `list_users()` :610 | settings_rbac | users | AttendanceView, EmployeeIdCardView, RBACDialog |
 | `POST /api/auth/users` | `create_user()` :644 | settings_rbac | roles, users, warehouses_stores | UserFormDialog |
 | `PUT /api/auth/users/{user_id}` | `update_user()` :713 | settings_rbac | roles, users, warehouses_stores | UserFormDialog |
 | `PUT /api/auth/users/{user_id}/photo` | `update_user_photo()` :867 | attendance_manage, settings_rbac | users | EmployeeIdCardView |
@@ -1628,7 +1681,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 - ℹ️ **12 endpoint backend tidak dipanggil oleh desktop/api_client.py** — Bukan error. /api/inventory/mobile/opname melayani halaman web mobile (app/templates/mobile_opname.html); sisanya tidak dipakai desktop (cadangan/legacy). Aman diabaikan, atau dihapus bila sudah tidak perlu.
     - POST /api/accounting/journals/manual → accounting_router.py:1172 create_manual_journal_entry()
     - POST /api/accounting/journals/opening-balance → accounting_router.py:1185 create_opening_balance_journal()
-    - GET /api/attendance/qr-code/{user_id} → attendance_router.py:433 generate_user_qr_code()
+    - GET /api/attendance/qr-code/{user_id} → attendance_router.py:729 generate_user_qr_code()
     - POST /api/auth/token → auth_router.py:165 login_form()
     - GET /api/auth/me → auth_router.py:180 get_me()
     - GET /api/inventory/movements → inventory_router.py:1386 list_stock_movements()
@@ -1638,7 +1691,7 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
     - GET /api/products/{product_id} → product_router.py:1623 get_product()
     - POST /api/sync/push-trxs → sync_router.py:78 api_push_offline_trxs()
     - GET /api/sync/pull-delta → sync_router.py:96 api_pull_catalog_delta()
-- ✅ **Method api_client tanpa endpoint di backend** — Semua 207 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
+- ✅ **Method api_client tanpa endpoint di backend** — Semua 221 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
 
 ## 5. Checklist menambah form / menu baru
 

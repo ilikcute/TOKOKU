@@ -10,6 +10,7 @@ Menyediakan modul laporan audit kehadiran karyawan toko/cabang:
 =============================================================================
 """
 
+import html as _html
 import io
 import os
 import tempfile
@@ -36,7 +37,7 @@ from desktop.design_system import (
     build_page_container, build_toolbar, build_card, build_tree_card,
     ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.config import client_config
 from desktop.locale_id import get_today_wib, get_now_wib, format_date_id, format_tanggal_pendek, parse_date_input
 from desktop.logger import get_logger
@@ -219,7 +220,21 @@ class ReportAttendanceView(tk.Frame):
 
         # Filter Status
         tk.Label(r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cmb_status = ds_filter_combobox(r2, values=["Semua Status", "PRESENT", "COMPLETED"], width=115)
+        self.cmb_status = ds_filter_combobox(
+            r2,
+            values=[
+                "Semua Status",
+                "PRESENT (Tepat Waktu)",
+                "LATE (Terlambat)",
+                "OVERTIME (Lembur)",
+                "HALF_DAY (Setengah Hari)",
+                "LEAVE (Cuti)",
+                "PERMIT (Izin)",
+                "SICK (Sakit)",
+                "ABSENT (Alfa)",
+            ],
+            width=165
+        )
         self.cmb_status.set("Semua Status")
         self.cmb_status.pack(side="left", padx=(0, SP_10))
 
@@ -295,12 +310,23 @@ class ReportAttendanceView(tk.Frame):
                 res_r = api_client.get_roles()
                 if isinstance(res_r, list):
                     roles = res_r
+            except ForbiddenError:
+                try:
+                    opts = api_client.get_attendance_staff_options() or {}
+                    if isinstance(opts, dict):
+                        roles = opts.get("roles", []) or []
+                        if not stores:
+                            stores = opts.get("stores", []) or []
+                except Exception as e2:
+                    logger.warning(f"Gagal memuat lookup role HRIS: {e2}")
             except Exception as e:
                 logger.warning(f"Gagal memuat daftar role: {e}")
 
             return stores, roles
 
         def on_master_done(result, exc):
+            if not self.winfo_exists():
+                return
             if exc:
                 logger.error(f"Error memuat master data laporan absensi: {exc}")
                 return
@@ -316,7 +342,7 @@ class ReportAttendanceView(tk.Frame):
 
             self.load_data()
 
-        run_in_background(fetch_master, on_complete=on_master_done)
+        run_in_background(fetch_master, on_complete=on_master_done, root=self)
 
     def _parse_date_input(self, val: str) -> Optional[str]:
         try:
@@ -378,15 +404,19 @@ class ReportAttendanceView(tk.Frame):
             return api_client.get_attendance_history(**params)
 
         def on_done(result, exc):
+            if not self.winfo_exists():
+                return
             if exc:
                 messagebox.showerror("Error", f"Gagal memuat laporan absensi:\n{exc}", parent=self)
                 return
 
             records = []
             total = 0
+            summary = None
             if isinstance(result, dict):
                 records = result.get("items", [])
                 total = result.get("total_count", 0)
+                summary = result.get("summary")
             elif isinstance(result, list):
                 records = result
                 total = len(records)
@@ -394,10 +424,10 @@ class ReportAttendanceView(tk.Frame):
             self.total_records = total
             self.all_records_cache = records
             self._render_table(records)
-            self._update_kpi(records, total)
+            self._update_kpi(records, total, summary=summary)
             self.paginator.update_pagination(total)
 
-        run_in_background(fetch, on_complete=on_done)
+        run_in_background(fetch, on_complete=on_done, root=self)
 
     def _render_table(self, records: List[Dict[str, Any]]):
         for item in self.tree.get_children():
@@ -434,19 +464,21 @@ class ReportAttendanceView(tk.Frame):
                 tags=(zebra, tag_status)
             )
 
-    def _update_kpi(self, records: List[Dict[str, Any]], total: int):
+    def _update_kpi(self, records: List[Dict[str, Any]], total: int, summary: Optional[Dict[str, Any]] = None):
         self.kpi_labels["total_logs"].configure(text=f"{total:,} Catatan")
 
-        unique_emps = set(r.get("user_id") for r in records if r.get("user_id"))
-        self.kpi_labels["unique_emps"].configure(text=f"{len(unique_emps):,} Orang")
+        if isinstance(summary, dict):
+            uniq_cnt = int(summary.get("unique_users", 0))
+            total_mins = int(summary.get("total_work_minutes", 0))
+            avg_m = int(summary.get("avg_work_minutes", 0))
+        else:
+            uniq_cnt = len({r.get("user_id") for r in records if r.get("user_id")})
+            total_mins = sum(r.get("work_duration_minutes", 0) for r in records)
+            avg_m = (total_mins // len(records)) if records else 0
 
-        total_mins = sum(r.get("work_duration_minutes", 0) for r in records)
-        tot_hrs = total_mins // 60
-        tot_m = total_mins % 60
-        self.kpi_labels["total_hours"].configure(text=f"{tot_hrs}j {tot_m}m")
-
-        if len(records) > 0:
-            avg_m = total_mins // len(records)
+        self.kpi_labels["unique_emps"].configure(text=f"{uniq_cnt:,} Orang")
+        self.kpi_labels["total_hours"].configure(text=f"{total_mins // 60}j {total_mins % 60}m")
+        if total > 0:
             self.kpi_labels["avg_duration"].configure(text=f"{avg_m // 60}j {avg_m % 60}m/Log")
         else:
             self.kpi_labels["avg_duration"].configure(text="0 Jam")
@@ -566,7 +598,7 @@ class ReportAttendanceView(tk.Frame):
             except Exception as e:
                 messagebox.showerror("Error Ekspor", f"Gagal menyimpan file Excel:\n{e}", parent=self)
 
-        run_in_background(fetch, on_complete=on_done)
+        run_in_background(fetch, on_complete=on_done, root=self)
 
     def _export_csv(self):
         """Mengekspor data laporan absensi ke file CSV."""
@@ -576,6 +608,8 @@ class ReportAttendanceView(tk.Frame):
             return api_client.get_attendance_history(**params)
 
         def on_done(res, exc):
+            if not self.winfo_exists():
+                return
             if exc:
                 messagebox.showerror("Export Gagal", f"Gagal mengambil data:\n{exc}", parent=self)
                 return
@@ -620,7 +654,7 @@ class ReportAttendanceView(tk.Frame):
             export_records_to_csv(filepath, fieldnames, rows)
             messagebox.showinfo("Berhasil", f"Data berhasil diekspor ke CSV:\n{filepath}", parent=self)
 
-        run_in_background(fetch, on_complete=on_done)
+        run_in_background(fetch, on_complete=on_done, root=self)
 
     def _print_html_report(self):
         """Membuat pratinjau lembar rekapitulasi kehadiran A4 format cetak HTML."""
@@ -630,6 +664,8 @@ class ReportAttendanceView(tk.Frame):
             return api_client.get_attendance_history(**params)
 
         def on_done(res, exc):
+            if not self.winfo_exists():
+                return
             if exc:
                 messagebox.showerror("Error", f"Gagal mengambil data untuk cetak:\n{exc}", parent=self)
                 return
@@ -639,10 +675,10 @@ class ReportAttendanceView(tk.Frame):
                 messagebox.showwarning("Peringatan", "Tidak ada data untuk dicetak.", parent=self)
                 return
 
-            store_str = self.cmb_store.get()
-            role_str = self.cmb_role.get()
-            start_str = self.ent_start_date.get()
-            end_str = self.ent_end_date.get()
+            store_str = _html.escape(str(self.cmb_store.get()))
+            role_str = _html.escape(str(self.cmb_role.get()))
+            start_str = _html.escape(str(self.ent_start_date.get()))
+            end_str = _html.escape(str(self.ent_end_date.get()))
             print_time = get_now_wib().strftime("%d/%m/%Y %H:%M:%S WIB")
 
             rows_html = ""
@@ -655,19 +691,19 @@ class ReportAttendanceView(tk.Frame):
                 rows_html += f"""
                 <tr>
                     <td class="center">{i + 1}</td>
-                    <td class="center">{r.get('attendance_date', '-')}</td>
-                    <td class="center font-bold">{r.get('nik') or r.get('display_nik') or '-'}</td>
-                    <td>{r.get('user_name', '-')}</td>
-                    <td class="center">{r.get('user_role', '-')}</td>
-                    <td>{r.get('store_name', '-')}</td>
-                    <td class="center">{in_s}</td>
-                    <td class="center">{out_s}</td>
-                    <td class="center font-bold">{r.get('work_duration_display', '-')}</td>
-                    <td class="center">{r.get('status', '-')}</td>
+                    <td class="center">{_html.escape(str(r.get('attendance_date', '-')))}</td>
+                    <td class="center font-bold">{_html.escape(str(r.get('nik') or r.get('display_nik') or '-'))}</td>
+                    <td>{_html.escape(str(r.get('user_name', '-')))}</td>
+                    <td class="center">{_html.escape(str(r.get('user_role', '-')))}</td>
+                    <td>{_html.escape(str(r.get('store_name', '-')))}</td>
+                    <td class="center">{_html.escape(in_s)}</td>
+                    <td class="center">{_html.escape(out_s)}</td>
+                    <td class="center font-bold">{_html.escape(str(r.get('work_duration_display', '-')))}</td>
+                    <td class="center">{_html.escape(str(r.get('status', '-')))}</td>
                 </tr>
                 """
 
-            html = f"""<!DOCTYPE html>
+            html_doc = f"""<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
@@ -755,10 +791,10 @@ table.data-table tr:nth-child(even) {{ background: #f8fafc; }}
 
             try:
                 with tempfile.NamedTemporaryFile("w", delete=False, suffix=".html", encoding="utf-8") as f:
-                    f.write(html)
+                    f.write(html_doc)
                     tmp_name = f.name
                 webbrowser.open(f"file://{os.path.abspath(tmp_name)}")
             except Exception as e:
                 messagebox.showerror("Error", f"Gagal membuka pratinjau cetak:\n{e}", parent=self)
 
-        run_in_background(fetch, on_complete=on_done)
+        run_in_background(fetch, on_complete=on_done, root=self)

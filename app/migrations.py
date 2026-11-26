@@ -336,6 +336,49 @@ def _add_cashier_dashboard_permission(conn: Connection, dialect: str) -> None:
         logger.warning(f"Pengecekan permissions Cashier dilewati: {e}")
 
 
+def _sync_hris_default_permissions(conn: Connection, dialect: str) -> None:
+    """⚡ MIG-225: Sinkronisasi hak akses HRIS baru (hr_leave_request, hr_leave_approve) ke role bawaan."""
+    role_grants = {
+        "supervisor": ["hr_leave_request", "hr_leave_approve"],
+        "cashier": ["hr_leave_request"],
+        "warehouse": ["hr_leave_request"],
+    }
+    try:
+        rows = conn.execute(text("SELECT id, name, permissions FROM roles;")).fetchall()
+        changed = False
+        for r_id, r_name, r_perms in rows:
+            grants = role_grants.get(str(r_name or "").strip().lower())
+            if not grants:
+                continue
+            try:
+                perms = json.loads(r_perms) if isinstance(r_perms, str) and r_perms.strip() else []
+            except Exception:
+                continue
+            if not isinstance(perms, list):
+                continue
+            added = False
+            for g in grants:
+                if g not in perms:
+                    perms.append(g)
+                    added = True
+            if added:
+                conn.execute(
+                    text("UPDATE roles SET permissions = :perms WHERE id = :id;"),
+                    {"perms": json.dumps(perms), "id": r_id},
+                )
+                changed = True
+        if changed:
+            conn.commit()
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        if is_idempotent_db_error(e):
+            return
+        logger.warning(f"Sinkronisasi permissions HRIS default dilewati: {e}")
+
+
 def _backfill_user_niks(conn: Connection, dialect: str) -> None:
     """⚡ MIG-214: Backfill NIK numerik unik (format YYYYMM + 4 digit urut, misal 2026110001) untuk user lama."""
     try:
@@ -1284,6 +1327,37 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "ALTER TABLE users ADD COLUMN photo TEXT;",
             dialect="sqlite"
         ),
+        MigrationStep(
+            "MIG-220-ATT-STATUS",
+            "Widen employee_attendances.status to support LEAVE, PERMIT, SICK, ABSENT (MySQL)",
+            "ALTER TABLE employee_attendances MODIFY COLUMN status VARCHAR(32) NOT NULL DEFAULT 'PRESENT';",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-221-USER-LEAVE-QUOTA-MYSQL",
+            "Add annual_leave_quota column to users (MySQL)",
+            "ALTER TABLE users ADD COLUMN annual_leave_quota INT NOT NULL DEFAULT 12;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-222-USER-LEAVE-QUOTA-SQLITE",
+            "Add annual_leave_quota column to users (SQLite)",
+            "ALTER TABLE users ADD COLUMN annual_leave_quota INTEGER NOT NULL DEFAULT 12;",
+            dialect="sqlite"
+        ),
+        MigrationStep(
+            "MIG-223-SCH-LEAVE-MYSQL",
+            "Add leave_id FK column to employee_schedules (MySQL)",
+            "ALTER TABLE employee_schedules ADD COLUMN leave_id INT NULL;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-224-SCH-LEAVE-SQLITE",
+            "Add leave_id FK column to employee_schedules (SQLite)",
+            "ALTER TABLE employee_schedules ADD COLUMN leave_id INTEGER NULL;",
+            dialect="sqlite"
+        ),
+        MigrationStep("MIG-225-HR-PERMS", "Sync default HRIS leave/overtime permissions to standard roles", _sync_hris_default_permissions),
     ]
     return steps
 

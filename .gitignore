@@ -125,4 +125,5 @@ integrity_reports/
 audit_reports/
 *.mp4
 *.webm
+demo-out/_work/
 

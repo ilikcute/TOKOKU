@@ -4,357 +4,206 @@
 Menyediakan fitur absensi ritel terintegrasi:
 - Area Scan Cepat ID Card QR Code Karyawan (Auto Clock-In & Clock-Out)
 - Real-time Visual Status Feedback Card (Hijau: Masuk, Biru: Pulang, Kuning: Lengkap)
-- Pratinjau & Cetak ID Card Karyawan ber-QR Code (EmployeeIdCardModal)
+- Pintasan langsung ke modul Cetak ID Card ISO/KTP & Foto 6x8 (employee_id_card)
+- Input / Koreksi Absensi Manual oleh Supervisor & Admin
 - Monitoring & Riwayat Kehadiran Karyawan Toko dengan Treeview Zebra Striping
-- Ekspor Laporan Kehadiran ke Excel (XLSX) / CSV
 =============================================================================
 """
 
-import os
-import io
 import tkinter as tk
 from tkinter import ttk, messagebox
-from datetime import datetime, date
 from typing import List, Optional, Dict, Any
 import customtkinter as ctk
-from PIL import Image, ImageTk
-import qrcode
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BG_INPUT_FIELD,
-    BG_DARK_TEAL, BG_ROW_ODD, BG_ROW_EVEN,
+    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_GREEN, COLOR_PRIMARY, COLOR_CYAN, COLOR_SUCCESS, COLOR_DANGER, COLOR_WARNING,
-    FONT_NAME, FONT_SUB_SECTION, FONT_LABEL, FONT_BODY, FONT_MICRO,
+    BORDER_DEFAULT,
+    COLOR_BLUE, COLOR_PRIMARY, COLOR_CYAN, COLOR_SUCCESS, COLOR_DANGER, COLOR_WARNING,
+    FONT_NAME, FONT_SUB_SECTION,
     scale_dpi, setup_treeview_zebra_striping, get_zebra_tag, attach_focus_lifecycle
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.design_system import (
-    build_page_container, build_toolbar, build_card, build_tree_card,
+    build_page_container, build_toolbar, build_tree_card,
     ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.config import client_config
-from desktop.locale_id import today_wib, now_wib, format_tanggal_pendek
+from desktop.locale_id import today_wib
 from desktop.logger import get_logger
-from desktop.views.button_helper import create_btn_secondary, create_btn_save, create_btn_primary, create_btn_add
+from desktop.views.button_helper import (
+    create_btn_secondary, create_btn_primary, create_btn_edit, create_btn_datepicker
+)
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal
 
 logger = get_logger("tokoku.gui.attendance")
 
+ATTENDANCE_STATUS_META = {
+    "PRESENT": ("Tepat Waktu", "status_present"),
+    "LATE": ("Terlambat", "status_late"),
+    "HALF_DAY": ("Setengah Hari", "status_late"),
+    "OVERTIME": ("Lembur", "status_overtime"),
+    "LEAVE": ("Cuti Resmi", "status_leave"),
+    "PERMIT": ("Izin Resmi", "status_leave"),
+    "SICK": ("Sakit Resmi", "status_leave"),
+    "ABSENT": ("Alfa / Mangkir", "status_absent"),
+}
 
-class EmployeeIdCardModal(StandardModal):
-    """
-    Dialog Modal Pratinjau & Cetak ID Card Karyawan Ber-QR Code.
-    Memungkinkan admin/supervisor memilih karyawan dan mencetak ID Card siap scan.
-    """
+MANUAL_STATUS_OPTIONS = [
+    ("PRESENT", "PRESENT (Hadir Tepat Waktu)"),
+    ("LATE", "LATE (Terlambat)"),
+    ("HALF_DAY", "HALF_DAY (Setengah Hari)"),
+    ("OVERTIME", "OVERTIME (Lembur)"),
+    ("LEAVE", "LEAVE (Cuti Resmi)"),
+    ("PERMIT", "PERMIT (Izin Resmi)"),
+    ("SICK", "SICK (Sakit)"),
+    ("ABSENT", "ABSENT (Alfa / Mangkir)"),
+]
 
-    def __init__(self, parent, users_list: List[Dict[str, Any]] = None, selected_user_id: Optional[int] = None):
-        self.users_list = users_list or []
-        self.selected_user_id = selected_user_id
-        self.qr_image_tk = None
 
+class ManualAttendanceModal(StandardModal):
+    """Modal Input / Koreksi Absensi Manual oleh Supervisor & Admin."""
+
+    def __init__(self, parent, stores: List[Dict[str, Any]], users: List[Dict[str, Any]], prefill: Optional[Dict[str, Any]] = None, on_success=None):
+        self.stores = list(stores or [])
+        self.users = [u for u in (users or []) if u.get("is_active", True)]
+        self.prefill = dict(prefill or {})
+        self.on_success = on_success
         super().__init__(
             parent,
-            title="Cetak ID Card Karyawan [QR Code]",
-            subtitle="Pratinjau dan cetak kartu tanda pengenal karyawan dilengkapi QR Code untuk absensi otomatis.",
-            icon_symbol="🏷️",
-            width=580,
-            height=660,
+            title="Input / Koreksi Absensi Manual",
+            subtitle="Catat kehadiran atau perbaiki jam masuk/pulang staf yang lupa scan ID Card.",
+            icon_symbol="✏️",
+            width=540,
+            height=470,
             resizable=False,
-            scrollable=False
         )
+        self._build_body()
+        self._build_footer()
 
-        self._build_content()
-        self._load_users_if_needed()
+    def _build_body(self):
+        card = ctk.CTkFrame(self.card_container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card.pack(fill="both", expand=True, padx=SP_16, pady=SP_12)
+        in_f = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        in_f.pack(fill="both", expand=True)
 
-    def _build_content(self):
-        f_card = self.card
+        # 1. Karyawan
+        r1 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        r1.pack(fill="x", pady=(0, SP_8))
+        tk.Label(r1, text="Karyawan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        user_vals = [f"{u.get('id')} - {u.get('full_name')} ({u.get('display_nik') or u.get('nik') or '-'})" for u in self.users]
+        self.cb_user = ttk.Combobox(r1, values=user_vals, state="readonly", width=36)
+        if user_vals:
+            pref_uid = self.prefill.get("user_id")
+            idx = next((i for i, u in enumerate(self.users) if u.get("id") == pref_uid), 0)
+            self.cb_user.current(idx)
+        self.cb_user.pack(side="left", fill="x", expand=True)
 
-        # 1. Selector Karyawan
-        sel_box = ctk.CTkFrame(f_card, fg_color=BG_SURFACE, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        sel_box.pack(fill="x", padx=SP_12, pady=(SP_8, SP_6))
+        # 2. Toko
+        r2 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        r2.pack(fill="x", pady=(0, SP_8))
+        tk.Label(r2, text="Toko / Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        store_vals = [f"{s.get('id')} - {s.get('name')}" for s in self.stores] or ["1 - Default Store"]
+        self.cb_store = ttk.Combobox(r2, values=store_vals, state="readonly", width=36)
+        pref_sid = self.prefill.get("store_id") or client_config.get("store_id", 1)
+        s_idx = next((i for i, s in enumerate(self.stores) if s.get("id") == pref_sid), 0)
+        self.cb_store.current(s_idx if self.stores else 0)
+        self.cb_store.pack(side="left", fill="x", expand=True)
 
-        sel_inner = tk.Frame(sel_box, bg=BG_SURFACE, padx=SP_10, pady=SP_6)
-        sel_inner.pack(fill="x")
+        # 3. Tanggal
+        r3 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        r3.pack(fill="x", pady=(0, SP_8))
+        tk.Label(r3, text="Tanggal:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        self.ent_date = ctk.CTkEntry(r3, width=120, height=28, font=(FONT_NAME, 10))
+        self.ent_date.insert(0, str(self.prefill.get("attendance_date") or today_wib()))
+        self.ent_date.pack(side="left", padx=(0, SP_6))
+        create_btn_datepicker(r3, target_entry=self.ent_date, size="sm", parent_modal=self).pack(side="left")
 
-        tk.Label(sel_inner, text="Pilih Karyawan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_6))
-        self.cb_user = ttk.Combobox(sel_inner, values=["Memuat data karyawan..."], width=32, state="readonly", font=(FONT_NAME, 9))
-        self.cb_user.pack(side="left", padx=(0, SP_8), ipady=2)
-        self.cb_user.bind("<<ComboboxSelected>>", self._on_user_selected)
+        # 4. Status
+        r4 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        r4.pack(fill="x", pady=(0, SP_8))
+        tk.Label(r4, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        st_labels = [lbl for _, lbl in MANUAL_STATUS_OPTIONS]
+        self.cb_status = ttk.Combobox(r4, values=st_labels, state="readonly", width=36)
+        pref_st = str(self.prefill.get("status") or "PRESENT").upper()
+        st_idx = next((i for i, (code, _) in enumerate(MANUAL_STATUS_OPTIONS) if code == pref_st), 0)
+        self.cb_status.current(st_idx)
+        self.cb_status.pack(side="left", fill="x", expand=True)
 
-        # 2. Container Pratinjau Kartu ID (Rasio Kartu Nama Standar CR-80)
-        card_preview_wrap = tk.Frame(f_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
-        card_preview_wrap.pack(fill="both", expand=True, padx=SP_12, pady=(0, SP_8))
+        # 5. Jam Masuk & Pulang
+        r5 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        r5.pack(fill="x", pady=(0, SP_8))
+        tk.Label(r5, text="Jam Masuk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        self.ent_in = ctk.CTkEntry(r5, width=95, height=28, placeholder_text="07:00:00", font=(FONT_NAME, 10))
+        pref_in = str(self.prefill.get("check_in_time") or "")
+        if "T" in pref_in:
+            self.ent_in.insert(0, pref_in.split("T")[1][:8])
+        elif len(pref_in) >= 19:
+            self.ent_in.insert(0, pref_in[11:19])
+        self.ent_in.pack(side="left", padx=(0, SP_12))
 
-        # ID Card Container (Frame Berlatar Deep Teal & Border Modern)
-        self.card_frame = ctk.CTkFrame(
-            card_preview_wrap,
-            fg_color="#093330",  # Dark Emerald Teal
-            corner_radius=12,
-            border_width=2,
-            border_color="#0f766e"
-        )
-        self.card_frame.pack(fill="both", expand=True, padx=SP_16, pady=SP_4)
+        tk.Label(r5, text="Jam Pulang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.ent_out = ctk.CTkEntry(r5, width=95, height=28, placeholder_text="15:00:00", font=(FONT_NAME, 10))
+        pref_out = str(self.prefill.get("check_out_time") or "")
+        if "T" in pref_out:
+            self.ent_out.insert(0, pref_out.split("T")[1][:8])
+        elif len(pref_out) >= 19:
+            self.ent_out.insert(0, pref_out[11:19])
+        self.ent_out.pack(side="left")
 
-        # Header ID Card
-        hdr_frame = tk.Frame(self.card_frame, bg="#0f766e", padx=SP_12, pady=SP_8)
-        hdr_frame.pack(fill="x")
+        # 6. Catatan / Alasan Koreksi
+        r6 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        r6.pack(fill="x")
+        tk.Label(r6, text="Alasan / Catatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        self.ent_notes = ctk.CTkEntry(r6, height=28, placeholder_text="Misal: Lupa scan pulang, izin setengah hari...", font=(FONT_NAME, 10))
+        if self.prefill.get("notes"):
+            self.ent_notes.insert(0, str(self.prefill["notes"]))
+        self.ent_notes.pack(side="left", fill="x", expand=True)
 
-        tk.Label(
-            hdr_frame, text="TOKOKU RETAIL SYSTEM",
-            font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#0f766e"
-        ).pack(side="left")
+    def _build_footer(self):
+        create_btn_primary(self.bottom_bar, text="Simpan Absensi", command=self._save, size="sm").pack(side="right")
 
-        tk.Label(
-            hdr_frame, text="EMPLOYEE ID CARD",
-            font=(FONT_NAME, 8, "bold"), fg="#99f6e4", bg="#0f766e"
-        ).pack(side="right")
-
-        # Body ID Card
-        body_frame = tk.Frame(self.card_frame, bg="#093330", padx=SP_16, pady=SP_12)
-        body_frame.pack(fill="both", expand=True)
-
-        # Avatar / Icon Karyawan
-        self.lbl_avatar = tk.Label(
-            body_frame, text="👤",
-            font=(FONT_NAME, 32), fg="#5eead4", bg="#093330"
-        )
-        self.lbl_avatar.pack(pady=(0, 2))
-
-        # Nama Karyawan
-        self.lbl_emp_name = tk.Label(
-            body_frame, text="NAMA KARYAWAN",
-            font=(FONT_NAME, 13, "bold"), fg="#ffffff", bg="#093330"
-        )
-        self.lbl_emp_name.pack()
-
-        # NIK & Jabatan
-        self.lbl_emp_role = tk.Label(
-            body_frame, text="Jabatan: Kasir  |  NIK: -",
-            font=(FONT_NAME, 9), fg="#99f6e4", bg="#093330"
-        )
-        self.lbl_emp_role.pack(pady=(2, 6))
-
-        # Toko
-        self.lbl_emp_store = tk.Label(
-            body_frame, text="Toko: Cabang Utama",
-            font=(FONT_NAME, 8), fg="#cbd5e1", bg="#093330"
-        )
-        self.lbl_emp_store.pack(pady=(0, SP_8))
-
-        # QR Code Display Box (Putih Bersih di Tengah Kartu)
-        self.qr_box = tk.Label(body_frame, bg="#ffffff", padx=8, pady=8, relief="solid", bd=1)
-        self.qr_box.pack(pady=4)
-
-        self.lbl_qr_sub = tk.Label(
-            body_frame, text="Scan QR Code ini pada scanner untuk Absen Masuk & Pulang",
-            font=(FONT_NAME, 8), fg="#94a3b8", bg="#093330"
-        )
-        self.lbl_qr_sub.pack(pady=(4, 0))
-
-        # 3. Tombol Cetak di Bottom Bar
-        self.btn_print = create_btn_save(
-            self.bottom_bar, text="🖨️ Cetak ID Card (HTML)",
-            command=self._print_id_card, size="sm"
-        )
-        self.btn_print.pack(side="right", padx=(scale_dpi(6), 0))
-
-    def _load_users_if_needed(self):
-        if self.users_list:
-            self._populate_user_combobox()
+    def _save(self):
+        u_val = self.cb_user.get()
+        if not u_val or " - " not in u_val:
+            messagebox.showwarning("Validasi", "Pilih karyawan terlebih dahulu.", parent=self)
             return
+        user_id = int(u_val.split(" - ")[0])
+        s_val = self.cb_store.get()
+        store_id = int(s_val.split(" - ")[0]) if (" - " in s_val and s_val.split(" - ")[0].isdigit()) else 1
 
-        def _fetch():
-            return api_client.get_users() or []
+        st_idx = self.cb_status.current()
+        status_code = MANUAL_STATUS_OPTIONS[st_idx][0] if 0 <= st_idx < len(MANUAL_STATUS_OPTIONS) else "PRESENT"
 
-        def _on_done(res):
+        payload = {
+            "user_id": user_id,
+            "store_id": store_id,
+            "attendance_date": self.ent_date.get().strip(),
+            "status": status_code,
+            "check_in_time": self.ent_in.get().strip() or None,
+            "check_out_time": self.ent_out.get().strip() or None,
+            "notes": self.ent_notes.get().strip() or None,
+        }
+
+        def _work():
+            return api_client.record_manual_attendance(payload)
+
+        def _done(res):
             if not self.winfo_exists():
                 return
-            self.users_list = res
-            self._populate_user_combobox()
+            messagebox.showinfo("Berhasil", "Data absensi manual berhasil disimpan.", parent=self)
+            self.destroy()
+            if self.on_success:
+                self.on_success()
 
-        run_in_background(_fetch, on_done=_on_done, on_error=lambda e: None, root=self)
-
-    def _populate_user_combobox(self):
-        names = [f"{u.get('id')} - {u.get('full_name')} ({u.get('username')})" for u in self.users_list]
-        self.cb_user.configure(values=names)
-
-        target_idx = 0
-        if self.selected_user_id:
-            for idx, u in enumerate(self.users_list):
-                if u.get("id") == self.selected_user_id:
-                    target_idx = idx
-                    break
-
-        if names:
-            self.cb_user.set(names[target_idx])
-            self._render_selected_user_card(self.users_list[target_idx])
-
-    def _on_user_selected(self, event=None):
-        val = self.cb_user.get()
-        if not val or " - " not in val:
-            return
-        user_id = int(val.split(" - ")[0])
-        user = next((u for u in self.users_list if u.get("id") == user_id), None)
-        if user:
-            self._render_selected_user_card(user)
-
-    def _render_selected_user_card(self, user: Dict[str, Any]):
-        user_id = user.get("id", 0)
-        full_name = user.get("full_name") or user.get("username") or "-"
-        username = user.get("username", "-")
-        nik_str = str(user.get("nik")) if user.get("nik") else (user.get("display_nik") or "-")
-        role_name = user.get("role_name") or (user.get("role") or {}).get("name") or "-"
-        store_name = user.get("store_name") or "-"
-
-        self.lbl_emp_name.configure(text=full_name.upper())
-        self.lbl_emp_role.configure(text=f"Jabatan: {role_name}  |  NIK: {nik_str}")
-        self.lbl_emp_store.configure(text=f"Penugasan: {store_name}")
-
-        # Generate QR Code image lokal menggunakan PIL
-        qr_payload = f"TOKOKU:EMP:{user_id}"
-        qr = qrcode.QRCode(
-            version=1,
-            error_correction=qrcode.constants.ERROR_CORRECT_M,
-            box_size=6,
-            border=2
+        run_in_background(
+            _work,
+            on_done=_done,
+            on_error=lambda e: messagebox.showerror("Gagal", str(e), parent=self) if self.winfo_exists() else None,
+            root=self,
         )
-        qr.add_data(qr_payload)
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="#093330", back_color="white")
-
-        self.qr_pil = img
-        self.qr_image_tk = ImageTk.PhotoImage(img)
-        self.qr_box.configure(image=self.qr_image_tk)
-
-    def _print_id_card(self):
-        val = self.cb_user.get()
-        if not val or " - " not in val:
-            return
-        user_id = int(val.split(" - ")[0])
-        user = next((u for u in self.users_list if u.get("id") == user_id), None)
-        if not user:
-            return
-
-        full_name = user.get("full_name") or user.get("username") or "-"
-        username = user.get("username", "-")
-        nik_str = str(user.get("nik")) if user.get("nik") else (user.get("display_nik") or "-")
-        role_name = user.get("role_name") or "-"
-        store_name = user.get("store_name") or "-"
-
-        # Simpan QR Code ke buffer base64
-        buf = io.BytesIO()
-        self.qr_pil.save(buf, format="PNG")
-        import base64
-        qr_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-
-        html_content = f"""<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>ID Card - {full_name}</title>
-<style>
-@page {{ size: 85.6mm 53.98mm; margin: 0; }}
-body {{
-    margin: 0;
-    padding: 0;
-    font-family: Arial, sans-serif;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    background: #f1f5f9;
-}}
-.card {{
-    width: 85.6mm;
-    height: 53.98mm;
-    background: linear-gradient(135deg, #093330 0%, #0f766e 100%);
-    color: #ffffff;
-    box-sizing: border-box;
-    padding: 10px 14px;
-    border-radius: 8px;
-    position: relative;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-}}
-.card-left {{
-    flex: 1;
-    padding-right: 10px;
-}}
-.card-header {{
-    font-size: 8px;
-    font-weight: bold;
-    color: #99f6e4;
-    letter-spacing: 1px;
-    margin-bottom: 4px;
-}}
-.card-name {{
-    font-size: 13px;
-    font-weight: bold;
-    color: #ffffff;
-    margin-bottom: 2px;
-}}
-.card-role {{
-    font-size: 9px;
-    color: #5eead4;
-    margin-bottom: 4px;
-}}
-.card-info {{
-    font-size: 8px;
-    color: #e2e8f0;
-}}
-.card-right {{
-    width: 80px;
-    text-align: center;
-    background: #ffffff;
-    padding: 6px;
-    border-radius: 6px;
-}}
-.card-right img {{
-    width: 75px;
-    height: 75px;
-    display: block;
-}}
-.card-right span {{
-    font-size: 7px;
-    color: #0f172a;
-    font-weight: bold;
-    display: block;
-    margin-top: 2px;
-}}
-</style>
-</head>
-<body onload="window.print()">
-<div class="card">
-    <div class="card-left">
-        <div class="card-header">TOKOKU RETAIL SYSTEM &bull; EMPLOYEE ID</div>
-        <div class="card-name">{full_name.upper()}</div>
-        <div class="card-role">{role_name}</div>
-        <div class="card-info">
-            NIK: <b>{nik_str}</b><br/>
-            Toko: {store_name}
-        </div>
-    </div>
-    <div class="card-right">
-        <img src="data:image/png;base64,{qr_b64}" alt="QR Code"/>
-        <span>SCAN ABSEN</span>
-    </div>
-</div>
-</body>
-</html>"""
-
-        try:
-            import tempfile, webbrowser
-            with tempfile.NamedTemporaryFile("w", delete=False, suffix=".html", encoding="utf-8") as f:
-                f.write(html_content)
-                temp_path = f.name
-            webbrowser.open(f"file://{os.path.abspath(temp_path)}")
-        except Exception as e:
-            messagebox.showerror("Error", f"Gagal mencetak ID Card:\n{e}", parent=self)
 
 
 class AttendanceView(tk.Frame):
@@ -388,7 +237,7 @@ class AttendanceView(tk.Frame):
     def _build_ui(self):
         container = build_page_container(self)
 
-        # 1. Unified Control Toolbar Card (2-Row Compact Toolbar persis Master Products)
+        # 1. Unified Control Toolbar Card
         unified_card, u_inner = build_toolbar(container)
 
         # Row 1: Judul Modul & Tombol Aksi
@@ -402,6 +251,9 @@ class AttendanceView(tk.Frame):
 
         btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm")
         btn_refresh.pack(side="right", padx=(2, 0))
+
+        btn_manual = create_btn_edit(r1, text="Input / Koreksi Manual", command=self._open_manual_dialog, size="sm", variant="warning")
+        btn_manual.pack(side="right", padx=2)
 
         btn_card = create_btn_primary(r1, text="🏷️ Cetak ID Card QR", command=self._open_id_card_dialog, size="sm")
         btn_card.pack(side="right", padx=2)
@@ -436,29 +288,26 @@ class AttendanceView(tk.Frame):
         ds_filter_button(r2, text="Terapkan", style="secondary", command=self.load_data).pack(side="left", padx=(0, 4))
         ds_filter_button(r2, text="↺ Hari Ini", style="secondary", command=self._reset_to_today).pack(side="left")
 
-        # KPI Ringkasan Kehadiran Hari Ini di Sisi Kanan Toolbar
         self.lbl_kpi_summary = tk.Label(
-            r2, text="Hadir: 0 | Pulang: 0 | Terlambat: 0 | Belum: 0",
+            r2, text="Hadir: 0 | Pulang: 0 | Terlambat: 0 | Cuti/Izin: 0 | Belum: 0",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
         self.lbl_kpi_summary.pack(side="right", padx=2)
 
-        # 2. PROMINENT SCANNER KIOSK CARD (Kotak Input Scanner & Live Feedback Banner)
+        # 2. PROMINENT SCANNER KIOSK CARD
         kiosk_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         kiosk_card.pack(fill="x", pady=(0, SP_6))
 
         kiosk_inner = tk.Frame(kiosk_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
         kiosk_inner.pack(fill="x")
 
-        # Bagian Kiri: Input Scan Barcode / QR Code
         scan_left = tk.Frame(kiosk_inner, bg=BG_SURFACE_CARD)
         scan_left.pack(side="left", fill="both", expand=True, padx=(0, SP_12))
 
-        lbl_scan_hdr = tk.Label(
+        tk.Label(
             scan_left, text="📷 SCAN ID CARD KARYAWAN (Auto Clock-In / Clock-Out) [Tekan F2]",
             font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w"
-        )
-        lbl_scan_hdr.pack(fill="x", pady=(0, 4))
+        ).pack(fill="x", pady=(0, 4))
 
         scan_box_row = tk.Frame(scan_left, bg=BG_SURFACE_CARD)
         scan_box_row.pack(fill="x")
@@ -480,13 +329,8 @@ class AttendanceView(tk.Frame):
         self.ent_scan.bind("<Return>", self._on_scan_return)
         attach_focus_lifecycle(self.ent_scan)
 
-        btn_do_scan = create_btn_primary(
-            scan_box_row, text="⚡ Catat Absen",
-            command=self._on_scan_return, size="sm"
-        )
-        btn_do_scan.pack(side="right")
+        create_btn_primary(scan_box_row, text="⚡ Catat Absen", command=self._on_scan_return, size="sm").pack(side="right")
 
-        # Bagian Kanan: Live Status Feedback Banner
         self.feedback_frame = tk.Frame(
             kiosk_inner, bg="#f8fafc", padx=SP_12, pady=SP_6,
             relief="solid", bd=1, width=scale_dpi(360), height=scale_dpi(58)
@@ -506,7 +350,7 @@ class AttendanceView(tk.Frame):
         )
         self.lbl_feedback_msg.pack(fill="x", pady=(2, 0))
 
-        # 3. Main Table Card & Treeview (Zebra Striping)
+        # 3. Main Table Card & Treeview
         table_card, tree_box = build_tree_card(container, expand=True, pady=(0, SP_8))
 
         self.paginator = TablePaginator(
@@ -541,10 +385,11 @@ class AttendanceView(tk.Frame):
 
         setup_treeview_zebra_striping(self.tree)
 
-        # Tags status khusus untuk kemudahan visual
         self.tree.tag_configure("status_present", foreground=COLOR_SUCCESS)
         self.tree.tag_configure("status_late", foreground=COLOR_WARNING)
         self.tree.tag_configure("status_overtime", foreground=COLOR_BLUE)
+        self.tree.tag_configure("status_leave", foreground=COLOR_CYAN)
+        self.tree.tag_configure("status_absent", foreground=COLOR_DANGER)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
@@ -553,10 +398,19 @@ class AttendanceView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
+        self.tree.bind("<Double-1>", lambda e: self._open_manual_dialog(prefill_selected=True))
 
     def _load_metadata(self):
         def _fetch():
-            return api_client.get_stores() or [], api_client.get_users() or []
+            stores = api_client.get_stores() or []
+            try:
+                users = api_client.get_users() or []
+            except ForbiddenError:
+                opts = api_client.get_attendance_staff_options() or {}
+                users = opts.get("users", []) if isinstance(opts, dict) else []
+                if not stores and isinstance(opts, dict):
+                    stores = opts.get("stores", []) or []
+            return stores, users
 
         def _on_done(res):
             if not self.winfo_exists():
@@ -570,10 +424,7 @@ class AttendanceView(tk.Frame):
 
             cur_store_id = client_config.get("store_id", 1)
             def_idx = next((i for i, s in enumerate(stores) if s.get("id") == cur_store_id), -1)
-            if def_idx >= 0:
-                self.cb_store.set(store_vals[def_idx + 1])
-            else:
-                self.cb_store.set(store_vals[0])
+            self.cb_store.set(store_vals[def_idx + 1] if def_idx >= 0 else store_vals[0])
 
             self.load_data()
             self.focus_scanner()
@@ -605,10 +456,11 @@ class AttendanceView(tk.Frame):
             pres = summary.get("total_present", 0)
             cout = summary.get("total_checked_out", 0)
             late = summary.get("total_late", 0)
+            on_leave = summary.get("total_on_leave", 0)
             absent = summary.get("total_absent", 0)
 
             self.lbl_kpi_summary.configure(
-                text=f"Total: {tot} | Hadir: {pres} | Pulang: {cout} | Terlambat: {late} | Belum: {absent}"
+                text=f"Total: {tot} | Hadir: {pres} | Pulang: {cout} | Terlambat: {late} | Cuti/Izin: {on_leave} | Belum: {absent}"
             )
 
         run_in_background(_fetch, on_done=_on_done, on_error=lambda e: None, root=self)
@@ -639,6 +491,7 @@ class AttendanceView(tk.Frame):
                 return
             items = res.get("items", []) if isinstance(res, dict) else (res or [])
             total_count = res.get("total_count", len(items)) if isinstance(res, dict) else len(items)
+            self.raw_attendances = items
 
             if hasattr(self, "paginator"):
                 self.paginator.update_pagination(total_count)
@@ -666,17 +519,14 @@ class AttendanceView(tk.Frame):
 
             duration = r.get("work_duration_display") or "-"
             status_val = str(r.get("status", "PRESENT")).upper()
-            status_text = "Tepat Waktu" if status_val == "PRESENT" else ("Terlambat" if status_val == "LATE" else status_val)
+            status_text, status_tag = ATTENDANCE_STATUS_META.get(status_val, (status_val, "status_present"))
 
             store = r.get("store_name") or "-"
             notes = r.get("notes") or "-"
-
-            # Tag zebra & status color
             zebra_tag = get_zebra_tag(i)
-            status_tag = "status_late" if status_val == "LATE" else "status_present"
 
             self.tree.insert(
-                "", "end",
+                "", "end", iid=str(r.get("id") or f"row_{i}"),
                 values=(idx, att_date, nik, name, role, in_str, out_str, duration, status_text, store, notes),
                 tags=(zebra_tag, status_tag)
             )
@@ -700,33 +550,27 @@ class AttendanceView(tk.Frame):
             att = res.get("attendance", {})
             user_name = att.get("user_name", "Karyawan")
 
-            # Update Live Feedback Card dengan warna semantik
             if action == "CHECK_IN":
-                bg_col = "#ecfdf5"  # Soft Green
-                fg_col = COLOR_SUCCESS
+                bg_col, fg_col = "#ecfdf5", COLOR_SUCCESS
                 title = f"✅ ABSEN MASUK (CLOCK-IN) BERHASIL: {user_name.upper()}"
             elif action == "CHECK_OUT":
-                bg_col = "#eff6ff"  # Soft Blue
-                fg_col = COLOR_BLUE
+                bg_col, fg_col = "#eff6ff", COLOR_BLUE
                 title = f"👋 ABSEN PULANG (CLOCK-OUT) BERHASIL: {user_name.upper()}"
             else:
-                bg_col = "#fefce8"  # Soft Yellow
-                fg_col = COLOR_WARNING
+                bg_col, fg_col = "#fefce8", COLOR_WARNING
                 title = f"ℹ️ SUDAH LENGKAP: {user_name.upper()}"
 
             self.feedback_frame.configure(bg=bg_col)
             self.lbl_feedback_title.configure(text=title, fg=fg_col, bg=bg_col)
             self.lbl_feedback_msg.configure(text=msg, fg=TEXT_PRIMARY, bg=bg_col)
 
-            # Refresh tabel & summary
             self.load_data()
             self.focus_scanner()
 
         def _on_error(err):
             if not self.winfo_exists():
                 return
-            bg_col = "#fef2f2"  # Soft Red
-            fg_col = COLOR_DANGER
+            bg_col, fg_col = "#fef2f2", COLOR_DANGER
             self.feedback_frame.configure(bg=bg_col)
             self.lbl_feedback_title.configure(text="❌ GAGAL MEMPROSES SCAN ID CARD", fg=fg_col, bg=bg_col)
             self.lbl_feedback_msg.configure(text=str(err), fg=COLOR_DANGER, bg=bg_col)
@@ -735,4 +579,22 @@ class AttendanceView(tk.Frame):
         run_in_background(_do_scan, on_done=_on_done, on_error=_on_error, root=self)
 
     def _open_id_card_dialog(self):
-        EmployeeIdCardModal(self.winfo_toplevel(), users_list=self.users_data)
+        if self.main_window and hasattr(self.main_window, "switch_to_tab"):
+            self.main_window.switch_to_tab("employee_id_card")
+        else:
+            messagebox.showinfo("Info", "Buka menu Operasional -> Cetak ID Card Karyawan.", parent=self)
+
+    def _open_manual_dialog(self, prefill_selected: bool = False):
+        prefill = None
+        if prefill_selected:
+            sel = self.tree.selection()
+            if sel and str(sel[0]).isdigit():
+                att_id = int(sel[0])
+                prefill = next((r for r in self.raw_attendances if r.get("id") == att_id), None)
+        ManualAttendanceModal(
+            self.winfo_toplevel(),
+            stores=self.stores_data,
+            users=self.users_data,
+            prefill=prefill,
+            on_success=self.load_data,
+        )

@@ -768,6 +768,13 @@ def simulate_promotion(
     reward_product_id = payload.reward_product_id
     reward_qty = float(payload.reward_qty or 1.0)
 
+    if not product_id and not category_id:
+        return {
+            "success": False,
+            "summary": "Pilih produk target terlebih dahulu untuk disimulasikan.",
+            "items": []
+        }
+
     target_products = []
     if product_id:
         p = db.query(Product).filter(Product.id == product_id, Product.is_active == True).first()
@@ -775,8 +782,6 @@ def simulate_promotion(
             target_products.append(p)
     elif category_id:
         target_products = db.query(Product).filter(Product.category_id == category_id, Product.is_active == True).limit(20).all()
-    else:
-        target_products = db.query(Product).filter(Product.is_active == True).limit(5).all()
 
     if not target_products:
         return {
@@ -786,8 +791,20 @@ def simulate_promotion(
         }
 
     reward_prod = None
-    if promo_type == "BUY_X_GET_Y" and reward_product_id:
+    if promo_type == "BUY_X_GET_Y":
+        if not reward_product_id:
+            return {
+                "success": False,
+                "summary": "Pilih item hadiah terlebih dahulu untuk simulasi Beli X Gratis Y.",
+                "items": []
+            }
         reward_prod = db.query(Product).filter(Product.id == reward_product_id).first()
+        if not reward_prod:
+            return {
+                "success": False,
+                "summary": "Item hadiah yang dipilih tidak ditemukan.",
+                "items": []
+            }
 
     results = []
     has_loss = False
@@ -805,9 +822,9 @@ def simulate_promotion(
         effective_hpp = buy_price
 
         if promo_type == "BUY_X_GET_Y":
-            reward_name = reward_prod.name if reward_prod else prod.name
-            reward_price = float(reward_prod.sell_price) if reward_prod else normal_sell_price
-            reward_buy_price = float(reward_prod.buy_price) if reward_prod else buy_price
+            reward_name = reward_prod.name
+            reward_price = float(reward_prod.sell_price)
+            reward_buy_price = float(reward_prod.buy_price)
             reward_info = f"Beli {min_purchase_qty:g} unit gratis {reward_qty:g} unit '{reward_name}'"
 
             # Nilai hadiah per unit pemicu, agar normal - diskon = harga akhir tetap konsisten.

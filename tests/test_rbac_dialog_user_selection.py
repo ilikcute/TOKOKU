@@ -158,6 +158,154 @@ def test_user_form_dialog_passes_target_user_id_on_create(root_tk):
         assert len(saved_calls) == 1
         assert saved_calls[0] == 99
 
+
+def test_user_form_dialog_photo_sync_and_rbac_photo_column(root_tk, tmp_path):
+    """Memastikan UserFormDialog mendukung pilih/hapus foto (6x8), mengirim ke backend, & RBACDialog menampilkan kolom Foto."""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    from PIL import Image
+    from desktop.views.employee_id_card_view import _prepare_photo_6x8_data_uri
+
+    roles = [{"id": 1, "name": "Admin"}, {"id": 2, "name": "Cashier"}]
+    src_img_path = tmp_path / "rbac_avatar.png"
+    Image.new("RGB", (320, 240), (15, 118, 110)).save(src_img_path, format="PNG")
+    existing_uri = _prepare_photo_6x8_data_uri(src_img_path)
+
+    # 1. Create mode + pilih foto -> payload create_user memuat key 'photo' Data URI 6:8
+    dlg_create = UserFormDialog(root_tk, user=None, roles=roles, stores=[])
+    dlg_create.ent_username.insert(0, "foto_user")
+    dlg_create.ent_password.insert(0, "Password123")
+    dlg_create.ent_fullname.insert(0, "Karyawan Foto")
+
+    with patch("tkinter.filedialog.askopenfilename", return_value=str(src_img_path)):
+        dlg_create._choose_photo()
+
+    assert dlg_create.photo_data_uri is not None
+    assert dlg_create.photo_data_uri.startswith("data:image/jpeg;base64,")
+    assert dlg_create._photo_img_tk is not None
+
+    with patch("desktop.views.rbac_dialog.api_client.create_user") as mock_create, \
+         patch("desktop.views.rbac_dialog.run_in_background") as mock_run, \
+         patch("tkinter.messagebox.showinfo"):
+        mock_create.return_value = {"message": "OK", "user_id": 105}
+        dlg_create._do_save()
+        mock_run.call_args[0][0]()
+        sent_payload = mock_create.call_args[0][0]
+        assert sent_payload["photo"] == dlg_create.photo_data_uri
+    dlg_create.destroy()
+
+    # 2. Edit mode memuat foto eksisting, lalu hapus foto -> mengirim photo=None pada update_user
+    existing_user = {
+        "id": 105, "username": "foto_user", "full_name": "Karyawan Foto",
+        "role_name": "Cashier", "store_name": "Semua Cabang",
+        "email": None, "photo": existing_uri, "is_active": True,
+    }
+    dlg_edit = UserFormDialog(root_tk, user=existing_user, roles=roles, stores=[])
+    assert dlg_edit.photo_data_uri == existing_uri
+    assert dlg_edit._photo_img_tk is not None
+
+    dlg_edit._remove_photo()
+    assert dlg_edit.photo_data_uri is None
+
+    with patch("desktop.views.rbac_dialog.api_client.update_user") as mock_upd, \
+         patch("desktop.views.rbac_dialog.run_in_background") as mock_run, \
+         patch("tkinter.messagebox.showinfo"):
+        mock_upd.return_value = {"message": "OK", "user_id": 105}
+        dlg_edit._do_save()
+        mock_run.call_args[0][0]()
+        uid, upd_payload = mock_upd.call_args[0]
+        assert uid == 105
+        assert "photo" in upd_payload and upd_payload["photo"] is None
+    dlg_edit.destroy()
+
+    # 3. Tabel RBACDialog menampilkan indikator Foto ('Ada' vs '-')
+    with patch("desktop.views.rbac_dialog.api_client") as mock_api:
+        mock_api.get_available_permissions.return_value = []
+        mock_api.get_roles.return_value = roles
+        mock_api.get_stores.return_value = []
+        mock_api.get_users.return_value = []
+        rbac = RBACDialog(root_tk)
+        rbac.users = [
+            existing_user,
+            {"id": 106, "username": "tanpa_foto", "full_name": "No Photo", "role_name": "Cashier", "store_name": "Pusat", "photo": None, "is_active": True},
+        ]
+        rbac._render_users_table()
+        assert rbac.tree_users.set("105", "photo") == "Ada"
+        assert rbac.tree_users.set("106", "photo") == "-"
+        rbac.destroy()
+
+
+def test_rbac_api_create_and_update_user_photo_syncs_to_hr_lookup():
+    """Memastikan POST/PUT /api/auth/users menyimpan & menghapus photo serta sinkron ke /api/auth/users dan /api/attendance/staff-options."""
+    from datetime import datetime
+    from PIL import Image
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.database import SessionLocal
+    from app.models import User, Role, WarehouseStore
+    from app.auth import create_access_token
+    from desktop.views.employee_id_card_view import _prepare_photo_6x8_data_uri
+
+    client = TestClient(app)
+    db = SessionLocal()
+    ts = int(datetime.now().timestamp() * 1000)
+    created_uid = None
+    admin_u = None
+    r_adm = None
+    try:
+        store = db.query(WarehouseStore).first()
+        r_adm = Role(name=f"Adm_RBAC_Photo_{ts}", permissions='["settings_rbac", "attendance_manage"]')
+        db.add(r_adm)
+        db.commit()
+        db.refresh(r_adm)
+
+        admin_u = User(username=f"adm_rbac_{ts}", password_hash="h", full_name="Admin RBAC Photo", role_id=r_adm.id, warehouse_store_id=store.id, is_active=True)
+        db.add(admin_u)
+        db.commit()
+        db.refresh(admin_u)
+
+        hdr = {"Authorization": f"Bearer {create_access_token(data={'sub': admin_u.username, 'id': admin_u.id})}"}
+        photo_uri = _prepare_photo_6x8_data_uri(Image.new("RGB", (240, 240), (15, 118, 110)))
+
+        # 1. Buat user lewat endpoint RBAC dengan foto 6x8
+        r_post = client.post("/api/auth/users", json={
+            "username": f"new_rbac_p_{ts}",
+            "password": "Password123",
+            "full_name": "Pengguna Baru Foto",
+            "role_id": r_adm.id,
+            "warehouse_store_id": store.id,
+            "photo": photo_uri,
+        }, headers=hdr)
+        assert r_post.status_code == 200, r_post.text
+        created_uid = r_post.json()["user_id"]
+
+        # 2. Muncul di /api/auth/users & /api/attendance/staff-options (ID Card)
+        users_res = client.get("/api/auth/users", headers=hdr).json()
+        assert next(u for u in users_res if u["id"] == created_uid)["photo"] == photo_uri
+
+        hr_users = client.get("/api/attendance/staff-options", headers=hdr).json()["users"]
+        assert next(u for u in hr_users if u["id"] == created_uid)["photo"] == photo_uri
+
+        # 3. Edit user RBAC menghapus foto (photo=None)
+        r_put = client.put(f"/api/auth/users/{created_uid}", json={"photo": None}, headers=hdr)
+        assert r_put.status_code == 200, r_put.text
+        hr_users2 = client.get("/api/attendance/staff-options", headers=hdr).json()["users"]
+        assert next(u for u in hr_users2 if u["id"] == created_uid)["photo"] is None
+    finally:
+        db.commit()
+        db.expire_all()
+        del_uids = [uid for uid in (created_uid, admin_u.id if admin_u else None) if uid]
+        if del_uids:
+            db.query(User).filter(User.id.in_(del_uids)).delete(synchronize_session=False)
+            db.commit()
+        if r_adm:
+            db.query(Role).filter(Role.id == r_adm.id).delete(synchronize_session=False)
+            db.commit()
+        db.close()
+
+
+
     try:
         dlg.destroy()
     except Exception:

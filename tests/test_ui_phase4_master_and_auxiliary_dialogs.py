@@ -405,25 +405,28 @@ def test_master_promo_product_search_by_name_sku_barcode_code(root_tk):
             dlg.update()
             assert len(cb_product["values"]) == 4
 
-            # 6. Switch to BOGO and test reward product search
+            # 6. Pastikan Filter Kategori / Hadiah sudah ditiadakan & test reward product search di BOGO
             cb_type = None
             cb_reward_prod = None
             ent_search_rew = None
             btn_clear_rew = None
 
             for w in card1.winfo_children():
+                if isinstance(w, tk.Label):
+                    assert "Kategori" not in str(w.cget("text"))
+                if isinstance(w, tk.ttk.Combobox):
+                    vals = list(w.cget("values") or [])
+                    assert not any("Pilih Kategori" in str(v) for v in vals)
                 if isinstance(w, tk.ttk.Combobox) and w.grid_info().get("row") == 1 and w.grid_info().get("column") == 1:
                     cb_type = w
-                elif isinstance(w, tk.Frame) and w.grid_info().get("row") == 3 and w.grid_info().get("column") == 3:
-                    for sub_w in w.winfo_children():
-                        if isinstance(sub_w, tk.ttk.Combobox):
-                            cb_reward_prod = sub_w
-                        elif isinstance(sub_w, tk.Frame):
-                            for inner_w in sub_w.winfo_children():
-                                if isinstance(inner_w, tk.Entry):
-                                    ent_search_rew = inner_w
-                                elif isinstance(inner_w, tk.Button):
-                                    btn_clear_rew = inner_w
+                elif isinstance(w, tk.ttk.Combobox) and w.grid_info().get("row") == 3:
+                    cb_reward_prod = w
+                elif isinstance(w, tk.Frame) and w.grid_info().get("row") == 3:
+                    for inner_w in w.winfo_children():
+                        if isinstance(inner_w, tk.Entry):
+                            ent_search_rew = inner_w
+                        elif isinstance(inner_w, tk.Button):
+                            btn_clear_rew = inner_w
 
             assert cb_type is not None
             assert cb_reward_prod is not None
@@ -454,6 +457,106 @@ def test_master_promo_product_search_by_name_sku_barcode_code(root_tk):
             assert len(cb_reward_prod["values"]) >= 3
 
             dlg.destroy()
+        view.destroy()
+
+
+def test_master_promo_bogo_scan_target_keeps_reward_empty(root_tk):
+    """Scan barcode produk target di Beli X Gratis Y tidak boleh mengisi Item Hadiah atau memicu simulasi rugi prematur."""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    app_mock = MagicMock()
+    with patch("desktop.views.master_promo_view.api_client") as mock_api, \
+         patch("desktop.views.master_promo_view.run_in_background") as mock_bg:
+        mock_api.token = "test-token"
+        mock_api.get_promotions.return_value = []
+        sample_products = [
+            {"id": 26, "name": "EMPENG SILICONE AKACHAN A-38S", "barcode": "8994202003193", "sku": "SKU-26", "code": "PRD-26", "sell_price": 12000, "category_id": 1},
+            {"id": 27, "name": "TISU BASAH MINI", "barcode": "8994202009999", "sku": "SKU-27", "code": "PRD-27", "sell_price": 3000, "category_id": 1},
+        ]
+        mock_api.get_all_products.return_value = sample_products
+        mock_api.get_categories.return_value = [{"id": 1, "name": "Bayi"}]
+        mock_api.simulate_promotion.return_value = {
+            "success": True,
+            "items": [{
+                "buy_price": 8000, "normal_sell_price": 12000, "normal_margin_pct": 33.3,
+                "total_discount_rp": 3000, "final_sell_price": 9000, "new_margin_rp": 2000,
+                "new_margin_pct": 16.7, "margin_status": "SAFE",
+                "margin_status_label": "MARGIN AMAN", "reward_info": "Beli 1 gratis 1 TISU BASAH MINI"
+            }]
+        }
+        mock_bg.side_effect = lambda task, on_done=None, on_error=None, root=None: on_done(task()) if on_done else task()
+
+        view = MasterPromoView(root_tk, app_mock)
+        view.products = sample_products
+        view.categories = [{"id": 1, "name": "Bayi"}]
+
+        with patch("desktop.views.master_promo_view.StandardModal.close_modal"):
+            view._open_promo_form_dialog(promo=None)
+            dlg = [w for w in view.winfo_children() if isinstance(w, StandardModal)][-1]
+            assert isinstance(dlg.card_container, ctk.CTkScrollableFrame)
+
+            cards = {}
+            for child in dlg.card_container.winfo_children():
+                for sub in child.winfo_children():
+                    if isinstance(sub, tk.LabelFrame):
+                        cards[sub.cget("text").strip()] = sub
+
+            card1 = next(v for k, v in cards.items() if "1. INFORMASI" in k)
+            card4 = next(v for k, v in cards.items() if "4. LIVE SIMULATOR" in k)
+            lbl_sim_status = next(w for w in card4.winfo_children() if isinstance(w, tk.Label))
+
+            cb_type = cb_product = cb_reward_prod = ent_search_prod = ent_search_rew = None
+            for w in card1.winfo_children():
+                r_idx = w.grid_info().get("row")
+                c_idx = w.grid_info().get("column")
+                if isinstance(w, tk.ttk.Combobox) and r_idx == 1 and c_idx == 1:
+                    cb_type = w
+                elif isinstance(w, tk.ttk.Combobox) and r_idx == 2:
+                    cb_product = w
+                elif isinstance(w, tk.ttk.Combobox) and r_idx == 3:
+                    cb_reward_prod = w
+                elif isinstance(w, tk.Frame) and r_idx == 2:
+                    ent_search_prod = next(s for s in w.winfo_children() if isinstance(s, tk.Entry))
+                elif isinstance(w, tk.Frame) and r_idx == 3:
+                    ent_search_rew = next(s for s in w.winfo_children() if isinstance(s, tk.Entry))
+
+            assert list(view.cb_filter_type["values"]) == ["Semua Tipe", "Potongan Langsung", "Beli X Gratis Y"]
+            assert list(cb_type["values"]) == ["Potongan Langsung", "Beli X Gratis Y"]
+            assert mock_api.simulate_promotion.call_count == 0
+            assert "Pilih produk target" in lbl_sim_status.cget("text")
+
+            # Pilih tipe Beli X Gratis Y lalu scan barcode item target
+            cb_type.current(1)
+            cb_type.event_generate("<<ComboboxSelected>>")
+            dlg.update()
+
+            ent_search_prod.delete(0, "end")
+            ent_search_prod.insert(0, "8994202003193")
+            ent_search_prod._trigger_search(auto_select=True)
+            dlg.update()
+
+            assert "EMPENG SILICONE" in cb_product.get()
+            assert cb_reward_prod.get() == "-- Pilih Produk Hadiah --"
+            assert "Pilih item hadiah" in lbl_sim_status.cget("text")
+            assert mock_api.simulate_promotion.call_count == 0
+
+            # Pilih item hadiah berbeda -> barulah simulasi dijalankan
+            ent_search_rew.delete(0, "end")
+            ent_search_rew.insert(0, "8994202009999")
+            ent_search_rew._trigger_search(auto_select=True)
+            dlg.update()
+
+            assert "TISU BASAH MINI" in cb_reward_prod.get()
+            assert mock_api.simulate_promotion.call_count >= 1
+            assert "MARGIN AMAN" in lbl_sim_status.cget("text")
+
+            dlg.destroy()
+
+        mock_api.get_promotions.reset_mock()
+        view.cb_filter_type.set("Beli X Gratis Y")
+        view.load_data()
+        mock_api.get_promotions.assert_called_once_with(q=None, promo_type="BUY_X_GET_Y", is_active=None, page=1, limit=25)
         view.destroy()
 
 

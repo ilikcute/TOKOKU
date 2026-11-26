@@ -1,0 +1,653 @@
+"""
+Engine Perekam Video Tutorial Desktop TOKOKU (1920x1080 H.264 + AAC Bahasa Indonesia).
+Menangkap MainWindow + modal/jendela laporan secara presisi via Win32 PrintWindow,
+menambahkan kursor halus, highlight kontrol, spotlight zoom, keterangan layar,
+serta narasi suara Bahasa Indonesia (edge-tts).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ctypes
+from ctypes import wintypes
+import hashlib
+import json
+import os
+import subprocess
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, List, Optional, Tuple
+
+import cv2
+import edge_tts
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+VIDEO_W, VIDEO_H, FPS = 1920, 1080, 30
+TTS_VOICE = "id-ID-GadisNeural"
+TTS_RATE = "+8%"
+
+user32 = ctypes.windll.user32
+gdi32 = ctypes.windll.gdi32
+
+
+class _BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [
+        ("biSize", wintypes.DWORD),
+        ("biWidth", wintypes.LONG),
+        ("biHeight", wintypes.LONG),
+        ("biPlanes", wintypes.WORD),
+        ("biBitCount", wintypes.WORD),
+        ("biCompression", wintypes.DWORD),
+        ("biSizeImage", wintypes.DWORD),
+        ("biXPelsPerMeter", wintypes.LONG),
+        ("biYPelsPerMeter", wintypes.LONG),
+        ("biClrUsed", wintypes.DWORD),
+        ("biClrImportant", wintypes.DWORD),
+    ]
+
+
+def _get_hwnd(win) -> int:
+    wid = win.winfo_id()
+    return user32.GetParent(wid) or wid
+
+
+def _grab_window_raw(hwnd: int) -> Tuple[Optional[Image.Image], Tuple[int, int, int, int]]:
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return None, (0, 0, 0, 0)
+    w, h = rect.right - rect.left, rect.bottom - rect.top
+    if w <= 0 or h <= 0:
+        return None, (0, 0, 0, 0)
+
+    hdc_win = user32.GetWindowDC(hwnd)
+    hdc_mem = gdi32.CreateCompatibleDC(hdc_win)
+    hbmp = gdi32.CreateCompatibleBitmap(hdc_win, w, h)
+    old_obj = gdi32.SelectObject(hdc_mem, hbmp)
+    user32.PrintWindow(hwnd, hdc_mem, 2)  # PW_RENDERFULLCONTENT = 2
+
+    bmi = _BITMAPINFOHEADER(ctypes.sizeof(_BITMAPINFOHEADER), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(w * h * 4)
+    gdi32.GetDIBits(hdc_mem, hbmp, 0, h, buf, ctypes.byref(bmi), 0)
+    img = Image.frombuffer("RGBA", (w, h), buf, "raw", "BGRA", 0, 1).convert("RGB")
+
+    gdi32.SelectObject(hdc_mem, old_obj)
+    gdi32.DeleteObject(hbmp)
+    gdi32.DeleteDC(hdc_mem)
+    user32.ReleaseDC(hwnd, hdc_win)
+    return img, (rect.left, rect.top, rect.right, rect.bottom)
+
+
+def capture_window_composited(main_win) -> Tuple[Image.Image, Tuple[int, int, int, int]]:
+    """
+    Tangkap MainWindow beserta seluruh Toplevel modal/laporan terbuka secara utuh,
+    lalu komposisi menjadi 1920x1080 tanpa bingkai bayangan DWM.
+    Mengembalikan (image_1920x1080, (src_origin_x, src_origin_y, src_w, src_h)).
+    """
+    import tkinter as tk
+
+    main_win.update_idletasks()
+    main_hwnd = _get_hwnd(main_win)
+    base_img, base_rect = _grab_window_raw(main_hwnd)
+    if base_img is None:
+        return Image.new("RGB", (VIDEO_W, VIDEO_H), (241, 245, 249)), (0, 0, VIDEO_W, VIDEO_H)
+
+    # Pangkas margin bayangan DWM (kiri/kanan/bawah), pertahankan titlebar & menu bar di atas
+    pad_x = max(0, min(14, main_win.winfo_rootx() - base_rect[0]))
+    pad_top = 0
+    if base_img.height - pad_x > 200 and base_img.width - 2 * pad_x > 300:
+        crop_box = (pad_x, pad_top, base_img.width - pad_x, base_img.height - pad_x)
+        base_img = base_img.crop(crop_box)
+        orig_x, orig_y = base_rect[0] + pad_x, base_rect[1] + pad_top
+    else:
+        orig_x, orig_y = base_rect[0], base_rect[1]
+
+    # Tempelkan semua child Toplevel aktif (termasuk modal milik view di dalam view_stack)
+    def _collect_toplevels(parent) -> list:
+        out = []
+        for ch in parent.winfo_children():
+            if isinstance(ch, tk.Toplevel):
+                out.append(ch)
+            out.extend(_collect_toplevels(ch))
+        return out
+
+    for top in _collect_toplevels(main_win):
+        try:
+            if not top.winfo_exists() or not top.winfo_ismapped():
+                continue
+            ch_hwnd = _get_hwnd(top)
+            ch_img, ch_rect = _grab_window_raw(ch_hwnd)
+            if ch_img is None:
+                continue
+            ch_pad = max(0, min(12, top.winfo_rootx() - ch_rect[0]))
+            if ch_img.width - 2 * ch_pad > 60 and ch_img.height - ch_pad > 60:
+                ch_img = ch_img.crop((ch_pad, 0, ch_img.width - ch_pad, ch_img.height - ch_pad))
+                paste_x = ch_rect[0] + ch_pad - orig_x
+            else:
+                paste_x = ch_rect[0] - orig_x
+            paste_y = ch_rect[1] - orig_y
+            base_img.paste(ch_img, (paste_x, paste_y))
+        except Exception:
+            continue
+
+    src_w, src_h = base_img.size
+    if (src_w, src_h) != (VIDEO_W, VIDEO_H):
+        # Peta proporsional dalam kanvas 1920x1080 tanpa distorsi
+        canvas = Image.new("RGB", (VIDEO_W, VIDEO_H), (241, 245, 249))
+        scale = min(VIDEO_W / src_w, VIDEO_H / src_h)
+        new_w, new_h = int(round(src_w * scale)), int(round(src_h * scale))
+        resized = base_img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+        off_x, off_y = (VIDEO_W - new_w) // 2, (VIDEO_H - new_h) // 2
+        canvas.paste(resized, (off_x, off_y))
+        return canvas, (orig_x, orig_y, scale, off_x, off_y)
+    return base_img, (orig_x, orig_y, 1.0, 0, 0)
+
+
+def widget_rect_in_video(widget, geom_info: Tuple) -> Optional[Tuple[int, int, int, int]]:
+    """Konversi posisi widget Tk/CTk menjadi koordinat (x1, y1, x2, y2) pada kanvas 1920x1080."""
+    if widget is None:
+        return None
+    try:
+        if not widget.winfo_exists() or not widget.winfo_ismapped():
+            return None
+        orig_x, orig_y, scale, off_x, off_y = geom_info
+        wx1 = widget.winfo_rootx() - orig_x
+        wy1 = widget.winfo_rooty() - orig_y
+        ww = max(16, widget.winfo_width())
+        wh = max(16, widget.winfo_height())
+        vx1 = int(round(wx1 * scale + off_x))
+        vy1 = int(round(wy1 * scale + off_y))
+        vx2 = int(round((wx1 + ww) * scale + off_x))
+        vy2 = int(round((wy1 + wh) * scale + off_y))
+        return (
+            max(8, min(VIDEO_W - 20, vx1)),
+            max(8, min(VIDEO_H - 20, vy1)),
+            max(20, min(VIDEO_W - 8, vx2)),
+            max(20, min(VIDEO_H - 8, vy2)),
+        )
+    except Exception:
+        return None
+
+
+async def _synthesize_tts_file(text: str, out_mp3: Path):
+    comm = edge_tts.Communicate(text, voice=TTS_VOICE, rate=TTS_RATE)
+    await comm.save(str(out_mp3))
+
+
+def probe_media_duration(path: Path) -> float:
+    out = subprocess.check_output(
+        [
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", str(path),
+        ],
+        text=True,
+    ).strip()
+    return max(0.8, float(out))
+
+
+def _load_font(bold: bool, size: int) -> ImageFont.FreeTypeFont:
+    fname = r"C:\Windows\Fonts\segoeuib.ttf" if bold else r"C:\Windows\Fonts\segoeui.ttf"
+    try:
+        return ImageFont.truetype(fname, size)
+    except Exception:
+        return ImageFont.load_default()
+
+
+FONT_BADGE = _load_font(True, 20)
+FONT_TITLE = _load_font(True, 24)
+FONT_CAPTION = _load_font(False, 21)
+
+
+@dataclass
+class RecordedBeat:
+    step_no: int
+    title: str
+    caption: str
+    narration: str
+    still_path: str
+    frame_rgb: np.ndarray
+    target_rect: Optional[Tuple[int, int, int, int]]
+    zoom: float
+    click: bool
+    audio_mp3: Path
+    audio_dur: float
+    pause_after: float = 0.45
+
+
+@dataclass
+class ChapterMeta:
+    slug: str
+    menu_label: str
+    title: str
+    summary: str
+    video_rel: str
+    duration_sec: float
+    steps: List[dict] = field(default_factory=list)
+
+
+def _ease_in_out(t: float) -> float:
+    t = max(0.0, min(1.0, t))
+    return 3 * t * t - 2 * t * t * t
+
+
+def _draw_cursor(frame_bgr: np.ndarray, cx: int, cy: int, ripple: float = 0.0):
+    if 0.0 < ripple < 1.0:
+        rad = int(12 + 34 * ripple)
+        overlay = frame_bgr.copy()
+        cv2.circle(overlay, (cx, cy), rad, (15, 118, 110), 3, cv2.LINE_AA)
+        alpha = max(0.0, 0.75 * (1.0 - ripple))
+        cv2.addWeighted(overlay, alpha, frame_bgr, 1.0 - alpha, 0, frame_bgr)
+
+    # Panah kursor modern berbingkai putih agar jelas di segala warna latar
+    pts = np.array([
+        [cx, cy],
+        [cx, cy + 28],
+        [cx + 8, cy + 21],
+        [cx + 15, cy + 32],
+        [cx + 20, cy + 29],
+        [cx + 13, cy + 18],
+        [cx + 22, cy + 17],
+    ], dtype=np.int32)
+    cv2.fillPoly(frame_bgr, [pts], (15, 23, 42), cv2.LINE_AA)
+    cv2.polylines(frame_bgr, [pts], True, (255, 255, 255), 2, cv2.LINE_AA)
+
+
+def _render_caption_banner(img_bgr: np.ndarray, menu_label: str, step_no: int, total_steps: int, title: str, caption: str) -> np.ndarray:
+    """Gambar panel keterangan tutorial modern di bagian bawah layar (anti-menutupi tengah UI)."""
+    pil_img = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGBA))
+    overlay = Image.new("RGBA", pil_img.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    bar_w = 1480
+    x1 = (VIDEO_W - bar_w) // 2
+    x2 = x1 + bar_w
+    y2 = VIDEO_H - 22
+    y1 = y2 - 110
+
+    # Kartu keterangan gelap semi-transparan dengan badge dinamis anti-tumpang-tindih
+    badge_txt = f"{menu_label} • {step_no}/{total_steps}"
+    bb = draw.textbbox((0, 0), badge_txt, font=FONT_BADGE)
+    badge_w = (bb[2] - bb[0]) + 28
+    draw.rounded_rectangle([x1, y1, x2, y2], radius=14, fill=(15, 23, 42, 238), outline=(20, 184, 166, 230), width=2)
+    draw.rounded_rectangle([x1 + 14, y1 + 14, x1 + 14 + badge_w, y1 + 44], radius=7, fill=(15, 118, 110, 255))
+    draw.text((x1 + 28, y1 + 17), badge_txt, fill=(255, 255, 255, 255), font=FONT_BADGE)
+    draw.text((x1 + 14 + badge_w + 16, y1 + 15), title, fill=(94, 234, 212, 255), font=FONT_TITLE)
+
+    # Bungkus keterangan maksimal 2 baris
+    words = caption.split()
+    lines, cur = [], ""
+    for w in words:
+        cand = f"{cur} {w}".strip()
+        if len(cand) <= 112:
+            cur = cand
+        else:
+            lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    text_body = "\n".join(lines[:2])
+    draw.text((x1 + 18, y1 + 52), text_body, fill=(241, 245, 249, 255), font=FONT_CAPTION)
+
+    composed = Image.alpha_composite(pil_img, overlay).convert("RGB")
+    return cv2.cvtColor(np.array(composed), cv2.COLOR_RGB2BGR)
+
+
+class TutorialDirector:
+    def __init__(self, main_win, out_dir: Path):
+        self.win = main_win
+        self.out_dir = out_dir
+        self.videos_dir = out_dir / "videos"
+        self.stills_dir = out_dir / "stills"
+        self.work_dir = out_dir / "_work"
+        self.tts_cache_dir = self.work_dir / "tts_cache"
+        for d in (self.videos_dir, self.stills_dir, self.work_dir, self.tts_cache_dir):
+            d.mkdir(parents=True, exist_ok=True)
+        self.chapters: List[ChapterMeta] = []
+
+    def pump(self, seconds: float = 0.35):
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                self.win.update()
+            except Exception:
+                break
+            time.sleep(0.025)
+
+    def _get_tts_mp3(self, text: str) -> Tuple[Path, float]:
+        key = hashlib.sha256(f"{TTS_VOICE}|{TTS_RATE}|{text}".encode("utf-8")).hexdigest()[:16]
+        mp3_path = self.tts_cache_dir / f"{key}.mp3"
+        if not mp3_path.exists():
+            asyncio.run(_synthesize_tts_file(text, mp3_path))
+        dur = probe_media_duration(mp3_path)
+        return mp3_path, dur
+
+    def record_chapter(
+        self,
+        slug: str,
+        menu_label: str,
+        chapter_title: str,
+        summary: str,
+        actions_fn: Callable[[dict], None],
+    ) -> ChapterMeta:
+        print(f"\n=== Merekam Tutorial: {menu_label} ({slug}) ===")
+        beats_spec: List[dict] = []
+
+        class _SceneCtx:
+            def __init__(self, director: TutorialDirector):
+                self._d = director
+
+            def pump(self, sec: float = 0.35):
+                self._d.pump(sec)
+
+            def beat(
+                self,
+                title: str,
+                narration: str,
+                caption: str,
+                target=None,
+                zoom: float = 1.0,
+                click: bool = False,
+                settle: float = 0.45,
+                pause_after: float = 0.45,
+            ):
+                self._d.pump(settle)
+                img, geom = capture_window_composited(self._d.win)
+                rect = widget_rect_in_video(target, geom) if target is not None else None
+
+                still_dir = self._d.stills_dir / slug
+                still_dir.mkdir(parents=True, exist_ok=True)
+                step_no = len(beats_spec) + 1
+                safe = "".join(c if c.isalnum() else "_" for c in title.lower()).strip("_")[:36]
+                still_file = still_dir / f"{step_no:02d}_{safe}.png"
+                img.save(still_file)
+
+                mp3_path, audio_dur = self._d._get_tts_mp3(narration)
+                beats_spec.append(
+                    RecordedBeat(
+                        step_no=step_no,
+                        title=title,
+                        caption=caption,
+                        narration=narration,
+                        still_path=str(still_file.relative_to(self._d.out_dir)).replace("\\", "/"),
+                        frame_rgb=np.array(img),
+                        target_rect=rect,
+                        zoom=max(1.0, min(1.55, zoom)),
+                        click=click,
+                        audio_mp3=mp3_path,
+                        audio_dur=audio_dur,
+                        pause_after=pause_after,
+                    )
+                )
+
+        ctx = _SceneCtx(self)
+        actions_fn(ctx)
+
+        if not beats_spec:
+            raise RuntimeError(f"Tidak ada beat terekam untuk chapter {slug}")
+
+        # Bangun 1 trek audio WAV presisi (44.1kHz stereo) + daftar durasi per beat
+        beat_durations: List[float] = []
+        audio_parts: List[Path] = []
+        for b in beats_spec:
+            n_frames = max(int(round(FPS * (b.audio_dur + b.pause_after))), int(round(FPS * 1.6)))
+            exact_dur = n_frames / float(FPS)
+            beat_durations.append(exact_dur)
+
+            padded_wav = self.work_dir / f"{slug}_b{b.step_no:02d}.wav"
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-v", "error", "-i", str(b.audio_mp3),
+                    "-af", f"apad=whole_dur={exact_dur:.4f}",
+                    "-t", f"{exact_dur:.4f}",
+                    "-ar", "44100", "-ac", "2", str(padded_wav),
+                ],
+                check=True,
+            )
+            audio_parts.append(padded_wav)
+
+        concat_txt = self.work_dir / f"{slug}_audio.txt"
+        concat_txt.write_text(
+            "\n".join(f"file '{p.as_posix()}'" for p in audio_parts),
+            encoding="utf-8",
+        )
+        full_wav = self.work_dir / f"{slug}_full.wav"
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c:a", "pcm_s16le", str(full_wav)],
+            check=True,
+        )
+
+        # Render frame 1920x1080 @30fps dan pipe langsung ke ffmpeg H.264 + AAC
+        out_mp4 = self.videos_dir / f"{slug}.mp4"
+        ff_proc = subprocess.Popen(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{VIDEO_W}x{VIDEO_H}", "-r", str(FPS), "-i", "-",
+                "-i", str(full_wav),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest",
+                str(out_mp4),
+            ],
+            stdin=subprocess.PIPE,
+        )
+
+        cur_x, cur_y = float(VIDEO_W // 2), float(VIDEO_H // 2)
+        cur_scale, cur_fx, cur_fy = 1.0, float(VIDEO_W // 2), float(VIDEO_H // 2)
+        total_steps = len(beats_spec)
+
+        for b, exact_dur in zip(beats_spec, beat_durations):
+            n_frames = int(round(exact_dur * FPS))
+            base_bgr = cv2.cvtColor(b.frame_rgb, cv2.COLOR_RGB2BGR)
+            if b.target_rect:
+                tx1, ty1, tx2, ty2 = b.target_rect
+                goal_x = (tx1 + tx2) / 2.0
+                goal_y = (ty1 + ty2) / 2.0
+                # Hindari zoom memotong elemen lebar/besar seperti header atau jendela modal
+                if (tx2 - tx1) > VIDEO_W * 0.62 or (ty2 - ty1) > VIDEO_H * 0.65:
+                    goal_scale = 1.0
+                else:
+                    goal_scale = b.zoom
+            else:
+                goal_x, goal_y = float(VIDEO_W // 2), float(VIDEO_H // 2)
+                goal_scale = b.zoom
+
+            goal_fx, goal_fy = goal_x, goal_y
+            start_x, start_y = cur_x, cur_y
+            start_scale, start_fx, start_fy = cur_scale, cur_fx, cur_fy
+
+            move_frames = min(n_frames, int(0.45 * FPS))
+            click_end = min(n_frames, int(0.95 * FPS))
+
+            for f_idx in range(n_frames):
+                t_move = _ease_in_out(f_idx / max(1, move_frames))
+                cx = start_x + (goal_x - start_x) * t_move
+                cy = start_y + (goal_y - start_y) * t_move
+                sc = start_scale + (goal_scale - start_scale) * t_move
+                fx = start_fx + (goal_fx - start_fx) * t_move
+                fy = start_fy + (goal_fy - start_fy) * t_move
+
+                work_bgr = base_bgr.copy()
+                # Highlight kotak target teal cerah (BGR: 166, 184, 20)
+                if b.target_rect and f_idx >= int(0.18 * FPS):
+                    x1, y1, x2, ty2_h = b.target_rect
+                    cv2.rectangle(work_bgr, (max(4, x1 - 4), max(4, y1 - 4)), (min(VIDEO_W - 4, x2 + 4), min(VIDEO_H - 4, ty2_h + 4)), (166, 184, 20), 3, cv2.LINE_AA)
+
+                ripple = 0.0
+                if b.click and move_frames <= f_idx <= click_end:
+                    ripple = (f_idx - move_frames) / max(1, (click_end - move_frames))
+
+                _draw_cursor(work_bgr, int(round(cx)), int(round(cy)), ripple=ripple)
+
+                if sc > 1.01:
+                    crop_w = int(round(VIDEO_W / sc))
+                    crop_h = int(round(VIDEO_H / sc))
+                    c_x1 = int(round(max(0, min(VIDEO_W - crop_w, fx - crop_w / 2.0))))
+                    c_y1 = int(round(max(0, min(VIDEO_H - crop_h, fy - crop_h / 2.0))))
+                    roi = work_bgr[c_y1 : c_y1 + crop_h, c_x1 : c_x1 + crop_w]
+                    out_bgr = cv2.resize(roi, (VIDEO_W, VIDEO_H), interpolation=cv2.INTER_LINEAR)
+                else:
+                    out_bgr = work_bgr
+
+                out_bgr = _render_caption_banner(out_bgr, menu_label, b.step_no, total_steps, b.title, b.caption)
+                ff_proc.stdin.write(out_bgr.tobytes())
+
+            cur_x, cur_y = goal_x, goal_y
+            cur_scale, cur_fx, cur_fy = goal_scale, goal_fx, goal_fy
+
+        ff_proc.stdin.close()
+        ret = ff_proc.wait()
+        if ret != 0:
+            raise RuntimeError(f"FFmpeg encode gagal untuk {slug} (exit={ret})")
+
+        # Bersihkan WAV sementara per-chapter
+        for p in [*audio_parts, concat_txt, full_wav]:
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+        total_dur = sum(beat_durations)
+        meta = ChapterMeta(
+            slug=slug,
+            menu_label=menu_label,
+            title=chapter_title,
+            summary=summary,
+            video_rel=f"videos/{slug}.mp4",
+            duration_sec=round(total_dur, 2),
+            steps=[
+                {
+                    "step_no": b.step_no,
+                    "title": b.title,
+                    "caption": b.caption,
+                    "narration": b.narration,
+                    "still": b.still_path,
+                    "duration_sec": round(d, 2),
+                }
+                for b, d in zip(beats_spec, beat_durations)
+            ],
+        )
+        self.chapters.append(meta)
+        ch_dir = self.work_dir / "chapters"
+        ch_dir.mkdir(parents=True, exist_ok=True)
+        (ch_dir / f"{slug}.json").write_text(
+            json.dumps({
+                "slug": meta.slug,
+                "menu_label": meta.menu_label,
+                "title": meta.title,
+                "summary": meta.summary,
+                "video_rel": meta.video_rel,
+                "duration_sec": meta.duration_sec,
+                "steps": meta.steps,
+            }, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        print(f"  [OK] {out_mp4} ({total_dur:.1f}s, {len(beats_spec)} langkah)")
+        return meta
+
+    def write_guides(self):
+        """Hasilkan file teks Panduan Lengkap (Markdown) & portal pemutar HTML lokal (gabung seluruh chapter JSON)."""
+        ch_dir = self.work_dir / "chapters"
+        merged = {}
+        if ch_dir.exists():
+            for jf in sorted(ch_dir.glob("*.json")):
+                data = json.loads(jf.read_text(encoding="utf-8"))
+                merged[data["slug"]] = ChapterMeta(**data)
+        for ch in self.chapters:
+            merged[ch.slug] = ch
+        all_chapters = [merged[k] for k in sorted(merged.keys())]
+
+        md_lines = [
+            "# Panduan Lengkap & Video Tutorial Aplikasi TOKOKU POS",
+            "",
+            "> Tersedia **10 Video Tutorial** terstruktur sesuai pengelompokan Menu Utama aplikasi desktop TOKOKU lengkap dengan narasi suara Bahasa Indonesia, highlight visual, keterangan di layar, dan langkah penggunaan tertulis.",
+            "",
+            "## Daftar Modul & Video Tutorial",
+            "",
+            "| No | Kelompok Menu | Judul Tutorial | Durasi | File Video |",
+            "|---|---|---|---|---|",
+        ]
+        for idx, ch in enumerate(all_chapters, 1):
+            md_lines.append(
+                f"| {idx} | **{ch.menu_label}** | {ch.title} | {ch.duration_sec:.1f} dtk | [{ch.video_rel}]({ch.video_rel}) |"
+            )
+
+        md_lines.append("")
+        for idx, ch in enumerate(all_chapters, 1):
+            md_lines.extend([
+                f"---",
+                f"",
+                f"## {idx}. {ch.menu_label} — {ch.title}",
+                f"**Video:** `{ch.video_rel}` ({ch.duration_sec:.1f} detik)",
+                "",
+                ch.summary,
+                "",
+            ])
+            for st in ch.steps:
+                md_lines.extend([
+                    f"### Langkah {st['step_no']}: {st['title']}",
+                    f"- **Ringkasan Layar:** {st['caption']}",
+                    f"- **Penjelasan Lengkap:** {st['narration']}",
+                    f"- **Tangkapan Layar:** ![{st['title']}]({st['still']})",
+                    "",
+                ])
+
+        md_path = self.out_dir / "PANDUAN_LENGKAP_TOKOKU.md"
+        md_path.write_text("\n".join(md_lines), encoding="utf-8")
+
+        cards_html = []
+        for idx, ch in enumerate(all_chapters, 1):
+            steps_li = "\n".join(
+                f"<li><strong>{st['step_no']}. {st['title']}</strong> — {st['caption']}</li>"
+                for st in ch.steps
+            )
+            cards_html.append(
+                f"""
+                <section class="card" id="{ch.slug}">
+                  <div class="card-head">
+                    <span class="badge">{idx:02d}. {ch.menu_label}</span>
+                    <h2>{ch.title}</h2>
+                    <span class="dur">{ch.duration_sec:.1f} detik • {len(ch.steps)} langkah</span>
+                  </div>
+                  <p class="summary">{ch.summary}</p>
+                  <video controls preload="metadata" poster="{ch.steps[0]['still']}">
+                    <source src="{ch.video_rel}" type="video/mp4">
+                  </video>
+                  <ol class="steps">{steps_li}</ol>
+                </section>
+                """
+            )
+
+        html_doc = f"""<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Video Tutorial Lengkap TOKOKU POS</title>
+<style>
+  body {{ font-family: 'Segoe UI', sans-serif; margin: 0; background: #f1f5f9; color: #0f172a; }}
+  header {{ background: #0f766e; color: #fff; padding: 28px 40px; }}
+  header h1 {{ margin: 0 0 6px; font-size: 26px; }}
+  header p {{ margin: 0; color: #ccfbf1; }}
+  main {{ max-width: 1120px; margin: 28px auto; padding: 0 20px; display: grid; gap: 24px; }}
+  .card {{ background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 22px; }}
+  .card-head {{ display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; }}
+  .badge {{ background: #0f766e; color: #fff; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; }}
+  .card-head h2 {{ margin: 0; font-size: 20px; flex: 1; }}
+  .dur {{ color: #475569; font-size: 13px; font-weight: 600; }}
+  .summary {{ color: #334155; margin: 0 0 14px; }}
+  video {{ width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; background: #0f172a; }}
+  .steps {{ margin: 14px 0 0; padding-left: 22px; color: #1e293b; line-height: 1.6; }}
+</style>
+</head>
+<body>
+  <header>
+    <h1>Pusat Video Tutorial &amp; Panduan TOKOKU POS</h1>
+    <p>10 Video Tutorial Lengkap per Kelompok Menu dengan Narasi Bahasa Indonesia &amp; Panduan Langkah demi Langkah</p>
+  </header>
+  <main>
+    {''.join(cards_html)}
+  </main>
+</body>
+</html>
+"""
+        (self.out_dir / "index.html").write_text(html_doc, encoding="utf-8")

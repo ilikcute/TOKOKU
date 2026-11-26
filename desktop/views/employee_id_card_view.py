@@ -38,7 +38,7 @@ from desktop.design_system import (
     build_page_container, build_toolbar, build_card,
     ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.views.button_helper import create_btn_secondary, create_btn_save, create_btn_primary
@@ -457,9 +457,20 @@ class EmployeeIdCardView(tk.Frame):
         if self.current_preview_user:
             self._show_user_card(self.current_preview_user)
 
+    def _fetch_hr_stores_and_users(self, fallback_stores=None):
+        stores = api_client.get_stores() or fallback_stores or []
+        try:
+            users = api_client.get_users() or []
+        except ForbiddenError:
+            opts = api_client.get_attendance_staff_options() or {}
+            users = opts.get("users", []) if isinstance(opts, dict) else []
+            if not stores and isinstance(opts, dict):
+                stores = opts.get("stores", []) or []
+        return stores, users
+
     def _load_initial_data(self):
         def _fetch():
-            return api_client.get_stores() or [], api_client.get_users() or []
+            return self._fetch_hr_stores_and_users()
 
         def _on_done(res):
             if not self.winfo_exists():
@@ -484,7 +495,7 @@ class EmployeeIdCardView(tk.Frame):
 
     def _load_users(self):
         def _fetch():
-            return api_client.get_stores() or self.stores_data, api_client.get_users() or []
+            return self._fetch_hr_stores_and_users(fallback_stores=self.stores_data)
 
         def _on_done(res):
             if not self.winfo_exists():

@@ -946,3 +946,343 @@ def test_employee_id_card_iso_ktp_vertical_photo_and_print_layout(monkeypatch, a
             child.destroy()
 
 
+def test_shift3_cross_midnight_checkout_and_leave_scan_block(db_session, monkeypatch):
+    """Memastikan Shift 3 (Malam 22:00-06:00) mencatat Check-Out pagi hari berikutnya ke absen kemarin & menolak scan saat CUTI."""
+    from datetime import timedelta
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.auth import create_access_token
+    from app.models import EmployeeSchedule
+    from app.routers import attendance_router as ar
+
+    client = TestClient(app)
+    store = db_session.query(WarehouseStore).first()
+    ts = int(datetime.now().timestamp() * 1000)
+    r_kasir = Role(name=f"Shift3_Kasir_{ts}", permissions='["pos", "attendance_manage"]')
+    db_session.add(r_kasir)
+    db_session.commit()
+    db_session.refresh(r_kasir)
+
+    u = User(username=f"shift3_{ts}", password_hash="h", full_name="Dedi Shift Malam", role_id=r_kasir.id, warehouse_store_id=store.id, is_active=True)
+    db_session.add(u)
+    db_session.commit()
+    db_session.refresh(u)
+
+    d_night = date(2027, 5, 9)
+    d_morning = date(2027, 5, 10)
+    headers = {"Authorization": f"Bearer {create_access_token(data={'sub': u.username, 'id': u.id})}"}
+
+    try:
+        sch = EmployeeSchedule(
+            store_id=store.id,
+            user_id=u.id,
+            schedule_date=d_night,
+            shift_name="Shift 3 (Malam)",
+            start_time="22:00:00",
+            end_time="06:00:00",
+            grace_period_minutes=5,
+        )
+        db_session.add(sch)
+        db_session.commit()
+
+        # 1. Check-In pukul 21:55 tanggal 9 Mei -> PRESENT
+        monkeypatch.setattr(ar, "today_wib", lambda: d_night)
+        monkeypatch.setattr(ar, "now_wib", lambda: datetime(2027, 5, 9, 21, 55, 0))
+        r_in = client.post("/api/attendance/scan", json={"qr_code_or_id": f"TOKOKU:EMP:{u.id}", "store_id": store.id}, headers=headers)
+        assert r_in.status_code == 200, r_in.text
+        assert r_in.json()["action"] == "CHECK_IN"
+        assert r_in.json()["attendance"]["attendance_date"] == "2027-05-09"
+
+        # 2. Check-Out pagi 10 Mei pukul 06:05 -> menutup absensi 9 Mei (durasi 490 mnt), BUKAN membuat CHECK_IN baru 10 Mei!
+        monkeypatch.setattr(ar, "today_wib", lambda: d_morning)
+        monkeypatch.setattr(ar, "now_wib", lambda: datetime(2027, 5, 10, 6, 5, 0))
+        r_out = client.post("/api/attendance/scan", json={"qr_code_or_id": f"TOKOKU:EMP:{u.id}", "store_id": store.id}, headers=headers)
+        assert r_out.status_code == 200, r_out.text
+        out_data = r_out.json()
+        assert out_data["action"] == "CHECK_OUT"
+        assert out_data["attendance"]["attendance_date"] == "2027-05-09"
+        assert out_data["attendance"]["work_duration_minutes"] == 490
+        assert db_session.query(EmployeeAttendance).filter(EmployeeAttendance.user_id == u.id, EmployeeAttendance.attendance_date == d_morning).count() == 0
+
+        # 3. Record LEAVE resmi tanpa check-in pada 10 Mei memblokir scan kiosk dengan 400
+        db_session.add(EmployeeAttendance(
+            store_id=store.id, user_id=u.id, attendance_date=d_morning,
+            status=AttendanceStatusEnum.LEAVE, notes="[Cuti Tahunan] Libur"
+        ))
+        db_session.commit()
+        r_blk = client.post("/api/attendance/scan", json={"qr_code_or_id": f"TOKOKU:EMP:{u.id}", "store_id": store.id}, headers=headers)
+        assert r_blk.status_code == 400
+    finally:
+        db_session.expire_all()
+        db_session.query(EmployeeAttendance).filter(EmployeeAttendance.user_id == u.id).delete()
+        db_session.query(EmployeeSchedule).filter(EmployeeSchedule.user_id == u.id).delete()
+        db_session.delete(u)
+        db_session.delete(r_kasir)
+        db_session.commit()
+
+
+def test_hris_staff_options_rbac_manual_attendance_and_schedule_validation(db_session):
+    """Memastikan staff-options bekerja untuk non-Admin, scoping kasir vs supervisor, koreksi manual, & validasi jam shift."""
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.auth import create_access_token
+
+    client = TestClient(app)
+    store = db_session.query(WarehouseStore).first()
+    ts = int(datetime.now().timestamp() * 1000)
+
+    r_spv = Role(name=f"Spv_HR_{ts}", permissions='["attendance_manage", "hr_leave_approve", "hr_leave_request"]')
+    r_pos = Role(name=f"PosOnly_{ts}", permissions='["pos"]')
+    db_session.add_all([r_spv, r_pos])
+    db_session.commit()
+    db_session.refresh(r_spv)
+    db_session.refresh(r_pos)
+
+    u_spv = User(username=f"spv_hr_{ts}", password_hash="h", full_name="Supervisor HR", role_id=r_spv.id, warehouse_store_id=store.id, is_active=True)
+    u_pos = User(username=f"pos_only_{ts}", password_hash="h", full_name="Kasir Terbatas", role_id=r_pos.id, warehouse_store_id=store.id, is_active=True)
+    db_session.add_all([u_spv, u_pos])
+    db_session.commit()
+    db_session.refresh(u_spv)
+    db_session.refresh(u_pos)
+
+    hdr_spv = {"Authorization": f"Bearer {create_access_token(data={'sub': u_spv.username, 'id': u_spv.id})}"}
+    hdr_pos = {"Authorization": f"Bearer {create_access_token(data={'sub': u_pos.username, 'id': u_pos.id})}"}
+
+    try:
+        # 1. Supervisor tanpa settings_rbac tetap bisa memanggil /staff-options (tanpa field password_hash)
+        r_opts = client.get("/api/attendance/staff-options", headers=hdr_spv)
+        assert r_opts.status_code == 200, r_opts.text
+        opts = r_opts.json()
+        assert len(opts["users"]) >= 2
+        assert all("password_hash" not in u and "failed_login_attempts" not in u for u in opts["users"])
+
+        # PosOnly tanpa izin HRIS ditolak 403 di /staff-options & /manual
+        assert client.get("/api/attendance/staff-options", headers=hdr_pos).status_code == 403
+
+        # 2. Koreksi manual absensi oleh Supervisor (HALF_DAY 08:00 - 12:00 = 240 menit)
+        d_test = date(2027, 6, 15)
+        r_man = client.post("/api/attendance/manual", json={
+            "user_id": u_pos.id,
+            "store_id": store.id,
+            "attendance_date": "2027-06-15",
+            "status": "HALF_DAY",
+            "check_in_time": "08:00:00",
+            "check_out_time": "12:00:00",
+            "notes": "Pulang cepat izin keluarga",
+        }, headers=hdr_spv)
+        assert r_man.status_code == 200, r_man.text
+        assert r_man.json()["work_duration_minutes"] == 240
+        assert r_man.json()["status"] == "HALF_DAY"
+
+        # 3. History dengan filter user & summary agregat + scoping PosOnly
+        r_hist_spv = client.get(f"/api/attendance/history?user_id={u_pos.id}&start_date=2027-06-15&end_date=2027-06-15", headers=hdr_spv)
+        assert r_hist_spv.status_code == 200
+        assert r_hist_spv.json()["summary"]["total_work_minutes"] == 240
+
+        # PosOnly meminta data spv lewat parameter user_id tetap hanya menerima miliknya sendiri
+        r_hist_pos = client.get(f"/api/attendance/history?user_id={u_spv.id}", headers=hdr_pos)
+        assert r_hist_pos.status_code == 200
+        assert all(item["user_id"] == u_pos.id for item in r_hist_pos.json()["items"])
+
+        # 4. Validasi format jam jadwal shift menolak string ngaco (422)
+        r_bad_sch = client.post("/api/attendance/schedules", json={
+            "store_id": store.id,
+            "user_ids": [u_pos.id],
+            "start_date": "2027-06-16",
+            "end_date": "2027-06-16",
+            "start_time": "jam-tujuh",
+            "end_time": "15:00:00",
+        }, headers=hdr_spv)
+        assert r_bad_sch.status_code == 422
+    finally:
+        db_session.expire_all()
+        db_session.query(EmployeeAttendance).filter(EmployeeAttendance.user_id.in_([u_spv.id, u_pos.id])).delete()
+        db_session.delete(u_spv)
+        db_session.delete(u_pos)
+        db_session.delete(r_spv)
+        db_session.delete(r_pos)
+        db_session.commit()
+
+
+def test_employee_leave_quota_approval_sync_and_overtime_workflow(db_session):
+    """Menguji siklus penuh Pengajuan Cuti/Izin (kuota, overlap, approval, auto-sync Jadwal & Absensi, cancel) + SPKL Lembur."""
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.auth import create_access_token
+    from app.models import EmployeeSchedule, EmployeeLeave, EmployeeOvertime
+
+    client = TestClient(app)
+    store = db_session.query(WarehouseStore).first()
+    ts = int(datetime.now().timestamp() * 1000)
+
+    r_spv = Role(name=f"Spv_Lv_{ts}", permissions='["attendance_manage", "hr_leave_request", "hr_leave_approve"]')
+    r_emp = Role(name=f"Emp_Lv_{ts}", permissions='["hr_leave_request"]')
+    db_session.add_all([r_spv, r_emp])
+    db_session.commit()
+    db_session.refresh(r_spv)
+    db_session.refresh(r_emp)
+
+    u_spv = User(username=f"spv_lv_{ts}", password_hash="h", full_name="Spv Cuti", role_id=r_spv.id, warehouse_store_id=store.id, is_active=True)
+    u_emp = User(username=f"emp_lv_{ts}", password_hash="h", full_name="Ani Karyawan", role_id=r_emp.id, warehouse_store_id=store.id, annual_leave_quota=4, is_active=True)
+    db_session.add_all([u_spv, u_emp])
+    db_session.commit()
+    db_session.refresh(u_spv)
+    db_session.refresh(u_emp)
+
+    hdr_spv = {"Authorization": f"Bearer {create_access_token(data={'sub': u_spv.username, 'id': u_spv.id})}"}
+    hdr_emp = {"Authorization": f"Bearer {create_access_token(data={'sub': u_emp.username, 'id': u_emp.id})}"}
+
+    try:
+        # 1. Pengajuan melebihi kuota (kuota 4, ajukan 5 hari) -> ditolak 400
+        r_over = client.post("/api/attendance/leaves", json={
+            "leave_type": "ANNUAL_LEAVE",
+            "start_date": "2027-07-01",
+            "end_date": "2027-07-05",
+            "reason": "Liburan keluarga",
+        }, headers=hdr_emp)
+        assert r_over.status_code == 400
+
+        # 2. Pengajuan valid 3 hari -> PENDING, pending_days = 3
+        r_req = client.post("/api/attendance/leaves", json={
+            "leave_type": "ANNUAL_LEAVE",
+            "start_date": "2027-07-01",
+            "end_date": "2027-07-03",
+            "reason": "Mudik Lebaran",
+        }, headers=hdr_emp)
+        assert r_req.status_code == 201, r_req.text
+        lv_id = r_req.json()["id"]
+        assert r_req.json()["total_days"] == 3
+        assert r_req.json()["status"] == "PENDING"
+
+        # 3. Pengajuan bertumpuk -> 409 Conflict
+        r_dup = client.post("/api/attendance/leaves", json={
+            "leave_type": "PERMIT",
+            "start_date": "2027-07-02",
+            "end_date": "2027-07-02",
+            "reason": "Acara",
+        }, headers=hdr_emp)
+        assert r_dup.status_code == 409
+
+        # 4. Karyawan biasa tidak boleh approve cuti sendiri -> 403
+        assert client.post(f"/api/attendance/leaves/{lv_id}/approve", headers=hdr_emp).status_code == 403
+
+        # 5. Supervisor menyetujui -> auto-sync ke EmployeeSchedule (3 hari terkunci leave_id) & EmployeeAttendance (LEAVE)
+        r_app = client.post(f"/api/attendance/leaves/{lv_id}/approve", headers=hdr_spv)
+        assert r_app.status_code == 200, r_app.text
+        assert r_app.json()["status"] == "APPROVED"
+
+        db_session.commit()
+        db_session.expire_all()
+        sch_rows = db_session.query(EmployeeSchedule).filter(EmployeeSchedule.leave_id == lv_id).all()
+        assert len(sch_rows) == 3
+        att_rows = db_session.query(EmployeeAttendance).filter(
+            EmployeeAttendance.user_id == u_emp.id,
+            EmployeeAttendance.attendance_date.between(date(2027, 7, 1), date(2027, 7, 3)),
+        ).all()
+        assert len(att_rows) == 3 and all(a.status == AttendanceStatusEnum.LEAVE for a in att_rows)
+
+        # Kuota tersisa: 4 - 3 = 1
+        q_res = client.get(f"/api/attendance/leaves/quota/{u_emp.id}?year=2027", headers=hdr_emp).json()
+        assert q_res["used_days"] == 3 and q_res["remaining_days"] == 1
+
+        # 6. Pembatalan cuti approved oleh Supervisor menghapus kunci roster & status LEAVE di absensi
+        r_can = client.post(f"/api/attendance/leaves/{lv_id}/cancel", headers=hdr_spv)
+        assert r_can.status_code == 200
+        db_session.commit()
+        db_session.expire_all()
+        assert db_session.query(EmployeeSchedule).filter(EmployeeSchedule.leave_id == lv_id).count() == 0
+        assert db_session.query(EmployeeAttendance).filter(EmployeeAttendance.user_id == u_emp.id, EmployeeAttendance.attendance_date == date(2027, 7, 1)).count() == 0
+
+        # 7. Pengajuan & Approval SPKL Lembur (17:00 - 20:30 = 210 mnt)
+        r_ot = client.post("/api/attendance/overtimes", json={
+            "overtime_date": "2027-07-10",
+            "start_time": "17:00:00",
+            "end_time": "20:30:00",
+            "reason": "Stock opname akhir bulan",
+        }, headers=hdr_emp)
+        assert r_ot.status_code == 201, r_ot.text
+        ot_id = r_ot.json()["id"]
+        assert r_ot.json()["planned_minutes"] == 210
+
+        r_ot_app = client.post(f"/api/attendance/overtimes/{ot_id}/approve", headers=hdr_spv)
+        assert r_ot_app.status_code == 200 and r_ot_app.json()["status"] == "APPROVED"
+    finally:
+        db_session.expire_all()
+        db_session.query(EmployeeAttendance).filter(EmployeeAttendance.user_id.in_([u_spv.id, u_emp.id])).delete()
+        db_session.query(EmployeeSchedule).filter(EmployeeSchedule.user_id.in_([u_spv.id, u_emp.id])).delete()
+        db_session.query(EmployeeLeave).filter(EmployeeLeave.user_id.in_([u_spv.id, u_emp.id])).delete()
+        db_session.query(EmployeeOvertime).filter(EmployeeOvertime.user_id.in_([u_spv.id, u_emp.id])).delete()
+        db_session.delete(u_spv)
+        db_session.delete(u_emp)
+        db_session.delete(r_spv)
+        db_session.delete(r_emp)
+        db_session.commit()
+
+
+def test_hris_views_navigation_leave_gui_and_report_status_filter(monkeypatch, attendance_tk_root):
+    """Memverifikasi navigasi employee_leave di Menu C, EmployeeLeaveView GUI, AttendanceView (tanpa modal usang), & ReportAttendanceView."""
+    from unittest.mock import MagicMock
+    from desktop.views import employee_leave_view as elv
+    from desktop.views import attendance_view as av
+    from desktop.views import report_attendance_view as rav
+
+    # 1. Registry Menu C mencakup employee_leave & submenu HRIS lengkap
+    assert "employee_leave" in FEATURE_REGISTRY
+    ops_menu = next(c for c in MENU_CASCADES if c["label"] == "Operasional")
+    assert "employee_leave" in ops_menu["items"]
+    assert not hasattr(av, "EmployeeIdCardModal"), "Modal duplikat usang EmployeeIdCardModal harus sudah dihapus"
+
+    stores_mock = [{"id": 1, "name": "Toko Pusat"}]
+    users_mock = [{"id": 1, "nik": "2026110001", "full_name": "Budi", "role_name": "Supervisor", "is_active": True}]
+    sync_bg = lambda fn, on_done=None, on_complete=None, on_error=None, root=None, **kw: (on_done or on_complete)(fn(), None) if (on_complete) else (on_done(fn()) if on_done else None)
+
+    def sync_bg_leave(fn, on_done=None, on_error=None, root=None, **kw):
+        res = fn()
+        if on_done:
+            on_done(res)
+
+    monkeypatch.setattr(elv.api_client, "get_stores", lambda: stores_mock)
+    monkeypatch.setattr(elv.api_client, "get_users", lambda: users_mock)
+    monkeypatch.setattr(elv.api_client, "get_leaves", lambda **kw: {
+        "total_count": 1, "items": [{
+            "id": 10, "status": "PENDING", "start_date": "2027-07-01", "end_date": "2027-07-02",
+            "total_days": 2, "display_nik": "2026110001", "user_name": "Budi", "user_role": "Supervisor",
+            "store_name": "Toko Pusat", "leave_type_label": "Cuti Tahunan", "reason": "Cuti", "approved_by_name": None,
+        }]
+    })
+    monkeypatch.setattr(elv.api_client, "get_overtimes", lambda **kw: {"total_count": 0, "items": []})
+    monkeypatch.setattr(elv, "run_in_background", sync_bg_leave)
+
+    monkeypatch.setattr(rav.api_client, "get_stores", lambda: stores_mock)
+    monkeypatch.setattr(rav.api_client, "get_roles", lambda: [{"id": 1, "name": "Supervisor"}])
+    monkeypatch.setattr(rav.api_client, "get_attendance_history", lambda **kw: {
+        "total_count": 50,
+        "items": [],
+        "summary": {"unique_users": 8, "total_work_minutes": 18000, "avg_work_minutes": 360},
+    })
+    monkeypatch.setattr(rav, "run_in_background", lambda fn, on_complete=None, root=None, **kw: on_complete(fn(), None) if on_complete else None)
+
+    try:
+        mock_app = MagicMock()
+        mock_app.current_user = {"id": 1, "role": "Admin", "permissions": ["*"]}
+
+        leave_view = elv.EmployeeLeaveView(attendance_tk_root, mock_app)
+        attendance_tk_root.update_idletasks()
+        assert leave_view.kpi_vals["pending"].cget("text") == "1"
+        leave_view._switch_mode("overtime")
+        assert leave_view.mode == "overtime"
+
+        rep_view = rav.ReportAttendanceView(attendance_tk_root, mock_app)
+        attendance_tk_root.update_idletasks()
+        status_vals = list(rep_view.cmb_status.cget("values"))
+        assert "COMPLETED" not in status_vals
+        assert any("LATE" in s for s in status_vals)
+        assert any("LEAVE" in s for s in status_vals)
+        # KPI harus memakai agregat periode penuh dari backend (8 orang, 300j 0m) meski items halaman kosong
+        assert rep_view.kpi_labels["unique_emps"].cget("text") == "8 Orang"
+        assert rep_view.kpi_labels["total_hours"].cget("text") == "300j 0m"
+    finally:
+        for child in list(attendance_tk_root.winfo_children()):
+            child.destroy()
+
+

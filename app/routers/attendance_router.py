@@ -1,37 +1,48 @@
 """
-⚡ ROUTER ABSENSI KARYAWAN & SCAN ID CARD QR CODE
+⚡ ROUTER HRIS: ABSENSI KARYAWAN, JADWAL SHIFT, CUTI/IZIN, & LEMBUR (SPKL)
 =============================================================================
-Menyediakan API terpadu untuk pencatatan kehadiran karyawan retail:
-- Auto Check-In (Absen Masuk) dan Auto Check-Out (Absen Pulang) via Scan QR Code
-- Riwayat Kehadiran dengan Filter Toko, Tanggal, & Pencarian
-- Ringkasan Kehadiran Hari Ini (KPI Real-Time)
-- Pembuatan Gambar QR Code ID Card Karyawan on-the-fly
-- Pencatatan / Koreksi Manual oleh Supervisor & Admin
+Menyediakan API terpadu SDM ritel:
+- Lookup ringkas staf/toko/role tanpa kebocoran data sensitif (staff-options)
+- Auto Check-In & Check-Out via Scan QR ID Card (termasuk Shift 3 lintas tengah malam)
+- Pencatatan / Koreksi Manual Kehadiran oleh Supervisor & Admin
+- Riwayat Kehadiran terpaginasi + agregat KPI periode penuh + Ringkasan Hari Ini
+- Manajemen Jadwal Shift & Deteksi Konflik Roster vs Cuti Disetujui
+- Pengajuan, Approval, Pembatalan, & Saldo Kuota Cuti/Izin/Sakit (auto-sync Roster & Absensi)
+- Pengajuan & Approval Surat Perintah Kerja Lembur (SPKL)
 =============================================================================
 """
 
 import io
 from datetime import datetime, date, time, timedelta
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy.orm import Session
-from sqlalchemy import func, desc, or_
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, desc, or_, case
 import qrcode
 
 from app.database import get_db
-from app.models import EmployeeAttendance, AttendanceStatusEnum, EmployeeSchedule, User, WarehouseStore, Role
+from app.models import (
+    EmployeeAttendance, AttendanceStatusEnum,
+    EmployeeSchedule, EmployeeLeave, EmployeeOvertime,
+    LeaveTypeEnum, RequestStatusEnum,
+    User, WarehouseStore, Role,
+)
 from app.schemas import (
     AttendanceScanRequest, AttendanceOut, AttendanceScanResponse,
-    AttendanceSummaryOut, PaginatedAttendanceOut,
-    ScheduleCreateSchema, ScheduleUpdateSchema, ScheduleOut, PaginatedScheduleOut, ScheduleCopyWeekSchema
+    AttendanceSummaryOut, PaginatedAttendanceOut, ManualAttendanceSchema,
+    ScheduleCreateSchema, ScheduleUpdateSchema, ScheduleOut, PaginatedScheduleOut, ScheduleCopyWeekSchema,
+    LeaveCreateSchema, LeaveRejectSchema, LeaveQuotaUpdateSchema, LeaveOut, PaginatedLeaveOut,
+    OvertimeCreateSchema, OvertimeOut, PaginatedOvertimeOut,
 )
-from app.auth import get_current_user, require_permission
+from app.auth import get_current_user, require_permission, get_user_permissions
 from app.utils.timezone import now_wib, today_wib
 from app.logger import get_logger
 
 logger = get_logger("tokoku.server.attendance")
-router = APIRouter(prefix="/api/attendance", tags=["Employee Attendance & QR Scan"])
+router = APIRouter(prefix="/api/attendance", tags=["Employee Attendance & HRIS"])
 
+MAX_ATTACHMENT_CHARS = 600_000
 
 DEFAULT_SHIFT_PRESETS = [
     {"shift_name": "Shift 1 (Pagi)", "start_time": "07:00:00", "end_time": "15:00:00", "grace_period_minutes": 5, "notes": "Shift operasional pagi"},
@@ -41,19 +52,80 @@ DEFAULT_SHIFT_PRESETS = [
     {"shift_name": "Libur (OFF)", "start_time": "00:00:00", "end_time": "00:00:00", "grace_period_minutes": 0, "notes": "Hari libur terjadwal"},
 ]
 
+LEAVE_TYPE_LABELS = {
+    "ANNUAL_LEAVE": "Cuti Tahunan",
+    "PERMIT": "Izin Pribadi",
+    "SICK": "Sakit",
+    "SPECIAL_LEAVE": "Cuti Khusus",
+}
+
+LEAVE_TO_ATT_STATUS = {
+    "ANNUAL_LEAVE": AttendanceStatusEnum.LEAVE,
+    "SPECIAL_LEAVE": AttendanceStatusEnum.LEAVE,
+    "PERMIT": AttendanceStatusEnum.PERMIT,
+    "SICK": AttendanceStatusEnum.SICK,
+}
+
+_HR_VIEW_PERMS = {"attendance_manage", "hr_leave_approve", "settings_rbac", "report_sales", "dashboard_analytics"}
+_HR_APPROVE_PERMS = {"hr_leave_approve", "settings_rbac"}
+
+
+def _user_perm_set(user: User) -> set:
+    if user and getattr(user, "role", None) and getattr(user.role, "name", "") == "Admin":
+        return {"*"}
+    return set(get_user_permissions(user)) if user else set()
+
+
+def _is_hr_viewer(user: User) -> bool:
+    perms = _user_perm_set(user)
+    return "*" in perms or bool(_HR_VIEW_PERMS.intersection(perms))
+
+
+def _is_hr_approver(user: User) -> bool:
+    perms = _user_perm_set(user)
+    return "*" in perms or bool(_HR_APPROVE_PERMS.intersection(perms))
+
+
+def _parse_hhmmss(raw: str) -> time:
+    s = str(raw or "").strip()
+    if len(s) == 5:
+        s = f"{s}:00"
+    return datetime.strptime(s, "%H:%M:%S").time()
+
+
+def _calc_minutes_between(t_start: time, t_end: time) -> int:
+    ref = date(2000, 1, 1)
+    dt1 = datetime.combine(ref, t_start)
+    dt2 = datetime.combine(ref, t_end)
+    if dt2 <= dt1:
+        dt2 += timedelta(days=1)
+    return max(1, int((dt2 - dt1).total_seconds() // 60))
+
+
+def _validate_attachment_uri(raw: Optional[str]) -> Optional[str]:
+    if raw is None:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > MAX_ATTACHMENT_CHARS:
+        raise HTTPException(status_code=400, detail="Ukuran lampiran surat dokter/izin terlalu besar (maksimal ~400 KB).")
+    if not cleaned.startswith("data:image/"):
+        raise HTTPException(status_code=400, detail="Format lampiran harus berupa gambar Data URI (data:image/...).")
+    return cleaned
+
 
 def _format_duration(minutes: int) -> str:
     """Format menit menjadi string jam & menit yang mudah dibaca."""
-    if minutes <= 0:
+    if not minutes or minutes <= 0:
         return "-"
     hrs = minutes // 60
     mins = minutes % 60
     if hrs > 0 and mins > 0:
         return f"{hrs} Jam {mins} Menit"
-    elif hrs > 0:
+    if hrs > 0:
         return f"{hrs} Jam"
-    else:
-        return f"{mins} Menit"
+    return f"{mins} Menit"
 
 
 def _format_attendance_out(att: EmployeeAttendance) -> AttendanceOut:
@@ -62,8 +134,6 @@ def _format_attendance_out(att: EmployeeAttendance) -> AttendanceOut:
     store = att.store
     role_name = user.role.name if (user and user.role) else "-"
     store_name = store.name if store else "-"
-
-    duration_display = _format_duration(att.work_duration_minutes)
 
     return AttendanceOut(
         id=att.id,
@@ -79,12 +149,12 @@ def _format_attendance_out(att: EmployeeAttendance) -> AttendanceOut:
         check_in_time=att.check_in_time,
         check_out_time=att.check_out_time,
         work_duration_minutes=att.work_duration_minutes,
-        work_duration_display=duration_display,
+        work_duration_display=_format_duration(att.work_duration_minutes),
         status=att.status.value if hasattr(att.status, "value") else str(att.status),
-        late_minutes=att.late_minutes if hasattr(att, "late_minutes") and att.late_minutes else 0,
-        shift_name=att.shift_name if hasattr(att, "shift_name") else None,
+        late_minutes=att.late_minutes if getattr(att, "late_minutes", None) else 0,
+        shift_name=getattr(att, "shift_name", None),
         notes=att.notes,
-        created_at=att.created_at
+        created_at=att.created_at,
     )
 
 
@@ -94,8 +164,6 @@ def _format_schedule_out(sch: EmployeeSchedule) -> ScheduleOut:
     store = sch.store
     role_name = user.role.name if (user and user.role) else "-"
     store_name = store.name if store else "-"
-
-    date_display = sch.schedule_date.strftime("%d-%m-%Y") if sch.schedule_date else "-"
 
     return ScheduleOut(
         id=sch.id,
@@ -108,44 +176,134 @@ def _format_schedule_out(sch: EmployeeSchedule) -> ScheduleOut:
         username=user.username if user else "-",
         user_role=role_name,
         schedule_date=sch.schedule_date,
-        schedule_date_display=date_display,
+        schedule_date_display=sch.schedule_date.strftime("%d-%m-%Y") if sch.schedule_date else "-",
         shift_name=sch.shift_name,
         start_time=sch.start_time,
         end_time=sch.end_time,
         grace_period_minutes=sch.grace_period_minutes,
         notes=sch.notes,
-        created_at=sch.created_at
+        leave_id=getattr(sch, "leave_id", None),
+        created_at=sch.created_at,
     )
 
 
+def _format_leave_out(lv: EmployeeLeave) -> LeaveOut:
+    user = lv.user
+    store = lv.store
+    approver = lv.approver
+    lt_val = lv.leave_type.value if hasattr(lv.leave_type, "value") else str(lv.leave_type)
+    st_val = lv.status.value if hasattr(lv.status, "value") else str(lv.status)
+    return LeaveOut(
+        id=lv.id,
+        store_id=lv.store_id,
+        store_name=store.name if store else "-",
+        user_id=lv.user_id,
+        nik=user.nik if user else None,
+        display_nik=user.display_nik if user else "-",
+        user_name=user.full_name if user else "-",
+        user_role=user.role.name if (user and user.role) else "-",
+        leave_type=lt_val,
+        leave_type_label=LEAVE_TYPE_LABELS.get(lt_val, lt_val),
+        start_date=lv.start_date,
+        end_date=lv.end_date,
+        total_days=lv.total_days,
+        reason=lv.reason,
+        has_attachment=bool(lv.attachment),
+        attachment=lv.attachment,
+        status=st_val,
+        approved_by=lv.approved_by,
+        approved_by_name=approver.full_name if approver else None,
+        approved_at=lv.approved_at,
+        rejection_reason=lv.rejection_reason,
+        created_at=lv.created_at,
+    )
+
+
+def _format_overtime_out(ot: EmployeeOvertime) -> OvertimeOut:
+    user = ot.user
+    store = ot.store
+    approver = ot.approver
+    st_val = ot.status.value if hasattr(ot.status, "value") else str(ot.status)
+    return OvertimeOut(
+        id=ot.id,
+        store_id=ot.store_id,
+        store_name=store.name if store else "-",
+        user_id=ot.user_id,
+        nik=user.nik if user else None,
+        display_nik=user.display_nik if user else "-",
+        user_name=user.full_name if user else "-",
+        user_role=user.role.name if (user and user.role) else "-",
+        overtime_date=ot.overtime_date,
+        start_time=ot.start_time,
+        end_time=ot.end_time,
+        planned_minutes=ot.planned_minutes,
+        planned_duration_display=_format_duration(ot.planned_minutes),
+        reason=ot.reason,
+        status=st_val,
+        approved_by=ot.approved_by,
+        approved_by_name=approver.full_name if approver else None,
+        approved_at=ot.approved_at,
+        rejection_reason=ot.rejection_reason,
+        created_at=ot.created_at,
+    )
+
+
+@router.get("/staff-options")
+def get_hr_staff_options(
+    current_user: User = Depends(require_permission([
+        "attendance_manage", "hr_leave_request", "hr_leave_approve",
+        "settings_rbac", "report_sales", "dashboard_analytics"
+    ])),
+    db: Session = Depends(get_db),
+):
+    """Lookup aman toko, bagian/role, & daftar staf aktif untuk modul HRIS tanpa data password/lockout."""
+    stores = db.query(WarehouseStore).order_by(WarehouseStore.id.asc()).all()
+    roles = db.query(Role).order_by(Role.id.asc()).all()
+    users = (
+        db.query(User)
+        .options(joinedload(User.role), joinedload(User.store))
+        .order_by(User.id.asc())
+        .all()
+    )
+    return {
+        "stores": [{"id": s.id, "code": s.code, "name": s.name, "logo": s.logo} for s in stores],
+        "roles": [{"id": r.id, "name": r.name} for r in roles],
+        "users": [
+            {
+                "id": u.id,
+                "username": u.username,
+                "nik": u.nik,
+                "display_nik": u.display_nik,
+                "full_name": u.full_name,
+                "photo": u.photo,
+                "role_id": u.role_id,
+                "role_name": u.role.name if u.role else "-",
+                "store_id": u.warehouse_store_id,
+                "store_name": u.store.name if u.store else "Semua Cabang",
+                "annual_leave_quota": getattr(u, "annual_leave_quota", 12) or 12,
+                "is_active": bool(u.is_active),
+            }
+            for u in users
+        ],
+    }
+
+
 def _resolve_user_from_scan(db: Session, raw_scan: str) -> User:
-    """
-    Mendeteksi identitas user dari hasil scan QR Code / Barcode ID Card.
-    Mendukung format:
-    1. 'TOKOKU:EMP:<id>' (Format resmi TOKOKU)
-    2. 'TOKOKU:USER:<id>'
-    3. Nomor ID murni (cth: '1', '2')
-    4. Username staf (cth: 'kasir1', 'budi')
-    """
     clean_text = raw_scan.strip()
     if not clean_text:
         raise HTTPException(status_code=400, detail="Data scan ID card kosong.")
 
     user = None
-
-    # Format 1, 2, 3: Prefix TOKOKU:EMP:<id>, TOKOKU:USER:<id>, atau TOKOKU:NIK:<nik>
-    if clean_text.upper().startswith("TOKOKU:EMP:") or clean_text.upper().startswith("TOKOKU:USER:"):
+    upper = clean_text.upper()
+    if upper.startswith("TOKOKU:EMP:") or upper.startswith("TOKOKU:USER:"):
         parts = clean_text.split(":")
         if len(parts) >= 3 and parts[-1].isdigit():
-            user_id = int(parts[-1])
-            user = db.query(User).filter(User.id == user_id).first()
-    elif clean_text.upper().startswith("TOKOKU:NIK:"):
+            user = db.query(User).filter(User.id == int(parts[-1])).first()
+    elif upper.startswith("TOKOKU:NIK:"):
         parts = clean_text.split(":")
         if len(parts) >= 3 and parts[-1].isdigit():
-            scan_nik = int(parts[-1])
-            user = db.query(User).filter(User.nik == scan_nik).first()
+            user = db.query(User).filter(User.nik == int(parts[-1])).first()
 
-    # Format 4: Angka Murni (Bisa NIK 10-digit numerik YYYYMM#### atau User ID)
     if not user and clean_text.isdigit():
         val = int(clean_text)
         if val >= 10000000:
@@ -153,16 +311,14 @@ def _resolve_user_from_scan(db: Session, raw_scan: str) -> User:
         if not user:
             user = db.query(User).filter(User.id == val).first()
 
-    # Format 5: Username atau NIK
     if not user:
         user = db.query(User).filter(
             or_(
                 func.lower(User.username) == clean_text.lower(),
-                User.nik == int(clean_text) if clean_text.isdigit() else False
+                User.nik == int(clean_text) if clean_text.isdigit() else False,
             )
         ).first()
 
-    # Format 6: Full Name Match
     if not user:
         user = db.query(User).filter(func.lower(User.full_name) == clean_text.lower()).first()
 
@@ -181,6 +337,31 @@ def _resolve_user_from_scan(db: Session, raw_scan: str) -> User:
     return user
 
 
+def _find_open_overnight_attendance(db: Session, user_id: int, today: date, now_naive: datetime) -> Optional[EmployeeAttendance]:
+    """Deteksi absen masuk Shift Malam kemarin yang belum check-out agar scan pagi mencatat pulang kemarin."""
+    yesterday = today - timedelta(days=1)
+    yest_att = db.query(EmployeeAttendance).filter(
+        EmployeeAttendance.user_id == user_id,
+        EmployeeAttendance.attendance_date == yesterday,
+        EmployeeAttendance.check_in_time.isnot(None),
+        EmployeeAttendance.check_out_time.is_(None),
+    ).first()
+    if not yest_att:
+        return None
+    cin = yest_att.check_in_time.replace(tzinfo=None) if yest_att.check_in_time.tzinfo else yest_att.check_in_time
+    elapsed = now_naive - cin
+    if elapsed < timedelta(0) or elapsed > timedelta(hours=16):
+        return None
+    yest_sch = db.query(EmployeeSchedule).filter(
+        EmployeeSchedule.user_id == user_id,
+        EmployeeSchedule.schedule_date == yesterday,
+    ).first()
+    is_overnight_sch = bool(yest_sch and yest_sch.end_time < yest_sch.start_time and yest_sch.start_time != "00:00:00")
+    if is_overnight_sch or (cin.hour >= 18 and now_naive.hour < 12):
+        return yest_att
+    return None
+
+
 @router.post("/scan", response_model=AttendanceScanResponse)
 def scan_employee_attendance(
     payload: AttendanceScanRequest,
@@ -188,29 +369,34 @@ def scan_employee_attendance(
     db: Session = Depends(get_db)
 ):
     """
-    Menerima hasil scan QR Code ID Card Karyawan untuk absensi otomatis (Kiosk Mode).
-    Alur Otomatis:
-    - Jika hari ini belum absen masuk -> Catat Check-In (Absen Masuk).
-    - Jika sudah absen masuk & belum pulang -> Catat Check-Out (Absen Pulang) & hitung durasi jam kerja.
-    - Jika sudah absen masuk & pulang -> Kembalikan informasi bahwa absensi hari ini sudah lengkap.
+    Scan QR Code ID Card Karyawan untuk absensi otomatis (Check-In / Check-Out),
+    termasuk Shift Malam lintas tengah malam & proteksi duplikasi/status Cuti-Izin.
     """
     user = _resolve_user_from_scan(db, payload.qr_code_or_id)
-
-    # Tentukan store_id
     store_id = payload.store_id or user.warehouse_store_id or current_user.warehouse_store_id or 1
     today = today_wib()
     now = now_wib()
     now_naive = now.replace(tzinfo=None) if now.tzinfo else now
 
-    # Cari record absensi karyawan hari ini
     att = db.query(EmployeeAttendance).filter(
         EmployeeAttendance.user_id == user.id,
         EmployeeAttendance.attendance_date == today
     ).first()
 
+    # Cek Shift 3 (Malam) yang check-in kemarin malam dan baru pulang pagi hari ini
+    if att is None:
+        att = _find_open_overnight_attendance(db, user.id, today, now_naive)
+
+    # Jika hari ini sudah tercatat CUTI / IZIN / SAKIT resmi tanpa jam masuk, tolak scan kiosk
+    if att is not None and att.check_in_time is None:
+        st_val = att.status.value if hasattr(att.status, "value") else str(att.status)
+        if st_val in ("LEAVE", "PERMIT", "SICK"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Karyawan '{user.full_name}' tercatat sedang {st_val} resmi hari ini. Hubungi Supervisor jika masuk bertugas."
+            )
+
     if not att:
-        # 1. BELUM ABSEN HARI INI -> CATAT ABSEN MASUK (CHECK-IN)
-        # Cari jadwal kerja karyawan hari ini
         schedule = db.query(EmployeeSchedule).filter(
             EmployeeSchedule.user_id == user.id,
             EmployeeSchedule.schedule_date == today
@@ -222,12 +408,8 @@ def scan_employee_attendance(
 
         if schedule:
             shift_name = schedule.shift_name
-            # Parse start_time (format HH:MM atau HH:MM:SS)
             try:
-                time_parts = [int(p) for p in schedule.start_time.split(":")[:3]]
-                while len(time_parts) < 3:
-                    time_parts.append(0)
-                sched_time = time(time_parts[0], time_parts[1], time_parts[2])
+                sched_time = _parse_hhmmss(schedule.start_time)
             except Exception:
                 sched_time = time(7, 0, 0)
 
@@ -235,34 +417,25 @@ def scan_employee_attendance(
             grace_dt = sched_start_dt + timedelta(minutes=schedule.grace_period_minutes)
 
             if schedule.shift_name.upper().startswith("LIBUR") or schedule.start_time == "00:00:00":
-                # Karyawan masuk pada hari libur
                 status_enum = AttendanceStatusEnum.OVERTIME
                 status_note = f"Masuk di Hari Libur ({schedule.shift_name})"
-                late_minutes = 0
-                is_late = False
             elif now_naive > grace_dt:
                 is_late = True
-                late_seconds = (now_naive - sched_start_dt).total_seconds()
-                late_minutes = max(1, int(late_seconds / 60))
+                late_minutes = max(1, int((now_naive - sched_start_dt).total_seconds() / 60))
                 status_enum = AttendanceStatusEnum.LATE
                 status_note = f"Terlambat {late_minutes} Menit (Jadwal {schedule.shift_name} jam {schedule.start_time[:5]})"
             else:
-                is_late = False
-                late_minutes = 0
                 status_enum = AttendanceStatusEnum.PRESENT
                 status_note = f"Tepat Waktu (Jadwal {schedule.shift_name})"
         else:
-            # Ambang batas default jika belum ada jadwal khusus: 08:30 WIB
             shift_name = "Shift Default"
             default_start_dt = datetime.combine(today, time(8, 0, 0))
             is_late = (now.hour > 8 or (now.hour == 8 and now.minute > 30))
             if is_late:
-                late_seconds = (now_naive - default_start_dt).total_seconds()
-                late_minutes = max(1, int(late_seconds / 60))
+                late_minutes = max(1, int((now_naive - default_start_dt).total_seconds() / 60))
                 status_enum = AttendanceStatusEnum.LATE
                 status_note = f"Terlambat {late_minutes} Menit (Batas 08:30)"
             else:
-                late_minutes = 0
                 status_enum = AttendanceStatusEnum.PRESENT
                 status_note = "Tepat Waktu (Shift Default)"
 
@@ -276,27 +449,40 @@ def scan_employee_attendance(
             status=status_enum,
             late_minutes=late_minutes,
             shift_name=shift_name,
-            notes=payload.notes or status_note
+            notes=payload.notes or status_note,
         )
-        db.add(att)
-        db.commit()
-        db.refresh(att)
+        try:
+            db.add(att)
+            db.commit()
+            db.refresh(att)
+        except IntegrityError:
+            db.rollback()
+            existing = db.query(EmployeeAttendance).filter(
+                EmployeeAttendance.user_id == user.id,
+                EmployeeAttendance.attendance_date == today
+            ).first()
+            if not existing:
+                raise
+            return AttendanceScanResponse(
+                action="ALREADY_COMPLETED",
+                message=f"Scan ganda terdeteksi untuk {user.full_name}. Data kehadiran hari ini sudah tercatat.",
+                attendance=_format_attendance_out(existing),
+            )
 
         time_str = now.strftime("%H:%M:%S")
-        action = "CHECK_IN"
         late_badge = f" (Terlambat {late_minutes} Mnt)" if is_late else " (Tepat Waktu)"
         shift_badge = f" [{shift_name}]" if shift_name else ""
-        message = f"Selamat Datang, {user.full_name}! Absen MASUK berhasil dicatat pukul {time_str} WIB{shift_badge}{late_badge}."
-        logger.info(f"Absen Masuk: {user.username} ({user.full_name}) at {time_str} WIB, shift={shift_name}, status={status_enum.value}, late={late_minutes}m")
+        return AttendanceScanResponse(
+            action="CHECK_IN",
+            message=f"Selamat Datang, {user.full_name}! Absen MASUK berhasil dicatat pukul {time_str} WIB{shift_badge}{late_badge}.",
+            attendance=_format_attendance_out(att),
+        )
 
-    elif att.check_out_time is None:
-        # 2. SUDAH ABSEN MASUK, BELUM PULANG -> CATAT ABSEN PULANG (CHECK-OUT)
+    if att.check_out_time is None:
         duration_minutes = 0
         if att.check_in_time:
-            # Hitung selisih waktu dalam menit
             check_in_naive = att.check_in_time.replace(tzinfo=None) if att.check_in_time.tzinfo else att.check_in_time
-            diff = (now_naive - check_in_naive).total_seconds()
-            duration_minutes = max(0, int(diff / 60))
+            duration_minutes = max(0, int((now_naive - check_in_naive).total_seconds() / 60))
 
         att.check_out_time = now_naive
         att.work_duration_minutes = duration_minutes
@@ -308,23 +494,101 @@ def scan_employee_attendance(
 
         time_str = now.strftime("%H:%M:%S")
         duration_str = _format_duration(duration_minutes)
-        action = "CHECK_OUT"
-        message = f"Sampai Jumpa, {user.full_name}! Absen PULANG berhasil dicatat pukul {time_str} WIB. Total Jam Kerja: {duration_str}."
-        logger.info(f"Absen Pulang: {user.username} ({user.full_name}) at {time_str} WIB, duration={duration_str}")
+        return AttendanceScanResponse(
+            action="CHECK_OUT",
+            message=f"Sampai Jumpa, {user.full_name}! Absen PULANG berhasil dicatat pukul {time_str} WIB. Total Jam Kerja: {duration_str}.",
+            attendance=_format_attendance_out(att),
+        )
 
-    else:
-        # 3. SUDAH LENGKAP HARI INI
-        in_str = att.check_in_time.strftime("%H:%M") if att.check_in_time else "-"
-        out_str = att.check_out_time.strftime("%H:%M") if att.check_out_time else "-"
-        duration_str = _format_duration(att.work_duration_minutes)
-        action = "ALREADY_COMPLETED"
-        message = f"Karyawan {user.full_name} sudah menyelesaikan absensi hari ini (Masuk: {in_str}, Pulang: {out_str}, Total: {duration_str})."
-
+    in_str = att.check_in_time.strftime("%H:%M") if att.check_in_time else "-"
+    out_str = att.check_out_time.strftime("%H:%M") if att.check_out_time else "-"
+    duration_str = _format_duration(att.work_duration_minutes)
     return AttendanceScanResponse(
-        action=action,
-        message=message,
-        attendance=_format_attendance_out(att)
+        action="ALREADY_COMPLETED",
+        message=f"Karyawan {user.full_name} sudah menyelesaikan absensi hari ini (Masuk: {in_str}, Pulang: {out_str}, Total: {duration_str}).",
+        attendance=_format_attendance_out(att),
     )
+
+
+@router.post("/manual", response_model=AttendanceOut)
+def upsert_manual_attendance(
+    payload: ManualAttendanceSchema,
+    current_user: User = Depends(require_permission(["attendance_manage", "hr_leave_approve", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    """Pencatatan atau koreksi absensi manual karyawan oleh Supervisor / Admin."""
+    user = db.query(User).filter(User.id == payload.user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan.")
+
+    try:
+        status_enum = AttendanceStatusEnum(payload.status.strip().upper())
+    except ValueError as exc:
+        valid = ", ".join(s.value for s in AttendanceStatusEnum)
+        raise HTTPException(status_code=400, detail=f"Status absensi tidak valid. Pilihan: {valid}") from exc
+
+    cin_dt = None
+    cout_dt = None
+    duration_minutes = 0
+    if payload.check_in_time and payload.check_in_time.strip():
+        try:
+            t_in = _parse_hhmmss(payload.check_in_time)
+            cin_dt = datetime.combine(payload.attendance_date, t_in)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Format Jam Masuk harus HH:MM atau HH:MM:SS.") from exc
+
+    if payload.check_out_time and payload.check_out_time.strip():
+        try:
+            t_out = _parse_hhmmss(payload.check_out_time)
+            cout_dt = datetime.combine(payload.attendance_date, t_out)
+            if cin_dt and cout_dt <= cin_dt:
+                cout_dt += timedelta(days=1)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Format Jam Pulang harus HH:MM atau HH:MM:SS.") from exc
+
+    if cin_dt and cout_dt:
+        duration_minutes = max(0, int((cout_dt - cin_dt).total_seconds() // 60))
+
+    store_id = payload.store_id or user.warehouse_store_id or current_user.warehouse_store_id or 1
+    att = db.query(EmployeeAttendance).filter(
+        EmployeeAttendance.user_id == user.id,
+        EmployeeAttendance.attendance_date == payload.attendance_date,
+    ).first()
+
+    note_prefix = f"[Koreksi Manual oleh {current_user.full_name}]"
+    final_note = f"{note_prefix} {payload.notes.strip()}" if payload.notes and payload.notes.strip() else note_prefix
+
+    if att:
+        att.store_id = store_id
+        att.status = status_enum
+        att.check_in_time = cin_dt if cin_dt is not None else att.check_in_time
+        att.check_out_time = cout_dt if cout_dt is not None else att.check_out_time
+        if att.check_in_time and att.check_out_time:
+            c_in = att.check_in_time.replace(tzinfo=None) if att.check_in_time.tzinfo else att.check_in_time
+            c_out = att.check_out_time.replace(tzinfo=None) if att.check_out_time.tzinfo else att.check_out_time
+            att.work_duration_minutes = max(0, int((c_out - c_in).total_seconds() // 60))
+        att.late_minutes = max(0, int(payload.late_minutes or 0))
+        if payload.shift_name is not None:
+            att.shift_name = payload.shift_name
+        att.notes = final_note
+    else:
+        att = EmployeeAttendance(
+            store_id=store_id,
+            user_id=user.id,
+            attendance_date=payload.attendance_date,
+            check_in_time=cin_dt,
+            check_out_time=cout_dt,
+            work_duration_minutes=duration_minutes,
+            status=status_enum,
+            late_minutes=max(0, int(payload.late_minutes or 0)),
+            shift_name=payload.shift_name or "Manual",
+            notes=final_note,
+        )
+        db.add(att)
+
+    db.commit()
+    db.refresh(att)
+    return _format_attendance_out(att)
 
 
 @router.get("/history", response_model=PaginatedAttendanceOut)
@@ -341,27 +605,25 @@ def get_attendance_history(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Mengambil riwayat absensi terpaginasi dengan filter toko, tanggal, role, status, dan nama karyawan."""
+    """Riwayat absensi terpaginasi lengkap dengan agregat KPI seluruh periode filter."""
     query = db.query(EmployeeAttendance).join(User, EmployeeAttendance.user_id == User.id)
+
+    if not _is_hr_viewer(current_user):
+        query = query.filter(EmployeeAttendance.user_id == current_user.id)
+    elif user_id:
+        query = query.filter(EmployeeAttendance.user_id == user_id)
 
     if store_id:
         query = query.filter(EmployeeAttendance.store_id == store_id)
-
     if start_date:
         query = query.filter(EmployeeAttendance.attendance_date >= start_date)
-
     if end_date:
         query = query.filter(EmployeeAttendance.attendance_date <= end_date)
-
-    if user_id:
-        query = query.filter(EmployeeAttendance.user_id == user_id)
-
     if role_id:
         query = query.filter(User.role_id == role_id)
-
     if status and status.upper() != "SEMUA":
-        query = query.filter(EmployeeAttendance.status == status.upper())
-
+        st_code = status.strip().split()[0].upper()
+        query = query.filter(EmployeeAttendance.status == st_code)
     if search:
         search_kw = f"%{search.strip()}%"
         or_conds = [
@@ -373,23 +635,49 @@ def get_attendance_history(
             or_conds.append(User.nik == int(search.strip()))
         query = query.filter(or_(*or_conds))
 
-    total_count = query.count()
+    agg = query.with_entities(
+        func.count(EmployeeAttendance.id),
+        func.count(func.distinct(EmployeeAttendance.user_id)),
+        func.coalesce(func.sum(EmployeeAttendance.work_duration_minutes), 0),
+        func.coalesce(func.sum(case((EmployeeAttendance.status == AttendanceStatusEnum.LATE, 1), else_=0)), 0),
+        func.coalesce(func.sum(case((EmployeeAttendance.status.in_([
+            AttendanceStatusEnum.LEAVE, AttendanceStatusEnum.PERMIT, AttendanceStatusEnum.SICK
+        ]), 1), else_=0)), 0),
+    ).first()
+
+    total_count = int(agg[0] or 0) if agg else 0
+    unique_users = int(agg[1] or 0) if agg else 0
+    total_work_minutes = int(agg[2] or 0) if agg else 0
+    late_count = int(agg[3] or 0) if agg else 0
+    leave_count = int(agg[4] or 0) if agg else 0
+
     total_pages = max(1, (total_count + limit - 1) // limit)
     offset = (page - 1) * limit
 
-    records = query.order_by(
-        desc(EmployeeAttendance.attendance_date),
-        desc(EmployeeAttendance.check_in_time)
-    ).offset(offset).limit(limit).all()
-
-    items = [_format_attendance_out(r) for r in records]
+    records = (
+        query.options(
+            joinedload(EmployeeAttendance.user).joinedload(User.role),
+            joinedload(EmployeeAttendance.store),
+        )
+        .order_by(desc(EmployeeAttendance.attendance_date), desc(EmployeeAttendance.check_in_time))
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
 
     return PaginatedAttendanceOut(
         total_count=total_count,
         page=page,
         limit=limit,
         total_pages=total_pages,
-        items=items
+        items=[_format_attendance_out(r) for r in records],
+        summary={
+            "unique_users": unique_users,
+            "total_work_minutes": total_work_minutes,
+            "avg_work_minutes": (total_work_minutes // total_count) if total_count > 0 else 0,
+            "late_count": late_count,
+            "leave_count": leave_count,
+        },
     )
 
 
@@ -399,25 +687,32 @@ def get_today_attendance_summary(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Menghitung ringkasan KPI kehadiran staf hari ini secara real-time."""
+    """Menghitung ringkasan KPI kehadiran staf hari ini secara akurat (hadir vs cuti/izin vs belum hadir)."""
     today = today_wib()
 
-    # Total staf aktif
     staff_query = db.query(User).filter(User.is_active == True)
     if store_id:
         staff_query = staff_query.filter(User.warehouse_store_id == store_id)
     total_staff = staff_query.count()
 
-    # Absensi hari ini
     att_query = db.query(EmployeeAttendance).filter(EmployeeAttendance.attendance_date == today)
     if store_id:
         att_query = att_query.filter(EmployeeAttendance.store_id == store_id)
     attendances = att_query.all()
 
-    total_present = len(attendances)
+    present_statuses = {
+        AttendanceStatusEnum.PRESENT, AttendanceStatusEnum.LATE,
+        AttendanceStatusEnum.HALF_DAY, AttendanceStatusEnum.OVERTIME,
+    }
+    leave_statuses = {
+        AttendanceStatusEnum.LEAVE, AttendanceStatusEnum.PERMIT, AttendanceStatusEnum.SICK,
+    }
+
+    total_present = sum(1 for a in attendances if a.status in present_statuses or a.check_in_time is not None)
     total_checked_out = sum(1 for a in attendances if a.check_out_time is not None)
-    total_late = sum(1 for a in attendances if str(a.status).endswith("LATE"))
-    total_absent = max(0, total_staff - total_present)
+    total_late = sum(1 for a in attendances if a.status == AttendanceStatusEnum.LATE)
+    total_on_leave = sum(1 for a in attendances if a.status in leave_statuses and a.check_in_time is None)
+    total_absent = max(0, total_staff - total_present - total_on_leave)
 
     return AttendanceSummaryOut(
         attendance_date=today,
@@ -425,7 +720,8 @@ def get_today_attendance_summary(
         total_present=total_present,
         total_checked_out=total_checked_out,
         total_late=total_late,
-        total_absent=total_absent
+        total_absent=total_absent,
+        total_on_leave=total_on_leave,
     )
 
 
@@ -436,12 +732,12 @@ def generate_user_qr_code(
     db: Session = Depends(get_db)
 ):
     """Menghasilkan file gambar QR Code PNG yang memuat identitas ID Card Karyawan."""
+    if not _is_hr_viewer(current_user) and current_user.id != user_id:
+        raise HTTPException(status_code=403, detail="Akses ditolak untuk melihat QR karyawan lain.")
+
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan.")
-
-    # Format QR resmi TOKOKU: 'TOKOKU:EMP:<id>'
-    qr_payload = f"TOKOKU:EMP:{user.id}"
 
     qr = qrcode.QRCode(
         version=1,
@@ -449,14 +745,13 @@ def generate_user_qr_code(
         box_size=10,
         border=3,
     )
-    qr.add_data(qr_payload)
+    qr.add_data(f"TOKOKU:EMP:{user.id}")
     qr.make(fit=True)
 
-    img = qr.make_image(fill_color="#0f766e", back_color="white")  # Deep Emerald Teal QR
+    img = qr.make_image(fill_color="#0f766e", back_color="white")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     buf.seek(0)
-
     return Response(content=buf.getvalue(), media_type="image/png")
 
 
@@ -468,6 +763,50 @@ def generate_user_qr_code(
 def get_shift_presets(current_user: User = Depends(get_current_user)):
     """Mengembalikan daftar preset template shift operasional ritel."""
     return DEFAULT_SHIFT_PRESETS
+
+
+@router.get("/schedules/conflicts")
+def get_schedule_conflicts(
+    start_date: date,
+    end_date: date,
+    store_id: Optional[int] = None,
+    days_of_week: Optional[str] = None,
+    current_user: User = Depends(require_permission(["attendance_manage", "hr_leave_approve", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    """Mengembalikan daftar ID karyawan yang sudah memiliki jadwal atau cuti disetujui pada rentang tanggal."""
+    if end_date < start_date:
+        return {"scheduled_user_ids": [], "leave_user_ids": []}
+
+    allowed_days = None
+    if days_of_week:
+        allowed_days = {int(x) for x in days_of_week.split(",") if x.strip().isdigit()}
+
+    sch_q = db.query(EmployeeSchedule.user_id, EmployeeSchedule.schedule_date).filter(
+        EmployeeSchedule.schedule_date >= start_date,
+        EmployeeSchedule.schedule_date <= end_date,
+    )
+    scheduled_ids = {
+        uid for uid, dt_val in sch_q.all()
+        if allowed_days is None or dt_val.weekday() in allowed_days
+    }
+
+    leave_q = db.query(EmployeeLeave.user_id, EmployeeLeave.start_date, EmployeeLeave.end_date).filter(
+        EmployeeLeave.status == RequestStatusEnum.APPROVED,
+        EmployeeLeave.start_date <= end_date,
+        EmployeeLeave.end_date >= start_date,
+    )
+    leave_ids = set()
+    for uid, l_start, l_end in leave_q.all():
+        curr = max(start_date, l_start)
+        lim = min(end_date, l_end)
+        while curr <= lim:
+            if allowed_days is None or curr.weekday() in allowed_days:
+                leave_ids.add(uid)
+                break
+            curr += timedelta(days=1)
+
+    return {"scheduled_user_ids": sorted(scheduled_ids), "leave_user_ids": sorted(leave_ids)}
 
 
 @router.get("/schedules", response_model=PaginatedScheduleOut)
@@ -486,14 +825,17 @@ def get_schedules(
     """Mengambil daftar jadwal kerja karyawan terpaginasi dengan filter."""
     query = db.query(EmployeeSchedule).join(User, EmployeeSchedule.user_id == User.id)
 
+    if not _is_hr_viewer(current_user):
+        query = query.filter(EmployeeSchedule.user_id == current_user.id)
+    elif user_id:
+        query = query.filter(EmployeeSchedule.user_id == user_id)
+
     if store_id:
         query = query.filter(EmployeeSchedule.store_id == store_id)
     if start_date:
         query = query.filter(EmployeeSchedule.schedule_date >= start_date)
     if end_date:
         query = query.filter(EmployeeSchedule.schedule_date <= end_date)
-    if user_id:
-        query = query.filter(EmployeeSchedule.user_id == user_id)
     if shift_name and shift_name.upper() != "SEMUA":
         query = query.filter(EmployeeSchedule.shift_name == shift_name)
     if search:
@@ -512,24 +854,27 @@ def get_schedules(
     total_pages = max(1, (total_count + limit - 1) // limit)
     offset = (page - 1) * limit
 
-    records = query.order_by(
-        desc(EmployeeSchedule.schedule_date),
-        EmployeeSchedule.shift_name,
-        User.full_name
-    ).offset(offset).limit(limit).all()
-
-    items = [_format_schedule_out(r) for r in records]
+    records = (
+        query.options(
+            joinedload(EmployeeSchedule.user).joinedload(User.role),
+            joinedload(EmployeeSchedule.store),
+        )
+        .order_by(desc(EmployeeSchedule.schedule_date), EmployeeSchedule.shift_name, User.full_name)
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
 
     return PaginatedScheduleOut(
         total_count=total_count,
         page=page,
         limit=limit,
         total_pages=total_pages,
-        items=items
+        items=[_format_schedule_out(r) for r in records],
     )
 
 
-def _raise_schedule_conflict(conflicts, date_fn, action_label: str):
+def _raise_schedule_conflict(conflicts, date_fn, action_label: str, suffix: str = "Hanya dapat dilakukan Edit pada tabel jadwal."):
     if not conflicts:
         return
     samples = []
@@ -542,9 +887,41 @@ def _raise_schedule_conflict(conflicts, date_fn, action_label: str):
         detail=(
             f"Tidak dapat {action_label} karena terdapat {len(conflicts)} jadwal karyawan "
             f"yang sudah tersetting pada tanggal tersebut: {', '.join(samples)}{extra}. "
-            "Hanya dapat dilakukan Edit pada tabel jadwal."
+            f"{suffix}"
         ),
     )
+
+
+def _check_approved_leave_conflicts(db: Session, user_ids: List[int], target_dates: List[date], action_label: str):
+    if not user_ids or not target_dates:
+        return
+    min_d, max_d = min(target_dates), max(target_dates)
+    target_set = set(target_dates)
+    leaves = (
+        db.query(EmployeeLeave)
+        .options(joinedload(EmployeeLeave.user))
+        .filter(
+            EmployeeLeave.user_id.in_(user_ids),
+            EmployeeLeave.status == RequestStatusEnum.APPROVED,
+            EmployeeLeave.start_date <= max_d,
+            EmployeeLeave.end_date >= min_d,
+        )
+        .all()
+    )
+    hits = []
+    for lv in leaves:
+        curr = max(min_d, lv.start_date)
+        lim = min(max_d, lv.end_date)
+        while curr <= lim:
+            if curr in target_set:
+                u_name = lv.user.full_name if lv.user else f"User #{lv.user_id}"
+                hits.append(f"{u_name} ({curr.strftime('%d/%m/%Y')})")
+            curr += timedelta(days=1)
+    if hits:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Tidak dapat {action_label} karena karyawan sedang Cuti/Izin resmi disetujui pada tanggal: {', '.join(hits[:5])}.",
+        )
 
 
 @router.post("/schedules", status_code=status.HTTP_201_CREATED)
@@ -555,7 +932,7 @@ def create_batch_schedules(
 ):
     """
     Membuat jadwal kerja batch untuk banyak staf dan rentang tanggal.
-    Menolak setting ulang jika kombinasi karyawan + tanggal sudah pernah terjadwal (wajib Edit).
+    Menolak setting ulang jika kombinasi karyawan + tanggal sudah pernah terjadwal atau sedang cuti resmi.
     """
     if payload.end_date < payload.start_date:
         raise HTTPException(status_code=400, detail="Tanggal akhir tidak boleh lebih awal dari tanggal mulai.")
@@ -563,23 +940,28 @@ def create_batch_schedules(
     if not unique_user_ids:
         raise HTTPException(status_code=400, detail="Pilih minimal 1 karyawan untuk dibuatkan jadwal.")
 
-    # Loop tanggal dari start_date s/d end_date
     curr_date = payload.start_date
-    delta = timedelta(days=1)
     target_dates = []
     while curr_date <= payload.end_date:
         if payload.days_of_week is None or curr_date.weekday() in payload.days_of_week:
             target_dates.append(curr_date)
-        curr_date += delta
+        curr_date += timedelta(days=1)
 
     if not target_dates:
         raise HTTPException(status_code=400, detail="Tidak ada tanggal yang cocok dengan hari kerja yang dipilih.")
 
-    existing = db.query(EmployeeSchedule).filter(
-        EmployeeSchedule.user_id.in_(unique_user_ids),
-        EmployeeSchedule.schedule_date.in_(target_dates),
-    ).order_by(EmployeeSchedule.schedule_date.asc()).all()
+    existing = (
+        db.query(EmployeeSchedule)
+        .options(joinedload(EmployeeSchedule.user))
+        .filter(
+            EmployeeSchedule.user_id.in_(unique_user_ids),
+            EmployeeSchedule.schedule_date.in_(target_dates),
+        )
+        .order_by(EmployeeSchedule.schedule_date.asc())
+        .all()
+    )
     _raise_schedule_conflict(existing, lambda ex: ex.schedule_date, "menyetting ulang jadwal")
+    _check_approved_leave_conflicts(db, unique_user_ids, target_dates, "membuat jadwal kerja")
 
     created_count = 0
     now_dt = now_wib().replace(tzinfo=None)
@@ -614,32 +996,37 @@ def copy_week_schedules(
     current_user: User = Depends(require_permission(["attendance_manage", "settings_rbac"])),
     db: Session = Depends(get_db)
 ):
-    """
-    Menyalin jadwal kerja 7 hari dari minggu sumber ke minggu tujuan.
-    Menolak menyalin jika tanggal tujuan untuk karyawan terkait sudah tersetting (wajib Edit).
-    """
+    """Menyalin jadwal kerja 7 hari dari minggu sumber ke minggu tujuan."""
     source_end = payload.source_start_date + timedelta(days=6)
     query = db.query(EmployeeSchedule).filter(
         EmployeeSchedule.schedule_date >= payload.source_start_date,
-        EmployeeSchedule.schedule_date <= source_end
+        EmployeeSchedule.schedule_date <= source_end,
+        EmployeeSchedule.leave_id.is_(None),
     )
     if payload.store_id:
         query = query.filter(EmployeeSchedule.store_id == payload.store_id)
 
     source_records = query.all()
     if not source_records:
-        raise HTTPException(status_code=404, detail="Tidak ada data jadwal pada minggu sumber untuk disalin.")
+        raise HTTPException(status_code=404, detail="Tidak ada data jadwal kerja pada minggu sumber untuk disalin.")
 
     day_diff = (payload.target_start_date - payload.source_start_date).days
     target_user_ids = list({src.user_id for src in source_records})
     target_dates = list({src.schedule_date + timedelta(days=day_diff) for src in source_records})
-    existing_targets = db.query(EmployeeSchedule).filter(
-        EmployeeSchedule.user_id.in_(target_user_ids),
-        EmployeeSchedule.schedule_date.in_(target_dates),
-    ).all()
+
+    existing_targets = (
+        db.query(EmployeeSchedule)
+        .options(joinedload(EmployeeSchedule.user))
+        .filter(
+            EmployeeSchedule.user_id.in_(target_user_ids),
+            EmployeeSchedule.schedule_date.in_(target_dates),
+        )
+        .all()
+    )
     existing_keys = {(e.user_id, e.schedule_date) for e in existing_targets}
     conflicts = [s for s in source_records if (s.user_id, s.schedule_date + timedelta(days=day_diff)) in existing_keys]
     _raise_schedule_conflict(conflicts, lambda s: s.schedule_date + timedelta(days=day_diff), "menyalin roster")
+    _check_approved_leave_conflicts(db, target_user_ids, target_dates, "menyalin roster")
 
     copied_count = 0
     now_dt = now_wib().replace(tzinfo=None)
@@ -679,6 +1066,11 @@ def update_schedule(
     sch = db.query(EmployeeSchedule).filter(EmployeeSchedule.id == schedule_id).first()
     if not sch:
         raise HTTPException(status_code=404, detail="Jadwal kerja tidak ditemukan.")
+    if getattr(sch, "leave_id", None) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Jadwal tanggal ini terkunci oleh Cuti/Izin disetujui. Batalkan pengajuan cuti terkait terlebih dahulu.",
+        )
 
     fields_set = getattr(payload, "model_fields_set", getattr(payload, "__fields_set__", set()))
     if payload.store_id is not None:
@@ -710,10 +1102,11 @@ def delete_schedule(
     current_user: User = Depends(require_permission(["attendance_manage", "settings_rbac"])),
     db: Session = Depends(get_db)
 ):
-    """Menghapus jadwal kerja karyawan tertentu."""
     sch = db.query(EmployeeSchedule).filter(EmployeeSchedule.id == schedule_id).first()
     if not sch:
         raise HTTPException(status_code=404, detail="Jadwal kerja tidak ditemukan.")
+    if getattr(sch, "leave_id", None) is not None:
+        raise HTTPException(status_code=409, detail="Jadwal terkunci Cuti/Izin tidak dapat dihapus langsung; batalkan pengajuan cuti.")
     db.delete(sch)
     db.commit()
     return {"success": True, "message": "Jadwal kerja berhasil dihapus."}
@@ -725,9 +1118,513 @@ def batch_delete_schedules(
     current_user: User = Depends(require_permission(["attendance_manage", "settings_rbac"])),
     db: Session = Depends(get_db)
 ):
-    """Menghapus banyak jadwal kerja sekaligus."""
     if not ids:
         raise HTTPException(status_code=400, detail="Daftar ID jadwal kosong.")
-    deleted = db.query(EmployeeSchedule).filter(EmployeeSchedule.id.in_(ids)).delete(synchronize_session=False)
+    deleted = db.query(EmployeeSchedule).filter(
+        EmployeeSchedule.id.in_(ids),
+        EmployeeSchedule.leave_id.is_(None),
+    ).delete(synchronize_session=False)
     db.commit()
     return {"success": True, "message": f"Berhasil menghapus {deleted} jadwal kerja.", "count": deleted}
+
+
+# =============================================================================
+# MODUL CUTI, IZIN, SAKIT & KUOTA CUTI TAHUNAN
+# =============================================================================
+
+def _compute_annual_leave_usage(db: Session, user_id: int, year: int, exclude_leave_id: Optional[int] = None) -> Tuple[int, int]:
+    """Hitung jumlah hari Cuti Tahunan (ANNUAL_LEAVE) terpakai & pending di tahun tertentu."""
+    y_start = date(year, 1, 1)
+    y_end = date(year, 12, 31)
+    q = db.query(EmployeeLeave).filter(
+        EmployeeLeave.user_id == user_id,
+        EmployeeLeave.leave_type == LeaveTypeEnum.ANNUAL_LEAVE,
+        EmployeeLeave.status.in_([RequestStatusEnum.APPROVED, RequestStatusEnum.PENDING]),
+        EmployeeLeave.start_date <= y_end,
+        EmployeeLeave.end_date >= y_start,
+    )
+    if exclude_leave_id is not None:
+        q = q.filter(EmployeeLeave.id != exclude_leave_id)
+    approved_days = 0
+    pending_days = 0
+    for lv in q.all():
+        s = max(lv.start_date, y_start)
+        e = min(lv.end_date, y_end)
+        days = max(0, (e - s).days + 1)
+        if lv.status == RequestStatusEnum.APPROVED:
+            approved_days += days
+        else:
+            pending_days += days
+    return approved_days, pending_days
+
+
+def _sync_approved_leave(db: Session, leave: EmployeeLeave) -> None:
+    """Kunci jadwal roster & sinkronkan catatan absensi harian menjadi CUTI/IZIN/SAKIT."""
+    lt_val = leave.leave_type.value if hasattr(leave.leave_type, "value") else str(leave.leave_type)
+    label = LEAVE_TYPE_LABELS.get(lt_val, lt_val)
+    att_status = LEAVE_TO_ATT_STATUS.get(lt_val, AttendanceStatusEnum.LEAVE)
+    now_dt = now_wib().replace(tzinfo=None)
+    note_txt = f"[{label}] {leave.reason}"[:255]
+
+    curr = leave.start_date
+    while curr <= leave.end_date:
+        sch = db.query(EmployeeSchedule).filter(
+            EmployeeSchedule.user_id == leave.user_id,
+            EmployeeSchedule.schedule_date == curr,
+        ).first()
+        if sch:
+            sch.shift_name = label[:50]
+            sch.start_time = "00:00:00"
+            sch.end_time = "00:00:00"
+            sch.grace_period_minutes = 0
+            sch.notes = note_txt
+            sch.leave_id = leave.id
+            sch.updated_at = now_dt
+        else:
+            db.add(EmployeeSchedule(
+                store_id=leave.store_id,
+                user_id=leave.user_id,
+                schedule_date=curr,
+                shift_name=label[:50],
+                start_time="00:00:00",
+                end_time="00:00:00",
+                grace_period_minutes=0,
+                notes=note_txt,
+                leave_id=leave.id,
+                created_at=now_dt,
+                updated_at=now_dt,
+            ))
+
+        att = db.query(EmployeeAttendance).filter(
+            EmployeeAttendance.user_id == leave.user_id,
+            EmployeeAttendance.attendance_date == curr,
+        ).first()
+        if not att:
+            db.add(EmployeeAttendance(
+                store_id=leave.store_id,
+                user_id=leave.user_id,
+                attendance_date=curr,
+                check_in_time=None,
+                check_out_time=None,
+                work_duration_minutes=0,
+                status=att_status,
+                late_minutes=0,
+                shift_name=label[:50],
+                notes=note_txt,
+            ))
+        elif att.check_in_time is None:
+            att.status = att_status
+            att.shift_name = label[:50]
+            att.notes = note_txt
+
+        curr += timedelta(days=1)
+
+
+def _revert_approved_leave_sync(db: Session, leave: EmployeeLeave) -> None:
+    """Bersihkan jadwal terkunci & status izin absensi apabila cuti yang disetujui dibatalkan."""
+    db.query(EmployeeSchedule).filter(EmployeeSchedule.leave_id == leave.id).delete(synchronize_session=False)
+    db.query(EmployeeAttendance).filter(
+        EmployeeAttendance.user_id == leave.user_id,
+        EmployeeAttendance.attendance_date >= leave.start_date,
+        EmployeeAttendance.attendance_date <= leave.end_date,
+        EmployeeAttendance.check_in_time.is_(None),
+        EmployeeAttendance.status.in_([
+            AttendanceStatusEnum.LEAVE, AttendanceStatusEnum.PERMIT, AttendanceStatusEnum.SICK
+        ]),
+    ).delete(synchronize_session=False)
+
+
+@router.get("/leaves", response_model=PaginatedLeaveOut)
+def get_leaves(
+    store_id: Optional[int] = None,
+    user_id: Optional[int] = None,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    leave_type: Optional[str] = None,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    search: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, ge=1, le=1000),
+    current_user: User = Depends(require_permission(["hr_leave_request", "hr_leave_approve", "attendance_manage", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    query = db.query(EmployeeLeave).join(User, EmployeeLeave.user_id == User.id)
+    if not _is_hr_viewer(current_user):
+        query = query.filter(EmployeeLeave.user_id == current_user.id)
+    elif user_id:
+        query = query.filter(EmployeeLeave.user_id == user_id)
+
+    if store_id:
+        query = query.filter(EmployeeLeave.store_id == store_id)
+    if status_filter and status_filter.upper() != "SEMUA":
+        query = query.filter(EmployeeLeave.status == status_filter.strip().upper())
+    if leave_type and leave_type.upper() != "SEMUA":
+        query = query.filter(EmployeeLeave.leave_type == leave_type.strip().upper())
+    if start_date:
+        query = query.filter(EmployeeLeave.end_date >= start_date)
+    if end_date:
+        query = query.filter(EmployeeLeave.start_date <= end_date)
+    if search:
+        kw = f"%{search.strip()}%"
+        conds = [User.full_name.ilike(kw), User.username.ilike(kw), EmployeeLeave.reason.ilike(kw)]
+        if search.strip().isdigit():
+            conds.append(User.nik == int(search.strip()))
+        query = query.filter(or_(*conds))
+
+    total_count = query.count()
+    total_pages = max(1, (total_count + limit - 1) // limit)
+    rows = (
+        query.options(
+            joinedload(EmployeeLeave.user).joinedload(User.role),
+            joinedload(EmployeeLeave.store),
+            joinedload(EmployeeLeave.approver),
+        )
+        .order_by(desc(EmployeeLeave.created_at), desc(EmployeeLeave.id))
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
+    return PaginatedLeaveOut(
+        total_count=total_count,
+        page=page,
+        limit=limit,
+        total_pages=total_pages,
+        items=[_format_leave_out(r) for r in rows],
+    )
+
+
+@router.get("/leaves/quota/{user_id}")
+def get_user_leave_quota(
+    user_id: int,
+    year: Optional[int] = None,
+    current_user: User = Depends(require_permission(["hr_leave_request", "hr_leave_approve", "attendance_manage", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    if not _is_hr_viewer(current_user) and current_user.id != user_id:
+        raise HTTPException(status_code=403, detail="Akses ditolak untuk melihat kuota cuti karyawan lain.")
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan.")
+
+    target_year = year or today_wib().year
+    annual_quota = int(getattr(user, "annual_leave_quota", 12) or 12)
+    used_days, pending_days = _compute_annual_leave_usage(db, user_id, target_year)
+    return {
+        "user_id": user.id,
+        "full_name": user.full_name,
+        "year": target_year,
+        "annual_quota": annual_quota,
+        "used_days": used_days,
+        "pending_days": pending_days,
+        "remaining_days": max(0, annual_quota - used_days),
+    }
+
+
+@router.put("/leaves/quota/{user_id}")
+def update_user_leave_quota(
+    user_id: int,
+    payload: LeaveQuotaUpdateSchema,
+    current_user: User = Depends(require_permission(["hr_leave_approve", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan.")
+    user.annual_leave_quota = payload.annual_leave_quota
+    db.commit()
+    return {"message": f"Kuota cuti tahunan {user.full_name} diperbarui menjadi {payload.annual_leave_quota} hari.", "annual_leave_quota": user.annual_leave_quota}
+
+
+@router.post("/leaves", status_code=status.HTTP_201_CREATED, response_model=LeaveOut)
+def create_leave_request(
+    payload: LeaveCreateSchema,
+    current_user: User = Depends(require_permission(["hr_leave_request", "hr_leave_approve", "attendance_manage", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    target_user_id = payload.user_id or current_user.id
+    if target_user_id != current_user.id and not _is_hr_viewer(current_user):
+        raise HTTPException(status_code=403, detail="Hanya Supervisor/Admin yang dapat mengajukan cuti untuk karyawan lain.")
+
+    target_user = db.query(User).options(joinedload(User.role), joinedload(User.store)).filter(User.id == target_user_id).first()
+    if not target_user or not target_user.is_active:
+        raise HTTPException(status_code=404, detail="Karyawan aktif tidak ditemukan.")
+
+    if payload.end_date < payload.start_date:
+        raise HTTPException(status_code=400, detail="Tanggal selesai tidak boleh lebih awal dari tanggal mulai.")
+    clean_reason = (payload.reason or "").strip()
+    if not clean_reason:
+        raise HTTPException(status_code=400, detail="Alasan pengajuan cuti/izin wajib diisi.")
+
+    try:
+        lt_enum = LeaveTypeEnum(payload.leave_type.strip().upper())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Jenis pengajuan tidak valid (ANNUAL_LEAVE / PERMIT / SICK / SPECIAL_LEAVE).") from exc
+
+    total_days = (payload.end_date - payload.start_date).days + 1
+    if total_days > 60:
+        raise HTTPException(status_code=400, detail="Rentang pengajuan maksimal 60 hari dalam 1 dokumen.")
+
+    overlap = db.query(EmployeeLeave).filter(
+        EmployeeLeave.user_id == target_user.id,
+        EmployeeLeave.status.in_([RequestStatusEnum.PENDING, RequestStatusEnum.APPROVED]),
+        EmployeeLeave.start_date <= payload.end_date,
+        EmployeeLeave.end_date >= payload.start_date,
+    ).first()
+    if overlap:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Sudah terdapat pengajuan Cuti/Izin yang bertumpuk pada tanggal {overlap.start_date.strftime('%d/%m/%Y')} s.d {overlap.end_date.strftime('%d/%m/%Y')}.",
+        )
+
+    if lt_enum == LeaveTypeEnum.ANNUAL_LEAVE:
+        quota = int(getattr(target_user, "annual_leave_quota", 12) or 12)
+        used_days, pending_days = _compute_annual_leave_usage(db, target_user.id, payload.start_date.year)
+        if used_days + pending_days + total_days > quota:
+            sisa = max(0, quota - used_days - pending_days)
+            raise HTTPException(
+                status_code=400,
+                detail=f"Sisa kuota Cuti Tahunan {target_user.full_name} tahun {payload.start_date.year} tidak mencukupi (Sisa efektif: {sisa} hari, Pengajuan: {total_days} hari).",
+            )
+
+    attachment = _validate_attachment_uri(payload.attachment)
+    store_id = payload.store_id or target_user.warehouse_store_id or current_user.warehouse_store_id or 1
+
+    leave = EmployeeLeave(
+        store_id=store_id,
+        user_id=target_user.id,
+        leave_type=lt_enum,
+        start_date=payload.start_date,
+        end_date=payload.end_date,
+        total_days=total_days,
+        reason=clean_reason[:255],
+        attachment=attachment,
+        status=RequestStatusEnum.PENDING,
+        created_by=current_user.id,
+    )
+    db.add(leave)
+    db.commit()
+    db.refresh(leave)
+    return _format_leave_out(leave)
+
+
+@router.post("/leaves/{leave_id}/approve", response_model=LeaveOut)
+def approve_leave_request(
+    leave_id: int,
+    current_user: User = Depends(require_permission(["hr_leave_approve", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    leave = db.query(EmployeeLeave).options(joinedload(EmployeeLeave.user)).filter(EmployeeLeave.id == leave_id).first()
+    if not leave:
+        raise HTTPException(status_code=404, detail="Pengajuan cuti/izin tidak ditemukan.")
+    if leave.status != RequestStatusEnum.PENDING:
+        raise HTTPException(status_code=400, detail=f"Hanya pengajuan berstatus PENDING yang dapat disetujui (saat ini: {leave.status.value}).")
+
+    if leave.leave_type == LeaveTypeEnum.ANNUAL_LEAVE:
+        quota = int(getattr(leave.user, "annual_leave_quota", 12) or 12)
+        used_days, _ = _compute_annual_leave_usage(db, leave.user_id, leave.start_date.year, exclude_leave_id=leave.id)
+        if used_days + leave.total_days > quota:
+            raise HTTPException(status_code=400, detail="Kuota cuti tahunan karyawan tidak lagi mencukupi.")
+
+    leave.status = RequestStatusEnum.APPROVED
+    leave.approved_by = current_user.id
+    leave.approved_at = now_wib().replace(tzinfo=None)
+    _sync_approved_leave(db, leave)
+    db.commit()
+    db.refresh(leave)
+    return _format_leave_out(leave)
+
+
+@router.post("/leaves/{leave_id}/reject", response_model=LeaveOut)
+def reject_leave_request(
+    leave_id: int,
+    payload: Optional[LeaveRejectSchema] = None,
+    current_user: User = Depends(require_permission(["hr_leave_approve", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    leave = db.query(EmployeeLeave).filter(EmployeeLeave.id == leave_id).first()
+    if not leave:
+        raise HTTPException(status_code=404, detail="Pengajuan cuti/izin tidak ditemukan.")
+    if leave.status != RequestStatusEnum.PENDING:
+        raise HTTPException(status_code=400, detail="Hanya pengajuan PENDING yang dapat ditolak.")
+
+    leave.status = RequestStatusEnum.REJECTED
+    leave.approved_by = current_user.id
+    leave.approved_at = now_wib().replace(tzinfo=None)
+    leave.rejection_reason = (payload.rejection_reason.strip()[:255] if (payload and payload.rejection_reason) else "Ditolak oleh Supervisor")
+    db.commit()
+    db.refresh(leave)
+    return _format_leave_out(leave)
+
+
+@router.post("/leaves/{leave_id}/cancel", response_model=LeaveOut)
+def cancel_leave_request(
+    leave_id: int,
+    current_user: User = Depends(require_permission(["hr_leave_request", "hr_leave_approve", "attendance_manage", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    leave = db.query(EmployeeLeave).filter(EmployeeLeave.id == leave_id).first()
+    if not leave:
+        raise HTTPException(status_code=404, detail="Pengajuan cuti/izin tidak ditemukan.")
+
+    can_approve = _is_hr_approver(current_user)
+    if leave.status == RequestStatusEnum.APPROVED:
+        if not can_approve:
+            raise HTTPException(status_code=403, detail="Hanya Supervisor/Admin yang dapat membatalkan cuti/izin yang sudah disetujui.")
+        _revert_approved_leave_sync(db, leave)
+    elif leave.status == RequestStatusEnum.PENDING:
+        if not can_approve and leave.user_id != current_user.id and leave.created_by != current_user.id:
+            raise HTTPException(status_code=403, detail="Anda tidak berhak membatalkan pengajuan karyawan lain.")
+    else:
+        raise HTTPException(status_code=400, detail="Pengajuan dengan status ini tidak dapat dibatalkan.")
+
+    leave.status = RequestStatusEnum.CANCELLED
+    db.commit()
+    db.refresh(leave)
+    return _format_leave_out(leave)
+
+
+# =============================================================================
+# MODUL SURAT PERINTAH KERJA LEMBUR (SPKL / OVERTIME)
+# =============================================================================
+
+@router.get("/overtimes", response_model=PaginatedOvertimeOut)
+def get_overtimes(
+    store_id: Optional[int] = None,
+    user_id: Optional[int] = None,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    search: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    limit: int = Query(50, ge=1, le=1000),
+    current_user: User = Depends(require_permission(["hr_leave_request", "hr_leave_approve", "attendance_manage", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    query = db.query(EmployeeOvertime).join(User, EmployeeOvertime.user_id == User.id)
+    if not _is_hr_viewer(current_user):
+        query = query.filter(EmployeeOvertime.user_id == current_user.id)
+    elif user_id:
+        query = query.filter(EmployeeOvertime.user_id == user_id)
+
+    if store_id:
+        query = query.filter(EmployeeOvertime.store_id == store_id)
+    if status_filter and status_filter.upper() != "SEMUA":
+        query = query.filter(EmployeeOvertime.status == status_filter.strip().upper())
+    if start_date:
+        query = query.filter(EmployeeOvertime.overtime_date >= start_date)
+    if end_date:
+        query = query.filter(EmployeeOvertime.overtime_date <= end_date)
+    if search:
+        kw = f"%{search.strip()}%"
+        conds = [User.full_name.ilike(kw), User.username.ilike(kw), EmployeeOvertime.reason.ilike(kw)]
+        if search.strip().isdigit():
+            conds.append(User.nik == int(search.strip()))
+        query = query.filter(or_(*conds))
+
+    total_count = query.count()
+    total_pages = max(1, (total_count + limit - 1) // limit)
+    rows = (
+        query.options(
+            joinedload(EmployeeOvertime.user).joinedload(User.role),
+            joinedload(EmployeeOvertime.store),
+            joinedload(EmployeeOvertime.approver),
+        )
+        .order_by(desc(EmployeeOvertime.overtime_date), desc(EmployeeOvertime.id))
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
+    return PaginatedOvertimeOut(
+        total_count=total_count,
+        page=page,
+        limit=limit,
+        total_pages=total_pages,
+        items=[_format_overtime_out(r) for r in rows],
+    )
+
+
+@router.post("/overtimes", status_code=status.HTTP_201_CREATED, response_model=OvertimeOut)
+def create_overtime_request(
+    payload: OvertimeCreateSchema,
+    current_user: User = Depends(require_permission(["hr_leave_request", "hr_leave_approve", "attendance_manage", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    target_user_id = payload.user_id or current_user.id
+    if target_user_id != current_user.id and not _is_hr_viewer(current_user):
+        raise HTTPException(status_code=403, detail="Hanya Supervisor/Admin yang dapat mengajukan lembur untuk karyawan lain.")
+
+    target_user = db.query(User).filter(User.id == target_user_id, User.is_active == True).first()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="Karyawan aktif tidak ditemukan.")
+
+    clean_reason = (payload.reason or "").strip()
+    if not clean_reason:
+        raise HTTPException(status_code=400, detail="Uraian tugas lembur wajib diisi.")
+
+    dup = db.query(EmployeeOvertime).filter(
+        EmployeeOvertime.user_id == target_user.id,
+        EmployeeOvertime.overtime_date == payload.overtime_date,
+        EmployeeOvertime.status.in_([RequestStatusEnum.PENDING, RequestStatusEnum.APPROVED]),
+    ).first()
+    if dup:
+        raise HTTPException(status_code=409, detail="Sudah ada pengajuan lembur aktif untuk karyawan ini pada tanggal tersebut.")
+
+    t_in = _parse_hhmmss(payload.start_time)
+    t_out = _parse_hhmmss(payload.end_time)
+    planned_minutes = _calc_minutes_between(t_in, t_out)
+
+    ot = EmployeeOvertime(
+        store_id=payload.store_id or target_user.warehouse_store_id or current_user.warehouse_store_id or 1,
+        user_id=target_user.id,
+        overtime_date=payload.overtime_date,
+        start_time=payload.start_time,
+        end_time=payload.end_time,
+        planned_minutes=planned_minutes,
+        reason=clean_reason[:255],
+        status=RequestStatusEnum.PENDING,
+        created_by=current_user.id,
+    )
+    db.add(ot)
+    db.commit()
+    db.refresh(ot)
+    return _format_overtime_out(ot)
+
+
+@router.post("/overtimes/{ot_id}/approve", response_model=OvertimeOut)
+def approve_overtime_request(
+    ot_id: int,
+    current_user: User = Depends(require_permission(["hr_leave_approve", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    ot = db.query(EmployeeOvertime).filter(EmployeeOvertime.id == ot_id).first()
+    if not ot:
+        raise HTTPException(status_code=404, detail="Pengajuan lembur tidak ditemukan.")
+    if ot.status != RequestStatusEnum.PENDING:
+        raise HTTPException(status_code=400, detail="Hanya pengajuan lembur PENDING yang dapat disetujui.")
+    ot.status = RequestStatusEnum.APPROVED
+    ot.approved_by = current_user.id
+    ot.approved_at = now_wib().replace(tzinfo=None)
+    db.commit()
+    db.refresh(ot)
+    return _format_overtime_out(ot)
+
+
+@router.post("/overtimes/{ot_id}/reject", response_model=OvertimeOut)
+def reject_overtime_request(
+    ot_id: int,
+    payload: Optional[LeaveRejectSchema] = None,
+    current_user: User = Depends(require_permission(["hr_leave_approve", "settings_rbac"])),
+    db: Session = Depends(get_db),
+):
+    ot = db.query(EmployeeOvertime).filter(EmployeeOvertime.id == ot_id).first()
+    if not ot:
+        raise HTTPException(status_code=404, detail="Pengajuan lembur tidak ditemukan.")
+    if ot.status != RequestStatusEnum.PENDING:
+        raise HTTPException(status_code=400, detail="Hanya pengajuan lembur PENDING yang dapat ditolak.")
+    ot.status = RequestStatusEnum.REJECTED
+    ot.approved_by = current_user.id
+    ot.approved_at = now_wib().replace(tzinfo=None)
+    ot.rejection_reason = (payload.rejection_reason.strip()[:255] if (payload and payload.rejection_reason) else "Ditolak oleh Supervisor")
+    db.commit()
+    db.refresh(ot)
+    return _format_overtime_out(ot)

@@ -31,7 +31,7 @@ from desktop.spacing import (
 from desktop.locale_id import (
     today_wib, now_wib, get_today_wib, parse_date_input
 )
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.logger import get_logger
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_success,
@@ -145,6 +145,15 @@ def _fetch_schedule_masters(need_stores: bool = True, need_users: bool = True):
     if need_users:
         try:
             users = _extract_list(api_client.get_users())
+        except ForbiddenError:
+            try:
+                opts = api_client.get_attendance_staff_options() or {}
+                users = opts.get("users", []) if isinstance(opts, dict) else []
+                if need_stores and not stores and isinstance(opts, dict):
+                    stores = opts.get("stores", []) or stores
+            except Exception as e2:
+                logger.warning(f"Gagal memuat lookup staf HRIS: {e2}")
+                errors.append(f"Daftar karyawan gagal dimuat ({e2})")
         except Exception as e:
             logger.warning(f"Gagal memuat daftar karyawan jadwal shift: {e}")
             errors.append(f"Daftar karyawan gagal dimuat ({e})")
@@ -413,6 +422,7 @@ class BatchScheduleModal(StandardModal):
             if not self.winfo_exists() or err or not isinstance(items, list):
                 return
             conflicts = set()
+            leave_uids = set()
             for item in items:
                 uid = item.get("user_id")
                 raw_dt = item.get("schedule_date")
@@ -422,8 +432,11 @@ class BatchScheduleModal(StandardModal):
                     dt_obj = _parse_date_input(str(raw_dt)[:10])
                     if start_date <= dt_obj <= end_date and dt_obj.weekday() in active_days:
                         conflicts.add(uid)
+                        if item.get("leave_id") is not None:
+                            leave_uids.add(uid)
                 except Exception:
                     continue
+            self._leave_conflict_uids = leave_uids
             self._apply_user_conflicts(conflicts)
 
         run_in_background(
@@ -436,6 +449,7 @@ class BatchScheduleModal(StandardModal):
     def _apply_user_conflicts(self, conflicts: set):
         prev_conflicts = self._conflicting_uids
         self._conflicting_uids = set(conflicts)
+        leave_uids = getattr(self, "_leave_conflict_uids", set())
         for uid, cb in self._user_checkbuttons.items():
             if not cb.winfo_exists():
                 continue
@@ -444,7 +458,8 @@ class BatchScheduleModal(StandardModal):
             if uid in self._conflicting_uids:
                 if var is not None:
                     var.set(False)
-                cb.configure(state="disabled", text=f"{base_lbl}  [Sudah Tersetting - Gunakan Edit]")
+                tag = "[Cuti/Izin Disetujui]" if uid in leave_uids else "[Sudah Tersetting - Gunakan Edit]"
+                cb.configure(state="disabled", text=f"{base_lbl}  {tag}")
             else:
                 cb.configure(state="normal", text=base_lbl)
                 if uid in prev_conflicts and var is not None:

@@ -62,9 +62,21 @@ APP_MODULE_PERMISSIONS = [
     },
     {
         "key": "attendance_manage",
-        "label": "Absensi Karyawan & Scan ID Card",
-        "group": "Sesi Shift Kasir",
+        "label": "Absensi, Jadwal Shift, ID Card & Koreksi Manual",
+        "group": "SDM & Kehadiran Karyawan",
         "default_roles": ["Admin", "Supervisor", "Cashier", "Warehouse"]
+    },
+    {
+        "key": "hr_leave_request",
+        "label": "Pengajuan Cuti, Izin, Sakit & Lembur Karyawan",
+        "group": "SDM & Kehadiran Karyawan",
+        "default_roles": ["Admin", "Supervisor", "Cashier", "Warehouse"]
+    },
+    {
+        "key": "hr_leave_approve",
+        "label": "Persetujuan Cuti/Izin/Lembur & Kuota Cuti",
+        "group": "SDM & Kehadiran Karyawan",
+        "default_roles": ["Admin", "Supervisor"]
     },
 
     # -------------------------------------------------------------------------
