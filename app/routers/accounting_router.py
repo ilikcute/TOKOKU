@@ -212,7 +212,7 @@ def _apply_status_filter(query, model, status):
     return query
 
 
-def _finalize_page(query, page, limit, default_limit=50):
+def _finalize_page(query, page, limit, default_limit=50, default_unpaged_cap=1000):
     total_count = None
     eff_limit = None
     if page is not None:
@@ -221,6 +221,8 @@ def _finalize_page(query, page, limit, default_limit=50):
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
     elif limit:
         query = query.limit(limit)
+    else:
+        query = query.limit(default_unpaged_cap)
     return query, total_count, eff_limit
 
 
@@ -228,6 +230,146 @@ def _new_installment_number(db, model, prefix, today_str=None, store_id=None, wi
     from app.services.document_number_service import generate_installment_number
     date_val = datetime.strptime(today_str, "%Y%m%d").date() if today_str else None
     return generate_installment_number(db, model, prefix, date_obj=date_val, store_id=store_id, with_salt=with_salt)
+
+def _record_debt_installment(
+    *,
+    db: Session,
+    current_user: User,
+    is_payable: bool,
+    debt_id: int,
+    payload: Any,
+):
+    """Shared atomic handler untuk cicilan utang (AP) maupun piutang (AR)."""
+    model_cls = AccountsPayable if is_payable else AccountsReceivable
+    inst_cls = PayableInstallment if is_payable else ReceivableInstallment
+    label = "Utang" if is_payable else "Piutang"
+    prefix = "PAY-AP" if is_payable else "PAY-AR"
+
+    debt = db.query(model_cls).filter(model_cls.id == debt_id).with_for_update().first()
+    if not debt:
+        full_label = "Utang (Accounts Payable)" if is_payable else "Piutang (Accounts Receivable)"
+        raise HTTPException(status_code=404, detail=f"Data {full_label} tidak ditemukan!")
+
+    doc_no = debt.payable_no if is_payable else debt.receivable_no
+    if debt.status == DebtStatusEnum.PAID:
+        raise HTTPException(status_code=400, detail=f"{label} '{doc_no}' sudah lunas penuh!")
+
+    pay_amt = quantize_money(to_decimal(payload.amount))
+    disc_amt = quantize_money(to_decimal(payload.discount_amount or 0.0))
+    penalty_amt = quantize_money(to_decimal(payload.penalty_amount or 0.0))
+
+    if pay_amt <= ZERO_MONEY:
+        verb = "pembayaran" if is_payable else "setoran"
+        raise HTTPException(status_code=400, detail=f"Nominal {verb} cicilan harus lebih besar dari Rp 0!")
+    if penalty_amt < ZERO_MONEY:
+        raise HTTPException(status_code=400, detail="Nominal denda/penalti keterlambatan tidak boleh bernilai negatif!")
+
+    current_rem = quantize_money(to_decimal(debt.remaining_amount))
+    total_reduction = quantize_money(pay_amt + disc_amt)
+    if total_reduction > current_rem + Decimal("0.01"):
+        action_lbl = "bayar + diskon" if is_payable else "setoran + potongan"
+        raise HTTPException(
+            status_code=400,
+            detail=f"Jumlah {action_lbl} (Rp {float(total_reduction):,.0f}) melebihi sisa {label.lower()} saat ini (Rp {float(current_rem):,.0f})!"
+        )
+
+    # Cocokkan shift aktif dengan toko faktur agar kas laci antar cabang tidak tertukar
+    active_shift = db.query(ShiftLog).filter(
+        ShiftLog.user_id == current_user.id,
+        ShiftLog.store_id == debt.store_id,
+        ShiftLog.status == ShiftStatusEnum.OPEN
+    ).order_by(ShiftLog.id.desc()).first()
+
+    method_enum = PaymentMethodEnum.CASH
+    if payload.payment_method:
+        try:
+            method_enum = PaymentMethodEnum[payload.payment_method.upper()]
+        except KeyError:
+            method_enum = PaymentMethodEnum.CASH
+
+    init_paid = debt.paid_amount
+    init_discount = debt.discount_amount
+    init_penalty = getattr(debt, "penalty_amount", ZERO_MONEY)
+    max_retries = 3
+
+    for attempt in range(max_retries):
+        inst_no = _new_installment_number(db, inst_cls, prefix, store_id=debt.store_id, with_salt=(attempt > 0))
+        savepoint = db.begin_nested()
+        try:
+            inst_kwargs = {
+                "installment_no": inst_no,
+                "payment_date": datetime.now(),
+                "amount": pay_amt,
+                "discount_amount": disc_amt,
+                "penalty_amount": penalty_amt,
+                "payment_method": method_enum,
+                "bank_name": payload.bank_name,
+                "reference_no": payload.reference_no,
+                "notes": payload.notes,
+                "created_by": current_user.id,
+                "shift_id": active_shift.id if active_shift else None,
+            }
+            if is_payable:
+                inst_kwargs["payable_id"] = debt.id
+            else:
+                inst_kwargs["receivable_id"] = debt.id
+            inst = inst_cls(**inst_kwargs)
+            db.add(inst)
+            db.flush()
+
+            debt.paid_amount = to_decimal(init_paid) + inst.amount
+            debt.discount_amount = to_decimal(init_discount) + inst.discount_amount
+            if not is_payable:
+                debt.penalty_amount = to_decimal(init_penalty) + inst.penalty_amount
+            debt.recalculate_status()
+
+            if active_shift and method_enum == PaymentMethodEnum.CASH:
+                cash_mov = CashMovement(
+                    shift_id=active_shift.id,
+                    movement_type=CashMovementEnum.PAID_OUT if is_payable else CashMovementEnum.OTHER_INCOME,
+                    amount=inst.amount + inst.penalty_amount,
+                    category="Pembayaran Utang Supplier" if is_payable else "Penerimaan Piutang Pelanggan",
+                    voucher_no=f"{'KK' if is_payable else 'KM'}-{inst.installment_no}",
+                    person_in_charge=(
+                        (debt.supplier.name if debt.supplier else "Supplier")
+                        if is_payable
+                        else (debt.customer.name if debt.customer else (debt.customer_name or "Pelanggan"))
+                    ),
+                    notes=f"{'Bayar Utang' if is_payable else 'Penerimaan Piutang'} {doc_no} ({inst.installment_no})",
+                    created_by=current_user.id
+                )
+                db.add(cash_mov)
+
+            if is_payable:
+                post_from_ap_payment(db=db, installment=inst, user_id=current_user.id)
+            else:
+                post_from_ar_payment(db=db, installment=inst, user_id=current_user.id)
+            db.flush()
+            savepoint.commit()
+            db.commit()
+            db.refresh(inst)
+            return _serialize_ap_installment(inst) if is_payable else _serialize_ar_installment(inst)
+        except IntegrityError as ie:
+            savepoint.rollback()
+            debt.paid_amount = init_paid
+            debt.discount_amount = init_discount
+            if not is_payable:
+                debt.penalty_amount = init_penalty
+            debt.recalculate_status()
+            code_tag = "AP" if is_payable else "AR"
+            logger.warning(f"Benturan nomor cicilan {code_tag} ({inst_no}) attempt {attempt + 1}/{max_retries}: {ie}")
+        except ValueError as ve:
+            savepoint.rollback()
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    db.rollback()
+    code_tag = "AP" if is_payable else "AR"
+    raise HTTPException(
+        status_code=409,
+        detail=f"Terjadi benturan nomor dokumen pembayaran cicilan {code_tag} secara konkuren setelah {max_retries} percobaan. Silakan coba kembali."
+    )
+
 
 # =============================================================================
 # 1. ACCOUNTS PAYABLE (UTANG USAHA KE SUPPLIER)
@@ -321,110 +463,8 @@ def pay_accounts_payable_installment(
     db: Session = Depends(get_db)
 ):
     """Mencatat pembayaran cicilan atau pelunasan utang ke supplier"""
-    ap = db.query(AccountsPayable).filter(AccountsPayable.id == payable_id).with_for_update().first()
-    if not ap:
-        raise HTTPException(status_code=404, detail="Data Utang (Accounts Payable) tidak ditemukan!")
-
-    if ap.status == DebtStatusEnum.PAID:
-        raise HTTPException(status_code=400, detail=f"Utang '{ap.payable_no}' sudah lunas penuh!")
-
-    if payload.amount <= 0:
-        raise HTTPException(status_code=400, detail="Nominal pembayaran cicilan harus lebih besar dari Rp 0!")
-
-    if payload.penalty_amount is not None and payload.penalty_amount < 0:
-        raise HTTPException(status_code=400, detail="Nominal denda/penalti keterlambatan tidak boleh bernilai negatif!")
-
-    current_rem = float(ap.remaining_amount)
-    total_reduction = payload.amount + (payload.discount_amount or 0.0)
-    if total_reduction > current_rem + 0.01:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Jumlah bayar + diskon (Rp {total_reduction:,.0f}) melebihi sisa utang saat ini (Rp {current_rem:,.0f})!"
-        )
-
-    # Cari shift aktif user jika ada
-    active_shift = db.query(ShiftLog).filter(
-        ShiftLog.user_id == current_user.id,
-        ShiftLog.status == ShiftStatusEnum.OPEN
-    ).order_by(ShiftLog.id.desc()).first()
-
-    method_enum = PaymentMethodEnum.CASH
-    if payload.payment_method:
-        try:
-            method_enum = PaymentMethodEnum[payload.payment_method.upper()]
-        except KeyError:
-            method_enum = PaymentMethodEnum.CASH
-
-    # ⚡ CONC-AP-001: Tangani konkurensi nomor cicilan dengan retry loop dan nested savepoint
-    init_paid = ap.paid_amount
-    init_discount = ap.discount_amount
-    max_retries = 3
-
-    for attempt in range(max_retries):
-        use_salt = (attempt > 0)
-        inst_no = _new_installment_number(db, PayableInstallment, "PAY-AP", store_id=ap.store_id, with_salt=use_salt)
-        savepoint = db.begin_nested()
-        try:
-            inst = PayableInstallment(
-                installment_no=inst_no,
-                payable_id=ap.id,
-                payment_date=datetime.now(),
-                amount=Decimal(str(payload.amount)),
-                discount_amount=Decimal(str(payload.discount_amount or 0.0)),
-                penalty_amount=Decimal(str(payload.penalty_amount or 0.0)),
-                payment_method=method_enum,
-                bank_name=payload.bank_name,
-                reference_no=payload.reference_no,
-                notes=payload.notes,
-                created_by=current_user.id,
-                shift_id=active_shift.id if active_shift else None
-            )
-            db.add(inst)
-            db.flush()
-
-            ap.paid_amount = init_paid + inst.amount
-            ap.discount_amount = init_discount + inst.discount_amount
-            ap.recalculate_status()
-
-            # Catat pengeluaran kas laci kasir jika bayar tunai di kasir bershift aktif
-            if active_shift and method_enum == PaymentMethodEnum.CASH:
-                cash_mov = CashMovement(
-                    shift_id=active_shift.id,
-                    movement_type=CashMovementEnum.PAID_OUT,
-                    amount=inst.amount + inst.penalty_amount,
-                    category="Pembayaran Utang Supplier",
-                    voucher_no=f"KK-{inst.installment_no}",
-                    person_in_charge=ap.supplier.name if ap.supplier else "Supplier",
-                    notes=f"Bayar Utang {ap.payable_no} ({inst.installment_no})",
-                    created_by=current_user.id
-                )
-                db.add(cash_mov)
-
-            post_from_ap_payment(db=db, installment=inst, user_id=current_user.id)
-            db.flush()
-            savepoint.commit()
-
-            db.commit()
-            db.refresh(inst)
-            return _serialize_ap_installment(inst)
-        except IntegrityError as ie:
-            savepoint.rollback()
-            ap.paid_amount = init_paid
-            ap.discount_amount = init_discount
-            ap.recalculate_status()
-            logger.warning(
-                f"Benturan nomor cicilan AP ({inst_no}) terdeteksi (attempt {attempt + 1}/{max_retries}): {ie}. "
-                f"Mencoba regenerasi nomor dokumen..."
-            )
-        except ValueError as ve:
-            savepoint.rollback()
-            db.rollback()
-            raise HTTPException(status_code=400, detail=str(ve))
-
-    db.rollback()
-    raise HTTPException(
-        status_code=409,
-        detail=f"Terjadi benturan nomor dokumen pembayaran cicilan AP secara konkuren setelah {max_retries} percobaan. Silakan coba kembali."
+    return _record_debt_installment(
+        db=db, current_user=current_user, is_payable=True, debt_id=payable_id, payload=payload
     )
 
 
@@ -521,112 +561,8 @@ def pay_accounts_receivable_installment(
     db: Session = Depends(get_db)
 ):
     """Mencatat setoran cicilan atau pelunasan piutang oleh pelanggan"""
-    ar = db.query(AccountsReceivable).filter(AccountsReceivable.id == receivable_id).with_for_update().first()
-    if not ar:
-        raise HTTPException(status_code=404, detail="Data Piutang (Accounts Receivable) tidak ditemukan!")
-
-    if ar.status == DebtStatusEnum.PAID:
-        raise HTTPException(status_code=400, detail=f"Piutang '{ar.receivable_no}' sudah lunas penuh!")
-
-    if payload.amount <= 0:
-        raise HTTPException(status_code=400, detail="Nominal setoran cicilan harus lebih besar dari Rp 0!")
-
-    if payload.penalty_amount is not None and payload.penalty_amount < 0:
-        raise HTTPException(status_code=400, detail="Nominal denda/penalti keterlambatan tidak boleh bernilai negatif!")
-
-    current_rem = float(ar.remaining_amount)
-    total_reduction = payload.amount + (payload.discount_amount or 0.0)
-    if total_reduction > current_rem + 0.01:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Jumlah setoran + potongan (Rp {total_reduction:,.0f}) melebihi sisa piutang saat ini (Rp {current_rem:,.0f})!"
-        )
-
-    # Cari shift aktif kasir
-    active_shift = db.query(ShiftLog).filter(
-        ShiftLog.user_id == current_user.id,
-        ShiftLog.status == ShiftStatusEnum.OPEN
-    ).order_by(ShiftLog.id.desc()).first()
-
-    method_enum = PaymentMethodEnum.CASH
-    if payload.payment_method:
-        try:
-            method_enum = PaymentMethodEnum[payload.payment_method.upper()]
-        except KeyError:
-            method_enum = PaymentMethodEnum.CASH
-
-    # ⚡ CONC-AR-001: Tangani konkurensi nomor cicilan dengan retry loop dan nested savepoint
-    init_paid = ar.paid_amount
-    init_discount = ar.discount_amount
-    init_penalty = ar.penalty_amount
-    max_retries = 3
-
-    for attempt in range(max_retries):
-        use_salt = (attempt > 0)
-        inst_no = _new_installment_number(db, ReceivableInstallment, "PAY-AR", store_id=ar.store_id, with_salt=use_salt)
-        savepoint = db.begin_nested()
-        try:
-            inst = ReceivableInstallment(
-                installment_no=inst_no,
-                receivable_id=ar.id,
-                payment_date=datetime.now(),
-                amount=Decimal(str(payload.amount)),
-                discount_amount=Decimal(str(payload.discount_amount or 0.0)),
-                penalty_amount=Decimal(str(payload.penalty_amount or 0.0)),
-                payment_method=method_enum,
-                bank_name=payload.bank_name,
-                reference_no=payload.reference_no,
-                notes=payload.notes,
-                created_by=current_user.id,
-                shift_id=active_shift.id if active_shift else None
-            )
-            db.add(inst)
-            db.flush()
-
-            ar.paid_amount = init_paid + inst.amount
-            ar.discount_amount = init_discount + inst.discount_amount
-            ar.penalty_amount = init_penalty + inst.penalty_amount
-            ar.recalculate_status()
-
-            # Catat penerimaan kas laci kasir jika bayar tunai di kasir bershift aktif
-            if active_shift and method_enum == PaymentMethodEnum.CASH:
-                cash_mov = CashMovement(
-                    shift_id=active_shift.id,
-                    movement_type=CashMovementEnum.OTHER_INCOME,
-                    amount=inst.amount + inst.penalty_amount,
-                    category="Penerimaan Piutang Pelanggan",
-                    voucher_no=f"KM-{inst.installment_no}",
-                    person_in_charge=ar.customer.name if ar.customer else (ar.customer_name or "Pelanggan"),
-                    notes=f"Penerimaan Piutang {ar.receivable_no} ({inst.installment_no})",
-                    created_by=current_user.id
-                )
-                db.add(cash_mov)
-
-            post_from_ar_payment(db=db, installment=inst, user_id=current_user.id)
-            db.flush()
-            savepoint.commit()
-
-            db.commit()
-            db.refresh(inst)
-            return _serialize_ar_installment(inst)
-        except IntegrityError as ie:
-            savepoint.rollback()
-            ar.paid_amount = init_paid
-            ar.discount_amount = init_discount
-            ar.penalty_amount = init_penalty
-            logger.warning(
-                f"Benturan nomor cicilan AR ({inst_no}) terdeteksi (attempt {attempt + 1}/{max_retries}): {ie}. "
-                f"Mencoba regenerasi nomor dokumen..."
-            )
-        except ValueError as ve:
-            savepoint.rollback()
-            db.rollback()
-            raise HTTPException(status_code=400, detail=str(ve))
-
-    db.rollback()
-    raise HTTPException(
-        status_code=409,
-        detail=f"Terjadi benturan nomor dokumen pembayaran cicilan AR secara konkuren setelah {max_retries} percobaan. Silakan coba kembali."
+    return _record_debt_installment(
+        db=db, current_user=current_user, is_payable=False, debt_id=receivable_id, payload=payload
     )
 
 
@@ -1076,18 +1012,24 @@ def export_efaktur_csv(
             "HARGA_TOTAL", "DISKON", "DPP", "PPN", "TARIF_PPNBM", "PPNBM"
         ])
 
-        trx_q = db.query(Transaction).options(
-            joinedload(Transaction.customer),
-            selectinload(Transaction.details).joinedload(TransactionDetail.product)
-        ).filter(Transaction.tax > 0)
-
+        trx_id_q = db.query(Transaction.id).filter(Transaction.tax > 0)
         if store_id:
-            trx_q = trx_q.filter(Transaction.store_id == store_id)
+            trx_id_q = trx_id_q.filter(Transaction.store_id == store_id)
         if t_start is not None:
-            trx_q = trx_q.filter(Transaction.created_at >= t_start)
+            trx_id_q = trx_id_q.filter(Transaction.created_at >= t_start)
         if t_end is not None:
-            trx_q = trx_q.filter(Transaction.created_at <= datetime.combine(t_end.date(), datetime.max.time()))
-        trx_rows = trx_q.order_by(Transaction.created_at).all()
+            trx_id_q = trx_id_q.filter(Transaction.created_at <= datetime.combine(t_end.date(), datetime.max.time()))
+        trx_ids = [r[0] for r in trx_id_q.order_by(Transaction.created_at).all()]
+
+        trx_rows = []
+        for i in range(0, len(trx_ids), 500):
+            chunk_ids = trx_ids[i:i + 500]
+            trx_rows.extend(
+                db.query(Transaction).options(
+                    joinedload(Transaction.customer),
+                    selectinload(Transaction.details).joinedload(TransactionDetail.product)
+                ).filter(Transaction.id.in_(chunk_ids)).order_by(Transaction.created_at).all()
+            )
 
         for idx, trx in enumerate(trx_rows, 1):
             t_dt = trx.created_at or datetime.now()
@@ -1291,28 +1233,52 @@ def get_fixed_assets_summary(
     return _calc_fixed_asset_summary(db, target_store)
 
 
-@router.post("/fixed-assets/depreciation/post", response_model=FixedAssetDepreciationResult, summary="Posting Penyusutan Bulanan Aktiva Tetap")
-def post_fixed_assets_depreciation(
-    payload: FixedAssetDepreciationRequest,
-    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
-    db: Session = Depends(get_db)
-):
-    target_store = payload.store_id or getattr(current_user, "warehouse_store_id", None) or getattr(current_user, "store_id", None) or 1
-    year = payload.year
-    month = payload.month
-
+def execute_fixed_assets_depreciation(
+    db: Session,
+    store_id: int,
+    year: int,
+    month: int,
+    user_id: int = 1,
+    create_journal: bool = True
+) -> FixedAssetDepreciationResult:
+    """
+    ⚡ ENGINE PENYUSUTAN AKTIVA TETAP TOKOKU:
+    Mengeksekusi penyusutan bulanan (metode garis lurus) untuk seluruh aktiva tetap aktif
+    pada toko tertentu dan memposting jurnal umum secara atomik.
+    Dipanggil otomatis saat proses Month End (Tutup Buku Bulanan / EOM).
+    """
     if month < 1 or month > 12:
         raise HTTPException(status_code=400, detail="Bulan harus antara 1 sampai 12")
 
     last_day = calendar.monthrange(year, month)[1]
     depr_date = date(year, month, last_day)
+    source_ref = f"EOM-DEP-{store_id}-{year}{month:02d}"
 
-    # Ambil aset aktif yang dibeli pada atau sebelum akhir bulan ini
+    # Idempoten: bila jurnal penyusutan bulan ini sudah pernah diposting, jangan susutkan ulang aset
+    if create_journal:
+        already_je = db.query(JournalEntry).filter(
+            JournalEntry.store_id == store_id,
+            JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
+            JournalEntry.source_ref == source_ref
+        ).first()
+        if already_je:
+            return FixedAssetDepreciationResult(
+                year=year,
+                month=month,
+                store_id=store_id,
+                total_assets_processed=0,
+                total_depreciation_amount=ZERO_MONEY,
+                journal_entry_no=already_je.entry_no,
+                details=[]
+            )
+
+    # Ambil & kunci aset aktif yang dibeli s.d. akhir bulan dan belum disusutkan untuk periode ini
     assets = db.query(FixedAsset).filter(
-        FixedAsset.store_id == target_store,
+        FixedAsset.store_id == store_id,
         FixedAsset.status == FixedAssetStatusEnum.ACTIVE,
-        FixedAsset.acquisition_date <= depr_date
-    ).all()
+        FixedAsset.acquisition_date <= depr_date,
+        or_(FixedAsset.last_depreciation_date.is_(None), FixedAsset.last_depreciation_date < depr_date)
+    ).order_by(FixedAsset.id.asc()).with_for_update().all()
 
     processed_details = []
     total_depr = ZERO_MONEY
@@ -1345,7 +1311,7 @@ def post_fixed_assets_depreciation(
             })
 
     journal_entry_no = None
-    if total_depr > ZERO_MONEY and payload.create_journal:
+    if total_depr > ZERO_MONEY and create_journal:
         # Posting Jurnal ke General Ledger:
         # Debit 6105 Beban Penyusutan, Kredit 1502 Akumulasi Penyusutan Peralatan
         acc_expense = db.query(Account).filter(Account.code == "6105").first()
@@ -1367,20 +1333,20 @@ def post_fixed_assets_depreciation(
             db.add(acc_accum)
             db.flush()
 
-        source_ref = f"EOM-DEP-{target_store}-{year}{month:02d}"
+        source_ref = f"EOM-DEP-{store_id}-{year}{month:02d}"
         existing_je = db.query(JournalEntry).filter(
-            JournalEntry.store_id == target_store,
+            JournalEntry.store_id == store_id,
             JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
             JournalEntry.source_ref == source_ref
         ).first()
 
-        entry_no = f"JE-{target_store}-{year}{month:02d}-DEP"
+        entry_no = f"JE-{store_id}-{year}{month:02d}-DEP"
         if existing_je:
             journal_entry_no = existing_je.entry_no
         else:
             je = JournalEntry(
                 entry_no=entry_no,
-                store_id=target_store,
+                store_id=store_id,
                 entry_date=depr_date,
                 period_year=year,
                 period_month=month,
@@ -1391,7 +1357,7 @@ def post_fixed_assets_depreciation(
                 total_credit=quantize_money(total_depr),
                 status=JournalEntryStatusEnum.POSTED,
                 is_adjustment=True,
-                created_by=current_user.id
+                created_by=user_id
             )
             db.add(je)
             db.flush()
@@ -1399,7 +1365,7 @@ def post_fixed_assets_depreciation(
             line_dr = JournalLine(
                 journal_entry_id=je.id,
                 account_id=acc_expense.id,
-                store_id=target_store,
+                store_id=store_id,
                 debit=quantize_money(total_depr),
                 credit=ZERO_MONEY,
                 description=f"Beban Penyusutan Aktiva Tetap {year}-{month:02d}"
@@ -1407,7 +1373,7 @@ def post_fixed_assets_depreciation(
             line_cr = JournalLine(
                 journal_entry_id=je.id,
                 account_id=acc_accum.id,
-                store_id=target_store,
+                store_id=store_id,
                 debit=ZERO_MONEY,
                 credit=quantize_money(total_depr),
                 description=f"Akumulasi Penyusutan Aktiva Tetap {year}-{month:02d}"
@@ -1415,17 +1381,91 @@ def post_fixed_assets_depreciation(
             db.add_all([line_dr, line_cr])
             journal_entry_no = je.entry_no
 
-    db.commit()
-
     return FixedAssetDepreciationResult(
         year=year,
         month=month,
-        store_id=target_store,
+        store_id=store_id,
         total_assets_processed=len(processed_details),
         total_depreciation_amount=quantize_money(total_depr),
         journal_entry_no=journal_entry_no,
         details=processed_details
     )
+
+
+def revert_fixed_assets_depreciation(
+    db: Session,
+    store_id: int,
+    year: int,
+    month: int
+) -> int:
+    """
+    Mengembalikan posisi penyusutan aktiva tetap toko saat pembatalan EOM (Reopen Month):
+    - Mengurangi akumulasi depresiasi sebesar rate 1 bulan
+    - Mengembalikan book_value
+    - Mengembalikan status ke ACTIVE jika sebelumnya FULLY_DEPRECIATED
+    """
+    last_day = calendar.monthrange(year, month)[1]
+    depr_date = date(year, month, last_day)
+
+    assets = db.query(FixedAsset).filter(
+        FixedAsset.store_id == store_id,
+        FixedAsset.last_depreciation_date == depr_date
+    ).order_by(FixedAsset.id.asc()).with_for_update().all()
+
+    reverted_count = 0
+    for asset in assets:
+        cost = to_decimal(asset.acquisition_cost)
+        salvage = to_decimal(asset.salvage_value or ZERO_MONEY)
+        useful_months = max(1, asset.useful_life_months)
+        depreciable = max(ZERO_MONEY, cost - salvage)
+        monthly_rate = quantize_money(depreciable / Decimal(useful_months))
+
+        cur_accum = to_decimal(asset.accumulated_depreciation)
+        step = monthly_rate
+        if asset.status == FixedAssetStatusEnum.FULLY_DEPRECIATED and depreciable > ZERO_MONEY and monthly_rate > ZERO_MONEY:
+            rem = depreciable % monthly_rate
+            if ZERO_MONEY < rem < monthly_rate and cur_accum <= depreciable:
+                step = rem
+        new_accum = max(ZERO_MONEY, cur_accum - step)
+        asset.accumulated_depreciation = new_accum
+        asset.book_value = quantize_money(cost - new_accum)
+
+        # Cari tanggal penyusutan sebelumnya (akhir bulan lalu)
+        prev_month = 12 if month == 1 else month - 1
+        prev_year = year - 1 if month == 1 else year
+        prev_last_day = calendar.monthrange(prev_year, prev_month)[1]
+        prev_depr_date = date(prev_year, prev_month, prev_last_day)
+
+        if asset.acquisition_date <= prev_depr_date and new_accum > ZERO_MONEY:
+            asset.last_depreciation_date = prev_depr_date
+        else:
+            asset.last_depreciation_date = None
+
+        if asset.status == FixedAssetStatusEnum.FULLY_DEPRECIATED and asset.book_value > salvage:
+            asset.status = FixedAssetStatusEnum.ACTIVE
+
+        reverted_count += 1
+
+    return reverted_count
+
+
+@router.post("/fixed-assets/depreciation/post", response_model=FixedAssetDepreciationResult, summary="Posting Penyusutan Bulanan Aktiva Tetap")
+def post_fixed_assets_depreciation(
+    payload: FixedAssetDepreciationRequest,
+    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
+    db: Session = Depends(get_db)
+):
+    target_store = payload.store_id or getattr(current_user, "warehouse_store_id", None) or getattr(current_user, "store_id", None) or 1
+    result = execute_fixed_assets_depreciation(
+        db=db,
+        store_id=target_store,
+        year=payload.year,
+        month=payload.month,
+        user_id=current_user.id,
+        create_journal=payload.create_journal
+    )
+    db.commit()
+    return result
 
 
 @router.get("/fixed-assets", response_model=PaginatedFixedAssetsOut, summary="Daftar Aktiva Tetap")
@@ -1557,12 +1597,15 @@ def update_fixed_asset(
     if payload.useful_life_months is not None and payload.useful_life_months > 0:
         asset.useful_life_months = payload.useful_life_months
     if payload.salvage_value is not None:
-        asset.salvage_value = quantize_money(to_decimal(payload.salvage_value))
+        new_salvage = quantize_money(to_decimal(payload.salvage_value))
+        if new_salvage < ZERO_MONEY or new_salvage >= to_decimal(asset.acquisition_cost):
+            raise HTTPException(status_code=400, detail="Nilai residu harus >= 0 dan lebih kecil dari nilai perolehan")
+        asset.salvage_value = new_salvage
     if payload.status is not None:
         try:
             asset.status = FixedAssetStatusEnum(payload.status)
         except ValueError:
-            pass
+            raise HTTPException(status_code=400, detail=f"Status aktiva '{payload.status}' tidak valid!")
     if payload.notes is not None:
         asset.notes = payload.notes
 

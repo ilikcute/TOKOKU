@@ -32,7 +32,8 @@ from app.routers import (
     settings_router,
     accounting_router,
     financial_router,
-    license_router
+    license_router,
+    attendance_router
 )
 from app.logger import setup_logging, get_logger, install_global_excepthook
 import time
@@ -361,6 +362,7 @@ app.include_router(settings_router.router)
 app.include_router(accounting_router.router)
 app.include_router(financial_router.router)
 app.include_router(license_router.router)
+app.include_router(attendance_router.router)
 
 
 @app.get("/health", tags=["System"], include_in_schema=False)

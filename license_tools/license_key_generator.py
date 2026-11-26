@@ -15,14 +15,12 @@ try:
     from app.license_core import (
         calculate_activation_blocks,
         get_machine_hardware_id,
-        SECRET_DEV_SALT,
         MASTER_ED25519_PUBLIC_KEY_HEX
     )
 except ImportError:
     from desktop.license_core import (
         calculate_activation_blocks,
         get_machine_hardware_id,
-        SECRET_DEV_SALT,
         MASTER_ED25519_PUBLIC_KEY_HEX
     )
 

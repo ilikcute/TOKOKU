@@ -37,6 +37,7 @@ class VerifySelfSchema(BaseModel):
 
 class UserCreateSchema(BaseModel):
     username: str
+    nik: Optional[Union[int, str]] = None
     password: str
     full_name: str
     email: Optional[str] = None
@@ -55,6 +56,7 @@ class UserCreateSchema(BaseModel):
         return v
 
 class UserUpdateSchema(BaseModel):
+    nik: Optional[Union[int, str]] = None
     full_name: Optional[str] = None
     email: Optional[str] = None
     role_id: Optional[int] = None
@@ -98,6 +100,8 @@ class RoleOut(BaseModel):
 class UserOut(BaseModel):
     id: int
     username: str
+    nik: Optional[int] = None
+    display_nik: Optional[str] = None
     full_name: str
     email: Optional[str] = None
     role_name: Optional[str] = None
@@ -1833,5 +1837,125 @@ class FixedAssetDepreciationResult(BaseModel):
     total_depreciation_amount: Decimal
     journal_entry_no: Optional[str] = None
     details: List[Dict[str, Any]]
+
+
+# -----------------------------------------------------------------------------
+# ATTENDANCE & STAFF ID CARD SCAN SCHEMAS
+# -----------------------------------------------------------------------------
+class AttendanceScanRequest(BaseModel):
+    qr_code_or_id: str
+    store_id: Optional[int] = None
+    notes: Optional[str] = None
+
+
+class AttendanceOut(BaseModel):
+    id: int
+    store_id: int
+    store_name: Optional[str] = None
+    user_id: int
+    user_name: str
+    username: str
+    nik: Optional[int] = None
+    display_nik: Optional[str] = None
+    user_role: Optional[str] = None
+    attendance_date: date
+    check_in_time: Optional[datetime] = None
+    check_out_time: Optional[datetime] = None
+    work_duration_minutes: int = 0
+    work_duration_display: Optional[str] = None
+    status: str
+    late_minutes: int = 0
+    shift_name: Optional[str] = None
+    notes: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class AttendanceScanResponse(BaseModel):
+    action: str  # CHECK_IN, CHECK_OUT, ALREADY_COMPLETED
+    message: str
+    attendance: AttendanceOut
+
+
+class AttendanceSummaryOut(BaseModel):
+    attendance_date: date
+    total_staff: int
+    total_present: int
+    total_checked_out: int
+    total_late: int
+    total_absent: int
+
+
+class PaginatedAttendanceOut(BaseModel):
+    total_count: int
+    page: int
+    limit: int
+    total_pages: int
+    items: List[AttendanceOut]
+
+
+# =============================================================================
+# EMPLOYEE WORK SCHEDULE & SHIFT ROSTER SCHEMAS
+# =============================================================================
+class ScheduleCreateSchema(BaseModel):
+    store_id: int
+    user_ids: List[int]
+    start_date: date
+    end_date: date
+    shift_name: str = "Shift 1 (Pagi)"
+    start_time: str = "07:00:00"
+    end_time: str = "15:00:00"
+    grace_period_minutes: int = 5
+    days_of_week: Optional[List[int]] = None  # [0, 1, 2, 3, 4, 5, 6] (0 = Senin, 6 = Minggu)
+    notes: Optional[str] = None
+
+
+class ScheduleUpdateSchema(BaseModel):
+    store_id: Optional[int] = None
+    shift_name: Optional[str] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    grace_period_minutes: Optional[int] = None
+    notes: Optional[str] = None
+
+
+class ScheduleOut(BaseModel):
+    id: int
+    store_id: int
+    store_name: Optional[str] = None
+    user_id: int
+    nik: Optional[int] = None
+    display_nik: Optional[str] = None
+    user_name: str
+    username: str
+    user_role: Optional[str] = None
+    schedule_date: date
+    schedule_date_display: Optional[str] = None
+    shift_name: str
+    start_time: str
+    end_time: str
+    grace_period_minutes: int = 5
+    notes: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class PaginatedScheduleOut(BaseModel):
+    total_count: int
+    page: int
+    limit: int
+    total_pages: int
+    items: List[ScheduleOut]
+
+
+class ScheduleCopyWeekSchema(BaseModel):
+    store_id: Optional[int] = None
+    source_start_date: date
+    target_start_date: date
+
 
 

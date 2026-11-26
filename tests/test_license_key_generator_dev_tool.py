@@ -14,8 +14,6 @@ from license_tools.license_key_generator import (
 )
 from desktop.license_core import (
     calculate_activation_blocks,
-    calculate_digital_signature,
-    SECRET_DEV_SALT
 )
 from desktop.views.activation_dialog import (
     calculate_activation_blocks as client_calc_blocks
@@ -84,12 +82,6 @@ def test_developer_generator_and_client_dialog_parity():
 
         assert dev_serial == client_serial
         assert dev_blocks == client_blocks
-
-        # 3. Client signature calculation match
-        sig = calculate_digital_signature(
-            tc["app_code"], tc["hwid"], tc["customer_name"], tc["phone"], tc["install_date"], dev_serial
-        )
-        assert len(sig) == 64
 
 def test_license_log_storage_lifecycle(tmp_path):
     log_file = tmp_path / "test_issued_log.json"

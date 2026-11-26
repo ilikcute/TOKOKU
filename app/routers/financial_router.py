@@ -383,7 +383,7 @@ def get_opening_balance(
     current_user: User = Depends(require_permission("accounting_opening_balance")),
     db: Session = Depends(get_db)
 ):
-    """Mengambil record Jurnal Saldo Awal per toko per tahun buku."""
+    """Mengambil record Jurnal Saldo Awal per toko per tahun buku (atau saldo awal inisialisasi pembukaan toko)."""
     ref_key = f"INIT-{store_id}-{year}"
     entry = db.query(JournalEntry).options(
         selectinload(JournalEntry.lines).joinedload(JournalLine.account)
@@ -393,9 +393,20 @@ def get_opening_balance(
         JournalEntry.source_ref == ref_key
     ).first()
 
+    # Fallback: jika belum ada di tahun ini, cek apakah toko ini sudah pernah memiliki OPENING_BALANCE tahun lain
+    if not entry:
+        entry = db.query(JournalEntry).options(
+            selectinload(JournalEntry.lines).joinedload(JournalLine.account)
+        ).filter(
+            JournalEntry.store_id == store_id,
+            JournalEntry.source_type == JournalSourceTypeEnum.OPENING_BALANCE,
+            JournalEntry.status == JournalEntryStatusEnum.POSTED
+        ).order_by(JournalEntry.entry_date.asc()).first()
+
     if not entry:
         return {
             "exists": False,
+            "is_locked": False,
             "year": year,
             "store_id": store_id,
             "entry": None
@@ -403,7 +414,8 @@ def get_opening_balance(
 
     return {
         "exists": True,
-        "year": year,
+        "is_locked": True,
+        "year": entry.period_year or year,
         "store_id": store_id,
         "entry": _serialize_journal(entry)
     }
@@ -415,7 +427,22 @@ def set_opening_balance(
     current_user: User = Depends(require_permission("accounting_opening_balance")),
     db: Session = Depends(get_db)
 ):
-    """Membuat atau menyetel Saldo Awal (OPENING_BALANCE) tahun berjalan."""
+    """
+    Membuat atau menyetel Saldo Awal (OPENING_BALANCE) inisialisasi pembukaan toko.
+    Hanya dapat dijalankan satu kali saat pembukaan toko baru demi integritas audit pembukuan.
+    """
+    # Guard: Cek apakah toko sudah pernah memiliki Saldo Awal
+    existing_ob = db.query(JournalEntry).filter(
+        JournalEntry.store_id == payload.store_id,
+        JournalEntry.source_type == JournalSourceTypeEnum.OPENING_BALANCE,
+        JournalEntry.status == JournalEntryStatusEnum.POSTED
+    ).first()
+    if existing_ob:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Saldo Awal dan Modal Usaha toko ini sudah pernah ditetapkan (No. Jurnal: {existing_ob.entry_no}) dan terkunci permanen. Inisialisasi saldo awal hanya dapat dijalankan sekali saat pembukaan toko!"
+        )
+
     lines_raw = [
         {
             "account_code": l.account_code,

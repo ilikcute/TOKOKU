@@ -726,9 +726,9 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<Double-1>", lambda e: self._view_selected_detail())
         self.tree.bind("<Return>", lambda e: self._view_selected_detail())

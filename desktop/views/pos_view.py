@@ -1380,6 +1380,7 @@ class POSView(tk.Frame):
         self._hidden_container = tk.Frame(self)
         cat_cols = ("barcode", "name", "price", "stock")
         self.catalog_tree = ttk.Treeview(self._hidden_container, columns=cat_cols, show="headings", selectmode="browse")
+        setup_treeview_zebra_striping(self.catalog_tree)
 
         # =========================================================================
         # --- RIGHT PANEL: IDENTITAS TRANSAKSI & MODAL ALAT PEMBAYARAN ---
@@ -2363,8 +2364,9 @@ class POSView(tk.Frame):
 
         scr = ttk.Scrollbar(tree_f, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scr.set)
-        tree.pack(side="left", fill="both", expand=True)
+        setup_treeview_zebra_striping(tree)
         scr.pack(side="right", fill="y")
+        tree.pack(side="left", fill="both", expand=True)
 
         for i, p in enumerate(self.pending_sales):
             n_items = sum(it.get("qty", 1) for it in p.get("cart", []))
@@ -2489,9 +2491,10 @@ class POSView(tk.Frame):
         scr = ttk.Scrollbar(tree_f, orient="vertical", command=tree.yview)
         scr_x = ttk.Scrollbar(tree_f, orient="horizontal", command=tree.xview)
         tree.configure(yscrollcommand=scr.set, xscrollcommand=scr_x.set)
+        setup_treeview_zebra_striping(tree)
         scr_x.pack(side="bottom", fill="x")
-        tree.pack(side="left", fill="both", expand=True)
         scr.pack(side="right", fill="y")
+        tree.pack(side="left", fill="both", expand=True)
 
         for c in self.customers:
             tree.insert("", "end", iid=str(c.get("id")), values=(c.get("name"), c.get("phone", "-"), c.get("tier", "REGULAR")))

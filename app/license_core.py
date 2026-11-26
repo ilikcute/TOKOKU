@@ -24,7 +24,6 @@ TRIAL_DAYS_LIMIT = 30
 DEVELOPER_PHONE = "0822-4331-1441"
 DEVELOPER_SMS = "085865414323"
 DEVELOPER_EMAIL = "ilikcute@gmail.com"
-SECRET_DEV_SALT = "EMSSOFT_TOKOKU_PROPRIETARY_2026_@#X9"
 
 
 # =============================================================================
@@ -153,12 +152,6 @@ def get_machine_hardware_id():
     raw = "|".join(components)
     h = hashlib.sha256(raw.encode()).hexdigest().upper()
     return f"HW-{h[:4]}-{h[4:8]}"
-
-
-def calculate_digital_signature(app_code, hwid, user_name, phone, install_date, serial):
-    """Menghasilkan Signature Digital Anti-Tamper & Anti-Registry Injection (Legacy Parity)"""
-    raw = f"{app_code}|{hwid}|{user_name}|{phone}|{install_date}|{serial}|{SECRET_DEV_SALT}"
-    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 # =============================================================================

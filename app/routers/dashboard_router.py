@@ -868,6 +868,7 @@ def get_dead_stock_analysis(
     store_id: Optional[int] = None,
     days_threshold: int = Query(60, ge=7, le=365),
     category_id: Optional[int] = None,
+    limit: int = Query(500, ge=1, le=5000),
     current_user: User = Depends(require_permission(["dashboard_analytics", "report_stock_card", "inventory_stock_view"])),
     db: Session = Depends(get_db)
 ):
@@ -917,7 +918,14 @@ def get_dead_stock_analysis(
     if category_id:
         query = query.filter(Product.category_id == category_id)
 
-    rows = query.all()
+    cutoff_dt = datetime.combine(today - timedelta(days=days_threshold - 1), datetime.min.time())
+    query = query.filter(
+        or_(
+            last_sale_sub.c.last_sold_at < cutoff_dt,
+            and_(last_sale_sub.c.last_sold_at.is_(None), func.coalesce(Product.created_at, cutoff_dt) <= cutoff_dt)
+        )
+    )
+    rows = query.order_by(ProductStock.stock_qty.desc()).limit(limit).all()
 
     items = []
     total_dead_capital = 0.0

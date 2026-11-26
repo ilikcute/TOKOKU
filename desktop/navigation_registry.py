@@ -177,6 +177,48 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "action": "inventory"
         }
     },
+    "attendance": {
+        "title": "Absensi Karyawan [Scan QR]",
+        "icon": "",
+        "perm": ["attendance_manage", "pos", "settings_users_roles"],
+        "category": "Operasional",
+        "tab": "attendance",
+        "view": {
+            "header_title": "ABSENSI KARYAWAN & SCAN ID CARD",
+            "module": "desktop.views.attendance_view",
+            "class_name": "AttendanceView",
+            "loader": "load_data",
+            "aliases": ["absensi", "absen", "attendance"]
+        }
+    },
+    "employee_id_card": {
+        "title": "Cetak ID Card Karyawan [QR Code]",
+        "icon": "",
+        "perm": ["attendance_manage", "settings_users_roles"],
+        "category": "Operasional",
+        "tab": "employee_id_card",
+        "view": {
+            "header_title": "CETAK ID CARD KARYAWAN & QR CODE ABSENSI",
+            "module": "desktop.views.employee_id_card_view",
+            "class_name": "EmployeeIdCardView",
+            "loader": "load_data",
+            "aliases": ["id_card", "cetak_id_card", "employee_card"]
+        }
+    },
+    "employee_schedule": {
+        "title": "Jadwal Kerja Karyawan [Shift Roster]",
+        "icon": "",
+        "perm": ["attendance_manage", "settings_users_roles"],
+        "category": "Operasional",
+        "tab": "employee_schedule",
+        "view": {
+            "header_title": "JADWAL KERJA KARYAWAN & SHIFT ROSTER",
+            "module": "desktop.views.employee_schedule_view",
+            "class_name": "EmployeeScheduleView",
+            "loader": "load_data",
+            "aliases": ["jadwal_karyawan", "shift_roster", "schedules"]
+        }
+    },
 
     # -------------------------------------------------------------------------
     # 4. Master Data
@@ -464,7 +506,14 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["accounting_opening_balance"],
         "category": "Keuangan",
-        "action": "_open_opening_balance"
+        "tab": "accounting_opening_balance",
+        "view": {
+            "header_title": "SALDO AWAL BUKU BESAR & MODAL PEMILIK",
+            "module": "desktop.views.accounting_opening_balance_modal",
+            "class_name": "AccountingOpeningBalanceView",
+            "loader": "load_data",
+            "aliases": ["opening_balance", "saldo_awal"]
+        }
     },
 
     # -------------------------------------------------------------------------
@@ -814,6 +863,21 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "tab": "report_cashier_audit",
         "action": "_open_report_cashier_audit"
     },
+    "report_attendance": {
+        "title": "Laporan Rekapitulasi Absensi & Kehadiran Karyawan",
+        "icon": "",
+        "perm": ["report_audit", "report_sales", "dashboard_analytics"],
+        "category": "Laporan-laporan",
+        "tab": "report_attendance",
+        "action": "_open_report_attendance",
+        "view": {
+            "header_title": "LAPORAN REKAPITULASI ABSENSI & KEHADIRAN KARYAWAN",
+            "module": "desktop.views.report_attendance_view",
+            "class_name": "ReportAttendanceView",
+            "loader": "load_data",
+            "aliases": ["attendance_report", "report_attendance_view"]
+        }
+    },
 
     # -------------------------------------------------------------------------
     # 11. About & Bantuan
@@ -871,7 +935,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
     {
         "attr": "menu_ops",
         "label": "Operasional",
-        "items": ["pricetag", "barcode_print", "inventory"]
+        "items": ["pricetag", "barcode_print", "inventory", "attendance", "employee_schedule", "employee_id_card"]
     },
     {
         "attr": "menu_master",
@@ -913,7 +977,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
             "report_sales", "report_sales_detail", "report_sales_items", "report_sales_return", "report_purchase_bpb",
             "report_purchase_return", "report_accounting_ap", "report_accounting_ar", "report_tax",
             "report_stock_overview", "report_kkso", "report_financial",
-            "report_product_abc", "report_dead_stock", "report_cashier_audit"
+            "report_product_abc", "report_dead_stock", "report_cashier_audit", "report_attendance"
         ]
     },
     {

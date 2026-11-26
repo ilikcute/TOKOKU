@@ -1,4 +1,5 @@
 import logging
+import uuid
 from datetime import datetime, date, timedelta
 from decimal import Decimal
 from typing import Optional, Dict, Any, List
@@ -46,7 +47,7 @@ def record_stock_movement(
         raise ValueError(f"Kuantitas pergerakan stok untuk tipe '{movement_type.value}' harus bernilai positif (> 0).")
 
     now = created_at or get_now_wib_naive()
-    mov_no = f"MV-{now.strftime('%Y%m%d%H%M%S%f')[:17]}-{product_id}"
+    mov_no = f"MV-{now.strftime('%Y%m%d%H%M%S%f')[:17]}-{product_id}-{uuid.uuid4().hex[:6].upper()}"
 
     if unit_cost is None:
         try:
@@ -124,14 +125,12 @@ def record_stock_movement(
             )
             db.add(new_stock)
 
-    # 3. Penyesuaian Stock Opname (bisa bernilai + atau -)
+    # 3. Penyesuaian Stock Opname (bisa bernilai + atau -) dengan menjaga filter rak
     if movement_type == MovementTypeEnum.STOCK_OPNAME:
         target_store_id = to_store_id or from_store_id
         if target_store_id:
-            stock_rec = db.query(ProductStock).filter(
-                ProductStock.product_id == product_id,
-                ProductStock.warehouse_store_id == target_store_id
-            ).with_for_update().first()
+            target_rack_id = to_rack_id if to_store_id else from_rack_id
+            stock_rec = stocks_locked.get(("to" if to_store_id else "from", target_store_id))
             if stock_rec:
                 stock_rec.stock_qty = max(Decimal("0.000"), stock_rec.stock_qty + qty_dec)
                 stock_rec.updated_at = now
@@ -139,6 +138,7 @@ def record_stock_movement(
                 new_stock = ProductStock(
                     product_id=product_id,
                     warehouse_store_id=target_store_id,
+                    rack_shelf_id=target_rack_id,
                     stock_qty=max(Decimal("0.000"), qty_dec),
                     updated_at=now
                 )
@@ -907,8 +907,12 @@ def recalculate_and_heal_inventory_ledger(
                 pac.total_value = (b_closing_dec * to_decimal(pac.avg_cost or 0)).quantize(Decimal("0.01"))
                 pac.updated_at = now
 
+    # Commit penyembuhan stok/snapshot lebih dahulu karena helper GL melakukan commit internal per tahap
+    db.commit()
+
     # 4. Rekalkulasi & Backfill Jurnal Buku Besar (GL) untuk seluruh bulan yang terlewat (inception)
     gl_recalc_stats = {}
+    gl_error_msg = None
     try:
         from app.services.journal_service import recalculate_and_heal_financial_journals
         gl_recalc_stats = recalculate_and_heal_financial_journals(
@@ -917,12 +921,14 @@ def recalculate_and_heal_inventory_ledger(
             start_from_date=None
         )
     except Exception as gl_err:
+        db.rollback()
+        gl_error_msg = str(gl_err)
         logger.exception(f"[RECALC GL] Error saat sinkronisasi jurnal keuangan: {gl_err}")
 
     db.commit()
 
     return {
-        "status": "success",
+        "status": "warning" if gl_error_msg else "success",
         "store_id": store_id,
         "start_date": str(start_from_date),
         "days_rebuilt": days_count,
@@ -931,6 +937,8 @@ def recalculate_and_heal_inventory_ledger(
         "journals_healed": gl_recalc_stats.get("total_journals_healed", 0),
         "healed_eod_journals": gl_recalc_stats.get("healed_eod_journals", 0),
         "healed_document_journals": gl_recalc_stats.get("healed_document_journals", 0),
+        "gl_sync_status": "warning" if gl_error_msg else "ok",
+        "gl_error": gl_error_msg,
         "timestamp": now.strftime("%d-%m-%Y %H:%M:%S")
     }
 

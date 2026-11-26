@@ -336,6 +336,41 @@ def _add_cashier_dashboard_permission(conn: Connection, dialect: str) -> None:
         logger.warning(f"Pengecekan permissions Cashier dilewati: {e}")
 
 
+def _backfill_user_niks(conn: Connection, dialect: str) -> None:
+    """⚡ MIG-214: Backfill NIK numerik unik (format YYYYMM + 4 digit urut, misal 2026110001) untuk user lama."""
+    try:
+        rows = conn.execute(text("SELECT id, created_at FROM users WHERE nik IS NULL OR nik = 0 ORDER BY created_at ASC, id ASC;")).fetchall()
+        if not rows:
+            return
+
+        from app.utils.timezone import now_wib
+        now = now_wib()
+        current_year_month = f"{now.year:04d}{now.month:02d}"
+        prefix_val = int(current_year_month) * 10000
+
+        max_res = conn.execute(text(f"SELECT MAX(nik) FROM users WHERE nik >= {prefix_val} AND nik <= {prefix_val + 9999};")).scalar()
+        counter = int(max_res % 10000) if (max_res and max_res >= prefix_val) else 0
+
+        for r in rows:
+            u_id = r[0]
+            counter += 1
+            new_nik = prefix_val + counter
+            conn.execute(
+                text("UPDATE users SET nik = :nik WHERE id = :id;"),
+                {"nik": new_nik, "id": u_id}
+            )
+        conn.commit()
+        logger.info(f"Backfill {len(rows)} user NIK numerik unik selesai (terakhir: {prefix_val + counter}).")
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        if is_idempotent_db_error(e):
+            return
+        logger.warning(f"Backfill user NIK dilewati: {e}")
+
+
 def get_all_migration_steps() -> List[MigrationStep]:
     """Mendefinisikan daftar lengkap migrasi skema TOKOKU."""
     steps: List[MigrationStep] = [
@@ -1082,6 +1117,153 @@ def get_all_migration_steps() -> List[MigrationStep]:
                 updated_at DATETIME
             );
             """,
+            dialect="sqlite"
+        ),
+        MigrationStep(
+            "MIG-211",
+            "Create employee_attendances table for Staff Attendance QR Scan (MySQL)",
+            """
+            CREATE TABLE IF NOT EXISTS employee_attendances (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                store_id INT NOT NULL,
+                user_id INT NOT NULL,
+                attendance_date DATE NOT NULL,
+                check_in_time DATETIME NULL,
+                check_out_time DATETIME NULL,
+                work_duration_minutes INT NOT NULL DEFAULT 0,
+                status VARCHAR(32) NOT NULL DEFAULT 'PRESENT',
+                notes VARCHAR(255) NULL,
+                created_at DATETIME NULL,
+                updated_at DATETIME NULL,
+                UNIQUE KEY uq_user_attendance_date (user_id, attendance_date),
+                INDEX idx_att_store_date (store_id, attendance_date),
+                INDEX idx_att_user (user_id)
+            );
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-211-SQLITE",
+            "Create employee_attendances table for Staff Attendance QR Scan (SQLite)",
+            """
+            CREATE TABLE IF NOT EXISTS employee_attendances (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                store_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                attendance_date DATE NOT NULL,
+                check_in_time DATETIME,
+                check_out_time DATETIME,
+                work_duration_minutes INTEGER NOT NULL DEFAULT 0,
+                status VARCHAR(32) NOT NULL DEFAULT 'PRESENT',
+                notes VARCHAR(255),
+                created_at DATETIME,
+                updated_at DATETIME,
+                UNIQUE (user_id, attendance_date)
+            );
+            """,
+            dialect="sqlite"
+        ),
+        MigrationStep(
+            "MIG-212",
+            "Add nik column to users table (MySQL)",
+            "ALTER TABLE users ADD COLUMN nik VARCHAR(30) NULL AFTER username;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-212-SQLITE",
+            "Add nik column to users table (SQLite)",
+            "ALTER TABLE users ADD COLUMN nik VARCHAR(30);",
+            dialect="sqlite"
+        ),
+        MigrationStep(
+            "MIG-213",
+            "Alter users.nik to BIGINT NULL (MySQL)",
+            "ALTER TABLE users MODIFY COLUMN nik BIGINT NULL;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-213-IDX",
+            "Add unique index uq_users_nik on users (MySQL)",
+            "ALTER TABLE users ADD UNIQUE INDEX uq_users_nik (nik);",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-213-SQLITE-IDX",
+            "Add unique index uq_users_nik on users (SQLite)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_nik ON users (nik);",
+            dialect="sqlite"
+        ),
+        MigrationStep(
+            "MIG-214",
+            "Backfill numeric auto-increment NIK (YYYYMM####) for existing users",
+            _backfill_user_niks
+        ),
+        MigrationStep(
+            "MIG-215",
+            "Create employee_schedules table for Shift Roster Management (MySQL)",
+            """
+            CREATE TABLE IF NOT EXISTS employee_schedules (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                store_id INT NOT NULL,
+                user_id INT NOT NULL,
+                schedule_date DATE NOT NULL,
+                shift_name VARCHAR(50) NOT NULL DEFAULT 'Shift 1 (Pagi)',
+                start_time VARCHAR(8) NOT NULL DEFAULT '07:00:00',
+                end_time VARCHAR(8) NOT NULL DEFAULT '15:00:00',
+                grace_period_minutes INT NOT NULL DEFAULT 5,
+                notes VARCHAR(255) NULL,
+                created_at DATETIME NULL,
+                updated_at DATETIME NULL,
+                UNIQUE KEY uq_user_schedule_date (user_id, schedule_date),
+                INDEX idx_sch_store_date (store_id, schedule_date),
+                INDEX idx_sch_user_date (user_id, schedule_date)
+            );
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-215-SQLITE",
+            "Create employee_schedules table for Shift Roster Management (SQLite)",
+            """
+            CREATE TABLE IF NOT EXISTS employee_schedules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                store_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                schedule_date DATE NOT NULL,
+                shift_name VARCHAR(50) NOT NULL DEFAULT 'Shift 1 (Pagi)',
+                start_time VARCHAR(8) NOT NULL DEFAULT '07:00:00',
+                end_time VARCHAR(8) NOT NULL DEFAULT '15:00:00',
+                grace_period_minutes INTEGER NOT NULL DEFAULT 5,
+                notes VARCHAR(255),
+                created_at DATETIME,
+                updated_at DATETIME,
+                UNIQUE (user_id, schedule_date)
+            );
+            """,
+            dialect="sqlite"
+        ),
+        MigrationStep(
+            "MIG-216-A",
+            "Add late_minutes to employee_attendances (MySQL)",
+            "ALTER TABLE employee_attendances ADD COLUMN late_minutes INT NOT NULL DEFAULT 0;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-216-B",
+            "Add shift_name to employee_attendances (MySQL)",
+            "ALTER TABLE employee_attendances ADD COLUMN shift_name VARCHAR(50) NULL;",
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-216-A-SQLITE",
+            "Add late_minutes to employee_attendances (SQLite)",
+            "ALTER TABLE employee_attendances ADD COLUMN late_minutes INTEGER NOT NULL DEFAULT 0;",
+            dialect="sqlite"
+        ),
+        MigrationStep(
+            "MIG-216-B-SQLITE",
+            "Add shift_name to employee_attendances (SQLite)",
+            "ALTER TABLE employee_attendances ADD COLUMN shift_name VARCHAR(50);",
             dialect="sqlite"
         ),
     ]

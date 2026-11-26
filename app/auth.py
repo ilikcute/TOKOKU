@@ -99,6 +99,11 @@ def get_current_user_optional(token: Optional[str] = Depends(oauth2_scheme), db:
         if username is None:
             return None
         user = db.query(User).filter(User.username == username, User.is_active == True).first()
+        if not user:
+            return None
+        token_v = payload.get("v")
+        if token_v is not None and getattr(user, "token_version", None) is not None and token_v != user.token_version:
+            return None
         return user
     except Exception:
         return None

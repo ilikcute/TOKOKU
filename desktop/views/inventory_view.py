@@ -2021,17 +2021,18 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
         self.tree.tag_configure("surplus", background=BG_INFO, foreground=COLOR_BLUE)
         self.tree.tag_configure("deficit", background=BG_ERROR, foreground=COLOR_RED)
-        self.tree.tag_configure("match", background=BG_SURFACE_CARD, foreground=TEXT_PRIMARY)
+        self.tree.tag_configure("match", foreground=TEXT_PRIMARY)
         self.tree.tag_configure("revised", background=BG_WARNING, foreground=COLOR_YELLOW)
         self.tree.tag_configure("uncounted", background=BG_INPUT_MUTED, foreground=TEXT_MUTED)
+        setup_treeview_zebra_striping(self.tree)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
+        scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
-        scroll_y.pack(side="right", fill="y")
 
         self.tree.bind("<Double-1>", lambda e: self._open_revision_dialog())
 
@@ -2675,9 +2676,9 @@ class KKSOReportDialog(tk.Toplevel):
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<Double-1>", lambda e: self._open_selected_recon())
 
@@ -3022,14 +3023,15 @@ class StockCardDialog(tk.Toplevel):
         self.tree.tag_configure("IN", foreground=COLOR_GREEN)
         self.tree.tag_configure("OUT", foreground=COLOR_RED)
         self.tree.tag_configure("OPNAME", foreground=COLOR_BLUE)
+        setup_treeview_zebra_striping(self.tree)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
-        self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
 
     def _create_kpi_card(self, parent, col_idx, title, default_val, text_color, bg_color):
         card = tk.Frame(parent, bg=bg_color, relief="solid", bd=1, padx=12, pady=8, highlightbackground=BORDER_DEFAULT)
@@ -3442,9 +3444,9 @@ class StockMovementSummaryDialog(tk.Toplevel):
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<Double-1>", lambda e: self._open_selected_stock_card())
 

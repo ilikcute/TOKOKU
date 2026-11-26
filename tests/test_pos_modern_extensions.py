@@ -88,11 +88,12 @@ def test_scale_barcode_gs1_parsing():
     assert int(barcode_price[7:12]) == 7500
 
 
-def test_pos_qris_api_endpoints():
-    """Memastikan endpoint /api/pos/qris/generate, status, dan simulate berfungsi melalui FastAPI router."""
+def test_pos_qris_api_endpoints(monkeypatch):
+    """Memastikan endpoint /api/pos/qris/generate, status, dan simulate berfungsi serta terblokir saat DEBUG=False."""
     from fastapi.testclient import TestClient
     from main import app
     from app.auth import get_current_user
+    from app.config import settings
     from app.models import User, Role
 
     # Mock user admin/kasir berizin
@@ -126,7 +127,13 @@ def test_pos_qris_api_endpoints():
         assert res_st.status_code == 200
         assert res_st.json()["status"] == "PENDING"
 
-        # 3. Jalankan simulasi pembayaran
+        # 3. Saat DEBUG=False simulasi QRIS wajib ditolak (403)
+        monkeypatch.setattr(settings, "DEBUG", False)
+        res_blocked = client.post("/api/pos/qris/simulate/ORD-TEST-999")
+        assert res_blocked.status_code == 403
+
+        # 4. Jalankan simulasi pembayaran saat DEBUG=True
+        monkeypatch.setattr(settings, "DEBUG", True)
         res_sim = client.post("/api/pos/qris/simulate/ORD-TEST-999")
         assert res_sim.status_code == 200
         assert res_sim.json()["status"] == "PAID"

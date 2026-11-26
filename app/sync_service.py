@@ -14,7 +14,7 @@ from app.models import (
     Supplier, Customer, Product, ProductStock, Promotion, PriceTagQueue,
     DailyStockBalance, ShiftLog, CashMovement, Transaction, TransactionDetail,
     TransactionPayment, DailyClosing, StockMovement, MovementTypeEnum, ShiftStatusEnum,
-    CashMovementEnum
+    CashMovementEnum, AccountsReceivable, DebtStatusEnum, PaymentMethodEnum
 )
 
 logger = logging.getLogger(__name__)
@@ -406,6 +406,59 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None, mode="full", since_time=None
         _SYNC_LOCK.release()
 
 
+def _sync_ar_and_customer_stats(mysql_db, trx_obj, payments_raw):
+    """Mencatat piutang tempo (CREDIT/SPLIT) & memperbarui statistik belanja pelanggan."""
+    from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
+    g_tot = quantize_money(to_decimal(getattr(trx_obj, "grand_total", 0)))
+
+    if getattr(trx_obj, "customer_id", None):
+        cust = mysql_db.query(Customer).filter(Customer.id == trx_obj.customer_id).with_for_update().first()
+        if cust:
+            cust.total_transactions = (cust.total_transactions or 0) + 1
+            cust.total_spent = quantize_money(to_decimal(cust.total_spent) + g_tot)
+            cust.last_transaction_date = trx_obj.created_at or datetime.now()
+
+    pm = getattr(trx_obj, "payment_method", None)
+    pm_str = (pm.value if hasattr(pm, "value") else str(pm or "")).upper()
+    credit_amt = ZERO_MONEY
+    if pm_str == "CREDIT":
+        credit_amt = g_tot
+    elif pm_str == "SPLIT" and payments_raw:
+        for p in payments_raw:
+            p_m = p.get("payment_method") if isinstance(p, dict) else getattr(p, "payment_method", None)
+            p_m_str = (p_m.value if hasattr(p_m, "value") else str(p_m or "")).upper()
+            if p_m_str == "CREDIT":
+                amt_v = p.get("amount") if isinstance(p, dict) else getattr(p, "amount", 0)
+                credit_amt += quantize_money(to_decimal(amt_v))
+
+    if credit_amt > ZERO_MONEY:
+        exists_ar = mysql_db.query(AccountsReceivable.id).filter(
+            (AccountsReceivable.transaction_id == trx_obj.id)
+            | (AccountsReceivable.receivable_no == f"AR-{trx_obj.transaction_no}")
+        ).first()
+        if not exists_ar:
+            trx_dt = (trx_obj.created_at or datetime.now()).date()
+            cust_rec = mysql_db.query(Customer).filter(Customer.id == trx_obj.customer_id).first() if trx_obj.customer_id else None
+            terms = (cust_rec.payment_terms_days if cust_rec and cust_rec.payment_terms_days else 14)
+            mysql_db.add(AccountsReceivable(
+                receivable_no=f"AR-{trx_obj.transaction_no}",
+                store_id=trx_obj.store_id,
+                customer_id=trx_obj.customer_id,
+                customer_name=trx_obj.customer_name or (cust_rec.name if cust_rec else "Pelanggan Offline"),
+                transaction_id=trx_obj.id,
+                transaction_date=trx_dt,
+                due_date=trx_dt + timedelta(days=terms),
+                total_amount=credit_amt,
+                paid_amount=ZERO_MONEY,
+                discount_amount=ZERO_MONEY,
+                penalty_amount=ZERO_MONEY,
+                remaining_amount=credit_amt,
+                status=DebtStatusEnum.UNPAID,
+                notes=f"Piutang otomatis sinkronisasi offline {trx_obj.transaction_no}",
+                created_by=trx_obj.user_id,
+            ))
+
+
 def sync_offline_trxs_to_mysql():
     """
     Mengunggah seluruh transaksi & pelanggan yang dibuat saat offline di SQLite (is_synced = False)
@@ -437,16 +490,20 @@ def sync_offline_trxs_to_mysql():
         synced_customers = 0
 
         # 1. Sync Pelanggan Baru yang didaftarkan offline
-        offline_customers = sqlite_db.query(Customer).filter(Customer.is_synced == False).all()
+        cust_id_map = {}
         for cust in offline_customers:
             exist = mysql_db.query(Customer).filter(
                 (Customer.phone == cust.phone) | (Customer.code == cust.code)
             ).first()
             if not exist:
-                cust_dict = {col.name: getattr(cust, col.name) for col in Customer.__table__.columns}
+                cust_dict = {col.name: getattr(cust, col.name) for col in Customer.__table__.columns if col.name != "id"}
                 cust_dict["is_synced"] = True
                 new_c = Customer(**cust_dict)
                 mysql_db.add(new_c)
+                mysql_db.flush()
+                cust_id_map[cust.id] = new_c.id
+            else:
+                cust_id_map[cust.id] = exist.id
             cust.is_synced = True
             synced_customers += 1
         mysql_db.commit()
@@ -493,6 +550,7 @@ def sync_offline_trxs_to_mysql():
         # 3. Sync Transaksi Kasir Offline
         offline_trxs = sqlite_db.query(Transaction).filter(Transaction.is_synced == False).all()
         affected_days = set()
+        affected_shifts = set(shift_id_map.values())
         for trx in offline_trxs:
             exist = mysql_db.query(Transaction).filter(Transaction.transaction_no == trx.transaction_no).first()
             if not exist:
@@ -500,9 +558,13 @@ def sync_offline_trxs_to_mysql():
                 trx_dict["is_synced"] = True
                 if trx.shift_id and trx.shift_id in shift_id_map:
                     trx_dict["shift_id"] = shift_id_map[trx.shift_id]
+                if trx.customer_id and trx.customer_id in cust_id_map:
+                    trx_dict["customer_id"] = cust_id_map[trx.customer_id]
                 new_trx = Transaction(**trx_dict)
                 mysql_db.add(new_trx)
                 mysql_db.flush()
+                if new_trx.shift_id:
+                    affected_shifts.add(new_trx.shift_id)
 
                 # Sync details & potong stok di MySQL
                 trx_date = (trx.created_at or datetime.now()).date()
@@ -575,8 +637,21 @@ def sync_offline_trxs_to_mysql():
                     p_dict["transaction_id"] = new_trx.id
                     mysql_db.add(TransactionPayment(**p_dict))
 
+                # Pastikan piutang tempo (CREDIT / SPLIT) tercipta di server
+                _sync_ar_and_customer_stats(mysql_db, new_trx, getattr(trx, "payments", []))
+
             trx.is_synced = True
             synced_trxs += 1
+
+        # Rekalkulasi penjualan shift yang menerima transaksi offline
+        try:
+            from app.routers.shift_router import recalculate_shift_sales
+            for s_id in affected_shifts:
+                sh = mysql_db.query(ShiftLog).filter(ShiftLog.id == s_id).first()
+                if sh:
+                    recalculate_shift_sales(mysql_db, sh)
+        except Exception as e_sh_recalc:
+            logger.warning(f"[SYNC-OFFLINE] Gagal recalculate_shift_sales: {e_sh_recalc}")
 
         # ⚡ Rekonsiliasi & posting ulang jurnal EOD_SALES untuk tanggal yang sudah ditutup
         for s_id, t_date, u_id in affected_days:
@@ -870,11 +945,39 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
             trx_user_id = forced_user_id or trx_dict.get("user_id")
             if not trx_store_id or not trx_user_id:
                 raise ValueError("Transaksi offline tidak memiliki store_id/user_id yang sah.")
+            if not forced_store_id:
+                store_ok = mysql_db.query(WarehouseStore.id).filter(
+                    WarehouseStore.id == trx_store_id,
+                    WarehouseStore.is_active == True
+                ).first()
+                if not store_ok:
+                    raise ValueError(f"Cabang/toko ID #{trx_store_id} pada transaksi {trx_no} tidak valid atau nonaktif.")
             trx_dict["store_id"] = trx_store_id
             trx_dict["user_id"] = trx_user_id
             trx_dict["status"] = "COMPLETED"
             trx_dict["daily_closing_id"] = None
             trx_dict["is_synced"] = True
+
+            # Validasi konsistensi matematis item & header agar angka dimanipulasi tidak lolos ke DB pusat
+            raw_details = trx.get("details", [])
+            if raw_details:
+                sum_detail_sub = Decimal("0.00")
+                for raw_d in raw_details:
+                    dq = _parse_sync_dec(raw_d.get("qty"))
+                    dp = _parse_sync_dec(raw_d.get("sell_price"))
+                    dd = _parse_sync_dec(raw_d.get("discount_amount"))
+                    ds = _parse_sync_dec(raw_d.get("subtotal"))
+                    expected_d_sub = (dq * dp - dd).quantize(Decimal("0.01"))
+                    if not raw_d.get("is_reward") and abs(ds - expected_d_sub) > Decimal("5.00"):
+                        raise ValueError(f"Subtotal item transaksi offline {trx_no} tidak konsisten dengan harga x qty.")
+                    sum_detail_sub += ds
+                hdr_sub = trx_dict.get("subtotal", Decimal("0.00"))
+                hdr_disc = trx_dict.get("discount_promo", Decimal("0.00"))
+                hdr_grand = trx_dict.get("grand_total", Decimal("0.00"))
+                if abs(hdr_sub - sum_detail_sub) > Decimal("5.00"):
+                    raise ValueError(f"Subtotal transaksi offline {trx_no} tidak cocok dengan total rincian item.")
+                if hdr_grand + Decimal("5.00") < max(Decimal("0.00"), hdr_sub - hdr_disc):
+                    raise ValueError(f"Grand total transaksi offline {trx_no} lebih rendah dari subtotal dikurangi diskon.")
 
             created_at = _parse_sync_dt_strict(trx.get("created_at"), "created_at")
             now_dt = datetime.now()
@@ -988,6 +1091,14 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                     ).with_for_update().first()
                 if stk:
                     stk.stock_qty -= d_qty_dec
+                else:
+                    mysql_db.add(ProductStock(
+                        product_id=prod_id,
+                        warehouse_store_id=new_trx.store_id,
+                        rack_shelf_id=rack_id,
+                        stock_qty=-d_qty_dec,
+                        updated_at=datetime.now()
+                    ))
 
                 try:
                     from app.services.moving_average_service import relieve_cost
@@ -1041,6 +1152,8 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                         raise ValueError(f"{money_field} pembayaran transaksi {trx_no} tidak boleh negatif.")
                 p_dict["transaction_id"] = new_trx.id
                 mysql_db.add(TransactionPayment(**p_dict))
+
+            _sync_ar_and_customer_stats(mysql_db, new_trx, trx.get("payments", []))
 
             if trx_no:
                 synced_trx_nos.append(trx_no)

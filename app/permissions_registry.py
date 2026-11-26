@@ -60,6 +60,12 @@ APP_MODULE_PERMISSIONS = [
         "group": "Sesi Shift Kasir",
         "default_roles": ["Admin", "Supervisor", "Cashier"]
     },
+    {
+        "key": "attendance_manage",
+        "label": "Absensi Karyawan & Scan ID Card",
+        "group": "Sesi Shift Kasir",
+        "default_roles": ["Admin", "Supervisor", "Cashier", "Warehouse"]
+    },
 
     # -------------------------------------------------------------------------
     # 3. MASTER DATA

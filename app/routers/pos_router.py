@@ -864,7 +864,12 @@ def simulate_pos_qris_pay(
     order_id: str,
     current_user: User = Depends(require_permission("pos"))
 ):
-    """Simulasi pembayaran QRIS sukses (khusus testing dan development offline)."""
+    """Simulasi pembayaran QRIS sukses (khusus mode development/testing DEBUG=True)."""
+    if not getattr(settings, "DEBUG", False):
+        raise HTTPException(
+            status_code=403,
+            detail="Simulasi pembayaran QRIS dinonaktifkan di mode produksi."
+        )
     from app.services.payment_gateway_adapter import get_payment_gateway_adapter
     adapter = get_payment_gateway_adapter()
     success = adapter.simulate_payment(order_id)
@@ -1381,17 +1386,21 @@ def pos_checkout(
 
                 # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan
                 try:
-                    db.query(DailyStockBalance).filter(
+                    dsb_q = db.query(DailyStockBalance).filter(
                         DailyStockBalance.store_id == canonical_store_id,
                         DailyStockBalance.product_id == prod.id,
                         DailyStockBalance.balance_date == today_wib()
-                    ).update({
+                    )
+                    updated_dsb = dsb_q.update({
                         DailyStockBalance.sales_qty: DailyStockBalance.sales_qty + item_qty_dec,
                         DailyStockBalance.total_out_qty: DailyStockBalance.total_out_qty + item_qty_dec,
                         DailyStockBalance.closing_qty: DailyStockBalance.closing_qty - item_qty_dec,
-                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty - item_qty_dec) * DailyStockBalance.buy_price,
                         DailyStockBalance.updated_at: datetime.now()
                     }, synchronize_session=False)
+                    if updated_dsb:
+                        dsb_q.update({
+                            DailyStockBalance.total_cost_value: DailyStockBalance.closing_qty * DailyStockBalance.buy_price
+                        }, synchronize_session=False)
                 except Exception as sync_err:
                     logger.exception(f"[POS SYNC] Incremental snapshot error: {sync_err}")
 
@@ -2993,17 +3002,21 @@ def pos_sales_return(
 
                 # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur jual (+)
                 try:
-                    db.query(DailyStockBalance).filter(
+                    ret_dsb_q = db.query(DailyStockBalance).filter(
                         DailyStockBalance.store_id == canonical_store_id,
                         DailyStockBalance.product_id == itm.product_id,
                         DailyStockBalance.balance_date == today_wib()
-                    ).update({
+                    )
+                    updated_ret_dsb = ret_dsb_q.update({
                         DailyStockBalance.sales_return_qty: DailyStockBalance.sales_return_qty + itm_qty_dec,
                         DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + itm_qty_dec,
                         DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + itm_qty_dec,
-                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty + itm_qty_dec) * DailyStockBalance.buy_price,
                         DailyStockBalance.updated_at: datetime.now()
                     }, synchronize_session=False)
+                    if updated_ret_dsb:
+                        ret_dsb_q.update({
+                            DailyStockBalance.total_cost_value: DailyStockBalance.closing_qty * DailyStockBalance.buy_price
+                        }, synchronize_session=False)
                 except Exception as sync_err:
                     logger.exception(f"[POS SYNC] Incremental return snapshot error: {sync_err}")
 

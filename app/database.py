@@ -193,8 +193,8 @@ def heal_database_schema_if_needed(exc: Exception = None) -> bool:
 
             # Invalidate in-memory caches jika ada
             try:
-                from app.routers.pos_router import _invalidate_promotions_cache
-                _invalidate_promotions_cache()
+                from app.routers.pos_router import invalidate_promo_cache
+                invalidate_promo_cache()
             except Exception:
                 pass
 

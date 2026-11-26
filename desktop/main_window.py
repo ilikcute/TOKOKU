@@ -60,7 +60,7 @@ from desktop.views.button_helper import (
 from desktop.locale_id import get_now_wib, format_date_id
 from desktop.config import client_config, save_client_config, SQLITE_DB_PATH
 from desktop.logger import get_logger
-from desktop.api_client import api_client, run_in_background, start_ui_pump
+from desktop.api_client import api_client, run_in_background, start_ui_pump, post_to_ui
 from desktop.views.login_dialog import LoginDialog
 from desktop.views.activation_dialog import ActivationDialog, check_license_status, DEVELOPER_PHONE
 
@@ -136,7 +136,8 @@ class MainWindow(tk.Tk):
         self.is_standby_active = False
         self._open_report_windows = {}
         self._is_logging_out = False
-        api_client.set_session_expired_handler(lambda: self.after_idle(self._handle_session_expired))
+        # Harus dikirim lewat post_to_ui agar tidak menyentuh Tk dari worker HTTP thread
+        api_client.set_session_expired_handler(lambda: post_to_ui(self._handle_session_expired))
 
         self._build_menu_bar()
         self._build_header()
@@ -1889,10 +1890,7 @@ class MainWindow(tk.Tk):
     def _open_opening_balance(self):
         if not self._guard(feature_key="accounting_opening_balance", deny_msg="Role akun Anda tidak memiliki hak akses ke Saldo Awal & Modal Usaha!"):
             return
-        from desktop.views.accounting_opening_balance_modal import AccountingOpeningBalanceModal
-        from desktop.styles import center_window
-        dlg = AccountingOpeningBalanceModal(self)
-        center_window(dlg, 920, 680, self)
+        self.switch_to_tab("accounting_opening_balance")
 
     def open_standalone_report(
         self,
@@ -2220,4 +2218,10 @@ class MainWindow(tk.Tk):
             "AUDIT KINERJA KASIR & ANOMALI TRANSAKSI",
             ReportCashierAuditView
         )
+
+    def _open_report_attendance(self):
+        """Membuka halaman Laporan Rekapitulasi Absensi & Kehadiran Karyawan."""
+        if not self._guard(feature_key="report_attendance"):
+            return
+        self.switch_to_tab("report_attendance")
 

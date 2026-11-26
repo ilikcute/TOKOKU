@@ -256,6 +256,7 @@ class APIClient:
         self.session = requests.Session() if HAS_REQUESTS else None
         self._on_session_expired = None
         self._cache = TTLCache(ttl_seconds=60)
+        self._state_lock = threading.Lock()
         if self.session is not None:
             self._configure_session()
 
@@ -316,13 +317,14 @@ class APIClient:
         self._on_session_expired = handler
 
     def set_token(self, token, user=None):
-        self.token = token
-        self.user = user
-        if self.session:
-            if token:
-                self.session.headers.update({"Authorization": f"Bearer {token}"})
-            else:
-                self.session.headers.pop("Authorization", None)
+        with self._state_lock:
+            self.token = token
+            self.user = user
+            if self.session:
+                if token:
+                    self.session.headers.update({"Authorization": f"Bearer {token}"})
+                else:
+                    self.session.headers.pop("Authorization", None)
 
     def logout(self):
         """Memberitahu server untuk mencabut token JWT sesi aktif."""
@@ -355,17 +357,19 @@ class APIClient:
 
         if HAS_REQUESTS:
             try:
-                actual_timeout = timeout
+                req_kw = {"params": params, "timeout": timeout}
+                if isinstance(self.session, requests.Session):
+                    req_kw["headers"] = self._headers()
                 if method_upper == "GET":
-                    resp = self.session.get(url, params=params, timeout=actual_timeout)
+                    resp = self.session.get(url, **req_kw)
                 elif method_upper == "POST":
-                    resp = self.session.post(url, json=data, params=params, timeout=actual_timeout)
+                    resp = self.session.post(url, json=data, **req_kw)
                 elif method_upper == "PUT":
-                    resp = self.session.put(url, json=data, params=params, timeout=actual_timeout)
+                    resp = self.session.put(url, json=data, **req_kw)
                 elif method_upper == "DELETE":
-                    resp = self.session.delete(url, params=params, timeout=actual_timeout)
+                    resp = self.session.delete(url, **req_kw)
                 else:
-                    resp = self.session.request(method, url, json=data, params=params, timeout=actual_timeout)
+                    resp = self.session.request(method, url, json=data, **req_kw)
 
                 try:
                     res_json = resp.json() if resp.content else {}
@@ -1832,6 +1836,94 @@ class APIClient:
         if phone: payload["phone"] = phone
         if install_date: payload["install_date"] = install_date
         return self.request("POST", "/api/license/verify", data=payload)
+
+    # -------------------------------------------------------------------------
+    # ABSENSI KARYAWAN & SCAN ID CARD QR CODE
+    # -------------------------------------------------------------------------
+    def scan_attendance(self, qr_code_or_id: str, store_id=None, notes=None):
+        """Memproses scan ID Card QR Code Karyawan untuk Auto Clock-In / Clock-Out."""
+        payload = {"qr_code_or_id": str(qr_code_or_id)}
+        if store_id:
+            payload["store_id"] = int(store_id)
+        if notes:
+            payload["notes"] = str(notes)
+        return self.request("POST", "/api/attendance/scan", data=payload)
+
+    def get_attendance_history(self, store_id=None, start_date=None, end_date=None, user_id=None, role_id=None, status=None, search=None, page=1, limit=25):
+        """Mengambil riwayat absensi terpaginasi dengan filter lengkap."""
+        params = {"page": page, "limit": limit}
+        if store_id:
+            params["store_id"] = store_id
+        if start_date:
+            params["start_date"] = start_date
+        if end_date:
+            params["end_date"] = end_date
+        if user_id:
+            params["user_id"] = user_id
+        if role_id:
+            params["role_id"] = role_id
+        if status:
+            params["status"] = status
+        if search:
+            params["search"] = search
+        return self.request("GET", "/api/attendance/history", params=params)
+
+    def get_attendance_today_summary(self, store_id=None):
+        """Mengambil ringkasan metrik kehadiran hari ini."""
+        params = {}
+        if store_id:
+            params["store_id"] = store_id
+        return self.request("GET", "/api/attendance/today-summary", params=params)
+
+    # -------------------------------------------------------------------------
+    # JADWAL KERJA & SHIFT ROSTER KARYAWAN
+    # -------------------------------------------------------------------------
+    def get_shift_presets(self):
+        """Mengambil daftar template preset shift operasional."""
+        return self.request("GET", "/api/attendance/shifts/presets")
+
+    def get_schedules(self, store_id=None, start_date=None, end_date=None, user_id=None, shift_name=None, search=None, page=1, limit=50):
+        """Mengambil daftar jadwal shift kerja karyawan terpaginasi."""
+        params = {"page": page, "limit": limit}
+        if store_id:
+            params["store_id"] = store_id
+        if start_date:
+            params["start_date"] = start_date
+        if end_date:
+            params["end_date"] = end_date
+        if user_id:
+            params["user_id"] = user_id
+        if shift_name:
+            params["shift_name"] = shift_name
+        if search:
+            params["search"] = search
+        return self.request("GET", "/api/attendance/schedules", params=params)
+
+    def create_batch_schedules(self, payload: dict):
+        """Membuat jadwal kerja batch untuk banyak karyawan (menolak tanggal yang sudah tersetting)."""
+        return self.request("POST", "/api/attendance/schedules", data=payload)
+
+    def update_schedule(self, schedule_id: int, payload: dict):
+        """Mengedit jadwal kerja karyawan yang sudah tersetting berdasarkan ID."""
+        return self.request("PUT", f"/api/attendance/schedules/{schedule_id}", data=payload)
+
+    def copy_schedules_week(self, source_start_date: str, target_start_date: str, store_id=None):
+        """Menyalin jadwal 7 hari dari minggu sumber ke minggu tujuan."""
+        payload = {
+            "source_start_date": source_start_date,
+            "target_start_date": target_start_date
+        }
+        if store_id:
+            payload["store_id"] = int(store_id)
+        return self.request("POST", "/api/attendance/schedules/copy-week", data=payload)
+
+    def delete_schedule(self, schedule_id: int):
+        """Menghapus jadwal kerja karyawan berdasarkan ID."""
+        return self.request("DELETE", f"/api/attendance/schedules/{schedule_id}")
+
+    def batch_delete_schedules(self, ids: list):
+        """Menghapus banyak jadwal kerja terpilih sekaligus."""
+        return self.request("POST", "/api/attendance/schedules/batch-delete", data=ids)
 
 
 api_client = APIClient()

@@ -715,20 +715,6 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
         for row in agg_rows if row[0] is not None
     }
 
-    # 2. Query batch ringan untuk nilai grand_total transaksi COMPLETED guna kalkulasi tier multiplier points
-    raw_trx_rows = db.query(
-        Transaction.customer_id,
-        Transaction.grand_total
-    ).filter(
-        Transaction.status == "COMPLETED",
-        Transaction.customer_id.isnot(None)
-    ).all()
-
-    cust_trxs_totals = defaultdict(list)
-    for c_id, g_total in raw_trx_rows:
-        if c_id is not None:
-            cust_trxs_totals[c_id].append(to_decimal(g_total))
-
     tier_mult_map = {
         CustomerTierEnum.REGULAR: 1.0,
         CustomerTierEnum.SILVER: 1.2,
@@ -736,44 +722,58 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
         CustomerTierEnum.PLATINUM: 2.0,
     }
 
-    # 3. Ambil seluruh pelanggan aktif (ID != 1 / non-placeholder)
-    customers = db.query(Customer).filter(Customer.id != 1, Customer.is_active == True).all()
+    # 2. Proses pelanggan per chunk agar tidak memuat seluruh riwayat Transaction ke RAM sekaligus
     total_processed = 0
     now = datetime.now()
+    eff_chunk = max(50, chunk_size)
+    cust_ids_all = [row[0] for row in db.query(Customer.id).filter(Customer.id != 1, Customer.is_active == True).all()]
 
-    for cust in customers:
-        stats = agg_map.get(cust.id)
-        if stats:
-            cust.total_spent = stats["total_spent"]
-            cust.total_transactions = stats["total_transactions"]
-            cust.last_transaction_date = stats["last_transaction_date"]
-        else:
-            cust.total_spent = ZERO_MONEY
-            cust.total_transactions = 0
-            cust.last_transaction_date = None
+    for i in range(0, len(cust_ids_all), eff_chunk):
+        id_chunk = cust_ids_all[i:i + eff_chunk]
+        raw_trx_rows = db.query(
+            Transaction.customer_id,
+            Transaction.grand_total
+        ).filter(
+            Transaction.status == "COMPLETED",
+            Transaction.customer_id.in_(id_chunk)
+        ).all()
 
-        tier_mult = tier_mult_map.get(cust.tier, 1.0)
-        spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 10000.0) or 10000.0))
-        trx_points = 0
-        for g_tot in cust_trxs_totals.get(cust.id, []):
-            trx_points += int((float(g_tot) // spend_ratio) * tier_mult)
+        cust_trxs_totals = defaultdict(list)
+        for c_id, g_total in raw_trx_rows:
+            if c_id is not None:
+                cust_trxs_totals[c_id].append(to_decimal(g_total))
 
-        if (cust.lifetime_points or 0) == 0 and (cust.points_balance or 0) == 0 and trx_points > 0:
-            cust.points_balance = trx_points
-            cust.lifetime_points = trx_points
-        elif trx_points > 0 and (cust.lifetime_points or 0) < trx_points:
-            pts_diff = trx_points - (cust.lifetime_points or 0)
-            cust.points_balance = (cust.points_balance or 0) + pts_diff
-            cust.lifetime_points = (cust.lifetime_points or 0) + pts_diff
+        customers = db.query(Customer).filter(Customer.id.in_(id_chunk)).all()
+        for cust in customers:
+            stats = agg_map.get(cust.id)
+            if stats:
+                cust.total_spent = stats["total_spent"]
+                cust.total_transactions = stats["total_transactions"]
+                cust.last_transaction_date = stats["last_transaction_date"]
+            else:
+                cust.total_spent = ZERO_MONEY
+                cust.total_transactions = 0
+                cust.last_transaction_date = None
 
-        cust.updated_at = now
-        total_processed += 1
+            tier_mult = tier_mult_map.get(cust.tier, 1.0)
+            spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 10000.0) or 10000.0))
+            trx_points = 0
+            for g_tot in cust_trxs_totals.get(cust.id, []):
+                trx_points += int((float(g_tot) // spend_ratio) * tier_mult)
 
-        # Commit bertahap per chunk_size untuk efisiensi memori & I/O
-        if total_processed % max(1, chunk_size) == 0:
-            db.commit()
+            if (cust.lifetime_points or 0) == 0 and (cust.points_balance or 0) == 0 and trx_points > 0:
+                cust.points_balance = trx_points
+                cust.lifetime_points = trx_points
+            elif trx_points > 0 and (cust.lifetime_points or 0) < trx_points:
+                pts_diff = trx_points - (cust.lifetime_points or 0)
+                cust.points_balance = (cust.points_balance or 0) + pts_diff
+                cust.lifetime_points = (cust.lifetime_points or 0) + pts_diff
 
-    db.commit()
+            cust.updated_at = now
+            total_processed += 1
+
+        db.commit()
+
     return total_processed
 
 

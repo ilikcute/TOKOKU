@@ -520,9 +520,11 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
 
         setup_treeview_zebra_striping(self.tree_master)
         m_scroll = ttk.Scrollbar(tree_container, orient="vertical", command=self.tree_master.yview)
-        self.tree_master.configure(yscrollcommand=m_scroll.set)
-        self.tree_master.pack(side="left", fill="both", expand=True)
+        m_scroll_x = ttk.Scrollbar(tree_container, orient="horizontal", command=self.tree_master.xview)
+        self.tree_master.configure(yscrollcommand=m_scroll.set, xscrollcommand=m_scroll_x.set)
         m_scroll.pack(side="right", fill="y")
+        m_scroll_x.pack(side="bottom", fill="x")
+        self.tree_master.pack(side="left", fill="both", expand=True)
         self.tree_master.bind("<<TreeviewSelect>>", self._on_master_selected)
 
         self.lbl_cutoff_notice = tk.Label(master_frame, text="", font=FONT_MICRO, fg=COLOR_DANGER, bg=BG_SURFACE_CARD)
@@ -568,9 +570,11 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
 
         setup_treeview_zebra_striping(self.tree_detail)
         d_scroll = ttk.Scrollbar(detail_tree_box, orient="vertical", command=self.tree_detail.yview)
-        self.tree_detail.configure(yscrollcommand=d_scroll.set)
-        self.tree_detail.pack(side="left", fill="both", expand=True)
+        d_scroll_x = ttk.Scrollbar(detail_tree_box, orient="horizontal", command=self.tree_detail.xview)
+        self.tree_detail.configure(yscrollcommand=d_scroll.set, xscrollcommand=d_scroll_x.set)
         d_scroll.pack(side="right", fill="y")
+        d_scroll_x.pack(side="bottom", fill="x")
+        self.tree_detail.pack(side="left", fill="both", expand=True)
 
 
 

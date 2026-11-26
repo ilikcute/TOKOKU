@@ -6,6 +6,7 @@ from typing import List, Optional, Union
 from datetime import datetime
 from app.utils.timezone import now_wib
 import logging
+import uuid
 
 logger = logging.getLogger("tokoku.products")
 
@@ -2600,7 +2601,7 @@ def bulk_import_products(
                         )
                         db.add(stock_rec)
                         db.add(StockMovement(
-                            movement_no=f"IMP-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{new_prod.id}",
+                            movement_no=f"IMP-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{new_prod.id}-{uuid.uuid4().hex[:6].upper()}",
                             product_id=new_prod.id,
                             to_store_id=store_id,
                             qty=initial_stock,

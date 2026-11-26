@@ -63,6 +63,7 @@ from desktop.spacing import (
     SP_6,
     SP_8,
 )
+from desktop.views.table_helper import autofit_treeview_columns
 from desktop.design_system import (
     ds_filter_button,
     ds_filter_combobox,
@@ -777,9 +778,9 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(xscrollcommand=sb_x.set)
 
-        self.tree.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
         sb_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
 
         setup_treeview_zebra_striping(self.tree)
         self.tree.bind("<Double-1>", self._on_row_double_click)
@@ -848,6 +849,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
             hdr_text, w, anch = mode_def["headers"][col_name]
             self.tree.heading(col_name, text=hdr_text, anchor=anch, command=lambda c=col_name: self._sort_by(c))
             self.tree.column(col_name, width=w, anchor=anch)
+        autofit_treeview_columns(self.tree)
 
 
 

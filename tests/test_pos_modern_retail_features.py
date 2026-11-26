@@ -62,13 +62,28 @@ def setup_users():
         db.commit()
     yield
 
+
+def _cashier_headers():
+    from app.auth import create_access_token
+    tok = create_access_token(data={"sub": "kasir_test"})
+    return {"Authorization": f"Bearer {tok}"}
+
+
+def test_verify_supervisor_requires_auth():
+    resp = client.post("/api/auth/verify-supervisor", json={
+        "username": "spv_test",
+        "password": "spvpass123",
+    })
+    assert resp.status_code == 401
+
+
 def test_verify_supervisor_success(setup_users):
     """Test Quick Supervisor Override with valid supervisor credentials"""
     resp = client.post("/api/auth/verify-supervisor", json={
         "username": "spv_test",
         "password": "spvpass123",
         "required_permission": "pos_void"
-    })
+    }, headers=_cashier_headers())
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["ok"] is True
@@ -81,7 +96,7 @@ def test_verify_supervisor_admin_success(setup_users):
         "username": "admin",
         "password": "admin123",
         "required_permission": "pos_void"
-    })
+    }, headers=_cashier_headers())
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["ok"] is True
@@ -93,19 +108,20 @@ def test_verify_supervisor_wrong_password(setup_users):
         "username": "spv_test",
         "password": "wrong_password",
         "required_permission": "pos_void"
-    })
+    }, headers=_cashier_headers())
     assert resp.status_code == 401
     err_msg = resp.json().get("error", {}).get("message") or resp.json().get("detail", "")
     assert "tidak cocok" in err_msg.lower()
 
 def test_verify_supervisor_lockout_does_not_lock_login(setup_users):
     """5x salah password di verify-supervisor mengunci verify-supervisor tapi TIDAK mengunci login global"""
+    hdrs = _cashier_headers()
     for _ in range(5):
         resp = client.post("/api/auth/verify-supervisor", json={
             "username": "spv_test",
             "password": "wrong_password",
             "required_permission": "pos_void"
-        })
+        }, headers=hdrs)
         assert resp.status_code in (401, 423)
 
     # Percobaan ke-6 di verify-supervisor harus terkunci (423)
@@ -113,7 +129,7 @@ def test_verify_supervisor_lockout_does_not_lock_login(setup_users):
         "username": "spv_test",
         "password": "spvpass123",
         "required_permission": "pos_void"
-    })
+    }, headers=hdrs)
     assert resp_spv.status_code == 423
 
     # Namun login akun utama tetap HARUS BERHASIL (tidak ter-DoS)
@@ -125,11 +141,12 @@ def test_verify_supervisor_lockout_does_not_lock_login(setup_users):
 
 def test_verify_supervisor_rejected_for_regular_cashier(setup_users):
     """Test that regular cashier without supervisor role or void perm cannot approve override"""
+    hdrs = _cashier_headers()
     resp = client.post("/api/auth/verify-supervisor", json={
         "username": "kasir_test",
         "password": "kasirpass123",
         "required_permission": "pos_void"
-    })
+    }, headers=hdrs)
     assert resp.status_code == 403
     err_msg = resp.json().get("error", {}).get("message") or resp.json().get("detail", "")
     assert "bukan supervisor" in err_msg.lower()
@@ -138,15 +155,15 @@ def test_verify_supervisor_rejected_for_regular_cashier(setup_users):
     resp_empty = client.post("/api/auth/verify-supervisor", json={
         "username": "kasir_test",
         "password": "kasirpass123"
-    })
+    }, headers=hdrs)
     assert resp_empty.status_code == 403
 
-def test_verify_supervisor_nonexistent_user():
+def test_verify_supervisor_nonexistent_user(setup_users):
     """Test verify supervisor with unknown username"""
     resp = client.post("/api/auth/verify-supervisor", json={
         "username": "user_tidak_ada_xyz",
         "password": "some_password"
-    })
+    }, headers=_cashier_headers())
     assert resp.status_code == 401
     err_msg = resp.json().get("error", {}).get("message") or resp.json().get("detail", "")
     assert "tidak valid" in err_msg.lower()

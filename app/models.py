@@ -3,7 +3,7 @@ from typing import Optional, Union, List, Dict, Any
 from app.utils.timezone import get_now_wib_naive, get_today_wib
 from enum import Enum
 from sqlalchemy import (
-    Column, Integer, String, Numeric, DateTime, Date, 
+    Column, Integer, BigInteger, String, Numeric, DateTime, Date, 
     Enum as SQLEnum, ForeignKey, Text, Boolean, Float, Index, UniqueConstraint, event, desc
 )
 from sqlalchemy.orm import relationship
@@ -133,6 +133,13 @@ class FixedAssetStatusEnum(str, Enum):
     FULLY_DEPRECIATED = "FULLY_DEPRECIATED"
     DISPOSED = "DISPOSED"
 
+class AttendanceStatusEnum(str, Enum):
+    PRESENT = "PRESENT"       # Hadir / Tepat Waktu
+    LATE = "LATE"             # Terlambat
+    HALF_DAY = "HALF_DAY"     # Setengah Hari
+    OVERTIME = "OVERTIME"     # Lembur
+
+
 
 # -----------------------------------------------------------------------------
 # MASTER MODELS
@@ -171,6 +178,7 @@ class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(50), unique=True, nullable=False, index=True)
+    nik = Column(BigInteger, unique=True, nullable=True, index=True)
     password_hash = Column(String(255), nullable=False)
     full_name = Column(String(100), nullable=False)
     email = Column(String(100), nullable=True)
@@ -186,6 +194,35 @@ class User(Base):
     store = relationship("WarehouseStore", back_populates="users")
     shifts = relationship("ShiftLog", back_populates="user", foreign_keys="[ShiftLog.user_id]")
     transactions = relationship("Transaction", back_populates="user")
+
+    @classmethod
+    def generate_next_nik(cls, db_session, join_date: Optional[Union[datetime, date]] = None) -> int:
+        """
+        Menghasilkan NIK numerik unik berikutnya dengan format YYYYMM + 4 digit urutan:
+        Contoh: tahun 2026 bulan 11 urutan 1 -> 2026110001, urutan 2 -> 2026110002.
+        Bersifat auto-increment per bulan berjalan.
+        """
+        from sqlalchemy import func
+        from app.utils.timezone import now_wib
+
+        dt = join_date or now_wib()
+        prefix_val = int(dt.strftime("%Y%m")) * 10000  # Misal: 2026110000
+        min_val = prefix_val + 1                      # 2026110001
+        max_val = prefix_val + 9999                   # 2026119999
+
+        current_max = db_session.query(func.max(cls.nik)).filter(
+            cls.nik >= min_val,
+            cls.nik <= max_val
+        ).scalar()
+
+        if current_max and current_max >= min_val:
+            return int(current_max) + 1
+        return min_val
+
+    @property
+    def display_nik(self) -> str:
+        """Mengembalikan NIK resmi numerik karyawan (misal 2026110001), tanpa mengambil username."""
+        return str(self.nik) if self.nik is not None else "-"
 
     @property
     def store_id(self) -> Optional[int]:
@@ -1306,15 +1343,16 @@ class AccountsPayable(Base):
 
     def recalculate_status(self):
         """Menghitung ulang remaining_amount dan status berdasarkan cicilan, diskon, dan retur"""
-        total = float(self.total_amount or 0.0)
-        paid = float(self.paid_amount or 0.0)
-        disc = float(self.discount_amount or 0.0)
-        ret_deduct = float(self.return_deduction_amount or 0.0)
-        rem = max(0.0, total - paid - disc - ret_deduct)
+        from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
+        total = to_decimal(self.total_amount)
+        paid = to_decimal(self.paid_amount)
+        disc = to_decimal(self.discount_amount)
+        ret_deduct = to_decimal(self.return_deduction_amount)
+        rem = max(ZERO_MONEY, quantize_money(total - paid - disc - ret_deduct))
         self.remaining_amount = rem
-        if rem <= 0.0:
+        if rem <= ZERO_MONEY:
             self.status = DebtStatusEnum.PAID
-        elif paid > 0.0 or disc > 0.0 or ret_deduct > 0.0:
+        elif paid > ZERO_MONEY or disc > ZERO_MONEY or ret_deduct > ZERO_MONEY:
             self.status = DebtStatusEnum.PARTIAL
         else:
             self.status = DebtStatusEnum.UNPAID
@@ -1374,16 +1412,17 @@ class AccountsReceivable(Base):
 
     def recalculate_status(self):
         """Menghitung ulang remaining_amount dan status berdasarkan cicilan, diskon, dan retur"""
-        total = float(self.total_amount or 0.0)
-        penalty = float(self.penalty_amount or 0.0)
-        paid = float(self.paid_amount or 0.0)
-        disc = float(self.discount_amount or 0.0)
-        ret_deduct = float(getattr(self, "return_deduction_amount", 0.0) or 0.0)
-        rem = max(0.0, (total + penalty) - (paid + disc + ret_deduct))
+        from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
+        total = to_decimal(self.total_amount)
+        penalty = to_decimal(self.penalty_amount)
+        paid = to_decimal(self.paid_amount)
+        disc = to_decimal(self.discount_amount)
+        ret_deduct = to_decimal(getattr(self, "return_deduction_amount", None))
+        rem = max(ZERO_MONEY, quantize_money((total + penalty) - (paid + disc + ret_deduct)))
         self.remaining_amount = rem
-        if rem <= 0.0:
+        if rem <= ZERO_MONEY:
             self.status = DebtStatusEnum.PAID
-        elif paid > 0.0 or disc > 0.0 or ret_deduct > 0.0:
+        elif paid > ZERO_MONEY or disc > ZERO_MONEY or ret_deduct > ZERO_MONEY:
             self.status = DebtStatusEnum.PARTIAL
         else:
             self.status = DebtStatusEnum.UNPAID
@@ -1515,6 +1554,62 @@ class FixedAsset(Base):
 
     store = relationship("WarehouseStore")
     creator = relationship("User", foreign_keys=[created_by])
+
+
+class EmployeeAttendance(Base):
+    __tablename__ = "employee_attendances"
+
+    id = Column(Integer, primary_key=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    attendance_date = Column(Date, default=get_today_wib, nullable=False, index=True)
+    check_in_time = Column(DateTime, nullable=True)
+    check_out_time = Column(DateTime, nullable=True)
+    work_duration_minutes = Column(Integer, default=0, nullable=False)
+    status = Column(SQLEnum(AttendanceStatusEnum), default=AttendanceStatusEnum.PRESENT, nullable=False, index=True)
+    notes = Column(String(255), nullable=True)
+    late_minutes = Column(Integer, default=0, nullable=False)
+    shift_name = Column(String(50), nullable=True)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "attendance_date", name="uq_user_attendance_date"),
+        Index("idx_att_store_date", "store_id", "attendance_date"),
+    )
+
+    user = relationship("User")
+    store = relationship("WarehouseStore")
+
+
+class EmployeeSchedule(Base):
+    """
+    ⚡ JADWAL KERJA & SHIFT ROSTER KARYAWAN RETAIL
+    Menentukan jam rencana kerja karyawan per tanggal dan per shift untuk mendeteksi
+    keterlambatan (LATE vs ON_TIME) saat scan absensi.
+    """
+    __tablename__ = "employee_schedules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    schedule_date = Column(Date, nullable=False, index=True)
+    shift_name = Column(String(50), nullable=False, default="Shift 1 (Pagi)")
+    start_time = Column(String(8), nullable=False, default="07:00:00")
+    end_time = Column(String(8), nullable=False, default="15:00:00")
+    grace_period_minutes = Column(Integer, default=5, nullable=False)
+    notes = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "schedule_date", name="uq_user_schedule_date"),
+        Index("idx_sch_store_date", "store_id", "schedule_date"),
+    )
+
+    user = relationship("User")
+    store = relationship("WarehouseStore")
+
 
 
 

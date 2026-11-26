@@ -776,9 +776,10 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         sb_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_bulk.yview)
         sb_x = ttk.Scrollbar(tbl_frame, orient="horizontal", command=tree_bulk.xview)
         tree_bulk.configure(yscrollcommand=sb_y.set, xscrollcommand=sb_x.set)
+        setup_treeview_zebra_striping(tree_bulk)
         sb_x.pack(side="bottom", fill="x")
-        tree_bulk.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
+        tree_bulk.pack(side="left", fill="both", expand=True)
 
         tree_bulk.bind("<ButtonRelease-1>", _on_tree_click)
 

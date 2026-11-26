@@ -684,9 +684,11 @@ class ReportFinancialView(ctk.CTkFrame):
         setup_treeview_zebra_striping(self.tree_tb)
 
         scroll_y = ttk.Scrollbar(card, orient="vertical", command=self.tree_tb.yview)
-        self.tree_tb.configure(yscrollcommand=scroll_y.set)
-        self.tree_tb.pack(side="left", fill="both", expand=True, padx=(SP_4, SP_0), pady=SP_4)
+        scroll_x = ttk.Scrollbar(card, orient="horizontal", command=self.tree_tb.xview)
+        self.tree_tb.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         scroll_y.pack(side="right", fill="y", padx=(SP_0, SP_4), pady=SP_4)
+        scroll_x.pack(side="bottom", fill="x", padx=SP_4, pady=(SP_0, SP_4))
+        self.tree_tb.pack(side="left", fill="both", expand=True, padx=(SP_4, SP_0), pady=SP_4)
 
     # -------------------------------------------------------------------------
     # TAB 6: CATATAN ATAS LAPORAN KEUANGAN (CALK)

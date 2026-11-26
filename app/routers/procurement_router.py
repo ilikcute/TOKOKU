@@ -1,4 +1,5 @@
 import time
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, desc, func
@@ -1705,7 +1706,7 @@ def create_goods_receipt(
                 )
 
                 # 3. Catat Stock Movement (PURCHASE_RECEIPT) - Audit Ledger Invariant
-                mov_no = f"MOV-BPB-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
+                mov_no = f"MOV-BPB-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
                 db.add(StockMovement(
                     movement_no=mov_no,
                     product_id=itm.product_id,
@@ -1721,17 +1722,21 @@ def create_goods_receipt(
 
                 # 3.5 Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk penerimaan barang (+)
                 try:
-                    updated_dsb = db.query(DailyStockBalance).filter(
+                    gr_dsb_q = db.query(DailyStockBalance).filter(
                         DailyStockBalance.store_id == payload.store_id,
                         DailyStockBalance.product_id == itm.product_id,
                         DailyStockBalance.balance_date == rec_date
-                    ).update({
+                    )
+                    updated_dsb = gr_dsb_q.update({
                         DailyStockBalance.purchase_qty: DailyStockBalance.purchase_qty + rec_qty_dec,
                         DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + rec_qty_dec,
                         DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + rec_qty_dec,
-                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty + rec_qty_dec) * DailyStockBalance.buy_price,
                         DailyStockBalance.updated_at: datetime.now()
                     }, synchronize_session=False)
+                    if updated_dsb:
+                        gr_dsb_q.update({
+                            DailyStockBalance.total_cost_value: DailyStockBalance.closing_qty * DailyStockBalance.buy_price
+                        }, synchronize_session=False)
 
                     if updated_dsb == 0:
                         prev_date = rec_date - timedelta(days=1)
@@ -1878,7 +1883,8 @@ def create_goods_receipt(
                         "id": winning_gr.id,
                         "receipt_no": winning_gr.receipt_no
                     }
-            if attempt < max_retries - 1 and ("receipt_no" in str(ie).lower() or "payable_no" in str(ie).lower() or "unique" in str(ie).lower()):
+            ie_lower = str(ie).lower()
+            if attempt < max_retries - 1 and any(k in ie_lower for k in ("receipt_no", "payable_no", "movement_no", "unique", "duplicate entry")):
                 time.sleep(0.05 * (attempt + 1))
                 continue
             raise HTTPException(status_code=409, detail=f"Terjadi benturan data / nomor BPB pada database: {str(ie)}")
@@ -2265,7 +2271,7 @@ def create_purchase_return(
                 )
 
                 # 2. Catat Stock Movement (SUPPLIER_RETURN) - Audit Ledger Invariant
-                mov_no = f"MOV-RET-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}"
+                mov_no = f"MOV-RET-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
                 db.add(StockMovement(
                     movement_no=mov_no,
                     product_id=itm.product_id,
@@ -2281,17 +2287,21 @@ def create_purchase_return(
 
                 # 2.5 Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur pembelian (-)
                 try:
-                    updated_ret_dsb = db.query(DailyStockBalance).filter(
+                    pr_dsb_q = db.query(DailyStockBalance).filter(
                         DailyStockBalance.store_id == payload.store_id,
                         DailyStockBalance.product_id == itm.product_id,
                         DailyStockBalance.balance_date == ret_dt
-                    ).update({
+                    )
+                    updated_ret_dsb = pr_dsb_q.update({
                         DailyStockBalance.purchase_return_qty: DailyStockBalance.purchase_return_qty + ret_qty_dec,
                         DailyStockBalance.total_out_qty: DailyStockBalance.total_out_qty + ret_qty_dec,
                         DailyStockBalance.closing_qty: DailyStockBalance.closing_qty - ret_qty_dec,
-                        DailyStockBalance.total_cost_value: (DailyStockBalance.closing_qty - ret_qty_dec) * DailyStockBalance.buy_price,
                         DailyStockBalance.updated_at: datetime.now()
                     }, synchronize_session=False)
+                    if updated_ret_dsb:
+                        pr_dsb_q.update({
+                            DailyStockBalance.total_cost_value: DailyStockBalance.closing_qty * DailyStockBalance.buy_price
+                        }, synchronize_session=False)
 
                     if updated_ret_dsb == 0:
                         prev_date = ret_dt - timedelta(days=1)

@@ -73,20 +73,27 @@ def test_verify_self_requires_authenticated_session():
     assert res.status_code == 401, res.text
 
 
+def test_verify_supervisor_requires_auth():
+    res = client.post("/api/auth/verify-supervisor", json={"username": "admin", "password": "admin123"})
+    assert res.status_code == 401
+
+
 def test_verify_supervisor_still_forbids_cashier_without_permission(cashier):
     """Regresi akar masalah: endpoint supervisor menolak kasir walau password benar."""
-    res = client.post("/api/auth/verify-supervisor", json={
-        "username": cashier["username"],
-        "password": CASHIER_PASSWORD,
-    })
+    res = client.post(
+        "/api/auth/verify-supervisor",
+        json={"username": cashier["username"], "password": CASHIER_PASSWORD},
+        headers=cashier["headers"],
+    )
     assert res.status_code == 403, res.text
 
 
 def test_verify_supervisor_allows_admin_unlock(cashier):
     """Admin tetap bisa membuka terminal kasir lewat jalur otorisasi supervisor."""
-    res = client.post("/api/auth/verify-supervisor", json={
-        "username": "admin",
-        "password": "admin123",
-    })
+    res = client.post(
+        "/api/auth/verify-supervisor",
+        json={"username": "admin", "password": "admin123"},
+        headers=cashier["headers"],
+    )
     assert res.status_code == 200, res.text
     assert res.json()["role"] == "Admin"

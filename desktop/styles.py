@@ -741,13 +741,17 @@ def apply_ttk_theme(root, theme_name="flatly"):
 
 def setup_treeview_zebra_striping(tree):
     """
-    Mengonfigurasi tag 'oddrow' dan 'evenrow' pada ttk.Treeview untuk pewarnaan
-    baris selang-seling (Zebra Striping) guna mempermudah pembacaan data tabel lebar.
+    Mengonfigurasi tag 'oddrow'/'evenrow' (Zebra Striping) sekaligus mengaktifkan
+    Auto-Fit lebar kolom fleksibel & auto-retagging secara global pada ttk.Treeview.
     """
     if not tree or not hasattr(tree, "tag_configure"):
         return
-    tree.tag_configure("oddrow", background=BG_ROW_ODD)
-    tree.tag_configure("evenrow", background=BG_ROW_EVEN)
+    try:
+        from desktop.views.table_helper import setup_data_table
+        setup_data_table(tree, zebra=True, autofit=True)
+    except Exception:
+        tree.tag_configure("oddrow", background=BG_ROW_ODD)
+        tree.tag_configure("evenrow", background=BG_ROW_EVEN)
 
 def get_zebra_tag(row_index: int) -> str:
     """Mengembalikan nama tag zebra striping berdasarkan indeks baris (0-indexed)."""

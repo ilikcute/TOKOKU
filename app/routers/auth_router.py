@@ -325,10 +325,23 @@ def verify_self(
 
 # Pelacakan kegagalan verifikasi supervisor terpisah dari lockout login global (mencegah DoS akun Admin)
 _supervisor_verify_attempts: Dict[str, Tuple[int, Optional[datetime]]] = {}
+_MAX_SPV_ATTEMPT_CACHE = 2000
+
+
+def _prune_supervisor_attempts(now: datetime) -> None:
+    if len(_supervisor_verify_attempts) <= _MAX_SPV_ATTEMPT_CACHE:
+        return
+    expired = [k for k, (_, locked_until) in _supervisor_verify_attempts.items() if locked_until and locked_until <= now]
+    for k in expired:
+        _supervisor_verify_attempts.pop(k, None)
+    while len(_supervisor_verify_attempts) > _MAX_SPV_ATTEMPT_CACHE:
+        _supervisor_verify_attempts.pop(next(iter(_supervisor_verify_attempts)), None)
+
 
 @router.post("/verify-supervisor")
 def verify_supervisor(
     payload: VerifySupervisorSchema,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """Verifikasi otorisasi Supervisor / Administrator untuk aksi cepat di kasir (mis. Void / Diskon).
@@ -370,6 +383,7 @@ def verify_supervisor(
         raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
 
     if not verify_password(payload.password, user.password_hash):
+        _prune_supervisor_attempts(now)
         new_attempts = spv_attempts + 1
         new_locked = now + timedelta(minutes=15) if new_attempts >= 5 else None
         _supervisor_verify_attempts[spv_key] = (new_attempts, new_locked)
@@ -587,6 +601,8 @@ def list_users(
         result.append({
             "id": u.id,
             "username": u.username,
+            "nik": u.nik,
+            "display_nik": u.display_nik,
             "full_name": u.full_name,
             "email": u.email,
             "role_id": u.role_id,
@@ -638,8 +654,23 @@ def create_user(
                 detail=f"Cabang/Toko dengan ID {payload.warehouse_store_id} tidak ditemukan!"
             )
 
+    # ⚡ NIK NUMERIK AUTO INCREMENT (YYYYMM####)
+    nik_val = None
+    if payload.nik is not None and str(payload.nik).strip():
+        try:
+            nik_val = int(str(payload.nik).strip())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="NIK harus berupa angka numerik!")
+        dup_nik = db.query(User).filter(User.nik == nik_val).first()
+        if dup_nik:
+            raise HTTPException(status_code=400, detail=f"NIK {nik_val} sudah terdaftar untuk staf '{dup_nik.full_name}'!")
+    else:
+        # Otomatis generate NIK numerik unik (YYYYMM + 4 digit urutan auto-increment)
+        nik_val = User.generate_next_nik(db)
+
     new_user = User(
         username=payload.username.strip(),
+        nik=nik_val,
         password_hash=get_password_hash(payload.password),
         full_name=payload.full_name.strip(),
         email=payload.email,
@@ -753,6 +784,18 @@ def update_user(
             )
         user.warehouse_store_id = payload.warehouse_store_id
 
+    if payload.nik is not None:
+        if str(payload.nik).strip():
+            try:
+                new_nik = int(str(payload.nik).strip())
+            except ValueError:
+                raise HTTPException(status_code=400, detail="NIK harus berupa angka numerik!")
+            dup_nik = db.query(User).filter(User.nik == new_nik, User.id != user_id).first()
+            if dup_nik:
+                raise HTTPException(status_code=400, detail=f"NIK {new_nik} sudah terdaftar untuk staf '{dup_nik.full_name}'!")
+            user.nik = new_nik
+        else:
+            user.nik = None
     if payload.full_name is not None:
         user.full_name = payload.full_name.strip()
     if payload.email is not None:

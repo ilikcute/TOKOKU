@@ -40,6 +40,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.table_helper import autofit_treeview_columns
 from desktop.design_system import (
     ds_filter_button,
     ds_filter_combobox,
@@ -153,9 +154,9 @@ class ClosingArchiveView(tk.Frame):
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<Double-1>", lambda e: self._view_selected_report())
 
@@ -240,6 +241,7 @@ class ClosingArchiveView(tk.Frame):
             self._configure_tree_headings_shift()
         else:
             self._configure_tree_headings_monthly()
+        autofit_treeview_columns(self.tree)
         self.paginator.current_page = 1
         if hasattr(self, "ent_search"):
             self.ent_search.delete(0, "end")

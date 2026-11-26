@@ -1,16 +1,12 @@
 import pytest
 from desktop.license_core import (
     calculate_activation_blocks,
-    calculate_digital_signature,
     get_machine_hardware_id,
     is_hardware_id_matched,
-    SECRET_DEV_SALT,
     REG_PATH
 )
 from desktop.views.activation_dialog import (
     calculate_activation_blocks as view_calc_blocks,
-    calculate_digital_signature as view_calc_sig,
-    SECRET_DEV_SALT as view_salt
 )
 
 def test_license_core_calculation_integrity():
@@ -26,15 +22,9 @@ def test_license_core_calculation_integrity():
     assert blocks[0] == "MT02"
     assert blocks[4] == "A1B2"
 
-    # Signature verification
-    sig = calculate_digital_signature(app_code, hwid, user_name, phone, install_date, serial)
-    assert len(sig) == 64  # SHA-256 hex string
-
 def test_single_source_of_truth_parity():
     # Verify that activation_dialog re-exports identical functions
     assert view_calc_blocks is calculate_activation_blocks
-    assert view_calc_sig is calculate_digital_signature
-    assert view_salt == SECRET_DEV_SALT == "EMSSOFT_TOKOKU_PROPRIETARY_2026_@#X9"
 
 def test_hardware_id_format():
     hwid = get_machine_hardware_id()

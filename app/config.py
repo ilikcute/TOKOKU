@@ -41,16 +41,39 @@ def _load_secret_key() -> str:
             except Exception:
                 pass
 
-        # 2. Otomatis buat secret key acak yang kuat & aman agar aplikasi tidak crash
+        # 2. Otomatis buat secret key acak yang kuat & aman agar aplikasi tidak crash (cegah duplikat saat startup paralel)
         generated = secrets.token_urlsafe(64)
         saved = False
         write_error = None
         try:
             target_env = _env_path
-            mode = "a" if os.path.exists(target_env) else "w"
-            with open(target_env, mode, encoding="utf-8") as f:
-                f.write(f"\n# Auto-generated Production Secret Key\nSECRET_KEY={generated}\n")
-            saved = True
+            existing_env = ""
+            if os.path.exists(target_env):
+                with open(target_env, "r", encoding="utf-8") as rf:
+                    existing_env = rf.read()
+            for line in existing_env.splitlines():
+                s = line.strip()
+                if s.startswith("SECRET_KEY="):
+                    existing_val = s.split("=", 1)[1].strip().strip('"').strip("'")
+                    if existing_val and existing_val not in _INSECURE_SECRET_KEYS:
+                        os.environ["SECRET_KEY"] = existing_val
+                        return existing_val
+            lock_path = f"{target_env}.lock"
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                mode = "a" if os.path.exists(target_env) else "w"
+                with open(target_env, mode, encoding="utf-8") as f:
+                    f.write(f"\n# Auto-generated Production Secret Key\nSECRET_KEY={generated}\n")
+                saved = True
+            finally:
+                os.close(fd)
+                try:
+                    os.remove(lock_path)
+                except OSError:
+                    pass
+        except FileExistsError:
+            saved = False
+            write_error = "lock file exists (concurrent startup)"
         except Exception as exc:
             saved = False
             write_error = exc

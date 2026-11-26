@@ -52,19 +52,12 @@ def get_account_by_code(db: Session, code: str) -> Account:
 
 
 def is_period_locked(db: Session, store_id: int, year: int, month: int) -> bool:
-    """Mengecek apakah periode bulan & tahun tersebut sudah ditutup buku (EOM_CLOSING atau MonthlyClosing)."""
-    # 1. Cek dari JournalEntry EOM_CLOSING
-    closed_je = db.query(JournalEntry.id).filter(
-        JournalEntry.store_id == store_id,
-        JournalEntry.period_year == year,
-        JournalEntry.period_month == month,
-        JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
-        JournalEntry.status == JournalEntryStatusEnum.POSTED
-    ).first()
-    if closed_je is not None:
-        return True
-
-    # 2. Cek dari MonthlyClosing record
+    """
+    Mengecek apakah periode bulan & tahun tersebut sudah ditutup buku permanen.
+    SSOT (Single Source of Truth) adalah tabel MonthlyClosing dengan status LOCKED atau CLOSED.
+    Jika ada JournalEntry EOM_CLOSING tanpa adanya MonthlyClosing yang sah, jurnal tersebut
+    dianggap orphan/anomali dan tidak memblokir operasional toko.
+    """
     try:
         from app.models import MonthlyClosing, ClosingStatusEnum
         closed_mc = db.query(MonthlyClosing.id).filter(
@@ -74,7 +67,8 @@ def is_period_locked(db: Session, store_id: int, year: int, month: int) -> bool:
             MonthlyClosing.status.in_([ClosingStatusEnum.LOCKED, ClosingStatusEnum.CLOSED])
         ).first()
         return closed_mc is not None
-    except Exception:
+    except Exception as ex_mc:
+        logger.warning(f"[is_period_locked] Gagal memeriksa MonthlyClosing toko #{store_id} ({year}-{month:02d}): {ex_mc}")
         return False
 
 
@@ -1216,6 +1210,22 @@ def post_eom_closing(
     if lock_store:
         from app.models import WarehouseStore
         db.query(WarehouseStore.id).filter(WarehouseStore.id == store_id).with_for_update().first()
+    else:
+        # Panggilan background/recalc: jangan pernah membuat jurnal EOM jika periode belum di-EOM resmi di MonthlyClosing!
+        try:
+            from app.models import MonthlyClosing, ClosingStatusEnum
+            has_mc = db.query(MonthlyClosing.id).filter(
+                MonthlyClosing.store_id == store_id,
+                MonthlyClosing.period_year == year,
+                MonthlyClosing.period_month == month,
+                MonthlyClosing.status.in_([ClosingStatusEnum.LOCKED, ClosingStatusEnum.CLOSED])
+            ).first() is not None
+            if not has_mc:
+                logger.info(f"[EOM] Lewati generate jurnal EOM {year}-{month:02d} toko #{store_id}: belum pernah ditutup buku di MonthlyClosing.")
+                return None
+        except Exception as ex_mc:
+            logger.warning(f"[EOM] Gagal cek MonthlyClosing saat recalc toko #{store_id}: {ex_mc}")
+            return None
 
     # Cek jika sudah pernah dibuat (Idempotent check pasca acquire lock)
     existing = db.query(JournalEntry).filter(
@@ -1317,15 +1327,52 @@ def post_eom_closing(
 # D. ENGINE REKALKULASI & PEMULIHAN JURNAL BUKU BESAR (GL SELF-HEALING)
 # =============================================================================
 def _unlock_eom_if_needed(db: Session, store_id: int, year: int, month: int, touched_months: set) -> None:
-    """Jika periode (year, month) sudah memiliki jurnal EOM_CLOSING, hapus sementara agar backfill bisa masuk dan tandai untuk di-repost di akhir."""
+    """
+    Jika periode (year, month) terdaftar di MonthlyClosing (LOCKED/CLOSED),
+    reverse sementara jurnal EOM agar backfill bisa masuk dan tandai untuk di-repost di akhir.
+    Jika periode BELUM di-EOM secara sah oleh user, JANGAN masukkan ke touched_months
+    dan bersihkan orphan jurnal EOM jika ada.
+    """
     pair = (int(year), int(month))
     if pair in touched_months:
         return
+
+    from app.models import MonthlyClosing, ClosingStatusEnum
+    has_closed_mc = False
+    try:
+        has_closed_mc = db.query(MonthlyClosing.id).filter(
+            MonthlyClosing.store_id == store_id,
+            MonthlyClosing.period_year == year,
+            MonthlyClosing.period_month == month,
+            MonthlyClosing.status.in_([ClosingStatusEnum.LOCKED, ClosingStatusEnum.CLOSED])
+        ).first() is not None
+    except Exception:
+        has_closed_mc = False
+
+    if not has_closed_mc:
+        # Periode belum pernah di-EOM secara resmi.
+        # Jika ada jurnal EOM orphan (misal sisa recalc sebelumnya), tandai reversed agar tidak memblokir sistem.
+        orphan_eoms = db.query(JournalEntry).filter(
+            JournalEntry.store_id == store_id,
+            JournalEntry.period_year == year,
+            JournalEntry.period_month == month,
+            JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
+            JournalEntry.status == JournalEntryStatusEnum.POSTED
+        ).all()
+        for oe in orphan_eoms:
+            oe.status = JournalEntryStatusEnum.REVERSED
+            oe.source_ref = f"{oe.source_ref}-REV-{oe.id}"
+            oe.description = (oe.description or "") + " [ORPHAN-REVERSED-NO-MONTHLY-CLOSING]"
+        if orphan_eoms:
+            db.flush()
+        return
+
     old_eoms = db.query(JournalEntry).filter(
         JournalEntry.store_id == store_id,
         JournalEntry.period_year == year,
         JournalEntry.period_month == month,
-        JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING
+        JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
+        JournalEntry.status == JournalEntryStatusEnum.POSTED
     ).all()
     if old_eoms:
         for oe in old_eoms:
@@ -1382,6 +1429,33 @@ def recalculate_and_heal_financial_journals(
 
     for sid in store_ids:
         touched_months = set()
+
+        # Bersihkan seluruh JournalEntry EOM_CLOSING orphan (yang bulannya tidak memiliki MonthlyClosing LOCKED/CLOSED)
+        try:
+            valid_eom_periods = {
+                (int(mc.period_year), int(mc.period_month))
+                for mc in db.query(MonthlyClosing).filter(
+                    MonthlyClosing.store_id == sid,
+                    MonthlyClosing.status.in_([ClosingStatusEnum.LOCKED, ClosingStatusEnum.CLOSED])
+                ).all()
+            }
+            posted_eoms = db.query(JournalEntry).filter(
+                JournalEntry.store_id == sid,
+                JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
+                JournalEntry.status == JournalEntryStatusEnum.POSTED
+            ).all()
+            for pe in posted_eoms:
+                if (int(pe.period_year), int(pe.period_month)) not in valid_eom_periods:
+                    logger.warning(
+                        f"[GL RECALC] Menemukan orphan EOM_CLOSING journal #{pe.id} (ref={pe.source_ref}, "
+                        f"periode={pe.period_year}-{pe.period_month:02d}) tanpa MonthlyClosing. Melakukan auto-reversal!"
+                    )
+                    pe.status = JournalEntryStatusEnum.REVERSED
+                    pe.source_ref = f"{pe.source_ref}-REV-{pe.id}"
+                    pe.description = (pe.description or "") + " [ORPHAN-REVERSED-NO-MONTHLY-CLOSING]"
+            db.flush()
+        except Exception as ex_orph:
+            logger.warning(f"[GL RECALC] Gagal scan orphan EOM_CLOSING toko #{sid}: {ex_orph}")
 
         # 1. Set-based SQL Backfill untuk TransactionDetail.line_cost == 0 (eksekusi <5ms, bebas loop ORM)
         try:
@@ -1650,16 +1724,17 @@ def recalculate_and_heal_financial_journals(
 
             if need_post:
                 try:
-                    _unlock_eom_if_needed(db, sid, op_date.year, op_date.month, touched_months)
-                    je_eod = post_eod_batch(
-                        db=db,
-                        store_id=sid,
-                        closing_date=op_date,
-                        daily_closing_id=dc_map.get(op_date),
-                        user_id=user_id,
-                        allow_locked_period=True,
-                        rebuild_if_exists=True
-                    )
+                    with db.begin_nested():
+                        _unlock_eom_if_needed(db, sid, op_date.year, op_date.month, touched_months)
+                        je_eod = post_eod_batch(
+                            db=db,
+                            store_id=sid,
+                            closing_date=op_date,
+                            daily_closing_id=dc_map.get(op_date),
+                            user_id=user_id,
+                            allow_locked_period=True,
+                            rebuild_if_exists=True
+                        )
                     if je_eod:
                         existing_eod_refs.add(ref_key)
                         healed_eod_journals += 1
@@ -1683,10 +1758,23 @@ def recalculate_and_heal_financial_journals(
         except Exception as ex_scan:
             logger.warning(f"[GL RECALC] Gagal scan status MonthlyClosing toko #{sid}: {ex_scan}")
 
-        # 4. Re-post EOM_CLOSING hanya untuk bulan yang disentuh / diperbarui
-        for yr, mo in sorted(touched_months):
+        # 4. Re-post EOM_CLOSING hanya untuk bulan yang disentuh DAN sah terdaftar di MonthlyClosing (LOCKED/CLOSED)
+        try:
+            valid_closed_months = {
+                (int(mc.period_year), int(mc.period_month))
+                for mc in db.query(MonthlyClosing).filter(
+                    MonthlyClosing.store_id == sid,
+                    MonthlyClosing.status.in_([ClosingStatusEnum.LOCKED, ClosingStatusEnum.CLOSED])
+                ).all()
+            }
+        except Exception as ex_vcm:
+            logger.warning(f"[GL RECALC] Gagal query MonthlyClosing valid toko #{sid}: {ex_vcm}")
+            valid_closed_months = set()
+
+        for yr, mo in sorted(touched_months & valid_closed_months):
             try:
-                je_eom = post_eom_closing(db=db, store_id=sid, year=yr, month=mo, user_id=user_id, lock_store=False)
+                with db.begin_nested():
+                    je_eom = post_eom_closing(db=db, store_id=sid, year=yr, month=mo, user_id=user_id, lock_store=False)
                 if je_eom:
                     refreshed_eom_journals += 1
             except Exception as ex_eom:

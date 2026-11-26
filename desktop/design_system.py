@@ -547,6 +547,18 @@ def ds_datepicker_button(
     return create_btn_datepicker(parent, text=text, command=command, size=size, **kwargs)
 
 
+def ds_setup_data_table(tree, columns_spec=None, **kwargs):
+    """Mengaktifkan helper tabel global (Zebra Striping + Auto-Fit lebar kolom fleksibel)."""
+    from desktop.views.table_helper import setup_data_table
+    return setup_data_table(tree, columns_spec=columns_spec, **kwargs)
+
+
+def ds_scrolled_treeview(parent, columns_spec, **kwargs):
+    """Membuat ttk.Treeview berscrollbar (urutan pack aman), zebra striping, & auto-fit fleksibel."""
+    from desktop.views.table_helper import create_scrolled_treeview
+    return create_scrolled_treeview(parent, columns_spec, **kwargs)
+
+
 # -----------------------------------------------------------------------------
 # D. ALIAS KEBELAKANG (Backward Compatibility)
 # -----------------------------------------------------------------------------

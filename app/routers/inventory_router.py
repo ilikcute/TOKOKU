@@ -164,9 +164,9 @@ def start_stock_opname_session(
                 detail=f"Terjadi benturan nomor KKSO pada database. Silakan coba kembali: {str(ie)}"
             )
 
-    # ⚡ OPTIMASI 100K+ SKU: Query tuple ringan (id, buy_price) tanpa memuat full ORM Product
+    # ⚡ OPTIMASI 100K+ SKU: Stream tuple ringan via yield_per & proses stok/insert per chunk O(2000) RAM
     if payload.opname_type == "BY_RACK" and payload.target_rack_id:
-        prods = db.query(Product.id, Product.buy_price).filter(
+        prods_q = db.query(Product.id, Product.buy_price).filter(
             Product.is_active == True,
             or_(
                 Product.rack_id == payload.target_rack_id,
@@ -177,56 +177,63 @@ def start_stock_opname_session(
                     )
                 )
             )
-        ).all()
+        )
     else:
-        prods = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
+        prods_q = db.query(Product.id, Product.buy_price).filter(Product.is_active == True)
 
-    if not prods:
-        raise HTTPException(status_code=400, detail="Tidak ada produk aktif yang ditemukan untuk cakupan Stock Opname ini.")
+    CHUNK_SIZE = 2000
+    total_prods_count = 0
+    chunk_rows = []
 
-    # Snapshot saldo komputer saat ini per produk dengan chunked IN query (aman untuk >100k SKU)
-    prod_ids = [p.id for p in prods]
-    stock_totals = {}
-    CHUNK_IN_SIZE = 5000
-    for i in range(0, len(prod_ids), CHUNK_IN_SIZE):
-        id_chunk = prod_ids[i:i + CHUNK_IN_SIZE]
-        stock_rows = db.query(
+    def _flush_opname_chunk(rows_chunk):
+        c_pids = [r.id for r in rows_chunk]
+        stk_map = {}
+        stk_rows = db.query(
             ProductStock.product_id,
             func.coalesce(func.sum(ProductStock.stock_qty), 0).label("tot_qty")
         ).filter(
-            ProductStock.product_id.in_(id_chunk),
+            ProductStock.product_id.in_(c_pids),
             ProductStock.warehouse_store_id == payload.store_id
         ).group_by(ProductStock.product_id).all()
-        for r in stock_rows:
-            stock_totals[r.product_id] = to_decimal(r.tot_qty)
+        for sr in stk_rows:
+            stk_map[sr.product_id] = to_decimal(sr.tot_qty)
 
-    BULK_BATCH_SIZE = 2000
-    bulk_items = []
-    for p_id, p_buy_price in prods:
-        tot_stock_val = to_decimal(stock_totals.get(p_id, Decimal("0.000")))
-        bp_val = float(p_buy_price or 0.0)
-        bulk_items.append(StockOpnameItem(
-            session_id=session.id,
-            product_id=p_id,
-            captured_system_stock=tot_stock_val,
-            physical_qty_display=0,
-            physical_qty_warehouse=0,
-            total_physical_qty=0,
-            sales_out_qty=0,
-            received_in_qty=0,
-            adjusted_system_stock=tot_stock_val,
-            difference_qty=0 - tot_stock_val,
-            buy_price=bp_val,
-            difference_amount=float(0 - tot_stock_val) * bp_val,
-            is_counted=False
-        ))
-        if len(bulk_items) >= BULK_BATCH_SIZE:
-            db.bulk_save_objects(bulk_items)
-            bulk_items.clear()
+        objs = []
+        for p_id, p_buy_price in rows_chunk:
+            tot_stock_val = to_decimal(stk_map.get(p_id, Decimal("0.000")))
+            bp_val = float(p_buy_price or 0.0)
+            objs.append(StockOpnameItem(
+                session_id=session.id,
+                product_id=p_id,
+                captured_system_stock=tot_stock_val,
+                physical_qty_display=0,
+                physical_qty_warehouse=0,
+                total_physical_qty=0,
+                sales_out_qty=0,
+                received_in_qty=0,
+                adjusted_system_stock=tot_stock_val,
+                difference_qty=0 - tot_stock_val,
+                buy_price=bp_val,
+                difference_amount=float(0 - tot_stock_val) * bp_val,
+                is_counted=False
+            ))
+        if objs:
+            db.bulk_save_objects(objs)
 
-    if bulk_items:
-        db.bulk_save_objects(bulk_items)
-        bulk_items.clear()
+    for row in prods_q.yield_per(CHUNK_SIZE):
+        chunk_rows.append(row)
+        if len(chunk_rows) >= CHUNK_SIZE:
+            _flush_opname_chunk(chunk_rows)
+            total_prods_count += len(chunk_rows)
+            chunk_rows.clear()
+    if chunk_rows:
+        _flush_opname_chunk(chunk_rows)
+        total_prods_count += len(chunk_rows)
+        chunk_rows.clear()
+
+    if total_prods_count == 0:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Tidak ada produk aktif yang ditemukan untuk cakupan Stock Opname ini.")
 
     db.commit()
     db.refresh(session)
@@ -249,7 +256,7 @@ def start_stock_opname_session(
         end_time=session.end_time,
         notes=session.notes,
         created_by_name=current_user.full_name,
-        total_items=len(prods),
+        total_items=total_prods_count,
         counted_items=0,
         total_diff_qty=0,
         total_diff_amount=0.0,
@@ -1336,7 +1343,8 @@ def stock_opname(
             opname_cost = Decimal(str(prod.buy_price or 0.0))
 
     # Log Movement - Audit Ledger Invariant
-    mov_no = f"SO-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}"
+    import uuid
+    mov_no = f"SO-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{uuid.uuid4().hex[:6].upper()}"
     movement = StockMovement(
         movement_no=mov_no,
         product_id=prod.id,
@@ -1563,6 +1571,7 @@ def get_daily_stock_balances_api(
     product_id: Optional[int] = None,
     limit: Optional[int] = None,
     summary: bool = True,
+    auto_heal: bool = True,
     current_user: User = Depends(require_permission(["report_stock_card", "report_movement_summary", "inventory_recalculation"])),
     db: Session = Depends(get_db)
 ):
@@ -1582,17 +1591,18 @@ def get_daily_stock_balances_api(
     if d_from > d_to:
         d_from, d_to = d_to, d_from
 
-    # ⚡ Auto-heal missing snapshots untuk rentang tanggal yang diminta
-    try:
-        from app.services.inventory_ledger_service import ensure_daily_snapshots_exist
-        ensure_daily_snapshots_exist(db, store_id, d_from, d_to)
-        db.commit()
-    except Exception as e:
-        logger.warning(f"[DAILY BALANCES] Gagal auto-heal snapshot harian: {e}")
-        db.rollback()
+    # ⚡ Batasi auto-backfill di endpoint baca GET agar rentang >31 hari tidak memicu tulis massal sinkron
+    if auto_heal and (d_to - d_from).days <= 31:
+        try:
+            from app.services.inventory_ledger_service import ensure_daily_snapshots_exist
+            ensure_daily_snapshots_exist(db, store_id, d_from, d_to)
+            db.commit()
+        except Exception as e:
+            logger.warning(f"[DAILY BALANCES] Gagal auto-heal snapshot harian: {e}")
+            db.rollback()
 
     # ⚡ Real-time synchronization: jika rentang memuat hari ini, selaraskan snapshot today
-    if d_to >= today:
+    if auto_heal and d_to >= today:
         try:
             sync_today_daily_stock_balances(db, store_id)
             db.commit()

@@ -1393,6 +1393,15 @@
             }
         }
 
+        function escapeHtml(val) {
+            return String(val == null ? '' : val)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         function renderItemsList() {
             const q = document.getElementById('searchInput').value.trim().toLowerCase();
             const container = document.getElementById('itemsListContainer');
@@ -1421,7 +1430,7 @@
                 const emptyMsg = activeFilterTab === 'uncounted' && items.length > 0
                     ? 'Semua produk sudah dihitung! 👏'
                     : 'Tidak ada produk yang cocok.';
-                container.innerHTML = `<div style="text-align:center; padding: 25px; color: #94a3b8; font-size: 13px;">${emptyMsg}</div>`;
+                container.innerHTML = `<div style="text-align:center; padding: 25px; color: #94a3b8; font-size: 13px;">${escapeHtml(emptyMsg)}</div>`;
                 return;
             }
 
@@ -1437,11 +1446,11 @@
 
                 card.innerHTML = `
                     <div class="item-info">
-                        <div class="item-name">${it.product_name}</div>
-                        <div class="item-meta">Barcode: ${it.product_barcode || '-'} | Satuan: ${it.unit || 'PCS'}</div>
+                        <div class="item-name">${escapeHtml(it.product_name)}</div>
+                        <div class="item-meta">Barcode: ${escapeHtml(it.product_barcode || '-')} | Satuan: ${escapeHtml(it.unit || 'PCS')}</div>
                     </div>
                     <div class="item-badge-box">
-                        <div class="item-qty-badge">${it.total_physical_qty}</div>
+                        <div class="item-qty-badge">${escapeHtml(it.total_physical_qty)}</div>
                         ${statusTag}
                     </div>
                 `;

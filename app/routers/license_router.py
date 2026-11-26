@@ -88,9 +88,7 @@ def activate_license(
 
     clean_serial = req.serial.strip().upper()
     if clean_serial != expected_serial:
-        logger.warning(
-            f"[LicenseServer] Aktivasi ditolak untuk HWID {clean_hwid}: serial '{clean_serial}' != '{expected_serial}'"
-        )
+        logger.warning(f"[LicenseServer] Aktivasi ditolak untuk HWID {clean_hwid}: serial tidak cocok")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Kode aktivasi / serial number tidak cocok dengan data pendaftaran toko dan Hardware ID ini."

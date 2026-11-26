@@ -123,6 +123,8 @@ class SimulatedQRISAdapter(BasePaymentGatewayAdapter):
     """
 
     def __init__(self):
+        import threading
+        self._lock = threading.Lock()
         self._transactions: Dict[str, Dict[str, Any]] = {}
         self._load_cache()
 
@@ -153,65 +155,68 @@ class SimulatedQRISAdapter(BasePaymentGatewayAdapter):
         customer_name: str = "",
         store_name: str = "TOKOKU",
     ) -> Dict[str, Any]:
-        self._load_cache()
-        amt_float = float(amount)
-        qr_string = build_emvco_qris_payload(
-            merchant_name=store_name or "TOKOKU",
-            city="JAKARTA",
-            order_id=order_id,
-            amount=amt_float,
-        )
-        now = now_wib()
-        expires_at = now + timedelta(minutes=15)
+        with self._lock:
+            self._load_cache()
+            amt_float = float(amount)
+            qr_string = build_emvco_qris_payload(
+                merchant_name=store_name or "TOKOKU",
+                city="JAKARTA",
+                order_id=order_id,
+                amount=amt_float,
+            )
+            now = now_wib()
+            expires_at = now + timedelta(minutes=15)
 
-        record = {
-            "order_id": order_id,
-            "qr_string": qr_string,
-            "amount": amt_float,
-            "status": "PENDING",
-            "created_at": now.isoformat(),
-            "expires_at": expires_at.isoformat(),
-            "paid_at": None,
-            "provider": "SIMULATED",
-        }
-        self._transactions[order_id] = record
-        self._save_cache()
-        return record
+            record = {
+                "order_id": order_id,
+                "qr_string": qr_string,
+                "amount": amt_float,
+                "status": "PENDING",
+                "created_at": now.isoformat(),
+                "expires_at": expires_at.isoformat(),
+                "paid_at": None,
+                "provider": "SIMULATED",
+            }
+            self._transactions[order_id] = record
+            self._save_cache()
+            return record
 
     def check_status(self, order_id: str) -> Dict[str, Any]:
-        self._load_cache()
-        record = self._transactions.get(order_id)
-        if not record:
+        with self._lock:
+            self._load_cache()
+            record = self._transactions.get(order_id)
+            if not record:
+                return {
+                    "order_id": order_id,
+                    "status": "NOT_FOUND",
+                    "amount": 0.0,
+                    "paid_at": None,
+                }
+            now = now_wib()
+            if record["status"] == "PENDING":
+                exp = datetime.fromisoformat(record["expires_at"])
+                if now > exp:
+                    record["status"] = "EXPIRED"
+                    self._save_cache()
+
             return {
                 "order_id": order_id,
-                "status": "NOT_FOUND",
-                "amount": 0.0,
-                "paid_at": None,
+                "status": record["status"],
+                "amount": record["amount"],
+                "paid_at": record.get("paid_at"),
+                "provider": record.get("provider", "SIMULATED"),
             }
-        now = now_wib()
-        if record["status"] == "PENDING":
-            exp = datetime.fromisoformat(record["expires_at"])
-            if now > exp:
-                record["status"] = "EXPIRED"
-                self._save_cache()
-
-        return {
-            "order_id": order_id,
-            "status": record["status"],
-            "amount": record["amount"],
-            "paid_at": record.get("paid_at"),
-            "provider": record.get("provider", "SIMULATED"),
-        }
 
     def simulate_payment(self, order_id: str) -> bool:
-        self._load_cache()
-        record = self._transactions.get(order_id)
-        if not record:
-            return False
-        record["status"] = "PAID"
-        record["paid_at"] = now_wib().isoformat()
-        self._save_cache()
-        return True
+        with self._lock:
+            self._load_cache()
+            record = self._transactions.get(order_id)
+            if not record:
+                return False
+            record["status"] = "PAID"
+            record["paid_at"] = now_wib().isoformat()
+            self._save_cache()
+            return True
 
 
 class MidtransQRISAdapter(BasePaymentGatewayAdapter):
@@ -244,6 +249,8 @@ class MidtransQRISAdapter(BasePaymentGatewayAdapter):
         return self._fallback.check_status(order_id)
 
     def simulate_payment(self, order_id: str) -> bool:
+        if self.is_production and self.server_key:
+            return False
         return self._fallback.simulate_payment(order_id)
 
 

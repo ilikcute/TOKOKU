@@ -567,7 +567,12 @@ def create_btn_datepicker(parent, text=LABEL_PICK_DATE, command=None, size="filt
     if command is None and target_entry is not None:
         from desktop.views.datepicker_modal import DatePickerModal
         p_win = parent_modal or parent.winfo_toplevel()
-        command = lambda: DatePickerModal(p_win, target_entry=target_entry)
+
+        def _open_datepicker():
+            init_val = target_entry.get() if hasattr(target_entry, "get") else None
+            DatePickerModal(p_win, target_entry=target_entry, initial_date_str=init_val)
+
+        command = _open_datepicker
 
     variant = kwargs.pop("variant", "outline")
     final_text = text if text else LABEL_PICK_DATE

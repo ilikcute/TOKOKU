@@ -15,7 +15,6 @@ from desktop.styles import (
     COLOR_BLUE,
     COLOR_DANGER,
     COLOR_PRIMARY,
-    COLOR_SKY,
     FONT_NAME,
     TEXT_MUTED,
     TEXT_ON_DARK,
@@ -46,6 +45,14 @@ class DatePickerModal(tk.Toplevel):
         self.on_select = on_select
         self.companion_entry = companion_entry
         self.max_range_days = max_range_days
+        self._prev_grab = None
+        try:
+            curr_grab = self.grab_current()
+            if curr_grab is not None and curr_grab is not self:
+                self._prev_grab = curr_grab
+        except Exception:
+            pass
+
         self.title(title)
         self.geometry("480x560")
         self.minsize(460, 530)
@@ -53,6 +60,7 @@ class DatePickerModal(tk.Toplevel):
         self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)
         self.grab_set()
+        self.protocol("WM_DELETE_WINDOW", self._close_modal)
         set_window_icon(self)
 
         today = get_today_wib()
@@ -61,22 +69,38 @@ class DatePickerModal(tk.Toplevel):
         self.sel_day = today.day
 
         raw_init = initial_date_str if initial_date_str is not None else initial_date
+        if (raw_init is None or (isinstance(raw_init, str) and not raw_init.strip())) and target_entry is not None and hasattr(target_entry, "get"):
+            try:
+                raw_init = target_entry.get()
+            except Exception:
+                pass
+
         if raw_init:
             if isinstance(raw_init, (date, datetime)):
                 self.sel_year = raw_init.year
                 self.sel_month = raw_init.month
                 self.sel_day = raw_init.day
             elif isinstance(raw_init, str) and raw_init.strip() and raw_init.strip() != "-":
-                for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
-                    try:
-                        d = datetime.strptime(raw_init.strip(), fmt).date()
-                        self.sel_year = d.year
-                        self.sel_month = d.month
-                        self.sel_day = d.day
+                clean_raw = raw_init.strip()
+                candidates = [clean_raw]
+                if len(clean_raw) > 10:
+                    candidates.append(clean_raw[:10])
+                parsed_init = None
+                for cand in candidates:
+                    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+                        try:
+                            parsed_init = datetime.strptime(cand, fmt).date()
+                            break
+                        except ValueError:
+                            continue
+                    if parsed_init is not None:
                         break
-                    except ValueError:
-                        pass
+                if parsed_init is not None:
+                    self.sel_year = parsed_init.year
+                    self.sel_month = parsed_init.month
+                    self.sel_day = parsed_init.day
 
+        self._preferred_day = self.sel_day
         self._build_ui()
         center_window(self, 480, 560, parent.winfo_toplevel())
 
@@ -170,8 +194,7 @@ class DatePickerModal(tk.Toplevel):
         except Exception:
             self.sel_year = get_today_wib().year
         max_days = calendar.monthrange(self.sel_year, self.sel_month)[1]
-        if self.sel_day > max_days:
-            self.sel_day = max_days
+        self.sel_day = min(getattr(self, "_preferred_day", self.sel_day), max_days)
         self._render_calendar_grid()
         self._update_preview()
 
@@ -197,14 +220,18 @@ class DatePickerModal(tk.Toplevel):
     def _sync_combos(self):
         self.cb_month.current(self.sel_month - 1)
         year_str = str(self.sel_year)
-        if year_str in self.cb_year["values"]:
-            self.cb_year.set(year_str)
+        vals = list(self.cb_year["values"])
+        if year_str not in vals:
+            vals = sorted(set(vals + [year_str]), key=int)
+            self.cb_year.configure(values=vals)
+        self.cb_year.set(year_str)
 
     def _select_today(self):
         today = get_today_wib()
         self.sel_year = today.year
         self.sel_month = today.month
         self.sel_day = today.day
+        self._preferred_day = today.day
         self._sync_combos()
         self._render_calendar_grid()
         self._update_preview()
@@ -237,18 +264,21 @@ class DatePickerModal(tk.Toplevel):
                     is_today = (self.sel_year == today.year and self.sel_month == today.month and day_num == today.day)
 
                     if is_selected:
-                        btn_bg=COLOR_BLUE
-                        btn_fg=TEXT_ON_DARK
+                        btn_bg = COLOR_BLUE
+                        btn_fg = TEXT_ON_DARK
                     elif is_today:
                         btn_bg = BG_INFO_CONTAINER
                         btn_fg = COLOR_BLUE
                     else:
-                        btn_bg=BG_INPUT_MUTED
+                        btn_bg = BG_INPUT_MUTED
                         btn_fg = COLOR_DANGER if c_idx == 0 else TEXT_PRIMARY
 
+                    # Hover tidak mengubah warna ke biru terpilih agar hanya tanggal yang diklik terlihat terpilih
                     btn = UIButton(
                         self.days_frame, text=str(day_num), font=(FONT_NAME, 9, "bold" if (is_selected or is_today) else "normal"),
-                        bg=btn_bg, fg=btn_fg, activebackground=COLOR_SKY, activeforeground=TEXT_ON_DARK,
+                        variant="secondary",
+                        bg=btn_bg, fg=btn_fg, hover_bg=btn_bg,
+                        activebackground=btn_bg, activeforeground=btn_fg,
                         relief="solid" if is_selected else "flat", bd=1 if is_selected else 0,
                         cursor="hand2", command=lambda d=day_num: self._on_day_clicked(d)
                     )
@@ -256,8 +286,19 @@ class DatePickerModal(tk.Toplevel):
 
     def _on_day_clicked(self, day_num):
         self.sel_day = day_num
+        self._preferred_day = day_num
         self._render_calendar_grid()
         self._update_preview()
+
+    def _close_modal(self):
+        prev = getattr(self, "_prev_grab", None)
+        self.destroy()
+        if prev is not None:
+            try:
+                if prev.winfo_exists():
+                    prev.grab_set()
+            except Exception:
+                pass
 
     def _update_preview(self):
         try:
@@ -302,17 +343,18 @@ class DatePickerModal(tk.Toplevel):
                 except Exception:
                     pass
 
-            if callable(self.on_select):
-                try:
-                    self.on_select(d)
-                except Exception:
-                    self.on_select(formatted)
+            # Update target_entry lebih dulu agar callback on_select membaca tanggal terbaru jika mengakses entry
             if self.target_entry and hasattr(self.target_entry, "delete") and hasattr(self.target_entry, "insert"):
                 self.target_entry.delete(0, "end")
                 self.target_entry.insert(0, formatted)
                 if hasattr(self.target_entry, "event_generate"):
                     self.target_entry.event_generate("<KeyRelease>")
-            self.destroy()
+            if callable(self.on_select):
+                try:
+                    self.on_select(d)
+                except Exception:
+                    self.on_select(formatted)
+            self._close_modal()
         except Exception as e:
             messagebox.showerror("Error", f"Format tanggal tidak valid: {e}", parent=self)
 
@@ -321,4 +363,4 @@ class DatePickerModal(tk.Toplevel):
             self.target_entry.delete(0, "end")
             if hasattr(self.target_entry, "event_generate"):
                 self.target_entry.event_generate("<KeyRelease>")
-        self.destroy()
+        self._close_modal()

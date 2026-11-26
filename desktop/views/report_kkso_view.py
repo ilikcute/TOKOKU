@@ -186,9 +186,9 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         scroll_x = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
-        self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
 
         # Indikator Potongan Limit
         self.lbl_cutoff_notice = tk.Label(

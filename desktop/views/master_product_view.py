@@ -235,9 +235,9 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         self.tree.configure(xscrollcommand=scroll_x.set)
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
         self.tree.bind("<Double-1>", self._on_tree_double_click)
 

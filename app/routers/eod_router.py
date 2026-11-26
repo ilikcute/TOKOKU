@@ -1199,6 +1199,21 @@ def close_the_month(
             DailyClosing.closing_date <= last_date
         ).update({"monthly_closing_id": new_m_closing.id}, synchronize_session=False)
 
+        # ⚡ ASSET-EOM-001: Otomatis hitung dan posting penyusutan bulanan aktiva tetap sebelum EOM Closing
+        try:
+            from app.routers.accounting_router import execute_fixed_assets_depreciation
+            with db.begin_nested():
+                execute_fixed_assets_depreciation(
+                    db=db,
+                    store_id=payload.store_id,
+                    year=payload.period_year,
+                    month=payload.period_month,
+                    user_id=current_user.id,
+                    create_journal=True
+                )
+        except Exception as depr_err:
+            logger.warning(f"[EOM] Gagal posting penyusutan aktiva tetap toko #{payload.store_id} ({payload.period_year}-{payload.period_month:02d}): {depr_err}")
+
         # ⚡ GL-002 (Milestone 2): Posting Jurnal Penutupan Bulanan (EOM Closing Entries)
         try:
             post_eom_closing(
@@ -1331,6 +1346,19 @@ def reopen_the_month(
         ).all()
         for je in eom_jes:
             db.delete(je)
+
+        # ⚡ ASSET-EOM-002: Revert akumulasi penyusutan dan nilai buku aktiva tetap toko
+        try:
+            from app.routers.accounting_router import revert_fixed_assets_depreciation
+            with db.begin_nested():
+                revert_fixed_assets_depreciation(
+                    db=db,
+                    store_id=payload.store_id,
+                    year=payload.period_year,
+                    month=payload.period_month
+                )
+        except Exception as rev_err:
+            logger.warning(f"[EOM REOPEN] Gagal revert penyusutan aktiva tetap toko #{payload.store_id}: {rev_err}")
 
         # 3. Hapus Snapshot Stok Bulanan (MonthlyStockBalance)
         db.query(MonthlyStockBalance).filter(

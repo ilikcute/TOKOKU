@@ -25,7 +25,6 @@ from cryptography.hazmat.primitives import serialization as _ser
 from desktop.license_core import (
     check_license_status,
     calculate_activation_blocks,
-    calculate_digital_signature,
     save_registry_activation,
     verify_asymmetric_license,
     verify_license_signature,
@@ -128,8 +127,8 @@ def test_asymmetric_ed25519_signature_integrity(monkeypatch):
     tampered_hwid = "HW-0000-0000"
     assert verify_asymmetric_license(app_code, tampered_hwid, user_name, phone, install_date, serial, sig) is False
 
-    # Legacy SHA-256 signature must no longer be accepted
-    legacy_sig = calculate_digital_signature(app_code, hwid, user_name, phone, install_date, serial)
+    # Legacy 64-hex SHA-256 signature format must never be accepted
+    legacy_sig = "a" * 64
     assert verify_license_signature(app_code, hwid, user_name, phone, install_date, serial, legacy_sig) is False
 
     # Client refuses to store an activation without a developer signature

@@ -194,3 +194,111 @@ def test_navigation_registry_fixed_asset_integration():
     # 3. Terdaftar di TAB_PERMISSION_MAP
     assert "accounting_fixed_asset" in TAB_PERMISSION_MAP
     assert "accounting_coa" in TAB_PERMISSION_MAP["accounting_fixed_asset"]
+
+
+def test_opening_balance_only_allowed_once(db: Session, setup_accounting_data):
+    """
+    Uji aturan bisnis Saldo Awal & Modal Usaha:
+    - Penetapan saldo awal hanya diizinkan SATU KALI saat pembukaan toko.
+    - Percobaan kedua kalinya harus ditolak (400) demi menjaga integritas pembukuan.
+    - Endpoint get_opening_balance mengembalikan is_locked: True setelah diposting.
+    """
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.schemas import OpeningBalanceCreate
+
+    client = TestClient(app)
+    user = setup_accounting_data["user"]
+
+    # Login untuk mendapatkan token
+    login_res = client.post("/api/auth/login", json={"username": "admin_test", "password": "fakehash"})
+    # Atau buat token langsung via auth helper jika fakehash
+    from app.auth import create_access_token
+    token = create_access_token(data={"sub": user.username, "user_id": user.id, "role": "Admin", "permissions": ["*"]})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Hapus existing opening balance toko 1 jika ada
+    db.query(JournalEntry).filter(
+        JournalEntry.store_id == 1,
+        JournalEntry.source_type == JournalSourceTypeEnum.OPENING_BALANCE
+    ).delete()
+    db.commit()
+
+    # 1. Cek sebelum posting: exists = False, is_locked = False
+    get_res = client.get("/api/financial/opening-balance?store_id=1&year=2026", headers=headers)
+    assert get_res.status_code == 200
+    assert get_res.json()["exists"] is False
+    assert get_res.json()["is_locked"] is False
+
+    # 2. Posting pertama kali: Sukses 200
+    payload = {
+        "store_id": 1,
+        "year": 2026,
+        "lines": [
+            {"account_code": "1101", "debit": 5000000.0, "credit": 0.0, "description": "Kas Kasir"},
+            {"account_code": "3101", "debit": 0.0, "credit": 5000000.0, "description": "Modal Disetor Pemilik"},
+        ]
+    }
+    post_res = client.post("/api/financial/opening-balance", json=payload, headers=headers)
+    assert post_res.status_code == 200
+    data = post_res.json()
+    assert data["source_type"] == "OPENING_BALANCE"
+    assert float(data["total_debit"]) == 5000000.0
+
+    # 3. Cek kembali: exists = True, is_locked = True
+    get_res2 = client.get("/api/financial/opening-balance?store_id=1&year=2026", headers=headers)
+    assert get_res2.status_code == 200
+    assert get_res2.json()["exists"] is True
+    assert get_res2.json()["is_locked"] is True
+    assert len(get_res2.json()["entry"]["lines"]) == 2
+
+    # 4. Percobaan posting KEDUA KALI: WAJIB DITOLAK (400)
+    post_res2 = client.post("/api/financial/opening-balance", json=payload, headers=headers)
+    assert post_res2.status_code == 400
+    err_msg = post_res2.json()["error"]["message"] if "error" in post_res2.json() else post_res2.json()["detail"]
+    assert "sudah pernah ditetapkan" in err_msg or "hanya dapat dijalankan sekali" in err_msg
+
+
+def test_fixed_asset_depreciation_revert(db: Session, setup_accounting_data):
+    """Uji fungsi revert_fixed_assets_depreciation mengembalikan nilai buku saat reopen EOM."""
+    from app.routers.accounting_router import execute_fixed_assets_depreciation, revert_fixed_assets_depreciation
+
+    user = setup_accounting_data["user"]
+
+    # Buat aset untuk pengujian revert
+    asset = FixedAsset(
+        store_id=1,
+        asset_code="AST-REV-001",
+        name="Etalase Toko Revert Test",
+        brand="Custom",
+        model_type="Aluminium Kaca 2m",
+        category="Rak & Display",
+        acquisition_date=date(2026, 2, 1),
+        acquisition_cost=Decimal("4800000.00"),
+        useful_life_months=48,
+        salvage_value=Decimal("0.00"),
+        depreciation_method="STRAIGHT_LINE",
+        accumulated_depreciation=ZERO_MONEY,
+        book_value=Decimal("4800000.00"),
+        status=FixedAssetStatusEnum.ACTIVE,
+        created_by=user.id
+    )
+    db.add(asset)
+    db.commit()
+
+    # Susutkan bulan 2 tahun 2026 (Rp 100.000)
+    res = execute_fixed_assets_depreciation(db=db, store_id=1, year=2026, month=2, user_id=user.id, create_journal=True)
+    db.commit()
+    db.refresh(asset)
+    assert to_decimal(asset.accumulated_depreciation) == Decimal("100000.00")
+    assert to_decimal(asset.book_value) == Decimal("4700000.00")
+
+    # Revert penyusutan bulan 2 tahun 2026
+    reverted = revert_fixed_assets_depreciation(db=db, store_id=1, year=2026, month=2)
+    db.commit()
+    db.refresh(asset)
+    assert reverted >= 1
+    assert to_decimal(asset.accumulated_depreciation) == Decimal("0.00")
+    assert to_decimal(asset.book_value) == Decimal("4800000.00")
+    assert asset.last_depreciation_date is None
+

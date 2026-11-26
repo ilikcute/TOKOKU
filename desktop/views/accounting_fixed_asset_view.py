@@ -36,7 +36,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
-from desktop.views.modal_helper import setup_modal_window
+from desktop.views.modal_helper import setup_modal_window, StandardModal
 from desktop.design_system import (
     ds_filter_button,
     ds_filter_combobox,
@@ -55,55 +55,48 @@ ASSET_CATEGORIES = [
 ]
 
 
-class FixedAssetFormModal(tk.Toplevel):
-    """Modal Formulir Tambah / Ubah Aktiva Tetap."""
+class FixedAssetFormModal(StandardModal):
+    """Modal Formulir Tambah / Ubah Aktiva Tetap (Seragam dengan Design System TOKOKU)."""
 
     def __init__(self, parent, asset_data=None, on_saved=None):
-        super().__init__(parent)
-        self.parent = parent
         self.asset_data = asset_data
         self.on_saved = on_saved
         self.is_edit = asset_data is not None
 
-        setup_modal_window(
-            self, parent, width=620, height=690,
-            title="Ubah Data Aktiva Tetap" if self.is_edit else "Tambah Aktiva Tetap Baru",
-            resizable=False
+        title = "Ubah Data Aktiva Tetap" if self.is_edit else "Tambah Aktiva Tetap Baru"
+        subtitle = (
+            f"Kode Aset: {asset_data.get('asset_code', '-')}" if self.is_edit
+            else "Catat detail aktiva tetap, merk, tipe barang, dan parameter penyusutan."
         )
 
-        self._build_ui()
+        super().__init__(
+            parent,
+            title=title,
+            subtitle=subtitle,
+            icon_symbol="🏢",
+            width=680,
+            height=660,
+            resizable=False,
+            scrollable=True
+        )
+
+        self._build_form()
         if self.is_edit:
             self._fill_form()
 
-    def _build_ui(self):
-        # 1. Header Card
-        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_12, SP_8))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        title_text = f"EDIT AKTIVA: {self.asset_data.get('asset_code', '')}" if self.is_edit else "TAMBAH AKTIVA TETAP BARU"
-        tk.Label(head_row, text=title_text, font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(anchor="w")
-        tk.Label(
-            head_row, text="Catat detail aktiva tetap, merk, tipe barang, dan parameter penyusutan.",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
-        ).pack(anchor="w", pady=(2, 0))
-
-        # 2. Body Form Card (Scrollable frame jika layar kecil)
-        body = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        body.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_10))
-
-        f_inner = tk.Frame(body, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+    def _build_form(self):
+        f_inner = tk.Frame(self.card, bg=self.card.cget("fg_color"), padx=SP_16, pady=SP_12)
         f_inner.pack(fill="both", expand=True)
 
+        card_bg = self.card.cget("fg_color")
+
         # Baris 1: Kode Aset & Kategori
-        r1 = tk.Frame(f_inner, bg=BG_SURFACE_CARD)
+        r1 = tk.Frame(f_inner, bg=card_bg)
         r1.pack(fill="x", pady=(0, SP_8))
 
-        c1 = tk.Frame(r1, bg=BG_SURFACE_CARD)
+        c1 = tk.Frame(r1, bg=card_bg)
         c1.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
-        tk.Label(c1, text="Kode Aset (Opsional/Auto):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(c1, text="Kode Aset (Opsional/Auto):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
         self.ent_code = ctk.CTkEntry(
             c1, placeholder_text="Otomatis jika kosong (AST-...)", font=(FONT_NAME, 10),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -111,9 +104,9 @@ class FixedAssetFormModal(tk.Toplevel):
         self.ent_code.pack(fill="x")
         attach_focus_lifecycle(self.ent_code)
 
-        c2 = tk.Frame(r1, bg=BG_SURFACE_CARD)
+        c2 = tk.Frame(r1, bg=card_bg)
         c2.pack(side="right", fill="x", expand=True)
-        tk.Label(c2, text="Kategori Aset:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(c2, text="Kategori Aset:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
         self.cb_category = ctk.CTkComboBox(
             c2, values=ASSET_CATEGORIES, font=(FONT_NAME, 10),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -122,7 +115,7 @@ class FixedAssetFormModal(tk.Toplevel):
         self.cb_category.pack(fill="x")
 
         # Baris 2: Nama Aset
-        tk.Label(f_inner, text="Nama Aset / Barang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(f_inner, text="Nama Aset / Barang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
         self.ent_name = ctk.CTkEntry(
             f_inner, placeholder_text="Misal: Komputer Kasir POS-01", font=(FONT_NAME, 10),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -131,12 +124,12 @@ class FixedAssetFormModal(tk.Toplevel):
         attach_focus_lifecycle(self.ent_name)
 
         # Baris 3: Merk & Tipe Barang (Diminta spesifik oleh user)
-        r3 = tk.Frame(f_inner, bg=BG_SURFACE_CARD)
+        r3 = tk.Frame(f_inner, bg=card_bg)
         r3.pack(fill="x", pady=(0, SP_8))
 
-        c3a = tk.Frame(r3, bg=BG_SURFACE_CARD)
+        c3a = tk.Frame(r3, bg=card_bg)
         c3a.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
-        tk.Label(c3a, text="Merk / Brand:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(c3a, text="Merk / Brand:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
         self.ent_brand = ctk.CTkEntry(
             c3a, placeholder_text="Misal: Asus, LG, Epson, Honda", font=(FONT_NAME, 10),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -144,9 +137,9 @@ class FixedAssetFormModal(tk.Toplevel):
         self.ent_brand.pack(fill="x")
         attach_focus_lifecycle(self.ent_brand)
 
-        c3b = tk.Frame(r3, bg=BG_SURFACE_CARD)
+        c3b = tk.Frame(r3, bg=card_bg)
         c3b.pack(side="right", fill="x", expand=True)
-        tk.Label(c3b, text="Tipe / Model Barang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(c3b, text="Tipe / Model Barang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
         self.ent_model = ctk.CTkEntry(
             c3b, placeholder_text="Misal: Core i5-12400, 2 Pintu Inverter", font=(FONT_NAME, 10),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -155,8 +148,8 @@ class FixedAssetFormModal(tk.Toplevel):
         attach_focus_lifecycle(self.ent_model)
 
         # Baris 4: Tanggal Perolehan (Beli)
-        tk.Label(f_inner, text="Tanggal Perolehan (Beli):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
-        r4 = tk.Frame(f_inner, bg=BG_SURFACE_CARD)
+        tk.Label(f_inner, text="Tanggal Perolehan (Beli):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
+        r4 = tk.Frame(f_inner, bg=card_bg)
         r4.pack(fill="x", pady=(0, SP_8))
 
         self.ent_acq_date = ctk.CTkEntry(
@@ -170,12 +163,12 @@ class FixedAssetFormModal(tk.Toplevel):
         create_btn_datepicker(r4, target_entry=self.ent_acq_date, parent_modal=self, size="sm").pack(side="left")
 
         # Baris 5: Nilai Perolehan & Umur Ekonomis (Bulan)
-        r5 = tk.Frame(f_inner, bg=BG_SURFACE_CARD)
+        r5 = tk.Frame(f_inner, bg=card_bg)
         r5.pack(fill="x", pady=(0, SP_8))
 
-        c5a = tk.Frame(r5, bg=BG_SURFACE_CARD)
+        c5a = tk.Frame(r5, bg=card_bg)
         c5a.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
-        tk.Label(c5a, text="Nilai Perolehan (Harga Beli):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(c5a, text="Nilai Perolehan (Harga Beli):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
         self.ent_cost = ctk.CTkEntry(
             c5a, placeholder_text="Rp 0", font=(FONT_NAME, 10),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -183,9 +176,9 @@ class FixedAssetFormModal(tk.Toplevel):
         self.ent_cost.pack(fill="x")
         attach_focus_lifecycle(self.ent_cost)
 
-        c5b = tk.Frame(r5, bg=BG_SURFACE_CARD)
+        c5b = tk.Frame(r5, bg=card_bg)
         c5b.pack(side="right", fill="x", expand=True)
-        tk.Label(c5b, text="Masa Manfaat (Bulan):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(c5b, text="Masa Manfaat (Bulan):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
         self.ent_life = ctk.CTkEntry(
             c5b, placeholder_text="48 (4 tahun)", font=(FONT_NAME, 10),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -195,7 +188,7 @@ class FixedAssetFormModal(tk.Toplevel):
         attach_focus_lifecycle(self.ent_life)
 
         # Baris 6: Nilai Residu (Sisa)
-        tk.Label(f_inner, text="Nilai Residu / Nilai Sisa Akhir:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(f_inner, text="Nilai Residu / Nilai Sisa Akhir:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
         self.ent_salvage = ctk.CTkEntry(
             f_inner, placeholder_text="Rp 0 (default 0 jika tidak ada)", font=(FONT_NAME, 10),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -205,7 +198,7 @@ class FixedAssetFormModal(tk.Toplevel):
         attach_focus_lifecycle(self.ent_salvage)
 
         # Baris 7: Catatan
-        tk.Label(f_inner, text="Catatan / Keterangan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(f_inner, text="Catatan / Keterangan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
         self.ent_notes = ctk.CTkEntry(
             f_inner, placeholder_text="Lokasi aset, no. seri, atau garansi...", font=(FONT_NAME, 10),
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
@@ -213,13 +206,9 @@ class FixedAssetFormModal(tk.Toplevel):
         self.ent_notes.pack(fill="x", pady=(0, SP_8))
         attach_focus_lifecycle(self.ent_notes)
 
-        # 3. Action Buttons
-        bot_bar = tk.Frame(self, bg=BG_SURFACE, padx=SP_16, pady=SP_12)
-        bot_bar.pack(fill="x", side="bottom")
-
-        create_btn_cancel(bot_bar, text="Batal", command=self.destroy, size="md").pack(side="right", padx=(SP_6, 0))
-        self.btn_save = create_btn_save(bot_bar, text="Simpan Aktiva", command=self._save, size="md")
-        self.btn_save.pack(side="right")
+        # Tombol Simpan di bottom action bar terstandar
+        self.btn_save = create_btn_save(self.bottom_bar, text="Simpan Aktiva", command=self._save, size="sm")
+        self.btn_save.pack(side="right", padx=(scale_dpi(6), 0))
 
     def _fill_form(self):
         d = self.asset_data or {}
@@ -345,7 +334,7 @@ class FixedAssetFormModal(tk.Toplevel):
             messagebox.showinfo("Berhasil", f"Aktiva '{name}' berhasil disimpan!", parent=self)
             if self.on_saved:
                 self.on_saved()
-            self.destroy()
+            self.close_modal()
 
         def _on_error(err):
             self.btn_save.configure(state="normal", text="Simpan Aktiva")
@@ -499,7 +488,6 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         create_btn_secondary(tb_r1, text="🗑️ Hapus", command=self._on_delete, size="sm").pack(side="right", padx=SP_4)
         create_btn_secondary(tb_r1, text="✏️ Edit Aset", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
         create_btn_secondary(tb_r1, text="📥 Ekspor XLSX", command=self._on_export_excel, size="sm").pack(side="right", padx=SP_4)
-        create_btn_secondary(tb_r1, text="⚡ Posting Penyusutan", command=self._on_open_depreciation_modal, size="sm").pack(side="right", padx=SP_4)
         create_btn_success(tb_r1, text="+ Tambah Aset", command=self._on_add, size="sm").pack(side="right", padx=SP_4)
 
         # Row 2: Filter Controls & Compact Live Metric
@@ -574,9 +562,9 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
-        self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<Double-1>", lambda _: self._on_edit() if self.tree.selection() else None)
 

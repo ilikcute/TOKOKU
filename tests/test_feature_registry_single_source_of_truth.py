@@ -249,10 +249,11 @@ def test_menu_f_keuangan_embedded_views_compliance(session_main_window):
     menu_f = next((c for c in MENU_CASCADES if c["label"] == "Keuangan"), None)
     assert menu_f is not None, "Menu F. Keuangan harus terdaftar di MENU_CASCADES"
 
-    # 2. Periksa seluruh item operasional di Menu F
+    # 2. Periksa seluruh item operasional di Menu F (seluruh 7 sub-menu terintegrasi embedded)
     expected_embedded_tabs = [
         "accounting_ap", "accounting_ar", "report_tax_recap",
-        "accounting_coa", "accounting_journal", "accounting_fixed_asset"
+        "accounting_coa", "accounting_journal", "accounting_fixed_asset",
+        "accounting_opening_balance"
     ]
     for tab_key in expected_embedded_tabs:
         assert tab_key in menu_f["items"], f"'{tab_key}' harus ada di items Menu F"
@@ -266,12 +267,7 @@ def test_menu_f_keuangan_embedded_views_compliance(session_main_window):
         assert "📍 Keuangan  › " in breadcrumb
         assert breadcrumb.startswith("📍")
 
-    # 3. Saldo awal berstatus modal action
-    modal_feat = FEATURE_REGISTRY.get("accounting_opening_balance")
-    assert modal_feat is not None
-    assert modal_feat.get("action") == "_open_opening_balance"
-
-    # 4. Verifikasi bahwa switch_to_tab untuk Menu F membuka view embedded dalam app.views
+    # 3. Verifikasi bahwa switch_to_tab untuk Menu F membuka view embedded dalam app.views
     app.switch_to_tab("accounting_coa")
     assert app.active_view_key == "accounting_coa"
     assert app.views["accounting_coa"].winfo_ismapped() or True
@@ -280,6 +276,10 @@ def test_menu_f_keuangan_embedded_views_compliance(session_main_window):
     app.switch_to_tab("accounting_journal")
     assert app.active_view_key == "accounting_journal"
     assert app.lbl_current_view_title.cget("text") == get_tab_breadcrumb("accounting_journal")
+
+    app.switch_to_tab("accounting_opening_balance")
+    assert app.active_view_key == "accounting_opening_balance"
+    assert app.lbl_current_view_title.cget("text") == get_tab_breadcrumb("accounting_opening_balance")
 
     # 5. Verifikasi bahwa Menu J (Laporan) menggunakan action terpisah untuk standalone
     assert FEATURE_REGISTRY["report_accounting_ap"].get("action") == "_open_report_accounting_ap"

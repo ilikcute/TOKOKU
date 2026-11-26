@@ -1,6 +1,6 @@
 import locale
 import datetime
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 # -----------------------------------------------------------------------------
 # 1. INDONESIAN TIMEZONE (Asia/Jakarta / WIB)
@@ -89,6 +89,7 @@ def get_today_wib() -> datetime.date:
 
 # Alias kemudahan impor
 today_wib = get_today_wib
+now_wib = get_now_wib
 
 def format_date_id(dt: Optional[Union[datetime.date, datetime.datetime]] = None) -> str:
     """
@@ -322,5 +323,19 @@ def parse_qty_input(
         raise ValueError(f"Jumlah kuantitas maksimal adalah {max_value}.")
 
     return result
+
+
+def parse_date_input(raw: Any) -> Optional["datetime.date"]:
+    """Parse tanggal format YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, atau YYYY/MM/DD; None bila kosong."""
+    from datetime import datetime as _dt
+    val = str(raw or "").strip()
+    if not val:
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try:
+            return _dt.strptime(val, fmt).date()
+        except ValueError:
+            continue
+    raise ValueError(f"Format tanggal tidak valid: '{val}'")
 
 
