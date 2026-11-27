@@ -1197,6 +1197,8 @@ class LazyViewRegistry(dict):
         logger.info(f"Lazy Instantiating view: '{canonical}' (dipicu oleh akses '{key}')...")
         view_cls = self.get_view_class(canonical)
         instance = view_cls(self.view_stack, self.main_window)
+        if canonical == "inventory" and hasattr(instance, "set_compact_mode"):
+            instance.set_compact_mode(False)
         instance.grid(row=0, column=0, sticky="nsew")
 
         # Pertahankan stacking order tampilan aktif jika instansiasi terjadi di background

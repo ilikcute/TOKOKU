@@ -228,7 +228,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         container.pack(fill="both", expand=True)
 
         # Main Unified Card (selaras dengan halaman di Menu E. Pembelian)
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         # Toolbar (2 Baris Kompak)
@@ -296,24 +296,20 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
 
         # Date Pickers
         tk.Label(tb_r2, text="Dari:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_2))
-        self.ent_start_date = ctk.CTkEntry(
-            tb_r2, font=(FONT_NAME, 9), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=26, width=85, justify="center"
+        self.ent_start_date = ds_search_entry(
+            tb_r2, placeholder="", font=(FONT_NAME, 9), width=11, justify="center"
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
-        attach_focus_lifecycle(self.ent_start_date)
         create_btn_datepicker(
             tb_r2, size="filter",
             command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date)
         ).pack(side="left", padx=(SP_0, SP_6))
 
         tk.Label(tb_r2, text="s/d:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_2))
-        self.ent_end_date = ctk.CTkEntry(
-            tb_r2, font=(FONT_NAME, 9), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=26, width=85, justify="center"
+        self.ent_end_date = ds_search_entry(
+            tb_r2, placeholder="", font=(FONT_NAME, 9), width=11, justify="center"
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
-        attach_focus_lifecycle(self.ent_end_date)
         create_btn_datepicker(
             tb_r2, size="filter",
             command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date)

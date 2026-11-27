@@ -40,6 +40,7 @@ from desktop.views.button_helper import (
 from desktop.views.modal_helper import StandardModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.table_helper import setup_data_table
+from desktop.design_system import ds_search_entry
 
 logger = get_logger("tokoku.gui.employee_schedule")
 
@@ -106,26 +107,13 @@ def _parse_date_input(raw: str) -> datetime.date:
     return parsed
 
 
-def _create_entry(parent, value: str = "", placeholder_text: str = "", width: Optional[int] = None, height: int = 28) -> ctk.CTkEntry:
-    """Factory CTkEntry seragam agar field selalu terang (BG_INPUT_FIELD) di setiap mode OS."""
-    kw: Dict[str, Any] = {
-        "height": height,
-        "font": (FONT_NAME, 10),
-        "fg_color": BG_INPUT_FIELD,
-        "text_color": TEXT_PRIMARY,
-        "placeholder_text_color": TEXT_PLACEHOLDER,
-        "border_color": BORDER_DEFAULT,
-        "border_width": 1,
-        "corner_radius": 6,
-    }
-    if width is not None:
-        kw["width"] = width
-    if placeholder_text:
-        kw["placeholder_text"] = placeholder_text
-    ent = ctk.CTkEntry(parent, **kw)
+def _create_entry(parent, value: str = "", placeholder_text: str = "", width: Optional[int] = None, height: int = 28):
+    """Factory entry standar agar kotak input seragam di seluruh dialog jadwal."""
+    ent = ds_search_entry(
+        parent, placeholder_text=placeholder_text or "", width=width or 20, font=(FONT_NAME, 10)
+    )
     if value:
         ent.insert(0, value)
-    attach_focus_lifecycle(ent)
     return ent
 
 
@@ -300,9 +288,9 @@ class BatchScheduleModal(StandardModal):
 
         tk.Label(r3_header, text="3. PILIH KARYAWAN YANG DITUGASKAN", font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_MAIN).pack(side="left")
 
-        btn_all = tk.Button(r3_header, text="Pilih Semua", font=(FONT_NAME, 8), command=self._select_all_users, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, bd=1, padx=4)
+        btn_all = create_btn_outline(r3_header, text="Pilih Semua", size="filter", command=self._select_all_users)
         btn_all.pack(side="right")
-        btn_none = tk.Button(r3_header, text="Batal Semua", font=(FONT_NAME, 8), command=self._unselect_all_users, bg=BG_SURFACE_CARD, fg=TEXT_MUTED, bd=1, padx=4)
+        btn_none = create_btn_outline(r3_header, text="Batal Semua", size="filter", command=self._unselect_all_users)
         btn_none.pack(side="right", padx=(0, SP_4))
 
         # List frame user with scroll
@@ -898,7 +886,7 @@ class EmployeeScheduleView(tk.Frame):
             self.kpi_labels[key] = lbl_v
 
         # 2. Main Card Container
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         # 3. Toolbar & Filters (2 Baris Rapi)

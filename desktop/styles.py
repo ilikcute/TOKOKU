@@ -238,7 +238,8 @@ try:
     CTkScalingBaseClass._apply_widget_scaling = _safe_apply_widget_scaling
     CTkBaseClass._apply_font_scaling = _safe_apply_font_scaling
 
-    # Terapkan scaling DPI monitor ke CustomTkinter
+    # Terapkan scaling DPI monitor ke CustomTkinter dan kunci ke Light Mode
+    ctk.set_appearance_mode("light")
     ctk.set_widget_scaling(DPI_SCALE)
     ctk.set_window_scaling(1.0)
 except Exception:
@@ -648,6 +649,10 @@ def apply_ttk_theme(root, theme_name="flatly"):
 
     # Root Canvas
     is_dark = "dark" in theme_name.lower()
+    try:
+        ctk.set_appearance_mode("dark" if is_dark else "light")
+    except Exception:
+        pass
     root_bg = "#1e293b" if is_dark else BG_MAIN_CANVAS
     root.configure(bg=root_bg)
 
@@ -732,7 +737,7 @@ def apply_ttk_theme(root, theme_name="flatly"):
         "TEntry",
         bordercolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
         lightcolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
-        fieldbackground=[("disabled", BG_INPUT_DISABLED)],
+        fieldbackground=[("disabled", BG_INPUT_DISABLED), ("readonly", BG_INPUT_MUTED)],
         foreground=[("disabled", TEXT_MUTED)]
     )
 

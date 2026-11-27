@@ -191,12 +191,6 @@ class LogViewerDialog(StandardModal):
         )
         self.lbl_search_result.pack(side="left", padx=SP_8)
 
-        btn_close = create_btn_secondary(
-            footer, text="Tutup Dialog", size="sm",
-            command=self.destroy
-        )
-        btn_close.pack(side="right")
-
     def _load_log_content(self):
         mode = self.log_mode.get()
         target_file = get_error_log_file() if mode == "error" else get_main_log_file()

@@ -120,45 +120,35 @@ class ManualJournalModal(tk.Toplevel):
         r1.pack(fill="x", pady=(0, SP_6))
 
         tk.Label(r1, text="Tanggal:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_date = ctk.CTkEntry(
-            r1, width=scale_dpi(105), font=FONT_CAPTION,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_date = ds_search_entry(
+            r1, placeholder="", width=12, font=FONT_CAPTION
         )
         self.ent_date.insert(0, str(today_wib()))
         self.ent_date.pack(side="left", padx=(0, SP_4))
-        attach_focus_lifecycle(self.ent_date)
         create_btn_datepicker(r1, command=self._pick_date, size="sm").pack(side="left", padx=(0, SP_16))
 
         tk.Label(r1, text="Toko ID:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_store = ctk.CTkEntry(
-            r1, width=scale_dpi(50), font=FONT_CAPTION,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_store = ds_search_entry(
+            r1, placeholder="", width=6, font=FONT_CAPTION
         )
         self.ent_store.insert(0, str(client_config.get("store_id", 1)))
         self.ent_store.configure(state="disabled")
         self.ent_store.pack(side="left", padx=(0, SP_16))
-        attach_focus_lifecycle(self.ent_store)
 
         tk.Label(r1, text="No. Ref:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_ref = ctk.CTkEntry(
-            r1, width=scale_dpi(150), placeholder_text="Misal: KOR-2026-01", font=FONT_CAPTION,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_ref = ds_search_entry(
+            r1, width=18, placeholder_text="Misal: KOR-2026-01", font=FONT_CAPTION
         )
         self.ent_ref.pack(side="left", padx=(0, SP_16))
-        attach_focus_lifecycle(self.ent_ref)
 
         # Baris 2: Deskripsi
         r2 = tk.Frame(f_top, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
         tk.Label(r2, text="Keterangan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_desc = ctk.CTkEntry(
-            r2, placeholder_text="Deskripsi transaksi penyesuaian / jurnal koreksi...", font=FONT_CAPTION,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_desc = ds_search_entry(
+            r2, placeholder_text="Deskripsi transaksi penyesuaian / jurnal koreksi...", font=FONT_CAPTION
         )
         self.ent_desc.pack(side="left", fill="x", expand=True)
-        attach_focus_lifecycle(self.ent_desc)
 
         # 3. Table Header Baris Jurnal
         lines_header = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
@@ -236,27 +226,21 @@ class ManualJournalModal(tk.Toplevel):
         cb_acc.pack(side="left", padx=SP_4, pady=SP_4)
 
         deb_var = tk.StringVar(value="0.00")
-        ent_deb = ctk.CTkEntry(
-            row_f, textvariable=deb_var, width=scale_dpi(130), font=FONT_CAPTION,
-            justify="right", fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        ent_deb = ds_search_entry(
+            row_f, placeholder="", textvariable=deb_var, width=15, font=FONT_CAPTION, justify="right"
         )
         ent_deb.pack(side="left", padx=SP_4, pady=SP_4)
-        attach_focus_lifecycle(ent_deb)
 
         cred_var = tk.StringVar(value="0.00")
-        ent_cred = ctk.CTkEntry(
-            row_f, textvariable=cred_var, width=scale_dpi(130), font=FONT_CAPTION,
-            justify="right", fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        ent_cred = ds_search_entry(
+            row_f, placeholder="", textvariable=cred_var, width=15, font=FONT_CAPTION, justify="right"
         )
         ent_cred.pack(side="left", padx=SP_4, pady=SP_4)
-        attach_focus_lifecycle(ent_cred)
 
-        ent_note = ctk.CTkEntry(
-            row_f, width=scale_dpi(170), placeholder_text="Catatan baris...", font=FONT_CAPTION,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        ent_note = ds_search_entry(
+            row_f, width=20, placeholder_text="Catatan baris...", font=FONT_CAPTION
         )
         ent_note.pack(side="left", padx=SP_4, pady=SP_4)
-        attach_focus_lifecycle(ent_note)
 
         row_data = {
             "frame": row_f,
@@ -423,7 +407,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
-        create_btn_success(tb_r1, text="📥 Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=SP_4)
+        create_btn_success(tb_r1, text="Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=SP_4)
         create_btn_primary(tb_r1, text="+ Jurnal Manual", command=self._on_add_manual, size="sm").pack(side="right", padx=SP_4)
 
         # Row 2: Filter Period & Search & Summary Status di Kanan (Compact 2-row layout like AP/AR)
@@ -434,24 +418,20 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         first_day = date(today.year, today.month, 1)
 
         tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_start = ctk.CTkEntry(
-            tb_r2, width=scale_dpi(95), font=FONT_CAPTION,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
+        self.ent_start = ds_search_entry(
+            tb_r2, placeholder="", width=12, font=FONT_CAPTION
         )
         self.ent_start.insert(0, str(first_day))
         self.ent_start.pack(side="left", padx=2)
-        attach_focus_lifecycle(self.ent_start)
 
         create_btn_datepicker(tb_r2, command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal", companion_entry=self.ent_end), size="filter").pack(side="left", padx=(0, SP_4))
         tk.Label(tb_r2, text="s/d", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
 
-        self.ent_end = ctk.CTkEntry(
-            tb_r2, width=scale_dpi(95), font=FONT_CAPTION,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, border_width=1, corner_radius=4, height=28
+        self.ent_end = ds_search_entry(
+            tb_r2, placeholder="", width=12, font=FONT_CAPTION
         )
         self.ent_end.insert(0, str(today))
         self.ent_end.pack(side="left", padx=2)
-        attach_focus_lifecycle(self.ent_end)
 
         create_btn_datepicker(tb_r2, command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir", companion_entry=self.ent_start), size="filter").pack(side="left", padx=(0, SP_10))
 

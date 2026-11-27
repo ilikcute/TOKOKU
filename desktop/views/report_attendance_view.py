@@ -150,7 +150,7 @@ class ReportAttendanceView(tk.Frame):
             self.kpi_labels[key] = lbl_v
 
         # 2. Main Card Container
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         # 3. Toolbar & Filters (2 Baris Rapi)
@@ -167,16 +167,16 @@ class ReportAttendanceView(tk.Frame):
         )
         lbl_title.pack(side="left")
 
-        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data, size="sm")
+        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm")
         btn_refresh.pack(side="right")
 
-        btn_print = create_btn_primary(r1, text="🖨️ Cetak Rekap A4", command=self._print_html_report, size="sm")
+        btn_print = create_btn_primary(r1, text="Cetak Rekap A4", command=self._print_html_report, size="sm")
         btn_print.pack(side="right", padx=(0, SP_6))
 
-        btn_excel = create_btn_success(r1, text="📊 Export Excel", command=self._export_excel, size="sm")
+        btn_excel = create_btn_success(r1, text="Export Excel", command=self._export_excel, size="sm")
         btn_excel.pack(side="right", padx=(0, SP_6))
 
-        btn_csv = create_btn_outline(r1, text="📄 CSV", command=self._export_csv, size="sm")
+        btn_csv = create_btn_outline(r1, text="CSV", command=self._export_csv, size="sm")
         btn_csv.pack(side="right", padx=(0, SP_6))
 
         # Row 2: Filter Controls
@@ -190,7 +190,7 @@ class ReportAttendanceView(tk.Frame):
         start_def = (today - datetime.timedelta(days=30)).strftime("%d/%m/%Y")
         end_def = today.strftime("%d/%m/%Y")
 
-        self.ent_start_date = ctk.CTkEntry(r2, width=95, height=28, font=(FONT_NAME, 10))
+        self.ent_start_date = ds_search_entry(r2, placeholder="", width=12, font=(FONT_NAME, 10))
         self.ent_start_date.insert(0, start_def)
         self.ent_start_date.pack(side="left", padx=(0, SP_2))
 
@@ -199,7 +199,7 @@ class ReportAttendanceView(tk.Frame):
 
         tk.Label(r2, text="s.d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_6))
 
-        self.ent_end_date = ctk.CTkEntry(r2, width=95, height=28, font=(FONT_NAME, 10))
+        self.ent_end_date = ds_search_entry(r2, placeholder="", width=12, font=(FONT_NAME, 10))
         self.ent_end_date.insert(0, end_def)
         self.ent_end_date.pack(side="left", padx=(0, SP_2))
 
@@ -208,13 +208,13 @@ class ReportAttendanceView(tk.Frame):
 
         # Filter Toko
         tk.Label(r2, text="Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cmb_store = ds_filter_combobox(r2, values=["Semua Toko"], width=130)
+        self.cmb_store = ds_filter_combobox(r2, values=["Semua Toko"], width=15)
         self.cmb_store.set("Semua Toko")
         self.cmb_store.pack(side="left", padx=(0, SP_10))
 
         # Filter Jabatan/Role
         tk.Label(r2, text="Bagian:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cmb_role = ds_filter_combobox(r2, values=["Semua Bagian"], width=130)
+        self.cmb_role = ds_filter_combobox(r2, values=["Semua Bagian"], width=15)
         self.cmb_role.set("Semua Bagian")
         self.cmb_role.pack(side="left", padx=(0, SP_10))
 
@@ -233,7 +233,7 @@ class ReportAttendanceView(tk.Frame):
                 "SICK (Sakit)",
                 "ABSENT (Alfa)",
             ],
-            width=165
+            width=19
         )
         self.cmb_status.set("Semua Status")
         self.cmb_status.pack(side="left", padx=(0, SP_10))
@@ -242,7 +242,7 @@ class ReportAttendanceView(tk.Frame):
         self.ent_search = ds_search_entry(r2, placeholder_text="Cari Nama / NIK / ID...", width=160, command=self._on_search)
         self.ent_search.pack(side="left", padx=(0, SP_8))
 
-        btn_apply = ds_filter_button(r2, text="🔍 Terapkan", command=self._on_search)
+        btn_apply = ds_filter_button(r2, text="Terapkan", command=self._on_search)
         btn_apply.pack(side="left")
 
         # 4. Data Table (Treeview)

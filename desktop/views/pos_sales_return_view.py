@@ -26,7 +26,7 @@ from desktop.styles import (
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SUB_SECTION
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SUB_SECTION, ds_search_entry
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -86,7 +86,7 @@ class POSSalesReturnView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. Main Content Card
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         card = main_card
@@ -126,15 +126,12 @@ class POSSalesReturnView(tk.Frame):
             font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
         ).pack(side="left", padx=(SP_2, SP_8))
 
-        self.ent_trx_no = ctk.CTkEntry(
+        self.ent_trx_no = ds_search_entry(
             search_card, placeholder_text="Ketik / Scan No. Struk (Contoh: TRX-20260827-0001)...",
-            font=FONT_BODY, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=32, width=420
+            font=FONT_BODY, width=420
         )
         self.ent_trx_no.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_10))
         self.ent_trx_no.bind("<Return>", lambda e: self._do_search_transaction())
-        attach_focus_lifecycle(self.ent_trx_no)
 
         self.btn_search = create_btn_primary(search_card, text="Cari Nota", command=self._do_search_transaction)
         self.btn_search.pack(side="left")

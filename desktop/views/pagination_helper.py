@@ -101,9 +101,9 @@ class TablePaginator:
         # 3. Left: Total Records Info (Fills remaining space on left)
         self.lbl_info = tk.Label(
             self.frame, text="0 data" if self.compact else "Menampilkan 0 data", font=(FONT_NAME, 9, "bold"),
-            fg=self.fg, bg=self.bg
+            fg=self.fg, bg=self.bg, anchor="w"
         )
-        self.lbl_info.pack(side="left", padx=SP_4 if self.compact else SP_8)
+        self.lbl_info.pack(side="left", fill="x", expand=True, padx=SP_4 if self.compact else SP_8)
 
     def pack(self, **kwargs):
         self.frame.pack(**kwargs)

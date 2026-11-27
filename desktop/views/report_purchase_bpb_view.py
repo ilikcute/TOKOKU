@@ -582,14 +582,12 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         tk.Label(filt_row, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         
         today_wib = get_today_wib()
-        self.ent_start_date = ctk.CTkEntry(
-            filt_row, width=100, height=28, font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
+        self.ent_start_date = ds_search_entry(
+            filt_row, placeholder="", width=12, font=(FONT_NAME, 9)
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         today_30_days_ago = today_wib - timedelta(days=30)
         self.ent_start_date.insert(0, str(today_30_days_ago))
-        attach_focus_lifecycle(self.ent_start_date)
 
         btn_pick_start = create_btn_datepicker(
             filt_row, size="filter",
@@ -600,13 +598,11 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         tk.Label(filt_row, text="s.d", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         # Periode Sampai
-        self.ent_end_date = ctk.CTkEntry(
-            filt_row, width=100, height=28, font=(FONT_NAME, 9),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
+        self.ent_end_date = ds_search_entry(
+            filt_row, placeholder="", width=12, font=(FONT_NAME, 9)
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, str(today_wib))
-        attach_focus_lifecycle(self.ent_end_date)
 
         btn_pick_end = create_btn_datepicker(
             filt_row, size="filter",

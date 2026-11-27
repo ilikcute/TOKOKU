@@ -5,6 +5,7 @@ import customtkinter as ctk
 from desktop.styles import (
     BG_INPUT_FIELD,
     BG_MAIN,
+    BG_MODAL_CANVAS,
     BG_MODAL_HEADER,
     BG_SIDEBAR_HOVER,
     BG_SURFACE_CARD,
@@ -22,7 +23,7 @@ from desktop.styles import (
     format_rupiah,
     parse_rupiah_input,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION, ds_search_entry
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.views.button_helper import create_btn_outline, create_btn_save, create_btn_cancel
 from desktop.views.modal_helper import setup_modal_window
@@ -59,7 +60,7 @@ class InstallmentPaymentModal(tk.Toplevel):
         header.pack(fill="x", side="top")
         tk.Label(
             header, text="PEMBAYARAN UTANG SUPPLIER" if is_ap else "SETORAN CICILAN PIUTANG",
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(side="left")
         tk.Label(
             header, text=f"No. {ref_no}", font=FONT_EMPHASIS,
@@ -67,9 +68,9 @@ class InstallmentPaymentModal(tk.Toplevel):
         ).pack(side="right")
 
         # 2. Bottom Action Bar
-        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
+        bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_12)
         bottom_bar.pack(fill="x", side="bottom")
-        self.btn_cancel = create_btn_cancel(bottom_bar, text="Batal", command=self.destroy, padx=SP_16, pady=SP_6)
+        self.btn_cancel = create_btn_cancel(bottom_bar, text="Batal [Esc]", command=self.destroy, padx=SP_16, pady=SP_6)
         self.btn_cancel.pack(side="right")
 
         btn_action_text = "Simpan Pembayaran Utang" if is_ap else "Simpan Setoran Piutang"
@@ -122,19 +123,19 @@ class InstallmentPaymentModal(tk.Toplevel):
         r1 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=SP_4)
         tk.Label(r1, text="Nominal Bayar (Rp) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.ent_amount = tk.Entry(r1, font=FONT_SUB_SECTION, bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="solid", bd=1, width=16)
+        self.ent_amount = ds_search_entry(r1, placeholder="", font=FONT_SUB_SECTION, width=16)
         amt_str = f"{rem_val:.2f}".rstrip("0").rstrip(".") if rem_val % 1 else str(int(rem_val))
         self.ent_amount.insert(0, amt_str)
-        self.ent_amount.pack(side="left", padx=(SP_0, SP_8), ipady=3)
+        self.ent_amount.pack(side="left", padx=(SP_0, SP_8), ipady=2)
         create_btn_outline(r1, text="Bayar Lunas Penuh", size="sm", command=lambda: self._set_full_amount(rem_val)).pack(side="left")
 
         # Row 2: Potongan / Diskon Bayar
         r2 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
         r2.pack(fill="x", pady=SP_4)
         tk.Label(r2, text="Potongan / Diskon (Rp):", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.ent_discount = tk.Entry(r2, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=16)
+        self.ent_discount = ds_search_entry(r2, placeholder="", font=FONT_BODY, width=16)
         self.ent_discount.insert(0, "0")
-        self.ent_discount.pack(side="left", ipady=2)
+        self.ent_discount.pack(side="left", ipady=1)
 
         # Row 3: Metode Pembayaran & Nama Bank
         r3 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
@@ -144,23 +145,23 @@ class InstallmentPaymentModal(tk.Toplevel):
         self.cb_method.current(0)
         self.cb_method.pack(side="left", padx=(SP_0, SP_10), ipady=2)
         tk.Label(r3, text="Bank / E-Wallet:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_bank = tk.Entry(r3, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=14)
-        self.ent_bank.pack(side="left", ipady=2)
+        self.ent_bank = ds_search_entry(r3, placeholder="", font=FONT_BODY, width=14)
+        self.ent_bank.pack(side="left", ipady=1)
 
         # Row 4: No. Referensi Transaksi
         r4 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
         r4.pack(fill="x", pady=SP_4)
         tk.Label(r4, text="No. Ref / Bukti Transfer:", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.ent_ref = tk.Entry(r4, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=28)
-        self.ent_ref.pack(side="left", ipady=2)
+        self.ent_ref = ds_search_entry(r4, placeholder="", font=FONT_BODY, width=28)
+        self.ent_ref.pack(side="left", ipady=1)
 
         # Row 5: Catatan / Keterangan
         r5 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
         r5.pack(fill="x", pady=SP_4)
         tk.Label(r5, text="Catatan Pembayaran:", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.ent_notes = tk.Entry(r5, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=36)
+        self.ent_notes = ds_search_entry(r5, placeholder="", font=FONT_BODY, width=36)
         self.ent_notes.insert(0, f"Pembayaran tagihan {ref_no}" if is_ap else f"Setoran cicilan piutang {ref_no}")
-        self.ent_notes.pack(side="left", ipady=2)
+        self.ent_notes.pack(side="left", ipady=1)
 
         self.lbl_status = tk.Label(form_box, text="", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD)
         self.lbl_status.pack(anchor="w", pady=(SP_8, SP_0))

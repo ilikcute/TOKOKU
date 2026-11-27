@@ -309,10 +309,8 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         top_bar.pack(fill="x", pady=(0, 8))
 
         tk.Label(top_bar, text="Filter Produk:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 6))
-        ent_filter_prod = ctk.CTkEntry(
-            top_bar, placeholder_text="Filter barcode / nama produk...", font=FONT_BODY,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT,
-            corner_radius=6, height=28, width=240
+        ent_filter_prod = ds_search_entry(
+            top_bar, placeholder_text="Filter barcode / nama produk...", width=240
         )
         ent_filter_prod.pack(side="left", padx=(0, 10))
 

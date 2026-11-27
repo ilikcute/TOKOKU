@@ -350,13 +350,11 @@ class PriceTagView(tk.Frame):
         col_cpy = tk.Frame(row3, bg=BG_SURFACE_CARD)
         col_cpy.pack(side="right")
         tk.Label(col_cpy, text="Salinan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        self.ent_copies = ctk.CTkEntry(
-            col_cpy, font=FONT_LABEL, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, corner_radius=4, height=24, width=50, justify="center"
+        self.ent_copies = ds_search_entry(
+            col_cpy, placeholder="", font=FONT_LABEL, width=6, justify="center"
         )
         self.ent_copies.insert(0, "1")
         self.ent_copies.pack(pady=(1, 0))
-        attach_focus_lifecycle(self.ent_copies)
 
         # Indicator Status Kecocokan Printer & Kertas
         self.lbl_printer_paper_hint = tk.Label(

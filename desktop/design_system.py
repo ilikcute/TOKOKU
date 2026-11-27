@@ -50,7 +50,7 @@ import customtkinter as ctk
 
 from desktop.styles import (
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
-    BG_MAIN, BG_SURFACE_CARD, BG_MODAL_CARD, BG_INPUT_FIELD,
+    BG_MAIN, BG_SURFACE_CARD, BG_MODAL_CARD, BG_INPUT_FIELD, BG_INPUT_DISABLED, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
     BORDER_DEFAULT, BORDER_FOCUS,
     attach_focus_lifecycle,
@@ -323,7 +323,7 @@ def ds_entry(parent, bold=False, placeholder=None, bg=None, fg=None,
     act_bg = bg if bg is not None else BG_INPUT_FIELD
     act_fg = fg if fg is not None else TEXT_PRIMARY
     ent = tk.Entry(
-        parent, font=font, bg=act_bg, fg=act_fg, relief="solid", bd=1,
+        parent, font=font, bg=act_bg, fg=act_fg, relief="flat", bd=0,
         highlightthickness=1, highlightbackground=border_color,
         highlightcolor=BORDER_FOCUS, **kwargs
     )
@@ -368,10 +368,12 @@ class DSFilterEntry(ttk.Entry):
         for k in ("corner_radius", "border_width", "border_color", "fg_color", "text_color",
                   "placeholder_text_color", "placeholder_text", "height"):
             kwargs.pop(k, None)
+        self._mask_char = kwargs.get("show", "")
+        has_tvar = bool(kwargs.get("textvariable"))
         super().__init__(master, width=char_width, font=actual_font, **kwargs)
-        self.placeholder = placeholder
+        self.placeholder = "" if has_tvar else placeholder
         self._has_placeholder = False
-        if placeholder:
+        if self.placeholder:
             self._show_placeholder()
             self.bind("<FocusIn>", self._on_focus_in, add="+")
             self.bind("<FocusOut>", self._on_focus_out, add="+")
@@ -379,12 +381,16 @@ class DSFilterEntry(ttk.Entry):
     def _show_placeholder(self):
         if not super().get():
             self._has_placeholder = True
+            if self._mask_char:
+                super().configure(show="")
             super().insert(0, self.placeholder)
             self.configure(foreground=TEXT_PLACEHOLDER)
 
     def _on_focus_in(self, event=None):
         if self._has_placeholder:
             super().delete(0, "end")
+            if self._mask_char:
+                super().configure(show=self._mask_char)
             self.configure(foreground=TEXT_PRIMARY)
             self._has_placeholder = False
 
@@ -400,6 +406,8 @@ class DSFilterEntry(ttk.Entry):
     def delete(self, first, last=None):
         res = super().delete(first, last)
         self._has_placeholder = False
+        if self._mask_char:
+            super().configure(show=self._mask_char)
         self.configure(foreground=TEXT_PRIMARY)
         if self.placeholder and self.focus_get() != self:
             self._show_placeholder()
@@ -409,6 +417,8 @@ class DSFilterEntry(ttk.Entry):
         if self._has_placeholder:
             super().delete(0, "end")
             self._has_placeholder = False
+            if self._mask_char:
+                super().configure(show=self._mask_char)
             self.configure(foreground=TEXT_PRIMARY)
         return super().insert(index, string)
 
@@ -425,7 +435,10 @@ class DSFilterEntry(ttk.Entry):
                 self._show_placeholder()
 
     def configure(self, cnf=None, **kwargs):
-        """Dukung placeholder & placeholder_text tanpa crash Tcl unknown option."""
+        """Dukung placeholder & opsi kompatibilitas CTkEntry tanpa crash Tcl unknown option."""
+        for k in ("corner_radius", "border_width", "border_color", "fg_color", "text_color",
+                  "placeholder_text_color", "height"):
+            kwargs.pop(k, None)
         ph = kwargs.pop("placeholder_text", None)
         if ph is None:
             ph = kwargs.pop("placeholder", None)
@@ -435,6 +448,9 @@ class DSFilterEntry(ttk.Entry):
         if cnf is not None:
             if isinstance(cnf, dict):
                 cnf = dict(cnf)
+                for k in ("corner_radius", "border_width", "border_color", "fg_color", "text_color",
+                          "placeholder_text_color", "height"):
+                    cnf.pop(k, None)
                 ph2 = cnf.pop("placeholder_text", None)
                 if ph2 is None:
                     ph2 = cnf.pop("placeholder", None)
@@ -455,7 +471,21 @@ class DSFilterEntry(ttk.Entry):
     def cget(self, key):
         if key in ("placeholder", "placeholder_text"):
             return self.placeholder
-        return super().cget(key)
+        if key == "fg_color":
+            st = str(super().cget("state"))
+            if st == "disabled":
+                return BG_INPUT_DISABLED
+            if st == "readonly":
+                return BG_INPUT_MUTED
+            return BG_INPUT_FIELD
+        if key == "text_color":
+            return TEXT_PLACEHOLDER if self._has_placeholder else TEXT_PRIMARY
+        if key == "border_color":
+            return BORDER_DEFAULT
+        val = super().cget(key)
+        if key == "state":
+            return str(val)
+        return val
 
 
 def ds_search_entry(
@@ -506,11 +536,12 @@ def ds_filter_combobox(
     """Combobox filter standar dengan font dan padding selaras baris pencarian."""
     callback = on_select or command
     actual_font = font if font is not None else FONT_FILTER_INPUT
+    char_width = max(10, int(round(width / 8.5))) if width and width > 40 else width
     cb = ttk.Combobox(
         parent,
         values=values or [],
         state=state,
-        width=width,
+        width=char_width,
         font=actual_font,
         **kwargs
     )

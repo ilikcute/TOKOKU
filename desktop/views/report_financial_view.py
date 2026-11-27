@@ -77,6 +77,7 @@ from desktop.spacing import (
     SP_6,
     SP_8,
 )
+from desktop.design_system import ds_search_entry
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
@@ -188,20 +189,14 @@ class ReportFinancialView(ctk.CTkFrame):
         first_day = date(today.year, today.month, 1)
 
         tk.Label(tb_row1, text="Per Tanggal (Neraca):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_as_of = ctk.CTkEntry(
+        self.ent_as_of = ds_search_entry(
             tb_row1,
-            width=scale_dpi(95),
-            height=scale_dpi(28),
-            font=ctk.CTkFont(family=FONT_NAME, size=10),
-            fg_color=BG_INPUT_FIELD,
-            text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT,
-            border_width=1,
-            corner_radius=4
+            placeholder="",
+            width=12,
+            font=(FONT_NAME, 10)
         )
         self.ent_as_of.insert(0, str(today))
         self.ent_as_of.pack(side="left", padx=(SP_0, SP_2))
-        attach_focus_lifecycle(self.ent_as_of)
         self.ent_as_of.bind("<Return>", lambda e: self.load_data())
 
         create_btn_datepicker(
@@ -256,20 +251,14 @@ class ReportFinancialView(ctk.CTkFrame):
         self.lbl_status_sync.pack(side="right")
 
         tk.Label(tb_row2, text="Periode (Laba Rugi & Arus Kas):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_start = ctk.CTkEntry(
+        self.ent_start = ds_search_entry(
             tb_row2,
-            width=scale_dpi(95),
-            height=scale_dpi(28),
-            font=ctk.CTkFont(family=FONT_NAME, size=10),
-            fg_color=BG_INPUT_FIELD,
-            text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT,
-            border_width=1,
-            corner_radius=4
+            placeholder="",
+            width=12,
+            font=(FONT_NAME, 10)
         )
         self.ent_start.insert(0, str(first_day))
         self.ent_start.pack(side="left", padx=(SP_0, SP_2))
-        attach_focus_lifecycle(self.ent_start)
         self.ent_start.bind("<Return>", lambda e: self.load_data())
 
         create_btn_datepicker(
@@ -287,20 +276,14 @@ class ReportFinancialView(ctk.CTkFrame):
 
         tk.Label(tb_row2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
 
-        self.ent_end = ctk.CTkEntry(
+        self.ent_end = ds_search_entry(
             tb_row2,
-            width=scale_dpi(95),
-            height=scale_dpi(28),
-            font=ctk.CTkFont(family=FONT_NAME, size=10),
-            fg_color=BG_INPUT_FIELD,
-            text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT,
-            border_width=1,
-            corner_radius=4
+            placeholder="",
+            width=12,
+            font=(FONT_NAME, 10)
         )
         self.ent_end.insert(0, str(today))
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
-        attach_focus_lifecycle(self.ent_end)
         self.ent_end.bind("<Return>", lambda e: self._on_custom_period_changed())
 
         create_btn_datepicker(

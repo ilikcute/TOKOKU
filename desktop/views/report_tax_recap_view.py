@@ -57,6 +57,7 @@ from desktop.design_system import (
     FONT_PAGE_TITLE,
     FONT_SECTION,
     FONT_SUB_SECTION,
+    ds_search_entry,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -325,9 +326,8 @@ class ReportTaxRecapView(tk.Frame):
         tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
 
         first_day_month = get_today_wib().replace(day=1)
-        self.ent_start_date = ctk.CTkEntry(
-            tb_r2, font=FONT_CAPTION, width=90, height=26, fg_color=BG_INPUT_FIELD,
-            text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        self.ent_start_date = ds_search_entry(
+            tb_r2, placeholder="", width=12, font=FONT_CAPTION
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_start_date.insert(0, first_day_month.strftime("%Y-%m-%d"))
@@ -339,9 +339,8 @@ class ReportTaxRecapView(tk.Frame):
 
         tk.Label(tb_r2, text="s/d", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
 
-        self.ent_end_date = ctk.CTkEntry(
-            tb_r2, font=FONT_CAPTION, width=90, height=26, fg_color=BG_INPUT_FIELD,
-            text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        self.ent_end_date = ds_search_entry(
+            tb_r2, placeholder="", width=12, font=FONT_CAPTION
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))

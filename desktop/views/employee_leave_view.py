@@ -85,24 +85,10 @@ def _encode_attachment_uri(file_path: str) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def _mk_entry(parent, value: str = "", placeholder: str = "", width: Optional[int] = None) -> ctk.CTkEntry:
-    kw: Dict[str, Any] = {
-        "height": 28,
-        "font": (FONT_NAME, 10),
-        "fg_color": BG_INPUT_FIELD,
-        "text_color": TEXT_PRIMARY,
-        "border_color": BORDER_DEFAULT,
-        "border_width": 1,
-        "corner_radius": 6,
-    }
-    if width is not None:
-        kw["width"] = width
-    if placeholder:
-        kw["placeholder_text"] = placeholder
-    ent = ctk.CTkEntry(parent, **kw)
+def _mk_entry(parent, value: str = "", placeholder: str = "", width: Optional[int] = None):
+    ent = ds_search_entry(parent, placeholder_text=placeholder or "", width=width or 20, font=(FONT_NAME, 10))
     if value:
         ent.insert(0, value)
-    attach_focus_lifecycle(ent)
     return ent
 
 
@@ -474,36 +460,36 @@ class EmployeeLeaveView(tk.Frame):
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(0, SP_6))
 
-        self.btn_tab_leave = create_btn_primary(r1, text="📋 Cuti, Izin & Sakit", command=lambda: self._switch_mode("leave"), size="sm")
+        self.btn_tab_leave = create_btn_primary(r1, text="Cuti, Izin & Sakit", command=lambda: self._switch_mode("leave"), size="sm")
         self.btn_tab_leave.pack(side="left", padx=(0, SP_6))
 
-        self.btn_tab_ot = create_btn_secondary(r1, text="⏱️ Lembur (SPKL)", command=lambda: self._switch_mode("overtime"), size="sm")
+        self.btn_tab_ot = create_btn_secondary(r1, text="Lembur (SPKL)", command=lambda: self._switch_mode("overtime"), size="sm")
         self.btn_tab_ot.pack(side="left", padx=(0, SP_12))
 
-        create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data, size="sm").pack(side="right")
-        self.btn_quota = create_btn_secondary(r1, text="⚙️ Kuota Cuti", command=self._open_quota_dialog, size="sm")
+        create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
+        self.btn_quota = create_btn_secondary(r1, text="Kuota Cuti", command=self._open_quota_dialog, size="sm")
         self.btn_quota.pack(side="right", padx=(0, SP_4))
-        self.btn_cancel = create_btn_secondary(r1, text="🚫 Batalkan", command=self._cancel_selected, size="sm")
+        self.btn_cancel = create_btn_secondary(r1, text="Batalkan", command=self._cancel_selected, size="sm")
         self.btn_cancel.pack(side="right", padx=(0, SP_4))
-        self.btn_reject = create_btn_danger(r1, text="❌ Tolak", command=self._reject_selected, size="sm")
+        self.btn_reject = create_btn_danger(r1, text="Tolak", command=self._reject_selected, size="sm")
         self.btn_reject.pack(side="right", padx=(0, SP_4))
-        self.btn_approve = create_btn_success(r1, text="✅ Setujui", command=self._approve_selected, size="sm")
+        self.btn_approve = create_btn_success(r1, text="Setujui", command=self._approve_selected, size="sm")
         self.btn_approve.pack(side="right", padx=(0, SP_4))
-        self.btn_add = create_btn_primary(r1, text="➕ Ajukan Baru", command=self._open_create_modal, size="sm")
+        self.btn_add = create_btn_primary(r1, text="Ajukan Baru", command=self._open_create_modal, size="sm")
         self.btn_add.pack(side="right", padx=(0, SP_6))
 
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
 
         ds_filter_label(r2, text="Toko:").pack(side="left", padx=(0, SP_4))
-        self.cb_store = ds_filter_combobox(r2, values=["Semua Toko"], width=160, command=lambda _: self.load_data())
+        self.cb_store = ds_filter_combobox(r2, values=["Semua Toko"], width=18, command=lambda _: self.load_data())
         self.cb_store.set("Semua Toko")
         self.cb_store.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(r2, text="Status:").pack(side="left", padx=(0, SP_4))
         self.cb_status = ds_filter_combobox(
             r2, values=["Semua", "PENDING", "APPROVED", "REJECTED", "CANCELLED"],
-            width=120, command=lambda _: self.load_data()
+            width=14, command=lambda _: self.load_data()
         )
         self.cb_status.set("Semua")
         self.cb_status.pack(side="left", padx=(0, SP_8))
@@ -512,7 +498,7 @@ class EmployeeLeaveView(tk.Frame):
         self.ent_search = ds_search_entry(r2, placeholder_text="Nama / NIK / Alasan...", width=180, command=self.load_data)
         self.ent_search.pack(side="left", padx=(0, SP_8))
 
-        ds_filter_button(r2, text="🔍 Filter", command=self.load_data).pack(side="left")
+        ds_filter_button(r2, text="Filter", command=self.load_data).pack(side="left")
 
         # 3. Tabel Utama & Paginasi
         table_card, tree_box = build_tree_card(container, expand=True, pady=(0, SP_8))

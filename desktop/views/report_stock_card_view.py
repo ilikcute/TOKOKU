@@ -193,9 +193,8 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         row2.pack(fill="x")
 
         tk.Label(row2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_start = ctk.CTkEntry(
-            row2, font=(FONT_NAME, 10), width=95, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        self.ent_start = ds_search_entry(
+            row2, placeholder="", width=12, font=(FONT_NAME, 10)
         )
         self.ent_start.pack(side="left", padx=(SP_0, SP_2))
 
@@ -206,9 +205,8 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
 
         tk.Label(row2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
-        self.ent_end = ctk.CTkEntry(
-            row2, font=(FONT_NAME, 10), width=95, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        self.ent_end = ds_search_entry(
+            row2, placeholder="", width=12, font=(FONT_NAME, 10)
         )
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
 

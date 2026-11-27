@@ -116,7 +116,7 @@ class ManualAttendanceModal(StandardModal):
         r3 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r3.pack(fill="x", pady=(0, SP_8))
         tk.Label(r3, text="Tanggal:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.ent_date = ctk.CTkEntry(r3, width=120, height=28, font=(FONT_NAME, 10))
+        self.ent_date = ds_search_entry(r3, placeholder="", width=14, font=(FONT_NAME, 10))
         self.ent_date.insert(0, str(self.prefill.get("attendance_date") or today_wib()))
         self.ent_date.pack(side="left", padx=(0, SP_6))
         create_btn_datepicker(r3, target_entry=self.ent_date, size="sm", parent_modal=self).pack(side="left")
@@ -136,7 +136,7 @@ class ManualAttendanceModal(StandardModal):
         r5 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r5.pack(fill="x", pady=(0, SP_8))
         tk.Label(r5, text="Jam Masuk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.ent_in = ctk.CTkEntry(r5, width=95, height=28, placeholder_text="07:00:00", font=(FONT_NAME, 10))
+        self.ent_in = ds_search_entry(r5, width=11, placeholder_text="07:00:00", font=(FONT_NAME, 10))
         pref_in = str(self.prefill.get("check_in_time") or "")
         if "T" in pref_in:
             self.ent_in.insert(0, pref_in.split("T")[1][:8])
@@ -145,7 +145,7 @@ class ManualAttendanceModal(StandardModal):
         self.ent_in.pack(side="left", padx=(0, SP_12))
 
         tk.Label(r5, text="Jam Pulang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_out = ctk.CTkEntry(r5, width=95, height=28, placeholder_text="15:00:00", font=(FONT_NAME, 10))
+        self.ent_out = ds_search_entry(r5, width=11, placeholder_text="15:00:00", font=(FONT_NAME, 10))
         pref_out = str(self.prefill.get("check_out_time") or "")
         if "T" in pref_out:
             self.ent_out.insert(0, pref_out.split("T")[1][:8])
@@ -157,7 +157,7 @@ class ManualAttendanceModal(StandardModal):
         r6 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r6.pack(fill="x")
         tk.Label(r6, text="Alasan / Catatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.ent_notes = ctk.CTkEntry(r6, height=28, placeholder_text="Misal: Lupa scan pulang, izin setengah hari...", font=(FONT_NAME, 10))
+        self.ent_notes = ds_search_entry(r6, placeholder_text="Misal: Lupa scan pulang, izin setengah hari...", font=(FONT_NAME, 10))
         if self.prefill.get("notes"):
             self.ent_notes.insert(0, str(self.prefill["notes"]))
         self.ent_notes.pack(side="left", fill="x", expand=True)
@@ -255,7 +255,7 @@ class AttendanceView(tk.Frame):
         btn_manual = create_btn_edit(r1, text="Input / Koreksi Manual", command=self._open_manual_dialog, size="sm", variant="warning")
         btn_manual.pack(side="right", padx=2)
 
-        btn_card = create_btn_primary(r1, text="🏷️ Cetak ID Card QR", command=self._open_id_card_dialog, size="sm")
+        btn_card = create_btn_primary(r1, text="Cetak ID Card QR", command=self._open_id_card_dialog, size="sm")
         btn_card.pack(side="right", padx=2)
 
         # Row 2: Kontrol Filter Toko, Tanggal, Pencarian, & Ringkasan Hari Ini
@@ -270,10 +270,8 @@ class AttendanceView(tk.Frame):
         self.cb_store.pack(side="left", padx=(0, SP_10))
 
         ds_filter_label(r2, text="Tanggal:").pack(side="left", padx=(0, SP_4))
-        self.ent_date = ctk.CTkEntry(
-            r2, width=scale_dpi(105), height=28,
-            font=ctk.CTkFont(family=FONT_NAME, size=10),
-            placeholder_text="YYYY-MM-DD"
+        self.ent_date = ds_search_entry(
+            r2, width=12, font=(FONT_NAME, 10), placeholder_text="YYYY-MM-DD"
         )
         self.ent_date.insert(0, str(today_wib()))
         self.ent_date.pack(side="left", padx=(0, SP_8))
@@ -286,7 +284,7 @@ class AttendanceView(tk.Frame):
         self.ent_search.pack(side="left", padx=(0, SP_8))
 
         ds_filter_button(r2, text="Terapkan", style="secondary", command=self.load_data).pack(side="left", padx=(0, 4))
-        ds_filter_button(r2, text="↺ Hari Ini", style="secondary", command=self._reset_to_today).pack(side="left")
+        ds_filter_button(r2, text="Hari Ini", style="secondary", command=self._reset_to_today).pack(side="left")
 
         self.lbl_kpi_summary = tk.Label(
             r2, text="Hadir: 0 | Pulang: 0 | Terlambat: 0 | Cuti/Izin: 0 | Belum: 0",
@@ -329,14 +327,13 @@ class AttendanceView(tk.Frame):
         self.ent_scan.bind("<Return>", self._on_scan_return)
         attach_focus_lifecycle(self.ent_scan)
 
-        create_btn_primary(scan_box_row, text="⚡ Catat Absen", command=self._on_scan_return, size="sm").pack(side="right")
+        create_btn_primary(scan_box_row, text="Catat Absen", command=self._on_scan_return, size="sm").pack(side="right")
 
         self.feedback_frame = tk.Frame(
             kiosk_inner, bg="#f8fafc", padx=SP_12, pady=SP_6,
-            relief="solid", bd=1, width=scale_dpi(360), height=scale_dpi(58)
+            relief="solid", bd=1
         )
-        self.feedback_frame.pack(side="right", fill="both")
-        self.feedback_frame.pack_propagate(False)
+        self.feedback_frame.pack(side="right", fill="y")
 
         self.lbl_feedback_title = tk.Label(
             self.feedback_frame, text="SIAP MEMINDAI KARTU",
@@ -346,7 +343,8 @@ class AttendanceView(tk.Frame):
 
         self.lbl_feedback_msg = tk.Label(
             self.feedback_frame, text="Arahkan ID Card Karyawan ke scanner untuk mencatat absensi masuk atau pulang.",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg="#f8fafc", anchor="w", justify="left"
+            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg="#f8fafc", anchor="w", justify="left",
+            wraplength=scale_dpi(340)
         )
         self.lbl_feedback_msg.pack(fill="x", pady=(2, 0))
 

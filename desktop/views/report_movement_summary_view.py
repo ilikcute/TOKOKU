@@ -122,16 +122,14 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.f_month_inputs.pack(side="left")
 
         tk.Label(self.f_month_inputs, text="Tahun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_year = ctk.CTkEntry(
-            self.f_month_inputs, font=(FONT_NAME, 10), width=65, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        self.ent_year = ds_search_entry(
+            self.f_month_inputs, placeholder="", width=7, font=(FONT_NAME, 10)
         )
         self.ent_year.pack(side="left", padx=(SP_0, SP_10))
 
         tk.Label(self.f_month_inputs, text="Bulan (1-12):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_month = ctk.CTkEntry(
-            self.f_month_inputs, font=(FONT_NAME, 10), width=50, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        self.ent_month = ds_search_entry(
+            self.f_month_inputs, placeholder="", width=5, font=(FONT_NAME, 10)
         )
         self.ent_month.pack(side="left", padx=(SP_0, SP_12))
 
@@ -139,9 +137,8 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.f_daily_inputs = tk.Frame(row1, bg=BG_SURFACE_CARD)
 
         tk.Label(self.f_daily_inputs, text="Dari Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_daily_from = ctk.CTkEntry(
-            self.f_daily_inputs, font=(FONT_NAME, 10), width=95, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        self.ent_daily_from = ds_search_entry(
+            self.f_daily_inputs, placeholder="", width=12, font=(FONT_NAME, 10)
         )
         self.ent_daily_from.pack(side="left", padx=(SP_0, SP_2))
 
@@ -151,9 +148,8 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         btn_daily_from_cal.pack(side="left", padx=(SP_0, SP_8))
 
         tk.Label(self.f_daily_inputs, text="Sampai Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_daily_to = ctk.CTkEntry(
-            self.f_daily_inputs, font=(FONT_NAME, 10), width=95, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        self.ent_daily_to = ds_search_entry(
+            self.f_daily_inputs, placeholder="", width=12, font=(FONT_NAME, 10)
         )
         self.ent_daily_to.pack(side="left", padx=(SP_0, SP_2))
 

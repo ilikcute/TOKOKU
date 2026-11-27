@@ -296,9 +296,8 @@ class ReportSalesReturnView(tk.Frame):
 
         # Start Date
         tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_start_date = ctk.CTkEntry(
-            tb_r2, font=(FONT_NAME, 10), width=95, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        self.ent_start_date = ds_search_entry(
+            tb_r2, placeholder="", width=12, font=(FONT_NAME, 10)
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
@@ -311,9 +310,8 @@ class ReportSalesReturnView(tk.Frame):
         tk.Label(tb_r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         # End Date
-        self.ent_end_date = ctk.CTkEntry(
-            tb_r2, font=(FONT_NAME, 10), width=95, height=28,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4
+        self.ent_end_date = ds_search_entry(
+            tb_r2, placeholder="", width=12, font=(FONT_NAME, 10)
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))

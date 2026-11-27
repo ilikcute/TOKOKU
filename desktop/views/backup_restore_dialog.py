@@ -30,7 +30,7 @@ from desktop.styles import (
     scale_dpi,
     setup_treeview_zebra_striping,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL, FONT_MICRO, FONT_SUB_SECTION, auto_wrap_label
+from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL, FONT_MICRO, FONT_SUB_SECTION, auto_wrap_label, ds_search_entry
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_32
 from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.views.modal_helper import StandardModal
@@ -283,10 +283,9 @@ class BackupRestoreDialog(StandardModal):
         dest_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_10))
 
         default_dest = os.path.join(PROJECT_ROOT, "backups")
-        self.ent_backup_dest = ctk.CTkEntry(dest_box, font=FONT_BODY, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=32)
+        self.ent_backup_dest = ds_search_entry(dest_box, placeholder="", font=FONT_BODY)
         self.ent_backup_dest.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         self.ent_backup_dest.insert(0, default_dest)
-        attach_focus_lifecycle(self.ent_backup_dest)
 
         create_btn_secondary(dest_box, text="Browse...", command=self._browse_backup_dest, size="sm").pack(side="left")
 
@@ -476,12 +475,11 @@ class BackupRestoreDialog(StandardModal):
         picker_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
         picker_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
 
-        self.ent_restore_file = ctk.CTkEntry(
+        self.ent_restore_file = ds_search_entry(
             picker_box, placeholder_text="Klik 'Pilih File Backup...' untuk memilih file .sql atau .db",
-            font=FONT_BODY, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=32
+            font=FONT_BODY
         )
         self.ent_restore_file.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
-        attach_focus_lifecycle(self.ent_restore_file)
         create_btn_primary(picker_box, text="Pilih File Backup...", command=self._browse_restore_file, size="sm").pack(side="left")
 
         self.var_clean_restore = tk.BooleanVar(value=True)
@@ -596,9 +594,8 @@ class BackupRestoreDialog(StandardModal):
             font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, justify="center", wraplength=460, padx=16
         ).pack(pady=(SP_0, SP_12))
 
-        ent_pwd = ctk.CTkEntry(pwd_win, placeholder_text="Masukkan password Admin...", font=FONT_BODY, show="•", fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, width=320, height=34)
+        ent_pwd = ds_search_entry(pwd_win, placeholder_text="Masukkan password Admin...", font=FONT_BODY, show="•", width=320)
         ent_pwd.pack(pady=(SP_0, SP_16))
-        attach_focus_lifecycle(ent_pwd)
 
         btn_box = tk.Frame(pwd_win, bg=BG_MODAL_CARD)
         btn_box.pack(fill="x", padx=SP_32)
@@ -835,10 +832,9 @@ class BackupRestoreDialog(StandardModal):
         sch_dest_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
         sch_dest_box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
 
-        self.ent_sch_dest = ctk.CTkEntry(sch_dest_box, font=FONT_BODY, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=32)
+        self.ent_sch_dest = ds_search_entry(sch_dest_box, placeholder="", font=FONT_BODY)
         self.ent_sch_dest.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         self.ent_sch_dest.insert(0, cfg.get("destination_dir", "backups"))
-        attach_focus_lifecycle(self.ent_sch_dest)
         create_btn_secondary(sch_dest_box, text="Browse...", command=self._browse_sch_dest, size="sm").pack(side="left")
 
         # Row 4: Retention Options

@@ -31,8 +31,8 @@ from desktop.styles import (
 )
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.design_system import (
-    build_page_container, build_toolbar, build_card,
-    ds_filter_label, ds_filter_combobox, ds_filter_button
+    FONT_BODY, build_page_container, build_toolbar, build_card,
+    ds_filter_label, ds_filter_combobox, ds_filter_button, ds_search_entry
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -210,28 +210,20 @@ class OpeningBalanceLogicMixin:
                 cred_var = tk.StringVar(value=cred_val_str)
 
                 # 5. Input Debit (Rp) - Selaras kotak input rapi
-                ent_deb = ctk.CTkEntry(
-                    row_frame, textvariable=deb_var, width=scale_dpi(175),
-                    placeholder_text="Rp 0" if is_debit_default else "-",
-                    justify="right", font=ctk.CTkFont(family=FONT_NAME, size=10),
-                    fg_color="#ffffff" if not is_already_posted else "#f1f5f9",
-                    text_color=TEXT_PRIMARY, border_color="#cbd5e1", corner_radius=4, height=26,
+                ent_deb = ds_search_entry(
+                    row_frame, placeholder="", textvariable=deb_var, width=20,
+                    justify="right", font=FONT_BODY,
                     state="disabled" if is_already_posted else "normal"
                 )
                 ent_deb.pack(side="left", padx=(SP_4, SP_8), pady=1)
-                attach_focus_lifecycle(ent_deb)
 
                 # 6. Input Kredit (Rp) - Selaras kotak input rapi
-                ent_cred = ctk.CTkEntry(
-                    row_frame, textvariable=cred_var, width=scale_dpi(175),
-                    placeholder_text="Rp 0" if not is_debit_default else "-",
-                    justify="right", font=ctk.CTkFont(family=FONT_NAME, size=10),
-                    fg_color="#ffffff" if not is_already_posted else "#f1f5f9",
-                    text_color=TEXT_PRIMARY, border_color="#cbd5e1", corner_radius=4, height=26,
+                ent_cred = ds_search_entry(
+                    row_frame, placeholder="", textvariable=cred_var, width=20,
+                    justify="right", font=FONT_BODY,
                     state="disabled" if is_already_posted else "normal"
                 )
                 ent_cred.pack(side="left", padx=(0, SP_4), pady=1)
-                attach_focus_lifecycle(ent_cred)
 
                 def _make_trace(c_code, is_deb_side):
                     def _handler(*args):

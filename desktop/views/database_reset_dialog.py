@@ -16,7 +16,7 @@ from desktop.styles import (
     TEXT_SECONDARY,
     attach_focus_lifecycle,
 )
-from desktop.design_system import FONT_BODY, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, auto_wrap_label
+from desktop.design_system import FONT_BODY, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, auto_wrap_label, ds_search_entry
 from desktop.spacing import (
     SP_10,
     SP_12,
@@ -119,17 +119,12 @@ class DatabaseResetDialog(StandardModal):
             font=FONT_LABEL, fg=COLOR_RED, bg=BG_INPUT_MUTED
         ).grid(row=0, column=0, sticky="w", pady=SP_4)
 
-        self.ent_confirm_word = ctk.CTkEntry(
+        self.ent_confirm_word = ds_search_entry(
             form_box,
             placeholder_text="Ketik RESET dengan huruf kapital...",
             font=FONT_EMPHASIS,
-            fg_color=BG_INPUT_FIELD,
-            text_color=COLOR_RED,
-            border_color=BORDER_DEFAULT,
-            height=32
         )
         self.ent_confirm_word.grid(row=0, column=1, sticky="ew", padx=(SP_12, 0), pady=SP_4)
-        attach_focus_lifecycle(self.ent_confirm_word)
 
         # Row 1: Password Admin Aktif
         tk.Label(
@@ -137,18 +132,13 @@ class DatabaseResetDialog(StandardModal):
             font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
         ).grid(row=1, column=0, sticky="w", pady=SP_4)
 
-        self.ent_admin_pwd = ctk.CTkEntry(
+        self.ent_admin_pwd = ds_search_entry(
             form_box,
             placeholder_text="Masukkan password akun Admin Anda...",
             font=FONT_BODY,
-            fg_color=BG_INPUT_FIELD,
-            text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT,
             show="•",
-            height=32
         )
         self.ent_admin_pwd.grid(row=1, column=1, sticky="ew", padx=(SP_12, 0), pady=SP_4)
-        attach_focus_lifecycle(self.ent_admin_pwd)
 
         self.ent_admin_pwd.bind("<Return>", lambda e: self._submit_reset())
 

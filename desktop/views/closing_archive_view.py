@@ -73,7 +73,7 @@ class ClosingArchiveView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. Filter & Selection Toolbar Card (Unified Single Card)
-        filter_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        filter_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         filter_card.pack(fill="x", pady=(SP_0, SP_10))
 
         f_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -135,7 +135,7 @@ class ClosingArchiveView(tk.Frame):
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
 
         # 3. Main Archive Table Card
-        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         self.paginator = TablePaginator(table_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)

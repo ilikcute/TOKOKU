@@ -115,31 +115,26 @@ class FixedAssetFormModal(StandardModal):
         c1 = tk.Frame(r1, bg=card_bg)
         c1.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
         tk.Label(c1, text="Kode Aset (Opsional/Auto):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.ent_code = ctk.CTkEntry(
-            c1, placeholder_text="Otomatis jika kosong (AST-...)", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_code = ds_search_entry(
+            c1, placeholder_text="Otomatis jika kosong (AST-...)", font=(FONT_NAME, 10), width=22
         )
         self.ent_code.pack(fill="x")
-        attach_focus_lifecycle(self.ent_code)
 
         c2 = tk.Frame(r1, bg=card_bg)
         c2.pack(side="right", fill="x", expand=True)
         tk.Label(c2, text="Kategori Aset:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.cb_category = ctk.CTkComboBox(
-            c2, values=ASSET_CATEGORIES, font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.cb_category = ds_filter_combobox(
+            c2, values=ASSET_CATEGORIES, font=(FONT_NAME, 10), width=22
         )
         self.cb_category.set(ASSET_CATEGORIES[0])
         self.cb_category.pack(fill="x")
 
         # Baris 2: Nama Aset
         tk.Label(f_inner, text="Nama Aset / Barang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.ent_name = ctk.CTkEntry(
-            f_inner, placeholder_text="Misal: Komputer Kasir POS-01", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_name = ds_search_entry(
+            f_inner, placeholder_text="Misal: Komputer Kasir POS-01", font=(FONT_NAME, 10), width=40
         )
         self.ent_name.pack(fill="x", pady=(0, SP_8))
-        attach_focus_lifecycle(self.ent_name)
 
         # Baris 3: Merk & Tipe Barang (Diminta spesifik oleh user)
         r3 = tk.Frame(f_inner, bg=card_bg)
@@ -148,22 +143,18 @@ class FixedAssetFormModal(StandardModal):
         c3a = tk.Frame(r3, bg=card_bg)
         c3a.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
         tk.Label(c3a, text="Merk / Brand:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.ent_brand = ctk.CTkEntry(
-            c3a, placeholder_text="Misal: Asus, LG, Epson, Honda", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_brand = ds_search_entry(
+            c3a, placeholder_text="Misal: Asus, LG, Epson, Honda", font=(FONT_NAME, 10), width=22
         )
         self.ent_brand.pack(fill="x")
-        attach_focus_lifecycle(self.ent_brand)
 
         c3b = tk.Frame(r3, bg=card_bg)
         c3b.pack(side="right", fill="x", expand=True)
         tk.Label(c3b, text="Tipe / Model Barang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.ent_model = ctk.CTkEntry(
-            c3b, placeholder_text="Misal: Core i5-12400, 2 Pintu Inverter", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_model = ds_search_entry(
+            c3b, placeholder_text="Misal: Core i5-12400, 2 Pintu Inverter", font=(FONT_NAME, 10), width=22
         )
         self.ent_model.pack(fill="x")
-        attach_focus_lifecycle(self.ent_model)
 
         # Baris 3b: No. Seri Pabrikan & Lokasi Penempatan Fisik
         r3b = tk.Frame(f_inner, bg=card_bg)
@@ -172,22 +163,18 @@ class FixedAssetFormModal(StandardModal):
         c3c = tk.Frame(r3b, bg=card_bg)
         c3c.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
         tk.Label(c3c, text="No. Seri Pabrikan (SN):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.ent_serial = ctk.CTkEntry(
-            c3c, placeholder_text="Opsional (untuk pelacakan garansi & label)", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_serial = ds_search_entry(
+            c3c, placeholder_text="Opsional (untuk pelacakan garansi & label)", font=(FONT_NAME, 10), width=22
         )
         self.ent_serial.pack(fill="x")
-        attach_focus_lifecycle(self.ent_serial)
 
         c3d = tk.Frame(r3b, bg=card_bg)
         c3d.pack(side="right", fill="x", expand=True)
         tk.Label(c3d, text="Lokasi Penempatan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.ent_location = ctk.CTkEntry(
-            c3d, placeholder_text="Misal: Meja Kasir 1, Gudang Belakang", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_location = ds_search_entry(
+            c3d, placeholder_text="Misal: Meja Kasir 1, Gudang Belakang", font=(FONT_NAME, 10), width=22
         )
         self.ent_location.pack(fill="x")
-        attach_focus_lifecycle(self.ent_location)
 
         # Baris 4: Tanggal Perolehan (Beli) & Sumber Perolehan (Pengadaan / GL)
         r4_hdr = tk.Frame(f_inner, bg=card_bg)
@@ -197,20 +184,17 @@ class FixedAssetFormModal(StandardModal):
         r4 = tk.Frame(f_inner, bg=card_bg)
         r4.pack(fill="x", pady=(0, SP_8))
 
-        self.ent_acq_date = ctk.CTkEntry(
-            r4, font=(FONT_NAME, 10), width=140,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_acq_date = ds_search_entry(
+            r4, placeholder="", font=(FONT_NAME, 10), width=14
         )
         self.ent_acq_date.insert(0, date.today().strftime("%Y-%m-%d"))
         self.ent_acq_date.pack(side="left", padx=(0, SP_6))
-        attach_focus_lifecycle(self.ent_acq_date)
 
         create_btn_datepicker(r4, target_entry=self.ent_acq_date, parent_modal=self, size="sm").pack(side="left", padx=(0, SP_10))
 
         tk.Label(r4, text="Sumber Perolehan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_6))
-        self.cb_acq_source = ctk.CTkComboBox(
-            r4, values=_ACQ_SOURCES, font=(FONT_NAME, 9), width=330,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28,
+        self.cb_acq_source = ds_filter_combobox(
+            r4, values=_ACQ_SOURCES, font=(FONT_NAME, 9), width=36,
             command=lambda _: self._toggle_acq_source_fields()
         )
         self.cb_acq_source.set(_ACQ_SOURCES[0])
@@ -220,24 +204,20 @@ class FixedAssetFormModal(StandardModal):
         r4_holder = tk.Frame(f_inner, bg=card_bg)
         r4_holder.pack(fill="x")
         self.frm_acq_extra = tk.Frame(r4_holder, bg=card_bg)
-        self.ent_purchase_ref = ctk.CTkEntry(
-            self.frm_acq_extra, placeholder_text="No. Faktur / Nota / PO Pembelian (opsional)", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_purchase_ref = ds_search_entry(
+            self.frm_acq_extra, placeholder_text="No. Faktur / Nota / PO Pembelian (opsional)", font=(FONT_NAME, 10), width=36
         )
         self.frm_ap_row = tk.Frame(self.frm_acq_extra, bg=card_bg)
-        self.cb_supplier = ctk.CTkComboBox(
-            self.frm_ap_row, values=["-- Memuat Supplier --"], font=(FONT_NAME, 10), width=260,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.cb_supplier = ds_filter_combobox(
+            self.frm_ap_row, values=["-- Memuat Supplier --"], font=(FONT_NAME, 10), width=28
         )
-        self.ent_due_date = ctk.CTkEntry(
-            self.frm_ap_row, font=(FONT_NAME, 10), width=110,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_due_date = ds_search_entry(
+            self.frm_ap_row, placeholder="", font=(FONT_NAME, 10), width=12
         )
         self.ent_due_date.insert(0, date.today().strftime("%Y-%m-%d"))
 
         tk.Label(self.frm_acq_extra, text="No. Faktur / Ref Beli:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w")
         self.ent_purchase_ref.pack(fill="x", pady=(0, SP_4))
-        attach_focus_lifecycle(self.ent_purchase_ref)
         tk.Label(self.frm_ap_row, text="Supplier (AP):", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_4))
         self.cb_supplier.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
         tk.Label(self.frm_ap_row, text="Jatuh Tempo:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_4))
@@ -251,42 +231,34 @@ class FixedAssetFormModal(StandardModal):
         c5a = tk.Frame(r5, bg=card_bg)
         c5a.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
         tk.Label(c5a, text="Nilai Perolehan (Harga Beli):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.ent_cost = ctk.CTkEntry(
-            c5a, placeholder_text="Rp 0", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_cost = ds_search_entry(
+            c5a, placeholder_text="Rp 0", font=(FONT_NAME, 10), width=20
         )
         self.ent_cost.pack(fill="x")
-        attach_focus_lifecycle(self.ent_cost)
 
         c5b = tk.Frame(r5, bg=card_bg)
         c5b.pack(side="right", fill="x", expand=True)
         tk.Label(c5b, text="Masa Manfaat (Bulan):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.ent_life = ctk.CTkEntry(
-            c5b, placeholder_text="48 (4 tahun)", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_life = ds_search_entry(
+            c5b, placeholder_text="48 (4 tahun)", font=(FONT_NAME, 10), width=20
         )
         self.ent_life.insert(0, "48")
         self.ent_life.pack(fill="x")
-        attach_focus_lifecycle(self.ent_life)
 
         # Baris 6: Nilai Residu (Sisa)
         tk.Label(f_inner, text="Nilai Residu / Nilai Sisa Akhir:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.ent_salvage = ctk.CTkEntry(
-            f_inner, placeholder_text="Rp 0 (default 0 jika tidak ada)", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_salvage = ds_search_entry(
+            f_inner, placeholder_text="Rp 0 (default 0 jika tidak ada)", font=(FONT_NAME, 10), width=40
         )
         self.ent_salvage.insert(0, "0")
         self.ent_salvage.pack(fill="x", pady=(0, SP_8))
-        attach_focus_lifecycle(self.ent_salvage)
 
         # Baris 7: Catatan
         tk.Label(f_inner, text="Catatan / Keterangan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w", pady=(0, 2))
-        self.ent_notes = ctk.CTkEntry(
-            f_inner, placeholder_text="Lokasi aset, no. seri, atau garansi...", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_notes = ds_search_entry(
+            f_inner, placeholder_text="Lokasi aset, no. seri, atau garansi...", font=(FONT_NAME, 10), width=40
         )
         self.ent_notes.pack(fill="x", pady=(0, SP_8))
-        attach_focus_lifecycle(self.ent_notes)
 
         # Tombol Simpan di bottom action bar terstandar
         self.btn_save = create_btn_save(self.bottom_bar, text="Simpan Aktiva", command=self._save, size="sm")
@@ -516,7 +488,7 @@ class DepreciationPostingModal(tk.Toplevel):
         # Periode Tahun
         tk.Label(f_inner, text="Tahun Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
         years = [str(y) for y in range(now.year - 3, now.year + 2)]
-        self.cb_year = ctk.CTkComboBox(f_inner, values=years, font=(FONT_NAME, 10), height=28)
+        self.cb_year = ds_filter_combobox(f_inner, values=years, font=(FONT_NAME, 10), width=24)
         self.cb_year.set(str(now.year))
         self.cb_year.pack(fill="x", pady=(0, SP_10))
 
@@ -527,7 +499,7 @@ class DepreciationPostingModal(tk.Toplevel):
             "5 - Mei", "6 - Juni", "7 - Juli", "8 - Agustus",
             "9 - September", "10 - Oktober", "11 - November", "12 - Desember"
         ]
-        self.cb_month = ctk.CTkComboBox(f_inner, values=month_names, font=(FONT_NAME, 10), height=28)
+        self.cb_month = ds_filter_combobox(f_inner, values=month_names, font=(FONT_NAME, 10), width=24)
         self.cb_month.set(month_names[now.month - 1])
         self.cb_month.pack(fill="x", pady=(0, SP_12))
 
@@ -547,8 +519,8 @@ class DepreciationPostingModal(tk.Toplevel):
         bot_bar = tk.Frame(self, bg=BG_SURFACE, padx=SP_16, pady=SP_12)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_cancel(bot_bar, text="Batal", command=self.destroy, size="md").pack(side="right", padx=(SP_6, 0))
-        self.btn_post = create_btn_primary(bot_bar, text="⚡ Posting Jurnal", command=self._do_post, size="md")
+        create_btn_cancel(bot_bar, text="Batal", command=self.destroy, size="sm").pack(side="right", padx=(SP_6, 0))
+        self.btn_post = create_btn_primary(bot_bar, text="Posting Jurnal", command=self._do_post, size="sm")
         self.btn_post.pack(side="right")
 
     def _do_post(self):
@@ -627,9 +599,8 @@ class AssetDisposalModal(StandardModal):
         ).pack(anchor="w")
 
         tk.Label(f, text="Jenis Perlakuan / Kejadian:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 2))
-        self.cb_type = ctk.CTkComboBox(
-            f, values=_DISPOSAL_TYPES, font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28,
+        self.cb_type = ds_filter_combobox(
+            f, values=_DISPOSAL_TYPES, font=(FONT_NAME, 10), width=32,
             command=lambda _: self._toggle_sold_fields()
         )
         self.cb_type.set(_DISPOSAL_TYPES[0])
@@ -638,7 +609,7 @@ class AssetDisposalModal(StandardModal):
         tk.Label(f, text="Tanggal Kejadian:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 2))
         d_row = tk.Frame(f, bg=bg)
         d_row.pack(fill="x", pady=(0, SP_8))
-        self.ent_date = ctk.CTkEntry(d_row, font=(FONT_NAME, 10), width=150, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=28)
+        self.ent_date = ds_search_entry(d_row, placeholder="", font=(FONT_NAME, 10), width=16)
         self.ent_date.insert(0, date.today().strftime("%Y-%m-%d"))
         self.ent_date.pack(side="left", padx=(0, SP_6))
         create_btn_datepicker(d_row, target_entry=self.ent_date, parent_modal=self, size="sm").pack(side="left")
@@ -647,16 +618,16 @@ class AssetDisposalModal(StandardModal):
         self.sold_holder.pack(fill="x")
         self.frm_sold = tk.Frame(self.sold_holder, bg=bg)
         tk.Label(self.frm_sold, text="Nominal Harga Jual:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 2))
-        self.ent_proceeds = ctk.CTkEntry(self.frm_sold, placeholder_text="Rp 0", font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=28)
+        self.ent_proceeds = ds_search_entry(self.frm_sold, placeholder_text="Rp 0", font=(FONT_NAME, 10), width=30)
         self.ent_proceeds.insert(0, "0")
         self.ent_proceeds.pack(fill="x", pady=(0, SP_6))
         tk.Label(self.frm_sold, text="Masuk ke Akun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 2))
-        self.cb_cash_acc = ctk.CTkComboBox(self.frm_sold, values=["1101 - Kas Tunai", "1102 - Bank"], font=(FONT_NAME, 10), height=28)
+        self.cb_cash_acc = ds_filter_combobox(self.frm_sold, values=["1101 - Kas Tunai", "1102 - Bank"], font=(FONT_NAME, 10), width=30)
         self.cb_cash_acc.set("1101 - Kas Tunai")
         self.cb_cash_acc.pack(fill="x", pady=(0, SP_8))
 
         tk.Label(f, text="Berita Acara / Alasan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 2))
-        self.ent_reason = ctk.CTkEntry(f, placeholder_text="Kronologi rusak/hilang atau nama pembeli...", font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, height=28)
+        self.ent_reason = ds_search_entry(f, placeholder_text="Kronologi rusak/hilang atau nama pembeli...", font=(FONT_NAME, 10), width=32)
         self.ent_reason.pack(fill="x", pady=(0, SP_8))
 
         self.lbl_journal_info = tk.Label(
@@ -738,9 +709,9 @@ class AssetLabelPrintModal(StandardModal):
         f.pack(fill="both", expand=True)
 
         tk.Label(f, text="Format Output Cetak:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 4))
-        self.cb_mode = ctk.CTkComboBox(
+        self.cb_mode = ds_filter_combobox(
             f, values=["Lembar Stiker A4 (QR Code Print)", "Printer Label Thermal (TSPL 50x30mm)"],
-            font=(FONT_NAME, 10), height=28, command=lambda _: self._toggle_printer()
+            font=(FONT_NAME, 10), width=32, command=lambda _: self._toggle_printer()
         )
         self.cb_mode.set("Lembar Stiker A4 (QR Code Print)")
         self.cb_mode.pack(fill="x", pady=(0, SP_10))
@@ -748,11 +719,11 @@ class AssetLabelPrintModal(StandardModal):
         self.frm_prn = tk.Frame(f, bg=bg)
         tk.Label(self.frm_prn, text="Pilih Printer Label TSPL:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 4))
         printers = get_installed_windows_printers() or ["(Tidak ada printer terdeteksi)"]
-        self.cb_printer = ctk.CTkComboBox(self.frm_prn, values=printers, font=(FONT_NAME, 10), height=28)
+        self.cb_printer = ds_filter_combobox(self.frm_prn, values=printers, font=(FONT_NAME, 10), width=32)
         self.cb_printer.set(printers[0])
         self.cb_printer.pack(fill="x", pady=(0, SP_8))
 
-        self.btn_print = create_btn_primary(self.bottom_bar, text="🖨️ Cetak Label", command=self._do_print, size="sm")
+        self.btn_print = create_btn_primary(self.bottom_bar, text="Cetak Label", command=self._do_print, size="sm")
         self.btn_print.pack(side="right", padx=(scale_dpi(6), 0))
 
     def _toggle_printer(self):

@@ -111,10 +111,8 @@ class ReportCashierAuditView(tk.Frame):
 
         tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
-        self.ent_start_date = ctk.CTkEntry(
-            tb_r2, width=105, height=28, font=(FONT_NAME, 9),
-            corner_radius=4, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, border_width=1
+        self.ent_start_date = ds_search_entry(
+            tb_r2, placeholder="", width=12, font=(FONT_NAME, 9)
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_4))
         self.btn_cal_start = create_btn_datepicker(tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_start_date))
@@ -122,10 +120,8 @@ class ReportCashierAuditView(tk.Frame):
 
         tk.Label(tb_r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_8))
 
-        self.ent_end_date = ctk.CTkEntry(
-            tb_r2, width=105, height=28, font=(FONT_NAME, 9),
-            corner_radius=4, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, border_width=1
+        self.ent_end_date = ds_search_entry(
+            tb_r2, placeholder="", width=12, font=(FONT_NAME, 9)
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_4))
         self.btn_cal_end = create_btn_datepicker(tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_end_date))

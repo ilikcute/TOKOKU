@@ -113,7 +113,7 @@ class SearchableSelect(tk.Frame):
     def _build_ui(self):
         """Membangun antarmuka entry seragam dengan tombol dropdown."""
         self.container = tk.Frame(
-            self, bg=self.act_bg, relief="solid", bd=1,
+            self, bg=self.act_bg, relief="flat", bd=0,
             highlightthickness=1, highlightbackground=BORDER_DEFAULT,
             highlightcolor=BORDER_FOCUS
         )

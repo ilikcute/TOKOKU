@@ -40,6 +40,7 @@ from desktop.styles import (
     TEXT_RED_LIGHT,
     TEXT_SECONDARY,
     TEXT_SKY_ACCENT,
+    TEXT_TEAL_LIGHT,
     center_window,
     format_rupiah,
     get_zebra_tag,
@@ -621,7 +622,7 @@ class BarcodePrintView(tk.Frame):
             return self.barcode_img_cache[key]
         try:
             pil_img = Code128Generator.generate_image(clean_bc, module_width=module_width, height=height, show_text=False)
-            photo = ImageTk.PhotoImage(pil_img)
+            photo = ImageTk.PhotoImage(pil_img, master=self)
             self.barcode_img_cache[key] = photo
             self.photo_refs.append(photo)
             return photo
@@ -2271,12 +2272,12 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
         tk.Label(
             title_f, text="HASIL CETAK BARCODE & HANDBOOK KASIR",
-            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_f, text=f"Total: {len(self.all_expanded_products)} label ({self.total_pages} halaman) | Layout: {self.mode}",
-            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
+            font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. CONTROL TOOLBAR WITH RESPONSIVE / UNCLIPPED LAYOUT

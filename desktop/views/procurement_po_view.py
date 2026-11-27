@@ -421,31 +421,25 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
         header.pack(fill="x", side="top")
 
-        lbl_badge = tk.Label(
-            header, text="", font=FONT_PAGE_TITLE,
-            bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(SP_0, SP_16))
-
         title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text="Penerbitan Purchase Order (PO)",
-            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Terbitkan Surat Pesanan Resmi PO ke Supplier Mitra",
-            font=FONT_BODY, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
+            font=FONT_BODY, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM ACTION BUTTONS (PINNED TO BOTTOM)
-        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
+        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_cancel = create_btn_cancel(
-            bottom_bar, text="Batal", size="sm", command=dlg.destroy
+            bottom_bar, text="Batal [Esc]", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
 
@@ -1363,7 +1357,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         dlg.geometry(f"{w}x{h}")
         dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
         dlg.resizable(True, True)
-        dlg.configure(bg=BG_MODAL_HEADER)
+        dlg.configure(bg=BG_MODAL_CANVAS)
         try:
             dlg.grab_set()
         except Exception:
@@ -1374,31 +1368,25 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
         header.pack(fill="x", side="top")
 
-        lbl_badge = tk.Label(
-            header, text="Barang", font=FONT_PAGE_TITLE,
-            bg=COLOR_SKY, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(SP_0, SP_16))
-
         title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text=f"Detail Purchase Order: {po.get('po_no', '-')}",
-            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Rincian Dokumen Resmi Surat Pesanan Barang ke Supplier Mitra",
-            font=FONT_BODY, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
+            font=FONT_BODY, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
+        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="Tutup", size="sm", command=dlg.destroy
+            bottom_bar, text="Tutup [Esc]", size="sm", command=dlg.destroy
         )
         btn_close.pack(side="right")
 

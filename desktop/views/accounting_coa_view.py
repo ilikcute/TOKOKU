@@ -84,21 +84,17 @@ class AccountFormModal(tk.Toplevel):
 
         # 1. Kode Akun
         tk.Label(f_inner, text="Kode Akun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
-        self.ent_code = ctk.CTkEntry(
-            f_inner, placeholder_text="Misal: 1104, 6106", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_code = ds_search_entry(
+            f_inner, placeholder_text="Misal: 1104, 6106", font=(FONT_NAME, 10), width=34
         )
         self.ent_code.pack(fill="x", pady=(0, SP_8))
-        attach_focus_lifecycle(self.ent_code)
 
         # 2. Nama Akun
         tk.Label(f_inner, text="Nama Akun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
-        self.ent_name = ctk.CTkEntry(
-            f_inner, placeholder_text="Misal: Kas Kecil Cabang 2", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_name = ds_search_entry(
+            f_inner, placeholder_text="Misal: Kas Kecil Cabang 2", font=(FONT_NAME, 10), width=34
         )
         self.ent_name.pack(fill="x", pady=(0, SP_8))
-        attach_focus_lifecycle(self.ent_name)
 
         # 3. Tipe Akun
         tk.Label(f_inner, text="Tipe Akun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
@@ -118,12 +114,10 @@ class AccountFormModal(tk.Toplevel):
 
         # 5. Golongan Laporan (Sub-kategori)
         tk.Label(f_inner, text="Golongan Laporan (Kelompok):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
-        self.ent_group = ctk.CTkEntry(
-            f_inner, placeholder_text="Misal: Aset Lancar, Beban Operasional", font=(FONT_NAME, 10),
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6, height=28
+        self.ent_group = ds_search_entry(
+            f_inner, placeholder_text="Misal: Aset Lancar, Beban Operasional", font=(FONT_NAME, 10), width=34
         )
         self.ent_group.pack(fill="x", pady=(0, SP_10))
-        attach_focus_lifecycle(self.ent_group)
 
         # 6. Checkboxes: is_cash & is_active
         chk_frame = tk.Frame(f_inner, bg=BG_SURFACE_CARD)

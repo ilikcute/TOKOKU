@@ -361,7 +361,7 @@ class StationConfigDialog(StandardModal):
 
         # Pagination Control (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
         from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(right_panel, self._render_terminals_table, page_size=25, bg=BG_SURFACE_CARD)
+        self.paginator = TablePaginator(right_panel, self._render_terminals_table, page_size=25, bg=BG_SURFACE_CARD, compact=True)
         self.paginator.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
 
         # Treeview Table with Expanded Column Widths & Dual Scrollbars

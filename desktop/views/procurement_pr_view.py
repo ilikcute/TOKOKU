@@ -11,6 +11,7 @@ from desktop.styles import (
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
+    BG_MODAL_CANVAS,
     BG_MODAL_HEADER,
     BG_SUCCESS,
     BG_SURFACE,
@@ -24,10 +25,12 @@ from desktop.styles import (
     COLOR_YELLOW,
     FONT_NAME,
     TEXT_MUTED,
+    TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     TEXT_SKY_ACCENT,
+    TEXT_TEAL_LIGHT,
     attach_focus_lifecycle,
     center_window,
     format_rupiah,
@@ -403,37 +406,31 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
         header.pack(fill="x", side="top")
 
-        lbl_badge = tk.Label(
-            header, text="Catatan", font=FONT_PAGE_TITLE,
-            bg=COLOR_CYAN_ACCENT, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(SP_0, SP_16))
-
         title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
 
         tk.Label(
             title_box, text="Pengajuan Permintaan Pembelian (PR)",
-            font=FONT_SECTION, fg=TEXT_SKY_ACCENT, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Buat Formulir Permintaan Pengadaan Barang Retail ke Purchasing",
-            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_HEADER
+            font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         # 2. BOTTOM ACTION BUTTONS
-        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
+        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
         lbl_loading = tk.Label(
             bottom_bar, text="", font=FONT_LABEL,
-            fg=COLOR_YELLOW, bg=BG_MODAL_HEADER
+            fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS
         )
         lbl_loading.pack(side="left", padx=SP_4)
 
         btn_cancel = create_btn_cancel(
-            bottom_bar, text="Batal", size="sm", command=dlg.destroy
+            bottom_bar, text="Batal [Esc]", size="sm", command=dlg.destroy
         )
         btn_cancel.pack(side="right")
 

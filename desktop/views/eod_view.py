@@ -43,7 +43,7 @@ from desktop.views.button_helper import (
     create_tab_button, set_tab_button_state
 )
 from desktop.views.pagination_helper import TablePaginator
-from desktop.design_system import auto_wrap_label
+from desktop.design_system import auto_wrap_label, ds_search_entry
 from desktop.locale_id import get_today_wib
 from desktop.views.datepicker_modal import DatePickerModal
 
@@ -107,7 +107,7 @@ class EODView(tk.Frame):
         # =====================================================================
 
         # Card 1: Daftar Hari Belum Tutup Harian (Pending EOD)
-        pending_card = ctk.CTkFrame(self.tab_frame_exec, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        pending_card = ctk.CTkFrame(self.tab_frame_exec, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         pending_card.pack(fill="both", expand=True, pady=(SP_0, SP_8))
 
         pending_inner = tk.Frame(pending_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -118,7 +118,7 @@ class EODView(tk.Frame):
 
         tk.Label(
             p_head_row, text="DAFTAR HARI OPERASIONAL BELUM TUTUP HARI (PENDING EOD):",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 10, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         self.lbl_pending_badge = tk.Label(
@@ -139,7 +139,7 @@ class EODView(tk.Frame):
 
         lbl_p_tip = tk.Label(
             pending_inner,
-            text="Daftar di bawah menampilkan seluruh tanggal di mana shift kasir pernah dibuka (ShiftLog) tetapi belum ditutup harian."
+            text="Daftar di bawah menampilkan seluruh tanggal di mana shift kasir pernah dibuka (ShiftLog) tetapi belum ditutup harian. "
                  "Klik / dobel-klik salah satu baris tanggal untuk mengisi form Tutup Hari di bawah secara otomatis.",
             font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, justify="left"
         )
@@ -185,7 +185,7 @@ class EODView(tk.Frame):
         self.tree_pending.bind("<Double-1>", self._on_pending_date_selected)
 
         # Card 2: Form Eksekusi Tutup Hari
-        exec_card = ctk.CTkFrame(self.tab_frame_exec, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        exec_card = ctk.CTkFrame(self.tab_frame_exec, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         exec_card.pack(fill="x", pady=(SP_0, SP_4))
 
         exec_inner = tk.Frame(exec_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -213,9 +213,8 @@ class EODView(tk.Frame):
         input_row.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(input_row, text="Tanggal Tutup Hari *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_eod_date = ctk.CTkEntry(
-            input_row, font=(FONT_NAME, 10, "bold"), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=120
+        self.ent_eod_date = ds_search_entry(
+            input_row, placeholder="", width=14, font=(FONT_NAME, 10, "bold")
         )
         self.ent_eod_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         self.ent_eod_date.pack(side="left", padx=(SP_6, SP_4))
@@ -230,9 +229,8 @@ class EODView(tk.Frame):
         self.btn_eod_cal.pack(side="left", padx=(SP_0, SP_16))
 
         tk.Label(input_row, text="Catatan Supervisor:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_eod_notes = ctk.CTkEntry(
-            input_row, font=(FONT_NAME, 10), fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            border_color=BORDER_DEFAULT, corner_radius=6, height=30, width=260
+        self.ent_eod_notes = ds_search_entry(
+            input_row, placeholder="", width=30, font=(FONT_NAME, 10)
         )
         self.ent_eod_notes.insert(0, "Tutup buku kasir harian")
         self.ent_eod_notes.pack(side="left", padx=(SP_6, SP_16))
@@ -250,7 +248,7 @@ class EODView(tk.Frame):
         guide_box.pack(fill="x", pady=(SP_4, SP_0))
         lbl_eod_guide = tk.Label(
             guide_box,
-            text="Petunjuk Operasional: Seluruh sesi shift kasir pada hari terkait WAJIB ditutup terlebih dahulu (X-Report)"
+            text="Petunjuk Operasional: Seluruh sesi shift kasir pada hari terkait WAJIB ditutup terlebih dahulu (X-Report) "
                  "beserta penghitungan fisik uang laci kasir. Sistem akan MENOLAK Tutup Hari jika masih ada shift berstatus OPEN "
                  "demi mencegah celah kecurangan. Setelah Tutup Hari berhasil, seluruh transaksi dikunci permanen dan Laporan Resmi Z-Report diterbitkan.",
             font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left"
