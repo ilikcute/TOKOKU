@@ -311,6 +311,8 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
                 ent_name.focus_set()
                 return
 
+            is_taxable = bool(var_taxable.get())
+
             btn_save.configure(state="disabled", text="Menyimpan...")
             ent_name.configure(state="disabled")
             ent_desc.configure(state="disabled")
@@ -318,7 +320,7 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
             lbl_loading.configure(text="Sedang mendaftarkan kategori ke database...")
 
             def _task():
-                return api_client.create_category(name, desc, default_is_taxable=var_taxable.get())
+                return api_client.create_category(name, desc, default_is_taxable=is_taxable)
 
             def _on_done(res):
                 if not dlg.winfo_exists():
@@ -427,14 +429,16 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
             name = ent_name.get().strip()
             desc = ent_desc.get().strip()
             is_active = var_active.get()
+            default_is_taxable = bool(var_default_taxable.get())
+            apply_all = bool(var_apply_all.get())
 
             if not name:
                 messagebox.showerror("Validasi Gagal", "Nama Kategori wajib diisi!", parent=dlg)
                 ent_name.focus_set()
                 return
 
-            if var_apply_all.get():
-                label_ppn = "KENA PPN" if var_default_taxable.get() else "TIDAK KENA PPN"
+            if apply_all:
+                label_ppn = "KENA PPN" if default_is_taxable else "TIDAK KENA PPN"
                 if not messagebox.askyesno(
                     "Konfirmasi Perubahan Massal PPN",
                     f"Perhatian!\n\nAnda memilih untuk mengubah status PPN SELURUH produk pada kategori '{cat.get('name')}' menjadi {label_ppn}.\n\nApakah Anda yakin ingin melanjutkan?",
@@ -454,8 +458,8 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
                 def _task():
                     return api_client.update_category(
                         cat_id, name=name, description=desc, is_active=is_active,
-                        default_is_taxable=var_default_taxable.get(),
-                        apply_to_products=var_apply_all.get(),
+                        default_is_taxable=default_is_taxable,
+                        apply_to_products=apply_all,
                         force=force
                     )
 
@@ -463,8 +467,8 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
                     if not dlg.winfo_exists():
                         return
                     msg = f"Kategori '{name}' berhasil diperbarui!"
-                    if var_apply_all.get():
-                        label = "KENA" if var_default_taxable.get() else "TIDAK KENA"
+                    if apply_all:
+                        label = "KENA" if default_is_taxable else "TIDAK KENA"
                         msg += f"\n\nStatus PPN seluruh produk pada kategori ini telah diselaraskan ({label} PPN)."
                     messagebox.showinfo("Sukses", msg, parent=dlg)
                     dlg.close_modal()

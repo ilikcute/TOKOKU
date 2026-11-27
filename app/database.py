@@ -12,6 +12,23 @@ logging.basicConfig(level=logging.INFO)
 db_url = settings.DATABASE_URL
 engine = None
 
+def _create_sqlite_engine(url: str):
+    """Gunakan StaticPool khusus SQLite :memory:; file SQLite WAL memakai NullPool agar aman diakses multi-thread."""
+    if ":memory:" in url or url.rstrip("/") == "sqlite://":
+        from sqlalchemy.pool import StaticPool
+        return create_engine(
+            url,
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+    from sqlalchemy.pool import NullPool
+    return create_engine(
+        url,
+        connect_args={"check_same_thread": False, "timeout": 30},
+        poolclass=NullPool,
+    )
+
+
 # File penanda sementara ketika proses Restore Database sedang berlangsung
 RESTORE_LOCK_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".restore_in_progress.lock"))
 _SCHEMA_HEAL_LOCK = threading.Lock()
@@ -77,20 +94,10 @@ if db_url.startswith("mysql") and getattr(settings, "AUTO_CREATE_DB", True):
             f"tokoku.db tidak ter-sinkron ke database pusat secara otomatis."
         )
         db_url = "sqlite:///./tokoku.db"
-        from sqlalchemy.pool import StaticPool
-        engine = create_engine(
-            db_url,
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool
-        )
+        engine = _create_sqlite_engine(db_url)
 else:
     if db_url.startswith("sqlite"):
-        from sqlalchemy.pool import StaticPool
-        engine = create_engine(
-            db_url,
-            connect_args={"check_same_thread": False},
-            poolclass=StaticPool
-        )
+        engine = _create_sqlite_engine(db_url)
     else:
         engine = create_engine(db_url, connect_args={})
 

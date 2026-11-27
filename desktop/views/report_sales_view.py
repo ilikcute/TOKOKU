@@ -269,77 +269,70 @@ class SalesDetailModal(tk.Toplevel):
         """Mencetak ulang struk transaksi terpilih ke printer thermal dengan watermark cetak ulang."""
         self.btn_reprint.configure(text="Mencetak...", state="disabled")
         self.update_idletasks()
+        trx_snapshot = dict(self.trx_data)
 
         def _worker():
+            from desktop.receipt_formatter import ReceiptFormatter
+            from desktop.thermal_printer import print_receipt_silent
+
+            # Siapkan payload struk dengan metadata toko
+            receipt_payload = dict(trx_snapshot)
+            if not receipt_payload.get("store_name"):
+                receipt_payload["store_name"] = client_config.get("store_name", "TOKOKU POS")
+            if not receipt_payload.get("store_address"):
+                receipt_payload["store_address"] = client_config.get("store_address", "")
+            if not receipt_payload.get("store_phone"):
+                receipt_payload["store_phone"] = client_config.get("store_phone", "")
+
+            tmpl = client_config.get("active_receipt_template") or {}
+            col_w = tmpl.get("col_width") or (ReceiptWidth.CHARS_80 if tmpl.get("paper_size") == "80mm" else ReceiptWidth.CHARS_58)
+
+            # Format struk standar
+            base_text = ReceiptFormatter.format_sale_receipt(receipt_payload, width=col_w, template=tmpl)
+
+            # Tambahkan penanda resmi *** SALINAN / CETAK ULANG *** di bagian atas
+            sep = "=" * col_w
+            reprint_banner = f"{sep}\n{'*** SALINAN / CETAK ULANG ***'.center(col_w)}\n"
+            final_receipt_text = reprint_banner + base_text
+
+            printer_name = client_config.get("printer_name")
+            trx_num = receipt_payload.get("transaction_no") or receipt_payload.get("sale_number")
+            print_receipt_silent(
+                final_receipt_text,
+                printer_name=printer_name,
+                open_drawer=False,  # Jangan membuka laci kasir saat hanya cetak ulang
+                auto_cut=True,
+                transaction_no=trx_num
+            )
+            return trx_snapshot.get("transaction_no", "-")
+
+        def _on_success(trx_no):
             try:
-                from desktop.receipt_formatter import ReceiptFormatter
-                from desktop.thermal_printer import print_receipt_silent
+                if not self.winfo_exists():
+                    return
+            except Exception:
+                return
+            self.btn_reprint.configure(text="Cetak Ulang Struk", state="normal")
+            messagebox.showinfo(
+                "Cetak Ulang Berhasil",
+                f"Struk transaksi {trx_no} berhasil dikirim ke printer thermal.",
+                parent=self
+            )
 
-                # Siapkan payload struk dengan metadata toko
-                receipt_payload = dict(self.trx_data)
-                if not receipt_payload.get("store_name"):
-                    receipt_payload["store_name"] = client_config.get("store_name", "TOKOKU POS")
-                if not receipt_payload.get("store_address"):
-                    receipt_payload["store_address"] = client_config.get("store_address", "")
-                if not receipt_payload.get("store_phone"):
-                    receipt_payload["store_phone"] = client_config.get("store_phone", "")
+        def _on_error(err):
+            try:
+                if not self.winfo_exists():
+                    return
+            except Exception:
+                return
+            self.btn_reprint.configure(text="Cetak Ulang Struk", state="normal")
+            messagebox.showerror(
+                "Gagal Mencetak Struk",
+                f"Terjadi kesalahan saat mencetak struk:\n{err}\n\nPastikan printer thermal terhubung dan driver printer terpasang.",
+                parent=self
+            )
 
-                tmpl = client_config.get("active_receipt_template") or {}
-                col_w = tmpl.get("col_width") or (ReceiptWidth.CHARS_80 if tmpl.get("paper_size") == "80mm" else ReceiptWidth.CHARS_58)
-
-                # Format struk standar
-                base_text = ReceiptFormatter.format_sale_receipt(receipt_payload, width=col_w, template=tmpl)
-
-                # Tambahkan penanda resmi *** SALINAN / CETAK ULANG *** di bagian atas
-                sep = "=" * col_w
-                reprint_banner = f"{sep}\n{'*** SALINAN / CETAK ULANG ***'.center(col_w)}\n"
-                final_receipt_text = reprint_banner + base_text
-
-                printer_name = client_config.get("printer_name")
-                trx_num = receipt_payload.get("transaction_no") or receipt_payload.get("sale_number")
-                print_receipt_silent(
-                    final_receipt_text,
-                    printer_name=printer_name,
-                    open_drawer=False,  # Jangan membuka laci kasir saat hanya cetak ulang
-                    auto_cut=True,
-                    transaction_no=trx_num
-                )
-
-                def _on_success():
-                    if self.winfo_exists():
-                        self.btn_reprint.configure(text="Cetak Ulang Struk", state="normal")
-                        trx_no = self.trx_data.get("transaction_no", "-")
-                        messagebox.showinfo(
-                            "Cetak Ulang Berhasil",
-                            f"Struk transaksi {trx_no} berhasil dikirim ke printer thermal.",
-                            parent=self
-                        )
-
-                try:
-                    if self.winfo_exists():
-                        self.after(0, _on_success)
-                except Exception:
-                    pass
-
-            except Exception as ex:
-                def _on_error(err=str(ex)):
-                    if self.winfo_exists():
-                        self.btn_reprint.configure(text="Cetak Ulang Struk", state="normal")
-                        messagebox.showerror(
-                            "Gagal Mencetak Struk",
-                            f"Terjadi kesalahan saat mencetak struk:\n{err}\n\nPastikan printer thermal terhubung dan driver printer terpasang.",
-                            parent=self
-                        )
-
-                try:
-                    if self.winfo_exists():
-                        self.after(0, _on_error)
-                except Exception:
-                    pass
-
-
-        import threading
-        threading.Thread(target=_worker, daemon=True).start()
+        run_in_background(_worker, on_done=_on_success, on_error=_on_error, root=self)
 
 
     def _add_meta_row(self, parent, label, val, is_bold=False, is_green=False, is_badge=False):

@@ -902,31 +902,30 @@ class BackupRestoreDialog(StandardModal):
     def _load_scheduler_ui_status(self):
         def _bg_worker():
             try:
-                st = get_scheduler_status()
+                return get_scheduler_status()
             except Exception as e:
-                st = {"exists": False, "status": "ERROR", "message": str(e)}
+                return {"exists": False, "status": "ERROR", "message": str(e)}
 
-            def _update():
+        def _update(st):
+            try:
                 if not self.winfo_exists():
                     return
-                if st.get("exists"):
-                    self.lbl_sch_os_status.config(text=f"Status Task   : {st.get('status', 'Ready')}", fg=COLOR_GREEN)
-                    self.lbl_sch_os_user.config(text=f"Run As User   : {st.get('run_as_user', '-')} ({st.get('logon_mode', '-')})")
-                    self.lbl_sch_os_next.config(text=f"Jadwal Berikut: {st.get('next_run_time', '-')}")
-                    res_code = st.get('last_result', '-')
-                    res_txt = f"{res_code} (Berhasil)" if str(res_code) == "0" else str(res_code)
-                    self.lbl_sch_os_last.config(text=f"Hasil Terakhir: {res_txt}")
-                else:
-                    self.lbl_sch_os_status.config(text="Status Task   : Belum Terdaftar", fg=COLOR_YELLOW)
-                    self.lbl_sch_os_user.config(text="Run As User   : -")
-                    self.lbl_sch_os_next.config(text="Jadwal Berikut: -")
-                    self.lbl_sch_os_last.config(text="Hasil Terakhir: -")
+            except Exception:
+                return
+            if isinstance(st, dict) and st.get("exists"):
+                self.lbl_sch_os_status.config(text=f"Status Task   : {st.get('status', 'Ready')}", fg=COLOR_GREEN)
+                self.lbl_sch_os_user.config(text=f"Run As User   : {st.get('run_as_user', '-')} ({st.get('logon_mode', '-')})")
+                self.lbl_sch_os_next.config(text=f"Jadwal Berikut: {st.get('next_run_time', '-')}")
+                res_code = st.get('last_result', '-')
+                res_txt = f"{res_code} (Berhasil)" if str(res_code) == "0" else str(res_code)
+                self.lbl_sch_os_last.config(text=f"Hasil Terakhir: {res_txt}")
+            else:
+                self.lbl_sch_os_status.config(text="Status Task   : Belum Terdaftar", fg=COLOR_YELLOW)
+                self.lbl_sch_os_user.config(text="Run As User   : -")
+                self.lbl_sch_os_next.config(text="Jadwal Berikut: -")
+                self.lbl_sch_os_last.config(text="Hasil Terakhir: -")
 
-            if self.winfo_exists():
-                self.after(0, _update)
-
-        import threading
-        threading.Thread(target=_bg_worker, daemon=True).start()
+        run_in_background(_bg_worker, on_done=_update, root=self)
 
     def _save_schedule_and_register_os(self):
         cfg = load_schedule_config()

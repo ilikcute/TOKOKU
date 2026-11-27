@@ -6,7 +6,7 @@ from typing import Optional, List, Union
 import json
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.database import get_db
@@ -59,7 +59,7 @@ def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session 
         raise credentials_exception
 
     try:
-        user = db.query(User).filter(User.username == username).first()
+        user = db.query(User).options(joinedload(User.role)).filter(User.username == username).first()
     except Exception as db_exc:
         try:
             db.rollback()
@@ -74,7 +74,7 @@ def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session 
                     detail="Database sedang dalam proses pemulihan (Restore). Mohon tunggu beberapa saat..."
                 )
             if heal_database_schema_if_needed(db_exc):
-                user = db.query(User).filter(User.username == username).first()
+                user = db.query(User).options(joinedload(User.role)).filter(User.username == username).first()
             else:
                 raise
         else:
@@ -98,7 +98,7 @@ def get_current_user_optional(token: Optional[str] = Depends(oauth2_scheme), db:
         username: str = payload.get("sub")
         if username is None:
             return None
-        user = db.query(User).filter(User.username == username, User.is_active == True).first()
+        user = db.query(User).options(joinedload(User.role)).filter(User.username == username, User.is_active == True).first()
         if not user:
             return None
         token_v = payload.get("v")

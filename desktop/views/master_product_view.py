@@ -328,54 +328,81 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
     def load_data(self, reset_page=True):
         store_id = client_config.get("store_id", 1)
+        # Snapshot filter & pagination on main thread so _fetch never touches Tk from worker thread
+        if reset_page:
+            self.paginator.current_page = 1
+        page = self.paginator.current_page
+        limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+        q = self.ent_search.get().strip() or None
+        cat_id = self._resolve_category_id()
+        rack_id = self._resolve_rack_id()
+        supp_id = self._resolve_supplier_id()
+        unit_id = self._resolve_unit_id()
 
         def _fetch():
-            if reset_page:
-                self.paginator.current_page = 1
-            page = self.paginator.current_page
-            limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
-            q = self.ent_search.get().strip() or None
             prods = api_client.get_products(
                 store_id=store_id,
                 query=q,
-                category_id=self._resolve_category_id(),
-                rack_id=self._resolve_rack_id(),
-                supplier_id=self._resolve_supplier_id(),
-                unit_id=self._resolve_unit_id(),
+                category_id=cat_id,
+                rack_id=rack_id,
+                supplier_id=supp_id,
+                unit_id=unit_id,
                 page=page,
                 limit=limit,
                 include_forecasting=True
             )
+            cats = supps = racks = units = ppn_cfg = None
             try:
-                self.categories = api_client.get_categories() or []
+                cats = api_client.get_categories() or []
             except Exception:
                 pass
             try:
-                self.suppliers = api_client.get_suppliers() or []
+                supps = api_client.get_suppliers() or []
             except Exception:
                 pass
             try:
-                self.racks = api_client.get_racks(store_id=store_id) or []
+                racks = api_client.get_racks(store_id=store_id) or []
             except Exception:
                 pass
             try:
-                self.units = api_client.get_units(is_active=True) or []
+                units = api_client.get_units(is_active=True) or []
             except Exception:
                 pass
             try:
                 ppn_cfg = api_client.get_ppn_config() or {}
-                if ppn_cfg and "ppn_rate" in ppn_cfg:
-                    self.ppn_rate = float(ppn_cfg.get("ppn_rate") or 0.0)
-                if ppn_cfg and "price_includes_tax" in ppn_cfg:
-                    self.price_includes_tax = bool(ppn_cfg.get("price_includes_tax", False))
             except Exception:
                 pass
-            return prods
+            return {
+                "prods": prods,
+                "categories": cats,
+                "suppliers": supps,
+                "racks": racks,
+                "units": units,
+                "ppn_cfg": ppn_cfg,
+            }
 
-        def _update_ui(prods):
-            if not prods and prods != []:
+        def _update_ui(payload):
+            if not is_widget_alive(self):
                 return
-            if not self.winfo_exists():
+            if isinstance(payload, dict) and "prods" in payload:
+                prods = payload["prods"]
+                if payload["categories"] is not None:
+                    self.categories = payload["categories"]
+                if payload["suppliers"] is not None:
+                    self.suppliers = payload["suppliers"]
+                if payload["racks"] is not None:
+                    self.racks = payload["racks"]
+                if payload["units"] is not None:
+                    self.units = payload["units"]
+                ppn_cfg = payload.get("ppn_cfg") or {}
+                if "ppn_rate" in ppn_cfg:
+                    self.ppn_rate = float(ppn_cfg.get("ppn_rate") or 0.0)
+                if "price_includes_tax" in ppn_cfg:
+                    self.price_includes_tax = bool(ppn_cfg.get("price_includes_tax", False))
+            else:
+                prods = payload
+
+            if not prods and prods != []:
                 return
 
             if isinstance(prods, dict) and "items" in prods:
@@ -425,7 +452,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             self._render_table()
 
         def _on_error(err):
-            if not self.winfo_exists():
+            if not is_widget_alive(self):
                 return
             messagebox.showerror("Gagal Memuat Produk", f"Gagal memuat master produk:\n{err}", parent=self)
 
