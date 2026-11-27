@@ -27,7 +27,7 @@ from PIL import Image, ImageDraw, ImageFont
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 VIDEO_W, VIDEO_H, FPS = 1920, 1080, 30
 TTS_VOICE = "id-ID-GadisNeural"
-TTS_RATE = "+8%"
+TTS_RATE = "+6%"
 
 user32 = ctypes.windll.user32
 gdi32 = ctypes.windll.gdi32
@@ -146,29 +146,36 @@ def capture_window_composited(main_win) -> Tuple[Image.Image, Tuple[int, int, in
 
 
 def widget_rect_in_video(widget, geom_info: Tuple) -> Optional[Tuple[int, int, int, int]]:
-    """Konversi posisi widget Tk/CTk menjadi koordinat (x1, y1, x2, y2) pada kanvas 1920x1080."""
+    """Konversi satu widget atau daftar widget Tk/CTk menjadi bounding box (x1, y1, x2, y2) di 1920x1080."""
     if widget is None:
         return None
-    try:
-        if not widget.winfo_exists() or not widget.winfo_ismapped():
-            return None
-        orig_x, orig_y, scale, off_x, off_y = geom_info
-        wx1 = widget.winfo_rootx() - orig_x
-        wy1 = widget.winfo_rooty() - orig_y
-        ww = max(16, widget.winfo_width())
-        wh = max(16, widget.winfo_height())
-        vx1 = int(round(wx1 * scale + off_x))
-        vy1 = int(round(wy1 * scale + off_y))
-        vx2 = int(round((wx1 + ww) * scale + off_x))
-        vy2 = int(round((wy1 + wh) * scale + off_y))
-        return (
-            max(8, min(VIDEO_W - 20, vx1)),
-            max(8, min(VIDEO_H - 20, vy1)),
-            max(20, min(VIDEO_W - 8, vx2)),
-            max(20, min(VIDEO_H - 8, vy2)),
-        )
-    except Exception:
+    widgets = list(widget) if isinstance(widget, (list, tuple)) else [widget]
+    orig_x, orig_y, scale, off_x, off_y = geom_info
+    boxes = []
+    for w in widgets:
+        if w is None:
+            continue
+        try:
+            if not w.winfo_exists() or not w.winfo_ismapped():
+                continue
+            wx1 = w.winfo_rootx() - orig_x
+            wy1 = w.winfo_rooty() - orig_y
+            ww = max(16, w.winfo_width())
+            wh = max(16, w.winfo_height())
+            vx1 = int(round(wx1 * scale + off_x))
+            vy1 = int(round(wy1 * scale + off_y))
+            vx2 = int(round((wx1 + ww) * scale + off_x))
+            vy2 = int(round((wy1 + wh) * scale + off_y))
+            boxes.append((vx1, vy1, vx2, vy2))
+        except Exception:
+            continue
+    if not boxes:
         return None
+    x1 = max(8, min(VIDEO_W - 24, min(b[0] for b in boxes)))
+    y1 = max(8, min(VIDEO_H - 24, min(b[1] for b in boxes)))
+    x2 = max(x1 + 20, min(VIDEO_W - 8, max(b[2] for b in boxes)))
+    y2 = max(y1 + 20, min(VIDEO_H - 8, max(b[3] for b in boxes)))
+    return (x1, y1, x2, y2)
 
 
 async def _synthesize_tts_file(text: str, out_mp3: Path):
@@ -214,6 +221,8 @@ class RecordedBeat:
     audio_mp3: Path
     audio_dur: float
     pause_after: float = 0.45
+    highlight: bool = True
+    spotlight: Optional[bool] = None
 
 
 @dataclass
@@ -254,28 +263,26 @@ def _draw_cursor(frame_bgr: np.ndarray, cx: int, cy: int, ripple: float = 0.0):
     cv2.polylines(frame_bgr, [pts], True, (255, 255, 255), 2, cv2.LINE_AA)
 
 
-def _render_caption_banner(img_bgr: np.ndarray, menu_label: str, step_no: int, total_steps: int, title: str, caption: str) -> np.ndarray:
-    """Gambar panel keterangan tutorial modern di bagian bawah layar (anti-menutupi tengah UI)."""
-    pil_img = Image.fromarray(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGBA))
-    overlay = Image.new("RGBA", pil_img.size, (0, 0, 0, 0))
+def _build_caption_patch(
+    menu_label: str,
+    step_no: int,
+    total_steps: int,
+    title: str,
+    caption: str,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Render panel keterangan tutorial 1x per beat sebagai (patch_bgr_f32, alpha_norm_f32)."""
+    bar_w, bar_h = 1484, 108
+    overlay = Image.new("RGBA", (bar_w, bar_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
 
-    bar_w = 1480
-    x1 = (VIDEO_W - bar_w) // 2
-    x2 = x1 + bar_w
-    y2 = VIDEO_H - 22
-    y1 = y2 - 110
-
-    # Kartu keterangan gelap semi-transparan dengan badge dinamis anti-tumpang-tindih
     badge_txt = f"{menu_label} • {step_no}/{total_steps}"
     bb = draw.textbbox((0, 0), badge_txt, font=FONT_BADGE)
     badge_w = (bb[2] - bb[0]) + 28
-    draw.rounded_rectangle([x1, y1, x2, y2], radius=14, fill=(15, 23, 42, 238), outline=(20, 184, 166, 230), width=2)
-    draw.rounded_rectangle([x1 + 14, y1 + 14, x1 + 14 + badge_w, y1 + 44], radius=7, fill=(15, 118, 110, 255))
-    draw.text((x1 + 28, y1 + 17), badge_txt, fill=(255, 255, 255, 255), font=FONT_BADGE)
-    draw.text((x1 + 14 + badge_w + 16, y1 + 15), title, fill=(94, 234, 212, 255), font=FONT_TITLE)
+    draw.rounded_rectangle([2, 2, bar_w - 3, bar_h - 3], radius=14, fill=(15, 23, 42, 236), outline=(20, 184, 166, 235), width=2)
+    draw.rounded_rectangle([16, 14, 16 + badge_w, 44], radius=7, fill=(15, 118, 110, 255))
+    draw.text((30, 17), badge_txt, fill=(255, 255, 255, 255), font=FONT_BADGE)
+    draw.text((16 + badge_w + 16, 15), title, fill=(94, 234, 212, 255), font=FONT_TITLE)
 
-    # Bungkus keterangan maksimal 2 baris
     words = caption.split()
     lines, cur = [], ""
     for w in words:
@@ -288,10 +295,28 @@ def _render_caption_banner(img_bgr: np.ndarray, menu_label: str, step_no: int, t
     if cur:
         lines.append(cur)
     text_body = "\n".join(lines[:2])
-    draw.text((x1 + 18, y1 + 52), text_body, fill=(241, 245, 249, 255), font=FONT_CAPTION)
+    draw.text((20, 51), text_body, fill=(241, 245, 249, 255), font=FONT_CAPTION)
 
-    composed = Image.alpha_composite(pil_img, overlay).convert("RGB")
-    return cv2.cvtColor(np.array(composed), cv2.COLOR_RGB2BGR)
+    arr = np.array(overlay, dtype=np.float32)  # RGBA
+    patch_bgr_f32 = arr[:, :, [2, 1, 0]]
+    alpha_norm = arr[:, :, 3:4] / 255.0
+    return patch_bgr_f32 * alpha_norm, 1.0 - alpha_norm
+
+
+def _stamp_caption_patch(
+    img_bgr: np.ndarray,
+    premul_bgr_f32: np.ndarray,
+    inv_alpha_norm: np.ndarray,
+    dock_top: bool = False,
+) -> np.ndarray:
+    """Tempelkan patch keterangan pre-render hanya pada region bilah (50x lebih cepat)."""
+    ph, pw = premul_bgr_f32.shape[:2]
+    x1 = (VIDEO_W - pw) // 2
+    y1 = 14 if dock_top else (VIDEO_H - ph - 16)
+    roi = img_bgr[y1 : y1 + ph, x1 : x1 + pw].astype(np.float32)
+    blended = roi * inv_alpha_norm + premul_bgr_f32
+    img_bgr[y1 : y1 + ph, x1 : x1 + pw] = blended.astype(np.uint8)
+    return img_bgr
 
 
 class TutorialDirector:
@@ -332,6 +357,13 @@ class TutorialDirector:
         actions_fn: Callable[[dict], None],
     ) -> ChapterMeta:
         print(f"\n=== Merekam Tutorial: {menu_label} ({slug}) ===")
+        still_dir = self.stills_dir / slug
+        still_dir.mkdir(parents=True, exist_ok=True)
+        for old_png in still_dir.glob("*.png"):
+            try:
+                old_png.unlink()
+            except Exception:
+                pass
         beats_spec: List[dict] = []
 
         class _SceneCtx:
@@ -351,6 +383,8 @@ class TutorialDirector:
                 click: bool = False,
                 settle: float = 0.45,
                 pause_after: float = 0.45,
+                highlight: bool = True,
+                spotlight: Optional[bool] = None,
             ):
                 self._d.pump(settle)
                 img, geom = capture_window_composited(self._d.win)
@@ -373,11 +407,13 @@ class TutorialDirector:
                         still_path=str(still_file.relative_to(self._d.out_dir)).replace("\\", "/"),
                         frame_rgb=np.array(img),
                         target_rect=rect,
-                        zoom=max(1.0, min(1.55, zoom)),
+                        zoom=max(1.0, min(2.2, zoom)),
                         click=click,
                         audio_mp3=mp3_path,
                         audio_dur=audio_dur,
                         pause_after=pause_after,
+                        highlight=highlight,
+                        spotlight=spotlight,
                     )
                 )
 
@@ -441,25 +477,51 @@ class TutorialDirector:
             base_bgr = cv2.cvtColor(b.frame_rgb, cv2.COLOR_RGB2BGR)
             if b.target_rect:
                 tx1, ty1, tx2, ty2 = b.target_rect
+                tw = max(40, tx2 - tx1)
+                th = max(32, ty2 - ty1)
                 goal_x = (tx1 + tx2) / 2.0
                 goal_y = (ty1 + ty2) / 2.0
-                # Hindari zoom memotong elemen lebar/besar seperti header atau jendela modal
-                if (tx2 - tx1) > VIDEO_W * 0.62 or (ty2 - ty1) > VIDEO_H * 0.65:
-                    goal_scale = 1.0
-                else:
-                    goal_scale = b.zoom
+                # Hitung zoom aman agar elemen target tetap utuh di kanvas sambil menyingkir dari bilah keterangan
+                max_fit_scale = max(1.0, min((VIDEO_W - 80) / tw, (VIDEO_H - 180) / th))
+                goal_scale = max(1.0, min(b.zoom, max_fit_scale)) if b.zoom > 1.01 else 1.0
             else:
                 goal_x, goal_y = float(VIDEO_W // 2), float(VIDEO_H // 2)
                 goal_scale = b.zoom
 
-            goal_fx, goal_fy = goal_x, goal_y
+            # Geser fokus kamera sedikit ke bawah agar kontrol target naik menjauhi caption bawah
+            goal_fx = goal_x
+            if b.target_rect and goal_scale > 1.04:
+                crop_h_goal = VIDEO_H / goal_scale
+                safe_top = b.target_rect[1] - 28.0
+                shifted_y = goal_y + crop_h_goal * 0.05
+                goal_fy = min(shifted_y, safe_top + crop_h_goal / 2.0)
+            else:
+                goal_fy = goal_y
+
             start_x, start_y = cur_x, cur_y
             start_scale, start_fx, start_fy = cur_scale, cur_fx, cur_fy
 
-            move_frames = min(n_frames, int(0.45 * FPS))
-            click_end = min(n_frames, int(0.95 * FPS))
+            move_frames = min(n_frames, int(0.65 * FPS))
+            hl_start = int(0.14 * FPS)
+            hl_full = hl_start + int(0.25 * FPS)
+            click_end = min(n_frames, move_frames + int(0.45 * FPS))
+            use_spotlight = (
+                b.spotlight if b.spotlight is not None
+                else bool(b.target_rect and b.highlight and (goal_scale > 1.04 or (b.target_rect[2] - b.target_rect[0]) < VIDEO_W * 0.78))
+            )
+            premul_cap, inv_alpha_cap = _build_caption_patch(menu_label, b.step_no, total_steps, b.title, b.caption)
+            settle_at = max(
+                move_frames,
+                click_end if b.click else 0,
+                hl_full if (b.target_rect and b.highlight and use_spotlight) else hl_start,
+            )
+            cached_settled_bytes = None
 
             for f_idx in range(n_frames):
+                if cached_settled_bytes is not None:
+                    ff_proc.stdin.write(cached_settled_bytes)
+                    continue
+
                 t_move = _ease_in_out(f_idx / max(1, move_frames))
                 cx = start_x + (goal_x - start_x) * t_move
                 cy = start_y + (goal_y - start_y) * t_move
@@ -468,10 +530,17 @@ class TutorialDirector:
                 fy = start_fy + (goal_fy - start_fy) * t_move
 
                 work_bgr = base_bgr.copy()
-                # Highlight kotak target teal cerah (BGR: 166, 184, 20)
-                if b.target_rect and f_idx >= int(0.18 * FPS):
+                if b.target_rect and b.highlight and f_idx >= hl_start:
                     x1, y1, x2, ty2_h = b.target_rect
-                    cv2.rectangle(work_bgr, (max(4, x1 - 4), max(4, y1 - 4)), (min(VIDEO_W - 4, x2 + 4), min(VIDEO_H - 4, ty2_h + 4)), (166, 184, 20), 3, cv2.LINE_AA)
+                    rx1, ry1 = max(4, x1 - 5), max(4, y1 - 5)
+                    rx2, ry2 = min(VIDEO_W - 4, x2 + 5), min(VIDEO_H - 4, ty2_h + 5)
+                    if use_spotlight:
+                        fade = min(1.0, (f_idx - hl_start) / max(1, hl_full - hl_start))
+                        dimmed = cv2.convertScaleAbs(work_bgr, alpha=1.0 - 0.24 * fade, beta=0)
+                        dimmed[ry1:ry2, rx1:rx2] = work_bgr[ry1:ry2, rx1:rx2]
+                        work_bgr = dimmed
+                    cv2.rectangle(work_bgr, (rx1, ry1), (rx2, ry2), (15, 23, 42), 5, cv2.LINE_AA)
+                    cv2.rectangle(work_bgr, (rx1, ry1), (rx2, ry2), (166, 184, 20), 3, cv2.LINE_AA)
 
                 ripple = 0.0
                 if b.click and move_frames <= f_idx <= click_end:
@@ -479,21 +548,27 @@ class TutorialDirector:
 
                 _draw_cursor(work_bgr, int(round(cx)), int(round(cy)), ripple=ripple)
 
+                dock_top = False
                 if sc > 1.01:
                     crop_w = int(round(VIDEO_W / sc))
                     crop_h = int(round(VIDEO_H / sc))
                     c_x1 = int(round(max(0, min(VIDEO_W - crop_w, fx - crop_w / 2.0))))
                     c_y1 = int(round(max(0, min(VIDEO_H - crop_h, fy - crop_h / 2.0))))
                     roi = work_bgr[c_y1 : c_y1 + crop_h, c_x1 : c_x1 + crop_w]
-                    out_bgr = cv2.resize(roi, (VIDEO_W, VIDEO_H), interpolation=cv2.INTER_LINEAR)
+                    out_bgr = cv2.resize(roi, (VIDEO_W, VIDEO_H), interpolation=cv2.INTER_CUBIC)
+                    if b.target_rect and b.highlight:
+                        mapped_y2 = (b.target_rect[3] - c_y1) * (VIDEO_H / float(crop_h))
+                        dock_top = mapped_y2 > (VIDEO_H - 132)
                 else:
                     out_bgr = work_bgr
+                    if b.target_rect and b.highlight and (goal_scale <= 1.01):
+                        dock_top = b.target_rect[3] > (VIDEO_H - 132) and (b.target_rect[3] - b.target_rect[1]) < VIDEO_H * 0.65
 
-                out_bgr = _render_caption_banner(out_bgr, menu_label, b.step_no, total_steps, b.title, b.caption)
-                ff_proc.stdin.write(out_bgr.tobytes())
-
-            cur_x, cur_y = goal_x, goal_y
-            cur_scale, cur_fx, cur_fy = goal_scale, goal_fx, goal_fy
+                out_bgr = _stamp_caption_patch(out_bgr, premul_cap, inv_alpha_cap, dock_top=dock_top)
+                frame_bytes = out_bgr.tobytes()
+                ff_proc.stdin.write(frame_bytes)
+                if f_idx >= settle_at:
+                    cached_settled_bytes = frame_bytes
 
         ff_proc.stdin.close()
         ret = ff_proc.wait()

@@ -40,9 +40,10 @@ hiddenimports = [
     'tkinter.filedialog',
 ]
 
+_EXCLUDED_TOOLS = {'tools.record_tutorials', 'tools.tutorial_seed', 'tools.tutorial_studio'}
 hiddenimports += collect_submodules('migration_tools')
 hiddenimports += collect_submodules('app')
-hiddenimports += collect_submodules('tools')
+hiddenimports += [m for m in collect_submodules('tools') if m not in _EXCLUDED_TOOLS]
 
 a = Analysis(
     ['run_production_migrator.py'],
@@ -53,7 +54,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['pytest', 'tests'],
+    excludes=['pytest', 'tests', 'cv2', 'edge_tts'],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     cipher=block_cipher,

@@ -77,10 +77,11 @@ hiddenimports = [
     'main',
 ]
 
-# Dynamically add all desktop, app, and tools submodules
+# Dynamically add all desktop, app, and runtime tools submodules (exclude offline tutorial video tools)
+_EXCLUDED_TOOLS = {'tools.record_tutorials', 'tools.tutorial_seed', 'tools.tutorial_studio'}
 hiddenimports += collect_submodules('desktop')
 hiddenimports += collect_submodules('app')
-hiddenimports += collect_submodules('tools')
+hiddenimports += [m for m in collect_submodules('tools') if m not in _EXCLUDED_TOOLS]
 
 a = Analysis(
     ['desktop_app.py'],
@@ -91,7 +92,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['pytest', 'tests'],
+    excludes=['pytest', 'tests', 'cv2', 'edge_tts'],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     noarchive=False,

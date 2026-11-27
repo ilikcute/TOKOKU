@@ -155,11 +155,11 @@ def seed_tutorial_database(db_path: str) -> str:
         p_mie = prods[0]
         client.post("/api/products/promotions", json={
             "code": "PRM-BOGO-TEH",
-            "name": "Beli 2 Teh Botol Gratis 1 Indomie",
+            "name": "Beli 3 Teh Botol Gratis 1 Indomie",
             "promo_type": "BUY_X_GET_Y",
             "product_id": p_teh.id,
             "reward_product_id": p_mie.id,
-            "min_purchase_qty": 2,
+            "min_purchase_qty": 3,
             "reward_qty": 1,
             "floor_price_protection": True,
             "target_tier": "ALL",
