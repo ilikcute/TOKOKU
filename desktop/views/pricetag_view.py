@@ -66,6 +66,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_outline, create_btn_add, create_btn_cancel
 )
 from desktop.views.modal_helper import StandardModal
+from desktop.views.view_mixins import ManualQueuePickerMixin
 from desktop.utils.barcode_generator import Code128Generator
 
 # =============================================================================
@@ -2137,7 +2138,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
 # =============================================================================
 # DIALOG TAMBAH PRODUK MANUAL KE ANTREAN CETAK PRICE TAG (MULTI-PILIHAN)
 # =============================================================================
-class AddPriceTagQueueDialog(StandardModal):
+class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
     """⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Price Tag (Scan Satuan, Kategori, Rak, & Promosi Aktif)."""
     def __init__(self, parent, products=None, on_success=None):
         self.products = products or []
@@ -2225,31 +2226,7 @@ class AddPriceTagQueueDialog(StandardModal):
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            cats, racks, promos = res
-            self.categories_list = cats or []
-            self.racks_list = racks or []
-            self.promotions_list = promos or []
-
-            # Populate Kategori Combobox
-            cat_vals = ["Semua Kategori"] + [c.get("name", "") for c in self.categories_list if c.get("name")]
-            if hasattr(self, "cb_cat"):
-                self.cb_cat.configure(values=cat_vals)
-                if cat_vals:
-                    self.cb_cat.current(0)
-
-            # Populate Rak Combobox
-            rack_vals = ["Pilih Rak Display..."] + [f"{r.get('code', '')} - {r.get('name', '')}" for r in self.racks_list if r.get("name")]
-            if hasattr(self, "cb_rack"):
-                self.cb_rack.configure(values=rack_vals)
-                if rack_vals:
-                    self.cb_rack.current(0)
-
-            # Populate Promosi Combobox
-            promo_vals = ["SEMUA PROMOSI AKTIF"] + [f"[{p.get('code', '')}] {p.get('name', '')}" for p in self.promotions_list if p.get("name")]
-            if hasattr(self, "cb_promo"):
-                self.cb_promo.configure(values=promo_vals)
-                if promo_vals:
-                    self.cb_promo.current(0)
+            self._apply_master_lookups(*res)
 
         def _on_err(err):
             pass
@@ -2281,13 +2258,6 @@ class AddPriceTagQueueDialog(StandardModal):
 
     def _on_price_changed(self, event=None):
         self._update_ppn_info_label()
-
-    def _value_text(self, p):
-        code = str(p.get("code") or p.get("sku") or "-").strip()
-        barcode = str(p.get("barcode") or "-").strip()
-        desc = str(p.get("name") or "").strip()
-        price = float(p.get("sell_price") or 0)
-        return f"{code} - {barcode} - {desc} - {format_rupiah(price)}"
 
     def _build_ui(self):
         # 1. Universal Bottom Bar Action Button
@@ -2437,18 +2407,6 @@ class AddPriceTagQueueDialog(StandardModal):
             self._search_job = None
         q = self.ent_prod.get().strip()
         self._search_job = self.after(320, lambda: self._do_search(q))
-
-    def _move_listbox_selection(self, direction):
-        count = self.lb_results.size()
-        if count == 0:
-            return
-        sel = self.lb_results.curselection()
-        idx = sel[0] if sel else 0
-        new_idx = max(0, idx - 1) if direction == "Up" else min(count - 1, idx + 1)
-        self.lb_results.selection_clear(0, "end")
-        self.lb_results.selection_set(new_idx)
-        self.lb_results.activate(new_idx)
-        self.lb_results.see(new_idx)
 
     def _do_search(self, q):
         token = self._search_token = self._search_token + 1
@@ -2606,8 +2564,8 @@ class AddPriceTagQueueDialog(StandardModal):
         bot_bar = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=self._cat_select_all).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=self._cat_deselect_all).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, True, self._update_cat_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, False, self._update_cat_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_cat_sel = tk.Label(bot_bar, text="0 produk dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_cat_sel.pack(side="left", padx=SP_4)
@@ -2645,8 +2603,8 @@ class AddPriceTagQueueDialog(StandardModal):
         self.tree_cat.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
 
-        self.tree_cat.bind("<Button-1>", self._on_cat_tree_click)
-        self.tree_cat.bind("<space>", self._on_cat_tree_space)
+        self.tree_cat.bind("<Button-1>", lambda e: self._toggle_tree_checked(self.tree_cat, self.cat_checked, self.tree_cat.identify_row(e.y), self._update_cat_count))
+        self.tree_cat.bind("<space>", lambda _e: self._toggle_selected_tree_checked(self.tree_cat, self.cat_checked, self._update_cat_count))
 
     def _load_cat_products(self):
         sel_cat_str = self.cb_cat.get().strip()
@@ -2700,55 +2658,6 @@ class AddPriceTagQueueDialog(StandardModal):
             price_str = format_rupiah(float(p.get("sell_price") or 0))
             self.tree_cat.insert("", "end", iid=str(pid), values=(sym, code, barcode, name, cat_name, rack_name, price_str), tags=(get_zebra_tag(idx),))
             idx += 1
-        self._update_cat_count()
-
-    def _on_cat_tree_click(self, event):
-        row_id = self.tree_cat.identify_row(event.y)
-        if row_id:
-            try:
-                pid = int(row_id)
-                self.cat_checked[pid] = not self.cat_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_cat, row_id, self.cat_checked[pid])
-                self._update_cat_count()
-            except Exception:
-                pass
-
-    def _on_cat_tree_space(self, event):
-        sel = self.tree_cat.selection()
-        if sel:
-            row_id = sel[0]
-            try:
-                pid = int(row_id)
-                self.cat_checked[pid] = not self.cat_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_cat, row_id, self.cat_checked[pid])
-                self._update_cat_count()
-            except Exception:
-                pass
-
-    def _update_tree_row_symbol(self, tree, row_id, is_checked):
-        vals = list(tree.item(row_id, "values"))
-        if vals:
-            vals[0] = "☑" if is_checked else "☐"
-            tree.item(row_id, values=vals)
-
-    def _cat_select_all(self):
-        for item_id in self.tree_cat.get_children():
-            try:
-                pid = int(item_id)
-                self.cat_checked[pid] = True
-                self._update_tree_row_symbol(self.tree_cat, item_id, True)
-            except Exception:
-                pass
-        self._update_cat_count()
-
-    def _cat_deselect_all(self):
-        for item_id in self.tree_cat.get_children():
-            try:
-                pid = int(item_id)
-                self.cat_checked[pid] = False
-                self._update_tree_row_symbol(self.tree_cat, item_id, False)
-            except Exception:
-                pass
         self._update_cat_count()
 
     def _update_cat_count(self):
@@ -2818,8 +2727,8 @@ class AddPriceTagQueueDialog(StandardModal):
         bot_bar = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=self._rack_select_all).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=self._rack_deselect_all).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, True, self._update_rack_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, False, self._update_rack_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_rack_sel = tk.Label(bot_bar, text="0 produk dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_rack_sel.pack(side="left", padx=SP_4)
@@ -2857,8 +2766,8 @@ class AddPriceTagQueueDialog(StandardModal):
         self.tree_rack.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
 
-        self.tree_rack.bind("<Button-1>", self._on_rack_tree_click)
-        self.tree_rack.bind("<space>", self._on_rack_tree_space)
+        self.tree_rack.bind("<Button-1>", lambda e: self._toggle_tree_checked(self.tree_rack, self.rack_checked, self.tree_rack.identify_row(e.y), self._update_rack_count))
+        self.tree_rack.bind("<space>", lambda _e: self._toggle_selected_tree_checked(self.tree_rack, self.rack_checked, self._update_rack_count))
 
     def _load_rack_products(self):
         sel_rack_str = self.cb_rack.get().strip()
@@ -2915,49 +2824,6 @@ class AddPriceTagQueueDialog(StandardModal):
             price_str = format_rupiah(float(p.get("sell_price") or 0))
             self.tree_rack.insert("", "end", iid=str(pid), values=(sym, code, barcode, name, rack_name, unit, price_str), tags=(get_zebra_tag(idx),))
             idx += 1
-        self._update_rack_count()
-
-    def _on_rack_tree_click(self, event):
-        row_id = self.tree_rack.identify_row(event.y)
-        if row_id:
-            try:
-                pid = int(row_id)
-                self.rack_checked[pid] = not self.rack_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_rack, row_id, self.rack_checked[pid])
-                self._update_rack_count()
-            except Exception:
-                pass
-
-    def _on_rack_tree_space(self, event):
-        sel = self.tree_rack.selection()
-        if sel:
-            row_id = sel[0]
-            try:
-                pid = int(row_id)
-                self.rack_checked[pid] = not self.rack_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_rack, row_id, self.rack_checked[pid])
-                self._update_rack_count()
-            except Exception:
-                pass
-
-    def _rack_select_all(self):
-        for item_id in self.tree_rack.get_children():
-            try:
-                pid = int(item_id)
-                self.rack_checked[pid] = True
-                self._update_tree_row_symbol(self.tree_rack, item_id, True)
-            except Exception:
-                pass
-        self._update_rack_count()
-
-    def _rack_deselect_all(self):
-        for item_id in self.tree_rack.get_children():
-            try:
-                pid = int(item_id)
-                self.rack_checked[pid] = False
-                self._update_tree_row_symbol(self.tree_rack, item_id, False)
-            except Exception:
-                pass
         self._update_rack_count()
 
     def _update_rack_count(self):
@@ -3027,8 +2893,8 @@ class AddPriceTagQueueDialog(StandardModal):
         bot_bar = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=self._promo_select_all).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=self._promo_deselect_all).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, True, self._update_promo_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, False, self._update_promo_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_promo_sel = tk.Label(bot_bar, text="0 produk promo dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_promo_sel.pack(side="left", padx=SP_4)
@@ -3067,8 +2933,8 @@ class AddPriceTagQueueDialog(StandardModal):
         self.tree_promo.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
 
-        self.tree_promo.bind("<Button-1>", self._on_promo_tree_click)
-        self.tree_promo.bind("<space>", self._on_promo_tree_space)
+        self.tree_promo.bind("<Button-1>", lambda e: self._toggle_tree_checked(self.tree_promo, self.promo_checked, self.tree_promo.identify_row(e.y), self._update_promo_count))
+        self.tree_promo.bind("<space>", lambda _e: self._toggle_selected_tree_checked(self.tree_promo, self.promo_checked, self._update_promo_count))
 
     def _load_promo_products(self):
         sel_promo_str = self.cb_promo.get().strip()
@@ -3085,64 +2951,7 @@ class AddPriceTagQueueDialog(StandardModal):
         self.lbl_global_status.configure(text="Mengumpulkan produk promosi...")
 
         def _task():
-            promo_items = []
-            seen_pids = set()
-
-            for pr in target_promos:
-                p_id = pr.get("product_id")
-                c_id = pr.get("category_id")
-                disc_amt = float(pr.get("discount_amount") or 0)
-                disc_pct = float(pr.get("discount_percent") or 0)
-                p_name = pr.get("name") or "Promosi"
-                p_type = pr.get("promo_type") or "DIRECT_DISCOUNT"
-                period_str = f"{str(pr.get('start_date') or '')[:10]} s/d {str(pr.get('end_date') or '')[:10]}"
-
-                prods_to_process = []
-                if p_id:
-                    p = api_client.get_product(p_id) if hasattr(api_client, "get_product") else None
-                    if p:
-                        prods_to_process.append(p)
-                    elif pr.get("product_name"):
-                        prods_to_process.append({
-                            "id": p_id,
-                            "name": pr.get("product_name"),
-                            "code": pr.get("product_sku"),
-                            "barcode": pr.get("product_barcode"),
-                            "sell_price": float(pr.get("product_sell_price") or pr.get("sell_price") or 0)
-                        })
-                elif c_id:
-                    st_id = client_config.get("store_id")
-                    cat_res = api_client.get_products(store_id=st_id, category_id=c_id, limit=200, include_forecasting=False)
-                    cat_items = cat_res.get("items", cat_res) if isinstance(cat_res, dict) else (cat_res or [])
-                    prods_to_process.extend(cat_items)
-
-                for prod in prods_to_process:
-                    pid = prod.get("id")
-                    if not pid or pid in seen_pids:
-                        continue
-                    seen_pids.add(pid)
-                    reg_p = float(prod.get("sell_price") or 0)
-                    if disc_amt > 0:
-                        promo_p = max(0.0, reg_p - disc_amt)
-                    elif disc_pct > 0:
-                        promo_p = max(0.0, reg_p * (1.0 - (disc_pct / 100.0)))
-                    else:
-                        promo_p = reg_p
-
-                    promo_items.append({
-                        "id": pid,
-                        "product_id": pid,
-                        "code": prod.get("code") or prod.get("sku") or "-",
-                        "barcode": prod.get("barcode") or "-",
-                        "name": prod.get("name") or "-",
-                        "reg_price": reg_p,
-                        "promo_price": promo_p,
-                        "promo_name": p_name,
-                        "promo_type": p_type,
-                        "period": period_str
-                    })
-
-            return promo_items
+            return self._collect_promo_items(target_promos, api_client, client_config.get("store_id"))
 
         def _done(items):
             if not self.winfo_exists():
@@ -3188,49 +2997,6 @@ class AddPriceTagQueueDialog(StandardModal):
                 tags=(get_zebra_tag(idx),)
             )
             idx += 1
-        self._update_promo_count()
-
-    def _on_promo_tree_click(self, event):
-        row_id = self.tree_promo.identify_row(event.y)
-        if row_id:
-            try:
-                pid = int(row_id)
-                self.promo_checked[pid] = not self.promo_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_promo, row_id, self.promo_checked[pid])
-                self._update_promo_count()
-            except Exception:
-                pass
-
-    def _on_promo_tree_space(self, event):
-        sel = self.tree_promo.selection()
-        if sel:
-            row_id = sel[0]
-            try:
-                pid = int(row_id)
-                self.promo_checked[pid] = not self.promo_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_promo, row_id, self.promo_checked[pid])
-                self._update_promo_count()
-            except Exception:
-                pass
-
-    def _promo_select_all(self):
-        for item_id in self.tree_promo.get_children():
-            try:
-                pid = int(item_id)
-                self.promo_checked[pid] = True
-                self._update_tree_row_symbol(self.tree_promo, item_id, True)
-            except Exception:
-                pass
-        self._update_promo_count()
-
-    def _promo_deselect_all(self):
-        for item_id in self.tree_promo.get_children():
-            try:
-                pid = int(item_id)
-                self.promo_checked[pid] = False
-                self._update_tree_row_symbol(self.tree_promo, item_id, False)
-            except Exception:
-                pass
         self._update_promo_count()
 
     def _update_promo_count(self):

@@ -9,7 +9,6 @@ from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 from desktop.styles import (
-    BG_INFO,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
@@ -39,7 +38,6 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_RED_LIGHT,
     TEXT_SECONDARY,
-    TEXT_SKY_ACCENT,
     TEXT_TEAL_LIGHT,
     center_window,
     format_rupiah,
@@ -48,26 +46,77 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.design_system import (
-    FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
+    FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_MICRO,
     ds_filter_label, ds_search_entry, ds_filter_combobox
 )
-from desktop.spacing import SP_0, SP_4, SP_6, SP_8, SP_12, SP_16, SP_24, SP_32
+from desktop.spacing import SP_4, SP_6, SP_8, SP_12, SP_16, SP_24, SP_32
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.thermal_printer import (
-    print_barcode_labels_to_printer, is_thermal_printer, get_default_windows_printer
+    print_barcode_labels_to_printer, is_thermal_printer, get_default_windows_printer, get_receipts_dir
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_dark,
+    create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_secondary, create_btn_outline, create_btn_dark,
     create_btn_save, create_btn_cancel
 )
+from desktop.views.view_mixins import ManualQueuePickerMixin
 from desktop.utils.barcode_generator import Code128Generator
 
 _BARCODE_QUEUE_FILE = Path(os.getenv("APPDATA", Path.home() / "AppData" / "Roaming")) / "TOKOKU" / "barcode_print_queue.json"
+
+
+def _resolve_barcode_str(prod: dict) -> str:
+    raw_bc = prod.get("barcode")
+    s_bc = str(raw_bc).strip() if raw_bc is not None else ""
+    if s_bc and s_bc.lower() != "none":
+        return s_bc
+    p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get("id") else "")
+    return str(p_code).strip()
+
+
+def _normalize_queue_key(raw_key):
+    if isinstance(raw_key, str) and raw_key.isdigit():
+        return int(raw_key)
+    return raw_key
+
+
+def _setup_scrolled_canvas(parent, canvas, sheet, pad: int = 10):
+    """Pack scrollbars sebelum canvas agar scrollbar horizontal membentang penuh di bawah preview."""
+    sb_y = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+    sb_x = ttk.Scrollbar(parent, orient="horizontal", command=canvas.xview)
+    canvas.configure(yscrollcommand=sb_y.set, xscrollcommand=sb_x.set)
+    sb_y.pack(side="right", fill="y")
+    sb_x.pack(side="bottom", fill="x")
+    canvas.pack(side="left", fill="both", expand=True)
+
+    def _sync_scrollregion(_=None):
+        bbox = canvas.bbox("all")
+        if bbox:
+            canvas.configure(scrollregion=(0, 0, bbox[2] + pad, bbox[3] + pad))
+
+    def _on_wheel(e):
+        if not canvas.winfo_exists():
+            return
+        delta = int(-1 * (e.delta / 120)) or (-1 if e.delta > 0 else 1)
+        if e.state & 0x1:
+            canvas.xview_scroll(delta, "units")
+        else:
+            canvas.yview_scroll(delta, "units")
+
+    def _unbind_wheel(e):
+        w = canvas.winfo_containing(e.x_root, e.y_root)
+        if w is not None and (w == canvas or str(w).startswith(str(canvas) + ".")):
+            return
+        canvas.unbind_all("<MouseWheel>")
+
+    sheet.bind("<Configure>", _sync_scrollregion)
+    for w in (canvas, sheet):
+        w.bind("<Enter>", lambda _e: canvas.bind_all("<MouseWheel>", _on_wheel), add="+")
+        w.bind("<Leave>", _unbind_wheel, add="+")
 
 
 class BarcodePrintView(tk.Frame):
@@ -89,7 +138,6 @@ class BarcodePrintView(tk.Frame):
         # Dipersistensikan secara aman ke file lokal APPDATA
         self.queue_data = self._load_queue_from_disk()
         self.barcode_img_cache = {}
-        self.photo_refs = []
 
         self.filtered_queue_keys = []
         self._build_ui()
@@ -100,10 +148,18 @@ class BarcodePrintView(tk.Frame):
                 with open(_BARCODE_QUEUE_FILE, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, dict):
-                        return data
+                        return {_normalize_queue_key(k): v for k, v in data.items()}
         except Exception as e:
             print(f"[BarcodeQueue] Gagal memuat antrean cetak dari disk: {e}")
         return {}
+
+    def _find_queue_key(self, item_id):
+        norm = _normalize_queue_key(item_id)
+        if norm in self.queue_data:
+            return norm
+        if item_id in self.queue_data:
+            return item_id
+        return None
 
     def _save_queue_to_disk(self):
         try:
@@ -340,18 +396,9 @@ class BarcodePrintView(tk.Frame):
         p_canvas_frame.pack(fill="both", expand=True)
 
         self.paper_canvas = tk.Canvas(p_canvas_frame, bg=TEXT_MUTED, highlightthickness=0)
-        p_scrollbar_y = ttk.Scrollbar(p_canvas_frame, orient="vertical", command=self.paper_canvas.yview)
-        p_scrollbar_x = ttk.Scrollbar(p_canvas_frame, orient="horizontal", command=self.paper_canvas.xview)
-        self.paper_canvas.configure(yscrollcommand=p_scrollbar_y.set, xscrollcommand=p_scrollbar_x.set)
-
-        self.paper_canvas.pack(side="left", fill="both", expand=True)
-        p_scrollbar_y.pack(side="right", fill="y")
-        p_scrollbar_x.pack(side="bottom", fill="x")
-
         self.paper_sheet = tk.Frame(self.paper_canvas, bg=PRINT_PAPER_WHITE, padx=10, pady=10, relief="solid", bd=1)
         self.paper_window_id = self.paper_canvas.create_window((10, 10), window=self.paper_sheet, anchor="nw")
-
-        self.paper_sheet.bind("<Configure>", lambda e: self.paper_canvas.configure(scrollregion=self.paper_canvas.bbox("all")))
+        _setup_scrolled_canvas(p_canvas_frame, self.paper_canvas, self.paper_sheet, pad=10)
 
     def load_data(self):
         """Optional reload queue trigger"""
@@ -391,7 +438,7 @@ class BarcodePrintView(tk.Frame):
             if not q_info:
                 continue
             p = q_info["product"]
-            chk_icon = "" if q_info["selected"] else ""
+            chk_icon = "☑" if q_info["selected"] else "☐"
             p_code = p.get("code") or p.get("sku") or (f"{p.get('id', 1):08d}" if p.get("id") else "-")
             sell_p = float(p.get("sell_price", 0) or 0)
             raw_bc = p.get("barcode")
@@ -418,32 +465,23 @@ class BarcodePrintView(tk.Frame):
         if not item_id:
             return
 
-        try:
-            p_id = int(item_id)
-        except ValueError:
-            p_id = item_id
-
-        if col == "#1":  # Checkbox column
-            if p_id in self.queue_data:
-                self.queue_data[p_id]["selected"] = not self.queue_data[p_id]["selected"]
-                chk_icon = "" if self.queue_data[p_id]["selected"] else ""
-                vals = list(self.tree.item(item_id, "values"))
-                vals[0] = chk_icon
-                self.tree.item(item_id, values=vals)
-                self._save_queue_to_disk()
-                self._update_selected_summary()
-                self._render_live_mockup()
+        p_id = self._find_queue_key(item_id)
+        if col == "#1" and p_id is not None:
+            self.queue_data[p_id]["selected"] = not self.queue_data[p_id]["selected"]
+            chk_icon = "☑" if self.queue_data[p_id]["selected"] else "☐"
+            vals = list(self.tree.item(item_id, "values"))
+            vals[0] = chk_icon
+            self.tree.item(item_id, values=vals)
+            self._save_queue_to_disk()
+            self._update_selected_summary()
+            self._render_live_mockup()
 
     def _on_tree_double_click(self, event):
         item_id = self.tree.identify_row(event.y)
         if not item_id:
             return
-        try:
-            p_id = int(item_id)
-        except ValueError:
-            p_id = item_id
-
-        if p_id not in self.queue_data:
+        p_id = self._find_queue_key(item_id)
+        if p_id is None:
             return
 
         # Prompt input qty cetak
@@ -477,7 +515,7 @@ class BarcodePrintView(tk.Frame):
                 self.queue_data[p_id]["qty"] = v
                 self.queue_data[p_id]["selected"] = True
                 vals = list(self.tree.item(item_id, "values"))
-                vals[0] = ""
+                vals[0] = "☑"
                 vals[8] = f"{v} lembar"
                 self.tree.item(item_id, values=vals)
                 self._save_queue_to_disk()
@@ -573,10 +611,12 @@ class BarcodePrintView(tk.Frame):
 
     def _add_product_to_queue(self, prod_dict, qty=1):
         """Menambahkan produk ke antrean cetak barcode secara langsung"""
-        p_id = prod_dict.get("id")
+        p_id = _normalize_queue_key(prod_dict.get("id"))
         if not p_id:
             p_id = f"custom_{len(self.queue_data) + 1}_{datetime.now().strftime('%M%S')}"
             prod_dict["id"] = p_id
+        elif isinstance(p_id, int):
+            self.queue_data.pop(str(p_id), None)
 
         self.queue_data[p_id] = {
             "product": prod_dict,
@@ -596,10 +636,12 @@ class BarcodePrintView(tk.Frame):
                 prod_dict, q = item
             else:
                 prod_dict, q = item, default_qty
-            p_id = prod_dict.get("id")
+            p_id = _normalize_queue_key(prod_dict.get("id"))
             if not p_id:
                 p_id = f"custom_{len(self.queue_data) + 1}_{datetime.now().strftime('%M%S%f')}"
                 prod_dict["id"] = p_id
+            elif isinstance(p_id, int):
+                self.queue_data.pop(str(p_id), None)
 
             self.queue_data[p_id] = {
                 "product": prod_dict,
@@ -624,7 +666,6 @@ class BarcodePrintView(tk.Frame):
             pil_img = Code128Generator.generate_image(clean_bc, module_width=module_width, height=height, show_text=False)
             photo = ImageTk.PhotoImage(pil_img, master=self)
             self.barcode_img_cache[key] = photo
-            self.photo_refs.append(photo)
             return photo
         except Exception:
             return None
@@ -658,7 +699,8 @@ class BarcodePrintView(tk.Frame):
         show_store = self.var_show_store.get()
         store_name = client_config.get("store_name", "TOKOKU MART")
 
-        # Flat expanded list based on copies / qty
+        # Flat expanded list based on copies / qty (preview dibatasi 36 label)
+        total_labels = sum(max(1, item.get("qty", 1)) for item in selected_items)
         expanded_items = []
         for item in selected_items:
             qty = max(1, item.get("qty", 1))
@@ -672,7 +714,12 @@ class BarcodePrintView(tk.Frame):
         # Paper container header info
         p_hdr = tk.Frame(self.paper_sheet, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="solid", bd=1)
         p_hdr.pack(fill="x", pady=(0, 8))
-        tk.Label(p_hdr, text=f"{mode} - Menampilkan {len(expanded_items)} Label Preview", font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        preview_note = (
+            f"Menampilkan {len(expanded_items)} dari {total_labels} Label (Preview)"
+            if total_labels > len(expanded_items) else
+            f"Menampilkan {len(expanded_items)} Label Preview"
+        )
+        tk.Label(p_hdr, text=f"{mode} - {preview_note}", font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         # Grid Card Frame
         grid_frame = tk.Frame(self.paper_sheet, bg=PRINT_PAPER_WHITE)
@@ -711,8 +758,7 @@ class BarcodePrintView(tk.Frame):
 
         p_name = str(prod.get("name", "NAMA PRODUK")).upper()
         p_code = prod.get("code") or prod.get("sku") or (f"{prod.get('id', 1):08d}" if prod.get('id') else "")
-        raw_bc = prod.get("barcode")
-        barcode_str = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
+        barcode_str = _resolve_barcode_str(prod)
         sell_p = float(prod.get("sell_price", 0) or 0)
         unit = str(prod.get("unit", "PCS")).upper()
 
@@ -791,7 +837,7 @@ class BarcodePrintView(tk.Frame):
         )
 
 
-class AddManualBarcodeDialog(StandardModal):
+class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
     """
     ⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Barcode.
     Mendukung 5 Tab seragam dengan Cetak Price Tag:
@@ -807,7 +853,6 @@ class AddManualBarcodeDialog(StandardModal):
         self.on_add_batch = on_add_batch or getattr(parent_view, "_add_products_batch_to_queue", None)
         self.products = getattr(self.parent_view, "catalog_cache", None) or []
         self.categories = getattr(self.parent_view, "category_cache", None) or []
-        self.filtered_prods = list(self.products)
         self._search_token = 0
         self._search_job = None
         self._last_results = []
@@ -861,33 +906,7 @@ class AddManualBarcodeDialog(StandardModal):
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            cats, racks, promos = res
-            self.categories_list = cats or []
-            self.racks_list = racks or []
-            self.promotions_list = promos or []
-            if hasattr(self.parent_view, "category_cache"):
-                self.parent_view.category_cache = self.categories_list
-
-            # Populate Kategori Combobox
-            cat_vals = ["Semua Kategori"] + [c.get("name", "") for c in self.categories_list if c.get("name")]
-            if hasattr(self, "cb_cat"):
-                self.cb_cat.configure(values=cat_vals)
-                if cat_vals:
-                    self.cb_cat.current(0)
-
-            # Populate Rak Combobox
-            rack_vals = ["Pilih Rak Display..."] + [f"{r.get('code', '')} - {r.get('name', '')}" for r in self.racks_list if r.get("name")]
-            if hasattr(self, "cb_rack"):
-                self.cb_rack.configure(values=rack_vals)
-                if rack_vals:
-                    self.cb_rack.current(0)
-
-            # Populate Promosi Combobox
-            promo_vals = ["SEMUA PROMOSI AKTIF"] + [f"[{p.get('code', '')}] {p.get('name', '')}" for p in self.promotions_list if p.get("name")]
-            if hasattr(self, "cb_promo"):
-                self.cb_promo.configure(values=promo_vals)
-                if promo_vals:
-                    self.cb_promo.current(0)
+            self._apply_master_lookups(*res)
 
         def _on_err(err):
             pass
@@ -906,14 +925,6 @@ class AddManualBarcodeDialog(StandardModal):
         if len(bc) <= 8 or bc.startswith("00") or not bc.isdigit():
             return True
         return False
-
-    def _value_text(self, p):
-        code = str(p.get("code") or p.get("sku") or "-").strip()
-        raw_bc = p.get("barcode")
-        barcode = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
-        desc = str(p.get("name") or "").strip()
-        price = float(p.get("sell_price") or 0)
-        return f"{code} - {barcode} - {desc} - {format_rupiah(price)}"
 
     def _build_ui(self):
         # 1. Universal Bottom Bar Action Button
@@ -1082,18 +1093,6 @@ class AddManualBarcodeDialog(StandardModal):
         q = self.ent_prod.get().strip()
         self._search_job = self.after(320, lambda: self._do_search(q))
 
-    def _move_listbox_selection(self, direction):
-        count = self.lb_results.size()
-        if count == 0:
-            return
-        sel = self.lb_results.curselection()
-        idx = sel[0] if sel else 0
-        new_idx = max(0, idx - 1) if direction == "Up" else min(count - 1, idx + 1)
-        self.lb_results.selection_clear(0, "end")
-        self.lb_results.selection_set(new_idx)
-        self.lb_results.activate(new_idx)
-        self.lb_results.see(new_idx)
-
     def _do_search(self, q):
         token = self._search_token = self._search_token + 1
         if not q:
@@ -1199,9 +1198,7 @@ class AddManualBarcodeDialog(StandardModal):
             self.ent_prod.focus_set()
             return
 
-        p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get('id') else "")
-        raw_bc = prod.get("barcode")
-        eff_bc = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
+        eff_bc = _resolve_barcode_str(prod)
         if not eff_bc:
             messagebox.showerror(
                 "Barcode Tidak Valid",
@@ -1225,10 +1222,6 @@ class AddManualBarcodeDialog(StandardModal):
         self._selected_prod = None
         self.lbl_selected_info.configure(text="Produk berhasil ditambahkan! Silakan cari produk berikutnya atau tutup jendela.", fg=COLOR_GREEN)
         self.ent_prod.focus_set()
-
-    def _submit_from_catalog(self):
-        """Backward-compatibility wrapper."""
-        self._submit_single()
 
     # -------------------------------------------------------------------------
     # TAB 2: PER KATEGORI PRODUK (BATCH)
@@ -1271,8 +1264,8 @@ class AddManualBarcodeDialog(StandardModal):
         bot_bar = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=self._cat_select_all).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=self._cat_deselect_all).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, True, self._update_cat_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, False, self._update_cat_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_cat_sel = tk.Label(bot_bar, text="0 produk dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_cat_sel.pack(side="left", padx=SP_4)
@@ -1310,8 +1303,8 @@ class AddManualBarcodeDialog(StandardModal):
         self.tree_cat.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
 
-        self.tree_cat.bind("<Button-1>", self._on_cat_tree_click)
-        self.tree_cat.bind("<space>", self._on_cat_tree_space)
+        self.tree_cat.bind("<Button-1>", lambda e: self._toggle_tree_checked(self.tree_cat, self.cat_checked, self.tree_cat.identify_row(e.y), self._update_cat_count))
+        self.tree_cat.bind("<space>", lambda _e: self._toggle_selected_tree_checked(self.tree_cat, self.cat_checked, self._update_cat_count))
 
     def _load_cat_products(self):
         sel_cat_str = self.cb_cat.get().strip()
@@ -1369,55 +1362,6 @@ class AddManualBarcodeDialog(StandardModal):
             price_str = format_rupiah(float(p.get("sell_price") or 0))
             self.tree_cat.insert("", "end", iid=str(pid), values=(sym, code, barcode, name, cat_name, unit, price_str), tags=(get_zebra_tag(idx),))
             idx += 1
-        self._update_cat_count()
-
-    def _on_cat_tree_click(self, event):
-        row_id = self.tree_cat.identify_row(event.y)
-        if row_id:
-            try:
-                pid = int(row_id)
-                self.cat_checked[pid] = not self.cat_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_cat, row_id, self.cat_checked[pid])
-                self._update_cat_count()
-            except Exception:
-                pass
-
-    def _on_cat_tree_space(self, event):
-        sel = self.tree_cat.selection()
-        if sel:
-            row_id = sel[0]
-            try:
-                pid = int(row_id)
-                self.cat_checked[pid] = not self.cat_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_cat, row_id, self.cat_checked[pid])
-                self._update_cat_count()
-            except Exception:
-                pass
-
-    def _update_tree_row_symbol(self, tree, row_id, is_checked):
-        vals = list(tree.item(row_id, "values"))
-        if vals:
-            vals[0] = "☑" if is_checked else "☐"
-            tree.item(row_id, values=vals)
-
-    def _cat_select_all(self):
-        for item_id in self.tree_cat.get_children():
-            try:
-                pid = int(item_id)
-                self.cat_checked[pid] = True
-                self._update_tree_row_symbol(self.tree_cat, item_id, True)
-            except Exception:
-                pass
-        self._update_cat_count()
-
-    def _cat_deselect_all(self):
-        for item_id in self.tree_cat.get_children():
-            try:
-                pid = int(item_id)
-                self.cat_checked[pid] = False
-                self._update_tree_row_symbol(self.tree_cat, item_id, False)
-            except Exception:
-                pass
         self._update_cat_count()
 
     def _update_cat_count(self):
@@ -1487,8 +1431,8 @@ class AddManualBarcodeDialog(StandardModal):
         bot_bar = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=self._rack_select_all).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=self._rack_deselect_all).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, True, self._update_rack_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, False, self._update_rack_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_rack_sel = tk.Label(bot_bar, text="0 produk dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_rack_sel.pack(side="left", padx=SP_4)
@@ -1526,8 +1470,8 @@ class AddManualBarcodeDialog(StandardModal):
         self.tree_rack.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
 
-        self.tree_rack.bind("<Button-1>", self._on_rack_tree_click)
-        self.tree_rack.bind("<space>", self._on_rack_tree_space)
+        self.tree_rack.bind("<Button-1>", lambda e: self._toggle_tree_checked(self.tree_rack, self.rack_checked, self.tree_rack.identify_row(e.y), self._update_rack_count))
+        self.tree_rack.bind("<space>", lambda _e: self._toggle_selected_tree_checked(self.tree_rack, self.rack_checked, self._update_rack_count))
 
     def _load_rack_products(self):
         sel_rack_str = self.cb_rack.get().strip()
@@ -1585,49 +1529,6 @@ class AddManualBarcodeDialog(StandardModal):
             price_str = format_rupiah(float(p.get("sell_price") or 0))
             self.tree_rack.insert("", "end", iid=str(pid), values=(sym, code, barcode, name, rack_name, unit, price_str), tags=(get_zebra_tag(idx),))
             idx += 1
-        self._update_rack_count()
-
-    def _on_rack_tree_click(self, event):
-        row_id = self.tree_rack.identify_row(event.y)
-        if row_id:
-            try:
-                pid = int(row_id)
-                self.rack_checked[pid] = not self.rack_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_rack, row_id, self.rack_checked[pid])
-                self._update_rack_count()
-            except Exception:
-                pass
-
-    def _on_rack_tree_space(self, event):
-        sel = self.tree_rack.selection()
-        if sel:
-            row_id = sel[0]
-            try:
-                pid = int(row_id)
-                self.rack_checked[pid] = not self.rack_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_rack, row_id, self.rack_checked[pid])
-                self._update_rack_count()
-            except Exception:
-                pass
-
-    def _rack_select_all(self):
-        for item_id in self.tree_rack.get_children():
-            try:
-                pid = int(item_id)
-                self.rack_checked[pid] = True
-                self._update_tree_row_symbol(self.tree_rack, item_id, True)
-            except Exception:
-                pass
-        self._update_rack_count()
-
-    def _rack_deselect_all(self):
-        for item_id in self.tree_rack.get_children():
-            try:
-                pid = int(item_id)
-                self.rack_checked[pid] = False
-                self._update_tree_row_symbol(self.tree_rack, item_id, False)
-            except Exception:
-                pass
         self._update_rack_count()
 
     def _update_rack_count(self):
@@ -1697,8 +1598,8 @@ class AddManualBarcodeDialog(StandardModal):
         bot_bar = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=self._promo_select_all).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=self._promo_deselect_all).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, True, self._update_promo_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, False, self._update_promo_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_promo_sel = tk.Label(bot_bar, text="0 produk promo dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_promo_sel.pack(side="left", padx=SP_4)
@@ -1737,8 +1638,8 @@ class AddManualBarcodeDialog(StandardModal):
         self.tree_promo.pack(side="left", fill="both", expand=True)
         sb_y.pack(side="right", fill="y")
 
-        self.tree_promo.bind("<Button-1>", self._on_promo_tree_click)
-        self.tree_promo.bind("<space>", self._on_promo_tree_space)
+        self.tree_promo.bind("<Button-1>", lambda e: self._toggle_tree_checked(self.tree_promo, self.promo_checked, self.tree_promo.identify_row(e.y), self._update_promo_count))
+        self.tree_promo.bind("<space>", lambda _e: self._toggle_selected_tree_checked(self.tree_promo, self.promo_checked, self._update_promo_count))
 
     def _load_promo_products(self):
         sel_promo_str = self.cb_promo.get().strip()
@@ -1755,69 +1656,7 @@ class AddManualBarcodeDialog(StandardModal):
         self.lbl_global_status.configure(text="Mengumpulkan produk promosi...")
 
         def _task():
-            promo_items = []
-            seen_pids = set()
-
-            for pr in target_promos:
-                p_id = pr.get("product_id")
-                c_id = pr.get("category_id")
-                disc_amt = float(pr.get("discount_amount") or 0)
-                disc_pct = float(pr.get("discount_percent") or 0)
-                p_name = pr.get("name") or "Promosi"
-                p_type = pr.get("promo_type") or "DIRECT_DISCOUNT"
-                period_str = f"{str(pr.get('start_date') or '')[:10]} s/d {str(pr.get('end_date') or '')[:10]}"
-
-                prods_to_process = []
-                if p_id:
-                    p = api_client.get_product(p_id) if hasattr(api_client, "get_product") else None
-                    if p:
-                        prods_to_process.append(p)
-                    elif pr.get("product_name"):
-                        prods_to_process.append({
-                            "id": p_id,
-                            "name": pr.get("product_name"),
-                            "code": pr.get("product_sku"),
-                            "barcode": pr.get("product_barcode"),
-                            "sell_price": float(pr.get("product_sell_price") or pr.get("sell_price") or 0)
-                        })
-                elif c_id:
-                    st_id = client_config.get("store_id")
-                    cat_res = api_client.get_products(store_id=st_id, category_id=c_id, limit=200, include_forecasting=False)
-                    cat_items = cat_res.get("items", cat_res) if isinstance(cat_res, dict) else (cat_res or [])
-                    prods_to_process.extend(cat_items)
-
-                for prod in prods_to_process:
-                    pid = prod.get("id")
-                    if not pid or pid in seen_pids:
-                        continue
-                    seen_pids.add(pid)
-                    reg_p = float(prod.get("sell_price") or 0)
-                    if disc_amt > 0:
-                        promo_p = max(0.0, reg_p - disc_amt)
-                    elif disc_pct > 0:
-                        promo_p = max(0.0, reg_p * (1.0 - (disc_pct / 100.0)))
-                    else:
-                        promo_p = reg_p
-
-                    raw_bc = prod.get("barcode")
-                    bc_val = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
-
-                    promo_items.append({
-                        "id": pid,
-                        "product_id": pid,
-                        "product_raw": prod,
-                        "code": prod.get("code") or prod.get("sku") or f"{pid:08d}",
-                        "barcode": bc_val,
-                        "name": prod.get("name") or "-",
-                        "unit": prod.get("unit") or "PCS",
-                        "reg_price": reg_p,
-                        "promo_price": promo_p,
-                        "promo_name": p_name,
-                        "promo_type": p_type,
-                        "period": period_str
-                    })
-
-            return promo_items
+            return self._collect_promo_items(target_promos, api_client, client_config.get("store_id"))
 
         def _done(items):
             if not self.winfo_exists():
@@ -1863,49 +1702,6 @@ class AddManualBarcodeDialog(StandardModal):
                 tags=(get_zebra_tag(idx),)
             )
             idx += 1
-        self._update_promo_count()
-
-    def _on_promo_tree_click(self, event):
-        row_id = self.tree_promo.identify_row(event.y)
-        if row_id:
-            try:
-                pid = int(row_id)
-                self.promo_checked[pid] = not self.promo_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_promo, row_id, self.promo_checked[pid])
-                self._update_promo_count()
-            except Exception:
-                pass
-
-    def _on_promo_tree_space(self, event):
-        sel = self.tree_promo.selection()
-        if sel:
-            row_id = sel[0]
-            try:
-                pid = int(row_id)
-                self.promo_checked[pid] = not self.promo_checked.get(pid, False)
-                self._update_tree_row_symbol(self.tree_promo, row_id, self.promo_checked[pid])
-                self._update_promo_count()
-            except Exception:
-                pass
-
-    def _promo_select_all(self):
-        for item_id in self.tree_promo.get_children():
-            try:
-                pid = int(item_id)
-                self.promo_checked[pid] = True
-                self._update_tree_row_symbol(self.tree_promo, item_id, True)
-            except Exception:
-                pass
-        self._update_promo_count()
-
-    def _promo_deselect_all(self):
-        for item_id in self.tree_promo.get_children():
-            try:
-                pid = int(item_id)
-                self.promo_checked[pid] = False
-                self._update_tree_row_symbol(self.tree_promo, item_id, False)
-            except Exception:
-                pass
         self._update_promo_count()
 
     def _update_promo_count(self):
@@ -2167,13 +1963,16 @@ def generate_barcode_pdf_pages(items, show_price=True, show_store=True, num_cols
                 draw.text((x0 + pad, cy), line, font=f_name, fill=text_black)
                 cy += 20
 
-            barcode = str(prod.get("barcode", "") or "").strip()
+            barcode = _resolve_barcode_str(prod)
             if barcode:
-                height = int(0.42 * dpi)
-                bc = _fit_barcode_image(barcode, inner_w, height=height)
-                bx = x0 + pad + (inner_w - bc.width) // 2
-                img.paste(bc, (int(bx), int(cy)), bc.convert("RGBA"))
-                cy += bc.height + 6
+                try:
+                    height = int(0.42 * dpi)
+                    bc = _fit_barcode_image(barcode, inner_w, height=height)
+                    bx = x0 + pad + (inner_w - bc.width) // 2
+                    img.paste(bc, (int(bx), int(cy)), bc.convert("RGBA"))
+                    cy += bc.height + 6
+                except ValueError:
+                    pass
                 code_text = f"*{barcode}*"
                 draw.text((x0 + pad, cy), code_text, font=f_code, fill=text_black)
                 cy += 20
@@ -2204,8 +2003,10 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.show_price = show_price
         self.show_store = show_store
         self.current_page = 0
-        self.photo_refs = []
-        self.printer_list = detect_installed_printers() or ["Default Windows Printer"]
+        detected = detect_installed_printers()
+        raw_printers, def_printer = detected if isinstance(detected, tuple) else (detected, "")
+        self.printer_list = list(raw_printers or []) or ["Default Windows Printer"]
+        self._detected_default_printer = def_printer or ""
 
         # Format kertas standar: Roll Label (3-Line & 2-Line 33x15 mm) dan Kertas Lembaran A4
         self.paper_formats = [
@@ -2323,7 +2124,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
         printers = self.printer_list
         self.cb_printer = ttk.Combobox(prn_frame, values=printers, state="readonly", width=16, font=FONT_MICRO)
-        default_p = get_default_windows_printer() or printers[0]
+        default_p = get_default_windows_printer() or self._detected_default_printer or printers[0]
         self.cb_printer.set(default_p if default_p in printers else printers[0])
         self.cb_printer.pack(side="left", padx=(0, 8))
         self.cb_printer.bind("<<ComboboxSelected>>", self._on_target_printer_changed)
@@ -2353,18 +2154,9 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         body.pack(fill="both", expand=True, padx=12, pady=8)
 
         self.canvas = tk.Canvas(body, bg=TEXT_SECONDARY, highlightthickness=0)
-        sb_y = ttk.Scrollbar(body, orient="vertical", command=self.canvas.yview)
-        sb_x = ttk.Scrollbar(body, orient="horizontal", command=self.canvas.xview)
-        self.canvas.configure(yscrollcommand=sb_y.set, xscrollcommand=sb_x.set)
-
-        self.canvas.pack(side="left", fill="both", expand=True)
-        sb_y.pack(side="right", fill="y")
-        sb_x.pack(side="bottom", fill="x")
-
         self.sheet_frame = tk.Frame(self.canvas, bg=PRINT_PAPER_WHITE, padx=16, pady=16, relief="solid", bd=1)
         self.canvas_window_id = self.canvas.create_window((15, 15), window=self.sheet_frame, anchor="nw")
-        
-        self.sheet_frame.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        _setup_scrolled_canvas(body, self.canvas, self.sheet_frame, pad=15)
         self.canvas.bind("<Configure>", self._on_canvas_resize)
 
         # 4. BOTTOM STATUS & CLOSE BUTTON
@@ -2438,11 +2230,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
     def _paper_kind(self, mode=None):
         mode = mode or self.mode
-        if "A4" in mode:
-            return "a4"
-        if "Struk" in mode or "58/80" in mode:
-            return "roll"
-        return "label"
+        return "a4" if "A4" in mode else "label"
 
     def _is_label_printer(self, name):
         if not name:
@@ -2487,16 +2275,6 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             self.lbl_printer_paper_hint.configure(
                 text=f"Sesuai: {actual} (Kertas A4 / Inkjet) — bisa Preview PDF",
                 fg=TEXT_EMERALD_LIGHT
-            )
-        elif kind == "roll" and is_thermal_p:
-            self.lbl_printer_paper_hint.configure(
-                text=f"Sesuai: {actual} (Thermal Roll 80/58mm)",
-                fg=TEXT_EMERALD_LIGHT
-            )
-        elif kind == "roll" and not is_thermal_p:
-            self.lbl_printer_paper_hint.configure(
-                text=f"ℹ Struk Roll dipilih pada {actual} (bukan thermal)",
-                fg=TEXT_AMBER_LIGHT
             )
         elif kind == "label" and is_label_p:
             self.lbl_printer_paper_hint.configure(
@@ -2584,9 +2362,8 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
                 show_store=self.show_store,
                 num_cols=self.num_cols
             )
-            os.makedirs("receipts", exist_ok=True)
             now_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-            pdf_path = os.path.abspath(f"receipts/barcode_handbook_{now_str}.pdf")
+            pdf_path = os.path.abspath(os.path.join(get_receipts_dir(), f"barcode_handbook_{now_str}.pdf"))
             pages[0].save(pdf_path, "PDF", resolution=200, save_all=True, append_images=pages[1:])
             if sys.platform == "win32":
                 os.startfile(pdf_path)

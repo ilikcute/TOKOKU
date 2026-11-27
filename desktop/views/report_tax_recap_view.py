@@ -130,9 +130,9 @@ class TaxInvoiceStandardModal(tk.Toplevel):
         h_sc = ttk.Scrollbar(txt_card, orient="horizontal", command=self.txt_preview.xview)
         self.txt_preview.configure(yscrollcommand=v_sc.set, xscrollcommand=h_sc.set)
 
-        self.txt_preview.pack(side="left", fill="both", expand=True)
         v_sc.pack(side="right", fill="y")
         h_sc.pack(side="bottom", fill="x")
+        self.txt_preview.pack(side="left", fill="both", expand=True)
 
         # Generate Dokumen Text
         doc_text = self._generate_invoice_document_text()

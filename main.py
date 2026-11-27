@@ -389,6 +389,13 @@ if os.path.exists(static_dir):
 def root_redirect():
     return RedirectResponse(url="/docs")
 
+
+@app.get("/mobile/opname", include_in_schema=False)
+def legacy_mobile_opname_redirect(request: Request):
+    qs = request.url.query
+    target = f"/api/inventory/mobile/opname?{qs}" if qs else "/api/inventory/mobile/opname"
+    return RedirectResponse(url=target)
+
 if __name__ == "__main__":
     import uvicorn
     # Menjalankan server secara langsung dengan port terkonfigurasi

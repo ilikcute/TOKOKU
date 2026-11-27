@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light">
+    <title>TOKOKU - Mobile Opname Aktiva Tetap</title>
+    <script src="/static/vendor/html5-qrcode.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';s.async=true;document.head.appendChild(s);"></script>
+    <style>
+        :root {
+            --primary: #0f766e;
+            --primary-dark: #115e59;
+            --accent: #0369a1;
+            --success: #15803d;
+            --warning: #d97706;
+            --danger: #dc2626;
+            --bg-page: #f1f5f9;
+            --bg-card: #ffffff;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border: #e2e8f0;
+        }
+        * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { margin: 0; background: var(--bg-page); color: var(--text-main); padding-bottom: 40px; }
+        .header { background: var(--primary-dark); color: #fff; padding: 14px 16px; position: sticky; top: 0; z-index: 40; box-shadow: 0 2px 10px rgba(0,0,0,0.12); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+        .header h1 { margin: 0; font-size: 16px; font-weight: 700; }
+        .header small { display: block; color: #ccfbf1; font-size: 12px; margin-top: 2px; }
+        .pill-btn { background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.3); color: #fff; border-radius: 999px; padding: 6px 10px; font-size: 12px; cursor: pointer; font-weight: 600; }
+        .wrap { max-width: 680px; margin: 0 auto; padding: 12px; }
+        .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(15,23,42,0.04); }
+        .progress-track { height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 8px 0; }
+        .progress-fill { height: 100%; background: var(--primary); width: 0%; transition: width .25s; }
+        .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+        .stat-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 6px; text-align: center; font-size: 11px; }
+        .stat-box strong { display: block; font-size: 14px; margin-top: 2px; }
+        .btn { border: none; border-radius: 8px; padding: 10px 12px; font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+        .btn-primary { background: var(--accent); color: #fff; width: 100%; }
+        .btn-save { background: var(--primary); color: #fff; width: 100%; margin-top: 10px; }
+        .btn-outline { background: #fff; border: 1px solid var(--border); color: var(--text-main); }
+        input[type="text"] { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; outline: none; }
+        input[type="text"]:focus { border-color: var(--accent); }
+        .cond-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+        .cond-btn { border: 2px solid var(--border); background: #fff; border-radius: 10px; padding: 10px 6px; font-weight: 700; font-size: 13px; cursor: pointer; text-align: center; }
+        .cond-btn.sel-good { border-color: var(--success); background: #dcfce7; color: #166534; }
+        .cond-btn.sel-damaged { border-color: var(--warning); background: #fef3c7; color: #92400e; }
+        .cond-btn.sel-missing { border-color: var(--danger); background: #fee2e2; color: #991b1b; }
+        .tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; }
+        .tab-btn { flex: 1; white-space: nowrap; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .tab-btn.active { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
+        .asset-item { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; }
+        .asset-item.checked { border-left: 4px solid var(--success); }
+        .asset-item.damaged { border-left: 4px solid var(--warning); }
+        .asset-item.missing { border-left: 4px solid var(--danger); }
+        .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+        .b-wait { background: #f1f5f9; color: #475569; }
+        .b-good { background: #dcfce7; color: #166534; }
+        .b-dmg { background: #fef3c7; color: #92400e; }
+        .b-miss { background: #fee2e2; color: #991b1b; }
+        #reader { width: 100%; margin-top: 8px; display: none; border-radius: 10px; overflow: hidden; }
+        .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 90; max-width: 90%; text-align: center; }
+        .toast.show { opacity: 1; }
+        .toast.err { background: #b91c1c; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <h1 id="lblOpnameNo">Memuat Opname Aset...</h1>
+            <small id="lblStoreName">TOKOKU Mobile Aset</small>
+        </div>
+        <div style="display:flex; gap:6px;">
+            <button class="pill-btn" onclick="promptOperator()">👤 <span id="lblOperator">Petugas</span></button>
+            <button class="pill-btn" onclick="syncSession(true)">🔄</button>
+        </div>
+    </div>
+
+    <div class="wrap">
+        <div id="unauthorizedBox" class="card" style="display:none; text-align:center;">
+            <h3>🔒 Akses Opname Aset Terkunci</h3>
+            <p style="color:var(--text-muted); font-size:13px;">Scan QR Code dari tombol <b>Opname Aset</b> pada Desktop TOKOKU atau masukkan token sesi.</p>
+            <input type="text" id="manualTokenInput" placeholder="Masukkan Token Sesi Opname Aset..." style="margin-bottom:8px;">
+            <button class="btn btn-primary" onclick="applyManualToken()">Buka Sesi</button>
+        </div>
+
+        <div id="inactiveBox" class="card" style="display:none; text-align:center;">
+            <h3 id="inactiveTitle">Tidak Ada Sesi Opname Aset Aktif</h3>
+            <p id="inactiveDesc" style="color:var(--text-muted); font-size:13px;">Silakan mulai sesi Opname Aktiva Tetap dari menu Akuntansi -> Aktiva Tetap di Desktop.</p>
+            <button class="btn btn-outline" onclick="syncSession(true)">Cek Ulang</button>
+        </div>
+
+        <div id="mainBox" style="display:none;">
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:700;">
+                    <span>Progres Audit Aset</span>
+                    <span id="lblProgress">0 / 0 (0%)</span>
+                </div>
+                <div class="progress-track"><div id="progressBar" class="progress-fill"></div></div>
+                <div class="stats-row">
+                    <div class="stat-box">Belum<strong id="stWait">0</strong></div>
+                    <div class="stat-box" style="color:var(--success)">Baik<strong id="stGood">0</strong></div>
+                    <div class="stat-box" style="color:var(--warning)">Rusak<strong id="stDamaged">0</strong></div>
+                    <div class="stat-box" style="color:var(--danger)">Hilang<strong id="stMissing">0</strong></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div style="display:flex; gap:8px; margin-bottom:8px;">
+                    <input type="text" id="searchInput" placeholder="Scan QR / Kode Aset (FA-...) / No Seri / Nama..." oninput="renderList()" onkeydown="handleSearchKey(event)">
+                    <button class="btn btn-outline" onclick="triggerPhotoScan()" title="Foto QR / Barcode">📷</button>
+                </div>
+                <button id="btnToggleCam" class="btn btn-primary" onclick="toggleCameraScanner()">📷 Scan QR Label Aset</button>
+                <div id="reader"></div>
+                <input type="file" id="cameraFileInput" accept="image/*" capture="environment" style="display:none" onchange="handleCameraPhoto(this)">
+            </div>
+
+            <div id="activeFormCard" class="card" style="display:none; border:2px solid var(--primary);">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                    <div>
+                        <div style="font-size:12px; color:var(--accent); font-weight:700;" id="actCode">FA-...</div>
+                        <div style="font-size:16px; font-weight:700;" id="actName">-</div>
+                        <div style="font-size:12px; color:var(--text-muted);" id="actMeta">-</div>
+                    </div>
+                    <button class="btn btn-outline" style="padding:4px 8px;" onclick="closeForm()">✕</button>
+                </div>
+
+                <div class="cond-grid">
+                    <button type="button" class="cond-btn" id="btnCondGOOD" onclick="pickCondition('FOUND_GOOD')">✅ Baik / Ada</button>
+                    <button type="button" class="cond-btn" id="btnCondDAMAGED" onclick="pickCondition('FOUND_DAMAGED')">⚠️ Rusak</button>
+                    <button type="button" class="cond-btn" id="btnCondMISSING" onclick="pickCondition('MISSING')">❌ Hilang</button>
+                </div>
+
+                <label style="font-size:12px; font-weight:600; color:var(--text-muted);">Lokasi Aktual Aset</label>
+                <input type="text" id="actLocation" placeholder="Contoh: Area Kasir / Gudang Belakang" style="margin:4px 0 8px 0;">
+
+                <label style="font-size:12px; font-weight:600; color:var(--text-muted);">Catatan Kondisi / Keterangan</label>
+                <input type="text" id="actNotes" placeholder="Opsional (misal: layar retak, pindah ke rak 2)">
+
+                <button class="btn btn-save" onclick="saveAssetScan()">💾 Simpan & Lanjut Aset Berikutnya ➡️</button>
+            </div>
+
+            <div class="tabs">
+                <button class="tab-btn active" id="tabUnchecked" onclick="setTab('unchecked', this)">Belum</button>
+                <button class="tab-btn" id="tabAll" onclick="setTab('all', this)">Semua</button>
+                <button class="tab-btn" id="tabIssues" onclick="setTab('issues', this)">Rusak / Hilang</button>
+                <button class="tab-btn" id="tabGood" onclick="setTab('good', this)">Baik</button>
+            </div>
+            <div id="listContainer"></div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast">OK</div>
+
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        let sessionId = urlParams.get('session_id') ? parseInt(urlParams.get('session_id'), 10) : null;
+        let opnameToken = urlParams.get('token') || sessionStorage.getItem('tokoku_asset_opname_token') || '';
+        if (urlParams.get('token')) {
+            sessionStorage.setItem('tokoku_asset_opname_token', opnameToken);
+            try {
+                urlParams.delete('token');
+                const qs = urlParams.toString();
+                window.history.replaceState({}, document.title, window.location.pathname + (qs ? '?' + qs : ''));
+            } catch (e) {}
+        }
+
+        let operatorName = localStorage.getItem('tokoku_opname_operator') || '';
+        let sessionData = null;
+        let loadedSessionId = null;
+        let lastSyncTime = null;
+        let items = [];
+        let activeItem = null;
+        let selectedCondition = 'FOUND_GOOD';
+        let activeTab = 'unchecked';
+        let html5QrCode = null;
+        let isScanning = false;
+
+        function showToast(msg, isErr = false) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.className = 'toast show' + (isErr ? ' err' : '');
+            setTimeout(() => t.classList.remove('show'), 2300);
+        }
+
+        function escapeHtml(val) {
+            return String(val == null ? '' : val)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function formatRp(n) {
+            return 'Rp ' + Math.round(Number(n || 0)).toLocaleString('id-ID');
+        }
+
+        function updateOperatorUi() {
+            document.getElementById('lblOperator').textContent = operatorName || 'Petugas';
+        }
+
+        function promptOperator() {
+            const val = prompt('Masukkan Nama Petugas Audit Aset:', operatorName || '');
+            if (val !== null && val.trim()) {
+                operatorName = val.trim();
+                localStorage.setItem('tokoku_opname_operator', operatorName);
+                updateOperatorUi();
+            }
+        }
+
+        function applyManualToken() {
+            const val = (document.getElementById('manualTokenInput').value || '').trim();
+            if (!val) return showToast('Masukkan token opname aset!', true);
+            opnameToken = val;
+            sessionStorage.setItem('tokoku_asset_opname_token', opnameToken);
+            syncSession(true);
+        }
+
+        async function assetFetch(url, options = {}) {
+            const headers = options.headers ? { ...options.headers } : {};
+            if (opnameToken) headers['X-Opname-Token'] = opnameToken;
+            if (operatorName) headers['X-Opname-Operator'] = operatorName;
+            return fetch(url, { ...options, headers });
+        }
+
+        async function syncSession(isManual = false) {
+            updateOperatorUi();
+            try {
+                const qs = sessionId ? `?session_id=${sessionId}` : '';
+                const aRes = await assetFetch(`/api/accounting/fixed-assets/opname/active${qs}`);
+                if (aRes.status === 401 || aRes.status === 403) {
+                    stopScanner();
+                    document.getElementById('lblOpnameNo').textContent = 'Akses Terkunci';
+                    document.getElementById('mainBox').style.display = 'none';
+                    document.getElementById('inactiveBox').style.display = 'none';
+                    document.getElementById('unauthorizedBox').style.display = 'block';
+                    return;
+                }
+                if (!aRes.ok) {
+                    if (isManual) showToast('Gagal terhubung ke server desktop', true);
+                    return;
+                }
+                const aJson = await aRes.json();
+                document.getElementById('unauthorizedBox').style.display = 'none';
+                if (!aJson || !aJson.active_session) {
+                    stopScanner();
+                    document.getElementById('mainBox').style.display = 'none';
+                    document.getElementById('inactiveBox').style.display = 'block';
+                    if (items.length > 0 && sessionData) {
+                        document.getElementById('inactiveTitle').textContent = `Sesi ${sessionData.opname_no} Telah Ditutup`;
+                        document.getElementById('inactiveDesc').textContent = 'Semua hasil opname aset Anda sudah tercatat di sistem desktop.';
+                    }
+                    sessionId = null;
+                    return;
+                }
+
+                const newSid = aJson.active_session.id;
+                if (loadedSessionId !== newSid) lastSyncTime = null;
+                sessionId = newSid;
+
+                const useDelta = Boolean(!isManual && lastSyncTime && loadedSessionId === sessionId && items.length > 0);
+                const detailUrl = useDelta
+                    ? `/api/accounting/fixed-assets/opname/${sessionId}?updated_after=${encodeURIComponent(lastSyncTime)}`
+                    : `/api/accounting/fixed-assets/opname/${sessionId}`;
+
+                const dRes = await assetFetch(detailUrl);
+                if (!dRes.ok) return;
+                const data = await dRes.json();
+                sessionData = data.session || {};
+                const incoming = data.items || [];
+                if (data.is_delta && loadedSessionId === sessionId && items.length > 0) {
+                    const idxById = new Map(items.map((it, idx) => [it.id, idx]));
+                    for (const upd of incoming) {
+                        const idx = idxById.get(upd.id);
+                        if (idx !== undefined) items[idx] = upd;
+                        else items.push(upd);
+                    }
+                } else {
+                    items = incoming;
+                    loadedSessionId = sessionId;
+                }
+                if (data.server_time) lastSyncTime = data.server_time;
+
+                document.getElementById('lblOpnameNo').textContent = sessionData.opname_no || 'Opname Aset';
+                document.getElementById('lblStoreName').textContent = sessionData.store_name || 'TOKOKU';
+                document.getElementById('inactiveBox').style.display = 'none';
+                document.getElementById('mainBox').style.display = 'block';
+
+                updateStats();
+                renderList();
+                if (isManual) showToast('✅ Data opname aset disegarkan');
+            } catch (e) {
+                if (isManual) showToast('Kesalahan jaringan', true);
+            }
+        }
+
+        function updateStats() {
+            const total = items.length;
+            const checked = items.filter(it => it.is_checked).length;
+            const good = items.filter(it => it.condition === 'FOUND_GOOD').length;
+            const dmg = items.filter(it => it.condition === 'FOUND_DAMAGED').length;
+            const miss = items.filter(it => it.condition === 'MISSING').length;
+            const pct = total > 0 ? Math.round((checked / total) * 100) : 0;
+
+            document.getElementById('lblProgress').textContent = `${checked} / ${total} (${pct}%)`;
+            document.getElementById('progressBar').style.width = `${pct}%`;
+            document.getElementById('stWait').textContent = total - checked;
+            document.getElementById('stGood').textContent = good;
+            document.getElementById('stDamaged').textContent = dmg;
+            document.getElementById('stMissing').textContent = miss;
+        }
+
+        function setTab(tab, el) {
+            activeTab = tab;
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            el.classList.add('active');
+            renderList();
+        }
+
+        function renderList() {
+            const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+            const container = document.getElementById('listContainer');
+            container.innerHTML = '';
+
+            const filtered = items.filter(it => {
+                if (activeTab === 'unchecked' && it.is_checked) return false;
+                if (activeTab === 'issues' && !['FOUND_DAMAGED', 'MISSING'].includes(it.condition)) return false;
+                if (activeTab === 'good' && it.condition !== 'FOUND_GOOD') return false;
+                if (q) {
+                    const hay = `${it.asset_code} ${it.asset_name} ${it.serial_no || ''} ${it.expected_location || ''}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<div class="card" style="text-align:center;color:var(--text-muted);font-size:13px;">Tidak ada aset pada filter ini.</div>';
+                return;
+            }
+
+            filtered.slice(0, 80).forEach(it => {
+                const div = document.createElement('div');
+                let cls = 'asset-item';
+                let badge = '<span class="badge b-wait">Belum</span>';
+                if (it.condition === 'FOUND_GOOD') { cls += ' checked'; badge = '<span class="badge b-good">Baik</span>'; }
+                else if (it.condition === 'FOUND_DAMAGED') { cls += ' damaged'; badge = '<span class="badge b-dmg">Rusak</span>'; }
+                else if (it.condition === 'MISSING') { cls += ' missing'; badge = '<span class="badge b-miss">Hilang</span>'; }
+
+                div.className = cls;
+                div.onclick = () => selectItem(it);
+                div.innerHTML = `
+                    <div>
+                        <div style="font-size:12px;font-weight:700;color:var(--accent);">${escapeHtml(it.asset_code)}</div>
+                        <div style="font-weight:700;font-size:14px;">${escapeHtml(it.asset_name)}</div>
+                        <div style="font-size:12px;color:var(--text-muted);">Lokasi: ${escapeHtml(it.actual_location || it.expected_location || '-')} | Buku: ${escapeHtml(formatRp(it.book_value_snapshot))}</div>
+                    </div>
+                    ${badge}
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function handleSearchKey(e) {
+            if (e.key !== 'Enter') return;
+            const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+            if (!q) return;
+            const match = items.find(it =>
+                (it.asset_code || '').toLowerCase() === q ||
+                (it.serial_no || '').toLowerCase() === q ||
+                (it.asset_name || '').toLowerCase().includes(q)
+            );
+            if (match) {
+                document.getElementById('searchInput').value = '';
+                renderList();
+                selectItem(match);
+            } else {
+                showToast(`Aset '${q}' tidak ditemukan dalam sesi ini`, true);
+            }
+        }
+
+        function pickCondition(cond) {
+            selectedCondition = cond;
+            document.getElementById('btnCondGOOD').className = 'cond-btn' + (cond === 'FOUND_GOOD' ? ' sel-good' : '');
+            document.getElementById('btnCondDAMAGED').className = 'cond-btn' + (cond === 'FOUND_DAMAGED' ? ' sel-damaged' : '');
+            document.getElementById('btnCondMISSING').className = 'cond-btn' + (cond === 'MISSING' ? ' sel-missing' : '');
+        }
+
+        function selectItem(it) {
+            activeItem = it;
+            document.getElementById('activeFormCard').style.display = 'block';
+            document.getElementById('actCode').textContent = it.asset_code;
+            document.getElementById('actName').textContent = it.asset_name;
+            document.getElementById('actMeta').textContent = `${it.category || '-'} | Nilai Buku: ${formatRp(it.book_value_snapshot)}`;
+            document.getElementById('actLocation').value = it.actual_location || it.expected_location || '';
+            document.getElementById('actNotes').value = it.notes || '';
+            pickCondition(it.condition && it.condition !== 'UNCHECKED' ? it.condition : 'FOUND_GOOD');
+            document.getElementById('activeFormCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function closeForm() {
+            document.getElementById('activeFormCard').style.display = 'none';
+            activeItem = null;
+        }
+
+        async function saveAssetScan() {
+            if (!activeItem || !sessionId) return;
+            const loc = (document.getElementById('actLocation').value || '').trim();
+            const notes = (document.getElementById('actNotes').value || '').trim();
+            const res = await assetFetch(`/api/accounting/fixed-assets/opname/${sessionId}/scan`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    item_id: activeItem.id,
+                    condition: selectedCondition,
+                    actual_location: loc || null,
+                    notes: notes || null,
+                    checked_by: operatorName || null,
+                }),
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                return showToast((err.error && err.error.message) || err.detail || 'Gagal menyimpan kondisi aset', true);
+            }
+            const data = await res.json();
+            if (data.item) {
+                const idx = items.findIndex(x => x.id === data.item.id);
+                if (idx >= 0) items[idx] = data.item;
+            }
+            showToast(`✅ ${activeItem.asset_code} tersimpan!`);
+            document.getElementById('searchInput').value = '';
+            updateStats();
+            renderList();
+
+            const next = items.find(it => !it.is_checked && it.id !== activeItem.id);
+            if (next) selectItem(next);
+            else closeForm();
+        }
+
+        function triggerPhotoScan() {
+            document.getElementById('cameraFileInput').click();
+        }
+
+        async function fileToJpegDataUrl(file, maxDim = 1280) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const img = new Image();
+                    img.onload = () => {
+                        let w = img.width, h = img.height;
+                        if (Math.max(w, h) > maxDim) {
+                            const r = maxDim / Math.max(w, h);
+                            w = Math.round(w * r);
+                            h = Math.round(h * r);
+                        }
+                        const c = document.createElement('canvas');
+                        c.width = w; c.height = h;
+                        c.getContext('2d').drawImage(img, 0, 0, w, h);
+                        resolve(c.toDataURL('image/jpeg', 0.85));
+                    };
+                    img.onerror = reject;
+                    img.src = reader.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function handleCameraPhoto(input) {
+            if (!input.files || !input.files.length) return;
+            const file = input.files[0];
+            showToast('🔍 Membaca QR label aset...');
+            try {
+                let code = null;
+                if (typeof Html5Qrcode !== 'undefined') {
+                    if (!html5QrCode) html5QrCode = new Html5Qrcode('reader');
+                    code = await html5QrCode.scanFile(file, false, 1).catch(() => null);
+                }
+                if (!code && typeof window.BarcodeDetector !== 'undefined' && typeof createImageBitmap === 'function') {
+                    try {
+                        const det = new window.BarcodeDetector();
+                        const res = await det.detect(await createImageBitmap(file));
+                        if (res && res.length && res[0].rawValue) code = res[0].rawValue;
+                    } catch (e) {}
+                }
+                if (!code && sessionId) {
+                    const dataUrl = await fileToJpegDataUrl(file);
+                    const dRes = await assetFetch(`/api/accounting/fixed-assets/opname/${sessionId}/decode-image`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image_base64: dataUrl }),
+                    });
+                    if (dRes.ok) {
+                        const dJson = await dRes.json();
+                        if (dJson && dJson.code) code = dJson.code;
+                    }
+                }
+                if (!code) return showToast('QR/Barcode label aset tidak terbaca.', true);
+                document.getElementById('searchInput').value = code.trim();
+                handleSearchKey({ key: 'Enter' });
+            } finally {
+                input.value = '';
+            }
+        }
+
+        function stopScanner() {
+            if (isScanning && html5QrCode) {
+                html5QrCode.stop().catch(() => {});
+                isScanning = false;
+                document.getElementById('reader').style.display = 'none';
+                document.getElementById('btnToggleCam').textContent = '📷 Scan QR Label Aset';
+            }
+        }
+
+        function toggleCameraScanner() {
+            const hasCam = navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function';
+            if (!hasCam || typeof Html5Qrcode === 'undefined') {
+                return triggerPhotoScan();
+            }
+            if (isScanning) return stopScanner();
+
+            document.getElementById('reader').style.display = 'block';
+            document.getElementById('btnToggleCam').textContent = 'Tutup Scanner';
+            isScanning = true;
+            if (!html5QrCode) html5QrCode = new Html5Qrcode('reader');
+            html5QrCode.start(
+                { facingMode: 'environment' },
+                { fps: 12, qrbox: { width: 250, height: 250 } },
+                (decoded) => {
+                    stopScanner();
+                    document.getElementById('searchInput').value = String(decoded || '').trim();
+                    handleSearchKey({ key: 'Enter' });
+                },
+                () => {}
+            ).catch(() => {
+                stopScanner();
+                triggerPhotoScan();
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            syncSession();
+            setInterval(() => {
+                if (!document.hidden && sessionId) syncSession(false);
+            }, 8000);
+        });
+    </script>
+</body>
+</html>

@@ -1117,8 +1117,11 @@ class APIClient:
         if status_filter: params["status_filter"] = status_filter
         return self.request("GET", "/api/inventory/opname/sessions", params=params)
 
-    def get_stock_opname_detail(self, session_id):
-        return self.request("GET", f"/api/inventory/opname/{session_id}")
+    def get_stock_opname_detail(self, session_id, updated_after=None):
+        params = {}
+        if updated_after:
+            params["updated_after"] = updated_after
+        return self.request("GET", f"/api/inventory/opname/{session_id}", params=params)
 
     def submit_stock_opname_counts(self, session_id, items):
         return self.request("POST", f"/api/inventory/opname/{session_id}/count", data={"items": items})
@@ -1132,8 +1135,8 @@ class APIClient:
     def submit_stock_opname_revision(self, session_id, item_id, revised_display_qty, revised_warehouse_qty, revision_reason):
         return self.request("POST", f"/api/inventory/opname/{session_id}/revisions", data={
             "item_id": item_id,
-            "revised_display_qty": int(revised_display_qty),
-            "revised_warehouse_qty": int(revised_warehouse_qty),
+            "revised_display_qty": float(revised_display_qty),
+            "revised_warehouse_qty": float(revised_warehouse_qty),
             "revision_reason": revision_reason
         })
 
@@ -1159,7 +1162,7 @@ class APIClient:
         return self.request("POST", "/api/inventory/stock-opname", data={
             "product_id": product_id,
             "store_id": store_id,
-            "actual_qty": int(actual_qty),
+            "actual_qty": float(actual_qty),
             "notes": notes
         })
 
@@ -1317,6 +1320,13 @@ class APIClient:
             "points_delta": int(points_delta),
             "reason": str(reason)
         })
+
+    def get_customer_point_mutations(self, customer_id, page=1, limit=50):
+        return self.request(
+            "GET",
+            f"/api/customers/{customer_id}/point-mutations",
+            params={"page": int(page), "limit": int(limit)}
+        )
 
     def recalculate_customer_stats(self, customer_id):
         return self.request("POST", f"/api/customers/{customer_id}/recalculate-stats")
@@ -1681,6 +1691,45 @@ class APIClient:
             "create_journal": create_journal
         }
         return self.request("POST", "/api/accounting/fixed-assets/depreciation/post", data=payload)
+
+    def get_asset_opname_sessions(self, store_id=None, status_filter=None, limit=50):
+        params = {"limit": limit}
+        if store_id is not None: params["store_id"] = store_id
+        if status_filter: params["status_filter"] = status_filter
+        return self.request("GET", "/api/accounting/fixed-assets/opname/sessions", params=params)
+
+    def get_active_asset_opname(self, store_id=None, session_id=None):
+        params = {}
+        if store_id is not None: params["store_id"] = store_id
+        if session_id is not None: params["session_id"] = session_id
+        return self.request("GET", "/api/accounting/fixed-assets/opname/active", params=params)
+
+    def start_asset_opname(self, store_id=None, location_filter=None, category_filter=None, notes=""):
+        return self.request("POST", "/api/accounting/fixed-assets/opname/start", data={
+            "store_id": store_id,
+            "location_filter": location_filter,
+            "category_filter": category_filter,
+            "notes": notes or None,
+        })
+
+    def get_asset_opname_detail(self, session_id: int, updated_after=None):
+        params = {}
+        if updated_after:
+            params["updated_after"] = updated_after
+        return self.request("GET", f"/api/accounting/fixed-assets/opname/{session_id}", params=params)
+
+    def scan_asset_opname_item(self, session_id: int, payload: dict):
+        return self.request("POST", f"/api/accounting/fixed-assets/opname/{session_id}/scan", data=payload)
+
+    def finalize_asset_opname(self, session_id: int, auto_dispose_missing_damaged: bool = True, disposal_date=None, notes=None):
+        return self.request("POST", f"/api/accounting/fixed-assets/opname/{session_id}/finalize", data={
+            "auto_dispose_missing_damaged": auto_dispose_missing_damaged,
+            "disposal_date": disposal_date,
+            "notes": notes,
+        })
+
+    def cancel_asset_opname(self, session_id: int):
+        return self.request("POST", f"/api/accounting/fixed-assets/opname/{session_id}/cancel")
 
     def get_tax_summary(self, store_id=None, start_date=None, end_date=None):
         """⚡ PPN-001 (FASE 4 & 5): Rekapitulasi PPN Keluaran & PPN Masukan (Netto Retur)"""

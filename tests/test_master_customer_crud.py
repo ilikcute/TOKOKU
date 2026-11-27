@@ -82,7 +82,7 @@ def test_create_customer_and_unique_phone_validation():
     assert data1["phone"] == "081234567890" # Normalized
     assert data1["tier"] == "SILVER"
     assert data1["discount_percent"] == 0.0 # Tidak diisi -> 0.0 (POS memakai default tier)
-    assert data1["spend_per_point"] == 5000.0 # Smart hybrid default for SILVER
+    assert data1["spend_per_point"] == 1000.0 # Seragam 1 poin per Rp 1.000 untuk semua tier
     assert data1["points_balance"] == 0 # Initial points always 0 for fraud protection
     assert data1["code"].startswith("CUST-")
 
@@ -112,7 +112,7 @@ def test_create_customer_and_unique_phone_validation():
     assert data2["name"] == "Siti Rahma"
     assert data2["tier"] == "GOLD"
     assert data2["discount_percent"] == 0.0 # Tidak diisi -> 0.0 (POS memakai default tier)
-    assert data2["spend_per_point"] == 2000.0 # Smart hybrid default for GOLD
+    assert data2["spend_per_point"] == 1000.0 # Seragam 1 poin per Rp 1.000 untuk semua tier
 
 def test_list_customers_and_filtering():
     # 1. List all customers

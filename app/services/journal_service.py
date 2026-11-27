@@ -286,14 +286,16 @@ def post_eod_batch(
     trxs = []
     if daily_closing_id:
         trxs = db.query(Transaction).filter(
-            Transaction.daily_closing_id == daily_closing_id
+            Transaction.daily_closing_id == daily_closing_id,
+            or_(Transaction.status.is_(None), Transaction.status != "VOID")
         ).all()
 
     if not trxs:
         trxs_query = db.query(Transaction).filter(
             Transaction.store_id == store_id,
             Transaction.created_at >= start_dt,
-            Transaction.created_at <= end_dt
+            Transaction.created_at <= end_dt,
+            or_(Transaction.status.is_(None), Transaction.status != "VOID")
         )
         trxs = trxs_query.all()
 
@@ -304,6 +306,7 @@ def post_eod_batch(
         PaymentMethodEnum.QRIS: Decimal("0.00"),
         PaymentMethodEnum.DEBIT: Decimal("0.00"),
         PaymentMethodEnum.CREDIT: Decimal("0.00"),
+        PaymentMethodEnum.POINT: Decimal("0.00"),
     }
 
     tot_grand_total = Decimal("0.00")
@@ -445,6 +448,13 @@ def post_eod_batch(
             "debit": sales_by_method[PaymentMethodEnum.CREDIT],
             "credit": Decimal("0.00"),
             "description": f"Piutang Usaha Penjualan Tempo {closing_date}"
+        })
+    if sales_by_method[PaymentMethodEnum.POINT] > Decimal("0.00"):
+        lines.append({
+            "account_code": "6106",
+            "debit": sales_by_method[PaymentMethodEnum.POINT],
+            "credit": Decimal("0.00"),
+            "description": f"Beban Penukaran Poin Member Penjualan {closing_date}"
         })
 
     # B. Diskon Penjualan (DEBIT - Pendapatan Kontra)
@@ -910,31 +920,37 @@ def post_from_ar_payment(
 def post_from_sales_return(
     db: Session,
     sr: SalesReturn,
-    user_id: int,
-    allow_locked_period: bool = False
+    user_id: int = 1,
+    allow_locked_period: bool = False,
+    point_refund_amount: Optional[Decimal] = None
 ) -> Optional[JournalEntry]:
     """
-    Jurnal Retur Penjualan Kasir:
-    1. Pengembalian Dana / Pengurangan Piutang & Pembalikan PPN Keluaran:
-       D: 4102 Retur Penjualan (Pendapatan Kontra - sebesar nilai neto DPP retur)
-       D: 2103 Utang Pajak (Pembalikan PPN Keluaran jika tax_amount > 0)
-       K: 1101 Kas Tunai / 1103 QRIS / 1104 Kartu Debit / 1201 Piutang Usaha
-    2. Pemulihan Persediaan & HPP:
-       D: 1301 Persediaan Barang Dagang
-       K: 5101 Harga Pokok Penjualan (HPP)
+    Jurnal Pembalik Retur Penjualan:
+    D: 4102 Retur Penjualan (nominal netto DPP retur)
+    D: 2103 PPN Keluaran (nominal PPN yg dibatalkan, jika ada)
+    K: 6106 Beban Penukaran Poin Member (sebesar pengembalian porsi poin, jika ada)
+    K: 1101/1103/1104/1201 (sebesar pengembalian dana tunai/QRIS/EDC/piutang)
+    Serta pemulihan persediaan: D 1301 Persediaan, K 5101 HPP
     """
-    refund_total = quantize_money(to_decimal(sr.total_amount or 0.0))
+    from app.utils.money import to_decimal, quantize_money
+    from app.models import TransactionDetail, SalesReturnDetail
+
+    refund_total = quantize_money(to_decimal(sr.total_amount))
     if refund_total <= Decimal("0.00"):
         return None
 
-    tax_return = quantize_money(to_decimal(getattr(sr, "tax_amount", 0.0) or 0.0))
-    if tax_return < Decimal("0.00"):
-        tax_return = Decimal("0.00")
-    if tax_return > refund_total:
-        tax_return = Decimal("0.00")
-    net_revenue_return = quantize_money(refund_total - tax_return)
+    pt_refund = quantize_money(
+        to_decimal(point_refund_amount if point_refund_amount is not None else getattr(sr, "point_refund_amount", 0) or 0)
+    )
+    if pt_refund < Decimal("0.00"):
+        pt_refund = Decimal("0.00")
+    if pt_refund > refund_total:
+        pt_refund = refund_total
 
-    # Hitung total pemulihan HPP dari detail barang yang diretur (pre-fetch map untuk hindari N+1 query)
+    tax_return = quantize_money(to_decimal(getattr(sr, "tax_amount", 0.0)))
+    net_revenue_return = max(Decimal("0.00"), quantize_money(refund_total - tax_return))
+
+    # Hitung HPP barang yang kembali dari transaksi asal
     cogs_recovery = Decimal("0.00")
     t_dets = db.query(TransactionDetail.product_id, TransactionDetail.unit_cost).filter(
         TransactionDetail.transaction_id == sr.transaction_id
@@ -952,6 +968,9 @@ def post_from_sales_return(
     if refund_meth is None and getattr(sr, "transaction", None) is not None:
         refund_meth = sr.transaction.payment_method
     refund_meth = refund_meth or PaymentMethodEnum.CASH
+
+    if refund_meth == PaymentMethodEnum.POINT and pt_refund == Decimal("0.00"):
+        pt_refund = refund_total
 
     if refund_meth == PaymentMethodEnum.CASH:
         credit_acc = "1101"
@@ -977,16 +996,26 @@ def post_from_sales_return(
             "credit": Decimal("0.00"),
             "description": f"Pembalikan PPN Keluaran Retur Jual #{sr.return_no}"
         })
-    lines.append({
-        "account_code": credit_acc,
-        "debit": Decimal("0.00"),
-        "credit": refund_total,
-        "description": (
-            f"Pengurangan Piutang Usaha Retur #{sr.return_no}"
-            if credit_acc == "1201"
-            else f"Pengembalian Kas/Dana Retur #{sr.return_no}"
-        )
-    })
+    if pt_refund > Decimal("0.00"):
+        lines.append({
+            "account_code": "6106",
+            "debit": Decimal("0.00"),
+            "credit": pt_refund,
+            "description": f"Pembalikan Beban Penukaran Poin Retur #{sr.return_no}"
+        })
+
+    cash_or_ar_refund = quantize_money(refund_total - pt_refund)
+    if cash_or_ar_refund > Decimal("0.00"):
+        lines.append({
+            "account_code": credit_acc,
+            "debit": Decimal("0.00"),
+            "credit": cash_or_ar_refund,
+            "description": (
+                f"Pengurangan Piutang Usaha Retur #{sr.return_no}"
+                if credit_acc == "1201"
+                else f"Pengembalian Kas/Dana Retur #{sr.return_no}"
+            )
+        })
 
     # Pemulihan persediaan bila HPP teridentifikasi
     if cogs_recovery > Decimal("0.00"):
@@ -1278,16 +1307,25 @@ def post_eom_closing(
                 if bal > Decimal("0.00"):
                     lines.append({"account_code": code, "debit": bal, "credit": Decimal("0.00"), "description": f"Tutup Pendapatan {code}"})
                     net_income += bal
+                elif bal < Decimal("0.00"):
+                    lines.append({"account_code": code, "debit": Decimal("0.00"), "credit": abs(bal), "description": f"Tutup Pendapatan Negatif {code}"})
+                    net_income += bal
             else:
                 bal = d_val - c_val
                 if bal > Decimal("0.00"):
                     lines.append({"account_code": code, "debit": Decimal("0.00"), "credit": bal, "description": f"Tutup Pendapatan Kontra {code}"})
+                    net_income -= bal
+                elif bal < Decimal("0.00"):
+                    lines.append({"account_code": code, "debit": abs(bal), "credit": Decimal("0.00"), "description": f"Tutup Pendapatan Kontra Negatif {code}"})
                     net_income -= bal
 
         elif acc_type == "BEBAN":
             bal = d_val - c_val
             if bal > Decimal("0.00"):
                 lines.append({"account_code": code, "debit": Decimal("0.00"), "credit": bal, "description": f"Tutup Beban {code}"})
+                net_income -= bal
+            elif bal < Decimal("0.00"):
+                lines.append({"account_code": code, "debit": abs(bal), "credit": Decimal("0.00"), "description": f"Tutup Beban Negatif {code}"})
                 net_income -= bal
 
     if not lines:
@@ -1649,7 +1687,8 @@ def recalculate_and_heal_financial_journals(
                 dc_map[dc.closing_date] = dc.id
 
         trx_dates_q = db.query(func.date(Transaction.created_at).label("d")).filter(
-            Transaction.store_id == sid
+            Transaction.store_id == sid,
+            or_(Transaction.status.is_(None), Transaction.status != "VOID")
         )
         if start_from_date:
             trx_dates_q = trx_dates_q.filter(
@@ -1708,7 +1747,8 @@ def recalculate_and_heal_financial_journals(
         ).join(
             Transaction, Transaction.id == TransactionDetail.transaction_id
         ).filter(
-            Transaction.store_id == sid
+            Transaction.store_id == sid,
+            or_(Transaction.status.is_(None), Transaction.status != "VOID")
         ).group_by(func.date(Transaction.created_at)).all():
             if r_c.d and to_decimal(r_c.tot_c or 0) > Decimal("0.00"):
                 d_val = r_c.d if isinstance(r_c.d, date) else date.fromisoformat(str(r_c.d))

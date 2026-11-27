@@ -122,8 +122,8 @@ def run_checks(cur, prev_ts):
         SELECT COUNT(*),
                COALESCE(SUM(t.grand_total - x.s), 0),
                COALESCE(SUM(ABS(t.grand_total - x.s)), 0),
-               SUM(t.grand_total < x.s),
-               SUM(t.grand_total > x.s)
+               COALESCE(SUM(t.grand_total < x.s), 0),
+               COALESCE(SUM(t.grand_total > x.s), 0)
         FROM (SELECT transaction_id t_id, SUM(subtotal) s
               FROM transaction_details GROUP BY transaction_id) x
         JOIN transactions t ON t.id = x.t_id
@@ -133,8 +133,8 @@ def run_checks(cur, prev_ts):
     c, net, ab, h_less, h_more = cur.fetchone()
     checks.append({
         "code": "INV-02", "name": "grand_total tidak konsisten dgn SUM(subtotal) detail",
-        "count": int(c), "selisih_net": float(net), "selisih_abs": float(ab),
-        "header_lebih_kecil": int(h_less), "header_lebih_besar": int(h_more),
+        "count": int(c or 0), "selisih_net": float(net or 0.0), "selisih_abs": float(ab or 0.0),
+        "header_lebih_kecil": int(h_less or 0), "header_lebih_besar": int(h_more or 0),
         "severity": "TINGGI", "baseline_harap": 0,
     })
     if prev_ts:

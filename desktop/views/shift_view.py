@@ -280,6 +280,7 @@ class ShiftView(tk.Frame):
                 float(shift.get('total_qris_sales', 0))
                 + float(shift.get('total_debit_sales', 0))
                 + float(shift.get('total_credit_sales', 0))
+                + float(shift.get('total_point_sales', 0))
             )
             self.cards["lbl_nontunai"].configure(text=format_rupiah(nontunai))
             self.cards["lbl_drawer"].configure(text=format_rupiah(shift.get('expected_cash_drawer', 0)))

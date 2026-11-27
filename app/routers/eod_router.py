@@ -125,7 +125,8 @@ def _get_eod_financial_metrics(
         stn_qris = sum(to_decimal(s.total_qris_sales) for s in s_list)
         stn_debit = sum(to_decimal(s.total_debit_sales) for s in s_list)
         stn_credit = sum(to_decimal(s.total_credit_sales) for s in s_list)
-        stn_sales = stn_cash + stn_qris + stn_debit + stn_credit
+        stn_point = sum(to_decimal(getattr(s, "total_point_sales", 0)) for s in s_list)
+        stn_sales = stn_cash + stn_qris + stn_debit + stn_credit + stn_point
         stn_apc = quantize_money(stn_sales / Decimal(str(stn_trx))) if stn_trx > 0 else ZERO_MONEY
 
         stn_agg = db.query(
@@ -147,7 +148,8 @@ def _get_eod_financial_metrics(
             "total_transactions": stn_trx,
             "total_sales": float(quantize_money(stn_sales)),
             "total_cash": float(quantize_money(stn_cash)),
-            "total_non_cash": float(quantize_money(stn_qris + stn_debit + stn_credit)),
+            "total_non_cash": float(quantize_money(stn_qris + stn_debit + stn_credit + stn_point)),
+            "total_point": float(quantize_money(stn_point)),
             "total_gross_sales": float(quantize_money(effective_stn_gross)),
             "total_cogs": float(quantize_money(stn_cogs)),
             "gross_margin": float(quantize_money(stn_gm)),
@@ -288,7 +290,8 @@ def close_the_day(
             Decimal(str(s.total_cash_sales or 0)) +
             Decimal(str(s.total_qris_sales or 0)) +
             Decimal(str(s.total_debit_sales or 0)) +
-            Decimal(str(s.total_credit_sales or 0))
+            Decimal(str(s.total_credit_sales or 0)) +
+            Decimal(str(getattr(s, "total_point_sales", 0) or 0))
         )
         if s_sales == Decimal("0"):
             recalculate_shift_sales(db, s)
@@ -300,13 +303,18 @@ def close_the_day(
 
     # ⚡ EOD-001: DECIMAL-SAFE FINANCIAL AGGREGATION
     grand_sales = sum(
-        Decimal(str(s.total_cash_sales or 0)) + Decimal(str(s.total_qris_sales or 0)) + Decimal(str(s.total_debit_sales or 0)) + Decimal(str(s.total_credit_sales or 0))
+        Decimal(str(s.total_cash_sales or 0))
+        + Decimal(str(s.total_qris_sales or 0))
+        + Decimal(str(s.total_debit_sales or 0))
+        + Decimal(str(s.total_credit_sales or 0))
+        + Decimal(str(getattr(s, "total_point_sales", 0) or 0))
         for s in closed_shifts
     )
     total_cash = sum(Decimal(str(s.total_cash_sales or 0)) for s in closed_shifts)
     total_qris = sum(Decimal(str(s.total_qris_sales or 0)) for s in closed_shifts)
     total_debit = sum(Decimal(str(s.total_debit_sales or 0)) for s in closed_shifts)
     total_credit = sum(Decimal(str(s.total_credit_sales or 0)) for s in closed_shifts)
+    total_point = sum(Decimal(str(getattr(s, "total_point_sales", 0) or 0)) for s in closed_shifts)
     total_cash_float = sum(Decimal(str(s.initial_cash_float or 0)) for s in closed_shifts)
     total_discrepancy = sum(Decimal(str(s.discrepancy_amount or 0)) for s in closed_shifts)
 
@@ -394,6 +402,7 @@ def close_the_day(
             total_qris=float(total_qris),
             total_debit=float(total_debit),
             total_credit=float(total_credit),
+            total_point=float(total_point),
             total_cash_float=float(total_cash_float),
             total_other_income=float(total_other_income),
             total_expenses=float(total_expenses),
@@ -497,6 +506,7 @@ def close_the_day(
             "total_qris": float(total_qris),
             "total_debit": float(total_debit),
             "total_credit": float(total_credit),
+            "total_point": float(total_point),
             "total_cash_float": float(total_cash_float),
             "total_other_income": float(total_other_income),
             "total_expenses": float(total_expenses),
@@ -647,7 +657,8 @@ def get_pending_eod_status(
             func.coalesce(ShiftLog.total_cash_sales, 0) +
             func.coalesce(ShiftLog.total_qris_sales, 0) +
             func.coalesce(ShiftLog.total_debit_sales, 0) +
-            func.coalesce(ShiftLog.total_credit_sales, 0)
+            func.coalesce(ShiftLog.total_credit_sales, 0) +
+            func.coalesce(ShiftLog.total_point_sales, 0)
         ).label("total_sales")
     ).filter(
         ShiftLog.store_id == target_store_id
@@ -857,6 +868,7 @@ def get_z_report(
         "total_qris": float(c.total_qris),
         "total_debit": float(c.total_debit),
         "total_credit": float(c.total_credit),
+        "total_point": float(getattr(c, "total_point", 0.0) or 0.0),
         "total_cash_float": float(c.total_cash_float),
         "total_other_income": float(c.total_other_income or 0.0),
         "total_expenses": float(c.total_expenses or 0.0),
@@ -1115,6 +1127,7 @@ def close_the_month(
     total_qris = sum(Decimal(str(d.total_qris)) for d in daily_closings)
     total_debit = sum(Decimal(str(d.total_debit)) for d in daily_closings)
     total_credit = sum(Decimal(str(d.total_credit)) for d in daily_closings)
+    total_point = sum(Decimal(str(getattr(d, "total_point", 0) or 0)) for d in daily_closings)
     total_discrepancy = sum(Decimal(str(d.total_discrepancy)) for d in daily_closings)
 
     # ⚡ PPN-001 (FASE 4): konsolidasi pajak bulanan dari Z-Report harian.
@@ -1177,6 +1190,7 @@ def close_the_month(
             total_qris=float(total_qris),
             total_debit=float(total_debit),
             total_credit=float(total_credit),
+            total_point=float(total_point),
             total_discrepancy=float(total_discrepancy),
             total_inventory_items=total_inv_items,
             total_inventory_cost_value=total_inv_cost,
@@ -1262,6 +1276,7 @@ def close_the_month(
             "total_qris": float(total_qris),
             "total_debit": float(total_debit),
             "total_credit": float(total_credit),
+            "total_point": float(total_point),
             "total_discrepancy": float(total_discrepancy),
             "total_inventory_items": total_inv_items,
             "total_inventory_cost_value": total_inv_cost,
@@ -1337,12 +1352,13 @@ def reopen_the_month(
             DailyClosing.monthly_closing_id == m_closing_id
         ).update({"monthly_closing_id": None}, synchronize_session=False)
 
-        # 2. Hapus Jurnal Penutup EOM (General Ledger)
+        # 2. Hapus Jurnal Penutup EOM (General Ledger) dan jurnal penyusutan bulan tsb
+        depr_ref = f"EOM-DEP-{payload.store_id}-{payload.period_year}{payload.period_month:02d}"
         eom_jes = db.query(JournalEntry).filter(
             JournalEntry.store_id == payload.store_id,
             JournalEntry.period_year == payload.period_year,
             JournalEntry.period_month == payload.period_month,
-            JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING
+            (JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING) | (JournalEntry.source_ref == depr_ref)
         ).all()
         for je in eom_jes:
             db.delete(je)
@@ -1471,6 +1487,7 @@ def get_monthly_report(
         "total_qris": float(c.total_qris),
         "total_debit": float(c.total_debit),
         "total_credit": float(c.total_credit),
+        "total_point": float(getattr(c, "total_point", 0.0) or 0.0),
         "total_discrepancy": float(c.total_discrepancy),
         "total_inventory_items": c.total_inventory_items,
         "total_inventory_cost_value": float(c.total_inventory_cost_value),

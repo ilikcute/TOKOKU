@@ -421,15 +421,23 @@ def _sync_ar_and_customer_stats(mysql_db, trx_obj, payments_raw):
     pm = getattr(trx_obj, "payment_method", None)
     pm_str = (pm.value if hasattr(pm, "value") else str(pm or "")).upper()
     credit_amt = ZERO_MONEY
+    point_amt = ZERO_MONEY
     if pm_str == "CREDIT":
         credit_amt = g_tot
+    elif pm_str == "POINT":
+        point_amt = g_tot
     elif pm_str == "SPLIT" and payments_raw:
         for p in payments_raw:
             p_m = p.get("payment_method") if isinstance(p, dict) else getattr(p, "payment_method", None)
             p_m_str = (p_m.value if hasattr(p_m, "value") else str(p_m or "")).upper()
+            amt_v = p.get("amount") if isinstance(p, dict) else getattr(p, "amount", 0)
             if p_m_str == "CREDIT":
-                amt_v = p.get("amount") if isinstance(p, dict) else getattr(p, "amount", 0)
                 credit_amt += quantize_money(to_decimal(amt_v))
+            elif p_m_str == "POINT":
+                point_amt += quantize_money(to_decimal(amt_v))
+    if pm_str == "POINT" or point_amt > ZERO_MONEY:
+        # Poin tidak seharusnya ditransaksikan offline; jaga konsistensi bila tersinkronisasi
+        logger.warning(f"[SYNC-OFFLINE] Transaksi {trx_obj.transaction_no} memuat pembayaran POINT ({point_amt}).")
 
     if credit_amt > ZERO_MONEY:
         exists_ar = mysql_db.query(AccountsReceivable.id).filter(

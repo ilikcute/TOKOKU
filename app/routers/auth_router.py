@@ -1,10 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from collections import defaultdict
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from typing import List, Dict, Tuple, Optional
 from datetime import datetime, timedelta
 import logging
 import json
+import threading
+import time
 
 from app.database import get_db
 from app.models import User, Role, WarehouseStore
@@ -23,6 +26,49 @@ logger = logging.getLogger("tokoku.security.auth")
 router = APIRouter(prefix="/api/auth", tags=["Authentication & Users"])
 
 MAX_USER_PHOTO_CHARS = 600_000
+_LOGIN_IP_WINDOW_SEC = 60
+_LOGIN_IP_MAX_FAILS = 20
+_LOGIN_IP_FAILS: Dict[str, List[float]] = defaultdict(list)
+_LOGIN_IP_LOCK = threading.Lock()
+
+
+def _client_ip(request: Optional[Request]) -> str:
+    return request.client.host if (request and request.client and request.client.host) else "unknown"
+
+
+def _prune_ip_fails(ip: str, now_ts: float) -> List[float]:
+    cutoff = now_ts - _LOGIN_IP_WINDOW_SEC
+    recent = [ts for ts in _LOGIN_IP_FAILS.get(ip, ()) if ts > cutoff]
+    if recent:
+        _LOGIN_IP_FAILS[ip] = recent
+    else:
+        _LOGIN_IP_FAILS.pop(ip, None)
+    return recent
+
+
+def _check_login_ip_rate_limit(request: Optional[Request]) -> str:
+    ip = _client_ip(request)
+    if ip == "unknown":
+        return ip
+    now_ts = time.monotonic()
+    with _LOGIN_IP_LOCK:
+        recent = _prune_ip_fails(ip, now_ts)
+        if len(recent) >= _LOGIN_IP_MAX_FAILS:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Terlalu banyak percobaan login gagal dari alamat ini. Coba lagi dalam 1 menit."
+            )
+    return ip
+
+
+def _record_login_ip_failure(ip: str) -> None:
+    if ip == "unknown":
+        return
+    now_ts = time.monotonic()
+    with _LOGIN_IP_LOCK:
+        recent = _prune_ip_fails(ip, now_ts)
+        recent.append(now_ts)
+        _LOGIN_IP_FAILS[ip] = recent
 
 
 def _validate_user_photo_data_uri(photo: Optional[str]) -> Optional[str]:
@@ -48,7 +94,8 @@ def _validate_user_photo_data_uri(photo: Optional[str]) -> Optional[str]:
 # AUTHENTICATION ENDPOINTS
 # -----------------------------------------------------------------------------
 @router.post("/login", response_model=Token)
-def login(payload: LoginSchema, db: Session = Depends(get_db)):
+def login(payload: LoginSchema, db: Session = Depends(get_db), request: Request = None):
+    client_ip = _check_login_ip_rate_limit(request)
     clean_username = payload.username.strip()
     user = db.query(User).filter(User.username == clean_username).first()
     now = datetime.now()
@@ -57,6 +104,7 @@ def login(payload: LoginSchema, db: Session = Depends(get_db)):
         # Mitigasi side-channel timing attack: jalankan verifikasi password dummy
         # agar waktu komputasi identik dengan username yang terdaftar di database
         verify_password(payload.password, DUMMY_BCRYPT_HASH)
+        _record_login_ip_failure(client_ip)
         logger.warning(f"[SECURITY] Percobaan login dengan username tidak dikenal: '{clean_username}'")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -85,6 +133,7 @@ def login(payload: LoginSchema, db: Session = Depends(get_db)):
 
     # Verifikasi kata sandi
     if not verify_password(payload.password, user.password_hash):
+        _record_login_ip_failure(client_ip)
         user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
         max_attempts = 5
         lockout_minutes = 15
@@ -162,8 +211,8 @@ def login(payload: LoginSchema, db: Session = Depends(get_db)):
     }
 
 @router.post("/token", response_model=Token)
-def login_form(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    return login(LoginSchema(username=form_data.username, password=form_data.password), db)
+def login_form(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db), request: Request = None):
+    return login(LoginSchema(username=form_data.username, password=form_data.password), db, request=request)
 
 @router.post("/logout")
 def logout(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):

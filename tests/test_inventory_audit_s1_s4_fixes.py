@@ -432,3 +432,209 @@ def test_o1_record_stock_movement_validation():
         )
         assert mov is not None
         assert mov.qty == -2
+
+
+def test_recalculate_no_double_count_display_and_stock_card_no_double_opname():
+    """DB-01 & DB-12: Recalculate tidak boleh mendobel stok display; Stock Card tidak boleh mendobel STOCK_OPNAME."""
+    from app.services.inventory_ledger_service import get_stock_card_report
+
+    with TestingSessionLocal() as db:
+        store = WarehouseStore(code=f"TK-DBL-{uuid.uuid4().hex[:5]}", name="Toko Double Count Test", is_active=True)
+        db.add(store)
+        db.flush()
+
+        rack = RackShelf(warehouse_store_id=store.id, code=f"RK-{uuid.uuid4().hex[:4]}", name="Rak Display Test")
+        db.add(rack)
+        user = db.query(User).first()
+        prod = Product(
+            code=f"DBL-{uuid.uuid4().hex[:6]}", sku=f"SKU-DBL-{uuid.uuid4().hex[:6]}",
+            barcode=f"BC-DBL-{uuid.uuid4().hex[:8]}", name="Produk Uji Display Recalc",
+            buy_price=Decimal("5000.00"), sell_price=Decimal("8000.00"), unit="PCS", is_active=True
+        )
+        db.add(prod)
+        db.flush()
+
+        yesterday = date.today() - timedelta(days=1)
+        ts_yest = datetime.combine(yesterday, datetime.min.time().replace(hour=10))
+
+        # Pembelian 20 ke gudang + opname surplus +5 => total toko yang sah = 25
+        record_stock_movement(db, prod.id, MovementTypeEnum.PURCHASE_RECEIPT, 20, user.id, to_store_id=store.id, created_at=ts_yest)
+        db.flush()
+        record_stock_movement(db, prod.id, MovementTypeEnum.STOCK_OPNAME, 5, user.id, to_store_id=store.id, created_at=ts_yest + timedelta(minutes=5))
+        db.flush()
+        # Pindahkan 6 unit dari gudang ke rak display (gudang=19, display=6, total=25)
+        record_stock_movement(
+            db, prod.id, MovementTypeEnum.DISPLAY_LOAD, 6, user.id,
+            from_store_id=store.id, to_store_id=store.id, from_rack_id=None, to_rack_id=rack.id,
+            created_at=ts_yest + timedelta(minutes=10)
+        )
+        db.flush()
+        # Sengaja buat stok gudang korup jadi 99 sebelum recalculate
+        wh_row = db.query(ProductStock).filter_by(product_id=prod.id, warehouse_store_id=store.id, rack_shelf_id=None).first()
+        wh_row.stock_qty = Decimal("99.000")
+        db.commit()
+
+        # DB-12: Sebelum recalculate (belum ada DailyStockBalance), kartu stok mulai hari ini harus opening=25 (bukan 30)
+        card = get_stock_card_report(db, store.id, prod.id, date.today(), date.today())
+        assert Decimal(str(card["opening_balance"])) == Decimal("25.000")
+
+        # DB-01: Recalculate harus mengembalikan gudang menjadi 19 (25 - 6 display), bukan 25!
+        recalculate_and_heal_inventory_ledger(db, store_id=store.id, start_from_date=yesterday)
+        db.expire_all()
+        rows = db.query(ProductStock).filter_by(product_id=prod.id, warehouse_store_id=store.id).all()
+        wh_qty = sum(r.stock_qty for r in rows if r.rack_shelf_id is None)
+        disp_qty = sum(r.stock_qty for r in rows if r.rack_shelf_id is not None)
+        assert disp_qty == Decimal("6.000")
+        assert wh_qty == Decimal("19.000")
+        assert wh_qty + disp_qty == Decimal("25.000")
+
+
+def test_mobile_opname_redirect_and_server_info_urls(setup_env):
+    """Redirect /mobile/opname ke /api/inventory/mobile/opname & server-info ekspos URL penuh."""
+    client, admin_headers = setup_env
+    res_redir = client.get("/mobile/opname?session_id=99&token=XYZ", follow_redirects=False)
+    assert res_redir.status_code in (302, 307)
+    assert res_redir.headers["location"] == "/api/inventory/mobile/opname?session_id=99&token=XYZ"
+
+    res_page = client.get("/api/inventory/mobile/opname")
+    assert res_page.status_code == 200
+    assert "/decode-image" in res_page.text
+    assert "sessionStorage" in res_page.text
+    assert "updated_after" in res_page.text
+
+    res_info = client.get("/api/inventory/server-info", headers=admin_headers)
+    assert res_info.status_code == 200
+    info = res_info.json()
+    assert info["mobile_opname_url"].endswith("/api/inventory/mobile/opname")
+    assert info["mobile_asset_opname_url"].endswith("/api/accounting/fixed-assets/opname/mobile")
+
+
+def test_mobile_opname_multi_hp_decimals_sum_delta_decode_and_store_isolation(setup_env):
+    """Uji non-overwrite lokasi parsial, qty desimal, .sum() add-item, delta polling, decode QR, & isolasi toko."""
+    import io
+    import json
+    import base64
+    import qrcode
+
+    client, admin_headers = setup_env
+    with TestingSessionLocal() as db:
+        from app.utils.timezone import get_now_wib_naive
+        store1 = WarehouseStore(code=f"TK-MOB1-{uuid.uuid4().hex[:4]}", name="Cabang Mobile 1", is_active=True)
+        store2 = WarehouseStore(code=f"TK-ISO-{uuid.uuid4().hex[:4]}", name="Cabang Lain", is_active=True)
+        db.add_all([store1, store2])
+        db.flush()
+
+        rack = RackShelf(warehouse_store_id=store1.id, code=f"RK-M-{uuid.uuid4().hex[:4]}", name="Rak Mobile Test")
+        db.add(rack)
+        db.flush()
+
+        bc1 = f"899{uuid.uuid4().hex[:9]}"
+        bc2 = f"888{uuid.uuid4().hex[:9]}"
+        p1 = Product(
+            code=f"MOB1-{uuid.uuid4().hex[:5]}", sku=f"SM1-{uuid.uuid4().hex[:5]}",
+            barcode=bc1, name="Produk Desimal Rak",
+            buy_price=Decimal("1000"), sell_price=Decimal("2000"), unit="KG", is_active=True
+        )
+        p2 = Product(
+            code=f"MOB2-{uuid.uuid4().hex[:5]}", sku=f"SM2-{uuid.uuid4().hex[:5]}",
+            barcode=bc2, name="Produk Unlisted Multi Lokasi",
+            buy_price=Decimal("1000"), sell_price=Decimal("2000"), unit="KG", is_active=True
+        )
+        db.add_all([p1, p2])
+        db.flush()
+        db.add_all([
+            ProductStock(product_id=p1.id, warehouse_store_id=store1.id, rack_shelf_id=rack.id, stock_qty=Decimal("3.500")),
+            ProductStock(product_id=p1.id, warehouse_store_id=store1.id, rack_shelf_id=None, stock_qty=Decimal("6.500")),
+            ProductStock(product_id=p2.id, warehouse_store_id=store1.id, rack_shelf_id=rack.id, stock_qty=Decimal("2.250")),
+            ProductStock(product_id=p2.id, warehouse_store_id=store1.id, rack_shelf_id=None, stock_qty=Decimal("5.750")),
+        ])
+
+        op_role = Role(name=f"OpStaf-{uuid.uuid4().hex[:4]}", permissions=json.dumps(["inventory_opname_count", "inventory_stock_view"]))
+        db.add(op_role)
+        db.flush()
+        other_user = User(
+            username=f"op_s2_{uuid.uuid4().hex[:4]}", password_hash="x",
+            full_name="Petugas Cabang 2", role_id=op_role.id, warehouse_store_id=store2.id, is_active=True
+        )
+        db.add(other_user)
+        db.commit()
+        other_token = create_access_token({"sub": other_user.username})
+        store1_id, rack_id, p1_id, p2_id = store1.id, rack.id, p1.id, p2.id
+
+    r_start = client.post(
+        "/api/inventory/opname/start",
+        json={"store_id": store1_id, "opname_type": "BY_RACK", "target_rack_id": rack_id},
+        headers=admin_headers,
+    )
+    assert r_start.status_code == 200, r_start.text
+    sess = r_start.json()
+    sid = sess["id"]
+    tok_hdr = {"X-Opname-Token": sess["session_token"]}
+
+    # p2 sengaja tidak dimasukkan ke StockOpnameItem awal -> uji add-item menjumlahkan 2.25 + 5.75 = 8.0
+    with TestingSessionLocal() as db:
+        db.query(StockOpnameItem).filter_by(session_id=sid, product_id=p2_id).delete()
+        db.commit()
+
+    r_add = client.post(f"/api/inventory/opname/{sid}/add-item?barcode_or_sku={bc2}", headers=tok_hdr)
+    assert r_add.status_code == 200, r_add.text
+    assert float(r_add.json()["item"]["captured_system_stock"]) == pytest.approx(8.0)
+
+    # Multi-HP + Desimal: HP-1 isi Toko 4.25 (Gudang=None), HP-2 isi Gudang 6.75 (Toko=None)
+    r_c1 = client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={"items": [{"product_id": p1_id, "physical_qty_display": 4.25, "physical_qty_warehouse": None}]},
+        headers=tok_hdr,
+    )
+    assert r_c1.status_code == 200
+    r_c2 = client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={"items": [{"product_id": p1_id, "physical_qty_display": None, "physical_qty_warehouse": 6.75}]},
+        headers=tok_hdr,
+    )
+    assert r_c2.status_code == 200
+
+    # Mundurkan counted_at p1 5 menit lalu update p2 agar delta polling teruji deterministik
+    with TestingSessionLocal() as db:
+        it1 = db.query(StockOpnameItem).filter_by(session_id=sid, product_id=p1_id).first()
+        it1.counted_at = get_now_wib_naive() - timedelta(minutes=5)
+        db.commit()
+    cutoff = (get_now_wib_naive() - timedelta(minutes=1)).isoformat()
+
+    r_c3 = client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={"items": [{"product_id": p2_id, "physical_qty_display": 1.5, "physical_qty_warehouse": 2.5}]},
+        headers=tok_hdr,
+    )
+    assert r_c3.status_code == 200
+
+    r_full = client.get(f"/api/inventory/opname/{sid}", headers=tok_hdr)
+    assert r_full.status_code == 200
+    full_data = r_full.json()
+    assert "server_time" in full_data and full_data["is_delta"] is False
+    it1_out = next(it for it in full_data["items"] if it["product_id"] == p1_id)
+    assert float(it1_out["physical_qty_display"]) == pytest.approx(4.25)
+    assert float(it1_out["physical_qty_warehouse"]) == pytest.approx(6.75)
+    assert float(it1_out["total_physical_qty"]) == pytest.approx(11.0)
+
+    r_delta = client.get(f"/api/inventory/opname/{sid}?updated_after={cutoff}", headers=tok_hdr)
+    assert r_delta.status_code == 200
+    d_json = r_delta.json()
+    assert d_json["is_delta"] is True
+    assert [it["product_id"] for it in d_json["items"]] == [p2_id]
+
+    # Offline QR decode endpoint menggunakan qrcode + cv2 lokal
+    buf = io.BytesIO()
+    qrcode.make(bc1).save(buf, format="PNG")
+    b64_img = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    r_dec = client.post(f"/api/inventory/opname/{sid}/decode-image", json={"image_base64": b64_img}, headers=tok_hdr)
+    assert r_dec.status_code == 200
+    assert r_dec.json()["code"] == bc1
+
+    # Isolasi cabang: user cabang 2 ditolak 403
+    r_iso = client.get(f"/api/inventory/opname/{sid}", headers={"Authorization": f"Bearer {other_token}"})
+    assert r_iso.status_code == 403
+
+    client.post(f"/api/inventory/opname/{sid}/cancel", headers=admin_headers)
+
+

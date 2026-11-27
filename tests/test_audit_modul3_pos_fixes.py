@@ -761,7 +761,7 @@ def test_sales_return_reverses_customer_points_and_spent(pos_setup):
     db.commit()
     db.refresh(cust)
 
-    # Beli Rp 30.000 -> earn 3 poin
+    # Beli Rp 30.000 -> earn 30 poin (seragam 1 poin tiap Rp 1.000)
     co_payload = {
         "idempotency_key": str(uuid.uuid4()),
         "shift_id": data["shift"].id,
@@ -780,10 +780,10 @@ def test_sales_return_reverses_customer_points_and_spent(pos_setup):
 
     db.rollback()
     db.refresh(cust)
-    assert cust.points_balance == 3
+    assert cust.points_balance == 30
     assert float(cust.total_spent) == 30000.0
 
-    # Retur 1 pcs (Rp 15.000) -> clawback 1 poin, spent turun ke 15.000
+    # Retur 1 pcs (Rp 15.000) -> clawback 15 poin, spent turun ke 15.000
     ret_payload = {
         "idempotency_key": str(uuid.uuid4()),
         "shift_id": data["shift"].id,
@@ -799,7 +799,7 @@ def test_sales_return_reverses_customer_points_and_spent(pos_setup):
 
     db.rollback()
     db.refresh(cust)
-    assert cust.points_balance == 2
+    assert cust.points_balance == 15
     assert float(cust.total_spent) == 15000.0
 
 

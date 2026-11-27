@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light">
     <title>TOKOKU - Mobile Stock Opname</title>
-    <!-- HTML5 QR/Barcode Scanner library CDN -->
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <!-- Local scanner library first (offline LAN safe), async CDN fallback if absent -->
+    <script src="/static/vendor/html5-qrcode.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';s.async=true;document.head.appendChild(s);"></script>
     <style>
         :root {
             --primary: #009688;
@@ -997,7 +997,7 @@
                         <!-- Display Location -->
                         <div class="loc-box">
                             <div class="loc-title">🏬 Fisik Toko / Rak</div>
-                            <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" inputmode="numeric" pattern="[0-9]*" oninput="updateTotalSum()">
+                            <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" step="any" inputmode="decimal" oninput="markDirty('display')">
                             <div class="quick-steppers">
                                 <button class="btn-step btn-step-sub" onclick="stepQty('actQtyDisplay', -1)">-1</button>
                                 <button class="btn-step" onclick="stepQty('actQtyDisplay', 1)">+1</button>
@@ -1011,7 +1011,7 @@
                         <!-- Warehouse Location -->
                         <div class="loc-box">
                             <div class="loc-title">📦 Fisik Gudang</div>
-                            <input type="number" id="actQtyWarehouse" class="loc-input" value="0" min="0" inputmode="numeric" pattern="[0-9]*" oninput="updateTotalSum()">
+                            <input type="number" id="actQtyWarehouse" class="loc-input" value="0" min="0" step="any" inputmode="decimal" oninput="markDirty('warehouse')">
                             <div class="quick-steppers">
                                 <button class="btn-step btn-step-sub" onclick="stepQty('actQtyWarehouse', -1)">-1</button>
                                 <button class="btn-step" onclick="stepQty('actQtyWarehouse', 1)">+1</button>
@@ -1067,16 +1067,25 @@
         const urlParams = new URLSearchParams(window.location.search);
         let sessionId = urlParams.get('session_id') ? parseInt(urlParams.get('session_id'), 10) : null;
         let storeId = urlParams.get('store_id') ? parseInt(urlParams.get('store_id'), 10) : null;
-        let opnameToken = urlParams.get('token') || sessionStorage.getItem('tokoku_opname_token') || localStorage.getItem('tokoku_opname_token') || '';
+        let opnameToken = urlParams.get('token') || sessionStorage.getItem('tokoku_opname_token') || '';
         if (urlParams.get('token')) {
-            sessionStorage.setItem('tokoku_opname_token', urlParams.get('token'));
-            localStorage.setItem('tokoku_opname_token', urlParams.get('token'));
+            sessionStorage.setItem('tokoku_opname_token', opnameToken);
+            try {
+                urlParams.delete('token');
+                const cleanQs = urlParams.toString();
+                const cleanUrl = window.location.pathname + (cleanQs ? '?' + cleanQs : '') + window.location.hash;
+                window.history.replaceState({}, document.title, cleanUrl);
+            } catch (e) {}
         }
 
         let opnameOperator = localStorage.getItem('tokoku_opname_operator') || '';
         let sessionData = null;
+        let loadedSessionId = null;
+        let lastSyncTime = null;
         let items = [];
         let activeItem = null;
+        let dirtyDisplay = false;
+        let dirtyWarehouse = false;
         let activeFilterTab = 'uncounted';
         let visibleCount = 20;
         let html5QrCode = null;
@@ -1104,6 +1113,18 @@
             }
         }
 
+        function parseQty(v) {
+            const n = parseFloat(String(v == null ? '0' : v).trim().replace(',', '.'));
+            if (!isFinite(n)) return NaN;
+            return Math.round(n * 1000) / 1000;
+        }
+
+        function markDirty(loc) {
+            if (loc === 'display') dirtyDisplay = true;
+            if (loc === 'warehouse') dirtyWarehouse = true;
+            updateTotalSum();
+        }
+
         function applyManualToken() {
             const input = document.getElementById('manualTokenInput');
             if (!input || !input.value.trim()) {
@@ -1112,19 +1133,20 @@
             }
             opnameToken = input.value.trim();
             sessionStorage.setItem('tokoku_opname_token', opnameToken);
-            localStorage.setItem('tokoku_opname_token', opnameToken);
             showToast("🔑 Mencoba menghubungkan sesi dengan token...");
             initSessionData(true);
         }
 
         function setQty(inputId, val) {
             const input = document.getElementById(inputId);
-            input.value = Math.max(0, val);
+            input.value = Math.max(0, parseQty(val) || 0);
+            if (inputId === 'actQtyDisplay') dirtyDisplay = true;
+            if (inputId === 'actQtyWarehouse') dirtyWarehouse = true;
             updateTotalSum();
             vibratePhone(20);
         }
 
-        // Authenticated Network Fetcher for LAN Mobile
+        // Authenticated Network Fetcher for LAN Mobile (header-only token, zero query leaks)
         async function opnameFetch(url, options = {}) {
             const headers = options.headers ? { ...options.headers } : {};
             if (opnameToken) {
@@ -1133,14 +1155,7 @@
             if (opnameOperator) {
                 headers['X-Opname-Operator'] = opnameOperator;
             }
-
-            let targetUrl = url;
-            if (opnameToken && !targetUrl.includes('token=')) {
-                const sep = targetUrl.includes('?') ? '&' : '?';
-                targetUrl = `${targetUrl}${sep}token=${encodeURIComponent(opnameToken)}`;
-            }
-
-            return fetch(targetUrl, { ...options, headers });
+            return fetch(url, { ...options, headers });
         }
 
         // Audio Beep Generator (Web Audio API)
@@ -1179,8 +1194,11 @@
         async function initSessionData(isManualRefresh = false) {
             updateOperatorDisplay();
             try {
-                // Check active session on server with token header/param
-                const activeRes = await opnameFetch(`/api/inventory/opname/active${storeId ? '?store_id=' + storeId : ''}`);
+                // Check active session on server with token header
+                const activeQs = new URLSearchParams();
+                if (storeId) activeQs.set('store_id', storeId);
+                if (sessionId) activeQs.set('session_id', sessionId);
+                const activeRes = await opnameFetch(`/api/inventory/opname/active${activeQs.toString() ? '?' + activeQs.toString() : ''}`);
                 
                 // If unauthorized (token invalid or missing)
                 if (activeRes.status === 401 || activeRes.status === 403) {
@@ -1234,16 +1252,24 @@
                 }
 
                 // Active session found on server!
-                sessionId = activeJson.active_session.id;
+                const newSessionId = activeJson.active_session.id;
+                if (loadedSessionId !== newSessionId) {
+                    lastSyncTime = null;
+                }
+                sessionId = newSessionId;
 
                 // Sync session token if returned by active session
                 if (activeJson.active_session.session_token && !opnameToken) {
                     opnameToken = activeJson.active_session.session_token;
                     sessionStorage.setItem('tokoku_opname_token', opnameToken);
-                    localStorage.setItem('tokoku_opname_token', opnameToken);
                 }
 
-                const res = await opnameFetch(`/api/inventory/opname/${sessionId}`);
+                const useDelta = Boolean(!isManualRefresh && lastSyncTime && loadedSessionId === sessionId && items.length > 0);
+                const detailUrl = useDelta
+                    ? `/api/inventory/opname/${sessionId}?updated_after=${encodeURIComponent(lastSyncTime)}`
+                    : `/api/inventory/opname/${sessionId}`;
+
+                const res = await opnameFetch(detailUrl);
                 if (!res.ok) {
                     if (res.status === 401 || res.status === 403) {
                         document.getElementById('mainWorksheetSection').style.display = 'none';
@@ -1257,7 +1283,30 @@
                 }
                 const data = await res.json();
                 sessionData = data.session || data;
-                items = data.items || [];
+                const incomingItems = data.items || [];
+                if (data.is_delta && loadedSessionId === sessionId && items.length > 0) {
+                    const idxById = new Map(items.map((it, i) => [it.id, i]));
+                    for (const upd of incomingItems) {
+                        const idx = idxById.get(upd.id);
+                        if (idx !== undefined) {
+                            items[idx] = upd;
+                        } else {
+                            items.push(upd);
+                        }
+                        if (activeItem && activeItem.id === upd.id) {
+                            activeItem = upd;
+                            if (!dirtyDisplay) document.getElementById('actQtyDisplay').value = upd.physical_qty_display || 0;
+                            if (!dirtyWarehouse) document.getElementById('actQtyWarehouse').value = upd.physical_qty_warehouse || 0;
+                            updateTotalSum();
+                        }
+                    }
+                } else {
+                    items = incomingItems;
+                    loadedSessionId = sessionId;
+                }
+                if (data.server_time) {
+                    lastSyncTime = data.server_time;
+                }
 
                 document.getElementById('lblOpnameNo').textContent = sessionData.opname_no;
                 document.getElementById('lblStoreName').textContent = `${sessionData.store_name} (${sessionData.opname_type === 'BY_RACK' ? 'Rak: ' + (sessionData.target_rack_name || '-') : 'Full Store'})`;
@@ -1344,6 +1393,8 @@
                 // Match exact barcode first, then SKU, then name
                 const match = items.find(it => (it.product_barcode && it.product_barcode === q) || (it.product_sku && it.product_sku === q) || it.product_name.toLowerCase().includes(q.toLowerCase()));
                 if (match) {
+                    document.getElementById('searchInput').value = '';
+                    renderItemsList();
                     selectActiveItem(match);
                     playBeep(1200, 'sine', 0.1);
                     vibratePhone(50);
@@ -1362,6 +1413,7 @@
                                     if (!items.some(it => it.product_id === newItem.product_id)) {
                                         items.push(newItem);
                                     }
+                                    document.getElementById('searchInput').value = '';
                                     updateProgress();
                                     renderItemsList();
                                     selectActiveItem(newItem);
@@ -1471,6 +1523,8 @@
 
         function selectActiveItem(item) {
             activeItem = item;
+            dirtyDisplay = false;
+            dirtyWarehouse = false;
             document.getElementById('activeItemSection').style.display = 'block';
             document.getElementById('actItemName').textContent = item.product_name;
             document.getElementById('actItemBarcode').textContent = `Barcode: ${item.product_barcode || '-'} | SKU: ${item.product_sku || '-'}`;
@@ -1489,21 +1543,25 @@
         function closeActiveItemSection() {
             document.getElementById('activeItemSection').style.display = 'none';
             activeItem = null;
+            dirtyDisplay = false;
+            dirtyWarehouse = false;
         }
 
         function stepQty(inputId, delta) {
             const input = document.getElementById(inputId);
-            let val = parseInt(input.value || '0', 10);
-            val = Math.max(0, val + delta);
+            const cur = parseQty(input.value || '0');
+            const val = Math.max(0, Math.round(((isNaN(cur) ? 0 : cur) + delta) * 1000) / 1000);
             input.value = val;
+            if (inputId === 'actQtyDisplay') dirtyDisplay = true;
+            if (inputId === 'actQtyWarehouse') dirtyWarehouse = true;
             updateTotalSum();
             vibratePhone(20);
         }
 
         function updateTotalSum() {
-            const disp = parseInt(document.getElementById('actQtyDisplay').value || '0', 10);
-            const wh = parseInt(document.getElementById('actQtyWarehouse').value || '0', 10);
-            const total = (isNaN(disp) ? 0 : disp) + (isNaN(wh) ? 0 : wh);
+            const disp = parseQty(document.getElementById('actQtyDisplay').value || '0');
+            const wh = parseQty(document.getElementById('actQtyWarehouse').value || '0');
+            const total = Math.round(((isNaN(disp) ? 0 : disp) + (isNaN(wh) ? 0 : wh)) * 1000) / 1000;
             const unit = activeItem ? (activeItem.unit || 'PCS') : 'PCS';
             document.getElementById('lblTotalPhys').textContent = `${total} ${unit}`;
         }
@@ -1511,20 +1569,22 @@
         async function submitCurrentItemCount() {
             if (!activeItem || !sessionId) return;
 
-            const disp = parseInt(document.getElementById('actQtyDisplay').value || '0', 10);
-            const wh = parseInt(document.getElementById('actQtyWarehouse').value || '0', 10);
+            const disp = parseQty(document.getElementById('actQtyDisplay').value || '0');
+            const wh = parseQty(document.getElementById('actQtyWarehouse').value || '0');
 
             if (isNaN(disp) || isNaN(wh) || disp < 0 || wh < 0) {
                 showToast('Jumlah fisik tidak boleh negatif!', true);
                 return;
             }
 
+            // Send only edited location(s) so multi-HP counters do not clobber each other
+            const sendBoth = (!dirtyDisplay && !dirtyWarehouse);
             const payload = {
                 counted_by: opnameOperator || undefined,
                 items: [{
                     product_id: activeItem.product_id,
-                    physical_qty_display: disp,
-                    physical_qty_warehouse: wh,
+                    physical_qty_display: (sendBoth || dirtyDisplay) ? disp : null,
+                    physical_qty_warehouse: (sendBoth || dirtyWarehouse) ? wh : null,
                     notes: opnameOperator ? `Hitungan fisik oleh ${opnameOperator}` : "Input Mobile Web"
                 }]
             };
@@ -1547,16 +1607,21 @@
                     throw new Error(errMsg);
                 }
 
-                // Update local state
-                activeItem.physical_qty_display = disp;
-                activeItem.physical_qty_warehouse = wh;
-                activeItem.total_physical_qty = disp + wh;
+                // Update local state preserving untouched location count
+                const savedDisp = (sendBoth || dirtyDisplay) ? disp : parseQty(activeItem.physical_qty_display || 0);
+                const savedWh = (sendBoth || dirtyWarehouse) ? wh : parseQty(activeItem.physical_qty_warehouse || 0);
+                activeItem.physical_qty_display = isNaN(savedDisp) ? 0 : savedDisp;
+                activeItem.physical_qty_warehouse = isNaN(savedWh) ? 0 : savedWh;
+                activeItem.total_physical_qty = Math.round((activeItem.physical_qty_display + activeItem.physical_qty_warehouse) * 1000) / 1000;
                 activeItem.is_counted = true;
+                dirtyDisplay = false;
+                dirtyWarehouse = false;
 
                 playBeep(900, 'triangle', 0.15);
                 vibratePhone([40, 30, 40]);
                 showToast(`✅ ${activeItem.product_name} tersimpan!`);
 
+                document.getElementById('searchInput').value = '';
                 updateProgress();
                 renderItemsList();
 
@@ -1566,8 +1631,6 @@
                 if (next) {
                     selectActiveItem(next);
                 } else {
-                    // Clear search and active form
-                    document.getElementById('searchInput').value = '';
                     closeActiveItemSection();
                     if (items.length > 0 && items.every(it => it.is_counted)) {
                         showToast('🎉 Semua produk telah dihitung!', false);
@@ -1584,21 +1647,75 @@
             fileInput.click();
         }
 
+        async function fileToDownscaledJpegDataUrl(file, maxDim = 1280) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const img = new Image();
+                    img.onload = () => {
+                        let w = img.width, h = img.height;
+                        if (Math.max(w, h) > maxDim) {
+                            const ratio = maxDim / Math.max(w, h);
+                            w = Math.round(w * ratio);
+                            h = Math.round(h * ratio);
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                        resolve(canvas.toDataURL('image/jpeg', 0.85));
+                    };
+                    img.onerror = reject;
+                    img.src = reader.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
         async function handleCameraPhoto(input) {
             if (!input.files || input.files.length === 0) return;
             const file = input.files[0];
             showToast('🔍 Memindai barcode dari foto...', false);
 
             try {
-                if (!html5QrCode) {
-                    html5QrCode = new Html5Qrcode("reader");
-                }
-                // Multiple attempts + upscaling for better precision on 1D barcodes
                 let decodedText = null;
-                for (let attempt = 0; attempt < 3 && !decodedText; attempt++) {
-                    // scaleFactor >= 1 enlarges the image up to max allowed to improve decode
-                    const scaleFactor = 1 + (attempt * 0.5);
-                    decodedText = await html5QrCode.scanFile(file, false, scaleFactor).catch(() => null);
+                // 1. Client-side Html5Qrcode when available
+                if (typeof Html5Qrcode !== 'undefined') {
+                    try {
+                        if (!html5QrCode) {
+                            html5QrCode = new Html5Qrcode("reader");
+                        }
+                        for (let attempt = 0; attempt < 2 && !decodedText; attempt++) {
+                            decodedText = await html5QrCode.scanFile(file, false, 1 + (attempt * 0.5)).catch(() => null);
+                        }
+                    } catch (e) {}
+                }
+                // 2. Native browser BarcodeDetector when supported
+                if (!decodedText && typeof window.BarcodeDetector !== 'undefined' && typeof createImageBitmap === 'function') {
+                    try {
+                        const detector = new window.BarcodeDetector();
+                        const bitmap = await createImageBitmap(file);
+                        const detected = await detector.detect(bitmap);
+                        if (detected && detected.length > 0 && detected[0].rawValue) {
+                            decodedText = detected[0].rawValue;
+                        }
+                    } catch (e) {}
+                }
+                // 3. Offline LAN fallback: server OpenCV decoder
+                if (!decodedText && sessionId) {
+                    const imageDataUrl = await fileToDownscaledJpegDataUrl(file);
+                    const decRes = await opnameFetch(`/api/inventory/opname/${sessionId}/decode-image`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image_base64: imageDataUrl })
+                    });
+                    if (decRes.ok) {
+                        const decData = await decRes.json();
+                        if (decData && decData.code) {
+                            decodedText = decData.code;
+                        }
+                    }
                 }
                 if (!decodedText) {
                     throw new Error('not-decoded');

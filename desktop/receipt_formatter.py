@@ -149,9 +149,10 @@ RECEIPT_JINJA_TEMPLATE = Template("""{% for h in header_lines %}{{ h }}
 {% endfor %}{% if reference_no %}{{ format_line(ref_label, reference_no, max_width) }}
 {% endif %}{{ format_line(pay_label, pay_amount_fmt, max_width) }}
 {{ format_line("Kembalian", change_amount_fmt, max_width) }}
-{% if points_earned > 0 or points_balance > 0 %}{{ dash_line }}
-{{ format_line("Poin Diperoleh", "+" ~ points_earned ~ " Poin", max_width) }}
-{{ format_line("Total Saldo Poin", points_balance ~ " Poin", max_width) }}
+{% if points_earned > 0 or points_redeemed > 0 or points_balance > 0 %}{{ dash_line }}
+{% if points_redeemed > 0 %}{{ format_line("Poin Digunakan", "-" ~ points_redeemed ~ " Poin", max_width) }}
+{% endif %}{% if points_earned > 0 or points_balance > 0 %}{{ format_line("Poin Diperoleh", "+" ~ points_earned ~ " Poin", max_width) }}
+{% endif %}{{ format_line("Total Saldo Poin", points_balance ~ " Poin", max_width) }}
 {% endif %}{{ dash_line }}
 {% for f in footer_lines %}{{ f }}
 {% endfor %}{% if show_barcode and trx_no %}
@@ -236,7 +237,7 @@ def generate_receipt_string(data: dict, paper_size: str = "80mm", max_width: Opt
     change_amount = Decimal(str(data.get("change_amount") or 0))
     payment_method = data.get("payment_method", "CASH")
 
-    pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else f"Bayar ({payment_method})"
+    pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else ("Bayar Poin Member" if payment_method.upper() == "POINT" else f"Bayar ({payment_method})")
 
     footer_lines = []
     for fk in ("footer_1", "footer_2", "footer_3"):
@@ -252,6 +253,7 @@ def generate_receipt_string(data: dict, paper_size: str = "80mm", max_width: Opt
         split_lines.append(format_receipt_line(f"  - {sp_m}", format_rupiah_decimal(sp_amt), max_width))
 
     pts_earned = int(data.get("points_earned") or 0)
+    pts_redeemed = int(data.get("points_redeemed") or 0)
     pts_balance = int(data.get("points_balance") or 0)
 
     context = {
@@ -276,6 +278,7 @@ def generate_receipt_string(data: dict, paper_size: str = "80mm", max_width: Opt
         "pay_label": pay_label,
         "split_lines": split_lines,
         "points_earned": pts_earned,
+        "points_redeemed": pts_redeemed,
         "points_balance": pts_balance,
         "reference_no": data.get("reference_no"),
         "ref_label": "RRN QRIS  :" if "QRIS" in payment_method.upper() else "No. Ref   :",
@@ -467,10 +470,12 @@ class ReceiptFormatter:
 
             # Payments
             pm_upper = payment_method.upper().strip()
-            is_non_tunai = any(kw in pm_upper for kw in ("NON TUNAI", "NON-TUNAI", "CASHLESS", "QRIS", "DEBIT", "EDC", "TRANSFER"))
+            is_non_tunai = any(kw in pm_upper for kw in ("NON TUNAI", "NON-TUNAI", "CASHLESS", "QRIS", "DEBIT", "EDC", "TRANSFER", "POINT"))
             is_cash = not is_non_tunai and ("CASH" in pm_upper or "TUNAI" in pm_upper)
             if is_cash:
                 pay_label = "Bayar Tunai"
+            elif pm_upper == "POINT":
+                pay_label = "Bayar Poin Member"
             elif pm_upper in ("NON TUNAI", "NON-TUNAI", "CASHLESS", ""):
                 pay_label = "NON TUNAI"
             else:
@@ -548,7 +553,7 @@ class ReceiptFormatter:
                         lines.append(format_receipt_line(f"    Ref {sp_m}:", str(sp["reference_no"]), max_width=width))
                 lines.append(_format_row("Total Bayar", pay_amount))
             else:
-                pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else f"Bayar ({payment_method})"
+                pay_label = "Bayar Tunai" if "CASH" in payment_method.upper() or "TUNAI" in payment_method.upper() else ("Bayar Poin Member" if payment_method.upper() == "POINT" else f"Bayar ({payment_method})")
                 lines.append(_format_row(pay_label, pay_amount))
                 ref_no = receipt_data.get("reference_no")
                 if ref_no:
@@ -559,11 +564,15 @@ class ReceiptFormatter:
                 lines.append(_format_row("HEMAT GROSIR", total_tier_savings))
             lines.append(dash_line)
 
-        # 4b. Loyalty Points Pelanggan (jika member mendapatkan atau memiliki saldo poin)
+        # 4b. Loyalty Points Pelanggan (jika member memakai, mendapatkan, atau memiliki saldo poin)
         points_earned = int(receipt_data.get("points_earned") or 0)
+        points_redeemed = int(receipt_data.get("points_redeemed") or 0)
         points_balance = int(receipt_data.get("points_balance") or 0)
-        if points_earned > 0 or points_balance > 0:
-            lines.append(format_receipt_line("Poin Diperoleh", f"+{points_earned} Poin", max_width=width))
+        if points_earned > 0 or points_redeemed > 0 or points_balance > 0:
+            if points_redeemed > 0:
+                lines.append(format_receipt_line("Poin Digunakan", f"-{points_redeemed} Poin", max_width=width))
+            if points_earned > 0 or points_balance > 0:
+                lines.append(format_receipt_line("Poin Diperoleh", f"+{points_earned} Poin", max_width=width))
             lines.append(format_receipt_line("Total Saldo Poin", f"{points_balance} Poin", max_width=width))
             lines.append(dash_line)
 
@@ -702,6 +711,7 @@ class ReceiptFormatter:
         qris_sales = Decimal(str(x_data.get("total_qris_sales", 0)))
         debit_sales = Decimal(str(x_data.get("total_debit_sales", 0)))
         credit_sales = Decimal(str(x_data.get("total_credit_sales", 0)))
+        point_sales = Decimal(str(x_data.get("total_point_sales", 0)))
         grand_sales = Decimal(str(x_data.get("grand_total_sales", 0)))
 
         float_adds = Decimal(str(x_data.get("float_adds", 0)))
@@ -718,6 +728,8 @@ class ReceiptFormatter:
         lines.append(align_line(" + QRIS Standar", format_rupiah_decimal(qris_sales), width))
         lines.append(align_line(" + Kartu Debit EDC", format_rupiah_decimal(debit_sales), width))
         lines.append(align_line(" + Piutang / Kredit", format_rupiah_decimal(credit_sales), width))
+        if point_sales > 0:
+            lines.append(align_line(" + Poin Member", format_rupiah_decimal(point_sales), width))
         # ⚡ PPN-001 (FASE 4): pemisahan pajak — hanya tampil bila PPN aktif
         x_dpp = Decimal(str(x_data.get("total_dpp", 0)))
         x_tax = Decimal(str(x_data.get("total_tax", 0)))
@@ -911,6 +923,7 @@ class ReceiptFormatter:
         total_qris = Decimal(str(eod_data.get("total_qris", 0)))
         total_debit = Decimal(str(eod_data.get("total_debit", 0)))
         total_credit = Decimal(str(eod_data.get("total_credit", 0)))
+        total_point = Decimal(str(eod_data.get("total_point", 0)))
         total_float = Decimal(str(eod_data.get("total_cash_float", 0)))
         total_other_in = Decimal(str(eod_data.get("total_other_income", 0)))
         total_exp = Decimal(str(eod_data.get("total_expenses", 0)))
@@ -922,6 +935,8 @@ class ReceiptFormatter:
         lines.append(align_line(" - QRIS Standar", format_rupiah_decimal(total_qris), width))
         lines.append(align_line(" - Kartu Debit", format_rupiah_decimal(total_debit), width))
         lines.append(align_line(" - Kartu Kredit", format_rupiah_decimal(total_credit), width))
+        if total_point > 0:
+            lines.append(align_line(" - Poin Member", format_rupiah_decimal(total_point), width))
         # ⚡ PPN-001 (FASE 4): pemisahan pajak — hanya tampil bila PPN aktif
         z_dpp = Decimal(str(eod_data.get("total_dpp", 0)))
         z_tax = Decimal(str(eod_data.get("total_tax", 0)))

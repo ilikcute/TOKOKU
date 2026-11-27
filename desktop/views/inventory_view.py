@@ -855,7 +855,7 @@ class KKSOQRCodeDialog(StandardModal):
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            base_url = res.get("mobile_opname_url") or f"http://{res.get('server_ip', '127.0.0.1')}:8000/mobile/opname"
+            base_url = res.get("mobile_opname_url") or f"http://{res.get('server_ip', '127.0.0.1')}:8000/api/inventory/mobile/opname"
             full_url = f"{base_url}?session_id={self.session_data.get('id')}&store_id={self.session_data.get('store_id', 1)}"
             token = self.session_data.get("session_token")
             if token:
@@ -911,6 +911,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self._suppress_selection_event = False
         self._is_syncing = False
         self._is_saving = False
+        self._last_sync_time = None
 
         self.title(f"Lembar Hitung Fisik KKSO: {session_data.get('opname_no')}")
         sw = self.winfo_screenwidth()
@@ -971,23 +972,41 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self._is_syncing = True
 
         def _task():
-            return api_client.get_stock_opname_detail(self.session_data["id"])
+            return api_client.get_stock_opname_detail(
+                self.session_data["id"],
+                updated_after=self._last_sync_time,
+            )
 
         def _on_done(res):
             self._is_syncing = False
             if not self.winfo_exists():
                 return
+            if res.get("server_time"):
+                self._last_sync_time = res.get("server_time")
             new_items = res.get("items", [])
-            has_diff = (len(new_items) != len(self.items))
-            if not has_diff:
-                for n, o in zip(new_items, self.items):
-                    if n.get("total_physical_qty") != o.get("total_physical_qty") or n.get("is_counted") != o.get("is_counted"):
-                        has_diff = True
-                        break
+            has_diff = False
+            if res.get("is_delta"):
+                if new_items:
+                    idx_by_id = {it.get("id"): idx for idx, it in enumerate(self.items) if it.get("id") is not None}
+                    for upd in new_items:
+                        idx = idx_by_id.get(upd.get("id"))
+                        if idx is not None:
+                            self.items[idx] = upd
+                        else:
+                            self.items.append(upd)
+                    has_diff = True
+            else:
+                has_diff = (len(new_items) != len(self.items))
+                if not has_diff:
+                    for n, o in zip(new_items, self.items):
+                        if n.get("total_physical_qty") != o.get("total_physical_qty") or n.get("is_counted") != o.get("is_counted"):
+                            has_diff = True
+                            break
+                if has_diff:
+                    self.items = new_items
 
             if has_diff:
                 sel = self.tree.selection()
-                self.items = new_items
                 self._render_worksheet()
                 if sel and self.tree.exists(sel[0]):
                     self._suppress_selection_event = True
@@ -1171,6 +1190,8 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         center_window(dlg, 540, 580, self.winfo_toplevel())
 
     def load_items(self):
+        self._last_sync_time = None
+
         def _task():
             return api_client.get_stock_opname_detail(self.session_data["id"])
 
@@ -1178,6 +1199,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             if not self.winfo_exists():
                 return
             self.items = res.get("items", [])
+            self._last_sync_time = res.get("server_time")
             self._render_worksheet()
 
         def _on_err(err):
@@ -2443,9 +2465,9 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         scroll_x = ttk.Scrollbar(txt_frame, orient="horizontal", command=self.txt.xview)
         self.txt.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
 
-        self.txt.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
+        self.txt.pack(side="left", fill="both", expand=True)
 
     def _do_copy(self):
         self.clipboard_clear()

@@ -490,7 +490,7 @@ def test_pos_checkout_dynamic_spend_per_point(setup_preview_test_data):
     db.refresh(cust_gold)
 
     # 2. Belanja 2 pcs produk 2 @ Rp 10.000 = Rp 20.000; member Gold potongan 5% = Rp 1.000
-    # Rasio Rp 2.000 = 9 poin dasar (19.000 // 2.000). Multiplier Gold 1.5x -> int(9 * 1.5) = 13 poin
+    # Rasio kustom Rp 2.000 = 9 poin seragam untuk semua tier (19.000 // 2.000)
     payload = {
         "shift_id": data["shift_id"],
         "store_id": data["store_id"],
@@ -513,6 +513,6 @@ def test_pos_checkout_dynamic_spend_per_point(setup_preview_test_data):
     body = res.json()
     receipt = body["receipt"]
 
-    assert receipt["points_earned"] == 13
-    assert receipt["points_balance"] == 13
+    assert receipt["points_earned"] == 9
+    assert receipt["points_balance"] == 9
 

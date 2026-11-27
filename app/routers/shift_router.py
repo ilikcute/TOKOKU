@@ -70,11 +70,11 @@ def _get_shift_cash_aggregates(db: Session, shift_id: int):
 
 def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
     """
-    Menghitung ulang total penjualan per metode pembayaran (CASH, QRIS, DEBIT, CREDIT)
+    Menghitung ulang total penjualan per metode pembayaran (CASH, QRIS, DEBIT, CREDIT, POINT)
     langsung dari tabel transaksi & split pembayaran untuk memastikan konsistensi 100%.
     """
     if not shift:
-        return {"cash": ZERO_MONEY, "qris": ZERO_MONEY, "debit": ZERO_MONEY, "credit": ZERO_MONEY}
+        return {"cash": ZERO_MONEY, "qris": ZERO_MONEY, "debit": ZERO_MONEY, "credit": ZERO_MONEY, "point": ZERO_MONEY}
 
     has_any_trx = db.query(Transaction.id).filter(Transaction.shift_id == shift.id).first() is not None
     ret_filter = [
@@ -92,7 +92,8 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
             "cash": to_decimal(shift.total_cash_sales or 0),
             "qris": to_decimal(shift.total_qris_sales or 0),
             "debit": to_decimal(shift.total_debit_sales or 0),
-            "credit": to_decimal(shift.total_credit_sales or 0)
+            "credit": to_decimal(shift.total_credit_sales or 0),
+            "point": to_decimal(getattr(shift, "total_point_sales", 0) or 0)
         }
 
     # 1. Non-SPLIT payments
@@ -109,6 +110,7 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
     c_qris = Decimal("0")
     c_debit = Decimal("0")
     c_credit = Decimal("0")
+    c_point = Decimal("0")
 
     for pm, amt in non_split:
         pm_str = getattr(pm, "value", str(pm or "")).upper()
@@ -121,6 +123,8 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
             c_debit += amt_dec
         elif pm_str == "CREDIT":
             c_credit += amt_dec
+        elif pm_str == "POINT":
+            c_point += amt_dec
 
     # 2. SPLIT payments (ambil rincian per metode dari TransactionPayment)
     split_rows = db.query(
@@ -144,20 +148,26 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
             c_debit += amt_dec
         elif pm_str == "CREDIT":
             c_credit += amt_dec
+        elif pm_str == "POINT":
+            c_point += amt_dec
 
-    # 3. Retur Penjualan per Metode Refund
+    # 3. Retur Penjualan per Metode Refund (pisahkan porsi point_refund_amount & pengembalian dana non-poin)
     ret_q = db.query(
         func.coalesce(SalesReturn.refund_method, "CASH"),
-        func.coalesce(func.sum(SalesReturn.total_amount), 0)
-    ).filter(
-        SalesReturn.store_id == shift.store_id,
-        SalesReturn.user_id == shift.user_id
-    )
-    if shift.start_time:
-        ret_q = ret_q.filter(SalesReturn.created_at >= shift.start_time)
-    if shift.end_time:
-        ret_q = ret_q.filter(SalesReturn.created_at <= shift.end_time)
-    ret_by_method = {str(row[0]).upper(): to_decimal(row[1]) for row in ret_q.group_by(SalesReturn.refund_method).all()}
+        func.coalesce(func.sum(SalesReturn.total_amount), 0),
+        func.coalesce(func.sum(func.coalesce(SalesReturn.point_refund_amount, 0)), 0)
+    ).filter(*ret_filter)
+    ret_rows = ret_q.group_by(SalesReturn.refund_method).all()
+    ret_by_method = {}
+    for row in ret_rows:
+        m_key = str(row[0] or "CASH").upper()
+        tot_ret = to_decimal(row[1])
+        pt_ret = to_decimal(row[2])
+        if m_key == "POINT" and pt_ret == Decimal("0.00"):
+            pt_ret = tot_ret
+        c_point -= pt_ret
+        cash_rem = max(Decimal("0.00"), tot_ret - pt_ret)
+        ret_by_method[m_key] = ret_by_method.get(m_key, Decimal("0.00")) + cash_rem
 
     c_cash = c_cash - ret_by_method.get("CASH", Decimal("0.00"))
     c_qris = c_qris - ret_by_method.get("QRIS", Decimal("0.00"))
@@ -169,12 +179,14 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog) -> dict:
     shift.total_qris_sales = quantize_money(c_qris)
     shift.total_debit_sales = quantize_money(c_debit)
     shift.total_credit_sales = quantize_money(c_credit)
+    shift.total_point_sales = quantize_money(c_point)
 
     return {
         "cash": c_cash,
         "qris": c_qris,
         "debit": c_debit,
-        "credit": c_credit
+        "credit": c_credit,
+        "point": c_point
     }
 
 @router.get("/active")
@@ -230,6 +242,7 @@ def get_active_shift(
     q_sales = _safe_float(shift.total_qris_sales)
     d_sales = _safe_float(shift.total_debit_sales)
     cr_sales = _safe_float(shift.total_credit_sales)
+    pt_sales = _safe_float(getattr(shift, "total_point_sales", 0))
 
     today_dt = get_today_wib()
     shift_start_dt = shift.start_time.date() if shift.start_time else today_dt
@@ -255,7 +268,8 @@ def get_active_shift(
             "total_qris_sales": q_sales,
             "total_debit_sales": d_sales,
             "total_credit_sales": cr_sales,
-            "total_sales": c_sales + q_sales + d_sales + cr_sales,
+            "total_point_sales": pt_sales,
+            "total_sales": c_sales + q_sales + d_sales + cr_sales + pt_sales,
             "cash_drops": _safe_float(cash_drops),
             "paid_outs": _safe_float(expenses),
             "expenses": _safe_float(expenses),
@@ -403,6 +417,7 @@ def open_shift(
         "total_qris_sales": 0.0,
         "total_debit_sales": 0.0,
         "total_credit_sales": 0.0,
+        "total_point_sales": 0.0,
         "total_sales": 0.0,
         "cash_drops": 0.0,
         "paid_outs": 0.0,
@@ -773,7 +788,8 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog) -> dict:
         to_decimal(shift.total_cash_sales) +
         to_decimal(shift.total_qris_sales) +
         to_decimal(shift.total_debit_sales) +
-        to_decimal(shift.total_credit_sales)
+        to_decimal(shift.total_credit_sales) +
+        to_decimal(getattr(shift, "total_point_sales", 0) or 0)
     )
 
     if gross_items == ZERO_MONEY and shift_grand_sales > ZERO_MONEY:
@@ -974,7 +990,8 @@ def close_shift(
             "total_qris_sales": _safe_float(shift.total_qris_sales),
             "total_debit_sales": _safe_float(shift.total_debit_sales),
             "total_credit_sales": _safe_float(shift.total_credit_sales),
-            "grand_total_sales": _safe_float(shift.total_cash_sales) + _safe_float(shift.total_qris_sales) + _safe_float(shift.total_debit_sales) + _safe_float(shift.total_credit_sales),
+            "total_point_sales": _safe_float(getattr(shift, "total_point_sales", 0)),
+            "grand_total_sales": _safe_float(shift.total_cash_sales) + _safe_float(shift.total_qris_sales) + _safe_float(shift.total_debit_sales) + _safe_float(shift.total_credit_sales) + _safe_float(getattr(shift, "total_point_sales", 0)),
             "cash_drops": _safe_float(cash_drops),
             "paid_outs": _safe_float(expenses),
             "expenses": _safe_float(expenses),
@@ -1299,6 +1316,7 @@ def get_x_report(
     q_sales = _safe_float(shift.total_qris_sales)
     d_sales = _safe_float(shift.total_debit_sales)
     cr_sales = _safe_float(shift.total_credit_sales)
+    pt_sales = _safe_float(getattr(shift, "total_point_sales", 0))
 
     if shift.expected_cash_end is not None and shift.status == ShiftStatusEnum.CLOSED:
         expected_cash_drawer = _safe_float(shift.expected_cash_end)
@@ -1322,7 +1340,8 @@ def get_x_report(
         "total_qris_sales": q_sales,
         "total_debit_sales": d_sales,
         "total_credit_sales": cr_sales,
-        "grand_total_sales": c_sales + q_sales + d_sales + cr_sales,
+        "total_point_sales": pt_sales,
+        "grand_total_sales": c_sales + q_sales + d_sales + cr_sales + pt_sales,
         "cash_drops": _safe_float(cash_drops),
         "paid_outs": _safe_float(expenses),
         "expenses": _safe_float(expenses),
@@ -1384,6 +1403,7 @@ def get_shift_detail(
     q_sales = Decimal(str(shift.total_qris_sales or 0))
     d_sales = Decimal(str(shift.total_debit_sales or 0))
     cr_sales = Decimal(str(shift.total_credit_sales or 0))
+    pt_sales = Decimal(str(getattr(shift, "total_point_sales", 0) or 0))
 
     if shift.expected_cash_end is not None and shift.status == ShiftStatusEnum.CLOSED:
         expected_cash_val = float(shift.expected_cash_end)
@@ -1417,7 +1437,8 @@ def get_shift_detail(
         "total_qris_sales": float(q_sales),
         "total_debit_sales": float(d_sales),
         "total_credit_sales": float(cr_sales),
-        "grand_total_sales": float(cash_sales + q_sales + d_sales + cr_sales),
+        "total_point_sales": float(pt_sales),
+        "grand_total_sales": float(cash_sales + q_sales + d_sales + cr_sales + pt_sales),
         "cash_drops": float(cash_drops),
         "expenses": float(expenses),
         "paid_outs": float(expenses),
@@ -1487,13 +1508,14 @@ def list_shifts(
     today_dt = get_today_wib()
     has_updated = False
     for s in shifts:
-        if s.status == ShiftStatusEnum.OPEN or (not s.total_cash_sales and not s.total_qris_sales and not s.total_debit_sales and not s.total_credit_sales):
+        if s.status == ShiftStatusEnum.OPEN or (not s.total_cash_sales and not s.total_qris_sales and not s.total_debit_sales and not s.total_credit_sales and not getattr(s, "total_point_sales", 0)):
             recalculate_shift_sales(db, s)
             has_updated = True
         c_sales = _safe_float(s.total_cash_sales)
         q_sales = _safe_float(s.total_qris_sales)
         d_sales = _safe_float(s.total_debit_sales)
         cr_sales = _safe_float(s.total_credit_sales)
+        pt_sales = _safe_float(getattr(s, "total_point_sales", 0))
         s_date = s.start_time.date() if s.start_time else today_dt
         is_cross_day = bool(s_date != today_dt)
         days_open = max(0, (today_dt - s_date).days) if s.status == ShiftStatusEnum.OPEN else 0
@@ -1513,7 +1535,8 @@ def list_shifts(
             "total_transactions": trx_counts.get(s.id, 0),
             "total_trxs": trx_counts.get(s.id, 0),
             "total_cash_sales": c_sales,
-            "grand_total_sales": c_sales + q_sales + d_sales + cr_sales,
+            "total_point_sales": pt_sales,
+            "grand_total_sales": c_sales + q_sales + d_sales + cr_sales + pt_sales,
             "discrepancy": _safe_float(s.discrepancy_amount),
             "status": s.status.value,
             "is_cross_day": is_cross_day,

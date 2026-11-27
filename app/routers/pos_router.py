@@ -21,7 +21,10 @@ from app.auth import require_permission
 from app.utils.db_retry import retry_on_db_deadlock
 from decimal import Decimal, ROUND_DOWN
 from app.config import settings, CUSTOMER_TIER_DISCOUNTS
-from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, format_qty
+from app.utils.money import (
+    to_decimal, quantize_money, ZERO_MONEY, format_qty,
+    calculate_loyalty_points, extract_transaction_point_paid
+)
 from app.services.moving_average_service import relieve_cost, receive_cost, get_avg_cost
 from app.services.journal_service import post_from_sales_return
 from app.utils.timezone import today_wib, now_wib, get_now_wib_naive
@@ -961,14 +964,16 @@ def pos_checkout(
             ]
             existing_cust = existing_trx.customer
             existing_pts_bal = int(existing_cust.points_balance or 0) if existing_cust else 0
-            tier_mult_replay = {
-                CustomerTierEnum.REGULAR: 1.0,
-                CustomerTierEnum.SILVER: 1.2,
-                CustomerTierEnum.GOLD: 1.5,
-                CustomerTierEnum.PLATINUM: 2.0,
-            }.get(existing_cust.tier if existing_cust else None, 1.0)
-            existing_ratio = max(100.0, float(getattr(existing_cust, "spend_per_point", 10000.0) or 10000.0)) if existing_cust else 10000.0
-            existing_pts_earned = int((float(existing_trx.grand_total or 0) // existing_ratio) * tier_mult_replay) if existing_cust else 0
+            existing_pts_redeemed = int(getattr(existing_trx, "points_redeemed", 0) or 0)
+            if getattr(existing_trx, "points_earned", None) is not None and (int(existing_trx.points_earned or 0) > 0 or existing_pts_redeemed > 0 or existing_trx.payment_method == PaymentMethodEnum.POINT):
+                existing_pts_earned = int(existing_trx.points_earned or 0)
+            elif existing_cust:
+                pt_paid = extract_transaction_point_paid(existing_trx)
+                eligible_amt = max(ZERO_MONEY, to_decimal(existing_trx.grand_total or 0) - pt_paid)
+                existing_ratio = max(100.0, float(getattr(existing_cust, "spend_per_point", 1000.0) or 1000.0))
+                existing_pts_earned = calculate_loyalty_points(eligible_amt, existing_ratio)
+            else:
+                existing_pts_earned = 0
 
             return {
                 "message": "Transaksi sebelumnya telah berhasil diselesaikan (Idempotent response)",
@@ -983,6 +988,7 @@ def pos_checkout(
                     "customer_name": existing_trx.customer_name,
                     "customer_id": existing_trx.customer_id,
                     "points_earned": existing_pts_earned,
+                    "points_redeemed": existing_pts_redeemed,
                     "points_balance": existing_pts_bal,
                     "items": detail_records,
                     "subtotal": float(existing_trx.subtotal),
@@ -1004,6 +1010,23 @@ def pos_checkout(
     if not payload.items:
         raise HTTPException(status_code=400, detail="Keranjang belanja kosong!")
 
+    early_has_point = (payload.payment_method == PaymentMethodEnum.POINT) or any(
+        sp.payment_method == PaymentMethodEnum.POINT and float(sp.amount or 0) > 0
+        for sp in (payload.split_payments or [])
+    )
+    if early_has_point:
+        if (db.bind.dialect.name == "sqlite") if db.bind else False:
+            raise HTTPException(
+                status_code=400,
+                detail="Pembayaran menggunakan Poin Member hanya dapat dilakukan saat mode ONLINE (terhubung ke server pusat) untuk mencegah selisih saldo poin!"
+            )
+        cust_name_pre = (payload.customer_name or "").strip().lower()
+        if not getattr(payload, "customer_id", None) and cust_name_pre in ("", "umum", "-"):
+            raise HTTPException(
+                status_code=400,
+                detail="Pembayaran menggunakan Poin Member wajib memilih pelanggan / member terdaftar terlebih dahulu!"
+            )
+
     # ⚡ SERVER-SIDE CANONICAL PRICING & PROMOTION CALCULATION (PRICE SECURITY & STACKING POLICY)
     pricing_result = calculate_cart_pricing_and_stock(
         db=db,
@@ -1023,6 +1046,7 @@ def pos_checkout(
 
     pay_amount_dec = to_decimal(payload.pay_amount)
     normalized_split_legs = []
+    point_paid_dec = ZERO_MONEY
 
     # ⚡ GEMINI.md Bab 5.3: Transaksi kredit (tempo) atau Split Bill dengan porsi kredit WAJIB memilih pelanggan terdaftar
     has_credit_component = (payload.payment_method == PaymentMethodEnum.CREDIT) or any(
@@ -1053,6 +1077,13 @@ def pos_checkout(
             sp_amt = quantize_money(to_decimal(sp.amount))
             if sp_amt <= ZERO_MONEY:
                 continue
+            if sp_meth == PaymentMethodEnum.POINT:
+                if sp_amt != sp_amt.to_integral_value():
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Pembayaran menggunakan Poin Member pada Split Bill harus kelipatan Rp 1 bulat (1 poin = Rp 1)!"
+                    )
+                point_paid_dec += sp_amt
             total_split_tendered += sp_amt
             if sp_meth == PaymentMethodEnum.CASH:
                 cash_tendered += sp_amt
@@ -1071,7 +1102,7 @@ def pos_checkout(
         if noncash_tendered > grand_total:
             raise HTTPException(
                 status_code=400,
-                detail=f"Porsi non-tunai/kredit pada Split Bill (Rp {noncash_tendered:,.0f}) tidak boleh melebihi total tagihan (Rp {grand_total:,.0f})!"
+                detail=f"Porsi non-tunai/kredit/poin pada Split Bill (Rp {noncash_tendered:,.0f}) tidak boleh melebihi total tagihan (Rp {grand_total:,.0f})!"
             )
 
         needed_cash = max(ZERO_MONEY, grand_total - noncash_tendered)
@@ -1105,9 +1136,33 @@ def pos_checkout(
                 detail=f"Nominal pembayaran kurang! Total: Rp {grand_total:,.0f}, Dibayar: Rp {pay_amount_dec:,.0f}"
             )
         change_amount = quantize_money(pay_amount_dec - grand_total)
+    elif payload.payment_method == PaymentMethodEnum.POINT:
+        point_paid_dec = quantize_money(grand_total)
+        if point_paid_dec != point_paid_dec.to_integral_value():
+            raise HTTPException(
+                status_code=400,
+                detail="Pembayaran penuh dengan Poin Member membutuhkan total tagihan bulat (1 poin = Rp 1). Gunakan Split Bill untuk selisih pecahan!"
+            )
+        pay_amount_dec = point_paid_dec
+        change_amount = ZERO_MONEY
     else:
         pay_amount_dec = grand_total
         change_amount = ZERO_MONEY
+
+    has_point_component = (payload.payment_method == PaymentMethodEnum.POINT) or (point_paid_dec > ZERO_MONEY)
+    if has_point_component:
+        is_sqlite_precheck = (db.bind.dialect.name == "sqlite") if db.bind else False
+        if is_sqlite_precheck:
+            raise HTTPException(
+                status_code=400,
+                detail="Pembayaran menggunakan Poin Member hanya dapat dilakukan saat mode ONLINE (terhubung ke server pusat) untuk mencegah selisih saldo poin!"
+            )
+        cust_name_pre = (payload.customer_name or "").strip().lower()
+        if not getattr(payload, "customer_id", None) and cust_name_pre in ("", "umum", "-"):
+            raise HTTPException(
+                status_code=400,
+                detail="Pembayaran menggunakan Poin Member wajib memilih pelanggan / member terdaftar terlebih dahulu!"
+            )
 
     # ⚡ UNIT-OF-WORK WITH BOUNDED RETRY FOR TRANSIENT DEADLOCK (1213) & LOCK TIMEOUT (1205)
     max_retries = 3
@@ -1204,6 +1259,30 @@ def pos_checkout(
                 )
 
             is_sqlite = (db.bind.dialect.name == "sqlite") if db.bind else False
+            if has_point_component:
+                if is_sqlite:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Pembayaran menggunakan Poin Member ditolak pada mode offline!"
+                    )
+                if not cust_obj or not cust_obj.is_active:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Pelanggan / member terdaftar untuk penukaran Poin tidak ditemukan atau tidak aktif!"
+                    )
+                points_to_redeem = int(point_paid_dec)
+                curr_pts_bal = int(cust_obj.points_balance or 0)
+                if points_to_redeem > curr_pts_bal:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Saldo poin member tidak mencukupi! Tersedia: {curr_pts_bal:,} poin, Dibutuhkan: {points_to_redeem:,} poin."
+                    )
+            else:
+                points_to_redeem = 0
+
             transaction = Transaction(
                 transaction_no=trx_no,
                 idempotency_key=payload.idempotency_key,
@@ -1220,6 +1299,7 @@ def pos_checkout(
                 payment_method=payload.payment_method,
                 pay_amount=pay_amount_dec,
                 change_amount=change_amount,
+                points_redeemed=points_to_redeem,
                 status="COMPLETED",
                 reference_no=payload.reference_no,
                 is_synced=not is_sqlite
@@ -1239,16 +1319,8 @@ def pos_checkout(
             for item in sorted_items:
                 prod = item["product"]
 
-                # ⚡ HPP-001: Ambil snapshot biaya pokok rata-rata bergerak (Moving Average)
-                item_unit_cost = relieve_cost(
-                    db=db,
-                    store_id=canonical_store_id,
-                    product_id=item["product_id"],
-                    qty=item["qty"]
-                )
-                item_line_cost = quantize_money(to_decimal(item["qty"]) * item_unit_cost)
-
-                # ⚡ RACK-001: Alokasi stok POS berbasis store-level aggregate dengan row-lock deterministik (SELECT ... FOR UPDATE)
+                # ⚡ CONC-LOCK-ORDER + RACK-001: Selalu kunci ProductStock SEBELUM ProductAvgCost (relieve_cost)
+                # agar canonical lock order identik di POS, BPB, dan Retur (anti AB-BA deadlock).
                 store_stocks = db.query(ProductStock).filter(
                     ProductStock.product_id == item["product_id"],
                     ProductStock.warehouse_store_id == canonical_store_id
@@ -1263,6 +1335,15 @@ def pos_checkout(
                         detail=f"Stok tidak mencukupi untuk '{prod.name}' ({prod.barcode})! "
                                f"Tersedia di toko: {total_store_avail} {prod.unit}, diminta: {item['qty']} {prod.unit}."
                     )
+
+                # ⚡ HPP-001: Ambil snapshot biaya pokok rata-rata bergerak (Moving Average)
+                item_unit_cost = relieve_cost(
+                    db=db,
+                    store_id=canonical_store_id,
+                    product_id=item["product_id"],
+                    qty=item["qty"]
+                )
+                item_line_cost = quantize_money(to_decimal(item["qty"]) * item_unit_cost)
 
                 # Prioritaskan alokasi stok:
                 # 1. Rak yang diminta secara eksplisit (jika ada dan memiliki stok)
@@ -1458,6 +1539,8 @@ def pos_checkout(
                     elif l_meth == PaymentMethodEnum.CREDIT:
                         shift.total_credit_sales = to_decimal(shift.total_credit_sales) + l_amt
                         credit_ar_amount += l_amt
+                    elif l_meth == PaymentMethodEnum.POINT:
+                        shift.total_point_sales = to_decimal(getattr(shift, "total_point_sales", 0)) + l_amt
 
                 if not transaction.reference_no:
                     refs = [f"{r['payment_method']}:{r['reference_no']}" for r in split_records_out if r.get("reference_no")]
@@ -1473,6 +1556,8 @@ def pos_checkout(
                 elif pay_method_str == PaymentMethodEnum.CREDIT:
                     shift.total_credit_sales = to_decimal(shift.total_credit_sales) + grand_total
                     credit_ar_amount = grand_total
+                elif pay_method_str == PaymentMethodEnum.POINT:
+                    shift.total_point_sales = to_decimal(getattr(shift, "total_point_sales", 0)) + grand_total
 
             if credit_ar_amount > ZERO_MONEY:
                 # Hook Atomik: Catat Piutang Pelanggan (Accounts Receivable) sebesar porsi CREDIT
@@ -1506,33 +1591,51 @@ def pos_checkout(
                 )
                 db.add(ar_record)
 
-            # Hook Atomik: Akumulasi Belanja & Saldo Poin Loyalty Member
+            # Hook Atomik: Pengurangan Poin Terpakai & Akumulasi Belanja + Saldo Poin Loyalty Member
+            from app.models import CustomerPointMutation
             points_earned = 0
             if cust_obj:
-                tier_mult_map = {
-                    CustomerTierEnum.REGULAR: 1.0,
-                    CustomerTierEnum.SILVER: 1.2,
-                    CustomerTierEnum.GOLD: 1.5,
-                    CustomerTierEnum.PLATINUM: 2.0,
-                }
-                tier_mult = tier_mult_map.get(cust_obj.tier, 1.0)
-                spend_ratio = max(100.0, float(getattr(cust_obj, "spend_per_point", 10000.0) or 10000.0))
-                # ⚡ POIN-001: Item eceran mendapatkan multiplier tier, item grosir bertingkat mendapatkan poin flat 1.0x tanpa menurunkan poin item eceran
-                retail_subtotal = sum(float(it.get("subtotal", 0.0) or 0.0) for it in validated_items if not it.get("is_wholesale"))
-                wholesale_subtotal = sum(float(it.get("subtotal", 0.0) or 0.0) for it in validated_items if it.get("is_wholesale"))
-                retail_points = int((retail_subtotal // spend_ratio) * tier_mult)
-                wholesale_points = int(wholesale_subtotal // spend_ratio)
-                points_earned = retail_points + wholesale_points
+                if points_to_redeem > 0:
+                    cust_obj.points_balance = int(cust_obj.points_balance or 0) - points_to_redeem
+                    db.add(CustomerPointMutation(
+                        customer_id=cust_obj.id,
+                        mutation_type="REDEEM",
+                        transaction_id=transaction.id,
+                        points_delta=-points_to_redeem,
+                        balance_after=cust_obj.points_balance,
+                        reason=f"Pembayaran Transaksi POS #{trx_no} ({points_to_redeem:,} poin = Rp {points_to_redeem:,})",
+                        user_id=current_user.id,
+                        created_at=now_wib().replace(tzinfo=None),
+                    ))
+
+                # ⚡ POIN-001: 1 poin tiap kelipatan spend_per_point (default Rp 1.000) seragam untuk semua tier;
+                # porsi pembayaran poin TIDAK menghasilkan poin baru (mencegah double-dipping).
+                non_point_paid = max(ZERO_MONEY, grand_total - point_paid_dec)
+                spend_ratio = max(100.0, float(getattr(cust_obj, "spend_per_point", 1000.0) or 1000.0))
+                points_earned = calculate_loyalty_points(non_point_paid, spend_ratio)
 
                 if points_earned > 0:
                     cust_obj.points_balance = (cust_obj.points_balance or 0) + points_earned
                     cust_obj.lifetime_points = (cust_obj.lifetime_points or 0) + points_earned
+                    db.add(CustomerPointMutation(
+                        customer_id=cust_obj.id,
+                        mutation_type="EARN",
+                        transaction_id=transaction.id,
+                        points_delta=points_earned,
+                        balance_after=cust_obj.points_balance,
+                        reason=f"Reward belanja POS #{trx_no}",
+                        user_id=current_user.id,
+                        created_at=now_wib().replace(tzinfo=None),
+                    ))
 
                 curr_spent = to_decimal(cust_obj.total_spent) if cust_obj.total_spent is not None else ZERO_MONEY
                 cust_obj.total_spent = curr_spent + grand_total
                 cust_obj.total_transactions = (cust_obj.total_transactions or 0) + 1
                 cust_obj.last_transaction_date = datetime.now()
                 cust_obj.updated_at = datetime.now()
+
+            transaction.points_redeemed = points_to_redeem
+            transaction.points_earned = points_earned
 
             # POS-001: Pre-cache receipt fields to prevent post-commit lazy query reloads
 
@@ -1542,6 +1645,7 @@ def pos_checkout(
             resp_store_name = shift.store.name if shift.store else "TOKOKU Store"
             resp_customer_name = canonical_customer_name
             resp_points_earned = points_earned
+            resp_points_redeemed = points_to_redeem
             resp_points_balance = cust_obj.points_balance if cust_obj else 0
             resp_total_tier_savings = float(sum(
                 max(ZERO_MONEY, (to_decimal(it["product"].sell_price) - to_decimal(it["sell_price"])) * to_decimal(it["qty"]))
@@ -1564,6 +1668,7 @@ def pos_checkout(
                     "customer_name": resp_customer_name,
                     "customer_id": cust_id,
                     "points_earned": resp_points_earned,
+                    "points_redeemed": resp_points_redeemed,
                     "points_balance": resp_points_balance,
                     "total_tier_savings": resp_total_tier_savings,
                     "items": detail_records,
@@ -1631,6 +1736,19 @@ def pos_checkout(
                         "normal_price": float(d.product.sell_price) if d.product and d.product.sell_price else float(d.sell_price)
                     } for d in winning_trx.details]
 
+                    w_cust = winning_trx.customer
+                    w_pts_bal = int(w_cust.points_balance or 0) if w_cust else 0
+                    w_pts_red = int(getattr(winning_trx, "points_redeemed", 0) or 0)
+                    w_pts_earn = int(getattr(winning_trx, "points_earned", 0) or 0)
+                    w_splits = [
+                        {
+                            "payment_method": sp.payment_method.value if hasattr(sp.payment_method, "value") else str(sp.payment_method),
+                            "amount": float(sp.amount or 0.0),
+                            "pay_amount": float(sp.pay_amount or 0.0),
+                            "reference_no": sp.reference_no
+                        }
+                        for sp in getattr(winning_trx, "payments", []) or []
+                    ]
                     return {
                         "message": "Transaksi berhasil diproses oleh request simultan (Concurrent Idempotency Resolution)",
                         "receipt": {
@@ -1640,6 +1758,10 @@ def pos_checkout(
                             "register_no": winning_trx.shift.register_no if winning_trx.shift else "-",
                             "store_name": winning_trx.store.name if winning_trx.store else "TOKOKU Store",
                             "customer_name": winning_trx.customer_name,
+                            "customer_id": winning_trx.customer_id,
+                            "points_earned": w_pts_earn,
+                            "points_redeemed": w_pts_red,
+                            "points_balance": w_pts_bal,
                             "items": detail_records,
                             "subtotal": float(winning_trx.subtotal),
                             "discount_promo": float(winning_trx.discount_promo),
@@ -1650,7 +1772,8 @@ def pos_checkout(
                             "payment_method": winning_trx.payment_method.value,
                             "pay_amount": float(winning_trx.pay_amount),
                             "change_amount": float(winning_trx.change_amount),
-                            "reference_no": winning_trx.reference_no
+                            "reference_no": winning_trx.reference_no,
+                            "split_payments": w_splits
                         }
                     }
             raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
@@ -1820,6 +1943,8 @@ def list_transactions(
             "payment_method": t.payment_method.value if hasattr(t.payment_method, "value") else str(t.payment_method),
             "pay_amount": float(t.pay_amount or 0.0),
             "change_amount": float(t.change_amount or 0.0),
+            "points_earned": int(getattr(t, "points_earned", 0) or 0),
+            "points_redeemed": int(getattr(t, "points_redeemed", 0) or 0),
             "status": t.status or "COMPLETED",
             "reference_no": t.reference_no,
             "items": items
@@ -2629,18 +2754,17 @@ def get_transaction_receipt(
     ]
     cust_obj = getattr(t, "customer", None)
     pts_balance = int(cust_obj.points_balance or 0) if cust_obj else 0
-    tier_mult = {
-        CustomerTierEnum.REGULAR: 1.0,
-        CustomerTierEnum.SILVER: 1.2,
-        CustomerTierEnum.GOLD: 1.5,
-        CustomerTierEnum.PLATINUM: 2.0,
-    }.get(cust_obj.tier if cust_obj else None, 1.0)
-    spend_ratio = max(100.0, float(getattr(cust_obj, "spend_per_point", 10000.0) or 10000.0)) if cust_obj else 10000.0
-    retail_subtotal = sum(float(it.get("subtotal", 0.0) or 0.0) for it in items if not it.get("is_wholesale"))
-    wholesale_subtotal = sum(float(it.get("subtotal", 0.0) or 0.0) for it in items if it.get("is_wholesale"))
-    retail_points = int((retail_subtotal // spend_ratio) * tier_mult)
-    wholesale_points = int(wholesale_subtotal // spend_ratio)
-    pts_earned = (retail_points + wholesale_points) if cust_obj else 0
+    pts_redeemed = int(getattr(t, "points_redeemed", 0) or 0)
+    if pts_redeemed <= 0:
+        pts_redeemed = int(extract_transaction_point_paid(t))
+    if getattr(t, "points_earned", None) is not None and (int(t.points_earned or 0) > 0 or pts_redeemed > 0 or t.payment_method == PaymentMethodEnum.POINT):
+        pts_earned = int(t.points_earned or 0)
+    elif cust_obj:
+        eligible_amt = max(ZERO_MONEY, to_decimal(t.grand_total or 0) - extract_transaction_point_paid(t))
+        spend_ratio = max(100.0, float(getattr(cust_obj, "spend_per_point", 1000.0) or 1000.0))
+        pts_earned = calculate_loyalty_points(eligible_amt, spend_ratio)
+    else:
+        pts_earned = 0
 
     calc_item_tax = round(sum(float(it.get("tax_amount", 0.0) or 0.0) for it in items), 2)
     calc_item_dpp = round(sum(float(it.get("tax_base", 0.0) or 0.0) for it in items), 2)
@@ -2658,6 +2782,7 @@ def get_transaction_receipt(
         "customer_name": t.customer_name,
         "customer_id": t.customer_id,
         "points_earned": pts_earned,
+        "points_redeemed": pts_redeemed,
         "points_balance": pts_balance,
         "items": items,
         "subtotal": float(t.subtotal),
@@ -2711,7 +2836,10 @@ def pos_sales_return(
         raise HTTPException(status_code=400, detail="Daftar item retur tidak boleh kosong!")
 
     # 1. Validasi transaksi asal
-    trx = db.query(Transaction).options(joinedload(Transaction.details)).filter(
+    trx = db.query(Transaction).options(
+        joinedload(Transaction.details),
+        selectinload(Transaction.payments),
+    ).filter(
         Transaction.transaction_no == payload.transaction_no
     ).first()
     if not trx:
@@ -3032,8 +3160,66 @@ def pos_sales_return(
             new_sr.total_amount = total_refund_amount
             new_sr.tax_amount = total_return_tax_amount
 
-            # Tentukan metode pengembalian dana / koreksi piutang
-            refund_method = payload.refund_method or trx.payment_method or PaymentMethodEnum.CASH
+            # Hitung proporsi pengembalian Poin vs Dana Non-Poin (capping anti point-cashout)
+            orig_grand_dec = to_decimal(trx.grand_total or 0)
+            orig_point_paid = extract_transaction_point_paid(trx, getattr(trx, "payments", None))
+            orig_non_point_paid = max(ZERO_MONEY, orig_grand_dec - orig_point_paid)
+
+            prev_ret_stats = db.query(
+                func.coalesce(func.sum(SalesReturn.total_amount), 0),
+                func.coalesce(func.sum(func.coalesce(SalesReturn.point_refund_amount, 0)), 0),
+            ).filter(
+                SalesReturn.transaction_id == trx.id,
+                SalesReturn.id != new_sr.id,
+                SalesReturn.status != "CANCELLED",
+            ).first()
+            prev_ret_total = to_decimal(prev_ret_stats[0] if prev_ret_stats else 0)
+            prev_pt_ret = to_decimal(prev_ret_stats[1] if prev_ret_stats else 0)
+            prev_non_pt_ret = max(ZERO_MONEY, prev_ret_total - prev_pt_ret)
+
+            rem_pt_to_restore = max(ZERO_MONEY, orig_point_paid - prev_pt_ret)
+            rem_non_pt_refundable = max(ZERO_MONEY, orig_non_point_paid - prev_non_pt_ret)
+
+            point_refund_dec = ZERO_MONEY
+            point_refund_pts = 0
+            if rem_pt_to_restore > ZERO_MONEY and total_refund_amount > ZERO_MONEY:
+                min_pt_needed = max(ZERO_MONEY, total_refund_amount - rem_non_pt_refundable)
+                if orig_grand_dec > ZERO_MONEY:
+                    raw_pt = quantize_money(total_refund_amount * (orig_point_paid / orig_grand_dec))
+                else:
+                    raw_pt = rem_pt_to_restore
+                clamped_pt = min(rem_pt_to_restore, min(total_refund_amount, max(min_pt_needed, raw_pt)))
+                point_refund_pts = int(round(float(clamped_pt)))
+                # Pastikan tidak kurang dari min_pt_needed bila ada sisa pecahan
+                while Decimal(point_refund_pts) < min_pt_needed and Decimal(point_refund_pts + 1) <= min(rem_pt_to_restore, total_refund_amount):
+                    point_refund_pts += 1
+                point_refund_dec = quantize_money(Decimal(point_refund_pts))
+
+            cash_refund_dec = max(ZERO_MONEY, quantize_money(total_refund_amount - point_refund_dec))
+            new_sr.point_refund_amount = point_refund_dec
+
+            is_sqlite_ret = (db.bind.dialect.name == "sqlite") if db.bind else False
+            if is_sqlite_ret and point_refund_dec > ZERO_MONEY:
+                db.rollback()
+                raise HTTPException(
+                    status_code=400,
+                    detail="Retur transaksi yang melibatkan Poin Member hanya dapat diproses pada mode ONLINE!"
+                )
+
+            # Tentukan metode pengembalian dana / koreksi piutang untuk porsi non-poin
+            if cash_refund_dec <= ZERO_MONEY and point_refund_dec > ZERO_MONEY:
+                refund_method = PaymentMethodEnum.POINT
+            else:
+                refund_method = payload.refund_method or (
+                    PaymentMethodEnum.CASH if trx.payment_method in (PaymentMethodEnum.POINT, PaymentMethodEnum.SPLIT) else trx.payment_method
+                ) or PaymentMethodEnum.CASH
+                if refund_method == PaymentMethodEnum.POINT and orig_point_paid <= ZERO_MONEY:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Pengembalian metode POINT hanya valid untuk transaksi yang dibayar menggunakan Poin Member!"
+                    )
+
             new_sr.refund_method = getattr(refund_method, "value", str(refund_method)).upper()
 
             # Validasi metode CREDIT hanya untuk transaksi yang memiliki riwayat tempo/piutang
@@ -3045,15 +3231,15 @@ def pos_sales_return(
                 )
 
             # Jika transaksi asal adalah penjualan tempo (CREDIT) dan masih ada saldo Piutang Usaha (AR) terbuka,
-            # kurangi tagihan AccountsReceivable secara proporsional.
-            if trx.payment_method == PaymentMethodEnum.CREDIT or refund_method == PaymentMethodEnum.CREDIT:
+            # kurangi tagihan AccountsReceivable secara proporsional sebesar porsi non-poin.
+            if (trx.payment_method == PaymentMethodEnum.CREDIT or refund_method == PaymentMethodEnum.CREDIT) and cash_refund_dec > ZERO_MONEY:
                 ar_rec = db.query(AccountsReceivable).filter(
                     AccountsReceivable.transaction_id == trx.id,
                     AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
                 ).with_for_update().first()
                 if ar_rec and to_decimal(ar_rec.remaining_amount or 0.0) > ZERO_MONEY:
                     ar_rem = to_decimal(ar_rec.remaining_amount or 0.0)
-                    ar_deduct = min(ar_rem, total_refund_amount)
+                    ar_deduct = min(ar_rem, cash_refund_dec)
                     curr_ret = to_decimal(getattr(ar_rec, "return_deduction_amount", 0.0) or 0.0)
                     ar_rec.return_deduction_amount = curr_ret + ar_deduct
                     ar_rec.notes = (ar_rec.notes or "") + f" | Retur #{return_no} potong Rp {ar_deduct:,.2f}"
@@ -3061,41 +3247,63 @@ def pos_sales_return(
                     if payload.refund_method is None:
                         refund_method = PaymentMethodEnum.CREDIT
 
-            # Sesuaikan akumulasi omset di Shift Log (mengurangi omset kasir, tidak di-clamp agar reconciliation kas fisik akurat)
-            if refund_method == PaymentMethodEnum.CASH:
-                shift.total_cash_sales = to_decimal(shift.total_cash_sales) - total_refund_amount
-            elif refund_method == PaymentMethodEnum.QRIS:
-                shift.total_qris_sales = to_decimal(shift.total_qris_sales) - total_refund_amount
-            elif refund_method == PaymentMethodEnum.DEBIT:
-                shift.total_debit_sales = to_decimal(shift.total_debit_sales) - total_refund_amount
-            elif refund_method == PaymentMethodEnum.CREDIT:
-                shift.total_credit_sales = to_decimal(shift.total_credit_sales) - total_refund_amount
+            # Sesuaikan akumulasi omset di Shift Log (pisahkan porsi poin dan non-poin)
+            if point_refund_dec > ZERO_MONEY:
+                shift.total_point_sales = to_decimal(getattr(shift, "total_point_sales", 0)) - point_refund_dec
+            if cash_refund_dec > ZERO_MONEY:
+                if refund_method == PaymentMethodEnum.CASH:
+                    shift.total_cash_sales = to_decimal(shift.total_cash_sales) - cash_refund_dec
+                elif refund_method == PaymentMethodEnum.QRIS:
+                    shift.total_qris_sales = to_decimal(shift.total_qris_sales) - cash_refund_dec
+                elif refund_method == PaymentMethodEnum.DEBIT:
+                    shift.total_debit_sales = to_decimal(shift.total_debit_sales) - cash_refund_dec
+                elif refund_method == PaymentMethodEnum.CREDIT:
+                    shift.total_credit_sales = to_decimal(shift.total_credit_sales) - cash_refund_dec
 
-            # Penyesuaian poin loyalitas & total belanja pelanggan (clawback)
+            # Penyesuaian poin loyalitas: pulihkan poin terpakai + clawback poin reward porsi tunai/non-poin
             if trx.customer_id:
+                from app.models import CustomerPointMutation
                 cust = db.query(Customer).filter(Customer.id == trx.customer_id).with_for_update().first()
                 if cust:
-                    tier_mult_map = {
-                        CustomerTierEnum.REGULAR: 1.0,
-                        CustomerTierEnum.SILVER: 1.2,
-                        CustomerTierEnum.GOLD: 1.5,
-                        CustomerTierEnum.PLATINUM: 2.0,
-                    }
-                    tier_mult = tier_mult_map.get(cust.tier, 1.0)
-                    spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 10000.0) or 10000.0))
-                    pts_to_deduct = int((float(total_refund_amount) // spend_ratio) * tier_mult)
+                    if point_refund_pts > 0:
+                        cust.points_balance = int(cust.points_balance or 0) + point_refund_pts
+                        db.add(CustomerPointMutation(
+                            customer_id=cust.id,
+                            mutation_type="RETURN",
+                            transaction_id=trx.id,
+                            points_delta=point_refund_pts,
+                            balance_after=cust.points_balance,
+                            reason=f"Pengembalian Poin Retur #{return_no} (Nota #{trx.transaction_no})",
+                            user_id=current_user.id,
+                            created_at=now_wib().replace(tzinfo=None),
+                        ))
+
+                    spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 1000.0) or 1000.0))
+                    pts_to_deduct = calculate_loyalty_points(cash_refund_dec, spend_ratio)
                     if pts_to_deduct > 0:
+                        actual_clawback = min(int(cust.points_balance or 0), pts_to_deduct)
                         cust.points_balance = max(0, (cust.points_balance or 0) - pts_to_deduct)
                         cust.lifetime_points = max(0, (cust.lifetime_points or 0) - pts_to_deduct)
+                        if actual_clawback > 0:
+                            db.add(CustomerPointMutation(
+                                customer_id=cust.id,
+                                mutation_type="EARN_CLAWBACK",
+                                transaction_id=trx.id,
+                                points_delta=-actual_clawback,
+                                balance_after=cust.points_balance,
+                                reason=f"Koreksi poin reward Retur #{return_no} (Nota #{trx.transaction_no})",
+                                user_id=current_user.id,
+                                created_at=now_wib().replace(tzinfo=None),
+                            ))
                     curr_spent = to_decimal(cust.total_spent) if cust.total_spent is not None else ZERO_MONEY
                     cust.total_spent = max(ZERO_MONEY, curr_spent - total_refund_amount)
                     cust.updated_at = datetime.now()
 
-            new_sr.refund_method = refund_method
+            new_sr.refund_method = getattr(refund_method, "value", str(refund_method)).upper()
             db.flush()
 
-            # Auto-Journaling GL Hook (Double-Entry Engine: Retur Penjualan D, PPN Keluaran D, Kas/Piutang K, Persediaan D, HPP K)
-            post_from_sales_return(db=db, sr=new_sr, user_id=current_user.id)
+            # Auto-Journaling GL Hook (Double-Entry Engine: Retur Penjualan D, PPN Keluaran D, Beban Poin K / Kas K, Persediaan D, HPP K)
+            post_from_sales_return(db=db, sr=new_sr, user_id=current_user.id, point_refund_amount=point_refund_dec)
 
             db.commit()
 
@@ -3107,7 +3315,10 @@ def pos_sales_return(
                     "original_transaction_no": payload.transaction_no,
                     "returned_items": returned_records,
                     "total_refund_amount": float(total_refund_amount),
-                    "refund_method": refund_method.value,
+                    "cash_refund_amount": float(cash_refund_dec),
+                    "point_refund_amount": float(point_refund_dec),
+                    "points_restored": point_refund_pts,
+                    "refund_method": new_sr.refund_method,
                     "processed_by": current_user.full_name,
                     "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 }

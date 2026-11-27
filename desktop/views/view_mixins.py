@@ -7,7 +7,8 @@ from desktop.styles import (
     BG_SURFACE_CARD,
     TEXT_MUTED,
     BORDER_DEFAULT,
-    COLOR_PRIMARY
+    COLOR_PRIMARY,
+    format_rupiah,
 )
 from desktop.spacing import SP_0, SP_4, SP_6, SP_8, SP_10, SP_12
 
@@ -123,4 +124,158 @@ class SearchDebounceMixin:
             super().destroy()
         except Exception:
             pass
+
+
+class ManualQueuePickerMixin:
+    """
+    Mixin bersama untuk modal pilih produk 4-5 tab (AddManualBarcodeDialog &
+    AddManualPriceTagDialog): lookup master, format item listbox, navigasi
+    listbox, cache kategori promo, serta toggle/select-all baris Treeview.
+    """
+    def _value_text(self, p):
+        code = str(p.get("code") or p.get("sku") or "-").strip()
+        raw_bc = p.get("barcode")
+        barcode = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
+        desc = str(p.get("name") or "").strip()
+        price = float(p.get("sell_price") or 0)
+        return f"{code} - {barcode} - {desc} - {format_rupiah(price)}"
+
+    def _apply_master_lookups(self, cats, racks, promos):
+        self.categories_list = cats or []
+        self.racks_list = racks or []
+        self.promotions_list = promos or []
+        if hasattr(self, "parent_view") and hasattr(self.parent_view, "category_cache"):
+            self.parent_view.category_cache = self.categories_list
+
+        cat_vals = ["Semua Kategori"] + [c.get("name", "") for c in self.categories_list if c.get("name")]
+        if hasattr(self, "cb_cat"):
+            self.cb_cat.configure(values=cat_vals)
+            if cat_vals:
+                self.cb_cat.current(0)
+
+        rack_vals = ["Pilih Rak Display..."] + [f"{r.get('code', '')} - {r.get('name', '')}" for r in self.racks_list if r.get("name")]
+        if hasattr(self, "cb_rack"):
+            self.cb_rack.configure(values=rack_vals)
+            if rack_vals:
+                self.cb_rack.current(0)
+
+        promo_vals = ["SEMUA PROMOSI AKTIF"] + [f"[{p.get('code', '')}] {p.get('name', '')}" for p in self.promotions_list if p.get("name")]
+        if hasattr(self, "cb_promo"):
+            self.cb_promo.configure(values=promo_vals)
+            if promo_vals:
+                self.cb_promo.current(0)
+
+    def _collect_promo_items(self, target_promos, api_client, store_id):
+        promo_items = []
+        seen_pids = set()
+        cat_cache = {}
+
+        for pr in target_promos:
+            p_id = pr.get("product_id")
+            c_id = pr.get("category_id")
+            disc_amt = float(pr.get("discount_amount") or 0)
+            disc_pct = float(pr.get("discount_percent") or 0)
+            p_name = pr.get("name") or "Promosi"
+            p_type = pr.get("promo_type") or "DIRECT_DISCOUNT"
+            period_str = f"{str(pr.get('start_date') or '')[:10]} s/d {str(pr.get('end_date') or '')[:10]}"
+
+            prods_to_process = []
+            if p_id:
+                p = api_client.get_product(p_id) if hasattr(api_client, "get_product") else None
+                if p:
+                    prods_to_process.append(p)
+                elif pr.get("product_name"):
+                    fallback_price = pr.get("product_sell_price") or pr.get("sell_price")
+                    if fallback_price is None and not pr.get("reward_product_id"):
+                        fallback_price = pr.get("reward_product_sell_price")
+                    prods_to_process.append({
+                        "id": p_id,
+                        "name": pr.get("product_name"),
+                        "code": pr.get("product_sku"),
+                        "barcode": pr.get("product_barcode"),
+                        "unit": pr.get("reward_product_unit") or "PCS",
+                        "sell_price": float(fallback_price or 0),
+                    })
+            elif c_id:
+                if c_id not in cat_cache:
+                    cat_res = api_client.get_products(store_id=store_id, category_id=c_id, limit=200, include_forecasting=False)
+                    cat_cache[c_id] = cat_res.get("items", cat_res) if isinstance(cat_res, dict) else (cat_res or [])
+                prods_to_process.extend(cat_cache[c_id])
+
+            for prod in prods_to_process:
+                pid = prod.get("id")
+                if not pid or pid in seen_pids:
+                    continue
+                seen_pids.add(pid)
+                reg_p = float(prod.get("sell_price") or 0)
+                if disc_amt > 0:
+                    promo_p = max(0.0, reg_p - disc_amt)
+                elif disc_pct > 0:
+                    promo_p = max(0.0, reg_p * (1.0 - (disc_pct / 100.0)))
+                else:
+                    promo_p = reg_p
+
+                raw_bc = prod.get("barcode")
+                bc_val = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
+                promo_items.append({
+                    "id": pid,
+                    "product_id": pid,
+                    "product_raw": prod,
+                    "code": prod.get("code") or prod.get("sku") or (f"{pid:08d}" if isinstance(pid, int) else "-"),
+                    "barcode": bc_val,
+                    "name": prod.get("name") or "-",
+                    "unit": prod.get("unit") or "PCS",
+                    "reg_price": reg_p,
+                    "promo_price": promo_p,
+                    "promo_name": p_name,
+                    "promo_type": p_type,
+                    "period": period_str,
+                })
+
+        return promo_items
+
+    def _move_listbox_selection(self, direction):
+        count = self.lb_results.size()
+        if count == 0:
+            return
+        sel = self.lb_results.curselection()
+        idx = sel[0] if sel else 0
+        new_idx = max(0, idx - 1) if direction == "Up" else min(count - 1, idx + 1)
+        self.lb_results.selection_clear(0, "end")
+        self.lb_results.selection_set(new_idx)
+        self.lb_results.activate(new_idx)
+        self.lb_results.see(new_idx)
+
+    def _update_tree_row_symbol(self, tree, row_id, is_checked):
+        vals = list(tree.item(row_id, "values"))
+        if vals:
+            vals[0] = "☑" if is_checked else "☐"
+            tree.item(row_id, values=vals)
+
+    def _toggle_tree_checked(self, tree, checked_map, row_id, update_cb):
+        if not row_id:
+            return
+        try:
+            pid = int(row_id)
+        except (TypeError, ValueError):
+            return
+        checked_map[pid] = not checked_map.get(pid, False)
+        self._update_tree_row_symbol(tree, row_id, checked_map[pid])
+        update_cb()
+
+    def _toggle_selected_tree_checked(self, tree, checked_map, update_cb):
+        sel = tree.selection()
+        if sel:
+            self._toggle_tree_checked(tree, checked_map, sel[0], update_cb)
+
+    def _set_all_tree_checked(self, tree, checked_map, state: bool, update_cb):
+        for item_id in tree.get_children():
+            try:
+                pid = int(item_id)
+            except (TypeError, ValueError):
+                continue
+            checked_map[pid] = state
+            self._update_tree_row_symbol(tree, item_id, state)
+        update_cb()
+
 

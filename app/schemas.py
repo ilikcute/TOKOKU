@@ -530,8 +530,8 @@ class StockOpnameStartRequest(BaseModel):
 
 class StockOpnameCountItemInput(BaseModel):
     product_id: int
-    physical_qty_display: float = Field(0.0, ge=0)
-    physical_qty_warehouse: float = Field(0.0, ge=0)
+    physical_qty_display: Optional[float] = Field(None, ge=0)
+    physical_qty_warehouse: Optional[float] = Field(None, ge=0)
     notes: Optional[str] = None
 
 class StockOpnameCountBatchRequest(BaseModel):
@@ -1121,7 +1121,7 @@ class CustomerOut(BaseModel):
     city: Optional[str] = None
     tier: Optional[str] = "REGULAR"
     discount_percent: float = 0.0
-    spend_per_point: float = 10000.0
+    spend_per_point: float = 1000.0
     payment_terms_days: int = 14
     points_balance: int = 0
     lifetime_points: int = 0
@@ -1142,7 +1142,7 @@ class CustomerOut(BaseModel):
     @field_validator("spend_per_point", mode="before")
     @classmethod
     def _coerce_spend_ratio(cls, v):
-        return 10000.0 if (v is None or float(v) <= 0) else float(v)
+        return 1000.0 if (v is None or float(v) <= 0) else float(v)
 
     @field_validator("points_balance", "lifetime_points", "total_transactions", mode="before")
     @classmethod
@@ -1879,6 +1879,32 @@ class FixedAssetDepreciationResult(BaseModel):
 class AttendanceScanRequest(BaseModel):
     qr_code_or_id: str
     store_id: Optional[int] = None
+    notes: Optional[str] = None
+
+
+class FixedAssetOpnameStartRequest(BaseModel):
+    store_id: Optional[int] = None
+    location_filter: Optional[str] = None
+    category_filter: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class FixedAssetOpnameScanRequest(BaseModel):
+    item_id: Optional[int] = None
+    asset_id: Optional[int] = None
+    asset_code: Optional[str] = None
+    physical_status: Optional[str] = None  # FOUND_GOOD, FOUND_DAMAGED, MISSING
+    condition: Optional[str] = None        # Alias for physical_status
+    actual_location: Optional[str] = None
+    notes: Optional[str] = None
+    checked_by: Optional[str] = None
+
+
+class FixedAssetOpnameFinalizeRequest(BaseModel):
+    mark_unchecked_as_missing: bool = False
+    auto_dispose_damaged_lost: bool = True
+    auto_dispose_missing_damaged: Optional[bool] = None
+    disposal_date: Optional[date] = None
     notes: Optional[str] = None
 
 

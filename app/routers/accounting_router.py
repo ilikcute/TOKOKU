@@ -1,14 +1,17 @@
 import io
 import csv
+import secrets
 import calendar
 import logging
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import PlainTextResponse
+from pathlib import Path
+from fastapi import APIRouter, Depends, HTTPException, Query, Header
+from fastapi.responses import PlainTextResponse, HTMLResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, desc, func, and_, case
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Union, Dict, Any
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from decimal import Decimal
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
 
@@ -25,7 +28,9 @@ from app.models import (
     AccountTypeEnum, NormalBalanceEnum,
     JournalSourceTypeEnum, JournalEntryStatusEnum,
     CashMovement, CashMovementEnum,
-    FixedAsset, FixedAssetStatusEnum
+    FixedAsset, FixedAssetStatusEnum,
+    WarehouseStore, AssetConditionEnum, AssetOpnameStatusEnum,
+    FixedAssetOpnameSession, FixedAssetOpnameItem
 )
 
 from app.schemas import (
@@ -37,10 +42,12 @@ from app.schemas import (
     JournalEntryOut, PaginatedJournalEntriesOut,
     FixedAssetCreate, FixedAssetUpdate, FixedAssetOut,
     FixedAssetSummaryOut, PaginatedFixedAssetsOut,
-    FixedAssetDepreciationRequest, FixedAssetDepreciationResult, FixedAssetDisposeRequest
+    FixedAssetDepreciationRequest, FixedAssetDepreciationResult, FixedAssetDisposeRequest,
+    FixedAssetOpnameStartRequest, FixedAssetOpnameScanRequest, FixedAssetOpnameFinalizeRequest
 )
-from app.auth import get_current_user, require_permission
-from app.utils.timezone import get_today_wib
+from app.auth import get_current_user, get_current_user_optional, has_permission, require_permission
+from app.utils.timezone import get_today_wib, get_now_wib_naive
+from app.services.document_number_service import generate_document_number
 from app.services.journal_service import (
     post_from_ap_payment, post_from_ar_payment,
     post_entry, post_opening_balance
@@ -1264,8 +1271,9 @@ def execute_fixed_assets_depreciation(
     if create_journal:
         already_je = db.query(JournalEntry).filter(
             JournalEntry.store_id == store_id,
-            JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
-            JournalEntry.source_ref == source_ref
+            JournalEntry.source_type.in_([JournalSourceTypeEnum.MANUAL_ADJUSTMENT, JournalSourceTypeEnum.EOM_CLOSING]),
+            JournalEntry.source_ref == source_ref,
+            JournalEntry.status == JournalEntryStatusEnum.POSTED
         ).first()
         if already_je:
             return FixedAssetDepreciationResult(
@@ -1342,8 +1350,9 @@ def execute_fixed_assets_depreciation(
         source_ref = f"EOM-DEP-{store_id}-{year}{month:02d}"
         existing_je = db.query(JournalEntry).filter(
             JournalEntry.store_id == store_id,
-            JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
-            JournalEntry.source_ref == source_ref
+            JournalEntry.source_type.in_([JournalSourceTypeEnum.MANUAL_ADJUSTMENT, JournalSourceTypeEnum.EOM_CLOSING]),
+            JournalEntry.source_ref == source_ref,
+            JournalEntry.status == JournalEntryStatusEnum.POSTED
         ).first()
 
         entry_no = f"JE-{store_id}-{year}{month:02d}-DEP"
@@ -1356,7 +1365,7 @@ def execute_fixed_assets_depreciation(
                 entry_date=depr_date,
                 period_year=year,
                 period_month=month,
-                source_type=JournalSourceTypeEnum.EOM_CLOSING,
+                source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
                 source_ref=source_ref,
                 description=f"Penyusutan Aktiva Tetap Periode {year}-{month:02d} ({len(processed_details)} Aset)",
                 total_debit=quantize_money(total_depr),
@@ -1639,6 +1648,609 @@ def create_fixed_asset(
     return asset
 
 
+class _AssetImageDecodePayload(BaseModel):
+    image_base64: str
+
+
+def _assert_asset_store_access(current_user: User, store_id: int):
+    """Isolasi cabang untuk user non-Admin agar tidak memodifikasi aset toko lain."""
+    role_name = (getattr(getattr(current_user, "role", None), "name", None) or "").lower()
+    user_store_id = getattr(current_user, "warehouse_store_id", None)
+    if role_name != "admin" and not has_permission(current_user, "*") and user_store_id is not None:
+        if int(user_store_id) != int(store_id):
+            raise HTTPException(
+                status_code=403,
+                detail="Akses ditolak: Anda hanya dapat mengelola aktiva tetap di cabang/toko Anda sendiri."
+            )
+
+
+def _execute_asset_disposal(
+    db: Session,
+    asset: FixedAsset,
+    dtype: str,
+    disp_date: date,
+    proceeds: Decimal,
+    p_acc_code: str,
+    reason: Optional[str],
+    user_id: int,
+):
+    """Menjalankan pelepasan/hapus buku satu aktiva + posting jurnal tanpa commit top-level."""
+    if asset.status not in _OWNED_ASSET_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Aktiva '{asset.asset_code}' sudah berstatus {asset.status.value} dan tidak dapat dilepas ulang."
+        )
+
+    dtype_norm = (dtype or "").strip().upper()
+    status_map = {
+        "DAMAGED": FixedAssetStatusEnum.DAMAGED,
+        "LOST": FixedAssetStatusEnum.LOST,
+        "WRITTEN_OFF": FixedAssetStatusEnum.DISPOSED,
+        "SOLD": FixedAssetStatusEnum.SOLD,
+    }
+    if dtype_norm not in status_map:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Jenis pelepasan '{dtype_norm}' tidak valid! Pilih DAMAGED, LOST, WRITTEN_OFF, atau SOLD."
+        )
+
+    proceeds_val = quantize_money(to_decimal(proceeds)) if dtype_norm == "SOLD" else ZERO_MONEY
+    if proceeds_val < ZERO_MONEY:
+        raise HTTPException(status_code=400, detail="Nominal hasil penjualan aset tidak boleh negatif.")
+
+    acc_code = (p_acc_code or "1101").strip()
+    if proceeds_val > ZERO_MONEY and acc_code not in {"1101", "1102"}:
+        raise HTTPException(status_code=400, detail="Akun penerima hasil jual harus 1101 (Kas Tunai) atau 1102 (Bank).")
+
+    cost = quantize_money(to_decimal(asset.acquisition_cost))
+    accum = quantize_money(to_decimal(asset.accumulated_depreciation))
+    cur_book = quantize_money(cost - accum)
+    diff = quantize_money(proceeds_val - cur_book)
+
+    lines = []
+    if proceeds_val > ZERO_MONEY:
+        lines.append({"account_code": acc_code, "debit": proceeds_val, "credit": ZERO_MONEY, "description": f"Penerimaan jual {asset.asset_code}"})
+    if accum > ZERO_MONEY:
+        lines.append({"account_code": "1502", "debit": accum, "credit": ZERO_MONEY, "description": f"Tutup akumulasi penyusutan {asset.asset_code}"})
+    if diff < ZERO_MONEY:
+        lines.append({"account_code": "6104", "debit": -diff, "credit": ZERO_MONEY, "description": f"Rugi {dtype_norm.lower()} aset {asset.asset_code}"})
+    elif diff > ZERO_MONEY:
+        lines.append({"account_code": "4201", "debit": ZERO_MONEY, "credit": diff, "description": f"Laba pelepasan aset {asset.asset_code}"})
+    lines.append({"account_code": "1501", "debit": ZERO_MONEY, "credit": cost, "description": f"Hapus nilai perolehan {asset.asset_code}"})
+
+    try:
+        je = post_entry(
+            db=db,
+            store_id=asset.store_id,
+            entry_date=disp_date,
+            source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
+            source_ref=f"FA-DISP-{asset.id}",
+            description=f"Pelepasan/Hapus Buku Aktiva [{asset.asset_code}] {asset.name} ({dtype_norm})",
+            lines=lines,
+            created_by=user_id,
+            is_adjustment=True,
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err))
+
+    asset.status = status_map[dtype_norm]
+    asset.disposal_type = dtype_norm
+    asset.disposal_date = disp_date
+    asset.disposal_proceeds = proceeds_val
+    asset.disposal_reason = (reason or "").strip() or None
+    asset.book_value = ZERO_MONEY
+    return je, diff
+
+
+def _authenticate_asset_opname_access(
+    session: FixedAssetOpnameSession,
+    current_user: Optional[User],
+    x_opname_token: Optional[str],
+    token_param: Optional[str] = None,
+):
+    """Autentikasi akses opname aset via Desktop JWT (RBAC + store) atau Token Sesi Mobile LAN."""
+    if current_user is not None:
+        if not any(has_permission(current_user, p) for p in _FIXED_ASSET_PERMS):
+            raise HTTPException(status_code=403, detail="Anda tidak memiliki hak akses opname aktiva tetap")
+        _assert_asset_store_access(current_user, session.store_id)
+        return
+
+    effective_token = (x_opname_token or token_param or "").strip()
+    if not effective_token:
+        raise HTTPException(
+            status_code=401,
+            detail="Akses ditolak: Silakan scan QR Code resmi dari komputer kasir untuk membuka opname aset."
+        )
+    if not session.session_token or not secrets.compare_digest(session.session_token, effective_token):
+        raise HTTPException(status_code=403, detail="Token sesi opname aset tidak sah atau sudah kedaluwarsa.")
+    if session.created_at and (get_now_wib_naive() - session.created_at) > timedelta(hours=24):
+        raise HTTPException(status_code=403, detail="Token sesi opname aset telah kedaluwarsa (melebihi 24 jam).")
+
+
+def _serialize_asset_opname_item(item: FixedAssetOpnameItem) -> Dict[str, Any]:
+    asset = item.asset
+    cond_val = item.physical_status.value if hasattr(item.physical_status, "value") else str(item.physical_status)
+    return {
+        "id": item.id,
+        "session_id": item.session_id,
+        "asset_id": item.asset_id,
+        "asset_code": asset.asset_code if asset else "-",
+        "asset_name": asset.name if asset else "-",
+        "brand": asset.brand if asset else None,
+        "model_type": asset.model_type if asset else None,
+        "serial_no": asset.serial_no if asset else None,
+        "category": asset.category if asset else "-",
+        "asset_status": asset.status.value if asset else "-",
+        "expected_status": item.expected_status,
+        "expected_location": item.expected_location or "",
+        "actual_location": item.actual_location or "",
+        "condition": cond_val,
+        "physical_status": cond_val,
+        "is_checked": bool(item.is_checked),
+        "disposal_applied": bool(item.disposal_applied),
+        "book_value_snapshot": float(asset.book_value or 0) if asset else 0.0,
+        "checked_by": item.checked_by_name,
+        "checked_at": item.checked_at.isoformat() if item.checked_at else None,
+        "notes": item.notes,
+    }
+
+
+def _serialize_asset_opname_session(
+    db: Session,
+    session: FixedAssetOpnameSession,
+    include_token: bool = False,
+) -> Dict[str, Any]:
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == session.store_id).first()
+    counts = db.query(
+        func.count(FixedAssetOpnameItem.id),
+        func.coalesce(func.sum(case((FixedAssetOpnameItem.is_checked == True, 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.FOUND_GOOD, 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.FOUND_DAMAGED, 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.MISSING, 1), else_=0)), 0),
+    ).filter(FixedAssetOpnameItem.session_id == session.id).first()
+
+    data = {
+        "id": session.id,
+        "opname_no": session.opname_no,
+        "store_id": session.store_id,
+        "store_name": store.name if store else f"Toko #{session.store_id}",
+        "status": session.status.value if hasattr(session.status, "value") else str(session.status),
+        "notes": session.notes,
+        "created_by": session.created_by,
+        "start_time": session.start_time.isoformat() if session.start_time else None,
+        "created_at": session.created_at.isoformat() if session.created_at else None,
+        "finalized_at": session.end_time.isoformat() if session.end_time else None,
+        "total_assets": int(counts[0] or 0) if counts else 0,
+        "checked_assets": int(counts[1] or 0) if counts else 0,
+        "good_count": int(counts[2] or 0) if counts else 0,
+        "damaged_count": int(counts[3] or 0) if counts else 0,
+        "missing_count": int(counts[4] or 0) if counts else 0,
+    }
+    if include_token:
+        data["session_token"] = session.session_token
+    return data
+
+
+@router.get("/fixed-assets/opname/mobile", response_class=HTMLResponse, include_in_schema=False)
+def mobile_asset_opname_page():
+    """Halaman scanner QR & pengecekan kondisi aktiva tetap untuk browser HP (LAN)."""
+    tpl_path = Path(__file__).resolve().parent.parent / "templates" / "mobile_asset_opname.html"
+    if not tpl_path.exists():
+        raise HTTPException(status_code=404, detail="Template mobile opname aset tidak ditemukan")
+    return HTMLResponse(
+        content=tpl_path.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+    )
+
+
+@router.get("/fixed-assets/opname/sessions", summary="Daftar Sesi Opname Aktiva Tetap")
+def list_asset_opname_sessions(
+    store_id: Optional[int] = Query(None),
+    status_filter: Optional[str] = Query(None),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(require_permission(_FIXED_ASSET_PERMS)),
+    db: Session = Depends(get_db),
+):
+    q = db.query(FixedAssetOpnameSession)
+    role_name = (getattr(getattr(current_user, "role", None), "name", None) or "").lower()
+    user_store_id = getattr(current_user, "warehouse_store_id", None)
+    if role_name != "admin" and not has_permission(current_user, "*") and user_store_id is not None:
+        q = q.filter(FixedAssetOpnameSession.store_id == int(user_store_id))
+    elif store_id is not None:
+        q = q.filter(FixedAssetOpnameSession.store_id == store_id)
+
+    if status_filter:
+        try:
+            st = AssetOpnameStatusEnum(status_filter)
+            q = q.filter(FixedAssetOpnameSession.status == st)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Status opname aset '{status_filter}' tidak valid")
+
+    sessions = q.order_by(desc(FixedAssetOpnameSession.id)).limit(limit).all()
+    return [_serialize_asset_opname_session(db, s, include_token=True) for s in sessions]
+
+
+@router.get("/fixed-assets/opname/active", summary="Cek Sesi Opname Aktiva Tetap Aktif")
+def get_active_asset_opname_session(
+    store_id: Optional[int] = Query(None),
+    session_id: Optional[int] = Query(None),
+    token: Optional[str] = Query(None),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    if current_user is None:
+        eff_token = (x_opname_token or token or "").strip()
+        if not eff_token:
+            raise HTTPException(status_code=401, detail="Sesi mobile memerlukan token QR opname aset.")
+        q = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.status == AssetOpnameStatusEnum.IN_PROGRESS)
+        if session_id is not None:
+            q = q.filter(FixedAssetOpnameSession.id == session_id)
+        candidates = q.order_by(desc(FixedAssetOpnameSession.id)).all()
+        matched = next((s for s in candidates if s.session_token and secrets.compare_digest(s.session_token, eff_token)), None)
+        if not matched:
+            # Check if session already ended so mobile can show completed/locked summary cleanly
+            if session_id is not None:
+                ended = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).first()
+                if ended and ended.session_token and secrets.compare_digest(ended.session_token, eff_token):
+                    return {"active_session": None}
+            raise HTTPException(status_code=403, detail="Token sesi opname aset tidak valid.")
+        if matched.created_at and (get_now_wib_naive() - matched.created_at) > timedelta(hours=24):
+            raise HTTPException(status_code=403, detail="Token sesi opname aset telah kedaluwarsa (melebihi 24 jam).")
+        return {"active_session": _serialize_asset_opname_session(db, matched, include_token=False)}
+
+    if not any(has_permission(current_user, p) for p in _FIXED_ASSET_PERMS):
+        raise HTTPException(status_code=403, detail="Anda tidak memiliki hak akses opname aktiva tetap")
+
+    q = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.status == AssetOpnameStatusEnum.IN_PROGRESS)
+    role_name = (getattr(getattr(current_user, "role", None), "name", None) or "").lower()
+    user_store_id = getattr(current_user, "warehouse_store_id", None)
+    if session_id is not None:
+        q = q.filter(FixedAssetOpnameSession.id == session_id)
+    elif role_name != "admin" and not has_permission(current_user, "*") and user_store_id is not None:
+        q = q.filter(FixedAssetOpnameSession.store_id == int(user_store_id))
+    elif store_id is not None:
+        q = q.filter(FixedAssetOpnameSession.store_id == store_id)
+
+    sess = q.order_by(desc(FixedAssetOpnameSession.id)).first()
+    if sess and role_name != "admin" and not has_permission(current_user, "*") and user_store_id is not None:
+        _assert_asset_store_access(current_user, sess.store_id)
+    return {"active_session": _serialize_asset_opname_session(db, sess, include_token=True) if sess else None}
+
+
+@router.post("/fixed-assets/opname/start", summary="Mulai Sesi Opname Aktiva Tetap")
+def start_asset_opname_session(
+    payload: FixedAssetOpnameStartRequest,
+    current_user: User = Depends(require_permission(_FIXED_ASSET_PERMS)),
+    db: Session = Depends(get_db),
+):
+    target_store_id = payload.store_id or getattr(current_user, "warehouse_store_id", None) or 1
+    _assert_asset_store_access(current_user, target_store_id)
+
+    active_exists = db.query(FixedAssetOpnameSession).filter(
+        FixedAssetOpnameSession.store_id == target_store_id,
+        FixedAssetOpnameSession.status == AssetOpnameStatusEnum.IN_PROGRESS,
+    ).first()
+    if active_exists:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Masih ada sesi Opname Aset yang berjalan ({active_exists.opname_no}). Selesaikan atau batalkan sesi tersebut terlebih dahulu."
+        )
+
+    asset_q = db.query(FixedAsset).filter(
+        FixedAsset.store_id == target_store_id,
+        FixedAsset.status.in_(_OWNED_ASSET_STATUSES),
+    )
+    loc_filter = (payload.location_filter or "").strip() or None
+    cat_filter = (payload.category_filter or "").strip() or None
+    if loc_filter:
+        asset_q = asset_q.filter(FixedAsset.location.ilike(f"%{loc_filter}%"))
+    if cat_filter and cat_filter.lower() != "semua":
+        asset_q = asset_q.filter(FixedAsset.category == cat_filter)
+
+    assets = asset_q.order_by(FixedAsset.asset_code.asc(), FixedAsset.id.asc()).all()
+    if not assets:
+        raise HTTPException(status_code=400, detail="Tidak ditemukan aktiva tetap aktif yang sesuai filter untuk diopname.")
+
+    now_wib = get_now_wib_naive()
+    opname_no = generate_document_number(
+        db=db,
+        model=FixedAssetOpnameSession,
+        column=FixedAssetOpnameSession.opname_no,
+        prefix="AOP",
+        store_id=target_store_id,
+    )
+    scope_notes = []
+    if loc_filter:
+        scope_notes.append(f"Lokasi: {loc_filter}")
+    if cat_filter and cat_filter.lower() != "semua":
+        scope_notes.append(f"Kategori: {cat_filter}")
+    base_notes = (payload.notes or "").strip()
+    combined_notes = " | ".join(scope_notes + ([base_notes] if base_notes else [])) or None
+
+    session = FixedAssetOpnameSession(
+        opname_no=opname_no,
+        store_id=target_store_id,
+        status=AssetOpnameStatusEnum.IN_PROGRESS,
+        session_token=secrets.token_hex(6).upper(),
+        start_time=now_wib,
+        notes=combined_notes,
+        created_by=current_user.id,
+        created_at=now_wib,
+    )
+    db.add(session)
+    db.flush()
+
+    for asset in assets:
+        db.add(FixedAssetOpnameItem(
+            session_id=session.id,
+            asset_id=asset.id,
+            expected_status=asset.status.value,
+            expected_location=asset.location,
+            actual_location=asset.location,
+            physical_status=AssetConditionEnum.UNCHECKED,
+            is_checked=False,
+            disposal_applied=False,
+        ))
+
+    db.commit()
+    db.refresh(session)
+    return {
+        "status": "success",
+        "message": f"Sesi Opname Aktiva '{opname_no}' dimulai ({len(assets)} aset).",
+        "session": _serialize_asset_opname_session(db, session, include_token=True),
+    }
+
+
+@router.get("/fixed-assets/opname/{session_id}", summary="Detail Sesi & Daftar Item Opname Aktiva Tetap")
+def get_asset_opname_detail(
+    session_id: int,
+    updated_after: Optional[datetime] = Query(None),
+    token: Optional[str] = Query(None),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
+
+    _authenticate_asset_opname_access(session, current_user, x_opname_token, token)
+    now_sync = get_now_wib_naive()
+
+    item_q = db.query(FixedAssetOpnameItem).options(joinedload(FixedAssetOpnameItem.asset)).filter(
+        FixedAssetOpnameItem.session_id == session_id
+    )
+    if updated_after is not None:
+        ua_naive = updated_after.replace(tzinfo=None) if getattr(updated_after, "tzinfo", None) else updated_after
+        item_q = item_q.filter(
+            FixedAssetOpnameItem.checked_at.isnot(None),
+            FixedAssetOpnameItem.checked_at >= ua_naive,
+        )
+
+    rows = item_q.order_by(FixedAssetOpnameItem.id.asc()).all()
+    return {
+        "session": _serialize_asset_opname_session(db, session, include_token=bool(current_user)),
+        "items": [_serialize_asset_opname_item(r) for r in rows],
+        "server_time": now_sync.isoformat(),
+        "is_delta": updated_after is not None,
+    }
+
+
+@router.post("/fixed-assets/opname/{session_id}/scan", summary="Catat Hasil Cek Fisik / Scan QR Aktiva Tetap")
+def scan_asset_opname_item(
+    session_id: int,
+    payload: FixedAssetOpnameScanRequest,
+    token: Optional[str] = Query(None),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
+
+    _authenticate_asset_opname_access(session, current_user, x_opname_token, token)
+    if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail=f"Sesi Opname Aset berstatus {session.status.value} dan tidak dapat diubah.")
+
+    raw_cond = (payload.physical_status or payload.condition or "").strip().upper()
+    try:
+        cond = AssetConditionEnum(raw_cond)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Kondisi aset '{raw_cond}' tidak valid! Pilih FOUND_GOOD, FOUND_DAMAGED, MISSING, atau UNCHECKED.")
+
+    base_q = db.query(FixedAssetOpnameItem).join(FixedAsset, FixedAsset.id == FixedAssetOpnameItem.asset_id).filter(
+        FixedAssetOpnameItem.session_id == session_id
+    )
+    item = None
+    if payload.item_id is not None:
+        item = base_q.filter(FixedAssetOpnameItem.id == payload.item_id).first()
+    elif payload.asset_id is not None:
+        item = base_q.filter(FixedAssetOpnameItem.asset_id == payload.asset_id).first()
+    elif payload.asset_code and payload.asset_code.strip():
+        code_q = payload.asset_code.strip()
+        item = base_q.filter(
+            or_(
+                func.lower(FixedAsset.asset_code) == code_q.lower(),
+                func.lower(FixedAsset.serial_no) == code_q.lower(),
+            )
+        ).first()
+    else:
+        raise HTTPException(status_code=400, detail="Harap kirim item_id, asset_id, atau asset_code / nomor seri aset.")
+
+    if not item:
+        raise HTTPException(status_code=404, detail="Aktiva tidak ditemukan pada lembar Opname Aset sesi ini.")
+
+    now_wib = get_now_wib_naive()
+    operator_name = (
+        (payload.checked_by or "").strip()
+        or (x_opname_operator or "").strip()
+        or (current_user.full_name if current_user else "Petugas HP")
+    )
+
+    item.physical_status = cond
+    item.is_checked = (cond != AssetConditionEnum.UNCHECKED)
+    if payload.actual_location is not None:
+        item.actual_location = payload.actual_location.strip() or item.expected_location
+    if payload.notes is not None:
+        item.notes = payload.notes.strip() or None
+    item.checked_by_name = operator_name[:100]
+    item.checked_at = now_wib
+
+    db.commit()
+    db.refresh(item)
+    return {
+        "status": "success",
+        "message": f"Kondisi '{item.asset.asset_code}' disimpan: {cond.value}",
+        "item": _serialize_asset_opname_item(item),
+    }
+
+
+@router.post("/fixed-assets/opname/{session_id}/decode-image", summary="Decode QR/Barcode Aset Secara Lokal (Offline LAN)")
+def decode_asset_opname_image(
+    session_id: int,
+    payload: _AssetImageDecodePayload,
+    token: Optional[str] = Query(None),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
+
+    _authenticate_asset_opname_access(session, current_user, x_opname_token, token)
+    if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail="Sesi opname aset sudah selesai/dibatalkan.")
+
+    from app.routers.inventory_router import decode_code_from_base64_image
+    code = decode_code_from_base64_image(payload.image_base64)
+    return {"status": "ok" if code else "not_found", "code": code}
+
+
+@router.post("/fixed-assets/opname/{session_id}/finalize", summary="Finalisasi Opname Aktiva Tetap & Jurnal Aset Rusak/Hilang")
+def finalize_asset_opname_session(
+    session_id: int,
+    payload: FixedAssetOpnameFinalizeRequest,
+    current_user: User = Depends(require_permission(_FIXED_ASSET_PERMS)),
+    db: Session = Depends(get_db),
+):
+    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).with_for_update().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
+
+    _assert_asset_store_access(current_user, session.store_id)
+    if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail=f"Sesi '{session.opname_no}' sudah berstatus {session.status.value}.")
+
+    rows = (
+        db.query(FixedAssetOpnameItem)
+        .filter(FixedAssetOpnameItem.session_id == session_id)
+        .order_by(FixedAssetOpnameItem.asset_id.asc())
+        .all()
+    )
+    asset_ids = sorted({r.asset_id for r in rows})
+    assets_by_id = {}
+    if asset_ids:
+        locked_assets = (
+            db.query(FixedAsset)
+            .filter(FixedAsset.id.in_(asset_ids))
+            .order_by(FixedAsset.id.asc())
+            .with_for_update()
+            .all()
+        )
+        assets_by_id = {a.id: a for a in locked_assets}
+
+    disp_date = payload.disposal_date or get_today_wib()
+    now_wib = get_now_wib_naive()
+    auto_dispose = (
+        payload.auto_dispose_missing_damaged
+        if payload.auto_dispose_missing_damaged is not None
+        else payload.auto_dispose_damaged_lost
+    )
+    relocated_count = 0
+    disposed_count = 0
+    journal_nos: List[str] = []
+
+    for r in rows:
+        asset = assets_by_id.get(r.asset_id)
+        if not asset:
+            continue
+
+        if payload.mark_unchecked_as_missing and r.physical_status == AssetConditionEnum.UNCHECKED:
+            r.physical_status = AssetConditionEnum.MISSING
+            r.is_checked = True
+            r.checked_at = now_wib
+
+        if r.physical_status == AssetConditionEnum.FOUND_GOOD:
+            new_loc = (r.actual_location or "").strip()
+            if new_loc and new_loc != (asset.location or ""):
+                asset.location = new_loc
+                relocated_count += 1
+        elif r.physical_status in (AssetConditionEnum.FOUND_DAMAGED, AssetConditionEnum.MISSING):
+            if auto_dispose and asset.status in _OWNED_ASSET_STATUSES:
+                dtype = "DAMAGED" if r.physical_status == AssetConditionEnum.FOUND_DAMAGED else "LOST"
+                reason = f"Hasil Opname Aset {session.opname_no}: {r.notes or r.physical_status.value}"
+                je, _ = _execute_asset_disposal(
+                    db=db,
+                    asset=asset,
+                    dtype=dtype,
+                    disp_date=disp_date,
+                    proceeds=ZERO_MONEY,
+                    p_acc_code="1101",
+                    reason=reason,
+                    user_id=current_user.id,
+                )
+                r.disposal_applied = True
+                disposed_count += 1
+                journal_nos.append(je.entry_no)
+
+    session.status = AssetOpnameStatusEnum.FINALIZED
+    session.finalized_by = current_user.id
+    session.end_time = now_wib
+    if payload.notes is not None and payload.notes.strip():
+        session.notes = payload.notes.strip()
+
+    db.commit()
+    return {
+        "status": "success",
+        "message": (
+            f"Opname Aset '{session.opname_no}' difinalisasi: {relocated_count} aset dipindah lokasi, "
+            f"{disposed_count} aset rusak/hilang dihapus buku & dijurnal."
+        ),
+        "relocated_count": relocated_count,
+        "disposed_count": disposed_count,
+        "journal_entry_nos": journal_nos,
+        "session": _serialize_asset_opname_session(db, session, include_token=False),
+    }
+
+
+@router.post("/fixed-assets/opname/{session_id}/cancel", summary="Batalkan Sesi Opname Aktiva Tetap")
+def cancel_asset_opname_session(
+    session_id: int,
+    current_user: User = Depends(require_permission(_FIXED_ASSET_PERMS)),
+    db: Session = Depends(get_db),
+):
+    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).with_for_update().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
+
+    _assert_asset_store_access(current_user, session.store_id)
+    if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail=f"Sesi '{session.opname_no}' sudah berstatus {session.status.value}.")
+
+    now_wib = get_now_wib_naive()
+    session.status = AssetOpnameStatusEnum.CANCELLED
+    session.end_time = now_wib
+    db.commit()
+    return {
+        "status": "success",
+        "message": f"Sesi Opname Aset '{session.opname_no}' dibatalkan tanpa mengubah master aktiva.",
+    }
+
+
 @router.put("/fixed-assets/{asset_id}", response_model=FixedAssetOut, summary="Update Aktiva Tetap")
 def update_fixed_asset(
     asset_id: int,
@@ -1649,6 +2261,7 @@ def update_fixed_asset(
     asset = db.query(FixedAsset).filter(FixedAsset.id == asset_id).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Aktiva tetap tidak ditemukan")
+    _assert_asset_store_access(current_user, asset.store_id)
 
     if payload.name is not None and payload.name.strip():
         asset.name = payload.name.strip()
@@ -1673,9 +2286,26 @@ def update_fixed_asset(
         asset.salvage_value = new_salvage
     if payload.status is not None:
         try:
-            asset.status = FixedAssetStatusEnum(payload.status)
+            new_status = FixedAssetStatusEnum(payload.status)
         except ValueError:
             raise HTTPException(status_code=400, detail=f"Status aktiva '{payload.status}' tidak valid!")
+        if new_status != asset.status:
+            if asset.status not in _OWNED_ASSET_STATUSES:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Aktiva '{asset.asset_code}' sudah berstatus {asset.status.value} dan tidak dapat diubah statusnya via Edit."
+                )
+            if new_status in (
+                FixedAssetStatusEnum.DAMAGED,
+                FixedAssetStatusEnum.LOST,
+                FixedAssetStatusEnum.DISPOSED,
+                FixedAssetStatusEnum.SOLD,
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Perubahan status menjadi Rusak/Hilang/Terjual/Dilepas wajib melalui menu 'Rusak / Lepas' atau 'Opname Aset' agar jurnal penghapusan buku tercatat otomatis."
+                )
+            asset.status = new_status
     if payload.notes is not None:
         asset.notes = payload.notes
 
@@ -1694,66 +2324,21 @@ def dispose_fixed_asset(
     asset = db.query(FixedAsset).filter(FixedAsset.id == asset_id).with_for_update().first()
     if not asset:
         raise HTTPException(status_code=404, detail="Aktiva tetap tidak ditemukan")
-
-    if asset.status not in _OWNED_ASSET_STATUSES:
-        raise HTTPException(status_code=400, detail=f"Aktiva '{asset.asset_code}' sudah berstatus {asset.status.value} dan tidak dapat dilepas ulang.")
-
-    dtype = (payload.disposal_type or "").strip().upper()
-    status_map = {
-        "DAMAGED": FixedAssetStatusEnum.DAMAGED,
-        "LOST": FixedAssetStatusEnum.LOST,
-        "WRITTEN_OFF": FixedAssetStatusEnum.DISPOSED,
-        "SOLD": FixedAssetStatusEnum.SOLD,
-    }
-    if dtype not in status_map:
-        raise HTTPException(status_code=400, detail=f"Jenis pelepasan '{dtype}' tidak valid! Pilih DAMAGED, LOST, WRITTEN_OFF, atau SOLD.")
+    _assert_asset_store_access(current_user, asset.store_id)
 
     disp_date = payload.disposal_date or get_today_wib()
+    dtype = (payload.disposal_type or "").strip().upper()
     proceeds = quantize_money(to_decimal(payload.proceeds_amount)) if dtype == "SOLD" else ZERO_MONEY
-    if proceeds < ZERO_MONEY:
-        raise HTTPException(status_code=400, detail="Nominal hasil penjualan aset tidak boleh negatif.")
-
-    p_acc_code = (payload.proceeds_account_code or "1101").strip()
-    if proceeds > ZERO_MONEY and p_acc_code not in {"1101", "1102"}:
-        raise HTTPException(status_code=400, detail="Akun penerima hasil jual harus 1101 (Kas Tunai) atau 1102 (Bank).")
-
-    cost = quantize_money(to_decimal(asset.acquisition_cost))
-    accum = quantize_money(to_decimal(asset.accumulated_depreciation))
-    cur_book = quantize_money(cost - accum)
-    diff = quantize_money(proceeds - cur_book)
-
-    lines = []
-    if proceeds > ZERO_MONEY:
-        lines.append({"account_code": p_acc_code, "debit": proceeds, "credit": ZERO_MONEY, "description": f"Penerimaan jual {asset.asset_code}"})
-    if accum > ZERO_MONEY:
-        lines.append({"account_code": "1502", "debit": accum, "credit": ZERO_MONEY, "description": f"Tutup akumulasi penyusutan {asset.asset_code}"})
-    if diff < ZERO_MONEY:
-        lines.append({"account_code": "6104", "debit": -diff, "credit": ZERO_MONEY, "description": f"Rugi {dtype.lower()} aset {asset.asset_code}"})
-    elif diff > ZERO_MONEY:
-        lines.append({"account_code": "4201", "debit": ZERO_MONEY, "credit": diff, "description": f"Laba pelepasan aset {asset.asset_code}"})
-    lines.append({"account_code": "1501", "debit": ZERO_MONEY, "credit": cost, "description": f"Hapus nilai perolehan {asset.asset_code}"})
-
-    try:
-        je = post_entry(
-            db=db,
-            store_id=asset.store_id,
-            entry_date=disp_date,
-            source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
-            source_ref=f"FA-DISP-{asset.id}",
-            description=f"Pelepasan/Hapus Buku Aktiva [{asset.asset_code}] {asset.name} ({dtype})",
-            lines=lines,
-            created_by=current_user.id,
-            is_adjustment=True,
-        )
-    except ValueError as err:
-        raise HTTPException(status_code=400, detail=str(err))
-
-    asset.status = status_map[dtype]
-    asset.disposal_type = dtype
-    asset.disposal_date = disp_date
-    asset.disposal_proceeds = proceeds
-    asset.disposal_reason = (payload.reason or "").strip() or None
-    asset.book_value = ZERO_MONEY
+    je, diff = _execute_asset_disposal(
+        db=db,
+        asset=asset,
+        dtype=dtype,
+        disp_date=disp_date,
+        proceeds=proceeds,
+        p_acc_code=payload.proceeds_account_code or "1101",
+        reason=payload.reason,
+        user_id=current_user.id,
+    )
 
     db.commit()
     db.refresh(asset)
@@ -1775,6 +2360,7 @@ def delete_fixed_asset(
     asset = db.query(FixedAsset).filter(FixedAsset.id == asset_id).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Aktiva tetap tidak ditemukan")
+    _assert_asset_store_access(current_user, asset.store_id)
 
     has_acq_je = db.query(JournalEntry.id).filter(
         JournalEntry.store_id == asset.store_id,

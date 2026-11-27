@@ -127,10 +127,7 @@ def execute_database_factory_reset(
         for tbl in reversed(Base.metadata.sorted_tables):
             if tbl.name == "warehouses_stores" and not payload.reset_store_profile:
                 continue
-            if is_mysql:
-                db.execute(text(f"DELETE FROM `{tbl.name}`;"))
-            else:
-                db.execute(tbl.delete())
+            db.execute(tbl.delete())
 
         # 7. Aktifkan kembali Foreign Key Checks
         if is_mysql:

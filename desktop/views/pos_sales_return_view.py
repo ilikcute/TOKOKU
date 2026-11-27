@@ -180,7 +180,7 @@ class POSSalesReturnView(tk.Frame):
         tk.Label(settle_box, text="Cara Pengembalian Dana *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(SP_12, SP_0), pady=SP_2)
         self.cb_refund_method = ttk.Combobox(
             settle_box, state="readonly", width=14, font=FONT_CAPTION,
-            values=["CASH", "QRIS", "DEBIT", "CREDIT"]
+            values=["CASH", "QRIS", "DEBIT", "CREDIT", "POINT"]
         )
         self.cb_refund_method.set("CASH")
         self.cb_refund_method.grid(row=0, column=3, sticky="w", padx=SP_6, pady=SP_2)
@@ -311,16 +311,18 @@ class POSSalesReturnView(tk.Frame):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_transaction_details(self, trx):
+        pt_red_orig = int(trx.get("points_redeemed") or 0)
+        pt_info_txt = f" | Bayar Poin: {pt_red_orig:,} pt" if pt_red_orig > 0 else ""
         meta_text = (
             f"Nota: {trx.get('transaction_no')} | Waktu: {trx.get('created_at')} |"
             f"Kasir: {trx.get('cashier_name', '-')} | Pelanggan: {trx.get('customer_name', 'Umum')} | "
-            f"Metode: {trx.get('payment_method')} | Total Belanja Asli: {format_rupiah(trx.get('grand_total', 0))}"
+            f"Metode: {trx.get('payment_method')}{pt_info_txt} | Total Belanja Asli: {format_rupiah(trx.get('grand_total', 0))}"
         )
         self.lbl_trx_meta.configure(text=meta_text, fg=COLOR_PRIMARY, font=FONT_LABEL)
 
         # Pre-select metode refund sesuai metode pembayaran transaksi asal
         orig_pm = str(trx.get("payment_method") or "CASH").upper()
-        if orig_pm in ["CASH", "QRIS", "DEBIT", "CREDIT"]:
+        if orig_pm in ["CASH", "QRIS", "DEBIT", "CREDIT", "POINT"]:
             self.cb_refund_method.set(orig_pm)
         else:
             self.cb_refund_method.set("CASH")
@@ -505,11 +507,15 @@ class POSSalesReturnView(tk.Frame):
 
             ret_label = res.get("return_no") if isinstance(res, dict) else None
             ret_no_txt = f" ({ret_label})" if ret_label else ""
+            ret_sum = (res.get("return_summary") or {}) if isinstance(res, dict) else {}
+            pts_restored = int(ret_sum.get("points_restored") or 0)
+            cash_ret = float(ret_sum.get("cash_refund_amount") if ret_sum.get("cash_refund_amount") is not None else total_refund)
+            pt_msg = f"\nPoin Dikembalikan ke Member: +{pts_restored:,} Poin." if pts_restored > 0 else ""
 
             messagebox.showinfo(
                 "Retur Sukses",
                 f"Retur penjualan berhasil diproses{ret_no_txt}!\n\n"
-                f"Dana sebesar {format_rupiah(total_refund)} telah dikeluarkan ({refund_method_val}).\n"
+                f"Dana sebesar {format_rupiah(cash_ret)} telah dikeluarkan ({ret_sum.get('refund_method', refund_method_val)}).{pt_msg}\n"
                 f"Stok barang telah berhasil dikembalikan ke toko.",
                 parent=self
             )

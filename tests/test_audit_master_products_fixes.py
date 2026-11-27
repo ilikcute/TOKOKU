@@ -9,19 +9,28 @@ from desktop.styles import (
 )
 from app.logger import install_tkinter_excepthook
 
+_shared_ctk_root = None
+
+
+def _get_ctk_root():
+    global _shared_ctk_root
+    if _shared_ctk_root is None or not _shared_ctk_root.winfo_exists():
+        try:
+            _shared_ctk_root = ctk.CTk()
+            _shared_ctk_root.withdraw()
+        except tk.TclError:
+            pytest.skip("Skipped CTk GUI test due to Tcl environment")
+    return _shared_ctk_root
+
 
 def test_ctk_scrollable_frame_string_widget_immunity():
     """
     Memastikan CTkScrollableFrame._check_if_valid_scroll tidak crash dengan
     AttributeError: 'str' object has no attribute 'master' saat event.widget bertipe str.
     """
+    root = _get_ctk_root()
+    sf = ctk.CTkScrollableFrame(root)
     try:
-        root = ctk.CTk()
-        root.withdraw()
-    except tk.TclError:
-        pytest.skip("Skipped CTk GUI test due to Tcl environment")
-    try:
-        sf = ctk.CTkScrollableFrame(root)
 
         class FakeEvent:
             widget = ".!masterproductview.!ctkframe2.!frame.!treeview"
@@ -36,7 +45,7 @@ def test_ctk_scrollable_frame_string_widget_immunity():
         # Simulasi pemanggilan langsung _mouse_wheel_all
         sf._mouse_wheel_all(FakeEvent())
     finally:
-        root.destroy()
+        sf.destroy()
 
 
 def test_tkinter_excepthook_reentrancy_guard():
@@ -108,15 +117,11 @@ def test_master_product_view_add_form_elements():
     2. Menghapus field Saldo Stok Awal (ent_init_stock).
     3. Mengirim initial_warehouse_stock = 0.
     """
+    root = _get_ctk_root()
+    from desktop.views.master_product_view import MasterProductView
+    main_app_mock = MagicMock()
+    view = MasterProductView(root, main_app_mock)
     try:
-        root = ctk.CTk()
-        root.withdraw()
-    except tk.TclError:
-        pytest.skip("Skipped CTk GUI test due to Tcl environment")
-    try:
-        from desktop.views.master_product_view import MasterProductView
-        main_app_mock = MagicMock()
-        view = MasterProductView(root, main_app_mock)
         view._next_product_code = "00099999"
 
         with patch("desktop.views.master_product_view.StandardModal") as MockModal, \
@@ -135,7 +140,7 @@ def test_master_product_view_add_form_elements():
             call_kwargs = MockModal.call_args[1]
             assert "Tambah Master Data Produk" in call_kwargs.get("title", "")
     finally:
-        root.destroy()
+        view.destroy()
 
 
 def test_delete_product_force_requires_supervisor_role():
@@ -244,15 +249,11 @@ def test_delete_product_force_requires_supervisor_role():
 
 def test_master_product_view_double_click_triggers_edit():
     """Memverifikasi bahwa double-click pada baris tabel MasterProductView membuka modal Edit Produk."""
+    root = _get_ctk_root()
+    from desktop.views.master_product_view import MasterProductView
+    main_app_mock = MagicMock()
+    view = MasterProductView(root, main_app_mock)
     try:
-        root = ctk.CTk()
-        root.withdraw()
-    except tk.TclError:
-        pytest.skip("Skipped CTk GUI test due to Tcl environment")
-    try:
-        from desktop.views.master_product_view import MasterProductView
-        main_app_mock = MagicMock()
-        view = MasterProductView(root, main_app_mock)
         view.products = [{"id": 1, "code": "P001", "name": "Produk Test", "barcode": "123456", "buy_price": 1000, "sell_price": 2000}]
         view.tree.insert("", "end", iid="1", values=(1, "P001", "123456", "Produk Test", "-", "-", "-", "PCS", "1.000", "2.000", "+100%", "Ya", "10 PCS", "1", "100"))
         view.tree.selection_set("1")
@@ -272,4 +273,4 @@ def test_master_product_view_double_click_triggers_edit():
                 view._on_tree_double_click(mock_event)
                 assert not mock_edit.called
     finally:
-        root.destroy()
+        view.destroy()

@@ -123,6 +123,10 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         btn_export = create_btn_export(r1, command=self.export_customers)
         btn_export.pack(side="right", padx=2)
 
+        self.btn_point_history = create_btn_outline(r1, text="Riwayat Poin", command=self.open_point_history_dialog)
+        self.btn_point_history.pack(side="right", padx=2)
+        self.btn_point_history.configure(state="disabled")
+
         self.btn_points = create_btn_warning(r1, text="Sesuaikan Poin", command=self.open_adjust_points_dialog)
         self.btn_points.pack(side="right", padx=2)
         self.btn_points.configure(state="disabled")
@@ -234,6 +238,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             self.btn_del.configure(state=st)
         if hasattr(self, "btn_points"):
             self.btn_points.configure(state=st)
+        if hasattr(self, "btn_point_history"):
+            self.btn_point_history.configure(state=st)
 
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
@@ -553,7 +559,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         from desktop.config import DEFAULT_TIER_SPEND_PER_POINT
         def _on_tier_changed(e=None):
             t = cb_tier.get()
-            default_val = int(DEFAULT_TIER_SPEND_PER_POINT.get(t, 10000.0))
+            default_val = int(DEFAULT_TIER_SPEND_PER_POINT.get(t, 1000.0))
             ent_spend_ratio.delete(0, "end")
             ent_spend_ratio.insert(0, str(default_val))
         cb_tier.bind("<<ComboboxSelected>>", _on_tier_changed)
@@ -613,7 +619,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 return
 
             try:
-                spend_ratio_val = parse_rupiah_input(ent_spend_ratio.get()) or 10000.0
+                spend_ratio_val = parse_rupiah_input(ent_spend_ratio.get()) or 1000.0
                 if spend_ratio_val < 100.0:
                     raise ValueError()
             except Exception:
@@ -830,7 +836,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(f_spend_pt, text="Belanja per Rp", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
         ent_spend_ratio = tk.Entry(f_spend_pt, font=FONT_LABEL, width=9, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        curr_ratio = int(float(cust.get("spend_per_point") or 10000.0))
+        curr_ratio = int(float(cust.get("spend_per_point") or 1000.0))
         ent_spend_ratio.insert(0, str(curr_ratio))
         ent_spend_ratio.pack(side="left", ipady=2)
         attach_focus_lifecycle(ent_spend_ratio)
@@ -896,7 +902,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 return
 
             try:
-                spend_ratio_val = parse_rupiah_input(ent_spend_ratio.get()) or 10000.0
+                spend_ratio_val = parse_rupiah_input(ent_spend_ratio.get()) or 1000.0
                 if spend_ratio_val < 100.0:
                     raise ValueError()
             except Exception:
@@ -1059,6 +1065,151 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
 
         btn_save.configure(command=_submit)
 
+    def open_point_history_dialog(self):
+        """Menampilkan modal rekap riwayat mutasi poin loyalty member terpilih."""
+        cust = self._get_selected_customer()
+        if not cust:
+            return
+
+        dlg = StandardModal(
+            self,
+            title="Riwayat Mutasi Poin Loyalty Member",
+            subtitle=f"{cust.get('code', '-')} - {cust.get('name', '-')} (Tier: {cust.get('tier', 'REGULAR')})",
+            icon_symbol="🎁",
+            width=scale_dpi(780),
+            height=scale_dpi(500),
+            resizable=True
+        )
+
+        pts_now = int(cust.get("points_balance") or 0)
+        life_now = int(cust.get("lifetime_points") or 0)
+
+        hdr = tk.Frame(dlg.body, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        hdr.pack(fill="x", pady=(SP_0, SP_8))
+
+        lbl_bal = tk.Label(
+            hdr,
+            text=f"Saldo Poin Saat Ini: {pts_now:,} Poin (Senilai {format_rupiah(pts_now)})",
+            font=FONT_SECTION, fg=COLOR_GREEN, bg=BG_INPUT_MUTED
+        )
+        lbl_bal.pack(side="left")
+        lbl_life = tk.Label(
+            hdr,
+            text=f"Total Akumulasi Poin: {life_now:,} Poin",
+            font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED
+        )
+        lbl_life.pack(side="right")
+
+        tbl_f = tk.Frame(dlg.body, bg=BG_SURFACE_CARD)
+        tbl_f.pack(fill="both", expand=True)
+
+        cols = ("no", "created_at", "type", "delta", "balance_after", "trx_no", "reason", "user")
+        tree = ttk.Treeview(tbl_f, columns=cols, show="headings", selectmode="browse", height=12)
+        headings = [
+            ("no", "#", 38, "center"),
+            ("created_at", "Waktu", 130, "center"),
+            ("type", "Tipe", 95, "center"),
+            ("delta", "Perubahan", 90, "e"),
+            ("balance_after", "Saldo Akhir", 90, "e"),
+            ("trx_no", "No. Struk / Ref", 145, "w"),
+            ("reason", "Keterangan", 220, "w"),
+            ("user", "Petugas", 110, "w"),
+        ]
+        for col_id, h_text, w_px, anc in headings:
+            tree.heading(col_id, text=h_text)
+            tree.column(col_id, width=scale_dpi(w_px), anchor=anc)
+
+        tree.tag_configure("plus", foreground=COLOR_GREEN)
+        tree.tag_configure("minus", foreground=COLOR_DANGER)
+
+        sy = ttk.Scrollbar(tbl_f, orient="vertical", command=tree.yview)
+        sx = ttk.Scrollbar(tbl_f, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=sy.set, xscrollcommand=sx.set)
+        setup_treeview_zebra_striping(tree)
+        sx.pack(side="bottom", fill="x")
+        tree.pack(side="left", fill="both", expand=True)
+        sy.pack(side="right", fill="y")
+
+        state = {"page": 1, "total_pages": 1}
+
+        foot = tk.Frame(dlg.footer, bg=BG_MODAL_CARD)
+        foot.pack(fill="x")
+        lbl_page = tk.Label(foot, text="Halaman 1 / 1", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        lbl_page.pack(side="left")
+
+        btn_close = create_btn_secondary(foot, text="Tutup", command=dlg.close_modal)
+        btn_close.pack(side="right")
+
+        btn_next = create_btn_outline(foot, text="Berikutnya >", size="sm")
+        btn_next.pack(side="right", padx=(SP_4, SP_8))
+        btn_prev = create_btn_outline(foot, text="< Sebelumnya", size="sm")
+        btn_prev.pack(side="right", padx=SP_2)
+
+        type_labels = {
+            "EARN": "Reward (+)",
+            "REDEEM": "Bayar POS (-)",
+            "RETURN": "Retur Poin (+)",
+            "EARN_CLAWBACK": "Koreksi Retur (-)",
+            "ADJUST": "Penyesuaian",
+        }
+
+        def _load_mutations():
+            lbl_page.configure(text="Memuat riwayat poin...")
+            btn_prev.configure(state="disabled")
+            btn_next.configure(state="disabled")
+
+            def _fetch():
+                return api_client.get_customer_point_mutations(cust["id"], page=state["page"], limit=50)
+
+            def _done(res):
+                if not dlg.winfo_exists():
+                    return
+                for row_id in tree.get_children():
+                    tree.delete(row_id)
+
+                cust_meta = (res or {}).get("customer") or {}
+                if cust_meta:
+                    c_bal = int(cust_meta.get("points_balance") or 0)
+                    c_life = int(cust_meta.get("lifetime_points") or 0)
+                    lbl_bal.configure(text=f"Saldo Poin Saat Ini: {c_bal:,} Poin (Senilai {format_rupiah(c_bal)})")
+                    lbl_life.configure(text=f"Total Akumulasi Poin: {c_life:,} Poin")
+
+                items = (res or {}).get("items") or []
+                state["total_pages"] = max(1, int((res or {}).get("total_pages") or 1))
+                tot_cnt = int((res or {}).get("total_count") or len(items))
+                offset = (state["page"] - 1) * 50
+
+                for idx, m in enumerate(items, start=offset + 1):
+                    d_val = int(m.get("points_delta") or 0)
+                    d_str = f"+{d_val:,}" if d_val > 0 else f"{d_val:,}"
+                    m_type = str(m.get("mutation_type") or "ADJUST").upper()
+                    tag = "plus" if d_val >= 0 else "minus"
+                    tree.insert("", "end", values=(
+                        idx,
+                        str(m.get("created_at") or "-")[:19],
+                        type_labels.get(m_type, m_type),
+                        d_str,
+                        f"{int(m.get('balance_after') or 0):,}",
+                        m.get("transaction_no") or "-",
+                        m.get("reason") or "-",
+                        m.get("user_name") or "-",
+                    ), tags=(tag,))
+
+                lbl_page.configure(text=f"Halaman {state['page']} / {state['total_pages']} ({tot_cnt:,} mutasi)")
+                btn_prev.configure(state="normal" if state["page"] > 1 else "disabled")
+                btn_next.configure(state="normal" if state["page"] < state["total_pages"] else "disabled")
+
+            def _err(err):
+                if dlg.winfo_exists():
+                    lbl_page.configure(text="Gagal memuat mutasi poin.")
+                    messagebox.showerror("Error", str(err), parent=dlg)
+
+            run_in_background(_fetch, on_done=_done, on_error=_err, root=dlg)
+
+        btn_prev.configure(command=lambda: (state.update({"page": max(1, state["page"] - 1)}), _load_mutations()))
+        btn_next.configure(command=lambda: (state.update({"page": min(state["total_pages"], state["page"] + 1)}), _load_mutations()))
+        _load_mutations()
+
     def _delete_selected_customer(self):
         cust = self._get_selected_customer()
         if not cust: return
@@ -1181,7 +1332,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                     c.get("city", "") or "",
                     c.get("address", "") or "",
                     c.get("tier", "REGULAR") or "REGULAR",
-                    float(c.get("spend_per_point") or 10000.0),
+                    float(c.get("spend_per_point") or 1000.0),
                     int(c.get("points_balance") or 0),
                     int(c.get("lifetime_points") or 0),
                     float(c.get("total_spent") or 0.0),

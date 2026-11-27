@@ -713,7 +713,16 @@ def test_locked_period_enforcement(gl_db):
     )
     gl_db.commit()
 
-    # 2. Posting jurnal EOM Closing bulan September 2026
+    # 2. Posting jurnal EOM Closing & kunci periode di MonthlyClosing (SSOT is_period_locked)
+    from app.models import MonthlyClosing, ClosingStatusEnum
+    gl_db.add(MonthlyClosing(
+        closing_no="EOM-1-202609",
+        store_id=1,
+        period_year=2026,
+        period_month=9,
+        closed_by=1,
+        status=ClosingStatusEnum.LOCKED,
+    ))
     je_eom = post_eom_closing(
         db=gl_db,
         store_id=1,
@@ -935,5 +944,57 @@ def test_batch_eod_posting_with_vat_and_discounts(gl_db):
 
     # Kredit Penjualan Bruto (DPP): (450k + 540k + 110k) - 106,071.42 = 1,100,000.00 - 106,071.42 = 993,928.58
     assert credit_by_code["4101"] == Decimal("1100000.00") - tot_tax_exp
+
+
+def test_eod_batch_excludes_void_transactions_and_negative_eom(gl_db):
+    """DB-03 & DB-13: Transaksi VOID tidak boleh masuk jurnal EOD; saldo beban negatif tetap ditutup saat EOM."""
+    from app.services.journal_service import post_eom_closing, post_entry
+    from app.models import JournalSourceTypeEnum
+
+    target_dt = date(2026, 11, 20)
+    now_dt = datetime.combine(target_dt, datetime.min.time().replace(hour=9, minute=0))
+    shift = ShiftLog(shift_number="SHIFT-VOID-01", user_id=1, store_id=1, start_time=now_dt, status="CLOSED")
+    gl_db.add(shift)
+    gl_db.flush()
+
+    t_ok = Transaction(
+        transaction_no="TRX-OK-VOID-TEST", shift_id=shift.id, store_id=1, user_id=1,
+        subtotal=Decimal("50000.00"), discount_promo=Decimal("0.00"), grand_total=Decimal("50000.00"),
+        pay_amount=Decimal("50000.00"), tax=Decimal("0.00"), payment_method=PaymentMethodEnum.CASH,
+        status="COMPLETED", created_at=now_dt
+    )
+    t_void = Transaction(
+        transaction_no="TRX-VOID-TEST", shift_id=shift.id, store_id=1, user_id=1,
+        subtotal=Decimal("99000.00"), discount_promo=Decimal("0.00"), grand_total=Decimal("99000.00"),
+        pay_amount=Decimal("99000.00"), tax=Decimal("0.00"), payment_method=PaymentMethodEnum.CASH,
+        status="VOID", created_at=now_dt
+    )
+    gl_db.add_all([t_ok, t_void])
+    gl_db.flush()
+
+    je_eod = post_eod_batch(db=gl_db, store_id=1, closing_date=target_dt, daily_closing_id=None, user_id=1)
+    assert je_eod is not None
+    credit_4101 = sum((l.credit for l in je_eod.lines if l.account.code == "4101"), Decimal("0.00"))
+    assert credit_4101 == Decimal("50000.00")
+
+    # DB-13: Tambah koreksi kredit pada akun beban 6104 (sehingga saldo net beban 6104 negatif = +20.000)
+    post_entry(
+        db=gl_db, store_id=1, entry_date=date(2026, 11, 21),
+        source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT, source_ref="ADJ-NEG-EXP-11",
+        description="Reversal biaya beban 6104",
+        lines=[
+            {"account_code": "1101", "debit": Decimal("20000.00"), "credit": Decimal("0.00")},
+            {"account_code": "6104", "debit": Decimal("0.00"), "credit": Decimal("20000.00")},
+        ],
+        created_by=1, is_adjustment=True
+    )
+    gl_db.commit()
+
+    je_eom = post_eom_closing(db=gl_db, store_id=1, year=2026, month=11, user_id=1)
+    assert je_eom is not None
+    assert je_eom.total_debit == je_eom.total_credit
+    closed_3301 = sum((l.credit - l.debit for l in je_eom.lines if l.account.code == "3301"), Decimal("0.00"))
+    assert closed_3301 == Decimal("70000.00")  # 50.000 sales + 20.000 beban negatif
+
 
 

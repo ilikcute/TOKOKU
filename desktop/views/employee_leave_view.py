@@ -743,34 +743,60 @@ class EmployeeLeaveView(tk.Frame):
             messagebox.showinfo("Info", "Data karyawan belum dimuat.", parent=self)
             return
 
-        try:
-            q = api_client.get_leave_quota(uid)
-        except Exception as exc:
-            messagebox.showerror("Error", str(exc), parent=self)
-            return
+        if getattr(self, "btn_quota", None):
+            self.btn_quota.configure(state="disabled")
 
-        info = (
-            f"Karyawan: {q.get('full_name')}\n"
-            f"Tahun: {q.get('year')}\n"
-            f"Kuota Tahunan: {q.get('annual_quota')} hari\n"
-            f"Terpakai (Disetujui): {q.get('used_days')} hari\n"
-            f"Pending: {q.get('pending_days')} hari\n"
-            f"Sisa Hak Cuti: {q.get('remaining_days')} hari"
-        )
-        if self._is_approver():
-            new_q = simpledialog.askinteger(
-                "Kuota Cuti Tahunan",
-                info + "\n\nMasukkan kuota baru (hari) jika ingin mengubah:",
-                initialvalue=int(q.get("annual_quota", 12)),
-                minvalue=0,
-                maxvalue=60,
-                parent=self,
+        def _restore_btn():
+            if self.winfo_exists() and getattr(self, "btn_quota", None):
+                self.btn_quota.configure(state="normal")
+
+        def _on_quota_err(exc):
+            _restore_btn()
+            if self.winfo_exists():
+                messagebox.showerror("Error", str(exc), parent=self)
+
+        def _on_quota_loaded(q):
+            _restore_btn()
+            if not self.winfo_exists() or not isinstance(q, dict):
+                return
+            info = (
+                f"Karyawan: {q.get('full_name')}\n"
+                f"Tahun: {q.get('year')}\n"
+                f"Kuota Tahunan: {q.get('annual_quota')} hari\n"
+                f"Terpakai (Disetujui): {q.get('used_days')} hari\n"
+                f"Pending: {q.get('pending_days')} hari\n"
+                f"Sisa Hak Cuti: {q.get('remaining_days')} hari"
             )
-            if new_q is not None:
-                try:
-                    res = api_client.update_leave_quota(uid, new_q)
-                    messagebox.showinfo("Berhasil", res.get("message", "Kuota diperbarui."), parent=self)
-                except Exception as exc:
-                    messagebox.showerror("Gagal", str(exc), parent=self)
-        else:
-            messagebox.showinfo("Info Saldo Kuota Cuti", info, parent=self)
+            if self._is_approver():
+                new_q = simpledialog.askinteger(
+                    "Kuota Cuti Tahunan",
+                    info + "\n\nMasukkan kuota baru (hari) jika ingin mengubah:",
+                    initialvalue=int(q.get("annual_quota", 12)),
+                    minvalue=0,
+                    maxvalue=60,
+                    parent=self,
+                )
+                if new_q is not None:
+                    if getattr(self, "btn_quota", None):
+                        self.btn_quota.configure(state="disabled")
+                    run_in_background(
+                        lambda: api_client.update_leave_quota(uid, new_q),
+                        on_done=lambda res: (
+                            _restore_btn(),
+                            self.winfo_exists() and messagebox.showinfo("Berhasil", (res or {}).get("message", "Kuota diperbarui."), parent=self),
+                        ),
+                        on_error=lambda exc: (
+                            _restore_btn(),
+                            self.winfo_exists() and messagebox.showerror("Gagal", str(exc), parent=self),
+                        ),
+                        root=self,
+                    )
+            else:
+                messagebox.showinfo("Info Saldo Kuota Cuti", info, parent=self)
+
+        run_in_background(
+            lambda: api_client.get_leave_quota(uid),
+            on_done=_on_quota_loaded,
+            on_error=_on_quota_err,
+            root=self,
+        )

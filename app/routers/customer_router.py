@@ -262,9 +262,9 @@ def create_customer(
     # Diskon khusus member; bila 0, POS memakai default tier (SILVER 2%, GOLD 5%, PLATINUM 10%).
     discount_val = float(payload.discount_percent or 0.0)
 
-    # ⚡ SMART HYBRID POIN: Nominal belanja kelipatan per 1 poin (default otomatis dari tier member)
+    # ⚡ SMART HYBRID POIN: 1 poin per kelipatan Rp 1.000 seragam untuk semua tier
     from app.models import DEFAULT_TIER_SPEND_PER_POINT
-    default_spend_ratio = DEFAULT_TIER_SPEND_PER_POINT.get(tier_val, 10000.0)
+    default_spend_ratio = DEFAULT_TIER_SPEND_PER_POINT.get(tier_val, 1000.0)
     if payload.spend_per_point is not None and float(payload.spend_per_point) >= 100.0:
         spend_val = float(payload.spend_per_point)
         if abs(spend_val - default_spend_ratio) > 0.01 and not has_permission(current_user, "customer_pricing_manage"):
@@ -465,7 +465,7 @@ def update_customer(
 
     if payload.spend_per_point is not None:
         new_spend = max(100.0, float(payload.spend_per_point))
-        old_spend = float(cust.spend_per_point or 10000.0)
+        old_spend = float(cust.spend_per_point or 1000.0)
         if abs(new_spend - old_spend) > 0.01:
             if not has_permission(current_user, "customer_pricing_manage"):
                 raise HTTPException(
@@ -614,6 +614,7 @@ def adjust_customer_points(
 
     db.add(CustomerPointMutation(
         customer_id=cust.id,
+        mutation_type="ADJUST",
         points_delta=delta,
         balance_after=new_balance,
         reason=reason_clean,
@@ -626,12 +627,90 @@ def adjust_customer_points(
     return sanitize_customer_out(cust, current_user)
 
 
+@router.get("/{customer_id}/point-mutations")
+def get_customer_point_mutations(
+    customer_id: int,
+    page: int = 1,
+    limit: int = 50,
+    current_user: User = Depends(require_permission(["master_customers", "pos"])),
+    db: Session = Depends(get_db)
+):
+    """Riwayat audit mutasi poin loyalty member (EARN, REDEEM, RETURN, ADJUST)."""
+    from sqlalchemy.orm import joinedload
+    from app.models import CustomerPointMutation, Transaction
+
+    cust = db.query(Customer).filter(Customer.id == customer_id).first()
+    if not cust:
+        raise HTTPException(status_code=404, detail="Data pelanggan tidak ditemukan")
+
+    safe_page = max(1, int(page or 1))
+    safe_limit = min(200, max(1, int(limit or 50)))
+    base_q = db.query(CustomerPointMutation).filter(CustomerPointMutation.customer_id == customer_id)
+    total_count = base_q.count()
+
+    rows = (
+        base_q.options(
+            joinedload(CustomerPointMutation.transaction),
+        )
+        .order_by(CustomerPointMutation.created_at.desc(), CustomerPointMutation.id.desc())
+        .offset((safe_page - 1) * safe_limit)
+        .limit(safe_limit)
+        .all()
+    )
+
+    user_ids = {r.user_id for r in rows if r.user_id}
+    user_map = {}
+    if user_ids:
+        from app.models import User as UserModel
+        user_map = {
+            u.id: (u.full_name or u.username)
+            for u in db.query(UserModel.id, UserModel.full_name, UserModel.username).filter(UserModel.id.in_(user_ids)).all()
+        }
+
+    items = []
+    for r in rows:
+        trx_obj = getattr(r, "transaction", None)
+        items.append({
+            "id": r.id,
+            "customer_id": r.customer_id,
+            "mutation_type": getattr(r, "mutation_type", "ADJUST") or "ADJUST",
+            "points_delta": int(r.points_delta or 0),
+            "balance_after": int(r.balance_after or 0),
+            "reason": r.reason or "-",
+            "transaction_id": getattr(r, "transaction_id", None),
+            "transaction_no": trx_obj.transaction_no if trx_obj else "-",
+            "user_id": r.user_id,
+            "user_name": user_map.get(r.user_id, "-") if r.user_id else "Sistem",
+            "created_at": r.created_at.strftime("%Y-%m-%d %H:%M:%S") if r.created_at else "-",
+        })
+
+    return {
+        "customer": {
+            "id": cust.id,
+            "code": cust.code,
+            "name": cust.name,
+            "tier": cust.tier.value if hasattr(cust.tier, "value") else str(cust.tier or "REGULAR"),
+            "points_balance": int(cust.points_balance or 0),
+            "lifetime_points": int(cust.lifetime_points or 0),
+            "spend_per_point": float(cust.spend_per_point or 1000.0),
+        },
+        "total_count": total_count,
+        "page": safe_page,
+        "limit": safe_limit,
+        "total_pages": max(1, (total_count + safe_limit - 1) // safe_limit),
+        "items": items,
+    }
+
+
 def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
     """Sinkronisasi total belanja, frekuensi transaksi, tanggal terakhir, dan saldo poin loyalty dari riwayat transaksi."""
-    from app.models import Transaction, CustomerTierEnum
-    from app.utils.money import to_decimal, ZERO_MONEY
+    from sqlalchemy.orm import selectinload
+    from app.models import Transaction
+    from app.utils.money import to_decimal, ZERO_MONEY, calculate_loyalty_points, extract_transaction_point_paid
 
-    trxs = db.query(Transaction).filter(
+    trxs = db.query(Transaction).options(
+        selectinload(Transaction.payments)
+    ).filter(
         Transaction.customer_id == cust.id,
         Transaction.status == "COMPLETED"
     ).order_by(Transaction.created_at.asc()).all()
@@ -640,21 +719,23 @@ def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
     total_count = len(trxs)
     last_dt = None
 
-    tier_mult_map = {
-        CustomerTierEnum.REGULAR: 1.0,
-        CustomerTierEnum.SILVER: 1.2,
-        CustomerTierEnum.GOLD: 1.5,
-        CustomerTierEnum.PLATINUM: 2.0,
-    }
-    tier_mult = tier_mult_map.get(cust.tier, 1.0)
-    spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 10000.0) or 10000.0))
+    spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 1000.0) or 1000.0))
     trx_points = 0
 
     for t in trxs:
         g_total = to_decimal(t.grand_total)
         total_spent += g_total
         last_dt = t.created_at
-        trx_points += int((float(g_total) // spend_ratio) * tier_mult)
+        pt_paid = extract_transaction_point_paid(t)
+        eligible = max(ZERO_MONEY, g_total - pt_paid)
+        saved_earned = getattr(t, "points_earned", None)
+        if saved_earned is not None and int(saved_earned or 0) > 0:
+            trx_points += int(saved_earned)
+        elif pt_paid > ZERO_MONEY and getattr(t, "points_redeemed", 0):
+            # Transaksi bayar poin murni (0 poin baru) atau split: hitung dari porsi non-poin
+            trx_points += calculate_loyalty_points(eligible, spend_ratio)
+        else:
+            trx_points += calculate_loyalty_points(eligible, spend_ratio)
 
     cust.total_spent = total_spent
     cust.total_transactions = total_count
@@ -692,8 +773,8 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
     Eksekusi batch rekalkulasi statistik belanja dan poin seluruh member terdaftar.
     Menggunakan Single SQL Batch Aggregate & Chunked Processing (Mencegah N+1 Query).
     """
-    from app.models import Transaction, CustomerTierEnum
-    from app.utils.money import to_decimal, ZERO_MONEY
+    from app.models import Transaction, TransactionPayment, PaymentMethodEnum
+    from app.utils.money import to_decimal, ZERO_MONEY, calculate_loyalty_points
 
     # 1. Single SQL Aggregate untuk ringkasan belanja seluruh transaksi COMPLETED
     agg_rows = db.query(
@@ -715,13 +796,6 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
         for row in agg_rows if row[0] is not None
     }
 
-    tier_mult_map = {
-        CustomerTierEnum.REGULAR: 1.0,
-        CustomerTierEnum.SILVER: 1.2,
-        CustomerTierEnum.GOLD: 1.5,
-        CustomerTierEnum.PLATINUM: 2.0,
-    }
-
     # 2. Proses pelanggan per chunk agar tidak memuat seluruh riwayat Transaction ke RAM sekaligus
     total_processed = 0
     now = datetime.now()
@@ -731,17 +805,39 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
     for i in range(0, len(cust_ids_all), eff_chunk):
         id_chunk = cust_ids_all[i:i + eff_chunk]
         raw_trx_rows = db.query(
+            Transaction.id,
             Transaction.customer_id,
-            Transaction.grand_total
+            Transaction.grand_total,
+            Transaction.payment_method,
+            Transaction.points_redeemed,
+            Transaction.points_earned,
         ).filter(
             Transaction.status == "COMPLETED",
             Transaction.customer_id.in_(id_chunk)
         ).all()
 
-        cust_trxs_totals = defaultdict(list)
-        for c_id, g_total in raw_trx_rows:
+        split_ids = [r[0] for r in raw_trx_rows if r[3] == PaymentMethodEnum.SPLIT]
+        point_split_map = {}
+        if split_ids:
+            for tid, amt in db.query(
+                TransactionPayment.transaction_id,
+                func.coalesce(func.sum(TransactionPayment.amount), 0)
+            ).filter(
+                TransactionPayment.transaction_id.in_(split_ids),
+                TransactionPayment.payment_method == PaymentMethodEnum.POINT
+            ).group_by(TransactionPayment.transaction_id).all():
+                point_split_map[tid] = to_decimal(amt)
+
+        cust_trxs_info = defaultdict(list)
+        for tid, c_id, g_total, pm, pts_red, pts_earn in raw_trx_rows:
             if c_id is not None:
-                cust_trxs_totals[c_id].append(to_decimal(g_total))
+                pt_paid = to_decimal(pts_red or 0)
+                if pt_paid <= ZERO_MONEY:
+                    if pm == PaymentMethodEnum.POINT:
+                        pt_paid = to_decimal(g_total)
+                    elif pm == PaymentMethodEnum.SPLIT:
+                        pt_paid = point_split_map.get(tid, ZERO_MONEY)
+                cust_trxs_info[c_id].append((to_decimal(g_total), pt_paid, pts_earn))
 
         customers = db.query(Customer).filter(Customer.id.in_(id_chunk)).all()
         for cust in customers:
@@ -755,11 +851,14 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
                 cust.total_transactions = 0
                 cust.last_transaction_date = None
 
-            tier_mult = tier_mult_map.get(cust.tier, 1.0)
-            spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 10000.0) or 10000.0))
+            spend_ratio = max(100.0, float(getattr(cust, "spend_per_point", 1000.0) or 1000.0))
             trx_points = 0
-            for g_tot in cust_trxs_totals.get(cust.id, []):
-                trx_points += int((float(g_tot) // spend_ratio) * tier_mult)
+            for g_tot, pt_paid, pts_earn in cust_trxs_info.get(cust.id, []):
+                if pts_earn is not None and int(pts_earn or 0) > 0:
+                    trx_points += int(pts_earn)
+                else:
+                    eligible = max(ZERO_MONEY, g_tot - pt_paid)
+                    trx_points += calculate_loyalty_points(eligible, spend_ratio)
 
             if (cust.lifetime_points or 0) == 0 and (cust.points_balance or 0) == 0 and trx_points > 0:
                 cust.points_balance = trx_points

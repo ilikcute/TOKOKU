@@ -245,6 +245,8 @@ def format_eom_report_text(eom):
     lines.append(f"• QRIS    : {format_rupiah(eom.get('total_qris', 0))}")
     lines.append(f"• Debit   : {format_rupiah(eom.get('total_debit', 0))}")
     lines.append(f"• Kredit  : {format_rupiah(eom.get('total_credit', 0))}")
+    if float(eom.get('total_point', 0) or 0) > 0:
+        lines.append(f"• Poin    : {format_rupiah(eom.get('total_point', 0))}")
     lines.append(f"• Selisih : {format_rupiah(eom.get('total_discrepancy', 0))}")
     lines.append(sep_sub)
     lines.append(f"GRAND OMSET: {format_rupiah(eom.get('grand_total_sales', 0))}")

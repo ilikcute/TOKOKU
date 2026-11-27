@@ -131,3 +131,66 @@ def test_run_database_restore_clean_target_db_parameter(monkeypatch):
         if os.path.exists(dummy_sql):
             os.remove(dummy_sql)
 
+
+def test_integrity_checker_handles_none_sum_without_crash():
+    """DB-06: Pastikan run_checks tidak crash int(None) saat SUM(...) mengembalikan NULL."""
+    from unittest.mock import MagicMock
+    from tools.integrity_checker import run_checks
+
+    cur = MagicMock()
+    cur.fetchone.side_effect = [
+        (0, 0),                    # INV-01
+        (0, 0, 0, None, None),     # INV-02 (NULL ketika 0 mismatch)
+        (0,),                      # INV-03
+        (0,),                      # INV-04
+        (0,),                      # INV-05
+        (0,),                      # INV-06
+        (0,),                      # INV-07
+    ]
+    checks, overall = run_checks(cur, prev_ts=None)
+    assert overall == "OK"
+    inv02 = next(c for c in checks if c["code"] == "INV-02")
+    assert inv02["header_lebih_kecil"] == 0 and inv02["header_lebih_besar"] == 0
+
+
+def test_restore_mysql_triggers_safety_rollback_on_subprocess_error(tmp_path, monkeypatch):
+    """DB-07: Error saat membaca/menjalankan dump pasca DROP DATABASE tetap harus memicu rollback Safety Net."""
+    import subprocess
+    from unittest.mock import MagicMock
+    from tools import backup_db
+
+    sql_dump = tmp_path / "dump_latin1.sql"
+    sql_dump.write_bytes(b"-- MySQL dump\nCREATE TABLE t(a TEXT);\nINSERT INTO t VALUES('\xff');\n")
+    safety_sql = tmp_path / "safety.sql"
+    safety_sql.write_bytes(b"-- MySQL dump safety\nCREATE TABLE safe_tbl(id INT);\n")
+
+    fake_conn = MagicMock()
+    fake_conn.__enter__.return_value = fake_conn
+    fake_conn.execute.return_value.fetchall.side_effect = [[("tokoku_test",)], [("t",)]]
+    fake_engine = MagicMock()
+    fake_engine.connect.return_value = fake_conn
+
+    monkeypatch.setattr(backup_db, "create_engine", lambda *a, **kw: fake_engine)
+    monkeypatch.setattr(backup_db, "find_mysql_binary", lambda *a: "mysql")
+    monkeypatch.setattr(backup_db, "run_enterprise_backup", lambda **kw: {"backup_file": str(safety_sql)})
+    monkeypatch.setattr(backup_db, "create_temp_mysql_option_file", lambda cfg: str(tmp_path / "opt.cnf"))
+
+    sub_calls = []
+    def fake_run(cmd, **kw):
+        sub_calls.append(kw)
+        if len(sub_calls) == 1:
+            raise OSError("Simulated dump failure after DROP")
+        return MagicMock(returncode=0, stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    with pytest.raises(RuntimeError, match="ROLLBACK SUKSES"):
+        backup_db.restore_mysql_database(
+            sql_filepath=str(sql_dump),
+            target_db_name="tokoku_test",
+            safety_backup_dir=str(tmp_path / "safety"),
+            verify_checksum=False,
+        )
+    assert len(sub_calls) == 2
+
+

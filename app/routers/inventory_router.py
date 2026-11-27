@@ -28,7 +28,9 @@ from app.schemas import (
 )
 from app.auth import get_current_user, get_current_user_optional, require_permission
 from decimal import Decimal
+from pydantic import BaseModel
 from app.utils.money import to_decimal, format_qty
+from app.utils.timezone import get_now_wib_naive
 from app.services.moving_average_service import receive_cost, relieve_cost, get_avg_cost
 from app.services.journal_service import post_from_stock_opname, post_from_single_stock_opname, quantize_money
 
@@ -72,7 +74,7 @@ def authenticate_opname_session_access(
             detail=f"Sesi Stock Opname '{session.opname_no}' tidak lagi aktif (status: {session.status.value})."
         )
 
-    # 1. Jalur User Terotentikasi: verifikasi izin RBAC
+    # 1. Jalur User Terotentikasi: verifikasi izin RBAC & isolasi cabang
     if current_user:
         from app.auth import has_permission
         if not (has_permission(current_user, "inventory_opname_count") or has_permission(current_user, "inventory_opname")):
@@ -81,12 +83,20 @@ def authenticate_opname_session_access(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Akun Anda ({u_role}) tidak memiliki izin untuk mengakses sesi KKSO ini (dibutuhkan izin 'inventory_opname_count')."
             )
+        u_role_l = str(getattr(getattr(current_user, "role", None), "name", "") or "").lower()
+        u_store_id = getattr(current_user, "warehouse_store_id", None)
+        if u_store_id is not None and u_role_l != "admin" and u_store_id != session.store_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Akun Anda tidak memiliki akses ke sesi Stock Opname cabang toko lain."
+            )
         return
 
     # 2. Jalur Anonim (Mobile Web LAN via Token QR Code):
     # Cek masa berlaku sesi (maksimal 24 jam sejak sesi dibuat)
     if session.created_at:
-        age_seconds = (datetime.now() - session.created_at).total_seconds()
+        created_naive = session.created_at.replace(tzinfo=None) if getattr(session.created_at, "tzinfo", None) else session.created_at
+        age_seconds = (get_now_wib_naive() - created_naive).total_seconds()
         if age_seconds > 86400:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -148,7 +158,7 @@ def start_stock_opname_session(
                 opname_type=OpnameTypeEnum(payload.opname_type),
                 target_rack_id=payload.target_rack_id if payload.opname_type == "BY_RACK" else None,
                 status=OpnameStatusEnum.IN_PROGRESS,
-                start_time=datetime.now(),
+                start_time=get_now_wib_naive(),
                 notes=payload.notes,
                 created_by=current_user.id
             )
@@ -266,6 +276,7 @@ def start_stock_opname_session(
 @router.get("/opname/active")
 def get_active_stock_opname_session(
     store_id: Optional[int] = Query(None, description="ID Toko yang diaudit (opsional)"),
+    session_id: Optional[int] = Query(None, description="ID Sesi KKSO spesifik (opsional)"),
     token: Optional[str] = Query(None, description="Token Sesi KKSO"),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     current_user: Optional[User] = Depends(get_current_user_optional),
@@ -279,6 +290,8 @@ def get_active_stock_opname_session(
     ).filter(
         StockOpnameSession.status.in_([OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED])
     )
+    if session_id:
+        query = query.filter(StockOpnameSession.id == session_id)
     if store_id:
         query = query.filter(StockOpnameSession.store_id == store_id)
     session = query.order_by(StockOpnameSession.created_at.desc()).first()
@@ -293,8 +306,8 @@ def get_active_stock_opname_session(
         func.count(StockOpnameItem.id).label("tot"),
         func.sum(case((StockOpnameItem.is_counted == True, 1), else_=0)).label("cnt"),
     ).filter(StockOpnameItem.session_id == session.id).first()
-    total_items = int(item_stats.tot) if item_stats else 0
-    counted_items = int(item_stats.cnt) if item_stats else 0
+    total_items = int(item_stats.tot or 0) if item_stats else 0
+    counted_items = int(item_stats.cnt or 0) if item_stats else 0
 
     return {
         "active_session": {
@@ -382,6 +395,7 @@ def get_stock_opname_detail(
     token: Optional[str] = Query(None, description="Token Sesi KKSO"),
     q: Optional[str] = Query(None, description="Filter pencarian nama/SKU/barcode produk"),
     only_uncounted: bool = Query(False, description="Hanya tampilkan item yang belum dihitung"),
+    updated_after: Optional[datetime] = Query(None, description="Hanya ambil item yang diperbarui sejak waktu ini"),
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman opsional untuk katalog besar"),
     limit: Optional[int] = Query(None, ge=1, le=5000, description="Jumlah item per halaman opsional"),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
@@ -398,6 +412,7 @@ def get_stock_opname_detail(
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
 
     authenticate_opname_session_access(session, current_user, token, x_opname_token)
+    now_sync = get_now_wib_naive()
 
     tot_items = db.query(func.count(StockOpnameItem.id)).filter(
         StockOpnameItem.session_id == session.id
@@ -410,6 +425,10 @@ def get_stock_opname_detail(
     items_query = db.query(StockOpnameItem).options(
         joinedload(StockOpnameItem.product).joinedload(Product.category),
     ).filter(StockOpnameItem.session_id == session.id)
+
+    if updated_after is not None:
+        ua_naive = updated_after.replace(tzinfo=None) if getattr(updated_after, "tzinfo", None) else updated_after
+        items_query = items_query.filter(StockOpnameItem.counted_at.isnot(None), StockOpnameItem.counted_at >= ua_naive)
 
     if only_uncounted:
         items_query = items_query.filter(StockOpnameItem.is_counted == False)
@@ -477,6 +496,8 @@ def get_stock_opname_detail(
             "counted_items": cnt_items,
             "created_at": session.created_at
         },
+        "server_time": now_sync.isoformat(),
+        "is_delta": updated_after is not None,
         "items": item_list
     }
 
@@ -505,7 +526,7 @@ def submit_stock_opname_counts(
         actor_name = f"[LAN] {raw_name[:30]}"
 
     updated_count = 0
-    now_time = datetime.now()
+    now_time = get_now_wib_naive()
 
     # ⚡ CONC-002: Deterministic canonical lock ordering (product_id ASC) & batch fetch to eliminate N+1
     unique_pids = sorted({item_input.product_id for item_input in payload.items})
@@ -526,23 +547,24 @@ def submit_stock_opname_counts(
         op_item = op_items_map.get(item_input.product_id)
 
         if op_item:
-            new_disp = max(0, item_input.physical_qty_display)
-            new_wh = max(0, item_input.physical_qty_warehouse)
+            prev_disp = to_decimal(op_item.physical_qty_display or 0)
+            prev_wh = to_decimal(op_item.physical_qty_warehouse or 0)
+            # Pertahankan nilai lokasi lain jika klien mobile hanya mengirim salah satu lokasi (None)
+            new_disp = max(Decimal("0.000"), to_decimal(item_input.physical_qty_display)) if item_input.physical_qty_display is not None else prev_disp
+            new_wh = max(Decimal("0.000"), to_decimal(item_input.physical_qty_warehouse)) if item_input.physical_qty_warehouse is not None else prev_wh
             new_tot = new_disp + new_wh
 
             if not op_item.is_counted:
                 op_item.initial_physical_qty_display = new_disp
                 op_item.initial_physical_qty_warehouse = new_wh
                 op_item.initial_total_physical_qty = new_tot
-            elif op_item.physical_qty_display != new_disp or op_item.physical_qty_warehouse != new_wh:
+            elif prev_disp != new_disp or prev_wh != new_wh:
                 # Catat jejak audit revisi hitungan fisik
-                prev_disp = op_item.physical_qty_display
-                prev_wh = op_item.physical_qty_warehouse
                 prev_tot = to_decimal(op_item.total_physical_qty)
                 adj_sys = to_decimal(op_item.adjusted_system_stock or op_item.captured_system_stock or Decimal("0.000"))
                 buy_p = float(op_item.buy_price or 0.0)
                 init_var_qty = prev_tot - adj_sys
-                rev_var_qty = to_decimal(new_tot) - adj_sys
+                rev_var_qty = new_tot - adj_sys
 
                 db.add(StockOpnameRevision(
                     session_id=session.id,
@@ -621,11 +643,12 @@ def add_product_to_stock_opname(
     ).first()
 
     if not op_item:
-        cur_stock = db.query(ProductStock).filter(
+        cap_raw = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
             ProductStock.product_id == product.id,
             ProductStock.warehouse_store_id == session.store_id
-        ).first()
-        cap_qty = cur_stock.stock_qty if cur_stock else 0
+        ).scalar()
+        cap_qty = to_decimal(cap_raw or 0)
+        bp_val = float(product.buy_price or 0.0)
 
         op_item = StockOpnameItem(
             session_id=session.id,
@@ -638,8 +661,8 @@ def add_product_to_stock_opname(
             received_in_qty=0,
             adjusted_system_stock=cap_qty,
             difference_qty=-cap_qty,
-            buy_price=float(product.buy_price or 0.0),
-            difference_amount=float(-cap_qty * float(product.buy_price or 0.0)),
+            buy_price=bp_val,
+            difference_amount=float(-cap_qty) * bp_val,
             is_counted=False
         )
         db.add(op_item)
@@ -768,7 +791,7 @@ def submit_stock_opname_revision(
         revised_variance_amount=rev_var_amt,
         revision_reason=payload.revision_reason.strip(),
         revised_by=user_id,
-        created_at=datetime.now()
+        created_at=get_now_wib_naive()
     )
     db.add(revision)
 
@@ -1120,7 +1143,7 @@ def finalize_stock_opname_session(
     receipts_map = {r.product_id: to_decimal(r.receipt_qty) for r in receipts_subquery}
 
     adjusted_count = 0
-    now_time = datetime.now()
+    now_time = get_now_wib_naive()
     abs_total_diff = Decimal("0.00")
     reconciled_items = []
 
@@ -1278,7 +1301,7 @@ def cancel_stock_opname_session(
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat dibatalkan.")
 
     session.status = OpnameStatusEnum.CANCELLED
-    session.end_time = datetime.now()
+    session.end_time = get_now_wib_naive()
     db.commit()
 
     return {"message": f"Sesi Stock Opname {session.opname_no} telah dibatalkan."}
@@ -1344,7 +1367,7 @@ def stock_opname(
 
     # Log Movement - Audit Ledger Invariant
     import uuid
-    mov_no = f"SO-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{uuid.uuid4().hex[:6].upper()}"
+    mov_no = f"SO-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{uuid.uuid4().hex[:6].upper()}"
     movement = StockMovement(
         movement_no=mov_no,
         product_id=prod.id,
@@ -1492,6 +1515,57 @@ def get_low_stock_alerts(
 
     return alerts
 
+class ImageDecodePayload(BaseModel):
+    image_base64: str
+
+
+def decode_code_from_base64_image(image_base64: str) -> Optional[str]:
+    """Decode QR Code atau 1D barcode dari data URL/base64 gambar secara offline memakai OpenCV."""
+    import base64
+    raw = (image_base64 or "").strip()
+    if "," in raw and raw.lower().startswith("data:"):
+        raw = raw.split(",", 1)[1]
+    if not raw:
+        return None
+    try:
+        img_bytes = base64.b64decode(raw, validate=False)
+        import cv2
+        import numpy as np
+        arr = np.frombuffer(img_bytes, dtype=np.uint8)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if img is None:
+            return None
+        val, _, _ = cv2.QRCodeDetector().detectAndDecode(img)
+        if val and val.strip():
+            return val.strip()
+        if hasattr(cv2, "barcode") and hasattr(cv2.barcode, "BarcodeDetector"):
+            ok, decoded_info, _, _ = cv2.barcode.BarcodeDetector().detectAndDecodeWithType(img)
+            if ok and decoded_info:
+                for code_str in decoded_info:
+                    if code_str and str(code_str).strip():
+                        return str(code_str).strip()
+        return None
+    except Exception:
+        return None
+
+
+@router.post("/opname/{session_id}/decode-image")
+def decode_opname_barcode_image(
+    session_id: int,
+    payload: ImageDecodePayload,
+    token: Optional[str] = Query(None),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db)
+):
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+    authenticate_opname_session_access(session, current_user, token, x_opname_token)
+    code = decode_code_from_base64_image(payload.image_base64)
+    return {"code": code}
+
+
 # --- 6. MOBILE WEB STOCK OPNAME & LAN NETWORK DISCOVERY ---
 @router.get("/mobile/opname", response_class=HTMLResponse)
 def get_mobile_opname_page():
@@ -1525,7 +1599,8 @@ def get_server_network_info(
         "server_ip": local_ip,
         "port": settings.PORT,
         "base_url": f"http://{local_ip}:{settings.PORT}",
-        "mobile_opname_url": f"http://{local_ip}:{settings.PORT}/mobile/opname"
+        "mobile_opname_url": f"http://{local_ip}:{settings.PORT}/api/inventory/mobile/opname",
+        "mobile_asset_opname_url": f"http://{local_ip}:{settings.PORT}/api/accounting/fixed-assets/opname/mobile",
     }
 
 # =============================================================================

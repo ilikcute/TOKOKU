@@ -10,16 +10,28 @@ from desktop.views.procurement_return_view import ProcurementReturnView, Purchas
 from desktop.views.searchable_select import SearchableSelect
 
 
+_shared_tk_root = None
+
+
 def get_safe_tk_root():
-    import time
-    for _ in range(3):
+    global _shared_tk_root
+    if _shared_tk_root is None or not _shared_tk_root.winfo_exists():
+        import time
+        for _ in range(3):
+            try:
+                _shared_tk_root = tk.Tk()
+                _shared_tk_root.withdraw()
+                break
+            except tk.TclError:
+                time.sleep(0.1)
+        else:
+            pytest.skip("Tkinter / Tcl display environment temporarily unavailable")
+    for w in list(_shared_tk_root.winfo_children()):
         try:
-            root = tk.Tk()
-            root.withdraw()
-            return root
-        except tk.TclError:
-            time.sleep(0.1)
-    pytest.skip("Tkinter / Tcl display environment temporarily unavailable")
+            w.destroy()
+        except Exception:
+            pass
+    return _shared_tk_root
 
 
 def _open_pr_dialog(pr_view, root):
@@ -124,7 +136,6 @@ def test_procurement_separate_views_instantiation():
     ret_view._render_ret()
     assert len(ret_view.tree_ret.get_children()) == 1
 
-    root.destroy()
 
 
 def test_pr_supplier_product_dynamic_filter():
@@ -193,7 +204,6 @@ def test_pr_supplier_product_dynamic_filter():
     assert btn_max is None, "In-form Maximize button should not exist as OS native controls are used!"
 
     dlg.destroy()
-    root.destroy()
 
 
 def test_pr_soh_and_fraction_calculation():
@@ -242,7 +252,6 @@ def test_pr_soh_and_fraction_calculation():
     assert row[7] == "140", f"Suggested order not found: {row}"
 
     dlg.destroy()
-    root.destroy()
 
 
 def test_open_add_po_dialog_success_and_centering():
@@ -287,7 +296,6 @@ def test_open_add_po_dialog_success_and_centering():
     assert has_date, f"Expected date YYYY-MM-DD not found in entries: {exp_date_vals}"
 
     dlg.destroy()
-    root.destroy()
 
 
 def test_pr_button_states_and_action_guards_on_selection(monkeypatch):
@@ -335,7 +343,6 @@ def test_pr_button_states_and_action_guards_on_selection(monkeypatch):
     assert str(pr_view.btn_appr.cget("state")) == "normal"
     assert str(pr_view.btn_rej.cget("state")) == "normal"
 
-    root.destroy()
 
 
 def test_po_dialog_auto_populate_from_approved_pr(monkeypatch):
@@ -478,7 +485,6 @@ def test_po_dialog_auto_populate_from_approved_pr(monkeypatch):
     assert "8 PCS" in str(item_val2[2])
 
     dlg.destroy()
-    root.destroy()
 
 
 def test_view_selected_po_details_gui_dialog_and_print(monkeypatch):
@@ -573,7 +579,6 @@ def test_view_selected_po_details_gui_dialog_and_print(monkeypatch):
     assert "Beras Premium 5kg" in receipt_opened[0][1]
 
     detail_dlg.destroy()
-    root.destroy()
 
 
 def test_open_add_gr_dialog_requires_po_and_general_stock_and_auto_items(monkeypatch):
@@ -706,7 +711,6 @@ def test_open_add_gr_dialog_requires_po_and_general_stock_and_auto_items(monkeyp
     assert sp["items"][0]["rack_shelf_id"] is None, "Must strictly be placed in General Stock (None)!"
 
     dlg.destroy()
-    root.destroy()
 
 
 def test_open_add_ret_dialog_requires_bpb_and_auto_items(monkeypatch):
@@ -825,7 +829,6 @@ def test_open_add_ret_dialog_requires_bpb_and_auto_items(monkeypatch):
     assert sp["items"][0]["rack_shelf_id"] is None
 
     dlg.destroy()
-    root.destroy()
 
 
 def test_gr_view_po_status_tracking_and_recap_and_reprint(monkeypatch):
@@ -955,7 +958,6 @@ def test_gr_view_po_status_tracking_and_recap_and_reprint(monkeypatch):
     assert "Penerimaan Barang Supplier (BPB)" in gr_dlg.title()
     gr_dlg.destroy()
 
-    root.destroy()
 
 
 def test_po_and_gr_dialogs_open_maximized(monkeypatch):
@@ -1007,7 +1009,6 @@ def test_po_and_gr_dialogs_open_maximized(monkeypatch):
     assert dlg_gr.wm_state() == "zoomed", f"Expected GR dialog to be zoomed, got {dlg_gr.wm_state()}"
     dlg_gr.destroy()
 
-    root.destroy()
 
 
 def test_edit_gr_item_qty_and_invoice_buy_price(monkeypatch):
@@ -1118,7 +1119,6 @@ def test_edit_gr_item_qty_and_invoice_buy_price(monkeypatch):
     assert sp["items"][0]["buy_price"] == 34500.0
 
     dlg.destroy()
-    root.destroy()
 
 
 

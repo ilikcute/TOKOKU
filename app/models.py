@@ -34,6 +34,7 @@ class PaymentMethodEnum(str, Enum):
     DEBIT = "DEBIT"
     CREDIT = "CREDIT"
     SPLIT = "SPLIT"
+    POINT = "POINT"
 
 class ShiftStatusEnum(str, Enum):
     OPEN = "OPEN"
@@ -82,16 +83,16 @@ class CustomerTierEnum(str, Enum):
     PLATINUM = "PLATINUM"     # Member Platinum (Diskon 10% + Poin x2.0)
 
 DEFAULT_TIER_SPEND_PER_POINT = {
-    CustomerTierEnum.REGULAR: 10000.0,
-    CustomerTierEnum.SILVER: 5000.0,
-    CustomerTierEnum.GOLD: 2000.0,
+    CustomerTierEnum.REGULAR: 1000.0,
+    CustomerTierEnum.SILVER: 1000.0,
+    CustomerTierEnum.GOLD: 1000.0,
     CustomerTierEnum.PLATINUM: 1000.0,
 }
 
 DEFAULT_TIER_SPEND_PER_POINT_MAP = {
-    "REGULAR": 10000.0,
-    "SILVER": 5000.0,
-    "GOLD": 2000.0,
+    "REGULAR": 1000.0,
+    "SILVER": 1000.0,
+    "GOLD": 1000.0,
     "PLATINUM": 1000.0,
 }
 
@@ -136,6 +137,19 @@ class FixedAssetStatusEnum(str, Enum):
     DAMAGED = "DAMAGED"
     LOST = "LOST"
     SOLD = "SOLD"
+
+
+class AssetConditionEnum(str, Enum):
+    UNCHECKED = "UNCHECKED"
+    FOUND_GOOD = "FOUND_GOOD"
+    FOUND_DAMAGED = "FOUND_DAMAGED"
+    MISSING = "MISSING"
+
+
+class AssetOpnameStatusEnum(str, Enum):
+    IN_PROGRESS = "IN_PROGRESS"
+    FINALIZED = "FINALIZED"
+    CANCELLED = "CANCELLED"
 
 class AttendanceStatusEnum(str, Enum):
     PRESENT = "PRESENT"       # Hadir / Tepat Waktu
@@ -468,7 +482,7 @@ class Customer(Base):
     
     tier = Column(SQLEnum(CustomerTierEnum), default=CustomerTierEnum.REGULAR)
     discount_percent = Column(Float, default=0.0) # Diskon khusus member (misal 2.0%)
-    spend_per_point = Column(Numeric(15, 2), default=10000.00) # Nominal kelipatan belanja per 1 poin loyalty
+    spend_per_point = Column(Numeric(15, 2), default=1000.00) # Nominal kelipatan belanja per 1 poin loyalty
     payment_terms_days = Column(Integer, default=14) # Default termin kredit pelanggan (14 hari)
 
     
@@ -493,11 +507,15 @@ class CustomerPointMutation(Base):
     __tablename__ = "customer_point_mutations"
     id = Column(Integer, primary_key=True, index=True)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
+    mutation_type = Column(String(30), default="ADJUST", nullable=False)
+    transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True, index=True)
     points_delta = Column(Integer, nullable=False)
     balance_after = Column(Integer, nullable=False)
     reason = Column(String(255), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=get_now_wib_naive)
+
+    transaction = relationship("Transaction")
 
     customer = relationship("Customer")
     user = relationship("User")
@@ -800,6 +818,7 @@ class ShiftLog(Base):
     total_qris_sales = Column(Numeric(15, 2), default=0.00)
     total_debit_sales = Column(Numeric(15, 2), default=0.00)
     total_credit_sales = Column(Numeric(15, 2), default=0.00)
+    total_point_sales = Column(Numeric(15, 2), default=0.00)
     status = Column(SQLEnum(ShiftStatusEnum), default=ShiftStatusEnum.OPEN)
     is_synced = Column(Boolean, default=True, index=True)
     # ⚡ SHIFT-RECON: Pelacakan shift yang ditutup otomatis oleh sistem lintas hari
@@ -868,6 +887,8 @@ class Transaction(Base):
     payment_method = Column(SQLEnum(PaymentMethodEnum), nullable=False)
     pay_amount = Column(Numeric(15, 2), nullable=False)
     change_amount = Column(Numeric(15, 2), default=0.00)
+    points_earned = Column(Integer, default=0)
+    points_redeemed = Column(Integer, default=0)
     status = Column(String(20), default="COMPLETED") # COMPLETED, REFUNDED, VOID
     reference_no = Column(String(100), nullable=True) # RRN QRIS, EDC Trx ID, No Referensi Bank / VA
     is_synced = Column(Boolean, default=True, index=True)
@@ -956,6 +977,7 @@ class DailyClosing(Base):
     total_qris = Column(Numeric(15, 2), default=0.00)
     total_debit = Column(Numeric(15, 2), default=0.00)
     total_credit = Column(Numeric(15, 2), default=0.00)
+    total_point = Column(Numeric(15, 2), default=0.00)
     total_cash_float = Column(Numeric(15, 2), default=0.00)
     total_other_income = Column(Numeric(15, 2), default=0.00)
     total_expenses = Column(Numeric(15, 2), default=0.00)
@@ -1001,6 +1023,7 @@ class MonthlyClosing(Base):
     total_qris = Column(Numeric(15, 2), default=0.00)
     total_debit = Column(Numeric(15, 2), default=0.00)
     total_credit = Column(Numeric(15, 2), default=0.00)
+    total_point = Column(Numeric(15, 2), default=0.00)
     total_discrepancy = Column(Numeric(15, 2), default=0.00)
     total_inventory_items = Column(Integer, default=0)
     total_inventory_cost_value = Column(Numeric(15, 2), default=0.00)
@@ -1298,6 +1321,7 @@ class SalesReturn(Base):
     total_amount = Column(Numeric(15, 2), default=0.00)
     # ⚡ PPN-001: Porsi PPN yang dikembalikan (mengurangi PPN keluaran hari itu).
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    point_refund_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     refund_method = Column(String(20), default="CASH", server_default="CASH", nullable=False)
     reason = Column(String(255), nullable=True) # Salah Kirim / Konsumen Batalkan / Rusak
     notes = Column(Text, nullable=True)
@@ -1587,6 +1611,51 @@ class FixedAsset(Base):
 
     store = relationship("WarehouseStore")
     creator = relationship("User", foreign_keys=[created_by])
+
+
+class FixedAssetOpnameSession(Base):
+    __tablename__ = "fixed_asset_opname_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    opname_no = Column(String(50), unique=True, nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    status = Column(SQLEnum(AssetOpnameStatusEnum), default=AssetOpnameStatusEnum.IN_PROGRESS, nullable=False, index=True)
+    session_token = Column(String(64), nullable=True, index=True)
+    start_time = Column(DateTime, default=get_now_wib_naive, nullable=False)
+    end_time = Column(DateTime, nullable=True)
+    notes = Column(Text, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    finalized_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+
+    store = relationship("WarehouseStore")
+    creator = relationship("User", foreign_keys=[created_by])
+    finalizer = relationship("User", foreign_keys=[finalized_by])
+    items = relationship("FixedAssetOpnameItem", back_populates="session", cascade="all, delete-orphan")
+
+
+class FixedAssetOpnameItem(Base):
+    __tablename__ = "fixed_asset_opname_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("fixed_asset_opname_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    asset_id = Column(Integer, ForeignKey("fixed_assets.id"), nullable=False, index=True)
+    expected_status = Column(String(32), default="ACTIVE", nullable=False)
+    expected_location = Column(String(128), nullable=True)
+    physical_status = Column(SQLEnum(AssetConditionEnum), default=AssetConditionEnum.UNCHECKED, nullable=False)
+    actual_location = Column(String(128), nullable=True)
+    is_checked = Column(Boolean, default=False, nullable=False, index=True)
+    disposal_applied = Column(Boolean, default=False, nullable=False)
+    checked_at = Column(DateTime, nullable=True, index=True)
+    checked_by_name = Column(String(100), nullable=True)
+    notes = Column(String(255), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("session_id", "asset_id", name="uq_asset_opname_session_asset"),
+    )
+
+    session = relationship("FixedAssetOpnameSession", back_populates="items")
+    asset = relationship("FixedAsset")
 
 
 class EmployeeAttendance(Base):

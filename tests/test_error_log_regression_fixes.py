@@ -18,7 +18,7 @@ from desktop.views.modal_helper import StandardModal
 from desktop.views.report_sales_view import SalesDetailModal
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def tk_root():
     try:
         root = ctk.CTk()

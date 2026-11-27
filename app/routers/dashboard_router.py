@@ -149,6 +149,12 @@ def get_dashboard_summary(
                   Transaction.grand_total >= 0), Transaction.grand_total),
             else_=0
         )), 0).label("credit_tot"),
+        func.coalesce(func.sum(case(
+            (and_(Transaction.payment_method == PaymentMethodEnum.POINT,
+                  Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                  Transaction.grand_total >= 0), Transaction.grand_total),
+            else_=0
+        )), 0).label("point_tot"),
     ).filter(*base_filter).first()
 
     today_sales = float(aggreg_stats.tot_sales) if aggreg_stats else 0.0
@@ -163,6 +169,7 @@ def get_dashboard_summary(
     today_qris = float(aggreg_stats.qris_tot) if aggreg_stats else 0.0
     today_debit = float(aggreg_stats.debit_tot) if aggreg_stats else 0.0
     today_credit = float(aggreg_stats.credit_tot) if aggreg_stats else 0.0
+    today_point = float(aggreg_stats.point_tot) if aggreg_stats else 0.0
 
     # Ambil rincian multi-metode bayar dari transaksi SPLIT via TransactionPayment
     split_rows = db.query(
@@ -187,6 +194,8 @@ def get_dashboard_summary(
             today_debit += v_flt
         elif sp_str == "CREDIT":
             today_credit += v_flt
+        elif sp_str == "POINT":
+            today_point += v_flt
         else:
             today_cash += v_flt
 
@@ -224,14 +233,22 @@ def get_dashboard_summary(
     today_sales = max(0.0, today_sales - today_return_amount)
     today_net_revenue = max(0.0, today_net_revenue - returned_net)
 
-    ret_by_method = {
-        str(row[0] or "CASH").upper(): float(row[1] or 0.0)
-        for row in db.query(
-            SalesReturn.refund_method,
-            func.coalesce(func.sum(SalesReturn.total_amount), 0)
-        ).filter(*ret_base).group_by(SalesReturn.refund_method).all()
-    }
-    if ret_by_method:
+    ret_rows_m = db.query(
+        SalesReturn.refund_method,
+        func.coalesce(func.sum(SalesReturn.total_amount), 0),
+        func.coalesce(func.sum(func.coalesce(SalesReturn.point_refund_amount, 0)), 0)
+    ).filter(*ret_base).group_by(SalesReturn.refund_method).all()
+    if ret_rows_m:
+        ret_by_method = {}
+        for r_m, r_tot, r_pt in ret_rows_m:
+            m_str = str(r_m or "CASH").upper()
+            pt_flt = float(r_pt or 0.0)
+            tot_flt = float(r_tot or 0.0)
+            if m_str == "POINT" and pt_flt <= 0:
+                pt_flt = tot_flt
+            today_point = max(0.0, today_point - pt_flt)
+            rem_flt = max(0.0, tot_flt - pt_flt)
+            ret_by_method[m_str] = ret_by_method.get(m_str, 0.0) + rem_flt
         today_cash = max(0.0, today_cash - ret_by_method.get("CASH", 0.0))
         today_qris = max(0.0, today_qris - ret_by_method.get("QRIS", 0.0))
         today_debit = max(0.0, today_debit - ret_by_method.get("DEBIT", 0.0))
@@ -304,12 +321,13 @@ def get_dashboard_summary(
         s_val, c_val = trend_data.get(d_str, (0.0, 0))
         daily_trend.append({"date": d_lbl, "full_date": d_str, "sales": s_val, "count": c_val})
 
-    # 4. Breakdown Metode Pembayaran (CASH / QRIS / DEBIT / CREDIT)
+    # 4. Breakdown Metode Pembayaran (CASH / QRIS / DEBIT / CREDIT / POINT)
     payment_breakdown = [
         {"method": "CASH (Tunai)", "code": "CASH", "total": today_cash, "pct": round(today_cash / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#059669"},
         {"method": "QRIS Dinamis", "code": "QRIS", "total": today_qris, "pct": round(today_qris / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#0284c7"},
         {"method": "Debit / EDC", "code": "DEBIT", "total": today_debit, "pct": round(today_debit / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#d97706"},
         {"method": "Piutang / Bon", "code": "CREDIT", "total": today_credit, "pct": round(today_credit / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#7c3aed"},
+        {"method": "Poin Member", "code": "POINT", "total": today_point, "pct": round(today_point / today_sales * 100, 1) if today_sales > 0 else 0.0, "color": "#db2777"},
     ]
 
     # 5. Distribusi Penjualan Kategori

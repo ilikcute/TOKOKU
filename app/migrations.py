@@ -5,6 +5,7 @@ Menyediakan runner migrasi skema yang tangguh dengan penanganan error terstruktu
 - SKIPPED: Perubahan sudah ada sebelumnya (kolom/indeks duplikat / idempotent).
 - FAILED: Terjadi error kritis (syntax error, permission denied, deadlock, corrupt table).
 """
+import json
 import logging
 from dataclasses import dataclass
 from enum import Enum
@@ -391,7 +392,10 @@ def _backfill_user_niks(conn: Connection, dialect: str) -> None:
         current_year_month = f"{now.year:04d}{now.month:02d}"
         prefix_val = int(current_year_month) * 10000
 
-        max_res = conn.execute(text(f"SELECT MAX(nik) FROM users WHERE nik >= {prefix_val} AND nik <= {prefix_val + 9999};")).scalar()
+        max_res = conn.execute(
+            text("SELECT MAX(nik) FROM users WHERE nik >= :p_min AND nik <= :p_max;"),
+            {"p_min": prefix_val, "p_max": prefix_val + 9999}
+        ).scalar()
         counter = int(max_res % 10000) if (max_res and max_res >= prefix_val) else 0
 
         for r in rows:
@@ -1055,13 +1059,16 @@ def get_all_migration_steps() -> List[MigrationStep]:
         ),
         MigrationStep(
             "MIG-179",
-            "Add buy_price and subtotal to purchase_request_details",
+            "Add buy_price and subtotal to purchase_request_details (MySQL)",
             """
             ALTER TABLE purchase_request_details
                 ADD COLUMN buy_price DECIMAL(15,2) NOT NULL DEFAULT 0.00,
                 ADD COLUMN subtotal DECIMAL(15,2) NOT NULL DEFAULT 0.00;
-            """
+            """,
+            dialect="mysql"
         ),
+        MigrationStep("MIG-179-SQLITE-1", "Add buy_price to purchase_request_details (SQLite)", "ALTER TABLE purchase_request_details ADD COLUMN buy_price NUMERIC(15,2) NOT NULL DEFAULT 0.00;", dialect="sqlite"),
+        MigrationStep("MIG-179-SQLITE-2", "Add subtotal to purchase_request_details (SQLite)", "ALTER TABLE purchase_request_details ADD COLUMN subtotal NUMERIC(15,2) NOT NULL DEFAULT 0.00;", dialect="sqlite"),
         MigrationStep(
             "MIG-180",
             "Modify purchase_request_details quantities to DECIMAL(12, 3)",
@@ -1358,8 +1365,166 @@ def get_all_migration_steps() -> List[MigrationStep]:
             dialect="sqlite"
         ),
         MigrationStep("MIG-225-HR-PERMS", "Sync default HRIS leave/overtime permissions to standard roles", _sync_hris_default_permissions),
+        MigrationStep("MIG-226-LOYALTY-POINT-ENUM", "Expand payment_method ENUM values to include POINT", _expand_payment_method_enums_with_point, dialect="mysql"),
+        MigrationStep("MIG-227-LOYALTY-POINT-COLS", "Ensure loyalty point redemption columns exist cleanly", _ensure_loyalty_point_columns),
+        MigrationStep("MIG-228-LOYALTY-UNIFORM-1000", "Normalize untouched member spend_per_point defaults to uniform 1000.00", _normalize_uniform_point_rate),
+        MigrationStep("MIG-229-COA-6106", "Ensure CoA 6106 Beban Penukaran Poin Member is seeded", _ensure_point_expense_account),
+        MigrationStep("MIG-230-ROLE-PERMS-RESYNC", "Re-sync default Cashier and HRIS role permissions after json import fix", _resync_default_role_permissions),
+        MigrationStep(
+            "MIG-231-FIX-DEPR-SOURCE-TYPE",
+            "Migrate fixed asset depreciation journals from EOM_CLOSING to MANUAL_ADJUSTMENT",
+            _migrate_depreciation_journal_source_type
+        ),
+        MigrationStep(
+            "MIG-232-MONTHLY-QTY-DECIMAL",
+            "Modify monthly_stock_balances qty columns to DECIMAL(12, 3)",
+            """
+            ALTER TABLE monthly_stock_balances
+                MODIFY COLUMN opening_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN purchase_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN sales_return_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN opname_surplus_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN transfer_in_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN other_in_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN total_in_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN sales_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN purchase_return_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN damage_loss_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN opname_deficit_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN transfer_out_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN other_out_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN total_out_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000,
+                MODIFY COLUMN closing_qty DECIMAL(12, 3) NOT NULL DEFAULT 0.000;
+            """,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-233-FIXED-ASSET-OPNAME",
+            "Ensure fixed asset opname session and item tables exist",
+            _ensure_fixed_asset_opname_tables
+        ),
     ]
     return steps
+
+
+def _ensure_fixed_asset_opname_tables(conn: Connection, dialect: str = "") -> None:
+    """Buat tabel Opname Aktiva Tetap secara idempoten pada DB yang sudah berjalan."""
+    from app.models import FixedAssetOpnameSession, FixedAssetOpnameItem
+    FixedAssetOpnameSession.__table__.create(bind=conn, checkfirst=True)
+    FixedAssetOpnameItem.__table__.create(bind=conn, checkfirst=True)
+    conn.commit()
+
+
+def _resync_default_role_permissions(conn: Connection, dialect: str = "") -> None:
+    """Jalankan ulang sinkronisasi permission MIG-189 & MIG-225 bagi DB yang sempat gagal sebelum import json."""
+    _add_cashier_dashboard_permission(conn, dialect)
+    _sync_hris_default_permissions(conn, dialect)
+
+
+def _migrate_depreciation_journal_source_type(conn: Connection, dialect: str = "") -> None:
+    """Ubah source_type jurnal penyusutan EOM-DEP-* agar tercatat di Laba Rugi dan aman saat GL rebuild."""
+    rows = conn.execute(text(
+        "SELECT id, store_id, source_ref FROM journal_entries "
+        "WHERE source_ref LIKE 'EOM-DEP-%' AND source_type = 'EOM_CLOSING';"
+    )).fetchall()
+    for je_id, s_id, s_ref in rows:
+        conflict = conn.execute(text(
+            "SELECT id FROM journal_entries "
+            "WHERE store_id = :sid AND source_type = 'MANUAL_ADJUSTMENT' AND source_ref = :sref LIMIT 1;"
+        ), {"sid": s_id, "sref": s_ref}).fetchone()
+        if not conflict:
+            conn.execute(
+                text("UPDATE journal_entries SET source_type = 'MANUAL_ADJUSTMENT', is_adjustment = 1 WHERE id = :id;"),
+                {"id": je_id}
+            )
+    conn.commit()
+
+
+def _mig_col_exists(conn: Connection, dialect: str, table_name: str, col_name: str) -> bool:
+    if dialect.startswith("mysql"):
+        row = conn.execute(text("""
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND LOWER(table_name) = LOWER(:tbl)
+              AND LOWER(column_name) = LOWER(:col)
+            LIMIT 1;
+        """), {"tbl": table_name, "col": col_name}).fetchone()
+        return row is not None
+    rows = conn.execute(text(f"PRAGMA table_info(`{table_name}`);")).fetchall()
+    return any(str(r[1]).lower() == col_name.lower() for r in rows)
+
+
+def _expand_payment_method_enums_with_point(conn: Connection, dialect: str = "") -> None:
+    """Memperluas kolom ENUM payment_method di MySQL agar mendukung metode pembayaran POINT."""
+    rows = conn.execute(text("""
+        SELECT table_name, column_name, is_nullable, column_default, column_type
+        FROM information_schema.columns
+        WHERE table_schema = DATABASE()
+          AND column_name = 'payment_method'
+          AND column_type LIKE 'enum(%'
+    """)).fetchall()
+    for t_name, c_name, is_null, col_def, col_type in rows:
+        if "'POINT'" in (col_type or "").upper():
+            continue
+        null_sql = "NULL" if str(is_null).upper() == "YES" else "NOT NULL"
+        def_sql = f" DEFAULT '{col_def}'" if col_def is not None else ""
+        conn.execute(text(
+            f"ALTER TABLE `{t_name}` MODIFY COLUMN `{c_name}` "
+            f"ENUM('CASH','QRIS','DEBIT','CREDIT','SPLIT','POINT') {null_sql}{def_sql};"
+        ))
+    conn.commit()
+
+
+def _ensure_loyalty_point_columns(conn: Connection, dialect: str = "") -> None:
+    """Menambahkan kolom tracking poin pada tabel shift, transaksi, retur, closing, dan mutasi poin."""
+    dl = (dialect or conn.dialect.name or "").lower()
+    targets = [
+        ("shift_logs", "total_point_sales", "DECIMAL(15,2) NOT NULL DEFAULT 0.00"),
+        ("transactions", "points_earned", "INT NOT NULL DEFAULT 0" if dl.startswith("mysql") else "INTEGER NOT NULL DEFAULT 0"),
+        ("transactions", "points_redeemed", "INT NOT NULL DEFAULT 0" if dl.startswith("mysql") else "INTEGER NOT NULL DEFAULT 0"),
+        ("daily_closings", "total_point", "DECIMAL(15,2) NOT NULL DEFAULT 0.00"),
+        ("monthly_closings", "total_point", "DECIMAL(15,2) NOT NULL DEFAULT 0.00"),
+        ("sales_returns", "point_refund_amount", "DECIMAL(15,2) NOT NULL DEFAULT 0.00"),
+        ("customer_point_mutations", "mutation_type", "VARCHAR(30) NOT NULL DEFAULT 'ADJUST'"),
+        ("customer_point_mutations", "transaction_id", "INT NULL" if dl.startswith("mysql") else "INTEGER NULL"),
+    ]
+    for tbl, col, ddl in targets:
+        if not _mig_col_exists(conn, dl, tbl, col):
+            conn.execute(text(f"ALTER TABLE `{tbl}` ADD COLUMN `{col}` {ddl};"))
+    conn.commit()
+
+
+def _normalize_uniform_point_rate(conn: Connection, dialect: str = "") -> None:
+    """Menyeragamkan rasio dasar perolehan poin 1 poin per Rp 1.000 untuk seluruh tier."""
+    dl = (dialect or conn.dialect.name or "").lower()
+    if not _mig_col_exists(conn, dl, "customers", "spend_per_point"):
+        return
+    if dl.startswith("mysql"):
+        conn.execute(text("ALTER TABLE `customers` MODIFY COLUMN `spend_per_point` DECIMAL(15,2) NOT NULL DEFAULT 1000.00;"))
+    conn.execute(text(
+        "UPDATE `customers` SET `spend_per_point` = 1000.00 "
+        "WHERE `spend_per_point` IS NULL OR `spend_per_point` IN (10000.00, 5000.00, 2000.00);"
+    ))
+    conn.commit()
+
+
+def _ensure_point_expense_account(conn: Connection, dialect: str = "") -> None:
+    """Memastikan akun 6106 Beban Penukaran Poin Member terdaftar pada CoA database."""
+    dl = (dialect or conn.dialect.name or "").lower()
+    exists = conn.execute(text("SELECT 1 FROM accounts WHERE code = '6106' LIMIT 1;")).fetchone()
+    if exists:
+        return
+    if _mig_col_exists(conn, dl, "accounts", "is_system"):
+        conn.execute(text("""
+            INSERT INTO accounts (code, name, account_type, normal_balance, report_group, is_cash, is_active, is_system, parent_code, created_at)
+            VALUES ('6106', 'Beban Penukaran Poin Member', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, 1, NULL, CURRENT_TIMESTAMP);
+        """))
+    else:
+        conn.execute(text("""
+            INSERT INTO accounts (code, name, account_type, normal_balance, report_group, is_cash, is_active, parent_code, created_at)
+            VALUES ('6106', 'Beban Penukaran Poin Member', 'BEBAN', 'DEBIT', 'Beban Usaha', 0, 1, NULL, CURRENT_TIMESTAMP);
+        """))
+    conn.commit()
 
 
 def ensure_orm_columns_exist(engine: Engine) -> int:
@@ -1404,9 +1569,11 @@ def ensure_orm_columns_exist(engine: Engine) -> int:
                             col_type = col.type.compile(dialect=engine.dialect)
                             default_clause = ""
                             if col.server_default is not None and hasattr(col.server_default, "arg"):
-                                raw_srv = str(col.server_default.arg).strip()
+                                raw_arg = col.server_default.arg
+                                raw_srv = str(raw_arg).strip()
                                 if raw_srv:
-                                    default_clause = f" DEFAULT {raw_srv}"
+                                    is_sql_kw = raw_srv.upper() in ("CURRENT_TIMESTAMP", "NOW()", "NULL", "TRUE", "FALSE") or raw_srv.startswith("'") or raw_srv.replace(".", "", 1).lstrip("-").isdigit()
+                                    default_clause = f" DEFAULT {raw_srv}" if is_sql_kw else f" DEFAULT '{raw_srv}'"
                             elif col.default is not None and hasattr(col.default, "arg") and col.default.arg is not None and not callable(col.default.arg):
                                 arg = col.default.arg
                                 if isinstance(arg, bool):

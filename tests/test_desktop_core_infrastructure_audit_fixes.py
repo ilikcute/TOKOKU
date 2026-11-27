@@ -224,10 +224,10 @@ def test_thermal_printer_returns_false_on_failure():
     saat pengiriman ke printer gagal total.
     """
     with patch("desktop.thermal_printer.send_raw_to_printer", return_value=(False, "Spooler Offline")), \
-         patch("desktop.thermal_printer.get_installed_windows_printers", return_value=["NonExistentPrinter"]), \
+         patch("desktop.thermal_printer.get_installed_windows_printers", return_value=["POS-58 Thermal NonExistent"]), \
          patch("desktop.thermal_printer.get_default_windows_printer", return_value=None):
         
-        success, msg = print_receipt_silent("TEST RECEIPT", printer_name="NonExistentPrinter")
+        success, msg = print_receipt_silent("TEST RECEIPT", printer_name="POS-58 Thermal NonExistent")
         assert success is False
         assert "Gagal mencetak struk" in msg
 
@@ -402,12 +402,12 @@ def test_thermal_receipt_file_naming_precision(tmp_path, monkeypatch):
     client_config["station_id"] = "POS-02"
 
     with patch("desktop.thermal_printer.send_raw_to_printer", return_value=(True, "OK")), \
-         patch("desktop.thermal_printer.get_installed_windows_printers", return_value=["DefaultPrinter"]), \
-         patch("desktop.thermal_printer.get_default_windows_printer", return_value="DefaultPrinter"):
+         patch("desktop.thermal_printer.get_installed_windows_printers", return_value=["POS-58 Thermal Printer"]), \
+         patch("desktop.thermal_printer.get_default_windows_printer", return_value="POS-58 Thermal Printer"):
 
         success, _ = print_receipt_silent(
             "TEST STRUK AUDIT",
-            printer_name="DefaultPrinter",
+            printer_name="POS-58 Thermal Printer",
             transaction_no="TRX-AUDIT-999"
         )
         assert success is True

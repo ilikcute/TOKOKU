@@ -415,3 +415,28 @@ def test_sqlite_foreign_key_enforcement_pragma():
             conn.commit()
 
 
+def test_login_ip_rate_limit_blocks_credential_stuffing():
+    """SEC-01: Kegagalan login berulang dari IP yang sama harus dibatasi dengan HTTP 429."""
+    from app.routers import auth_router
+
+    with auth_router._LOGIN_IP_LOCK:
+        auth_router._LOGIN_IP_FAILS.clear()
+    try:
+        for idx in range(auth_router._LOGIN_IP_MAX_FAILS):
+            r = client.post(
+                "/api/auth/login",
+                json={"username": f"nonexistent_user_{idx}", "password": "BadPassword123"}
+            )
+            assert r.status_code == 401
+
+        r_blocked = client.post(
+            "/api/auth/login",
+            json={"username": "nonexistent_user_overflow", "password": "BadPassword123"}
+        )
+        assert r_blocked.status_code == 429
+    finally:
+        with auth_router._LOGIN_IP_LOCK:
+            auth_router._LOGIN_IP_FAILS.clear()
+
+
+

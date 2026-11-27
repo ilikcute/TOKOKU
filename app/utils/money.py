@@ -50,6 +50,39 @@ def money_to_float(val: Any, default: float = 0.0) -> float:
         return default
 
 
+def calculate_loyalty_points(eligible_amount: Any, spend_per_point: Any = 1000.0) -> int:
+    """
+    Hitung poin loyalty seragam untuk seluruh tier: 1 poin per kelipatan spend_per_point (default Rp 1.000).
+    Menggunakan Decimal floor division untuk menghindari floating-point drift.
+    """
+    amt = to_decimal(eligible_amount)
+    if amt <= ZERO_MONEY:
+        return 0
+    ratio = max(Decimal("100.00"), to_decimal(spend_per_point, default="1000.00"))
+    return int(amt // ratio)
+
+
+def extract_transaction_point_paid(trx: Any, split_payments: Any = None) -> Decimal:
+    """Mengambil nominal tagihan yang dibayar menggunakan Poin Member pada transaksi POS."""
+    pts_redeemed = int(getattr(trx, "points_redeemed", 0) or 0)
+    if pts_redeemed > 0:
+        return quantize_money(pts_redeemed)
+    pm = getattr(trx, "payment_method", None)
+    pm_str = (pm.value if hasattr(pm, "value") else str(pm or "")).upper()
+    if pm_str == "POINT":
+        return quantize_money(to_decimal(getattr(trx, "grand_total", 0)))
+    if pm_str == "SPLIT":
+        payments = split_payments if split_payments is not None else (getattr(trx, "payments", None) or [])
+        pt_sum = ZERO_MONEY
+        for sp in payments:
+            sp_m = getattr(sp, "payment_method", None)
+            sp_str = (sp_m.value if hasattr(sp_m, "value") else str(sp_m or "")).upper()
+            if sp_str == "POINT":
+                pt_sum += quantize_money(to_decimal(getattr(sp, "amount", 0)))
+        return pt_sum
+    return ZERO_MONEY
+
+
 DECIMAL_UNITS = {"KG", "LTR", "MTR", "LITER", "GRAM", "KILOGRAM", "METER"}
 
 

@@ -657,3 +657,31 @@ def test_cash_flow_statement_eager_loading_no_n_plus_one(rep_db):
     finally:
         event.remove(rep_db.bind, "before_cursor_execute", before_cursor_execute)
 
+
+def test_cash_flow_purchase_return_cash_inflow_reconciles_balance_sheet(rep_db):
+    """DB-15: Retur pembelian tunai (D Kas 1101, K Persediaan 1301) harus menambah kas bersih di Arus Kas."""
+    post_entry(
+        db=rep_db,
+        store_id=1,
+        entry_date=date(2026, 1, 28),
+        source_type=JournalSourceTypeEnum.PURCHASE_RETURN,
+        source_ref="RET-CASH-TEST-01",
+        description="Retur pembelian tunai dari supplier",
+        lines=[
+            {"account_code": "1101", "debit": Decimal("500000.00"), "credit": Decimal("0.00")},
+            {"account_code": "1301", "debit": Decimal("0.00"), "credit": Decimal("500000.00")},
+        ],
+        created_by=1
+    )
+    rep_db.commit()
+
+    cf = get_cash_flow_statement(rep_db, start_date=date(2026, 1, 1), end_date=date(2026, 1, 31), store_id=1)
+    bs = get_balance_sheet(rep_db, as_of_date=date(2026, 1, 31), store_id=1)
+    cash_bs = sum(
+        (item["amount"] for item in bs["assets"]["current_assets"] if item["code"] in ("1101", "1102", "1103")),
+        Decimal("0.00")
+    )
+    assert cf["ending_cash"] == Decimal("161000000.00")
+    assert cf["ending_cash"] == cash_bs
+
+

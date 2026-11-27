@@ -514,3 +514,244 @@ def test_fixed_asset_label_printing_and_gui_lifecycle():
     finally:
         root.destroy()
 
+
+def test_depreciation_appears_in_income_statement_and_reopen_cleans_up(db: Session, setup_accounting_data):
+    """DB-02: Penyusutan harus muncul di Laba Rugi (6105) dan ikut terhapus saat reopen_the_month."""
+    from app.routers.accounting_router import execute_fixed_assets_depreciation
+    from app.routers.eod_router import reopen_the_month
+    from app.schemas import ReopenTheMonthSchema
+    from app.models import MonthlyClosing, ClosingStatusEnum
+
+    user = setup_accounting_data["user"]
+    # Pastikan bulan 1 punya pendapatan/penyusutan -> Laba Rugi memuat beban penyusutan (6105)
+    asset = FixedAsset(
+        store_id=1, asset_code="AST-PNL-007", name="Rak Besi Gudang PnL Test",
+        category="Rak", acquisition_date=date(2026, 7, 1),
+        acquisition_cost=Decimal("4800000.00"), useful_life_months=48,
+        salvage_value=Decimal("0.00"), accumulated_depreciation=ZERO_MONEY,
+        book_value=Decimal("4800000.00"), status=FixedAssetStatusEnum.ACTIVE, created_by=user.id
+    )
+    db.add(asset)
+    db.commit()
+
+    res = execute_fixed_assets_depreciation(db=db, store_id=1, year=2026, month=7, user_id=user.id, create_journal=True)
+    db.commit()
+    assert res.journal_entry_no is not None
+
+    pnl = get_income_statement(db, start_date=date(2026, 7, 1), end_date=date(2026, 7, 31), store_id=1)
+    op_exp_codes = {r["code"]: r["amount"] for r in pnl["operating_expenses"]["items"]}
+    assert "6105" in op_exp_codes and op_exp_codes["6105"] >= Decimal("100000.00")
+
+    # Simulasikan reopen bulan 7 -> jurnal EOM-DEP-1-202607 harus terhapus juga
+    mc = db.query(MonthlyClosing).filter_by(store_id=1, period_year=2026, period_month=7).first()
+    if not mc:
+        mc = MonthlyClosing(
+            closing_no="EOM-1-202607", store_id=1, period_year=2026, period_month=7,
+            closed_by=user.id, status=ClosingStatusEnum.LOCKED
+        )
+        db.add(mc)
+        db.commit()
+
+    reopen_the_month(ReopenTheMonthSchema(store_id=1, period_year=2026, period_month=7, reason="Test DB-02"), current_user=user, db=db)
+    rem_je = db.query(JournalEntry).filter_by(store_id=1, source_ref="EOM-DEP-1-202607").first()
+    assert rem_je is None
+
+
+def test_fixed_asset_put_blocks_disposal_and_reactivation_and_enforces_store_isolation(db: Session, setup_accounting_data):
+    """PUT /fixed-assets/{id} wajib menolak status rusak/hilang/lepas langsung, tolak re-aktivasi, & isolasi cabang."""
+    import json
+    import uuid
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.auth import create_access_token
+
+    user = setup_accounting_data["user"]
+    admin_token = create_access_token(data={"sub": user.username, "user_id": user.id, "role": "Admin", "permissions": ["*"]})
+    admin_hdr = {"Authorization": f"Bearer {admin_token}"}
+    client = TestClient(app)
+
+    store2 = WarehouseStore(code=f"TK-FA2-{uuid.uuid4().hex[:4]}", name="Cabang FA 2", is_active=True)
+    db.add(store2)
+    db.flush()
+    fa_perms = ["accounting_coa", "accounting_journal"]
+    fa_role = Role(name=f"FA-Staf-{uuid.uuid4().hex[:4]}", permissions=json.dumps(fa_perms))
+    db.add(fa_role)
+    db.flush()
+    mgr_s2 = User(
+        username=f"fa_mgr_{uuid.uuid4().hex[:4]}", password_hash="x",
+        full_name="Mgr Cabang 2", role_id=fa_role.id, warehouse_store_id=store2.id, is_active=True
+    )
+    db.add(mgr_s2)
+    db.commit()
+    s2_token = create_access_token(data={"sub": mgr_s2.username, "user_id": mgr_s2.id, "role": fa_role.name, "permissions": fa_perms})
+    s2_hdr = {"Authorization": f"Bearer {s2_token}"}
+
+    r_create = client.post(
+        "/api/accounting/fixed-assets",
+        json={
+            "store_id": 1, "name": "Scanner Kasir Uji Kunci", "category": "Peralatan & POS",
+            "acquisition_date": "2026-07-01", "acquisition_cost": 1500000.0,
+            "acquisition_source": "SALDO_AWAL", "useful_life_months": 36, "salvage_value": 0.0,
+        },
+        headers=admin_hdr,
+    )
+    assert r_create.status_code == 200, r_create.text
+    asset_id = r_create.json()["id"]
+
+    # 1. PUT dengan status DAMAGED/LOST/DISPOSED/SOLD wajib ditolak 400
+    for forbidden_status in ("DAMAGED", "LOST", "DISPOSED", "SOLD"):
+        r_bad = client.put(f"/api/accounting/fixed-assets/{asset_id}", json={"status": forbidden_status}, headers=admin_hdr)
+        assert r_bad.status_code == 400, f"Status {forbidden_status} seharusnya diblokir: {r_bad.text}"
+
+    # 2. User cabang 2 tidak boleh mengubah/melepas/menghapus aset cabang 1
+    assert client.put(f"/api/accounting/fixed-assets/{asset_id}", json={"name": "Bypass"}, headers=s2_hdr).status_code == 403
+    assert client.post(
+        f"/api/accounting/fixed-assets/{asset_id}/dispose",
+        json={"disposal_type": "LOST", "reason": "Bypass"}, headers=s2_hdr,
+    ).status_code == 403
+    assert client.delete(f"/api/accounting/fixed-assets/{asset_id}", headers=s2_hdr).status_code == 403
+
+    # 3. Lepas resmi -> lalu percobaan PUT kembali ke ACTIVE wajib ditolak 400
+    r_disp = client.post(
+        f"/api/accounting/fixed-assets/{asset_id}/dispose",
+        json={"disposal_type": "DAMAGED", "disposal_date": "2026-07-10", "reason": "Jatuh rusak"},
+        headers=admin_hdr,
+    )
+    assert r_disp.status_code == 200
+    r_reactivate = client.put(f"/api/accounting/fixed-assets/{asset_id}", json={"status": "ACTIVE"}, headers=admin_hdr)
+    assert r_reactivate.status_code == 400
+
+
+def test_fixed_asset_opname_full_workflow_disposal_and_gl_impact(db: Session, setup_accounting_data):
+    """Uji alur Opname Aktiva Tetap (Desktop & Mobile QR Token), decode QR, delta poll, & hapus buku batch ke GL + P&L."""
+    import io
+    import base64
+    import uuid
+    import qrcode
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.auth import create_access_token
+    from app.models import FixedAssetOpnameSession, AssetConditionEnum
+
+    user = setup_accounting_data["user"]
+    token = create_access_token(data={"sub": user.username, "user_id": user.id, "role": "Admin", "permissions": ["*"]})
+    headers = {"Authorization": f"Bearer {token}"}
+    client = TestClient(app)
+
+    # Buat 3 aset aktif khusus pengujian opname (1 baik pindah lokasi, 1 rusak berakumulasi, 1 hilang)
+    a_good = FixedAsset(
+        store_id=1, asset_code=f"FA-OPG-{uuid.uuid4().hex[:5].upper()}",
+        name="Komputer Opname Baik", category="Peralatan & POS", location="Meja Kasir 1",
+        acquisition_date=date(2026, 1, 1), acquisition_cost=Decimal("5000000.00"),
+        useful_life_months=60, salvage_value=ZERO_MONEY,
+        accumulated_depreciation=Decimal("500000.00"), book_value=Decimal("4500000.00"),
+        status=FixedAssetStatusEnum.ACTIVE, created_by=user.id,
+    )
+    a_dmg = FixedAsset(
+        store_id=1, asset_code=f"FA-OPD-{uuid.uuid4().hex[:5].upper()}",
+        name="Printer Struk Opname Rusak", category="Peralatan & POS", location="Meja Kasir 1",
+        acquisition_date=date(2026, 1, 1), acquisition_cost=Decimal("2400000.00"),
+        useful_life_months=24, salvage_value=ZERO_MONEY,
+        accumulated_depreciation=Decimal("400000.00"), book_value=Decimal("2000000.00"),
+        status=FixedAssetStatusEnum.ACTIVE, created_by=user.id,
+    )
+    a_miss = FixedAsset(
+        store_id=1, asset_code=f"FA-OPM-{uuid.uuid4().hex[:5].upper()}",
+        name="Scanner Handheld Opname Hilang", category="Peralatan & POS", location="Meja Kasir 1",
+        acquisition_date=date(2026, 2, 1), acquisition_cost=Decimal("1000000.00"),
+        useful_life_months=24, salvage_value=ZERO_MONEY,
+        accumulated_depreciation=ZERO_MONEY, book_value=Decimal("1000000.00"),
+        status=FixedAssetStatusEnum.ACTIVE, created_by=user.id,
+    )
+    db.add_all([a_good, a_dmg, a_miss])
+    db.commit()
+
+    # Pastikan tidak ada sesi aktif sisa
+    prev = client.get("/api/accounting/fixed-assets/opname/active?store_id=1", headers=headers).json().get("active_session")
+    if prev:
+        client.post(f"/api/accounting/fixed-assets/opname/{prev['id']}/cancel", headers=headers)
+
+    # 1. Start Opname Aset dengan filter lokasi
+    r_start = client.post(
+        "/api/accounting/fixed-assets/opname/start",
+        json={"store_id": 1, "location_filter": "Meja Kasir 1", "notes": "Audit Aset Juli"},
+        headers=headers,
+    )
+    assert r_start.status_code == 200, r_start.text
+    sess = r_start.json()["session"]
+    sid = sess["id"]
+    op_tok = sess["session_token"]
+    assert sess["opname_no"].startswith("AOP-")
+    assert op_tok
+
+    # 2. Mobile HTML page & Token-only guard (tanpa JWT)
+    assert client.get("/api/accounting/fixed-assets/opname/mobile").status_code == 200
+    assert client.get(f"/api/accounting/fixed-assets/opname/active?session_id={sid}").status_code == 401
+    assert client.get(f"/api/accounting/fixed-assets/opname/active?session_id={sid}", headers={"X-Opname-Token": "SALAH"}).status_code == 403
+
+    mob_hdr = {"X-Opname-Token": op_tok, "X-Opname-Operator": "Auditor HP"}
+    r_mob_act = client.get(f"/api/accounting/fixed-assets/opname/active?session_id={sid}", headers=mob_hdr)
+    assert r_mob_act.status_code == 200
+    assert "session_token" not in r_mob_act.json()["active_session"]
+
+    # 3. Decode QR label aset via OpenCV offline endpoint
+    buf = io.BytesIO()
+    qrcode.make(a_good.asset_code).save(buf, format="PNG")
+    b64_qr = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    r_dec = client.post(f"/api/accounting/fixed-assets/opname/{sid}/decode-image", json={"image_base64": b64_qr}, headers=mob_hdr)
+    assert r_dec.status_code == 200
+    assert r_dec.json()["code"] == a_good.asset_code
+
+    # 4. Scan kondisi via mobile token (pindah lokasi, rusak, hilang)
+    assert client.post(
+        f"/api/accounting/fixed-assets/opname/{sid}/scan",
+        json={"asset_code": a_good.asset_code, "condition": "FOUND_GOOD", "actual_location": "Meja Kasir Baru"},
+        headers=mob_hdr,
+    ).status_code == 200
+    assert client.post(
+        f"/api/accounting/fixed-assets/opname/{sid}/scan",
+        json={"asset_code": a_dmg.asset_code, "condition": "FOUND_DAMAGED", "notes": "Head printer mati"},
+        headers=mob_hdr,
+    ).status_code == 200
+    assert client.post(
+        f"/api/accounting/fixed-assets/opname/{sid}/scan",
+        json={"asset_code": a_miss.asset_code, "condition": "MISSING", "notes": "Tidak ditemukan di rak"},
+        headers=mob_hdr,
+    ).status_code == 200
+
+    # 5. Finalisasi dengan hapus buku otomatis ke GL per tanggal 2026-07-20
+    r_fin = client.post(
+        f"/api/accounting/fixed-assets/opname/{sid}/finalize",
+        json={"auto_dispose_missing_damaged": True, "disposal_date": "2026-07-20"},
+        headers=headers,
+    )
+    assert r_fin.status_code == 200, r_fin.text
+    fin = r_fin.json()
+    assert fin["relocated_count"] == 1
+    assert fin["disposed_count"] == 2
+    assert len(fin["journal_entry_nos"]) == 2
+
+    db.commit()
+    db.expire_all()
+    db.refresh(a_good)
+    db.refresh(a_dmg)
+    db.refresh(a_miss)
+    assert a_good.status == FixedAssetStatusEnum.ACTIVE
+    assert a_good.location == "Meja Kasir Baru"
+    assert a_dmg.status == FixedAssetStatusEnum.DAMAGED and to_decimal(a_dmg.book_value) == ZERO_MONEY
+    assert a_miss.status == FixedAssetStatusEnum.LOST and to_decimal(a_miss.book_value) == ZERO_MONEY
+
+    # Verifikasi jurnal penghapusan aset rusak (D: 1502=400rb, D: 6104=2jt, K: 1501=2.4jt)
+    je_dmg = db.query(JournalEntry).filter_by(store_id=1, source_ref=f"FA-DISP-{a_dmg.id}").first()
+    assert je_dmg is not None and to_decimal(je_dmg.total_debit) == Decimal("2400000.00")
+    dmg_6104 = sum((l.debit for l in je_dmg.lines if l.account.code == "6104"), ZERO_MONEY)
+    dmg_1502 = sum((l.debit for l in je_dmg.lines if l.account.code == "1502"), ZERO_MONEY)
+    assert dmg_6104 == Decimal("2000000.00") and dmg_1502 == Decimal("400000.00")
+
+    # Dampak Laba Rugi bulan Juli memuat rugi penghapusan aset 6104 di Beban Lain-lain (other_expenses) minimal 3.000.000 (2jt + 1jt)
+    pnl_jul = get_income_statement(db, start_date=date(2026, 7, 1), end_date=date(2026, 7, 31), store_id=1)
+    exp_map = {r["code"]: r["amount"] for r in pnl_jul["other_expenses"]["items"]}
+    assert exp_map.get("6104", ZERO_MONEY) >= Decimal("3000000.00")
+
+
+

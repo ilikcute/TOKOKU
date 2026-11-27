@@ -584,6 +584,7 @@ class EODView(tk.Frame):
                                     "total_qris": matched.get("total_qris", 0.0),
                                     "total_debit": matched.get("total_debit", 0.0),
                                     "total_credit": matched.get("total_credit", 0.0),
+                                    "total_point": matched.get("total_point", 0.0),
                                     "total_cash_float": matched.get("total_cash_float", 0.0),
                                     "total_other_income": matched.get("total_other_income", 0.0),
                                     "total_expenses": matched.get("total_expenses", 0.0),
@@ -638,7 +639,7 @@ class EODView(tk.Frame):
                     total_trx=int(z_report.get("total_transactions", 0)),
                     total_shifts=int(z_report.get("total_shifts_processed") or z_report.get("total_shifts") or 1),
                     cash_sales=float(z_report.get("total_cash", 0.0)),
-                    non_cash_sales=float(z_report.get("total_qris", 0.0)) + float(z_report.get("total_debit", 0.0)) + float(z_report.get("total_credit", 0.0))
+                    non_cash_sales=float(z_report.get("total_qris", 0.0)) + float(z_report.get("total_debit", 0.0)) + float(z_report.get("total_credit", 0.0)) + float(z_report.get("total_point", 0.0))
                 )
             except Exception as tg_err:
                 print(f"[Telegram EOD Error]: {tg_err}")

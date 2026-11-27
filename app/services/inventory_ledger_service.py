@@ -856,20 +856,23 @@ def recalculate_and_heal_inventory_ledger(
         DailyStockBalance.balance_date == today
     ).order_by(DailyStockBalance.product_id.asc()).all()
 
-    # Pre-fetch and lock ProductStock and ProductAvgCost in chunked batches (eliminates 2N queries)
+    # Pre-fetch and lock ProductStock (semua rak + gudang) and ProductAvgCost in chunked batches
     b_pids = [b.product_id for b in latest_balances]
-    p_stock_map = {}
+    wh_stocks_map = {}
+    disp_stocks_map = {}
     pac_map = {}
     CHUNK_SIZE = 1000
     for i in range(0, len(b_pids), CHUNK_SIZE):
         chunk = b_pids[i:i + CHUNK_SIZE]
         p_stocks = db.query(ProductStock).filter(
             ProductStock.warehouse_store_id == store_id,
-            ProductStock.product_id.in_(chunk),
-            ProductStock.rack_shelf_id.is_(None)
+            ProductStock.product_id.in_(chunk)
         ).order_by(ProductStock.product_id.asc(), ProductStock.id.asc()).with_for_update().all()
         for ps in p_stocks:
-            p_stock_map[ps.product_id] = ps
+            if ps.rack_shelf_id is None:
+                wh_stocks_map.setdefault(ps.product_id, []).append(ps)
+            else:
+                disp_stocks_map.setdefault(ps.product_id, []).append(ps)
 
         pacs = db.query(ProductAvgCost).filter(
             ProductAvgCost.store_id == store_id,
@@ -880,31 +883,53 @@ def recalculate_and_heal_inventory_ledger(
 
     discrepancies_fixed = 0
     for b in latest_balances:
-        p_stock = p_stock_map.get(b.product_id)
+        target_total = to_decimal(b.closing_qty or 0)
+        wh_rows = wh_stocks_map.get(b.product_id, [])
+        disp_rows = disp_stocks_map.get(b.product_id, [])
+        disp_sum = sum((to_decimal(r.stock_qty or 0) for r in disp_rows), Decimal("0.000"))
 
-        if p_stock:
-            if p_stock.stock_qty != b.closing_qty:
+        if disp_sum > Decimal("0.000") and target_total < disp_sum:
+            # Pangkas stok display jika total toko sah lebih kecil daripada saldo display agar tidak overstate
+            rem_cap = max(Decimal("0.000"), target_total)
+            for dr in disp_rows:
+                take = min(max(Decimal("0.000"), to_decimal(dr.stock_qty or 0)), rem_cap)
+                if to_decimal(dr.stock_qty or 0) != take:
+                    dr.stock_qty = take
+                    dr.updated_at = now
+                    discrepancies_fixed += 1
+                rem_cap -= take
+            wh_target = target_total - max(Decimal("0.000"), target_total)
+        else:
+            wh_target = target_total - disp_sum
+
+        if wh_rows:
+            p_stock = wh_rows[0]
+            if to_decimal(p_stock.stock_qty or 0) != wh_target:
                 discrepancies_fixed += 1
-                p_stock.stock_qty = b.closing_qty
+                p_stock.stock_qty = wh_target
                 p_stock.updated_at = now
+            for extra_wh in wh_rows[1:]:
+                if to_decimal(extra_wh.stock_qty or 0) != Decimal("0.000"):
+                    extra_wh.stock_qty = Decimal("0.000")
+                    extra_wh.updated_at = now
+                    discrepancies_fixed += 1
         else:
             new_stk = ProductStock(
                 product_id=b.product_id,
                 warehouse_store_id=store_id,
                 rack_shelf_id=None,
-                stock_qty=b.closing_qty,
+                stock_qty=wh_target,
                 updated_at=now
             )
             db.add(new_stk)
             discrepancies_fixed += 1
 
-        # 🛡️ Sinkronkan saldo akun Moving Average (ProductAvgCost) agar kuantitas berjalan 100% klop
+        # 🛡️ Sinkronkan saldo akun Moving Average (ProductAvgCost) agar total stok toko 100% klop
         pac = pac_map.get(b.product_id)
         if pac:
-            b_closing_dec = to_decimal(b.closing_qty)
-            if pac.qty_on_hand != b_closing_dec:
-                pac.qty_on_hand = b_closing_dec
-                pac.total_value = (b_closing_dec * to_decimal(pac.avg_cost or 0)).quantize(Decimal("0.01"))
+            if pac.qty_on_hand != target_total:
+                pac.qty_on_hand = target_total
+                pac.total_value = (target_total * to_decimal(pac.avg_cost or 0)).quantize(Decimal("0.01"))
                 pac.updated_at = now
 
     # Commit penyembuhan stok/snapshot lebih dahulu karena helper GL melakukan commit internal per tahap
@@ -991,8 +1016,8 @@ def get_stock_card_report(
 
         # SQL-002 & INV-001: Single SQL conditional aggregation query with abs() for outbound movements
         agg_before = db.query(
-            func.coalesce(func.sum(case((StockMovement.to_store_id == store_id, StockMovement.qty), else_=0)), 0).label("in_qty"),
-            func.coalesce(func.sum(case((StockMovement.from_store_id == store_id, func.abs(StockMovement.qty)), else_=0)), 0).label("out_qty"),
+            func.coalesce(func.sum(case((and_(StockMovement.to_store_id == store_id, StockMovement.movement_type != MovementTypeEnum.STOCK_OPNAME), StockMovement.qty), else_=0)), 0).label("in_qty"),
+            func.coalesce(func.sum(case((and_(StockMovement.from_store_id == store_id, StockMovement.movement_type != MovementTypeEnum.STOCK_OPNAME), func.abs(StockMovement.qty)), else_=0)), 0).label("out_qty"),
             func.coalesce(func.sum(case((and_(StockMovement.movement_type == MovementTypeEnum.STOCK_OPNAME, or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id)), StockMovement.qty), else_=0)), 0).label("adj_qty")
         ).filter(*filter_conds).first()
 

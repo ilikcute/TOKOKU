@@ -307,6 +307,15 @@ DEFAULT_ACCOUNTS = [
         "parent_code": None,
     },
     {
+        "code": "6106",
+        "name": "Beban Penukaran Poin Member",
+        "account_type": AccountTypeEnum.BEBAN,
+        "normal_balance": NormalBalanceEnum.DEBIT,
+        "report_group": "Beban Usaha",
+        "is_cash": False,
+        "parent_code": None,
+    },
+    {
         "code": "6201",
         "name": "Beban Selisih Kas (kurang)",
         "account_type": AccountTypeEnum.BEBAN,

@@ -776,30 +776,37 @@ def restore_mysql_database(
             target_db
         ]
 
-        with open(sql_filepath, "r", encoding="utf-8") as dump_in:
-            proc = subprocess.run(
-                mysql_cmd,
-                stdin=dump_in,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                shell=False
-            )
+        err_msg = None
+        try:
+            with open(sql_filepath, "rb") as dump_in:
+                proc = subprocess.run(
+                    mysql_cmd,
+                    stdin=dump_in,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    encoding="utf-8",
+                    errors="replace",
+                    shell=False
+                )
+            if proc.returncode != 0:
+                err_msg = f"Eksekusi mysql restore gagal (exit code {proc.returncode}): {proc.stderr.strip()}"
+        except Exception as run_ex:
+            err_msg = f"Eksekusi mysql restore gagal ({run_ex})"
 
-        if proc.returncode != 0:
-            err_msg = f"Eksekusi mysql restore gagal (exit code {proc.returncode}): {proc.stderr.strip()}"
+        if err_msg:
             rollback_msg = ""
             if safety_backup and os.path.exists(safety_backup.get("backup_file", "")):
                 safety_file = safety_backup["backup_file"]
                 print(f"[{datetime.now().strftime('%H:%M:%S')}] [ROLLBACK] Memulihkan otomatis database `{target_db}` dari Safety Net: {safety_file}...")
                 try:
-                    with open(safety_file, "r", encoding="utf-8") as rb_in:
+                    with open(safety_file, "rb") as rb_in:
                         rb_proc = subprocess.run(
                             mysql_cmd,
                             stdin=rb_in,
                             stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE,
-                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
                             shell=False
                         )
                     if rb_proc.returncode == 0:

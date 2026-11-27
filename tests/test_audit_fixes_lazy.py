@@ -151,10 +151,23 @@ def test_export_eod_journal_archive_handles_journal_line_objects(tmp_path):
 
 def test_unlock_eom_marks_reversed_and_does_not_delete():
     """Memastikan _unlock_eom_if_needed menandai status REVERSED dan tidak menghapus fisik rekaman jurnal."""
-    from app.models import JournalEntry, JournalSourceTypeEnum, JournalEntryStatusEnum
+    from app.models import JournalEntry, JournalSourceTypeEnum, JournalEntryStatusEnum, MonthlyClosing, ClosingStatusEnum
     from app.services.journal_service import _unlock_eom_if_needed
 
     db = next(get_db())
+    mc = db.query(MonthlyClosing).filter_by(store_id=1, period_year=2026, period_month=1).first()
+    if not mc:
+        mc = MonthlyClosing(
+            closing_no=f"EOM-1-202601-TEST-{int(datetime.now().timestamp())}",
+            store_id=1,
+            period_year=2026,
+            period_month=1,
+            closed_by=1,
+            status=ClosingStatusEnum.LOCKED,
+        )
+        db.add(mc)
+    else:
+        mc.status = ClosingStatusEnum.LOCKED
     eom_je = JournalEntry(
         entry_no=f"JE-EOM-TEST-{int(datetime.now().timestamp())}",
         store_id=1,

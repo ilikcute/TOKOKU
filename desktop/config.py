@@ -98,9 +98,9 @@ except ImportError:
         "PLATINUM": 0.0,
     }
     DEFAULT_TIER_SPEND_PER_POINT = {
-        "REGULAR": 10000.0,
-        "SILVER": 5000.0,
-        "GOLD": 2000.0,
+        "REGULAR": 1000.0,
+        "SILVER": 1000.0,
+        "GOLD": 1000.0,
         "PLATINUM": 1000.0,
     }
 

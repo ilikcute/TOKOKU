@@ -9,6 +9,7 @@ import tkinter as tk
 from desktop.views.accounting_coa_view import AccountingCoAView, AccountFormModal
 from desktop.views.accounting_journal_view import AccountingJournalView, ManualJournalModal
 from desktop.views.accounting_opening_balance_modal import AccountingOpeningBalanceModal
+from desktop.views.accounting_fixed_asset_view import AssetOpnameDialog
 
 
 def _run_now(fn, on_done=None, on_error=None, root=None):
@@ -202,4 +203,56 @@ def test_manual_journal_modal_gui():
 
         modal.destroy()
         root.destroy()
+
+
+def test_asset_opname_dialog_gui():
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError:
+        pytest.skip("Tkinter display not available")
+
+    on_finalized = MagicMock()
+    with (
+        patch("desktop.views.accounting_fixed_asset_view.api_client") as mock_api,
+        patch("desktop.views.accounting_fixed_asset_view.run_in_background", side_effect=_run_now),
+        patch("desktop.views.accounting_fixed_asset_view.messagebox.askyesno", return_value=True),
+        patch("desktop.views.accounting_fixed_asset_view.messagebox.showinfo"),
+    ):
+        mock_api.get_active_asset_opname.return_value = {
+            "active_session": {"id": 9, "opname_no": "AOP-GUI-01", "store_id": 1, "store_name": "Toko 1", "status": "IN_PROGRESS", "session_token": "TOK123"}
+        }
+        mock_api.get_asset_opname_detail.return_value = {
+            "session": {"id": 9, "opname_no": "AOP-GUI-01", "store_id": 1, "store_name": "Toko 1", "status": "IN_PROGRESS", "session_token": "TOK123"},
+            "items": [{
+                "id": 101, "asset_id": 1, "asset_code": "FA-GUI-01", "asset_name": "Scanner Uji GUI",
+                "category": "Peralatan & POS", "expected_location": "Kasir", "actual_location": "Kasir",
+                "book_value_snapshot": 1000000.0, "condition": "UNCHECKED", "is_checked": False, "checked_by": None, "notes": None,
+            }],
+            "server_time": "2026-07-01T10:00:00",
+        }
+        mock_api.scan_asset_opname_item.return_value = {
+            "item": {
+                "id": 101, "asset_id": 1, "asset_code": "FA-GUI-01", "asset_name": "Scanner Uji GUI",
+                "category": "Peralatan & POS", "expected_location": "Kasir", "actual_location": "Gudang",
+                "book_value_snapshot": 1000000.0, "condition": "FOUND_DAMAGED", "is_checked": True, "checked_by": "Admin", "notes": "Retak",
+            }
+        }
+        mock_api.finalize_asset_opname.return_value = {"status": "success", "message": "Opname selesai."}
+
+        dlg = AssetOpnameDialog(root, on_finalized=on_finalized)
+        assert len(dlg.tree.get_children()) == 1
+        dlg.ent_scan.insert(0, "FA-GUI-01")
+        dlg._on_scan_enter()
+        assert dlg.selected_item["id"] == 101
+
+        dlg._mark_selected("FOUND_DAMAGED")
+        assert dlg.items[0]["condition"] == "FOUND_DAMAGED"
+        assert "Rusak: 1" in dlg.lbl_stats.cget("text")
+
+        dlg._on_finalize()
+        mock_api.finalize_asset_opname.assert_called_once()
+        on_finalized.assert_called_once()
+        root.destroy()
+
 

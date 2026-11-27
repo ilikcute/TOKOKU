@@ -10,18 +10,21 @@ Menyediakan pengelolaan buku pembantu aktiva tetap toko:
 =============================================================================
 """
 
+import io
 import os
 import tkinter as tk
 from tkinter import ttk, messagebox
 from datetime import datetime, date
 import customtkinter as ctk
+import qrcode
+from PIL import Image, ImageTk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BG_INPUT_FIELD,
+    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_MODAL_CARD,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
     BORDER_DEFAULT,
     COLOR_BLUE, COLOR_GREEN, COLOR_PRIMARY, COLOR_CYAN, COLOR_SUCCESS, COLOR_DANGER, COLOR_WARNING,
-    FONT_NAME, FONT_SUB_SECTION, FONT_MICRO, FONT_LABEL,
+    FONT_NAME, FONT_SUB_SECTION, FONT_MICRO, FONT_LABEL, FONT_SMALL, FONT_REGULAR, FONT_BOLD,
     scale_dpi, attach_focus_lifecycle
 )
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
@@ -32,12 +35,12 @@ from desktop.locale_id import format_rupiah, parse_rupiah_input, parse_date_inpu
 from desktop.thermal_printer import get_installed_windows_printers, print_fixed_asset_labels
 from desktop.views.button_helper import (
     create_btn_success, create_btn_secondary, create_btn_save, create_btn_cancel, create_btn_primary,
-    create_btn_datepicker
+    create_btn_datepicker, create_btn_danger, create_btn_warning
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.table_helper import create_scrolled_treeview
 from desktop.views.view_mixins import KPICardMixin
-from desktop.views.modal_helper import setup_modal_window, StandardModal
+from desktop.views.modal_helper import setup_modal_window, StandardModal, show_error
 from desktop.design_system import (
     ds_filter_button,
     ds_filter_combobox,
@@ -792,6 +795,7 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         create_btn_secondary(tb_r1, text="📥 Ekspor XLSX", command=self._on_export_excel, size="sm").pack(side="right", padx=SP_4)
         create_btn_secondary(tb_r1, text="🗑️ Hapus", command=self._on_delete, size="sm").pack(side="right", padx=SP_4)
         create_btn_secondary(tb_r1, text="⚠️ Rusak / Lepas", command=self._on_dispose, size="sm").pack(side="right", padx=SP_4)
+        create_btn_secondary(tb_r1, text="📋 Opname Aset", command=self._on_open_asset_opname, size="sm").pack(side="right", padx=SP_4)
         create_btn_secondary(tb_r1, text="✏️ Edit", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
         create_btn_secondary(tb_r1, text="🏷️ Cetak Label", command=self._on_print_labels, size="sm").pack(side="right", padx=SP_4)
         create_btn_primary(tb_r1, text="⚡ Penyusutan", command=self._on_open_depreciation_modal, size="sm").pack(side="right", padx=SP_4)
@@ -1075,3 +1079,477 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
             on_error=lambda err: messagebox.showerror("Gagal Ekspor", str(err), parent=self),
             root=self,
         )
+
+    def _on_open_asset_opname(self):
+        AssetOpnameDialog(self, on_finalized=self.load_data)
+
+
+class AssetOpnameDialog(StandardModal):
+    """Dialog Opname Aktiva Tetap (Desktop & QR Scanner HP) dengan opsi hapus buku & jurnal otomatis."""
+
+    _COND_LABELS = {
+        "UNCHECKED": "Belum Dicek",
+        "FOUND_GOOD": "✅ Baik",
+        "FOUND_DAMAGED": "⚠️ Rusak",
+        "MISSING": "❌ Hilang",
+    }
+
+    def __init__(self, parent, on_finalized=None):
+        self.on_finalized = on_finalized
+        self._store_id = int(client_config.get("store_id") or 1)
+        self.session_data = None
+        self.items = []
+        self.selected_item = None
+        self._last_sync_time = None
+        self._sync_timer = None
+        self._is_syncing = False
+        self._suppress_select = False
+        self._qr_img_ref = None
+        super().__init__(
+            parent,
+            title="Opname Aktiva Tetap (Audit Fisik Aset)",
+            width=1060,
+            height=650,
+            icon_symbol="📋",
+            subtitle="Scan QR label aset, catat kondisi (Baik/Rusak/Hilang) & lokasi aktual, lalu finalisasi",
+        )
+        self.btn_cancel.configure(text="Tutup [Esc]")
+        self._build_body()
+        self._check_active_session()
+
+    def destroy(self):
+        if self._sync_timer:
+            try:
+                self.after_cancel(self._sync_timer)
+            except Exception:
+                pass
+            self._sync_timer = None
+        super().destroy()
+
+    def _build_body(self):
+        # 1. Header Sesi / Kontrol Mulai
+        sess_frame = tk.Frame(self.card, bg=BG_MODAL_CARD)
+        sess_frame.pack(fill="x", padx=SP_12, pady=(SP_10, SP_6))
+
+        self.lbl_sess_info = tk.Label(
+            sess_frame,
+            text="Memeriksa sesi opname aset aktif...",
+            font=(FONT_NAME, 10, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_MODAL_CARD,
+            anchor="w",
+        )
+        self.lbl_sess_info.pack(side="left", fill="x", expand=True)
+
+        self.btn_qr = create_btn_secondary(sess_frame, text="📱 QR Scan HP", command=self._open_qr_popup, size="sm")
+        self.btn_refresh = create_btn_secondary(sess_frame, text="🔄 Segarkan", command=self._manual_refresh, size="sm")
+        self.btn_refresh.pack(side="right", padx=(SP_4, 0))
+        self.btn_qr.pack(side="right", padx=(SP_4, 0))
+        self.btn_qr.configure(state="disabled")
+
+        # Baris Start Session Baru (tampil saat belum ada sesi aktif)
+        self.start_bar = tk.Frame(self.card, bg=BG_SURFACE, padx=SP_10, pady=SP_8, relief="groove", bd=1)
+        tk.Label(self.start_bar, text="Filter Lokasi:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
+        self.ent_loc_filter = ctk.CTkEntry(self.start_bar, width=160, height=30, placeholder_text="Semua lokasi...")
+        self.ent_loc_filter.pack(side="left", padx=(0, SP_10))
+        tk.Label(self.start_bar, text="Kategori:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
+        self.cb_cat_filter = ctk.CTkComboBox(
+            self.start_bar, width=180, height=30, values=["Semua"] + ASSET_CATEGORIES, state="readonly"
+        )
+        self.cb_cat_filter.set("Semua")
+        self.cb_cat_filter.pack(side="left", padx=(0, SP_10))
+        self.btn_start = create_btn_success(self.start_bar, text="+ Mulai Sesi Opname Aset", command=self._on_start_session, size="sm")
+        self.btn_start.pack(side="left")
+
+        # Stats & Scan Bar
+        self.lbl_stats = tk.Label(
+            self.card, text="Belum ada sesi aktif.", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        )
+        self.lbl_stats.pack(fill="x", padx=SP_12, pady=(0, SP_6))
+
+        scan_bar = tk.Frame(self.card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8, highlightbackground=BORDER_DEFAULT, highlightthickness=1)
+        scan_bar.pack(fill="x", padx=SP_12, pady=(0, SP_6))
+
+        tk.Label(scan_bar, text="Scan / Cari:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.ent_scan = ctk.CTkEntry(scan_bar, width=210, height=30, placeholder_text="Kode Aset (FA-...) / No Seri")
+        self.ent_scan.pack(side="left", padx=(0, SP_8))
+        self.ent_scan.bind("<Return>", self._on_scan_enter)
+        self.ent_scan.bind("<KeyRelease>", lambda e: self._render_tree())
+
+        tk.Label(scan_bar, text="Lokasi Aktual:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_4, SP_4))
+        self.ent_actual_loc = ctk.CTkEntry(scan_bar, width=150, height=30, placeholder_text="Lokasi fisik...")
+        self.ent_actual_loc.pack(side="left", padx=(0, SP_8))
+
+        tk.Label(scan_bar, text="Catatan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.ent_notes = ctk.CTkEntry(scan_bar, width=150, height=30, placeholder_text="Catatan kondisi")
+        self.ent_notes.pack(side="left", padx=(0, SP_8))
+
+        self.btn_mark_good = create_btn_success(scan_bar, text="✅ Baik", command=lambda: self._mark_selected("FOUND_GOOD"), size="sm")
+        self.btn_mark_good.pack(side="left", padx=SP_2)
+        self.btn_mark_dmg = create_btn_warning(scan_bar, text="⚠️ Rusak", command=lambda: self._mark_selected("FOUND_DAMAGED"), size="sm")
+        self.btn_mark_dmg.pack(side="left", padx=SP_2)
+        self.btn_mark_miss = create_btn_danger(scan_bar, text="❌ Hilang", command=lambda: self._mark_selected("MISSING"), size="sm")
+        self.btn_mark_miss.pack(side="left", padx=SP_2)
+
+        # Treeview Aset
+        cols_spec = [
+            ("asset_code", "Kode Aset", 105, "w"),
+            ("name", "Nama Aktiva Tetap", 210, "w"),
+            ("category", "Kategori", 125, "w"),
+            ("expected_loc", "Lokasi Sistem", 120, "w"),
+            ("actual_loc", "Lokasi Aktual", 120, "w"),
+            ("book_value", "Nilai Buku", 105, "e"),
+            ("condition", "Kondisi Fisik", 105, "center"),
+            ("checked_by", "Petugas", 95, "w"),
+            ("notes", "Catatan", 140, "w"),
+        ]
+        tree_wrap = tk.Frame(self.card, bg=BG_MODAL_CARD)
+        tree_wrap.pack(fill="both", expand=True, padx=SP_12, pady=(0, SP_10))
+        self.tree = create_scrolled_treeview(tree_wrap, cols_spec)
+        self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
+
+        # Footer Actions (di bottom_bar StandardModal)
+        self.var_auto_dispose = tk.BooleanVar(value=True)
+        self.chk_auto_dispose = ctk.CTkCheckBox(
+            self.bottom_bar,
+            text="Otomatis Hapus Buku & Jurnal Aset Rusak/Hilang saat Finalisasi",
+            variable=self.var_auto_dispose,
+            font=(FONT_NAME, 10, "bold"),
+            text_color=TEXT_PRIMARY,
+        )
+        self.chk_auto_dispose.pack(side="left", padx=(0, SP_10))
+
+        self.btn_finalize = create_btn_primary(self.bottom_bar, text="✅ Finalisasi Opname", command=self._on_finalize, size="sm")
+        self.btn_finalize.pack(side="right", padx=(SP_4, 0))
+        self.btn_cancel_sess = create_btn_danger(self.bottom_bar, text="Batalkan Sesi", command=self._on_cancel_session, size="sm")
+        self.btn_cancel_sess.pack(side="right", padx=(SP_4, 0))
+        self._set_action_buttons_state(False)
+
+    def _set_action_buttons_state(self, active: bool):
+        st = "normal" if active else "disabled"
+        for b in (self.btn_qr, self.btn_mark_good, self.btn_mark_dmg, self.btn_mark_miss, self.btn_finalize, self.btn_cancel_sess):
+            b.configure(state=st)
+
+    def _check_active_session(self):
+        run_in_background(
+            lambda: api_client.get_active_asset_opname(store_id=self._store_id),
+            on_done=self._on_active_checked,
+            on_error=lambda err: show_error("Gagal Memuat Sesi", err, parent=self),
+            root=self,
+        )
+
+    def _on_active_checked(self, res):
+        if not self.winfo_exists():
+            return
+        active = (res or {}).get("active_session")
+        if active:
+            self.start_bar.pack_forget()
+            self._load_detail(active["id"])
+        else:
+            self.session_data = None
+            self.items = []
+            self._last_sync_time = None
+            self._set_action_buttons_state(False)
+            self.lbl_sess_info.configure(text="Tidak ada sesi Opname Aset aktif — Mulai sesi baru:")
+            self.start_bar.pack(fill="x", padx=SP_12, pady=(0, SP_6), after=self.lbl_sess_info.master)
+            self._render_tree()
+
+    def _on_start_session(self):
+        loc = self.ent_loc_filter.get().strip() or None
+        cat = self.cb_cat_filter.get().strip()
+        cat_val = None if not cat or cat == "Semua" else cat
+        self.btn_start.configure(state="disabled")
+
+        def _task():
+            return api_client.start_asset_opname(
+                store_id=self._store_id, location_filter=loc, category_filter=cat_val
+            )
+
+        def _done(res):
+            if not self.winfo_exists():
+                return
+            self.btn_start.configure(state="normal")
+            sess = (res or {}).get("session")
+            if sess:
+                self.start_bar.pack_forget()
+                self._load_detail(sess["id"])
+
+        def _err(err):
+            if self.winfo_exists():
+                self.btn_start.configure(state="normal")
+                show_error("Gagal Memulai Opname Aset", err, parent=self)
+
+        run_in_background(_task, on_done=_done, on_error=_err, root=self)
+
+    def _load_detail(self, session_id: int):
+        self._last_sync_time = None
+        run_in_background(
+            lambda: api_client.get_asset_opname_detail(session_id),
+            on_done=self._on_detail_loaded,
+            on_error=lambda err: show_error("Gagal Memuat Detail Opname", err, parent=self),
+            root=self,
+        )
+
+    def _on_detail_loaded(self, res):
+        if not self.winfo_exists():
+            return
+        self.session_data = (res or {}).get("session")
+        self.items = (res or {}).get("items", [])
+        self._last_sync_time = (res or {}).get("server_time")
+        is_active = bool(self.session_data and self.session_data.get("status") == "IN_PROGRESS")
+        self._set_action_buttons_state(is_active)
+        self._render_tree()
+        if is_active and not self._sync_timer:
+            self._sync_timer = self.after(4000, self._auto_sync_loop)
+
+    def _manual_refresh(self):
+        if self.session_data:
+            self._load_detail(self.session_data["id"])
+        else:
+            self._check_active_session()
+
+    def _auto_sync_loop(self):
+        self._sync_timer = None
+        if not self.winfo_exists() or not self.session_data or self.session_data.get("status") != "IN_PROGRESS":
+            return
+        if not self._is_syncing:
+            self._is_syncing = True
+            sid = self.session_data["id"]
+
+            def _task():
+                return api_client.get_asset_opname_detail(sid, updated_after=self._last_sync_time)
+
+            def _done(res):
+                self._is_syncing = False
+                if not self.winfo_exists():
+                    return
+                if res.get("server_time"):
+                    self._last_sync_time = res["server_time"]
+                incoming = res.get("items", [])
+                changed = False
+                if res.get("is_delta"):
+                    if incoming:
+                        by_id = {it.get("id"): idx for idx, it in enumerate(self.items)}
+                        for upd in incoming:
+                            idx = by_id.get(upd.get("id"))
+                            if idx is not None:
+                                self.items[idx] = upd
+                            else:
+                                self.items.append(upd)
+                        changed = True
+                elif len(incoming) != len(self.items):
+                    self.items = incoming
+                    changed = True
+                if changed:
+                    self._render_tree()
+
+            def _err(_err):
+                self._is_syncing = False
+
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
+        if self.winfo_exists():
+            self._sync_timer = self.after(4000, self._auto_sync_loop)
+
+    def _render_tree(self):
+        if self.session_data:
+            s = self.session_data
+            self.lbl_sess_info.configure(
+                text=f"Sesi Aktif: {s.get('opname_no')} | {s.get('store_name', '-')} | Status: {s.get('status')}"
+            )
+        total = len(self.items)
+        checked = sum(1 for it in self.items if it.get("is_checked"))
+        good = sum(1 for it in self.items if it.get("condition") == "FOUND_GOOD")
+        dmg = sum(1 for it in self.items if it.get("condition") == "FOUND_DAMAGED")
+        miss = sum(1 for it in self.items if it.get("condition") == "MISSING")
+        self.lbl_stats.configure(
+            text=f"Total Aset: {total}  |  Dicek: {checked}/{total}  |  Baik: {good}  |  Rusak: {dmg}  |  Hilang: {miss}"
+        )
+
+        q = self.ent_scan.get().strip().lower()
+        sel = self.tree.selection()
+        self._suppress_select = True
+        try:
+            self.tree.delete(*self.tree.get_children())
+            for it in self.items:
+                hay = f"{it.get('asset_code','')} {it.get('asset_name','')} {it.get('serial_no','')}".lower()
+                if q and q not in hay:
+                    continue
+                cond = it.get("condition", "UNCHECKED")
+                self.tree.insert(
+                    "", "end", iid=str(it["id"]),
+                    values=(
+                        it.get("asset_code", "-"),
+                        it.get("asset_name", "-"),
+                        it.get("category", "-"),
+                        it.get("expected_location") or "-",
+                        it.get("actual_location") or "-",
+                        format_rupiah(it.get("book_value_snapshot", 0)),
+                        self._COND_LABELS.get(cond, cond),
+                        it.get("checked_by") or "-",
+                        it.get("notes") or "-",
+                    ),
+                )
+            if sel and self.tree.exists(sel[0]):
+                self.tree.selection_set(sel[0])
+        finally:
+            self._suppress_select = False
+
+    def _on_tree_select(self, event=None):
+        if self._suppress_select:
+            return
+        sel = self.tree.selection()
+        if not sel:
+            return
+        item_id = int(sel[0])
+        it = next((x for x in self.items if x["id"] == item_id), None)
+        if it:
+            self.selected_item = it
+            self.ent_actual_loc.delete(0, "end")
+            self.ent_actual_loc.insert(0, it.get("actual_location") or it.get("expected_location") or "")
+            self.ent_notes.delete(0, "end")
+            self.ent_notes.insert(0, it.get("notes") or "")
+
+    def _on_scan_enter(self, event=None):
+        q = self.ent_scan.get().strip().lower()
+        if not q or not self.items:
+            return "break"
+        match = next(
+            (x for x in self.items if (x.get("asset_code") or "").lower() == q or (x.get("serial_no") or "").lower() == q),
+            None,
+        ) or next((x for x in self.items if q in (x.get("asset_name") or "").lower()), None)
+        if match:
+            self.selected_item = match
+            iid = str(match["id"])
+            if self.tree.exists(iid):
+                self.tree.selection_set(iid)
+                self.tree.see(iid)
+            self.ent_actual_loc.delete(0, "end")
+            self.ent_actual_loc.insert(0, match.get("actual_location") or match.get("expected_location") or "")
+            self.ent_actual_loc.focus_set()
+        else:
+            messagebox.showwarning("Tidak Ditemukan", f"Aset '{q}' tidak ada pada sesi opname ini.", parent=self)
+        return "break"
+
+    def _mark_selected(self, condition: str):
+        if not self.session_data or not self.selected_item:
+            messagebox.showwarning("Pilih Aset", "Pilih atau scan kode aset pada tabel terlebih dahulu.", parent=self)
+            return
+        payload = {
+            "item_id": self.selected_item["id"],
+            "condition": condition,
+            "actual_location": self.ent_actual_loc.get().strip() or None,
+            "notes": self.ent_notes.get().strip() or None,
+        }
+        sid = self.session_data["id"]
+
+        def _done(res):
+            if not self.winfo_exists():
+                return
+            upd = (res or {}).get("item")
+            if upd:
+                for idx, it in enumerate(self.items):
+                    if it["id"] == upd["id"]:
+                        self.items[idx] = upd
+                        break
+            self.ent_scan.delete(0, "end")
+            self._render_tree()
+            nxt = next((it for it in self.items if not it.get("is_checked")), None)
+            if nxt and self.tree.exists(str(nxt["id"])):
+                self.selected_item = nxt
+                self.tree.selection_set(str(nxt["id"]))
+                self.tree.see(str(nxt["id"]))
+
+        run_in_background(
+            lambda: api_client.scan_asset_opname_item(sid, payload),
+            on_done=_done,
+            on_error=lambda err: show_error("Gagal Simpan Kondisi", err, parent=self),
+            root=self,
+        )
+
+    def _open_qr_popup(self):
+        if not self.session_data:
+            return
+        sid = self.session_data["id"]
+        tok = self.session_data.get("session_token") or ""
+
+        def _done(net):
+            if not self.winfo_exists():
+                return
+            base_url = (net or {}).get("mobile_asset_opname_url") or f"http://{(net or {}).get('server_ip', '127.0.0.1')}:8000/api/accounting/fixed-assets/opname/mobile"
+            full_url = f"{base_url}?session_id={sid}&token={tok}"
+            qr_win = tk.Toplevel(self)
+            setup_modal_window(qr_win, parent=self, width=420, height=500, title=f"QR Opname Aset: {self.session_data.get('opname_no')}")
+            img = qrcode.make(full_url).resize((260, 260), Image.Resampling.LANCZOS)
+            self._qr_img_ref = ImageTk.PhotoImage(img)
+            tk.Label(qr_win, text="Scan QR Code dari HP (Wi-Fi LAN Toko):", font=FONT_BOLD, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY, pady=8).pack(fill="x", padx=SP_12, pady=(SP_10, 4))
+            tk.Label(qr_win, image=self._qr_img_ref, bg="#ffffff", pady=8).pack(pady=SP_8)
+            tk.Label(qr_win, text=f"Token Sesi: {tok}", font=FONT_BOLD, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD, pady=4).pack(fill="x", padx=SP_12)
+            ent_url = tk.Entry(qr_win, justify="center")
+            ent_url.insert(0, full_url)
+            ent_url.configure(state="readonly")
+            ent_url.pack(fill="x", padx=SP_12, pady=SP_8)
+
+        run_in_background(
+            api_client.get_server_network_info,
+            on_done=_done,
+            on_error=lambda err: show_error("Gagal Memuat Info Jaringan", err, parent=self),
+            root=self,
+        )
+
+    def _on_finalize(self):
+        if not self.session_data:
+            return
+        dmg = sum(1 for it in self.items if it.get("condition") == "FOUND_DAMAGED")
+        miss = sum(1 for it in self.items if it.get("condition") == "MISSING")
+        auto_disp = bool(self.var_auto_dispose.get())
+        msg = (
+            f"Finalisasi sesi {self.session_data.get('opname_no')}?\n\n"
+            f"• Aset Rusak: {dmg}\n"
+            f"• Aset Hilang: {miss}\n"
+            f"• Hapus Buku & Jurnal Otomatis: {'YA (D: 1502/6104, K: 1501)' if auto_disp else 'TIDAK'}"
+        )
+        if not messagebox.askyesno("Konfirmasi Finalisasi Opname Aset", msg, parent=self):
+            return
+        sid = self.session_data["id"]
+        self.btn_finalize.configure(state="disabled")
+
+        def _done(res):
+            if not self.winfo_exists():
+                return
+            messagebox.showinfo("Opname Aset Selesai", (res or {}).get("message", "Opname selesai."), parent=self)
+            if self.on_finalized:
+                self.on_finalized()
+            self.close_modal()
+
+        def _err(err):
+            if self.winfo_exists():
+                self.btn_finalize.configure(state="normal")
+                show_error("Gagal Finalisasi", err, parent=self)
+
+        run_in_background(
+            lambda: api_client.finalize_asset_opname(sid, auto_dispose_missing_damaged=auto_disp),
+            on_done=_done,
+            on_error=_err,
+            root=self,
+        )
+
+    def _on_cancel_session(self):
+        if not self.session_data:
+            return
+        if not messagebox.askyesno("Batalkan Sesi", f"Batalkan sesi {self.session_data.get('opname_no')} tanpa mengubah data aktiva?", parent=self):
+            return
+        sid = self.session_data["id"]
+
+        def _done(res):
+            if not self.winfo_exists():
+                return
+            messagebox.showinfo("Sesi Dibatalkan", (res or {}).get("message", "Dibatalkan."), parent=self)
+            self.close_modal()
+
+        run_in_background(
+            lambda: api_client.cancel_asset_opname(sid),
+            on_done=_done,
+            on_error=lambda err: show_error("Gagal Membatalkan", err, parent=self),
+            root=self,
+        )
+

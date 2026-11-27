@@ -156,6 +156,12 @@ class SalesDetailModal(tk.Toplevel):
         col3.grid(row=0, column=2, sticky="nw", padx=(SP_10, SP_0))
         pm = self.trx_data.get("payment_method", "CASH")
         self._add_meta_row(col3, "Metode Pembayaran", pm, is_bold=True)
+        pts_red = int(self.trx_data.get("points_redeemed") or 0)
+        pts_earn = int(self.trx_data.get("points_earned") or 0)
+        if pts_red > 0:
+            self._add_meta_row(col3, "Poin Digunakan", f"-{pts_red:,} Poin (= {format_rupiah(pts_red)})")
+        if pts_earn > 0:
+            self._add_meta_row(col3, "Poin Diperoleh", f"+{pts_earn:,} Poin")
         tax_val = float(
             self.trx_data.get("tax")
             or self.trx_data.get("tax_amount")

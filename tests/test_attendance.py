@@ -730,6 +730,7 @@ def test_schedule_cannot_be_reset_only_edited(db_session, monkeypatch, attendanc
     finally:
         for child in list(attendance_tk_root.winfo_children()):
             child.destroy()
+
         db_session.expire_all()
         db_session.query(EmployeeSchedule).filter(EmployeeSchedule.user_id.in_([u1.id, u2.id])).delete()
         db_session.delete(u1)
@@ -1284,5 +1285,44 @@ def test_hris_views_navigation_leave_gui_and_report_status_filter(monkeypatch, a
     finally:
         for child in list(attendance_tk_root.winfo_children()):
             child.destroy()
+
+
+def test_employee_leave_quota_dialog_async_nonblocking(monkeypatch, attendance_tk_root):
+    """FE-01: Memastikan _open_quota_dialog memanggil get_leave_quota dan update_leave_quota via run_in_background."""
+    from unittest.mock import MagicMock
+    from desktop.views import employee_leave_view as elv
+
+    bg_calls = []
+    def sync_bg(fn, on_done=None, on_error=None, root=None, **kw):
+        bg_calls.append(getattr(fn, "__name__", "lambda"))
+        res = fn()
+        if on_done:
+            on_done(res)
+
+    monkeypatch.setattr(elv.api_client, "get_stores", lambda: [{"id": 1, "name": "Toko Pusat"}])
+    monkeypatch.setattr(elv.api_client, "get_users", lambda: [{"id": 1, "full_name": "Budi", "is_active": True}])
+    monkeypatch.setattr(elv.api_client, "get_leaves", lambda **kw: {"total_count": 0, "items": []})
+    monkeypatch.setattr(elv.api_client, "get_leave_quota", lambda uid: {
+        "full_name": "Budi", "year": 2026, "annual_quota": 12, "used_days": 2, "pending_days": 1, "remaining_days": 9
+    })
+    updated = []
+    monkeypatch.setattr(elv.api_client, "update_leave_quota", lambda uid, q: updated.append((uid, q)) or {"message": "OK"})
+    monkeypatch.setattr(elv.simpledialog, "askinteger", lambda *a, **kw: 15)
+    monkeypatch.setattr(elv.messagebox, "showinfo", lambda *a, **kw: None)
+    monkeypatch.setattr(elv, "run_in_background", sync_bg)
+
+    try:
+        mock_app = MagicMock()
+        mock_app.current_user = {"id": 1, "role": "Admin", "permissions": ["*"]}
+        view = elv.EmployeeLeaveView(attendance_tk_root, mock_app)
+        bg_calls.clear()
+        view._open_quota_dialog()
+        assert len(bg_calls) == 2
+        assert updated == [(1, 15)]
+        assert str(view.btn_quota.cget("state")) == "normal"
+    finally:
+        for child in list(attendance_tk_root.winfo_children()):
+            child.destroy()
+
 
 

@@ -195,9 +195,9 @@ class ReportDeadStockView(tk.Frame):
         sc_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=sc_y.set, xscrollcommand=sc_x.set)
 
-        self.tree.pack(side="top", fill="both", expand=True)
-        sc_y.pack(side="right", fill="y", before=self.tree)
+        sc_y.pack(side="right", fill="y")
         sc_x.pack(side="bottom", fill="x")
+        self.tree.pack(side="left", fill="both", expand=True)
 
         # 5. Table Paginator
         self.paginator = TablePaginator(table_card, on_page_changed_callback=self._render_table_page, page_size=25)

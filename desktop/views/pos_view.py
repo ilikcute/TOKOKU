@@ -1452,17 +1452,17 @@ class POSView(tk.Frame):
             ("QRIS", "QRIS [F8]"),
             ("DEBIT", "DEBIT / EDC [F7]"),
             ("CREDIT", "KREDIT [Alt+K]"),
+            ("POINT", "POIN [Alt+P]"),
             ("SPLIT", "SPLIT BILL [Alt+S]")
         ]
         for idx, (m_code, m_lbl) in enumerate(methods):
             col = idx % 2
             rw = idx // 2
-            colspan = 2 if m_code == "SPLIT" else 1
             b = UIButton(
                 btn_grid, text=m_lbl, variant="primary" if m_code == "CASH" else "outline",
                 size="sm", command=lambda m=m_code: self.set_payment_method(m)
             )
-            b.grid(row=rw, column=0 if m_code == "SPLIT" else col, columnspan=colspan, sticky="ew", padx=2, pady=1)
+            b.grid(row=rw, column=col, sticky="ew", padx=2, pady=1)
             btn_grid.columnconfigure(col, weight=1)
             self.btn_pay_methods[m_code] = b
 
@@ -1577,12 +1577,13 @@ class POSView(tk.Frame):
             ("CASH", "Tunai (Rp):"),
             ("QRIS", "QRIS (Rp):"),
             ("DEBIT", "Debit/EDC (Rp):"),
+            ("POINT", "Poin Member (1pt=Rp1):"),
             ("CREDIT", "Hutang/Kredit (Rp):")
         ]
         for idx_s, (s_code, s_label) in enumerate(split_fields):
             r_s = tk.Frame(self.frame_split_input, bg=BG_INPUT_MUTED)
             r_s.pack(fill="x", pady=1)
-            tk.Label(r_s, text=s_label, font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, width=16, anchor="w").pack(side="left")
+            tk.Label(r_s, text=s_label, font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, width=18, anchor="w").pack(side="left")
             ent_s = ctk.CTkEntry(
                 r_s, placeholder_text="0", font=FONT_EMPHASIS,
                 fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=5, height=25
@@ -1596,6 +1597,12 @@ class POSView(tk.Frame):
                 command=lambda sc=s_code: self._fill_split_remainder(sc)
             )
             btn_rem.pack(side="right")
+
+        self.lbl_split_point_info = tk.Label(
+            self.frame_split_input, text="Member Umum (0 Poin tersedia)",
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, anchor="w"
+        )
+        self.lbl_split_point_info.pack(fill="x", pady=(1, 1))
 
         self.btn_split_qris_preview = create_btn_primary(
             self.frame_split_input, text="Tampilkan QR Code Porsi QRIS", size="sm",
@@ -1688,6 +1695,8 @@ class POSView(tk.Frame):
         self.bind("<Alt-T>", _wrap(lambda e: self.set_payment_method("TRANSFER")))
         self.bind("<Alt-k>", _wrap(lambda e: self.set_payment_method("CREDIT")))
         self.bind("<Alt-K>", _wrap(lambda e: self.set_payment_method("CREDIT")))
+        self.bind("<Alt-p>", _wrap(lambda e: self.set_payment_method("POINT")))
+        self.bind("<Alt-P>", _wrap(lambda e: self.set_payment_method("POINT")))
         self.bind("<Alt-s>", _wrap(lambda e: self.set_payment_method("SPLIT")))
         self.bind("<Alt-S>", _wrap(lambda e: self.set_payment_method("SPLIT")))
         self.bind("<Control-z>", _wrap(lambda e: self._undo_remove_cart()))
@@ -2318,8 +2327,9 @@ class POSView(tk.Frame):
             tier = self.selected_customer.get("tier", "REGULAR") or "REGULAR"
             disc = float(self.selected_customer.get("discount_percent") or 0.0) or {"SILVER": 2.0, "GOLD": 5.0, "PLATINUM": 10.0}.get(tier.upper(), 0.0)
             disc_txt = f" -{disc:g}%" if disc > 0 else ""
+            pts_bal = int(self.selected_customer.get("points_balance") or 0)
             self.lbl_cust_badge.configure(
-                text=f"Member: {self.selected_customer['name']} ({tier}{disc_txt})",
+                text=f"Member: {self.selected_customer['name']} ({tier}{disc_txt}) • Poin: {pts_bal:,}",
                 fg=COLOR_CYAN
             )
         else:
@@ -2327,6 +2337,7 @@ class POSView(tk.Frame):
         self._sync_bogo_rewards()
         self._recalculate_promos()
         self.render_cart()
+        self._refresh_point_payment_ui()
         count = len(self.pending_sales)
         self.btn_pending.configure(text=f"[F3] Recall ({count})" if count else "[F3] Pending")
         self.lbl_catalog_status.configure(text="Transaksi dipulihkan dari antrean pending.")
@@ -2408,8 +2419,9 @@ class POSView(tk.Frame):
             tier = found.get("tier", "REGULAR") or "REGULAR"
             disc = float(found.get("discount_percent") or 0.0) or {"SILVER": 2.0, "GOLD": 5.0, "PLATINUM": 10.0}.get(tier.upper(), 0.0)
             disc_txt = f" -{disc:g}%" if disc > 0 else ""
+            pts_bal = int(found.get("points_balance") or 0)
             self.lbl_cust_badge.configure(
-                text=f"Member: {found['name']} ({tier}{disc_txt})",
+                text=f"Member: {found['name']} ({tier}{disc_txt}) • Poin: {pts_bal:,}",
                 fg=COLOR_CYAN
             )
         else:
@@ -2421,6 +2433,7 @@ class POSView(tk.Frame):
         self._sync_bogo_rewards()
         self._recalculate_promos()
         self.render_cart()
+        self._refresh_point_payment_ui()
 
     def _lookup_customer(self, query):
         prev_cust = self.selected_customer
@@ -2432,6 +2445,7 @@ class POSView(tk.Frame):
             self._sync_bogo_rewards()
             self._recalculate_promos()
             self.render_cart()
+            self._refresh_point_payment_ui()
             return
 
         found = None
@@ -2480,13 +2494,15 @@ class POSView(tk.Frame):
         tree_f = tk.Frame(dlg, bg=BG_MAIN)
         tree_f.pack(fill="both", expand=True, padx=12, pady=4)
 
-        tree = ttk.Treeview(tree_f, columns=("name", "phone", "tier"), show="headings", selectmode="browse")
+        tree = ttk.Treeview(tree_f, columns=("name", "phone", "tier", "points"), show="headings", selectmode="browse")
         tree.heading("name", text="Nama")
         tree.heading("phone", text="No. HP")
         tree.heading("tier", text="Tier")
-        tree.column("name", width=scale_dpi(180))
-        tree.column("phone", width=scale_dpi(130))
-        tree.column("tier", width=scale_dpi(90), anchor="center")
+        tree.heading("points", text="Poin")
+        tree.column("name", width=scale_dpi(160))
+        tree.column("phone", width=scale_dpi(110))
+        tree.column("tier", width=scale_dpi(75), anchor="center")
+        tree.column("points", width=scale_dpi(70), anchor="e")
 
         scr = ttk.Scrollbar(tree_f, orient="vertical", command=tree.yview)
         scr_x = ttk.Scrollbar(tree_f, orient="horizontal", command=tree.xview)
@@ -2497,7 +2513,12 @@ class POSView(tk.Frame):
         tree.pack(side="left", fill="both", expand=True)
 
         for c in self.customers:
-            tree.insert("", "end", iid=str(c.get("id")), values=(c.get("name"), c.get("phone", "-"), c.get("tier", "REGULAR")))
+            tree.insert("", "end", iid=str(c.get("id")), values=(
+                c.get("name"),
+                c.get("phone", "-"),
+                c.get("tier", "REGULAR"),
+                f"{int(c.get('points_balance') or 0):,}",
+            ))
 
         def _select():
             sel = tree.selection()
@@ -2550,6 +2571,7 @@ class POSView(tk.Frame):
                 "QRIS": "PEMBAYARAN QRIS (SCAN QR CODE)",
                 "DEBIT": "PEMBAYARAN KARTU DEBIT (EDC)",
                 "CREDIT": "PEMBAYARAN KREDIT / PIUTANG KONSUMEN",
+                "POINT": "PEMBAYARAN POIN MEMBER (1 POIN = Rp 1)",
                 "TRANSFER": "TRANSFER BANK"
             }
             self.lbl_settle_title.configure(text=lbl_titles.get(method, "PEMBAYARAN NON-TUNAI"))
@@ -2560,35 +2582,80 @@ class POSView(tk.Frame):
             if method == "CREDIT":
                 cust_name = self.selected_customer.get("name") if self.selected_customer else (self.ent_customer.get().strip() or "Umum")
                 terms_d = self.selected_customer.get("payment_terms_days", 14) if self.selected_customer else 14
-                self.lbl_noncash_info.configure(text=f"Piutang Member ({cust_name}) - Tagihan: {format_rupiah(grand_total)} (Tempo: {terms_d} Hari)")
-                self.lbl_change.configure(text="Rp 0 (TEMPO)", fg=TEXT_ON_DARK, bg=POSNET_NAVY)
-                if hasattr(self, "_lbl_kemb_title"):
-                    self._lbl_kemb_title.configure(fg=TEXT_ON_DARK, bg=POSNET_NAVY)
-                if hasattr(self, "_box_change"):
-                    self._box_change["bg"] = POSNET_NAVY
-                    for child in self._box_change.winfo_children():
-                        try:
-                            child["bg"] = POSNET_NAVY
-                        except Exception:
-                            pass
+                self.lbl_noncash_info.configure(text=f"Piutang Member ({cust_name}) - Tagihan: {format_rupiah(grand_total)} (Tempo: {terms_d} Hari)", fg=COLOR_CYAN)
+                self._set_change_banner("Rp 0 (TEMPO)", TEXT_ON_DARK, POSNET_NAVY)
+            elif method == "POINT":
+                self._refresh_point_payment_ui()
             else:
-                self.lbl_noncash_info.configure(text=f"Metode: {method} - Tagihan Pas: {format_rupiah(grand_total)}")
-                self.lbl_change.configure(text="Rp 0 (LUNAS)", fg=TEXT_ON_DARK, bg=POSNET_GREEN)
-                if hasattr(self, "_lbl_kemb_title"):
-                    self._lbl_kemb_title.configure(fg=TEXT_ON_DARK, bg=POSNET_GREEN)
-                if hasattr(self, "_box_change"):
-                    self._box_change["bg"] = POSNET_GREEN
-                    for child in self._box_change.winfo_children():
-                        try:
-                            child["bg"] = POSNET_GREEN
-                        except Exception:
-                            pass
+                self.lbl_noncash_info.configure(text=f"Metode: {method} - Tagihan Pas: {format_rupiah(grand_total)}", fg=COLOR_CYAN)
+                self._set_change_banner("Rp 0 (LUNAS)", TEXT_ON_DARK, POSNET_GREEN)
+
+        if method == "SPLIT":
+            self._refresh_point_payment_ui()
 
         if method != "QRIS":
             self._stop_qris_polling()
             if getattr(self, "customer_display", None) and is_widget_alive(self.customer_display):
                 if getattr(self.customer_display, "current_state", "") == "QRIS":
                     self._sync_customer_display()
+
+    def _set_change_banner(self, text: str, fg: str, bg: str):
+        self.lbl_change.configure(text=text, fg=fg, bg=bg)
+        if hasattr(self, "_lbl_kemb_title"):
+            self._lbl_kemb_title.configure(fg=fg, bg=bg)
+        if hasattr(self, "_box_change"):
+            self._box_change["bg"] = bg
+            for child in self._box_change.winfo_children():
+                try:
+                    child["bg"] = bg
+                except Exception:
+                    pass
+
+    def _get_selected_member_points(self) -> int:
+        if getattr(self, "selected_customer", None) and isinstance(self.selected_customer, dict):
+            return max(0, int(self.selected_customer.get("points_balance") or 0))
+        return 0
+
+    def _refresh_point_payment_ui(self):
+        cust = getattr(self, "selected_customer", None) if isinstance(getattr(self, "selected_customer", None), dict) else None
+        pts_bal = int(cust.get("points_balance") or 0) if cust else 0
+        if hasattr(self, "lbl_split_point_info") and is_widget_alive(self.lbl_split_point_info):
+            if cust:
+                self.lbl_split_point_info.configure(
+                    text=f"Saldo Poin {cust.get('name', '-')}: {pts_bal:,} Poin (Senilai {format_rupiah(pts_bal)})",
+                    fg=COLOR_GREEN if pts_bal > 0 else COLOR_YELLOW_HOVER
+                )
+            else:
+                self.lbl_split_point_info.configure(
+                    text="Pilih Member [F9] agar dapat menggunakan porsi Poin Member",
+                    fg=TEXT_MUTED
+                )
+
+        if self.selected_payment_method != "POINT":
+            return
+
+        grand_total = self._get_grand_total()
+        req_pts = int(round(grand_total))
+        if not cust:
+            self.lbl_noncash_info.configure(
+                text="Wajib pilih Member terdaftar [F9] untuk pembayaran Poin!",
+                fg=COLOR_RED
+            )
+            self._set_change_banner("WAJIB MEMBER", TEXT_ON_DARK, POSNET_RED)
+        elif pts_bal < req_pts:
+            kurang = req_pts - pts_bal
+            self.lbl_noncash_info.configure(
+                text=f"Saldo Poin ({pts_bal:,}) kurang {kurang:,} dari tagihan ({req_pts:,}). Pakai Split Bill!",
+                fg=COLOR_RED
+            )
+            self._set_change_banner(f"KURANG {kurang:,} PT", POSNET_YELLOW, POSNET_RED)
+        else:
+            sisa_pts = pts_bal - req_pts
+            self.lbl_noncash_info.configure(
+                text=f"Member: {cust.get('name')} | Saldo: {pts_bal:,} pt -> Sisa: {sisa_pts:,} pt",
+                fg=COLOR_GREEN
+            )
+            self._set_change_banner("Rp 0 (BAYAR POIN)", TEXT_ON_DARK, POSNET_GREEN)
 
     @staticmethod
     def _format_cash_input(raw: str) -> str:
@@ -2764,8 +2831,19 @@ class POSView(tk.Frame):
 
     def _fill_split_remainder(self, target_method: str):
         grand_total = self._get_grand_total()
-        other_sum = sum(self._get_split_amount(m) for m in ("CASH", "QRIS", "DEBIT", "CREDIT") if m != target_method)
+        split_codes = ("CASH", "QRIS", "DEBIT", "POINT", "CREDIT")
+        other_sum = sum(self._get_split_amount(m) for m in split_codes if m != target_method)
         rem = max(0.0, grand_total - other_sum)
+        if target_method == "POINT":
+            if not getattr(self, "selected_customer", None):
+                messagebox.showwarning("Member Diperlukan", "Silakan pilih Member terdaftar [F9] terlebih dahulu untuk membayar dengan Poin!", parent=self)
+                self._show_customer_picker()
+                return
+            pts_avail = float(self._get_selected_member_points())
+            if pts_avail <= 0:
+                messagebox.showwarning("Saldo Poin Kosong", "Member terpilih belum memiliki saldo poin yang dapat ditukar!", parent=self)
+                return
+            rem = float(int(min(rem, pts_avail)))
         ent = self.split_entries.get(target_method)
         if ent:
             ent.delete(0, "end")
@@ -2786,7 +2864,9 @@ class POSView(tk.Frame):
             return
 
         grand_total = self._get_grand_total()
-        tot_split = sum(self._get_split_amount(m) for m in ("CASH", "QRIS", "DEBIT", "CREDIT"))
+        split_codes = ("CASH", "QRIS", "DEBIT", "POINT", "CREDIT")
+        tot_split = sum(self._get_split_amount(m) for m in split_codes)
+        point_part = self._get_split_amount("POINT")
         qris_part = self._get_split_amount("QRIS")
         if hasattr(self, "btn_split_qris_preview"):
             if qris_part > 0:
@@ -2795,23 +2875,26 @@ class POSView(tk.Frame):
             else:
                 self.btn_split_qris_preview.pack_forget()
 
+        pts_avail = self._get_selected_member_points()
+        if point_part > 0 and not getattr(self, "selected_customer", None):
+            self._set_change_banner("WAJIB MEMBER", TEXT_ON_DARK, POSNET_RED)
+            return
+        if point_part > pts_avail:
+            self._set_change_banner(f"POIN KURANG ({pts_avail:,})", POSNET_YELLOW, POSNET_RED)
+            return
+
         diff = tot_split - grand_total
         if diff < -0.01:
-            self.lbl_change.configure(text=f"Kurang {format_rupiah(abs(diff))}", fg=POSNET_YELLOW, bg=POSNET_RED)
-            if hasattr(self, "_lbl_kemb_title"):
-                self._lbl_kemb_title.configure(fg=TEXT_ON_DARK, bg=POSNET_RED)
-            if hasattr(self, "_box_change"):
-                self._box_change["bg"] = POSNET_RED
+            self._set_change_banner(f"Kurang {format_rupiah(abs(diff))}", POSNET_YELLOW, POSNET_RED)
         else:
-            self.lbl_change.configure(text=format_rupiah(max(0.0, diff)), fg=TEXT_ON_DARK, bg=POSNET_GREEN)
-            if hasattr(self, "_lbl_kemb_title"):
-                self._lbl_kemb_title.configure(fg=TEXT_ON_DARK, bg=POSNET_GREEN)
-            if hasattr(self, "_box_change"):
-                self._box_change["bg"] = POSNET_GREEN
+            self._set_change_banner(format_rupiah(max(0.0, diff)), TEXT_ON_DARK, POSNET_GREEN)
 
     def _on_cash_paid_change(self):
         if self.selected_payment_method == "QRIS":
             self._update_inline_qris_qr(self._get_grand_total())
+            return
+        if self.selected_payment_method == "POINT":
+            self._refresh_point_payment_ui()
             return
         if self.selected_payment_method == "SPLIT":
             self._on_split_entry_change()
@@ -3609,7 +3692,7 @@ class POSView(tk.Frame):
             split_payments_payload = []
             cash_part = 0.0
             noncash_part = 0.0
-            for m_code in ("CASH", "QRIS", "DEBIT", "CREDIT"):
+            for m_code in ("CASH", "QRIS", "DEBIT", "POINT", "CREDIT"):
                 amt_v = self._get_split_amount(m_code)
                 if amt_v > 0:
                     if m_code == "CASH":
@@ -3632,12 +3715,50 @@ class POSView(tk.Frame):
             if noncash_part > grand_total + 0.01:
                 messagebox.showwarning(
                     "Split Bill Non-Tunai Berlebih",
-                    f"Total porsi Non-Tunai/Kredit ({format_rupiah(noncash_part)}) tidak boleh melebihi total tagihan ({format_rupiah(grand_total)})!",
+                    f"Total porsi Non-Tunai/Poin/Kredit ({format_rupiah(noncash_part)}) tidak boleh melebihi total tagihan ({format_rupiah(grand_total)})!",
                     parent=self
                 )
                 return
         else:
             pay_amount = grand_total
+
+        # ⚡ Validasi Member & Saldo Poin untuk pembayaran POINT atau Split Bill dengan porsi POINT
+        point_part = 0.0
+        if method == "POINT":
+            point_part = grand_total
+        elif method == "SPLIT" and split_payments_payload:
+            point_part = sum(float(sp.get("amount", 0) or 0) for sp in split_payments_payload if sp.get("payment_method") == "POINT")
+
+        if method == "POINT" or point_part > 0:
+            cust_obj_sel = getattr(self, "selected_customer", None)
+            if not cust_obj_sel or not isinstance(cust_obj_sel, dict) or not cust_obj_sel.get("id"):
+                messagebox.showerror(
+                    "Member Wajib Dipilih",
+                    "PEMBAYARAN POIN DITOLAK!\n\n"
+                    "Penukaran Poin Member (1 poin = Rp 1) wajib memilih Member terdaftar terlebih dahulu [F9]!",
+                    parent=self
+                )
+                self._show_customer_picker()
+                return
+            pts_avail = self._get_selected_member_points()
+            if abs(point_part - round(point_part)) > 0.001:
+                messagebox.showwarning(
+                    "Nominal Poin Tidak Bulat",
+                    "Nominal pembayaran poin harus kelipatan Rp 1 bulat (1 poin = Rp 1)!",
+                    parent=self
+                )
+                return
+            req_pts = int(round(point_part))
+            if req_pts > pts_avail:
+                messagebox.showerror(
+                    "Saldo Poin Tidak Mencukupi",
+                    f"Saldo poin member '{cust_obj_sel.get('name', '-')}' tidak mencukupi!\n\n"
+                    f"Saldo Tersedia : {pts_avail:,} poin\n"
+                    f"Poin Dibutuhkan: {req_pts:,} poin\n\n"
+                    f"Gunakan Split Bill untuk menggabungkan sisa tagihan dengan Tunai/QRIS/Debit.",
+                    parent=self
+                )
+                return
 
         # ⚡ GEMINI.md Bab 5.3: Transaksi kredit (tempo) atau Split Bill dengan porsi kredit WAJIB memilih pelanggan terdaftar
         has_credit_split = False
@@ -3779,6 +3900,11 @@ class POSView(tk.Frame):
                 self.main_app.refresh_active_shift()
 
                 receipt_data = res.get("receipt", {})
+                if receipt_data.get("customer_id") and receipt_data.get("points_balance") is not None:
+                    for c_item in self.customers:
+                        if c_item.get("id") == receipt_data.get("customer_id"):
+                            c_item["points_balance"] = int(receipt_data.get("points_balance") or 0)
+                            break
                 receipt_txt = format_receipt_text(receipt_data)
                 self.last_receipt_text = receipt_txt
                 trx_no = receipt_data.get("sale_number") or receipt_data.get("transaction_no") or res.get("transaction_no") or "-"

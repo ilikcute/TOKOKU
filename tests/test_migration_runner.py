@@ -291,4 +291,117 @@ def test_mig_202_to_209_registered_and_valid():
         assert "CREATE INDEX" in step.action.upper()
 
 
+def test_mig_229_ensure_point_expense_account_explicit_columns():
+    """MIG-229 wajib menyisipkan semua kolom NOT NULL termasuk is_system tanpa bergantung DEFAULT DDL."""
+    from app.migrations import _ensure_point_expense_account
+    from app.database import engine as test_engine
+
+    # 1. Uji tabel strict tanpa DEFAULT pada is_cash/is_active/is_system (SQLite NOT NULL)
+    s_eng = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    with s_eng.connect() as conn:
+        conn.execute(text("""
+            CREATE TABLE accounts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code VARCHAR(20) NOT NULL UNIQUE,
+                name VARCHAR(120) NOT NULL,
+                account_type VARCHAR(20) NOT NULL,
+                normal_balance VARCHAR(10) NOT NULL,
+                report_group VARCHAR(60) NOT NULL,
+                is_cash INTEGER NOT NULL,
+                is_active INTEGER NOT NULL,
+                is_system INTEGER NOT NULL,
+                parent_code VARCHAR(20),
+                created_at DATETIME
+            );
+        """))
+        conn.commit()
+        _ensure_point_expense_account(conn, "sqlite")
+        row = conn.execute(text(
+            "SELECT code, name, account_type, normal_balance, is_cash, is_active, is_system "
+            "FROM accounts WHERE code = '6106'"
+        )).fetchone()
+        assert row is not None
+        assert tuple(row) == ("6106", "Beban Penukaran Poin Member", "BEBAN", "DEBIT", 0, 1, 1)
+
+    # 2. Uji pada MySQL pos_inventory_test dalam mode STRICT_TRANS_TABLES dengan menghapus sementara '6106'
+    if test_engine.dialect.name.lower().startswith("mysql"):
+        with test_engine.connect() as mconn:
+            mconn.execute(text("SET SESSION sql_mode = CONCAT_WS(',', @@sql_mode, 'STRICT_TRANS_TABLES');"))
+            had_row = mconn.execute(text("SELECT id FROM accounts WHERE code = '6106' LIMIT 1")).fetchone()
+            if not had_row:
+                _ensure_point_expense_account(mconn, "mysql")
+                inserted = mconn.execute(text("SELECT is_system FROM accounts WHERE code = '6106'")).fetchone()
+                assert inserted is not None and int(inserted[0]) == 1
+            else:
+                # Verifikasi query insert-nya juga lolos lewat baris dummy sementara lalu dibersihkan
+                mconn.execute(text(
+                    "DELETE FROM accounts WHERE code = '6106' AND id NOT IN "
+                    "(SELECT DISTINCT account_id FROM journal_lines)"
+                ))
+                mconn.commit()
+                _ensure_point_expense_account(mconn, "mysql")
+                row2 = mconn.execute(text(
+                    "SELECT code, is_cash, is_active, is_system FROM accounts WHERE code = '6106'"
+                )).fetchone()
+                assert row2 is not None and tuple(row2) == ("6106", 0, 1, 1)
+
+
+def test_mig_230_231_and_quoted_server_default():
+    """Uji _resync_default_role_permissions (import json), MIG-231 EOM-DEP, dan quoted server_default."""
+    from app.migrations import (
+        _resync_default_role_permissions,
+        _migrate_depreciation_journal_source_type,
+        ensure_orm_columns_exist,
+    )
+
+    s_eng = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    with s_eng.connect() as conn:
+        conn.execute(text("CREATE TABLE roles (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(50), permissions TEXT);"))
+        conn.execute(text("INSERT INTO roles (name, permissions) VALUES ('Cashier', '[\"pos\"]'), ('Supervisor', '[\"pos\"]');"))
+        conn.execute(text("""
+            CREATE TABLE journal_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                store_id INTEGER NOT NULL,
+                source_type VARCHAR(30) NOT NULL,
+                source_ref VARCHAR(60) NOT NULL,
+                is_adjustment INTEGER NOT NULL DEFAULT 0
+            );
+        """))
+        conn.execute(text("INSERT INTO journal_entries (store_id, source_type, source_ref, is_adjustment) VALUES (1, 'EOM_CLOSING', 'EOM-DEP-1-202601', 1);"))
+        conn.commit()
+
+        _resync_default_role_permissions(conn, "sqlite")
+        import json
+        cashier_perms = json.loads(conn.execute(text("SELECT permissions FROM roles WHERE name='Cashier'")).scalar())
+        spv_perms = json.loads(conn.execute(text("SELECT permissions FROM roles WHERE name='Supervisor'")).scalar())
+        assert "dashboard_analytics" in cashier_perms
+        assert "hr_leave_request" in cashier_perms
+        assert "hr_leave_approve" in spv_perms
+
+        _migrate_depreciation_journal_source_type(conn, "sqlite")
+        src_type = conn.execute(text("SELECT source_type FROM journal_entries WHERE source_ref='EOM-DEP-1-202601'")).scalar()
+        assert src_type == "MANUAL_ADJUSTMENT"
+
+    # Uji ensure_orm_columns_exist pada tabel sales_returns tanpa kolom refund_method (server_default='CASH')
+    s_eng2 = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    with s_eng2.connect() as conn:
+        conn.execute(text("CREATE TABLE sales_returns (id INTEGER PRIMARY KEY AUTOINCREMENT, return_no VARCHAR(50));"))
+        conn.commit()
+    added = ensure_orm_columns_exist(s_eng2)
+    assert added >= 1
+    with s_eng2.connect() as conn:
+        cols = {r[1] for r in conn.execute(text("PRAGMA table_info(sales_returns);")).fetchall()}
+        assert "refund_method" in cols
+
+
+
+
 
