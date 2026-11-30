@@ -1309,7 +1309,13 @@
                 }
 
                 document.getElementById('lblOpnameNo').textContent = sessionData.opname_no;
-                document.getElementById('lblStoreName').textContent = `${sessionData.store_name} (${sessionData.opname_type === 'BY_RACK' ? 'Rak: ' + (sessionData.target_rack_name || '-') : 'Full Store'})`;
+                let scopeLabel = 'Full Store';
+                if (sessionData.opname_type === 'BY_RACK') {
+                    scopeLabel = 'Rak: ' + (sessionData.target_rack_name || '-');
+                } else if (sessionData.opname_type === 'BY_CATEGORY') {
+                    scopeLabel = 'Kategori: ' + (sessionData.target_category_name || '-');
+                }
+                document.getElementById('lblStoreName').textContent = `${sessionData.store_name} (${scopeLabel})`;
 
                 // If finalized / cancelled
                 if (sessionData.status === 'FINALIZED' || sessionData.status === 'CANCELLED') {
@@ -1466,7 +1472,8 @@
                     const mName = it.product_name.toLowerCase().includes(q);
                     const mBc = (it.product_barcode || '').toLowerCase().includes(q);
                     const mSku = (it.product_sku || '').toLowerCase().includes(q);
-                    if (!mName && !mBc && !mSku) return false;
+                    const mCat = (it.category_name || '').toLowerCase().includes(q);
+                    if (!mName && !mBc && !mSku && !mCat) return false;
                 }
                 return true;
             });
@@ -1496,10 +1503,11 @@
                     ? '<span class="item-status-tag tag-counted">✅ Sudah</span>'
                     : '<span class="item-status-tag tag-uncounted">⏳ Belum</span>';
 
+                const catBadge = (it.category_name && it.category_name !== '-') ? ` | Kat: ${escapeHtml(it.category_name)}` : '';
                 card.innerHTML = `
                     <div class="item-info">
                         <div class="item-name">${escapeHtml(it.product_name)}</div>
-                        <div class="item-meta">Barcode: ${escapeHtml(it.product_barcode || '-')} | Satuan: ${escapeHtml(it.unit || 'PCS')}</div>
+                        <div class="item-meta">Barcode: ${escapeHtml(it.product_barcode || '-')} | Satuan: ${escapeHtml(it.unit || 'PCS')}${catBadge}</div>
                     </div>
                     <div class="item-badge-box">
                         <div class="item-qty-badge">${escapeHtml(it.total_physical_qty)}</div>

@@ -527,8 +527,9 @@ class StockOpnameRequest(BaseModel):
 
 class StockOpnameStartRequest(BaseModel):
     store_id: int
-    opname_type: str = "FULL_STORE" # FULL_STORE / BY_RACK
+    opname_type: str = "FULL_STORE" # FULL_STORE / BY_RACK / BY_CATEGORY
     target_rack_id: Optional[int] = None
+    target_category_id: Optional[int] = None
     notes: Optional[str] = None
 
 class StockOpnameCountItemInput(BaseModel):
@@ -544,6 +545,7 @@ class StockOpnameCountBatchRequest(BaseModel):
 class StockOpnameFinalizeRequest(BaseModel):
     notes: Optional[str] = None
     force_finalize_high_variance: bool = False
+    partial_counted_only: bool = False
 
 class StockOpnameItemOut(BaseModel):
     id: int
@@ -613,6 +615,8 @@ class StockOpnameSessionOut(BaseModel):
     opname_type: str
     target_rack_id: Optional[int] = None
     target_rack_name: Optional[str] = None
+    target_category_id: Optional[int] = None
+    target_category_name: Optional[str] = None
     status: str
     start_time: datetime
     end_time: Optional[datetime] = None

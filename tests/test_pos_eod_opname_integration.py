@@ -1181,3 +1181,229 @@ def test_opname_count_batch_with_duplicate_products_applies_all(client_and_token
         assert op_item.physical_qty_warehouse == 7
         assert op_item.total_physical_qty == 12
         _cancel_active_opname(db, store_id)
+
+
+def test_single_stock_opname_storewide_when_rack_none(client_and_token):
+    """Temuan 1 & 4: Koreksi stok satuan tanpa rack_id harus menjumlahkan seluruh rak toko (bukan membuat baris gudang baru) & update DailyStockBalance."""
+    from datetime import date
+    from app.models import Category, RackShelf, DailyStockBalance
+    import uuid
+
+    client, headers = client_and_token
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        _cancel_active_opname(db, store.id)
+
+        rack = RackShelf(warehouse_store_id=store.id, code=f"RK-{uuid.uuid4().hex[:4]}", name="Rak Display Test")
+        db.add(rack)
+        db.flush()
+
+        prod = Product(
+            code=f"QR-{uuid.uuid4().hex[:6]}",
+            sku=f"SKU-QR-{uuid.uuid4().hex[:6]}",
+            barcode=f"899{uuid.uuid4().hex[:9]}",
+            name="Produk Koreksi Multi Rak",
+            buy_price=Decimal("4000.00"),
+            sell_price=Decimal("6000.00"),
+            unit="PCS",
+            is_active=True,
+        )
+        db.add(prod)
+        db.flush()
+
+        # Stok hanya ada di rak display = 30 (tidak ada baris gudang rack_shelf_id=None)
+        db.add(ProductStock(product_id=prod.id, warehouse_store_id=store.id, rack_shelf_id=rack.id, stock_qty=Decimal("30.000")))
+        db.add(DailyStockBalance(
+            store_id=store.id, product_id=prod.id, balance_date=date.today(),
+            opening_qty=Decimal("30.000"), closing_qty=Decimal("30.000"),
+            buy_price=Decimal("4000.00"), total_cost_value=Decimal("120000.00"),
+        ))
+        db.commit()
+        store_id, prod_id = store.id, prod.id
+
+    res = client.post("/api/inventory/stock-opname", json={
+        "product_id": prod_id,
+        "store_id": store_id,
+        "actual_qty": 25,
+        "notes": "Koreksi total toko 30 -> 25",
+    }, headers=headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["difference"] == -5.0
+
+    with TestingSessionLocal() as db:
+        tot = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
+            ProductStock.product_id == prod_id, ProductStock.warehouse_store_id == store_id
+        ).scalar()
+        assert Decimal(str(tot)) == Decimal("25.000")
+        dsb = db.query(DailyStockBalance).filter_by(store_id=store_id, product_id=prod_id, balance_date=date.today()).first()
+        assert dsb is not None
+        assert Decimal(str(dsb.opname_deficit_qty)) == Decimal("5.000")
+        assert Decimal(str(dsb.closing_qty)) == Decimal("25.000")
+
+
+def test_opname_by_category_partial_finalize_and_sessions_token(client_and_token):
+    """Temuan 3, 5, & 6: Opname BY_CATEGORY, filter kategori, finalisasi parsial item terhitung, & token di /opname/sessions."""
+    from app.models import Category
+    import uuid
+
+    client, headers = client_and_token
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        _cancel_active_opname(db, store.id)
+
+        cat_target = Category(name=f"Minuman Uji {uuid.uuid4().hex[:5]}", is_active=True)
+        cat_other = Category(name=f"Snack Uji {uuid.uuid4().hex[:5]}", is_active=True)
+        db.add_all([cat_target, cat_other])
+        db.flush()
+
+        p1 = Product(code=f"CT1-{uuid.uuid4().hex[:5]}", sku=f"SK1-{uuid.uuid4().hex[:5]}", barcode=f"771{uuid.uuid4().hex[:8]}", name="Teh Uji 1", category_id=cat_target.id, buy_price=Decimal("3000.00"), sell_price=Decimal("5000.00"), is_active=True)
+        p2 = Product(code=f"CT2-{uuid.uuid4().hex[:5]}", sku=f"SK2-{uuid.uuid4().hex[:5]}", barcode=f"772{uuid.uuid4().hex[:8]}", name="Kopi Uji 2", category_id=cat_target.id, buy_price=Decimal("4000.00"), sell_price=Decimal("7000.00"), is_active=True)
+        p3 = Product(code=f"CT3-{uuid.uuid4().hex[:5]}", sku=f"SK3-{uuid.uuid4().hex[:5]}", barcode=f"773{uuid.uuid4().hex[:8]}", name="Keripik Lain", category_id=cat_other.id, buy_price=Decimal("2000.00"), sell_price=Decimal("4000.00"), is_active=True)
+        db.add_all([p1, p2, p3])
+        db.flush()
+        db.add_all([
+            ProductStock(product_id=p1.id, warehouse_store_id=store.id, stock_qty=Decimal("10.000")),
+            ProductStock(product_id=p2.id, warehouse_store_id=store.id, stock_qty=Decimal("8.000")),
+            ProductStock(product_id=p3.id, warehouse_store_id=store.id, stock_qty=Decimal("15.000")),
+        ])
+        db.commit()
+        store_id, cat_id, cat_name = store.id, cat_target.id, cat_target.name
+        p1_id, p2_id, p3_id = p1.id, p2.id, p3.id
+
+    start_res = client.post("/api/inventory/opname/start", json={
+        "store_id": store_id,
+        "opname_type": "BY_CATEGORY",
+        "target_category_id": cat_id,
+        "notes": "Audit Minuman",
+    }, headers=headers)
+    assert start_res.status_code == 200, start_res.text
+    s_data = start_res.json()
+    session_id = s_data["id"]
+    assert s_data["opname_type"] == "BY_CATEGORY"
+    assert s_data["target_category_id"] == cat_id
+    assert s_data["target_category_name"] == cat_name
+    assert s_data["total_items"] == 2
+
+    # /opname/sessions mengembalikan session_token aktif & target_category_name
+    list_res = client.get(f"/api/inventory/opname/sessions?store_id={store_id}", headers=headers)
+    assert list_res.status_code == 200
+    found_s = next(s for s in list_res.json() if s["id"] == session_id)
+    assert found_s["session_token"]
+    assert found_s["target_category_name"] == cat_name
+
+    # Detail query q= mendukung pencarian berdasarkan nama kategori
+    det_res = client.get(f"/api/inventory/opname/{session_id}?q={cat_name}", headers=headers)
+    assert det_res.status_code == 200
+    pids_in_sheet = {it["product_id"] for it in det_res.json()["items"]}
+    assert pids_in_sheet == {p1_id, p2_id}
+    assert p3_id not in pids_in_sheet
+
+    # Hitung hanya p1 (p2 dibiarkan uncounted), uji finalisasi parsial
+    c_res = client.post(f"/api/inventory/opname/{session_id}/count", json={
+        "items": [{"product_id": p1_id, "physical_qty_display": 12, "physical_qty_warehouse": 0}]
+    }, headers=headers)
+    assert c_res.status_code == 200
+
+    # Finalize penuh tetap menolak (karena p2 belum dihitung)
+    fin_strict = client.post(f"/api/inventory/opname/{session_id}/finalize", json={"partial_counted_only": False}, headers=headers)
+    assert fin_strict.status_code == 400
+
+    # Finalize parsial hanya memproses p1 (+2) dan membiarkan p2 tetap 8!
+    fin_part = client.post(f"/api/inventory/opname/{session_id}/finalize", json={"partial_counted_only": True}, headers=headers)
+    assert fin_part.status_code == 200, fin_part.text
+    assert fin_part.json()["adjusted_items_count"] == 1
+
+    with TestingSessionLocal() as db:
+        q1 = db.query(func.sum(ProductStock.stock_qty)).filter_by(product_id=p1_id, warehouse_store_id=store_id).scalar()
+        q2 = db.query(func.sum(ProductStock.stock_qty)).filter_by(product_id=p2_id, warehouse_store_id=store_id).scalar()
+        assert Decimal(str(q1)) == Decimal("12.000")
+        assert Decimal(str(q2)) == Decimal("8.000")
+
+
+def test_opname_by_rack_filters_skus_and_counts_storewide_locations(client_and_token):
+    """Mode BY_RACK memfilter SKU rak target namun tetap capture & adjust total stok toko (Display + Gudang)."""
+    from app.models import RackShelf, DailyStockBalance, JournalSourceTypeEnum
+    from app.utils.timezone import today_wib
+    import uuid
+    today = today_wib()
+
+    client, headers = client_and_token
+    with TestingSessionLocal() as db:
+        store = db.query(WarehouseStore).first()
+        _cancel_active_opname(db, store.id)
+
+        rack = RackShelf(warehouse_store_id=store.id, code=f"RK-{uuid.uuid4().hex[:4]}", name="Rak Snack Filter")
+        db.add(rack)
+        db.flush()
+
+        prod = Product(
+            code=f"RK-{uuid.uuid4().hex[:6]}", sku=f"SKU-RK-{uuid.uuid4().hex[:6]}",
+            barcode=f"778{uuid.uuid4().hex[:8]}", name="Snack Rak Display",
+            rack_id=rack.id, buy_price=Decimal("2500.00"), sell_price=Decimal("4000.00"), is_active=True
+        )
+        prod_other = Product(
+            code=f"NRK-{uuid.uuid4().hex[:5]}", sku=f"SKU-NRK-{uuid.uuid4().hex[:5]}",
+            barcode=f"779{uuid.uuid4().hex[:8]}", name="Produk Non-Rak",
+            rack_id=None, buy_price=Decimal("3000.00"), sell_price=Decimal("5000.00"), is_active=True
+        )
+        db.add_all([prod, prod_other])
+        db.flush()
+        # Gudang = 20, Rak target = 10 (Total = 30); Non-rak = 15
+        db.add_all([
+            ProductStock(product_id=prod.id, warehouse_store_id=store.id, rack_shelf_id=None, stock_qty=Decimal("20.000")),
+            ProductStock(product_id=prod.id, warehouse_store_id=store.id, rack_shelf_id=rack.id, stock_qty=Decimal("10.000")),
+            ProductStock(product_id=prod_other.id, warehouse_store_id=store.id, rack_shelf_id=None, stock_qty=Decimal("15.000")),
+        ])
+        db.add(DailyStockBalance(
+            store_id=store.id, product_id=prod.id, balance_date=today,
+            opening_qty=Decimal("30.000"), closing_qty=Decimal("30.000"),
+            buy_price=Decimal("2500.00"), total_cost_value=Decimal("75000.00"),
+        ))
+        db.commit()
+        store_id, rack_id, prod_id, other_id = store.id, rack.id, prod.id, prod_other.id
+
+    s_res = client.post("/api/inventory/opname/start", json={
+        "store_id": store_id, "opname_type": "BY_RACK", "target_rack_id": rack_id, "notes": "Audit Per Rak"
+    }, headers=headers)
+    assert s_res.status_code == 200, s_res.text
+    s_data = s_res.json()
+    sid = s_data["id"]
+
+    # Hanya SKU rak yang masuk sheet, dengan baseline total toko = 20 + 10 = 30.0
+    det = client.get(f"/api/inventory/opname/{sid}", headers=headers).json()
+    pids = {it["product_id"] for it in det["items"]}
+    assert prod_id in pids
+    assert other_id not in pids
+    row = next(it for it in det["items"] if it["product_id"] == prod_id)
+    assert float(row["captured_system_stock"]) == 30.0
+
+    # Hitung fisik gabungan Display (7) + Gudang (18) = 25 -> selisih -5
+    c_res = client.post(f"/api/inventory/opname/{sid}/count", json={
+        "items": [{"product_id": prod_id, "physical_qty_display": 7, "physical_qty_warehouse": 18}]
+    }, headers=headers)
+    assert c_res.status_code == 200, c_res.text
+
+    f_res = client.post(f"/api/inventory/opname/{sid}/finalize", json={"partial_counted_only": True}, headers=headers)
+    assert f_res.status_code == 200, f_res.text
+    assert f_res.json()["adjusted_items_count"] == 1
+
+    with TestingSessionLocal() as db:
+        tot = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter_by(
+            product_id=prod_id, warehouse_store_id=store_id
+        ).scalar()
+        other_tot = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter_by(
+            product_id=other_id, warehouse_store_id=store_id
+        ).scalar()
+        assert Decimal(str(tot)) == Decimal("25.000")
+        assert Decimal(str(other_tot)) == Decimal("15.000")
+
+        dsb = db.query(DailyStockBalance).filter_by(store_id=store_id, product_id=prod_id, balance_date=today).first()
+        assert dsb is not None
+        assert Decimal(str(dsb.opname_deficit_qty)) == Decimal("5.000")
+        assert Decimal(str(dsb.closing_qty)) == Decimal("25.000")
+
+        je = db.query(JournalEntry).filter_by(
+            source_type=JournalSourceTypeEnum.STOCK_OPNAME, source_ref=s_data["opname_no"]
+        ).first()
+        assert je is not None
+        assert Decimal(str(je.total_debit)) == Decimal(str(je.total_credit)) > Decimal("0.00")

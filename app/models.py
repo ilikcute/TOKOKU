@@ -65,6 +65,7 @@ class PromotionTypeEnum(str, Enum):
 class OpnameTypeEnum(str, Enum):
     FULL_STORE = "FULL_STORE"                 # Seluruh item / stok toko
     BY_RACK = "BY_RACK"                       # Per Rak Display tertentu
+    BY_CATEGORY = "BY_CATEGORY"               # Per Kategori Produk tertentu
 
 class OpnameStatusEnum(str, Enum):
     IN_PROGRESS = "IN_PROGRESS"               # Sesi KKSO sedang berjalan / input fisik awal
@@ -719,6 +720,7 @@ class StockOpnameSession(Base):
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
     opname_type = Column(SQLEnum(OpnameTypeEnum), nullable=False, default=OpnameTypeEnum.FULL_STORE)
     target_rack_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True, index=True)
+    target_category_id = Column(Integer, ForeignKey("categories.id"), nullable=True, index=True)
     status = Column(SQLEnum(OpnameStatusEnum), nullable=False, default=OpnameStatusEnum.IN_PROGRESS, index=True)
     start_time = Column(DateTime, default=get_now_wib_naive, nullable=False)
     end_time = Column(DateTime, nullable=True)
@@ -731,6 +733,7 @@ class StockOpnameSession(Base):
 
     store = relationship("WarehouseStore")
     rack = relationship("RackShelf")
+    category = relationship("Category")
     creator = relationship("User", foreign_keys=[created_by])
     finalizer = relationship("User", foreign_keys=[finalized_by])
     items = relationship("StockOpnameItem", back_populates="session", cascade="all, delete-orphan")

@@ -1,5 +1,6 @@
 import os
 import csv
+from typing import Optional
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
@@ -79,6 +80,18 @@ from desktop.views.button_helper import (
 from desktop.views.modal_helper import StandardModal, show_error
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import SearchDebounceMixin
+
+def _format_kkso_scope(session_data: Optional[dict], short: bool = False) -> str:
+    """Format label cakupan KKSO secara seragam untuk banner, dialog, berita acara, dan riwayat."""
+    if not session_data:
+        return "Full Store" if short else "Seluruh Stok Toko"
+    op_type = session_data.get("opname_type")
+    if op_type == "BY_RACK":
+        return f"Rak: {session_data.get('target_rack_name') or '-'}"
+    if op_type == "BY_CATEGORY":
+        return f"Kategori: {session_data.get('target_category_name') or '-'}"
+    return "Full Store" if short else "Seluruh Stok Toko (Full Store)"
+
 
 class InventoryView(SearchDebounceMixin, tk.Frame):
     def __init__(self, parent, main_app, compact: bool = True):
@@ -351,7 +364,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
             # Render KKSO Banner
             kk = self.active_kkso
             if kk:
-                target_str = f"Rak: {kk.get('target_rack_name')}" if kk.get('opname_type') == "BY_RACK" else "Seluruh Stok Toko"
+                target_str = _format_kkso_scope(kk)
                 self.lbl_kkso_banner.configure(
                     text=f"Sesi KKSO Aktif: {kk.get('opname_no')} ({target_str}) — {kk.get('counted_items', 0)}/{kk.get('total_items', 0)} Item Terhitung"
                 )
@@ -453,8 +466,8 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
             self.open_start_kkso_dialog()
 
     def open_start_kkso_dialog(self):
-        dlg = StartKKSODialog(self, racks=self.racks, on_started=self.load_data)
-        center_window(dlg, 620, 520, self.winfo_toplevel())
+        dlg = StartKKSODialog(self, racks=self.racks, categories=self.categories, on_started=self.load_data)
+        center_window(dlg, 620, 540, self.winfo_toplevel())
 
     def open_active_kkso_count(self):
         if not self.active_kkso:
@@ -587,7 +600,14 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         info_box = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         info_box.pack(fill="x", pady=(0, 10))
         tk.Label(info_box, text=prod["name"], font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
-        tk.Label(info_box, text=f"Barcode: {prod.get('barcode', '-')} | Total Stok Sistem: {prod.get('total_stock', 0)} {prod.get('unit', 'PCS')}", font=FONT_CAPTION, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(2, 0))
+        unit_lbl = prod.get("unit", "PCS")
+        wh_q = prod.get("warehouse_stock_qty", prod.get("stock_warehouse", 0)) or 0
+        disp_q = prod.get("display_stock_qty", prod.get("stock_display", 0)) or 0
+        tk.Label(
+            info_box,
+            text=f"Barcode: {prod.get('barcode', '-')} | Gudang: {wh_q} | Display: {disp_q} | Total Sistem: {prod.get('total_stock', 0)} {unit_lbl}",
+            font=FONT_CAPTION, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED
+        ).pack(anchor="w", pady=(2, 0))
 
         tk.Label(card, text=f"Jumlah Fisik Sebenarnya ({prod.get('unit', 'PCS')}) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 4))
         ent_act = tk.Entry(
@@ -659,8 +679,9 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
 # DIALOG 1: PEMBUATAN KKSO (START SESSION & CAPTURE SALDO AWAL)
 # =============================================================================
 class StartKKSODialog(StandardModal):
-    def __init__(self, parent, racks=None, on_started=None):
+    def __init__(self, parent, racks=None, categories=None, on_started=None):
         self.racks = racks or []
+        self.categories = categories or []
         self.on_started = on_started
 
         super().__init__(
@@ -690,7 +711,11 @@ class StartKKSODialog(StandardModal):
         tk.Label(card, text="Cakupan Pelaksanaan Stock Opname *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(0, 4))
         self.cb_scope = ttk.Combobox(
             card,
-            values=["Keseluruhan Stok Toko (Full Store)", "Per Rak Display Tertentu (Cycle Count)"],
+            values=[
+                "Keseluruhan Stok Toko (Full Store)",
+                "Per Rak Display Tertentu (SKU Rak — Hitung Toko & Gudang)",
+                "Per Kategori Produk Tertentu (Category Count)",
+            ],
             state="readonly", font=FONT_BODY
         )
         self.cb_scope.current(0)
@@ -701,6 +726,11 @@ class StartKKSODialog(StandardModal):
         rack_opts = [f"{r['id']} - {r.get('code', '')} ({r.get('name', '')})" for r in self.racks]
         self.cb_rack = ttk.Combobox(card, values=rack_opts, state="readonly", font=FONT_BODY)
         if rack_opts: self.cb_rack.current(0)
+
+        self.lbl_cat = tk.Label(card, text="Pilih Kategori Produk Target *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD)
+        cat_opts = [f"{c['id']} - {c.get('name', '')}" for c in self.categories]
+        self.cb_cat = ttk.Combobox(card, values=cat_opts, state="readonly", font=FONT_BODY)
+        if cat_opts: self.cb_cat.current(0)
 
         self.lbl_notes = tk.Label(card, text="Catatan / Keterangan KKSO", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD)
         self.lbl_notes.pack(anchor="w", pady=(0, 4))
@@ -734,24 +764,37 @@ class StartKKSODialog(StandardModal):
         self.lbl_loading.pack(anchor="w")
 
     def _on_scope_change(self, event=None):
-        if self.cb_scope.current() == 1: # BY_RACK
+        self.lbl_rack.pack_forget()
+        self.cb_rack.pack_forget()
+        self.lbl_cat.pack_forget()
+        self.cb_cat.pack_forget()
+        idx = self.cb_scope.current()
+        if idx == 1: # BY_RACK
             self.lbl_rack.pack(anchor="w", pady=(0, 4), before=self.lbl_notes)
             self.cb_rack.pack(fill="x", pady=(0, 10), ipady=3, before=self.lbl_notes)
             self.geometry("620x620")
+        elif idx == 2: # BY_CATEGORY
+            self.lbl_cat.pack(anchor="w", pady=(0, 4), before=self.lbl_notes)
+            self.cb_cat.pack(fill="x", pady=(0, 10), ipady=3, before=self.lbl_notes)
+            self.geometry("620x620")
         else:
-            self.lbl_rack.pack_forget()
-            self.cb_rack.pack_forget()
             self.geometry("620x560")
 
     def _submit_start(self):
         scope_idx = self.cb_scope.current()
-        opname_type = "BY_RACK" if scope_idx == 1 else "FULL_STORE"
+        opname_type = "BY_RACK" if scope_idx == 1 else ("BY_CATEGORY" if scope_idx == 2 else "FULL_STORE")
         target_rack_id = None
+        target_category_id = None
         if opname_type == "BY_RACK":
             if not self.cb_rack.get():
                 messagebox.showerror("Pilih Rak", "Pilih rak display target untuk opname per rak!", parent=self)
                 return
             target_rack_id = int(self.cb_rack.get().split()[0])
+        elif opname_type == "BY_CATEGORY":
+            if not self.cb_cat.get():
+                messagebox.showerror("Pilih Kategori", "Pilih kategori produk target untuk opname per kategori!", parent=self)
+                return
+            target_category_id = int(self.cb_cat.get().split()[0])
 
         notes = self.ent_notes.get().strip()
         store_id = client_config.get("store_id", 1)
@@ -761,7 +804,8 @@ class StartKKSODialog(StandardModal):
 
         def _task():
             return api_client.start_stock_opname(
-                store_id=store_id, opname_type=opname_type, target_rack_id=target_rack_id, notes=notes
+                store_id=store_id, opname_type=opname_type,
+                target_rack_id=target_rack_id, target_category_id=target_category_id, notes=notes
             )
 
         def _on_done(res):
@@ -1054,7 +1098,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
-        target_name = f"Rak: {self.session_data.get('target_rack_name')}" if self.session_data.get('opname_type') == "BY_RACK" else "Seluruh Stok Toko"
+        target_name = _format_kkso_scope(self.session_data, short=False)
         tk.Label(
             title_box, text=f"Cakupan: {target_name} | Input fisik terpisah: Lokasi Toko/Display dan Lokasi Gudang",
             font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
@@ -1316,8 +1360,9 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 p_name = it.get("product_name", "-")
                 p_bc = it.get("product_barcode", "-")
                 p_sku = it.get("product_sku", "-")
+                p_cat = it.get("category_name", "-") or "-"
 
-                if q and q not in p_name.lower() and q not in p_bc.lower() and q not in p_sku.lower():
+                if q and q not in p_name.lower() and q not in p_bc.lower() and q not in p_sku.lower() and q not in p_cat.lower():
                     continue
 
                 if idx <= max_display:
@@ -2131,8 +2176,9 @@ class KKSOReconciliationDialog(tk.Toplevel):
             p_name = it.get("product_name", "-")
             p_bc = it.get("product_barcode", "-")
             p_sku = it.get("product_sku", "-")
+            p_cat = it.get("category_name", "-") or "-"
 
-            if q and q not in p_name.lower() and q not in p_bc.lower() and q not in p_sku.lower():
+            if q and q not in p_name.lower() and q not in p_bc.lower() and q not in p_sku.lower() and q not in p_cat.lower():
                 continue
 
             diff_q = it.get("difference_qty", 0)
@@ -2198,13 +2244,24 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
         summary = self.recon_data.get("summary", {})
         uncnt = summary.get("uncounted_items", 0)
+        cnt_cnt = summary.get("counted_items", 0)
+        partial_only = False
         if uncnt > 0:
-            messagebox.showerror(
-                "Belum Lengkap",
-                f"Terdapat {uncnt} produk yang belum dihitung fisik.\n\nHarap lengkapi perhitungan fisik seluruh produk pada lembar hitung sebelum finalisasi.",
+            if cnt_cnt <= 0:
+                messagebox.showerror(
+                    "Belum Ada Item Dihitung",
+                    "Belum ada satupun produk yang dihitung fisik. Harap input hitungan fisik minimal 1 item terlebih dahulu.",
+                    parent=self
+                )
+                return
+            if not messagebox.askyesno(
+                "Finalisasi Parsial (Sebagian Item)?",
+                f"Terdapat {uncnt} produk yang belum dihitung fisik ({cnt_cnt} item sudah dihitung).\n\n"
+                f"Klik YA untuk menyesuaikan & memfinalisasi HANYA {cnt_cnt} item yang SUDAH dihitung saja, atau TIDAK untuk kembali melengkapi hitungan.",
                 parent=self
-            )
-            return
+            ):
+                return
+            partial_only = True
 
         net_amt = summary.get("net_difference_amount", 0.0)
         net_qty = summary.get("net_difference_qty", 0)
@@ -2212,6 +2269,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         confirm_msg = (
             f"Anda akan memposting dan memfinalisasi Sesi KKSO '{self.session_data.get('opname_no')}'.\n\n"
             f"Ringkasan Penyesuaian Stok Toko:\n"
+            f"• Cakupan Finalisasi: {'Hanya Item Terhitung (' + str(cnt_cnt) + ' item)' if partial_only else 'Seluruh Item Sesi'}\n"
             f"• Total Selisih Qty: {net_qty:+d} Unit\n"
             f"• Total Nilai Varian: {format_rupiah(net_amt)}\n\n"
             f"Saldo stok toko akan disesuaikan secara permanen ke database dan riwayat audit Stock Movement akan dicatat.\n\n"
@@ -2234,7 +2292,12 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.btn_finalize.configure(state="disabled", text="Memposting Penyesuaian...")
 
         def _task():
-            return api_client.finalize_stock_opname(self.session_data["id"], notes="Finalisasi KKSO Terverifikasi", force_finalize_high_variance=force_flag)
+            return api_client.finalize_stock_opname(
+                self.session_data["id"],
+                notes="Finalisasi KKSO Parsial" if partial_only else "Finalisasi KKSO Terverifikasi",
+                force_finalize_high_variance=force_flag,
+                partial_counted_only=partial_only,
+            )
 
         def _on_done(res):
             if not self.winfo_exists():
@@ -2327,7 +2390,7 @@ def generate_berita_acara_text(recon_data, is_final=False):
 
     lines.append(f" No. KKSO          : {session.get('opname_no', '-')}")
     lines.append(f" Toko / Cabang     : {session.get('store_name', '-')}")
-    cakupan_str = f"Rak {session.get('target_rack_name')}" if session.get('opname_type') == 'BY_RACK' else "Seluruh Stok Toko (Full Store)"
+    cakupan_str = _format_kkso_scope(session, short=False)
     lines.append(f" Tipe Cakupan      : {cakupan_str}")
     lines.append(f" Waktu Mulai       : {st_str}")
     if is_final and end_str and end_str != "-":
@@ -2790,7 +2853,7 @@ class KKSOReportDialog(tk.Toplevel):
             diff_q_str = f"{'+' if diff_q > 0 else ''}{diff_q} Unit"
             diff_amt = s.get("total_diff_amount", 0.0)
 
-            cakupan_str = f"Rak {s.get('target_rack_name')}" if s.get('opname_type') == 'BY_RACK' else "Full Store"
+            cakupan_str = _format_kkso_scope(s, short=True)
 
             st_time = s.get("start_time", "-")
             if st_time and "T" in str(st_time):

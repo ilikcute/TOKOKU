@@ -1102,13 +1102,16 @@ class APIClient:
         return self.request("POST", "/api/pos/return", data=payload)
 
     # --- INVENTORY & KERTAS KERJA STOCK OPNAME (KKSO) ---
-    def start_stock_opname(self, store_id, opname_type="FULL_STORE", target_rack_id=None, notes=""):
-        return self.request("POST", "/api/inventory/opname/start", data={
+    def start_stock_opname(self, store_id, opname_type="FULL_STORE", target_rack_id=None, target_category_id=None, notes=""):
+        payload = {
             "store_id": store_id,
             "opname_type": opname_type,
             "target_rack_id": target_rack_id,
             "notes": notes
-        })
+        }
+        if target_category_id is not None:
+            payload["target_category_id"] = int(target_category_id)
+        return self.request("POST", "/api/inventory/opname/start", data=payload)
 
     def get_active_stock_opname(self, store_id):
         return self.request("GET", "/api/inventory/opname/active", params={"store_id": store_id})
@@ -1148,10 +1151,11 @@ class APIClient:
     def get_stock_opname_reconciliation(self, session_id):
         return self.request("GET", f"/api/inventory/opname/{session_id}/reconciliation")
 
-    def finalize_stock_opname(self, session_id, notes="", force_finalize_high_variance=False):
+    def finalize_stock_opname(self, session_id, notes="", force_finalize_high_variance=False, partial_counted_only=False):
         return self.request("POST", f"/api/inventory/opname/{session_id}/finalize", data={
             "notes": notes,
-            "force_finalize_high_variance": force_finalize_high_variance
+            "force_finalize_high_variance": force_finalize_high_variance,
+            "partial_counted_only": partial_counted_only,
         })
 
     def cancel_stock_opname(self, session_id):

@@ -309,7 +309,12 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
             diff_q_str = f"{'+' if diff_q > 0 else ''}{diff_q} Unit"
             diff_amt = float(s.get("total_diff_amount") or 0.0)
 
-            cakupan_str = f"Rak {s.get('target_rack_name')}" if s.get('opname_type') == 'BY_RACK' else "Full Store"
+            if s.get("opname_type") == "BY_RACK":
+                cakupan_str = f"Rak {s.get('target_rack_name')}"
+            elif s.get("opname_type") == "BY_CATEGORY":
+                cakupan_str = f"Kategori {s.get('target_category_name')}"
+            else:
+                cakupan_str = "Full Store"
 
             st_time = s.get("start_time", "-")
             if st_time and "T" in str(st_time):

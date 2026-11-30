@@ -18,6 +18,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import (
     Product, ProductStock, WarehouseStore, StockMovement, MovementTypeEnum,
+    Category, DailyStockBalance,
     User, StockOpnameSession, StockOpnameItem, StockOpnameRevision, OpnameTypeEnum, OpnameStatusEnum
 )
 from app.schemas import (
@@ -115,6 +116,118 @@ def authenticate_opname_session_access(
             detail="Token sesi KKSO tidak valid atau sesi telah berakhir."
         )
 
+def _session_scope_fields(session: StockOpnameSession) -> dict:
+    return {
+        "target_rack_id": session.target_rack_id,
+        "target_rack_name": f"{session.rack.code} ({session.rack.name})" if getattr(session, "rack", None) else None,
+        "target_category_id": getattr(session, "target_category_id", None),
+        "target_category_name": session.category.name if getattr(session, "category", None) else None,
+    }
+
+
+def _collect_opname_movements(db: Session, session: StockOpnameSession):
+    """Hitung mutasi keluar & masuk stok di toko selama sesi KKSO berjalan."""
+    out_rows = db.query(
+        StockMovement.product_id,
+        func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("qty")
+    ).filter(
+        StockMovement.from_store_id == session.store_id,
+        or_(StockMovement.to_store_id.is_(None), StockMovement.to_store_id != session.store_id),
+        StockMovement.movement_type.in_([
+            MovementTypeEnum.CASHIER_SALE,
+            MovementTypeEnum.SUPPLIER_RETURN,
+            MovementTypeEnum.DAMAGE_WRITE_OFF,
+            MovementTypeEnum.INTER_STORE_TRANSFER,
+        ]),
+        StockMovement.created_at >= session.start_time
+    ).group_by(StockMovement.product_id).all()
+
+    in_rows = db.query(
+        StockMovement.product_id,
+        func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("qty")
+    ).filter(
+        StockMovement.to_store_id == session.store_id,
+        or_(StockMovement.from_store_id.is_(None), StockMovement.from_store_id != session.store_id),
+        StockMovement.movement_type.in_([
+            MovementTypeEnum.PURCHASE_RECEIPT,
+            MovementTypeEnum.SALES_RETURN,
+            MovementTypeEnum.INTER_STORE_TRANSFER,
+        ]),
+        StockMovement.created_at >= session.start_time
+    ).group_by(StockMovement.product_id).all()
+
+    return (
+        {r.product_id: to_decimal(r.qty) for r in out_rows},
+        {r.product_id: to_decimal(r.qty) for r in in_rows},
+    )
+
+
+def _apply_stock_rows_total(
+    db: Session,
+    store_id: int,
+    product_id: int,
+    stock_rows: list,
+    old_total: Decimal,
+    new_total: Decimal,
+    default_rack_id: Optional[int] = None,
+) -> None:
+    """Menyesuaikan 1 atau multi baris ProductStock secara deterministik hingga totalnya persis == new_total."""
+    if not stock_rows:
+        db.add(ProductStock(
+            product_id=product_id,
+            warehouse_store_id=store_id,
+            rack_shelf_id=default_rack_id,
+            stock_qty=new_total,
+        ))
+        return
+    if len(stock_rows) == 1:
+        stock_rows[0].stock_qty = new_total
+        return
+    if old_total <= Decimal("0.000") or new_total == Decimal("0.000"):
+        stock_rows[0].stock_qty = new_total
+        for extra_row in stock_rows[1:]:
+            extra_row.stock_qty = Decimal("0.000")
+        return
+
+    raw_fractions = [to_decimal(r.stock_qty or 0) / old_total * new_total for r in stock_rows]
+    shares = [to_decimal(round(v, 3)) for v in raw_fractions[:-1]]
+    shares.append(new_total - sum(shares))
+    for r, sh in zip(stock_rows, shares):
+        r.stock_qty = sh
+
+
+def _sync_daily_stock_balance_after_opname(
+    db: Session,
+    store_id: int,
+    product_id: int,
+    actual_diff: Decimal,
+    unit_cost: Decimal,
+    action_dt: datetime,
+) -> None:
+    """Sinkronkan snapshot DailyStockBalance hari berjalan bila barisnya sudah ada."""
+    if actual_diff == Decimal("0.000"):
+        return
+    dsb = db.query(DailyStockBalance).filter(
+        DailyStockBalance.store_id == store_id,
+        DailyStockBalance.product_id == product_id,
+        DailyStockBalance.balance_date == action_dt.date(),
+    ).first()
+    if not dsb:
+        return
+    if actual_diff > Decimal("0.000"):
+        dsb.opname_surplus_qty = to_decimal(dsb.opname_surplus_qty or 0) + actual_diff
+        dsb.total_in_qty = to_decimal(dsb.total_in_qty or 0) + actual_diff
+        dsb.closing_qty = to_decimal(dsb.closing_qty or 0) + actual_diff
+    else:
+        loss = abs(actual_diff)
+        dsb.opname_deficit_qty = to_decimal(dsb.opname_deficit_qty or 0) + loss
+        dsb.total_out_qty = to_decimal(dsb.total_out_qty or 0) + loss
+        dsb.closing_qty = max(Decimal("0.000"), to_decimal(dsb.closing_qty or 0) - loss)
+    eff_cost = Decimal(str(dsb.buy_price or unit_cost or 0))
+    dsb.total_cost_value = quantize_money(dsb.closing_qty * eff_cost)
+    dsb.updated_at = action_dt
+
+
 # --- KERTAS KERJA STOCK OPNAME (KKSO) SISTEM ENTERPRISE ---
 
 @router.post("/opname/start", response_model=StockOpnameSessionOut)
@@ -141,6 +254,18 @@ def start_stock_opname_session(
             detail=f"Masih terdapat sesi Stock Opname aktif ({active_session.opname_no}). Selesaikan (Finalize) atau batalkan (Cancel) sesi tersebut terlebih dahulu."
         )
 
+    op_type_str = (payload.opname_type or "FULL_STORE").strip().upper()
+    if op_type_str not in ("FULL_STORE", "BY_RACK", "BY_CATEGORY"):
+        raise HTTPException(status_code=400, detail="Tipe cakupan Stock Opname tidak valid (pilih FULL_STORE, BY_RACK, atau BY_CATEGORY).")
+    if op_type_str == "BY_RACK" and not payload.target_rack_id:
+        raise HTTPException(status_code=400, detail="Pilih rak display target untuk Stock Opname per rak.")
+    if op_type_str == "BY_CATEGORY":
+        if not payload.target_category_id:
+            raise HTTPException(status_code=400, detail="Pilih kategori target untuk Stock Opname per kategori.")
+        cat_obj = db.query(Category).filter(Category.id == payload.target_category_id).first()
+        if not cat_obj:
+            raise HTTPException(status_code=404, detail="Kategori produk target tidak ditemukan.")
+
     # ⚡ STANDAR GENERATOR NOMOR DOKUMEN AMAN-KONKURENSI (app.services.document_number_service)
     from app.services.document_number_service import generate_kkso_number
     max_retries = 3
@@ -155,8 +280,9 @@ def start_stock_opname_session(
                 opname_no=opname_no,
                 session_token=session_token,
                 store_id=payload.store_id,
-                opname_type=OpnameTypeEnum(payload.opname_type),
-                target_rack_id=payload.target_rack_id if payload.opname_type == "BY_RACK" else None,
+                opname_type=OpnameTypeEnum(op_type_str),
+                target_rack_id=payload.target_rack_id if op_type_str == "BY_RACK" else None,
+                target_category_id=payload.target_category_id if op_type_str == "BY_CATEGORY" else None,
                 status=OpnameStatusEnum.IN_PROGRESS,
                 start_time=get_now_wib_naive(),
                 notes=payload.notes,
@@ -175,7 +301,7 @@ def start_stock_opname_session(
             )
 
     # ⚡ OPTIMASI 100K+ SKU: Stream tuple ringan via yield_per & proses stok/insert per chunk O(2000) RAM
-    if payload.opname_type == "BY_RACK" and payload.target_rack_id:
+    if op_type_str == "BY_RACK" and payload.target_rack_id:
         prods_q = db.query(Product.id, Product.buy_price).filter(
             Product.is_active == True,
             or_(
@@ -188,6 +314,11 @@ def start_stock_opname_session(
                 )
             )
         )
+    elif op_type_str == "BY_CATEGORY" and payload.target_category_id:
+        prods_q = db.query(Product.id, Product.buy_price).filter(
+            Product.is_active == True,
+            Product.category_id == payload.target_category_id
+        )
     else:
         prods_q = db.query(Product.id, Product.buy_price).filter(Product.is_active == True)
 
@@ -198,14 +329,14 @@ def start_stock_opname_session(
     def _flush_opname_chunk(rows_chunk):
         c_pids = [r.id for r in rows_chunk]
         stk_map = {}
-        stk_rows = db.query(
+        stk_q = db.query(
             ProductStock.product_id,
             func.coalesce(func.sum(ProductStock.stock_qty), 0).label("tot_qty")
         ).filter(
             ProductStock.product_id.in_(c_pids),
             ProductStock.warehouse_store_id == payload.store_id
-        ).group_by(ProductStock.product_id).all()
-        for sr in stk_rows:
+        )
+        for sr in stk_q.group_by(ProductStock.product_id).all():
             stk_map[sr.product_id] = to_decimal(sr.tot_qty)
 
         objs = []
@@ -250,6 +381,7 @@ def start_stock_opname_session(
     session = db.query(StockOpnameSession).options(
         joinedload(StockOpnameSession.store),
         joinedload(StockOpnameSession.rack),
+        joinedload(StockOpnameSession.category),
     ).filter(StockOpnameSession.id == session.id).first()
 
     return StockOpnameSessionOut(
@@ -259,8 +391,7 @@ def start_stock_opname_session(
         store_id=session.store_id,
         store_name=session.store.name if session.store else "-",
         opname_type=session.opname_type.value,
-        target_rack_id=session.target_rack_id,
-        target_rack_name=f"{session.rack.code} ({session.rack.name})" if session.rack else None,
+        **_session_scope_fields(session),
         status=session.status.value,
         start_time=session.start_time,
         end_time=session.end_time,
@@ -285,6 +416,7 @@ def get_active_stock_opname_session(
     query = db.query(StockOpnameSession).options(
         joinedload(StockOpnameSession.store),
         joinedload(StockOpnameSession.rack),
+        joinedload(StockOpnameSession.category),
         joinedload(StockOpnameSession.creator),
         joinedload(StockOpnameSession.finalizer),
     ).filter(
@@ -317,8 +449,7 @@ def get_active_stock_opname_session(
             "store_id": session.store_id,
             "store_name": session.store.name if session.store else "-",
             "opname_type": session.opname_type.value,
-            "target_rack_id": session.target_rack_id,
-            "target_rack_name": f"{session.rack.code} ({session.rack.name})" if session.rack else None,
+            **_session_scope_fields(session),
             "status": session.status.value,
             "start_time": session.start_time,
             "notes": session.notes,
@@ -340,6 +471,7 @@ def list_stock_opname_sessions(
     query = db.query(StockOpnameSession).options(
         joinedload(StockOpnameSession.store),
         joinedload(StockOpnameSession.rack),
+        joinedload(StockOpnameSession.category),
         joinedload(StockOpnameSession.creator),
         joinedload(StockOpnameSession.finalizer),
     )
@@ -370,11 +502,14 @@ def list_stock_opname_sessions(
         results.append({
             "id": s.id,
             "opname_no": s.opname_no,
+            "session_token": get_session_token_for_opname(s) if s.status in (OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED) else None,
             "store_id": s.store_id,
             "store_name": s.store.name if s.store else "-",
             "opname_type": s.opname_type.value,
             "target_rack_id": s.target_rack_id,
             "target_rack_name": f"{s.rack.code} ({s.rack.name})" if s.rack else "-",
+            "target_category_id": getattr(s, "target_category_id", None),
+            "target_category_name": s.category.name if getattr(s, "category", None) else "-",
             "status": s.status.value,
             "start_time": s.start_time,
             "end_time": s.end_time,
@@ -405,6 +540,7 @@ def get_stock_opname_detail(
     session = db.query(StockOpnameSession).options(
         joinedload(StockOpnameSession.store),
         joinedload(StockOpnameSession.rack),
+        joinedload(StockOpnameSession.category),
         joinedload(StockOpnameSession.creator),
         joinedload(StockOpnameSession.finalizer),
     ).filter(StockOpnameSession.id == session_id).first()
@@ -435,12 +571,13 @@ def get_stock_opname_detail(
 
     if q and q.strip():
         kw = f"%{q.strip()}%"
-        items_query = items_query.join(Product, Product.id == StockOpnameItem.product_id).filter(
+        items_query = items_query.join(Product, Product.id == StockOpnameItem.product_id).outerjoin(Category, Category.id == Product.category_id).filter(
             or_(
                 Product.name.ilike(kw),
                 Product.sku.ilike(kw),
                 Product.barcode.ilike(kw),
                 Product.code.ilike(kw),
+                Category.name.ilike(kw),
             )
         )
 
@@ -484,8 +621,7 @@ def get_stock_opname_detail(
             "store_id": session.store_id,
             "store_name": session.store.name if session.store else "-",
             "opname_type": session.opname_type.value,
-            "target_rack_id": session.target_rack_id,
-            "target_rack_name": f"{session.rack.code} ({session.rack.name})" if session.rack else None,
+            **_session_scope_fields(session),
             "status": session.status.value,
             "start_time": session.start_time,
             "end_time": session.end_time,
@@ -879,6 +1015,7 @@ def get_stock_opname_reconciliation(
     session = db.query(StockOpnameSession).options(
         joinedload(StockOpnameSession.store),
         joinedload(StockOpnameSession.rack),
+        joinedload(StockOpnameSession.category),
         joinedload(StockOpnameSession.creator),
         joinedload(StockOpnameSession.finalizer),
     ).filter(StockOpnameSession.id == session_id).first()
@@ -893,38 +1030,8 @@ def get_stock_opname_reconciliation(
         joinedload(StockOpnameRevision.reviser),
     ).filter(StockOpnameRevision.session_id == session.id).order_by(StockOpnameRevision.created_at.desc()).all()
 
-    # 1. Hitung seluruh mutasi keluar fisik dari toko (Penjualan Kasir, Retur Beli, Pemusnahan, Transfer Keluar) sejak KKSO dimulai
-    outbound_subquery = db.query(
-        StockMovement.product_id,
-        func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("out_qty")
-    ).filter(
-        StockMovement.from_store_id == session.store_id,
-        or_(StockMovement.to_store_id.is_(None), StockMovement.to_store_id != session.store_id),
-        StockMovement.movement_type.in_([
-            MovementTypeEnum.CASHIER_SALE,
-            MovementTypeEnum.SUPPLIER_RETURN,
-            MovementTypeEnum.DAMAGE_WRITE_OFF,
-            MovementTypeEnum.INTER_STORE_TRANSFER,
-        ]),
-        StockMovement.created_at >= session.start_time
-    ).group_by(StockMovement.product_id).all()
-    sales_map = {r.product_id: to_decimal(r.out_qty) for r in outbound_subquery}
-
-    # 2. Hitung seluruh mutasi masuk fisik ke toko (BPB Supplier, Retur Penjualan POS, Transfer Masuk) sejak KKSO dimulai
-    receipts_subquery = db.query(
-        StockMovement.product_id,
-        func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("receipt_qty")
-    ).filter(
-        StockMovement.to_store_id == session.store_id,
-        or_(StockMovement.from_store_id.is_(None), StockMovement.from_store_id != session.store_id),
-        StockMovement.movement_type.in_([
-            MovementTypeEnum.PURCHASE_RECEIPT,
-            MovementTypeEnum.SALES_RETURN,
-            MovementTypeEnum.INTER_STORE_TRANSFER,
-        ]),
-        StockMovement.created_at >= session.start_time
-    ).group_by(StockMovement.product_id).all()
-    receipts_map = {r.product_id: to_decimal(r.receipt_qty) for r in receipts_subquery}
+    # Hitung mutasi keluar & masuk stok yang relevan selama KKSO berjalan
+    sales_map, receipts_map = _collect_opname_movements(db, session)
 
     reconciled_items = []
     total_diff_qty = 0.0
@@ -1059,8 +1166,7 @@ def get_stock_opname_reconciliation(
         store_id=session.store_id,
         store_name=session.store.name if session.store else "-",
         opname_type=session.opname_type.value,
-        target_rack_id=session.target_rack_id,
-        target_rack_name=f"{session.rack.code} ({session.rack.name})" if session.rack else None,
+        **_session_scope_fields(session),
         status=session.status.value,
         start_time=session.start_time,
         end_time=session.end_time,
@@ -1103,44 +1209,20 @@ def finalize_stock_opname_session(
         StockOpnameItem.session_id == session.id
     ).order_by(StockOpnameItem.product_id.asc()).all()
     uncounted = [it for it in items if not it.is_counted]
-    if uncounted:
+    partial_mode = bool(getattr(payload, "partial_counted_only", False))
+    if not partial_mode and uncounted:
         raise HTTPException(
             status_code=400,
             detail=f"Terdapat {len(uncounted)} produk yang belum dihitung fisik. Harap lengkapi perhitungan seluruh item terlebih dahulu sebelum finalisasi."
         )
+    if partial_mode and not any(it.is_counted for it in items):
+        raise HTTPException(
+            status_code=400,
+            detail="Minimal 1 produk harus sudah dihitung fisik sebelum finalisasi parsial."
+        )
 
-    # 1. Hitung seluruh mutasi keluar fisik dari toko (Penjualan Kasir, Retur Beli, Pemusnahan, Transfer Keluar) sejak KKSO dimulai
-    outbound_subquery = db.query(
-        StockMovement.product_id,
-        func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("out_qty")
-    ).filter(
-        StockMovement.from_store_id == session.store_id,
-        or_(StockMovement.to_store_id.is_(None), StockMovement.to_store_id != session.store_id),
-        StockMovement.movement_type.in_([
-            MovementTypeEnum.CASHIER_SALE,
-            MovementTypeEnum.SUPPLIER_RETURN,
-            MovementTypeEnum.DAMAGE_WRITE_OFF,
-            MovementTypeEnum.INTER_STORE_TRANSFER,
-        ]),
-        StockMovement.created_at >= session.start_time
-    ).group_by(StockMovement.product_id).all()
-    sales_map = {r.product_id: to_decimal(r.out_qty) for r in outbound_subquery}
-
-    # 2. Hitung seluruh mutasi masuk fisik ke toko (BPB Supplier, Retur Penjualan POS, Transfer Masuk) sejak KKSO dimulai
-    receipts_subquery = db.query(
-        StockMovement.product_id,
-        func.coalesce(func.sum(func.abs(StockMovement.qty)), 0).label("receipt_qty")
-    ).filter(
-        StockMovement.to_store_id == session.store_id,
-        or_(StockMovement.from_store_id.is_(None), StockMovement.from_store_id != session.store_id),
-        StockMovement.movement_type.in_([
-            MovementTypeEnum.PURCHASE_RECEIPT,
-            MovementTypeEnum.SALES_RETURN,
-            MovementTypeEnum.INTER_STORE_TRANSFER,
-        ]),
-        StockMovement.created_at >= session.start_time
-    ).group_by(StockMovement.product_id).all()
-    receipts_map = {r.product_id: to_decimal(r.receipt_qty) for r in receipts_subquery}
+    # Hitung mutasi keluar & masuk stok yang relevan selama KKSO berjalan
+    sales_map, receipts_map = _collect_opname_movements(db, session)
 
     adjusted_count = 0
     now_time = get_now_wib_naive()
@@ -1155,18 +1237,24 @@ def finalize_stock_opname_session(
         # Saldo buku terhitung = captured - sales_out + received_in
         cap_stock = to_decimal(it.captured_system_stock)
         adjusted_system = cap_stock - sales_out + received_in
-        tot_phys = to_decimal(it.total_physical_qty)
-        diff_qty = tot_phys - adjusted_system
-        buy_price = float(it.product.buy_price or it.buy_price or 0.0) if it.product else float(it.buy_price or 0.0)
-        diff_amount = float(diff_qty) * buy_price
-
         it.sales_out_qty = sales_out
         it.received_in_qty = received_in
         it.adjusted_system_stock = adjusted_system
+
+        if partial_mode and not it.is_counted:
+            it.difference_qty = Decimal("0.000")
+            it.difference_amount = 0.0
+            continue
+
+        tot_phys = to_decimal(it.total_physical_qty)
+        diff_qty = tot_phys - adjusted_system
+        item_buy_price = float(it.product.buy_price or it.buy_price or 0.0) if it.product else float(it.buy_price or 0.0)
+        diff_amount = float(diff_qty) * item_buy_price
+
         it.difference_qty = diff_qty
         it.difference_amount = diff_amount
         abs_total_diff += abs(Decimal(str(diff_amount)))
-        reconciled_items.append((it, diff_qty, p_id))
+        reconciled_items.append((it, diff_qty, p_id, item_buy_price))
 
     # Ambang batas pengendalian internal untuk selisih varian tinggi (> Rp 10 Juta)
     MAX_UNCONFIRMED_VARIANCE_AMT = Decimal("10000000.00")
@@ -1178,7 +1266,7 @@ def finalize_stock_opname_session(
         )
 
     # Pre-fetch & lock ProductStock rows in deterministic canonical order for items with difference (eliminates N+1)
-    diff_pids = [p_id for it, diff_qty, p_id in reconciled_items if diff_qty != 0]
+    diff_pids = [p_id for it, diff_qty, p_id, _bp in reconciled_items if diff_qty != 0]
     stock_rows_by_pid = {}
     if diff_pids:
         all_diff_stocks = db.query(ProductStock).filter(
@@ -1188,7 +1276,7 @@ def finalize_stock_opname_session(
         for s in all_diff_stocks:
             stock_rows_by_pid.setdefault(s.product_id, []).append(s)
 
-    for it, diff_qty, p_id in reconciled_items:
+    for it, diff_qty, p_id, item_buy_price in reconciled_items:
         # Jika ada selisih, posting penyesuaian stok toko
         if diff_qty != 0:
             stock_rows = stock_rows_by_pid.get(p_id, [])
@@ -1201,35 +1289,16 @@ def finalize_stock_opname_session(
                 it.notes = f"{it.notes or ''} [Peringatan: Selisih kekurangan fisik melebihi saldo sistem sebesar {unadjusted_shortage} unit]".strip()
             new_total = old_total + actual_diff
 
-            if not stock_rows:
-                stock_items = [ProductStock(
-                    product_id=p_id,
-                    warehouse_store_id=session.store_id,
-                    rack_shelf_id=session.target_rack_id,
-                    stock_qty=new_total
-                )]
-                db.add(stock_items[0])
-            elif old_total <= Decimal("0.000") or new_total == Decimal("0.000"):
-                # Tidak bisa distribusi proporsional: tumpuk seluruh saldo di baris pertama
-                stock_rows[0].stock_qty = new_total
-                for extra_row in stock_rows[1:]:
-                    extra_row.stock_qty = Decimal("0.000")
-            else:
-                # Distribusi proporsional agar total baris persis == new_total
-                if len(stock_rows) == 1:
-                    stock_rows[0].stock_qty = new_total
-                else:
-                    raw_fractions = [to_decimal(r.stock_qty or 0) / old_total * new_total for r in stock_rows]
-                    shares = [to_decimal(round(v, 3)) for v in raw_fractions[:-1]]
-                    shares.append(new_total - sum(shares))
-                    for r, sh in zip(stock_rows, shares):
-                        r.stock_qty = sh
+            _apply_stock_rows_total(
+                db, session.store_id, p_id, stock_rows, old_total, new_total,
+                default_rack_id=session.target_rack_id,
+            )
 
             # Update moving average costing persediaan
             if actual_diff > 0:
                 opname_cost = get_avg_cost(db, session.store_id, p_id)
                 if opname_cost <= Decimal("0"):
-                    opname_cost = Decimal(str(buy_price))
+                    opname_cost = Decimal(str(item_buy_price))
                 receive_cost(db, session.store_id, p_id, actual_diff, opname_cost)
             elif actual_diff < 0:
                 opname_cost = relieve_cost(db, session.store_id, p_id, abs(actual_diff))
@@ -1247,11 +1316,12 @@ def finalize_stock_opname_session(
                 unit_cost=opname_cost,
                 movement_type=MovementTypeEnum.STOCK_OPNAME,
                 reference_no=session.opname_no,
-                notes=f"KKSO {session.opname_no}: Fisik={it.total_physical_qty}, Sistem={adjusted_system}, Selisih={actual_diff}" + (f" (Kekurangan tak terserap: {unadjusted_shortage})" if unadjusted_shortage > Decimal("0.000") else ""),
+                notes=f"KKSO {session.opname_no}: Fisik={it.total_physical_qty}, Sistem={it.adjusted_system_stock}, Selisih={actual_diff}" + (f" (Kekurangan tak terserap: {unadjusted_shortage})" if unadjusted_shortage > Decimal("0.000") else ""),
                 created_by=current_user.id if current_user else (session.created_by or 1),
                 created_at=now_time
             )
             db.add(movement)
+            _sync_daily_stock_balance_after_opname(db, session.store_id, p_id, actual_diff, opname_cost, now_time)
             adjusted_count += 1
 
     session.status = OpnameStatusEnum.FINALIZED
@@ -1328,27 +1398,23 @@ def stock_opname(
             detail=f"Toko sedang memiliki sesi Stock Opname aktif ({active_so.opname_no}). Penyesuaian fisik satuan manual diblokir untuk menjaga integritas KKSO."
         )
 
-    # Kunci partisi stok spesifik dengan with_for_update()
-    stock_rec = db.query(ProductStock).filter(
+    # Jika rack_id eksplisit diberikan, kunci baris rak tersebut saja; bila None, sesuaikan total seluruh baris stok toko
+    stk_q = db.query(ProductStock).filter(
         ProductStock.product_id == payload.product_id,
         ProductStock.warehouse_store_id == payload.store_id,
-        ProductStock.rack_shelf_id == payload.rack_id
-    ).with_for_update().first()
+    )
+    if payload.rack_id is not None:
+        stk_q = stk_q.filter(ProductStock.rack_shelf_id == payload.rack_id)
+    stock_rows = stk_q.order_by(ProductStock.id.asc()).with_for_update().all()
 
-    old_qty = to_decimal(stock_rec.stock_qty if stock_rec else 0)
+    old_qty = sum((to_decimal(r.stock_qty) or Decimal("0.000")) for r in stock_rows)
     act_dec = to_decimal(payload.actual_qty)
     diff_qty = act_dec - old_qty
 
-    if stock_rec:
-        stock_rec.stock_qty = act_dec
-    else:
-        stock_rec = ProductStock(
-            product_id=payload.product_id,
-            warehouse_store_id=payload.store_id,
-            rack_shelf_id=payload.rack_id,
-            stock_qty=act_dec
-        )
-        db.add(stock_rec)
+    _apply_stock_rows_total(
+        db, payload.store_id, payload.product_id, stock_rows, old_qty, act_dec,
+        default_rack_id=payload.rack_id,
+    )
 
     # Update moving average costing persediaan
     if diff_qty > 0:
@@ -1367,7 +1433,8 @@ def stock_opname(
 
     # Log Movement - Audit Ledger Invariant
     import uuid
-    mov_no = f"SO-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{uuid.uuid4().hex[:6].upper()}"
+    now_time = get_now_wib_naive()
+    mov_no = f"SO-{now_time.strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{uuid.uuid4().hex[:6].upper()}"
     movement = StockMovement(
         movement_no=mov_no,
         product_id=prod.id,
@@ -1381,6 +1448,7 @@ def stock_opname(
         created_by=current_user.id
     )
     db.add(movement)
+    _sync_daily_stock_balance_after_opname(db, payload.store_id, prod.id, diff_qty, opname_cost, now_time)
 
     # ⚡ S2: Auto-Journaling GL Hook untuk Penyesuaian Fisik Satuan
     diff_amount = quantize_money(Decimal(str(diff_qty)) * opname_cost)

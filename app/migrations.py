@@ -1408,6 +1408,11 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Add qris_static_payload column to warehouses_stores for static-to-dynamic QRIS",
             _ensure_store_qris_column
         ),
+        MigrationStep(
+            "MIG-235-OPNAME-BY-CATEGORY",
+            "Expand opname_type enum to include BY_CATEGORY and add target_category_id column",
+            _ensure_opname_by_category_schema
+        ),
     ]
     return steps
 
@@ -1418,6 +1423,28 @@ def _ensure_store_qris_column(conn: Connection, dialect: str = "") -> None:
     if not _mig_col_exists(conn, dl, "warehouses_stores", "qris_static_payload"):
         conn.execute(text("ALTER TABLE warehouses_stores ADD COLUMN qris_static_payload TEXT NULL;"))
         conn.commit()
+
+
+def _ensure_opname_by_category_schema(conn: Connection, dialect: str = "") -> None:
+    """Perluas ENUM opname_type dengan BY_CATEGORY dan tambah kolom target_category_id."""
+    dl = (dialect or conn.dialect.name or "").lower()
+    if dl.startswith("mysql"):
+        row = conn.execute(text("""
+            SELECT column_type FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND LOWER(table_name) = 'stock_opname_sessions'
+              AND LOWER(column_name) = 'opname_type'
+            LIMIT 1;
+        """)).fetchone()
+        if row and row[0] and "'BY_CATEGORY'" not in str(row[0]).upper():
+            conn.execute(text(
+                "ALTER TABLE stock_opname_sessions "
+                "MODIFY COLUMN opname_type ENUM('FULL_STORE','BY_RACK','BY_CATEGORY') NOT NULL DEFAULT 'FULL_STORE';"
+            ))
+    if not _mig_col_exists(conn, dl, "stock_opname_sessions", "target_category_id"):
+        col_sql = "INT NULL" if dl.startswith("mysql") else "INTEGER NULL"
+        conn.execute(text(f"ALTER TABLE stock_opname_sessions ADD COLUMN target_category_id {col_sql};"))
+    conn.commit()
 
 
 def _ensure_fixed_asset_opname_tables(conn: Connection, dialect: str = "") -> None:
