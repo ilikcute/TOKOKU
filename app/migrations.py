@@ -1403,8 +1403,21 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Ensure fixed asset opname session and item tables exist",
             _ensure_fixed_asset_opname_tables
         ),
+        MigrationStep(
+            "MIG-234-STORE-QRIS-STATIC",
+            "Add qris_static_payload column to warehouses_stores for static-to-dynamic QRIS",
+            _ensure_store_qris_column
+        ),
     ]
     return steps
+
+
+def _ensure_store_qris_column(conn: Connection, dialect: str = "") -> None:
+    """Tambahkan kolom qris_static_payload pada warehouses_stores secara idempoten."""
+    dl = (dialect or conn.dialect.name or "").lower()
+    if not _mig_col_exists(conn, dl, "warehouses_stores", "qris_static_payload"):
+        conn.execute(text("ALTER TABLE warehouses_stores ADD COLUMN qris_static_payload TEXT NULL;"))
+        conn.commit()
 
 
 def _ensure_fixed_asset_opname_tables(conn: Connection, dialect: str = "") -> None:

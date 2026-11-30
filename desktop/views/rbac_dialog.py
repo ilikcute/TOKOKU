@@ -450,8 +450,8 @@ class UserFormDialog(StandardModal):
             or getattr(getattr(self.master, "master", None), "current_user", None)
             or {}
         )
-        actor_role = (cur_u.get("role") or cur_u.get("role_name") or "").lower()
-        actor_is_admin = "admin" in actor_role
+        actor_role = str(cur_u.get("role") or cur_u.get("role_name") or "").strip().lower()
+        actor_is_admin = actor_role in ("admin", "administrator", "superadmin", "owner")
 
         if not actor_is_admin:
             filtered = [r for r in self.roles if r.get("name", "").lower() != "admin"]

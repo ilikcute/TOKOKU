@@ -498,6 +498,7 @@ def sync_offline_trxs_to_mysql():
         synced_customers = 0
 
         # 1. Sync Pelanggan Baru yang didaftarkan offline
+        offline_customers = sqlite_db.query(Customer).filter(Customer.is_synced == False).all()
         cust_id_map = {}
         for cust in offline_customers:
             exist = mysql_db.query(Customer).filter(

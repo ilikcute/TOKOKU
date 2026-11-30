@@ -5,11 +5,36 @@ import socket
 import threading
 import urllib.request
 import logging
+from urllib.parse import urlparse
 
 logger = logging.getLogger("tokoku.desktop.local_server")
 
 _BG_SERVER = None
 _BG_THREAD = None
+_BG_SERVER_ATTEMPTED = False
+_LAST_SERVER_ERROR = None
+
+
+def get_last_server_error():
+    """Mengembalikan pesan error terakhir saat startup background server (jika ada)."""
+    return _LAST_SERVER_ERROR
+
+
+def has_background_server_attempted() -> bool:
+    """Menunjukkan apakah start_background_server pernah dijalankan di sesi ini."""
+    return _BG_SERVER_ATTEMPTED
+
+
+def _sync_runtime_db_settings(database_url=None, allow_fallback=None):
+    """Sinkronkan env & app.config.settings in-memory sebelum app.database sempat terimpor."""
+    if database_url is not None:
+        os.environ["DATABASE_URL"] = database_url
+    if allow_fallback is not None:
+        os.environ["ALLOW_SQLITE_FALLBACK"] = "true" if allow_fallback else "false"
+    if "app.config" in sys.modules and "app.database" not in sys.modules:
+        cfg_mod = sys.modules["app.config"]
+        if hasattr(cfg_mod, "settings") and os.getenv("DATABASE_URL"):
+            cfg_mod.settings.DATABASE_URL = os.environ["DATABASE_URL"]
 
 
 def is_port_in_use(port, host="127.0.0.1"):
@@ -34,7 +59,9 @@ def is_server_online(url):
 
 def start_background_server():
     """Menjalankan server FastAPI backend otomatis di background jika belum aktif."""
-    global _BG_SERVER
+    global _BG_SERVER, _BG_SERVER_ATTEMPTED, _LAST_SERVER_ERROR
+    _BG_SERVER_ATTEMPTED = True
+    _LAST_SERVER_ERROR = None
     try:
         from app.config import settings
         # Guard ganda sebelum mengikat socket
@@ -53,7 +80,7 @@ def start_background_server():
                 log_level="warning",
                 log_config=None
             )
-        except Exception:
+        except ImportError:
             config = uvicorn.Config(
                 "main:app",
                 host=settings.HOST,
@@ -66,12 +93,18 @@ def start_background_server():
     except (SystemExit, KeyboardInterrupt):
         logger.info("Background server thread selesai/dimatikan.")
     except OSError as e:
+        _LAST_SERVER_ERROR = str(e)
         if getattr(e, "errno", None) == 10048 or "10048" in str(e):
             logger.warning(f"Port server sudah digunakan oleh proses lain di komputer ini ({e}).")
         else:
             logger.error(f"Background server socket error: {e}", exc_info=True)
     except Exception as e:
-        logger.error(f"Background server error: {e}", exc_info=True)
+        _LAST_SERVER_ERROR = str(e)
+        if "FATAL DATABASE CONNECTION" in _LAST_SERVER_ERROR:
+            # Hindari duplikasi stacktrace ratusan baris di error.log untuk kegagalan koneksi MySQL fail-fast
+            logger.error(f"Background server error: {e}")
+        else:
+            logger.error(f"Background server error: {e}", exc_info=True)
 
 
 def stop_background_server():
@@ -85,35 +118,77 @@ def stop_background_server():
             logger.warning(f"Gagal menghentikan background server: {e}")
 
 
+def _start_and_wait_server(target_url: str, port: int, thread_name: str, wait_seconds: float = 8.0) -> bool:
+    """Menjalankan background server bila belum hidup dan menunggu hingga siap atau thread berhenti."""
+    global _BG_THREAD
+    if is_server_online(target_url):
+        return True
+
+    steps = max(1, int(wait_seconds / 0.2))
+    if not is_port_in_use(port) and (_BG_THREAD is None or not _BG_THREAD.is_alive()):
+        _BG_THREAD = threading.Thread(
+            target=start_background_server,
+            daemon=True,
+            name=thread_name,
+        )
+        _BG_THREAD.start()
+
+    for _ in range(steps):
+        time.sleep(0.2)
+        if is_server_online(target_url):
+            return True
+        if _BG_THREAD is not None and not _BG_THREAD.is_alive() and not is_port_in_use(port):
+            break
+
+    return is_server_online(target_url)
+
+
+def _refresh_env_db_settings():
+    """Sinkronkan ulang DATABASE_URL & ALLOW_SQLITE_FALLBACK dari .env jika DB belum terinisialisasi."""
+    if "app.database" in sys.modules:
+        return
+    env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
+    if not os.path.exists(env_path):
+        return
+    try:
+        from dotenv import dotenv_values
+        vals = dotenv_values(env_path)
+        db_u = vals.get("DATABASE_URL")
+        fb = vals.get("ALLOW_SQLITE_FALLBACK")
+        _sync_runtime_db_settings(
+            database_url=db_u if db_u else None,
+            allow_fallback=(str(fb).strip().lower() in ("true", "1", "yes")) if fb is not None else None,
+        )
+    except Exception:
+        pass
+
+
+def ensure_local_online_server(server_url: str = "http://127.0.0.1:8000", wait_seconds: float = 10.0) -> bool:
+    """Memulai ulang background server lokal mode online jika sebelumnya gagal startup (mis. MySQL baru dinyalakan)."""
+    try:
+        port = urlparse(server_url).port or 8000
+    except Exception:
+        port = 8000
+    _refresh_env_db_settings()
+    ok = _start_and_wait_server(server_url.rstrip("/"), port, "OnlineLocalUvicornServer", wait_seconds=wait_seconds)
+    if ok:
+        logger.info(f"Local online server siap di {server_url}")
+    return ok
+
+
 def ensure_local_offline_server(port=8000) -> bool:
     """
     Memastikan server lokal FastAPI berjalan dalam mode SQLite offline (tokoku.db).
     Mengembalikan True jika server lokal siap menerima request.
     """
-    global _BG_THREAD
     local_url = f"http://127.0.0.1:{port}"
     if is_server_online(local_url):
         return True
 
     from desktop.config import SQLITE_DB_PATH
-    # Set environment agar backend FastAPI otomatis mengarah ke SQLite lokal
-    os.environ["ALLOW_SQLITE_FALLBACK"] = "true"
-    os.environ["DATABASE_URL"] = f"sqlite:///{SQLITE_DB_PATH}"
-
-    if _BG_THREAD is None or not _BG_THREAD.is_alive():
-        _BG_THREAD = threading.Thread(
-            target=start_background_server,
-            daemon=True,
-            name="OfflineLocalUvicornServer"
-        )
-        _BG_THREAD.start()
-
-    # Tunggu respons server siap (maksimal 5 detik)
-    for _ in range(25):
-        time.sleep(0.2)
-        if is_server_online(local_url):
-            logger.info(f"Local offline server siap di {local_url}")
-            return True
-
-    return is_server_online(local_url)
+    _sync_runtime_db_settings(database_url=f"sqlite:///{SQLITE_DB_PATH}", allow_fallback=True)
+    ok = _start_and_wait_server(local_url, int(port), "OfflineLocalUvicornServer", wait_seconds=5.0)
+    if ok:
+        logger.info(f"Local offline server siap di {local_url}")
+    return ok
 

@@ -266,3 +266,79 @@ def test_pos_view_cfd_lifecycle_and_client_config():
     assert pos_dummy.customer_display is None
 
 
+def _make_sample_static_qris(merchant_name: str = "TOKO SUMBER REJEKI", city: str = "SEMARANG") -> str:
+    """Bangun contoh string QRIS statis EMVCo (Tag 01=11) lengkap dengan checksum CRC-16 sah."""
+    sub26 = "0014ID.CO.QRIS.WWW01189360091430001234560215ID10200001234560303UMI"
+    tags = [
+        ("00", "01"),
+        ("01", "11"),
+        ("26", sub26),
+        ("52", "5411"),
+        ("53", "360"),
+        ("58", "ID"),
+        ("59", merchant_name),
+        ("60", city),
+        ("61", "50123"),
+    ]
+    no_crc = "".join(f"{t}{len(v):02d}{v}" for t, v in tags) + "6304"
+    return f"{no_crc}{_generate_crc16_ccitt(no_crc)}"
+
+
+def test_emvco_qris_validation_and_static_to_dynamic_conversion():
+    """Memastikan validator menolak CRC/TLV korup dan konversi QRIS statis->dinamis valid 100%."""
+    from app.services.payment_gateway_adapter import (
+        parse_emvco_tlv,
+        validate_emvco_qris_payload,
+        convert_static_qris_to_dynamic,
+        build_qris_payload,
+    )
+    from desktop.views.pos_view import POSView
+
+    # 1. Payload historis yang rusak (CRC palsu + panjang tag salah) wajib ditolak
+    broken_pos_payload = (
+        "00020101021226580014ID.CO.QRIS.WWW01189360091431234567890215ID10200238491820303UMI"
+        "5204541153033605405500005802ID5913TOKOKU RETAIL6008INDONESIA6304A1B2"
+    )
+    with pytest.raises(ValueError):
+        validate_emvco_qris_payload(broken_pos_payload)
+
+    broken_crc_only = "00020101021226080004TEST5204541153033605802ID5906TOKOKU6007JAKARTA6304ABCD"
+    with pytest.raises(ValueError, match="CRC-16"):
+        validate_emvco_qris_payload(broken_crc_only)
+
+    # 2. QRIS statis sah dikonversi ke dinamis bernominal terkunci
+    static_qris = _make_sample_static_qris()
+    info = validate_emvco_qris_payload(static_qris)
+    assert info["valid"] is True
+    assert info["merchant_name"] == "TOKO SUMBER REJEKI"
+    assert info["point_of_initiation"] == "11"
+
+    dynamic_qris = convert_static_qris_to_dynamic(static_qris, Decimal("47500"))
+    dyn_info = validate_emvco_qris_payload(dynamic_qris)
+    assert dyn_info["valid"] is True
+    assert dyn_info["point_of_initiation"] == "12"
+    dyn_tags = dict(parse_emvco_tlv(dynamic_qris))
+    assert dyn_tags["54"] == "47500"
+    assert dyn_tags["59"] == "TOKO SUMBER REJEKI"
+    assert "ID1020000123456" in dyn_tags["26"]
+
+    # 3. Adapter mengembalikan QRIS statis terkonversi ketika static_qris diberikan
+    adapter = SimulatedQRISAdapter()
+    res = adapter.generate_qris(
+        order_id="TRX-STAT-01",
+        amount=Decimal("47500.00"),
+        store_name="TOKO SUMBER REJEKI",
+        static_qris=static_qris,
+    )
+    assert res["qr_string"] == dynamic_qris
+    assert res["is_static_converted"] is True
+    assert res["provider"] == "QRIS_STATIS_DINAMIS"
+
+    # 4. POSView._build_qris_payload_string selalu menghasilkan payload valid EMVCo & CRC-16
+    pos_dummy = object.__new__(POSView)
+    pos_dummy._active_qris_order_id = "TRX-POS-01"
+    built = pos_dummy._build_qris_payload_string(25000.0)
+    assert validate_emvco_qris_payload(built)["valid"] is True
+    assert validate_emvco_qris_payload(build_qris_payload(25000, static_qris=static_qris))["valid"] is True
+
+

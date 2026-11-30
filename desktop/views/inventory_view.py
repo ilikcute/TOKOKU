@@ -460,8 +460,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         if not self.active_kkso:
             messagebox.showinfo("KKSO", "Tidak ada sesi KKSO yang sedang aktif.", parent=self)
             return
-        dlg = KKSOPhysicalCountDialog(self, session_data=self.active_kkso, on_updated=self.load_data)
-        center_window(dlg, 980, 680, self.winfo_toplevel())
+        KKSOPhysicalCountDialog(self, session_data=self.active_kkso, on_updated=self.load_data)
 
     def open_active_kkso_reconciliation(self):
         if not self.active_kkso:
@@ -549,8 +548,8 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Cari", font=FONT_PAGE_TITLE,
-            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
+            header, text="SO", font=FONT_PAGE_TITLE,
+            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=3, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
 
@@ -916,18 +915,34 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.title(f"Lembar Hitung Fisik KKSO: {session_data.get('opname_no')}")
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
-        dlg_w = min(1060, max(600, sw - 60))
-        dlg_h = min(640, max(480, sh - 95))
-        self.geometry(f"{dlg_w}x{dlg_h}")
+        dlg_w = max(960, sw)
+        dlg_h = max(600, sh - 40)
+        self.geometry(f"{dlg_w}x{dlg_h}+0+0")
         self.minsize(min(900, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
 
         self._build_ui()
-        center_window(self, dlg_w, dlg_h, parent)
+        self._maximize_window()
+        self.after(60, self._maximize_window)
         self.load_items()
         self._start_auto_sync_timer()
         self.focus_set()
+
+    def _maximize_window(self):
+        if not self.winfo_exists():
+            return
+        try:
+            self.state("zoomed")
+        except Exception:
+            try:
+                self.attributes("-zoomed", True)
+            except Exception:
+                pass
+        try:
+            self.lift()
+        except Exception:
+            pass
 
     def destroy(self):
         if self.sync_timer:
@@ -1026,8 +1041,8 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Cari", font=FONT_PAGE_TITLE,
-            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
+            header, text="SO", font=FONT_PAGE_TITLE,
+            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=3, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
 
@@ -1146,7 +1161,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.chk_auto_sync.pack(side="left", padx=4)
 
         self.lbl_progress = tk.Label(mid_bar, text="Progress: 0 / 0 Produk Dihitung", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD)
-        self.lbl_progress.pack(side="right")
+        self.lbl_progress.pack(side="right", padx=(8, 0))
 
         # Worksheet Treeview
         tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
@@ -1164,15 +1179,15 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.tree.heading("status", text="Status")
         self.tree.heading("time", text="Waktu Hitung")
 
-        self.tree.column("no", width=38, anchor="center")
-        self.tree.column("barcode", width=120, anchor="w")
-        self.tree.column("name", width=250, anchor="w")
-        self.tree.column("unit", width=65, anchor="center")
-        self.tree.column("disp_qty", width=95, anchor="center")
-        self.tree.column("wh_qty", width=95, anchor="center")
-        self.tree.column("tot_qty", width=95, anchor="center")
-        self.tree.column("status", width=110, anchor="center")
-        self.tree.column("time", width=110, anchor="center")
+        self.tree.column("no", width=48, anchor="center", stretch=False)
+        self.tree.column("barcode", width=130, anchor="w", stretch=False)
+        self.tree.column("name", width=360, anchor="w", stretch=True)
+        self.tree.column("unit", width=70, anchor="center", stretch=False)
+        self.tree.column("disp_qty", width=105, anchor="center", stretch=False)
+        self.tree.column("wh_qty", width=105, anchor="center", stretch=False)
+        self.tree.column("tot_qty", width=105, anchor="center", stretch=False)
+        self.tree.column("status", width=125, anchor="center", stretch=False)
+        self.tree.column("time", width=120, anchor="center", stretch=False)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)

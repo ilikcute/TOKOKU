@@ -1325,4 +1325,60 @@ def test_employee_leave_quota_dialog_async_nonblocking(monkeypatch, attendance_t
             child.destroy()
 
 
+def test_employee_leave_cashier_cannot_trigger_approve_or_reject(monkeypatch, attendance_tk_root):
+    """Kasir tanpa hr_leave_approve tidak boleh memiliki tombol Setujui/Tolak aktif atau memanggil API approve."""
+    from unittest.mock import MagicMock
+    from desktop.views import employee_leave_view as elv
+    from desktop import api_client as api_mod
+
+    monkeypatch.setattr(elv.api_client, "get_stores", lambda: [{"id": 1, "name": "Toko Pusat"}])
+    monkeypatch.setattr(elv.api_client, "get_users", lambda: [{"id": 2, "full_name": "Kasir", "is_active": True}])
+    monkeypatch.setattr(elv.api_client, "get_leaves", lambda **kw: {"total_count": 0, "items": []})
+    approve_calls = []
+    monkeypatch.setattr(elv.api_client, "approve_leave", lambda rid: approve_calls.append(rid))
+    monkeypatch.setattr(elv.messagebox, "showwarning", lambda *a, **kw: None)
+    monkeypatch.setattr(elv, "run_in_background", lambda fn, on_done=None, on_error=None, root=None, **kw: on_done(fn()) if on_done else fn())
+
+    try:
+        mock_app = MagicMock()
+        mock_app.current_user = {"id": 2, "role": "Cashier", "permissions": ["hr_leave_request", "attendance_manage"]}
+        view = elv.EmployeeLeaveView(attendance_tk_root, mock_app)
+
+        assert str(view.btn_approve.cget("state")) == "disabled"
+        assert str(view.btn_reject.cget("state")) == "disabled"
+        view._approve_selected()
+        assert approve_calls == []
+
+        # Setelah ganti user ke Supervisor pada instance view yang di-cache, tombol otomatis aktif kembali
+        mock_app.current_user = {"id": 3, "role": "Supervisor", "permissions": ["hr_leave_approve"]}
+        view.load_data()
+        assert str(view.btn_approve.cget("state")) == "normal"
+        assert str(view.btn_reject.cget("state")) == "normal"
+
+        # Pastikan ForbiddenError 403 di run_in_background dicatat sebagai WARNING, bukan ERROR ke error.log
+        warnings, errors, errs_cb = [], [], []
+        monkeypatch.setattr(api_mod.logger, "warning", lambda msg, *a, **kw: warnings.append(str(msg)))
+        monkeypatch.setattr(api_mod.logger, "error", lambda msg, *a, **kw: errors.append(str(msg)))
+
+        def _raise_403():
+            raise api_mod.ForbiddenError("Akses ditolak", status_code=403)
+
+        orig_thread = api_mod.threading.Thread
+        class _SyncThread:
+            def __init__(self, target=None, daemon=None):
+                self._target = target
+            def start(self):
+                self._target()
+        monkeypatch.setattr(api_mod.threading, "Thread", _SyncThread)
+        monkeypatch.setattr(api_mod._UI_QUEUE, "put", lambda item: item[0](*item[1]))
+        api_mod.run_in_background(_raise_403, on_error=lambda e: errs_cb.append(e))
+        monkeypatch.setattr(api_mod.threading, "Thread", orig_thread)
+        assert len(warnings) == 1
+        assert errors == []
+        assert len(errs_cb) == 1
+    finally:
+        for child in list(attendance_tk_root.winfo_children()):
+            child.destroy()
+
+
 

@@ -383,39 +383,54 @@ def post_eod_batch(
         if dc and not daily_closing_id:
             daily_closing_id = dc.id
 
+    from app.models import ShiftLog, CashMovement, CashMovementTypeEnum, ShiftStatusEnum
+    _ap_ar_cash_categories = ("Pembayaran Utang Supplier", "Penerimaan Piutang Pelanggan")
+    day_shifts = db.query(ShiftLog).filter(
+        ShiftLog.store_id == store_id,
+        ShiftLog.start_time >= start_dt,
+        ShiftLog.start_time <= end_dt
+    ).all()
+    shift_ids = [s.id for s in day_shifts]
+    if shift_ids:
+        cm_rows = db.query(CashMovement).filter(CashMovement.shift_id.in_(shift_ids)).all()
+    else:
+        cm_rows = db.query(CashMovement).join(
+            ShiftLog, ShiftLog.id == CashMovement.shift_id
+        ).filter(
+            ShiftLog.store_id == store_id,
+            CashMovement.created_at >= start_dt,
+            CashMovement.created_at <= end_dt
+        ).all()
+
+    ap_ar_exp = Decimal("0.00")
+    ap_ar_inc = Decimal("0.00")
+    raw_exp = Decimal("0.00")
+    raw_inc = Decimal("0.00")
+    for cm in cm_rows:
+        cm_amt = quantize_money(to_decimal(cm.amount or 0.0))
+        is_ap_ar = (cm.category or "").strip() in _ap_ar_cash_categories
+        if cm.movement_type in (CashMovementTypeEnum.EXPENSE, CashMovementTypeEnum.PAID_OUT):
+            if is_ap_ar:
+                ap_ar_exp += cm_amt
+            else:
+                raw_exp += cm_amt
+        elif cm.movement_type == CashMovementTypeEnum.OTHER_INCOME:
+            if is_ap_ar:
+                ap_ar_inc += cm_amt
+            else:
+                raw_inc += cm_amt
+
     if dc:
-        shift_expenses = quantize_money(to_decimal(dc.total_expenses or 0.0))
-        shift_other_income = quantize_money(to_decimal(dc.total_other_income or 0.0))
+        # AP/AR drawer cash already posts AP_PAYMENT/AR_PAYMENT journals in real time.
+        shift_expenses = max(Decimal("0.00"), quantize_money(to_decimal(dc.total_expenses or 0.0)) - ap_ar_exp)
+        shift_other_income = max(Decimal("0.00"), quantize_money(to_decimal(dc.total_other_income or 0.0)) - ap_ar_inc)
         shift_discrepancy = quantize_money(to_decimal(dc.total_discrepancy or 0.0))
     else:
-        from app.models import ShiftLog, CashMovement, CashMovementTypeEnum, ShiftStatusEnum
-        day_shifts = db.query(ShiftLog).filter(
-            ShiftLog.store_id == store_id,
-            ShiftLog.start_time >= start_dt,
-            ShiftLog.start_time <= end_dt
-        ).all()
-        shift_ids = [s.id for s in day_shifts]
+        shift_expenses = raw_exp
+        shift_other_income = raw_inc
         shift_discrepancy = quantize_money(
             sum((to_decimal(s.discrepancy_amount or 0.0) for s in day_shifts if s.status == ShiftStatusEnum.CLOSED), Decimal("0.00"))
         )
-        shift_expenses = Decimal("0.00")
-        shift_other_income = Decimal("0.00")
-        if shift_ids:
-            cm_rows = db.query(CashMovement).filter(CashMovement.shift_id.in_(shift_ids)).all()
-        else:
-            cm_rows = db.query(CashMovement).join(
-                ShiftLog, ShiftLog.id == CashMovement.shift_id
-            ).filter(
-                ShiftLog.store_id == store_id,
-                CashMovement.created_at >= start_dt,
-                CashMovement.created_at <= end_dt
-            ).all()
-        for cm in cm_rows:
-            cm_amt = quantize_money(to_decimal(cm.amount or 0.0))
-            if cm.movement_type in (CashMovementTypeEnum.EXPENSE, CashMovementTypeEnum.PAID_OUT):
-                shift_expenses += cm_amt
-            elif cm.movement_type == CashMovementTypeEnum.OTHER_INCOME:
-                shift_other_income += cm_amt
 
     # 4. Susun Baris Jurnal
     lines = []
@@ -950,13 +965,23 @@ def post_from_sales_return(
     tax_return = quantize_money(to_decimal(getattr(sr, "tax_amount", 0.0)))
     net_revenue_return = max(Decimal("0.00"), quantize_money(refund_total - tax_return))
 
-    # Hitung HPP barang yang kembali dari transaksi asal
+    # Hitung HPP barang yang kembali dari rincian retur (atau fallback ke transaksi asal)
     cogs_recovery = Decimal("0.00")
-    t_dets = db.query(TransactionDetail.product_id, TransactionDetail.unit_cost).filter(
-        TransactionDetail.transaction_id == sr.transaction_id
-    ).all()
-    cost_map = {td.product_id: to_decimal(td.unit_cost) for td in t_dets if td.unit_cost is not None}
+    cost_map = None
     for d in sr.details:
+        d_line_cost = getattr(d, "line_cost", None)
+        if d_line_cost is not None and to_decimal(d_line_cost) > Decimal("0"):
+            cogs_recovery += quantize_money(to_decimal(d_line_cost))
+            continue
+        d_u_cost = to_decimal(getattr(d, "unit_cost", 0) or 0)
+        if d_u_cost > Decimal("0"):
+            cogs_recovery += quantize_money(to_decimal(d.return_qty) * d_u_cost)
+            continue
+        if cost_map is None:
+            t_dets = db.query(TransactionDetail.product_id, TransactionDetail.unit_cost).filter(
+                TransactionDetail.transaction_id == sr.transaction_id
+            ).all()
+            cost_map = {td.product_id: to_decimal(td.unit_cost) for td in t_dets if td.unit_cost is not None}
         u_cost = cost_map.get(d.product_id, Decimal("0.00"))
         if u_cost > Decimal("0"):
             cogs_recovery += quantize_money(to_decimal(d.return_qty) * u_cost)

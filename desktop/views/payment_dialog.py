@@ -4,7 +4,9 @@ try:
     import qrcode
 except ImportError:
     qrcode = None
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageTk
+from app.services.payment_gateway_adapter import build_qris_payload
+from desktop.config import client_config
 from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
@@ -36,36 +38,32 @@ from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_success, UIButton
 
 
-def make_qris_qr_image(amount: float, ref_code: str = "POS-QRIS", size: int = 150):
+def make_qris_qr_image(amount: float, ref_code: str = "POS-QRIS", size: int = 150, static_qris: str = None):
     """
-    Menghasilkan objek ImageTk.PhotoImage berisi barcode 2D QR Code QRIS dinamis
-    standar Bank Indonesia & ASPI yang dapat di-scan langsung oleh konsumen.
+    Menghasilkan objek ImageTk.PhotoImage QRIS berstandar EMVCo dengan CRC-16 valid
+    (konversi QRIS statis toko jika tersedia, atau fallback simulasi valid).
     """
     try:
-        amt_int = max(0, int(round(float(amount or 0))))
-        clean_ref = "".join(c for c in (ref_code or "POS-01") if c.isalnum())[:16]
-        qris_payload = (
-            f"00020101021226580014ID.CO.QRIS.WWW01189360091431234567890215ID10200238491820303UMI52045411530336054"
-            f"{len(str(amt_int)):02d}{amt_int}5802ID5913TOKOKU RETAIL6008SEMARANG62200116{clean_ref}6304ABCD"
+        clean_ref = "".join(c for c in (ref_code or "POS-01") if c.isalnum())[:16] or "POSQRIS"
+        qris_payload = build_qris_payload(
+            amount=amount,
+            static_qris=static_qris if static_qris is not None else client_config.get("qris_static_payload"),
+            merchant_name=client_config.get("store_name") or "TOKOKU RETAIL",
+            city="SEMARANG",
+            order_id=clean_ref,
         )
-        if qrcode is not None:
-            qr = qrcode.QRCode(
-                version=1,
-                error_correction=qrcode.constants.ERROR_CORRECT_M,
-                box_size=4,
-                border=2
-            )
-            qr.add_data(qris_payload)
-            qr.make(fit=True)
-            img = qr.make_image(fill_color="black", back_color="white").convert("RGB")
-            img = img.resize((size, size), Image.Resampling.LANCZOS)
-        else:
-            img = Image.new("RGB", (size, size), "white")
-            draw = ImageDraw.Draw(img)
-            for r in range(21):
-                for c in range(21):
-                    if (r < 7 and c < 7) or (r < 7 and c >= 14) or (r >= 14 and c < 7) or ((hash(f"{qris_payload}:{r}:{c}") % 2) == 0):
-                        draw.rectangle([10 + c * 6, 10 + r * 6, 15 + c * 6, 15 + r * 6], fill="black")
+        if qrcode is None:
+            return None
+        qr = qrcode.QRCode(
+            version=1,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=4,
+            border=2
+        )
+        qr.add_data(qris_payload)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+        img = img.resize((size, size), Image.Resampling.LANCZOS)
         return ImageTk.PhotoImage(img)
     except Exception as e:
         print(f"[PaymentDialog] Error generating QRIS image: {e}")

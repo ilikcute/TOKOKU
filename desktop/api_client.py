@@ -228,7 +228,7 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
             err_lower = str(e).lower()
             if status_code == 404 or "not found" in err_lower or "tidak ditemukan" in err_lower:
                 logger.info(f"[Background Task Info] task={task_name}: {e}")
-            elif status_code in (400, 422):
+            elif status_code in (400, 403, 409, 422):
                 logger.warning(f"[Background Task Warning] task={task_name}: {e}")
             elif status_code in (502, 503, 504) or "timeout" in err_lower or "koneksi" in err_lower:
                 logger.warning(f"[Background Task Network Notice] task={task_name}: {e}")
@@ -928,13 +928,15 @@ class APIClient:
             payload["split_payments"] = split_payments
         return self.request("POST", "/api/pos/checkout", data=payload)
 
-    def generate_pos_qris(self, amount, order_id=None, customer_name="Umum", description=""):
+    def generate_pos_qris(self, amount, order_id=None, customer_name="Umum", description="", store_id=None):
         payload = {
             "amount": float(amount),
             "order_id": order_id,
             "customer_name": customer_name,
             "description": description,
         }
+        if store_id is not None:
+            payload["store_id"] = int(store_id)
         return self.request("POST", "/api/pos/qris/generate", data=payload)
 
     def check_pos_qris_status(self, order_id):

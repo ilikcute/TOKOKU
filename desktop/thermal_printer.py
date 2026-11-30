@@ -1738,7 +1738,7 @@ def print_barcode_labels_to_printer(
 <html>
 <head>
 <meta charset="utf-8">
-<title>Katalog Barcode - {store_name}</title>
+<title>Katalog Barcode - {esc_store}</title>
 <style>
 @page {{ size: A4 portrait; margin: 10mm; }}
 body {{ font-family: {FONT_NAME}, Arial, sans-serif; margin: 0; padding: 0; background: {PRINT_PAPER_WHITE}; }}

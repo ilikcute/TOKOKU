@@ -806,6 +806,11 @@ def simulate_promotion(
                 "items": []
             }
 
+    from app.config import CUSTOMER_TIER_DISCOUNTS
+    sim_tier = (getattr(payload, "customer_tier", None) or "REGULAR").strip().upper()
+    sim_is_stackable = bool(getattr(payload, "is_stackable", False))
+    member_disc_pct = float(CUSTOMER_TIER_DISCOUNTS.get(sim_tier, 0.0) or 0.0)
+
     results = []
     has_loss = False
     has_low = False
@@ -817,7 +822,7 @@ def simulate_promotion(
         normal_margin_pct = (normal_margin_rp / normal_sell_price * 100.0) if normal_sell_price > 0 else 0.0
 
         discount_promo_rp = 0.0
-        discount_member_rp = 0.0  # MEMBER-001: diskon eceran member ditiadakan
+        discount_member_rp = (member_disc_pct / 100.0) * normal_sell_price if member_disc_pct > 0 else 0.0
         reward_info = None
         effective_hpp = buy_price
 
@@ -830,26 +835,33 @@ def simulate_promotion(
             # Nilai hadiah per unit pemicu, agar normal - diskon = harga akhir tetap konsisten.
             discount_promo_rp = (reward_qty * reward_price) / min_purchase_qty if min_purchase_qty > 0 else 0.0
             total_bundle_rev = min_purchase_qty * normal_sell_price
+            if discount_member_rp > 0:
+                if sim_is_stackable:
+                    total_bundle_rev = max(0.0, total_bundle_rev - (min_purchase_qty * discount_member_rp))
+                else:
+                    discount_member_rp = 0.0
             total_bundle_cost = (min_purchase_qty * buy_price) + (reward_qty * reward_buy_price)
             bundle_profit = total_bundle_rev - total_bundle_cost
             new_margin_rp = bundle_profit / min_purchase_qty if min_purchase_qty > 0 else 0.0
             new_margin_pct = (bundle_profit / total_bundle_rev * 100.0) if total_bundle_rev > 0 else 0.0
-            final_sell_price = max(0.0, normal_sell_price - discount_promo_rp)
-            total_discount_rp = discount_promo_rp
+            total_discount_rp = discount_promo_rp + discount_member_rp
+            final_sell_price = max(0.0, normal_sell_price - total_discount_rp)
             effective_hpp = total_bundle_cost / min_purchase_qty if min_purchase_qty > 0 else buy_price
         else:
-            if promo_type == "DIRECT_DISCOUNT":
-                if discount_percent > 0:
-                    discount_promo_rp = (discount_percent / 100.0) * normal_sell_price
-                elif discount_amount > 0:
-                    discount_promo_rp = discount_amount
-            elif promo_type == "MIN_PURCHASE":
+            if promo_type in ("DIRECT_DISCOUNT", "MIN_PURCHASE"):
                 if discount_percent > 0:
                     discount_promo_rp = (discount_percent / 100.0) * normal_sell_price
                 elif discount_amount > 0:
                     discount_promo_rp = discount_amount
 
-            total_discount_rp = discount_promo_rp
+            if sim_is_stackable:
+                total_discount_rp = discount_promo_rp + discount_member_rp
+            elif discount_member_rp > discount_promo_rp:
+                discount_promo_rp = 0.0
+                total_discount_rp = discount_member_rp
+            else:
+                discount_member_rp = 0.0
+                total_discount_rp = discount_promo_rp
             final_sell_price = max(0.0, normal_sell_price - total_discount_rp)
             new_margin_rp = final_sell_price - buy_price
             new_margin_pct = (new_margin_rp / final_sell_price * 100.0) if final_sell_price > 0 else 0.0
@@ -1269,7 +1281,10 @@ def _can_view_product_cost(user: Optional[User]) -> bool:
     try:
         from app.auth import get_user_permissions
         user_perms = set(get_user_permissions(user))
-        return bool(user_perms.intersection({"master_products", "reports_financial", "procurement_po", "procurement_gr"}))
+        return "*" in user_perms or bool(user_perms.intersection({
+            "master_products", "master_products_price", "report_financial",
+            "purchase_order", "purchase_receipt", "purchase_return",
+        }))
     except Exception:
         return False
 
@@ -2333,6 +2348,9 @@ def bulk_import_products(
             min_wh = int(row.get("min_warehouse_stock") or row.get("min_stock") or 10)
             max_wh = int(row.get("max_warehouse_stock") or row.get("max_stock") or 100)
             initial_stock = float(row.get("initial_stock", 0) or row.get("total_stock", 0) or 0)
+            if any(v < 0 for v in (buy_price, sell_price, initial_stock, min_disp, max_disp, min_wh, max_wh)):
+                errors.append(f"Baris {idx + 1} ({name}): Harga, stok awal, dan batas stok tidak boleh bernilai negatif!")
+                continue
 
             order_fraction = max(1, int(row.get("order_fraction") or 1))
             min_order_qty = max(1, int(row.get("min_order_qty") or 1))
@@ -2474,8 +2492,12 @@ def bulk_import_products(
                     else:
                         last_s = db.query(Supplier).order_by(Supplier.id.desc()).first()
                         next_num = (last_s.id + 1) if last_s else 1
+                        sup_code = f"SUP-{next_num:04d}"
+                        while db.query(Supplier.id).filter(Supplier.code == sup_code).first() is not None:
+                            next_num += 1
+                            sup_code = f"SUP-{next_num:04d}"
                         new_supp = Supplier(
-                            code=f"SUP-{next_num:04d}",
+                            code=sup_code,
                             name=supp_str,
                             lead_time_days=int(row.get("lead_time_days") or 3),
                             notes=f"Supplier otomatis dari Import: {supp_str}"

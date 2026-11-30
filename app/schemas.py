@@ -131,6 +131,7 @@ class StoreCreate(BaseModel):
     address: Optional[str] = Field(None, max_length=500)
     phone: Optional[str] = Field(None, max_length=50)
     logo: Optional[str] = Field(None, description="Base64 Data URI string logo toko")
+    qris_static_payload: Optional[str] = Field(None, max_length=2000, description="Payload EMVCo QRIS statis resmi toko")
     is_active: Optional[bool] = True
 
 class StoreUpdate(BaseModel):
@@ -140,6 +141,7 @@ class StoreUpdate(BaseModel):
     address: Optional[str] = Field(None, max_length=500)
     phone: Optional[str] = Field(None, max_length=50)
     logo: Optional[str] = Field(None, description="Base64 Data URI string logo toko")
+    qris_static_payload: Optional[str] = Field(None, max_length=2000, description="Payload EMVCo QRIS statis resmi toko")
     is_active: Optional[bool] = None
 
 class StoreOut(BaseModel):
@@ -150,6 +152,7 @@ class StoreOut(BaseModel):
     address: Optional[str] = None
     phone: Optional[str] = None
     logo: Optional[str] = None
+    qris_static_payload: Optional[str] = None
     is_active: bool
 
     class Config:
@@ -763,6 +766,7 @@ class POSCheckoutSchema(BaseModel):
 class POSQRISGenerateSchema(BaseModel):
     amount: float = Field(..., gt=0, description="Nominal pembayaran (wajib > 0)")
     order_id: Optional[str] = Field(None, description="Nomor transaksi / order reference")
+    store_id: Optional[int] = Field(None, description="ID toko/cabang untuk mengambil QRIS statis toko")
     customer_name: Optional[str] = Field("", description="Nama pelanggan")
     description: Optional[str] = Field("", description="Keterangan transaksi")
 

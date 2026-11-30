@@ -21,42 +21,35 @@ PROTECTED = [
 
 
 @pytest.fixture(scope="module")
-def admin_token():
-    client = TestClient(app)
-    for pwd in ["123", "GIBRAN", "admin", "admin123", "secret"]:
-        res = client.post("/api/auth/token", data={"username": "admin", "password": pwd})
-        if res.status_code == 200:
-            return client, res.json()["access_token"]
-    pytest.skip("Admin test user tidak tersedia pada fixture test")
+def anon_client():
+    return TestClient(app)
 
 
 @pytest.fixture(scope="module")
-def client_and_token(admin_token):
-    client, token = admin_token
-    return client, {"Authorization": f"Bearer {token}"}
+def client_and_token(anon_client):
+    res = anon_client.post("/api/auth/token", data={"username": "admin", "password": "admin123"})
+    assert res.status_code == 200, f"Gagal login admin fixture test: {res.status_code} {res.text}"
+    return anon_client, {"Authorization": f"Bearer {res.json()['access_token']}"}
 
 
 @pytest.mark.parametrize("url", PROTECTED)
-def test_endpoint_requires_authentication(client_and_token, url):
+def test_endpoint_requires_authentication(anon_client, url):
     """Tanpa header Authorization harus ditolak 401 (regresi audit 4a/4b)."""
-    client, headers = client_and_token
-    res = client.get(url)
+    res = anon_client.get(url)
     assert res.status_code == 401, f"{url} bisa diakses tanpa autentikasi: {res.status_code} {res.text}"
 
 
 @pytest.mark.parametrize("url", PROTECTED)
-def test_endpoint_rejects_invalid_token(client_and_token, url):
+def test_endpoint_rejects_invalid_token(anon_client, url):
     """Token ngawur harus ditolak, bukan diperlakukan sebagai akses sah."""
-    client, _ = client_and_token
-    res = client.get(url, headers={"Authorization": "Bearer bukan-token-yang-sah"})
+    res = anon_client.get(url, headers={"Authorization": "Bearer bukan-token-yang-sah"})
     assert res.status_code == 401, f"{url} menerima token tidak valid: {res.status_code}"
 
 
 @pytest.mark.parametrize("url", PROTECTED)
-def test_endpoint_rejects_malformed_authorization_header(client_and_token, url):
-    client, _ = client_and_token
+def test_endpoint_rejects_malformed_authorization_header(anon_client, url):
     for bad in ("", "Bearer", "Basic abc123", "bearer", token_without_scheme()):
-        res = client.get(url, headers={"Authorization": bad} if bad else {})
+        res = anon_client.get(url, headers={"Authorization": bad} if bad else {})
         assert res.status_code == 401, f"{url} menerima header '{bad}': {res.status_code}"
 
 

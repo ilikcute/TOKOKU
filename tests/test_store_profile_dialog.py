@@ -100,3 +100,43 @@ def test_store_profile_dialog_logo_handling(tk_root):
         assert dlg.lbl_logo_preview.cget("text") == "Belum Ada Logo"
 
         dlg.destroy()
+
+
+def test_store_profile_dialog_qris_static_validation_and_save(tk_root):
+    from tests.test_pos_modern_extensions import _make_sample_static_qris
+
+    admin_user = {"id": 1, "username": "admin", "role": "Admin"}
+    with patch("desktop.views.store_profile_dialog.api_client.get_stores", return_value=[]):
+        dlg = StoreProfileDialog(tk_root, current_user=admin_user)
+        tk_root.update_idletasks()
+
+        assert hasattr(dlg, "ent_qris_static")
+        dlg.ent_code.delete(0, "end")
+        dlg.ent_code.insert(0, "TKO-QR")
+        dlg.ent_name.delete(0, "end")
+        dlg.ent_name.insert(0, "Toko QRIS Valid")
+
+        # 1. Payload QRIS rusak ditolak sebelum memanggil API
+        dlg.ent_qris_static.delete(0, "end")
+        dlg.ent_qris_static.insert(0, "0002010102122658INVALID6304A1B2")
+        dlg._validate_qris_preview()
+        with patch("tkinter.messagebox.showwarning") as mock_warn, \
+             patch("desktop.views.store_profile_dialog.api_client.create_store") as mock_create:
+            dlg._do_save()
+            assert mock_warn.called
+            assert not mock_create.called
+
+        # 2. Payload QRIS statis sah diterima dan dikirim ke backend
+        valid_qris = _make_sample_static_qris()
+        dlg.ent_qris_static.delete(0, "end")
+        dlg.ent_qris_static.insert(0, valid_qris)
+        dlg._validate_qris_preview()
+        with patch("desktop.views.store_profile_dialog.api_client.create_store") as mock_create, \
+             patch("tkinter.messagebox.showinfo"):
+            mock_create.return_value = {"id": 9, "name": "Toko QRIS Valid"}
+            dlg._do_save()
+            assert mock_create.called
+            payload = mock_create.call_args[0][0]
+            assert payload["qris_static_payload"] == valid_qris
+
+        dlg.destroy()

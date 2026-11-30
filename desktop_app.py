@@ -74,7 +74,8 @@ from desktop.local_server import (
     is_server_online,
     start_background_server,
     stop_background_server,
-    ensure_local_offline_server
+    ensure_local_offline_server,
+    get_last_server_error,
 )
 
 def main():
@@ -119,6 +120,10 @@ def main():
                 if is_server_online(server_url):
                     logger.info(f"Backend Server Siap ({attempt * 0.2:.1f}s).")
                     print(f"[✓] Backend Server Siap ({attempt * 0.2:.1f}s).")
+                    break
+                if not t.is_alive():
+                    err_hint = get_last_server_error()
+                    logger.warning(f"Backend server berhenti saat startup: {err_hint or 'lihat error.log'}")
                     break
             else:
                 logger.info("Server backend sedang proses inisialisasi di latar belakang.")

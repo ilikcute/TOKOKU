@@ -667,7 +667,7 @@ def get_tax_summary(
         func.coalesce(func.sum(Transaction.tax), 0).label("tax"),
         func.coalesce(func.sum(Transaction.dpp), 0).label("dpp"),
         func.count(Transaction.id).label("jml"),
-    )
+    ).filter(Transaction.status != "VOID")
     if store_id:
         trx_q = trx_q.filter(Transaction.store_id == store_id)
     if t_start is not None:
@@ -685,7 +685,7 @@ def get_tax_summary(
         func.coalesce(func.sum(SalesReturn.tax_amount), 0).label("tax"),
         func.coalesce(func.sum(SalesReturn.total_amount - SalesReturn.tax_amount), 0).label("dpp"),
         func.count(SalesReturn.id).label("jml")
-    )
+    ).filter(SalesReturn.status != "CANCELLED")
     if store_id:
         ret_q = ret_q.filter(SalesReturn.store_id == store_id)
     if t_start is not None:
@@ -724,7 +724,7 @@ def get_tax_summary(
         func.coalesce(func.sum(PurchaseReturn.tax_amount), 0).label("tax"),
         func.coalesce(func.sum(PurchaseReturn.total_amount), 0).label("dpp"),
         func.count(PurchaseReturn.id).label("jml"),
-    )
+    ).filter(PurchaseReturn.status != "CANCELLED")
     if store_id:
         pret_q = pret_q.filter(PurchaseReturn.store_id == store_id)
     if t_start is not None:
@@ -808,7 +808,7 @@ def get_tax_details(
     trx_q = db.query(Transaction).options(
         joinedload(Transaction.customer),
         selectinload(Transaction.details).joinedload(TransactionDetail.product)
-    )
+    ).filter(Transaction.status != "VOID")
     if store_id:
         trx_q = trx_q.filter(Transaction.store_id == store_id)
     if t_start is not None:
@@ -900,7 +900,9 @@ def get_tax_details(
         })
 
     # 4. Rincian Retur Penjualan (SalesReturn)
-    sr_q = db.query(SalesReturn).options(joinedload(SalesReturn.transaction))
+    sr_q = db.query(SalesReturn).options(joinedload(SalesReturn.transaction)).filter(
+        SalesReturn.status != "CANCELLED"
+    )
     if store_id:
         sr_q = sr_q.filter(SalesReturn.store_id == store_id)
     if t_start is not None:
@@ -929,7 +931,7 @@ def get_tax_details(
     pr_q = db.query(PurchaseReturn).options(
         joinedload(PurchaseReturn.supplier),
         joinedload(PurchaseReturn.goods_receipt)
-    )
+    ).filter(PurchaseReturn.status != "CANCELLED")
     if store_id:
         pr_q = pr_q.filter(PurchaseReturn.store_id == store_id)
     if t_start is not None:
@@ -1019,7 +1021,7 @@ def export_efaktur_csv(
             "HARGA_TOTAL", "DISKON", "DPP", "PPN", "TARIF_PPNBM", "PPNBM"
         ])
 
-        trx_id_q = db.query(Transaction.id).filter(Transaction.tax > 0)
+        trx_id_q = db.query(Transaction.id).filter(Transaction.tax > 0, Transaction.status != "VOID")
         if store_id:
             trx_id_q = trx_id_q.filter(Transaction.store_id == store_id)
         if t_start is not None:

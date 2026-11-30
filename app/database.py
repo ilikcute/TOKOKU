@@ -43,20 +43,34 @@ if db_url.startswith("mysql") and getattr(settings, "AUTO_CREATE_DB", True):
 
         # Coba auto-create database jika user memiliki privilege DDL (CREATE DATABASE)
         if db_name:
+            temp_engine = None
             try:
                 server_url = url_obj.set(database="")
-                temp_engine = create_engine(server_url, pool_pre_ping=True)
+                temp_engine = create_engine(
+                    server_url,
+                    pool_pre_ping=True,
+                    connect_args={"connect_timeout": 4},
+                )
                 with temp_engine.connect() as conn:
                     conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
                     conn.commit()
-                temp_engine.dispose()
                 logger.info(f"Database MySQL `{db_name}` siap digunakan.")
-            except Exception:
+            except Exception as ddl_exc:
+                err_lower = str(ddl_exc).lower()
+                if any(tok in err_lower for tok in ("2003", "2002", "10061", "can't connect to mysql", "timed out", "name or service not known", "getaddrinfo")):
+                    # Server MySQL tidak dapat dijangkau sama sekali; gagal-cepat tanpa tunggu koneksi kedua
+                    raise
                 # S2: Jangan gagalkan koneksi jika user tidak punya privilege DDL tapi DB sudah ada (sanitasi log dari leak kredensial)
                 logger.warning(
                     f"Pemeriksaan auto-create database `{db_name}` dilewati (user runtime tanpa hak akses DDL server). "
                     "Melanjutkan koneksi langsung ke target database..."
                 )
+            finally:
+                if temp_engine is not None:
+                    try:
+                        temp_engine.dispose()
+                    except Exception:
+                        pass
 
         # S1: Engine target selalu diinisialisasi terlepas dari hasil regex/DDL
         engine = create_engine(

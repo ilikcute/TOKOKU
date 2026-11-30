@@ -73,6 +73,7 @@ from desktop.design_system import (
 from desktop.spacing import SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config, save_client_config
+from app.services.payment_gateway_adapter import build_qris_payload
 from desktop.views.payment_dialog import PaymentDialog
 from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
 from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
@@ -772,6 +773,9 @@ class POSView(tk.Frame):
         self._cfd_active = client_config.get("cfd_enabled", False)
         self.customer_display = None
         self._active_qris_order_id = None
+        self._active_qris_string = None
+        self._active_qris_amount = None
+        self._qris_modal_ref = None
         self._qris_poll_timer = None
 
         self._build_ui()
@@ -1092,7 +1096,7 @@ class POSView(tk.Frame):
         if not self.active_promotions:
             self.promo_listbox.insert("end", " • Tidak ada promo aktif")
             self.promo_list_items.append(None)
-            self.promo_listbox.insert("end", " • Diskon member eceran tidak berlaku (hanya harga grosir bertingkat)")
+            self.promo_listbox.insert("end", " • Diskon Member: Silver -2% | Gold -5% | Platinum -10%")
             self.promo_list_items.append(None)
             return
 
@@ -1149,9 +1153,9 @@ class POSView(tk.Frame):
                 self.promo_listbox.insert("end", "──────────────────────")
                 self.promo_list_items.append(None)
 
-        self.promo_listbox.insert("end", "Silver -2% | Gold -3.5%")
+        self.promo_listbox.insert("end", "Silver -2% | Gold -5%")
         self.promo_list_items.append(None)
-        self.promo_listbox.insert("end", "Platinum -5.0%")
+        self.promo_listbox.insert("end", "Platinum -10%")
         self.promo_list_items.append(None)
 
     def update_shift_header(self):
@@ -2128,8 +2132,9 @@ class POSView(tk.Frame):
             if delta > 0:
                 avail = current_item.get("available_stock")
                 if avail is not None and (current_item["qty"] + delta) > avail:
+                    avail_str = f"{float(avail):g}"
                     self.show_scan_alert(
-                        f"Stok tidak mencukupi untuk '{current_item['name']}'! Maksimal tersedia: {int(avail)} {current_item.get('unit', 'PCS')}.",
+                        f"Stok tidak mencukupi untuk '{current_item['name']}'! Maksimal tersedia: {avail_str} {current_item.get('unit', 'PCS')}.",
                         is_error=True
                     )
                     return
@@ -2165,8 +2170,8 @@ class POSView(tk.Frame):
         """Memeriksa apakah kasir aktif berhak melakukan void transaksi langsung."""
         if not self.main_app or not self.main_app.current_user:
             return False
-        role_str = str(self.main_app.current_user.get("role") or "").lower()
-        if "admin" in role_str or "supervisor" in role_str:
+        role_str = str(self.main_app.current_user.get("role") or "").strip().lower()
+        if role_str in ("admin", "administrator", "supervisor", "supervisor toko", "superadmin", "owner", "manager"):
             return True
         return self.main_app.has_permission("pos_void")
 
@@ -2303,10 +2308,15 @@ class POSView(tk.Frame):
         self.pending_sales.append(entry)
         self._persist_pending()
         self.cart.clear()
+        self.selected_customer = None
+        if hasattr(self, "lbl_cust_badge") and self.lbl_cust_badge.winfo_exists():
+            self.lbl_cust_badge.configure(text="Pelanggan Umum", fg=TEXT_MUTED)
         self.ent_customer.delete(0, "end")
         self.ent_customer.insert(0, "Umum")
         self._recalculate_promos()
         self.render_cart()
+        if hasattr(self, "_refresh_point_payment_ui"):
+            self._refresh_point_payment_ui()
         count = len(self.pending_sales)
         self.btn_pending.configure(text=f"[F3] Recall Pending ({count})")
         self.lbl_catalog_status.configure(text=f"Transaksi dipending. Antrean tersimpan: {count}")
@@ -2682,48 +2692,79 @@ class POSView(tk.Frame):
         self._on_cash_paid_change()
 
     def _build_qris_payload_string(self, amount_val: float) -> str:
-        amt_int = max(0, int(round(float(amount_val or 0))))
-        store_nm = (client_config.get("store_name") or "TOKOKU RETAIL")[:25].upper()
-        return (
-            f"00020101021226580014ID.CO.QRIS.WWW01189360091431234567890215ID10200238491820303UMI"
-            f"52045411530336054{len(str(amt_int)):02d}{amt_int:d}5802ID"
-            f"59{len(store_nm):02d}{store_nm}6008INDONESIA6304A1B2"
+        return build_qris_payload(
+            amount=amount_val,
+            static_qris=client_config.get("qris_static_payload"),
+            merchant_name=client_config.get("store_name") or "TOKOKU RETAIL",
+            city="INDONESIA",
+            order_id=getattr(self, "_active_qris_order_id", None) or "POS-QRIS",
         )
 
-    def _make_qris_pil_image(self, amount_val: float, size_px: int = 160):
-        from PIL import Image, ImageDraw
-        payload_str = self._build_qris_payload_string(amount_val)
+    def _make_qris_pil_image(self, amount_val: float, size_px: int = 160, qr_string: str = None):
+        from PIL import Image
+        payload_str = qr_string or self._build_qris_payload_string(amount_val)
         try:
             import qrcode
-            qr = qrcode.QRCode(version=1, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=5, border=2)
+            qr = qrcode.QRCode(version=1, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=5, border=4)
             qr.add_data(payload_str)
             qr.make(fit=True)
-            return qr.make_image(fill_color="black", back_color="white").convert("RGB").resize((size_px, size_px))
-        except Exception:
-            img = Image.new("RGB", (size_px, size_px), "white")
-            draw = ImageDraw.Draw(img)
-            cell = max(4, size_px // 25)
-            pad = (size_px - cell * 21) // 2
-            for r in range(21):
-                for c in range(21):
-                    if (r < 7 and c < 7) or (r < 7 and c >= 14) or (r >= 14 and c < 7) or ((hash(f"{payload_str}:{r}:{c}") % 2) == 0):
-                        draw.rectangle([pad + c * cell, pad + r * cell, pad + (c + 1) * cell - 1, pad + (r + 1) * cell - 1], fill="black")
-            return img
+            return (
+                qr.make_image(fill_color="black", back_color="white")
+                .convert("RGB")
+                .resize((size_px, size_px), Image.Resampling.NEAREST)
+            )
+        except Exception as err:
+            logger.warning(f"[POS QRIS] Gagal membuat gambar QR: {err}")
+            return None
 
-    def _update_inline_qris_qr(self, amount_val: float):
+    def _render_qris_targets(self, qr_string: str, amount_val: float, is_real_qris: bool = False):
+        caption_txt = (
+            f"Scan QRIS: {format_rupiah(amount_val)} (Klik Perbesar)"
+            if is_real_qris
+            else f"QRIS Simulasi: {format_rupiah(amount_val)} (Set QRIS Toko di Profil)"
+        )
         if hasattr(self, "lbl_qris_qr_img"):
             try:
                 from PIL import ImageTk
-                img = self._make_qris_pil_image(amount_val, size_px=120)
-                self._inline_qris_photo = ImageTk.PhotoImage(img, master=self)
-                self.lbl_qris_qr_img.configure(image=self._inline_qris_photo, text="")
-                self.lbl_qris_qr_caption.configure(text=f"Scan QRIS: {format_rupiah(amount_val)} (Klik Perbesar)")
+                img = self._make_qris_pil_image(amount_val, size_px=120, qr_string=qr_string)
+                if img is not None:
+                    self._inline_qris_photo = ImageTk.PhotoImage(img, master=self)
+                    self.lbl_qris_qr_img.configure(image=self._inline_qris_photo, text="")
+                    self.lbl_qris_qr_caption.configure(text=caption_txt)
+                else:
+                    self._inline_qris_photo = None
+                    self.lbl_qris_qr_img.configure(image="", text=f"[ Gagal buat QRIS {format_rupiah(amount_val)} ]", font=FONT_LABEL, fg=COLOR_RED)
             except Exception:
-                self.lbl_qris_qr_img.configure(text=f"[ QRIS {format_rupiah(amount_val)} ]", font=FONT_LABEL, fg=POSNET_NAVY)
+                self.lbl_qris_qr_img.configure(image="", text=f"[ QRIS {format_rupiah(amount_val)} ]", font=FONT_LABEL, fg=POSNET_NAVY)
+
+        modal_ref = getattr(self, "_qris_modal_ref", None)
+        if modal_ref and is_widget_alive(modal_ref.get("dlg")):
+            try:
+                from PIL import ImageTk
+                dlg = modal_ref["dlg"]
+                if abs(float(amount_val) - float(modal_ref.get("amount", -1))) < 0.01:
+                    m_img = self._make_qris_pil_image(amount_val, size_px=240, qr_string=qr_string)
+                    if m_img is not None:
+                        dlg._qr_photo = ImageTk.PhotoImage(m_img, master=dlg)
+                        modal_ref["qr_lbl"].configure(image=dlg._qr_photo, text="")
+                    if modal_ref.get("note_lbl"):
+                        modal_ref["note_lbl"].configure(
+                            text="Pindai dengan GoPay, OVO, DANA, ShopeePay, BCA, Livin, BRImo, dll."
+                            if is_real_qris
+                            else "Mode Simulasi: Atur 'QRIS Statis Toko' di Pengaturan > Profil Toko agar dapat dipindai aplikasi bank/e-wallet."
+                        )
+            except Exception:
+                pass
 
         if getattr(self, "customer_display", None) and is_widget_alive(self.customer_display):
-            payload_str = self._build_qris_payload_string(amount_val)
-            self.customer_display.show_qris(payload_str, amount_val)
+            self.customer_display.show_qris(qr_string, amount_val, getattr(self, "_active_qris_order_id", "") or "")
+
+    def _update_inline_qris_qr(self, amount_val: float):
+        initial_qr = self._build_qris_payload_string(amount_val)
+        has_static = bool((client_config.get("qris_static_payload") or "").strip())
+        self._active_qris_string = initial_qr
+        self._active_qris_amount = float(amount_val)
+        self._render_qris_targets(initial_qr, amount_val, is_real_qris=has_static)
 
         # Generate QRIS via backend adapter dan mulai polling status pembayaran
         self._start_qris_polling(amount_val)
@@ -2731,17 +2772,30 @@ class POSView(tk.Frame):
     def _start_qris_polling(self, amount_val: float):
         """Generate QRIS order via backend dan mulai polling status 3 detik sekali."""
         self._stop_qris_polling()
+        if float(amount_val or 0) <= 0:
+            return
         order_id = f"TRX-{uuid.uuid4().hex[:10].upper()}"
         self._active_qris_order_id = order_id
 
         def _gen():
-            return api_client.generate_pos_qris(amount=amount_val, order_id=order_id)
+            return api_client.generate_pos_qris(
+                amount=amount_val,
+                order_id=order_id,
+                store_id=client_config.get("store_id"),
+            )
 
         def _on_gen(res):
             if not is_widget_alive(self):
                 return
-            if isinstance(res, dict) and res.get("status") == "PENDING":
-                self._poll_qris_status()
+            if isinstance(res, dict):
+                srv_qr = res.get("qr_string")
+                is_real = bool(res.get("is_static_converted")) or (res.get("provider") not in (None, "", "SIMULATED"))
+                if srv_qr:
+                    self._active_qris_string = srv_qr
+                    self._active_qris_amount = float(amount_val)
+                    self._render_qris_targets(srv_qr, amount_val, is_real_qris=is_real)
+                if res.get("status") == "PENDING":
+                    self._poll_qris_status()
 
         run_in_background(_gen, on_done=_on_gen, root=self)
 
@@ -2790,6 +2844,8 @@ class POSView(tk.Frame):
                 pass
             self._qris_poll_timer = None
         self._active_qris_order_id = None
+        self._active_qris_string = None
+        self._active_qris_amount = None
 
     def open_qris_display_modal(self, amount_override=None):
         """Membuka jendela pop-up QR Code QRIS berukuran besar agar mudah dipindai kamera HP konsumen."""
@@ -2802,24 +2858,71 @@ class POSView(tk.Frame):
         dlg.configure(bg=BG_SURFACE_CARD)
         dlg.resizable(False, False)
         dlg.transient(self.winfo_toplevel())
-        center_window(dlg, 380, 440, self.winfo_toplevel())
+        center_window(dlg, 380, 455, self.winfo_toplevel())
 
         tk.Label(dlg, text="QRIS STANDAR PEMBAYARAN NASIONAL", font=FONT_SUB_SECTION, fg=POSNET_NAVY, bg=BG_SURFACE_CARD).pack(pady=(16, 4))
         tk.Label(dlg, text=format_rupiah(amt), font=FONT_PAGE_TITLE, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).pack(pady=(0, 8))
 
         qr_lbl = tk.Label(dlg, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=8, pady=8)
         qr_lbl.pack(pady=6)
+
+        use_cached = (
+            getattr(self, "_active_qris_string", None)
+            and getattr(self, "_active_qris_amount", None) is not None
+            and abs(amt - float(self._active_qris_amount)) < 0.01
+        )
+        qr_str = self._active_qris_string if use_cached else self._build_qris_payload_string(amt)
+        has_static = bool((client_config.get("qris_static_payload") or "").strip())
+
         try:
             from PIL import ImageTk
-            img = self._make_qris_pil_image(amt, size_px=240)
-            dlg._qr_photo = ImageTk.PhotoImage(img, master=dlg)
-            qr_lbl.configure(image=dlg._qr_photo)
+            img = self._make_qris_pil_image(amt, size_px=240, qr_string=qr_str)
+            if img is not None:
+                dlg._qr_photo = ImageTk.PhotoImage(img, master=dlg)
+                qr_lbl.configure(image=dlg._qr_photo)
+            else:
+                qr_lbl.configure(text=f"[ Gagal render QRIS {format_rupiah(amt)} ]", font=FONT_SECTION, fg=COLOR_RED)
         except Exception:
             qr_lbl.configure(text=f"[ QRIS {format_rupiah(amt)} ]", font=FONT_SECTION)
 
-        tk.Label(dlg, text="Pindai dengan GoPay, OVO, DANA, ShopeePay, BCA, Livin, BRImo, dll.", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, wraplength=320).pack(pady=(6, 10))
-        create_btn_primary(dlg, text="Tutup [Esc]", command=dlg.destroy, size="sm").pack(pady=(0, 12))
-        dlg.bind("<Escape>", lambda e: dlg.destroy())
+        note_txt = (
+            "Pindai dengan GoPay, OVO, DANA, ShopeePay, BCA, Livin, BRImo, dll."
+            if has_static
+            else "Mode Simulasi: Atur 'QRIS Statis Toko' di Pengaturan > Profil Toko agar dapat dipindai aplikasi bank/e-wallet."
+        )
+        note_lbl = tk.Label(dlg, text=note_txt, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, wraplength=320)
+        note_lbl.pack(pady=(6, 10))
+        self._qris_modal_ref = {"dlg": dlg, "qr_lbl": qr_lbl, "note_lbl": note_lbl, "amount": amt}
+
+        def _close_modal():
+            self._qris_modal_ref = None
+            dlg.destroy()
+
+        create_btn_primary(dlg, text="Tutup [Esc]", command=_close_modal, size="sm").pack(pady=(0, 12))
+        dlg.bind("<Escape>", lambda e: _close_modal())
+        dlg.protocol("WM_DELETE_WINDOW", _close_modal)
+
+        if amount_override is not None and not use_cached:
+            split_oid = f"SPLIT-{uuid.uuid4().hex[:8].upper()}"
+
+            def _gen_split():
+                return api_client.generate_pos_qris(
+                    amount=amt,
+                    order_id=split_oid,
+                    store_id=client_config.get("store_id"),
+                )
+
+            def _on_split_gen(res):
+                if not is_widget_alive(dlg) or not isinstance(res, dict):
+                    return
+                srv_qr = res.get("qr_string")
+                if srv_qr:
+                    is_real = bool(res.get("is_static_converted")) or (res.get("provider") not in (None, "", "SIMULATED"))
+                    self._active_qris_string = srv_qr
+                    self._active_qris_amount = float(amt)
+                    self._render_qris_targets(srv_qr, amt, is_real_qris=is_real)
+
+            run_in_background(_gen_split, on_done=_on_split_gen, root=dlg)
 
     def _get_split_amount(self, method_code: str) -> float:
         if not hasattr(self, "split_entries") or method_code not in self.split_entries:
@@ -3656,8 +3759,8 @@ class POSView(tk.Frame):
         ]
         if insufficient_items:
             first_bad = insufficient_items[0]
-            avail_q = int(first_bad.get("available_stock", 0))
-            req_q = first_bad["qty"]
+            avail_q = f"{float(first_bad.get('available_stock', 0)):g}"
+            req_q = f"{float(first_bad['qty']):g}"
             unit_q = first_bad.get("unit", "PCS")
             messagebox.showerror(
                 "Stok Toko Tidak Cukup",

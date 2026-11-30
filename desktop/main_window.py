@@ -68,6 +68,7 @@ from desktop.views.activation_dialog import ActivationDialog, check_license_stat
 from desktop.widgets.rbac_menu import AutoNumberedMenu, AutoNumberedMenuBar
 from desktop.navigation_registry import (
     FEATURE_REGISTRY,
+    TAB_DEFINITIONS,
     MENU_CASCADES,
     LazyViewRegistry,
     get_feature,
@@ -713,8 +714,8 @@ class MainWindow(tk.Tk):
             return False
 
         if admin_only:
-            role_str = str(self.current_user.get("role") or self.current_user.get("role_name") or "").lower()
-            if "admin" not in role_str:
+            role_str = str(self.current_user.get("role") or self.current_user.get("role_name") or "").strip().lower()
+            if role_str not in ("admin", "administrator", "superadmin", "owner"):
                 messagebox.showerror(
                     "Akses Ditolak (Khusus Admin)",
                     deny_msg or "Menu ini hanya dapat diakses dan dijalankan oleh pengguna dengan Role Administrator / Pemilik Toko!",
@@ -741,11 +742,13 @@ class MainWindow(tk.Tk):
         if not self.current_user:
             return False
 
-        role_str = str(self.current_user.get("role") or self.current_user.get("role_name") or "").lower()
-        if "admin" in role_str:
+        role_str = str(self.current_user.get("role") or self.current_user.get("role_name") or "").strip().lower()
+        if role_str in ("admin", "administrator", "superadmin", "owner"):
             return True
 
         user_perms = self.current_user.get("permissions")
+        if isinstance(user_perms, list) and "*" in user_perms:
+            return True
         if user_perms is None:
             logger.warning(
                 f"Field 'permissions' tidak ditemukan pada objek current_user '{self.current_user.get('username')}'. "
@@ -756,8 +759,8 @@ class MainWindow(tk.Tk):
                 user_perms = get_default_role_permissions(self.current_user.get("role") or "Cashier")
             except ImportError:
                 # Desktop standalone fallback without backend package
-                role_clean = str(self.current_user.get("role") or "").lower()
-                if "supervisor" in role_clean:
+                role_clean = str(self.current_user.get("role") or "").strip().lower()
+                if role_clean in ("supervisor", "supervisor toko"):
                     user_perms = [
                         "pos", "pos_return", "pos_history", "pos_void", "shift_view", "shift_open",
                         "shift_cash_move", "shift_close", "master_products", "master_categories",
@@ -953,16 +956,18 @@ class MainWindow(tk.Tk):
                         self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
                     else:
                         self.content_topbar.pack(fill="x", side="top")
+            loader_name = (TAB_DEFINITIONS.get(tab_name) or {}).get("loader", "load_data")
+            loader_fn = getattr(view, loader_name, None) or getattr(view, "load_data", None)
             if tab_name == "shift":
-                if hasattr(view, "refresh_shift_ui"):
-                    view.refresh_shift_ui()
-            elif hasattr(view, "load_data"):
+                if loader_fn:
+                    loader_fn()
+            elif loader_fn:
                 # Freshness guard 20 detik: cegah pengosongan & render ulang tabel jika baru dibuka
                 now_ts = time.time()
                 last_load = getattr(view, "_last_nav_load_ts", 0)
                 if now_ts - last_load > 20:
                     view._last_nav_load_ts = now_ts
-                    view.load_data()
+                    loader_fn()
             self.set_topbar_sync_time(f"{datetime.now().strftime('%H:%M:%S')} WIB")
 
     def set_topbar_sync_time(self, time_str: str = ""):
@@ -991,39 +996,43 @@ class MainWindow(tk.Tk):
         if shift_view and hasattr(shift_view, "open_cash_movement_dialog"):
             shift_view.open_cash_movement_dialog()
 
+    def _open_default_home_view(self):
+        """Membuka halaman awal sesuai izin user tanpa memicu popup Akses Ditolak."""
+        for tab_key, req_perms in (
+            ("dashboard", ["dashboard_analytics", "pos"]),
+            ("shift", ["shift_view", "shift_open", "shift_close"]),
+            ("inventory", ["inventory_opname", "report_stock_card"]),
+            ("procurement", ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"]),
+            ("master_products", ["master_products"]),
+            ("master_promos", ["master_promos"]),
+        ):
+            if tab_key in TAB_DEFINITIONS and self.has_permission(req_perms):
+                self.switch_to_tab(tab_key)
+                return
+        for tab_key in TAB_DEFINITIONS:
+            req_perms = get_tab_permissions(tab_key)
+            if not req_perms or self.has_permission(req_perms):
+                self.switch_to_tab(tab_key)
+                return
+        self.active_view_key = None
+        if hasattr(self, "home_canvas") and self.home_canvas.winfo_exists():
+            self.home_canvas.tkraise()
+        if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists():
+            self.content_topbar.pack_forget()
+
     def close_pos_view(self):
         """Menutup layar kasir POS dan kembali ke Dashboard / Menu Utama tanpa perlu logout."""
         logger.info("Menutup POSView dan kembali ke Menu Utama / Dashboard.")
         if getattr(self, "is_kiosk_mode", False):
             self.exit_kiosk_mode()
-
-        # Prioritas navigasi kembali berdasarkan role permission
-        if self.has_permission(["dashboard_analytics", "pos"]):
-            self.switch_to_tab("dashboard")
-        elif self.has_permission(["shift_view", "shift_open", "shift_close"]):
-            self.switch_to_tab("shift")
-        elif self.has_permission(["master_products"]):
-            self.switch_to_tab("master_data")
-        elif self.has_permission(["master_promos"]):
-            self.switch_to_tab("master_promos")
-        else:
-            self.active_view_key = None
-            self.home_canvas.tkraise()
-            self.content_topbar.pack_forget()
+        self._open_default_home_view()
 
     def close_active_view(self):
         if self.active_view_key == "pos" and self.current_user:
             self.close_pos_view()
             return
         if self.current_user:
-            if self.has_permission(["dashboard_analytics", "pos"]):
-                self.switch_to_tab("dashboard")
-            elif self.has_permission(["inventory_opname", "report_stock_card"]):
-                self.switch_to_tab("inventory")
-            elif self.has_permission(["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"]):
-                self.switch_to_tab("procurement")
-            else:
-                self.switch_to_tab("dashboard")
+            self._open_default_home_view()
         else:
             self.active_view_key = None
             self.home_canvas.tkraise()
@@ -1327,17 +1336,8 @@ class MainWindow(tk.Tk):
         # Pastikan jendela dalam kondisi maximized penuh adaptif
         self._ensure_maximized()
 
-        # Buka Halaman Utama / Dashboard sebagai landing page default
-        if self.has_permission(["dashboard_analytics", "pos"]):
-            self.switch_to_tab("dashboard")
-        elif self.has_permission(["shift_open", "shift_close"]):
-            self.switch_to_tab("shift")
-        elif self.has_permission(["inventory_opname"]):
-            self.switch_to_tab("inventory")
-        elif self.has_permission(["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"]):
-            self.switch_to_tab("procurement")
-        else:
-            self.switch_to_tab("dashboard")
+        # Buka Halaman Utama / tab pertama yang diizinkan sebagai landing page default
+        self._open_default_home_view()
 
         # Otomatis jalankan sinkronisasi background saat user berhasil login
         self._trigger_background_sync()
@@ -1362,7 +1362,9 @@ class MainWindow(tk.Tk):
                 return
             key = priority_views[idx]
             idx += 1
-            if hasattr(self, "views") and not self.views.is_instantiated(key) and self.has_permission(key):
+            req_perms = get_tab_permissions(key)
+            can_open = (not req_perms) or self.has_permission(req_perms)
+            if hasattr(self, "views") and not self.views.is_instantiated(key) and can_open:
                 try:
                     # Instansiasi di bawah tumpukan view_stack tanpa mengubah active_view_key
                     _ = self.views[key]
@@ -1685,7 +1687,10 @@ class MainWindow(tk.Tk):
                     conn = sqlite3.connect(SQLITE_DB_PATH)
                     conn.row_factory = sqlite3.Row
                     cur = conn.cursor()
-                    cur.execute("SELECT id, code, name, address, phone FROM warehouses_stores WHERE is_active = 1;")
+                    try:
+                        cur.execute("SELECT id, code, name, address, phone, qris_static_payload FROM warehouses_stores WHERE is_active = 1;")
+                    except sqlite3.OperationalError:
+                        cur.execute("SELECT id, code, name, address, phone FROM warehouses_stores WHERE is_active = 1;")
                     rows = [dict(r) for r in cur.fetchall()]
                     conn.close()
                     if rows:
@@ -1711,6 +1716,7 @@ class MainWindow(tk.Tk):
                 client_config["store_id"] = selected_store["id"]
                 client_config["store_name"] = selected_store["name"]
                 client_config["store_logo"] = selected_store.get("logo")
+                client_config["qris_static_payload"] = selected_store.get("qris_static_payload")
                 save_client_config(client_config)
 
                 # SET HEADER SECARA DINAMIS DARI DATABASE!
@@ -1732,6 +1738,7 @@ class MainWindow(tk.Tk):
             if selected_store:
                 client_config["store_name"] = selected_store["name"]
                 client_config["store_logo"] = selected_store.get("logo")
+                client_config["qris_static_payload"] = selected_store.get("qris_static_payload")
                 self.lbl_store_title.configure(text=f"{selected_store['name'].upper()}")
                 if selected_store.get("address"):
                     self.lbl_store_addr.configure(text=selected_store["address"].upper())

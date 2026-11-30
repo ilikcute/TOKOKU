@@ -314,7 +314,8 @@ def export_treeview_to_excel(
     regular_font = Font(name="Segoe UI", size=9)
 
     for r_idx, row_vals in enumerate(rows, start=start_row + 1):
-        ws.append(list(row_vals))
+        safe_row = [sanitize_csv_cell(v) if isinstance(v, str) else v for v in row_vals]
+        ws.append(safe_row)
         is_alt = (r_idx % 2 == 0)
         for c_idx in range(1, len(row_vals) + 1):
             cell = ws.cell(row=r_idx, column=c_idx)

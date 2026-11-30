@@ -592,6 +592,7 @@ def test_shift_view_reconcile_dialog_structure(root_tk):
 
     # Clean up
     dlg.destroy()
+
     view.destroy()
 
 
@@ -642,6 +643,31 @@ def test_standby_dialog_resilience_and_close_guard(root_tk):
 
     # Clean up
     dlg.destroy()
+
+
+def test_kkso_physical_count_dialog_opens_fullscreen_zoomed(root_tk):
+    """Pastikan Lembar Hitung Fisik KKSO terbuka dalam mode maximized (zoomed) tanpa dikecilkan caller."""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+    import inspect
+    from desktop.views.inventory_view import InventoryView, KKSOPhysicalCountDialog
+
+    src_open = inspect.getsource(InventoryView.open_active_kkso_count)
+    assert "center_window" not in src_open, "open_active_kkso_count tidak boleh mengecilkan modal lagi dengan center_window"
+
+    sample_session = {
+        "id": 1,
+        "opname_no": "KKSO-20261130-001",
+        "opname_type": "FULL_STORE",
+        "store_id": 1,
+        "status": "IN_PROGRESS",
+    }
+    with patch("desktop.views.inventory_view.api_client.get_stock_opname_detail", return_value={"items": [], "server_time": None}):
+        dlg = KKSOPhysicalCountDialog(root_tk, session_data=sample_session)
+        dlg.update()
+        assert dlg.wm_state() == "zoomed" or bool(dlg.attributes("-zoomed"))
+        dlg.destroy()
+
 
 
 

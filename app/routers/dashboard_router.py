@@ -9,7 +9,7 @@ from app.models import (
     Transaction, TransactionDetail, TransactionPayment, Product, ShiftLog, ShiftStatusEnum,
     ProductStock, RackShelf, PriceTagQueue, PriceTagStatusEnum, WarehouseStore, User, Category,
     PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn, SalesReturnDetail, CashMovement, CashMovementEnum,
-    GoodsReceiptDetail, AccountsPayable, AccountsReceivable, DebtStatusEnum
+    GoodsReceipt, GoodsReceiptDetail, AccountsPayable, AccountsReceivable, DebtStatusEnum
 )
 from app.auth import require_permission
 from app.utils.timezone import get_today_wib, get_now_wib_naive
@@ -1189,6 +1189,14 @@ def get_expiring_batches_report(
     today = get_today_wib()
     max_expiry = today + timedelta(days=days_threshold)
 
+    stock_subq_q = db.query(
+        ProductStock.product_id.label("product_id"),
+        func.coalesce(func.sum(ProductStock.stock_qty), 0).label("current_stock")
+    )
+    if store_id:
+        stock_subq_q = stock_subq_q.filter(ProductStock.warehouse_store_id == store_id)
+    stock_subq = stock_subq_q.group_by(ProductStock.product_id).subquery()
+
     query = db.query(
         Product.id.label("product_id"),
         Product.barcode.label("barcode"),
@@ -1199,19 +1207,20 @@ def get_expiring_batches_report(
         GoodsReceiptDetail.expiry_date,
         GoodsReceiptDetail.received_qty,
         GoodsReceiptDetail.buy_price,
-        func.coalesce(ProductStock.stock_qty, 0).label("current_stock")
+        func.coalesce(stock_subq.c.current_stock, 0).label("current_stock")
     ).select_from(GoodsReceiptDetail)\
+     .join(GoodsReceipt, GoodsReceiptDetail.receipt_id == GoodsReceipt.id)\
      .join(Product, GoodsReceiptDetail.product_id == Product.id)\
      .outerjoin(Category, Product.category_id == Category.id)\
      .outerjoin(Unit, Product.unit_id == Unit.id)\
-     .outerjoin(ProductStock, Product.id == ProductStock.product_id)\
+     .outerjoin(stock_subq, Product.id == stock_subq.c.product_id)\
      .filter(
          GoodsReceiptDetail.expiry_date.isnot(None),
          GoodsReceiptDetail.expiry_date <= max_expiry
      )
 
     if store_id:
-        query = query.filter(ProductStock.warehouse_store_id == store_id)
+        query = query.filter(GoodsReceipt.store_id == store_id)
 
     rows = query.order_by(GoodsReceiptDetail.expiry_date.asc()).limit(100).all()
 
@@ -1221,7 +1230,7 @@ def get_expiring_batches_report(
     for r in rows:
         exp_date = r.expiry_date
         days_left = (exp_date - today).days if exp_date else 0
-        stock = int(r.current_stock or 0)
+        stock = float(r.current_stock or 0.0)
         cost = float(r.buy_price or 0.0)
         risk_val = round(stock * cost, 2)
         total_at_risk_value += risk_val

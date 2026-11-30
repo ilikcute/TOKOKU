@@ -1116,7 +1116,9 @@ class ShiftView(tk.Frame):
         current_role = current_user.get("role") or ""
         if isinstance(current_role, dict):
             current_role = current_role.get("name", "")
-        is_admin_or_sup = bool("Admin" in str(current_role) or "Supervisor" in str(current_role))
+        is_admin_or_sup = str(current_role).strip().lower() in (
+            "admin", "administrator", "supervisor", "supervisor toko", "superadmin", "owner", "manager"
+        )
         is_owner = bool(shift_user_id and current_user_id and shift_user_id == current_user_id)
         is_cross_day = bool(shift.get("is_cross_day", False))
         days_open = shift.get("days_open", 0)
@@ -1674,7 +1676,9 @@ class ShiftView(tk.Frame):
         user_role = user.get("role") or ""
         if isinstance(user_role, dict):
             user_role = user_role.get("name", "")
-        is_admin_or_sup = bool("Admin" in str(user_role) or "Supervisor" in str(user_role))
+        is_admin_or_sup = str(user_role).strip().lower() in (
+            "admin", "administrator", "supervisor", "supervisor toko", "superadmin", "owner", "manager"
+        )
         needs_sup_auth = not is_admin_or_sup
 
         modal_h = 560 if needs_sup_auth else 480

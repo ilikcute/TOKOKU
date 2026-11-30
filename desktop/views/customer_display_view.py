@@ -451,7 +451,7 @@ class CustomerDisplayWindow(tk.Toplevel):
             qr.add_data(qr_string)
             qr.make(fit=True)
             img = qr.make_image(fill_color="black", back_color="white")
-            self._qr_image_ref = ImageTk.PhotoImage(img)
+            self._qr_image_ref = ImageTk.PhotoImage(img, master=self)
             self.lbl_qris_image.configure(image=self._qr_image_ref)
         except Exception as err:
             logger.error(f"Gagal generate QR image: {err}")

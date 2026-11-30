@@ -1173,11 +1173,10 @@ def _sync_approved_leave(db: Session, leave: EmployeeLeave) -> None:
             EmployeeSchedule.schedule_date == curr,
         ).first()
         if sch:
-            sch.shift_name = label[:50]
-            sch.start_time = "00:00:00"
-            sch.end_time = "00:00:00"
-            sch.grace_period_minutes = 0
-            sch.notes = note_txt
+            # Preserve pre-existing shift schedules; only overwrite schedules originally created for leave
+            if sch.start_time == "00:00:00" and sch.end_time == "00:00:00":
+                sch.shift_name = label[:50]
+                sch.notes = note_txt
             sch.leave_id = leave.id
             sch.updated_at = now_dt
         else:
@@ -1221,8 +1220,16 @@ def _sync_approved_leave(db: Session, leave: EmployeeLeave) -> None:
 
 
 def _revert_approved_leave_sync(db: Session, leave: EmployeeLeave) -> None:
-    """Bersihkan jadwal terkunci & status izin absensi apabila cuti yang disetujui dibatalkan."""
-    db.query(EmployeeSchedule).filter(EmployeeSchedule.leave_id == leave.id).delete(synchronize_session=False)
+    """Bersihkan jadwal khusus cuti & lepaskan kunci leave_id pada jadwal kerja asli."""
+    db.query(EmployeeSchedule).filter(
+        EmployeeSchedule.leave_id == leave.id,
+        EmployeeSchedule.start_time == "00:00:00",
+        EmployeeSchedule.end_time == "00:00:00",
+    ).delete(synchronize_session=False)
+    db.query(EmployeeSchedule).filter(EmployeeSchedule.leave_id == leave.id).update(
+        {EmployeeSchedule.leave_id: None, EmployeeSchedule.updated_at: now_wib().replace(tzinfo=None)},
+        synchronize_session=False,
+    )
     db.query(EmployeeAttendance).filter(
         EmployeeAttendance.user_id == leave.user_id,
         EmployeeAttendance.attendance_date >= leave.start_date,
@@ -1413,17 +1420,23 @@ def approve_leave_request(
     current_user: User = Depends(require_permission(["hr_leave_approve", "settings_rbac"])),
     db: Session = Depends(get_db),
 ):
-    leave = db.query(EmployeeLeave).options(joinedload(EmployeeLeave.user)).filter(EmployeeLeave.id == leave_id).first()
+    leave = db.query(EmployeeLeave).filter(EmployeeLeave.id == leave_id).with_for_update().first()
     if not leave:
         raise HTTPException(status_code=404, detail="Pengajuan cuti/izin tidak ditemukan.")
     if leave.status != RequestStatusEnum.PENDING:
+        db.rollback()
         raise HTTPException(status_code=400, detail=f"Hanya pengajuan berstatus PENDING yang dapat disetujui (saat ini: {leave.status.value}).")
 
+    # Lock parent User row to serialize concurrent quota checks across leaves for the same employee.
+    leave_user = db.query(User).filter(User.id == leave.user_id).with_for_update().first()
     if leave.leave_type == LeaveTypeEnum.ANNUAL_LEAVE:
-        quota = int(getattr(leave.user, "annual_leave_quota", 12) or 12)
-        used_days, _ = _compute_annual_leave_usage(db, leave.user_id, leave.start_date.year, exclude_leave_id=leave.id)
-        if used_days + leave.total_days > quota:
-            raise HTTPException(status_code=400, detail="Kuota cuti tahunan karyawan tidak lagi mencukupi.")
+        quota = int(getattr(leave_user, "annual_leave_quota", 12) or 12)
+        for yr in range(leave.start_date.year, leave.end_date.year + 1):
+            y_days = (min(leave.end_date, date(yr, 12, 31)) - max(leave.start_date, date(yr, 1, 1))).days + 1
+            used_days, _ = _compute_annual_leave_usage(db, leave.user_id, yr, exclude_leave_id=leave.id)
+            if used_days + y_days > quota:
+                db.rollback()
+                raise HTTPException(status_code=400, detail="Kuota cuti tahunan karyawan tidak lagi mencukupi.")
 
     leave.status = RequestStatusEnum.APPROVED
     leave.approved_by = current_user.id

@@ -25,7 +25,7 @@ from desktop.styles import (
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION
 from desktop.spacing import SP_0, SP_12, SP_16, SP_20, SP_24, SP_4, SP_6, SP_8
 from desktop.views.button_helper import create_btn_primary, create_btn_outline
-from desktop.api_client import api_client, run_in_background
+from desktop.api_client import api_client, run_in_background, APIError
 
 class LoginDialog(tk.Toplevel):
     """
@@ -311,8 +311,19 @@ class LoginDialog(tk.Toplevel):
         self._start_loading_animation()
 
         def _task():
-            # Run login API call in background thread
-            return api_client.login(username, password)
+            # Run login API call in background thread; retry lokal jika MySQL baru dinyalakan
+            try:
+                return api_client.login(username, password)
+            except APIError as err:
+                if (
+                    getattr(err, "status_code", None) in (503, 504)
+                    and not getattr(api_client, "is_offline_mode", False)
+                    and ("localhost" in api_client.base_url or "127.0.0.1" in api_client.base_url)
+                ):
+                    from desktop.local_server import has_background_server_attempted, ensure_local_online_server
+                    if has_background_server_attempted() and ensure_local_online_server(api_client.base_url):
+                        return api_client.login(username, password)
+                raise
 
         def _on_done(res):
             if not self.winfo_exists():
@@ -346,8 +357,14 @@ class LoginDialog(tk.Toplevel):
                         self.ent_password.delete(0, "end")
                         self.ent_password.focus_set()
                         return
+                from desktop.local_server import get_last_server_error
+                srv_err = get_last_server_error() or ""
+                db_hint = ""
+                if "FATAL DATABASE CONNECTION" in srv_err:
+                    db_hint = f"\nPenyebab terdeteksi:\n{srv_err.splitlines()[0]}\n"
                 msg = (
-                    "Tidak dapat terhubung ke Server Backend TOKOKU:\n\n"
+                    "Tidak dapat terhubung ke Server Backend TOKOKU:\n"
+                    f"{db_hint}\n"
                     "• Pastikan database MySQL aktif (sudah di-Start di Laragon/XAMPP).\n"
                     "• Jika aplikasi baru dibuka, tunggu 5-10 detik lalu coba lagi.\n"
                     "• Jika ini komputer Kasir Client terpisah, pastikan IP Server di Pengaturan Stasiun sudah benar.\n\n"

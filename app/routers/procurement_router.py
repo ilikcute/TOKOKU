@@ -1632,15 +1632,17 @@ def create_goods_receipt(
             db.flush()
 
             # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & PROPER RACK FILTER
-            calc_item_map = {ci["product_id"]: ci for ci in calc["items"]}
-            sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
+            # Pair (payload item, calculated item) BEFORE sorting so duplicate product_ids keep their own line calc
+            paired_items = sorted(
+                zip(payload.items, calc["items"]),
+                key=lambda pair: (payload.store_id, pair[0].product_id, pair[0].rack_shelf_id or 0)
+            )
 
-            for itm in sorted_items:
+            for itm, ci in paired_items:
                 prod = products_map.get(itm.product_id)
                 if not prod:
                     continue
 
-                ci = calc_item_map.get(itm.product_id, {})
                 b_price = ci.get("buy_price", itm.buy_price or float(prod.buy_price))
                 if b_price > 0:
                     prod.buy_price = b_price # Update harga beli terkini
@@ -1770,6 +1772,7 @@ def create_goods_receipt(
                             buy_price=b_p,
                             total_cost_value=cl_qty * b_p
                         ))
+                        db.flush()
                 except Exception as dsb_err:
                     logger.warning(f"[BPB-LEDGER] Gagal update snapshot DailyStockBalance: {dsb_err}")
 
@@ -2169,18 +2172,32 @@ def create_purchase_return(
             if gr.receipt_date and ret_dt < gr.receipt_date:
                 raise HTTPException(status_code=400, detail="Tanggal retur tidak boleh mendahului tanggal penerimaan barang (BPB)!")
 
-            total_amt = sum(itm.return_qty * itm.buy_price for itm in payload.items)
-
-            # ⚡ PPN-001 (FASE 5): PPN MASUKAN yang dibatalkan lewat retur pembelian (Nota Retur).
-            # Warisi tarif PPN dari dokumen BPB terkait, atau gunakan override dari payload jika diisi secara eksplisit.
-            ret_tax_percent = float(payload.tax_percent if payload.tax_percent is not None else (gr.tax_percent or 0.0))
-            ret_tax_amount = round(total_amt * ret_tax_percent / 100.0, 2)
-            ret_grand_total = round(total_amt + ret_tax_amount, 2)
-
             ret_product_ids = list({itm.product_id for itm in payload.items})
             ret_products_map = {}
             if ret_product_ids:
                 ret_products_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(ret_product_ids)).all()}
+
+            total_amt = sum(itm.return_qty * itm.buy_price for itm in payload.items)
+
+            # ⚡ PPN-001 (FASE 5): PPN MASUKAN yang dibatalkan lewat retur pembelian (Nota Retur).
+            # Warisi tarif PPN dari dokumen BPB terkait, tetapi hanya kenakan PPN pada item kena pajak (is_taxable=True).
+            ret_tax_percent = float(payload.tax_percent if payload.tax_percent is not None else (gr.tax_percent or 0.0))
+
+            # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & STRICT INVENTORY VALIDATION (NO SILENT CLIPPING)
+            sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
+            line_calcs = []
+            ret_tax_amount = 0.0
+            for itm in sorted_items:
+                prod = ret_products_map.get(itm.product_id)
+                if not prod:
+                    db.rollback()
+                    raise HTTPException(status_code=400, detail=f"Produk ID {itm.product_id} tidak valid!")
+                line_sub = itm.return_qty * itm.buy_price
+                is_tax_item = bool(getattr(prod, "is_taxable", True))
+                line_tax = round(line_sub * ret_tax_percent / 100.0, 2) if (is_tax_item and ret_tax_percent > 0.0) else 0.0
+                ret_tax_amount = round(ret_tax_amount + line_tax, 2)
+                line_calcs.append((itm, prod, line_sub, line_tax))
+            ret_grand_total = round(total_amt + ret_tax_amount, 2)
 
             new_ret = PurchaseReturn(
                 return_no=return_no,
@@ -2201,17 +2218,7 @@ def create_purchase_return(
             db.add(new_ret)
             db.flush()
 
-            # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & STRICT INVENTORY VALIDATION (NO SILENT CLIPPING)
-            sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
-
-            for itm in sorted_items:
-                prod = ret_products_map.get(itm.product_id)
-                if not prod:
-                    db.rollback()
-                    raise HTTPException(status_code=400, detail=f"Produk ID {itm.product_id} tidak valid!")
-
-                line_sub = itm.return_qty * itm.buy_price
-                line_tax = round(line_sub * ret_tax_percent / 100.0, 2)
+            for itm, prod, line_sub, line_tax in line_calcs:
 
                 target_rack_id = itm.rack_shelf_id if itm.rack_shelf_id is not None else getattr(prod, "rack_id", None)
                 ret_detail = PurchaseReturnDetail(
@@ -2335,6 +2342,7 @@ def create_purchase_return(
                             buy_price=b_p,
                             total_cost_value=cl_qty * b_p
                         ))
+                        db.flush()
                 except Exception as dsb_err:
                     logger.warning(f"[RETUR-LEDGER] Gagal update snapshot DailyStockBalance: {dsb_err}")
 

@@ -840,14 +840,21 @@ def generate_pos_qris(
     from app.services.payment_gateway_adapter import get_payment_gateway_adapter
     adapter = get_payment_gateway_adapter()
     order_id = payload.order_id or f"TRX-{uuid.uuid4().hex[:10].upper()}"
-    store_name = "TOKOKU"
-    if current_user and getattr(current_user, "store", None):
-        store_name = current_user.store.name or "TOKOKU"
+    target_store_id = payload.store_id or getattr(current_user, "warehouse_store_id", None)
+    store_rec = None
+    if target_store_id:
+        store_rec = db.query(WarehouseStore).filter(WarehouseStore.id == target_store_id).first()
+    elif getattr(current_user, "store", None):
+        store_rec = current_user.store
+
+    store_name = (store_rec.name if store_rec and store_rec.name else "TOKOKU")
+    static_qris = getattr(store_rec, "qris_static_payload", None) if store_rec else None
     return adapter.generate_qris(
         order_id=order_id,
         amount=to_decimal(payload.amount),
         customer_name=payload.customer_name or "",
-        store_name=store_name
+        store_name=store_name,
+        static_qris=static_qris,
     )
 
 
@@ -2844,9 +2851,22 @@ def pos_sales_return(
     ).first()
     if not trx:
         raise HTTPException(status_code=404, detail=f"Transaksi '{payload.transaction_no}' tidak ditemukan!")
+    if (trx.status or "").upper() == "VOID":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Transaksi '{payload.transaction_no}' sudah dibatalkan (VOID) dan tidak dapat diretur!"
+        )
 
-    # Pemetaan kuantitas barang yang pernah dibeli pada transaksi ini
-    purchased_map = {d.product_id: d for d in trx.details}
+    # Pemetaan daftar baris detail per product_id (mendukung BOGO & multi-rak untuk produk yang sama)
+    details_by_prod: Dict[int, List[TransactionDetail]] = {}
+    for d in trx.details:
+        details_by_prod.setdefault(d.product_id, []).append(d)
+    for plist in details_by_prod.values():
+        plist.sort(key=lambda d: (1 if getattr(d, "is_reward", False) else 0, getattr(d, "id", 0) or 0))
+    purchased_qty_by_prod: Dict[int, Decimal] = {
+        pid: sum((to_decimal(d.qty or 0) for d in plist), Decimal("0.000"))
+        for pid, plist in details_by_prod.items()
+    }
 
     # Akumulasi kuantitas retur yang diminta per product_id untuk mencegah manipulasi multi-item duplikat
     requested_qty_by_prod: Dict[int, Decimal] = {}
@@ -2872,25 +2892,25 @@ def pos_sales_return(
     already_returned_map = {r.product_id: to_decimal(r.returned_qty) for r in already_returned_rows}
 
     for prod_id, req_qty in requested_qty_by_prod.items():
-        detail_rec = purchased_map.get(prod_id)
-        if not detail_rec:
+        if prod_id not in details_by_prod:
             raise HTTPException(
                 status_code=400,
                 detail=f"Produk ID #{prod_id} tidak terdapat pada transaksi '{payload.transaction_no}'!"
             )
+        total_purchased = purchased_qty_by_prod[prod_id]
         already_ret = already_returned_map.get(prod_id, Decimal("0.000"))
-        remaining = to_decimal(detail_rec.qty) - already_ret
+        remaining = total_purchased - already_ret
         if remaining <= Decimal("0.000"):
             raise HTTPException(
                 status_code=400,
-                detail=f"Produk ID #{prod_id} pada transaksi '{payload.transaction_no}' sudah diretur seluruhnya ({already_ret}/{detail_rec.qty})!"
+                detail=f"Produk ID #{prod_id} pada transaksi '{payload.transaction_no}' sudah diretur seluruhnya ({already_ret}/{total_purchased})!"
             )
         if req_qty > remaining:
             raise HTTPException(
                 status_code=400,
                 detail=(
                     f"Jumlah retur ({req_qty}) melebihi sisa kuantitas yang dapat diretur ({remaining}) "
-                    f"untuk produk ID #{prod_id} (Pembelian: {detail_rec.qty}, Sudah diretur: {already_ret})!"
+                    f"untuk produk ID #{prod_id} (Pembelian: {total_purchased}, Sudah diretur: {already_ret})!"
                 )
             )
 
@@ -2972,9 +2992,9 @@ def pos_sales_return(
             )
             curr_returned_map = {r.product_id: to_decimal(r.returned_qty) for r in curr_returned_rows}
             for prod_id, req_qty in requested_qty_by_prod.items():
-                detail_rec = purchased_map[prod_id]
+                total_purchased = purchased_qty_by_prod[prod_id]
                 curr_ret = curr_returned_map.get(prod_id, Decimal("0.000"))
-                curr_remaining = to_decimal(detail_rec.qty) - curr_ret
+                curr_remaining = total_purchased - curr_ret
                 if req_qty > curr_remaining:
                     db.rollback()
                     raise HTTPException(
@@ -3020,11 +3040,23 @@ def pos_sales_return(
                 for d in trx.details
             )
             trx_net_items = max(ZERO_MONEY, to_decimal(trx.subtotal or 0.0) - header_disc)
-            is_exclusive_tax_trx = to_decimal(trx.grand_total or 0.0) > trx_net_items
+            reward_tax_sum = sum(
+                (to_decimal(getattr(d, "tax_amount", 0.0) or 0.0) for d in trx.details if getattr(d, "is_reward", False)),
+                ZERO_MONEY
+            )
+            # Exclusive tax ONLY when grand_total exceeds net items + reward tax (BOGO under inclusive tax adds reward tax to grand_total)
+            is_exclusive_tax_trx = (to_decimal(trx.grand_total or 0.0) - trx_net_items - reward_tax_sum) > Decimal("0.05")
+
+            remaining_by_detail = {}
+            for prod_id, plist in details_by_prod.items():
+                skip_qty = curr_returned_map.get(prod_id, Decimal("0.000"))
+                for d in plist:
+                    d_qty = to_decimal(d.qty or 0)
+                    take_skip = min(d_qty, skip_qty)
+                    remaining_by_detail[id(d)] = d_qty - take_skip
+                    skip_qty -= take_skip
 
             for itm in sorted_items:
-                detail_rec = purchased_map[itm.product_id]
-
                 # Kunci baris stok toko
                 stock_q = db.query(ProductStock).filter(
                     ProductStock.product_id == itm.product_id,
@@ -3049,33 +3081,64 @@ def pos_sales_return(
                     )
                     db.add(stock_rec)
 
-                # Hitung nilai refund bersih proporsional (setelah diskon item/member/promo) & PPN proporsional
-                orig_qty_dec = to_decimal(detail_rec.qty) if (detail_rec.qty and detail_rec.qty > 0) else Decimal("1.000")
-                ret_qty_dec = itm_qty_dec
-                gross_unit_price = to_decimal(detail_rec.sell_price)
-                line_after_item_disc = max(
-                    ZERO_MONEY,
-                    (orig_qty_dec * gross_unit_price) - to_decimal(getattr(detail_rec, "discount_amount", 0.0) or 0.0)
-                )
-                alloc_cart_disc = (
-                    quantize_money(unallocated_cart_disc * (line_after_item_disc / sum_line_after_item_disc))
-                    if (unallocated_cart_disc > ZERO_MONEY and sum_line_after_item_disc > ZERO_MONEY)
-                    else ZERO_MONEY
-                )
-                net_line_total = max(ZERO_MONEY, line_after_item_disc - alloc_cart_disc)
-                unit_price = quantize_money(net_line_total / orig_qty_dec)
-                line_net_subtotal = quantize_money(net_line_total * ret_qty_dec / orig_qty_dec)
+                # Alokasi proporsional lintas baris detail untuk SKU yg sama (baris berbayar dulu, lalu reward/hadiah)
+                cand_rows = list(details_by_prod[itm.product_id])
+                if itm.rack_shelf_id is not None:
+                    cand_rows.sort(key=lambda d: (
+                        0 if getattr(d, "rack_shelf_id", None) == itm.rack_shelf_id else 1,
+                        1 if getattr(d, "is_reward", False) else 0,
+                        getattr(d, "id", 0) or 0,
+                    ))
 
-                orig_tax_rate = to_decimal(getattr(detail_rec, "tax_rate", 0.0) or 0.0)
-                orig_tax_base = to_decimal(getattr(detail_rec, "tax_base", 0.0) or 0.0)
-                orig_tax_amt = to_decimal(getattr(detail_rec, "tax_amount", 0.0) or 0.0)
+                need_qty = itm_qty_dec
+                line_net_subtotal = ZERO_MONEY
+                line_tax_base = ZERO_MONEY
+                line_tax_amt = ZERO_MONEY
+                ret_line_cost = ZERO_MONEY
+                orig_tax_rate = ZERO_MONEY
 
-                if getattr(detail_rec, "is_reward", False):
-                    line_tax_base = ZERO_MONEY
-                    line_tax_amt = ZERO_MONEY
-                else:
-                    line_tax_base = quantize_money(orig_tax_base * ret_qty_dec / orig_qty_dec)
-                    line_tax_amt = quantize_money(orig_tax_amt * ret_qty_dec / orig_qty_dec)
+                for detail_rec in cand_rows:
+                    if need_qty <= Decimal("0.000"):
+                        break
+                    avail_det = remaining_by_detail.get(id(detail_rec), Decimal("0.000"))
+                    if avail_det <= Decimal("0.000"):
+                        continue
+                    take_qty = min(need_qty, avail_det)
+                    remaining_by_detail[id(detail_rec)] = avail_det - take_qty
+                    need_qty -= take_qty
+
+                    orig_qty_dec = to_decimal(detail_rec.qty) if (detail_rec.qty and detail_rec.qty > 0) else Decimal("1.000")
+                    gross_unit_price = to_decimal(detail_rec.sell_price)
+                    line_after_item_disc = max(
+                        ZERO_MONEY,
+                        (orig_qty_dec * gross_unit_price) - to_decimal(getattr(detail_rec, "discount_amount", 0.0) or 0.0)
+                    )
+                    alloc_cart_disc = (
+                        quantize_money(unallocated_cart_disc * (line_after_item_disc / sum_line_after_item_disc))
+                        if (unallocated_cart_disc > ZERO_MONEY and sum_line_after_item_disc > ZERO_MONEY)
+                        else ZERO_MONEY
+                    )
+                    net_line_total = max(ZERO_MONEY, line_after_item_disc - alloc_cart_disc)
+                    line_net_subtotal += quantize_money(net_line_total * take_qty / orig_qty_dec)
+
+                    d_tax_rate = to_decimal(getattr(detail_rec, "tax_rate", 0.0) or 0.0)
+                    if d_tax_rate > orig_tax_rate:
+                        orig_tax_rate = d_tax_rate
+                    if not getattr(detail_rec, "is_reward", False):
+                        orig_tax_base = to_decimal(getattr(detail_rec, "tax_base", 0.0) or 0.0)
+                        orig_tax_amt = to_decimal(getattr(detail_rec, "tax_amount", 0.0) or 0.0)
+                        line_tax_base += quantize_money(orig_tax_base * take_qty / orig_qty_dec)
+                        line_tax_amt += quantize_money(orig_tax_amt * take_qty / orig_qty_dec)
+
+                    d_ucost = (
+                        detail_rec.unit_cost
+                        if (detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0"))
+                        else get_avg_cost(db, canonical_store_id, itm.product_id)
+                    )
+                    ret_line_cost += quantize_money(take_qty * to_decimal(d_ucost))
+
+                unit_price = quantize_money(line_net_subtotal / itm_qty_dec) if itm_qty_dec > Decimal("0") else ZERO_MONEY
+                ret_unit_cost = (ret_line_cost / itm_qty_dec).quantize(Decimal("0.0001")) if itm_qty_dec > Decimal("0") else ZERO_MONEY
 
                 if is_exclusive_tax_trx and line_tax_amt > ZERO_MONEY:
                     line_refund = quantize_money(line_net_subtotal + line_tax_amt)
@@ -3086,9 +3149,6 @@ def pos_sales_return(
                 total_return_tax_amount += line_tax_amt
 
                 # Catat StockMovement (SALES_RETURN) - Kuantitas positif karena barang masuk kembali ke toko
-                ret_unit_cost = detail_rec.unit_cost if (detail_rec and detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0")) else get_avg_cost(db, canonical_store_id, itm.product_id)
-                ret_line_cost = quantize_money(itm_qty_dec * ret_unit_cost)
-
                 # Detail dokumen SalesReturn (SSOT retur penjualan)
                 db.add(SalesReturnDetail(
                     return_id=new_sr.id,

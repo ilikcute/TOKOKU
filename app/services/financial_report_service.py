@@ -271,52 +271,57 @@ def get_income_statement(
     total_sales_deductions = quantize_money(sales_returns + sales_discounts + sales_allowance)
     net_sales = quantize_money(gross_sales - total_sales_deductions)
 
-    # 2. HPP & Laba Kotor
+    # 2. HPP & Laba Kotor (5101 + akun HPP custom 51xx lainnya)
     cogs = acc_map.get("5101", {}).get("normal_balance_amount", ZERO_MONEY)
+    for code in sorted(acc_map):
+        if code != "5101" and code.startswith("51") and acc_map[code]["account_type"] == AccountTypeEnum.BEBAN:
+            d_item = acc_map[code]
+            val = -d_item["normal_balance_amount"] if d_item["normal_balance"] == NormalBalanceEnum.KREDIT else d_item["normal_balance_amount"]
+            cogs = quantize_money(cogs + val)
     gross_profit = quantize_money(net_sales - cogs)
 
-    # 3. Beban Usaha Operasional
-    operating_expenses_rows = []
-    tot_operating_expenses = ZERO_MONEY
-    for code in ["6101", "6102", "6103", "6105", "6106"]:
-        item = acc_map.get(code)
-        if item:
-            val = item["normal_balance_amount"]
-            tot_operating_expenses += val
-            operating_expenses_rows.append({
-                "code": item["code"],
-                "name": item["name"],
-                "amount": val
-            })
+    # 3. Beban Usaha Operasional (standar + seluruh akun BEBAN custom non-HPP/non-6104/non-62xx)
+    opex_std = ["6101", "6102", "6103", "6105", "6106"]
+    other_inc_std = ["4201", "4202"]
+    other_exp_std = ["6104", "6201"]
+    handled_rev = {"4101", "4102", "4103", "4104", *other_inc_std}
+    handled_exp = {*opex_std, *other_exp_std}
 
+    def _collect_group(codes):
+        rows, total = [], ZERO_MONEY
+        for c in codes:
+            item = acc_map.get(c)
+            if not item:
+                continue
+            val = item["normal_balance_amount"]
+            if item["account_type"] == AccountTypeEnum.PENDAPATAN and item["normal_balance"] == NormalBalanceEnum.DEBIT:
+                val = -val
+            elif item["account_type"] == AccountTypeEnum.BEBAN and item["normal_balance"] == NormalBalanceEnum.KREDIT:
+                val = -val
+            total += val
+            rows.append({"code": item["code"], "name": item["name"], "amount": val})
+        return rows, total
+
+    extra_opex = [
+        c for c in sorted(acc_map)
+        if acc_map[c]["account_type"] == AccountTypeEnum.BEBAN
+        and c not in handled_exp and not c.startswith("51") and not c.startswith("62")
+    ]
+    operating_expenses_rows, tot_operating_expenses = _collect_group([*opex_std, *extra_opex])
     operating_income = quantize_money(gross_profit - tot_operating_expenses)
 
-    # 4. Pendapatan & Beban Lain-lain
-    other_income_rows = []
-    tot_other_income = ZERO_MONEY
-    for code in ["4201", "4202"]:
-        item = acc_map.get(code)
-        if item:
-            val = item["normal_balance_amount"]
-            tot_other_income += val
-            other_income_rows.append({
-                "code": item["code"],
-                "name": item["name"],
-                "amount": val
-            })
+    # 4. Pendapatan & Beban Lain-lain (termasuk akun PENDAPATAN / 62xx custom)
+    extra_other_inc = [
+        c for c in sorted(acc_map)
+        if acc_map[c]["account_type"] == AccountTypeEnum.PENDAPATAN and c not in handled_rev
+    ]
+    other_income_rows, tot_other_income = _collect_group([*other_inc_std, *extra_other_inc])
 
-    other_expenses_rows = []
-    tot_other_expenses = ZERO_MONEY
-    for code in ["6104", "6201"]:
-        item = acc_map.get(code)
-        if item:
-            val = item["normal_balance_amount"]
-            tot_other_expenses += val
-            other_expenses_rows.append({
-                "code": item["code"],
-                "name": item["name"],
-                "amount": val
-            })
+    extra_other_exp = [
+        c for c in sorted(acc_map)
+        if acc_map[c]["account_type"] == AccountTypeEnum.BEBAN and c not in handled_exp and c.startswith("62")
+    ]
+    other_expenses_rows, tot_other_expenses = _collect_group([*other_exp_std, *extra_other_exp])
 
     net_income = quantize_money(operating_income + tot_other_income - tot_other_expenses)
 

@@ -413,20 +413,28 @@ class EmployeeLeaveView(tk.Frame):
         user = getattr(self.main_app, "current_user", None) if self.main_app else None
         if not user:
             return False
-        role = str(user.get("role") or "").lower()
+        role = str(user.get("role") or user.get("role_name") or "").lower()
         if role == "admin":
             return True
         perms = set(user.get("permissions") or [])
-        return "hr_leave_approve" in perms or "settings_rbac" in perms
+        return bool({"*", "hr_leave_approve", "settings_rbac"}.intersection(perms))
 
     def _can_manage_others(self) -> bool:
         user = getattr(self.main_app, "current_user", None) if self.main_app else None
         if not user:
             return False
-        if str(user.get("role") or "").lower() == "admin":
+        role = str(user.get("role") or user.get("role_name") or "").lower()
+        if role == "admin":
             return True
         perms = set(user.get("permissions") or [])
-        return bool({"hr_leave_approve", "attendance_manage", "settings_rbac"}.intersection(perms))
+        return bool({"*", "hr_leave_approve", "attendance_manage", "settings_rbac"}.intersection(perms))
+
+    def _sync_action_permissions(self):
+        state = "normal" if self._is_approver() else "disabled"
+        if hasattr(self, "btn_approve"):
+            self.btn_approve.configure(state=state)
+        if hasattr(self, "btn_reject"):
+            self.btn_reject.configure(state=state)
 
     def _build_ui(self):
         container = build_page_container(self)
@@ -523,6 +531,7 @@ class EmployeeLeaveView(tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
 
         self._configure_columns()
+        self._sync_action_permissions()
 
     def _configure_columns(self):
         if self.mode == "leave":
@@ -586,6 +595,7 @@ class EmployeeLeaveView(tk.Frame):
         run_in_background(_fetch_hr_masters, on_done=_done, on_error=lambda e: self.load_data(), root=self)
 
     def load_data(self):
+        self._sync_action_permissions()
         self.current_page = 1
         self.paginator.current_page = 1
         self._fetch_records()
@@ -678,6 +688,9 @@ class EmployeeLeaveView(tk.Frame):
             OvertimeRequestModal(self.winfo_toplevel(), self.stores_data, self.users_data, cur_user, is_mgr, on_success=self.load_data)
 
     def _approve_selected(self):
+        if not self._is_approver():
+            messagebox.showwarning("Akses Ditolak", "Hanya Supervisor/Admin (izin hr_leave_approve) yang dapat menyetujui pengajuan.", parent=self)
+            return
         rec = self._selected_record()
         if not rec:
             return
@@ -696,6 +709,9 @@ class EmployeeLeaveView(tk.Frame):
         )
 
     def _reject_selected(self):
+        if not self._is_approver():
+            messagebox.showwarning("Akses Ditolak", "Hanya Supervisor/Admin (izin hr_leave_approve) yang dapat menolak pengajuan.", parent=self)
+            return
         rec = self._selected_record()
         if not rec:
             return

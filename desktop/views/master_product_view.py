@@ -1962,9 +1962,9 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 if "sisa stok" in err_msg.lower() or "force=true" in err_msg.lower():
                     user_role = ""
                     if hasattr(self, "main_app") and self.main_app and getattr(self.main_app, "current_user", None):
-                        user_role = str(self.main_app.current_user.get("role") or "").lower()
+                        user_role = str(self.main_app.current_user.get("role") or "").strip().lower()
 
-                    if "admin" in user_role or "supervisor" in user_role:
+                    if user_role in ("admin", "administrator", "supervisor", "supervisor toko", "superadmin", "owner", "manager"):
                         if messagebox.askyesno(
                             "Konfirmasi Nonaktifkan Paksa (Supervisor)",
                             f"{err_msg}\n\nSebagai Supervisor/Admin, apakah Anda yakin ingin menonaktifkan produk ini secara paksa?",

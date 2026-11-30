@@ -14,7 +14,7 @@ from pathlib import Path
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List, Tuple
 
 from app.utils.timezone import now_wib
 
@@ -35,6 +35,110 @@ def _generate_crc16_ccitt(payload: str) -> str:
     return f"{crc:04X}"
 
 
+def parse_emvco_tlv(payload: str) -> List[Tuple[str, str]]:
+    """
+    Memecah string QRIS EMVCo tingkat atas menjadi pasangan (tag, value)
+    dengan validasi ketat panjang byte tiap tag hingga Tag 63 (CRC).
+    """
+    raw = (payload or "").strip()
+    if len(raw) < 12:
+        raise ValueError("Payload QRIS terlalu pendek atau kosong.")
+
+    tags: List[Tuple[str, str]] = []
+    idx = 0
+    while idx < len(raw):
+        if idx + 4 > len(raw):
+            raise ValueError(f"Header TLV terpotong di posisi {idx}.")
+        tag = raw[idx:idx + 2]
+        len_str = raw[idx + 2:idx + 4]
+        if not tag.isdigit() or not len_str.isdigit():
+            raise ValueError(f"Format tag/panjang TLV tidak valid pada '{raw[idx:idx + 4]}'.")
+        val_len = int(len_str)
+        val_start = idx + 4
+        val_end = val_start + val_len
+        if val_end > len(raw):
+            raise ValueError(f"Panjang tag '{tag}' ({val_len}) melebihi panjang string QRIS.")
+        tags.append((tag, raw[val_start:val_end]))
+        idx = val_end
+    return tags
+
+
+def validate_emvco_qris_payload(payload: str) -> Dict[str, Any]:
+    """
+    Memvalidasi string QRIS EMVCo (struktur TLV, tag wajib BI/ASPI, dan checksum CRC-16 Tag 63).
+    Mengembalikan dict info merchant (merchant_name, merchant_city, has_amount).
+    """
+    raw = (payload or "").strip()
+    tags = parse_emvco_tlv(raw)
+    tag_map = dict(tags)
+
+    if tag_map.get("00") != "01":
+        raise ValueError("Header Payload Format Indicator (Tag 00) bukan '01'.")
+    if not any(t.isdigit() and 26 <= int(t) <= 51 for t, _ in tags):
+        raise ValueError("Merchant Account Information (Tag 26-51) tidak ditemukan pada QRIS.")
+    if tags[-1][0] != "63" or len(tags[-1][1]) != 4:
+        raise ValueError("Tag checksum CRC-16 (Tag 63) tidak valid atau tidak berada di akhir.")
+
+    expected_crc = _generate_crc16_ccitt(raw[:-4])
+    actual_crc = tags[-1][1].upper()
+    if actual_crc != expected_crc:
+        raise ValueError(f"Checksum CRC-16 QRIS tidak cocok (terbaca {actual_crc}, seharusnya {expected_crc}).")
+
+    return {
+        "valid": True,
+        "merchant_name": tag_map.get("59", ""),
+        "merchant_city": tag_map.get("60", ""),
+        "has_amount": "54" in tag_map,
+        "point_of_initiation": tag_map.get("01", ""),
+    }
+
+
+def _format_idr_qris_amount(amount: float | Decimal) -> str:
+    """Format nominal IDR untuk QRIS statis->dinamis: bilangan bulat tanpa .00 bila genap."""
+    amt_dec = Decimal(str(amount or 0))
+    if amt_dec <= Decimal("0"):
+        return "0"
+    rounded = amt_dec.quantize(Decimal("0.01"))
+    if rounded == rounded.to_integral_value():
+        return str(int(rounded))
+    return f"{rounded:.2f}"
+
+
+def convert_static_qris_to_dynamic(static_qris: str, amount: float | Decimal) -> str:
+    """
+    Mengubah QRIS statis resmi toko (Tag 01=11) menjadi QRIS dinamis bernominal terkunci
+    (Tag 01=12 + Tag 54 nominal) tanpa merusak sub-tag merchant bank/PJSP, lalu menghitung ulang CRC-16.
+    """
+    validate_emvco_qris_payload(static_qris)
+    raw = static_qris.strip()
+    tags = [(t, v) for t, v in parse_emvco_tlv(raw) if t != "63"]
+    amt_str = _format_idr_qris_amount(amount)
+    use_dynamic = amt_str != "0"
+
+    rebuilt_tags: List[Tuple[str, str]] = []
+    inserted_amount = False
+
+    for tag, val in tags:
+        if tag == "01":
+            rebuilt_tags.append(("01", "12" if use_dynamic else "11"))
+            continue
+        if tag == "54":
+            if use_dynamic and not inserted_amount:
+                rebuilt_tags.append(("54", amt_str))
+                inserted_amount = True
+            continue
+        if use_dynamic and not inserted_amount and tag.isdigit() and int(tag) > 54:
+            rebuilt_tags.append(("54", amt_str))
+            inserted_amount = True
+        rebuilt_tags.append((tag, val))
+
+    if use_dynamic and not inserted_amount:
+        rebuilt_tags.append(("54", amt_str))
+
+    no_crc = "".join(f"{t}{len(v):02d}{v}" for t, v in rebuilt_tags) + "6304"
+    return f"{no_crc}{_generate_crc16_ccitt(no_crc)}"
+
+
 def build_emvco_qris_payload(
     merchant_name: str,
     city: str,
@@ -43,24 +147,12 @@ def build_emvco_qris_payload(
     mpan: str = "9360000000000000000",
 ) -> str:
     """
-    Menyusun string QRIS dinamis berstandar EMVCo ASPI / Bank Indonesia.
-    Format TLV (Tag-Length-Value):
-    00: Payload Format (01)
-    01: Point of Initiation (12 = Dinamis)
-    26: Merchant Info (MPAN)
-    52: Merchant Category Code (5411 = Grocery Stores / Supermarkets)
-    53: Transaction Currency (360 = IDR)
-    54: Transaction Amount
-    58: Country Code (ID)
-    59: Merchant Name
-    60: Merchant City
-    62: Additional Data (Order ID)
-    63: CRC-16 Checksum
+    Menyusun string QRIS dinamis berstandar EMVCo ASPI / Bank Indonesia (untuk simulasi/demo).
     """
-    amt_str = f"{amount:.2f}"
-    name_clean = merchant_name[:25].strip().upper()
-    city_clean = city[:15].strip().upper()
-    order_clean = order_id[:25].strip()
+    amt_str = f"{max(0.0, float(amount or 0)):.2f}"
+    name_clean = (merchant_name or "TOKOKU")[:25].strip().upper() or "TOKOKU"
+    city_clean = (city or "JAKARTA")[:15].strip().upper() or "JAKARTA"
+    order_clean = (order_id or "POS-QRIS")[:25].strip() or "POS-QRIS"
 
     # Sub-tag 26 (Merchant Info)
     sub26_00 = "0014ID.LINKAJA.WWW"
@@ -73,21 +165,46 @@ def build_emvco_qris_payload(
     tag62 = f"62{len(sub62_01):02d}{sub62_01}"
 
     parts = [
-        "000201",                     # Format Indicator
-        "010212",                     # Dynamic QR (12)
-        tag26,                        # Merchant Info
-        "52045411",                   # MCC Grocery
-        "5303360",                    # Currency IDR
-        f"54{len(amt_str):02d}{amt_str}",  # Amount
-        "5802ID",                     # Country ID
-        f"59{len(name_clean):02d}{name_clean}",  # Merchant Name
-        f"60{len(city_clean):02d}{city_clean}",  # Merchant City
-        tag62,                        # Additional Data
-        "6304",                       # Checksum Tag
+        "000201",
+        "010212",
+        tag26,
+        "52045411",
+        "5303360",
+        f"54{len(amt_str):02d}{amt_str}",
+        "5802ID",
+        f"59{len(name_clean):02d}{name_clean}",
+        f"60{len(city_clean):02d}{city_clean}",
+        tag62,
+        "6304",
     ]
     raw_payload = "".join(parts)
     checksum = _generate_crc16_ccitt(raw_payload)
     return f"{raw_payload}{checksum}"
+
+
+def build_qris_payload(
+    amount: float | Decimal,
+    static_qris: Optional[str] = None,
+    merchant_name: str = "TOKOKU RETAIL",
+    city: str = "INDONESIA",
+    order_id: str = "POS-QRIS",
+) -> str:
+    """
+    Single Source of Truth pembentuk string QRIS: gunakan QRIS statis resmi toko jika tersedia,
+    dan fallback ke generator EMVCo simulasi yang valid CRC-16 jika belum dikonfigurasi.
+    """
+    cleaned = (static_qris or "").strip()
+    if cleaned:
+        try:
+            return convert_static_qris_to_dynamic(cleaned, amount)
+        except ValueError:
+            pass
+    return build_emvco_qris_payload(
+        merchant_name=merchant_name,
+        city=city,
+        order_id=order_id,
+        amount=float(amount or 0),
+    )
 
 
 class BasePaymentGatewayAdapter(ABC):
@@ -100,6 +217,7 @@ class BasePaymentGatewayAdapter(ABC):
         amount: Decimal,
         customer_name: str = "",
         store_name: str = "TOKOKU",
+        static_qris: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Generate string QRIS dinamis untuk pembayaran."""
         pass
@@ -154,16 +272,31 @@ class SimulatedQRISAdapter(BasePaymentGatewayAdapter):
         amount: Decimal,
         customer_name: str = "",
         store_name: str = "TOKOKU",
+        static_qris: Optional[str] = None,
     ) -> Dict[str, Any]:
         with self._lock:
             self._load_cache()
             amt_float = float(amount)
-            qr_string = build_emvco_qris_payload(
-                merchant_name=store_name or "TOKOKU",
-                city="JAKARTA",
-                order_id=order_id,
-                amount=amt_float,
-            )
+            cleaned_static = (static_qris or "").strip()
+            is_static_converted = False
+            if cleaned_static:
+                try:
+                    qr_string = convert_static_qris_to_dynamic(cleaned_static, amount)
+                    is_static_converted = True
+                except ValueError:
+                    qr_string = build_emvco_qris_payload(
+                        merchant_name=store_name or "TOKOKU",
+                        city="JAKARTA",
+                        order_id=order_id,
+                        amount=amt_float,
+                    )
+            else:
+                qr_string = build_emvco_qris_payload(
+                    merchant_name=store_name or "TOKOKU",
+                    city="JAKARTA",
+                    order_id=order_id,
+                    amount=amt_float,
+                )
             now = now_wib()
             expires_at = now + timedelta(minutes=15)
 
@@ -175,7 +308,8 @@ class SimulatedQRISAdapter(BasePaymentGatewayAdapter):
                 "created_at": now.isoformat(),
                 "expires_at": expires_at.isoformat(),
                 "paid_at": None,
-                "provider": "SIMULATED",
+                "provider": "QRIS_STATIS_DINAMIS" if is_static_converted else "SIMULATED",
+                "is_static_converted": is_static_converted,
             }
             self._transactions[order_id] = record
             self._save_cache()
@@ -236,14 +370,15 @@ class MidtransQRISAdapter(BasePaymentGatewayAdapter):
         amount: Decimal,
         customer_name: str = "",
         store_name: str = "TOKOKU",
+        static_qris: Optional[str] = None,
     ) -> Dict[str, Any]:
         if not self.server_key:
-            # Fallback ke simulated jika key belum dikonfigurasi
-            return self._fallback.generate_qris(order_id, amount, customer_name, store_name)
+            # Fallback ke konversi QRIS statis / simulated jika key Midtrans belum dikonfigurasi
+            return self._fallback.generate_qris(order_id, amount, customer_name, store_name, static_qris=static_qris)
 
         # shortcut: midtrans http request via urllib/requests jika server_key tersedia
         # Untuk saat ini kembalikan format standar dengan fallback
-        return self._fallback.generate_qris(order_id, amount, customer_name, store_name)
+        return self._fallback.generate_qris(order_id, amount, customer_name, store_name, static_qris=static_qris)
 
     def check_status(self, order_id: str) -> Dict[str, Any]:
         return self._fallback.check_status(order_id)

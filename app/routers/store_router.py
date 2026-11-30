@@ -12,7 +12,7 @@ from app.schemas import (
     StoreCreate, StoreUpdate, StoreOut,
     RackCreate, RackUpdate, RackOut, RackPlanogramOut, RackPlanogramItem
 )
-from app.auth import get_current_user, require_permission
+from app.auth import get_current_user, require_permission, get_user_permissions
 from sqlalchemy import func, or_
 
 router = APIRouter(prefix="/api/stores", tags=["Stores & Racks Management"])
@@ -149,10 +149,13 @@ def get_rack_planogram(
         ).group_by(ProductStock.product_id).all()
         wh_stock_map = {r.product_id: float(r.qty) for r in wh_rows}
 
-    # Proteksi HPP: hanya Admin atau pemegang izin master_products/procurement_view/inventory_view yang melihat buy_price
-    user_perms = set(current_user.role.permissions.split(",")) if (current_user.role and current_user.role.permissions) else set()
+    # Proteksi HPP: gunakan parser JSON izin resmi + permission key kanonik dari permissions_registry
+    user_perms = set(get_user_permissions(current_user))
     is_admin = bool(current_user.role and current_user.role.name == "Admin")
-    can_see_cost = is_admin or bool(user_perms.intersection({"master_products", "procurement_view", "inventory_view"}))
+    can_see_cost = is_admin or "*" in user_perms or bool(user_perms.intersection({
+        "master_products", "master_products_price", "report_financial",
+        "purchase_order", "purchase_receipt", "purchase_return",
+    }))
 
     items = []
     for p in products:
@@ -377,6 +380,13 @@ def create_store(
         raise HTTPException(status_code=400, detail=f"Kode toko/gudang '{code_clean}' sudah digunakan!")
 
     st_type = payload.type.value if hasattr(payload.type, "value") else str(payload.type or "STORE")
+    qris_clean = (payload.qris_static_payload or "").strip() or None
+    if qris_clean:
+        from app.services.payment_gateway_adapter import validate_emvco_qris_payload
+        try:
+            validate_emvco_qris_payload(qris_clean)
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=f"Format QRIS statis toko tidak valid: {ve}")
 
     new_store = WarehouseStore(
         code=code_clean,
@@ -385,6 +395,7 @@ def create_store(
         address=payload.address.strip() if payload.address else None,
         phone=payload.phone.strip() if payload.phone else None,
         logo=payload.logo.strip() if payload.logo else None,
+        qris_static_payload=qris_clean,
         is_active=payload.is_active if payload.is_active is not None else True
     )
     db.add(new_store)
@@ -442,6 +453,15 @@ def update_store(
         store.phone = payload.phone.strip()
     if payload.logo is not None:
         store.logo = payload.logo.strip() if payload.logo else None
+    if payload.qris_static_payload is not None:
+        qris_clean = payload.qris_static_payload.strip() or None
+        if qris_clean:
+            from app.services.payment_gateway_adapter import validate_emvco_qris_payload
+            try:
+                validate_emvco_qris_payload(qris_clean)
+            except ValueError as ve:
+                raise HTTPException(status_code=400, detail=f"Format QRIS statis toko tidak valid: {ve}")
+        store.qris_static_payload = qris_clean
     if payload.is_active is not None:
         store.is_active = payload.is_active
 

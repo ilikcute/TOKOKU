@@ -124,7 +124,9 @@ def test_telegram_bot_connection(token: str = None) -> tuple[bool, dict, str]:
     """
     Menguji konektivitas bot ke Telegram API via getMe.
     """
-    bot_token = token or DEFAULT_BOT_TOKEN
+    bot_token = token or get_active_bot_token()
+    if not bot_token:
+        return False, {}, "Token Bot Telegram belum dikonfigurasi."
     url = f"https://api.telegram.org/bot{bot_token}/getMe"
 
     try:
@@ -142,8 +144,12 @@ def send_telegram_msg(message: str, chat_id: str = None, token: str = None, pars
     """
     Mengirim pesan teks ke Telegram Chat ID menggunakan HTTP Bot API.
     """
-    bot_token = token or DEFAULT_BOT_TOKEN
-    target_id = chat_id or DEV_CHAT_ID
+    bot_token = token or get_active_bot_token()
+    target_id = str(chat_id or DEV_CHAT_ID or "").strip()
+    if not bot_token:
+        return False, "Token Bot Telegram belum dikonfigurasi."
+    if not target_id or target_id == "000000000":
+        return False, "Chat ID tujuan belum dikonfigurasi."
     url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
 
     payload = {
@@ -172,13 +178,15 @@ def send_telegram_broadcast(message: str, filter_category: str = "notify_activat
     def _worker():
         recipients = get_telegram_recipients()
         bot_token = get_active_bot_token()  # Selalu pakai token yang aktif/tersimpan
+        if not bot_token:
+            return
         target_chats = []
         for r in recipients:
             if not r.get("is_active", True):
                 continue
-            if r.get(filter_category, True) or r.get("is_developer"):
+            if r.get(filter_category, True):
                 tc = r.get("chat_id")
-                if tc and tc not in target_chats:
+                if tc and str(tc).strip() != "000000000" and tc not in target_chats:
                     target_chats.append(tc)
 
         if not target_chats:

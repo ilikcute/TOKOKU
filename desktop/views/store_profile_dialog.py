@@ -9,6 +9,8 @@ from desktop.styles import (
     BG_MODAL_CARD,
     BG_STATUS_BAR,
     BORDER_FOCUS,
+    COLOR_GREEN,
+    COLOR_RED,
     TEXT_MUTED,
     TEXT_PRIMARY,
 )
@@ -91,7 +93,7 @@ class StoreProfileDialog(StandardModal):
             parent,
             title="Pengaturan Profil Toko & Cabang",
             width=700,
-            height=545,
+            height=610,
             icon_symbol="",
             resizable=True
         )
@@ -207,14 +209,39 @@ class StoreProfileDialog(StandardModal):
         self.cb_status.grid(row=7, column=1, sticky="ew", pady=SP_4, ipady=3)
         self.cb_status.current(0)
 
-        # 7. Logo Toko (Header)
+        # 7. QRIS Statis Toko (EMVCo String Opsional)
+        tk.Label(
+            card_container, text="QRIS Statis Toko (EMVCo)", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=8, column=0, sticky="nw", pady=(SP_6, SP_4))
+
+        qris_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
+        qris_box.grid(row=8, column=1, sticky="ew", pady=SP_4)
+        qris_box.columnconfigure(0, weight=1)
+
+        self.ent_qris_static = MultilineEntry(
+            qris_box, font=FONT_CAPTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS,
+            height=2, wrap="char"
+        )
+        self.ent_qris_static.grid(row=0, column=0, sticky="ew")
+        self.ent_qris_static.bind("<KeyRelease>", lambda e: self._validate_qris_preview())
+
+        self.lbl_qris_status = tk.Label(
+            qris_box,
+            text="Opsional: tempel string QRIS statis resmi toko (diawali 000201...) agar QR kasir bisa di-scan.",
+            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        )
+        self.lbl_qris_status.grid(row=1, column=0, sticky="w", pady=(SP_2, SP_0))
+
+        # 8. Logo Toko (Header)
         tk.Label(
             card_container, text="Logo Toko (Header)", font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=8, column=0, sticky="w", pady=SP_4)
+        ).grid(row=9, column=0, sticky="w", pady=SP_4)
 
         logo_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        logo_box.grid(row=8, column=1, sticky="w", pady=SP_4)
+        logo_box.grid(row=9, column=1, sticky="w", pady=SP_4)
 
         self.lbl_logo_preview = tk.Label(
             logo_box, text="Belum Ada Logo", font=FONT_CAPTION, fg=TEXT_MUTED,
@@ -316,6 +343,30 @@ class StoreProfileDialog(StandardModal):
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
+    def _validate_qris_preview(self):
+        if not hasattr(self, "lbl_qris_status") or not hasattr(self, "ent_qris_static"):
+            return
+        raw = self.ent_qris_static.get().strip()
+        if not raw:
+            self.lbl_qris_status.configure(
+                text="Opsional: tempel string QRIS statis resmi toko (diawali 000201...) agar QR kasir bisa di-scan.",
+                fg=TEXT_MUTED
+            )
+            return
+        try:
+            from app.services.payment_gateway_adapter import validate_emvco_qris_payload
+            info = validate_emvco_qris_payload(raw)
+            m_name = info.get("merchant_name") or "Merchant Valid"
+            self.lbl_qris_status.configure(
+                text=f"QRIS EMVCo Valid ({m_name}) - nominal transaksi akan terisi otomatis.",
+                fg=COLOR_GREEN
+            )
+        except ValueError as ve:
+            self.lbl_qris_status.configure(
+                text=f"Format QRIS tidak valid: {ve}",
+                fg=COLOR_RED
+            )
+
     def _fill_store_form(self, store):
         self.selected_store = store
         self.ent_code.delete(0, "end")
@@ -336,6 +387,11 @@ class StoreProfileDialog(StandardModal):
         self.ent_phone.delete(0, "end")
         self.ent_phone.insert(0, store.get("phone", "") or "")
 
+        if hasattr(self, "ent_qris_static"):
+            self.ent_qris_static.delete(0, "end")
+            self.ent_qris_static.insert(0, store.get("qris_static_payload", "") or "")
+            self._validate_qris_preview()
+
         is_act = store.get("is_active", True)
         self.cb_status.current(0 if is_act else 1)
 
@@ -351,6 +407,9 @@ class StoreProfileDialog(StandardModal):
         self.cb_type.current(0)
         self.ent_address.delete(0, "end")
         self.ent_phone.delete(0, "end")
+        if hasattr(self, "ent_qris_static"):
+            self.ent_qris_static.delete(0, "end")
+            self._validate_qris_preview()
         self.cb_status.current(0)
         self.current_logo_data = ""
         self._update_logo_preview()
@@ -371,6 +430,7 @@ class StoreProfileDialog(StandardModal):
         st_type = "WAREHOUSE" if "WAREHOUSE" in self.cb_type.get() else "STORE"
         addr = self.ent_address.get().strip()
         phone = self.ent_phone.get().strip()
+        qris_static = self.ent_qris_static.get().strip() if hasattr(self, "ent_qris_static") else ""
         is_active = (self.cb_status.current() == 0)
 
         if not code or not name:
@@ -381,6 +441,18 @@ class StoreProfileDialog(StandardModal):
             )
             return
 
+        if qris_static:
+            from app.services.payment_gateway_adapter import validate_emvco_qris_payload
+            try:
+                validate_emvco_qris_payload(qris_static)
+            except ValueError as ve:
+                messagebox.showwarning(
+                    "QRIS Statis Tidak Valid",
+                    f"String QRIS statis toko tidak lolos validasi EMVCo/CRC-16:\n{ve}",
+                    parent=self
+                )
+                return
+
         payload = {
             "code": code,
             "name": name,
@@ -388,6 +460,7 @@ class StoreProfileDialog(StandardModal):
             "address": addr,
             "phone": phone,
             "logo": self.current_logo_data if self.current_logo_data else None,
+            "qris_static_payload": qris_static if qris_static else None,
             "is_active": is_active
         }
 
@@ -426,6 +499,7 @@ class StoreProfileDialog(StandardModal):
                     client_config["store_address"] = addr
                     client_config["store_phone"] = phone
                     client_config["store_logo"] = self.current_logo_data if self.current_logo_data else None
+                    client_config["qris_static_payload"] = qris_static if qris_static else None
                     save_client_config(client_config)
 
                 messagebox.showinfo("Sukses", f"Profil Toko '{name}' berhasil diperbarui!", parent=self.master)

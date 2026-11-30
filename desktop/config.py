@@ -23,6 +23,7 @@ DEFAULT_CONFIG = {
     "store_id": 1,
     "store_name": "TOKOKU - Cabang Utama Merdeka",
     "store_logo": None,
+    "qris_static_payload": None,
     "auto_print_receipt": True
 }
 
@@ -87,15 +88,15 @@ def get_station_id(cfg=None) -> str:
 
 client_config = load_client_config()
 
-# Diskon default tier member resmi sistem TOKOKU (sesuai CustomerTierEnum di app/models.py)
+# Diskon default tier member resmi sistem TOKOKU (sesuai app/config.py & CustomerTierEnum)
 try:
     from app.config import CUSTOMER_TIER_DISCOUNTS, DEFAULT_TIER_SPEND_PER_POINT
 except ImportError:
     CUSTOMER_TIER_DISCOUNTS = {
         "REGULAR": 0.0,
-        "SILVER": 0.0,
-        "GOLD": 0.0,
-        "PLATINUM": 0.0,
+        "SILVER": 2.0,
+        "GOLD": 5.0,
+        "PLATINUM": 10.0,
     }
     DEFAULT_TIER_SPEND_PER_POINT = {
         "REGULAR": 1000.0,
@@ -106,11 +107,8 @@ except ImportError:
 
 def get_pricetag_member_discount_pct(customers=None) -> float:
     """
-    Mengambil persentase diskon member untuk label harga rak (shelf price tag).
-    MEMBER-001: diskon eceran member (Silver/Gold/Platinum) DITIADAKAN - manfaat tier
-    hanya berlaku pada harga grosir bertingkat di Master Produk. Fungsi ini tetap
-    menjadi satu-satunya sumber angka diskon label rak: 0.0 kecuali toko mengatur
-    persentase khusus lewat konfigurasi aktif.
+    Mengambil persentase diskon member untuk label harga rak (shelf price tag)
+    mengikuti CUSTOMER_TIER_DISCOUNTS (default tier Silver 2% kecuali diatur di config).
     Jika tidak ada data pelanggan sama sekali (customers kosong []), diskon adalah 0.0.
     """
     if customers is not None and len(customers) == 0:
@@ -126,7 +124,7 @@ def get_pricetag_member_discount_pct(customers=None) -> float:
         except (ValueError, TypeError):
             pass
 
-    # 2. Cek tier standar yang dipilih untuk label rak (MEMBER-001: default 0.0%)
+    # 2. Cek tier standar yang dipilih untuk label rak (default SILVER -> 2.0%)
     target_tier = str(client_config.get("pricetag_member_tier", "SILVER")).strip().upper()
     return CUSTOMER_TIER_DISCOUNTS.get(target_tier, 0.0)
 

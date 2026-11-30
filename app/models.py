@@ -199,6 +199,7 @@ class WarehouseStore(Base):
     address = Column(Text, nullable=True)
     phone = Column(String(30), nullable=True)
     logo = Column(Text, nullable=True)                       # Base64 string / Data URI logo toko
+    qris_static_payload = Column(Text, nullable=True)        # String EMVCo QRIS statis resmi toko untuk konversi dinamis
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=get_now_wib_naive)
 
