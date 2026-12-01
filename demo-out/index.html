@@ -2,13 +2,16 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<title>Video Tutorial Lengkap TOKOKU POS</title>
+<title>Video Tutorial TOKOKU POS (59 Halaman)</title>
 <style>
   body { font-family: 'Segoe UI', sans-serif; margin: 0; background: #f1f5f9; color: #0f172a; }
-  header { background: #0f766e; color: #fff; padding: 28px 40px; }
-  header h1 { margin: 0 0 6px; font-size: 26px; }
+  header { background: #0f766e; color: #fff; padding: 26px 40px; }
+  header h1 { margin: 0 0 6px; font-size: 25px; }
   header p { margin: 0; color: #ccfbf1; }
-  main { max-width: 1120px; margin: 28px auto; padding: 0 20px; display: grid; gap: 24px; }
+  nav.filters { max-width: 1120px; margin: 18px auto 0; padding: 0 20px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .pill.active { background: #0f766e; color: #fff; border-color: #0f766e; }
+  main { max-width: 1120px; margin: 18px auto 32px; padding: 0 20px; display: grid; gap: 24px; }
   .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 22px; }
   .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; }
   .badge { background: #0f766e; color: #fff; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; }
@@ -21,244 +24,957 @@
 </head>
 <body>
   <header>
-    <h1>Pusat Video Tutorial &amp; Panduan TOKOKU POS</h1>
-    <p>10 Video Tutorial Lengkap per Kelompok Menu dengan Narasi Bahasa Indonesia &amp; Panduan Langkah demi Langkah</p>
+    <h1>Pusat Video Tutorial &amp; Panduan TOKOKU POS (Per Halaman)</h1>
+    <p>59 Video Tutorial dengan Efek Zoom In/Out, Simulasi Data Dummy, &amp; Narasi Bahasa Indonesia</p>
   </header>
+  <nav class="filters">
+    <button class="pill active" onclick="filterMenu('ALL', this)">Semua Halaman (59)</button><button class="pill" onclick="filterMenu('1. Aplikasi', this)">1. Aplikasi (3)</button><button class="pill" onclick="filterMenu('2. Penjualan', this)">2. Penjualan (4)</button><button class="pill" onclick="filterMenu('3. Operasional', this)">3. Operasional (8)</button><button class="pill" onclick="filterMenu('4. Pembelian', this)">4. Pembelian (5)</button><button class="pill" onclick="filterMenu('5. Master Data', this)">5. Master Data (7)</button><button class="pill" onclick="filterMenu('6. Keuangan', this)">6. Keuangan (7)</button><button class="pill" onclick="filterMenu('7. Tutup Periode', this)">7. Tutup Periode (3)</button><button class="pill" onclick="filterMenu('8. Laporan-laporan', this)">8. Laporan-laporan (11)</button><button class="pill" onclick="filterMenu('9. Pengaturan', this)">9. Pengaturan (8)</button><button class="pill" onclick="filterMenu('10. About', this)">10. About (3)</button>
+  </nav>
   <main>
     
-                <section class="card" id="01_aplikasi">
+                <section class="card" id="01_01_dashboard" data-menu="1. Aplikasi">
                   <div class="card-head">
                     <span class="badge">01. 1. Aplikasi</span>
-                    <h2>Halaman Utama, Mode Siaga & Sesi Aplikasi</h2>
-                    <span class="dur">93.9 detik • 7 langkah</span>
+                    <h2>Halaman Utama / Dashboard Operasional</h2>
+                    <span class="dur">64.4 detik • 5 langkah</span>
                   </div>
-                  <p class="summary">Pengenalan antarmuka utama, Dashboard KPI & pintasan cepat, penguncian layar Ctrl+L, serta aktivasi dan manajemen sesi pengguna.</p>
-                  <video controls preload="metadata" poster="stills/01_aplikasi/01_antarmuka_utama_tokoku_pos__overview.png">
-                    <source src="videos/01_aplikasi.mp4" type="video/mp4">
+                  <p class="summary">Pengenalan antarmuka utama TOKOKU POS, header status shift, filter periode KPI, 8 kartu pintasan cepat, & grafik penjualan.</p>
+                  <video controls preload="metadata" poster="stills/01_01_dashboard/01_halaman_utama___dashboard__overview.png">
+                    <source src="videos/01_01_dashboard.mp4" type="video/mp4">
                   </video>
-                  <ol class="steps"><li><strong>1. Antarmuka Utama TOKOKU POS (Overview)</strong> — Tampilan utama TOKOKU POS: menu atas A–J, header toko, dan Dashboard operasional.</li>
-<li><strong>2. Bilah Header, Menu Utama & Status Shift Real-Time</strong> — Zoom header: profil cabang, jam WIB, indikator shift aktif & terminal POS.</li>
-<li><strong>3. Filter Periode & Pantau Kartu KPI Omset</strong> — Pilih rentang waktu KPI (Hari Ini / Minggu Ini / Bulan Ini) untuk melihat ringkasan omset.</li>
+                  <ol class="steps"><li><strong>1. Halaman Utama / Dashboard (Overview)</strong> — Tampilan penuh Dashboard TOKOKU POS: menubar A–J, header toko, dan ringkasan KPI.</li>
+<li><strong>2. Bilah Header, Cabang & Indikator Shift Aktif</strong> — Zoom header: profil cabang aktif, jam WIB, tombol Siaga, dan status shift.</li>
+<li><strong>3. Simulasi Filter Periode & Kartu KPI Omset</strong> — Zoom kartu KPI (Minggu Ini): omset, margin, jumlah nota, & posisi kas laci.</li>
 <li><strong>4. 8 Kartu Pintasan Cepat & Grafik Tren Penjualan</strong> — Zoom Grafik Tren Penjualan & Pintasan Cepat operasional tanpa membuka dropdown menu.</li>
-<li><strong>5. Mode Siaga Terminal Kasir [Ctrl+L]</strong> — Layar Siaga [Ctrl+L]: ketik password lalu klik Buka Kunci untuk lanjut bertugas.</li>
-<li><strong>6. Aktivasi Lisensi & Manajemen Sesi Aplikasi</strong> — Cek Hardware ID, masa aktif lisensi, atau impor file .lic pada jendela Aktivasi.</li>
-<li><strong>7. Ringkasan Menu Aplikasi</strong> — Navigasi Dashboard lengkap & siap melanjutkan ke siklus Penjualan harian.</li></ol>
+<li><strong>5. Ringkasan Halaman Utama Dashboard</strong> — Zoom out penuh: Dashboard operasional siap dipakai memulai aktivitas toko.</li></ol>
                 </section>
                 
-                <section class="card" id="02_penjualan">
+                <section class="card" id="01_02_mode_siaga" data-menu="1. Aplikasi">
                   <div class="card-head">
-                    <span class="badge">02. 2. Penjualan</span>
-                    <h2>Transaksi Kasir POS, Shift & Retur Pembeli</h2>
-                    <span class="dur">259.8 detik • 21 langkah</span>
+                    <span class="badge">02. 1. Aplikasi</span>
+                    <h2>Mode Siaga Terminal Kasir [Ctrl+L]</h2>
+                    <span class="dur">36.6 detik • 4 langkah</span>
                   </div>
-                  <p class="summary">Alur lengkap harian kasir mulai buka shift, kas masuk/keluar laci, transaksi cepat POS [F1], hingga pengembalian barang [F6].</p>
-                  <video controls preload="metadata" poster="stills/02_penjualan/01_manajemen_shift_kasir__overview.png">
-                    <source src="videos/02_penjualan.mp4" type="video/mp4">
+                  <p class="summary">Mengunci layar kasir sementara saat ditinggal tanpa memutus shift aktif dan membuka kunci kembali memakai sandi.</p>
+                  <video controls preload="metadata" poster="stills/01_02_mode_siaga/01_tombol_kunci_layar_mode_siaga__ctrl_.png">
+                    <source src="videos/01_02_mode_siaga.mp4" type="video/mp4">
                   </video>
-                  <ol class="steps"><li><strong>1. Manajemen Shift Kasir (Overview)</strong> — Layar utama Shift Kasir: status shift aktif, kas laci, aksi BKM/BKK, & riwayat shift.</li>
-<li><strong>2. Pantau Modal Awal & Kas Laci Real-Time</strong> — Zoom metrik shift: pantau modal float, penjualan tunai/QRIS, dan target kas laci.</li>
-<li><strong>3. Isi Form Kas Keluar / Kas Masuk (BKK/BKM)</strong> — Isi tipe arus kas, kategori, nominal (format Rp otomatis), penerima & catatan.</li>
-<li><strong>4. Simpan Mutasi & Cetak Slip Bukti Kas</strong> — Klik Simpan Kas Keluar: saldo kas laci otomatis diperbarui dan tercatat.</li>
-<li><strong>5. Pratinjau Slip Thermal Bukti Kas (BKK)</strong> — Slip voucher BKK bernomor resmi terbentuk otomatis untuk arsip laci kasir.</li>
-<li><strong>6. Riwayat Shift & Cetak X-Report Sementara</strong> — Pilih baris pada Riwayat Shift untuk meninjau rincian penjualan atau X-Report.</li>
-<li><strong>7. Hasil Laporan X-Report Shift Kasir</strong> — X-Report merangkum omset per metode bayar dan rekonsiliasi saldo kas sementara.</li>
-<li><strong>8. Layar Transaksi Kasir POS [F1] (Overview)</strong> — Layar POS [F1]: Promo & Keranjang Belanja (kiri) + Pelanggan & Pembayaran (kanan).</li>
-<li><strong>9. Scan Barcode / Cari Barang [F2]</strong> — Scan barcode ke kolom Barang [F2] + tekan Enter; tersedia juga [+] [-] Qty & [F1] Cari.</li>
-<li><strong>10. Keranjang Belanja & Promo BOGO Otomatis</strong> — Promo Beli 3 Gratis 1 aktif otomatis (baris hijau) dan qty/subtotal langsung terhitung.</li>
-<li><strong>11. Perhitungan Subtotal, Diskon & Total Tagihan</strong> — Zoom panel kanan: Subtotal, Potongan Diskon, DPP/PPN, dan Total Tagihan real-time.</li>
-<li><strong>12. Pilih Metode Non-Tunai QRIS [F8]</strong> — Metode QRIS [F8]: kode QR tagihan dinamis tampil otomatis siap dipindai pelanggan.</li>
-<li><strong>13. Pembayaran Tunai [F4], Tombol Cepat & Kembalian</strong> — Input tunai atau klik nominal cepat (50rb); kotak Kembalian hijau terhitung otomatis.</li>
-<li><strong>14. Proses Bayar & Cetak Struk [F12]</strong> — Klik Bayar & Cetak Struk [F12]: stok terpotong & struk thermal tercetak otomatis.</li>
-<li><strong>15. Layar Kembalian Kasir & Saran Pecahan</strong> — Modal kembalian font besar + saran pecahan uang di laci; tekan Enter/Esc untuk lanjut.</li>
-<li><strong>16. Tutup Shift & Rekonsiliasi Kas Laci [F7]</strong> — Input uang fisik laci di akhir shift: selisih kas tampil otomatis sebelum X-Report dicetak.</li>
-<li><strong>17. Retur Penjualan Konsumen [F6] (Overview)</strong> — Halaman Retur Penjualan [F6]: cari nota struk, pilih barang & qty, lalu proses refund.</li>
-<li><strong>18. Cari Nomor Struk Transaksi Asal</strong> — Masukkan nomor nota transaksi asal (hasil checkout barusan) lalu klik Cari Nota.</li>
-<li><strong>19. Pilih Barang & Kuantitas Retur</strong> — Centang item retur pada tabel dan atur Qty Retur; total refund langsung terhitung.</li>
-<li><strong>20. Tentukan Alasan, Metode Refund & Proses Retur</strong> — Pilih alasan & metode refund, cek Total Refund, lalu klik Proses Retur.</li>
-<li><strong>21. Siklus Menu Penjualan Selesai</strong> — Seluruh transaksi Shift, POS, Struk, dan Retur Penjualan tercatat sinkron di sistem.</li></ol>
+                  <ol class="steps"><li><strong>1. Tombol Kunci Layar Mode Siaga [Ctrl+L]</strong> — Klik tombol Siaga [Ctrl+L] di pojok kanan header untuk mengunci terminal.</li>
+<li><strong>2. Tampilan Layar Terkunci (Mode Siaga)</strong> — Zoom out penuh: seluruh jendela utama terkunci oleh dialog Mode Siaga.</li>
+<li><strong>3. Masukkan Password Dummy & Buka Kunci Terminal</strong> — Zoom kolom sandi: ketik password akun aktif lalu klik Buka Kunci.</li>
+<li><strong>4. Mode Siaga Selesai</strong> — Layar kembali aktif seperti semula tanpa mengganggu sesi shift kasir.</li></ol>
                 </section>
                 
-                <section class="card" id="03_operasional">
+                <section class="card" id="01_03_aktivasi_aplikasi" data-menu="1. Aplikasi">
                   <div class="card-head">
-                    <span class="badge">03. 3. Operasional</span>
-                    <h2>Inventori KKSO, Price Tag, Barcode & Modul HRIS</h2>
-                    <span class="dur">209.7 detik • 17 langkah</span>
+                    <span class="badge">03. 1. Aplikasi</span>
+                    <h2>Aktivasi Lisensi Aplikasi</h2>
+                    <span class="dur">34.9 detik • 3 langkah</span>
                   </div>
-                  <p class="summary">Operasional harian toko: Stock Opname (KKSO), cetak label harga & barcode, jadwal shift karyawan, cuti/izin/lembur, cetak ID Card 6x8 QR, dan absensi.</p>
-                  <video controls preload="metadata" poster="stills/03_operasional/01_modul_operasional_toko___stock_opnam.png">
-                    <source src="videos/03_operasional.mp4" type="video/mp4">
+                  <p class="summary">Mengecek kode Hardware ID perangkat kasir, status masa aktif lisensi, serta memuat berkas lisensi resmi.</p>
+                  <video controls preload="metadata" poster="stills/01_03_aktivasi_aplikasi/01_halaman_aktivasi_aplikasi__overview.png">
+                    <source src="videos/01_03_aktivasi_aplikasi.mp4" type="video/mp4">
                   </video>
-                  <ol class="steps"><li><strong>1. Modul Operasional Toko — Stock Opname (Overview)</strong> — Layar Manajemen Inventori & Stock Opname: pantau stok gudang/display dan sesi KKSO aktif.</li>
-<li><strong>2. Pantau Sesi KKSO Aktif & Saldo Rak/Gudang</strong> — Status sesi KKSO aktif & ringkasan posisi stok gudang maupun rak display.</li>
-<li><strong>3. Kertas Kerja Stock Opname (Input Hitung Fisik)</strong> — Input hasil hitung fisik display & gudang pada sesi KKSO aktif secara real-time.</li>
-<li><strong>4. Antrean Cetak Price Tag (Label Harga Rak)</strong> — Centang antrean perubahan harga/promo di tabel untuk memicu pratinjau label rak.</li>
-<li><strong>5. Pratinjau Label Harga Rak & Cetak Thermal/A4</strong> — Zoom pratinjau kartu Price Tag lengkap dengan promo coret & barcode siap cetak.</li>
-<li><strong>6. Cetak Stiker Barcode & Handbook Meja Kasir</strong> — Pilih produk eceran atau batch kategori/rak lalu tambahkan ke daftar cetak barcode.</li>
-<li><strong>7. Pratinjau Kertas Label Stiker / Katalog Barcode</strong> — Pratinjau tata letak stiker barcode siap cetak ke printer TSPL atau kertas A4.</li>
-<li><strong>8. Jadwal Kerja Karyawan (Shift Roster)</strong> — Kelola tabel roster shift karyawan & pantau indikator ringkasan jadwal di bagian atas.</li>
-<li><strong>9. Isi Penjadwalan Batch Karyawan per Shift</strong> — Pilih shift preset, rentang tanggal, dan centang karyawan pada dialog Penjadwalan Batch.</li>
-<li><strong>10. Pengajuan Cuti, Izin, Sakit & Lembur (SPKL)</strong> — Pantau kuota cuti, filter status pengajuan, serta setujui atau tolak dari tabel.</li>
-<li><strong>11. Form Pengajuan Cuti / Izin Baru</strong> — Pilih staf, jenis cuti/izin, rentang tanggal, serta alasan pada form pengajuan.</li>
-<li><strong>12. Cetak ID Card Karyawan — Desain Vertikal (6x8 + QR)</strong> — Pilih karyawan untuk melihat pratinjau ID Card vertikal berisi foto 6x8 dan QR Code unik.</li>
-<li><strong>13. Ubah Orientasi ID Card (Horizontal) & Cetak Massal</strong> — Orientasi Horizontal ID Card + pilihan cetak tunggal atau lembar grid A4 massal.</li>
-<li><strong>14. Presensi Real-Time dengan Scan QR / NIK Karyawan</strong> — Scan QR ID Card di kolom F2: status hadir, keterlambatan, dan log langsung tercatat.</li>
-<li><strong>15. Tabel Monitoring Kehadiran & Koreksi Manual</strong> — Zoom tabel kehadiran real-time per karyawan lengkap dengan status jadwal shift.</li>
-<li><strong>16. Rekalkulasi & Sinkronisasi Saldo Persediaan</strong> — Hitung ulang saldo stok konsisten dari buku besar pergerakan barang.</li>
-<li><strong>17. Ringkasan Menu Operasional</strong> — Siklus Operasional Gudang, Label Toko, dan HRIS karyawan selesai.</li></ol>
+                  <ol class="steps"><li><strong>1. Halaman Aktivasi Aplikasi (Overview)</strong> — Jendela Aktivasi Aplikasi: cek status lisensi dan Hardware ID komputer stasiun.</li>
+<li><strong>2. Zoom Status Lisensi & Hardware ID Perangkat</strong> — Zoom detail Hardware ID stasiun, status trial/aktif, & tombol impor berkas .lic.</li>
+<li><strong>3. Aktivasi Aplikasi Selesai</strong> — Zoom out penutup: status lisensi aplikasi dapat dipantau kapan saja dari menu Aplikasi.</li></ol>
                 </section>
                 
-                <section class="card" id="04_pembelian">
+                <section class="card" id="02_01_kasir_pos" data-menu="2. Penjualan">
                   <div class="card-head">
-                    <span class="badge">04. 4. Pembelian</span>
-                    <h2>Siklus Pengadaan & Supply Chain (PR → PO → BPB → Retur)</h2>
-                    <span class="dur">117.2 detik • 9 langkah</span>
+                    <span class="badge">04. 2. Penjualan</span>
+                    <h2>Layar Transaksi Kasir POS [F1]</h2>
+                    <span class="dur">109.4 detik • 9 langkah</span>
                   </div>
-                  <p class="summary">Proses pengadaan resmi dari permintaan stok PR, pemesanan PO ke pemasok, penerimaan barang & HPP di BPB, hingga retur supplier.</p>
-                  <video controls preload="metadata" poster="stills/04_pembelian/01_siklus_pengadaan___supply_chain_terp.png">
-                    <source src="videos/04_pembelian.mp4" type="video/mp4">
+                  <p class="summary">Simulasi penuh kasir POS: scan barcode, promo BOGO otomatis, QRIS dinamis [F8], pembayaran Tunai [F4], checkout [F12], & modal kembalian.</p>
+                  <video controls preload="metadata" poster="stills/02_01_kasir_pos/01_layar_transaksi_kasir_pos__f1___over.png">
+                    <source src="videos/02_01_kasir_pos.mp4" type="video/mp4">
                   </video>
-                  <ol class="steps"><li><strong>1. Siklus Pengadaan & Supply Chain Terpadu (Overview)</strong> — Pusat Supply Chain: kelola siklus PR → PO → BPB Penerimaan Barang → Retur Supplier.</li>
-<li><strong>2. Daftar Permintaan Pembelian (Purchase Request)</strong> — Zoom tabel PR: pantau nomor pengajuan, pemasok tujuan, nilai estimasi, & status approval.</li>
-<li><strong>3. Buat Pengajuan PR Baru Berbasis Stok Minimum</strong> — Form pengajuan PR baru dilengkapi rekomendasi restok otomatis per supplier.</li>
-<li><strong>4. Terbitkan Purchase Order (PO) Resmi & Termin Tempo</strong> — Form penerbitan PO dari PR disetujui beserta harga beli kesepakatan & termin bayar.</li>
-<li><strong>5. Pantau Status Order & Cetak Ulang Surat PO</strong> — Zoom tabel PO: pantau status pengiriman supplier dan cetak ulang dokumen order.</li>
-<li><strong>6. Daftar Penerimaan Barang (BPB / LPB)</strong> — Zoom daftar BPB: setiap penerimaan barang langsung memperbarui stok, HPP & Utang AP.</li>
-<li><strong>7. Form Input Penerimaan Barang, Batch & Kadaluarsa</strong> — Isi Surat Jalan, kuantitas fisik terima, nomor batch & tanggal kadaluarsa produk.</li>
-<li><strong>8. Retur Pembelian Barang Rusak / Kadaluarsa ke Pemasok</strong> — Zoom histori Retur Pembelian: memotong stok gudang sekaligus mengurangi tagihan Utang AP.</li>
-<li><strong>9. Siklus Pengadaan Barang Selesai</strong> — Alur pengadaan PR → PO → BPB → Retur terintegrasi ke inventori dan akuntansi AP.</li></ol>
+                  <ol class="steps"><li><strong>1. Layar Transaksi Kasir POS [F1] (Overview)</strong> — Layar POS [F1]: Promo & Keranjang Belanja (kiri) + Pelanggan & Pembayaran (kanan).</li>
+<li><strong>2. Simulasi Scan Barcode Dummy [F2]</strong> — Zoom input Barang [F2]: scan barcode + Enter; tersedia tombol [+] [-] Qty & [F1] Cari.</li>
+<li><strong>3. Promo BOGO Aktif Otomatis di Keranjang</strong> — Keranjang belanja: promo Beli 3 Gratis 1 otomatis aktif dengan baris hadiah hijau.</li>
+<li><strong>4. Panel Rincian Tagihan, Diskon & PPN</strong> — Zoom panel Rincian Tagihan: subtotal, potongan diskon, DPP/PPN, dan total akhir.</li>
+<li><strong>5. Simulasi Pembayaran Non-Tunai QRIS [F8]</strong> — Zoom QRIS [F8]: kode QR tagihan dinamis tampil sesuai nominal belanja.</li>
+<li><strong>6. Pembayaran Tunai [F4], Uang Cepat & Kembalian</strong> — Zoom Tunai [F4]: klik uang cepat 50rb; kotak kembalian hijau langsung terhitung.</li>
+<li><strong>7. Eksekusi Bayar & Cetak Struk [F12]</strong> — Klik Bayar & Cetak Struk [F12] untuk menyelesaikan transaksi POS.</li>
+<li><strong>8. Layar Kembalian Kasir & Saran Pecahan</strong> — Zoom dialog Kembalian + saran kombinasi pecahan uang; tekan Enter untuk transaksi baru.</li>
+<li><strong>9. Halaman Transaksi Kasir POS Selesai</strong> — Zoom out penutup: Layar Kasir POS siap melayani transaksi pelanggan berikutnya.</li></ol>
                 </section>
                 
-                <section class="card" id="05_master_data">
+                <section class="card" id="02_02_retur_penjualan" data-menu="2. Penjualan">
                   <div class="card-head">
-                    <span class="badge">05. 5. Master Data</span>
-                    <h2>Katalog Produk, Satuan, Rak, Promosi, Member & Supplier</h2>
-                    <span class="dur">152.2 detik • 12 langkah</span>
+                    <span class="badge">05. 2. Penjualan</span>
+                    <h2>Retur Penjualan Kasir [F6]</h2>
+                    <span class="dur">22.5 detik • 2 langkah</span>
                   </div>
-                  <p class="summary">Pengelolaan data referensi utama ritel: produk & harga grosir, kategori, satuan, rak, promosi dengan live simulator, member, dan pemasok.</p>
-                  <video controls preload="metadata" poster="stills/05_master_data/01_menu_master_data___katalog_produk__o.png">
-                    <source src="videos/05_master_data.mp4" type="video/mp4">
+                  <p class="summary">Proses pengembalian barang oleh pembeli mulai mencari nomor struk asal, mencentang item retur, alasan, hingga refund.</p>
+                  <video controls preload="metadata" poster="stills/02_02_retur_penjualan/01_halaman_retur_penjualan_kasir__f6___.png">
+                    <source src="videos/02_02_retur_penjualan.mp4" type="video/mp4">
                   </video>
-                  <ol class="steps"><li><strong>1. Menu Master Data — Katalog Produk (Overview)</strong> — Katalog Produk TOKOKU: cari SKU/barcode, filter kategori/rak, hingga impor massal Excel.</li>
-<li><strong>2. Daftar SKU, Stok & Indikator Margin Produk</strong> — Zoom tabel produk: SKU, barcode, harga beli modal, harga jual, dan stok total toko.</li>
-<li><strong>3. Master Kategori Produk</strong> — Zoom daftar kategori barang beserta tombol Tambah, Edit, dan Hapus teraudit.</li>
-<li><strong>4. Master Satuan Kemasan & Berat</strong> — Standarisasi kode, simbol, dan jenis satuan pecahan untuk barang timbangan.</li>
-<li><strong>5. Master Rak Display, Gudang & Lembar Planogram</strong> — Zoom daftar rak display & gudang lengkap dengan tombol planogram penataan SKU.</li>
-<li><strong>6. Isi Produk pada Rak Terpilih</strong> — Daftar item dan jumlah stok fisik per lokasi rak terpilih.</li>
-<li><strong>7. Master Data Promosi & Filter Tipe Seragam</strong> — Zoom bilah filter promosi (Cari kode/nama, Tipe Promo seragam, & Status aktif).</li>
-<li><strong>8. Isi Promo Beli X Gratis Y (Target & Hadiah Terpisah)</strong> — Zoom Bagian 1: ketik/scan item target (Bimoli 2L) dan item hadiah (Indomie) terpisah.</li>
-<li><strong>9. Jalankan Live Simulator Margin & Proteksi Floor Price</strong> — Zoom Live Simulator: pastikan status hijau (AMAN) di atas HPP modal sebelum disimpan.</li>
-<li><strong>10. Master Data Pelanggan, Tier Member & Poin</strong> — Zoom tabel Pelanggan: kode member, kontak, tier keanggotaan, & saldo poin loyalitas.</li>
-<li><strong>11. Master Data Supplier, Status PKP & Termin Tempo</strong> — Zoom tabel Supplier: status PKP PPN, kontak pemasok, rekening, dan termin jatuh tempo.</li>
-<li><strong>12. Ringkasan Menu Master Data</strong> — Master Data lengkap tersinkron ke POS, Inventori, Pembelian, & Akuntansi.</li></ol>
+                  <ol class="steps"><li><strong>1. Halaman Retur Penjualan Kasir [F6] (Overview)</strong> — Halaman Retur Penjualan [F6]: cari struk transaksi, pilih item retur, & proses refund.</li>
+<li><strong>2. Retur Penjualan Kasir Selesai</strong> — Zoom out penutup: Retur penjualan selesai diproses & tercatat di laporan.</li></ol>
                 </section>
                 
-                <section class="card" id="06_keuangan">
+                <section class="card" id="02_03_shift_kasir" data-menu="2. Penjualan">
                   <div class="card-head">
-                    <span class="badge">06. 6. Keuangan</span>
-                    <h2>Utang/Piutang, Pajak PPN, CoA, Jurnal Umum & Aktiva Tetap</h2>
-                    <span class="dur">166.6 detik • 14 langkah</span>
+                    <span class="badge">06. 2. Penjualan</span>
+                    <h2>Manajemen Sesi Shift Kasir (Buka, X-Report & Tutup Shift)</h2>
+                    <span class="dur">69.2 detik • 6 langkah</span>
                   </div>
-                  <p class="summary">Siklus akuntansi ritel terintegrasi: AP/AR, rekap PPN & e-Faktur, Bagan Akun, Jurnal Berpasangan, Aktiva Tetap, dan Saldo Awal.</p>
-                  <video controls preload="metadata" poster="stills/06_keuangan/01_menu_keuangan___utang_usaha_supplier.png">
-                    <source src="videos/06_keuangan.mp4" type="video/mp4">
+                  <p class="summary">Memantau modal awal & estimasi uang laci real-time, mencetak X-Report riwayat shift, serta rekonsiliasi hitung fisik Tutup Shift.</p>
+                  <video controls preload="metadata" poster="stills/02_03_shift_kasir/01_halaman_manajemen_sesi_shift_kasir__.png">
+                    <source src="videos/02_03_shift_kasir.mp4" type="video/mp4">
                   </video>
-                  <ol class="steps"><li><strong>1. Menu Keuangan — Utang Usaha Supplier (Overview)</strong> — Utang Usaha Supplier (AP): pantau faktur tempo, jatuh tempo, dan histori cicilan.</li>
-<li><strong>2. Pantau Faktur Jatuh Tempo & Catat Pembayaran AP</strong> — Zoom tabel tagihan Utang Supplier (AP) dan tombol aksi bayar cicilan / rincian faktur.</li>
-<li><strong>3. Dialog Pembayaran Cicilan / Pelunasan Utang AP</strong> — Input nominal cicilan AP, metode bayar bank/tunai, & nomor referensi transfer.</li>
-<li><strong>4. Kelola Piutang Dagang Pelanggan (AR)</strong> — Zoom tabel Piutang Pelanggan (AR) lengkap dengan nilai sisa tagihan & status bayar.</li>
-<li><strong>5. Terima Angsuran / Pelunasan Piutang Member</strong> — Dialog terima cicilan piutang (AR): isi jumlah dibayar lalu simpan penerimaan.</li>
-<li><strong>6. Rekapitulasi PPN Keluaran, Masukan & Kurang Bayar</strong> — Zoom banner ringkasan PPN Keluaran, PPN Masukan, Retur Pajak, & status kurang/lebih bayar.</li>
-<li><strong>7. Rincian Transaksi PPN & Ekspor Faktur Pajak</strong> — Zoom tabel transaksi PPN Keluaran siap audit DPP/PPN dan ekspor CSV e-Faktur.</li>
-<li><strong>8. Bagan Akun Akuntansi (Chart of Accounts)</strong> — Zoom struktur CoA standar ritel untuk pencatatan jurnal akuntansi berpasangan.</li>
-<li><strong>9. Audit Buku Besar & Baris Debit Kredit Jurnal Umum</strong> — Zoom detail jurnal berpasangan: pastikan total Debit dan Kredit selalu seimbang.</li>
-<li><strong>10. Input Jurnal Penyesuaian Manual</strong> — Form Jurnal Manual dengan penghitung keseimbangan Debit dan Kredit otomatis.</li>
-<li><strong>11. Daftar Aktiva Tetap, Nilai Buku & Label Aset</strong> — Zoom daftar Aktiva Tetap toko: nilai perolehan, umur ekonomis, dan nilai buku bersih.</li>
-<li><strong>12. Posting Penyusutan Aktiva Tetap Bulanan</strong> — Dialog Posting Penyusutan bulanan otomatis menghasilkan jurnal Beban Penyusutan.</li>
-<li><strong>13. Input Saldo Awal Neraca & Modal Usaha</strong> — Input saldo pembuka per akun dengan indikator balance Debit = Kredit otomatis.</li>
-<li><strong>14. Siklus Akuntansi Menu Keuangan Selesai</strong> — Pembukuan Double-Entry lengkap siap dipakai menyusun Laporan Keuangan.</li></ol>
+                  <ol class="steps"><li><strong>1. Halaman Manajemen Sesi Shift Kasir (Overview)</strong> — Layar Manajemen Shift: status shift berjalan, ringkasan kas laci, & riwayat shift.</li>
+<li><strong>2. Pantau Modal Float & Estimasi Uang Laci Real-Time</strong> — Zoom metrik shift: pantau modal awal, omset tiap metode bayar, dan target uang laci.</li>
+<li><strong>3. Pilih Riwayat Shift & Tinjau X-Report</strong> — Zoom tabel Riwayat Shift untuk memilih sesi dan mencetak X-Report.</li>
+<li><strong>4. Pratinjau Laporan X-Report Shift Kasir</strong> — Zoom out ke pratinjau X-Report: rincian omset & rekonsiliasi saldo kas sementara.</li>
+<li><strong>5. Simulasi Isi Uang Fisik Tutup Shift [F7]</strong> — Zoom dialog Tutup Shift [F7]: masukkan hitung fisik uang laci untuk rekonsiliasi akhir.</li>
+<li><strong>6. Manajemen Shift Kasir Selesai</strong> — Zoom out penutup: Pengelolaan sesi shift kasir tercatat rapi dan akurat.</li></ol>
                 </section>
                 
-                <section class="card" id="07_tutup_periode">
+                <section class="card" id="02_04_kas_masuk_keluar" data-menu="2. Penjualan">
                   <div class="card-head">
-                    <span class="badge">07. 7. Tutup Periode</span>
-                    <h2>Tutup Hari (EOD Z-Report), Tutup Bulan (EOM) & Arsip</h2>
-                    <span class="dur">73.1 detik • 6 langkah</span>
+                    <span class="badge">07. 2. Penjualan</span>
+                    <h2>Kas Masuk & Kas Keluar Laci (BKM / BKK Non-POS)</h2>
+                    <span class="dur">45.0 detik • 5 langkah</span>
                   </div>
-                  <p class="summary">Penutupan buku harian Z-Report, penutupan buku bulanan EOM beserta penguncian jurnal, serta peninjauan riwayat arsip.</p>
-                  <video controls preload="metadata" poster="stills/07_tutup_periode/01_menu_tutup_periode___end_of_day___z_.png">
-                    <source src="videos/07_tutup_periode.mp4" type="video/mp4">
+                  <p class="summary">Mencatat pengeluaran atau pemasukan kas laci di luar penjualan kasir lengkap dengan simulasi dummy hingga cetak slip voucher BKK.</p>
+                  <video controls preload="metadata" poster="stills/02_04_kas_masuk_keluar/01_akses_mutasi_kas_laci_non_pos__bkm__.png">
+                    <source src="videos/02_04_kas_masuk_keluar.mp4" type="video/mp4">
                   </video>
-                  <ol class="steps"><li><strong>1. Menu Tutup Periode — End of Day / Z-Report (Overview)</strong> — Halaman Tutup Hari (EOD): periksa tanggal belum closing, shift terbuka, & eksekusi Z-Report.</li>
-<li><strong>2. Periksa Pending Shift & Proses Closing Harian</strong> — Zoom tabel status pending EOD & tombol eksekusi penutupan hari (Z-Report).</li>
-<li><strong>3. Pratinjau Dokumen Z-Report Harian</strong> — Pratinjau Z-Report resmi harian siap cetak dan audit.</li>
-<li><strong>4. Tutup Bulan / Month End Closing (EOM)</strong> — Zoom kontrol Tutup Bulan (EOM): pilih periode, pratinjau saldo bulanan, & kunci buku.</li>
-<li><strong>5. Arsip Riwayat Penutupan Periode Harian & Bulanan</strong> — Zoom arsip dokumen closing harian & bulanan siap tinjau ulang.</li>
-<li><strong>6. Ringkasan Menu Tutup Periode</strong> — Tutup Periode EOD, EOM, & Arsip menjaga integritas buku kas dan jurnal.</li></ol>
+                  <ol class="steps"><li><strong>1. Akses Mutasi Kas Laci Non-POS (BKM / BKK)</strong> — Dari halaman Shift atau Menu Penjualan, buka form Mutasi Kas Laci Non-POS.</li>
+<li><strong>2. Simulasi Isi Data Dummy BKK / BKM Laci</strong> — Zoom form BKK/BKM: isi kategori, nominal Rp 35.000, penerima, & keterangan dummy.</li>
+<li><strong>3. Simpan & Terbitkan Slip Bukti Kas</strong> — Zoom tombol Simpan: simpan mutasi kas non-POS ke database dan jurnal.</li>
+<li><strong>4. Pratinjau Slip Thermal Bukti Kas Keluar</strong> — Zoom out pratinjau slip BKK resmi siap cetak untuk pertanggungjawaban kas.</li>
+<li><strong>5. Kas Masuk & Keluar Laci Selesai</strong> — Zoom out penutup: Mutasi kas BKM/BKK tersinkron dengan rekonsiliasi shift.</li></ol>
                 </section>
                 
-                <section class="card" id="08_laporan">
+                <section class="card" id="03_01_stock_opname_kkso" data-menu="3. Operasional">
                   <div class="card-head">
-                    <span class="badge">08. 8. Laporan-laporan</span>
-                    <h2>Laporan Penjualan, Pembelian, Stok, Keuangan & Audit</h2>
-                    <span class="dur">171.1 detik • 14 langkah</span>
+                    <span class="badge">08. 3. Operasional</span>
+                    <h2>Stock Opname Fisik (KKSO Full, Kategori, Rak & HP)</h2>
+                    <span class="dur">136.7 detik • 10 langkah</span>
                   </div>
-                  <p class="summary">Eksplorasi seluruh laporan analitik layar penuh: penjualan, retur, BPB, kartu stok & mutasi, 5 laporan keuangan, Pareto ABC, & absensi.</p>
-                  <video controls preload="metadata" poster="stills/08_laporan/01_menu_laporan_laporan___laporan_penju.png">
-                    <source src="videos/08_laporan.mp4" type="video/mp4">
+                  <p class="summary">Panduan lengkap halaman Stock Opname: memilih cakupan Toko/Rak/Kategori, simulasi input hitung fisik dummy di PC & QR HP, hingga rekonsiliasi selisih.</p>
+                  <video controls preload="metadata" poster="stills/03_01_stock_opname_kkso/01_halaman_inventori___stock_opname__ov.png">
+                    <source src="videos/03_01_stock_opname_kkso.mp4" type="video/mp4">
                   </video>
-                  <ol class="steps"><li><strong>1. Menu Laporan-Laporan — Laporan Penjualan (Overview)</strong> — Laporan Penjualan: filter tanggal/shift/kasir, kartu KPI omset, dan ekspor Excel.</li>
-<li><strong>2. Kartu KPI Omset, Margin Laba & Kecepatan Transaksi</strong> — Zoom panel KPI Penjualan: omset kotor, margin laba, jumlah nota & pelanggan.</li>
-<li><strong>3. Ganti Mode Rekap Per Barang (SKU Terjual)</strong> — Zoom tabel Mode Per Item SKU: bandingkan qty terjual, omset, & margin per produk.</li>
-<li><strong>4. Laporan Retur Penjualan Konsumen</strong> — Zoom tabel Laporan Retur Penjualan konsumen & filter rentang tanggal.</li>
-<li><strong>5. Laporan Pembelian & Penerimaan Barang (BPB)</strong> — Zoom rekap pembelian BPB per pemasok lengkap dengan nilai DPP dan PPN masukan.</li>
-<li><strong>6. Laporan Posisi Saldo & Nilai Aset Persediaan</strong> — Zoom tabel Saldo Stok: pantau kuantitas gudang, display, & total nilai aset barang.</li>
-<li><strong>7. Tab Kartu Stok Historis per SKU Barang</strong> — Tab Kartu Stok: audit kronologis setiap perubahan stok per barang.</li>
-<li><strong>8. Tab Rekapitulasi Mutasi Stok (LPPTK)</strong> — Tab Mutasi LPPTK: ringkasan keluar-masuk barang seluruh katalog per periode.</li>
-<li><strong>9. Laporan Keuangan Backoffice — Neraca Keuangan</strong> — Tab Neraca: pantau komposisi Kas, Persediaan, Aktiva, Utang, dan Modal Pemilik.</li>
-<li><strong>10. Laporan Laba Rugi, Arus Kas & Perubahan Ekuitas</strong> — Tab Laba Rugi: rincian pendapatan, HPP rata-rata bergerak, biaya, & laba bersih.</li>
-<li><strong>11. Analisis Pareto ABC & Kontribusi Omset</strong> — Zoom peringkat kontribusi omset produk (Kelas A, B, C) beserta persentase margin.</li>
-<li><strong>12. Laporan Audit Kinerja & Anomali Kasir</strong> — Zoom indikator KPI selisih kas laci, void, dan kinerja keamanan tiap kasir.</li>
-<li><strong>13. Laporan Rekapitulasi Absensi & Kehadiran</strong> — Zoom tabel Rekapitulasi Absensi karyawan terfilter periode & status hadir.</li>
-<li><strong>14. Ringkasan Menu Laporan-Laporan</strong> — Seluruh 16+ laporan operasional, keuangan, dan analitik siap cetak & ekspor.</li></ol>
+                  <ol class="steps"><li><strong>1. Halaman Inventori & Stock Opname (Overview)</strong> — Halaman Manajemen Inventori & Stock Opname: pantau posisi stok toko dan status KKSO aktif.</li>
+<li><strong>2. Status Sesi KKSO Aktif & Kontrol Opname</strong> — Zoom kontrol KKSO: status sesi opname aktif beserta tombol Input Fisik & Rekonsiliasi.</li>
+<li><strong>3. Pilih Cakupan KKSO: Toko, Per Rak, atau Per Kategori</strong> — Pilih cakupan opname: Seluruh Toko, Per Rak Display, atau Per Kategori Produk.</li>
+<li><strong>4. Lembar Kerja Hitung Fisik KKSO Layar Penuh</strong> — Zoom out penuh: Lembar Hitung Fisik KKSO menampilkan progress dan daftar produk opname.</li>
+<li><strong>5. Simulasi Scan Barcode & Input Fisik Toko/Gudang</strong> — Zoom input dummy: scan barcode 8992745100010, isi qty display 24 & gudang 52, klik Simpan.</li>
+<li><strong>6. Hitung Stok Paralel Lewat HP (Scan QR LAN)</strong> — Zoom modal QR HP: petugas toko dapat menghitung stok bersamaan dari browser HP.</li>
+<li><strong>7. Hasil Hitungan Tersimpan di Lembar KKSO</strong> — Zoom out ke tabel KKSO: baris Chitato telah diperbarui hasil hitungnya secara real-time.</li>
+<li><strong>8. Draft Rekonsiliasi, Koreksi & Finalisasi Stok</strong> — Zoom out layar Rekonsiliasi KKSO: bandingkan Saldo Sistem berjalan vs Total Fisik Final.</li>
+<li><strong>9. Koreksi Hitung Ulang & Posting Penyesuaian</strong> — Zoom tombol Koreksi Selisih untuk audit ulang, lalu Finalisasi Penyesuaian Stok resmi.</li>
+<li><strong>10. Halaman Stock Opname Selesai</strong> — Siklus halaman Stock Opname (KKSO) selesai — stok buku & jurnal penyesuaian selalu selaras.</li></ol>
                 </section>
                 
-                <section class="card" id="09_pengaturan">
+                <section class="card" id="03_02_rekalkulasi_persediaan" data-menu="3. Operasional">
                   <div class="card-head">
-                    <span class="badge">09. 9. Pengaturan</span>
-                    <h2>Profil Toko, Struk, Station POS, RBAC, Bot Telegram & DB</h2>
-                    <span class="dur">121.2 detik • 9 langkah</span>
+                    <span class="badge">09. 3. Operasional</span>
+                    <h2>Rekalkulasi & Sinkronisasi Saldo Persediaan</h2>
+                    <span class="dur">31.8 detik • 3 langkah</span>
                   </div>
-                  <p class="summary">Konfigurasi sistem toko: identitas cabang & logo, nota struk, terminal POS, hak akses RBAC + foto staf, Telegram, dan database MySQL.</p>
-                  <video controls preload="metadata" poster="stills/09_pengaturan/01_menu_pengaturan___profil_toko___logo.png">
-                    <source src="videos/09_pengaturan.mp4" type="video/mp4">
+                  <p class="summary">Menjalankan utilitas hitung ulang saldo persediaan rak dan gudang agar 100% sinkron dengan riwayat kartu stok.</p>
+                  <video controls preload="metadata" poster="stills/03_02_rekalkulasi_persediaan/01_halaman_rekalkulasi_saldo_persediaan.png">
+                    <source src="videos/03_02_rekalkulasi_persediaan.mp4" type="video/mp4">
                   </video>
-                  <ol class="steps"><li><strong>1. Menu Pengaturan — Profil Toko & Logo Cabang</strong> — Zoom form Profil Toko: identitas cabang dan pratinjau logo usaha terpadu.</li>
-<li><strong>2. Pengaturan Template & Pratinjau Nota Struk Thermal</strong> — Zoom panel pratinjau langsung tampilan struk thermal sesuai pengaturan opsi cetak.</li>
-<li><strong>3. Konfigurasi Terminal Station POS & Deteksi Hardware</strong> — Zoom deteksi perangkat keras & tabel pendaftaran terminal station kasir lokal.</li>
-<li><strong>4. Manajemen Pengguna & Hak Akses (RBAC)</strong> — Zoom daftar pengguna sistem: pilih akun untuk menyunting role, NIK, & foto karyawan.</li>
-<li><strong>5. Unggah Foto Profil Karyawan 6x8 di Form Pengguna</strong> — Zoom area Foto Profil 6x8: unggah/hapus foto staf langsung tersinkron ke ID Card.</li>
-<li><strong>6. Tab Role & Izin Akses Granular per Modul</strong> — Zoom tab Daftar Role: atur checklist hak akses terperinci untuk Admin, Supervisor, & Kasir.</li>
-<li><strong>7. Konfigurasi Notifikasi Real-Time Bot Telegram</strong> — Zoom daftar penerima notifikasi Telegram & checklist peristiwa pemicu pesan otomatis.</li>
-<li><strong>8. Backup & Restore Database Terenkripsi + Jadwal Otomatis</strong> — Zoom panel Backup Manual, verifikasi file Restore SHA-256, & jadwal otomatis harian.</li>
-<li><strong>9. Ringkasan Menu Pengaturan Sistem</strong> — Konfigurasi perangkat lunak, hak akses staf, & ketahanan data toko lengkap.</li></ol>
+                  <ol class="steps"><li><strong>1. Halaman Rekalkulasi Saldo Persediaan (Overview)</strong> — Utilitas Rekalkulasi Saldo: sinkronkan saldo barang dari seluruh catatan mutasi ledger.</li>
+<li><strong>2. Pilih Cabang & Jalankan Sinkronisasi Saldo</strong> — Zoom opsi cabang & tombol Mulai Rekalkulasi untuk menyinkronkan saldo stok.</li>
+<li><strong>3. Rekalkulasi Saldo Persediaan Selesai</strong> — Zoom out penutup: integritas saldo persediaan selalu terjaga.</li></ol>
                 </section>
                 
-                <section class="card" id="10_about">
+                <section class="card" id="03_03_cetak_price_tag" data-menu="3. Operasional">
                   <div class="card-head">
-                    <span class="badge">10. 10. About</span>
-                    <h2>Informasi Aplikasi, Tombol Pintas & Pemantau Log</h2>
-                    <span class="dur">53.9 detik • 4 langkah</span>
+                    <span class="badge">10. 3. Operasional</span>
+                    <h2>Cetak Price Tag (Label Rak)</h2>
+                    <span class="dur">39.4 detik • 4 langkah</span>
                   </div>
-                  <p class="summary">Informasi versi dan lisensi TOKOKU, panduan shortcut keyboard kasir lengkap, serta pemantau log aktivitas sistem.</p>
-                  <video controls preload="metadata" poster="stills/10_about/01_menu_about___informasi_versi___statu.png">
-                    <source src="videos/10_about.mp4" type="video/mp4">
+                  <p class="summary">Mengelola antrean perubahan harga/promo ke pratinjau kartu Price Tag lengkap dengan promo coret dan barcode rak.</p>
+                  <video controls preload="metadata" poster="stills/03_03_cetak_price_tag/01_halaman_cetak_price_tag_label_rak__o.png">
+                    <source src="videos/03_03_cetak_price_tag.mp4" type="video/mp4">
                   </video>
-                  <ol class="steps"><li><strong>1. Menu About — Informasi Versi & Status Lisensi</strong> — Zoom jendela Tentang TOKOKU: informasi versi, arsitektur, & status lisensi aktif.</li>
-<li><strong>2. Daftar Tombol Pintas Keyboard Kasir (F1–F12)</strong> — Zoom panduan shortcut lengkap kasir & navigasi cepat tanpa menyentuh mouse.</li>
-<li><strong>3. Pemantau Log Aktivitas & Folder Log Sistem</strong> — Zoom kolom pencarian kata kunci log & tampilan baris riwayat sistem real-time.</li>
-<li><strong>4. Seluruh 10 Modul Tutorial TOKOKU POS Selesai</strong> — Sepuluh video tutorial interaktif per menu & panduan lengkap siap digunakan tim toko.</li></ol>
+                  <ol class="steps"><li><strong>1. Halaman Cetak Price Tag Label Rak (Overview)</strong> — Halaman Price Tag: pilih item antrean perubahan harga & pratinjau label rak.</li>
+<li><strong>2. Simulasi Centang Antrean Label Harga</strong> — Zoom tabel antrean: pilih produk untuk memicu penyusunan mockup label rak otomatis.</li>
+<li><strong>3. Pratinjau Kartu Price Tag, Harga Promo & Barcode</strong> — Zoom pratinjau kartu Price Tag lengkap dengan promo coret & barcode rak.</li>
+<li><strong>4. Halaman Cetak Price Tag Selesai</strong> — Zoom out penutup: Price Tag rak selalu akurat mengikuti perubahan harga terbaru.</li></ol>
+                </section>
+                
+                <section class="card" id="03_04_cetak_barcode" data-menu="3. Operasional">
+                  <div class="card-head">
+                    <span class="badge">11. 3. Operasional</span>
+                    <h2>Cetak Barcode Produk & Handbook Kasir</h2>
+                    <span class="dur">37.6 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Menambahkan produk ke antrean cetak stiker barcode maupun Handbook meja kasir beserta pratinjau ukuran label TSPL/A4.</p>
+                  <video controls preload="metadata" poster="stills/03_04_cetak_barcode/01_halaman_cetak_barcode___handbook_kas.png">
+                    <source src="videos/03_04_cetak_barcode.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Cetak Barcode & Handbook Kasir (Overview)</strong> — Halaman Cetak Barcode: susun antrean stiker barcode atau Handbook katalog kasir.</li>
+<li><strong>2. Simulasi Tambah Antrean Cetak Stiker Barcode</strong> — Zoom panel antrean kiri: pilih produk satuan/batch & atur jumlah stiker.</li>
+<li><strong>3. Pratinjau Tata Letak Label Stiker & Kertas</strong> — Zoom pratinjau kertas label TSPL / lembar A4 Handbook meja kasir.</li>
+<li><strong>4. Halaman Cetak Barcode Selesai</strong> — Zoom out penutup: Cetak stiker barcode dan Handbook kasir selesai.</li></ol>
+                </section>
+                
+                <section class="card" id="03_05_jadwal_kerja" data-menu="3. Operasional">
+                  <div class="card-head">
+                    <span class="badge">12. 3. Operasional</span>
+                    <h2>Jadwal Kerja Karyawan [Shift Roster]</h2>
+                    <span class="dur">40.8 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Mengelola roster shift Pagi/Siang/Malam karyawan beserta simulasi penjadwalan batch dalam rentang tanggal tertentu.</p>
+                  <video controls preload="metadata" poster="stills/03_05_jadwal_kerja/01_halaman_jadwal_kerja_karyawan_shift_.png">
+                    <source src="videos/03_05_jadwal_kerja.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Jadwal Kerja Karyawan Shift Roster (Overview)</strong> — Halaman Shift Roster: kelola pembagian jadwal shift mingguan/bulanan tiap karyawan.</li>
+<li><strong>2. Tabel Monitoring Jadwal & Ringkasan Roster</strong> — Zoom tabel roster karyawan lengkap dengan status shift dan jam operasional.</li>
+<li><strong>3. Simulasi Penjadwalan Batch Karyawan per Shift</strong> — Zoom form Penjadwalan Batch: pilih cabang, shift preset, tanggal, & centang karyawan.</li>
+<li><strong>4. Halaman Jadwal Kerja Karyawan Selesai</strong> — Zoom out penutup: jadwal roster shift langsung terintegrasi ke sistem absensi.</li></ol>
+                </section>
+                
+                <section class="card" id="03_06_cuti_izin_lembur" data-menu="3. Operasional">
+                  <div class="card-head">
+                    <span class="badge">13. 3. Operasional</span>
+                    <h2>Pengajuan Cuti, Izin & Lembur Karyawan</h2>
+                    <span class="dur">38.1 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Mengelola tab pengajuan Cuti/Izin dan Lembur SPKL karyawan, persetujuan pengawas, serta pengisian form pengajuan baru.</p>
+                  <video controls preload="metadata" poster="stills/03_06_cuti_izin_lembur/01_halaman_pengajuan_cuti__izin___lembu.png">
+                    <source src="videos/03_06_cuti_izin_lembur.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Pengajuan Cuti, Izin & Lembur (Overview)</strong> — Halaman HR Cuti, Izin & Lembur: kelola pengajuan staf, kuota cuti, dan approval.</li>
+<li><strong>2. Berpindah ke Tab Surat Perintah Lembur (SPKL)</strong> — Zoom tab Lembur SPKL: pantau jam lembur karyawan yang diajukan.</li>
+<li><strong>3. Simulasi Form Pengajuan Cuti / Izin Baru</strong> — Zoom form Pengajuan Cuti: isi nama karyawan, jenis izin, tanggal, & alasan.</li>
+<li><strong>4. Halaman Cuti, Izin & Lembur Selesai</strong> — Zoom out penutup: Cuti, Izin, dan Lembur karyawan tercatat rapi dan teraudit.</li></ol>
+                </section>
+                
+                <section class="card" id="03_07_id_card_karyawan" data-menu="3. Operasional">
+                  <div class="card-head">
+                    <span class="badge">14. 3. Operasional</span>
+                    <h2>Cetak ID Card Karyawan [QR Code]</h2>
+                    <span class="dur">43.2 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Membuat kartu identitas karyawan standar ISO/KTP berfoto 6x8 dan QR Code absensi dalam desain Vertikal maupun Horizontal.</p>
+                  <video controls preload="metadata" poster="stills/03_07_id_card_karyawan/01_halaman_cetak_id_card_karyawan_qr_co.png">
+                    <source src="videos/03_07_id_card_karyawan.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Cetak ID Card Karyawan QR Code (Overview)</strong> — Halaman ID Card Karyawan: pilih staf di kiri & pratinjau kartu berfoto 6x8 + QR di kanan.</li>
+<li><strong>2. Pratinjau ID Card Desain Vertikal (Foto 6x8 + QR)</strong> — Zoom pratinjau ID Card vertikal: foto 6x8, logo cabang, & QR Code unik absensi.</li>
+<li><strong>3. Simulasi Ubah Orientasi Horizontal & Cetak Massal</strong> — Zoom desain Horizontal ID Card beserta dukungan cetak tunggal maupun lembar grid A4.</li>
+<li><strong>4. Halaman Cetak ID Card Selesai</strong> — Zoom out penutup: desain kartu vertikal & horizontal siap dicetak.</li></ol>
+                </section>
+                
+                <section class="card" id="03_08_absensi_karyawan" data-menu="3. Operasional">
+                  <div class="card-head">
+                    <span class="badge">15. 3. Operasional</span>
+                    <h2>Absensi Karyawan [Scan QR]</h2>
+                    <span class="dur">40.9 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Simulasi presensi real-time karyawan via pemindaian QR Code / NIK beserta verifikasi ketepatan jam shift dan tabel monitoring.</p>
+                  <video controls preload="metadata" poster="stills/03_08_absensi_karyawan/01_halaman_absensi_karyawan_scan_qr__ov.png">
+                    <source src="videos/03_08_absensi_karyawan.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Absensi Karyawan Scan QR (Overview)</strong> — Halaman Absensi QR: terminal scan presensi cepat & tabel monitoring kehadiran hari ini.</li>
+<li><strong>2. Simulasi Presensi Live dengan Scan QR / NIK</strong> — Zoom hasil scan presensi dummy: kartu umpan balik menampilkan status hadir real-time.</li>
+<li><strong>3. Tabel Kehadiran Harian & Koreksi Pengawas</strong> — Zoom tabel daftar kehadiran hari ini per karyawan lengkap dengan jadwal shift.</li>
+<li><strong>4. Halaman Absensi Karyawan Selesai</strong> — Zoom out penutup: sistem absensi QR karyawan berjalan otomatis & akurat.</li></ol>
+                </section>
+                
+                <section class="card" id="04_01_pengadaan_terpadu" data-menu="4. Pembelian">
+                  <div class="card-head">
+                    <span class="badge">16. 4. Pembelian</span>
+                    <h2>Pengadaan & Siklus Pembelian Barang Terpadu</h2>
+                    <span class="dur">34.5 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Pengenalan pusat Supply Chain terpadu yang menyatukan siklus Permintaan PR, Order PO, Penerimaan BPB, dan Retur Pemasok.</p>
+                  <video controls preload="metadata" poster="stills/04_01_pengadaan_terpadu/01_pusat_pengadaan___supply_chain__over.png">
+                    <source src="videos/04_01_pengadaan_terpadu.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Pusat Pengadaan & Supply Chain (Overview)</strong> — Pusat Supply Chain: pantau seluruh siklus pengadaan PR → PO → BPB → Retur terpadu.</li>
+<li><strong>2. Navigasi Antar Tahap Dokumen Pembelian</strong> — Zoom tab navigasi pengadaan: alur dokumen terhubung berurutan tanpa input ganda.</li>
+<li><strong>3. Pusat Pengadaan Terpadu Selesai</strong> — Zoom out penutup: kontrol penuh siklus pembelian & utang supplier.</li></ol>
+                </section>
+                
+                <section class="card" id="04_02_purchase_request" data-menu="4. Pembelian">
+                  <div class="card-head">
+                    <span class="badge">17. 4. Pembelian</span>
+                    <h2>Pengajuan Permintaan Pembelian (PR)</h2>
+                    <span class="dur">40.1 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Memantau daftar permintaan stok PR, status persetujuan, serta simulasi form PR baru berbasis stok minimum toko.</p>
+                  <video controls preload="metadata" poster="stills/04_02_purchase_request/01_halaman_permintaan_pembelian_pr__ove.png">
+                    <source src="videos/04_02_purchase_request.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Permintaan Pembelian PR (Overview)</strong> — Halaman PR: ajukan permintaan restok dan pantau status persetujuan Kepala Toko.</li>
+<li><strong>2. Tabel Daftar PR & Status Persetujuan</strong> — Zoom tabel PR: periksa nomor pengajuan, estimasi total, & status approval.</li>
+<li><strong>3. Simulasi Buat Pengajuan PR Baru Berbasis Rekomendasi</strong> — Zoom form Buat PR baru dengan isi catatan dummy & rekomendasi restok otomatis.</li>
+<li><strong>4. Halaman Purchase Request Selesai</strong> — Zoom out penutup: PR yang disetujui siap diproses menjadi PO resmi.</li></ol>
+                </section>
+                
+                <section class="card" id="04_03_purchase_order" data-menu="4. Pembelian">
+                  <div class="card-head">
+                    <span class="badge">18. 4. Pembelian</span>
+                    <h2>Purchase Order (PO Supplier Resmi)</h2>
+                    <span class="dur">39.9 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Menerbitkan dokumen PO resmi dari PR disetujui, mengatur termin bayar Tempo, dan memantau progres kirim pemasok.</p>
+                  <video controls preload="metadata" poster="stills/04_03_purchase_order/01_halaman_purchase_order_po_supplier__.png">
+                    <source src="videos/04_03_purchase_order.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Purchase Order PO Supplier (Overview)</strong> — Halaman PO: terbitkan pesanan ke supplier & pantau progres pengiriman barang.</li>
+<li><strong>2. Pantau Status Order & Cetak Surat PO Resmi</strong> — Zoom daftar PO: cek termin bayar Tunai/Tempo, jatuh tempo, & status terima barang.</li>
+<li><strong>3. Simulasi Form Pembuatan Purchase Order (PO)</strong> — Zoom form PO baru: tarik item dari PR & tentukan termin tempo pembayaran.</li>
+<li><strong>4. Halaman Purchase Order Selesai</strong> — Zoom out penutup: dokumen PO siap ditindaklanjuti saat barang datang di BPB.</li></ol>
+                </section>
+                
+                <section class="card" id="04_04_penerimaan_barang" data-menu="4. Pembelian">
+                  <div class="card-head">
+                    <span class="badge">19. 4. Pembelian</span>
+                    <h2>Penerimaan Barang Supplier (BPB / LPB)</h2>
+                    <span class="dur">43.9 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Mencatat penerimaan barang masuk gudang beserta Surat Jalan, nomor batch, kedaluwarsa, HPP rata-rata, dan pencatatan utang.</p>
+                  <video controls preload="metadata" poster="stills/04_04_penerimaan_barang/01_halaman_penerimaan_barang_bpb___lpb_.png">
+                    <source src="videos/04_04_penerimaan_barang.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Penerimaan Barang BPB / LPB (Overview)</strong> — Halaman BPB / LPB: verifikasi fisik barang datang, update HPP, & catat utang tempo.</li>
+<li><strong>2. Daftar Histori Penerimaan Barang & Faktur</strong> — Zoom daftar BPB: cocokkan surat jalan pemasok dengan saldo stok yang masuk gudang.</li>
+<li><strong>3. Simulasi Input BPB, Surat Jalan, Batch & Kedaluwarsa</strong> — Zoom form input BPB: isi Surat Jalan dummy, jumlah fisik terima, batch, & expired.</li>
+<li><strong>4. Halaman Penerimaan Barang Selesai</strong> — Zoom out penutup: stok gudang, rata-rata HPP, & utang AP otomatis terupdate.</li></ol>
+                </section>
+                
+                <section class="card" id="04_05_retur_pembelian" data-menu="4. Pembelian">
+                  <div class="card-head">
+                    <span class="badge">20. 4. Pembelian</span>
+                    <h2>Retur Pembelian ke Supplier</h2>
+                    <span class="dur">28.0 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Memproses pengembalian barang rusak atau kadaluarsa ke pemasok yang otomatis memotong stok gudang dan saldo utang AP.</p>
+                  <video controls preload="metadata" poster="stills/04_05_retur_pembelian/01_halaman_retur_pembelian_ke_supplier_.png">
+                    <source src="videos/04_05_retur_pembelian.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Retur Pembelian ke Supplier (Overview)</strong> — Halaman Retur Pembelian: kembalikan barang ke pemasok & potong tagihan utang AP.</li>
+<li><strong>2. Audit Histori Retur Pemasok & Potongan Utang</strong> — Zoom tabel retur pembelian: nomor nota retur, referensi BPB asal, & nilai pengurang utang.</li>
+<li><strong>3. Halaman Retur Pembelian Selesai</strong> — Zoom out penutup: histori retur pembelian tercatat sinkron dengan buku utang.</li></ol>
+                </section>
+                
+                <section class="card" id="05_01_master_produk" data-menu="5. Master Data">
+                  <div class="card-head">
+                    <span class="badge">21. 5. Master Data</span>
+                    <h2>Master Data Produk</h2>
+                    <span class="dur">46.0 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Mengelola katalog barang, pencarian cepat SKU/barcode, HPP modal, target margin jual otomatis, aturan PPN, dan harga grosir.</p>
+                  <video controls preload="metadata" poster="stills/05_01_master_produk/01_halaman_master_data_produk__overview.png">
+                    <source src="videos/05_01_master_produk.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Master Data Produk (Overview)</strong> — Halaman Master Produk: kelola katalog barang, filter multi-kriteria, & ekspor/impor Excel.</li>
+<li><strong>2. Simulasi Pencarian Cepat & Tabel Katalog SKU</strong> — Zoom hasil cari dummy 'Bimoli' pada tabel: SKU, modal HPP, harga jual, & stok total.</li>
+<li><strong>3. Dialog Produk, Kalkulator Margin & Harga Grosir</strong> — Zoom form Edit Produk: atur HPP, target margin otomatis, pajak PPN, & harga grosir.</li>
+<li><strong>4. Halaman Master Produk Selesai</strong> — Zoom out penutup: Master Produk terhubung ke Kasir, Inventori, & Price Tag.</li></ol>
+                </section>
+                
+                <section class="card" id="05_02_master_kategori" data-menu="5. Master Data">
+                  <div class="card-head">
+                    <span class="badge">22. 5. Master Data</span>
+                    <h2>Master Data Kategori</h2>
+                    <span class="dur">36.4 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Mengelola pengelompokan kategori barang teraudit untuk menyaring katalog katalog, laporan omset, dan Stock Opname kategori.</p>
+                  <video controls preload="metadata" poster="stills/05_02_master_kategori/01_halaman_master_data_kategori__overvi.png">
+                    <source src="videos/05_02_master_kategori.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Master Data Kategori (Overview)</strong> — Halaman Master Kategori: klasifikasi kelompok produk agar laporan dan opname rapi.</li>
+<li><strong>2. Daftar Kategori Produk & Jejak Audit</strong> — Zoom tabel daftar kategori barang lengkap dengan deskripsi & tombol aksi.</li>
+<li><strong>3. Simulasi Tambah Kategori Produk Baru</strong> — Zoom form Tambah Kategori: ketik nama kategori baru & keterangannya.</li>
+<li><strong>4. Halaman Master Kategori Selesai</strong> — Zoom out penutup: Master Data Kategori siap dipakai.</li></ol>
+                </section>
+                
+                <section class="card" id="05_03_master_satuan" data-menu="5. Master Data">
+                  <div class="card-head">
+                    <span class="badge">23. 5. Master Data</span>
+                    <h2>Master Data Satuan</h2>
+                    <span class="dur">37.1 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Mendaftarkan satuan kemasan standar hingga satuan pecahan desimal untuk produk curah atau timbangan.</p>
+                  <video controls preload="metadata" poster="stills/05_03_master_satuan/01_halaman_master_data_satuan__overview.png">
+                    <source src="videos/05_03_master_satuan.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Master Data Satuan (Overview)</strong> — Halaman Master Satuan: standarisasi satuan ukur & izin qty pecahan desimal.</li>
+<li><strong>2. Daftar Satuan & Dukungan Kuantitas Desimal</strong> — Zoom tabel satuan produk: kode simbol unit & status dukungan angka pecahan.</li>
+<li><strong>3. Simulasi Tambah Satuan Baru</strong> — Zoom form Tambah Satuan: isi kode singkat unit & nama lengkapnya.</li>
+<li><strong>4. Halaman Master Satuan Selesai</strong> — Zoom out penutup: Master Data Satuan lengkap dan seragam.</li></ol>
+                </section>
+                
+                <section class="card" id="05_04_master_rak" data-menu="5. Master Data">
+                  <div class="card-head">
+                    <span class="badge">24. 5. Master Data</span>
+                    <h2>Master Data Rak Display & Gudang</h2>
+                    <span class="dur">35.6 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Menata lokasi rak display toko dan gudang beserta pemeriksaan daftar SKU dan lembar planogram per rak.</p>
+                  <video controls preload="metadata" poster="stills/05_04_master_rak/01_halaman_master_data_rak_display___gu.png">
+                    <source src="videos/05_04_master_rak.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Master Data Rak Display & Gudang (Overview)</strong> — Halaman Master Rak: kelola kode rak display/gudang, penempatan SKU, & planogram.</li>
+<li><strong>2. Pilih Lokasi Rak & Tombol Isi Produk</strong> — Zoom tabel daftar rak & tombol Lihat Daftar Item / Planogram.</li>
+<li><strong>3. Isi Produk & Saldo Stok pada Rak Terpilih</strong> — Zoom daftar item & kuantitas stok pada lokasi rak terpilih.</li>
+<li><strong>4. Halaman Master Rak Selesai</strong> — Zoom out penutup: tata letak rak dan planogram terpantau akurat.</li></ol>
+                </section>
+                
+                <section class="card" id="05_05_master_promosi" data-menu="5. Master Data">
+                  <div class="card-head">
+                    <span class="badge">25. 5. Master Data</span>
+                    <h2>Master Data Promosi & Diskon</h2>
+                    <span class="dur">51.8 detik • 5 langkah</span>
+                  </div>
+                  <p class="summary">Simulasi pembuatan promo Beli X Gratis Y terpisah antara item target dan hadiah beserta pengujian Live Simulator anti-rugi.</p>
+                  <video controls preload="metadata" poster="stills/05_05_master_promosi/01_halaman_master_data_promosi___diskon.png">
+                    <source src="videos/05_05_master_promosi.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Master Data Promosi & Diskon (Overview)</strong> — Halaman Master Promosi: atur promo otomatis kasir beserta proteksi harga rugi.</li>
+<li><strong>2. Filter Tipe Promosi & Status Aktif</strong> — Zoom bilah filter promosi: cari kode/nama, tipe promo seragam, & status.</li>
+<li><strong>3. Simulasi Input Promo Beli X Gratis Y</strong> — Zoom input dummy: scan barcode produk target (Bimoli) & hadiah (Indomie) terpisah.</li>
+<li><strong>4. Jalankan Live Simulator Margin & Anti-Rugi</strong> — Zoom Live Simulator Margin: pastikan status hijau AMAN di atas HPP modal.</li>
+<li><strong>5. Halaman Master Promosi Selesai</strong> — Zoom out penutup: promo toko aktif aman dari rugi dan siap berjalan di POS.</li></ol>
+                </section>
+                
+                <section class="card" id="05_06_master_pelanggan" data-menu="5. Master Data">
+                  <div class="card-head">
+                    <span class="badge">26. 5. Master Data</span>
+                    <h2>Master Data Pelanggan</h2>
+                    <span class="dur">38.9 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Mengelola daftar pelanggan member Regular hingga Platinum, pendaftaran anggota baru, serta perolehan saldo poin loyalitas.</p>
+                  <video controls preload="metadata" poster="stills/05_06_master_pelanggan/01_halaman_master_data_pelanggan_member.png">
+                    <source src="videos/05_06_master_pelanggan.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Master Data Pelanggan Member (Overview)</strong> — Halaman Master Pelanggan: kelola member loyalitas, tier diskon, & saldo poin.</li>
+<li><strong>2. Daftar Member, Tier Keanggotaan & Poin Loyalitas</strong> — Zoom tabel pelanggan: kode member, nomor HP, tingkat tier, & saldo poin.</li>
+<li><strong>3. Simulasi Pendaftaran Member Baru</strong> — Zoom form pendaftaran pelanggan baru dengan input dummy kode & nama member.</li>
+<li><strong>4. Halaman Master Pelanggan Selesai</strong> — Zoom out penutup: Master Pelanggan siap menunjang program loyalitas toko.</li></ol>
+                </section>
+                
+                <section class="card" id="05_07_master_supplier" data-menu="5. Master Data">
+                  <div class="card-head">
+                    <span class="badge">27. 5. Master Data</span>
+                    <h2>Master Data Supplier</h2>
+                    <span class="dur">42.0 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Menyimpan profil lengkap pemasok meliputi kontak, rekening bank pelunasan, status PKP pajak, dan batas tempo faktur.</p>
+                  <video controls preload="metadata" poster="stills/05_07_master_supplier/01_halaman_master_data_supplier___pemas.png">
+                    <source src="videos/05_07_master_supplier.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Master Data Supplier & Pemasok (Overview)</strong> — Halaman Master Supplier: kelola data pemasok, NPWP/PKP, rekening, & termin bayar.</li>
+<li><strong>2. Daftar Supplier, Status PKP & Rekening Pembayaran</strong> — Zoom tabel supplier: kontak pemasok, status PKP PPN, & termin jatuh tempo.</li>
+<li><strong>3. Detail Pemasok, NPWP & Termin Tempo Pembayaran</strong> — Zoom form detail supplier: NPWP/PKP, rekening transfer, & hari jatuh tempo.</li>
+<li><strong>4. Halaman Master Supplier Selesai</strong> — Zoom out penutup: Master Data Supplier terintegrasi ke pembelian & keuangan.</li></ol>
+                </section>
+                
+                <section class="card" id="06_01_utang_usaha_ap" data-menu="6. Keuangan">
+                  <div class="card-head">
+                    <span class="badge">28. 6. Keuangan</span>
+                    <h2>Kelola Utang Usaha (AP & Cicilan)</h2>
+                    <span class="dur">39.0 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Memantau daftar faktur pembelian tempo kepada pemasok beserta simulasi pembayaran cicilan dan pelunasan otomatis ke jurnal.</p>
+                  <video controls preload="metadata" poster="stills/06_01_utang_usaha_ap/01_halaman_kelola_utang_usaha_ap__overv.png">
+                    <source src="videos/06_01_utang_usaha_ap.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Kelola Utang Usaha AP (Overview)</strong> — Halaman Utang Usaha (AP): pantau faktur tempo supplier & jadwal jatuh tempo.</li>
+<li><strong>2. Tabel Faktur Utang & Tombol Bayar Cicilan</strong> — Zoom tabel tagihan Utang Supplier (AP) dan tombol aksi bayar cicilan.</li>
+<li><strong>3. Simulasi Input Pembayaran / Cicilan Utang AP</strong> — Zoom form bayar utang AP: isi nominal, akun bank/kas, & referensi transfer.</li>
+<li><strong>4. Halaman Utang Usaha Selesai</strong> — Zoom out penutup: pengelolaan utang usaha terintegrasi dengan Buku Besar.</li></ol>
+                </section>
+                
+                <section class="card" id="06_02_piutang_dagang_ar" data-menu="6. Keuangan">
+                  <div class="card-head">
+                    <span class="badge">29. 6. Keuangan</span>
+                    <h2>Kelola Piutang Dagang (AR & Cicilan)</h2>
+                    <span class="dur">38.6 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Mengelola buku tagihan penjualan kredit pelanggan member serta menerima angsuran pembayaran piutang.</p>
+                  <video controls preload="metadata" poster="stills/06_02_piutang_dagang_ar/01_halaman_kelola_piutang_dagang_ar__ov.png">
+                    <source src="videos/06_02_piutang_dagang_ar.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Kelola Piutang Dagang AR (Overview)</strong> — Halaman Piutang Dagang (AR): pantau piutang member & terima pembayaran angsuran.</li>
+<li><strong>2. Daftar Piutang Member & Sisa Tagihan</strong> — Zoom daftar Piutang Dagang (AR): kode piutang, nama pelanggan, jatuh tempo, & sisa.</li>
+<li><strong>3. Simulasi Terima Angsuran / Pelunasan Piutang AR</strong> — Zoom form angsuran AR: ketik nominal bayar Rp 150.000 & pilih metode bayar.</li>
+<li><strong>4. Halaman Piutang Dagang Selesai</strong> — Zoom out penutup: pencatatan piutang dagang member aman & terstruktur.</li></ol>
+                </section>
+                
+                <section class="card" id="06_03_rekap_ppn_efaktur" data-menu="6. Keuangan">
+                  <div class="card-head">
+                    <span class="badge">30. 6. Keuangan</span>
+                    <h2>Kelola Rekap PPN & e-Faktur Pajak</h2>
+                    <span class="dur">41.7 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Menghitung PPN Keluaran vs PPN Masukan masa pajak berjalan beserta audit transaksi dan ekspor CSV e-Faktur.</p>
+                  <video controls preload="metadata" poster="stills/06_03_rekap_ppn_efaktur/01_halaman_rekapitulasi_ppn___e_faktur_.png">
+                    <source src="videos/06_03_rekap_ppn_efaktur.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Rekapitulasi PPN & e-Faktur (Overview)</strong> — Halaman PPN & e-Faktur: ringkasan PPN Keluaran, Masukan, & ekspor CSV SPT Masa.</li>
+<li><strong>2. Banner PPN Keluaran, PPN Masukan & Kurang/Lebih Bayar</strong> — Zoom banner KPI PPN: DPP, PPN Keluaran, PPN Masukan, Retur, & net kurang bayar.</li>
+<li><strong>3. Audit Tab Transaksi PPN & Ekspor CSV e-Faktur</strong> — Zoom tabel transaksi PPN Keluaran siap audit DPP/PPN & ekspor CSV e-Faktur.</li>
+<li><strong>4. Halaman Rekapitulasi PPN Selesai</strong> — Zoom out penutup: rekap PPN dan CSV e-Faktur siap digunakan untuk pelaporan pajak.</li></ol>
+                </section>
+                
+                <section class="card" id="06_04_bagan_akun_coa" data-menu="6. Keuangan">
+                  <div class="card-head">
+                    <span class="badge">31. 6. Keuangan</span>
+                    <h2>Bagan Akun (Chart of Accounts)</h2>
+                    <span class="dur">31.8 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Menjelajahi struktur kode akun akuntansi ritel Aset hingga Beban serta simulasi penambahan akun baru CoA.</p>
+                  <video controls preload="metadata" poster="stills/06_04_bagan_akun_coa/01_halaman_bagan_akun_chart_of_accounts.png">
+                    <source src="videos/06_04_bagan_akun_coa.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Bagan Akun Chart of Accounts (Overview)</strong> — Halaman Bagan Akun (CoA): daftar lengkap kode akun neraca & laba rugi toko.</li>
+<li><strong>2. Struktur Kode Akun & Kelompok Saldo Normal</strong> — Zoom struktur Bagan Akun standar untuk seluruh pencatatan buku besar.</li>
+<li><strong>3. Halaman Bagan Akun Selesai</strong> — Zoom out penutup: Bagan Akun CoA siap menopang seluruh jurnal toko.</li></ol>
+                </section>
+                
+                <section class="card" id="06_05_jurnal_umum_gl" data-menu="6. Keuangan">
+                  <div class="card-head">
+                    <span class="badge">32. 6. Keuangan</span>
+                    <h2>Buku Besar & Jurnal Umum (General Ledger)</h2>
+                    <span class="dur">38.7 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Mengaudit jurnal Double-Entry otomatis per transaksi dan simulasi pengisian Jurnal Penyesuaian Manual seimbang.</p>
+                  <video controls preload="metadata" poster="stills/06_05_jurnal_umum_gl/01_halaman_buku_besar___jurnal_umum__ov.png">
+                    <source src="videos/06_05_jurnal_umum_gl.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Buku Besar & Jurnal Umum (Overview)</strong> — Halaman Buku Besar (GL): audit master jurnal di atas & pasangan Debit/Kredit di bawah.</li>
+<li><strong>2. Audit Detail Pasangan Debit & Kredit Jurnal</strong> — Zoom detail baris Debit & Kredit berpasangan sesuai standar akuntansi.</li>
+<li><strong>3. Simulasi Input Jurnal Penyesuaian Manual</strong> — Zoom form Jurnal Manual dengan pengecek keseimbangan otomatis Debit = Kredit.</li>
+<li><strong>4. Halaman Jurnal Umum Selesai</strong> — Zoom out penutup: seluruh transaksi dan penyesuaian tercatat di Buku Besar.</li></ol>
+                </section>
+                
+                <section class="card" id="06_06_aktiva_tetap" data-menu="6. Keuangan">
+                  <div class="card-head">
+                    <span class="badge">33. 6. Keuangan</span>
+                    <h2>Aktiva Tetap (Asset Register)</h2>
+                    <span class="dur">42.5 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Mengelola daftar inventaris aset toko, nilai buku bersih, serta dialog posting penyusutan bulanan otomatis ke GL.</p>
+                  <video controls preload="metadata" poster="stills/06_06_aktiva_tetap/01_halaman_daftar_aktiva_tetap__overvie.png">
+                    <source src="videos/06_06_aktiva_tetap.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Daftar Aktiva Tetap (Overview)</strong> — Halaman Aktiva Tetap: kelola aset inventaris toko, cetak stiker, & hitung penyusutan.</li>
+<li><strong>2. Daftar Inventaris Aset, Akumulasi & Nilai Buku</strong> — Zoom daftar Aktiva Tetap: kode aset, lokasi, umur ekonomis, & nilai buku bersih.</li>
+<li><strong>3. Dialog Posting Penyusutan Aktiva Tetap Bulanan</strong> — Zoom dialog Posting Penyusutan otomatis ke beban penyusutan & akumulasi GL.</li>
+<li><strong>4. Halaman Aktiva Tetap Selesai</strong> — Zoom out penutup: pengelolaan aset inventaris toko dan penyusutan selesai.</li></ol>
+                </section>
+                
+                <section class="card" id="06_07_saldo_awal" data-menu="6. Keuangan">
+                  <div class="card-head">
+                    <span class="badge">34. 6. Keuangan</span>
+                    <h2>Saldo Awal & Modal Usaha</h2>
+                    <span class="dur">29.9 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Menginput saldo pembuka kas, bank, persediaan, dan modal awal dengan pengecekan keseimbangan Debit = Kredit.</p>
+                  <video controls preload="metadata" poster="stills/06_07_saldo_awal/01_halaman_saldo_awal_neraca___modal__o.png">
+                    <source src="videos/06_07_saldo_awal.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Saldo Awal Neraca & Modal (Overview)</strong> — Halaman Saldo Awal: masukkan posisi saldo pembuka akun sebelum operasional dimulai.</li>
+<li><strong>2. Indikator Keseimbangan Saldo Awal Debit = Kredit</strong> — Zoom panel Saldo Awal: pastikan total aset Debit seimbang dengan Liabilitas + Ekuitas.</li>
+<li><strong>3. Halaman Saldo Awal Selesai</strong> — Zoom out penutup: saldo pembuka akun siap menunjang laporan keuangan.</li></ol>
+                </section>
+                
+                <section class="card" id="07_01_tutup_hari_eod" data-menu="7. Tutup Periode">
+                  <div class="card-head">
+                    <span class="badge">35. 7. Tutup Periode</span>
+                    <h2>Tutup Hari / End of Day (Z-Report)</h2>
+                    <span class="dur">45.4 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Memeriksa tanggal yang belum tutup hari, memastikan semua shift telah tertutup, & meninjau pratinjau Z-Report.</p>
+                  <video controls preload="metadata" poster="stills/07_01_tutup_hari_eod/01_halaman_tutup_hari_end_of_day_eod__o.png">
+                    <source src="videos/07_01_tutup_hari_eod.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Tutup Hari End of Day EOD (Overview)</strong> — Halaman Tutup Hari (EOD): cek tanggal pending closing & eksekusi Z-Report resmi.</li>
+<li><strong>2. Periksa Pending Shift & Tombol Eksekusi EOD</strong> — Zoom daftar tanggal belum closing & tombol Tutup Hari (Z-Report).</li>
+<li><strong>3. Pratinjau Dokumen Z-Report Penutupan Harian</strong> — Zoom pratinjau Z-Report harian resmi untuk audit pemilik toko.</li>
+<li><strong>4. Halaman Tutup Hari EOD Selesai</strong> — Zoom out penutup: proses End of Day & Z-Report selesai.</li></ol>
+                </section>
+                
+                <section class="card" id="07_02_tutup_bulan_eom" data-menu="7. Tutup Periode">
+                  <div class="card-head">
+                    <span class="badge">36. 7. Tutup Periode</span>
+                    <h2>Tutup Bulan / Month End (EOM Report)</h2>
+                    <span class="dur">31.4 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Memilih periode bulan/tahun penutupan buku bulanan, pratinjau konsistensi saldo, & penguncian jurnal.</p>
+                  <video controls preload="metadata" poster="stills/07_02_tutup_bulan_eom/01_halaman_tutup_bulan_month_end_eom__o.png">
+                    <source src="videos/07_02_tutup_bulan_eom.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Tutup Bulan Month End EOM (Overview)</strong> — Halaman Tutup Bulan (EOM): pratinjau konsistensi saldo & penguncian buku bulanan.</li>
+<li><strong>2. Pilih Bulan Tahun, Pratinjau & Jalankan EOM</strong> — Zoom kontrol periode EOM: pilih bulan/tahun, pratinjau saldo, & eksekusi tutup bulan.</li>
+<li><strong>3. Halaman Tutup Bulan EOM Selesai</strong> — Zoom out penutup: penutupan buku bulanan EOM selesai.</li></ol>
+                </section>
+                
+                <section class="card" id="07_03_arsip_periode" data-menu="7. Tutup Periode">
+                  <div class="card-head">
+                    <span class="badge">37. 7. Tutup Periode</span>
+                    <h2>Arsip Riwayat Penutupan Periode</h2>
+                    <span class="dur">28.3 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Menelusuri riwayat seluruh arsip dokumen closing shift, harian EOD Z-Report, dan bulanan EOM.</p>
+                  <video controls preload="metadata" poster="stills/07_03_arsip_periode/01_halaman_arsip_riwayat_penutupan_peri.png">
+                    <source src="videos/07_03_arsip_periode.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Arsip Riwayat Penutupan Periode (Overview)</strong> — Halaman Arsip Closing: telusuri riwayat dokumen shift, harian EOD, & bulanan EOM.</li>
+<li><strong>2. Daftar Dokumen Closing & Tinjau Ulang Laporan</strong> — Zoom tabel arsip closing: nomor dokumen, tanggal periode, total omset, & status.</li>
+<li><strong>3. Halaman Arsip Periode Selesai</strong> — Zoom out penutup: seluruh arsip penutupan periode terjaga aman.</li></ol>
+                </section>
+                
+                <section class="card" id="08_01_laporan_penjualan" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">38. 8. Laporan-laporan</span>
+                    <h2>Laporan Penjualan (Ringkasan, Detail & Per Item)</h2>
+                    <span class="dur">41.2 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Memfilter laporan omset penjualan kasir, kartu KPI margin & pajak, serta berganti mode Ringkasan Nota hingga Per Item SKU.</p>
+                  <video controls preload="metadata" poster="stills/08_01_laporan_penjualan/01_laporan_penjualan_kasir__overview.png">
+                    <source src="videos/08_01_laporan_penjualan.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Penjualan Kasir (Overview)</strong> — Laporan Penjualan: ringkasan omset kasir, laba kotor, pajak PPN, & ekspor Excel.</li>
+<li><strong>2. Kartu KPI Omset, Laba Margin & Pajak PPN</strong> — Zoom panel KPI Penjualan: omset kotor, laba margin, jumlah transaksi, & pajak.</li>
+<li><strong>3. Simulasi Ganti Mode Rekap Per Barang (SKU Terlaris)</strong> — Zoom tabel Mode Per Item SKU: analisis produk penyumbang omset & margin tertinggi.</li>
+<li><strong>4. Laporan Penjualan Selesai</strong> — Zoom out penutup: seluruh rincian penjualan nota hingga per item tersedia instan.</li></ol>
+                </section>
+                
+                <section class="card" id="08_02_laporan_retur_penjualan" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">39. 8. Laporan-laporan</span>
+                    <h2>Laporan Retur Penjualan Konsumen</h2>
+                    <span class="dur">30.2 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Menganalisis riwayat retur pembeli beserta nota asal, alasan pengembalian, dan total nilai refund.</p>
+                  <video controls preload="metadata" poster="stills/08_02_laporan_retur_penjualan/01_laporan_retur_penjualan_konsumen__ov.png">
+                    <source src="videos/08_02_laporan_retur_penjualan.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Retur Penjualan Konsumen (Overview)</strong> — Laporan Retur Penjualan: audit histori barang kembali dari konsumen.</li>
+<li><strong>2. Zoom Daftar Retur Penjualan & Total Nilai Refund</strong> — Zoom tabel histori Retur Penjualan lengkap per nomor retur & nota asal.</li>
+<li><strong>3. Laporan Retur Penjualan Selesai</strong> — Zoom out penutup: laporan siap filter periode & ekspor Excel/CSV.</li></ol>
+                </section>
+                
+                <section class="card" id="08_03_laporan_pembelian_bpb" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">40. 8. Laporan-laporan</span>
+                    <h2>Laporan Pembelian & Penerimaan Barang (BPB / LPB)</h2>
+                    <span class="dur">28.4 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Rekapitulasi faktur BPB dari supplier lengkap dengan rincian Surat Jalan, DPP, PPN masukan, & nilai tagihan.</p>
+                  <video controls preload="metadata" poster="stills/08_03_laporan_pembelian_bpb/01_laporan_pembelian___penerimaan_bpb__.png">
+                    <source src="videos/08_03_laporan_pembelian_bpb.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Pembelian & Penerimaan BPB (Overview)</strong> — Laporan Pembelian BPB: rekap faktur barang masuk & pajak masukan supplier.</li>
+<li><strong>2. Zoom Tabel Rekapitulasi BPB, DPP & PPN Masukan</strong> — Zoom daftar BPB per pemasok lengkap dengan nilai DPP, PPN masukan, & total tagihan.</li>
+<li><strong>3. Laporan Pembelian BPB Selesai</strong> — Zoom out penutup: laporan siap filter periode & ekspor Excel/CSV.</li></ol>
+                </section>
+                
+                <section class="card" id="08_04_laporan_retur_pembelian" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">41. 8. Laporan-laporan</span>
+                    <h2>Laporan Retur Pembelian ke Supplier</h2>
+                    <span class="dur">26.0 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Meninjau daftar retur pembelian barang rusak/kadaluarsa ke pemasok dan nilai pengurang tagihan utang.</p>
+                  <video controls preload="metadata" poster="stills/08_04_laporan_retur_pembelian/01_laporan_retur_pembelian_ke_supplier_.png">
+                    <source src="videos/08_04_laporan_retur_pembelian.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Retur Pembelian ke Supplier (Overview)</strong> — Laporan Retur Pembelian: pantau barang kembali ke supplier & potongan tagihan.</li>
+<li><strong>2. Zoom Tabel Histori Retur Supplier & Nilai Potongan</strong> — Zoom rincian nota retur pembelian ke supplier terfilter periode.</li>
+<li><strong>3. Laporan Retur Pembelian Selesai</strong> — Zoom out penutup: laporan siap filter periode & ekspor Excel/CSV.</li></ol>
+                </section>
+                
+                <section class="card" id="08_05_laporan_saldo_stok" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">42. 8. Laporan-laporan</span>
+                    <h2>Laporan Saldo, Kartu Stok & Rekap Mutasi (LPPTK)</h2>
+                    <span class="dur">51.8 detik • 5 langkah</span>
+                  </div>
+                  <p class="summary">Eksplorasi 3 tab persediaan: Posisi Saldo & Nilai Aset, Kartu Stok historis per barang, dan Rekap Mutasi LPPTK.</p>
+                  <video controls preload="metadata" poster="stills/08_05_laporan_saldo_stok/01_laporan_saldo_stok__kartu_stok___mut.png">
+                    <source src="videos/08_05_laporan_saldo_stok.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Saldo Stok, Kartu Stok & Mutasi LPPTK (Overview)</strong> — Laporan Persediaan: posisi saldo stok terkini, kartu stok SKU, & rekap mutasi LPPTK.</li>
+<li><strong>2. Tab 1 — Posisi Saldo & Nilai Aset Persediaan</strong> — Zoom tabel Saldo Stok: stok gudang, display, & total nilai modal barang.</li>
+<li><strong>3. Tab 2 — Audit Kartu Stok Historis per SKU</strong> — Zoom tab Kartu Stok: audit kronologis setiap perubahan stok suatu produk.</li>
+<li><strong>4. Tab 3 — Rekapitulasi Mutasi Stok LPPTK</strong> — Zoom tab LPPTK: rekapitulasi mutasi masuk-keluar seluruh katalog barang.</li>
+<li><strong>5. Laporan Persediaan & Mutasi Stok Selesai</strong> — Zoom out penutup: Saldo Stok, Kartu Stok, dan LPPTK siap audit kapan saja.</li></ol>
+                </section>
+                
+                <section class="card" id="08_06_laporan_hasil_kkso" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">43. 8. Laporan-laporan</span>
+                    <h2>Laporan Hasil Stock Opname (KKSO)</h2>
+                    <span class="dur">29.2 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Menelusuri arsip hasil pelaksanaan Stock Opname toko, varian selisih, berita acara, dan log revisi hitung ulang.</p>
+                  <video controls preload="metadata" poster="stills/08_06_laporan_hasil_kkso/01_laporan_hasil_stock_opname_kkso__ove.png">
+                    <source src="videos/08_06_laporan_hasil_kkso.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Hasil Stock Opname KKSO (Overview)</strong> — Laporan Hasil KKSO: arsip berita acara opname, varian selisih, & log revisi.</li>
+<li><strong>2. Zoom Riwayat Sesi KKSO & Akses Berita Acara / Revisi</strong> — Zoom tabel histori sesi KKSO lengkap dengan cakupan opname & nilai selisih.</li>
+<li><strong>3. Laporan Hasil Stock Opname Selesai</strong> — Zoom out penutup: laporan siap filter periode & ekspor Excel/CSV.</li></ol>
+                </section>
+                
+                <section class="card" id="08_07_laporan_keuangan" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">44. 8. Laporan-laporan</span>
+                    <h2>Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, CALK)</h2>
+                    <span class="dur">44.3 detik • 4 langkah</span>
+                  </div>
+                  <p class="summary">Membaca laporan keuangan backoffice yang tersusun otomatis dari Buku Besar meliputi Neraca, Laba Rugi, Ekuitas, Arus Kas, & Neraca Saldo.</p>
+                  <video controls preload="metadata" poster="stills/08_07_laporan_keuangan/01_laporan_keuangan_backoffice_5_standa.png">
+                    <source src="videos/08_07_laporan_keuangan.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Keuangan Backoffice 5 Standar (Overview)</strong> — Laporan Keuangan Backoffice: Neraca, Laba Rugi, Ekuitas, Arus Kas, & CALK.</li>
+<li><strong>2. Tab 1 — Neraca Keuangan (Balance Sheet)</strong> — Zoom tab Neraca: pantau posisi aset, kewajiban utang, & ekuitas modal toko.</li>
+<li><strong>3. Tab 2 — Laporan Laba Rugi (Income Statement)</strong> — Zoom tab Laba Rugi: pendapatan bersih, HPP, laba kotor, biaya, & laba bersih.</li>
+<li><strong>4. Laporan Keuangan Backoffice Selesai</strong> — Zoom out penutup: laporan keuangan standar akuntansi siap diaudit dan diekspor.</li></ol>
+                </section>
+                
+                <section class="card" id="08_08_laporan_pareto_abc" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">45. 8. Laporan-laporan</span>
+                    <h2>Laporan Analisis Pareto ABC & Kontribusi Margin</h2>
+                    <span class="dur">26.6 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Peringkat barang Kelas A, B, C berdasar kontribusi omset 80% toko serta persentase margin keuntungannya.</p>
+                  <video controls preload="metadata" poster="stills/08_08_laporan_pareto_abc/01_laporan_analisis_pareto_abc__overvie.png">
+                    <source src="videos/08_08_laporan_pareto_abc.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Analisis Pareto ABC (Overview)</strong> — Analisis Pareto ABC: identifikasi barang penggerak omset & margin terbesar.</li>
+<li><strong>2. Zoom Peringkat Kelas A, B, C & Kontribusi Margin Produk</strong> — Zoom tabel peringkat Pareto ABC lengkap dengan persentase kontribusi kumulatif.</li>
+<li><strong>3. Laporan Analisis Pareto ABC Selesai</strong> — Zoom out penutup: laporan siap filter periode & ekspor Excel/CSV.</li></ol>
+                </section>
+                
+                <section class="card" id="08_09_laporan_barang_mati" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">46. 8. Laporan-laporan</span>
+                    <h2>Laporan Barang Mati & Slow-Moving</h2>
+                    <span class="dur">25.9 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Mendeteksi produk lambat laku yang menahan modal kerja di rak beserta usia hari sejak transaksi terakhir.</p>
+                  <video controls preload="metadata" poster="stills/08_09_laporan_barang_mati/01_laporan_barang_mati___slow_moving__o.png">
+                    <source src="videos/08_09_laporan_barang_mati.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Barang Mati & Slow-Moving (Overview)</strong> — Laporan Dead Stock: deteksi barang lambat laku & nilai modal tertahan di rak.</li>
+<li><strong>2. Zoom Daftar Barang Lambat Laku & Nilai Modal Tertahan</strong> — Zoom tabel barang slow-moving lengkap dengan stok gudang/display & nilai modalnya.</li>
+<li><strong>3. Laporan Barang Mati Selesai</strong> — Zoom out penutup: laporan siap filter periode & ekspor Excel/CSV.</li></ol>
+                </section>
+                
+                <section class="card" id="08_10_laporan_audit_kasir" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">47. 8. Laporan-laporan</span>
+                    <h2>Laporan Audit Kinerja Kasir & Anomali Transaksi</h2>
+                    <span class="dur">27.3 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Evaluasi ketelitian kas laci, frekuensi void, dan retur per kasir untuk pengawasan loss prevention.</p>
+                  <video controls preload="metadata" poster="stills/08_10_laporan_audit_kasir/01_laporan_audit_kinerja___anomali_kasi.png">
+                    <source src="videos/08_10_laporan_audit_kasir.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Audit Kinerja & Anomali Kasir (Overview)</strong> — Audit Kasir: evaluasi ketelitian kas laci & pengawasan anomali pembatalan nota.</li>
+<li><strong>2. Zoom Indikator Selisih Laci & Skor Anomali Kasir</strong> — Zoom rincian kinerja transaksi, selisih shift, & catatan retur per akun kasir.</li>
+<li><strong>3. Laporan Audit Kasir Selesai</strong> — Zoom out penutup: laporan siap filter periode & ekspor Excel/CSV.</li></ol>
+                </section>
+                
+                <section class="card" id="08_11_laporan_absensi" data-menu="8. Laporan-laporan">
+                  <div class="card-head">
+                    <span class="badge">48. 8. Laporan-laporan</span>
+                    <h2>Laporan Rekapitulasi Absensi & Kehadiran Karyawan</h2>
+                    <span class="dur">28.9 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Rekapitulasi jumlah hadir, telat, izin, cuti, & lembur seluruh karyawan siap ekspor Excel untuk penggajian.</p>
+                  <video controls preload="metadata" poster="stills/08_11_laporan_absensi/01_laporan_rekapitulasi_absensi_karyawa.png">
+                    <source src="videos/08_11_laporan_absensi.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Laporan Rekapitulasi Absensi Karyawan (Overview)</strong> — Laporan Absensi: rekapitulasi hadir, telat, izin, cuti, & lembur siap penggajian.</li>
+<li><strong>2. Zoom Tabel Rekap Kehadiran & Ekspor Data Penggajian</strong> — Zoom tabel rekap absensi per karyawan siap ekspor Excel & CSV.</li>
+<li><strong>3. Laporan Rekap Absensi Selesai</strong> — Zoom out penutup: laporan siap filter periode & ekspor Excel/CSV.</li></ol>
+                </section>
+                
+                <section class="card" id="09_01_profil_toko" data-menu="9. Pengaturan">
+                  <div class="card-head">
+                    <span class="badge">49. 9. Pengaturan</span>
+                    <h2>Profil Toko & Logo Cabang</h2>
+                    <span class="dur">33.4 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Mengatur nama usaha, alamat cabang, telepon, & unggah logo resmi yang tampil di aplikasi, struk, dan ID Card.</p>
+                  <video controls preload="metadata" poster="stills/09_01_profil_toko/01_halaman_pengaturan_profil_toko__over.png">
+                    <source src="videos/09_01_profil_toko.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Pengaturan Profil Toko (Overview)</strong> — Dialog Profil Toko: atur identitas cabang & logo resmi usaha.</li>
+<li><strong>2. Detail Identitas Cabang & Unggah Logo Toko</strong> — Zoom form Profil Toko: identitas usaha, telepon, NPWP, & pratinjau logo.</li>
+<li><strong>3. Pengaturan Profil Toko Selesai</strong> — Zoom out penutup: pengaturan profil & logo cabang selesai.</li></ol>
+                </section>
+                
+                <section class="card" id="09_02_tampilan_nota_struk" data-menu="9. Pengaturan">
+                  <div class="card-head">
+                    <span class="badge">50. 9. Pengaturan</span>
+                    <h2>Tampilan Nota Struk Thermal</h2>
+                    <span class="dur">29.7 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Menyesuaikan ukuran kertas struk 58mm/80mm, opsi barcode, serta pratinjau langsung catatan kaki struk belanja.</p>
+                  <video controls preload="metadata" poster="stills/09_02_tampilan_nota_struk/01_halaman_pengaturan_tampilan_nota_str.png">
+                    <source src="videos/09_02_tampilan_nota_struk.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Pengaturan Tampilan Nota Struk (Overview)</strong> — Dialog Template Nota Struk: sesuaikan lebar kertas & pesan footer struk belanja.</li>
+<li><strong>2. Kotak Pratinjau Langsung Struk Thermal</strong> — Zoom pratinjau langsung struk thermal sesuai pengaturan ukuran kertas & opsi cetak.</li>
+<li><strong>3. Pengaturan Nota Struk Selesai</strong> — Zoom out penutup: template tampilan nota struk siap digunakan.</li></ol>
+                </section>
+                
+                <section class="card" id="09_03_konfigurasi_station" data-menu="9. Pengaturan">
+                  <div class="card-head">
+                    <span class="badge">51. 9. Pengaturan</span>
+                    <h2>Konfigurasi Station POS & Hardware</h2>
+                    <span class="dur">31.1 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Melihat deteksi IP LAN komputer kasir, printer thermal lokal, scanner barcode, dan daftar register station POS.</p>
+                  <video controls preload="metadata" poster="stills/09_03_konfigurasi_station/01_halaman_konfigurasi_station_pos__ove.png">
+                    <source src="videos/09_03_konfigurasi_station.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Konfigurasi Station POS (Overview)</strong> — Dialog Station POS: daftarkan nomor register kasir & deteksi printer/IP lokal.</li>
+<li><strong>2. Deteksi Hardware, IP LAN Lokal & Terminal Terdaftar</strong> — Zoom konfigurasi station: IP LAN komputer lokal, pilihan printer, & daftar terminal.</li>
+<li><strong>3. Konfigurasi Station POS Selesai</strong> — Zoom out penutup: pengaturan perangkat keras station POS selesai.</li></ol>
+                </section>
+                
+                <section class="card" id="09_04_hak_akses_rbac" data-menu="9. Pengaturan">
+                  <div class="card-head">
+                    <span class="badge">52. 9. Pengaturan</span>
+                    <h2>Hak Akses & Pengguna (RBAC)</h2>
+                    <span class="dur">51.5 detik • 5 langkah</span>
+                  </div>
+                  <p class="summary">Mengelola akun staf, unggah foto profil karyawan 6x8 di form pengguna, serta checklist 52 hak akses per role.</p>
+                  <video controls preload="metadata" poster="stills/09_04_hak_akses_rbac/01_halaman_hak_akses___pengguna_rbac__o.png">
+                    <source src="videos/09_04_hak_akses_rbac.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Hak Akses & Pengguna RBAC (Overview)</strong> — Dialog RBAC: kelola daftar akun pengguna & matriks izin akses per role staf.</li>
+<li><strong>2. Tab 1 — Daftar Akun Karyawan & Role</strong> — Zoom daftar pengguna sistem: pilih akun untuk menyunting role, NIK, & foto profil.</li>
+<li><strong>3. Unggah Foto Karyawan 6x8 di Form Pengguna</strong> — Zoom area Foto Profil 6x8: unggah/hapus foto staf tersinkron otomatis ke ID Card.</li>
+<li><strong>4. Tab 2 — Matriks 52 Izin Akses Granular per Role</strong> — Zoom tab Daftar Role: atur checklist hak akses granular untuk Admin, SPV, & Kasir.</li>
+<li><strong>5. Halaman Hak Akses RBAC Selesai</strong> — Zoom out penutup: pengaturan pengguna & hak akses RBAC selesai.</li></ol>
+                </section>
+                
+                <section class="card" id="09_05_bot_telegram" data-menu="9. Pengaturan">
+                  <div class="card-head">
+                    <span class="badge">53. 9. Pengaturan</span>
+                    <h2>Konfigurasi Bot Telegram</h2>
+                    <span class="dur">30.6 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Mengatur token Bot Telegram, Chat ID penerima, serta jenis notifikasi otomatis ke ponsel pemilik toko.</p>
+                  <video controls preload="metadata" poster="stills/09_05_bot_telegram/01_halaman_konfigurasi_bot_telegram__ov.png">
+                    <source src="videos/09_05_bot_telegram.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Konfigurasi Bot Telegram (Overview)</strong> — Dialog Bot Telegram: atur penerima notifikasi & jenis event peringatan otomatis.</li>
+<li><strong>2. Checklist Event Peringatan & Daftar Penerima</strong> — Zoom pengaturan Bot Telegram: token, daftar Chat ID penerima, & pemicu laporan.</li>
+<li><strong>3. Pengaturan Bot Telegram Selesai</strong> — Zoom out penutup: notifikasi real-time Telegram siap memantau operasional toko.</li></ol>
+                </section>
+                
+                <section class="card" id="09_06_koneksi_database" data-menu="9. Pengaturan">
+                  <div class="card-head">
+                    <span class="badge">54. 9. Pengaturan</span>
+                    <h2>Koneksi Database MySQL</h2>
+                    <span class="dur">31.6 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Mengatur alamat host server MySQL, kredensial, dan melakukan uji koneksi dual-engine server-lokal.</p>
+                  <video controls preload="metadata" poster="stills/09_06_koneksi_database/01_halaman_pengaturan_koneksi_database_.png">
+                    <source src="videos/09_06_koneksi_database.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Pengaturan Koneksi Database MySQL (Overview)</strong> — Dialog Koneksi Database: atur host server MySQL, port, user, & nama database.</li>
+<li><strong>2. Konfigurasi Server Database & Tombol Tes Koneksi</strong> — Zoom form parameter koneksi MySQL serta tombol Tes Koneksi Server.</li>
+<li><strong>3. Pengaturan Koneksi Database Selesai</strong> — Zoom out penutup: pengaturan konektivitas database selesai.</li></ol>
+                </section>
+                
+                <section class="card" id="09_07_backup_restore" data-menu="9. Pengaturan">
+                  <div class="card-head">
+                    <span class="badge">55. 9. Pengaturan</span>
+                    <h2>Backup & Restore Database</h2>
+                    <span class="dur">35.5 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Melakukan cadangan data manual SQL/SQLite, memverifikasi restore dengan checksum SHA-256, & penjadwalan otomatis.</p>
+                  <video controls preload="metadata" poster="stills/09_07_backup_restore/01_halaman_backup___restore_database__o.png">
+                    <source src="videos/09_07_backup_restore.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Backup & Restore Database (Overview)</strong> — Dialog Backup & Restore: cadangkan database manual, verifikasi SHA-256, & jadwalkan harian.</li>
+<li><strong>2. Panel Backup Manual, Restore Terverifikasi & Penjadwalan</strong> — Zoom kontrol Backup Manual, daftar arsip Restore aman, & jadwal otomatis Windows.</li>
+<li><strong>3. Halaman Backup & Restore Selesai</strong> — Zoom out penutup: ketahanan & pemulihan data database terjaga optimal.</li></ol>
+                </section>
+                
+                <section class="card" id="09_08_reset_database" data-menu="9. Pengaturan">
+                  <div class="card-head">
+                    <span class="badge">56. 9. Pengaturan</span>
+                    <h2>Reset Database Toko Baru (Khusus Admin)</h2>
+                    <span class="dur">30.9 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Memahami mekanisme pengamanan berlapis password Admin & konfirmasi kata kunci pada fitur reset database.</p>
+                  <video controls preload="metadata" poster="stills/09_08_reset_database/01_halaman_reset_database_toko_baru_khu.png">
+                    <source src="videos/09_08_reset_database.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Reset Database Toko Baru Khusus Admin (Overview)</strong> — Dialog Reset Database: fasilitas khusus Admin untuk membersihkan transaksi uji coba.</li>
+<li><strong>2. Lapisan Proteksi Password Admin & Konfirmasi Ketat</strong> — Zoom proteksi berlapis: verifikasi sandi Admin & konfirmasi kata kunci wajib.</li>
+<li><strong>3. Halaman Reset Database Selesai</strong> — Zoom out penutup: pengamanan berlapis mencegah penghapusan data tak disengaja.</li></ol>
+                </section>
+                
+                <section class="card" id="10_01_tentang_tokoku" data-menu="10. About">
+                  <div class="card-head">
+                    <span class="badge">57. 10. About</span>
+                    <h2>Tentang Aplikasi TOKOKU POS</h2>
+                    <span class="dur">28.4 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Melihat versi rilis aplikasi desktop TOKOKU POS, informasi stasiun aktif, serta status lisensi sistem.</p>
+                  <video controls preload="metadata" poster="stills/10_01_tentang_tokoku/01_halaman_tentang_aplikasi_tokoku_pos_.png">
+                    <source src="videos/10_01_tentang_tokoku.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Tentang Aplikasi TOKOKU POS (Overview)</strong> — Dialog Tentang TOKOKU: informasi versi rilis, arsitektur sistem, & status lisensi.</li>
+<li><strong>2. Detail Informasi Versi & Status Perangkat</strong> — Zoom panel informasi versi TOKOKU POS dan status stasiun terminal aktif.</li>
+<li><strong>3. Halaman Tentang Aplikasi Selesai</strong> — Zoom out penutup: informasi versi & identitas stasiun mudah dilihat.</li></ol>
+                </section>
+                
+                <section class="card" id="10_02_tombol_pintas" data-menu="10. About">
+                  <div class="card-head">
+                    <span class="badge">58. 10. About</span>
+                    <h2>Tombol Pintas Keyboard Kasir</h2>
+                    <span class="dur">34.2 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Panduan cepat daftar shortcut keyboard kasir F1–F12 serta kombinasi Ctrl+B dan Ctrl+L untuk kerja cepat.</p>
+                  <video controls preload="metadata" poster="stills/10_02_tombol_pintas/01_halaman_panduan_tombol_pintas_keyboa.png">
+                    <source src="videos/10_02_tombol_pintas.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Panduan Tombol Pintas Keyboard (Overview)</strong> — Dialog Tombol Pintas Keyboard: panduan cepat F1–F12 & kombinasi tombol navigasi.</li>
+<li><strong>2. Daftar Shortcut Kasir F1–F12 & Navigasi Cepat</strong> — Zoom tabel pintasan keyboard lengkap: operasi kasir cepat & bebas mouse.</li>
+<li><strong>3. Halaman Tombol Pintas Selesai</strong> — Zoom out penutup: panduan shortcut kasir siap dipraktikkan setiap hari.</li></ol>
+                </section>
+                
+                <section class="card" id="10_03_pemantau_log" data-menu="10. About">
+                  <div class="card-head">
+                    <span class="badge">59. 10. About</span>
+                    <h2>Pemantau Log Aktivitas Program</h2>
+                    <span class="dur">34.5 detik • 3 langkah</span>
+                  </div>
+                  <p class="summary">Memantau catatan aktivitas program real-time dan simulasi pencarian kata kunci log langsung di layar.</p>
+                  <video controls preload="metadata" poster="stills/10_03_pemantau_log/01_halaman_pemantau_log_aktivitas_siste.png">
+                    <source src="videos/10_03_pemantau_log.mp4" type="video/mp4">
+                  </video>
+                  <ol class="steps"><li><strong>1. Halaman Pemantau Log Aktivitas Sistem (Overview)</strong> — Dialog Pemantau Log: baca riwayat catatan sistem & cari kata kunci langsung di layar.</li>
+<li><strong>2. Simulasi Pencarian Kata Kunci pada Log Program</strong> — Zoom kolom cari log dummy 'POS' & baris catatan sistem real-time.</li>
+<li><strong>3. Seluruh 59 Panduan Video Per Halaman Selesai</strong> — Zoom out penutup: Pemantau Log & seluruh 59 video panduan per halaman selesai.</li></ol>
                 </section>
                 
   </main>
+  <script>
+    function filterMenu(menu, btn) {
+      document.querySelectorAll('.pill').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      document.querySelectorAll('section.card').forEach(c => {
+        c.style.display = (menu === 'ALL' || c.dataset.menu === menu) ? '' : 'none';
+      });
+    }
+  </script>
 </body>
 </html>

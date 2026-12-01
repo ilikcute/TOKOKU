@@ -1,4 +1,5 @@
 import pytest
+from types import MethodType
 from unittest.mock import MagicMock, patch
 from app.permissions_registry import (
     DEFAULT_ROLE_PERMISSIONS,
@@ -7,6 +8,15 @@ from app.permissions_registry import (
 )
 from desktop.main_window import MainWindow
 from desktop.navigation_registry import LazyViewRegistry
+
+
+def _make_mock_main_window(**attrs):
+    mock_win = MagicMock(spec=MainWindow)
+    mock_win._open_default_home_view = MethodType(MainWindow._open_default_home_view, mock_win)
+    mock_win.close_pos_view = MethodType(MainWindow.close_pos_view, mock_win)
+    for k, v in attrs.items():
+        setattr(mock_win, k, v)
+    return mock_win
 
 
 def _all_label_texts(widget):
@@ -38,9 +48,7 @@ def test_cashier_has_dashboard_analytics_default_permission():
 
 def test_login_success_defaults_to_dashboard():
     """Memastikan kasir atau user yang login diarahkan ke dashboard sebagai halaman default, bukan POS."""
-    mock_win = MagicMock(spec=MainWindow)
-    mock_win.views = {}
-    mock_win.has_permission = lambda keys: True
+    mock_win = _make_mock_main_window(views={}, has_permission=lambda keys: True)
 
     cashier_user = {
         "id": 2,
@@ -80,10 +88,11 @@ def test_refresh_active_shift_does_not_eagerly_instantiate_pos():
 
 def test_close_active_view_and_pos_route_to_dashboard():
     """Memastikan penutupan view dan layar POS mengarahkan kembali ke dashboard."""
-    mock_win = MagicMock(spec=MainWindow)
-    mock_win.current_user = {"id": 2, "role": "Cashier"}
-    mock_win.active_view_key = "report_sales"
-    mock_win.has_permission = lambda keys: "dashboard_analytics" in keys or "pos" in keys
+    mock_win = _make_mock_main_window(
+        current_user={"id": 2, "role": "Cashier"},
+        active_view_key="report_sales",
+        has_permission=lambda keys: "dashboard_analytics" in keys or "pos" in keys,
+    )
 
     MainWindow.close_active_view(mock_win)
     mock_win.switch_to_tab.assert_called_with("dashboard")

@@ -179,8 +179,24 @@ def widget_rect_in_video(widget, geom_info: Tuple) -> Optional[Tuple[int, int, i
 
 
 async def _synthesize_tts_file(text: str, out_mp3: Path):
-    comm = edge_tts.Communicate(text, voice=TTS_VOICE, rate=TTS_RATE)
-    await comm.save(str(out_mp3))
+    last_err = None
+    tmp_mp3 = out_mp3.with_suffix(".mp3.part")
+    for attempt in range(4):
+        try:
+            tmp_mp3.unlink(missing_ok=True)
+            comm = edge_tts.Communicate(text, voice=TTS_VOICE, rate=TTS_RATE)
+            await comm.save(str(tmp_mp3))
+            if tmp_mp3.exists() and tmp_mp3.stat().st_size > 256:
+                tmp_mp3.replace(out_mp3)
+                return
+        except Exception as exc:
+            last_err = exc
+        finally:
+            if tmp_mp3.exists() and tmp_mp3.stat().st_size <= 256:
+                tmp_mp3.unlink(missing_ok=True)
+        if attempt < 3:
+            await asyncio.sleep(1.2 * (attempt + 1))
+    raise RuntimeError(f"Gagal sintesis suara TTS setelah 4 percobaan: {last_err}")
 
 
 def probe_media_duration(path: Path) -> float:
@@ -202,9 +218,9 @@ def _load_font(bold: bool, size: int) -> ImageFont.FreeTypeFont:
         return ImageFont.load_default()
 
 
-FONT_BADGE = _load_font(True, 20)
-FONT_TITLE = _load_font(True, 24)
-FONT_CAPTION = _load_font(False, 21)
+FONT_BADGE = _load_font(True, 24)
+FONT_TITLE = _load_font(True, 32)
+FONT_CAPTION = _load_font(True, 27)
 
 
 @dataclass
@@ -270,32 +286,45 @@ def _build_caption_patch(
     title: str,
     caption: str,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Render panel keterangan tutorial 1x per beat sebagai (patch_bgr_f32, alpha_norm_f32)."""
-    bar_w, bar_h = 1484, 108
+    """Render teks keterangan tutorial berukuran besar tanpa background (teks ber-outline agar tajam di segala latar)."""
+    bar_w, bar_h = 1660, 152
     overlay = Image.new("RGBA", (bar_w, bar_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
 
-    badge_txt = f"{menu_label} • {step_no}/{total_steps}"
-    bb = draw.textbbox((0, 0), badge_txt, font=FONT_BADGE)
-    badge_w = (bb[2] - bb[0]) + 28
-    draw.rounded_rectangle([2, 2, bar_w - 3, bar_h - 3], radius=14, fill=(15, 23, 42, 236), outline=(20, 184, 166, 235), width=2)
-    draw.rounded_rectangle([16, 14, 16 + badge_w, 44], radius=7, fill=(15, 118, 110, 255))
-    draw.text((30, 17), badge_txt, fill=(255, 255, 255, 255), font=FONT_BADGE)
-    draw.text((16 + badge_w + 16, 15), title, fill=(94, 234, 212, 255), font=FONT_TITLE)
+    stroke_dark = (15, 23, 42, 250)
+    header_txt = f"[{menu_label} • {step_no}/{total_steps}]  {title}"
+    hb = draw.textbbox((0, 0), header_txt, font=FONT_TITLE, stroke_width=4)
+    hx = max(12, (bar_w - (hb[2] - hb[0])) // 2)
+    draw.text(
+        (hx, 8), header_txt,
+        fill=(94, 234, 212, 255), font=FONT_TITLE,
+        stroke_width=4, stroke_fill=stroke_dark,
+    )
 
     words = caption.split()
     lines, cur = [], ""
     for w in words:
         cand = f"{cur} {w}".strip()
-        if len(cand) <= 112:
+        cb = draw.textbbox((0, 0), cand, font=FONT_CAPTION, stroke_width=4)
+        if (cb[2] - cb[0]) <= (bar_w - 40):
             cur = cand
         else:
-            lines.append(cur)
+            if cur:
+                lines.append(cur)
             cur = w
     if cur:
         lines.append(cur)
-    text_body = "\n".join(lines[:2])
-    draw.text((20, 51), text_body, fill=(241, 245, 249, 255), font=FONT_CAPTION)
+
+    y_line = 56
+    for ln in lines[:2]:
+        lb = draw.textbbox((0, 0), ln, font=FONT_CAPTION, stroke_width=4)
+        lx = max(12, (bar_w - (lb[2] - lb[0])) // 2)
+        draw.text(
+            (lx, y_line), ln,
+            fill=(255, 255, 255, 255), font=FONT_CAPTION,
+            stroke_width=4, stroke_fill=stroke_dark,
+        )
+        y_line += 42
 
     arr = np.array(overlay, dtype=np.float32)  # RGBA
     patch_bgr_f32 = arr[:, :, [2, 1, 0]]
@@ -343,7 +372,8 @@ class TutorialDirector:
     def _get_tts_mp3(self, text: str) -> Tuple[Path, float]:
         key = hashlib.sha256(f"{TTS_VOICE}|{TTS_RATE}|{text}".encode("utf-8")).hexdigest()[:16]
         mp3_path = self.tts_cache_dir / f"{key}.mp3"
-        if not mp3_path.exists():
+        if not mp3_path.exists() or mp3_path.stat().st_size <= 256:
+            mp3_path.unlink(missing_ok=True)
             asyncio.run(_synthesize_tts_file(text, mp3_path))
         dur = probe_media_duration(mp3_path)
         return mp3_path, dur
@@ -482,7 +512,7 @@ class TutorialDirector:
                 goal_x = (tx1 + tx2) / 2.0
                 goal_y = (ty1 + ty2) / 2.0
                 # Hitung zoom aman agar elemen target tetap utuh di kanvas sambil menyingkir dari bilah keterangan
-                max_fit_scale = max(1.0, min((VIDEO_W - 80) / tw, (VIDEO_H - 180) / th))
+                max_fit_scale = max(1.0, min((VIDEO_W - 120) / tw, (VIDEO_H - 200) / th))
                 goal_scale = max(1.0, min(b.zoom, max_fit_scale)) if b.zoom > 1.01 else 1.0
             else:
                 goal_x, goal_y = float(VIDEO_W // 2), float(VIDEO_H // 2)
@@ -558,11 +588,11 @@ class TutorialDirector:
                     out_bgr = cv2.resize(roi, (VIDEO_W, VIDEO_H), interpolation=cv2.INTER_CUBIC)
                     if b.target_rect and b.highlight:
                         mapped_y2 = (b.target_rect[3] - c_y1) * (VIDEO_H / float(crop_h))
-                        dock_top = mapped_y2 > (VIDEO_H - 132)
+                        dock_top = mapped_y2 > (VIDEO_H - 172)
                 else:
                     out_bgr = work_bgr
                     if b.target_rect and b.highlight and (goal_scale <= 1.01):
-                        dock_top = b.target_rect[3] > (VIDEO_H - 132) and (b.target_rect[3] - b.target_rect[1]) < VIDEO_H * 0.65
+                        dock_top = b.target_rect[3] > (VIDEO_H - 172) and (b.target_rect[3] - b.target_rect[1]) < VIDEO_H * 0.65
 
                 out_bgr = _stamp_caption_patch(out_bgr, premul_cap, inv_alpha_cap, dock_top=dock_top)
                 frame_bytes = out_bgr.tobytes()
@@ -632,14 +662,15 @@ class TutorialDirector:
             merged[ch.slug] = ch
         all_chapters = [merged[k] for k in sorted(merged.keys())]
 
+        total_vid = len(all_chapters)
         md_lines = [
-            "# Panduan Lengkap & Video Tutorial Aplikasi TOKOKU POS",
+            "# Panduan Lengkap & Video Tutorial Aplikasi TOKOKU POS (Per Halaman)",
             "",
-            "> Tersedia **10 Video Tutorial** terstruktur sesuai pengelompokan Menu Utama aplikasi desktop TOKOKU lengkap dengan narasi suara Bahasa Indonesia, highlight visual, keterangan di layar, dan langkah penggunaan tertulis.",
+            f"> Tersedia **{total_vid} Video Tutorial** terstruktur per halaman/modul aplikasi desktop TOKOKU lengkap dengan narasi suara Bahasa Indonesia, efek zoom in/zoom out, highlight visual, keterangan di layar, dan langkah penggunaan tertulis.",
             "",
-            "## Daftar Modul & Video Tutorial",
+            "## Daftar Halaman & Video Tutorial",
             "",
-            "| No | Kelompok Menu | Judul Tutorial | Durasi | File Video |",
+            "| No | Kelompok Menu | Judul Halaman / Tutorial | Durasi | File Video |",
             "|---|---|---|---|---|",
         ]
         for idx, ch in enumerate(all_chapters, 1):
@@ -650,9 +681,9 @@ class TutorialDirector:
         md_lines.append("")
         for idx, ch in enumerate(all_chapters, 1):
             md_lines.extend([
-                f"---",
-                f"",
-                f"## {idx}. {ch.menu_label} — {ch.title}",
+                "---",
+                "",
+                f"## {idx}. [{ch.menu_label}] {ch.title}",
                 f"**Video:** `{ch.video_rel}` ({ch.duration_sec:.1f} detik)",
                 "",
                 ch.summary,
@@ -670,22 +701,34 @@ class TutorialDirector:
         md_path = self.out_dir / "PANDUAN_LENGKAP_TOKOKU.md"
         md_path.write_text("\n".join(md_lines), encoding="utf-8")
 
+        # Kelompokkan tombol pintas filter berdasarkan Kelompok Menu
+        seen_menus = []
+        for ch in all_chapters:
+            if ch.menu_label not in seen_menus:
+                seen_menus.append(ch.menu_label)
+        nav_pills = ['<button class="pill active" onclick="filterMenu(\'ALL\', this)">Semua Halaman (' + str(total_vid) + ')</button>']
+        for ml in seen_menus:
+            cnt = sum(1 for c in all_chapters if c.menu_label == ml)
+            safe_ml = ml.replace("'", "\\'")
+            nav_pills.append(f'<button class="pill" onclick="filterMenu(\'{safe_ml}\', this)">{ml} ({cnt})</button>')
+
         cards_html = []
         for idx, ch in enumerate(all_chapters, 1):
             steps_li = "\n".join(
                 f"<li><strong>{st['step_no']}. {st['title']}</strong> — {st['caption']}</li>"
                 for st in ch.steps
             )
+            poster_attr = f' poster="{ch.steps[0]["still"]}"' if ch.steps else ""
             cards_html.append(
                 f"""
-                <section class="card" id="{ch.slug}">
+                <section class="card" id="{ch.slug}" data-menu="{ch.menu_label}">
                   <div class="card-head">
                     <span class="badge">{idx:02d}. {ch.menu_label}</span>
                     <h2>{ch.title}</h2>
                     <span class="dur">{ch.duration_sec:.1f} detik • {len(ch.steps)} langkah</span>
                   </div>
                   <p class="summary">{ch.summary}</p>
-                  <video controls preload="metadata" poster="{ch.steps[0]['still']}">
+                  <video controls preload="metadata"{poster_attr}>
                     <source src="{ch.video_rel}" type="video/mp4">
                   </video>
                   <ol class="steps">{steps_li}</ol>
@@ -697,13 +740,16 @@ class TutorialDirector:
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<title>Video Tutorial Lengkap TOKOKU POS</title>
+<title>Video Tutorial TOKOKU POS ({total_vid} Halaman)</title>
 <style>
   body {{ font-family: 'Segoe UI', sans-serif; margin: 0; background: #f1f5f9; color: #0f172a; }}
-  header {{ background: #0f766e; color: #fff; padding: 28px 40px; }}
-  header h1 {{ margin: 0 0 6px; font-size: 26px; }}
+  header {{ background: #0f766e; color: #fff; padding: 26px 40px; }}
+  header h1 {{ margin: 0 0 6px; font-size: 25px; }}
   header p {{ margin: 0; color: #ccfbf1; }}
-  main {{ max-width: 1120px; margin: 28px auto; padding: 0 20px; display: grid; gap: 24px; }}
+  nav.filters {{ max-width: 1120px; margin: 18px auto 0; padding: 0 20px; display: flex; flex-wrap: wrap; gap: 8px; }}
+  .pill {{ border: 1px solid #cbd5e1; background: #fff; color: #0f172a; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; }}
+  .pill.active {{ background: #0f766e; color: #fff; border-color: #0f766e; }}
+  main {{ max-width: 1120px; margin: 18px auto 32px; padding: 0 20px; display: grid; gap: 24px; }}
   .card {{ background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 22px; }}
   .card-head {{ display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; }}
   .badge {{ background: #0f766e; color: #fff; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; }}
@@ -716,12 +762,24 @@ class TutorialDirector:
 </head>
 <body>
   <header>
-    <h1>Pusat Video Tutorial &amp; Panduan TOKOKU POS</h1>
-    <p>10 Video Tutorial Lengkap per Kelompok Menu dengan Narasi Bahasa Indonesia &amp; Panduan Langkah demi Langkah</p>
+    <h1>Pusat Video Tutorial &amp; Panduan TOKOKU POS (Per Halaman)</h1>
+    <p>{total_vid} Video Tutorial dengan Efek Zoom In/Out, Simulasi Data Dummy, &amp; Narasi Bahasa Indonesia</p>
   </header>
+  <nav class="filters">
+    {''.join(nav_pills)}
+  </nav>
   <main>
     {''.join(cards_html)}
   </main>
+  <script>
+    function filterMenu(menu, btn) {{
+      document.querySelectorAll('.pill').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      document.querySelectorAll('section.card').forEach(c => {{
+        c.style.display = (menu === 'ALL' || c.dataset.menu === menu) ? '' : 'none';
+      }});
+    }}
+  </script>
 </body>
 </html>
 """

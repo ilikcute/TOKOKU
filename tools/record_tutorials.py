@@ -1751,9 +1751,12 @@ def build_chapters(win):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Rekam 10 Video Tutorial Lengkap TOKOKU POS")
-    parser.add_argument("--only", help="Slug menu dipisah koma, misal: 01_aplikasi,02_penjualan", default=None)
+    parser = argparse.ArgumentParser(description="Rekam Video Tutorial TOKOKU POS (Per Halaman atau Per Menu)")
+    parser.add_argument("--mode", choices=["pages", "menus"], default="pages", help="Mode rekaman: pages (per halaman) atau menus (10 menu lama)")
+    parser.add_argument("--only", help="Slug chapter dipisah koma, misal: 03_01_stock_opname_kkso", default=None)
     parser.add_argument("--skip-seed", action="store_true", help="Pakai DB tutorial yang sudah ada")
+    parser.add_argument("--skip-guides", action="store_true", help="Jangan regenerasi index.html/PANDUAN_LENGKAP dulu (untuk sampel)")
+    parser.add_argument("--clean-guides", action="store_true", help="Hapus metadata chapter lama sebelum menulis panduan baru")
     parser.add_argument("--out", help="Direktori output", default=str(PROJECT_ROOT / "demo-out"))
     args = parser.parse_args()
 
@@ -1777,7 +1780,20 @@ def main():
 
     win = _launch_main_window(port)
     director = TutorialDirector(win, out_dir)
-    chapters = build_chapters(win)
+    if args.mode == "pages":
+        from tools.tutorial_pages import build_page_chapters
+
+        chapters = build_page_chapters(win, {
+            "close_extra_windows": _close_extra_windows,
+            "find_first_toplevel": _find_first_toplevel,
+            "find_view_in_top": _find_view_in_top,
+            "find_widget_by_text": _find_widget_by_text,
+            "pump_until": _pump_until,
+            "select_row": _select_row,
+            "walk_widgets": _walk_widgets,
+        })
+    else:
+        chapters = build_chapters(win)
 
     if args.only:
         tokens = [t.strip() for t in args.only.split(",") if t.strip()]
@@ -1787,10 +1803,17 @@ def main():
     if not selected:
         raise SystemExit(f"Chapter '{args.only}' tidak ditemukan. Pilihan: {[c[0] for c in chapters]}")
 
+    if args.clean_guides:
+        ch_dir = director.work_dir / "chapters"
+        if ch_dir.exists():
+            for jf in ch_dir.glob("*.json"):
+                jf.unlink(missing_ok=True)
+
     try:
         for slug, label, title, summary, fn in selected:
             director.record_chapter(slug, label, title, summary, fn)
-        director.write_guides()
+        if not args.skip_guides:
+            director.write_guides()
     finally:
         _close_extra_windows(win)
         try:
@@ -1799,8 +1822,9 @@ def main():
             pass
 
     print(f"\nSelesai! {len(director.chapters)} video tutorial tersimpan di: {director.videos_dir}")
-    print(f"Panduan Markdown: {out_dir / 'PANDUAN_LENGKAP_TOKOKU.md'}")
-    print(f"Portal Pemutar  : {out_dir / 'index.html'}")
+    if not args.skip_guides:
+        print(f"Panduan Markdown: {out_dir / 'PANDUAN_LENGKAP_TOKOKU.md'}")
+        print(f"Portal Pemutar  : {out_dir / 'index.html'}")
 
 
 if __name__ == "__main__":
