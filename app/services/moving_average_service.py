@@ -17,6 +17,7 @@ Modul ini mengimplementasikan metode akuntansi persediaan Rata-Rata Bergerak
 
 import logging
 from datetime import datetime
+from app.utils.timezone import get_now_wib_naive
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional, Tuple
 
@@ -78,7 +79,7 @@ def get_or_create_avg_cost(db: Session, store_id: int, product_id: int, for_upda
         qty_on_hand=qty_val,
         avg_cost=quantize_cost(buy_price),
         total_value=tot_val,
-        updated_at=datetime.now()
+        updated_at=get_now_wib_naive()
     )
     db.add(pac)
     try:
@@ -164,7 +165,7 @@ def receive_cost(
     pac.qty_on_hand = new_qty
     pac.avg_cost = quantize_cost(new_avg)
     pac.total_value = quantize_money(new_value)
-    pac.updated_at = datetime.now()
+    pac.updated_at = get_now_wib_naive()
 
     logger.debug(
         f"receive_cost: Store {store_id}, Prod {product_id} +{in_qty} @ {in_price:,.2f} "
@@ -208,7 +209,7 @@ def relieve_cost(
 
     pac.qty_on_hand = new_qty
     pac.total_value = quantize_money(new_qty_clamped * applied_cost)
-    pac.updated_at = datetime.now()
+    pac.updated_at = get_now_wib_naive()
 
     logger.debug(
         f"relieve_cost: Store {store_id}, Prod {product_id} -{out_qty} "
@@ -251,16 +252,16 @@ def bootstrap_all_costs(db: Session, store_id: Optional[int] = None) -> int:
         .group_by(ProductStock.warehouse_store_id, ProductStock.product_id)
         .all()
     )
-    stock_map = {(r[0], r[1]): max(0, int(r[2] or 0)) for r in stock_rows}
+    stock_map = {(r[0], r[1]): max(Decimal("0.000"), to_decimal(r[2] or 0)) for r in stock_rows}
 
     # 3. Rakit record baru di memori
-    now = datetime.now()
+    now = get_now_wib_naive()
     new_records = []
     for s_id in store_ids:
         for p_id, b_price in products:
             if (s_id, p_id) in existing_pairs:
                 continue
-            qty_val = stock_map.get((s_id, p_id), 0)
+            qty_val = stock_map.get((s_id, p_id), Decimal("0.000"))
             bp = to_decimal(b_price or 0.0)
             tot_val = quantize_money(to_decimal(qty_val) * bp)
             pac = ProductAvgCost(

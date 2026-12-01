@@ -12,7 +12,7 @@ from app.schemas import (
     StoreCreate, StoreUpdate, StoreOut,
     RackCreate, RackUpdate, RackOut, RackPlanogramOut, RackPlanogramItem
 )
-from app.auth import get_current_user, require_permission, get_user_permissions
+from app.auth import get_current_user, require_permission, get_user_permissions, enforce_store_access, resolve_scoped_store_id, has_permission
 from sqlalchemy import func, or_
 
 router = APIRouter(prefix="/api/stores", tags=["Stores & Racks Management"])
@@ -30,6 +30,7 @@ def list_racks(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(RackShelf)
     if store_id is not None:
         query = query.filter(RackShelf.warehouse_store_id == store_id)
@@ -103,6 +104,7 @@ def get_rack_planogram(
     rack = db.query(RackShelf).filter(RackShelf.id == rack_id).first()
     if not rack:
         raise HTTPException(status_code=404, detail="Rak tidak ditemukan")
+    enforce_store_access(current_user, rack.warehouse_store_id, "Akses ditolak: Anda tidak berhak melihat planogram rak cabang lain.")
 
     # Fetch all active products placed or stocked on this rack (konsisten dengan list_racks)
     stocked_pids = [
@@ -197,6 +199,7 @@ def create_rack(
     current_user: User = Depends(require_permission("master_racks")),
     db: Session = Depends(get_db)
 ):
+    enforce_store_access(current_user, payload.warehouse_store_id, "Akses ditolak: Anda tidak berhak membuat rak untuk cabang lain.")
     code_clean = payload.code.strip().upper()
     name_clean = payload.name.strip()
     if not code_clean or not name_clean:
@@ -249,6 +252,7 @@ def update_rack(
     rack = db.query(RackShelf).filter(RackShelf.id == rack_id).first()
     if not rack:
         raise HTTPException(status_code=404, detail="Rak tidak ditemukan")
+    enforce_store_access(current_user, rack.warehouse_store_id, "Akses ditolak: Anda tidak berhak melihat planogram rak cabang lain.")
 
     store = rack.store or db.query(WarehouseStore).filter(WarehouseStore.id == rack.warehouse_store_id).first()
     store_type_val = store.type.value if (store and hasattr(store.type, "value")) else (str(store.type) if store else "STORE")
@@ -301,6 +305,7 @@ def delete_rack(
     rack = db.query(RackShelf).filter(RackShelf.id == rack_id).first()
     if not rack:
         raise HTTPException(status_code=404, detail="Rak tidak ditemukan")
+    enforce_store_access(current_user, rack.warehouse_store_id, "Akses ditolak: Anda tidak berhak melihat planogram rak cabang lain.")
 
     # 1. Tolak jika masih ada stok fisik > 0 di rak ini
     stock_count = db.query(ProductStock).filter(
@@ -409,6 +414,7 @@ def get_store(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    enforce_store_access(current_user, store_id, "Akses ditolak: Anda tidak berhak melihat detail profil cabang lain.")
     store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
     if not store:
         raise HTTPException(status_code=404, detail="Toko/Gudang tidak ditemukan!")
@@ -421,6 +427,12 @@ def update_store(
     current_user: User = Depends(require_permission("settings_profile")),
     db: Session = Depends(get_db)
 ):
+    enforce_store_access(current_user, store_id, "Akses ditolak: Anda tidak berhak mengubah profil cabang lain.")
+    if payload.is_active is False and not has_permission(current_user, "*"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: Hanya Admin yang berhak menonaktifkan cabang toko."
+        )
     store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
     if not store:
         raise HTTPException(status_code=404, detail="Toko/Gudang tidak ditemukan!")
@@ -475,6 +487,12 @@ def delete_store(
     current_user: User = Depends(require_permission("settings_profile")),
     db: Session = Depends(get_db)
 ):
+    enforce_store_access(current_user, store_id, "Akses ditolak: Anda tidak berhak menonaktifkan cabang lain.")
+    if not has_permission(current_user, "*"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: Hanya Admin yang berhak menonaktifkan cabang toko."
+        )
     store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
     if not store:
         raise HTTPException(status_code=404, detail="Toko/Gudang tidak ditemukan!")

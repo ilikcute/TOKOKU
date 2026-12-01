@@ -99,11 +99,13 @@ def seed_initial_data(db: Session, include_sample_products: bool = False):
         cashier_role = db.query(Role).filter(Role.name == "Cashier").first()
         wh_role = db.query(Role).filter(Role.name == "Warehouse").first()
 
+        seed_admin_pw = os.getenv("TOKOKU_SEED_ADMIN_PASSWORD", "").strip()
+        admin_pw = seed_admin_pw if len(seed_admin_pw) >= 8 else "admin123"
         users_data = [
-            {"username": "admin", "password": "admin123", "name": "Super Administrator", "role_id": admin_role.id if admin_role else 1, "store_id": main_store.id, "email": "admin@tokoku.local"},
-            {"username": "kasir1", "password": "kasir123", "name": "Siti Nurhaliza (Kasir 1)", "role_id": cashier_role.id if cashier_role else 1, "store_id": main_store.id, "email": "kasir1@tokoku.local"},
-            {"username": "spv1", "password": "spv12345", "name": "Budi Santoso (Supervisor)", "role_id": spv_role.id if spv_role else 1, "store_id": main_store.id, "email": "spv1@tokoku.local"},
-            {"username": "gudang1", "password": "gudang123", "name": "Joko Widodo (Staff Gudang)", "role_id": wh_role.id if wh_role else 1, "store_id": main_store.id, "email": "gudang@tokoku.local"}
+            {"username": "admin", "password": admin_pw, "name": "Super Administrator", "role_id": admin_role.id if admin_role else 1, "store_id": main_store.id, "email": "admin@tokoku.local", "must_change": not (len(seed_admin_pw) >= 8)},
+            {"username": "kasir1", "password": "kasir123", "name": "Siti Nurhaliza (Kasir 1)", "role_id": cashier_role.id if cashier_role else 1, "store_id": main_store.id, "email": "kasir1@tokoku.local", "must_change": True},
+            {"username": "spv1", "password": "spv12345", "name": "Budi Santoso (Supervisor)", "role_id": spv_role.id if spv_role else 1, "store_id": main_store.id, "email": "spv1@tokoku.local", "must_change": True},
+            {"username": "gudang1", "password": "gudang123", "name": "Joko Widodo (Staff Gudang)", "role_id": wh_role.id if wh_role else 1, "store_id": main_store.id, "email": "gudang@tokoku.local", "must_change": True}
         ]
         for u in users_data:
             if not db.query(User).filter(User.username == u["username"]).first():
@@ -114,7 +116,8 @@ def seed_initial_data(db: Session, include_sample_products: bool = False):
                     role_id=u["role_id"],
                     warehouse_store_id=u["store_id"],
                     email=u["email"],
-                    is_active=True
+                    is_active=True,
+                    must_change_password=u["must_change"]
                 ))
         db.commit()
 

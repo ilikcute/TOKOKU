@@ -638,3 +638,246 @@ def test_mobile_opname_multi_hp_decimals_sum_delta_decode_and_store_isolation(se
     client.post(f"/api/inventory/opname/{sid}/cancel", headers=admin_headers)
 
 
+def test_kkso_revision_float_decimal_and_post_finalized_immutability(setup_env):
+    """Uji revisi KKSO aman float/Decimal, StockOpnameSessionOut dukung pecahan, isolasi cabang, & freeze pasca-FINALIZED."""
+    import json
+    from app.utils.timezone import get_now_wib_naive
+
+    client, admin_headers = setup_env
+    with TestingSessionLocal() as db:
+        store1 = WarehouseStore(code=f"TK-REV1-{uuid.uuid4().hex[:4]}", name="Toko Revisi 1", is_active=True)
+        store2 = WarehouseStore(code=f"TK-REV2-{uuid.uuid4().hex[:4]}", name="Toko Revisi 2", is_active=True)
+        db.add_all([store1, store2])
+        db.flush()
+
+        rack = RackShelf(warehouse_store_id=store1.id, code=f"RK-RV-{uuid.uuid4().hex[:4]}", name="Rak Revisi")
+        db.add(rack)
+        db.flush()
+
+        prod = Product(
+            code=f"REV-{uuid.uuid4().hex[:5]}",
+            sku=f"SREV-{uuid.uuid4().hex[:5]}",
+            barcode=f"897{uuid.uuid4().hex[:9]}",
+            name="Gula Curah Revisi KG",
+            buy_price=Decimal("12000"),
+            sell_price=Decimal("15000"),
+            unit="KG",
+            is_active=True,
+        )
+        db.add(prod)
+        db.flush()
+        db.add(ProductStock(product_id=prod.id, warehouse_store_id=store1.id, rack_shelf_id=rack.id, stock_qty=Decimal("5.000")))
+
+        rev_role = Role(
+            name=f"RevStaf-{uuid.uuid4().hex[:4]}",
+            permissions=json.dumps(["inventory_opname", "inventory_opname_count", "inventory_opname_revision", "inventory_kkso_report"]),
+        )
+        db.add(rev_role)
+        db.flush()
+        other_user = User(
+            username=f"rev_s2_{uuid.uuid4().hex[:4]}",
+            password_hash="x",
+            full_name="Petugas Cabang 2",
+            role_id=rev_role.id,
+            warehouse_store_id=store2.id,
+            is_active=True,
+        )
+        db.add(other_user)
+        db.commit()
+        other_headers = {"Authorization": f"Bearer {create_access_token({'sub': other_user.username})}"}
+        store1_id, rack_id, prod_id = store1.id, rack.id, prod.id
+
+    r_start = client.post(
+        "/api/inventory/opname/start",
+        json={"store_id": store1_id, "opname_type": "BY_RACK", "target_rack_id": rack_id},
+        headers=admin_headers,
+    )
+    assert r_start.status_code == 200, r_start.text
+    start_data = r_start.json()
+    sid = start_data["id"]
+    r_det = client.get(f"/api/inventory/opname/{sid}", headers=admin_headers)
+    assert r_det.status_code == 200, r_det.text
+    item_id = next(it["id"] for it in r_det.json()["items"] if it["product_id"] == prod_id)
+
+    # Revisi langsung pada item yang belum dihitung fisik (regression: float - Decimal & is_counted=True)
+    r_rev = client.post(
+        f"/api/inventory/opname/{sid}/revisions",
+        json={
+            "item_id": item_id,
+            "revised_display_qty": 2.5,
+            "revised_warehouse_qty": 1.0,
+            "revision_reason": "Koreksi timbangan curah",
+        },
+        headers=admin_headers,
+    )
+    assert r_rev.status_code == 200, r_rev.text
+    rev_out = r_rev.json()
+    assert float(rev_out["revised_total_qty"]) == pytest.approx(3.5)
+    assert float(rev_out["revised_variance_qty"]) == pytest.approx(-1.5)
+    with TestingSessionLocal() as db:
+        it_db = db.query(StockOpnameItem).filter(StockOpnameItem.id == item_id).first()
+        assert it_db.is_counted is True
+        assert it_db.is_revised is True
+
+    # Isolasi cabang untuk endpoint rekonsiliasi & revisi
+    assert client.get(f"/api/inventory/opname/{sid}/reconciliation", headers=other_headers).status_code == 403
+    assert client.post(
+        f"/api/inventory/opname/{sid}/revisions",
+        json={"item_id": item_id, "revised_display_qty": 1, "revised_warehouse_qty": 1, "revision_reason": "Test cabang"},
+        headers=other_headers,
+    ).status_code == 403
+
+    # List session harus menerima total_diff_qty pecahan (-1.5) tanpa ValidationError
+    r_list = client.get(f"/api/inventory/opname/sessions?store_id={store1_id}", headers=admin_headers)
+    assert r_list.status_code == 200, r_list.text
+    listed = next(s for s in r_list.json() if s["id"] == sid)
+    assert listed["total_diff_qty"] == pytest.approx(-1.5)
+
+    # Finalisasi sesi
+    r_fin = client.post(
+        f"/api/inventory/opname/{sid}/finalize",
+        json={"notes": "Final test immutability", "partial_counted_only": False},
+        headers=admin_headers,
+    )
+    assert r_fin.status_code == 200, r_fin.text
+
+    # Tambah mutasi stok setelah FINALIZED; snapshot rekonsiliasi tidak boleh berubah
+    with TestingSessionLocal() as db:
+        sess_db = db.query(StockOpnameSession).filter(StockOpnameSession.id == sid).first()
+        admin_u = db.query(User).filter(User.username == "admin").first()
+        db.add(StockMovement(
+            movement_no=f"AFTER-FIN-{uuid.uuid4().hex[:6]}",
+            product_id=prod_id,
+            from_store_id=store1_id,
+            qty=Decimal("2.000"),
+            movement_type=MovementTypeEnum.DAMAGE_WRITE_OFF,
+            created_by=admin_u.id,
+            created_at=sess_db.end_time + timedelta(minutes=5),
+        ))
+        db.commit()
+
+    r_rec_after = client.get(f"/api/inventory/opname/{sid}/reconciliation", headers=admin_headers)
+    assert r_rec_after.status_code == 200, r_rec_after.text
+    after_it = next(it for it in r_rec_after.json()["items"] if it["product_id"] == prod_id)
+    assert float(after_it["sales_out_qty"]) == pytest.approx(0.0)
+    assert float(after_it["difference_qty"]) == pytest.approx(-1.5)
+
+
+def test_kkso_clamped_gl_mixed_surplus_deficit_heal_and_discrete_pcs_allocation(setup_env):
+    """Uji pembulatan integer PCS multi-rak, GL ter-clamp mengikuti actual_diff, dan heal mempertahankan surplus+deficit."""
+    from app.models import ProductAvgCost
+    from app.services.account_seed import seed_default_chart_of_accounts
+    from app.services.journal_service import recalculate_and_heal_financial_journals
+
+    client, admin_headers = setup_env
+    with TestingSessionLocal() as db:
+        seed_default_chart_of_accounts(db)
+        store = WarehouseStore(code=f"TK-GL-{uuid.uuid4().hex[:4]}", name="Toko GL KKSO", is_active=True)
+        db.add(store)
+        db.flush()
+
+        rack1 = RackShelf(warehouse_store_id=store.id, code=f"RK-1-{uuid.uuid4().hex[:4]}", name="Rak A")
+        rack2 = RackShelf(warehouse_store_id=store.id, code=f"RK-2-{uuid.uuid4().hex[:4]}", name="Rak B")
+        db.add_all([rack1, rack2])
+        db.flush()
+
+        # Prod A: PCS multi-rak (5 + 5 = 10 -> hitung 9) harus tetap bulat per rak
+        p_a = Product(
+            code=f"PCSA-{uuid.uuid4().hex[:5]}", sku=f"SPCSA-{uuid.uuid4().hex[:5]}",
+            barcode=f"891{uuid.uuid4().hex[:9]}", name="Mie Instan PCS",
+            buy_price=Decimal("10000"), sell_price=Decimal("12000"), unit="PCS", is_active=True,
+        )
+        # Prod B: Shortage melebihi saldo live saat finalisasi (captured 5, live jadi 2, hitung 0 -> actual_diff = -2 * 15000 = -30000)
+        p_b = Product(
+            code=f"PCSB-{uuid.uuid4().hex[:5]}", sku=f"SPCSB-{uuid.uuid4().hex[:5]}",
+            barcode=f"892{uuid.uuid4().hex[:9]}", name="Susu Kaleng Clamped",
+            buy_price=Decimal("15000"), sell_price=Decimal("18000"), unit="PCS", is_active=True,
+        )
+        # Prod C: Surplus (+3 * 8000 = +24000)
+        p_c = Product(
+            code=f"PCSC-{uuid.uuid4().hex[:5]}", sku=f"SPCSC-{uuid.uuid4().hex[:5]}",
+            barcode=f"893{uuid.uuid4().hex[:9]}", name="Teh Botol Surplus",
+            buy_price=Decimal("8000"), sell_price=Decimal("10000"), unit="PCS", is_active=True,
+        )
+        db.add_all([p_a, p_b, p_c])
+        db.flush()
+
+        db.add_all([
+            ProductStock(product_id=p_a.id, warehouse_store_id=store.id, rack_shelf_id=rack1.id, stock_qty=Decimal("5.000")),
+            ProductStock(product_id=p_a.id, warehouse_store_id=store.id, rack_shelf_id=rack2.id, stock_qty=Decimal("5.000")),
+            ProductStock(product_id=p_b.id, warehouse_store_id=store.id, rack_shelf_id=None, stock_qty=Decimal("5.000")),
+            ProductStock(product_id=p_c.id, warehouse_store_id=store.id, rack_shelf_id=None, stock_qty=Decimal("10.000")),
+            ProductAvgCost(store_id=store.id, product_id=p_a.id, avg_cost=Decimal("10000.0000"), qty_on_hand=Decimal("10.000"), total_value=Decimal("100000.00")),
+            ProductAvgCost(store_id=store.id, product_id=p_b.id, avg_cost=Decimal("15000.0000"), qty_on_hand=Decimal("5.000"), total_value=Decimal("75000.00")),
+            ProductAvgCost(store_id=store.id, product_id=p_c.id, avg_cost=Decimal("8000.0000"), qty_on_hand=Decimal("10.000"), total_value=Decimal("80000.00")),
+        ])
+        db.commit()
+        store_id, pa_id, pb_id, pc_id = store.id, p_a.id, p_b.id, p_c.id
+
+    r_start = client.post(
+        "/api/inventory/opname/start",
+        json={"store_id": store_id, "opname_type": "FULL_STORE"},
+        headers=admin_headers,
+    )
+    assert r_start.status_code == 200, r_start.text
+    sess = r_start.json()
+    sid = sess["id"]
+    opname_no = sess["opname_no"]
+
+    # Simulasikan penurunan stok fisik tanpa mutasi antara saat capture dan finalisasi untuk uji clamping
+    with TestingSessionLocal() as db:
+        ps_b = db.query(ProductStock).filter_by(product_id=pb_id, warehouse_store_id=store_id).first()
+        ps_b.stock_qty = Decimal("2.000")
+        db.commit()
+
+    r_cnt = client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={
+            "items": [
+                {"product_id": pa_id, "physical_qty_display": 5, "physical_qty_warehouse": 4},
+                {"product_id": pb_id, "physical_qty_display": 0, "physical_qty_warehouse": 0},
+                {"product_id": pc_id, "physical_qty_display": 13, "physical_qty_warehouse": 0},
+            ]
+        },
+        headers=admin_headers,
+    )
+    assert r_cnt.status_code == 200, r_cnt.text
+
+    r_fin = client.post(
+        f"/api/inventory/opname/{sid}/finalize",
+        json={"notes": "Test GL mixed & clamping", "partial_counted_only": True},
+        headers=admin_headers,
+    )
+    assert r_fin.status_code == 200, r_fin.text
+
+    with TestingSessionLocal() as db:
+        # 1. Discrete PCS multi-rack tetap integer dan berjumlah 9
+        pa_rows = db.query(ProductStock).filter_by(product_id=pa_id, warehouse_store_id=store_id).all()
+        assert sum(Decimal(str(r.stock_qty)) for r in pa_rows) == Decimal("9.000")
+        assert all(Decimal(str(r.stock_qty)) % Decimal("1") == 0 for r in pa_rows)
+
+        # 2. Clamped difference_amount pada Prod B mengikuti actual_diff (-2 * 15000 = -30000)
+        it_b = db.query(StockOpnameItem).filter_by(session_id=sid, product_id=pb_id).first()
+        assert float(it_b.difference_amount) == pytest.approx(-30000.0)
+
+        # 3. Jurnal KKSO mengandung BOTH defisit (10000+30000 = 40000) & surplus (24000) serta seimbang
+        je = db.query(JournalEntry).filter_by(store_id=store_id, source_type=JournalSourceTypeEnum.STOCK_OPNAME, source_ref=opname_no).first()
+        assert je is not None
+        lines = db.query(JournalLine).filter_by(journal_entry_id=je.id).all()
+        assert sum(Decimal(str(l.debit)) for l in lines) == sum(Decimal(str(l.credit)) for l in lines)
+        assert Decimal("40000.00") in [Decimal(str(l.debit)) for l in lines]
+        assert Decimal("24000.00") in [Decimal(str(l.credit)) for l in lines]
+
+        # 4. Heal GL backfill tidak boleh men-net surplus & deficit menjadi selisih neto 16000
+        db.query(JournalLine).filter_by(journal_entry_id=je.id).delete()
+        db.delete(je)
+        db.commit()
+
+        recalculate_and_heal_financial_journals(db, store_id=store_id, user_id=1)
+        healed_je = db.query(JournalEntry).filter_by(store_id=store_id, source_type=JournalSourceTypeEnum.STOCK_OPNAME, source_ref=opname_no).first()
+        assert healed_je is not None
+        h_lines = db.query(JournalLine).filter_by(journal_entry_id=healed_je.id).all()
+        assert Decimal("40000.00") in [Decimal(str(l.debit)) for l in h_lines]
+        assert Decimal("24000.00") in [Decimal(str(l.credit)) for l in h_lines]
+
+

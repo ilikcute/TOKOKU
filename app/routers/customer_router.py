@@ -15,7 +15,7 @@ from app.schemas import (
     CustomerTierSummaryOut
 )
 from app.auth import get_current_user, require_permission, has_permission
-from app.utils.timezone import get_today_wib
+from app.utils.timezone import get_today_wib, get_now_wib_naive
 from app.services.document_number_service import generate_customer_code as svc_generate_customer_code
 
 logger = logging.getLogger("tokoku.customer")
@@ -491,7 +491,7 @@ def update_customer(
         audit_entries.append((action_name, "is_active", str(cust.is_active), str(payload.is_active)))
         cust.is_active = payload.is_active
 
-    cust.updated_at = datetime.now()
+    cust.updated_at = get_now_wib_naive()
     valid_uid = current_user.id if getattr(current_user, "id", None) else None
     username = getattr(current_user, "username", "user")
     for action, f_name, o_val, n_val in audit_entries:
@@ -503,7 +503,7 @@ def update_customer(
             new_value=str(n_val) if n_val is not None else None,
             user_id=valid_uid
         ))
-        log_line = f"\n[{datetime.now().strftime('%Y-%m-%d %H:%M')}] {action}: {f_name} diubah dari '{o_val}' ke '{n_val}' oleh {username}"
+        log_line = f"\n[{get_now_wib_naive().strftime('%Y-%m-%d %H:%M')}] {action}: {f_name} diubah dari '{o_val}' ke '{n_val}' oleh {username}"
         cust.notes = (cust.notes or "") + log_line
 
     try:
@@ -555,9 +555,9 @@ def delete_customer(
         )
 
     cust.is_active = False
-    cust.updated_at = datetime.now()
+    cust.updated_at = get_now_wib_naive()
     username = getattr(current_user, "username", "user")
-    log_line = f"\n[{datetime.now().strftime('%Y-%m-%d %H:%M')}] DEACTIVATE: Pelanggan dinonaktifkan oleh {username}"
+    log_line = f"\n[{get_now_wib_naive().strftime('%Y-%m-%d %H:%M')}] DEACTIVATE: Pelanggan dinonaktifkan oleh {username}"
     cust.notes = (cust.notes or "") + log_line
 
     valid_uid = current_user.id if getattr(current_user, "id", None) else None
@@ -601,9 +601,9 @@ def adjust_customer_points(
     if delta > 0:
         cust.lifetime_points += delta
 
-    log_note = f"\n[{datetime.now().strftime('%Y-%m-%d %H:%M')}] Penyesuaian poin ({'+' if delta > 0 else ''}{delta}) oleh {current_user.username}: {payload.reason}"
+    log_note = f"\n[{get_now_wib_naive().strftime('%Y-%m-%d %H:%M')}] Penyesuaian poin ({'+' if delta > 0 else ''}{delta}) oleh {current_user.username}: {payload.reason}"
     cust.notes = (cust.notes or "") + log_note
-    cust.updated_at = datetime.now()
+    cust.updated_at = get_now_wib_naive()
 
     # ⚡ Catat mutasi poin terstruktur
     from app.models import CustomerPointMutation, User
@@ -619,7 +619,7 @@ def adjust_customer_points(
         balance_after=new_balance,
         reason=reason_clean,
         user_id=valid_user_id,
-        created_at=datetime.now()
+        created_at=get_now_wib_naive()
     ))
 
     db.commit()
@@ -748,7 +748,7 @@ def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
         cust.points_balance = (cust.points_balance or 0) + pts_diff
         cust.lifetime_points = (cust.lifetime_points or 0) + pts_diff
 
-    cust.updated_at = datetime.now()
+    cust.updated_at = get_now_wib_naive()
     return cust
 
 
@@ -798,7 +798,7 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
 
     # 2. Proses pelanggan per chunk agar tidak memuat seluruh riwayat Transaction ke RAM sekaligus
     total_processed = 0
-    now = datetime.now()
+    now = get_now_wib_naive()
     eff_chunk = max(50, chunk_size)
     cust_ids_all = [row[0] for row in db.query(Customer.id).filter(Customer.id != 1, Customer.is_active == True).all()]
 

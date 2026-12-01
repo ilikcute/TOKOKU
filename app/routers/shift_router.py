@@ -20,7 +20,10 @@ from app.schemas import (
     OpenShiftSchema, CloseShiftSchema, ReconcileShiftSchema, CashMovementSchema, CashMovementOut,
     ReopenShiftSchema, AdjustShiftCashCountSchema
 )
-from app.auth import get_current_user, require_permission, verify_password, get_user_permissions
+from app.auth import (
+    get_current_user, require_permission, verify_password, get_user_permissions,
+    enforce_store_access, resolve_scoped_store_id, has_permission,
+)
 from app.logger import get_logger
 
 logger = get_logger("tokoku.server.shift")
@@ -213,6 +216,7 @@ def get_active_shift(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    store_id = resolve_scoped_store_id(current_user, store_id)
     base_query = db.query(ShiftLog).filter(
         ShiftLog.user_id == current_user.id,
         ShiftLog.status == ShiftStatusEnum.OPEN
@@ -301,6 +305,7 @@ def open_shift(
     current_user: User = Depends(require_permission(["shift_open", "shift_close"])),
     db: Session = Depends(get_db)
 ):
+    enforce_store_access(current_user, payload.store_id)
     today_dt = get_today_wib()
 
     # ⚡ CONC-003: LEVEL 0 GLOBAL LOCK (Store-Level Canonical Serialization Anchor)
@@ -495,6 +500,7 @@ def record_cash_movement(
         db.rollback()
         raise HTTPException(status_code=400, detail="Sesi shift aktif tidak ditemukan atau sudah ditutup!")
 
+    enforce_store_access(current_user, shift.store_id)
     is_admin_or_sup = _is_admin_or_supervisor(current_user)
     if shift.user_id != current_user.id and not is_admin_or_sup:
         db.rollback()
@@ -606,6 +612,7 @@ def get_shift_cash_movements(
     if not shift:
         raise HTTPException(status_code=404, detail="Data shift tidak ditemukan")
 
+    enforce_store_access(current_user, shift.store_id)
     is_admin_or_sup = _is_admin_or_supervisor(current_user)
     if shift.user_id != current_user.id and not is_admin_or_sup:
         raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat melihat mutasi kas shift milik Anda sendiri!")
@@ -644,7 +651,8 @@ def list_cash_movements_history(
     current_user: User = Depends(require_permission(["shift_cash_move", "shift_open", "shift_close"])),
     db: Session = Depends(get_db)
 ):
-    """Riwayat mutasi kas masuk dan keluar seluruh toko dengan filter tanggal dan jenis mutasi."""
+    """Riwayat mutasi kas masuk dan keluar toko dengan filter tanggal, cabang, dan jenis mutasi."""
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = (
         db.query(CashMovement)
         .join(ShiftLog)
@@ -653,6 +661,8 @@ def list_cash_movements_history(
             joinedload(CashMovement.user),
         )
     )
+    if not _is_admin_or_supervisor(current_user) and "period_archive" not in get_user_permissions(current_user):
+        query = query.filter(ShiftLog.user_id == current_user.id)
     if store_id:
         query = query.filter(ShiftLog.store_id == store_id)
     if movement_type:
@@ -875,7 +885,8 @@ def close_shift(
         db.rollback()
         raise HTTPException(status_code=400, detail="Sesi shift kasir ini tidak aktif atau sudah ditutup sebelumnya!")
 
-    # Verifikasi Otorisasi: Pemilik shift atau Supervisor/Admin
+    # Verifikasi Otorisasi: Pemilik shift atau Supervisor/Admin (dibatasi cabang)
+    enforce_store_access(current_user, shift.store_id)
     is_admin_or_sup = _is_admin_or_supervisor(current_user)
     is_owner = (shift.user_id == current_user.id)
 
@@ -1053,6 +1064,7 @@ def reconcile_shift(
         db.rollback()
         raise HTTPException(status_code=404, detail="Data shift kasir tidak ditemukan!")
 
+    enforce_store_access(current_user, shift.store_id)
     if shift.status != ShiftStatusEnum.CLOSED:
         db.rollback()
         raise HTTPException(
@@ -1152,6 +1164,12 @@ def reopen_shift(
     2. Memverifikasi tidak ada sesi shift OPEN lain yang sedang aktif pada terminal register yang sama.
     3. Mengembalikan status shift menjadi OPEN dan membersihkan actual_cash_counted serta discrepancy.
     """
+    if not (_is_admin_or_supervisor(current_user) or has_permission(current_user, "eod_z_report") or has_permission(current_user, "settings_rbac")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: Hanya Supervisor atau Administrator yang berhak membuka kembali sesi shift kasir!"
+        )
+
     shift = db.query(ShiftLog).filter(
         ShiftLog.id == shift_id
     ).with_for_update().first()
@@ -1160,6 +1178,7 @@ def reopen_shift(
         db.rollback()
         raise HTTPException(status_code=404, detail="Data sesi shift kasir tidak ditemukan!")
 
+    enforce_store_access(current_user, shift.store_id)
     if shift.status != ShiftStatusEnum.CLOSED:
         db.rollback()
         raise HTTPException(
@@ -1245,6 +1264,12 @@ def adjust_shift_cash_count(
     1. Memverifikasi transaksi shift belum dikunci EOD.
     2. Menghitung ulang selisih kas (discrepancy_amount = actual_cash_counted - expected_cash_end).
     """
+    if not (_is_admin_or_supervisor(current_user) or has_permission(current_user, "eod_z_report") or has_permission(current_user, "settings_rbac")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: Hanya Supervisor atau Administrator yang berhak mengoreksi hitungan fisik kas shift!"
+        )
+
     shift = db.query(ShiftLog).filter(
         ShiftLog.id == shift_id
     ).with_for_update().first()
@@ -1253,6 +1278,7 @@ def adjust_shift_cash_count(
         db.rollback()
         raise HTTPException(status_code=404, detail="Data sesi shift kasir tidak ditemukan!")
 
+    enforce_store_access(current_user, shift.store_id)
     if shift.status != ShiftStatusEnum.CLOSED:
         db.rollback()
         raise HTTPException(
@@ -1318,6 +1344,7 @@ def get_x_report(
     if not shift:
         raise HTTPException(status_code=404, detail="Data shift tidak ditemukan")
 
+    enforce_store_access(current_user, shift.store_id)
     user_perms = get_user_permissions(current_user)
     is_authorized = bool(
         shift.user_id == current_user.id
@@ -1412,6 +1439,7 @@ def get_shift_detail(
     if not shift:
         raise HTTPException(status_code=404, detail="Data shift tidak ditemukan")
 
+    enforce_store_access(current_user, shift.store_id)
     is_admin_or_sup = _is_admin_or_supervisor(current_user)
     if shift.user_id != current_user.id and not is_admin_or_sup:
         raise HTTPException(status_code=403, detail="Akses ditolak: Anda hanya dapat melihat rincian shift milik Anda sendiri!")
@@ -1507,10 +1535,13 @@ def list_shifts(
     current_user: User = Depends(require_permission(["shift_open", "shift_close", "eod_z_report", "period_archive"])),
     db: Session = Depends(get_db)
 ):
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(ShiftLog).options(
         joinedload(ShiftLog.store),
         joinedload(ShiftLog.user),
     )
+    if not _is_admin_or_supervisor(current_user) and "period_archive" not in get_user_permissions(current_user):
+        query = query.filter(ShiftLog.user_id == current_user.id)
     if store_id:
         query = query.filter(ShiftLog.store_id == store_id)
     if status and status.strip():

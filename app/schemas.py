@@ -35,6 +35,24 @@ class VerifySupervisorSchema(BaseModel):
 class VerifySelfSchema(BaseModel):
     password: str
 
+def _assert_password_complexity(v: str, label: str = "Kata sandi") -> str:
+    if not v or len(v.strip()) < 8:
+        raise ValueError(f"{label} minimal harus 8 karakter!")
+    if not (any(c.isalpha() for c in v) and any(c.isdigit() for c in v)):
+        raise ValueError(f"{label} harus mengandung kombinasi huruf dan angka!")
+    return v
+
+
+class ChangePasswordSchema(BaseModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, v: str) -> str:
+        return _assert_password_complexity(v, "Kata sandi baru")
+
+
 class UserCreateSchema(BaseModel):
     username: str
     nik: Optional[Union[int, str]] = None
@@ -48,13 +66,7 @@ class UserCreateSchema(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password_strength(cls, v: str) -> str:
-        if not v or len(v.strip()) < 8:
-            raise ValueError("Kata sandi minimal harus 8 karakter!")
-        has_letter = any(c.isalpha() for c in v)
-        has_digit = any(c.isdigit() for c in v)
-        if not (has_letter and has_digit):
-            raise ValueError("Kata sandi harus mengandung kombinasi huruf dan angka!")
-        return v
+        return _assert_password_complexity(v, "Kata sandi")
 
 class UserUpdateSchema(BaseModel):
     nik: Optional[Union[int, str]] = None
@@ -70,12 +82,7 @@ class UserUpdateSchema(BaseModel):
     @classmethod
     def validate_password_strength(cls, v: Optional[str]) -> Optional[str]:
         if v is not None and v.strip():
-            if len(v.strip()) < 8:
-                raise ValueError("Kata sandi baru minimal harus 8 karakter!")
-            has_letter = any(c.isalpha() for c in v)
-            has_digit = any(c.isdigit() for c in v)
-            if not (has_letter and has_digit):
-                raise ValueError("Kata sandi baru harus mengandung kombinasi huruf dan angka!")
+            return _assert_password_complexity(v, "Kata sandi baru")
         return v
 
 
@@ -625,7 +632,7 @@ class StockOpnameSessionOut(BaseModel):
     finalized_by_name: Optional[str] = None
     total_items: int = 0
     counted_items: int = 0
-    total_diff_qty: int = 0
+    total_diff_qty: float = 0.0
     total_diff_amount: float = 0.0
     session_token: Optional[str] = None
     created_at: Optional[datetime] = None

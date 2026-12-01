@@ -11,11 +11,13 @@ import time
 
 from app.database import get_db
 from app.models import User, Role, WarehouseStore
-from app.schemas import Token, LoginSchema, VerifyAdminSchema, VerifySupervisorSchema, VerifySelfSchema, UserCreateSchema, UserUpdateSchema, UserPhotoUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
+from app.schemas import Token, LoginSchema, VerifyAdminSchema, VerifySupervisorSchema, VerifySelfSchema, ChangePasswordSchema, UserCreateSchema, UserUpdateSchema, UserPhotoUpdateSchema, RoleCreateSchema, RoleUpdateSchema, RoleOut, UserOut
 from app.auth import (
     verify_password, get_password_hash, create_access_token,
-    get_current_user, require_permission, DUMMY_BCRYPT_HASH
+    get_current_user, require_permission, has_permission,
+    enforce_store_access, resolve_scoped_store_id, DUMMY_BCRYPT_HASH
 )
+from app.utils.timezone import get_now_wib_naive
 from app.permissions_registry import (
     APP_MODULE_PERMISSIONS,
     get_all_registered_permissions,
@@ -90,6 +92,49 @@ def _validate_user_photo_data_uri(photo: Optional[str]) -> Optional[str]:
         )
     return cleaned
 
+def _extract_user_perms(user: User) -> Tuple[str, List[str]]:
+    role_name = user.role.name if user.role else "Cashier"
+    if role_name.lower() == "admin":
+        return role_name, [p["key"] for p in get_all_registered_permissions()]
+    if user.role and user.role.permissions:
+        try:
+            perms = json.loads(user.role.permissions) if isinstance(user.role.permissions, str) else user.role.permissions
+            if isinstance(perms, list):
+                return role_name, perms
+        except Exception:
+            pass
+    return role_name, get_default_role_permissions(role_name)
+
+
+def _serialize_auth_user(user: User, role_name: str, user_perms: List[str]) -> dict:
+    return {
+        "id": user.id,
+        "username": user.username,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": role_name,
+        "role_id": user.role_id,
+        "is_manager": bool(user.role and user.role.is_manager),
+        "permissions": user_perms,
+        "store_id": user.warehouse_store_id,
+        "store_name": user.store.name if user.store else "Semua Cabang",
+        "must_change_password": bool(getattr(user, "must_change_password", False)),
+    }
+
+
+def _issue_user_token(user: User) -> Tuple[str, dict]:
+    role_name, user_perms = _extract_user_perms(user)
+    token_data = {
+        "sub": user.username,
+        "id": user.id,
+        "role": role_name,
+        "store_id": user.warehouse_store_id,
+        "permissions": user_perms,
+        "v": user.token_version or 1,
+    }
+    return create_access_token(token_data), _serialize_auth_user(user, role_name, user_perms)
+
+
 # -----------------------------------------------------------------------------
 # AUTHENTICATION ENDPOINTS
 # -----------------------------------------------------------------------------
@@ -98,7 +143,7 @@ def login(payload: LoginSchema, db: Session = Depends(get_db), request: Request 
     client_ip = _check_login_ip_rate_limit(request)
     clean_username = payload.username.strip()
     user = db.query(User).filter(User.username == clean_username).first()
-    now = datetime.now()
+    now = get_now_wib_naive()
 
     if not user:
         # Mitigasi side-channel timing attack: jalankan verifikasi password dummy
@@ -172,42 +217,11 @@ def login(payload: LoginSchema, db: Session = Depends(get_db), request: Request 
         user.locked_until = None
         db.commit()
 
-    role_name = user.role.name if user.role else "Cashier"
-    user_perms = []
-    if role_name.lower() == "admin":
-        user_perms = [p["key"] for p in get_all_registered_permissions()]
-    elif user.role and user.role.permissions:
-        try:
-            user_perms = json.loads(user.role.permissions) if isinstance(user.role.permissions, str) else user.role.permissions
-        except Exception:
-            user_perms = get_default_role_permissions(role_name)
-    else:
-        user_perms = get_default_role_permissions(role_name)
-
-    token_data = {
-        "sub": user.username,
-        "id": user.id,
-        "role": role_name,
-        "store_id": user.warehouse_store_id,
-        "permissions": user_perms,
-        "v": user.token_version or 1
-    }
-    token = create_access_token(token_data)
-
+    token, user_out = _issue_user_token(user)
     return {
         "access_token": token,
         "token_type": "bearer",
-        "user": {
-            "id": user.id,
-            "username": user.username,
-            "full_name": user.full_name,
-            "role": role_name,
-            "role_id": user.role_id,
-            "is_manager": bool(user.role and user.role.is_manager),
-            "permissions": user_perms,
-            "store_id": user.warehouse_store_id,
-            "store_name": user.store.name if user.store else "Semua Cabang"
-        }
+        "user": user_out,
     }
 
 @router.post("/token", response_model=Token)
@@ -227,29 +241,34 @@ def logout(current_user: User = Depends(get_current_user), db: Session = Depends
 
 @router.get("/me")
 def get_me(current_user: User = Depends(get_current_user)):
-    role_name = current_user.role.name if current_user.role else "Cashier"
-    user_perms = []
-    if role_name.lower() == "admin":
-        user_perms = [p["key"] for p in get_all_registered_permissions()]
-    elif current_user.role and current_user.role.permissions:
-        try:
-            user_perms = json.loads(current_user.role.permissions) if isinstance(current_user.role.permissions, str) else current_user.role.permissions
-        except Exception:
-            user_perms = get_default_role_permissions(role_name)
-    else:
-        user_perms = get_default_role_permissions(role_name)
+    role_name, user_perms = _extract_user_perms(current_user)
+    return _serialize_auth_user(current_user, role_name, user_perms)
 
+
+@router.post("/change-password")
+def change_own_password(
+    payload: ChangePasswordSchema,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Mengubah kata sandi akun sendiri (termasuk rotasi sandi bawaan saat login pertama)."""
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Kata sandi saat ini tidak cocok!")
+    new_pw = payload.new_password.strip()
+    if new_pw == payload.current_password.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Kata sandi baru tidak boleh sama dengan kata sandi lama!")
+    current_user.password_hash = get_password_hash(new_pw)
+    current_user.must_change_password = False
+    current_user.token_version = (current_user.token_version or 1) + 1
+    db.commit()
+    db.refresh(current_user)
+    token, user_out = _issue_user_token(current_user)
     return {
-        "id": current_user.id,
-        "username": current_user.username,
-        "full_name": current_user.full_name,
-        "email": current_user.email,
-        "role": role_name,
-        "role_id": current_user.role_id,
-        "is_manager": bool(current_user.role and current_user.role.is_manager),
-        "permissions": user_perms,
-        "store_id": current_user.warehouse_store_id,
-        "store_name": current_user.store.name if current_user.store else "Semua Cabang"
+        "status": "success",
+        "message": "Kata sandi berhasil diperbarui.",
+        "access_token": token,
+        "token_type": "bearer",
+        "user": user_out,
     }
 
 @router.post("/verify-admin")
@@ -264,7 +283,7 @@ def verify_admin(
     - Role non-Admin -> 403 (via require_permission, exact match).
     - Password salah -> 400 + penghitungan lockout (konsisten dengan /login).
     """
-    now = datetime.now()
+    now = get_now_wib_naive()
 
     # Cek apakah akun sedang dalam periode penguncian (lockout)
     if current_user.locked_until:
@@ -341,7 +360,7 @@ def verify_self(
     Berbeda dengan /verify-supervisor, endpoint ini menerima kata sandi akun sendiri
     tanpa syarat role Supervisor/Admin.
     """
-    now = datetime.now()
+    now = get_now_wib_naive()
 
     if current_user.locked_until and current_user.locked_until > now:
         remaining_seconds = int((current_user.locked_until - now).total_seconds())
@@ -396,6 +415,7 @@ def verify_self(
 
 # Pelacakan kegagalan verifikasi supervisor terpisah dari lockout login global (mencegah DoS akun Admin)
 _supervisor_verify_attempts: Dict[str, Tuple[int, Optional[datetime]]] = {}
+_SPV_VERIFY_LOCK = threading.Lock()
 _MAX_SPV_ATTEMPT_CACHE = 2000
 
 
@@ -421,13 +441,28 @@ def verify_supervisor(
     """
     clean_username = payload.username.strip()
     user = db.query(User).filter(User.username == clean_username).first()
-    now = datetime.now()
+    now = get_now_wib_naive()
 
     if not user:
         verify_password(payload.password, DUMMY_BCRYPT_HASH)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Username atau kata sandi tidak valid / tidak cocok!"
+        )
+
+    if not user.is_active:
+        raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
+
+    role_name, user_perms = _extract_user_perms(user)
+    is_admin_or_spv = role_name.lower() in ("admin", "supervisor")
+    req_perm = payload.required_permission.strip() if payload.required_permission else None
+    has_req_perm = (req_perm in user_perms) if req_perm else False
+
+    # Periksa kewenangan role sebelum memverifikasi password agar akun non-supervisor tidak bisa di-brute-force.
+    if not is_admin_or_spv and not has_req_perm:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Pengguna '{user.username}' bukan Supervisor/Admin atau tidak memiliki izin otorisasi yang dibutuhkan."
         )
 
     # 1. Cek lockout global login akun dari database
@@ -439,54 +474,32 @@ def verify_supervisor(
             detail=f"Akun terkunci sementara. Coba lagi dalam {remaining_minutes} menit."
         )
 
-    # 2. Cek lockout khusus fitur verifikasi supervisor (in-memory per username, tanpa melumpuhkan login global)
+    # 2. Cek lockout khusus fitur verifikasi supervisor (thread-safe per username)
     spv_key = clean_username.lower()
-    spv_attempts, spv_locked_until = _supervisor_verify_attempts.get(spv_key, (0, None))
-    if spv_locked_until and spv_locked_until > now:
-        remaining_seconds = int((spv_locked_until - now).total_seconds())
-        remaining_minutes = max(1, (remaining_seconds + 59) // 60)
-        raise HTTPException(
-            status_code=status.HTTP_423_LOCKED,
-            detail=f"Otorisasi supervisor terkunci sementara karena 5x kesalahan kata sandi. Coba lagi dalam {remaining_minutes} menit."
-        )
-
-    if not user.is_active:
-        raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
+    with _SPV_VERIFY_LOCK:
+        spv_attempts, spv_locked_until = _supervisor_verify_attempts.get(spv_key, (0, None))
+        if spv_locked_until and spv_locked_until > now:
+            remaining_seconds = int((spv_locked_until - now).total_seconds())
+            remaining_minutes = max(1, (remaining_seconds + 59) // 60)
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail=f"Otorisasi supervisor terkunci sementara karena 5x kesalahan kata sandi. Coba lagi dalam {remaining_minutes} menit."
+            )
 
     if not verify_password(payload.password, user.password_hash):
-        _prune_supervisor_attempts(now)
-        new_attempts = spv_attempts + 1
-        new_locked = now + timedelta(minutes=15) if new_attempts >= 5 else None
-        _supervisor_verify_attempts[spv_key] = (new_attempts, new_locked)
+        with _SPV_VERIFY_LOCK:
+            spv_attempts, _ = _supervisor_verify_attempts.get(spv_key, (0, None))
+            _prune_supervisor_attempts(now)
+            new_attempts = spv_attempts + 1
+            new_locked = now + timedelta(minutes=15) if new_attempts >= 5 else None
+            _supervisor_verify_attempts[spv_key] = (new_attempts, new_locked)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Username atau kata sandi tidak valid / tidak cocok!"
         )
 
-    # Reset counter verifikasi supervisor saat berhasil
-    _supervisor_verify_attempts.pop(spv_key, None)
-
-    role_name = user.role.name if user.role else "Cashier"
-    user_perms = []
-    if role_name.lower() == "admin":
-        user_perms = [p["key"] for p in get_all_registered_permissions()]
-    elif user.role and user.role.permissions:
-        try:
-            user_perms = json.loads(user.role.permissions) if isinstance(user.role.permissions, str) else user.role.permissions
-        except Exception:
-            user_perms = get_default_role_permissions(role_name)
-    else:
-        user_perms = get_default_role_permissions(role_name)
-
-    is_admin_or_spv = role_name.lower() in ("admin", "supervisor")
-    req_perm = payload.required_permission.strip() if payload.required_permission else None
-    has_req_perm = (req_perm in user_perms) if req_perm else False
-
-    if not is_admin_or_spv and not has_req_perm:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Pengguna '{user.username}' bukan Supervisor/Admin atau tidak memiliki izin otorisasi yang dibutuhkan."
-        )
+    with _SPV_VERIFY_LOCK:
+        _supervisor_verify_attempts.pop(spv_key, None)
 
     logger.info(f"[SECURITY] Quick Supervisor Override disetujui oleh '{user.username}' (Role: {role_name}).")
     return {
@@ -548,12 +561,19 @@ def list_roles(
         })
     return result
 
+def _require_admin_actor(current_user: User, detail: str) -> None:
+    role_l = (getattr(getattr(current_user, "role", None), "name", None) or "").strip().lower()
+    if role_l != "admin" and not has_permission(current_user, "*"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
 @router.post("/roles")
 def create_role(
     payload: RoleCreateSchema,
     current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
+    _require_admin_actor(current_user, "Akses Ditolak: Hanya Administrator yang berhak membuat role sistem.")
     clean_name = payload.name.strip()
     if clean_name.lower() == "admin":
         raise HTTPException(status_code=400, detail="Nama role 'Admin' dicadangkan untuk Super Admin sistem dan tidak dapat dibuat ulang!")
@@ -588,6 +608,7 @@ def update_role(
     current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
+    _require_admin_actor(current_user, "Akses Ditolak: Hanya Administrator yang berhak mengubah hak akses role.")
     role = db.query(Role).filter(Role.id == role_id).first()
     if not role:
         raise HTTPException(status_code=404, detail="Role tidak ditemukan!")
@@ -639,6 +660,7 @@ def delete_role(
     current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
+    _require_admin_actor(current_user, "Akses Ditolak: Hanya Administrator yang berhak menghapus role sistem.")
     role = db.query(Role).filter(Role.id == role_id).first()
     if not role:
         raise HTTPException(status_code=404, detail="Role tidak ditemukan!")
@@ -660,9 +682,13 @@ def list_users(
     current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
-    users = db.query(User).order_by(User.id.asc()).all()
+    scoped_store = resolve_scoped_store_id(current_user, None)
+    q = db.query(User)
+    if scoped_store is not None:
+        q = q.filter(User.warehouse_store_id == scoped_store)
+    users = q.order_by(User.id.asc()).all()
     result = []
-    now = datetime.now()
+    now = get_now_wib_naive()
     for u in users:
         is_locked = bool(u.locked_until and u.locked_until > now)
         remaining_lock_minutes = 0
@@ -718,12 +744,18 @@ def create_user(
             detail="Eskalasi Hak Akses Ditolak: Hanya pengguna dengan Role Administrator yang berhak membuat akun dengan Role Admin!"
         )
 
-    if payload.warehouse_store_id is not None:
-        store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.warehouse_store_id).first()
+    target_store_id = resolve_scoped_store_id(
+        current_user,
+        payload.warehouse_store_id,
+        "Akses ditolak: Anda hanya dapat mendaftarkan pengguna untuk cabang Anda sendiri.",
+    )
+
+    if target_store_id is not None:
+        store = db.query(WarehouseStore).filter(WarehouseStore.id == target_store_id).first()
         if not store:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Cabang/Toko dengan ID {payload.warehouse_store_id} tidak ditemukan!"
+                detail=f"Cabang/Toko dengan ID {target_store_id} tidak ditemukan!"
             )
 
     # ⚡ NIK NUMERIK AUTO INCREMENT (YYYYMM####)
@@ -748,7 +780,7 @@ def create_user(
         email=payload.email,
         photo=_validate_user_photo_data_uri(payload.photo),
         role_id=payload.role_id,
-        warehouse_store_id=payload.warehouse_store_id,
+        warehouse_store_id=target_store_id,
         is_active=True,
         token_version=1
     )
@@ -757,6 +789,19 @@ def create_user(
     db.refresh(new_user)
 
     return {"message": "User berhasil didaftarkan", "user_id": new_user.id}
+
+def _enforce_manage_user_store(current_user: User, target_user: User, next_store_id: Optional[int] = None) -> None:
+    """Pastikan user non-Admin cabang hanya mengelola akun di cabangnya sendiri."""
+    actor_is_admin = bool(current_user.role and current_user.role.name.lower() == "admin")
+    actor_store = getattr(current_user, "warehouse_store_id", None)
+    if actor_is_admin or actor_store is None:
+        return
+    enforce_store_access(current_user, target_user.warehouse_store_id, "Akses ditolak: Anda hanya dapat mengelola akun staf cabang Anda sendiri!")
+    if target_user.warehouse_store_id is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Akses ditolak: User cabang tidak dapat mengelola akun pusat/global!")
+    if next_store_id is not None:
+        enforce_store_access(current_user, next_store_id, "Akses ditolak: Anda tidak berhak memindahkan pengguna ke cabang lain!")
+
 
 @router.put("/users/{user_id}")
 def update_user(
@@ -782,6 +827,7 @@ def update_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Akses Ditolak: Hanya pengguna dengan Role Administrator yang berhak mengubah data akun Administrator!"
         )
+    _enforce_manage_user_store(current_user, user, payload.warehouse_store_id)
 
     # Akun 'admin' utama hanya boleh diubah kata sandinya oleh akun 'admin' itu sendiri atau akun Administrator
     if user.username.lower() == "admin" and not actor_is_admin:
@@ -855,7 +901,9 @@ def update_user(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Cabang/Toko dengan ID {payload.warehouse_store_id} tidak ditemukan!"
             )
-        user.warehouse_store_id = payload.warehouse_store_id
+        if user.warehouse_store_id != payload.warehouse_store_id:
+            user.warehouse_store_id = payload.warehouse_store_id
+            token_needs_bump = True
 
     if payload.nik is not None:
         if str(payload.nik).strip():
@@ -881,10 +929,11 @@ def update_user(
         token_needs_bump = True
     if payload.password and payload.password.strip():
         user.password_hash = get_password_hash(payload.password.strip())
+        user.must_change_password = False
         token_needs_bump = True
 
     # 🛡️ PENCABUTAN SESI AKTIF (Temuan Sedang 5):
-    # Jika role, status aktif, atau password berubah, naikkan token_version agar sesi lama gugur
+    # Jika role, cabang, status aktif, atau password berubah, naikkan token_version agar sesi lama gugur
     if token_needs_bump:
         user.token_version = (user.token_version or 1) + 1
 
@@ -892,21 +941,8 @@ def update_user(
 
     resp = {"message": "Data pengguna berhasil diperbarui", "user_id": user.id}
     if token_needs_bump and user.id == current_user.id:
-        role_name = user.role.name if user.role else "Admin"
-        try:
-            user_perms = json.loads(user.role.permissions) if isinstance(user.role.permissions, str) else user.role.permissions
-        except Exception:
-            user_perms = get_default_role_permissions(role_name)
-
-        token_data = {
-            "sub": user.username,
-            "id": user.id,
-            "role": role_name,
-            "store_id": user.warehouse_store_id,
-            "permissions": user_perms,
-            "v": user.token_version or 1
-        }
-        resp["access_token"] = create_access_token(token_data)
+        new_token, _ = _issue_user_token(user)
+        resp["access_token"] = new_token
         resp["token_type"] = "bearer"
 
     return resp
@@ -923,6 +959,12 @@ def update_user_photo(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User tidak ditemukan!")
+    actor_is_admin = bool(current_user.role and current_user.role.name.lower() == "admin")
+    target_is_admin = bool(user.username.lower() == "admin" or (user.role and user.role.name.lower() == "admin"))
+    if target_is_admin and not actor_is_admin and user.id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Hanya Administrator yang boleh mengubah foto akun Admin!")
+    if user.id != current_user.id:
+        enforce_store_access(current_user, user.warehouse_store_id, "Anda hanya dapat mengubah foto staf di cabang Anda sendiri.")
     user.photo = _validate_user_photo_data_uri(payload.photo)
     db.commit()
     db.refresh(user)
@@ -938,6 +980,7 @@ def unlock_user(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User tidak ditemukan!")
+    _enforce_manage_user_store(current_user, user)
 
     user.failed_login_attempts = 0
     user.locked_until = None
@@ -966,6 +1009,7 @@ def delete_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Akses Ditolak: Hanya Administrator yang berhak menghapus akun Administrator!"
         )
+    _enforce_manage_user_store(current_user, user)
 
     if user.id == current_user.id:
         raise HTTPException(
@@ -997,6 +1041,7 @@ def delete_user(
                     "Silakan nonaktifkan akun dengan mengubah status Aktif menjadi Nonaktif."
                 )
             )
-        raise HTTPException(status_code=500, detail=f"Gagal menghapus pengguna: {exc}")
+        logger.exception(f"Gagal menghapus pengguna ID {user_id}: {exc}")
+        raise HTTPException(status_code=500, detail="Gagal menghapus pengguna karena kesalahan sistem.")
 
     return {"message": "User berhasil dihapus"}

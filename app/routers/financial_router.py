@@ -36,7 +36,8 @@ from app.schemas import (
     TrialBalanceOut, BalanceSheetOut, IncomeStatementOut, EquityStatementOut,
     CashFlowStatementOut, NotesToFinancialStatementsOut
 )
-from app.auth import get_current_user, require_permission
+from app.auth import get_current_user, require_permission, enforce_store_access, resolve_scoped_store_id
+from app.utils.timezone import get_now_wib_naive
 from app.services.journal_service import (
     post_entry, post_opening_balance, recalculate_and_heal_financial_journals
 )
@@ -165,7 +166,7 @@ def create_chart_of_account(
         is_active=True,
         is_system=False,
         parent_code=parent_val,
-        created_at=datetime.now()
+        created_at=get_now_wib_naive()
     )
     db.add(new_acc)
     db.commit()
@@ -254,6 +255,7 @@ def list_journals(
     db: Session = Depends(get_db)
 ):
     """Mengambil daftar Jurnal Umum dengan envelope pagination."""
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(JournalEntry).options(
         selectinload(JournalEntry.lines).joinedload(JournalLine.account)
     )
@@ -324,6 +326,7 @@ def get_journal_detail(
 
     if not entry:
         raise HTTPException(status_code=404, detail=f"Jurnal dengan pengenal '{identifier}' tidak ditemukan!")
+    enforce_store_access(current_user, entry.store_id)
     return _serialize_journal(entry)
 
 
@@ -334,6 +337,7 @@ def create_manual_journal(
     db: Session = Depends(get_db)
 ):
     """Membuat Jurnal Penyesuaian Manual (MANUAL_ADJUSTMENT)."""
+    enforce_store_access(current_user, payload.store_id)
     store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).first()
     if not store:
         raise HTTPException(status_code=400, detail=f"Toko dengan ID '{payload.store_id}' tidak ditemukan!")
@@ -341,7 +345,7 @@ def create_manual_journal(
     if payload.source_ref and payload.source_ref.strip():
         ref_key = payload.source_ref.strip()
     else:
-        ref_key = f"MANUAL-{payload.store_id}-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}"
+        ref_key = f"MANUAL-{payload.store_id}-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}"
 
     lines_raw = [
         {
@@ -384,6 +388,7 @@ def get_opening_balance(
     db: Session = Depends(get_db)
 ):
     """Mengambil record Jurnal Saldo Awal per toko per tahun buku (atau saldo awal inisialisasi pembukaan toko)."""
+    enforce_store_access(current_user, store_id)
     ref_key = f"INIT-{store_id}-{year}"
     entry = db.query(JournalEntry).options(
         selectinload(JournalEntry.lines).joinedload(JournalLine.account)
@@ -431,6 +436,7 @@ def set_opening_balance(
     Membuat atau menyetel Saldo Awal (OPENING_BALANCE) inisialisasi pembukaan toko.
     Hanya dapat dijalankan satu kali saat pembukaan toko baru demi integritas audit pembukuan.
     """
+    enforce_store_access(current_user, payload.store_id)
     # Guard: Cek apakah toko sudah pernah memiliki Saldo Awal
     existing_ob = db.query(JournalEntry).filter(
         JournalEntry.store_id == payload.store_id,
@@ -469,6 +475,14 @@ def set_opening_balance(
         raise HTTPException(status_code=400, detail=str(ve))
 
 
+def _scope_financial_report(current_user: User, store_id: Optional[int], consolidated: bool):
+    """Batasi laporan keuangan & opsi konsolidasi untuk akun cabang non-Admin."""
+    scoped = resolve_scoped_store_id(current_user, store_id)
+    if consolidated and scoped is not None and getattr(current_user, "warehouse_store_id", None) is not None and (getattr(getattr(current_user, "role", None), "name", "") or "").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Akses ditolak: Laporan konsolidasi seluruh cabang hanya untuk Administrator/Pusat.")
+    return scoped
+
+
 # =============================================================================
 # 4. LAPORAN KEUANGAN POKOK (REPORTS)
 # =============================================================================
@@ -480,6 +494,7 @@ def get_trial_balance_report(
     db: Session = Depends(get_db)
 ):
     """Menampilkan Neraca Saldo (Trial Balance) per tanggal tertentu."""
+    store_id = resolve_scoped_store_id(current_user, store_id)
     as_of_dt = None
     if as_of:
         try:
@@ -499,6 +514,7 @@ def get_balance_sheet_report(
     db: Session = Depends(get_db)
 ):
     """Menampilkan Laporan Posisi Keuangan (Neraca / Balance Sheet)."""
+    store_id = _scope_financial_report(current_user, store_id, consolidated)
     as_of_dt = None
     if as_of:
         try:
@@ -519,6 +535,7 @@ def get_income_statement_report(
     db: Session = Depends(get_db)
 ):
     """Menampilkan Laporan Laba Rugi (Income Statement / P&L)."""
+    store_id = _scope_financial_report(current_user, store_id, consolidated)
     s_dt = None
     e_dt = None
     if start_date:
@@ -546,6 +563,7 @@ def get_equity_statement_report(
     db: Session = Depends(get_db)
 ):
     """Menampilkan Laporan Perubahan Ekuitas (Statement of Changes in Equity)."""
+    store_id = _scope_financial_report(current_user, store_id, consolidated)
     return svc_get_equity_statement(db, year=year, store_id=store_id, consolidated=consolidated)
 
 
@@ -559,6 +577,7 @@ def get_cash_flow_report(
     db: Session = Depends(get_db)
 ):
     """Menampilkan Laporan Arus Kas Metode Langsung (Cash Flow Statement - Direct Method)."""
+    store_id = _scope_financial_report(current_user, store_id, consolidated)
     s_dt = None
     e_dt = None
     if start_date:
@@ -586,6 +605,7 @@ def get_notes_report(
     db: Session = Depends(get_db)
 ):
     """Menampilkan Catatan Atas Laporan Keuangan (CALK / Notes to Financial Statements)."""
+    store_id = _scope_financial_report(current_user, store_id, consolidated)
     return svc_get_notes(db, year=year, store_id=store_id, consolidated=consolidated)
 
 
@@ -602,6 +622,7 @@ def recalculate_financial_reports(
     agar laporan keuangan (Neraca, Laba Rugi, Ekuitas, Arus Kas, Neraca Saldo, CALK)
     untuk bulan-bulan yang terlewat dapat dilihat kembali secara akurat.
     """
+    store_id = resolve_scoped_store_id(current_user, store_id)
     s_dt = None
     if start_date:
         try:
@@ -621,4 +642,4 @@ def recalculate_financial_reports(
     except Exception as exc:
         db.rollback()
         logger.error(f"Gagal melakukan rekalkulasi jurnal laporan keuangan: {exc}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Gagal melakukan rekalkulasi laporan keuangan: {str(exc)}")
+        raise HTTPException(status_code=500, detail="Gagal melakukan rekalkulasi laporan keuangan karena kesalahan server.")

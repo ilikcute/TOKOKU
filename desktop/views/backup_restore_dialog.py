@@ -39,16 +39,20 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_outline, create_btn_cancel
 )
 
-from app.services.backup_service import (
+from tools.backup_db import (
     PROJECT_ROOT,
     run_full_backup,
     run_database_restore,
     list_backup_files,
     verify_backup_checksum,
+)
+from tools.windows_task_scheduler import (
     get_scheduler_status,
     register_scheduled_task,
     delete_scheduled_task,
     run_scheduled_task_now,
+)
+from tools.scheduled_backup_runner import (
     load_schedule_config,
     save_schedule_config,
 )

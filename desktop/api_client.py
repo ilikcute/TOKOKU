@@ -461,6 +461,15 @@ class APIClient:
         self.set_token(res.get("access_token"), res.get("user"))
         return res
 
+    def change_password(self, current_password, new_password):
+        res = self.request("POST", "/api/auth/change-password", data={
+            "current_password": current_password,
+            "new_password": new_password
+        })
+        if isinstance(res, dict) and res.get("access_token"):
+            self.set_token(res.get("access_token"), res.get("user"))
+        return res
+
     def verify_admin(self, password):
         """Re-autentikasi Admin untuk operasi sensitif (mis. restore database).
 

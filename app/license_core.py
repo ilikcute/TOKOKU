@@ -12,7 +12,63 @@ import socket
 import hashlib
 import platform
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+
+_WIB_TZ = timezone(timedelta(hours=7))
+
+
+def _now_wib_naive() -> datetime:
+    """Mengembalikan datetime lokal WIB (UTC+7) naive untuk konsistensi evaluasi trial."""
+    try:
+        from app.utils.timezone import get_now_wib_naive
+        return get_now_wib_naive()
+    except Exception:
+        return datetime.now(_WIB_TZ).replace(tzinfo=None)
+
+
+def _evaluate_trial_window(trial_start_str: str, current_hwid: str, now_dt: datetime, rollback_ref_dt: datetime = None, fallback_err: str = None):
+    """Evaluasi status masa percobaan (30 hari) secara seragam dan fail-closed."""
+    try:
+        trial_start_dt = datetime.strptime(trial_start_str, "%Y-%m-%d")
+    except Exception:
+        return {
+            "status": "EXPIRED",
+            "days_remaining": 0,
+            "hwid": current_hwid,
+            "trial_start": trial_start_str,
+            "message": f"Masa Percobaan 30 Hari Telah Habis! Hubungi Developer {DEVELOPER_PHONE} untuk Aktivasi.",
+        }
+    ref_dt = rollback_ref_dt or trial_start_dt
+    if now_dt.date() < ref_dt.date():
+        return {
+            "status": "EXPIRED",
+            "days_remaining": 0,
+            "hwid": current_hwid,
+            "trial_start": trial_start_str,
+            "message": f"Manipulasi Waktu Komputer Terdeteksi! Hubungi Developer {DEVELOPER_PHONE}.",
+        }
+    days_used = (now_dt - trial_start_dt).days
+    days_remaining = max(0, TRIAL_DAYS_LIMIT - days_used)
+    if days_used > TRIAL_DAYS_LIMIT:
+        return {
+            "status": "EXPIRED",
+            "days_remaining": 0,
+            "hwid": current_hwid,
+            "trial_start": trial_start_str,
+            "message": f"Masa Percobaan 30 Hari Telah Habis! Hubungi Developer {DEVELOPER_PHONE} untuk Aktivasi.",
+        }
+    msg = (
+        f"Versi Trial (Sisa {days_remaining} Hari)"
+        if fallback_err
+        else f"Versi Trial (Masa Percobaan) - Sisa {days_remaining} Hari"
+    )
+    return {
+        "status": "TRIAL",
+        "days_remaining": days_remaining,
+        "hwid": current_hwid,
+        "trial_start": trial_start_str,
+        "message": msg,
+    }
 
 try:
     import winreg
@@ -52,7 +108,7 @@ def get_all_mac_addresses():
         pass
 
     try:
-        out = subprocess.check_output("getmac /fo csv /nh", shell=True, text=True, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(["getmac", "/fo", "csv", "/nh"], text=True, stderr=subprocess.DEVNULL)
         for line in out.splitlines():
             m = re.search(r"([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})", line)
             if m:
@@ -61,7 +117,7 @@ def get_all_mac_addresses():
         pass
 
     try:
-        out = subprocess.check_output("ipconfig /all", shell=True, text=True, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(["ipconfig", "/all"], text=True, stderr=subprocess.DEVNULL)
         for line in out.splitlines():
             if "Physical Address" in line or "Alamat Fisik" in line:
                 m = re.search(r"([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})", line)
@@ -320,10 +376,13 @@ def get_license_backup_paths():
 
 
 def save_license_backup(data: dict):
-    """Menyimpan backup lisensi terenkripsi/terlindungi ke beberapa lokasi aman"""
+    """Menyimpan backup lisensi terenkripsi/terlindungi ke beberapa lokasi aman."""
+    user_home = os.path.expanduser("~")
     for p in get_license_backup_paths():
         try:
-            # Hanya simpan ke path resmi utama
+            # Hanya simpan ke path aplikasi terlindungi, hindari Downloads atau root home publik
+            if "Downloads" in p or p == os.path.join(user_home, "tokoku.lic"):
+                continue
             if os.path.basename(p) == "tokoku.lic":
                 os.makedirs(os.path.dirname(p), exist_ok=True)
                 with open(p, "w", encoding="utf-8") as f:
@@ -379,33 +438,13 @@ def check_license_status():
                     }
 
         hidden_start = read_hidden_trial_start()
-        today_str = datetime.now().strftime("%Y-%m-%d")
+        now_dt = _now_wib_naive()
+        today_str = now_dt.strftime("%Y-%m-%d")
         trial_start_str = hidden_start or today_str
         if not hidden_start:
             save_hidden_trial_start(trial_start_str)
 
-        try:
-            trial_start_dt = datetime.strptime(trial_start_str, "%Y-%m-%d")
-            days_used = (datetime.now() - trial_start_dt).days
-        except Exception:
-            days_used = TRIAL_DAYS_LIMIT + 1
-
-        days_remaining = max(0, TRIAL_DAYS_LIMIT - days_used)
-        if days_used > TRIAL_DAYS_LIMIT:
-            return {
-                "status": "EXPIRED",
-                "days_remaining": 0,
-                "hwid": current_hwid,
-                "trial_start": trial_start_str,
-                "message": f"Masa Percobaan 30 Hari Telah Habis! Hubungi Developer {DEVELOPER_PHONE} untuk Aktivasi."
-            }
-        return {
-            "status": "TRIAL",
-            "days_remaining": days_remaining,
-            "hwid": current_hwid,
-            "trial_start": trial_start_str,
-            "message": f"Versi Trial (Masa Percobaan) - Sisa {days_remaining} Hari"
-        }
+        return _evaluate_trial_window(trial_start_str, current_hwid, now_dt)
 
     try:
         try:
@@ -485,7 +524,8 @@ def check_license_status():
                     }
 
         # 3. Cek Masa Percobaan (Trial 30 Hari) dengan Dual Tracking
-        today_str = datetime.now().strftime("%Y-%m-%d")
+        now_dt = _now_wib_naive()
+        today_str = now_dt.strftime("%Y-%m-%d")
         hidden_start = read_hidden_trial_start()
 
         try:
@@ -501,45 +541,16 @@ def check_license_status():
             save_hidden_trial_start(trial_start_str)
 
         # Anti-Clock Rollback check
+        last_run_dt = None
         try:
             last_run_str, _ = winreg.QueryValueEx(key, "LastRunDate")
             last_run_dt = datetime.strptime(last_run_str, "%Y-%m-%d")
-            if datetime.now().date() < last_run_dt.date():
-                winreg.CloseKey(key)
-                return {
-                    "status": "EXPIRED",
-                    "days_remaining": 0,
-                    "hwid": current_hwid,
-                    "trial_start": trial_start_str,
-                    "message": f"Manipulasi Waktu Komputer Terdeteksi! Hubungi Developer {DEVELOPER_PHONE}."
-                }
         except Exception:
-            pass
+            last_run_dt = None
 
         winreg.SetValueEx(key, "LastRunDate", 0, winreg.REG_SZ, today_str)
-
-        trial_start_dt = datetime.strptime(trial_start_str, "%Y-%m-%d")
-        days_used = (datetime.now() - trial_start_dt).days
-        days_remaining = max(0, TRIAL_DAYS_LIMIT - days_used)
-
         winreg.CloseKey(key)
-
-        if days_used > TRIAL_DAYS_LIMIT:
-            return {
-                "status": "EXPIRED",
-                "days_remaining": 0,
-                "hwid": current_hwid,
-                "trial_start": trial_start_str,
-                "message": f"Masa Percobaan 30 Hari Telah Habis! Hubungi Developer {DEVELOPER_PHONE} untuk Aktivasi."
-            }
-        else:
-            return {
-                "status": "TRIAL",
-                "days_remaining": days_remaining,
-                "hwid": current_hwid,
-                "trial_start": trial_start_str,
-                "message": f"Versi Trial (Masa Percobaan) - Sisa {days_remaining} Hari"
-            }
+        return _evaluate_trial_window(trial_start_str, current_hwid, now_dt, rollback_ref_dt=last_run_dt)
     except Exception as e:
         try:
             backup = read_license_backup()
@@ -571,17 +582,9 @@ def check_license_status():
         try:
             hidden_start = read_hidden_trial_start()
             if hidden_start:
-                trial_start_dt = datetime.strptime(hidden_start, "%Y-%m-%d")
-                days_used = (datetime.now() - trial_start_dt).days
-                if days_used <= TRIAL_DAYS_LIMIT:
-                    days_remaining = max(0, TRIAL_DAYS_LIMIT - days_used)
-                    return {
-                        "status": "TRIAL",
-                        "days_remaining": days_remaining,
-                        "hwid": current_hwid,
-                        "trial_start": hidden_start,
-                        "message": f"Versi Trial (Sisa {days_remaining} Hari)"
-                    }
+                res = _evaluate_trial_window(hidden_start, current_hwid, _now_wib_naive(), fallback_err=str(e))
+                if res.get("status") == "TRIAL" or "Manipulasi" in res.get("message", ""):
+                    return res
         except Exception:
             pass
 

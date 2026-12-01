@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import threading
 import time
 from sqlalchemy import create_engine, text
@@ -42,7 +43,7 @@ if db_url.startswith("mysql") and getattr(settings, "AUTO_CREATE_DB", True):
         db_name = url_obj.database
 
         # Coba auto-create database jika user memiliki privilege DDL (CREATE DATABASE)
-        if db_name:
+        if db_name and re.match(r"^[a-zA-Z0-9_]+$", db_name):
             temp_engine = None
             try:
                 server_url = url_obj.set(database="")

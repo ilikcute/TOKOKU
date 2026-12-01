@@ -17,7 +17,7 @@ from app.models import (
 )
 
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, POSQRISGenerateSchema
-from app.auth import require_permission
+from app.auth import require_permission, enforce_store_access, resolve_scoped_store_id, has_permission
 from app.utils.db_retry import retry_on_db_deadlock
 from decimal import Decimal, ROUND_DOWN
 from app.config import settings, CUSTOMER_TIER_DISCOUNTS
@@ -111,6 +111,11 @@ def scan_product(
     current_user: User = Depends(require_permission("pos")),
     db: Session = Depends(get_db)
 ):
+    store_id = resolve_scoped_store_id(
+        current_user,
+        store_id,
+        "Akses ditolak: Anda hanya dapat memindai stok cabang Anda sendiri.",
+    ) or store_id
     code_str = code.strip()
     # SQL-001 & POS-003: Fast direct point lookup on unique B-Tree indexes with eager loaded category.
     # ⚡ PERF-007: Gabungkan pencarian barcode/code/sku menjadi SATU query OR
@@ -781,10 +786,16 @@ def pos_checkout_preview(
     if not payload.items:
         raise HTTPException(status_code=400, detail="Keranjang belanja kosong!")
 
+    scoped_store_id = resolve_scoped_store_id(
+        current_user,
+        payload.store_id,
+        "Akses ditolak: Anda hanya dapat melihat pratinjau stok cabang Anda sendiri.",
+    ) or payload.store_id
+
     result = calculate_cart_pricing_and_stock(
         db=db,
         items=payload.items,
-        store_id=payload.store_id,
+        store_id=scoped_store_id,
         customer_name=payload.customer_name,
         customer_id=payload.customer_id
     )
@@ -840,7 +851,11 @@ def generate_pos_qris(
     from app.services.payment_gateway_adapter import get_payment_gateway_adapter
     adapter = get_payment_gateway_adapter()
     order_id = payload.order_id or f"TRX-{uuid.uuid4().hex[:10].upper()}"
-    target_store_id = payload.store_id or getattr(current_user, "warehouse_store_id", None)
+    target_store_id = resolve_scoped_store_id(
+        current_user,
+        payload.store_id,
+        "Akses ditolak: Anda tidak berhak membuat QRIS menggunakan profil cabang lain.",
+    )
     store_rec = None
     if target_store_id:
         store_rec = db.query(WarehouseStore).filter(WarehouseStore.id == target_store_id).first()
@@ -1195,18 +1210,22 @@ def pos_checkout(
 
             # Shift ownership & penugasan cabang kasir: kasir reguler hanya boleh bertransaksi di sesi shift miliknya dan cabang penugasannya
             user_role = (current_user.role.name if current_user.role else "Cashier").lower()
+            if user_role != "admin" and not has_permission(current_user, "*"):
+                try:
+                    enforce_store_access(
+                        current_user,
+                        shift.store_id,
+                        detail=f"Transaksi ditolak: Akun Anda ditugaskan di cabang #{current_user.warehouse_store_id}, bukan cabang shift #{shift.store_id}!"
+                    )
+                except HTTPException:
+                    db.rollback()
+                    raise
             if user_role not in ("admin", "supervisor"):
                 if shift.user_id != current_user.id:
                     db.rollback()
                     raise HTTPException(
                         status_code=status.HTTP_403_FORBIDDEN,
                         detail="Transaksi ditolak: Sesi shift kasir ini bukan milik akun kasir yang sedang login!"
-                    )
-                if current_user.warehouse_store_id and current_user.warehouse_store_id != shift.store_id:
-                    db.rollback()
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail=f"Transaksi ditolak: Akun kasir ditugaskan di cabang #{current_user.warehouse_store_id}, bukan cabang shift #{shift.store_id}!"
                     )
 
             canonical_store_id = shift.store_id
@@ -1323,7 +1342,7 @@ def pos_checkout(
             )
 
             detail_records = []
-            for item in sorted_items:
+            for item_idx, item in enumerate(sorted_items, 1):
                 prod = item["product"]
 
                 # ⚡ CONC-LOCK-ORDER + RACK-001: Selalu kunci ProductStock SEBELUM ProductAvgCost (relieve_cost)
@@ -1389,7 +1408,7 @@ def pos_checkout(
                     allocated_rack_id = target_stock.rack_shelf_id
 
                     db.add(StockMovement(
-                        movement_no=f"SALE-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}",
+                        movement_no=f"SALE-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}-{item_idx}",
                         product_id=prod.id,
                         from_store_id=canonical_store_id,
                         from_rack_id=allocated_rack_id,
@@ -1423,7 +1442,7 @@ def pos_checkout(
 
                         mov_idx += 1
                         db.add(StockMovement(
-                            movement_no=f"SALE-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}-{mov_idx}",
+                            movement_no=f"SALE-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}-{item_idx}-{mov_idx}",
                             product_id=prod.id,
                             from_store_id=canonical_store_id,
                             from_rack_id=st.rack_shelf_id,
@@ -1441,7 +1460,7 @@ def pos_checkout(
                         if allocated_rack_id is None:
                             allocated_rack_id = fallback_st.rack_shelf_id
                         db.add(StockMovement(
-                            movement_no=f"SALE-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}-rem",
+                            movement_no=f"SALE-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{prod.id}-{transaction.id}-{item_idx}-rem",
                             product_id=prod.id,
                             from_store_id=canonical_store_id,
                             from_rack_id=fallback_st.rack_shelf_id,
@@ -1472,26 +1491,6 @@ def pos_checkout(
                 )
                 db.add(detail)
 
-                # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan
-                try:
-                    dsb_q = db.query(DailyStockBalance).filter(
-                        DailyStockBalance.store_id == canonical_store_id,
-                        DailyStockBalance.product_id == prod.id,
-                        DailyStockBalance.balance_date == today_wib()
-                    )
-                    updated_dsb = dsb_q.update({
-                        DailyStockBalance.sales_qty: DailyStockBalance.sales_qty + item_qty_dec,
-                        DailyStockBalance.total_out_qty: DailyStockBalance.total_out_qty + item_qty_dec,
-                        DailyStockBalance.closing_qty: DailyStockBalance.closing_qty - item_qty_dec,
-                        DailyStockBalance.updated_at: datetime.now()
-                    }, synchronize_session=False)
-                    if updated_dsb:
-                        dsb_q.update({
-                            DailyStockBalance.total_cost_value: DailyStockBalance.closing_qty * DailyStockBalance.buy_price
-                        }, synchronize_session=False)
-                except Exception as sync_err:
-                    logger.exception(f"[POS SYNC] Incremental snapshot error: {sync_err}")
-
                 item_name = f"🎁 [HADIAH] {prod.name}" if item.get("is_reward") else prod.name
                 detail_records.append({
                     "name": item_name,
@@ -1510,6 +1509,29 @@ def pos_checkout(
                     "is_wholesale": bool(item.get("is_wholesale", False)),
                     "normal_price": float(prod.sell_price) if prod and prod.sell_price else float(item["sell_price"])
                 })
+
+            # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan (batched 1 query per transaksi)
+            try:
+                qty_by_prod = {}
+                for _it in sorted_items:
+                    pid = _it["product_id"]
+                    qty_by_prod[pid] = qty_by_prod.get(pid, Decimal("0.000")) + to_decimal(_it["qty"])
+                if qty_by_prod:
+                    now_snapshot = get_now_wib_naive()
+                    dsb_rows = db.query(DailyStockBalance).filter(
+                        DailyStockBalance.store_id == canonical_store_id,
+                        DailyStockBalance.product_id.in_(list(qty_by_prod.keys())),
+                        DailyStockBalance.balance_date == today_wib()
+                    ).all()
+                    for dsb_row in dsb_rows:
+                        sold_dec = qty_by_prod.get(dsb_row.product_id, Decimal("0.000"))
+                        dsb_row.sales_qty = to_decimal(dsb_row.sales_qty or 0) + sold_dec
+                        dsb_row.total_out_qty = to_decimal(dsb_row.total_out_qty or 0) + sold_dec
+                        dsb_row.closing_qty = to_decimal(dsb_row.closing_qty or 0) - sold_dec
+                        dsb_row.total_cost_value = dsb_row.closing_qty * to_decimal(dsb_row.buy_price or 0)
+                        dsb_row.updated_at = now_snapshot
+            except Exception as sync_err:
+                logger.exception(f"[POS SYNC] Incremental snapshot error: {sync_err}")
 
             # Akumulasi omset di Shift Log, Rincian Split Bill & Hook Piutang
             pay_method_str = getattr(payload.payment_method, "value", str(payload.payment_method)).upper()
@@ -1638,15 +1660,16 @@ def pos_checkout(
                 curr_spent = to_decimal(cust_obj.total_spent) if cust_obj.total_spent is not None else ZERO_MONEY
                 cust_obj.total_spent = curr_spent + grand_total
                 cust_obj.total_transactions = (cust_obj.total_transactions or 0) + 1
-                cust_obj.last_transaction_date = datetime.now()
-                cust_obj.updated_at = datetime.now()
+                now_cust = get_now_wib_naive()
+                cust_obj.last_transaction_date = now_cust
+                cust_obj.updated_at = now_cust
 
             transaction.points_redeemed = points_to_redeem
             transaction.points_earned = points_earned
 
             # POS-001: Pre-cache receipt fields to prevent post-commit lazy query reloads
 
-            resp_created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            resp_created_at = get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S")
             resp_cashier_name = current_user.full_name or "-"
             resp_register_no = shift.register_no or "-"
             resp_store_name = shift.store.name if shift.store else "TOKOKU Store"
@@ -1783,7 +1806,8 @@ def pos_checkout(
                             "split_payments": w_splits
                         }
                     }
-            raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
+            logger.exception(f"IntegrityError saat checkout POS: {ie}")
+            raise HTTPException(status_code=400, detail="Terjadi benturan data transaksi di database. Silakan coba lagi.")
 
         except OperationalError as oe:
             db.rollback()
@@ -1793,7 +1817,8 @@ def pos_checkout(
                 backoff_delay = 0.05 * (2 ** attempt) + (int(time.time()*1000) % 20) / 1000.0
                 time.sleep(backoff_delay)
                 continue
-            raise HTTPException(status_code=500, detail=f"Transaksi terganggu karena lock contention: {str(oe)}")
+            logger.exception(f"OperationalError saat checkout POS: {oe}")
+            raise HTTPException(status_code=500, detail="Transaksi sedang padat (lock contention). Silakan coba sesaat lagi.")
 
         except HTTPException:
             db.rollback()
@@ -1801,7 +1826,8 @@ def pos_checkout(
 
         except Exception as ex:
             db.rollback()
-            raise HTTPException(status_code=500, detail=f"Gagal memproses checkout: {str(ex)}")
+            logger.exception(f"Unhandled error saat checkout POS: {ex}")
+            raise HTTPException(status_code=500, detail="Gagal memproses checkout karena kesalahan server.")
 
 # --- 3. LIHAT DAFTAR TRANSAKSI & LAPORAN PENJUALAN ---
 @router.get("/transactions")
@@ -1823,6 +1849,7 @@ def list_transactions(
     current_user: User = Depends(require_permission(["pos_history", "report_sales", "pos"])),
     db: Session = Depends(get_db)
 ):
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(Transaction).outerjoin(Transaction.user).outerjoin(Transaction.customer).outerjoin(Transaction.shift)
 
     if store_id:
@@ -1988,6 +2015,7 @@ def get_transactions_summary(
     db: Session = Depends(get_db)
 ):
     """Server-Side SQL Aggregation Summary untuk Laporan Penjualan (Standardized across all modes)"""
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(TransactionDetail).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
     ).outerjoin(
@@ -2163,6 +2191,7 @@ def list_transaction_details(
     Mengambil data rincian penjualan detail per nota (item-level transaction details).
     Menjabarkan transaksi menjadi baris-baris produk yang terjual untuk audit terperinci.
     """
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(TransactionDetail).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
     ).outerjoin(
@@ -2307,6 +2336,7 @@ def get_sales_by_items_summary(
     Menghitung Jumlah Struk, Total Qty, Net Sales, HPP Modal, Margin Sales (Rp), Margin (%),
     serta metrik ritel harian: STD (Sales Transaction per Day) dan SPD (Sales per Day).
     """
+    store_id = resolve_scoped_store_id(current_user, store_id)
     # TAHAP 1: Subquery agregasi transaksi per product_id (GROUP BY hanya pada kolom integer product_id)
     sub_query = db.query(
         TransactionDetail.product_id.label("product_id"),
@@ -2691,13 +2721,7 @@ def get_transaction_receipt(
     if not t:
         raise HTTPException(status_code=404, detail="Transaksi tidak ditemukan")
 
-    user_role = (current_user.role.name if current_user.role else "Cashier").lower()
-    if user_role not in ("admin", "supervisor") and current_user.warehouse_store_id:
-        if t.store_id != current_user.warehouse_store_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Akses ditolak: Anda tidak memiliki izin mengakses data transaksi cabang lain!"
-            )
+    enforce_store_access(current_user, t.store_id, "Akses ditolak: Anda tidak memiliki izin mengakses data transaksi cabang lain!")
 
     # Hitung akumulasi retur yang sudah pernah diselesaikan untuk transaksi ini
     ret_rows = (
@@ -2962,6 +2986,7 @@ def pos_sales_return(
                         status_code=status.HTTP_403_FORBIDDEN,
                         detail=f"Retur ditolak: Akun kasir ditugaskan di cabang #{current_user.warehouse_store_id}, bukan cabang shift #{shift.store_id}!"
                     )
+            enforce_store_access(current_user, shift.store_id, "Retur ditolak: Anda hanya dapat memproses retur di cabang toko Anda sendiri!")
 
             canonical_store_id = shift.store_id
 
@@ -3056,7 +3081,7 @@ def pos_sales_return(
                     remaining_by_detail[id(d)] = d_qty - take_skip
                     skip_qty -= take_skip
 
-            for itm in sorted_items:
+            for ret_idx, itm in enumerate(sorted_items, 1):
                 # Kunci baris stok toko
                 stock_q = db.query(ProductStock).filter(
                     ProductStock.product_id == itm.product_id,
@@ -3071,7 +3096,7 @@ def pos_sales_return(
                 itm_qty_dec = to_decimal(itm.qty)
                 if stock_rec:
                     stock_rec.stock_qty += itm_qty_dec
-                    stock_rec.updated_at = datetime.now()
+                    stock_rec.updated_at = get_now_wib_naive()
                 else:
                     stock_rec = ProductStock(
                         product_id=itm.product_id,
@@ -3173,7 +3198,7 @@ def pos_sales_return(
                     unit_price=ret_unit_cost
                 )
 
-                mov_no = f"RET-POS-{now_wib().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{new_sr.id}"
+                mov_no = f"RET-POS-{now_wib().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{new_sr.id}-{ret_idx}"
                 movement = StockMovement(
                     movement_no=mov_no,
                     product_id=itm.product_id,
@@ -3199,7 +3224,7 @@ def pos_sales_return(
                         DailyStockBalance.sales_return_qty: DailyStockBalance.sales_return_qty + itm_qty_dec,
                         DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + itm_qty_dec,
                         DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + itm_qty_dec,
-                        DailyStockBalance.updated_at: datetime.now()
+                        DailyStockBalance.updated_at: get_now_wib_naive()
                     }, synchronize_session=False)
                     if updated_ret_dsb:
                         ret_dsb_q.update({
@@ -3357,7 +3382,7 @@ def pos_sales_return(
                             ))
                     curr_spent = to_decimal(cust.total_spent) if cust.total_spent is not None else ZERO_MONEY
                     cust.total_spent = max(ZERO_MONEY, curr_spent - total_refund_amount)
-                    cust.updated_at = datetime.now()
+                    cust.updated_at = get_now_wib_naive()
 
             new_sr.refund_method = getattr(refund_method, "value", str(refund_method)).upper()
             db.flush()
@@ -3380,7 +3405,7 @@ def pos_sales_return(
                     "points_restored": point_refund_pts,
                     "refund_method": new_sr.refund_method,
                     "processed_by": current_user.full_name,
-                    "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    "timestamp": get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S")
                 }
             }
 
@@ -3401,7 +3426,8 @@ def pos_sales_return(
                 time.sleep(0.05 * (attempt + 1))
                 continue
 
-            raise HTTPException(status_code=400, detail=f"Database integrity error: {str(ie)}")
+            logger.exception(f"IntegrityError saat retur penjualan POS: {ie}")
+            raise HTTPException(status_code=400, detail="Terjadi benturan data retur penjualan. Silakan coba lagi.")
         except ValueError as ve:
             db.rollback()
             raise HTTPException(status_code=400, detail=str(ve))
@@ -3430,6 +3456,7 @@ def list_sales_returns(
     laporan retur pembelian), dilengkapi relasi produk, kasir, dan transaksi penjualan asal.
     Respons flat per item agar tetap kompatibel dengan laporan desktop.
     """
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(SalesReturn).options(
         selectinload(SalesReturn.details).selectinload(SalesReturnDetail.product),
         joinedload(SalesReturn.transaction),

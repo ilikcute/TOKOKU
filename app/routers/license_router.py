@@ -9,9 +9,12 @@ ke Backend Server, mencegah bypass serial number lokal / hardcoded salt.
 import os
 import re
 import json
+import time
 import logging
-from typing import Optional
-from fastapi import APIRouter, HTTPException, status, Depends
+import threading
+from collections import defaultdict
+from typing import Optional, Dict, List
+from fastapi import APIRouter, HTTPException, Request, status, Depends
 from pydantic import BaseModel, Field
 
 from app.auth import require_permission
@@ -119,12 +122,36 @@ def activate_license(
     }
 
 
+_LICENSE_VERIFY_WINDOW_SECONDS = 60
+_LICENSE_VERIFY_MAX_ATTEMPTS = 30
+_LICENSE_VERIFY_ATTEMPTS: Dict[str, List[float]] = defaultdict(list)
+_LICENSE_VERIFY_LOCK = threading.Lock()
+
+
 @router.post("/verify")
-def verify_license(req: LicenseVerificationRequest):
+def verify_license(req: LicenseVerificationRequest, request: Request):
     """
     Endpoint Verifikasi Server-Side:
     Memeriksa keaslian signature dan kecocokan serial number dengan HWID stasiun kasir.
     """
+    client_ip = request.client.host if request.client and request.client.host else "unknown"
+    now_ts = time.monotonic()
+    with _LICENSE_VERIFY_LOCK:
+        cutoff = now_ts - _LICENSE_VERIFY_WINDOW_SECONDS
+        if len(_LICENSE_VERIFY_ATTEMPTS) > 1000:
+            stale_ips = [ip for ip, hist in _LICENSE_VERIFY_ATTEMPTS.items() if not hist or hist[-1] <= cutoff]
+            for ip in stale_ips:
+                _LICENSE_VERIFY_ATTEMPTS.pop(ip, None)
+        recent = [ts for ts in _LICENSE_VERIFY_ATTEMPTS.get(client_ip, ()) if ts > cutoff]
+        if len(recent) >= _LICENSE_VERIFY_MAX_ATTEMPTS:
+            _LICENSE_VERIFY_ATTEMPTS[client_ip] = recent
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Terlalu banyak percobaan verifikasi lisensi. Silakan coba lagi dalam 1 menit."
+            )
+        recent.append(now_ts)
+        _LICENSE_VERIFY_ATTEMPTS[client_ip] = recent
+
     clean_hwid = req.hwid.strip().upper()
     clean_serial = req.serial.strip().upper()
 

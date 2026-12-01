@@ -35,6 +35,7 @@ from desktop.spacing import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.locale_id import format_qty_display
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
     create_btn_refresh
@@ -306,7 +307,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
             items_str = f"{cnt_it} / {tot_it}"
 
             diff_q = s.get("total_diff_qty") or 0
-            diff_q_str = f"{'+' if diff_q > 0 else ''}{diff_q} Unit"
+            diff_q_str = f"{format_qty_display(diff_q, signed=True)} Unit"
             diff_amt = float(s.get("total_diff_amount") or 0.0)
 
             if s.get("opname_type") == "BY_RACK":

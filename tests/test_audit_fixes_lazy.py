@@ -940,22 +940,25 @@ def test_api_client_urllib_fallback_no_name_error():
 
 
 def test_inventory_view_export_excel_no_unbound_local_error():
-    """Memastikan _bg_task pada _export_to_excel di inventory_view mendeklarasikan nonlocal filepath sehingga tidak UnboundLocalError."""
+    """Memastikan tidak ada nested task/helper di views ekspor yang mereassign filepath/filename tanpa nonlocal (cegah UnboundLocalError)."""
     import ast
+    import pathlib
 
-    with open("desktop/views/inventory_view.py", "r", encoding="utf-8") as f:
-        tree = ast.parse(f.read())
-
-    found_nonlocal = False
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "_export_to_excel":
-            for child in ast.walk(node):
-                if isinstance(child, ast.FunctionDef) and child.name == "_bg_task":
-                    for sub in child.body:
-                        if isinstance(sub, ast.Nonlocal) and "filepath" in sub.names:
-                            found_nonlocal = True
-                            break
-    assert found_nonlocal is True, "nonlocal filepath harus ada di _bg_task"
+    views_dir = pathlib.Path("desktop/views")
+    checked = 0
+    for view_name in ("inventory_view.py", "report_stock_overview_view.py", "accounting_shared_view.py"):
+        tree = ast.parse((views_dir / view_name).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "_bg_task":
+                checked += 1
+                declared_nonlocal = {
+                    n for sub in ast.walk(node) if isinstance(sub, ast.Nonlocal) for n in sub.names
+                }
+                for target in ast.walk(node):
+                    if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
+                        if target.id in ("filepath", "filename"):
+                            assert target.id in declared_nonlocal, f"{view_name}._bg_task assigns {target.id} without nonlocal"
+    assert checked >= 1
 
 
 def test_master_promo_view_search_products_light_uses_run_in_background():
@@ -2003,11 +2006,16 @@ def test_pricetag_queue_store_isolation_and_clear_audit():
         if not prod:
             pytest.skip("Belum ada data produk di database untuk uji antrean label")
 
+        class _AdminRole:
+            name = "Admin"
+            permissions = '["*"]'
+
         class MockUser:
             id = 1
             username = "manager_audit"
             role_id = 1
             warehouse_store_id = 1
+            role = _AdminRole()
 
         # Buat antrean untuk Cabang 1 dan Cabang 2
         q1 = add_to_price_tag_queue(
@@ -4583,6 +4591,9 @@ def test_run_in_background_safe_error_dispatch():
 
     def failing_task():
         raise APIError("Test network timeout", status_code=504)
+
+    while not _UI_QUEUE.empty():
+        _UI_QUEUE.get_nowait()
 
     run_in_background(failing_task, on_done=single_arg_done)
     time.sleep(0.15)

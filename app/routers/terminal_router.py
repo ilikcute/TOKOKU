@@ -5,7 +5,7 @@ from typing import List, Optional
 from app.database import get_db
 from app.models import POSTerminal, WarehouseStore, User, ShiftLog, ShiftStatusEnum
 from app.schemas import TerminalCreateSchema, TerminalUpdateSchema, TerminalOut
-from app.auth import get_current_user, require_permission
+from app.auth import get_current_user, require_permission, enforce_store_access, resolve_scoped_store_id
 from app.logger import get_logger
 
 logger = get_logger("tokoku.server.terminal")
@@ -18,6 +18,7 @@ def get_all_terminals(
     db: Session = Depends(get_db)
 ):
     """Mengambil seluruh daftar terminal / station POS terdaftar (Admin & Supervisor)."""
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(POSTerminal)
     if store_id:
         query = query.filter(POSTerminal.store_id == store_id)
@@ -55,6 +56,7 @@ def get_terminal_detail(
     t = db.query(POSTerminal).filter(POSTerminal.id == id).first()
     if not t:
         raise HTTPException(status_code=404, detail=f"Station POS dengan ID {id} tidak ditemukan.")
+    enforce_store_access(current_user, t.store_id)
     return {
         "id": t.id,
         "code": t.code,
@@ -80,6 +82,7 @@ def create_terminal(
     db: Session = Depends(get_db)
 ):
     """Mendaftarkan station POS / hardware baru ke sistem database."""
+    enforce_store_access(current_user, payload.store_id)
     clean_code = payload.code.strip().upper()
     # Cek duplikasi kode station
     exist = db.query(POSTerminal).filter(POSTerminal.code == clean_code).first()
@@ -140,6 +143,9 @@ def update_terminal(
     terminal = db.query(POSTerminal).filter(POSTerminal.id == id).first()
     if not terminal:
         raise HTTPException(status_code=404, detail=f"Station POS dengan ID {id} tidak ditemukan.")
+    enforce_store_access(current_user, terminal.store_id)
+    if payload.store_id is not None:
+        enforce_store_access(current_user, payload.store_id)
 
     # 🛡️ Temuan 3: Guard perubahan kode stasiun jika ada shift aktif
     if payload.code:
@@ -221,6 +227,7 @@ def delete_terminal(
     terminal = db.query(POSTerminal).filter(POSTerminal.id == id).first()
     if not terminal:
         raise HTTPException(status_code=404, detail=f"Station POS dengan ID {id} tidak ditemukan.")
+    enforce_store_access(current_user, terminal.store_id)
 
     # 🛡️ Temuan 2: Tolak penghapusan jika terminal memiliki riwayat operasional shift
     has_shift = db.query(ShiftLog).filter(ShiftLog.register_no == terminal.code).first()

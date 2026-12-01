@@ -1150,11 +1150,11 @@ class AssetOpnameDialog(StandardModal):
         # Baris Start Session Baru (tampil saat belum ada sesi aktif)
         self.start_bar = tk.Frame(self.card, bg=BG_SURFACE, padx=SP_10, pady=SP_8, relief="groove", bd=1)
         tk.Label(self.start_bar, text="Filter Lokasi:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
-        self.ent_loc_filter = ctk.CTkEntry(self.start_bar, width=160, height=30, placeholder_text="Semua lokasi...")
+        self.ent_loc_filter = ds_search_entry(self.start_bar, width=18, placeholder_text="Semua lokasi...")
         self.ent_loc_filter.pack(side="left", padx=(0, SP_10))
         tk.Label(self.start_bar, text="Kategori:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
-        self.cb_cat_filter = ctk.CTkComboBox(
-            self.start_bar, width=180, height=30, values=["Semua"] + ASSET_CATEGORIES, state="readonly"
+        self.cb_cat_filter = ds_filter_combobox(
+            self.start_bar, values=["Semua"] + ASSET_CATEGORIES, width=22, state="readonly"
         )
         self.cb_cat_filter.set("Semua")
         self.cb_cat_filter.pack(side="left", padx=(0, SP_10))
@@ -1171,17 +1171,17 @@ class AssetOpnameDialog(StandardModal):
         scan_bar.pack(fill="x", padx=SP_12, pady=(0, SP_6))
 
         tk.Label(scan_bar, text="Scan / Cari:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_scan = ctk.CTkEntry(scan_bar, width=210, height=30, placeholder_text="Kode Aset (FA-...) / No Seri")
+        self.ent_scan = ds_search_entry(scan_bar, width=24, placeholder_text="Kode Aset (FA-...) / No Seri")
         self.ent_scan.pack(side="left", padx=(0, SP_8))
         self.ent_scan.bind("<Return>", self._on_scan_enter)
         self.ent_scan.bind("<KeyRelease>", lambda e: self._render_tree())
 
         tk.Label(scan_bar, text="Lokasi Aktual:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_4, SP_4))
-        self.ent_actual_loc = ctk.CTkEntry(scan_bar, width=150, height=30, placeholder_text="Lokasi fisik...")
+        self.ent_actual_loc = ds_search_entry(scan_bar, width=18, placeholder_text="Lokasi fisik...")
         self.ent_actual_loc.pack(side="left", padx=(0, SP_8))
 
         tk.Label(scan_bar, text="Catatan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_notes = ctk.CTkEntry(scan_bar, width=150, height=30, placeholder_text="Catatan kondisi")
+        self.ent_notes = ds_search_entry(scan_bar, width=18, placeholder_text="Catatan kondisi")
         self.ent_notes.pack(side="left", padx=(0, SP_8))
 
         self.btn_mark_good = create_btn_success(scan_bar, text="✅ Baik", command=lambda: self._mark_selected("FOUND_GOOD"), size="sm")

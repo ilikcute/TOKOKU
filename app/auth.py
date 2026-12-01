@@ -125,18 +125,20 @@ def require_role(roles: List[str]):
 
 def get_user_permissions(user: User) -> List[str]:
     """Mengambil daftar permission keys aktif untuk pengguna."""
-    if not user.role:
+    role = getattr(user, "role", None)
+    if not role:
         return []
-    role_name = user.role.name
+    role_name = getattr(role, "name", None)
 
     # Admin selalu memiliki akses penuh ke seluruh modul
     if role_name == "Admin":
         from app.permissions_registry import get_default_role_permissions
         return get_default_role_permissions("Admin")
 
-    if user.role.permissions:
+    raw_perms = getattr(role, "permissions", None)
+    if raw_perms:
         try:
-            perms = json.loads(user.role.permissions)
+            perms = json.loads(raw_perms)
             if isinstance(perms, list):
                 return perms
         except Exception:
@@ -181,4 +183,41 @@ def has_permission(user: User, perm_key: str) -> bool:
     if user_role and getattr(user_role, "name", None) == "Admin":
         return True
     return perm_key in get_user_permissions(user)
+
+
+def _is_global_store_actor(current_user: Optional[User]) -> bool:
+    """Admin, wildcard '*', dan akun pusat tanpa warehouse_store_id diizinkan lintas cabang."""
+    if not current_user:
+        return True
+    role_l = str(getattr(getattr(current_user, "role", None), "name", "") or "").strip().lower()
+    if role_l == "admin" or getattr(current_user, "is_superuser", False) or has_permission(current_user, "*"):
+        return True
+    return getattr(current_user, "warehouse_store_id", None) is None
+
+
+def enforce_store_access(
+    current_user: Optional[User],
+    store_id: Optional[int],
+    detail: str = "Akses ditolak: Anda tidak memiliki izin mengakses data cabang toko lain!",
+) -> None:
+    """Tolak (403) jika user cabang non-Admin mengakses data milik store_id lain."""
+    if store_id is None or _is_global_store_actor(current_user):
+        return
+    u_store = getattr(current_user, "warehouse_store_id", None)
+    if int(u_store) != int(store_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
+def resolve_scoped_store_id(
+    current_user: Optional[User],
+    requested_store_id: Optional[int],
+    detail: str = "Akses ditolak: Anda hanya dapat mengakses data cabang toko Anda sendiri!",
+) -> Optional[int]:
+    """Kunci filter store_id ke cabang user non-Admin (atau tolak 403 bila meminta cabang lain)."""
+    if _is_global_store_actor(current_user):
+        return requested_store_id
+    u_store = int(current_user.warehouse_store_id)
+    if requested_store_id is not None and int(requested_store_id) != u_store:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+    return u_store
 

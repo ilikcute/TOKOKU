@@ -1,3 +1,4 @@
+# shortcut: fat view file with embedded sub-dialogs, extract to dedicated sub-modules when new features are added
 import logging
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -56,6 +57,7 @@ from desktop.styles import (
     get_today_wib,
     get_zebra_tag,
     is_widget_alive,
+    safe_after,
     scale_dpi,
     setup_treeview_zebra_striping,
 )
@@ -211,7 +213,7 @@ class ProductSearchModal(tk.Toplevel):
         btn_select = create_btn_primary(bottom_bar, text="[ENTER] Masukkan ke Keranjang", command=self._choose_selected, size="sm")
         btn_select.pack(side="right")
 
-        self.after(50, lambda: self.ent_search.focus_set())
+        safe_after(self, 50, lambda: self.ent_search.focus_set() if is_widget_alive(getattr(self, "ent_search", None)) else None)
 
     def _focus_table(self):
         children = self.tree.get_children()
@@ -236,7 +238,7 @@ class ProductSearchModal(tk.Toplevel):
             self._search_timer = None
 
         q = self.ent_search.get().strip()
-        self._search_timer = self.after(250, lambda: self._load_products(q))
+        self._search_timer = safe_after(self, 250, lambda: self._load_products(q))
 
     def _on_enter_pressed(self):
         children = self.tree.get_children()

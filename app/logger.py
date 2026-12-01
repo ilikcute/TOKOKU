@@ -20,6 +20,16 @@ if getattr(sys, "frozen", False):
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent
 
+def _private_fallback_log_dir() -> Path:
+    import tempfile
+    base = Path(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")) / ".tokoku" / "logs"
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+        return base
+    except Exception:
+        return Path(tempfile.mkdtemp(prefix="tokoku_logs_"))
+
+
 _custom_log_dir = os.getenv("TOKOKU_LOG_DIR")
 if _custom_log_dir:
     LOG_DIR = Path(_custom_log_dir).resolve()
@@ -32,9 +42,7 @@ else:
             tf.write("")
         test_f.unlink(missing_ok=True)
     except Exception:
-        import tempfile
-        LOG_DIR = Path(tempfile.gettempdir()) / "tokoku_logs"
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        LOG_DIR = _private_fallback_log_dir()
 
 MAIN_LOG_FILE = LOG_DIR / "tokoku.log"
 ERROR_LOG_FILE = LOG_DIR / "error.log"
@@ -64,9 +72,7 @@ def get_log_dir() -> Path:
             tf.write("")
         test_f.unlink(missing_ok=True)
     except Exception:
-        import tempfile
-        LOG_DIR = Path(tempfile.gettempdir()) / "tokoku_logs"
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        LOG_DIR = _private_fallback_log_dir()
         MAIN_LOG_FILE = LOG_DIR / "tokoku.log"
         ERROR_LOG_FILE = LOG_DIR / "error.log"
     return LOG_DIR

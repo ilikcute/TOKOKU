@@ -64,7 +64,7 @@ APP_MODULE_PERMISSIONS = [
         "key": "attendance_manage",
         "label": "Absensi, Jadwal Shift, ID Card & Koreksi Manual",
         "group": "SDM & Kehadiran Karyawan",
-        "default_roles": ["Admin", "Supervisor", "Cashier", "Warehouse"]
+        "default_roles": ["Admin", "Supervisor"]
     },
     {
         "key": "hr_leave_request",

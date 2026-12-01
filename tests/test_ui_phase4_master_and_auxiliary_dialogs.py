@@ -669,5 +669,90 @@ def test_kkso_physical_count_dialog_opens_fullscreen_zoomed(root_tk):
         dlg.destroy()
 
 
+def test_kkso_ui_float_format_berita_acara_and_permissions(root_tk):
+    """Pastikan Berita Acara, konfirmasi finalisasi float (-2.0 / -1.5), & guard RBAC UI aman."""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+    from desktop.views.inventory_view import generate_berita_acara_text, KKSOReconciliationDialog
+
+    recon_payload = {
+        "session": {
+            "id": 9,
+            "opname_no": "KKSO-FLOAT-001",
+            "store_name": "TOKOKU",
+            "opname_type": "FULL_STORE",
+            "start_time": "2026-11-30T09:00:00",
+            "end_time": "2026-11-30T10:00:00",
+            "created_by_name": "Kasir",
+            "finalized_by_name": "Supervisor",
+            "status": "FINALIZED",
+        },
+        "items": [
+            {
+                "id": 1,
+                "product_name": "Gula Pasir Curah",
+                "product_barcode": "8990001",
+                "captured_system_stock": 10.5,
+                "sales_out_qty": 0.0,
+                "received_in_qty": 0.0,
+                "adjusted_system_stock": 10.5,
+                "physical_qty_display": 4.0,
+                "physical_qty_warehouse": 5.0,
+                "total_physical_qty": 9.0,
+                "difference_qty": -1.5,
+                "difference_amount": -22500.0,
+                "is_counted": True,
+                "is_revised": False,
+            }
+        ],
+        "summary": {
+            "total_items": 1,
+            "counted_items": 1,
+            "uncounted_items": 0,
+            "surplus_items": 0,
+            "deficit_items": 1,
+            "net_difference_qty": -2.0,
+            "net_difference_amount": -22500.0,
+        },
+        "accuracy_analysis": {
+            "first_count_accuracy_pct": 0.0,
+            "initial_matched_items": 0,
+            "revised_items_count": 0,
+        },
+    }
+
+    ba_text = generate_berita_acara_text(recon_payload, is_final=True)
+    assert "-1.5" in ba_text
+    assert "-2 Unit" in ba_text
+
+    host = tk.Frame(root_tk)
+    host.main_app = MagicMock()
+    host.main_app.has_permission = MagicMock(side_effect=lambda p: p != "inventory_opname_finalize")
+
+    with patch("desktop.views.inventory_view.api_client.get_stock_opname_reconciliation", return_value=recon_payload):
+        dlg = KKSOReconciliationDialog(host, session_data=recon_payload["session"])
+        root_tk.update_idletasks()
+        assert str(dlg.btn_finalize.cget("state")) == "disabled"
+        dlg.destroy()
+
+    host_admin = tk.Frame(root_tk)
+    host_admin.main_app = MagicMock()
+    host_admin.main_app.has_permission = MagicMock(return_value=True)
+    captured_msgs = []
+
+    with patch("desktop.views.inventory_view.api_client.get_stock_opname_reconciliation", return_value=recon_payload), \
+         patch("desktop.views.inventory_view.messagebox.askyesno", side_effect=lambda title, msg, **kw: captured_msgs.append(msg) or False):
+        dlg = KKSOReconciliationDialog(host_admin, session_data=recon_payload["session"])
+        dlg.recon_data = recon_payload
+        dlg._finalize_opname()
+        recon_payload["summary"]["net_difference_qty"] = -1.5
+        dlg._finalize_opname()
+        assert len(captured_msgs) == 2
+        assert "-2 Unit" in captured_msgs[0]
+        assert "-1.5 Unit" in captured_msgs[1]
+        dlg.destroy()
+
+
+
 
 

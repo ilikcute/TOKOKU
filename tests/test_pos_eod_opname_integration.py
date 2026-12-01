@@ -1075,20 +1075,24 @@ def test_mobile_opname_unauthenticated_flow(client_and_token):
 
     # 3. Tamu dengan token palsu / tidak valid DITOLAK (HTTP 403)
     wrong_count = client.post(
-        f"/api/inventory/opname/{session_id}/count?token=invalid_token_12345",
-        json={"items": [{"product_id": prod_id, "physical_qty_display": 10, "physical_qty_warehouse": 0}]}
+        f"/api/inventory/opname/{session_id}/count",
+        json={"items": [{"product_id": prod_id, "physical_qty_display": 10, "physical_qty_warehouse": 0}]},
+        headers={"X-Opname-Token": "invalid_token_12345"},
     )
     assert wrong_count.status_code == 403, wrong_count.text
 
-    # 4. HP Petugas yang men-scan QR Code sah (membawa token sesi) BERHASIL (HTTP 200)
-    # A. Detail KKSO via query param ?token=...
-    valid_detail = client.get(f"/api/inventory/opname/{session_id}?token={session_token}")
+    # 4. HP Petugas yang men-scan QR Code sah (membawa header X-Opname-Token) BERHASIL (HTTP 200)
+    # A. Detail KKSO via header X-Opname-Token
+    valid_detail = client.get(
+        f"/api/inventory/opname/{session_id}",
+        headers={"X-Opname-Token": session_token},
+    )
     assert valid_detail.status_code == 200, valid_detail.text
     assert valid_detail.json()["session"]["id"] == session_id
 
-    # B. Input hitungan fisik via token & catat nama operator
+    # B. Input hitungan fisik via header X-Opname-Token & catat nama operator
     valid_count = client.post(
-        f"/api/inventory/opname/{session_id}/count?token={session_token}",
+        f"/api/inventory/opname/{session_id}/count",
         json={
             "counted_by": "Budi Handphone",
             "items": [{
@@ -1097,7 +1101,8 @@ def test_mobile_opname_unauthenticated_flow(client_and_token):
                 "physical_qty_warehouse": 3,
                 "notes": "Input Fisik Rak A"
             }]
-        }
+        },
+        headers={"X-Opname-Token": session_token},
     )
     assert valid_count.status_code == 200, valid_count.text
     assert valid_count.json()["updated_items"] == 1

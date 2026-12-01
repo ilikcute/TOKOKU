@@ -14,6 +14,7 @@ from typing import List, Optional, Union, Dict, Any
 from datetime import datetime, date, timedelta
 from decimal import Decimal
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
+from app.auth import enforce_store_access, resolve_scoped_store_id
 
 from app.database import get_db
 from app.models import (
@@ -46,7 +47,7 @@ from app.schemas import (
     FixedAssetOpnameStartRequest, FixedAssetOpnameScanRequest, FixedAssetOpnameFinalizeRequest
 )
 from app.auth import get_current_user, get_current_user_optional, has_permission, require_permission
-from app.utils.timezone import get_today_wib, get_now_wib_naive
+from app.utils.timezone import get_today_wib, get_now_wib_naive, now_wib
 from app.services.document_number_service import generate_document_number
 from app.services.journal_service import (
     post_from_ap_payment, post_from_ar_payment,
@@ -256,6 +257,7 @@ def _record_debt_installment(
     if not debt:
         full_label = "Utang (Accounts Payable)" if is_payable else "Piutang (Accounts Receivable)"
         raise HTTPException(status_code=404, detail=f"Data {full_label} tidak ditemukan!")
+    enforce_store_access(current_user, debt.store_id)
 
     doc_no = debt.payable_no if is_payable else debt.receivable_no
     if debt.status == DebtStatusEnum.PAID:
@@ -305,7 +307,7 @@ def _record_debt_installment(
         try:
             inst_kwargs = {
                 "installment_no": inst_no,
-                "payment_date": datetime.now(),
+                "payment_date": get_now_wib_naive(),
                 "amount": pay_amt,
                 "discount_amount": disc_amt,
                 "penalty_amount": penalty_amt,
@@ -396,6 +398,7 @@ def list_accounts_payable(
     db: Session = Depends(get_db)
 ):
     """Mendaftar seluruh utang toko ke supplier dengan filter komprehensif"""
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(AccountsPayable).options(
         joinedload(AccountsPayable.supplier),
         joinedload(AccountsPayable.creator),
@@ -458,6 +461,7 @@ def get_payable_detail(
 
     if not ap:
         raise HTTPException(status_code=404, detail="Data Utang (Accounts Payable) tidak ditemukan!")
+    enforce_store_access(current_user, ap.store_id)
 
     return _serialize_ap(ap)
 
@@ -493,6 +497,7 @@ def list_accounts_receivable(
     db: Session = Depends(get_db)
 ):
     """Mendaftar seluruh piutang konsumen/pelanggan dengan filter komprehensif"""
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(AccountsReceivable).options(
         joinedload(AccountsReceivable.customer),
         joinedload(AccountsReceivable.creator),
@@ -556,6 +561,7 @@ def get_receivable_detail(
 
     if not ar:
         raise HTTPException(status_code=404, detail="Data Piutang (Accounts Receivable) tidak ditemukan!")
+    enforce_store_access(current_user, ar.store_id)
 
     return _serialize_ar(ar)
 
@@ -583,6 +589,7 @@ def get_accounting_summary(
     db: Session = Depends(get_db)
 ):
     """Mengambil metrik ringkasan eksekutif untuk utang dan piutang toko"""
+    store_id = resolve_scoped_store_id(current_user, store_id)
     today_val = get_today_wib()
 
     # ⚡ PERF-AP-002: Konsolidasi 4 query AP -> 1 single conditional aggregation pass
@@ -649,6 +656,7 @@ def get_tax_summary(
       pembelian ke supplier).
     • KURANG BAYAR = keluaran − masukan. Nilai negatif berarti lebih bayar.
     """
+    store_id = resolve_scoped_store_id(current_user, store_id)
     t_start = None
     t_end = None
     if start_date:
@@ -788,6 +796,7 @@ def get_tax_details(
     Rincian lengkap transaksi pembentuk PPN (Keluaran, Masukan, Retur Penjualan, Retur Pembelian)
     untuk rekonsiliasi SPT Masa PPN dan audit pajak.
     """
+    store_id = resolve_scoped_store_id(current_user, store_id)
     t_start = None
     t_end = None
     if start_date:
@@ -985,6 +994,7 @@ def export_efaktur_csv(
     Ekspor data transaksi dalam format CSV standar resmi impor aplikasi e-Faktur DJP.
     Format FK (Faktur Pajak Keluaran) & OF (Objek Faktur) atau FM (Faktur Pajak Masukan).
     """
+    store_id = resolve_scoped_store_id(current_user, store_id)
     t_start = None
     t_end = None
     if start_date:
@@ -998,11 +1008,26 @@ def export_efaktur_csv(
         except ValueError:
             raise HTTPException(status_code=400, detail="Format end_date tidak valid (YYYY-MM-DD)")
 
-    masa_pajak = t_start.month if t_start else datetime.now().month
-    tahun_pajak = t_start.year if t_start else datetime.now().year
+    cur_wib = now_wib()
+    masa_pajak = t_start.month if t_start else cur_wib.month
+    tahun_pajak = t_start.year if t_start else cur_wib.year
 
     output = io.StringIO()
     writer = csv.writer(output, lineterminator="\r\n")
+
+    def _clean_efaktur_val(val: Any) -> Any:
+        if val is None:
+            return ""
+        s = str(val)
+        if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+            if s[0] in ("+", "-"):
+                try:
+                    float(s)
+                    return s
+                except ValueError:
+                    pass
+            return f"'{s}"
+        return s
 
     total_records = 0
     total_dpp = Decimal("0")
@@ -1041,7 +1066,7 @@ def export_efaktur_csv(
             )
 
         for idx, trx in enumerate(trx_rows, 1):
-            t_dt = trx.created_at or datetime.now()
+            t_dt = trx.created_at or get_now_wib_naive()
             t_masa = t_dt.month
             t_tahun = t_dt.year
             tgl_str = t_dt.strftime("%d/%m/%Y")
@@ -1068,11 +1093,11 @@ def export_efaktur_csv(
             no_faktur = f"010{t_tahun % 100:02d}{t_masa:02d}{trx.id:09d}"
 
             # Baris FK
-            writer.writerow([
+            writer.writerow([_clean_efaktur_val(x) for x in [
                 "FK", "01", "0", no_faktur, t_masa, t_tahun, tgl_str,
                 npwp_nik, nama_cust, alamat_cust, dpp_round, ppn_round,
                 0, "", 0, 0, 0, 0, trx.transaction_no
-            ])
+            ]])
 
             # Baris OF
             if trx.details:
@@ -1090,10 +1115,10 @@ def export_efaktur_csv(
                     tot_pr = int(round(sell_pr * qty))
                     disc = int(round(float(d.discount_amount or 0.0)))
 
-                    writer.writerow([
+                    writer.writerow([_clean_efaktur_val(x) for x in [
                         "OF", p_code, p_name, sell_pr, qty,
                         tot_pr, disc, item_dpp, item_ppn, 0, 0
-                    ])
+                    ]])
 
     if doc_type in ("masukan", "semua"):
         # Header e-Faktur Pajak Masukan (FM)
@@ -1136,10 +1161,10 @@ def export_efaktur_csv(
 
             nomor_faktur = gr.delivery_note_no or gr.receipt_no
 
-            writer.writerow([
+            writer.writerow([_clean_efaktur_val(x) for x in [
                 "FM", "01", "0", nomor_faktur, g_masa, g_tahun, tgl_str,
                 supp_npwp, supp_name, supp_address, dpp_round, ppn_round, 0, 1
-            ])
+            ]])
 
     csv_content = output.getvalue()
     filename = f"efaktur_{doc_type}_{tahun_pajak}_{masa_pajak:02d}.csv"
@@ -1244,7 +1269,11 @@ def get_fixed_assets_summary(
     db: Session = Depends(get_db)
 ):
     effective_store = store_id if isinstance(store_id, int) else None
-    target_store = effective_store or getattr(current_user, "warehouse_store_id", None) or getattr(current_user, "store_id", None)
+    target_store = resolve_scoped_store_id(
+        current_user,
+        effective_store,
+        "Akses ditolak: Anda hanya dapat melihat ringkasan aktiva tetap cabang Anda sendiri.",
+    )
     return _calc_fixed_asset_summary(db, target_store)
 
 
@@ -1473,7 +1502,11 @@ def post_fixed_assets_depreciation(
     current_user: User = Depends(require_permission(_FIXED_ASSET_PERMS)),
     db: Session = Depends(get_db)
 ):
-    target_store = payload.store_id or getattr(current_user, "warehouse_store_id", None) or getattr(current_user, "store_id", None) or 1
+    target_store = resolve_scoped_store_id(
+        current_user,
+        payload.store_id,
+        "Akses ditolak: Anda hanya dapat memposting penyusutan aktiva tetap cabang Anda sendiri.",
+    ) or getattr(current_user, "store_id", None) or 1
     result = execute_fixed_assets_depreciation(
         db=db,
         store_id=target_store,
@@ -1498,7 +1531,11 @@ def list_fixed_assets(
     db: Session = Depends(get_db)
 ):
     effective_store = store_id if isinstance(store_id, int) else None
-    target_store = effective_store or getattr(current_user, "warehouse_store_id", None) or getattr(current_user, "store_id", None)
+    target_store = resolve_scoped_store_id(
+        current_user,
+        effective_store,
+        "Akses ditolak: Anda hanya dapat melihat daftar aktiva tetap cabang Anda sendiri.",
+    )
     query = db.query(FixedAsset)
     if target_store:
         query = query.filter(FixedAsset.store_id == target_store)
@@ -1545,7 +1582,11 @@ def create_fixed_asset(
     current_user: User = Depends(require_permission(_FIXED_ASSET_PERMS)),
     db: Session = Depends(get_db)
 ):
-    target_store = payload.store_id or getattr(current_user, "warehouse_store_id", None) or getattr(current_user, "store_id", None) or 1
+    target_store = resolve_scoped_store_id(
+        current_user,
+        payload.store_id,
+        "Akses ditolak: Anda hanya dapat menambah aktiva tetap di cabang Anda sendiri.",
+    ) or getattr(current_user, "store_id", None) or 1
     cost = quantize_money(to_decimal(payload.acquisition_cost))
     if cost <= ZERO_MONEY:
         raise HTTPException(status_code=400, detail="Nilai perolehan harus lebih besar dari 0")
@@ -1748,16 +1789,15 @@ def _authenticate_asset_opname_access(
     session: FixedAssetOpnameSession,
     current_user: Optional[User],
     x_opname_token: Optional[str],
-    token_param: Optional[str] = None,
 ):
-    """Autentikasi akses opname aset via Desktop JWT (RBAC + store) atau Token Sesi Mobile LAN."""
+    """Autentikasi akses opname aset via Desktop JWT (RBAC + store) atau Header X-Opname-Token Mobile LAN."""
     if current_user is not None:
         if not any(has_permission(current_user, p) for p in _FIXED_ASSET_PERMS):
             raise HTTPException(status_code=403, detail="Anda tidak memiliki hak akses opname aktiva tetap")
         _assert_asset_store_access(current_user, session.store_id)
         return
 
-    effective_token = (x_opname_token or token_param or "").strip()
+    effective_token = (x_opname_token or "").strip()
     if not effective_token:
         raise HTTPException(
             status_code=401,
@@ -1876,19 +1916,22 @@ def list_asset_opname_sessions(
 def get_active_asset_opname_session(
     store_id: Optional[int] = Query(None),
     session_id: Optional[int] = Query(None),
-    token: Optional[str] = Query(None),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
     if current_user is None:
-        eff_token = (x_opname_token or token or "").strip()
+        eff_token = (x_opname_token or "").strip()
         if not eff_token:
             raise HTTPException(status_code=401, detail="Sesi mobile memerlukan token QR opname aset.")
+        if session_id is None and store_id is None:
+            raise HTTPException(status_code=400, detail="Parameter session_id atau store_id wajib disertakan.")
         q = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.status == AssetOpnameStatusEnum.IN_PROGRESS)
         if session_id is not None:
             q = q.filter(FixedAssetOpnameSession.id == session_id)
-        candidates = q.order_by(desc(FixedAssetOpnameSession.id)).all()
+        if store_id is not None:
+            q = q.filter(FixedAssetOpnameSession.store_id == store_id)
+        candidates = q.order_by(desc(FixedAssetOpnameSession.id)).limit(10).all()
         matched = next((s for s in candidates if s.session_token and secrets.compare_digest(s.session_token, eff_token)), None)
         if not matched:
             # Check if session already ended so mobile can show completed/locked summary cleanly
@@ -2008,7 +2051,6 @@ def start_asset_opname_session(
 def get_asset_opname_detail(
     session_id: int,
     updated_after: Optional[datetime] = Query(None),
-    token: Optional[str] = Query(None),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
@@ -2017,7 +2059,7 @@ def get_asset_opname_detail(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 
-    _authenticate_asset_opname_access(session, current_user, x_opname_token, token)
+    _authenticate_asset_opname_access(session, current_user, x_opname_token)
     now_sync = get_now_wib_naive()
 
     item_q = db.query(FixedAssetOpnameItem).options(joinedload(FixedAssetOpnameItem.asset)).filter(
@@ -2043,7 +2085,6 @@ def get_asset_opname_detail(
 def scan_asset_opname_item(
     session_id: int,
     payload: FixedAssetOpnameScanRequest,
-    token: Optional[str] = Query(None),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
     current_user: Optional[User] = Depends(get_current_user_optional),
@@ -2053,7 +2094,7 @@ def scan_asset_opname_item(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 
-    _authenticate_asset_opname_access(session, current_user, x_opname_token, token)
+    _authenticate_asset_opname_access(session, current_user, x_opname_token)
     if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail=f"Sesi Opname Aset berstatus {session.status.value} dan tidak dapat diubah.")
 
@@ -2114,7 +2155,6 @@ def scan_asset_opname_item(
 def decode_asset_opname_image(
     session_id: int,
     payload: _AssetImageDecodePayload,
-    token: Optional[str] = Query(None),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
@@ -2123,7 +2163,7 @@ def decode_asset_opname_image(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 
-    _authenticate_asset_opname_access(session, current_user, x_opname_token, token)
+    _authenticate_asset_opname_access(session, current_user, x_opname_token)
     if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Sesi opname aset sudah selesai/dibatalkan.")
 

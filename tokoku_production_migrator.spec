@@ -46,7 +46,7 @@ hiddenimports += collect_submodules('app')
 hiddenimports += [m for m in collect_submodules('tools') if m not in _EXCLUDED_TOOLS]
 
 a = Analysis(
-    ['run_production_migrator.py'],
+    [os.path.join('migration_tools', 'run_production_migrator.py')],
     pathex=[project_root],
     binaries=[],
     datas=datas,

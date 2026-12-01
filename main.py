@@ -1,3 +1,5 @@
+import os
+import re
 import uuid
 import logging
 from contextlib import asynccontextmanager
@@ -68,11 +70,10 @@ async def lifespan(app: FastAPI):
         from app.database import SessionLocal
         from app.models import User
         from app.seed_data import seed_initial_data
-        _chk_db = SessionLocal()
-        if _chk_db.query(User).first() is None:
-            logger.info("Database baru terdeteksi (tabel user kosong). Melakukan seeding data awal toko & admin...")
-            seed_initial_data(_chk_db, include_sample_products=False)
-        _chk_db.close()
+        with SessionLocal() as _chk_db:
+            if _chk_db.query(User).first() is None:
+                logger.info("Database baru terdeteksi (tabel user kosong). Melakukan seeding data awal toko & admin...")
+                seed_initial_data(_chk_db, include_sample_products=False)
     except Exception as _seed_err:
         logger.warning(f"Auto-seed awal database: {_seed_err}")
 
@@ -91,10 +92,17 @@ async def lifespan(app: FastAPI):
 
     logger.info("Mematikan server TOKOKU...")
 
+_EXPOSE_API_DOCS = bool(
+    settings.DEBUG or os.getenv("PYTEST_CURRENT_TEST") or os.getenv("TOKOKU_TESTING")
+)
+
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
     description="Backend Server POS Kasir & Inventori Retail Standar Enterprise dengan Multi-Station & Multi-Store.",
+    docs_url="/docs" if _EXPOSE_API_DOCS else None,
+    redoc_url="/redoc" if _EXPOSE_API_DOCS else None,
+    openapi_url="/openapi.json" if _EXPOSE_API_DOCS else None,
     lifespan=lifespan
 )
 
@@ -115,13 +123,13 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self' 'unsafe-inline' 'unsafe-eval' https: data: blob:; "
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.jsdelivr.net; "
+        "default-src 'self' https: data: blob:; "
+        "script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: blob: https:; "
         "media-src 'self' blob:; "
-        "connect-src 'self' *; "
+        "connect-src 'self'; "
         "frame-ancestors 'none';"
     )
     return response
@@ -130,7 +138,9 @@ async def add_security_headers(request: Request, call_next):
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start_time = time.time()
-    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:10]}")
+    raw_req_id = request.headers.get("X-Request-ID") or ""
+    clean_req_id = re.sub(r"[^A-Za-z0-9_.-]", "", raw_req_id)[:32]
+    req_id = clean_req_id or f"req-{uuid.uuid4().hex[:10]}"
     method = request.method
     path = request.url.path
 

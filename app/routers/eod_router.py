@@ -16,7 +16,7 @@ from app.models import (
     PaymentMethodEnum, TransactionPayment, JournalEntry, JournalSourceTypeEnum
 )
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema, ReopenTheDaySchema, ReopenTheMonthSchema
-from app.auth import get_current_user, require_permission
+from app.auth import get_current_user, require_permission, enforce_store_access, resolve_scoped_store_id
 from app.services.journal_service import post_eod_batch, post_eom_closing
 from app.utils.timezone import get_today_wib, get_now_wib_naive
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
@@ -114,13 +114,29 @@ def _get_eod_financial_metrics(
         reg = (s.register_no or "POS-01").strip()
         station_map.setdefault(reg, []).append(s)
 
+    # ⚡ Batch aggregate eliminasi N+1 per stasiun
+    all_closed_sids = [s.id for s in closed_shifts]
+    trx_cnt_map = {}
+    stn_agg_map = {}
+    if all_closed_sids:
+        for sid, cnt in db.query(Transaction.shift_id, func.count(Transaction.id))\
+            .filter(Transaction.shift_id.in_(all_closed_sids), Transaction.status != "VOID")\
+            .group_by(Transaction.shift_id).all():
+            trx_cnt_map[sid] = cnt
+
+        for sid, gross, cogs in db.query(
+            Transaction.shift_id,
+            func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0),
+            func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0),
+        ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+         .outerjoin(Product, Product.id == TransactionDetail.product_id)\
+         .filter(Transaction.shift_id.in_(all_closed_sids), Transaction.status != "VOID")\
+         .group_by(Transaction.shift_id).all():
+            stn_agg_map[sid] = (to_decimal(gross), to_decimal(cogs))
+
     station_breakdown = []
     for reg, s_list in sorted(station_map.items()):
-        stn_sids = [s.id for s in s_list]
-        stn_trx = db.query(func.count(Transaction.id)).filter(
-            Transaction.shift_id.in_(stn_sids),
-            Transaction.status != "VOID"
-        ).scalar() or 0
+        stn_trx = sum(trx_cnt_map.get(s.id, 0) for s in s_list)
         stn_cash = sum(to_decimal(s.total_cash_sales) for s in s_list)
         stn_qris = sum(to_decimal(s.total_qris_sales) for s in s_list)
         stn_debit = sum(to_decimal(s.total_debit_sales) for s in s_list)
@@ -129,15 +145,8 @@ def _get_eod_financial_metrics(
         stn_sales = stn_cash + stn_qris + stn_debit + stn_credit + stn_point
         stn_apc = quantize_money(stn_sales / Decimal(str(stn_trx))) if stn_trx > 0 else ZERO_MONEY
 
-        stn_agg = db.query(
-            func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0).label("gross"),
-            func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("cogs"),
-        ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-         .outerjoin(Product, Product.id == TransactionDetail.product_id)\
-         .filter(Transaction.shift_id.in_(stn_sids), Transaction.status != "VOID").first()
-
-        stn_gross = to_decimal(stn_agg.gross if stn_agg else 0)
-        stn_cogs = to_decimal(stn_agg.cogs if stn_agg else 0)
+        stn_gross = sum(stn_agg_map.get(s.id, (ZERO_MONEY, ZERO_MONEY))[0] for s in s_list)
+        stn_cogs = sum(stn_agg_map.get(s.id, (ZERO_MONEY, ZERO_MONEY))[1] for s in s_list)
         effective_stn_gross = stn_gross if stn_gross > ZERO_MONEY else stn_sales
         stn_gm = stn_sales - stn_cogs
         stn_gm_pct = round(float((stn_gm / stn_sales) * Decimal("100.0")), 2) if stn_sales > ZERO_MONEY else 0.0
@@ -177,6 +186,7 @@ def close_the_day(
     current_user: User = Depends(require_permission("eod_z_report")),
     db: Session = Depends(get_db)
 ):
+    enforce_store_access(current_user, payload.store_id)
     try:
         target_date = datetime.strptime(payload.closing_date, "%Y-%m-%d").date()
     except ValueError:
@@ -538,6 +548,7 @@ def reopen_the_day(
     4. Menghapus snapshot persediaan harian (DailyStockBalance).
     5. Menghapus record DailyClosing sehingga Z-Report dapat diproses ulang dengan bersih.
     """
+    enforce_store_access(current_user, payload.store_id)
     try:
         target_date = datetime.strptime(payload.closing_date, "%Y-%m-%d").date()
     except ValueError:
@@ -635,7 +646,8 @@ def get_pending_eod_status(
     """
     today_dt = get_today_wib()
     today_str = today_dt.strftime("%Y-%m-%d")
-    target_store_id = store_id or 1
+    scoped_store = resolve_scoped_store_id(current_user, store_id)
+    target_store_id = scoped_store or 1
 
     # 1. Kumpulkan tanggal-tanggal yang sudah ditutup di DailyClosing (CLOSED/LOCKED)
     closed_rows = db.query(DailyClosing.closing_date).filter(
@@ -786,6 +798,7 @@ def list_daily_closings(
     current_user: User = Depends(require_permission(["eod_z_report", "period_archive"])),
     db: Session = Depends(get_db)
 ):
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(DailyClosing).options(
         joinedload(DailyClosing.store),
         joinedload(DailyClosing.user)
@@ -833,6 +846,7 @@ def get_z_report(
 
     if not c:
         raise HTTPException(status_code=404, detail="Data laporan Z-Report tidak ditemukan")
+    enforce_store_access(current_user, c.store_id)
 
     s_min = datetime.combine(c.closing_date, time.min)
     s_max = datetime.combine(c.closing_date, time.max)
@@ -908,6 +922,7 @@ def preview_monthly_closing(
     import calendar
     from decimal import Decimal
 
+    enforce_store_access(current_user, store_id)
     if not (1 <= period_month <= 12):
         raise HTTPException(status_code=400, detail="Bulan harus berupa angka 1 sampai 12!")
 
@@ -1016,7 +1031,7 @@ def close_the_month(
     from decimal import Decimal
     import calendar
 
-    # 1. Kunci Toko
+    enforce_store_access(current_user, payload.store_id)
     store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).with_for_update().first()
     if not store:
         db.rollback()
@@ -1305,6 +1320,7 @@ def reopen_the_month(
     4. Menghapus snapshot saldo bulanan (MonthlyStockBalance).
     5. Menghapus record MonthlyClosing sehingga periode terbuka kembali (UNLOCKED).
     """
+    enforce_store_access(current_user, payload.store_id)
     store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).with_for_update().first()
     if not store:
         db.rollback()
@@ -1419,6 +1435,7 @@ def list_monthly_closings(
     """
     Mengambil arsip riwayat Tutup Buku Bulanan (Monthly Closing History).
     """
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(MonthlyClosing).options(
         joinedload(MonthlyClosing.store),
         joinedload(MonthlyClosing.user)
@@ -1473,6 +1490,7 @@ def get_monthly_report(
 
     if not c:
         raise HTTPException(status_code=404, detail="Data laporan Tutup Bulan (EOM) tidak ditemukan")
+    enforce_store_access(current_user, c.store_id)
 
     return {
         "closing_no": c.closing_no,

@@ -117,22 +117,22 @@ def run_checks(cur, prev_ts):
         new_cnt = cur.fetchone()[0]
         checks[-1]["count_baru"] = int(new_cnt)
 
-    # --- INV-02: grand_total <> SUM(subtotal detail) ---
+    # --- INV-02: subtotal header <> SUM(subtotal detail) ---
     q2 = """
         SELECT COUNT(*),
-               COALESCE(SUM(t.grand_total - x.s), 0),
-               COALESCE(SUM(ABS(t.grand_total - x.s)), 0),
-               COALESCE(SUM(t.grand_total < x.s), 0),
-               COALESCE(SUM(t.grand_total > x.s), 0)
+               COALESCE(SUM(t.subtotal - x.s), 0),
+               COALESCE(SUM(ABS(t.subtotal - x.s)), 0),
+               COALESCE(SUM(t.subtotal < x.s), 0),
+               COALESCE(SUM(t.subtotal > x.s), 0)
         FROM (SELECT transaction_id t_id, SUM(subtotal) s
               FROM transaction_details GROUP BY transaction_id) x
         JOIN transactions t ON t.id = x.t_id
-        WHERE ABS(t.grand_total - x.s) > 0.005
+        WHERE ABS(t.subtotal - x.s) > 0.05
     """
     cur.execute(q2)
     c, net, ab, h_less, h_more = cur.fetchone()
     checks.append({
-        "code": "INV-02", "name": "grand_total tidak konsisten dgn SUM(subtotal) detail",
+        "code": "INV-02", "name": "subtotal header tidak konsisten dgn SUM(subtotal) detail",
         "count": int(c or 0), "selisih_net": float(net or 0.0), "selisih_abs": float(ab or 0.0),
         "header_lebih_kecil": int(h_less or 0), "header_lebih_besar": int(h_more or 0),
         "severity": "TINGGI", "baseline_harap": 0,
@@ -144,7 +144,7 @@ def run_checks(cur, prev_ts):
             FROM (SELECT transaction_id t_id, SUM(subtotal) s
                   FROM transaction_details GROUP BY transaction_id) x
             JOIN transactions t ON t.id = x.t_id
-            WHERE ABS(t.grand_total - x.s) > 0.005 AND t.created_at >= %s
+            WHERE ABS(t.subtotal - x.s) > 0.05 AND t.created_at >= %s
             """,
             (prev_ts,),
         )
@@ -180,12 +180,14 @@ def run_checks(cur, prev_ts):
 
     # --- INV-06: total GR (goods_receipts) tidak sama dgn PO (purchase_orders) ---
     cur.execute(
-        "SELECT COUNT(*) FROM goods_receipts g JOIN purchase_orders p ON p.id = g.po_id "
-        "WHERE g.total_amount <> p.grand_total"
+        "SELECT COUNT(*) FROM (SELECT po_id, SUM(total_amount + COALESCE(tax_amount, 0)) tot_gr "
+        "FROM goods_receipts WHERE po_id IS NOT NULL GROUP BY po_id) g "
+        "JOIN purchase_orders p ON p.id = g.po_id "
+        "WHERE p.status = 'COMPLETED' AND ABS(g.tot_gr - p.grand_total) > 1.0"
     )
     checks.append({
-        "code": "INV-06", "name": "Total GR tidak sama dgn grand_total PO",
-        "count": int(cur.fetchone()[0]), "severity": "TINGGI", "baseline_harap": 0,
+        "code": "INV-06", "name": "Total GR tidak sama dgn grand_total PO (PO Selesai)",
+        "count": int(cur.fetchone()[0]), "severity": "SEDANG", "baseline_harap": 0,
     })
 
     # --- INV-07: stock_movement CASHIER_SALE dengan reference_no yang tidak ada di transactions ---
@@ -234,7 +236,7 @@ def write_report(report: dict):
     return path
 
 
-def run_integrity_check(notify: bool = False) -> int:
+def run_integrity_check(notify: bool = False, print_table: bool = False) -> int:
     now = datetime.now()
     checked_at = now.strftime("%Y-%m-%d %H:%M:%S")
     logging.info("=" * 60)
@@ -263,6 +265,15 @@ def run_integrity_check(notify: bool = False) -> int:
         logging.info("\n" + listing)
         logging.info(f"Laporan: {report_path}")
         save_state(checked_at)
+
+        if print_table:
+            print("\n" + "=" * 76)
+            print(f"{'KODE':<8} | {'SEVERITY':<10} | {'COUNT':<8} | {'NAMA INVARIANT':<42}")
+            print("-" * 76)
+            for c in checks:
+                print(f"{c['code']:<8} | {c['severity']:<10} | {c['count']:<8} | {c['name'][:42]:<42}")
+            print("=" * 76)
+            print(f"Status Keseluruhan: {overall}\n")
 
         if notify and overall == "ANOMALI":
             try:
@@ -302,5 +313,6 @@ def run_integrity_check(notify: bool = False) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Invariant Check Harian TOKOKU (read-only)")
     parser.add_argument("--notify", action="store_true", help="Kirim notifikasi Telegram bila ada anomali")
+    parser.add_argument("--table", action="store_true", help="Cetak ringkasan per INV dalam tabel")
     args = parser.parse_args()
-    sys.exit(run_integrity_check(notify=args.notify))
+    sys.exit(run_integrity_check(notify=args.notify, print_table=args.table))

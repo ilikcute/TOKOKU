@@ -48,82 +48,82 @@ def collect_unsynced_offline_data():
         return None
 
     conn = sqlite3.connect(SQLITE_DB_PATH)
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
+    try:
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
 
-    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='transactions';")
-    if not cur.fetchone():
-        conn.close()
-        return None
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='transactions';")
+        if not cur.fetchone():
+            return None
 
-    # ⚡ Ledger pengakuan sinkronisasi: memastikan transaksi offline lokal yang belum tercatat diakui & disinkronkan
-    cur.execute("CREATE TABLE IF NOT EXISTS _synced_ledger (sync_key TEXT PRIMARY KEY, synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);")
-    cur.execute("""
-        UPDATE transactions SET is_synced = 0 
-        WHERE ('trx_' || transaction_no) NOT IN (SELECT sync_key FROM _synced_ledger);
-    """)
-    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='shift_logs';")
-    if cur.fetchone():
+        # ⚡ Ledger pengakuan sinkronisasi: memastikan transaksi offline lokal yang belum tercatat diakui & disinkronkan
+        cur.execute("CREATE TABLE IF NOT EXISTS _synced_ledger (sync_key TEXT PRIMARY KEY, synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);")
         cur.execute("""
-            UPDATE shift_logs SET is_synced = 0 
-            WHERE ('shift_' || CAST(id AS TEXT)) NOT IN (SELECT sync_key FROM _synced_ledger);
+            UPDATE transactions SET is_synced = 0 
+            WHERE ('trx_' || transaction_no) NOT IN (SELECT sync_key FROM _synced_ledger);
         """)
-    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='cash_movements';")
-    if cur.fetchone():
-        cur.execute("""
-            UPDATE cash_movements SET is_synced = 0 
-            WHERE ('mov_' || voucher_no) NOT IN (SELECT sync_key FROM _synced_ledger);
-        """)
-    conn.commit()
-
-    # 1. Transaksi
-    cur.execute("SELECT * FROM transactions WHERE is_synced = 0 LIMIT 100;")
-    trxs = [dict(r) for r in cur.fetchall()]
-
-    for t in trxs:
-        cur.execute("SELECT * FROM transaction_details WHERE transaction_id = ?;", (t["id"],))
-        t["details"] = [dict(d) for d in cur.fetchall()]
-
-        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='transaction_payments';")
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='shift_logs';")
         if cur.fetchone():
-            cur.execute("SELECT * FROM transaction_payments WHERE transaction_id = ?;", (t["id"],))
-            t["payments"] = [dict(p) for p in cur.fetchall()]
-        else:
-            t["payments"] = []
+            cur.execute("""
+                UPDATE shift_logs SET is_synced = 0 
+                WHERE ('shift_' || CAST(id AS TEXT)) NOT IN (SELECT sync_key FROM _synced_ledger);
+            """)
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='cash_movements';")
+        if cur.fetchone():
+            cur.execute("""
+                UPDATE cash_movements SET is_synced = 0 
+                WHERE ('mov_' || voucher_no) NOT IN (SELECT sync_key FROM _synced_ledger);
+            """)
+        conn.commit()
 
-    # 2. Shifts
-    shifts = []
-    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='shift_logs';")
-    if cur.fetchone():
-        cur.execute("SELECT * FROM shift_logs WHERE is_synced = 0;")
-        shifts = [dict(r) for r in cur.fetchall()]
+        # 1. Transaksi
+        cur.execute("SELECT * FROM transactions WHERE is_synced = 0 LIMIT 100;")
+        trxs = [dict(r) for r in cur.fetchall()]
 
-    # 3. Cash movements
-    cash_movements = []
-    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='cash_movements';")
-    if cur.fetchone():
-        cur.execute("SELECT * FROM cash_movements WHERE is_synced = 0;")
-        cash_movements = [dict(r) for r in cur.fetchall()]
+        for t in trxs:
+            cur.execute("SELECT * FROM transaction_details WHERE transaction_id = ?;", (t["id"],))
+            t["details"] = [dict(d) for d in cur.fetchall()]
 
-    # 4. Customers
-    customers = []
-    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='customers';")
-    if cur.fetchone():
-        cur.execute("SELECT * FROM customers WHERE is_synced = 0;")
-        customers = [dict(r) for r in cur.fetchall()]
+            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='transaction_payments';")
+            if cur.fetchone():
+                cur.execute("SELECT * FROM transaction_payments WHERE transaction_id = ?;", (t["id"],))
+                t["payments"] = [dict(p) for p in cur.fetchall()]
+            else:
+                t["payments"] = []
 
-    conn.close()
+        # 2. Shifts
+        shifts = []
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='shift_logs';")
+        if cur.fetchone():
+            cur.execute("SELECT * FROM shift_logs WHERE is_synced = 0;")
+            shifts = [dict(r) for r in cur.fetchall()]
 
-    total = len(trxs) + len(shifts) + len(cash_movements) + len(customers)
-    if total == 0:
-        return None
+        # 3. Cash movements
+        cash_movements = []
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='cash_movements';")
+        if cur.fetchone():
+            cur.execute("SELECT * FROM cash_movements WHERE is_synced = 0;")
+            cash_movements = [dict(r) for r in cur.fetchall()]
 
-    return {
-        "transactions": trxs,
-        "shifts": shifts,
-        "cash_movements": cash_movements,
-        "customers": customers
-    }
+        # 4. Customers
+        customers = []
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='customers';")
+        if cur.fetchone():
+            cur.execute("SELECT * FROM customers WHERE is_synced = 0;")
+            customers = [dict(r) for r in cur.fetchall()]
+
+        total = len(trxs) + len(shifts) + len(cash_movements) + len(customers)
+        if total == 0:
+            return None
+
+        return {
+            "transactions": trxs,
+            "shifts": shifts,
+            "cash_movements": cash_movements,
+            "customers": customers
+        }
+    finally:
+        conn.close()
 
 
 def mark_offline_data_as_synced(sync_result):
@@ -140,29 +140,31 @@ def mark_offline_data_as_synced(sync_result):
     mov_vouchers = sync_result.get("synced_cash_mov_vouchers", [])
 
     conn = sqlite3.connect(SQLITE_DB_PATH)
-    cur = conn.cursor()
+    try:
+        cur = conn.cursor()
 
-    cur.execute("CREATE TABLE IF NOT EXISTS _synced_ledger (sync_key TEXT PRIMARY KEY, synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);")
+        cur.execute("CREATE TABLE IF NOT EXISTS _synced_ledger (sync_key TEXT PRIMARY KEY, synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);")
 
-    if trx_nos:
-        q = f"UPDATE transactions SET is_synced = 1 WHERE transaction_no IN ({','.join(['?']*len(trx_nos))});"
-        cur.execute(q, trx_nos)
-        cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"trx_{x}",) for x in trx_nos])
-    if shift_ids:
-        q = f"UPDATE shift_logs SET is_synced = 1 WHERE id IN ({','.join(['?']*len(shift_ids))});"
-        cur.execute(q, shift_ids)
-        cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"shift_{x}",) for x in shift_ids])
-    if cust_codes:
-        q = f"UPDATE customers SET is_synced = 1 WHERE code IN ({','.join(['?']*len(cust_codes))});"
-        cur.execute(q, cust_codes)
-        cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"cust_{x}",) for x in cust_codes])
-    if mov_vouchers:
-        q = f"UPDATE cash_movements SET is_synced = 1 WHERE voucher_no IN ({','.join(['?']*len(mov_vouchers))});"
-        cur.execute(q, mov_vouchers)
-        cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"mov_{x}",) for x in mov_vouchers])
+        if trx_nos:
+            q = f"UPDATE transactions SET is_synced = 1 WHERE transaction_no IN ({','.join(['?']*len(trx_nos))});"
+            cur.execute(q, trx_nos)
+            cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"trx_{x}",) for x in trx_nos])
+        if shift_ids:
+            q = f"UPDATE shift_logs SET is_synced = 1 WHERE id IN ({','.join(['?']*len(shift_ids))});"
+            cur.execute(q, shift_ids)
+            cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"shift_{x}",) for x in shift_ids])
+        if cust_codes:
+            q = f"UPDATE customers SET is_synced = 1 WHERE code IN ({','.join(['?']*len(cust_codes))});"
+            cur.execute(q, cust_codes)
+            cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"cust_{x}",) for x in cust_codes])
+        if mov_vouchers:
+            q = f"UPDATE cash_movements SET is_synced = 1 WHERE voucher_no IN ({','.join(['?']*len(mov_vouchers))});"
+            cur.execute(q, mov_vouchers)
+            cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"mov_{x}",) for x in mov_vouchers])
 
-    conn.commit()
-    conn.close()
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def apply_catalog_delta(delta):
@@ -173,28 +175,35 @@ def apply_catalog_delta(delta):
         return
 
     conn = sqlite3.connect(SQLITE_DB_PATH)
-    cur = conn.cursor()
+    try:
+        cur = conn.cursor()
 
-    for table_name, rows in delta.items():
-        if not rows:
-            continue
-        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?;", (table_name,))
-        if not cur.fetchone():
-            continue
+        for table_name, rows in delta.items():
+            if not rows:
+                continue
+            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?;", (table_name,))
+            if not cur.fetchone():
+                continue
 
-        cols = list(rows[0].keys())
-        placeholders = ", ".join(["?"] * len(cols))
-        col_str = ", ".join([f"`{c}`" for c in cols])
-        sql = f"INSERT OR REPLACE INTO `{table_name}` ({col_str}) VALUES ({placeholders});"
+            cols = list(rows[0].keys())
+            placeholders = ", ".join(["?"] * len(cols))
+            col_str = ", ".join([f"`{c}`" for c in cols])
+            if table_name == "customers":
+                # Proteksi agar pelanggan lokal offline (is_synced = 0) tidak tertimpa delta server
+                update_set = ", ".join([f"`{c}`=excluded.`{c}`" for c in cols if c != "id"])
+                sql = f"INSERT INTO `{table_name}` ({col_str}) VALUES ({placeholders}) ON CONFLICT(id) DO UPDATE SET {update_set} WHERE is_synced = 1;"
+            else:
+                sql = f"INSERT OR REPLACE INTO `{table_name}` ({col_str}) VALUES ({placeholders});"
 
-        vals = [[r[c] for c in cols] for r in rows]
-        try:
-            cur.executemany(sql, vals)
-        except Exception as err:
-            logger.warning(f"[SYNC-APPLY-DELTA] Gagal update tabel {table_name}: {err}")
+            vals = [[r[c] for c in cols] for r in rows]
+            try:
+                cur.executemany(sql, vals)
+            except Exception as err:
+                logger.warning(f"[SYNC-APPLY-DELTA] Gagal update tabel {table_name}: {err}")
 
-    conn.commit()
-    conn.close()
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def pull_catalog_delta(full=False):

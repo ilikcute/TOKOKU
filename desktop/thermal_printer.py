@@ -231,8 +231,12 @@ def get_receipts_dir() -> str:
         os.remove(test_file)
         return receipts_dir
     except Exception:
-        fallback = os.path.join(tempfile.gettempdir(), "tokoku_receipts")
-        os.makedirs(fallback, exist_ok=True)
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        fallback = os.path.join(base, ".tokoku", "receipts")
+        try:
+            os.makedirs(fallback, mode=0o700, exist_ok=True)
+        except Exception:
+            fallback = tempfile.mkdtemp(prefix="tokoku_receipts_")
         return fallback
 
 

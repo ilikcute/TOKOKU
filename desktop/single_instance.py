@@ -19,8 +19,20 @@ SW_RESTORE = 9
 SW_SHOW = 5
 
 
+_FALLBACK_RUN_DIR = None
+
+
 def _get_pid_file_path(app_name: str = "TOKOKU_POS") -> str:
-    return os.path.join(tempfile.gettempdir(), f"{app_name}.pid")
+    global _FALLBACK_RUN_DIR
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    pid_dir = os.path.join(base, ".tokoku", "run")
+    try:
+        os.makedirs(pid_dir, mode=0o700, exist_ok=True)
+        return os.path.join(pid_dir, f"{app_name}.pid")
+    except Exception:
+        if not _FALLBACK_RUN_DIR:
+            _FALLBACK_RUN_DIR = tempfile.mkdtemp(prefix="tokoku_run_")
+        return os.path.join(_FALLBACK_RUN_DIR, f"{app_name}.pid")
 
 
 def _write_pid(app_name: str = "TOKOKU_POS"):

@@ -10,7 +10,8 @@ from decimal import Decimal
 
 import re
 from app.config import settings
-from app.utils.timezone import get_today_wib
+from app.auth import require_permission, enforce_store_access, resolve_scoped_store_id
+from app.utils.timezone import get_today_wib, get_now_wib_naive
 from app.utils.money import quantize_money
 
 from app.database import get_db
@@ -575,6 +576,7 @@ def list_purchase_requests(
         joinedload(PurchaseRequest.approver),
         joinedload(PurchaseRequest.purchase_order),
     )
+    store_id = resolve_scoped_store_id(current_user, store_id)
     if store_id:
         query = query.filter(PurchaseRequest.store_id == store_id)
     if supplier_id:
@@ -697,6 +699,7 @@ def create_purchase_request(
 
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar item pengajuan tidak boleh kosong!")
+    enforce_store_access(current_user, payload.store_id, "Akses ditolak: Anda hanya dapat membuat PR untuk cabang toko Anda sendiri!")
 
     # Auto-infer supplier if not given
     supp_id = payload.supplier_id
@@ -815,7 +818,7 @@ def create_purchase_request(
                 continue
             raise HTTPException(
                 status_code=409,
-                detail=f"Terjadi benturan data / nomor PR pada database: {str(ie)}"
+                detail="Terjadi benturan data / nomor PR pada database."
             )
 
 @router.put("/requests/{request_id}/approve")
@@ -828,6 +831,7 @@ def approve_purchase_request(
     pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == request_id).first()
     if not pr:
         raise HTTPException(status_code=404, detail="Pengajuan Pembelian tidak ditemukan")
+    enforce_store_access(current_user, pr.store_id)
 
     target_status = payload.status.upper()
 
@@ -1009,6 +1013,7 @@ def list_purchase_orders(
         joinedload(PurchaseOrder.purchase_request),
         selectinload(PurchaseOrder.goods_receipts)
     )
+    store_id = resolve_scoped_store_id(current_user, store_id)
     if store_id:
         query = query.filter(PurchaseOrder.store_id == store_id)
     if supplier_id:
@@ -1072,6 +1077,7 @@ def get_purchase_order_detail(
     ).first()
     if not po:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
+    enforce_store_access(current_user, po.store_id)
     return _format_po_dict(po)
 
 @router.put("/orders/{order_id}/cancel")
@@ -1084,6 +1090,7 @@ def cancel_purchase_order(
     po = db.query(PurchaseOrder).filter(PurchaseOrder.id == order_id).with_for_update().first()
     if not po:
         raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
+    enforce_store_access(current_user, po.store_id)
     if po.status == POStatusEnum.CANCELLED:
         return {"message": f"Purchase Order '{po.po_no}' sudah berstatus DIBATALKAN (CANCELLED)."}
     if po.status != POStatusEnum.ORDERED:
@@ -1129,6 +1136,7 @@ def create_purchase_order(
 
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar barang dalam PO tidak boleh kosong!")
+    enforce_store_access(current_user, payload.store_id, "Akses ditolak: Anda hanya dapat menerbitkan PO untuk cabang toko Anda sendiri!")
 
     supp = db.query(Supplier).filter(Supplier.id == payload.supplier_id).first()
     if not supp:
@@ -1381,6 +1389,7 @@ def list_goods_receipts(
         joinedload(GoodsReceipt.purchase_order),
         joinedload(GoodsReceipt.user)
     )
+    store_id = resolve_scoped_store_id(current_user, store_id)
     if store_id:
         query = query.filter(GoodsReceipt.store_id == store_id)
     if supplier_id:
@@ -1450,6 +1459,7 @@ def get_goods_receipt_detail(
     ).filter(GoodsReceipt.id == receipt_id).first()
     if not gr:
         raise HTTPException(status_code=404, detail=f"Bukti Penerimaan Barang (BPB) #{receipt_id} tidak ditemukan")
+    enforce_store_access(current_user, gr.store_id)
     return _format_gr_dict(gr)
 
 @router.post("/receipts")
@@ -1459,6 +1469,7 @@ def create_goods_receipt(
     current_user: User = Depends(require_permission("purchase_receipt")),
     db: Session = Depends(get_db)
 ):
+    enforce_store_access(current_user, payload.store_id, "Akses ditolak: Anda hanya dapat mencatat BPB untuk cabang toko Anda sendiri!")
     # CONC-003: Idempotency Protection for Goods Receipt (Evaluasi awal sebelum validasi state)
     if payload.idempotency_key:
         existing_gr = db.query(GoodsReceipt).filter(GoodsReceipt.idempotency_key == payload.idempotency_key).first()
@@ -1491,6 +1502,7 @@ def create_goods_receipt(
         po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).with_for_update().first()
         if not po:
             raise HTTPException(status_code=404, detail=f"Purchase Order (PO) ID #{payload.po_id} tidak ditemukan!")
+        enforce_store_access(current_user, po.store_id)
         if po.status not in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED):
             raise HTTPException(status_code=400, detail=f"PO #{po.po_no} memiliki status '{po.status.value}', tidak dapat diproses BPB lagi!")
         if po.order_date and rec_date < po.order_date:
@@ -1687,14 +1699,14 @@ def create_goods_receipt(
                 rec_qty_dec = Decimal(str(itm.received_qty))
                 if stock_rec:
                     stock_rec.stock_qty += rec_qty_dec
-                    stock_rec.updated_at = datetime.now()
+                    stock_rec.updated_at = get_now_wib_naive()
                 else:
                     stock_rec = ProductStock(
                         product_id=itm.product_id,
                         warehouse_store_id=payload.store_id,
                         rack_shelf_id=target_rack_id,
                         stock_qty=rec_qty_dec,
-                        updated_at=datetime.now()
+                        updated_at=get_now_wib_naive()
                     )
                     db.add(stock_rec)
 
@@ -1708,7 +1720,7 @@ def create_goods_receipt(
                 )
 
                 # 3. Catat Stock Movement (PURCHASE_RECEIPT) - Audit Ledger Invariant
-                mov_no = f"MOV-BPB-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
+                mov_no = f"MOV-BPB-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
                 db.add(StockMovement(
                     movement_no=mov_no,
                     product_id=itm.product_id,
@@ -1733,7 +1745,7 @@ def create_goods_receipt(
                         DailyStockBalance.purchase_qty: DailyStockBalance.purchase_qty + rec_qty_dec,
                         DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + rec_qty_dec,
                         DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + rec_qty_dec,
-                        DailyStockBalance.updated_at: datetime.now()
+                        DailyStockBalance.updated_at: get_now_wib_naive()
                     }, synchronize_session=False)
                     if updated_dsb:
                         gr_dsb_q.update({
@@ -1957,6 +1969,7 @@ def list_purchase_returns(
         joinedload(PurchaseReturn.supplier),
         joinedload(PurchaseReturn.user),
     )
+    store_id = resolve_scoped_store_id(current_user, store_id)
     if store_id:
         query = query.filter(PurchaseReturn.store_id == store_id)
     if supplier_id:
@@ -2049,6 +2062,7 @@ def get_purchase_return_detail(
     ).filter(PurchaseReturn.id == return_id).first()
     if not ret:
         raise HTTPException(status_code=404, detail=f"Dokumen Retur Pembelian #{return_id} tidak ditemukan")
+    enforce_store_access(current_user, ret.store_id)
     return _format_return_dict(ret)
 
 @router.post("/returns")
@@ -2058,6 +2072,7 @@ def create_purchase_return(
     current_user: User = Depends(require_permission("purchase_return")),
     db: Session = Depends(get_db)
 ):
+    enforce_store_access(current_user, payload.store_id, "Akses ditolak: Anda hanya dapat mencatat retur pembelian untuk cabang toko Anda sendiri!")
     # CONC-003: Idempotency Protection for Purchase Return (Evaluasi awal sebelum validasi state)
     if payload.idempotency_key:
         existing_ret = db.query(PurchaseReturn).filter(PurchaseReturn.idempotency_key == payload.idempotency_key).first()
@@ -2079,6 +2094,7 @@ def create_purchase_return(
     gr = db.query(GoodsReceipt).filter(GoodsReceipt.id == payload.receipt_id).first()
     if not gr:
         raise HTTPException(status_code=404, detail=f"Dokumen BPB ID #{payload.receipt_id} tidak ditemukan!")
+    enforce_store_access(current_user, gr.store_id)
 
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar barang yang diretur tidak boleh kosong!")
@@ -2267,7 +2283,7 @@ def create_purchase_return(
                     )
 
                 stock_rec.stock_qty -= ret_qty_dec
-                stock_rec.updated_at = datetime.now()
+                stock_rec.updated_at = get_now_wib_naive()
 
                 # 1.5 Kurangi kuantitas persediaan moving average
                 relieved_cost = relieve_cost(
@@ -2278,7 +2294,7 @@ def create_purchase_return(
                 )
 
                 # 2. Catat Stock Movement (SUPPLIER_RETURN) - Audit Ledger Invariant
-                mov_no = f"MOV-RET-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
+                mov_no = f"MOV-RET-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
                 db.add(StockMovement(
                     movement_no=mov_no,
                     product_id=itm.product_id,
@@ -2303,7 +2319,7 @@ def create_purchase_return(
                         DailyStockBalance.purchase_return_qty: DailyStockBalance.purchase_return_qty + ret_qty_dec,
                         DailyStockBalance.total_out_qty: DailyStockBalance.total_out_qty + ret_qty_dec,
                         DailyStockBalance.closing_qty: DailyStockBalance.closing_qty - ret_qty_dec,
-                        DailyStockBalance.updated_at: datetime.now()
+                        DailyStockBalance.updated_at: get_now_wib_naive()
                     }, synchronize_session=False)
                     if updated_ret_dsb:
                         pr_dsb_q.update({

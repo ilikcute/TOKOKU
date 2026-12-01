@@ -1348,6 +1348,59 @@ class MainWindow(tk.Tk):
         # Pre-warm view utama ritel secara bertahap di idle time agar saat diklik tidak freeze
         self.after(1000, self._warmup_priority_views)
 
+        if user.get("must_change_password") and not os.environ.get("PYTEST_CURRENT_TEST"):
+            self.after(150, self._prompt_force_password_change)
+
+    def _prompt_force_password_change(self):
+        """Meminta pengguna mengganti kata sandi bawaan yang lemah pada login pertama."""
+        if not self.winfo_exists() or not getattr(self, "current_user", None):
+            return
+        dlg = tk.Toplevel(self)
+        dlg.title("Wajib Ganti Kata Sandi Default")
+        dlg.transient(self)
+        dlg.grab_set()
+        dlg.geometry("400x260")
+        dlg.resizable(False, False)
+
+        tk.Label(
+            dlg,
+            text="Akun ini masih menggunakan kata sandi bawaan.\nBuat kata sandi baru minimal 8 karakter (huruf & angka).",
+            justify="left",
+            wraplength=360,
+        ).pack(padx=16, pady=(14, 8), anchor="w")
+
+        ents = {}
+        for key, lbl in (("cur", "Kata Sandi Lama:"), ("new", "Kata Sandi Baru:"), ("cfm", "Ulangi Sandi Baru:")):
+            row = tk.Frame(dlg)
+            row.pack(fill="x", padx=16, pady=4)
+            tk.Label(row, text=lbl, width=18, anchor="w").pack(side="left")
+            e = tk.Entry(row, show="•")
+            e.pack(side="right", fill="x", expand=True)
+            ents[key] = e
+        ents["cur"].focus_set()
+
+        def _submit():
+            cur_pw = ents["cur"].get()
+            new_pw = ents["new"].get()
+            cfm_pw = ents["cfm"].get()
+            if new_pw != cfm_pw:
+                messagebox.showwarning("Peringatan", "Konfirmasi kata sandi tidak cocok!", parent=dlg)
+                return
+            try:
+                res = api_client.change_password(cur_pw, new_pw)
+                if isinstance(res, dict) and res.get("user"):
+                    self.current_user = res["user"]
+                messagebox.showinfo("Berhasil", "Kata sandi berhasil diperbarui.", parent=dlg)
+                dlg.destroy()
+            except Exception as err:
+                messagebox.showerror("Gagal", str(err), parent=dlg)
+
+        btns = tk.Frame(dlg)
+        btns.pack(fill="x", padx=16, pady=14)
+        tk.Button(btns, text="Simpan Kata Sandi Baru", command=_submit).pack(side="right")
+        tk.Button(btns, text="Nanti (Logout)", command=lambda: (dlg.destroy(), self._do_logout(force=True))).pack(side="left")
+        dlg.protocol("WM_DELETE_WINDOW", lambda: None)
+
     def _warmup_priority_views(self):
         """Pre-warm view utama ritel secara bertahap di idle time agar saat diklik tidak ada freeze."""
         if not getattr(self, "current_user", None):

@@ -15,6 +15,37 @@ PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 from app.config import settings
+from app.utils.timezone import get_now_wib_naive, WIB_TZ
+
+_DANGEROUS_SQL_PATTERNS = (
+    (
+        re.compile(r"(?i)(?:^|;)\s*drop\s+(?:database|schema)\s+(?:if\s+exists\s+)?(?:`(?:mysql|sys|information_schema|performance_schema)`|(?:mysql|sys|information_schema|performance_schema)\b)"),
+        "DROP DATABASE/SCHEMA sistem",
+    ),
+    (
+        re.compile(r"(?i)\binto\s+(?:outfile|dumpfile)\b"),
+        "INTO OUTFILE/DUMPFILE",
+    ),
+    (
+        re.compile(r"(?i)(?:^|;)\s*(?:create|alter)\s+user\b"),
+        "CREATE/ALTER USER",
+    ),
+    (
+        re.compile(r"(?i)(?:^|;)\s*grant\s+all\b"),
+        "GRANT ALL",
+    ),
+)
+
+
+def _private_runtime_dir(*parts: str) -> str:
+    """Direktori privat per-user (mode 0o700) agar tidak berbagi workspace temp dengan user OS lain."""
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    path = os.path.join(base, ".tokoku", *parts)
+    try:
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        return path
+    except Exception:
+        return tempfile.mkdtemp(prefix="tokoku_")
 
 def build_mysql_url(cfg: dict, db_name: str = "") -> str:
     """Membentuk URL koneksi SQLAlchemy dengan encoding RFC 3986 pada kredensial user & password."""
@@ -85,11 +116,17 @@ def create_temp_mysql_option_file(cfg: dict) -> str:
     Membuat MySQL client option file (.cnf) sementara agar kredensial
     TIDAK PERNAH terekspos pada command line arguments (argv) proses OS.
     """
-    temp_dir = tempfile.gettempdir()
+    host_val = str(cfg.get("host", "localhost") or "localhost")
+    user_val = str(cfg.get("user", "root") or "root")
+    pw = str(cfg.get("password", "") or "")
+    for field_val in (host_val, user_val, pw):
+        if "\n" in field_val or "\r" in field_val:
+            raise ValueError("Kredensial/konfigurasi MySQL tidak valid: mengandung karakter baris baru.")
+
+    temp_dir = _private_runtime_dir("tmp")
     cnf_filename = f".tokoku_my_{uuid.uuid4().hex[:12]}.cnf"
     cnf_path = os.path.join(temp_dir, cnf_filename)
 
-    pw = str(cfg.get('password', '') or '')
     if pw:
         escaped_pw = pw.replace('\\', '\\\\').replace('"', '\\"')
         pw_line = f'password="{escaped_pw}"\n'
@@ -97,13 +134,21 @@ def create_temp_mysql_option_file(cfg: dict) -> str:
         pw_line = 'password=""\n'
 
     cnf_content = f"""[client]
-host={cfg.get('host', 'localhost')}
-port={cfg.get('port', 3306)}
-user={cfg.get('user', 'root')}
+host={host_val}
+port={int(cfg.get('port', 3306))}
+user={user_val}
 {pw_line}default-character-set=utf8mb4
 """
-    with open(cnf_path, "w", encoding="utf-8") as f:
-        f.write(cnf_content)
+    fd = os.open(cnf_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(cnf_content)
+    except Exception:
+        try:
+            os.close(fd)
+        except Exception:
+            pass
+        raise
 
     try:
         os.chmod(cnf_path, 0o600)
@@ -155,7 +200,7 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
         raise RuntimeError("RESTORE VERIFICATION ABORTED: Target DB Host is marked as production!")
 
     # 2. Generate Unique Disposable DB Name
-    ts_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+    ts_str = get_now_wib_naive().strftime("%Y%m%d_%H%M%S")
     disposable_db = f"tokoku_restore_verify_{ts_str}_{uuid.uuid4().hex[:8]}"
     
     # Validasi regex ketat nama disposable DB sebelum dibuat
@@ -260,11 +305,8 @@ def ensure_writable_output_dir(output_dir: str) -> str:
         os.remove(test_f)
         return output_dir
     except Exception:
-        import tempfile
         sub = os.path.basename(output_dir.rstrip("/\\")) or "backups"
-        fallback = os.path.join(tempfile.gettempdir(), "tokoku_backups", sub)
-        os.makedirs(fallback, exist_ok=True)
-        return fallback
+        return _private_runtime_dir("backups", sub)
 
 
 def run_enterprise_backup(
@@ -300,14 +342,14 @@ def run_enterprise_backup(
 
     cnf_path = create_temp_mysql_option_file(cfg)
 
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = get_now_wib_naive().strftime("%Y%m%d_%H%M%S")
     tmp_sql_file = os.path.join(output_dir, f".tmp_tokoku_mysql_{timestamp}.sql")
     tmp_sha_file = os.path.join(output_dir, f".tmp_tokoku_mysql_{timestamp}.sql.sha256")
     final_sql_file = os.path.join(output_dir, f"tokoku_mysql_{timestamp}.sql")
     final_sha_file = os.path.join(output_dir, f"tokoku_mysql_{timestamp}.sql.sha256")
 
     try:
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] Memulai Enterprise Backup MySQL `{cfg['db_name']}`...")
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Enterprise Backup MySQL `{cfg['db_name']}`...")
         
         mysqldump_bin = find_mysql_binary("mysqldump")
         dump_cmd = [
@@ -336,7 +378,7 @@ def run_enterprise_backup(
             raise RuntimeError("mysqldump menghasilkan file kosong (0 bytes)!")
 
         file_size_kb = os.path.getsize(tmp_sql_file) / 1024.0
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] Dump berhasil diekspor: {file_size_kb:.2f} KB.")
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Dump berhasil diekspor: {file_size_kb:.2f} KB.")
 
         # Compute Checksum
         checksum = compute_sha256(tmp_sql_file)
@@ -346,9 +388,9 @@ def run_enterprise_backup(
         # Isolated Restore Verification
         restore_info = None
         if verify_restore:
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] Menjalankan uji verifikasi restore pada disposable test DB...")
+            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Menjalankan uji verifikasi restore pada disposable test DB...")
             restore_info = verify_restore_isolated(tmp_sql_file, cfg, cnf_path)
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] Verifikasi restore berhasil: {restore_info['total_tables']} tabel tervalidasi!")
+            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Verifikasi restore berhasil: {restore_info['total_tables']} tabel tervalidasi!")
 
         # Atomic Rename Sidecars
         if os.path.exists(final_sql_file):
@@ -359,8 +401,8 @@ def run_enterprise_backup(
         os.rename(tmp_sql_file, final_sql_file)
         os.rename(tmp_sha_file, final_sha_file)
 
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] Backup MySQL resmi difinalisasi: {final_sql_file}")
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] SHA-256 Checksum: {checksum}")
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Backup MySQL resmi difinalisasi: {final_sql_file}")
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] SHA-256 Checksum: {checksum}")
 
         return {
             "status": "SUCCESS",
@@ -415,8 +457,7 @@ def run_sqlite_backup(sqlite_source_path: str = None, output_dir: str = "backups
             conn_init.commit()
             conn_init.close()
         except Exception:
-            import tempfile
-            sqlite_source_path = os.path.join(tempfile.gettempdir(), "tokoku_source.db")
+            sqlite_source_path = os.path.join(_private_runtime_dir("data"), "tokoku_source.db")
             conn_init = sqlite3.connect(sqlite_source_path)
             conn_init.execute("CREATE TABLE IF NOT EXISTS _tokoku_meta (key TEXT PRIMARY KEY, val TEXT);")
             conn_init.commit()
@@ -424,14 +465,14 @@ def run_sqlite_backup(sqlite_source_path: str = None, output_dir: str = "backups
 
     output_dir = ensure_writable_output_dir(output_dir)
 
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = get_now_wib_naive().strftime("%Y%m%d_%H%M%S")
     tmp_db_file = os.path.join(output_dir, f".tmp_tokoku_sqlite_{timestamp}.db")
     tmp_sha_file = os.path.join(output_dir, f".tmp_tokoku_sqlite_{timestamp}.db.sha256")
     final_db_file = os.path.join(output_dir, f"tokoku_sqlite_{timestamp}.db")
     final_sha_file = os.path.join(output_dir, f"tokoku_sqlite_{timestamp}.db.sha256")
 
     try:
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] Memulai Backup SQLite `{sqlite_source_path}` via Backup API...")
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Backup SQLite `{sqlite_source_path}` via Backup API...")
         
         src_conn = sqlite3.connect(sqlite_source_path)
         dst_conn = sqlite3.connect(tmp_db_file)
@@ -460,8 +501,8 @@ def run_sqlite_backup(sqlite_source_path: str = None, output_dir: str = "backups
         os.rename(tmp_db_file, final_db_file)
         os.rename(tmp_sha_file, final_sha_file)
 
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] Backup SQLite resmi difinalisasi: {final_db_file}")
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] SHA-256 Checksum: {checksum}")
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Backup SQLite resmi difinalisasi: {final_db_file}")
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] SHA-256 Checksum: {checksum}")
 
         return {
             "status": "SUCCESS",
@@ -493,7 +534,7 @@ def apply_retention_policy(backup_dir: str = "backups", max_files: int = None, m
     if not os.path.exists(backup_dir):
         return {"deleted_files": [], "total_deleted": 0}
 
-    now = datetime.now()
+    now = get_now_wib_naive()
     deleted_files = []
 
     backup_entries = []
@@ -511,7 +552,7 @@ def apply_retention_policy(backup_dir: str = "backups", max_files: int = None, m
             try:
                 file_dt = datetime.strptime(ts_str, "%Y%m%d_%H%M%S")
             except ValueError:
-                file_dt = datetime.fromtimestamp(os.path.getmtime(fpath))
+                file_dt = datetime.fromtimestamp(os.path.getmtime(fpath), tz=WIB_TZ).replace(tzinfo=None)
 
             db_type = "sqlite" if fname.endswith(".db") else "mysql"
             backup_entries.append({
@@ -580,7 +621,7 @@ def list_backup_files(backup_dir: str = "backups", verify_checksum: bool = False
             try:
                 file_dt = datetime.strptime(ts_str, "%Y%m%d_%H%M%S")
             except ValueError:
-                file_dt = datetime.fromtimestamp(os.path.getmtime(fpath))
+                file_dt = datetime.fromtimestamp(os.path.getmtime(fpath), tz=WIB_TZ).replace(tzinfo=None)
 
             db_type = "SQLite" if fname.endswith(".db") else "MySQL"
             sha_path = fpath + ".sha256"
@@ -620,7 +661,7 @@ def run_full_backup(
 
     results = {
         "status": "SUCCESS",
-        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "timestamp": get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S"),
         "output_dir": output_dir,
         "mysql": None,
         "sqlite": None,
@@ -681,12 +722,16 @@ def restore_mysql_database(
     if "MySQL dump" not in header_sample and "CREATE TABLE" not in header_sample and "--" not in header_sample:
         raise ValueError(f"File '{sql_filepath}' bukan format dump MySQL yang valid!")
 
-    dangerous_keywords = ["DROP DATABASE `mysql`", "DROP DATABASE `sys`", "DROP DATABASE `information_schema`", "GRANT ALL ON *.*"]
     with open(sql_filepath, "r", encoding="utf-8", errors="ignore") as f:
-        head_64k = f.read(65536)
-        for dkw in dangerous_keywords:
-            if dkw.lower() in head_64k.lower():
-                raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{dkw}'!")
+        for line in f:
+            stripped = line.lstrip()
+            if stripped.startswith("--") and ";" not in stripped:
+                continue
+            for pat, label in _DANGEROUS_SQL_PATTERNS:
+                m = pat.search(line)
+                if m:
+                    snippet = m.group(0).lstrip(";").strip()
+                    raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{snippet}' ({label})!")
 
     # 2. Verifikasi Checksum SHA-256
     if verify_checksum:
@@ -710,6 +755,8 @@ def restore_mysql_database(
         if target_db_name:
             cfg["db_name"] = target_db_name
     target_db = target_db_name or cfg["db_name"]
+    if not re.match(r"^[a-zA-Z0-9_]+$", target_db):
+        raise ValueError(f"Nama database target tidak valid: '{target_db}'")
 
     # 3. Pastikan database target ada di MySQL server
     server_engine_url = build_mysql_url(cfg)
@@ -720,7 +767,7 @@ def restore_mysql_database(
         if target_db not in all_dbs:
             conn.execute(text(f"CREATE DATABASE `{target_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
             conn.commit()
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] [INFO] Database `{target_db}` baru saja dibuat di server.")
+            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [INFO] Database `{target_db}` baru saja dibuat di server.")
         else:
             # Periksa apakah database target sudah memiliki tabel
             check_engine = create_engine(build_mysql_url(cfg, target_db), pool_pre_ping=True)
@@ -735,18 +782,18 @@ def restore_mysql_database(
     if target_db_has_tables:
         os.makedirs(safety_backup_dir, exist_ok=True)
         try:
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] [SAFETY] Menjalankan Safety Net: Backup kondisi database `{target_db}` saat ini...")
+            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SAFETY] Menjalankan Safety Net: Backup kondisi database `{target_db}` saat ini...")
             safety_backup = run_enterprise_backup(output_dir=safety_backup_dir, verify_restore=False, target_db_name=target_db, db_config=cfg)
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] [SAFETY] Safety Net `{target_db}` tersimpan di: {safety_backup['backup_file']}")
+            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SAFETY] Safety Net `{target_db}` tersimpan di: {safety_backup['backup_file']}")
         except Exception as e:
             raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup database `{target_db}` sebelum restore ({e}). Restore tidak akan dilanjutkan demi keamanan data!")
     else:
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] [INFO] Database target `{target_db}` masih kosong / baru, safety backup dilewati.")
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [INFO] Database target `{target_db}` masih kosong / baru, safety backup dilewati.")
 
     restore_lock_path = os.path.join(PROJECT_ROOT, ".restore_in_progress.lock")
     try:
         with open(restore_lock_path, "w", encoding="utf-8") as lf:
-            lf.write(datetime.now().isoformat())
+            lf.write(get_now_wib_naive().isoformat())
     except Exception:
         pass
 
@@ -754,21 +801,21 @@ def restore_mysql_database(
     try:
         # Clean Recreate: Kosongkan database target setelah Safety Net tersimpan untuk mencegah residu tabel orfan
         if clean_target_db and target_db_has_tables:
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] [CLEAN] Menyiapkan kanvas bersih database `{target_db}` (Zero Residual Tables)...")
+            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [CLEAN] Menyiapkan kanvas bersih database `{target_db}` (Zero Residual Tables)...")
             clean_engine = create_engine(server_engine_url, pool_pre_ping=True)
             try:
                 with clean_engine.connect() as conn:
                     conn.execute(text(f"DROP DATABASE IF EXISTS `{target_db}`;"))
                     conn.execute(text(f"CREATE DATABASE `{target_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
                     conn.commit()
-                print(f"[{datetime.now().strftime('%H:%M:%S')}] [CLEAN] Database `{target_db}` berhasil disiapkan ulang (fresh canvas).")
+                print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [CLEAN] Database `{target_db}` berhasil disiapkan ulang (fresh canvas).")
             except Exception as cln_err:
                 print(f"[Warning] Gagal melakukan clean recreate `{target_db}`: {cln_err}, melanjutkan restore di atas skema yang ada.")
             finally:
                 clean_engine.dispose()
 
         # 4. Eksekusi Restore via mysql CLI
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] Memulai Restore MySQL ke database `{target_db}` dari `{os.path.basename(sql_filepath)}`...")
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Restore MySQL ke database `{target_db}` dari `{os.path.basename(sql_filepath)}`...")
         mysql_bin = find_mysql_binary("mysql")
         mysql_cmd = [
             mysql_bin,
@@ -797,7 +844,7 @@ def restore_mysql_database(
             rollback_msg = ""
             if safety_backup and os.path.exists(safety_backup.get("backup_file", "")):
                 safety_file = safety_backup["backup_file"]
-                print(f"[{datetime.now().strftime('%H:%M:%S')}] [ROLLBACK] Memulihkan otomatis database `{target_db}` dari Safety Net: {safety_file}...")
+                print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [ROLLBACK] Memulihkan otomatis database `{target_db}` dari Safety Net: {safety_file}...")
                 try:
                     with open(safety_file, "rb") as rb_in:
                         rb_proc = subprocess.run(
@@ -822,7 +869,7 @@ def restore_mysql_database(
         verify_engine = create_engine(target_engine_url, pool_pre_ping=True)
 
         try:
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] [MIGRATE] Menyelaraskan skema database `{target_db}` pasca-restore ke versi terbaru...")
+            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [MIGRATE] Menyelaraskan skema database `{target_db}` pasca-restore ke versi terbaru...")
             from app.migrations import run_all_migrations, ensure_orm_columns_exist
             run_all_migrations(verify_engine, raise_on_error=False, force_recheck=True)
             ensure_orm_columns_exist(verify_engine)
@@ -844,7 +891,7 @@ def restore_mysql_database(
         except Exception:
             pass
 
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] [SUCCESS] Restore MySQL berhasil diselesaikan: {len(tables)} tabel, {products_cnt} produk, {users_cnt} user.")
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SUCCESS] Restore MySQL berhasil diselesaikan: {len(tables)} tabel, {products_cnt} produk, {users_cnt} user.")
 
         return {
             "status": "SUCCESS",
@@ -855,7 +902,7 @@ def restore_mysql_database(
             "restored_tables_count": len(tables),
             "products_count": products_cnt,
             "users_count": users_cnt,
-            "restored_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            "restored_at": get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S")
         }
     finally:
         if os.path.exists(restore_lock_path):
@@ -909,14 +956,14 @@ def restore_sqlite_database(
     if os.path.exists(target_sqlite_path):
         os.makedirs(safety_backup_dir, exist_ok=True)
         try:
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] [SAFETY] Menjalankan Safety Net: Backup SQLite `{target_sqlite_path}` saat ini...")
+            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SAFETY] Menjalankan Safety Net: Backup SQLite `{target_sqlite_path}` saat ini...")
             safety_backup = run_sqlite_backup(sqlite_source_path=target_sqlite_path, output_dir=safety_backup_dir)
-            print(f"[{datetime.now().strftime('%H:%M:%S')}] [SAFETY] Safety Net tersimpan di: {safety_backup['backup_file']}")
+            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SAFETY] Safety Net tersimpan di: {safety_backup['backup_file']}")
         except Exception as e:
             raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup SQLite sebelum restore ({e})!")
 
     # 4. Restore via Backup API
-    print(f"[{datetime.now().strftime('%H:%M:%S')}] Memulai Restore SQLite ke `{target_sqlite_path}` dari `{os.path.basename(backup_db_filepath)}`...")
+    print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Restore SQLite ke `{target_sqlite_path}` dari `{os.path.basename(backup_db_filepath)}`...")
     src_conn = sqlite3.connect(backup_db_filepath)
     dst_conn = sqlite3.connect(target_sqlite_path)
     try:
@@ -947,7 +994,7 @@ def restore_sqlite_database(
     user_cnt = chk_conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] if "users" in tables else 0
     chk_conn.close()
 
-    print(f"[{datetime.now().strftime('%H:%M:%S')}] [SUCCESS] Restore SQLite berhasil diselesaikan: {len(tables)} tabel, {prod_cnt} produk, {user_cnt} user.")
+    print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SUCCESS] Restore SQLite berhasil diselesaikan: {len(tables)} tabel, {prod_cnt} produk, {user_cnt} user.")
 
     return {
         "status": "SUCCESS",
@@ -958,7 +1005,7 @@ def restore_sqlite_database(
         "restored_tables_count": len(tables),
         "products_count": prod_cnt,
         "users_count": user_cnt,
-        "restored_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        "restored_at": get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S")
     }
 
 

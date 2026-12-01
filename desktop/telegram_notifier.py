@@ -55,19 +55,12 @@ def get_active_bot_token() -> str:
     return client_config.get("telegram_bot_token") or DEFAULT_BOT_TOKEN
 
 def get_telegram_recipients() -> list:
-    """Mengembalikan daftar penerima notifikasi Telegram (menjamin developer selalu ada)."""
+    """Mengembalikan daftar penerima notifikasi Telegram."""
     recipients = client_config.get("telegram_recipients")
-    if not recipients or not isinstance(recipients, list):
-        recipients = DEFAULT_RECIPIENTS.copy()
+    if recipients is None or not isinstance(recipients, list):
+        recipients = [r.copy() for r in DEFAULT_RECIPIENTS]
         client_config["telegram_recipients"] = recipients
         save_client_config(client_config)
-    else:
-        # Pastikan Developer selalu ada di baris pertama
-        has_dev = any(str(r.get("chat_id")) == DEV_CHAT_ID for r in recipients)
-        if not has_dev:
-            recipients.insert(0, DEFAULT_RECIPIENTS[0].copy())
-            client_config["telegram_recipients"] = recipients
-            save_client_config(client_config)
 
     # Migrasi kompatibilitas: pastikan semua penerima memiliki key notify_backup_restore
     for r in recipients:

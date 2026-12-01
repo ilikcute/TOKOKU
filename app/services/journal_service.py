@@ -22,7 +22,7 @@ from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import func, and_, or_, case, text
 from sqlalchemy.exc import IntegrityError
-from app.utils.timezone import get_today_wib
+from app.utils.timezone import get_today_wib, get_now_wib_naive
 
 from app.models import (
     Account, JournalEntry, JournalLine,
@@ -207,7 +207,7 @@ def post_entry(
         status=JournalEntryStatusEnum.POSTED,
         is_adjustment=is_adjustment,
         created_by=created_by,
-        created_at=datetime.now()
+        created_at=get_now_wib_naive()
     )
     savepoint = db.begin_nested()
     try:
@@ -965,9 +965,12 @@ def post_from_sales_return(
     tax_return = quantize_money(to_decimal(getattr(sr, "tax_amount", 0.0)))
     net_revenue_return = max(Decimal("0.00"), quantize_money(refund_total - tax_return))
 
-    # Hitung HPP barang yang kembali dari rincian retur (atau fallback ke transaksi asal)
+    # Hitung HPP barang yang kembali dari rincian retur (atau fallback ke transaksi asal, batch 1 query)
     cogs_recovery = Decimal("0.00")
-    cost_map = None
+    t_dets = db.query(TransactionDetail.product_id, TransactionDetail.unit_cost).filter(
+        TransactionDetail.transaction_id == sr.transaction_id
+    ).all() if sr.transaction_id else []
+    cost_map = {td.product_id: to_decimal(td.unit_cost) for td in t_dets if td.unit_cost is not None}
     for d in sr.details:
         d_line_cost = getattr(d, "line_cost", None)
         if d_line_cost is not None and to_decimal(d_line_cost) > Decimal("0"):
@@ -977,11 +980,6 @@ def post_from_sales_return(
         if d_u_cost > Decimal("0"):
             cogs_recovery += quantize_money(to_decimal(d.return_qty) * d_u_cost)
             continue
-        if cost_map is None:
-            t_dets = db.query(TransactionDetail.product_id, TransactionDetail.unit_cost).filter(
-                TransactionDetail.transaction_id == sr.transaction_id
-            ).all()
-            cost_map = {td.product_id: to_decimal(td.unit_cost) for td in t_dets if td.unit_cost is not None}
         u_cost = cost_map.get(d.product_id, Decimal("0.00"))
         if u_cost > Decimal("0"):
             cogs_recovery += quantize_money(to_decimal(d.return_qty) * u_cost)
@@ -1670,27 +1668,31 @@ def recalculate_and_heal_financial_journals(
         if needed_op_ids:
             diff_rows = db.query(
                 StockOpnameItem.session_id,
-                func.coalesce(func.sum(StockOpnameItem.difference_amount), 0.0)
+                func.coalesce(func.sum(case((StockOpnameItem.difference_amount > 0, StockOpnameItem.difference_amount), else_=0.0)), 0.0),
+                func.coalesce(func.sum(case((StockOpnameItem.difference_amount < 0, func.abs(StockOpnameItem.difference_amount)), else_=0.0)), 0.0),
             ).filter(
                 StockOpnameItem.session_id.in_(needed_op_ids),
                 StockOpnameItem.is_counted == True
             ).group_by(StockOpnameItem.session_id).all()
-            diff_sums_map = {r[0]: r[1] for r in diff_rows}
+            diff_sums_map = {r[0]: (r[1], r[2]) for r in diff_rows}
 
         for sess in op_sessions:
             if (JournalSourceTypeEnum.STOCK_OPNAME, sess.opname_no) not in existing_refs:
                 try:
-                    diff_sum = diff_sums_map.get(sess.id, 0.0)
-                    diff_dec = quantize_money(to_decimal(diff_sum))
-                    if diff_dec != Decimal("0.00"):
+                    surp_raw, def_raw = diff_sums_map.get(sess.id, (0.0, 0.0))
+                    surp_dec = quantize_money(to_decimal(surp_raw))
+                    def_dec = quantize_money(to_decimal(def_raw))
+                    if surp_dec > Decimal("0.00") or def_dec > Decimal("0.00"):
                         dt_op = sess.end_time.date() if sess.end_time else today
                         _unlock_eom_if_needed(db, sid, dt_op.year, dt_op.month, touched_months)
                         je = post_from_stock_opname(
                             db=db,
                             session_opname=sess,
-                            diff_amount=diff_dec,
+                            diff_amount=surp_dec - def_dec,
                             user_id=sess.finalized_by or sess.created_by or user_id,
-                            allow_locked_period=True
+                            allow_locked_period=True,
+                            deficit_amount=def_dec,
+                            surplus_amount=surp_dec,
                         )
                         if je:
                             existing_refs.add((JournalSourceTypeEnum.STOCK_OPNAME, sess.opname_no))
@@ -1922,9 +1924,13 @@ def export_eod_journal_archive(
                 tf.write("")
             os.remove(test_f)
         except Exception:
-            import tempfile
-            target_dir = os.path.join(tempfile.gettempdir(), "tokoku_journals", year_str, month_str)
-            os.makedirs(target_dir, exist_ok=True)
+            base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+            target_dir = os.path.join(base, ".tokoku", "journals", year_str, month_str)
+            try:
+                os.makedirs(target_dir, mode=0o700, exist_ok=True)
+            except Exception:
+                import tempfile
+                target_dir = tempfile.mkdtemp(prefix="tokoku_journals_")
 
         date_compact = closing_date.strftime("%Y%m%d")
         filename = f"JURNAL_{store_id}_{date_compact}.xlsx"
@@ -1973,7 +1979,7 @@ def export_eod_journal_archive(
         ws.merge_cells("A2:F2")
         ws["A2"] = (
             f"Nomor Jurnal: {je.entry_no} | Toko ID: {store_id} | Tanggal Tutup: {closing_date.strftime('%Y-%m-%d')} | "
-            f"Status: {status_str} | Arsip Dibuat: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+            f"Status: {status_str} | Arsip Dibuat: {get_now_wib_naive().strftime('%Y-%m-%d %H:%M:%S')}"
         )
         ws["A2"].font = font_meta
         ws["A2"].alignment = align_left

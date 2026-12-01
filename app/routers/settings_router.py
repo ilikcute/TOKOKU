@@ -110,7 +110,7 @@ def execute_database_factory_reset(
         logger.error(f"Gagal membuat safety net backup otomatis sebelum factory reset: {bkp_err}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Gagal membuat cadangan darurat (Safety Net Backup): {str(bkp_err)}. Demi melindungi data dari kehilangan permanen, proses Factory Reset dibatalkan otomatis."
+            detail="Gagal membuat cadangan darurat (Safety Net Backup). Demi melindungi data dari kehilangan permanen, proses Factory Reset dibatalkan otomatis."
         )
 
     fk_disabled = False
@@ -172,7 +172,7 @@ def execute_database_factory_reset(
         logger.error(f"Gagal melakukan Factory Reset: {e}", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Gagal mereset database: {str(e)}"
+            detail="Gagal mereset database karena kesalahan internal server."
         )
     finally:
         # SET FOREIGN_KEY_CHECKS bersifat session-level dan TIDAK ikut rollback.

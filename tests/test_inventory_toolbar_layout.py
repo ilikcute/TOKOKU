@@ -104,3 +104,4 @@ def test_inventory_view_geometry_and_pack_order():
         # Clean up
         inv.destroy()
         root.destroy()
+

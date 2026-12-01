@@ -12,6 +12,7 @@ Menyiapkan:
 """
 
 import os
+import re
 import sys
 import json
 import shutil
@@ -31,10 +32,10 @@ DEFAULT_DB_PASS = ""
 DEFAULT_DB_NAME = "pos_inventory_db"
 DEFAULT_STORE_NAME = "SURYA MAJU (TOSERBA)"
 
-def get_base_dir():
-    if getattr(sys, 'frozen', False):
-        return os.path.dirname(os.path.abspath(sys.executable))
-    return os.path.dirname(os.path.abspath(__file__))
+try:
+    from tools.installer_common import get_base_dir, create_windows_shortcut
+except ImportError:
+    from installer_common import get_base_dir, create_windows_shortcut
 
 def get_local_ip():
     """Mendeteksi IP LAN aktif untuk panduan koneksi client."""
@@ -46,33 +47,6 @@ def get_local_ip():
         return ip
     except Exception:
         return "127.0.0.1"
-
-def create_windows_shortcut(target_path, shortcut_path, icon_path=None, description="TOKOKU POS"):
-    try:
-        ps_target = target_path.replace("'", "''")
-        ps_lnk = shortcut_path.replace("'", "''")
-        work_dir = os.path.dirname(target_path).replace("'", "''")
-        
-        icon_cmd = ""
-        if icon_path and os.path.exists(icon_path):
-            ps_icon = icon_path.replace("'", "''")
-            icon_cmd = f"$s.IconLocation = '{ps_icon}';"
-
-        ps_script = (
-            f"$ws = New-Object -ComObject WScript.Shell; "
-            f"$s = $ws.CreateShortcut('{ps_lnk}'); "
-            f"$s.TargetPath = '{ps_target}'; "
-            f"$s.WorkingDirectory = '{work_dir}'; "
-            f"$s.Description = '{description}'; "
-            f"{icon_cmd} "
-            f"$s.Save()"
-        )
-        cmd = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", ps_script]
-        subprocess.run(cmd, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), check=True)
-        return True
-    except Exception as e:
-        print(f"Gagal membuat shortcut {shortcut_path}: {e}")
-        return False
 
 def open_firewall_port_8000():
     """
@@ -135,6 +109,8 @@ def init_mysql_database(db_host, db_port, db_user, db_pass, db_name, sql_file_pa
         )
 
     import pymysql
+    if not re.match(r"^[a-zA-Z0-9_]{1,64}$", str(db_name or "")):
+        raise DatabaseInitError("Nama database tidak valid (hanya huruf, angka, dan underscore, maks 64 karakter).")
     conn = pymysql.connect(
         host=db_host,
         port=int(db_port),
@@ -159,12 +135,22 @@ def init_mysql_database(db_host, db_port, db_user, db_pass, db_name, sql_file_pa
             cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
             statements = []
             current_stmt = []
+            in_single_quote = False
             for line in content.splitlines():
                 stripped = line.strip()
-                if not stripped or stripped.startswith("--") or stripped.startswith("/*"):
+                if not current_stmt and (not stripped or stripped.startswith("--") or stripped.startswith("/*")):
                     continue
                 current_stmt.append(line)
-                if stripped.endswith(";"):
+                # Hitung kutip tunggal non-escaped untuk mendeteksi string multiline
+                esc = False
+                for ch in line:
+                    if esc:
+                        esc = False
+                    elif ch == "\\":
+                        esc = True
+                    elif ch == "'":
+                        in_single_quote = not in_single_quote
+                if not in_single_quote and stripped.endswith(";"):
                     full_stmt = "\n".join(current_stmt).strip()
                     if full_stmt:
                         statements.append(full_stmt)
@@ -546,11 +532,13 @@ class ServerInstallerWizard(tk.Tk):
             # 2. Pymysql authentication if available
             try:
                 import pymysql
+                if not re.match(r"^[a-zA-Z0-9_]{1,64}$", str(dbname or "")):
+                    raise ValueError("Nama database hanya boleh huruf, angka, dan underscore (maks 64 karakter).")
                 conn = pymysql.connect(host=host, port=port, user=user, password=password, connect_timeout=3)
                 with conn.cursor() as cur:
                     cur.execute("SELECT VERSION();")
                     ver = cur.fetchone()[0]
-                    cur.execute(f"SHOW DATABASES LIKE '{dbname}';")
+                    cur.execute("SHOW DATABASES LIKE %s;", (dbname,))
                     exists = cur.fetchone()
                     db_note = f" (Database `{dbname}` sudah ada)" if exists else f" (Database `{dbname}` akan dibuat otomatis)"
                 conn.close()
@@ -601,6 +589,8 @@ class ServerInstallerWizard(tk.Tk):
 
             try:
                 import pymysql
+                if not re.match(r"^[a-zA-Z0-9_]{1,64}$", str(db_name or "")):
+                    raise ValueError("Nama database hanya boleh huruf, angka, dan underscore.")
                 conn = pymysql.connect(
                     host=db_host,
                     port=int(db_port),
@@ -609,7 +599,8 @@ class ServerInstallerWizard(tk.Tk):
                     connect_timeout=3
                 )
                 with conn.cursor() as cur:
-                    cur.execute(f"SHOW DATABASES LIKE '{db_name}';")
+                    cur.execute("SELECT VERSION();")
+                    cur.execute("SHOW DATABASES LIKE %s;", (db_name,))
                     if cur.fetchone():
                         cur.execute(f"USE `{db_name}`;")
                         cur.execute("SHOW TABLES;")

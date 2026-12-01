@@ -164,44 +164,6 @@ def resolve_widget_bg(widget, default=BG_SURFACE_CARD):
     return default
 
 
-def ds_label(parent, text="", kind="body", fg=None, bg=None, anchor="w",
-             justify="left", wraplength=None, auto_wrap=False, **kwargs):
-    """
-    Factory label standar mengikuti Typography Scale.
-    - kind: page_title/section/sub_section/label/body/emphasis/caption/micro
-    - auto_wrap=True -> teks otomatis wrap (tidak terpotong).
-    """
-    spec = TYPOGRAPHIC_STYLES.get(kind, TYPOGRAPHIC_STYLES["body"])
-    try:
-        lbl = tk.Label(
-            parent, text=text, font=spec["font"],
-            fg=fg if fg is not None else spec.get("fg"), bg=bg,
-            anchor=anchor, justify=justify, **kwargs
-        )
-    except Exception:
-        lbl = tk.Label(parent, text=text, font=spec["font"], bg=bg,
-                       anchor=anchor, justify=justify, **kwargs)
-    if wraplength:
-        lbl.configure(wraplength=wraplength, justify=justify)
-    elif auto_wrap:
-        auto_wrap_label(lbl)
-    return lbl
-
-
-def section_heading(parent, text, kind="sub_section", bg=None, pady=(0, SP_6)):
-    """Judul seksi standar di dalam kartu / form."""
-    lbl = ds_label(parent, text, kind=kind, bg=bg)
-    lbl.pack(anchor="w", pady=pady)
-    return lbl
-
-
-def divider(parent, color=BORDER_DEFAULT, pady=SP_8):
-    """Garis pemisah horizontal seragam."""
-    f = tk.Frame(parent, bg=color, height=1)
-    f.pack(fill="x", pady=pady)
-    return f
-
-
 # -----------------------------------------------------------------------------
 # C. LAYOUT BUILDERS
 # -----------------------------------------------------------------------------
@@ -215,10 +177,7 @@ def build_page_container(root_frame, padding=PAGE_PADDING, bg=BG_MAIN):
 
 def build_card(parent, *, expand=False, pady=SECTION_GAP_Y, fg_color=BG_SURFACE_CARD,
                corner_radius=8, border_width=1, border_color=BORDER_DEFAULT):
-    """
-    Kartu putih standar (ctk) untuk toolbar / tabel / info.
-    Mengembalikan card; gunakan card_inner() untuk konten ber-padding seragam.
-    """
+    """Kartu putih standar (ctk) untuk toolbar / tabel / info."""
     card = ctk.CTkFrame(parent, fg_color=fg_color, corner_radius=corner_radius,
                         border_width=border_width, border_color=border_color)
     if expand:
@@ -228,13 +187,6 @@ def build_card(parent, *, expand=False, pady=SECTION_GAP_Y, fg_color=BG_SURFACE_
     return card
 
 
-def card_inner(card, padding=CARD_PADDING, bg=BG_SURFACE_CARD):
-    """Frame konten di dalam kartu dengan padding standar."""
-    inner = tk.Frame(card, bg=bg, padx=padding[0], pady=padding[1])
-    inner.pack(fill="both", expand=True)
-    return inner
-
-
 def build_toolbar(parent, padding=CARD_PADDING, pady=SECTION_GAP_Y):
     # shortcut: tidak dipakai di view lama; pakai di view baru untuk konsistensi card toolbar
     """
@@ -242,25 +194,9 @@ def build_toolbar(parent, padding=CARD_PADDING, pady=SECTION_GAP_Y):
     Mengembalikan (card, inner) — pakai inner untuk baris judul / aksi / filter.
     """
     card = build_card(parent, pady=pady)
-    return card, card_inner(card, padding=padding)
-
-
-def toolbar_row(toolbar_inner, bg=BG_SURFACE_CARD, pady=(0, SP_6)):
-    """Baris baru di dalam toolbar (row judul+aksi, row filter, dst)."""
-    row = tk.Frame(toolbar_inner, bg=bg)
-    row.pack(fill="x", pady=pady)
-    return row
-
-
-def toolbar_title(parent, text, icon_symbol=None, fg=None, bg=None, kind="section"):
-    """Judul di kiri kartu toolbar + icon opsi."""
-    actual_bg = bg if bg is not None else resolve_widget_bg(parent)
-    holder = tk.Frame(parent, bg=actual_bg)
-    holder.pack(side="left")
-    if icon_symbol:
-        tk.Label(holder, text=icon_symbol, font=(FONT_NAME, 12), bg=actual_bg).pack(side="left", padx=pad(SP_0, SP_6))
-    ds_label(holder, text, kind=kind, fg=fg, bg=actual_bg).pack(side="left", padx=pad(SP_2, SP_10))
-    return holder
+    inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=padding[0], pady=padding[1])
+    inner.pack(fill="both", expand=True)
+    return card, inner
 
 
 def build_tree_card(parent, *, expand=True, pady=(0, SP_8)):
@@ -272,73 +208,6 @@ def build_tree_card(parent, *, expand=True, pady=(0, SP_8)):
     tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
     tree_box.pack(fill="both", expand=True, padx=TREE_VIEW_PADDING[0], pady=TREE_VIEW_PADDING[1])
     return card, tree_box
-
-
-# -----------------------------------------------------------------------------
-# C1. HELPERS FORM MODAL (grid label -> input seragam)
-# -----------------------------------------------------------------------------
-def build_modal_form_canvas(modal, padding=CARD_PADDING):
-    """
-    Area form putih standar di dalam StandardModal.
-    Gunakan bersama add_form_row() / form_row_label() untuk jarak seragam.
-    """
-    inner = tk.Frame(modal.card_container, bg=BG_MODAL_CARD, padx=padding[0], pady=padding[1])
-    inner.pack(fill="both", expand=True)
-    return inner
-
-
-def build_form_grid(parent, label_width=FORM_LABEL_WIDTH, label_col=0, field_col=1):
-    """Mengkonfigurasi kolom grid form dengan lebar label seragam."""
-    parent.columnconfigure(label_col, weight=0, minsize=label_width)
-    parent.columnconfigure(field_col, weight=1)
-    return parent
-
-
-def form_row_label(parent, text, required=False, bg=None, **kwargs):
-    """Label field form dengan penanda wajib (*) dan gaya seragam."""
-    txt = f"{text} *" if required else text
-    return ds_label(parent, txt, kind="label", anchor="w", bg=bg, **kwargs)
-
-
-def add_form_row(parent, row, label_text, widget, required=False,
-                 label_col=0, field_col=1, pady=FORM_ROW_PADY, bg=None):
-    """
-    Menempatkan label + widget pada satu baris form dengan jarak seragam.
-    Memanggil build_form_grid() terlebih dahulu bila belum dikonfigurasi.
-    """
-    form_row_label(parent, label_text, required=required, bg=bg).grid(
-        row=row, column=label_col, sticky="w", pady=pady)
-    widget.grid(row=row, column=field_col, sticky="ew", pady=pady, ipady=SP_4)
-    return widget
-
-
-def ds_entry(parent, bold=False, placeholder=None, bg=None, fg=None,
-             border_color=BORDER_DEFAULT, width=None, **kwargs):
-    """
-    Entry standar TOKOKU (tk.Entry) dengan font, border, dan fokus seragam.
-    - bold=True   -> nilai penting (kode, nominal).
-    - placeholder -> teks awal "hint".
-    """
-    font = FONT_EMPHASIS if bold else FONT_BODY
-    act_bg = bg if bg is not None else BG_INPUT_FIELD
-    act_fg = fg if fg is not None else TEXT_PRIMARY
-    ent = tk.Entry(
-        parent, font=font, bg=act_bg, fg=act_fg, relief="flat", bd=0,
-        highlightthickness=1, highlightbackground=border_color,
-        highlightcolor=BORDER_FOCUS, **kwargs
-    )
-    if width:
-        ent.configure(width=width)
-    if placeholder:
-        ent.insert(0, placeholder)
-    attach_focus_lifecycle(ent)
-    return ent
-
-
-def add_action_button(modal_or_bar, button, padx=(SP_6, SP_0)):
-    """Menempatkan tombol aksi di kanan action bar modal secara seragam."""
-    button.pack(side="right", padx=padx)
-    return button
 
 
 # -----------------------------------------------------------------------------
@@ -565,38 +434,3 @@ def ds_filter_button(
     actual_variant = style or variant
     from desktop.views.button_helper import create_btn_filter
     return create_btn_filter(parent, text=text, command=command, variant=actual_variant, size=size, **kwargs)
-
-def ds_datepicker_button(
-    parent,
-    command=None,
-    text="Pilih Tgl",
-    size="filter",
-    **kwargs
-):
-    """Tombol pemilih tanggal terstandarisasi TOKOKU."""
-    from desktop.views.button_helper import create_btn_datepicker
-    return create_btn_datepicker(parent, text=text, command=command, size=size, **kwargs)
-
-
-def ds_setup_data_table(tree, columns_spec=None, **kwargs):
-    """Mengaktifkan helper tabel global (Zebra Striping + Auto-Fit lebar kolom fleksibel)."""
-    from desktop.views.table_helper import setup_data_table
-    return setup_data_table(tree, columns_spec=columns_spec, **kwargs)
-
-
-def ds_scrolled_treeview(parent, columns_spec, **kwargs):
-    """Membuat ttk.Treeview berscrollbar (urutan pack aman), zebra striping, & auto-fit fleksibel."""
-    from desktop.views.table_helper import create_scrolled_treeview
-    return create_scrolled_treeview(parent, columns_spec, **kwargs)
-
-
-# -----------------------------------------------------------------------------
-# D. ALIAS KEBELAKANG (Backward Compatibility)
-# -----------------------------------------------------------------------------
-PAGE_TITLE_FONT = FONT_PAGE_TITLE
-SECTION_FONT = FONT_SECTION
-SUB_SECTION_FONT = FONT_SUB_SECTION
-LABEL_FONT = FONT_LABEL
-BODY_FONT = FONT_BODY
-CAPTION_FONT = FONT_CAPTION
-MICRO_FONT = FONT_MICRO

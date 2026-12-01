@@ -1413,8 +1413,47 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Expand opname_type enum to include BY_CATEGORY and add target_category_id column",
             _ensure_opname_by_category_schema
         ),
+        MigrationStep(
+            "MIG-236-USER-FORCE-PW-CHANGE",
+            "Add must_change_password column on users for first-login password rotation",
+            _ensure_user_force_pw_change_column
+        ),
+        MigrationStep(
+            "MIG-237-REVOKE-CASHIER-WH-ATTENDANCE",
+            "Remove elevated attendance_manage permission from default Cashier and Warehouse roles",
+            _revoke_cashier_wh_attendance_manage
+        ),
     ]
     return steps
+
+
+def _ensure_user_force_pw_change_column(conn: Connection, dialect: str = "") -> None:
+    dl = (dialect or conn.dialect.name or "").lower()
+    if not _mig_col_exists(conn, dl, "users", "must_change_password"):
+        col_def = "TINYINT(1) NOT NULL DEFAULT 0" if dl.startswith("mysql") else "BOOLEAN NOT NULL DEFAULT 0"
+        conn.execute(text(f"ALTER TABLE users ADD COLUMN must_change_password {col_def};"))
+        conn.commit()
+
+
+def _revoke_cashier_wh_attendance_manage(conn: Connection, dialect: str = "") -> None:
+    rows = conn.execute(text("SELECT id, name, permissions FROM roles;")).fetchall()
+    changed = False
+    for r_id, r_name, r_perms in rows:
+        if str(r_name or "").strip().lower() not in ("cashier", "warehouse"):
+            continue
+        try:
+            perms = json.loads(r_perms) if isinstance(r_perms, str) and r_perms.strip() else []
+        except Exception:
+            continue
+        if isinstance(perms, list) and "attendance_manage" in perms:
+            new_perms = [p for p in perms if p != "attendance_manage"]
+            conn.execute(
+                text("UPDATE roles SET permissions = :perms WHERE id = :id;"),
+                {"perms": json.dumps(new_perms), "id": r_id},
+            )
+            changed = True
+    if changed:
+        conn.commit()
 
 
 def _ensure_store_qris_column(conn: Connection, dialect: str = "") -> None:

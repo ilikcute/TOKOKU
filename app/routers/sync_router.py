@@ -65,10 +65,10 @@ def api_trigger_upload_offline_trxs(
     Mengunggah transaksi & pelanggan yang dibuat saat mode offline di SQLite
     ke Database MySQL Server.
     """
-    result = sync_offline_trxs_to_mysql()
+    result = sync_offline_trxs_to_mysql(current_user=current_user)
     if not result.get("success"):
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=result.get("status_code", status.HTTP_500_INTERNAL_SERVER_ERROR),
             detail=result.get("message", "Gagal mengunggah transaksi offline ke MySQL.")
         )
     return result
@@ -111,7 +111,7 @@ def api_pull_catalog_delta(
             raise HTTPException(status_code=400, detail="Format cursor tidak valid.")
         if not isinstance(cursor_obj, dict):
             raise HTTPException(status_code=400, detail="Format cursor tidak valid.")
-    res = get_catalog_delta(since_time, cursor_obj)
+    res = get_catalog_delta(since_time, cursor_obj, current_user=current_user)
     if not res.get("success"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

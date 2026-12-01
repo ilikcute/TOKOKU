@@ -539,11 +539,26 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             txt_preview.configure(state="disabled")
 
             try:
-                import tempfile
                 import os
-                temp_file = os.path.join(tempfile.gettempdir(), f"plano_{rack['code']}.txt")
-                with open(temp_file, "w", encoding="utf-8") as tf:
+                import re
+                import tempfile
+                safe_code = re.sub(r"[^A-Za-z0-9_-]", "_", str(rack.get("code") or "RAK"))[:32]
+                base_dir = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+                priv_tmp = os.path.join(base_dir, ".tokoku", "tmp")
+                try:
+                    os.makedirs(priv_tmp, mode=0o700, exist_ok=True)
+                except Exception:
+                    priv_tmp = tempfile.mkdtemp(prefix="tokoku_plano_")
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    prefix=f"plano_{safe_code}_",
+                    suffix=".txt",
+                    dir=priv_tmp,
+                    delete=False,
+                    encoding="utf-8",
+                ) as tf:
                     tf.write(content)
+                    temp_file = tf.name
 
                 try:
                     os.startfile(temp_file, "print")

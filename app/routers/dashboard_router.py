@@ -11,7 +11,7 @@ from app.models import (
     PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn, SalesReturnDetail, CashMovement, CashMovementEnum,
     GoodsReceipt, GoodsReceiptDetail, AccountsPayable, AccountsReceivable, DebtStatusEnum
 )
-from app.auth import require_permission
+from app.auth import require_permission, resolve_scoped_store_id
 from app.utils.timezone import get_today_wib, get_now_wib_naive
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
@@ -68,6 +68,7 @@ def get_dashboard_summary(
             is_manager = is_manager or bool(r and r.is_manager)
 
     # 1. SQL-004: Server-Side SQL Aggregation Transaksi Sesuai Periode
+    store_id = resolve_scoped_store_id(current_user, store_id)
     base_filter = [
         Transaction.created_at >= period_start,
         Transaction.created_at < period_end,
@@ -420,7 +421,7 @@ def get_dashboard_summary(
             "name": item.name,
             "barcode": item.barcode,
             "category": item.category_name or "Umum",
-            "total_sold": int(item.total_qty_sold or 0),
+            "total_sold": float(item.total_qty_sold or 0),
             "revenue": rev,
             "pct": pct
         })
@@ -757,6 +758,7 @@ def get_product_abc_analysis(
     - Kelas C: Produk ekor panjang / long-tail (kumulatif 95% - 100% omset)
     """
     today = get_today_wib()
+    store_id = resolve_scoped_store_id(current_user, store_id)
     if not start_date:
         start_dt = datetime.combine(today.replace(day=1), datetime.min.time())
     else:
@@ -842,7 +844,7 @@ def get_product_abc_analysis(
             "name": r.name,
             "category": r.category_name or "Umum",
             "unit": r.unit_name or "PCS",
-            "qty_sold": int(r.qty_sold or 0),
+            "qty_sold": float(r.qty_sold or 0),
             "gross_sales": sales,
             "total_tax": round(float(r.total_tax or 0), 2),
             "total_dpp": round(float(r.total_dpp or 0), 2),
@@ -896,7 +898,7 @@ def get_dead_stock_analysis(
     Memberikan rekomendasi aksi bisnis (Clearance, Bundle Promo, Retur Supplier, Delisting).
     """
     today = get_today_wib()
-    
+    store_id = resolve_scoped_store_id(current_user, store_id)
     last_sale_sub = db.query(
         TransactionDetail.product_id,
         func.max(Transaction.created_at).label("last_sold_at")
@@ -908,6 +910,22 @@ def get_dead_stock_analysis(
         
     last_sale_sub = last_sale_sub.group_by(TransactionDetail.product_id).subquery()
 
+    stock_sub = db.query(
+        ProductStock.product_id,
+        func.sum(ProductStock.stock_qty).label("total_stock_qty")
+    ).filter(ProductStock.stock_qty > 0)
+    if store_id:
+        stock_sub = stock_sub.filter(ProductStock.warehouse_store_id == store_id)
+    stock_sub = stock_sub.group_by(ProductStock.product_id).subquery()
+
+    cost_sub = db.query(
+        ProductAvgCost.product_id,
+        func.max(ProductAvgCost.avg_cost).label("avg_cost")
+    )
+    if store_id:
+        cost_sub = cost_sub.filter(ProductAvgCost.store_id == store_id)
+    cost_sub = cost_sub.group_by(ProductAvgCost.product_id).subquery()
+
     query = db.query(
         Product.id.label("product_id"),
         Product.barcode.label("barcode"),
@@ -916,23 +934,20 @@ def get_dead_stock_analysis(
         Category.name.label("category_name"),
         Unit.name.label("unit_name"),
         RackShelf.code.label("rack_code"),
-        func.coalesce(ProductStock.stock_qty, 0).label("stock_qty"),
-        func.coalesce(ProductAvgCost.avg_cost, Product.buy_price, 0.0).label("unit_cost"),
+        func.coalesce(stock_sub.c.total_stock_qty, 0).label("stock_qty"),
+        func.coalesce(cost_sub.c.avg_cost, Product.buy_price, 0.0).label("unit_cost"),
         last_sale_sub.c.last_sold_at
     ).select_from(Product)\
-     .join(ProductStock, Product.id == ProductStock.product_id)\
+     .join(stock_sub, Product.id == stock_sub.c.product_id)\
      .outerjoin(Category, Product.category_id == Category.id)\
      .outerjoin(Unit, Product.unit_id == Unit.id)\
-     .outerjoin(RackShelf, ProductStock.rack_shelf_id == RackShelf.id)\
-     .outerjoin(ProductAvgCost, and_(Product.id == ProductAvgCost.product_id, ProductStock.warehouse_store_id == ProductAvgCost.store_id))\
+     .outerjoin(RackShelf, Product.rack_id == RackShelf.id)\
+     .outerjoin(cost_sub, Product.id == cost_sub.c.product_id)\
      .outerjoin(last_sale_sub, Product.id == last_sale_sub.c.product_id)\
      .filter(
-         ProductStock.stock_qty > 0,
          Product.is_active == True
      )
 
-    if store_id:
-        query = query.filter(ProductStock.warehouse_store_id == store_id)
     if category_id:
         query = query.filter(Product.category_id == category_id)
 
@@ -943,11 +958,11 @@ def get_dead_stock_analysis(
             and_(last_sale_sub.c.last_sold_at.is_(None), func.coalesce(Product.created_at, cutoff_dt) <= cutoff_dt)
         )
     )
-    rows = query.order_by(ProductStock.stock_qty.desc()).limit(limit).all()
+    rows = query.order_by(stock_sub.c.total_stock_qty.desc()).limit(limit).all()
 
     items = []
     total_dead_capital = 0.0
-    total_dead_qty = 0
+    total_dead_qty = 0.0
     category_trapped = {}
     tier_counts = {"30_days": 0, "60_days": 0, "90_days": 0, "never_sold": 0}
 
@@ -968,7 +983,7 @@ def get_dead_stock_analysis(
         if days_inactive < days_threshold:
             continue
 
-        stock_qty = int(r.stock_qty or 0)
+        stock_qty = float(r.stock_qty or 0)
         unit_cost = float(r.unit_cost or 0)
         trapped_val = round(stock_qty * unit_cost, 2)
 
@@ -1038,6 +1053,7 @@ def get_cashier_audit_analysis(
     dan retur penjualan per kasir untuk mitigasi risiko kecurangan.
     """
     today = get_today_wib()
+    store_id = resolve_scoped_store_id(current_user, store_id)
     if not start_date:
         start_dt = datetime.combine(today.replace(day=1), datetime.min.time())
     else:
@@ -1187,6 +1203,7 @@ def get_expiring_batches_report(
     Memantau penerimaan barang dengan sisa waktu <= N hari untuk diskon clearance / retur supplier.
     """
     today = get_today_wib()
+    store_id = resolve_scoped_store_id(current_user, store_id)
     max_expiry = today + timedelta(days=days_threshold)
 
     stock_subq_q = db.query(

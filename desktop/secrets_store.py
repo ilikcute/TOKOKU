@@ -69,7 +69,15 @@ def save_encrypted_token(token: str) -> bool:
     tmp_file = SECRETS_FILE + ".tmp"
     with open(tmp_file, "w", encoding="utf-8") as f:
         json.dump(blob, f)
+    try:
+        os.chmod(tmp_file, 0o600)
+    except OSError:
+        pass
     os.replace(tmp_file, SECRETS_FILE)
+    try:
+        os.chmod(SECRETS_FILE, 0o600)
+    except OSError:
+        pass
     return True
 
 

@@ -136,6 +136,22 @@ def format_rupiah(amount: Optional[Union[int, float, str]]) -> str:
         return f"Rp {amount}"
 
 
+def format_qty_display(val: Any, signed: bool = False) -> str:
+    """Format kuantitas stok: tampilkan bulat tanpa .0 untuk integer, hingga 3 desimal untuk pecahan."""
+    if val is None or val == "":
+        return "0"
+    try:
+        num = round(float(val), 3)
+    except (ValueError, TypeError):
+        return str(val)
+    if abs(num) < 1e-9:
+        return "0"
+    body = str(int(num)) if num.is_integer() else f"{num:g}"
+    if signed and num > 0:
+        return f"+{body}"
+    return body
+
+
 def parse_rupiah_input(raw: Optional[Union[int, float, str]]) -> float:
     """
     Urai input nominal uang dari user menjadi float RUPIAH tanpa risiko inflasi 100x.

@@ -85,6 +85,10 @@ def _load_secret_key() -> str:
                 os.makedirs(user_fallback_dir, exist_ok=True)
                 with open(user_fallback_file, "w", encoding="utf-8") as f:
                     f.write(generated)
+                try:
+                    os.chmod(user_fallback_file, 0o600)
+                except OSError:
+                    pass
                 print(
                     f"[SECURITY] Peringatan: Berkas .env tidak dapat ditulis ({write_error}). "
                     f"SECRET_KEY berhasil dipersistenkan di '{user_fallback_file}' agar sesi login tidak invalid saat restart."

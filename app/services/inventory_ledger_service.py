@@ -13,7 +13,7 @@ from app.models import (
     ProductAvgCost
 )
 from app.utils.money import to_decimal, format_qty, quantize_money
-from app.utils.timezone import get_now_wib_naive
+from app.utils.timezone import get_now_wib_naive, get_today_wib
 
 logger = logging.getLogger(__name__)
 
@@ -236,7 +236,7 @@ def generate_daily_stock_snapshot(
             other_out_map[p_id] = other_out_map.get(p_id, 0) + abs(qty_val)
 
     processed_count = 0
-    now = datetime.now()
+    now = get_now_wib_naive()
 
     # APP-001 + 100K+ SKU OPTIMIZATION: Chunked batch aggregation for missing opening balances
     missing_prev_ids = [p.id for p in products if p.id not in prev_map]
@@ -337,7 +337,7 @@ def generate_daily_stock_snapshot(
 
         closing_qty = opening_qty + tot_in - tot_out
         next_prev_map[p_id] = closing_qty
-        cost_val = float(max(0, closing_qty)) * buy_p
+        cost_val = float(quantize_money(to_decimal(max(0, closing_qty)) * to_decimal(buy_p)))
 
         # Upsert record daily balance (O(1) memory lookup)
         rec = existing_rec_map.get(p_id)
@@ -431,7 +431,7 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
     mutasi (StockMovement) hari ini.
     Mengembalikan jumlah produk yang dimutasi/diperbarui.
     """
-    today = date.today()
+    today = get_today_wib()
     start_dt = datetime.combine(today, datetime.min.time())
     end_dt = datetime.combine(today, datetime.max.time())
 
@@ -526,7 +526,7 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
         prev_balance_map = {r.product_id: r.closing_qty for r in prev_b_rows}
 
     updated_count = 0
-    now = datetime.now()
+    now = get_now_wib_naive()
     for pid, d in p_moves.items():
         rec = rec_map.get(pid)
         tot_in = d["p_qty"] + d["s_ret"] + d["op_surp"] + d["tf_in"] + d["oth_in"]
@@ -602,7 +602,7 @@ def generate_monthly_stock_snapshot(
     # ⚡ OPTIMASI 100K+ SKU: Query tuple ringan (id, buy_price) tanpa memuat full ORM Product
     products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
     processed_count = 0
-    now = datetime.now()
+    now = get_now_wib_naive()
 
     # APP-001 + HISTORICAL MONTH OPTIMIZATION:
     # Ambil saldo awal dari snapshot harian paling awal di bulan tsb (atau penutupan terakhir sebelum first_date),
@@ -690,7 +690,7 @@ def generate_monthly_stock_snapshot(
         tot_out = to_decimal(daily_stats.tot_out) if daily_stats else Decimal("0.000")
 
         closing_qty = to_decimal(last_day_bal.closing_qty if last_day_bal else max(Decimal("0.000"), opening_qty + tot_in - tot_out))
-        cost_val = float(closing_qty) * buy_p
+        cost_val = float(quantize_money(to_decimal(max(Decimal("0.000"), closing_qty)) * to_decimal(buy_p)))
 
         # Upsert monthly balance (O(1) memory lookup)
         m_rec = existing_monthly_map.get(p_id)
@@ -789,8 +789,8 @@ def recalculate_and_heal_inventory_ledger(
     Merekonstruksi seluruh snapshot harian/bulanan dari tabel `stock_movements` (SSOT),
     dan mensinkronkan kembali saldo real-time `ProductStock.stock_qty`.
     """
-    now = datetime.now()
-    today = date.today()
+    now = get_now_wib_naive()
+    today = get_today_wib()
 
     # ⚡ S3: Cegah race condition terhadap penjualan yang sedang berjalan (cek shift aktif)
     from app.models import ShiftLog, ShiftStatusEnum
@@ -1127,7 +1127,7 @@ def ensure_daily_snapshots_exist(db: Session, store_id: int, d_from: date, d_to:
     (terutama jika terdapat mutasi stok pada tanggal tersebut atau pada tanggal penutupan d_to).
     Mengembalikan daftar tanggal yang berhasil di-generate.
     """
-    today = date.today()
+    today = get_today_wib()
     if d_from > d_to:
         d_from, d_to = d_to, d_from
 

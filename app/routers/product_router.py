@@ -4,7 +4,7 @@ from sqlalchemy import or_, and_, func
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Union
 from datetime import datetime
-from app.utils.timezone import now_wib
+from app.utils.timezone import now_wib, get_now_wib_naive
 import logging
 import uuid
 
@@ -27,7 +27,7 @@ from app.schemas import (
     PromotionCreate, PromotionUpdate, PromoSimulationRequest,
     BulkImportProductsRequest
 )
-from app.auth import get_current_user, require_permission, has_permission
+from app.auth import get_current_user, require_permission, has_permission, enforce_store_access, resolve_scoped_store_id
 from app.routers.pos_router import invalidate_promo_cache
 from app.services.document_number_service import generate_promotion_code
 
@@ -451,6 +451,7 @@ def get_price_tag_queue(
     current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
+    store_id = resolve_scoped_store_id(current_user, store_id)
     query = db.query(PriceTagQueue).options(
         joinedload(PriceTagQueue.product).joinedload(Product.rack)
     )
@@ -516,13 +517,17 @@ def add_to_price_tag_queue(
     current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
+    target_store_id = resolve_scoped_store_id(
+        current_user,
+        payload.store_id,
+        "Akses ditolak: Anda tidak berhak menambah antrean label harga untuk cabang lain.",
+    )
     prod = db.query(Product).filter(Product.id == payload.product_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     
     new_price = float(payload.new_price if payload.new_price is not None else prod.sell_price)
     old_price = float(payload.old_price if payload.old_price is not None else prod.sell_price)
-    target_store_id = payload.store_id or getattr(current_user, "warehouse_store_id", None)
 
     queue_item = PriceTagQueue(
         store_id=target_store_id,
@@ -543,7 +548,11 @@ def add_batch_to_price_tag_queue(
     current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
-    target_store_id = payload.store_id or getattr(current_user, "warehouse_store_id", None)
+    target_store_id = resolve_scoped_store_id(
+        current_user,
+        payload.store_id,
+        "Akses ditolak: Anda tidak berhak menambah antrean label harga untuk cabang lain.",
+    )
     
     prod_ids = []
     custom_prices = {}
@@ -621,6 +630,15 @@ def mark_price_tags_printed(
         ids = []
         
     if ids:
+        scoped_store = resolve_scoped_store_id(current_user, None)
+        if scoped_store is not None:
+            foreign = db.query(PriceTagQueue.id).filter(
+                PriceTagQueue.id.in_(ids),
+                PriceTagQueue.store_id.isnot(None),
+                PriceTagQueue.store_id != scoped_store
+            ).first()
+            if foreign:
+                raise HTTPException(status_code=403, detail="Akses ditolak: Anda tidak berhak mengubah antrean label harga cabang lain.")
         db.query(PriceTagQueue).filter(PriceTagQueue.id.in_(ids)).update(
             {PriceTagQueue.status: PriceTagStatusEnum.PRINTED},
             synchronize_session=False
@@ -636,6 +654,7 @@ def delete_price_tag_queue(
 ):
     q = db.query(PriceTagQueue).filter(PriceTagQueue.id == queue_id).first()
     if q:
+        enforce_store_access(current_user, q.store_id, "Akses ditolak: Anda tidak berhak menghapus antrean label harga cabang lain.")
         db.delete(q)
         db.commit()
     return {"message": "Antrean label harga berhasil dihapus"}
@@ -646,6 +665,11 @@ def clear_completed_price_tags(
     current_user: User = Depends(require_permission("pricetag_manage")),
     db: Session = Depends(get_db)
 ):
+    store_id = resolve_scoped_store_id(
+        current_user,
+        store_id,
+        "Akses ditolak: Anda hanya dapat membersihkan antrean label harga cabang Anda sendiri.",
+    )
     query = db.query(PriceTagQueue).filter(PriceTagQueue.status == PriceTagStatusEnum.PRINTED)
     if store_id:
         query = query.filter(or_(PriceTagQueue.store_id == store_id, PriceTagQueue.store_id.is_(None)))
@@ -1196,7 +1220,7 @@ def update_promotion(
     if "is_active" in data and data["is_active"] is not None:
         pr.is_active = bool(data["is_active"])
 
-    pr.updated_at = datetime.now()
+    pr.updated_at = get_now_wib_naive()
     db.commit()
     db.refresh(pr)
     invalidate_promo_cache()
@@ -1212,7 +1236,7 @@ def delete_promotion(
     if not pr:
         raise HTTPException(status_code=404, detail="Promosi tidak ditemukan")
     pr.is_active = False
-    pr.updated_at = datetime.now()
+    pr.updated_at = get_now_wib_naive()
     db.commit()
     invalidate_promo_cache()
     return {"message": f"Promosi '{pr.name}' dinonaktifkan"}
@@ -1327,6 +1351,12 @@ def list_products(
     from sqlalchemy.orm import aliased
     import math
     from datetime import datetime, timedelta
+
+    store_id = resolve_scoped_store_id(
+        current_user,
+        store_id,
+        "Akses ditolak: Anda hanya dapat melihat stok produk cabang Anda sendiri.",
+    )
 
     # Aliased Rack for Product Master Rack vs Stock Rack
     ProdRack = aliased(RackShelf)
@@ -1661,6 +1691,11 @@ def get_product(
     import math
     from datetime import datetime, timedelta
 
+    store_id = resolve_scoped_store_id(
+        current_user,
+        store_id,
+        "Akses ditolak: Anda hanya dapat melihat detail stok produk cabang Anda sendiri.",
+    )
     p = db.query(Product).filter(Product.id == product_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
@@ -1691,12 +1726,17 @@ def get_product(
     total_stk = wh_stock + display_stock
 
     # 30-day sales calculation
-    thirty_days_ago = datetime.now() - timedelta(days=30)
-    sold_30d = db.query(func.coalesce(func.sum(TransactionDetail.qty), 0))\
+    thirty_days_ago = now_wib().replace(tzinfo=None) - timedelta(days=30)
+    sales_30d_q = db.query(func.coalesce(func.sum(TransactionDetail.qty), 0))\
         .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-        .filter(TransactionDetail.product_id == p.id, Transaction.created_at >= thirty_days_ago)\
-        .scalar() or 0
-    sold_30d = float(sold_30d)
+        .filter(
+            TransactionDetail.product_id == p.id,
+            Transaction.status != "VOID",
+            Transaction.created_at >= thirty_days_ago
+        )
+    if store_id:
+        sales_30d_q = sales_30d_q.filter(Transaction.store_id == store_id)
+    sold_30d = float(sales_30d_q.scalar() or 0)
     ads = round(sold_30d / 30.0, 2)
 
     supp_lead = p.supplier.lead_time_days if p.supplier and hasattr(p.supplier, "lead_time_days") else 3
@@ -1784,7 +1824,12 @@ def create_product(
     db: Session = Depends(get_db)
 ):
     # ⚡ CONC: Serialisasi pembuatan produk per toko (row-lock) untuk mencegah deadlock FK/gap lock paralel
-    if getattr(payload, 'store_id', None):
+    if getattr(payload, 'store_id', None) is not None:
+        enforce_store_access(
+            current_user,
+            payload.store_id,
+            "Akses ditolak: Anda tidak berhak menginisialisasi stok produk untuk cabang lain.",
+        )
         db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).with_for_update().first()
 
     clean_barcode = _validate_barcode_ascii(payload.barcode)
@@ -1907,7 +1952,7 @@ def create_product(
             db.add(wh_stock)
             # Log movement
             db.add(StockMovement(
-                movement_no=f"MOV-INIT-{new_prod.id}-WH-{int(datetime.now().timestamp())}",
+                movement_no=f"MOV-INIT-{new_prod.id}-WH-{int(get_now_wib_naive().timestamp())}",
                 product_id=new_prod.id,
                 to_store_id=store_id,
                 qty=payload.initial_warehouse_stock,
@@ -1930,7 +1975,7 @@ def create_product(
             db.add(disp_stock)
             # Log movement
             db.add(StockMovement(
-                movement_no=f"MOV-INIT-{new_prod.id}-DISP-{int(datetime.now().timestamp())}",
+                movement_no=f"MOV-INIT-{new_prod.id}-DISP-{int(get_now_wib_naive().timestamp())}",
                 product_id=new_prod.id,
                 to_store_id=store_id,
                 to_rack_id=disp_rack_target,
@@ -2068,7 +2113,7 @@ def update_product(
             new_sell_price=prod.sell_price or 0.0,
             reason=payload.negative_margin_reason or "Perubahan harga via master produk",
             user_id=current_user.id if current_user else None,
-            created_at=datetime.now()
+            created_at=get_now_wib_naive()
         ))
     if payload.is_taxable is not None:
         prod.is_taxable = bool(payload.is_taxable)
@@ -2280,8 +2325,12 @@ def bulk_import_products(
     current_user: User = Depends(require_permission("master_products")),
     db: Session = Depends(get_db)
 ):
+    store_id = resolve_scoped_store_id(
+        current_user,
+        payload.store_id,
+        "Akses ditolak: Anda tidak berhak melakukan bulk import produk ke cabang lain.",
+    ) or 1
     items = [item.model_dump(exclude_unset=True) for item in payload.items]
-    store_id = payload.store_id or 1
     
     if not items:
         raise HTTPException(status_code=400, detail="Data produk untuk diimport tidak boleh kosong!")
@@ -2323,6 +2372,9 @@ def bulk_import_products(
         existing_prods_list = db.query(Product).filter(or_(*conditions)).all()
     barcode_map = {p.barcode: p for p in existing_prods_list if p.barcode}
     sku_map = {p.sku: p for p in existing_prods_list if p.sku}
+    last_s = db.query(Supplier.id).order_by(Supplier.id.desc()).first()
+    next_sup_num = (last_s[0] + 1) if last_s else 1
+    existing_sup_codes = {r[0] for r in db.query(Supplier.code).all() if r[0]}
 
     for idx, row in enumerate(items):
         barcode = str(row.get("barcode") or "").strip()
@@ -2490,12 +2542,12 @@ def bulk_import_products(
                     if s_key in suppliers_cache:
                         supplier_id = suppliers_cache[s_key].id
                     else:
-                        last_s = db.query(Supplier).order_by(Supplier.id.desc()).first()
-                        next_num = (last_s.id + 1) if last_s else 1
-                        sup_code = f"SUP-{next_num:04d}"
-                        while db.query(Supplier.id).filter(Supplier.code == sup_code).first() is not None:
-                            next_num += 1
-                            sup_code = f"SUP-{next_num:04d}"
+                        sup_code = f"SUP-{next_sup_num:04d}"
+                        while sup_code in existing_sup_codes:
+                            next_sup_num += 1
+                            sup_code = f"SUP-{next_sup_num:04d}"
+                        next_sup_num += 1
+                        existing_sup_codes.add(sup_code)
                         new_supp = Supplier(
                             code=sup_code,
                             name=supp_str,
@@ -2560,7 +2612,7 @@ def bulk_import_products(
                             new_sell_price=existing_prod.sell_price or 0.0,
                             reason="Impor massal produk",
                             user_id=current_user.id,
-                            created_at=datetime.now()
+                            created_at=get_now_wib_naive()
                         ))
 
                     if "min_warehouse_stock" in row or "min_stock" in row:
@@ -2640,7 +2692,7 @@ def bulk_import_products(
                         )
                         db.add(stock_rec)
                         db.add(StockMovement(
-                            movement_no=f"IMP-{datetime.now().strftime('%Y%m%d%H%M%S%f')[:17]}-{new_prod.id}-{uuid.uuid4().hex[:6].upper()}",
+                            movement_no=f"IMP-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{new_prod.id}-{uuid.uuid4().hex[:6].upper()}",
                             product_id=new_prod.id,
                             to_store_id=store_id,
                             qty=initial_stock,
@@ -2677,9 +2729,10 @@ def bulk_import_products(
         db.commit()
     except Exception as e:
         db.rollback()
+        logger.exception(f"[BULK-IMPORT] Commit akhir gagal: {e}")
         raise HTTPException(
             status_code=500,
-            detail=f"Gagal melakukan commit akhir import produk: {str(e)}"
+            detail="Gagal melakukan commit akhir import produk. Silakan periksa log server."
         )
 
     return {

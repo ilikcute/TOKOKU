@@ -193,6 +193,27 @@ def is_widget_alive(widget) -> bool:
     except Exception:
         return False
 
+
+def safe_after(widget, delay_ms: int, callback, *args):
+    """
+    Menjalankan callback pada widget.after hanya jika widget masih hidup saat timer terpicu.
+    Mencegah TclError 'bad window path' saat view ditutup sebelum timer selesai.
+    """
+    if not is_widget_alive(widget):
+        return None
+
+    def _safe_wrapper():
+        if is_widget_alive(widget):
+            try:
+                callback(*args)
+            except Exception:
+                pass
+
+    try:
+        return widget.after(delay_ms, _safe_wrapper)
+    except Exception:
+        return None
+
 # -----------------------------------------------------------------------------
 # Patch CustomTkinter widget scaling:
 # 1. Rounding floats to prevent 'bad screen distance' on Windows Tkinter

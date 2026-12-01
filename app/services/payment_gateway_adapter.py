@@ -7,8 +7,10 @@ Menyediakan antarmuka modular (adapter pattern) untuk pembayaran digital QRIS:
 """
 
 import os
+import re
 import uuid
 import json
+import getpass
 import tempfile
 from pathlib import Path
 from abc import ABC, abstractmethod
@@ -18,7 +20,34 @@ from typing import Optional, Dict, Any, List, Tuple
 
 from app.utils.timezone import now_wib
 
-_CACHE_FILE = Path(tempfile.gettempdir()) / "tokoku_qris_sim.json"
+
+def _resolve_private_cache_file() -> Path:
+    custom = os.getenv("TOKOKU_QRIS_CACHE_DIR")
+    if custom:
+        return Path(custom) / "tokoku_qris_sim.json"
+    safe_user = re.sub(r"[^A-Za-z0-9_.-]", "_", (getpass.getuser() or "app"))
+    candidates = []
+    if os.getenv("LOCALAPPDATA"):
+        candidates.append(Path(os.environ["LOCALAPPDATA"]) / "TOKOKU")
+    candidates.append(Path.home() / ".tokoku")
+    candidates.append(Path(tempfile.gettempdir()) / f"tokoku_{safe_user}")
+    for d in candidates:
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            probe = d / f".probe_{os.getpid()}"
+            probe.write_text("1", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            try:
+                os.chmod(d, 0o700)
+            except OSError:
+                pass
+            return d / "tokoku_qris_sim.json"
+        except Exception:
+            continue
+    return Path(tempfile.gettempdir()) / f"tokoku_{safe_user}" / "tokoku_qris_sim.json"
+
+
+_CACHE_FILE = _resolve_private_cache_file()
 MAX_ACTIVE_TRANSACTIONS = 500
 
 
@@ -260,9 +289,18 @@ class SimulatedQRISAdapter(BasePaymentGatewayAdapter):
         try:
             while len(self._transactions) > MAX_ACTIVE_TRANSACTIONS:
                 self._transactions.pop(next(iter(self._transactions)), None)
+            _CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
             tmp = _CACHE_FILE.with_suffix(".tmp")
             tmp.write_text(json.dumps(self._transactions, ensure_ascii=False), encoding="utf-8")
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass
             tmp.replace(_CACHE_FILE)
+            try:
+                os.chmod(_CACHE_FILE, 0o600)
+            except OSError:
+                pass
         except Exception:
             pass
 

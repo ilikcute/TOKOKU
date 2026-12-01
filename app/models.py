@@ -228,6 +228,7 @@ class User(Base):
     failed_login_attempts = Column(Integer, default=0, nullable=False)
     locked_until = Column(DateTime, nullable=True)
     token_version = Column(Integer, default=1, nullable=False)
+    must_change_password = Column(Boolean, default=False, server_default="0", nullable=False)
     created_at = Column(DateTime, default=get_now_wib_naive)
 
     role = relationship("Role", back_populates="users")
