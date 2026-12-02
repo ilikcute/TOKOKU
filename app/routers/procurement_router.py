@@ -1,3 +1,4 @@
+import logging
 import time
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -36,6 +37,7 @@ from app.services.moving_average_service import receive_cost, relieve_cost
 from app.services.journal_service import post_from_goods_receipt, post_from_purchase_return
 
 router = APIRouter(prefix="/api/procurement", tags=["Procurement & Supply Chain Management"])
+logger = logging.getLogger("tokoku.procurement")
 
 # =============================================================================
 # 1. SUPPLIERS CRUD & AUDIT

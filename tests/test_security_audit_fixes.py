@@ -848,4 +848,66 @@ def test_role_ddl_admin_only_and_list_users_branch_scoped():
         db.close()
 
 
+def test_no_undefined_global_symbols_and_backup_dir_windows_fallback(tmp_path, monkeypatch):
+    """Memastikan tidak ada NameError simbol tak terdefinisi dan _private_runtime_dir aman saat temp gagal."""
+    import ast
+    import builtins
+    import os
+    import symtable
+    from app.routers import procurement_router
+    from tools import backup_db
+
+    assert hasattr(procurement_router, "logger")
+
+    builtin_names = set(dir(builtins))
+    extra_ok = {"__file__", "__name__", "__doc__", "__package__", "__cached__", "__builtins__", "WindowsError"}
+    found_missing = []
+    for root_dir in ("app", "desktop", "tools", "license_tools"):
+        for r, dirs, fs in os.walk(root_dir):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for fn in fs:
+                if not fn.endswith(".py"):
+                    continue
+                p = os.path.join(r, fn)
+                src = open(p, encoding="utf-8-sig").read()
+                tree = ast.parse(src, filename=p)
+                if any(isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names) for n in ast.walk(tree)):
+                    continue
+                st = symtable.symtable(src, p, "exec")
+                mod_bound = {s.get_name() for s in st.get_symbols() if s.is_assigned() or s.is_imported() or s.is_namespace()}
+
+                def _walk(tbl):
+                    for s in tbl.get_symbols():
+                        nm = s.get_name()
+                        if s.is_referenced() and (s.is_global() or (tbl is st and not s.is_local())):
+                            if nm not in builtin_names and nm not in mod_bound and nm not in extra_ok:
+                                found_missing.append((p, tbl.get_name(), nm))
+                    for ch in tbl.get_children():
+                        _walk(ch)
+
+                _walk(st)
+
+    assert found_missing == [], f"Simbol tak terdefinisi ditemukan: {found_missing}"
+
+    # Fallback _private_runtime_dir ketika LOCALAPPDATA dan tempfile.mkdtemp sama-sama gagal
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "blocked_localappdata"))
+    monkeypatch.setattr(backup_db, "PROJECT_ROOT", str(tmp_path / "proj"))
+
+    real_makedirs = os.makedirs
+    def _deny_local(p, *a, **kw):
+        if "blocked_localappdata" in str(p):
+            raise PermissionError("simulated win32 0o700 denial")
+        return real_makedirs(p, *a, **kw)
+
+    monkeypatch.setattr(os, "makedirs", _deny_local)
+    monkeypatch.setattr(backup_db.tempfile, "mkdtemp", lambda *a, **kw: (_ for _ in ()).throw(FileNotFoundError(2, "No usable temporary directory")))
+
+    cnf_path = backup_db.create_temp_mysql_option_file({"host": "localhost", "user": "root", "password": "sec"})
+    try:
+        assert ".tokoku" in cnf_path and os.path.exists(cnf_path)
+    finally:
+        if os.path.exists(cnf_path):
+            os.remove(cnf_path)
+
+
 

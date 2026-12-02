@@ -41,9 +41,10 @@ from desktop.styles import (
     format_rupiah,
     parse_rupiah_input,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
-from desktop.spacing import SP_0, SP_4, SP_8, SP_16
+from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16
 from desktop.design_system import (
     FONT_BODY,
     FONT_CAPTION,
@@ -1084,8 +1085,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         pts_now = int(cust.get("points_balance") or 0)
         life_now = int(cust.get("lifetime_points") or 0)
 
-        hdr = tk.Frame(dlg.body, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        hdr.pack(fill="x", pady=(SP_0, SP_8))
+        hdr = tk.Frame(dlg.card_container, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        hdr.pack(fill="x", padx=SP_12, pady=(SP_12, SP_8))
 
         lbl_bal = tk.Label(
             hdr,
@@ -1100,8 +1101,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         )
         lbl_life.pack(side="right")
 
-        tbl_f = tk.Frame(dlg.body, bg=BG_SURFACE_CARD)
-        tbl_f.pack(fill="both", expand=True)
+        tbl_f = tk.Frame(dlg.card_container, bg=BG_SURFACE_CARD)
+        tbl_f.pack(fill="both", expand=True, padx=SP_12, pady=(SP_0, SP_12))
 
         cols = ("no", "created_at", "type", "delta", "balance_after", "trx_no", "reason", "user")
         tree = ttk.Treeview(tbl_f, columns=cols, show="headings", selectmode="browse", height=12)
@@ -1132,17 +1133,13 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
 
         state = {"page": 1, "total_pages": 1}
 
-        foot = tk.Frame(dlg.footer, bg=BG_MODAL_CARD)
-        foot.pack(fill="x")
-        lbl_page = tk.Label(foot, text="Halaman 1 / 1", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        dlg.btn_cancel.configure(text="Tutup [Esc]")
+        lbl_page = tk.Label(dlg.bottom_bar, text="Halaman 1 / 1", font=FONT_LABEL, fg=TEXT_MUTED, bg=dlg.bottom_bar.cget("bg"))
         lbl_page.pack(side="left")
 
-        btn_close = create_btn_secondary(foot, text="Tutup", command=dlg.close_modal)
-        btn_close.pack(side="right")
-
-        btn_next = create_btn_outline(foot, text="Berikutnya >", size="sm")
+        btn_next = create_btn_outline(dlg.bottom_bar, text="Berikutnya >", size="sm")
         btn_next.pack(side="right", padx=(SP_4, SP_8))
-        btn_prev = create_btn_outline(foot, text="< Sebelumnya", size="sm")
+        btn_prev = create_btn_outline(dlg.bottom_bar, text="< Sebelumnya", size="sm")
         btn_prev.pack(side="right", padx=SP_2)
 
         type_labels = {

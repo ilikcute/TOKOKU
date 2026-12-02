@@ -79,7 +79,7 @@ def get_log_file_path() -> str:
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
         fallback_dir = os.path.join(base, ".tokoku", "license_tools")
         try:
-            os.makedirs(fallback_dir, mode=0o700, exist_ok=True)
+            os.makedirs(fallback_dir, exist_ok=True, **({} if os.name == "nt" else {"mode": 0o700}))
         except Exception:
             fallback_dir = tempfile.mkdtemp(prefix="tokoku_lic_")
         return os.path.join(fallback_dir, "license_issued_log.json")

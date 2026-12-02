@@ -143,8 +143,19 @@ class ReceiptDialog(StandardModal):
                 transaction_no=self.transaction_no
             )
 
+        def _on_error(err):
+            if self.winfo_exists():
+                messagebox.showerror(
+                    "Gagal Cetak",
+                    f"Gagal mencetak ke printer:\n{err}",
+                    parent=self
+                )
+
         def _on_done(res):
             if not self.winfo_exists():
+                return
+            if not res:
+                _on_error("Terjadi kesalahan saat mengirim perintah cetak.")
                 return
             success, msg = res
             if success:
@@ -157,13 +168,9 @@ class ReceiptDialog(StandardModal):
                 )
                 self.destroy()
             else:
-                messagebox.showerror(
-                    "Gagal Cetak",
-                    f"Gagal mencetak ke printer:\n{msg}",
-                    parent=self
-                )
+                _on_error(msg)
 
-        run_in_background(_task, on_done=_on_done, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
 
 
 def _get_active_template():

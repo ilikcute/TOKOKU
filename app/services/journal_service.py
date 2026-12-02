@@ -1927,7 +1927,7 @@ def export_eod_journal_archive(
             base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
             target_dir = os.path.join(base, ".tokoku", "journals", year_str, month_str)
             try:
-                os.makedirs(target_dir, mode=0o700, exist_ok=True)
+                os.makedirs(target_dir, exist_ok=True, **({} if os.name == "nt" else {"mode": 0o700}))
             except Exception:
                 import tempfile
                 target_dir = tempfile.mkdtemp(prefix="tokoku_journals_")

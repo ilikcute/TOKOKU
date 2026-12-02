@@ -27,7 +27,7 @@ def _get_pid_file_path(app_name: str = "TOKOKU_POS") -> str:
     base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     pid_dir = os.path.join(base, ".tokoku", "run")
     try:
-        os.makedirs(pid_dir, mode=0o700, exist_ok=True)
+        os.makedirs(pid_dir, exist_ok=True, **({} if os.name == "nt" else {"mode": 0o700}))
         return os.path.join(pid_dir, f"{app_name}.pid")
     except Exception:
         if not _FALLBACK_RUN_DIR:

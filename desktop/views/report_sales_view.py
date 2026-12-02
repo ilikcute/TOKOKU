@@ -278,7 +278,7 @@ class SalesDetailModal(tk.Toplevel):
         trx_snapshot = dict(self.trx_data)
 
         def _worker():
-            from desktop.receipt_formatter import ReceiptFormatter
+            from desktop.receipt_formatter import ReceiptFormatter, ReceiptWidth
             from desktop.thermal_printer import print_receipt_silent
 
             # Siapkan payload struk dengan metadata toko

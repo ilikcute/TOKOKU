@@ -138,7 +138,11 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
                 self._update_action_buttons_state()
                 self.load_stock_card()
 
-        run_in_background(_task, on_done=_on_done)
+        def _on_error(err):
+            if self.winfo_exists():
+                messagebox.showerror("Gagal Memuat Produk", f"Gagal memuat produk kartu stok:\n{err}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
 
     set_product_id = select_product_and_load
 

@@ -38,14 +38,24 @@ _DANGEROUS_SQL_PATTERNS = (
 
 
 def _private_runtime_dir(*parts: str) -> str:
-    """Direktori privat per-user (mode 0o700) agar tidak berbagi workspace temp dengan user OS lain."""
+    """Direktori privat per-user (mode 0o700 di POSIX, default ACL di Windows karena 0o700 memblokir makedirs)."""
     base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     path = os.path.join(base, ".tokoku", *parts)
+    mk_kwargs = {} if os.name == "nt" else {"mode": 0o700}
     try:
-        os.makedirs(path, mode=0o700, exist_ok=True)
+        os.makedirs(path, exist_ok=True, **mk_kwargs)
+        probe = os.path.join(path, f".probe_{uuid.uuid4().hex[:6]}")
+        with open(probe, "w", encoding="utf-8") as pf:
+            pf.write("")
+        os.remove(probe)
         return path
     except Exception:
-        return tempfile.mkdtemp(prefix="tokoku_")
+        try:
+            return tempfile.mkdtemp(prefix="tokoku_")
+        except Exception:
+            fallback = os.path.join(PROJECT_ROOT, "backups", ".tokoku", *parts)
+            os.makedirs(fallback, exist_ok=True)
+            return fallback
 
 def build_mysql_url(cfg: dict, db_name: str = "") -> str:
     """Membentuk URL koneksi SQLAlchemy dengan encoding RFC 3986 pada kredensial user & password."""

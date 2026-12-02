@@ -2799,7 +2799,11 @@ class POSView(tk.Frame):
                 if res.get("status") == "PENDING":
                     self._poll_qris_status()
 
-        run_in_background(_gen, on_done=_on_gen, root=self)
+        def _on_gen_err(err):
+            if is_widget_alive(self):
+                self.show_scan_alert(f"QRIS server gagal dibuat: {err} (mode QR lokal)", is_warning=True)
+
+        run_in_background(_gen, on_done=_on_gen, on_error=_on_gen_err, root=self)
 
     def _poll_qris_status(self):
         """Polling periodik status QRIS; otomatis checkout jika PAID."""
@@ -2924,7 +2928,11 @@ class POSView(tk.Frame):
                     self._active_qris_amount = float(amt)
                     self._render_qris_targets(srv_qr, amt, is_real_qris=is_real)
 
-            run_in_background(_gen_split, on_done=_on_split_gen, root=dlg)
+            def _on_split_err(err):
+                if is_widget_alive(dlg) and is_widget_alive(note_lbl):
+                    note_lbl.configure(text=f"Gagal sinkron QRIS server: {err} (mode QR lokal)", fg=COLOR_RED)
+
+            run_in_background(_gen_split, on_done=_on_split_gen, on_error=_on_split_err, root=dlg)
 
     def _get_split_amount(self, method_code: str) -> float:
         if not hasattr(self, "split_entries") or method_code not in self.split_entries:

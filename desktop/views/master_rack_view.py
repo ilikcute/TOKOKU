@@ -546,7 +546,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
                 base_dir = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
                 priv_tmp = os.path.join(base_dir, ".tokoku", "tmp")
                 try:
-                    os.makedirs(priv_tmp, mode=0o700, exist_ok=True)
+                    os.makedirs(priv_tmp, exist_ok=True, **({} if os.name == "nt" else {"mode": 0o700}))
                 except Exception:
                     priv_tmp = tempfile.mkdtemp(prefix="tokoku_plano_")
                 with tempfile.NamedTemporaryFile(

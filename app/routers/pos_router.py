@@ -13,7 +13,7 @@ from app.models import (
     Product, ProductStock, ShiftLog, Transaction, TransactionDetail, TransactionPayment,
     StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User,
     Customer, CustomerTierEnum, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail,
-    Category, DailyStockBalance
+    Category, DailyStockBalance, WarehouseStore
 )
 
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, POSQRISGenerateSchema

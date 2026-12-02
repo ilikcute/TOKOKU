@@ -105,7 +105,7 @@ def test_pos_qris_api_endpoints(monkeypatch):
 
     client = TestClient(app)
     try:
-        # 1. Generate QRIS
+        # 1. Generate QRIS (termasuk cabang store_id=1 yang query WarehouseStore)
         res_gen = client.post(
             "/api/pos/qris/generate",
             json={
@@ -113,6 +113,7 @@ def test_pos_qris_api_endpoints(monkeypatch):
                 "order_id": "ORD-TEST-999",
                 "customer_name": "Pak Anton",
                 "description": "Belanja Mingguan",
+                "store_id": 1,
             },
         )
         assert res_gen.status_code == 200, res_gen.text
@@ -340,5 +341,95 @@ def test_emvco_qris_validation_and_static_to_dynamic_conversion():
     built = pos_dummy._build_qris_payload_string(25000.0)
     assert validate_emvco_qris_payload(built)["valid"] is True
     assert validate_emvco_qris_payload(build_qris_payload(25000, static_qris=static_qris))["valid"] is True
+
+
+def test_qris_and_ui_background_error_handlers(tmp_path, monkeypatch):
+    """Regresi bug audit: QRIS error handler, reprint ReceiptWidth, customer history DPI, dan import lisensi."""
+    import json
+    import tkinter as tk
+    from unittest.mock import MagicMock, patch
+    from desktop.views.pos_view import POSView
+    from desktop.views.receipt_dialog import ReceiptDialog
+    from desktop.views.report_sales_view import SalesDetailModal
+    from desktop.views.master_customer_view import MasterCustomerView
+    from desktop.views.activation_dialog import ActivationDialog
+
+    def _run_sync_err(fn, on_done=None, on_error=None, root=None, **kw):
+        try:
+            res = fn()
+            if on_done:
+                on_done(res)
+        except Exception as exc:
+            if on_error:
+                on_error(exc)
+            elif on_done:
+                on_done(None)
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        # 1. POSView._start_qris_polling memanggil on_error dan menampilkan banner saat generate_pos_qris gagal
+        pos_dummy = object.__new__(POSView)
+        pos_dummy._qris_poll_timer = None
+        alerts = []
+        pos_dummy.show_scan_alert = lambda msg, **kw: alerts.append((msg, kw))
+        with patch("desktop.views.pos_view.is_widget_alive", return_value=True), \
+             patch("desktop.views.pos_view.run_in_background", side_effect=_run_sync_err), \
+             patch("desktop.views.pos_view.api_client.generate_pos_qris", side_effect=RuntimeError("HTTP 500")):
+            POSView._start_qris_polling(pos_dummy, 50000.0)
+        assert alerts and "HTTP 500" in alerts[0][0] and alerts[0][1].get("is_warning") is True
+
+        # 2. ReceiptDialog._do_print tidak crash TypeError saat worker gagal
+        dlg_rec = object.__new__(ReceiptDialog)
+        dlg_rec.text_content = "STRUK UJI"
+        dlg_rec.transaction_no = "TRX-1"
+        dlg_rec.open_drawer = False
+        dlg_rec.winfo_exists = lambda: True
+        with patch("desktop.views.receipt_dialog.messagebox.showerror") as mock_err, \
+             patch("desktop.api_client.run_in_background", side_effect=_run_sync_err), \
+             patch("desktop.thermal_printer.print_receipt_silent", side_effect=RuntimeError("Printer Putus")):
+            ReceiptDialog._do_print(dlg_rec)
+        assert mock_err.called
+
+        # 3. SalesDetailModal._do_reprint_receipt memakai ReceiptWidth ketika col_width absen
+        sd = object.__new__(SalesDetailModal)
+        sd.btn_reprint = MagicMock()
+        sd.update_idletasks = MagicMock()
+        sd.winfo_exists = lambda: True
+        sd.trx_data = {"transaction_no": "TRX-RPT-1", "items": [], "grand_total": 10000}
+        with patch("desktop.views.report_sales_view.client_config", {"active_receipt_template": {"paper_size": "80mm"}}), \
+             patch("desktop.views.report_sales_view.run_in_background", side_effect=_run_sync_err), \
+             patch("desktop.thermal_printer.print_receipt_silent", return_value=(True, "OK")) as mock_prn, \
+             patch("desktop.views.report_sales_view.messagebox.showinfo"):
+            SalesDetailModal._do_reprint_receipt(sd)
+        assert mock_prn.called
+
+        # 4. MasterCustomerView.open_point_history_dialog tidak NameError scale_dpi / SP_12 / SP_2
+        mc = tk.Frame(root)
+        mc._get_selected_customer = lambda: {"id": 1, "code": "M-1", "name": "Budi", "points_balance": 100, "lifetime_points": 200}
+        with patch("desktop.views.master_customer_view.run_in_background", side_effect=_run_sync_err), \
+             patch("desktop.views.master_customer_view.api_client.get_customer_point_mutations", return_value={"items": [], "total_pages": 1, "total_count": 0}):
+            MasterCustomerView.open_point_history_dialog(mc)
+        dlgs = [w for w in mc.winfo_children() if isinstance(w, tk.Toplevel)]
+        assert dlgs
+        for d in dlgs:
+            d.destroy()
+
+        # 5. ActivationDialog._import_license_file memakai os & json tanpa NameError
+        lic_file = tmp_path / "test_lic.lic"
+        lic_file.write_text(json.dumps({"app_code": "MT02", "user_name": "Toko Uji", "phone": "08123", "install_date": "2026-12-01", "serial": "AAAAA-BBBBB-CCCCC-DDDDD-EEEEE"}), encoding="utf-8")
+        ad = object.__new__(ActivationDialog)
+        ad.ent_user_name = tk.Entry(root)
+        ad.ent_phone = tk.Entry(root)
+        ad.ent_install_date = tk.Entry(root)
+        ad.ent_app_code = tk.Entry(root)
+        ad.key_entries = [tk.Entry(root) for _ in range(5)]
+        ad._do_activate = MagicMock()
+        with patch("tkinter.filedialog.askopenfilename", return_value=str(lic_file)):
+            ActivationDialog._import_license_file(ad)
+        assert ad.ent_user_name.get() == "Toko Uji"
+        ad._do_activate.assert_called_once()
+    finally:
+        root.destroy()
 
 
