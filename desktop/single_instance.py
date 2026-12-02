@@ -28,6 +28,8 @@ def _get_pid_file_path(app_name: str = "TOKOKU_POS") -> str:
     pid_dir = os.path.join(base, ".tokoku", "run")
     try:
         os.makedirs(pid_dir, exist_ok=True, **({} if os.name == "nt" else {"mode": 0o700}))
+        with tempfile.TemporaryFile(dir=pid_dir):
+            pass
         return os.path.join(pid_dir, f"{app_name}.pid")
     except Exception:
         if not _FALLBACK_RUN_DIR:

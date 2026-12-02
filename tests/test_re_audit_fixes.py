@@ -490,10 +490,12 @@ def test_gui_realtime_ui_pump_api_threads_and_date_parser():
         t.start()
         t.join(timeout=2)
 
+        import time
         for _ in range(30):
             root.update()
             if seen_tids:
                 break
+            time.sleep(0.01)
         assert seen_tids == [main_tid]
 
         # Lepas sisa grab dari test Tkinter sebelumnya bila ada sebelum menguji DatePickerModal
@@ -586,12 +588,13 @@ def test_live_realtime_uvicorn_and_gui_views(monkeypatch):
         ready = False
         for _ in range(50):
             try:
-                r = req_lib.get(f"{base_url}/docs", timeout=0.5)
+                r = req_lib.get(f"{base_url}/api/health", timeout=0.5)
                 if r.status_code == 200:
                     ready = True
                     break
             except Exception:
-                time.sleep(0.1)
+                pass
+            time.sleep(0.1)
         assert ready, "Uvicorn server gagal siap tepat waktu"
 
         # 1. Live HTTP checks atas celah keamanan & endpoint audit
