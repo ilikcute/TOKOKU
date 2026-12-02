@@ -11,12 +11,18 @@ format kunci Fernet standar (base64 url-safe, 32 byte).
 
 import json
 import os
+import sys
 
 from dotenv import load_dotenv
 
-load_dotenv()
+if getattr(sys, "frozen", False):
+    PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-SECRETS_FILE = "station_secrets.enc"
+load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
+
+SECRETS_FILE = os.path.join(PROJECT_ROOT, "station_secrets.enc")
 
 
 def _get_encryption_key():

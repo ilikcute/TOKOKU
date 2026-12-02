@@ -1,7 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
-import csv
 from datetime import datetime, timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
 
@@ -48,7 +47,7 @@ from desktop.spacing import (
     SP_8,
 )
 from desktop.api_client import api_client, run_in_background
-from desktop.export_helper import format_export_error
+from desktop.export_helper import export_records_to_csv, format_export_error, sanitize_excel_row
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
@@ -699,7 +698,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
                     if bp == 0.0 and cl > 0 and c_val > 0:
                         bp = c_val / cl
                     cl_rp = c_val if c_val > 0 else (cl * bp)
-                    ws.append([
+                    ws.append(sanitize_excel_row([
                         idx,
                         r.get("product_barcode", "-"),
                         r.get("product_name", "-"),
@@ -716,16 +715,16 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
                         t_out, round(t_out * bp, 2),
                         cl, round(cl_rp, 2),
                         r.get("unit", "PCS")
-                    ])
+                    ]))
                 else:
-                    ws.append([
+                    ws.append(sanitize_excel_row([
                         idx,
                         r.get("product_barcode", "-"),
                         r.get("product_name", "-"),
                         op, p_q, s_ret, op_surp, t_in,
                         s_q, p_ret, dmg, op_def, t_out,
                         cl, r.get("unit", "PCS"), c_val
-                    ])
+                    ]))
 
                 for col_num in range(1, len(headers) + 1):
                     c = ws.cell(row=4 + idx, column=col_num)
@@ -777,78 +776,79 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
 
         show_rp = bool(getattr(self, "show_rp_var", None) and self.show_rp_var.get())
         try:
-            with open(filename, "w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f)
-                if show_rp:
-                    writer.writerow([
-                        "No", "Barcode", "Nama Produk", "HPP (Rp)",
-                        "Awal (Qty)", "Awal (Rp)",
-                        "Beli (Qty)", "Beli (Rp)",
-                        "Ret.Jual (Qty)", "Ret.Jual (Rp)",
-                        "Opn(+) (Qty)", "Opn(+) (Rp)",
-                        "Tot.In (Qty)", "Tot.In (Rp)",
-                        "Jual (Qty)", "Jual (Rp)",
-                        "Ret.Beli (Qty)", "Ret.Beli (Rp)",
-                        "Rusak (Qty)", "Rusak (Rp)",
-                        "Opn(-) (Qty)", "Opn(-) (Rp)",
-                        "Tot.Out (Qty)", "Tot.Out (Rp)",
-                        "Akhir (Qty)", "Akhir (Rp)", "Satuan"
-                    ])
-                    for idx, r in enumerate(self.filtered_data, start=1):
-                        op = r.get("opening_qty", 0)
-                        p_q = r.get("purchase_qty", 0)
-                        s_ret = r.get("sales_return_qty", 0)
-                        op_surp = r.get("opname_surplus_qty", 0)
-                        t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
-                        s_q = r.get("sales_qty", 0)
-                        p_ret = r.get("purchase_return_qty", 0)
-                        dmg = r.get("damage_loss_qty", 0)
-                        op_def = r.get("opname_deficit_qty", 0)
-                        t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
-                        cl = r.get("closing_qty", 0)
-                        c_val = r.get("total_cost_value", 0.0)
-                        bp = float(r.get("buy_price") or 0.0)
-                        if bp == 0.0 and cl > 0 and c_val > 0:
-                            bp = c_val / cl
-                        cl_rp = c_val if c_val > 0 else (cl * bp)
+            if show_rp:
+                headers = [
+                    "No", "Barcode", "Nama Produk", "HPP (Rp)",
+                    "Awal (Qty)", "Awal (Rp)",
+                    "Beli (Qty)", "Beli (Rp)",
+                    "Ret.Jual (Qty)", "Ret.Jual (Rp)",
+                    "Opn(+) (Qty)", "Opn(+) (Rp)",
+                    "Tot.In (Qty)", "Tot.In (Rp)",
+                    "Jual (Qty)", "Jual (Rp)",
+                    "Ret.Beli (Qty)", "Ret.Beli (Rp)",
+                    "Rusak (Qty)", "Rusak (Rp)",
+                    "Opn(-) (Qty)", "Opn(-) (Rp)",
+                    "Tot.Out (Qty)", "Tot.Out (Rp)",
+                    "Akhir (Qty)", "Akhir (Rp)", "Satuan"
+                ]
+                rows = []
+                for idx, r in enumerate(self.filtered_data, start=1):
+                    op = r.get("opening_qty", 0)
+                    p_q = r.get("purchase_qty", 0)
+                    s_ret = r.get("sales_return_qty", 0)
+                    op_surp = r.get("opname_surplus_qty", 0)
+                    t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
+                    s_q = r.get("sales_qty", 0)
+                    p_ret = r.get("purchase_return_qty", 0)
+                    dmg = r.get("damage_loss_qty", 0)
+                    op_def = r.get("opname_deficit_qty", 0)
+                    t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
+                    cl = r.get("closing_qty", 0)
+                    c_val = r.get("total_cost_value", 0.0)
+                    bp = float(r.get("buy_price") or 0.0)
+                    if bp == 0.0 and cl > 0 and c_val > 0:
+                        bp = c_val / cl
+                    cl_rp = c_val if c_val > 0 else (cl * bp)
 
-                        writer.writerow([
-                            idx, r.get("product_barcode", "-"), r.get("product_name", "-"), bp,
-                            op, round(op * bp, 2),
-                            p_q, round(p_q * bp, 2),
-                            s_ret, round(s_ret * bp, 2),
-                            op_surp, round(op_surp * bp, 2),
-                            t_in, round(t_in * bp, 2),
-                            s_q, round(s_q * bp, 2),
-                            p_ret, round(p_ret * bp, 2),
-                            dmg, round(dmg * bp, 2),
-                            op_def, round(op_def * bp, 2),
-                            t_out, round(t_out * bp, 2),
-                            cl, round(cl_rp, 2), r.get("unit", "PCS")
-                        ])
-                else:
-                    writer.writerow([
-                        "No", "Barcode", "Nama Produk", "Saldo Awal", "Beli (+)", "Ret.Jual (+)", "Opn (+)",
-                        "Tot.In", "Jual (-)", "Ret.Beli (-)", "Rusak (-)", "Opn (-)", "Tot.Out", "Saldo Akhir", "Satuan", "Nilai Aset (Rp)"
+                    rows.append([
+                        idx, r.get("product_barcode", "-"), r.get("product_name", "-"), bp,
+                        op, round(op * bp, 2),
+                        p_q, round(p_q * bp, 2),
+                        s_ret, round(s_ret * bp, 2),
+                        op_surp, round(op_surp * bp, 2),
+                        t_in, round(t_in * bp, 2),
+                        s_q, round(s_q * bp, 2),
+                        p_ret, round(p_ret * bp, 2),
+                        dmg, round(dmg * bp, 2),
+                        op_def, round(op_def * bp, 2),
+                        t_out, round(t_out * bp, 2),
+                        cl, round(cl_rp, 2), r.get("unit", "PCS")
                     ])
-                    for idx, r in enumerate(self.filtered_data, start=1):
-                        op = r.get("opening_qty", 0)
-                        p_q = r.get("purchase_qty", 0)
-                        s_ret = r.get("sales_return_qty", 0)
-                        op_surp = r.get("opname_surplus_qty", 0)
-                        t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
-                        s_q = r.get("sales_qty", 0)
-                        p_ret = r.get("purchase_return_qty", 0)
-                        dmg = r.get("damage_loss_qty", 0)
-                        op_def = r.get("opname_deficit_qty", 0)
-                        t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
-                        cl = r.get("closing_qty", 0)
-                        c_val = r.get("total_cost_value", 0.0)
+            else:
+                headers = [
+                    "No", "Barcode", "Nama Produk", "Saldo Awal", "Beli (+)", "Ret.Jual (+)", "Opn (+)",
+                    "Tot.In", "Jual (-)", "Ret.Beli (-)", "Rusak (-)", "Opn (-)", "Tot.Out", "Saldo Akhir", "Satuan", "Nilai Aset (Rp)"
+                ]
+                rows = []
+                for idx, r in enumerate(self.filtered_data, start=1):
+                    op = r.get("opening_qty", 0)
+                    p_q = r.get("purchase_qty", 0)
+                    s_ret = r.get("sales_return_qty", 0)
+                    op_surp = r.get("opname_surplus_qty", 0)
+                    t_in = r.get("total_in_qty", p_q + s_ret + op_surp)
+                    s_q = r.get("sales_qty", 0)
+                    p_ret = r.get("purchase_return_qty", 0)
+                    dmg = r.get("damage_loss_qty", 0)
+                    op_def = r.get("opname_deficit_qty", 0)
+                    t_out = r.get("total_out_qty", s_q + p_ret + dmg + op_def)
+                    cl = r.get("closing_qty", 0)
+                    c_val = r.get("total_cost_value", 0.0)
 
-                        writer.writerow([
-                            idx, r.get("product_barcode", "-"), r.get("product_name", "-"),
-                            op, p_q, s_ret, op_surp, t_in, s_q, p_ret, dmg, op_def, t_out, cl, r.get("unit", "PCS"), c_val
-                        ])
+                    rows.append([
+                        idx, r.get("product_barcode", "-"), r.get("product_name", "-"),
+                        op, p_q, s_ret, op_surp, t_in, s_q, p_ret, dmg, op_def, t_out, cl, r.get("unit", "PCS"), c_val
+                    ])
+            export_records_to_csv(filename, headers, rows)
             messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{filename}", parent=self)
         except Exception as e:
             messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV:\n{format_export_error(e, filename)}", parent=self)

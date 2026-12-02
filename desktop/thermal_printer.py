@@ -18,7 +18,7 @@ except Exception:
     wintypes = None
     _HAS_CTYPES = False
 
-from typing import Optional, List, Tuple
+from typing import Any, Optional, List, Tuple
 from datetime import datetime
 import re
 import html
@@ -43,6 +43,13 @@ def clean_tspl_text(txt: str) -> str:
     if not txt:
         return ""
     return str(txt).replace('"', "''").replace("\r", "").replace("\n", " ").strip()
+
+
+def clean_escpos_text(txt: Any) -> str:
+    """Membersihkan teks dari byte kontrol ESC/POS (\x00-\x1f, \x7f-\x9f) agar input tidak menyuntikkan perintah printer."""
+    if txt is None:
+        return ""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(txt)).strip()
 
 
 if _HAS_CTYPES:
@@ -937,7 +944,7 @@ def print_pricetag_thermal_pos(
     if not target_printer:
         return False, "Printer tujuan tidak ditemukan atau belum terhubung."
 
-    store_name = client_config.get("store_name", "TOKOKU MINIMARKET").upper()
+    store_name = clean_escpos_text(client_config.get("store_name", "TOKOKU MINIMARKET").upper())
     is_promo = "PROMOSI" in tag_style.upper() or "KUNING" in tag_style.upper()
     is_80mm = "80" in paper_size or "80mm" in paper_size
     col_w = 42 if is_80mm else 32
@@ -953,15 +960,15 @@ def print_pricetag_thermal_pos(
 
     for item in items:
         info = _extract_pricetag_item_data(item, products, promotions, customers, ppn_rate)
-        p_name = info["p_name"]
-        sku = info["sku"]
-        code_display = info["code_display"]
-        rack_loc = info["rack_loc"]
+        p_name = clean_escpos_text(info["p_name"])
+        sku = clean_escpos_text(info["sku"])
+        code_display = clean_escpos_text(info["code_display"])
+        rack_loc = clean_escpos_text(info["rack_loc"])
         reg_price = info["reg_price"]
         member_price = info["member_price"]
-        period_str = info["period_str"]
-        now_date_str = info["now_date_str"]
-        barcode = info["barcode"]
+        period_str = clean_escpos_text(info["period_str"])
+        now_date_str = clean_escpos_text(info["now_date_str"])
+        barcode = clean_escpos_text(info["barcode"])
 
         for _ in range(copies):
             # Center Store Header
@@ -1501,7 +1508,7 @@ def print_pricetag_a4_sheet(
 <html>
 <head>
 <meta charset="utf-8">
-<title>Price Tag A4 - {store_name}</title>
+<title>Price Tag A4 - {html.escape(str(store_name))}</title>
 <style>
 {css_layout}
 </style>
@@ -1668,18 +1675,19 @@ def print_barcode_labels_to_printer(
         payload.extend(ESC_INIT)
         payload.extend(ESC_EMPHASIZE_OFF)
 
+        esc_store_name = clean_escpos_text(store_name)
         for prod in expanded_products:
-            p_name = str(prod.get("name", "PRODUK")).upper()[:32]
+            p_name = clean_escpos_text(str(prod.get("name", "PRODUK")).upper())[:32]
             p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get("id") else "")
             raw_bc = prod.get("barcode")
-            barcode = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
+            barcode = clean_escpos_text(str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code))
             price = float(prod.get("sell_price", 0))
             price_str = f"Rp {int(price):,}".replace(",", ".")
 
             payload.extend(b"\x1b\x61\x01")  # Center
             if show_store:
                 payload.extend(ESC_EMPHASIZE_ON)
-                payload.extend(f"{store_name}\r\n".encode("ascii", errors="replace"))
+                payload.extend(f"{esc_store_name}\r\n".encode("ascii", errors="replace"))
                 payload.extend(ESC_EMPHASIZE_OFF)
 
             payload.extend(f"{p_name}\r\n".encode("ascii", errors="replace"))

@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, func, desc, case
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Any, Dict
-from datetime import datetime, date, timedelta
+from datetime import datetime, timedelta
 import logging
 import time
 import uuid
@@ -12,13 +12,12 @@ from app.database import get_db
 from app.models import (
     Product, ProductStock, ShiftLog, Transaction, TransactionDetail, TransactionPayment,
     StockMovement, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, User,
-    Customer, CustomerTierEnum, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail,
+    Customer, AccountsReceivable, DebtStatusEnum, SalesReturn, SalesReturnDetail,
     Category, DailyStockBalance, WarehouseStore
 )
 
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, POSQRISGenerateSchema
 from app.auth import require_permission, enforce_store_access, resolve_scoped_store_id, has_permission
-from app.utils.db_retry import retry_on_db_deadlock
 from decimal import Decimal, ROUND_DOWN
 from app.config import settings, CUSTOMER_TIER_DISCOUNTS
 from app.utils.money import (
@@ -1799,6 +1798,7 @@ def pos_checkout(
                             "tax": float(winning_trx.tax or 0.0),
                             "tax_on_rewards": float(_tax_on_rewards_from_details(winning_trx.details)),
                             "grand_total": float(winning_trx.grand_total),
+                            "price_includes_tax": bool(getattr(settings, "PRICE_INCLUDES_TAX", False)),
                             "payment_method": winning_trx.payment_method.value,
                             "pay_amount": float(winning_trx.pay_amount),
                             "change_amount": float(winning_trx.change_amount),

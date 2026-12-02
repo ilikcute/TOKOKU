@@ -51,7 +51,7 @@ def get_session_token_for_opname(session: StockOpnameSession) -> str:
     """
     if getattr(session, "session_token", None):
         return session.session_token
-    secret = getattr(settings, "SECRET_KEY", "tokoku-enterprise-secret-key-2026")
+    secret = settings.SECRET_KEY
     msg = f"tokoku-opname-session:{session.id}:{session.opname_no}".encode("utf-8")
     return hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:32]
 
@@ -1670,6 +1670,65 @@ def list_stock_movements(
     return results
 
 # --- 5. PERINGATAN STOK KRITIS (LOW STOCK ALERTS - O(1) SQL AGGREGATION) ---
+def query_low_stock_rows(
+    db: Session,
+    store_ids: Optional[list[int]] = None,
+    limit: Optional[int] = None,
+) -> list[dict]:
+    """Query agregasi stok kritis tunggal untuk REST API dan Telegram Bot."""
+    from app.models import Category
+
+    if store_ids is not None and len(store_ids) == 0:
+        return []
+
+    join_cond = (ProductStock.product_id == Product.id)
+    if store_ids:
+        if len(store_ids) == 1:
+            join_cond = and_(join_cond, ProductStock.warehouse_store_id == store_ids[0])
+        else:
+            join_cond = and_(join_cond, ProductStock.warehouse_store_id.in_(store_ids))
+
+    tot_stock_expr = func.coalesce(func.sum(ProductStock.stock_qty), 0)
+    q = db.query(
+        Product.id,
+        Product.sku,
+        Product.barcode,
+        Product.name,
+        Product.unit,
+        Product.min_warehouse_stock,
+        Category.name.label("category_name"),
+        tot_stock_expr.label("total_stock")
+    ).outerjoin(Category, Category.id == Product.category_id)\
+     .outerjoin(ProductStock, join_cond)\
+     .filter(Product.is_active == True)\
+     .group_by(
+         Product.id, Product.sku, Product.barcode, Product.name,
+         Product.unit, Product.min_warehouse_stock, Category.name
+     )\
+     .having(tot_stock_expr <= func.coalesce(Product.min_warehouse_stock, 5))\
+     .order_by(tot_stock_expr.asc(), Product.id.asc())
+
+    if limit is not None:
+        q = q.limit(limit)
+
+    alerts = []
+    for r in q.all():
+        total_stock = float(r.total_stock or 0.0)
+        min_stock = float(r.min_warehouse_stock if r.min_warehouse_stock is not None else 5)
+        alerts.append({
+            "product_id": r.id,
+            "sku": r.sku,
+            "barcode": r.barcode,
+            "name": r.name,
+            "unit": r.unit or "pcs",
+            "category": r.category_name or "-",
+            "total_stock": total_stock,
+            "min_stock": min_stock,
+            "need_purchase_from_supplier": True
+        })
+    return alerts
+
+
 @router.get("/low-stock-alerts")
 def get_low_stock_alerts(
     store_id: Optional[int] = None,
@@ -1677,20 +1736,16 @@ def get_low_stock_alerts(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    from app.models import Category
-
     store_id = resolve_scoped_store_id(
         current_user,
         store_id,
         "Akses ditolak: Anda hanya dapat melihat peringatan stok cabang Anda sendiri.",
     )
-    join_cond = (ProductStock.product_id == Product.id)
-    if store_id:
-        join_cond = and_(join_cond, ProductStock.warehouse_store_id == store_id)
-
-    tot_stock_expr = func.coalesce(func.sum(ProductStock.stock_qty), 0)
-
     if count_only:
+        join_cond = (ProductStock.product_id == Product.id)
+        if store_id:
+            join_cond = and_(join_cond, ProductStock.warehouse_store_id == store_id)
+        tot_stock_expr = func.coalesce(func.sum(ProductStock.stock_qty), 0)
         # Ringkas & cepat (50ms): subquery count untuk banner peringatan UI desktop
         subq = db.query(
             Product.id
@@ -1702,40 +1757,17 @@ def get_low_stock_alerts(
         cnt = db.query(func.count()).select_from(subq).scalar() or 0
         return {"count": int(cnt)}
 
-    rows = db.query(
-        Product.id,
-        Product.sku,
-        Product.barcode,
-        Product.name,
-        Product.min_warehouse_stock,
-        Category.name.label("category_name"),
-        tot_stock_expr.label("total_stock")
-    ).outerjoin(Category, Category.id == Product.category_id)\
-     .outerjoin(ProductStock, join_cond)\
-     .filter(Product.is_active == True)\
-     .group_by(Product.id, Product.sku, Product.barcode, Product.name, Product.min_warehouse_stock, Category.name)\
-     .having(tot_stock_expr <= func.coalesce(Product.min_warehouse_stock, 5))\
-     .all()
-
-    alerts = []
-    for r in rows:
-        total_stock = float(r.total_stock or 0.0)
-        min_stock = float(r.min_warehouse_stock if r.min_warehouse_stock is not None else 5)
-        alerts.append({
-            "product_id": r.id,
-            "sku": r.sku,
-            "barcode": r.barcode,
-            "name": r.name,
-            "category": r.category_name or "-",
-            "total_stock": total_stock,
-            "min_stock": min_stock,
-            "need_purchase_from_supplier": True
-        })
-
+    alerts = query_low_stock_rows(db, store_ids=[store_id] if store_id else None)
+    # Pertahankan format output lama (tanpa field ekstra yang tak diminta jika tak perlu, atau aman)
+    for row in alerts:
+        row.pop("unit", None)
     return alerts
 
 class ImageDecodePayload(BaseModel):
     image_base64: str
+
+
+MAX_DECODE_IMAGE_BASE64_CHARS = 5_000_000
 
 
 def decode_code_from_base64_image(image_base64: str) -> Optional[str]:
@@ -1744,7 +1776,7 @@ def decode_code_from_base64_image(image_base64: str) -> Optional[str]:
     raw = (image_base64 or "").strip()
     if "," in raw and raw.lower().startswith("data:"):
         raw = raw.split(",", 1)[1]
-    if not raw:
+    if not raw or len(raw) > MAX_DECODE_IMAGE_BASE64_CHARS:
         return None
     try:
         img_bytes = base64.b64decode(raw, validate=False)
@@ -1780,6 +1812,8 @@ def decode_opname_barcode_image(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
     authenticate_opname_session_access(session, current_user, None, x_opname_token)
+    if len((payload.image_base64 or "").strip()) > MAX_DECODE_IMAGE_BASE64_CHARS:
+        raise HTTPException(status_code=413, detail="Ukuran gambar terlalu besar (maksimal ~3.5 MB).")
     code = decode_code_from_base64_image(payload.image_base64)
     return {"code": code}
 

@@ -7,7 +7,6 @@ from desktop.locale_id import get_now_wib
 from desktop.styles import (
     BG_DARK_TEAL,
     BG_ERROR,
-    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_MODAL_CARD,
@@ -37,18 +36,20 @@ from desktop.styles import (
     TEXT_SECONDARY,
     TEXT_TEAL_LIGHT,
     TEXT_WARNING,
-    attach_focus_lifecycle,
     format_rupiah,
     get_zebra_tag,
     scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.design_system import (
-    FONT_SECTION, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO, FONT_EMPHASIS, FONT_SUB_SECTION, FONT_PAGE_TITLE,
+    FONT_SECTION, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
     ds_search_entry, ds_filter_label, ds_filter_combobox
 )
-from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_24
+from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_12, SP_16, SP_24
 from desktop.api_client import api_client, run_in_background
+from desktop.logger import get_logger
+
+logger = get_logger("tokoku.gui.pricetag")
 from desktop.config import (
     client_config, get_pricetag_member_discount_pct,
     hitung_harga_bayar as _hitung_harga_bayar,
@@ -57,12 +58,13 @@ from desktop.config import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.thermal_printer import (
+    clean_escpos_text,
     is_thermal_printer, get_default_windows_printer,
     print_pricetag_a4_sheet, print_pricetag_tspl,
     send_raw_to_printer, ESC_INIT, ESC_EMPHASIZE_ON, ESC_EMPHASIZE_OFF, GS_CUT_FULL
 )
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_outline, create_btn_add, create_btn_cancel
 )
 from desktop.views.modal_helper import StandardModal
@@ -1250,18 +1252,38 @@ class PriceTagView(tk.Frame):
         iids = [int(x) for x in sel]
         if messagebox.askyesno("Konfirmasi", f"Hapus {len(iids)} item dari antrean cetak label harga?", parent=self):
             def _task():
+                deleted = 0
+                failed_errors = []
                 for iid in iids:
                     try:
                         api_client.delete_price_tag_queue(iid)
-                    except Exception:
-                        pass
-                return len(iids)
+                        deleted += 1
+                    except Exception as exc:
+                        logger.warning(f"Gagal menghapus item antrean price tag #{iid}: {exc}")
+                        failed_errors.append(f"#{iid}: {exc}")
+                return {"deleted": deleted, "failed_errors": failed_errors}
 
-            def _on_done(count):
+            def _on_done(result):
                 if not self.winfo_exists():
                     return
-                messagebox.showinfo("Sukses", f"{count} item terpilih berhasil dihapus dari antrean.", parent=self)
-                self.load_data()
+                deleted = result.get("deleted", 0)
+                failed_errors = result.get("failed_errors") or []
+                if failed_errors and deleted == 0:
+                    messagebox.showerror(
+                        "Gagal Menghapus",
+                        f"Seluruh {len(failed_errors)} item gagal dihapus dari antrean:\n{failed_errors[0]}",
+                        parent=self,
+                    )
+                elif failed_errors:
+                    messagebox.showwarning(
+                        "Hapus Sebagian Berhasil",
+                        f"{deleted} item berhasil dihapus, {len(failed_errors)} item gagal:\n{failed_errors[0]}",
+                        parent=self,
+                    )
+                    self.load_data()
+                else:
+                    messagebox.showinfo("Sukses", f"{deleted} item terpilih berhasil dihapus dari antrean.", parent=self)
+                    self.load_data()
 
             def _on_err(err):
                 if not self.winfo_exists():
@@ -1334,20 +1356,28 @@ class PriceTagView(tk.Frame):
                 reg_price = self._harga_bayar(reg_price, prod)
                 member_price = self._harga_bayar(member_price, prod)
                 has_discount = member_price < reg_price
+                safe_store = clean_escpos_text(store_name)
+                safe_pname = clean_escpos_text(p_name)
+                safe_sku = clean_escpos_text(sku)
+                safe_code = clean_escpos_text(code_display)
+                safe_rack = clean_escpos_text(rack_loc)
+                safe_period = clean_escpos_text(period_str)
+                safe_date = clean_escpos_text(now_date_str)
+                safe_barcode = clean_escpos_text(barcode)
                 for _ in range(copies):
                     payload.extend(b"\x1b\x61\x01")  # Center
                     payload.extend(ESC_EMPHASIZE_ON)
-                    payload.extend(f"  {store_name}  \r\n".encode("ascii", errors="replace"))
+                    payload.extend(f"  {safe_store}  \r\n".encode("ascii", errors="replace"))
                     payload.extend(ESC_EMPHASIZE_OFF)
                     payload.extend(b"==========================================\r\n")
 
                     payload.extend(ESC_EMPHASIZE_ON)
-                    payload.extend(f"{p_name}\r\n".encode("ascii", errors="replace"))
+                    payload.extend(f"{safe_pname}\r\n".encode("ascii", errors="replace"))
                     payload.extend(ESC_EMPHASIZE_OFF)
 
                     payload.extend(b"\x1b\x61\x00")  # Left align
-                    payload.extend(f"SKU: {sku:<15} PLU: {code_display}\r\n".encode("ascii", errors="replace"))
-                    payload.extend(f"Lokasi Rak: {rack_loc}\r\n".encode("ascii", errors="replace"))
+                    payload.extend(f"SKU: {safe_sku:<15} PLU: {safe_code}\r\n".encode("ascii", errors="replace"))
+                    payload.extend(f"Lokasi Rak: {safe_rack}\r\n".encode("ascii", errors="replace"))
                     payload.extend(b"------------------------------------------\r\n")
 
                     if is_promo and has_discount:
@@ -1357,7 +1387,7 @@ class PriceTagView(tk.Frame):
                         payload.extend(ESC_EMPHASIZE_ON)
                         payload.extend(f"HARGA MEMBER     : {mbr_fmt}\r\n".encode("ascii", errors="replace"))
                         payload.extend(ESC_EMPHASIZE_OFF)
-                        payload.extend(f"Periode Promo    : {period_str}\r\n".encode("ascii", errors="replace"))
+                        payload.extend(f"Periode Promo    : {safe_period}\r\n".encode("ascii", errors="replace"))
                     else:
                         price_fmt = f"Rp {int(reg_price):,}".replace(",", ".")
                         payload.extend(b"HARGA : ")
@@ -1367,16 +1397,16 @@ class PriceTagView(tk.Frame):
 
                     payload.extend(b"------------------------------------------\r\n")
                     payload.extend(b"\x1b\x61\x01")  # Center
-                    if barcode and barcode != "0000000":
+                    if safe_barcode and safe_barcode != "0000000":
                         try:
-                            bc_bytes = Code128Generator.generate_escpos_bytes(barcode, height=40)
+                            bc_bytes = Code128Generator.generate_escpos_bytes(safe_barcode, height=40)
                             payload.extend(bc_bytes)
                             payload.extend(b"\r\n")
-                            payload.extend(f"*{barcode}*\r\n".encode("ascii", errors="replace"))
+                            payload.extend(f"*{safe_barcode}*\r\n".encode("ascii", errors="replace"))
                         except Exception:
-                            payload.extend(f"*{barcode}*\r\n".encode("ascii", errors="replace"))
+                            payload.extend(f"*{safe_barcode}*\r\n".encode("ascii", errors="replace"))
 
-                    payload.extend(f"Update: {now_date_str}\r\n".encode("ascii", errors="replace"))
+                    payload.extend(f"Update: {safe_date}\r\n".encode("ascii", errors="replace"))
                     payload.extend(b"==========================================\r\n")
                     # Feed 7 baris sebelum cut agar teks dan pemisah aman melewati pisau cutter
                     payload.extend(b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n")

@@ -41,7 +41,7 @@ from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.config import client_config
 from desktop.locale_id import get_today_wib, get_now_wib, format_date_id, format_tanggal_pendek, parse_date_input
 from desktop.logger import get_logger
-from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel, sanitize_csv_cell
 from desktop.views.button_helper import (
     create_btn_secondary, create_btn_primary, create_btn_success, create_btn_outline, create_btn_datepicker
 )
@@ -574,7 +574,7 @@ class ReportAttendanceView(tk.Frame):
                             r.get("status", "-"),
                             r.get("notes") or "-"
                         ]
-                        ws.append(row_data)
+                        ws.append([sanitize_csv_cell(v) for v in row_data])
 
                         curr_row = 5 + i
                         for col_num in range(1, len(headers) + 1):
@@ -637,19 +637,19 @@ class ReportAttendanceView(tk.Frame):
                 out_raw = r.get("check_out_time") or ""
                 out_s = out_raw.split("T")[1][:8] if "T" in out_raw else (out_raw[11:19] if len(out_raw) >= 19 else "-")
 
-                rows.append({
-                    "No": i + 1,
-                    "Tanggal": r.get("attendance_date", "-"),
-                    "NIK": str(r.get("nik") or r.get("display_nik") or "-"),
-                    "Nama_Karyawan": r.get("user_name", "-"),
-                    "Bagian": r.get("user_role", "-"),
-                    "Toko": r.get("store_name", "-"),
-                    "Jam_Masuk": in_s,
-                    "Jam_Pulang": out_s,
-                    "Durasi_Kerja": r.get("work_duration_display", "-"),
-                    "Status": r.get("status", "-"),
-                    "Catatan": r.get("notes") or "-"
-                })
+                rows.append([
+                    i + 1,
+                    r.get("attendance_date", "-"),
+                    str(r.get("nik") or r.get("display_nik") or "-"),
+                    r.get("user_name", "-"),
+                    r.get("user_role", "-"),
+                    r.get("store_name", "-"),
+                    in_s,
+                    out_s,
+                    r.get("work_duration_display", "-"),
+                    r.get("status", "-"),
+                    r.get("notes") or "-",
+                ])
 
             export_records_to_csv(filepath, fieldnames, rows)
             messagebox.showinfo("Berhasil", f"Data berhasil diekspor ke CSV:\n{filepath}", parent=self)

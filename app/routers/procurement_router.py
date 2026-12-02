@@ -6,14 +6,14 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, desc, func
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Dict, Any
-from datetime import datetime, date, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import re
 from app.config import settings
 from app.auth import require_permission, enforce_store_access, resolve_scoped_store_id
 from app.utils.timezone import get_today_wib, get_now_wib_naive
-from app.utils.money import quantize_money
+from app.utils.money import quantize_money, to_decimal, money_to_float, ZERO_MONEY
 
 from app.database import get_db
 from app.models import (
@@ -2195,27 +2195,33 @@ def create_purchase_return(
             if ret_product_ids:
                 ret_products_map = {p.id: p for p in db.query(Product).filter(Product.id.in_(ret_product_ids)).all()}
 
-            total_amt = sum(itm.return_qty * itm.buy_price for itm in payload.items)
+            total_amt = quantize_money(
+                sum((to_decimal(itm.return_qty) * to_decimal(itm.buy_price) for itm in payload.items), ZERO_MONEY)
+            )
 
             # ⚡ PPN-001 (FASE 5): PPN MASUKAN yang dibatalkan lewat retur pembelian (Nota Retur).
             # Warisi tarif PPN dari dokumen BPB terkait, tetapi hanya kenakan PPN pada item kena pajak (is_taxable=True).
-            ret_tax_percent = float(payload.tax_percent if payload.tax_percent is not None else (gr.tax_percent or 0.0))
+            ret_tax_percent = to_decimal(payload.tax_percent if payload.tax_percent is not None else (gr.tax_percent or 0.0))
 
             # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & STRICT INVENTORY VALIDATION (NO SILENT CLIPPING)
             sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
             line_calcs = []
-            ret_tax_amount = 0.0
+            ret_tax_amount = ZERO_MONEY
             for itm in sorted_items:
                 prod = ret_products_map.get(itm.product_id)
                 if not prod:
                     db.rollback()
                     raise HTTPException(status_code=400, detail=f"Produk ID {itm.product_id} tidak valid!")
-                line_sub = itm.return_qty * itm.buy_price
+                line_sub = quantize_money(to_decimal(itm.return_qty) * to_decimal(itm.buy_price))
                 is_tax_item = bool(getattr(prod, "is_taxable", True))
-                line_tax = round(line_sub * ret_tax_percent / 100.0, 2) if (is_tax_item and ret_tax_percent > 0.0) else 0.0
-                ret_tax_amount = round(ret_tax_amount + line_tax, 2)
+                line_tax = (
+                    quantize_money(line_sub * ret_tax_percent / Decimal("100"))
+                    if (is_tax_item and ret_tax_percent > ZERO_MONEY)
+                    else ZERO_MONEY
+                )
+                ret_tax_amount = quantize_money(ret_tax_amount + line_tax)
                 line_calcs.append((itm, prod, line_sub, line_tax))
-            ret_grand_total = round(total_amt + ret_tax_amount, 2)
+            ret_grand_total = quantize_money(total_amt + ret_tax_amount)
 
             new_ret = PurchaseReturn(
                 return_no=return_no,
@@ -2376,11 +2382,11 @@ def create_purchase_return(
                         AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
                     ).with_for_update().first()
                 if ap_rec:
-                    ap_ret_curr = float(ap_rec.return_deduction_amount or 0.0)
-                    ap_rem_curr = float(ap_rec.remaining_amount or 0.0)
-                    deduction = min(ap_rem_curr, ret_grand_total)
-                    ap_rec.return_deduction_amount = Decimal(str(round(ap_ret_curr + deduction, 2)))
-                    ap_rec.notes = (ap_rec.notes or "") + f" | Retur #{return_no} potong Rp {deduction:,.2f}"
+                    ap_ret_curr = quantize_money(to_decimal(ap_rec.return_deduction_amount or 0))
+                    ap_rem_curr = quantize_money(to_decimal(ap_rec.remaining_amount or 0))
+                    deduction = quantize_money(min(ap_rem_curr, ret_grand_total))
+                    ap_rec.return_deduction_amount = quantize_money(ap_ret_curr + deduction)
+                    ap_rec.notes = (ap_rec.notes or "") + f" | Retur #{return_no} potong Rp {float(deduction):,.2f}"
                     ap_rec.recalculate_status()
 
             # 4. Auto-Journaling GL Hook (Double-Entry Engine: Utang D, Persediaan K, PPN Masukan K)
@@ -2393,9 +2399,9 @@ def create_purchase_return(
                 "message": f"Retur Pembelian '{return_no}' berhasil diproses dan stok telah dipotong!",
                 "id": new_ret.id,
                 "return_no": return_no,
-                "tax_percent": ret_tax_percent,
-                "tax_amount": ret_tax_amount,
-                "grand_total": ret_grand_total
+                "tax_percent": money_to_float(ret_tax_percent),
+                "tax_amount": money_to_float(ret_tax_amount),
+                "grand_total": money_to_float(ret_grand_total)
             }
 
         except IntegrityError as ie:

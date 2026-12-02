@@ -78,12 +78,17 @@ class StoreProfileDialog(StandardModal):
     Desain Lega 1-Kolom Penuh, Text Area Alamat Multi-Baris, Jarak Tombol Proporsional.
     """
     def __init__(self, parent, current_user=None, on_saved=None):
-        # 1. SECURITY & ACCESS CONTROL CHECK
-        user_role = (current_user.get("role") if current_user else "").lower()
-        if user_role != "admin":
+        # 1. SECURITY & ACCESS CONTROL CHECK (utamakan RBAC permissions bila tersedia)
+        user_role = (current_user.get("role") if current_user else "").strip().lower()
+        user_perms = current_user.get("permissions") if isinstance(current_user, dict) else None
+        if isinstance(user_perms, list):
+            has_access = (user_role == "admin") or ("*" in user_perms) or ("settings_profile" in user_perms)
+        else:
+            has_access = (user_role == "admin")
+        if not has_access:
             messagebox.showwarning(
                 "Akses Ditolak",
-                "Fitur Pengaturan Profil Toko hanya dapat diakses dan diubah oleh Administrator Sistem (Role Admin).\n\n"
+                "Fitur Pengaturan Profil Toko hanya dapat diakses dan diubah oleh akun dengan hak akses Profil Toko (Role Admin / settings_profile).\n\n"
                 f"Akun Anda saat ini memiliki hak akses: [{current_user.get('role', 'Tamu') if current_user else 'Belum Login'}].",
                 parent=parent
             )

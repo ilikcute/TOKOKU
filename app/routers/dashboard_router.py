@@ -16,13 +16,23 @@ from app.utils.timezone import get_today_wib, get_now_wib_naive
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
 
-@router.get("/summary")
-def get_dashboard_summary(
-    store_id: Optional[int] = None,
-    period: Optional[str] = Query("today", pattern="^(today|week|month)$"),
-    current_user: User = Depends(require_permission("dashboard_analytics")),
-    db: Session = Depends(get_db)
-):
+def _apply_store_scope_filter(filters: list, column, store_ids: Optional[list[int]]) -> None:
+    if store_ids is None:
+        return
+    if len(store_ids) == 1:
+        filters.append(column == store_ids[0])
+    else:
+        filters.append(column.in_(store_ids))
+
+
+def compute_period_financial_totals(
+    db: Session,
+    period: str = "today",
+    store_ids: Optional[list[int]] = None,
+    cashier_user_id: Optional[int] = None,
+    include_cogs: bool = True,
+) -> dict:
+    """Agregasi metrik penjualan, retur, breakdown pembayaran, dan HPP/laba per periode (SSOT)."""
     today = get_today_wib()
     today_start = datetime.combine(today, datetime.min.time())
     tomorrow_start = today_start + timedelta(days=1)
@@ -56,27 +66,30 @@ def get_dashboard_summary(
         prior_end = today_start
         prior_label = "Kemarin"
 
-    # Evaluasi Hak Akses Role dari tabel roles (kolom is_manager), bukan dari nama role
-    is_manager = bool(getattr(current_user, "is_superuser", False))
-    try:
-        is_manager = is_manager or bool(current_user.role and current_user.role.is_manager)
-    except Exception:
-        # Menangani detached instance: muat Role via db session jika objek detached
-        if getattr(current_user, "role_id", None) and db:
-            from app.models import Role
-            r = db.query(Role).filter(Role.id == current_user.role_id).first()
-            is_manager = is_manager or bool(r and r.is_manager)
-
-    # 1. SQL-004: Server-Side SQL Aggregation Transaksi Sesuai Periode
-    store_id = resolve_scoped_store_id(current_user, store_id)
     base_filter = [
         Transaction.created_at >= period_start,
         Transaction.created_at < period_end,
     ]
-    if store_id:
-        base_filter.append(Transaction.store_id == store_id)
-    if not is_manager:
-        base_filter.append(Transaction.user_id == current_user.id)
+    _apply_store_scope_filter(base_filter, Transaction.store_id, store_ids)
+    if cashier_user_id is not None:
+        base_filter.append(Transaction.user_id == cashier_user_id)
+
+    if store_ids is not None and len(store_ids) == 0:
+        return {
+            "today": today, "today_start": today_start, "tomorrow_start": tomorrow_start,
+            "period": period, "period_start": period_start, "period_end": period_end,
+            "period_label": period_label, "prior_start": prior_start, "prior_end": prior_end,
+            "prior_label": prior_label, "base_filter": base_filter,
+            "gross_sales": 0.0, "discount_total": 0.0, "today_sales": 0.0,
+            "today_net_revenue": 0.0, "normal_trxs_count": 0, "today_return_amount": 0.0,
+            "today_return_count": 0, "today_void_amount": 0.0, "today_void_count": 0,
+            "today_cash": 0.0, "today_qris": 0.0, "today_debit": 0.0,
+            "today_credit": 0.0, "today_point": 0.0, "today_edc": 0.0,
+            "returned_cogs": 0.0,
+            "total_cogs": 0.0 if include_cogs else None,
+            "gross_profit": 0.0 if include_cogs else None,
+            "gross_margin_pct": 0.0 if include_cogs else None,
+        }
 
     aggreg_stats = db.query(
         # Normal (non-retur & non-void)
@@ -96,6 +109,13 @@ def get_dashboard_summary(
                 else_=0
             )
         ), 0).label("tot_net_revenue"),
+        func.coalesce(func.sum(
+            case(
+                (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                      Transaction.grand_total >= 0), func.coalesce(Transaction.discount_promo, 0)),
+                else_=0
+            )
+        ), 0).label("tot_discount"),
         func.coalesce(func.sum(
             case(
                 (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
@@ -125,7 +145,7 @@ def get_dashboard_summary(
         func.coalesce(func.sum(
             case((Transaction.status == "VOID", 1), else_=0)
         ), 0).label("void_count"),
-        # Payment method breakdown non-SPLIT (CASH / QRIS / DEBIT / CREDIT)
+        # Payment method breakdown non-SPLIT (CASH / QRIS / DEBIT / CREDIT / POINT)
         func.coalesce(func.sum(case(
             (and_(Transaction.payment_method == PaymentMethodEnum.CASH,
                   Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
@@ -158,11 +178,11 @@ def get_dashboard_summary(
         )), 0).label("point_tot"),
     ).filter(*base_filter).first()
 
-    today_sales = float(aggreg_stats.tot_sales) if aggreg_stats else 0.0
-    today_net_revenue = float(aggreg_stats.tot_net_revenue) if aggreg_stats and aggreg_stats.tot_net_revenue else today_sales
+    raw_sales = float(aggreg_stats.tot_sales) if aggreg_stats else 0.0
+    discount_total = float(aggreg_stats.tot_discount) if aggreg_stats else 0.0
+    gross_sales = raw_sales + discount_total
+    today_net_revenue = float(aggreg_stats.tot_net_revenue) if aggreg_stats and aggreg_stats.tot_net_revenue else raw_sales
     normal_trxs_count = int(aggreg_stats.tot_count) if aggreg_stats else 0
-    today_return_amount = float(aggreg_stats.tot_retur) if aggreg_stats else 0.0
-    today_return_count = int(aggreg_stats.retur_count) if aggreg_stats else 0
     today_void_amount = float(aggreg_stats.tot_void) if aggreg_stats else 0.0
     today_void_count = int(aggreg_stats.void_count) if aggreg_stats else 0
 
@@ -200,20 +220,16 @@ def get_dashboard_summary(
         else:
             today_cash += v_flt
 
-    today_edc = today_debit  # Alias backward-compatible untuk EDC / Debit
+    today_edc = today_debit
 
-    # ⚡ RET-003: Retur penjualan nyata berasal dari dokumen SalesReturn (SSOT).
-    # KPI lama membaca Transaction.status REFUNDED/RETUR yang tidak pernah ditulis
-    # oleh endpoint /api/pos/return, sehingga retur selalu tampil 0.
     ret_base = [
         SalesReturn.created_at >= period_start,
         SalesReturn.created_at < period_end,
         SalesReturn.status != "CANCELLED",
     ]
-    if store_id:
-        ret_base.append(SalesReturn.store_id == store_id)
-    if not is_manager:
-        ret_base.append(SalesReturn.user_id == current_user.id)
+    _apply_store_scope_filter(ret_base, SalesReturn.store_id, store_ids)
+    if cashier_user_id is not None:
+        ret_base.append(SalesReturn.user_id == cashier_user_id)
 
     ret_amount, ret_count = db.query(
         func.coalesce(func.sum(SalesReturn.total_amount), 0),
@@ -230,8 +246,7 @@ def get_dashboard_summary(
     returned_net = float(returned_net or 0.0)
     returned_cogs = float(returned_cogs or 0.0)
 
-    # Omset & laba bersih harus dikurangi retur, sama seperti recalculate_shift_sales.
-    today_sales = max(0.0, today_sales - today_return_amount)
+    today_sales = max(0.0, raw_sales - today_return_amount)
     today_net_revenue = max(0.0, today_net_revenue - returned_net)
 
     ret_rows_m = db.query(
@@ -255,6 +270,121 @@ def get_dashboard_summary(
         today_debit = max(0.0, today_debit - ret_by_method.get("DEBIT", 0.0))
         today_credit = max(0.0, today_credit - ret_by_method.get("CREDIT", 0.0))
         today_edc = today_debit
+
+    total_cogs = None
+    gross_profit = None
+    gross_margin_pct = None
+    if include_cogs:
+        cogs_query = db.query(
+            func.coalesce(func.sum(
+                case(
+                    (TransactionDetail.line_cost > 0, TransactionDetail.line_cost),
+                    else_=TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)
+                )
+            ), 0)
+        ).select_from(TransactionDetail)\
+         .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
+         .join(Product, TransactionDetail.product_id == Product.id)\
+         .filter(
+             Transaction.created_at >= period_start,
+             Transaction.created_at < period_end,
+             Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+             Transaction.grand_total >= 0
+         )
+        if store_ids:
+            cogs_query = cogs_query.filter(Transaction.store_id.in_(store_ids))
+        total_cogs = max(0.0, float(cogs_query.scalar() or 0.0) - returned_cogs)
+        gross_profit = today_net_revenue - total_cogs
+        gross_margin_pct = round((gross_profit / today_net_revenue * 100), 1) if today_net_revenue > 0 else 0.0
+
+    return {
+        "today": today,
+        "today_start": today_start,
+        "tomorrow_start": tomorrow_start,
+        "period": period,
+        "period_start": period_start,
+        "period_end": period_end,
+        "period_label": period_label,
+        "prior_start": prior_start,
+        "prior_end": prior_end,
+        "prior_label": prior_label,
+        "base_filter": base_filter,
+        "gross_sales": gross_sales,
+        "discount_total": discount_total,
+        "today_sales": today_sales,
+        "today_net_revenue": today_net_revenue,
+        "normal_trxs_count": normal_trxs_count,
+        "today_return_amount": today_return_amount,
+        "today_return_count": today_return_count,
+        "today_void_amount": today_void_amount,
+        "today_void_count": today_void_count,
+        "today_cash": today_cash,
+        "today_qris": today_qris,
+        "today_debit": today_debit,
+        "today_credit": today_credit,
+        "today_point": today_point,
+        "today_edc": today_edc,
+        "returned_cogs": returned_cogs,
+        "total_cogs": total_cogs,
+        "gross_profit": gross_profit,
+        "gross_margin_pct": gross_margin_pct,
+    }
+
+
+@router.get("/summary")
+def get_dashboard_summary(
+    store_id: Optional[int] = None,
+    period: Optional[str] = Query("today", pattern="^(today|week|month)$"),
+    current_user: User = Depends(require_permission("dashboard_analytics")),
+    db: Session = Depends(get_db)
+):
+    # Evaluasi Hak Akses Role dari tabel roles (kolom is_manager), bukan dari nama role
+    is_manager = False
+    try:
+        is_manager = bool(current_user.role and current_user.role.is_manager)
+    except Exception:
+        # Menangani detached instance: muat Role via db session jika objek detached
+        if getattr(current_user, "role_id", None) and db:
+            from app.models import Role
+            r = db.query(Role).filter(Role.id == current_user.role_id).first()
+            is_manager = is_manager or bool(r and r.is_manager)
+
+    # 1. SQL-004: Server-Side SQL Aggregation Transaksi Sesuai Periode
+    store_id = resolve_scoped_store_id(current_user, store_id)
+    period_totals = compute_period_financial_totals(
+        db,
+        period=period or "today",
+        store_ids=[store_id] if store_id else None,
+        cashier_user_id=None if is_manager else current_user.id,
+        include_cogs=is_manager,
+    )
+    today = period_totals["today"]
+    today_start = period_totals["today_start"]
+    tomorrow_start = period_totals["tomorrow_start"]
+    period = period_totals["period"]
+    period_start = period_totals["period_start"]
+    period_end = period_totals["period_end"]
+    period_label = period_totals["period_label"]
+    prior_start = period_totals["prior_start"]
+    prior_end = period_totals["prior_end"]
+    prior_label = period_totals["prior_label"]
+    base_filter = period_totals["base_filter"]
+
+    today_sales = period_totals["today_sales"]
+    today_net_revenue = period_totals["today_net_revenue"]
+    normal_trxs_count = period_totals["normal_trxs_count"]
+    today_return_amount = period_totals["today_return_amount"]
+    today_return_count = period_totals["today_return_count"]
+    today_void_amount = period_totals["today_void_amount"]
+    today_void_count = period_totals["today_void_count"]
+
+    today_cash = period_totals["today_cash"]
+    today_qris = period_totals["today_qris"]
+    today_debit = period_totals["today_debit"]
+    today_credit = period_totals["today_credit"]
+    today_point = period_totals["today_point"]
+    today_edc = period_totals["today_edc"]
+    returned_cogs = period_totals["returned_cogs"]
 
     # 2. Hourly Sales Distribution (Hanya jika periode == 'today')
     hourly_sales = []
@@ -506,25 +636,7 @@ def get_dashboard_summary(
         return_ratio_pct = round((today_return_amount / gross_sales_base * 100), 1) if gross_sales_base > 0 else 0.0
 
         # 13. Kalkulasi HPP, Laba Kotor, Biaya Operasional Kas, dan Laba Bersih (Khusus Manager / Supervisor)
-        cogs_query = db.query(
-            func.coalesce(func.sum(
-                case(
-                    (TransactionDetail.line_cost > 0, TransactionDetail.line_cost),
-                    else_=TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)
-                )
-            ), 0)
-        ).select_from(TransactionDetail)\
-         .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
-         .join(Product, TransactionDetail.product_id == Product.id)\
-         .filter(
-             Transaction.created_at >= period_start,
-             Transaction.created_at < period_end,
-             Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
-             Transaction.grand_total >= 0
-         )
-        if store_id:
-            cogs_query = cogs_query.filter(Transaction.store_id == store_id)
-        total_cogs = max(0.0, float(cogs_query.scalar() or 0.0) - returned_cogs)
+        total_cogs = float(period_totals["total_cogs"] or 0.0)
 
         # Beban operasional toko dari cash movement
         exp_query = db.query(
@@ -541,8 +653,8 @@ def get_dashboard_summary(
 
         # Laba kotor riil berbasis omzet sebelum PPN (tanpa max() agar kerugian tidak tersembunyi)
         gross_revenue = today_net_revenue
-        gross_profit = gross_revenue - total_cogs
-        gross_margin_pct = round((gross_profit / gross_revenue * 100), 1) if gross_revenue > 0 else 0.0
+        gross_profit = float(period_totals["gross_profit"] or 0.0)
+        gross_margin_pct = float(period_totals["gross_margin_pct"] or 0.0)
         net_profit = gross_profit - operating_expenses
         net_margin_pct = round((net_profit / gross_revenue * 100), 1) if gross_revenue > 0 else 0.0
 

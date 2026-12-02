@@ -859,17 +859,15 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         self.kpi_total_docs.configure(text=f"{len(res):,} Faktur")
         self.kpi_total_supp.configure(text=f"{unique_supps:,} Supplier")
 
-        self.paginator.update_pagination(len(res))
         self._render_current_page()
 
     def _render_current_page(self):
         for widget in self.tree.get_children():
             self.tree.delete(widget)
 
-        eff_size = self.paginator.page_size if self.paginator.current_page_size_str != "Semua" else len(self.filtered_data)
-        start_idx = (self.paginator.current_page - 1) * eff_size if self.paginator.current_page_size_str != "Semua" else 0
+        page_data, start_idx = self.paginator.get_slice(self.filtered_data)
 
-        for idx, r in enumerate(self.filtered_data):
+        for idx, r in enumerate(page_data):
             self.tree.insert("", "end", iid=str(r.get("id")), values=(
                 start_idx + idx + 1,
                 r.get("receipt_no", "-"),

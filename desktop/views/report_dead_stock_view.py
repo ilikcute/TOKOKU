@@ -1,8 +1,9 @@
-import csv
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
+
+from desktop.export_helper import export_records_to_csv
 
 from desktop.locale_id import get_today_wib
 from desktop.styles import (
@@ -327,26 +328,27 @@ class ReportDeadStockView(tk.Frame):
             return
 
         try:
-            with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f, delimiter=";")
-                writer.writerow([
-                    "No", "Barcode", "Nama Produk", "Kategori", "Rak", "Stok Fisik",
-                    "Harga Pokok (HPP)", "Modal Tertahan", "Terakhir Terjual", "Hari Diam", "Rekomendasi Tindakan"
-                ])
-                for idx, it in enumerate(self.filtered_items, start=1):
-                    writer.writerow([
-                        idx,
-                        it.get("barcode", ""),
-                        it.get("name", ""),
-                        it.get("category", ""),
-                        it.get("rack_code", ""),
-                        it.get("stock_qty", 0),
-                        it.get("unit_cost", 0.0),
-                        it.get("trapped_capital", 0.0),
-                        it.get("last_sold_date", ""),
-                        it.get("days_inactive", 0),
-                        it.get("recommendation", "")
-                    ])
+            headers = [
+                "No", "Barcode", "Nama Produk", "Kategori", "Rak", "Stok Fisik",
+                "Harga Pokok (HPP)", "Modal Tertahan", "Terakhir Terjual", "Hari Diam", "Rekomendasi Tindakan"
+            ]
+            rows = [
+                [
+                    idx,
+                    it.get("barcode", ""),
+                    it.get("name", ""),
+                    it.get("category", ""),
+                    it.get("rack_code", ""),
+                    it.get("stock_qty", 0),
+                    it.get("unit_cost", 0.0),
+                    it.get("trapped_capital", 0.0),
+                    it.get("last_sold_date", ""),
+                    it.get("days_inactive", 0),
+                    it.get("recommendation", "")
+                ]
+                for idx, it in enumerate(self.filtered_items, start=1)
+            ]
+            export_records_to_csv(filepath, headers, rows)
             messagebox.showinfo("Sukses", f"Data berhasil diekspor ke:\n{filepath}", parent=self)
         except Exception as e:
             messagebox.showerror("Error", f"Gagal mengekspor data: {e}", parent=self)

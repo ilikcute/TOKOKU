@@ -58,7 +58,35 @@ def test_telegram_config_dialog_instantiation():
         dlg._reset_to_new_recipient()
         assert dlg.selected_recipient is None
         assert dlg.ent_chat_id.get() == ""
-        dlg.destroy()
+
+        # Verify interactive bot & OTP pairing widgets are mounted cleanly offline
+        assert hasattr(dlg, "var_bot_interactive")
+        assert dlg.var_bot_interactive.get() is True
+        assert hasattr(dlg, "cmb_pair_user")
+        assert hasattr(dlg, "var_pair_hpp")
+        assert hasattr(dlg, "bindings_tree")
+        assert hasattr(dlg, "lbl_otp_code")
+
+        # Verify rendering active and revoked bindings without get_zebra_tag TypeError
+        dlg._render_bindings_table([
+            {"id": 1, "user_full_name": "Owner", "store_name": "Pusat", "effective_bot_role": "OWNER", "can_view_hpp": True, "chat_id": 1001, "is_active": True, "last_active_at": "2026-12-02"},
+            {"id": 2, "user_full_name": "Mgr", "store_name": "Cabang", "effective_bot_role": "MANAGER", "can_view_hpp": False, "chat_id": 1002, "is_active": False, "last_active_at": None},
+        ])
+        assert len(dlg.bindings_tree.get_children()) == 2
+        assert "danger" in dlg.bindings_tree.item("2", "tags")
+
+        # Test secondary-station save when server_has_token=True without local token
+        dlg._server_has_token = True
+        dlg.ent_bot_token.delete(0, "end")
+        dlg.ent_bot_token.insert(0, "YOUR_TELEGRAM_BOT_TOKEN_HERE")
+        mock_api = MagicMock()
+        mock_api.token = "tok-jwt"
+        mock_api.save_telegram_bot_config.return_value = {"poller_running": False, "has_token": True}
+        with patch("desktop.views.telegram_config_dialog.api_client", mock_api), \
+             patch("desktop.views.telegram_config_dialog.save_client_config", return_value=True):
+            dlg._do_save_all()
+        assert mock_api.save_telegram_bot_config.called
+        assert mock_api.save_telegram_bot_config.call_args[1]["bot_token"] is None
     finally:
         root.destroy()
 
@@ -146,3 +174,84 @@ def test_telegram_notification_helpers():
         assert "tokoku_mysql_20260928_120000.sql" in msg
         assert "32" in msg
         assert cat == "notify_backup_restore"
+
+
+def test_telegram_config_dialog_preserves_enabled_on_first_setup_and_warns_otp():
+    class _Var:
+        def __init__(self, val):
+            self.val = val
+        def get(self):
+            return self.val
+        def set(self, val):
+            self.val = val
+
+    class _Lbl:
+        def __init__(self, text=""):
+            self.cfg = {"text": text, "fg": ""}
+        def config(self, **kw):
+            self.cfg.update(kw)
+        def cget(self, key):
+            return self.cfg[key]
+
+    class _Entry:
+        def __init__(self, text="YOUR_TELEGRAM_BOT_TOKEN_HERE"):
+            self._text = text
+        def get(self):
+            return self._text
+
+    class _Cmb:
+        def __init__(self):
+            self._vals = []
+        def __setitem__(self, key, value):
+            if key == "values":
+                self._vals = value
+        def current(self, idx):
+            pass
+
+    dlg = TelegramConfigDialog.__new__(TelegramConfigDialog)
+    dlg.winfo_exists = lambda: True
+    dlg.var_bot_interactive = _Var(True)
+    dlg.ent_bot_token = _Entry()
+    dlg.lbl_bot_name = _Lbl()
+    dlg.lbl_poller_status = _Lbl()
+    dlg.cmb_pair_user = _Cmb()
+    dlg.var_pair_user = _Var("1 - Owner (Admin | Pusat)")
+    dlg.var_pair_hpp = _Var(True)
+    dlg.btn_gen_otp = _Lbl()
+    dlg.lbl_otp_code = _Lbl()
+    dlg.lbl_otp_info = _Lbl()
+    dlg._eligible_users = []
+    dlg._last_otp_code = ""
+    dlg._server_has_token = False
+    dlg._server_poller_running = False
+    dlg._render_bindings_table = lambda _rows: None
+
+    mock_api = MagicMock()
+    mock_api.token = "tok-jwt"
+    mock_api.get_telegram_bot_config.return_value = {
+        "has_token": False,
+        "is_enabled": False,
+        "poller_running": False,
+        "eligible_users": [{"id": 1, "full_name": "Owner", "role_name": "Admin", "store_name": "Pusat"}],
+    }
+    mock_api.get_telegram_bindings.return_value = []
+    mock_api.generate_telegram_pair_code.return_value = {
+        "code": "123456",
+        "expires_at": "2026-12-02 14:00:00",
+    }
+
+    def _sync_bg(fn, on_done=None, on_error=None, **kwargs):
+        res = fn()
+        if on_done:
+            on_done(res)
+
+    with patch("desktop.views.telegram_config_dialog.api_client", mock_api), \
+         patch("desktop.views.telegram_config_dialog.run_in_background", side_effect=_sync_bg):
+        dlg._refresh_interactive_data()
+        # First-time setup (has_token=False) harus mempertahankan centang Aktifkan Bot Interaktif
+        assert dlg.var_bot_interactive.get() is True
+
+        # Generate OTP saat bot server NONAKTIF harus memunculkan peringatan
+        dlg._generate_pairing_otp()
+        assert dlg.lbl_otp_code.cget("text") == "123456"
+        assert "PERINGATAN" in dlg.lbl_otp_info.cget("text")

@@ -525,9 +525,9 @@ class POSSalesReturnView(tk.Frame):
                 from desktop.telegram_notifier import send_sales_return_notification
                 store_name = client_config.get("store_name", "TOKOKU POS")
                 proc_by = "-"
-                if self.main_app and getattr(self.main_app, "active_user", None):
-                    proc_by = (self.main_app.active_user.get("full_name")
-                               or self.main_app.active_user.get("username", "-"))
+                cu = getattr(self.main_app, "current_user", None) if self.main_app else None
+                if isinstance(cu, dict):
+                    proc_by = cu.get("full_name") or cu.get("username") or "-"
                 send_sales_return_notification(
                     store_name=store_name,
                     return_no=str(ret_label or "SRET-Baru"),

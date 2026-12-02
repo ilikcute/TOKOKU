@@ -87,8 +87,21 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"Auto-sync SQLite lokal: {e}")
     
+    # Jalankan Telegram Bot Interaktif (Long Polling) jika dikonfigurasi & database utama MySQL aktif
+    try:
+        from app.services.telegram.manager import start_telegram_bot_if_configured
+        await start_telegram_bot_if_configured()
+    except Exception as _tg_err:
+        logger.warning(f"Inisialisasi Telegram Bot dilewati: {_tg_err}")
+
     logger.info(f"=== {settings.APP_NAME} Siap Digunakan ===")
     yield
+
+    try:
+        from app.services.telegram.manager import stop_telegram_bot
+        await stop_telegram_bot()
+    except Exception as _tg_stop_err:
+        logger.warning(f"Shutdown Telegram Bot: {_tg_stop_err}")
 
     logger.info("Mematikan server TOKOKU...")
 
@@ -115,6 +128,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+def _get_clean_request_id(request: Request) -> str:
+    cached = getattr(getattr(request, "state", None), "request_id", None)
+    if cached:
+        return str(cached)
+    raw_req_id = request.headers.get("X-Request-ID") or ""
+    clean_req_id = re.sub(r"[^A-Za-z0-9_.-]", "", raw_req_id)[:32]
+    req_id = clean_req_id or f"req-{uuid.uuid4().hex[:10]}"
+    if hasattr(request, "state"):
+        request.state.request_id = req_id
+    return req_id
+
+
 # ⚡ SEC-004: Security Headers Middleware
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
@@ -122,25 +147,27 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self' https: data: blob:; "
-        "script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        "font-src 'self' https://fonts.gstatic.com data:; "
-        "img-src 'self' data: blob: https:; "
-        "media-src 'self' blob:; "
-        "connect-src 'self'; "
-        "frame-ancestors 'none';"
-    )
+    ctype = (response.headers.get("content-type") or "").lower()
+    if "text/html" in ctype:
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self' https: data: blob:; "
+            "script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: blob: https:; "
+            "media-src 'self' blob:; "
+            "connect-src 'self'; "
+            "frame-ancestors 'none';"
+        )
+    else:
+        response.headers["Content-Security-Policy"] = "default-src 'none'; connect-src 'self'; frame-ancestors 'none';"
     return response
 
 # Request Logging Middleware: mencatat method, endpoint, status HTTP, durasi eksekusi
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start_time = time.time()
-    raw_req_id = request.headers.get("X-Request-ID") or ""
-    clean_req_id = re.sub(r"[^A-Za-z0-9_.-]", "", raw_req_id)[:32]
-    req_id = clean_req_id or f"req-{uuid.uuid4().hex[:10]}"
+    req_id = _get_clean_request_id(request)
     method = request.method
     path = request.url.path
 
@@ -168,7 +195,7 @@ async def log_requests(request: Request, call_next):
 # ⚡ CODE-001: STANDARDIZED GLOBAL EXCEPTION HANDLERS
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):
-    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    req_id = _get_clean_request_id(request)
     code_map = {
         400: "BAD_REQUEST",
         401: "UNAUTHENTICATED",
@@ -195,7 +222,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    req_id = _get_clean_request_id(request)
     err_messages = []
     for err in exc.errors():
         loc = " -> ".join([str(l) for l in err.get("loc", []) if l != "body"])
@@ -216,7 +243,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 @app.exception_handler(IntegrityError)
 async def integrity_exception_handler(request: Request, exc: IntegrityError):
-    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    req_id = _get_clean_request_id(request)
     logger.error(f"[{req_id}] Database IntegrityError: {exc}")
     
     return JSONResponse(
@@ -280,7 +307,7 @@ def _handle_schema_mismatch_or_restore(req_id: str, exc: Exception):
 
 @app.exception_handler(ProgrammingError)
 async def programming_exception_handler(request: Request, exc: ProgrammingError):
-    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    req_id = _get_clean_request_id(request)
     heal_resp = _handle_schema_mismatch_or_restore(req_id, exc)
     if heal_resp is not None:
         return heal_resp
@@ -301,7 +328,7 @@ async def programming_exception_handler(request: Request, exc: ProgrammingError)
 
 @app.exception_handler(OperationalError)
 async def operational_exception_handler(request: Request, exc: OperationalError):
-    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    req_id = _get_clean_request_id(request)
     err_str = str(exc)
     if "1205" in err_str or "Lock wait timeout" in err_str:
         logger.warning(f"[{req_id}] Database Lock Conflict: {exc}")
@@ -336,7 +363,7 @@ async def operational_exception_handler(request: Request, exc: OperationalError)
 
 @app.exception_handler(Exception)
 async def generic_exception_handler(request: Request, exc: Exception):
-    req_id = request.headers.get("X-Request-ID", f"req-{uuid.uuid4().hex[:12]}")
+    req_id = _get_clean_request_id(request)
     heal_resp = _handle_schema_mismatch_or_restore(req_id, exc)
     if heal_resp is not None:
         return heal_resp

@@ -3,12 +3,22 @@ import sys
 import subprocess
 import csv
 import io
-import logging
+from datetime import datetime
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TASK_NAME = "TOKOKU_Database_AutoBackup"
 INTEGRITY_TASK_NAME = "TOKOKU_IntegrityCheck_Daily"
 INTEGRITY_TASK_TIME = "06:30"
+VALID_FREQUENCIES = {"DAILY", "WEEKLY", "MONTHLY", "HOURLY", "MINUTE", "ONCE"}
+VALID_RUN_LEVELS = {"LIMITED", "HIGHEST"}
+
+
+def _normalize_hhmm(time_str: str, fallback: str = "23:00") -> str:
+    """Validasi dan normalkan format waktu HH:MM 24 jam."""
+    try:
+        return datetime.strptime(str(time_str or "").strip(), "%H:%M").strftime("%H:%M")
+    except ValueError:
+        return fallback
 
 def get_python_exe_path() -> str:
     """Mengembalikan absolute path python.exe aktif di environment ini."""
@@ -29,7 +39,8 @@ def build_schtasks_command(
     python_path: str = None,
     script_path: str = None,
     run_level: str = "LIMITED",
-    user_account: str = None
+    user_account: str = None,
+    extra_args: str = ""
 ) -> dict:
     """
     Menghasilkan daftar argumen CLI persis untuk `schtasks.exe` tanpa langsung mengeksekusinya.
@@ -37,16 +48,19 @@ def build_schtasks_command(
     """
     py_exe = python_path or get_python_exe_path()
     runner = script_path or get_runner_script_path()
+    clean_time = _normalize_hhmm(time_str, fallback="23:00")
+    clean_freq = str(frequency or "DAILY").strip().upper()
+    if clean_freq not in VALID_FREQUENCIES:
+        clean_freq = "DAILY"
+    clean_level = str(run_level or "LIMITED").strip().upper()
+    if clean_level not in VALID_RUN_LEVELS:
+        clean_level = "LIMITED"
 
-    # Pastikan time format HH:MM
-    if len(time_str.split(":")) == 2:
-        clean_time = time_str
-    else:
-        clean_time = "23:00"
-
-    # Action command: python "path_to_runner.py"
+    # Action command: python "path_to_runner.py" [extra_args]
     # Di Windows Task Scheduler, /TR membungkus eksekusi program + argumen
     action_str = f'"{py_exe}" "{runner}"'
+    if extra_args:
+        action_str = f"{action_str} {extra_args.strip()}"
 
     cli_args = [
         "schtasks",
@@ -54,9 +68,9 @@ def build_schtasks_command(
         "/F",                  # Force overwrite if exists
         "/TN", task_name,      # Task Name
         "/TR", action_str,     # Task Run action
-        "/SC", frequency,      # Schedule: DAILY, WEEKLY, HOURLY, MINUTE
+        "/SC", clean_freq,     # Schedule: DAILY, WEEKLY, HOURLY, MINUTE
         "/ST", clean_time,     # Start Time: 23:00
-        "/RL", run_level       # Run Level: LIMITED (default) / HIGHEST
+        "/RL", clean_level     # Run Level: LIMITED (default) / HIGHEST
     ]
 
     if user_account:
@@ -66,11 +80,11 @@ def build_schtasks_command(
 
     return {
         "task_name": task_name,
-        "frequency": frequency,
+        "frequency": clean_freq,
         "time": clean_time,
         "python_exe": py_exe,
         "runner_script": runner,
-        "run_level": run_level,
+        "run_level": clean_level,
         "user_account": user_account,
         "cli_args": cli_args,
         "command_string": cmd_string
@@ -214,36 +228,32 @@ def register_integrity_scheduled_task(
     Mendaftarkan Task Harian untuk menjalankan invariant check
     (TOKOKU_IntegrityCheck_Daily) via Task Scheduler.
     """
-    script = get_integrity_runner_script_path()
-    action_str = f'"{python_path or get_python_exe_path()}" "{script}"'
-    if notify:
-        action_str += " --notify"
-    cli_args = [
-        "schtasks", "/Create", "/F",
-        "/TN", INTEGRITY_TASK_NAME,
-        "/TR", action_str,
-        "/SC", "DAILY",
-        "/ST", time_str,
-        "/RL", run_level,
-    ]
-    if user_account:
-        cli_args.extend(["/RU", user_account])
+    cmd_info = build_schtasks_command(
+        task_name=INTEGRITY_TASK_NAME,
+        frequency="DAILY",
+        time_str=_normalize_hhmm(time_str, fallback=INTEGRITY_TASK_TIME),
+        python_path=python_path,
+        script_path=get_integrity_runner_script_path(),
+        run_level=run_level,
+        user_account=user_account,
+        extra_args="--notify" if notify else "",
+    )
     try:
-        proc = subprocess.run(cli_args, capture_output=True, text=True, shell=False)
+        proc = subprocess.run(cmd_info["cli_args"], capture_output=True, text=True, shell=False)
         if proc.returncode != 0:
             return {
                 "status": "FAILED",
                 "error": (proc.stderr or proc.stdout).strip(),
-                "command": " ".join(cli_args),
+                "command": cmd_info["command_string"],
             }
         return {
             "status": "SUCCESS",
             "message": proc.stdout.strip(),
             "task_info": get_scheduler_status(INTEGRITY_TASK_NAME),
-            "command": " ".join(cli_args),
+            "command": cmd_info["command_string"],
         }
     except Exception as e:
-        return {"status": "FAILED", "error": str(e), "command": " ".join(cli_args)}
+        return {"status": "FAILED", "error": str(e), "command": cmd_info["command_string"]}
 
 def delete_scheduled_task(task_name: str = TASK_NAME) -> dict:
     """

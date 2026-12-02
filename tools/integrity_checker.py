@@ -277,14 +277,41 @@ def run_integrity_check(notify: bool = False, print_table: bool = False) -> int:
 
         if notify and overall == "ANOMALI":
             try:
-                from desktop.telegram_notifier import send_telegram_msg
-                summary = f"TOKOKU Integrity Check {checked_at}\n{overall}\n"
-                for c in checks:
-                    summary += f"- {c['code']}: {c['count']}"
-                    if c.get("count_baru", 0) > 0:
-                        summary += f" (baru: {c['count_baru']})"
-                    summary += "\n"
-                send_telegram_msg(summary)
+                from desktop.telegram_notifier import (
+                    esc,
+                    get_active_bot_token,
+                    get_telegram_recipients,
+                    is_configured_bot_token,
+                    send_telegram_msg,
+                )
+                bot_token = get_active_bot_token()
+                if not is_configured_bot_token(bot_token):
+                    logging.warning("Notifikasi Telegram dilewati: Token Bot Telegram belum dikonfigurasi.")
+                else:
+                    lines = [f"<b>TOKOKU Integrity Check</b> {esc(checked_at)}", f"Status: <b>{esc(overall)}</b>"]
+                    for c in checks:
+                        line = f"• <code>{esc(c['code'])}</code>: {int(c['count'])}"
+                        if c.get("count_baru", 0) > 0:
+                            line += f" (baru: {int(c['count_baru'])})"
+                        lines.append(line)
+                    summary = "\n".join(lines)
+
+                    target_chats = []
+                    for r in get_telegram_recipients():
+                        if r.get("is_active", True) and r.get("notify_backup_restore", True):
+                            cid = str(r.get("chat_id") or "").strip()
+                            if cid and cid != "000000000" and cid not in target_chats:
+                                target_chats.append(cid)
+
+                    if not target_chats:
+                        ok, msg = send_telegram_msg(summary, token=bot_token)
+                        if not ok:
+                            logging.warning(f"Notifikasi Telegram gagal dikirim: {msg}")
+                    else:
+                        for cid in target_chats:
+                            ok, msg = send_telegram_msg(summary, chat_id=cid, token=bot_token)
+                            if not ok:
+                                logging.warning(f"Notifikasi Telegram ke {cid} gagal: {msg}")
             except Exception as tg_err:
                 logging.warning(f"Notifikasi Telegram gagal dikirim: {tg_err}")
 

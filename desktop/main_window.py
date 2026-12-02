@@ -4,6 +4,7 @@ import time
 from datetime import datetime
 import os
 import sys
+import threading
 import base64
 import io
 from PIL import Image, ImageTk
@@ -48,8 +49,8 @@ from desktop.styles import (
     BG_MAIN, BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_DARK_TEAL,
     BG_HEADER_WHITE, BG_SURFACE_CARD, BORDER_DEFAULT, COLOR_PRIMARY,
     COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
-    TEXT_DARK, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
-    BG_TEAL_TINT, COLOR_YELLOW,
+    TEXT_DARK, TEXT_PRIMARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
+    BG_TEAL_TINT,
     is_widget_alive, scale_dpi,
     TEXT_ERROR, BG_ERROR, COLOR_SUCCESS, BG_SUCCESS, COLOR_WARNING, BG_WARNING_LIGHT,
     TEXT_EMERALD_LIGHT, BG_WARNING_CONTAINER, BG_ERROR_CONTAINER, BG_SUCCESS_LIGHT
@@ -58,7 +59,7 @@ from desktop.views.button_helper import (
     create_btn_dark, create_btn_success, create_btn_secondary, UIButton
 )
 from desktop.locale_id import get_now_wib, format_date_id
-from desktop.config import client_config, save_client_config, SQLITE_DB_PATH
+from desktop.config import client_config, save_client_config, update_client_config, SQLITE_DB_PATH
 from desktop.logger import get_logger
 from desktop.api_client import api_client, run_in_background, start_ui_pump, post_to_ui
 from desktop.views.login_dialog import LoginDialog
@@ -762,15 +763,17 @@ class MainWindow(tk.Tk):
                 role_clean = str(self.current_user.get("role") or "").strip().lower()
                 if role_clean in ("supervisor", "supervisor toko"):
                     user_perms = [
-                        "pos", "pos_return", "pos_history", "pos_void", "shift_view", "shift_open",
+                        "pos", "pos_return", "pos_history", "pos_void", "shift_open",
                         "shift_cash_move", "shift_close", "master_products", "master_categories",
-                        "master_customers", "master_promos", "inventory_stock", "inventory_opname",
-                        "report_sales", "procurement", "dashboard_analytics"
+                        "master_customers", "master_promos", "report_stock_card", "inventory_opname",
+                        "inventory_opname_start", "inventory_opname_count", "inventory_opname_finalize",
+                        "purchase_request", "purchase_request_approval", "purchase_order",
+                        "purchase_receipt", "purchase_return", "report_sales", "dashboard_analytics"
                     ]
                 else:
                     user_perms = [
-                        "pos", "pos_history", "shift_view", "shift_open", "shift_cash_move", "shift_close",
-                        "master_products", "master_customers"
+                        "pos", "pos_history", "shift_open", "shift_cash_move", "shift_close",
+                        "master_customers", "dashboard_analytics"
                     ]
 
         if isinstance(perm_keys, str):
@@ -1116,12 +1119,17 @@ class MainWindow(tk.Tk):
         self._execute_exit()
 
     def _execute_exit(self):
-        """Mengeksekusi penutupan aplikasi: mencabut token sesi di server dan menghancurkan jendela."""
+        """Mengeksekusi penutupan aplikasi: mencabut token sesi di server secara non-blocking dan menghancurkan jendela."""
         if getattr(self, "current_user", None) and getattr(api_client, "token", None):
-            try:
-                api_client.logout()
-            except Exception:
-                pass
+            def _bg_logout():
+                try:
+                    api_client.logout()
+                except Exception as exc:
+                    logger.debug(f"Gagal logout saat keluar: {exc}")
+
+            t = threading.Thread(target=_bg_logout, daemon=True)
+            t.start()
+            t.join(timeout=0.3)
         self.destroy()
 
     def destroy(self):
@@ -1254,7 +1262,8 @@ class MainWindow(tk.Tk):
             self._open_login_modal()
             return
         self.switch_to_tab("pos")
-        self.views["pos"].focus_scanner()
+        if self.active_view_key == "pos" and "pos" in self.views:
+            self.views["pos"].focus_scanner()
 
     def _shortcut_pay(self):
         # Guard: Saat tab POS aktif, biarkan pos_view yang menangani [F4] (Pilih Metode Tunai / CASH)
@@ -1379,6 +1388,11 @@ class MainWindow(tk.Tk):
             ents[key] = e
         ents["cur"].focus_set()
 
+        btns = tk.Frame(dlg)
+        btns.pack(fill="x", padx=16, pady=14)
+        btn_save = tk.Button(btns, text="Simpan Kata Sandi Baru")
+        btn_save.pack(side="right")
+
         def _submit():
             cur_pw = ents["cur"].get()
             new_pw = ents["new"].get()
@@ -1386,18 +1400,29 @@ class MainWindow(tk.Tk):
             if new_pw != cfm_pw:
                 messagebox.showwarning("Peringatan", "Konfirmasi kata sandi tidak cocok!", parent=dlg)
                 return
-            try:
-                res = api_client.change_password(cur_pw, new_pw)
+
+            btn_save.configure(state="disabled", text="Menyimpan...")
+
+            def _task():
+                return api_client.change_password(cur_pw, new_pw)
+
+            def _on_done(res):
+                if not dlg.winfo_exists():
+                    return
                 if isinstance(res, dict) and res.get("user"):
                     self.current_user = res["user"]
                 messagebox.showinfo("Berhasil", "Kata sandi berhasil diperbarui.", parent=dlg)
                 dlg.destroy()
-            except Exception as err:
+
+            def _on_err(err):
+                if not dlg.winfo_exists():
+                    return
+                btn_save.configure(state="normal", text="Simpan Kata Sandi Baru")
                 messagebox.showerror("Gagal", str(err), parent=dlg)
 
-        btns = tk.Frame(dlg)
-        btns.pack(fill="x", padx=16, pady=14)
-        tk.Button(btns, text="Simpan Kata Sandi Baru", command=_submit).pack(side="right")
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
+
+        btn_save.configure(command=_submit)
         tk.Button(btns, text="Nanti (Logout)", command=lambda: (dlg.destroy(), self._do_logout(force=True))).pack(side="left")
         dlg.protocol("WM_DELETE_WINDOW", lambda: None)
 
@@ -1766,11 +1791,12 @@ class MainWindow(tk.Tk):
             if self.stores:
                 self.cb_store.current(selected_idx)
                 selected_store = self.stores[selected_idx]
-                client_config["store_id"] = selected_store["id"]
-                client_config["store_name"] = selected_store["name"]
-                client_config["store_logo"] = selected_store.get("logo")
-                client_config["qris_static_payload"] = selected_store.get("qris_static_payload")
-                save_client_config(client_config)
+                update_client_config({
+                    "store_id": selected_store["id"],
+                    "store_name": selected_store["name"],
+                    "store_logo": selected_store.get("logo"),
+                    "qris_static_payload": selected_store.get("qris_static_payload"),
+                })
 
                 # SET HEADER SECARA DINAMIS DARI DATABASE!
                 self.lbl_store_title.configure(text=f"{selected_store['name'].upper()}")
@@ -1786,19 +1812,21 @@ class MainWindow(tk.Tk):
         selected_txt = self.cb_store.get()
         if selected_txt:
             new_store_id = int(selected_txt.split()[0])
-            client_config["store_id"] = new_store_id
             selected_store = next((s for s in self.stores if s["id"] == new_store_id), None)
+            updates = {"store_id": new_store_id}
             if selected_store:
-                client_config["store_name"] = selected_store["name"]
-                client_config["store_logo"] = selected_store.get("logo")
-                client_config["qris_static_payload"] = selected_store.get("qris_static_payload")
+                updates.update({
+                    "store_name": selected_store["name"],
+                    "store_logo": selected_store.get("logo"),
+                    "qris_static_payload": selected_store.get("qris_static_payload"),
+                })
                 self.lbl_store_title.configure(text=f"{selected_store['name'].upper()}")
                 if selected_store.get("address"):
                     self.lbl_store_addr.configure(text=selected_store["address"].upper())
                 if selected_store.get("phone"):
                     self.lbl_store_phone.configure(text=selected_store["phone"])
                 self._update_store_logo(selected_store.get("logo"))
-            save_client_config(client_config)
+            update_client_config(updates)
 
             self.refresh_active_shift()
             if self.active_view_key:

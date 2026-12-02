@@ -1,12 +1,10 @@
 import os
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-import customtkinter as ctk
 from datetime import datetime
 
 from desktop.styles import (
     BG_DARK_AMBER,
-    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MODAL_CARD,
     BG_MODAL_HEADER,
@@ -24,7 +22,6 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_TEAL_LIGHT,
     TEXT_WARNING,
-    attach_focus_lifecycle,
     center_window,
     get_zebra_tag,
     scale_dpi,
@@ -568,8 +565,13 @@ class BackupRestoreDialog(StandardModal):
             return
 
         cur_user = getattr(self.main_app, "current_user", None) or {}
-        role_name = (cur_user.get("role") or cur_user.get("role_name") or "").upper()
-        if role_name != "ADMIN":
+        role_name = (cur_user.get("role") or cur_user.get("role_name") or "").strip().upper()
+        user_perms = cur_user.get("permissions") if isinstance(cur_user, dict) else None
+        if isinstance(user_perms, list):
+            has_access = (role_name == "ADMIN") or ("*" in user_perms) or ("settings_db" in user_perms)
+        else:
+            has_access = (role_name == "ADMIN")
+        if not has_access:
             messagebox.showerror("Akses Ditolak", "Operasi Restore hanya dapat dilakukan oleh akun dengan hak akses Administrator!", parent=self)
             return
 
@@ -604,29 +606,46 @@ class BackupRestoreDialog(StandardModal):
         btn_box = tk.Frame(pwd_win, bg=BG_MODAL_CARD)
         btn_box.pack(fill="x", padx=SP_32)
 
+        btn_verify = create_btn_danger(btn_box, text="Otorisasi & Restore", size="md")
+
+        def _restore_verify_btn():
+            if pwd_win.winfo_exists():
+                btn_verify.configure(state="normal", text="Otorisasi & Restore")
+
         def _do_verify():
             pwd = ent_pwd.get().strip()
             if not pwd:
                 messagebox.showerror("Password Kosong", "Masukkan password Admin!", parent=pwd_win)
                 return
 
-            try:
-                auth_res = api_client.verify_admin(pwd)
-            except ForbiddenError as e:
-                messagebox.showerror("Akses Ditolak", str(e) or "Operasi Restore hanya dapat dilakukan oleh akun Administrator!", parent=pwd_win)
-                return
-            except Exception as e:
-                messagebox.showerror("Verifikasi Gagal", f"Autentikasi gagal: {e}", parent=pwd_win)
-                return
+            btn_verify.configure(state="disabled", text="Memverifikasi...")
 
-            if not auth_res or not auth_res.get("ok"):
-                messagebox.showerror("Password Salah", "Password Administrator tidak cocok!", parent=pwd_win)
-                return
+            def _task():
+                return api_client.verify_admin(pwd)
 
-            pwd_win.destroy()
-            self._execute_restore_confirmed(fpath)
+            def _on_done(auth_res):
+                if not pwd_win.winfo_exists():
+                    return
+                if not auth_res or not auth_res.get("ok"):
+                    _restore_verify_btn()
+                    messagebox.showerror("Password Salah", "Password Administrator tidak cocok!", parent=pwd_win)
+                    return
+                pwd_win.destroy()
+                self._execute_restore_confirmed(fpath)
 
-        create_btn_danger(btn_box, text="Otorisasi & Restore", command=_do_verify, size="md").pack(side="right", padx=(SP_8, SP_0))
+            def _on_err(err):
+                if not pwd_win.winfo_exists():
+                    return
+                _restore_verify_btn()
+                if isinstance(err, ForbiddenError):
+                    messagebox.showerror("Akses Ditolak", str(err) or "Operasi Restore hanya dapat dilakukan oleh akun Administrator!", parent=pwd_win)
+                else:
+                    messagebox.showerror("Verifikasi Gagal", f"Autentikasi gagal: {err}", parent=pwd_win)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=pwd_win)
+
+        btn_verify.configure(command=_do_verify)
+        btn_verify.pack(side="right", padx=(SP_8, SP_0))
         create_btn_cancel(btn_box, text="Batal", command=pwd_win.destroy, size="md", variant="outline").pack(side="right")
         ent_pwd.bind("<Return>", lambda e: _do_verify())
         pwd_win.after(80, lambda: ent_pwd.focus_set())
@@ -717,9 +736,11 @@ class BackupRestoreDialog(StandardModal):
         clean_target = self.var_clean_restore.get() if hasattr(self, "var_clean_restore") else True
         api_client.is_maintenance_busy = True
 
+        has_sha_sidecar = os.path.exists(sha_path)
+
         def _task():
             try:
-                return run_database_restore(fpath, clean_target_db=clean_target)
+                return run_database_restore(fpath, verify_checksum=has_sha_sidecar, clean_target_db=clean_target)
             finally:
                 api_client.is_maintenance_busy = False
 

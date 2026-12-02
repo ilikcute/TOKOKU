@@ -1423,8 +1423,21 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Remove elevated attendance_manage permission from default Cashier and Warehouse roles",
             _revoke_cashier_wh_attendance_manage
         ),
+        MigrationStep(
+            "MIG-238-TELEGRAM-BOT-TABLES",
+            "Ensure interactive Telegram bot config, binding, OTP pairing, and audit tables exist",
+            _ensure_telegram_bot_tables
+        ),
     ]
     return steps
+
+
+def _ensure_telegram_bot_tables(conn: Connection, dialect: str = "") -> None:
+    """Buat tabel konfigurasi, pairing OTP, binding, dan audit bot Telegram secara idempoten."""
+    from app.models import TelegramBotConfig, TelegramBinding, TelegramPairingCode, TelegramAuditLog
+    for mdl in (TelegramBotConfig, TelegramBinding, TelegramPairingCode, TelegramAuditLog):
+        mdl.__table__.create(bind=conn, checkfirst=True)
+    conn.commit()
 
 
 def _ensure_user_force_pw_change_column(conn: Connection, dialect: str = "") -> None:

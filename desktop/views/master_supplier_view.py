@@ -874,7 +874,8 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         def _on_err(err):
             err_msg = str(err)
             curr_user = getattr(self.main_app, "current_user", None)
-            is_admin = getattr(curr_user, "role", None) == "Admin" or getattr(curr_user, "role_name", "") == "Admin"
+            role_val = (curr_user.get("role") or curr_user.get("role_name") or "") if isinstance(curr_user, dict) else (getattr(curr_user, "role", None) or getattr(curr_user, "role_name", "") or "")
+            is_admin = str(role_val).strip().lower() == "admin"
             if is_admin and ("Purchase Order" in err_msg or "faktur AP" in err_msg or "utang belum lunas" in err_msg):
                 if messagebox.askyesno("Paksa Nonaktifkan?", f"{err_msg}\n\nSebagai Admin, apakah Anda ingin MEMAKSA menonaktifkan supplier ini?", parent=self):
                     run_in_background(lambda: api_client.delete_supplier(supp_id, force=True), on_done=_on_done, on_error=lambda e: show_error("Gagal Paksa Nonaktifkan", e, parent=self), root=self)

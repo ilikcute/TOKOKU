@@ -207,7 +207,12 @@ def sanitize_csv_cell(cell: Any) -> str:
     return s
 
 
-def export_records_to_csv(filepath: str, headers: List[str], rows: List[List[Any]]) -> str:
+def sanitize_excel_row(row: List[Any]) -> List[Any]:
+    """Sanitasi sel teks dalam baris Excel dari Formula Injection (CWE-1236) sambil menjaga tipe numerik."""
+    return [sanitize_csv_cell(v) if isinstance(v, str) else v for v in row]
+
+
+def export_records_to_csv(filepath: str, headers: List[str], rows: List[List[Any]], delimiter: str = ";") -> str:
     """
     Mengekspor data tabel laporan ke file CSV dengan UTF-8-BOM (utf-8-sig).
     Kompatibel langsung dengan Microsoft Excel tanpa kerusakan karakter / desimal
@@ -222,7 +227,7 @@ def export_records_to_csv(filepath: str, headers: List[str], rows: List[List[Any
 
     try:
         with open(filepath, mode="w", newline="", encoding="utf-8-sig") as f:
-            writer = csv.writer(f, delimiter=";", quoting=csv.QUOTE_MINIMAL)
+            writer = csv.writer(f, delimiter=delimiter, quoting=csv.QUOTE_MINIMAL)
             writer.writerow([sanitize_csv_cell(h) for h in headers])
             for row in rows:
                 clean_row = [sanitize_csv_cell(c) for c in row]

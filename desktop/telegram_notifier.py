@@ -4,16 +4,22 @@ import html
 import threading
 from typing import Any
 import requests
-from desktop.config import client_config, save_client_config
+from desktop.config import CONFIG_LOCK, client_config, save_client_config
 from desktop.locale_id import format_datetime_id, format_rupiah
 
 # =============================================================================
 # DEVELOPER TELEGRAM CREDENTIALS (LOADED DYNAMICALLY / CONFIGURED VIA GUI)
 # =============================================================================
-DEFAULT_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "YOUR_TELEGRAM_BOT_TOKEN_HERE")
+_PLACEHOLDER_BOT_TOKEN = "YOUR_TELEGRAM_BOT_TOKEN_HERE"
+DEFAULT_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", _PLACEHOLDER_BOT_TOKEN)
 DEV_CHAT_ID = os.getenv("TELEGRAM_DEV_CHAT_ID", "000000000")
 DEV_USERNAME = os.getenv("TELEGRAM_DEV_USERNAME", "@developer")
 DEV_ROLE_NAME = "Developer & System Administrator"
+
+
+def is_configured_bot_token(token: Any) -> bool:
+    clean = str(token or "").strip()
+    return bool(clean and clean != _PLACEHOLDER_BOT_TOKEN)
 
 def redact_telegram_token(text: Any) -> str:
     """Menyensor pola token bot Telegram (bot<digits>:<secret>) dari teks/URL agar tidak bocor di UI atau log."""
@@ -56,18 +62,24 @@ def get_active_bot_token() -> str:
 
 def get_telegram_recipients() -> list:
     """Mengembalikan daftar penerima notifikasi Telegram."""
-    recipients = client_config.get("telegram_recipients")
-    if recipients is None or not isinstance(recipients, list):
-        recipients = [r.copy() for r in DEFAULT_RECIPIENTS]
-        client_config["telegram_recipients"] = recipients
-        save_client_config(client_config)
+    with CONFIG_LOCK:
+        recipients = client_config.get("telegram_recipients")
+        dirty = False
+        if recipients is None or not isinstance(recipients, list):
+            recipients = [r.copy() for r in DEFAULT_RECIPIENTS]
+            client_config["telegram_recipients"] = recipients
+            dirty = True
 
-    # Migrasi kompatibilitas: pastikan semua penerima memiliki key notify_backup_restore
-    for r in recipients:
-        if "notify_backup_restore" not in r:
-            r["notify_backup_restore"] = True
+        # Migrasi kompatibilitas: pastikan semua penerima memiliki key notify_backup_restore
+        for r in recipients:
+            if "notify_backup_restore" not in r:
+                r["notify_backup_restore"] = True
+                dirty = True
 
-    return recipients
+        if dirty:
+            save_client_config(client_config)
+
+        return [r.copy() if isinstance(r, dict) else r for r in recipients]
 
 def parse_telegram_error(error_obj, default_msg="Gagal terhubung ke Telegram") -> str:
     """Menerjemahkan pesan error teknis ke bahasa Indonesia yang jelas dan aman dari kebocoran token."""
@@ -118,7 +130,7 @@ def test_telegram_bot_connection(token: str = None) -> tuple[bool, dict, str]:
     Menguji konektivitas bot ke Telegram API via getMe.
     """
     bot_token = token or get_active_bot_token()
-    if not bot_token:
+    if not is_configured_bot_token(bot_token):
         return False, {}, "Token Bot Telegram belum dikonfigurasi."
     url = f"https://api.telegram.org/bot{bot_token}/getMe"
 
@@ -139,7 +151,7 @@ def send_telegram_msg(message: str, chat_id: str = None, token: str = None, pars
     """
     bot_token = token or get_active_bot_token()
     target_id = str(chat_id or DEV_CHAT_ID or "").strip()
-    if not bot_token:
+    if not is_configured_bot_token(bot_token):
         return False, "Token Bot Telegram belum dikonfigurasi."
     if not target_id or target_id == "000000000":
         return False, "Chat ID tujuan belum dikonfigurasi."
@@ -171,7 +183,7 @@ def send_telegram_broadcast(message: str, filter_category: str = "notify_activat
     def _worker():
         recipients = get_telegram_recipients()
         bot_token = get_active_bot_token()  # Selalu pakai token yang aktif/tersimpan
-        if not bot_token:
+        if not is_configured_bot_token(bot_token):
             return
         target_chats = []
         for r in recipients:

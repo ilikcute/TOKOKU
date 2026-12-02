@@ -4,6 +4,7 @@ from jwt import InvalidTokenError as JWTError
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Union
 import json
+import re
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session, joinedload
@@ -40,6 +41,16 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     return encoded_jwt
+
+def _is_token_version_valid(user: User, payload: dict) -> bool:
+    expected_v = getattr(user, "token_version", None)
+    if expected_v is None:
+        return True
+    token_v = payload.get("v")
+    if token_v is None:
+        return int(expected_v) <= 1
+    return token_v == expected_v
+
 
 def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
     credentials_exception = HTTPException(
@@ -84,10 +95,8 @@ def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session 
         raise credentials_exception
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Pengguna ini sedang nonaktif")
-    token_v = payload.get("v")
-    if token_v is not None and getattr(user, "token_version", None) is not None:
-        if token_v != user.token_version:
-            raise credentials_exception
+    if not _is_token_version_valid(user, payload):
+        raise credentials_exception
     return user
 
 def get_current_user_optional(token: Optional[str] = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> Optional[User]:
@@ -99,10 +108,7 @@ def get_current_user_optional(token: Optional[str] = Depends(oauth2_scheme), db:
         if username is None:
             return None
         user = db.query(User).options(joinedload(User.role)).filter(User.username == username, User.is_active == True).first()
-        if not user:
-            return None
-        token_v = payload.get("v")
-        if token_v is not None and getattr(user, "token_version", None) is not None and token_v != user.token_version:
+        if not user or not _is_token_version_valid(user, payload):
             return None
         return user
     except Exception:
@@ -190,7 +196,7 @@ def _is_global_store_actor(current_user: Optional[User]) -> bool:
     if not current_user:
         return True
     role_l = str(getattr(getattr(current_user, "role", None), "name", "") or "").strip().lower()
-    if role_l == "admin" or getattr(current_user, "is_superuser", False) or has_permission(current_user, "*"):
+    if role_l == "admin" or has_permission(current_user, "*"):
         return True
     return getattr(current_user, "warehouse_store_id", None) is None
 
@@ -206,6 +212,28 @@ def enforce_store_access(
     u_store = getattr(current_user, "warehouse_store_id", None)
     if int(u_store) != int(store_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
+def validate_raster_image_data_uri(
+    raw: Optional[str], max_chars: int = 600_000, label: str = "gambar"
+) -> Optional[str]:
+    """Validasi Data URI gambar raster (menolak SVG/non-gambar dan batas ukuran)."""
+    if raw is None:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > max_chars:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Ukuran {label} terlalu besar (maksimal ~400 KB).",
+        )
+    if not re.match(r"^data:image/(?:png|jpe?g|webp|gif)[;,]", cleaned, re.IGNORECASE):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Format {label} harus berupa gambar raster (PNG/JPG/WEBP/GIF).",
+        )
+    return cleaned
 
 
 def resolve_scoped_store_id(

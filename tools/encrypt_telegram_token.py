@@ -36,7 +36,8 @@ WARN = "[!]"
 
 
 def main():
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     parser = argparse.ArgumentParser(description="Kelola Token Telegram terenkripsi")
     group = parser.add_mutually_exclusive_group()
@@ -60,7 +61,12 @@ def main():
     if args.show:
         token = load_encrypted_token()
         if token:
-            print(f"{OK} Token saat ini (terenkripsi tersimpan): {token}")
+            if ":" in token and len(token.split(":", 1)[1]) > 6:
+                pfx, sec = token.split(":", 1)
+                masked = f"{pfx}:{sec[:3]}***{sec[-4:]}"
+            else:
+                masked = "***"
+            print(f"{OK} Token saat ini (terenkripsi tersimpan): {masked}")
         else:
             print(f"{WARN} Tidak ada token terenkripsi tersimpan.")
         return 0

@@ -37,7 +37,7 @@ from app.schemas import (
 )
 from app.auth import (
     get_current_user, require_permission, get_user_permissions,
-    enforce_store_access, resolve_scoped_store_id,
+    enforce_store_access, resolve_scoped_store_id, validate_raster_image_data_uri,
 )
 from app.utils.timezone import now_wib, today_wib
 from app.logger import get_logger
@@ -106,16 +106,7 @@ def _calc_minutes_between(t_start: time, t_end: time) -> int:
 
 
 def _validate_attachment_uri(raw: Optional[str]) -> Optional[str]:
-    if raw is None:
-        return None
-    cleaned = raw.strip()
-    if not cleaned:
-        return None
-    if len(cleaned) > MAX_ATTACHMENT_CHARS:
-        raise HTTPException(status_code=400, detail="Ukuran lampiran surat dokter/izin terlalu besar (maksimal ~400 KB).")
-    if not cleaned.startswith("data:image/"):
-        raise HTTPException(status_code=400, detail="Format lampiran harus berupa gambar Data URI (data:image/...).")
-    return cleaned
+    return validate_raster_image_data_uri(raw, max_chars=MAX_ATTACHMENT_CHARS, label="lampiran surat dokter/izin")
 
 
 def _format_duration(minutes: int) -> str:

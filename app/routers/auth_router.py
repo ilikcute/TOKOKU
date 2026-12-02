@@ -15,7 +15,8 @@ from app.schemas import Token, LoginSchema, VerifyAdminSchema, VerifySupervisorS
 from app.auth import (
     verify_password, get_password_hash, create_access_token,
     get_current_user, require_permission, has_permission,
-    enforce_store_access, resolve_scoped_store_id, DUMMY_BCRYPT_HASH
+    enforce_store_access, resolve_scoped_store_id, validate_raster_image_data_uri,
+    DUMMY_BCRYPT_HASH
 )
 from app.utils.timezone import get_now_wib_naive
 from app.permissions_registry import (
@@ -75,22 +76,7 @@ def _record_login_ip_failure(ip: str) -> None:
 
 def _validate_user_photo_data_uri(photo: Optional[str]) -> Optional[str]:
     """Validate and normalize optional employee photo Data URI."""
-    if photo is None:
-        return None
-    cleaned = photo.strip()
-    if not cleaned:
-        return None
-    if len(cleaned) > MAX_USER_PHOTO_CHARS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Ukuran foto karyawan terlalu besar (maksimal ~400 KB)."
-        )
-    if not cleaned.startswith("data:image/"):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Format foto harus berupa Data URI gambar (data:image/...)."
-        )
-    return cleaned
+    return validate_raster_image_data_uri(photo, max_chars=MAX_USER_PHOTO_CHARS, label="foto karyawan")
 
 def _extract_user_perms(user: User) -> Tuple[str, List[str]]:
     role_name = user.role.name if user.role else "Cashier"

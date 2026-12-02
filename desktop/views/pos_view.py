@@ -974,11 +974,13 @@ class POSView(tk.Frame):
                 pass
             return
 
-        store_name = "TOKOKU"
-        if hasattr(self.main_app, "current_user") and self.main_app.current_user:
-            store_obj = getattr(self.main_app.current_user, "store", None)
-            if store_obj:
-                store_name = getattr(store_obj, "name", "TOKOKU") or "TOKOKU"
+        store_name = client_config.get("store_name", "TOKOKU") or "TOKOKU"
+        cu = getattr(self.main_app, "current_user", None)
+        if isinstance(cu, dict):
+            store_name = cu.get("store_name") or store_name
+        elif cu:
+            store_obj = getattr(cu, "store", None)
+            store_name = (getattr(store_obj, "name", None) if store_obj else None) or getattr(cu, "store_name", None) or store_name
 
         try:
             self.customer_display = CustomerDisplayWindow(
@@ -1028,12 +1030,14 @@ class POSView(tk.Frame):
             return
 
         if not self.cart:
-            store_name = "TOKOKU"
+            store_name = client_config.get("store_name", "TOKOKU") or "TOKOKU"
             app = getattr(self, "main_app", None)
-            if app and hasattr(app, "current_user") and app.current_user:
-                store_obj = getattr(app.current_user, "store", None)
-                if store_obj:
-                    store_name = getattr(store_obj, "name", "TOKOKU") or "TOKOKU"
+            cu = getattr(app, "current_user", None) if app else None
+            if isinstance(cu, dict):
+                store_name = cu.get("store_name") or store_name
+            elif cu:
+                store_obj = getattr(cu, "store", None)
+                store_name = (getattr(store_obj, "name", None) if store_obj else None) or getattr(cu, "store_name", None) or store_name
             cfd.show_welcome(store_name)
             return
 
@@ -1056,8 +1060,11 @@ class POSView(tk.Frame):
 
         cashier_name = ""
         app = getattr(self, "main_app", None)
-        if app and hasattr(app, "current_user") and app.current_user:
-            cashier_name = getattr(app.current_user, "full_name", "") or getattr(app.current_user, "username", "")
+        cu = getattr(app, "current_user", None) if app else None
+        if isinstance(cu, dict):
+            cashier_name = cu.get("full_name") or cu.get("username") or ""
+        elif cu:
+            cashier_name = getattr(cu, "full_name", "") or getattr(cu, "username", "")
 
         cfd.update_cart(
             items=self.cart,
@@ -2169,13 +2176,12 @@ class POSView(tk.Frame):
             self.render_cart()
 
     def _check_void_permission(self):
-        """Memeriksa apakah kasir aktif berhak melakukan void transaksi langsung."""
+        """Memeriksa apakah kasir aktif berhak melakukan void transaksi langsung via RBAC."""
         if not self.main_app or not self.main_app.current_user:
             return False
-        role_str = str(self.main_app.current_user.get("role") or "").strip().lower()
-        if role_str in ("admin", "administrator", "supervisor", "supervisor toko", "superadmin", "owner", "manager"):
-            return True
-        return self.main_app.has_permission("pos_void")
+        if hasattr(self.main_app, "has_permission"):
+            return bool(self.main_app.has_permission("pos_void"))
+        return str(self.main_app.current_user.get("role") or "").strip().lower() == "admin"
 
     def _clear_cart(self):
         if hasattr(self, "dismissed_reward_promo_ids"):

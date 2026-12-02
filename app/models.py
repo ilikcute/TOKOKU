@@ -1788,6 +1788,61 @@ class EmployeeSchedule(Base):
     leave = relationship("EmployeeLeave", foreign_keys=[leave_id])
 
 
+# -----------------------------------------------------------------------------
+# INTERACTIVE TELEGRAM BOT (LONG POLLING, PAIRING OTP, AUDIT LOG)
+# -----------------------------------------------------------------------------
+class TelegramBotConfig(Base):
+    __tablename__ = "telegram_bot_config"
+
+    id = Column(Integer, primary_key=True)
+    bot_token_enc = Column(Text, nullable=True)
+    is_enabled = Column(Boolean, default=False, server_default="0", nullable=False)
+    last_update_id = Column(BigInteger, nullable=True)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
+
+
+class TelegramBinding(Base):
+    __tablename__ = "telegram_bindings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    chat_id = Column(BigInteger, unique=True, nullable=False, index=True)
+    username = Column(String(64), nullable=True)
+    can_view_hpp = Column(Boolean, default=False, server_default="0", nullable=False)
+    is_active = Column(Boolean, default=True, server_default="1", nullable=False)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+    last_active_at = Column(DateTime, nullable=True)
+
+    user = relationship("User")
+
+
+class TelegramPairingCode(Base):
+    __tablename__ = "telegram_pairing_codes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    code_hash = Column(String(64), unique=True, nullable=False, index=True)
+    can_view_hpp = Column(Boolean, default=False, server_default="0", nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    used_at = Column(DateTime, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=get_now_wib_naive)
+
+    user = relationship("User", foreign_keys=[user_id])
+
+
+class TelegramAuditLog(Base):
+    __tablename__ = "telegram_audit_logs"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, index=True)
+    chat_id = Column(BigInteger, nullable=False, index=True)
+    command = Column(String(64), nullable=False)
+    params = Column(String(255), nullable=True)
+    status = Column(String(20), nullable=False)
+    duration_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=get_now_wib_naive, index=True)
+
+
 
 
 

@@ -1,5 +1,4 @@
 import os
-import time
 import json
 import logging
 from datetime import datetime, date, timedelta
@@ -8,7 +7,7 @@ from enum import Enum
 from sqlalchemy import create_engine, text, inspect, func
 from sqlalchemy.orm import sessionmaker
 
-from app.config import settings, CUSTOMER_TIER_DISCOUNTS
+from app.config import CUSTOMER_TIER_DISCOUNTS
 from app.utils.timezone import get_now_wib_naive
 from app.utils.money import to_decimal, quantize_money
 from app.models import (
@@ -17,7 +16,7 @@ from app.models import (
     Promotion, PromotionTypeEnum, PriceTagQueue,
     DailyStockBalance, ShiftLog, CashMovement, Transaction, TransactionDetail,
     TransactionPayment, DailyClosing, StockMovement, MovementTypeEnum, ShiftStatusEnum,
-    CashMovementEnum, AccountsReceivable, DebtStatusEnum, PaymentMethodEnum
+    CashMovementEnum, AccountsReceivable, DebtStatusEnum
 )
 
 logger = logging.getLogger(__name__)
@@ -445,8 +444,9 @@ def _sync_ar_and_customer_stats(mysql_db, trx_obj, payments_raw):
             elif p_m_str == "POINT":
                 point_amt += quantize_money(to_decimal(amt_v))
     if pm_str == "POINT" or point_amt > ZERO_MONEY:
-        # Poin tidak seharusnya ditransaksikan offline; jaga konsistensi bila tersinkronisasi
-        logger.warning(f"[SYNC-OFFLINE] Transaksi {trx_obj.transaction_no} memuat pembayaran POINT ({point_amt}).")
+        raise ValueError(
+            f"Transaksi offline {trx_obj.transaction_no} ditolak: pembayaran Poin Member tidak diizinkan saat offline."
+        )
 
     if credit_amt > ZERO_MONEY:
         exists_ar = mysql_db.query(AccountsReceivable.id).filter(
@@ -567,6 +567,176 @@ def _validate_server_trx_pricing(
         raise ValueError(
             f"Total diskon transaksi offline {trx_no} melebihi batas promo/member yang sah di server."
         )
+
+
+def _reject_offline_point_payment(trx_no: str, payment_method: object, payments_raw: list) -> str:
+    pm_str = (payment_method.value if hasattr(payment_method, "value") else str(payment_method or "CASH")).upper()
+    has_point_leg = False
+    for p in (payments_raw or []):
+        raw_m = p.get("payment_method") if isinstance(p, dict) else getattr(p, "payment_method", None)
+        leg_m = (raw_m.value if hasattr(raw_m, "value") else str(raw_m or "")).upper()
+        if leg_m == "POINT":
+            has_point_leg = True
+            break
+    if pm_str == "POINT" or has_point_leg:
+        raise ValueError(f"Transaksi offline {trx_no} ditolak: Pembayaran menggunakan Poin Member tidak diizinkan saat offline.")
+    return pm_str
+
+
+def _deduct_offline_sale_stock_and_cost(
+    mysql_db,
+    store_id: int,
+    prod_id: int,
+    rack_id: object,
+    d_qty_dec: Decimal,
+    trx_no: str,
+    trx_user_id: int,
+    created_at: datetime,
+    mov_tag: object,
+    dsb: object,
+    relieve_cost_fn,
+) -> tuple:
+    """Potong stok dengan urutan kunci kanonik (store_id, product_id, id ASC) sebelum relieve_cost."""
+    now_wib = get_now_wib_naive()
+    store_stocks = mysql_db.query(ProductStock).filter(
+        ProductStock.warehouse_store_id == store_id,
+        ProductStock.product_id == prod_id,
+    ).order_by(ProductStock.id.asc()).with_for_update().all()
+
+    if not store_stocks:
+        try:
+            with mysql_db.begin_nested():
+                new_stk = ProductStock(
+                    product_id=prod_id,
+                    warehouse_store_id=store_id,
+                    rack_shelf_id=rack_id,
+                    stock_qty=Decimal("0.000"),
+                    updated_at=now_wib,
+                )
+                mysql_db.add(new_stk)
+                mysql_db.flush()
+            store_stocks = [new_stk]
+        except Exception:
+            store_stocks = mysql_db.query(ProductStock).filter(
+                ProductStock.warehouse_store_id == store_id,
+                ProductStock.product_id == prod_id,
+            ).order_by(ProductStock.id.asc()).with_for_update().all()
+
+    prioritized = sorted(
+        store_stocks,
+        key=lambda s: (
+            0 if (rack_id is not None and s.rack_shelf_id == rack_id and s.stock_qty > 0) else
+            1 if (rack_id is not None and s.rack_shelf_id == rack_id) else
+            2 if s.stock_qty >= d_qty_dec else
+            3 if s.stock_qty > 0 else 4,
+            s.id or 0,
+        ),
+    )
+
+    # Kunci ProductAvgCost setelah seluruh baris ProductStock dikunci (urutan kanonik anti AB-BA deadlock).
+    applied_cost = relieve_cost_fn(mysql_db, store_id, prod_id, d_qty_dec)
+    used_rack_id = rack_id
+    rem = d_qty_dec
+    mov_sub = 0
+
+    for st in prioritized:
+        if rem <= Decimal("0.000"):
+            break
+        avail = max(Decimal("0.000"), to_decimal(st.stock_qty))
+        take = min(rem, avail)
+        if take <= Decimal("0.000"):
+            continue
+        st.stock_qty = to_decimal(st.stock_qty) - take
+        st.updated_at = now_wib
+        rem -= take
+        if used_rack_id is None:
+            used_rack_id = st.rack_shelf_id
+        mov_sub += 1
+        mov_no = f"SALE-OFFLINE-{mov_tag}-{mov_sub}-{trx_no}" if mov_sub > 1 else f"SALE-OFFLINE-{mov_tag}-{trx_no}"
+        if not mysql_db.query(StockMovement.id).filter(StockMovement.movement_no == mov_no).first():
+            mysql_db.add(StockMovement(
+                movement_no=mov_no,
+                product_id=prod_id,
+                from_store_id=store_id,
+                from_rack_id=st.rack_shelf_id,
+                qty=-take,
+                unit_cost=applied_cost,
+                movement_type=MovementTypeEnum.CASHIER_SALE,
+                reference_no=trx_no,
+                notes=f"Penjualan Offline Kasir No. {trx_no}",
+                created_by=trx_user_id,
+                created_at=created_at or now_wib,
+            ))
+
+    if rem > Decimal("0.000") and prioritized:
+        fb = prioritized[0]
+        fb.stock_qty = to_decimal(fb.stock_qty) - rem
+        fb.updated_at = now_wib
+        if used_rack_id is None:
+            used_rack_id = fb.rack_shelf_id
+        mov_no = f"SALE-OFFLINE-{mov_tag}-rem-{trx_no}" if mov_sub > 0 else f"SALE-OFFLINE-{mov_tag}-{trx_no}"
+        if not mysql_db.query(StockMovement.id).filter(StockMovement.movement_no == mov_no).first():
+            mysql_db.add(StockMovement(
+                movement_no=mov_no,
+                product_id=prod_id,
+                from_store_id=store_id,
+                from_rack_id=fb.rack_shelf_id,
+                qty=-rem,
+                unit_cost=applied_cost,
+                movement_type=MovementTypeEnum.CASHIER_SALE,
+                reference_no=trx_no,
+                notes=f"Penjualan Offline Kasir No. {trx_no}",
+                created_by=trx_user_id,
+                created_at=created_at or now_wib,
+            ))
+
+    if dsb is not None:
+        dsb.sales_qty = to_decimal(dsb.sales_qty or 0) + d_qty_dec
+        dsb.total_out_qty = to_decimal(dsb.total_out_qty or 0) + d_qty_dec
+        dsb.closing_qty = to_decimal(dsb.closing_qty or 0) - d_qty_dec
+
+    return used_rack_id, applied_cost, quantize_money(d_qty_dec * applied_cost)
+
+
+def _finalize_synced_shifts_and_eod(mysql_db, affected_shifts: set, affected_days: set, post_eod_batch_fn) -> None:
+    """Rekalkulasi shift terdampak lalu perbarui jurnal EOD jika hari sudah ditutup."""
+    try:
+        from app.routers.shift_router import recalculate_shift_sales
+        for s_id in sorted(affected_shifts):
+            sh = mysql_db.query(ShiftLog).filter(ShiftLog.id == s_id).first()
+            if sh:
+                recalculate_shift_sales(mysql_db, sh)
+        mysql_db.flush()
+    except Exception as e_sh_recalc:
+        logger.warning(f"[SYNC-OFFLINE] Gagal recalculate_shift_sales: {e_sh_recalc}")
+
+    for s_id, t_date, u_id in sorted(affected_days):
+        dc = mysql_db.query(DailyClosing).filter(
+            DailyClosing.store_id == s_id,
+            DailyClosing.closing_date == t_date
+        ).first()
+        if dc:
+            start_dt = datetime.combine(t_date, datetime.min.time())
+            end_dt = datetime.combine(t_date, datetime.max.time())
+            mysql_db.query(Transaction).filter(
+                Transaction.store_id == s_id,
+                Transaction.created_at >= start_dt,
+                Transaction.created_at <= end_dt,
+                Transaction.daily_closing_id.is_(None)
+            ).update({Transaction.daily_closing_id: dc.id}, synchronize_session=False)
+            mysql_db.flush()
+            try:
+                post_eod_batch_fn(
+                    mysql_db,
+                    store_id=s_id,
+                    closing_date=t_date,
+                    daily_closing_id=dc.id,
+                    user_id=u_id,
+                    rebuild_if_exists=True,
+                    allow_locked_period=False
+                )
+            except Exception as e_jr:
+                logger.warning(f"[SYNC-OFFLINE] Gagal update jurnal EOD {t_date}: {e_jr}")
 
 
 def sync_offline_trxs_to_mysql(current_user=None):
@@ -726,6 +896,7 @@ def sync_offline_trxs_to_mysql(current_user=None):
                     raise ValueError(
                         f"Transaksi offline {trx.transaction_no} ditolak: bukan milik cabang toko akun Anda."
                     )
+                _reject_offline_point_payment(trx.transaction_no, trx.payment_method, getattr(trx, "payments", []))
                 trx_date = (trx.created_at or get_now_wib_naive()).date()
                 if is_period_locked(mysql_db, trx.store_id, trx_date.year, trx_date.month):
                     raise ValueError(
@@ -774,69 +945,38 @@ def sync_offline_trxs_to_mysql(current_user=None):
 
                 # Sync details & potong stok di MySQL
                 affected_days.add((trx.store_id, trx_date, trx.user_id or 1))
+                trx_pids = list({d.product_id for d in (trx.details or []) if getattr(d, "product_id", None)})
+                dsb_map = {
+                    dsb.product_id: dsb
+                    for dsb in mysql_db.query(DailyStockBalance).filter(
+                        DailyStockBalance.store_id == trx.store_id,
+                        DailyStockBalance.product_id.in_(trx_pids),
+                        DailyStockBalance.balance_date == trx_date
+                    ).all()
+                } if trx_pids else {}
                 # Sort details secara deterministik (product_id asc) agar urutan lock konsisten dengan POS checkout (anti-deadlock)
                 sorted_details = sorted(trx.details, key=lambda x: (x.product_id or 0, getattr(x, 'id', 0) or 0))
-                for d in sorted_details:
+                for det_idx, d in enumerate(sorted_details, 1):
                     d_dict = {col.name: getattr(d, col.name) for col in TransactionDetail.__table__.columns if col.name != "id"}
                     d_dict["transaction_id"] = new_trx.id
-
-                    # ⚡ Update stok fisik MySQL & catat StockMovement (CASHIER_SALE)
-                    stk = None
-                    if d.rack_shelf_id:
-                        stk = mysql_db.query(ProductStock).filter(
-                            ProductStock.warehouse_store_id == trx.store_id,
-                            ProductStock.product_id == d.product_id,
-                            ProductStock.rack_shelf_id == d.rack_shelf_id
-                        ).with_for_update().first()
-                    if not stk:
-                        stk = mysql_db.query(ProductStock).filter(
-                            ProductStock.warehouse_store_id == trx.store_id,
-                            ProductStock.product_id == d.product_id
-                        ).with_for_update().first()
-
                     d_qty_dec = Decimal(str(d.qty or 0))
-                    if stk:
-                        stk.stock_qty -= d_qty_dec
-
-                    # ⚡ Update HPP Rata-rata (ProductAvgCost) di MySQL dan jadikan unit_cost resmi server
-                    applied_cost = Decimal(str(d.unit_cost or 0))
-                    try:
-                        applied_cost = relieve_cost(mysql_db, trx.store_id, d.product_id, d_qty_dec)
-                    except Exception as e_cost:
-                        logger.warning(f"[SYNC-OFFLINE] Gagal relieve_cost prod {d.product_id}: {e_cost}")
+                    _, applied_cost, line_cost = _deduct_offline_sale_stock_and_cost(
+                        mysql_db=mysql_db,
+                        store_id=trx.store_id,
+                        prod_id=d.product_id,
+                        rack_id=d.rack_shelf_id,
+                        d_qty_dec=d_qty_dec,
+                        trx_no=trx.transaction_no,
+                        trx_user_id=trx.user_id or 1,
+                        created_at=trx.created_at or get_now_wib_naive(),
+                        mov_tag=getattr(d, "id", None) or det_idx,
+                        dsb=dsb_map.get(d.product_id),
+                        relieve_cost_fn=relieve_cost,
+                    )
                     d_dict["unit_cost"] = applied_cost
                     if "line_cost" in d_dict:
-                        d_dict["line_cost"] = quantize_money(d_qty_dec * applied_cost)
+                        d_dict["line_cost"] = line_cost
                     mysql_db.add(TransactionDetail(**d_dict))
-
-                    # Catat StockMovement agar riwayat mutasi di server lengkap
-                    mov_no = f"SALE-OFFLINE-{d.id}-{trx.transaction_no}"
-                    existing_mov = mysql_db.query(StockMovement).filter(StockMovement.movement_no == mov_no).first()
-                    if not existing_mov:
-                        mysql_db.add(StockMovement(
-                            movement_no=mov_no,
-                            product_id=d.product_id,
-                            from_store_id=trx.store_id,
-                            from_rack_id=d.rack_shelf_id or (stk.rack_shelf_id if stk else None),
-                            qty=-d_qty_dec,
-                            unit_cost=applied_cost,
-                            movement_type=MovementTypeEnum.CASHIER_SALE,
-                            reference_no=trx.transaction_no,
-                            notes=f"Penjualan Offline Kasir No. {trx.transaction_no}",
-                            created_by=trx.user_id,
-                            created_at=trx.created_at or get_now_wib_naive()
-                        ))
-
-                    # Update DailyStockBalance di MySQL jika baris hari bersangkutan sudah ada
-                    dsb = mysql_db.query(DailyStockBalance).filter(
-                        DailyStockBalance.store_id == trx.store_id,
-                        DailyStockBalance.product_id == d.product_id,
-                        DailyStockBalance.balance_date == trx_date
-                    ).first()
-                    if dsb:
-                        dsb.sales_qty += d_qty_dec
-                        dsb.total_out_qty += d_qty_dec
-                        dsb.closing_qty -= d_qty_dec
 
                 # Sync multi-payment methods (split bill) ke MySQL
                 for p in getattr(trx, "payments", []):
@@ -850,46 +990,7 @@ def sync_offline_trxs_to_mysql(current_user=None):
             trx.is_synced = True
             synced_trxs += 1
 
-        # Rekalkulasi penjualan shift yang menerima transaksi offline
-        try:
-            from app.routers.shift_router import recalculate_shift_sales
-            for s_id in affected_shifts:
-                sh = mysql_db.query(ShiftLog).filter(ShiftLog.id == s_id).first()
-                if sh:
-                    recalculate_shift_sales(mysql_db, sh)
-        except Exception as e_sh_recalc:
-            logger.warning(f"[SYNC-OFFLINE] Gagal recalculate_shift_sales: {e_sh_recalc}")
-
-        # ⚡ Rekonsiliasi & posting ulang jurnal EOD_SALES untuk tanggal yang sudah ditutup
-        for s_id, t_date, u_id in affected_days:
-            dc = mysql_db.query(DailyClosing).filter(
-                DailyClosing.store_id == s_id,
-                DailyClosing.closing_date == t_date
-            ).first()
-            if dc:
-                # Kaitkan transaksi offline yang baru di-sync ke closing record tanggal tersebut
-                start_dt = datetime.combine(t_date, datetime.min.time())
-                end_dt = datetime.combine(t_date, datetime.max.time())
-                mysql_db.query(Transaction).filter(
-                    Transaction.store_id == s_id,
-                    Transaction.created_at >= start_dt,
-                    Transaction.created_at <= end_dt,
-                    Transaction.daily_closing_id.is_(None)
-                ).update({Transaction.daily_closing_id: dc.id}, synchronize_session=False)
-                mysql_db.flush()
-
-                try:
-                    post_eod_batch(
-                        mysql_db,
-                        store_id=s_id,
-                        closing_date=t_date,
-                        daily_closing_id=dc.id,
-                        user_id=u_id,
-                        rebuild_if_exists=True,
-                        allow_locked_period=False
-                    )
-                except Exception as e_jr:
-                    logger.warning(f"[SYNC-OFFLINE] Gagal update jurnal EOD {t_date}: {e_jr}")
+        _finalize_synced_shifts_and_eod(mysql_db, affected_shifts, affected_days, post_eod_batch)
 
 
         mysql_db.commit()
@@ -1309,12 +1410,12 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
             )
 
             raw_payments = trx.get("payments") or []
-            pay_method_str = str(trx_dict.get("payment_method") or "CASH").upper()
+            pay_method_str = _reject_offline_point_payment(trx_no, trx_dict.get("payment_method"), raw_payments)
             paid_cov = (
                 sum(_parse_sync_dec(pm.get("amount")) for pm in raw_payments)
                 if raw_payments else trx_dict.get("pay_amount", Decimal("0.00"))
             )
-            if pay_method_str not in ("CREDIT", "POINT") and (paid_cov + Decimal("5.00")) < hdr_grand:
+            if pay_method_str != "CREDIT" and (paid_cov + Decimal("5.00")) < hdr_grand:
                 raise ValueError(f"Total pembayaran transaksi offline {trx_no} kurang dari grand total.")
 
             new_trx = Transaction(**trx_dict)
@@ -1339,7 +1440,7 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
 
             # Details (diurutkan product_id asc untuk canonical locking order)
             sorted_raw_details = sorted(trx.get("details", []), key=lambda x: (x.get("product_id") or 0, x.get("id") or 0))
-            for d in sorted_raw_details:
+            for det_idx, d in enumerate(sorted_raw_details, 1):
                 d_dict = {}
                 for col in TransactionDetail.__table__.columns:
                     if col.name in ("id", "transaction_id"):
@@ -1366,67 +1467,26 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                         d_dict["rack_shelf_id"] = None
                 d_dict["transaction_id"] = new_trx.id
 
-                # Potong stok fisik MySQL dengan row-lock with_for_update() (cegah lost update)
                 d_qty_dec = d_dict.get("qty", Decimal("0"))
                 prod_id = d.get("product_id")
-                rack_id = d.get("rack_shelf_id")
-                stk = None
-                if rack_id:
-                    stk = mysql_db.query(ProductStock).filter(
-                        ProductStock.warehouse_store_id == new_trx.store_id,
-                        ProductStock.product_id == prod_id,
-                        ProductStock.rack_shelf_id == rack_id
-                    ).with_for_update().first()
-                if not stk:
-                    stk = mysql_db.query(ProductStock).filter(
-                        ProductStock.warehouse_store_id == new_trx.store_id,
-                        ProductStock.product_id == prod_id
-                    ).with_for_update().first()
-                if stk:
-                    stk.stock_qty -= d_qty_dec
-                    stk.updated_at = now_wib
-                else:
-                    mysql_db.add(ProductStock(
-                        product_id=prod_id,
-                        warehouse_store_id=new_trx.store_id,
-                        rack_shelf_id=rack_id,
-                        stock_qty=-d_qty_dec,
-                        updated_at=now_wib
-                    ))
-
-                prod_ref = prod_map.get(prod_id)
-                applied_cost = quantize_money(to_decimal(getattr(prod_ref, "buy_price", 0) or 0))
-                try:
-                    applied_cost = relieve_cost(mysql_db, new_trx.store_id, prod_id, d_qty_dec)
-                except Exception as e_cost:
-                    logger.warning(f"[SYNC-OFFLINE] Gagal relieve_cost prod {prod_id}: {e_cost}")
+                rack_id = d_dict.get("rack_shelf_id")
+                _, applied_cost, line_cost = _deduct_offline_sale_stock_and_cost(
+                    mysql_db=mysql_db,
+                    store_id=new_trx.store_id,
+                    prod_id=prod_id,
+                    rack_id=rack_id,
+                    d_qty_dec=d_qty_dec,
+                    trx_no=new_trx.transaction_no,
+                    trx_user_id=new_trx.user_id,
+                    created_at=new_trx.created_at or now_wib,
+                    mov_tag=d.get("id") or det_idx,
+                    dsb=dsb_map.get(prod_id),
+                    relieve_cost_fn=relieve_cost,
+                )
                 d_dict["unit_cost"] = applied_cost
                 if has_line_cost_col:
-                    d_dict["line_cost"] = quantize_money(d_qty_dec * applied_cost)
+                    d_dict["line_cost"] = line_cost
                 mysql_db.add(TransactionDetail(**d_dict))
-
-                mov_no = f"SALE-OFFLINE-{d.get('id', int(time.time()*1000)%100000)}-{new_trx.transaction_no}"
-                existing_mov = mysql_db.query(StockMovement).filter(StockMovement.movement_no == mov_no).first()
-                if not existing_mov:
-                    mysql_db.add(StockMovement(
-                        movement_no=mov_no,
-                        product_id=prod_id,
-                        from_store_id=new_trx.store_id,
-                        from_rack_id=rack_id or (stk.rack_shelf_id if stk else None),
-                        qty=-d_qty_dec,
-                        unit_cost=applied_cost,
-                        movement_type=MovementTypeEnum.CASHIER_SALE,
-                        reference_no=new_trx.transaction_no,
-                        notes=f"Penjualan Offline Kasir No. {new_trx.transaction_no}",
-                        created_by=new_trx.user_id,
-                        created_at=new_trx.created_at or now_wib
-                    ))
-
-                dsb = dsb_map.get(prod_id)
-                if dsb:
-                    dsb.sales_qty += d_qty_dec
-                    dsb.total_out_qty += d_qty_dec
-                    dsb.closing_qty -= d_qty_dec
 
             # Payments
             for p in raw_payments:
@@ -1453,46 +1513,7 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
             if trx_no:
                 synced_trx_nos.append(trx_no)
 
-        # ⚡ Rekonsiliasi & posting ulang jurnal EOD_SALES untuk tanggal yang sudah ditutup
-        for s_id, t_date, u_id in affected_days:
-            dc = mysql_db.query(DailyClosing).filter(
-                DailyClosing.store_id == s_id,
-                DailyClosing.closing_date == t_date
-            ).first()
-            if dc:
-                start_dt = datetime.combine(t_date, datetime.min.time())
-                end_dt = datetime.combine(t_date, datetime.max.time())
-                mysql_db.query(Transaction).filter(
-                    Transaction.store_id == s_id,
-                    Transaction.created_at >= start_dt,
-                    Transaction.created_at <= end_dt,
-                    Transaction.daily_closing_id.is_(None)
-                ).update({Transaction.daily_closing_id: dc.id}, synchronize_session=False)
-                mysql_db.flush()
-
-                try:
-                    post_eod_batch(
-                        mysql_db,
-                        store_id=s_id,
-                        closing_date=t_date,
-                        daily_closing_id=dc.id,
-                        user_id=u_id,
-                        rebuild_if_exists=True,
-                        allow_locked_period=False
-                    )
-                except Exception as e_jr:
-                    logger.warning(f"[SYNC-OFFLINE] Gagal update jurnal EOD {t_date}: {e_jr}")
-
-        # ⚡ Rekalkulasi penjualan riil pada seluruh shift yang menerima transaksi offline
-        try:
-            from app.routers.shift_router import recalculate_shift_sales
-            for s_id in affected_shifts:
-                sh = mysql_db.query(ShiftLog).filter(ShiftLog.id == s_id).first()
-                if sh:
-                    recalculate_shift_sales(mysql_db, sh)
-            mysql_db.flush()
-        except Exception as e_sh_recalc:
-            logger.warning(f"[SYNC-OFFLINE] Gagal recalculate_shift_sales: {e_sh_recalc}")
+        _finalize_synced_shifts_and_eod(mysql_db, affected_shifts, affected_days, post_eod_batch)
 
         mysql_db.commit()
         return {

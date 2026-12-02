@@ -1,10 +1,13 @@
 import sys
 import json
 import os
+import threading
 
 from dotenv import load_dotenv
 
 from desktop.secrets_store import load_encrypted_token
+
+CONFIG_LOCK = threading.RLock()
 
 load_dotenv()
 
@@ -66,20 +69,32 @@ def load_client_config():
 
 def save_client_config(config_dict) -> bool:
     try:
-        # Sinkronkan kedua key station_id dan register_no saat konfigurasi station disimpan (gemini.md Bab 5.3)
-        station = config_dict.get("station_id") or config_dict.get("register_no") or "POS-01"
-        config_dict["station_id"] = station
-        config_dict["register_no"] = station
+        with CONFIG_LOCK:
+            # Sinkronkan kedua key station_id dan register_no saat konfigurasi station disimpan (gemini.md Bab 5.3)
+            station = config_dict.get("station_id") or config_dict.get("register_no") or "POS-01"
+            config_dict["station_id"] = station
+            config_dict["register_no"] = station
 
-        data = {k: v for k, v in config_dict.items() if k != "telegram_bot_token"}
-        data["station_id"] = station
-        data["register_no"] = station
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+            data = {k: v for k, v in config_dict.items() if k != "telegram_bot_token"}
+            data["station_id"] = station
+            data["register_no"] = station
+            tmp_file = f"{CONFIG_FILE}.tmp"
+            with open(tmp_file, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp_file, CONFIG_FILE)
         return True
     except Exception as e:
         print(f"Error saving station config: {e}")
         return False
+
+
+def update_client_config(updates: dict, save: bool = True) -> bool:
+    """Memperbarui client_config secara thread-safe di bawah CONFIG_LOCK."""
+    with CONFIG_LOCK:
+        client_config.update(updates)
+        if save:
+            return save_client_config(client_config)
+        return True
 
 def get_station_id(cfg=None) -> str:
     """Mengambil identifier station/register POS secara konsisten (gemini.md Bab 5.3)."""

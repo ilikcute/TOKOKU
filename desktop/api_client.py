@@ -127,8 +127,9 @@ def start_ui_pump(root, interval_ms=30):
                         cb(*call_args)
                     except TypeError as te:
                         te_str = str(te)
-                        # Kompatibilitas fleksibel untuk callback signature (result, exc) vs (result,)
-                        if "positional argument" in te_str:
+                        # Kompatibilitas arity hanya jika TypeError berasal dari call-site cb(*call_args), bukan dari dalam body cb
+                        is_arity_err = te.__traceback__ is not None and te.__traceback__.tb_next is None
+                        if is_arity_err and "positional argument" in te_str:
                             if len(call_args) == 1:
                                 cb(call_args[0], None)
                             elif len(call_args) == 2:
@@ -262,16 +263,18 @@ class APIClient:
 
     def switch_to_offline_mode(self, local_url="http://127.0.0.1:8000"):
         """Beralih ke mode offline lokal menggunakan SQLite mirror."""
-        self.is_offline_mode = True
-        self.base_url = local_url.rstrip("/")
+        with self._state_lock:
+            self.is_offline_mode = True
+            self.base_url = local_url.rstrip("/")
         if hasattr(self, "_cache"):
             self._cache.clear()
         logger.info(f"[API] Beralih ke Mode Offline Lokal: {self.base_url}")
 
     def switch_to_online_mode(self):
         """Beralih kembali ke mode online server pusat."""
-        self.is_offline_mode = False
-        self.base_url = (self.configured_server_url or client_config.get("server_url", "http://localhost:8000")).rstrip("/")
+        with self._state_lock:
+            self.is_offline_mode = False
+            self.base_url = (self.configured_server_url or client_config.get("server_url", "http://localhost:8000")).rstrip("/")
         if hasattr(self, "_cache"):
             self._cache.clear()
         logger.info(f"[API] Beralih kembali ke Mode Online Server: {self.base_url}")
@@ -510,16 +513,19 @@ class APIClient:
     def create_store(self, store_data):
         res = self.request("POST", "/api/stores", data=store_data)
         self.invalidate_cache("stores")
+        self.invalidate_cache("stores_all")
         return res
 
     def update_store(self, store_id, store_data):
         res = self.request("PUT", f"/api/stores/{store_id}", data=store_data)
         self.invalidate_cache("stores")
+        self.invalidate_cache("stores_all")
         return res
 
     def delete_store(self, store_id):
         res = self.request("DELETE", f"/api/stores/{store_id}")
         self.invalidate_cache("stores")
+        self.invalidate_cache("stores_all")
         return res
 
     def get_racks(self, store_id=None, is_display_rack=None, q=None, page=None, limit=None):
@@ -1625,6 +1631,29 @@ class APIClient:
             "include_sample_products": include_sample_products,
             "reset_store_profile": reset_store_profile
         }, timeout=timeout)
+
+    # --- INTERACTIVE TELEGRAM BOT & OTP PAIRING ---
+    def get_telegram_bot_config(self):
+        return self.request("GET", "/api/settings/telegram/config")
+
+    def save_telegram_bot_config(self, bot_token: str | None = None, is_enabled: bool = True, clear_token: bool = False):
+        return self.request("PUT", "/api/settings/telegram/config", data={
+            "bot_token": bot_token,
+            "is_enabled": bool(is_enabled),
+            "clear_token": bool(clear_token),
+        })
+
+    def get_telegram_bindings(self):
+        return self.request("GET", "/api/settings/telegram/bindings")
+
+    def generate_telegram_pair_code(self, user_id: int, can_view_hpp: bool = False):
+        return self.request("POST", "/api/settings/telegram/pair-code", data={
+            "user_id": int(user_id),
+            "can_view_hpp": bool(can_view_hpp),
+        })
+
+    def toggle_telegram_binding(self, binding_id: int):
+        return self.request("POST", f"/api/settings/telegram/bindings/{int(binding_id)}/toggle")
 
     # --- ACCOUNTS PAYABLE & ACCOUNTS RECEIVABLE (HUTANG & PIUTANG) ---
     def get_accounts_payable(self, store_id=None, supplier_id=None, status=None, is_overdue=None, start_date=None, end_date=None, q=None, page=None, limit=None):

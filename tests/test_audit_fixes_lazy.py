@@ -4326,7 +4326,7 @@ def test_p0_stability_concurrency_and_pagination_invariants():
     import inspect
     from app.routers.inventory_router import start_stock_opname_session, get_daily_stock_balances_api
     from app.routers.product_router import create_product, list_products
-    from app.sync_service import sync_offline_trxs_to_mysql, process_incoming_client_sync
+    from app.sync_service import sync_offline_trxs_to_mysql, process_incoming_client_sync, _deduct_offline_sale_stock_and_cost
 
     # 1. Start Opname Session wajib menggunakan with_for_update() pada query active_session
     src_opname = inspect.getsource(start_stock_opname_session)
@@ -4338,15 +4338,18 @@ def test_p0_stability_concurrency_and_pagination_invariants():
     assert "WarehouseStore" in src_prod_create
     assert "with_for_update" in src_prod_create
 
-    # 3. sync_service wajib menggunakan with_for_update() pada ProductStock dan sorted details
+    # 3. sync_service wajib menggunakan canonical lock ordering with_for_update() pada ProductStock dan sorted details
+    src_deduct = inspect.getsource(_deduct_offline_sale_stock_and_cost)
+    assert "ProductStock" in src_deduct
+    assert "order_by(ProductStock.id.asc()).with_for_update().all()" in src_deduct
+
     src_sync = inspect.getsource(sync_offline_trxs_to_mysql)
     assert "sorted(trx.details" in src_sync
-    assert "ProductStock" in src_sync
-    assert ".with_for_update().first()" in src_sync
+    assert "_deduct_offline_sale_stock_and_cost(" in src_sync
 
     src_upload = inspect.getsource(process_incoming_client_sync)
     assert "sorted(trx.get(\"details\"" in src_upload
-    assert ".with_for_update().first()" in src_upload
+    assert "_deduct_offline_sale_stock_and_cost(" in src_upload
 
     # 4. list_products wajib memiliki safety ceiling 500 jika tanpa limit dan tanpa filter
     src_list_prod = inspect.getsource(list_products)

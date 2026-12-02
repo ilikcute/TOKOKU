@@ -30,7 +30,6 @@ from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_24, SP_4, SP_6, 
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_outline, create_btn_warning,
     create_btn_save, create_btn_add, create_btn_delete, create_btn_edit, create_btn_refresh
 )
@@ -849,6 +848,9 @@ class RBACDialog(StandardModal):
             fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
         ).pack(side="right", padx=SP_4)
 
+        self.paginator_users = TablePaginator(tab_users, self._render_users_table, page_size=50, bg=BG_SURFACE_CARD)
+        self.paginator_users.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+
         # Users Table
         u_tree_frame = tk.Frame(tab_users, bg=BG_SURFACE_CARD)
         u_tree_frame.pack(fill="both", expand=True, pady=(SP_6, SP_0))
@@ -973,11 +975,15 @@ class RBACDialog(StandardModal):
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
     def _on_user_search_changed(self):
+        if hasattr(self, "paginator_users"):
+            self.paginator_users.current_page = 1
         self._render_users_table()
 
     def _clear_user_search(self):
         if hasattr(self, "ent_search_u"):
             self.ent_search_u.delete(0, "end")
+        if hasattr(self, "paginator_users"):
+            self.paginator_users.current_page = 1
         self._render_users_table()
 
     def _sort_users_by(self, col):
@@ -1028,6 +1034,12 @@ class RBACDialog(StandardModal):
                 # Reset search if target user is hidden by query
                 if hasattr(self, "ent_search_u") and self.ent_search_u.get().strip():
                     self.ent_search_u.delete(0, "end")
+                if hasattr(self, "paginator_users"):
+                    display_users = self._get_filtered_users()
+                    idx_u = next((i for i, u in enumerate(display_users) if u.get("id") == target_user_id), -1)
+                    if idx_u >= 0:
+                        page_size = max(1, self.paginator_users.page_size)
+                        self.paginator_users.current_page = (idx_u // page_size) + 1
             self._render_users_table()
             if target_user_id and self.tree_users.exists(str(target_user_id)):
                 self.tree_users.selection_set(str(target_user_id))
@@ -1075,7 +1087,12 @@ class RBACDialog(StandardModal):
         total_all = len(self.users)
         total_disp = len(display_users)
 
-        for idx, u in enumerate(display_users):
+        if hasattr(self, "paginator_users"):
+            page_users, start_idx = self.paginator_users.get_slice(display_users)
+        else:
+            page_users, start_idx = display_users, 0
+
+        for idx, u in enumerate(page_users):
             if u.get("is_locked"):
                 rem = u.get("remaining_lock_minutes", 15)
                 status_txt = f"Terkunci ({rem}m)"
@@ -1086,7 +1103,7 @@ class RBACDialog(StandardModal):
             role_txt = u.get("role_name", "-")
 
             self.tree_users.insert("", "end", iid=str(u["id"]), values=(
-                idx + 1,
+                start_idx + idx + 1,
                 u.get("username"),
                 u.get("full_name"),
                 role_txt,

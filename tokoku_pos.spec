@@ -51,8 +51,6 @@ hiddenimports = [
     'bcrypt',
     'jwt',
     'pyjwt',
-    'passlib',
-    'passlib.handlers.bcrypt',
     'customtkinter',
     'ttkbootstrap',
     'PIL',
@@ -71,14 +69,28 @@ hiddenimports = [
     'winreg',
     'multiprocessing',
     'requests',
+    'httpx',
     'dotenv',
     'cryptography',
     'sqlite3',
     'main',
 ]
 
-# Dynamically add all desktop, app, and runtime tools submodules (exclude offline tutorial video tools)
-_EXCLUDED_TOOLS = {'tools.record_tutorials', 'tools.tutorial_seed', 'tools.tutorial_studio'}
+# Dynamically add runtime tools only (exclude offline dev/wizard/tutorial modules)
+_EXCLUDED_TOOLS = {
+    'tools.build_all_distributions',
+    'tools.encrypt_telegram_token',
+    'tools.generate_routing_map',
+    'tools.installer_common',
+    'tools.integrity_checker',
+    'tools.record_tutorials',
+    'tools.server_installer_wizard',
+    'tools.tutorial_pages',
+    'tools.tutorial_pages_a',
+    'tools.tutorial_pages_b',
+    'tools.tutorial_seed',
+    'tools.tutorial_studio',
+}
 hiddenimports += collect_submodules('desktop')
 hiddenimports += collect_submodules('app')
 hiddenimports += [m for m in collect_submodules('tools') if m not in _EXCLUDED_TOOLS]

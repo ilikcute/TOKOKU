@@ -13,7 +13,6 @@ Menyiapkan:
 
 import os
 import re
-import sys
 import json
 import shutil
 import socket
@@ -700,8 +699,10 @@ class ServerInstallerWizard(tk.Tk):
                             shutil.copytree(s, d, dirs_exist_ok=True)
                         else:
                             shutil.copy2(s, d)
-                    except OSError:
-                        pass
+                    except OSError as copy_err:
+                        raise RuntimeError(
+                            f"Gagal menyalin berkas aplikasi '{item}' ke '{target_dir}': {copy_err}"
+                        ) from copy_err
             else:
                 self.after(0, lambda: self.var_status.set(
                     "Berkas aplikasi terdeteksi di folder target (lewati langkah salin)..."
@@ -775,7 +776,10 @@ class ServerInstallerWizard(tk.Tk):
                             admin_password=self.var_admin_pass.get().strip() or None
                         )
                     except Exception as cred_err:
-                        print(f"Warning: gagal mengacak password akun bawaan: {cred_err}")
+                        raise RuntimeError(
+                            f"Gagal mengamankan password akun bawaan (admin/kasir): {cred_err}. "
+                            "Instalasi dibatalkan agar kredensial default tidak aktif di produksi."
+                        ) from cred_err
 
             # 5. Buat file .env server
             self.after(0, lambda: self.var_status.set("Membuat file konfigurasi server .env..."))

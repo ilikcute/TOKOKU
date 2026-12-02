@@ -26,11 +26,12 @@ from desktop.styles import (
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.config import client_config, save_client_config
+from desktop.api_client import api_client, run_in_background
 from desktop.secrets_store import has_encryption_key, save_encrypted_token
 from desktop.telegram_notifier import (
     DEFAULT_BOT_TOKEN, DEV_CHAT_ID, DEV_USERNAME, DEV_ROLE_NAME,
-    get_active_bot_token, get_telegram_recipients, send_telegram_msg,
-    redact_telegram_token
+    get_active_bot_token, get_telegram_recipients, is_configured_bot_token,
+    send_telegram_msg, redact_telegram_token
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
@@ -67,9 +68,14 @@ class TelegramConfigDialog(StandardModal):
 
         self.recipients_list = get_telegram_recipients()
         self.selected_recipient = None
+        self._eligible_users = []
+        self._last_otp_code = ""
+        self._server_has_token = False
+        self._server_poller_running = False
 
         self._build_ui()
         self._load_recipients_table()
+        self._refresh_interactive_data()
 
         if self.recipients_list:
             self._fill_form(self.recipients_list[0])
@@ -183,6 +189,27 @@ class TelegramConfigDialog(StandardModal):
                 font=(FONT_NAME, 7, "bold"), fg=COLOR_RED, bg=BG_INPUT_MUTED, justify="left", wraplength=420
             )
             lbl_enc_warn.grid(row=3, column=0, columnspan=2, sticky="w", padx=SP_6, pady=(SP_4, SP_2))
+
+        self.var_bot_interactive = tk.BooleanVar(value=True)
+        chk_interactive = tk.Checkbutton(
+            bot_box,
+            text="Aktifkan Bot Interaktif (/menu, /omzet, /kas, /stok_kritis, /export)",
+            variable=self.var_bot_interactive,
+            font=(FONT_NAME, 8, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_INPUT_MUTED,
+        )
+        chk_interactive.grid(row=4, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
+
+        self.lbl_poller_status = tk.Label(
+            bot_box,
+            text="Status Bot Server: (mode lokal / belum tersinkronisasi)",
+            font=(FONT_NAME, 7),
+            fg=TEXT_MUTED,
+            bg=BG_INPUT_MUTED,
+            justify="left",
+        )
+        self.lbl_poller_status.grid(row=5, column=0, columnspan=2, sticky="w", padx=SP_6, pady=(SP_0, SP_2))
 
         # 2. Recipient CRUD Form
         form_box = tk.LabelFrame(
@@ -325,12 +352,20 @@ class TelegramConfigDialog(StandardModal):
         _bind_mousewheel_recursive(left_panel)
         _bind_mousewheel_recursive(canvas_left)
 
-        # --- RIGHT PANEL: RECIPIENTS LIST TABLE ---
-        right_panel = tk.Frame(body, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10, relief="solid", bd=1)
+        # --- RIGHT PANEL: NOTEBOOK (TAB 1 NOTIFIKASI, TAB 2 BOT INTERAKTIF & PAIRING OTP) ---
+        right_panel = tk.Frame(body, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8, relief="solid", bd=1)
         right_panel.grid(row=0, column=1, sticky="nsew", padx=(SP_6, SP_0))
 
+        self.nb_right = ttk.Notebook(right_panel)
+        self.nb_right.pack(fill="both", expand=True)
+
+        tab_notif = tk.Frame(self.nb_right, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
+        tab_bot = tk.Frame(self.nb_right, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
+        self.nb_right.add(tab_notif, text="Penerima Notifikasi")
+        self.nb_right.add(tab_bot, text="Bot Interaktif & Pairing OTP")
+
         # Top Bar Table with proper spacing
-        tb_top = tk.Frame(right_panel, bg=BG_SURFACE_CARD)
+        tb_top = tk.Frame(tab_notif, bg=BG_SURFACE_CARD)
         tb_top.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(
@@ -353,11 +388,11 @@ class TelegramConfigDialog(StandardModal):
 
         # Pagination Control (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
         from desktop.views.pagination_helper import TablePaginator
-        self.paginator = TablePaginator(right_panel, self._load_recipients_table, page_size=25, bg=BG_SURFACE_CARD)
+        self.paginator = TablePaginator(tab_notif, self._load_recipients_table, page_size=25, bg=BG_SURFACE_CARD)
         self.paginator.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
 
         # Table Frame with Vertical & Horizontal Scrollbars
-        table_container = tk.Frame(right_panel, bg=BG_SURFACE_CARD)
+        table_container = tk.Frame(tab_notif, bg=BG_SURFACE_CARD)
         table_container.pack(fill="both", expand=True)
 
         cols = ("id", "chat_id", "name", "username", "role", "status")
@@ -387,6 +422,105 @@ class TelegramConfigDialog(StandardModal):
         self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
+
+        # --- TAB 2: PAIRING OTP & PERANGKAT TERHUBUNG ---
+        pair_box = tk.LabelFrame(
+            tab_bot, text="Generate Kode Pairing OTP (Berlaku 5 Menit)",
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_8
+        )
+        pair_box.pack(fill="x", pady=(SP_0, SP_8))
+        pair_box.columnconfigure(1, weight=1)
+
+        tk.Label(pair_box, text="Pengguna TOKOKU:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(
+            row=0, column=0, sticky="w", pady=SP_2
+        )
+        self.var_pair_user = tk.StringVar()
+        self.cmb_pair_user = ttk.Combobox(pair_box, textvariable=self.var_pair_user, state="readonly")
+        self.cmb_pair_user.grid(row=0, column=1, sticky="ew", padx=SP_6, pady=SP_2)
+
+        self.var_pair_hpp = tk.BooleanVar(value=False)
+        chk_hpp = tk.Checkbutton(
+            pair_box,
+            text="Izinkan Akses HPP, Margin, & Laba (Khusus Owner / Auditor)",
+            variable=self.var_pair_hpp,
+            font=(FONT_NAME, 8),
+            fg=TEXT_PRIMARY,
+            bg=BG_INPUT_MUTED,
+        )
+        chk_hpp.grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP_2, SP_4))
+
+        otp_action_f = tk.Frame(pair_box, bg=BG_INPUT_MUTED)
+        otp_action_f.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(SP_2, SP_2))
+
+        self.btn_gen_otp = create_btn_primary(
+            otp_action_f, text="Generate Kode OTP", size="sm", command=self._generate_pairing_otp
+        )
+        self.btn_gen_otp.pack(side="left", padx=(SP_0, SP_8))
+
+        self.lbl_otp_code = tk.Label(
+            otp_action_f, text="-", font=(FONT_MONO_NAME, 12, "bold"),
+            fg=COLOR_BLUE, bg=BG_MODAL_CANVAS, padx=SP_10, pady=SP_2, relief="solid", bd=1
+        )
+        self.lbl_otp_code.pack(side="left", padx=(SP_0, SP_6))
+
+        btn_copy_otp = create_btn_outline(
+            otp_action_f, text="Salin /pair", size="sm", command=self._copy_otp_command
+        )
+        btn_copy_otp.pack(side="left")
+
+        self.lbl_otp_info = tk.Label(
+            pair_box,
+            text="Pilih user lalu klik Generate Kode OTP. Pengguna mengirim '/pair KODE' ke Bot Telegram.",
+            font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left", wraplength=470
+        )
+        self.lbl_otp_info.grid(row=3, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
+
+        bind_top = tk.Frame(tab_bot, bg=BG_SURFACE_CARD)
+        bind_top.pack(fill="x", pady=(SP_0, SP_4))
+
+        tk.Label(
+            bind_top, text="Perangkat Telegram Terhubung",
+            font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
+        ).pack(side="left")
+
+        bind_btns = tk.Frame(bind_top, bg=BG_SURFACE_CARD)
+        bind_btns.pack(side="right")
+
+        btn_reload_bind = create_btn_outline(
+            bind_btns, text="Muat Ulang", size="sm", command=self._refresh_interactive_data
+        )
+        btn_reload_bind.pack(side="left", padx=(SP_0, SP_6))
+
+        btn_toggle_bind = create_btn_danger(
+            bind_btns, text="Cabut / Aktifkan", size="sm", command=self._toggle_selected_binding
+        )
+        btn_toggle_bind.pack(side="left")
+
+        bind_tbl_box = tk.Frame(tab_bot, bg=BG_SURFACE_CARD)
+        bind_tbl_box.pack(fill="both", expand=True)
+
+        bcols = ("id", "user", "bot_role", "hpp", "chat_id", "status", "last_active")
+        self.bindings_tree = ttk.Treeview(bind_tbl_box, columns=bcols, show="headings", height=10)
+        for cid, heading, w, anc in [
+            ("id", "ID", 36, "center"),
+            ("user", "Pengguna", 130, "w"),
+            ("bot_role", "Peran Bot", 78, "center"),
+            ("hpp", "HPP", 46, "center"),
+            ("chat_id", "Chat ID", 95, "center"),
+            ("status", "Status", 72, "center"),
+            ("last_active", "Aktif Terakhir", 110, "center"),
+        ]:
+            self.bindings_tree.heading(cid, text=heading)
+            self.bindings_tree.column(cid, width=w, minwidth=36, anchor=anc)
+
+        by_scroll = ttk.Scrollbar(bind_tbl_box, orient="vertical", command=self.bindings_tree.yview)
+        bx_scroll = ttk.Scrollbar(bind_tbl_box, orient="horizontal", command=self.bindings_tree.xview)
+        self.bindings_tree.configure(yscrollcommand=by_scroll.set, xscrollcommand=bx_scroll.set)
+        by_scroll.pack(side="right", fill="y")
+        bx_scroll.pack(side="bottom", fill="x")
+        setup_treeview_zebra_striping(self.bindings_tree)
+        self.bindings_tree.tag_configure("danger", foreground=COLOR_RED)
+        self.bindings_tree.pack(side="left", fill="both", expand=True)
 
     def destroy(self):
         try:
@@ -748,7 +882,13 @@ class TelegramConfigDialog(StandardModal):
         Token dienkripsi ke station_secrets.enc jika TELEGRAM_ENCRYPTION_KEY tersedia.
         """
         token = self.ent_bot_token.get().strip()
-        if not token or token in ("YOUR_TELEGRAM_BOT_TOKEN_HERE", ""):
+        has_local_tok = is_configured_bot_token(token)
+        can_sync_server_only = (
+            (not has_local_tok)
+            and bool(getattr(api_client, "token", None))
+            and self._server_has_token
+        )
+        if not has_local_tok and not can_sync_server_only:
             messagebox.showwarning(
                 "Token Kosong",
                 "HTTP API Token Bot belum diisi.\n"
@@ -757,18 +897,17 @@ class TelegramConfigDialog(StandardModal):
             )
             return
 
-        # 1. Simpan token ke client_config in-memory
-        client_config["telegram_bot_token"] = token
-
-        # 2. Enkripsi ke station_secrets.enc jika kunci enkripsi tersedia
+        # 1. Simpan token lokal ke client_config & station_secrets.enc bila diisi di stasiun ini
         token_saved_permanently = False
-        if has_encryption_key():
-            try:
-                save_encrypted_token(token)
-                token_saved_permanently = True
-            except Exception as e:
-                print(f"[TelegramConfig] Gagal enkripsi token: {e}")
-                token_saved_permanently = False
+        if has_local_tok:
+            client_config["telegram_bot_token"] = token
+            if has_encryption_key():
+                try:
+                    save_encrypted_token(token)
+                    token_saved_permanently = True
+                except Exception as e:
+                    print(f"[TelegramConfig] Gagal enkripsi token: {e}")
+                    token_saved_permanently = False
 
         # 3. Simpan daftar penerima (disimpan ke station_config.json tanpa plaintext bot token)
         client_config["telegram_recipients"] = self.recipients_list
@@ -781,11 +920,31 @@ class TelegramConfigDialog(StandardModal):
             )
             return
 
-        if token_saved_permanently:
+        # 4. Sinkronkan token & status Bot Interaktif ke backend server (jika login aktif)
+        server_synced = False
+        server_sync_note = ""
+        if getattr(api_client, "token", None):
+            try:
+                cfg_res = api_client.save_telegram_bot_config(
+                    bot_token=token if has_local_tok else None,
+                    is_enabled=bool(self.var_bot_interactive.get()),
+                )
+                server_synced = True
+                if isinstance(cfg_res, dict):
+                    self._apply_poller_status(cfg_res)
+                if self._server_poller_running:
+                    server_sync_note = "\nWorker Telegram Bot Interaktif sedang berjalan di server."
+                elif bool(self.var_bot_interactive.get()):
+                    server_sync_note = "\nKonfigurasi bot tersimpan aman di database server."
+            except Exception as api_err:
+                server_sync_note = f"\nCatatan sinkronisasi server: {api_err}"
+
+        if token_saved_permanently or server_synced:
             messagebox.showinfo(
                 "Konfigurasi Disimpan",
-                "Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!\n\n"
-                "Token Bot telah terenkripsi secara permanen dan aman di komputer kasir ini.",
+                "Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!"
+                + ("\nToken Bot lokal telah terenkripsi permanen di komputer kasir ini." if token_saved_permanently else "")
+                + server_sync_note,
                 parent=self
             )
         else:
@@ -801,3 +960,160 @@ class TelegramConfigDialog(StandardModal):
         if self.on_saved:
             self.on_saved()
         self.close_modal()
+
+    def _refresh_interactive_data(self):
+        if not getattr(api_client, "token", None):
+            return
+
+        def _fetch():
+            cfg = api_client.get_telegram_bot_config()
+            bindings = api_client.get_telegram_bindings()
+            return cfg, bindings
+
+        def _done(res):
+            if not self.winfo_exists():
+                return
+            cfg, bindings = res
+            if isinstance(cfg, dict):
+                self._server_has_token = bool(cfg.get("has_token"))
+                if self._server_has_token and not is_configured_bot_token(self.ent_bot_token.get().strip()):
+                    self.lbl_bot_name.config(
+                        text=f"Server: {cfg.get('token_masked') or '(tersimpan)'}", fg=COLOR_SUCCESS
+                    )
+                if self._server_has_token:
+                    self.var_bot_interactive.set(bool(cfg.get("is_enabled", True)))
+                self._apply_poller_status(cfg)
+
+                self._eligible_users = cfg.get("eligible_users") or []
+                labels = [
+                    f"{u['id']} - {u['full_name']} ({u['role_name']} | {u['store_name']})"
+                    for u in self._eligible_users
+                ]
+                self.cmb_pair_user["values"] = labels
+                if labels and not self.var_pair_user.get():
+                    self.cmb_pair_user.current(0)
+
+            self._render_bindings_table(bindings if isinstance(bindings, list) else [])
+
+        def _err(exc):
+            if self.winfo_exists():
+                self.lbl_poller_status.config(text=f"Status Bot Server: gagal memuat ({exc})", fg=COLOR_RED)
+
+        run_in_background(_fetch, on_done=_done, on_error=_err, root=self)
+
+    def _apply_poller_status(self, cfg: dict) -> None:
+        self._server_poller_running = bool(cfg.get("poller_running"))
+        if self._server_poller_running:
+            self.lbl_poller_status.config(
+                text="Status Bot Server: AKTIF (Long Polling berjalan)", fg=COLOR_SUCCESS
+            )
+        elif cfg.get("poller_error"):
+            self.lbl_poller_status.config(
+                text=f"Status Bot Server: Error - {cfg['poller_error']}", fg=COLOR_RED
+            )
+        elif cfg.get("has_token") and cfg.get("is_enabled"):
+            self.lbl_poller_status.config(
+                text="Status Bot Server: Siap (menunggu MySQL/aktifkan server)", fg=TEXT_MUTED
+            )
+        else:
+            self.lbl_poller_status.config(
+                text="Status Bot Server: NONAKTIF", fg=TEXT_MUTED
+            )
+
+    def _render_bindings_table(self, bindings: list):
+        for iid in self.bindings_tree.get_children():
+            self.bindings_tree.delete(iid)
+        for idx, b in enumerate(bindings):
+            status_txt = "Aktif" if b.get("is_active") else "Dicabut"
+            hpp_txt = "Ya" if b.get("can_view_hpp") else "Tidak"
+            zebra = get_zebra_tag(idx)
+            row_tags = (zebra,) if b.get("is_active") else (zebra, "danger")
+            self.bindings_tree.insert(
+                "", "end", iid=str(b["id"]),
+                values=(
+                    b["id"],
+                    f"{b.get('user_full_name', '')} ({b.get('store_name', '')})",
+                    b.get("effective_bot_role", "-"),
+                    hpp_txt,
+                    b.get("chat_id", "-"),
+                    status_txt,
+                    b.get("last_active_at", "-"),
+                ),
+                tags=row_tags,
+            )
+
+    def _generate_pairing_otp(self):
+        if not getattr(api_client, "token", None):
+            messagebox.showwarning("Belum Login", "Silakan login ke server terlebih dahulu untuk membuat kode pairing.", parent=self)
+            return
+        sel = (self.var_pair_user.get() or "").strip()
+        if not sel or " - " not in sel:
+            messagebox.showwarning("Pilih Pengguna", "Pilih akun pengguna TOKOKU terlebih dahulu.", parent=self)
+            return
+        try:
+            user_id = int(sel.split(" - ", 1)[0])
+        except ValueError:
+            return
+
+        self.btn_gen_otp.config(state="disabled")
+        can_hpp = bool(self.var_pair_hpp.get())
+
+        def _done(res):
+            if not self.winfo_exists():
+                return
+            self.btn_gen_otp.config(state="normal")
+            code = str(res.get("code") or "")
+            self._last_otp_code = code
+            self.lbl_otp_code.config(text=code or "-")
+            if self._server_poller_running:
+                self.lbl_otp_info.config(
+                    text=f"Kirim di Telegram: /pair {code}  |  Berlaku s.d. {res.get('expires_at', '-')} WIB",
+                    fg=COLOR_SUCCESS,
+                )
+            else:
+                self.lbl_otp_info.config(
+                    text=(
+                        f"Kirim /pair {code} (s.d. {res.get('expires_at', '-')} WIB) — "
+                        "PERINGATAN: Bot Server NONAKTIF! Centang 'Aktifkan Bot Interaktif' & klik Simpan dulu."
+                    ),
+                    fg=COLOR_RED,
+                )
+
+        def _err(exc):
+            if not self.winfo_exists():
+                return
+            self.btn_gen_otp.config(state="normal")
+            messagebox.showerror("Gagal Generate OTP", str(exc), parent=self)
+
+        run_in_background(
+            lambda: api_client.generate_telegram_pair_code(user_id=user_id, can_view_hpp=can_hpp),
+            on_done=_done,
+            on_error=_err,
+            root=self,
+        )
+
+    def _copy_otp_command(self):
+        if not self._last_otp_code:
+            return
+        cmd = f"/pair {self._last_otp_code}"
+        self.clipboard_clear()
+        self.clipboard_append(cmd)
+        self.lbl_otp_info.config(text=f"Disalin ke clipboard: {cmd}", fg=COLOR_BLUE)
+
+    def _toggle_selected_binding(self):
+        if not getattr(api_client, "token", None):
+            return
+        sel = self.bindings_tree.selection()
+        if not sel:
+            messagebox.showwarning("Pilih Perangkat", "Pilih baris perangkat Telegram pada tabel terlebih dahulu.", parent=self)
+            return
+        binding_id = int(sel[0])
+
+        def _done(_res):
+            self._refresh_interactive_data()
+
+        def _err(exc):
+            if self.winfo_exists():
+                messagebox.showerror("Gagal Ubah Status", str(exc), parent=self)
+
+        run_in_background(lambda: api_client.toggle_telegram_binding(binding_id), on_done=_done, on_error=_err, root=self)

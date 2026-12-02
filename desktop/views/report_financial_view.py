@@ -17,6 +17,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import os
+import html
 import webbrowser
 from datetime import date, datetime
 
@@ -33,10 +34,8 @@ from desktop.styles import (
     BG_APP_CANVAS,
     BG_CARD,
     BG_DARK_AMBER,
-    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
-    BG_MODAL_HEADER,
     BG_ROW_EVEN,
     BG_SIDEBAR_TEAL,
     BG_STATUS_BAR,
@@ -58,9 +57,7 @@ from desktop.styles import (
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    TEXT_TEAL_LIGHT,
     TEXT_WARNING,
-    attach_focus_lifecycle,
     format_rupiah,
     get_zebra_tag,
     scale_dpi,
@@ -72,7 +69,6 @@ from desktop.spacing import (
     SP_12,
     SP_16,
     SP_2,
-    SP_20,
     SP_4,
     SP_6,
     SP_8,
@@ -82,9 +78,10 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.locale_id import today_wib
+from desktop.thermal_printer import get_receipts_dir
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_secondary, create_btn_success, create_btn_outline,
+    create_btn_secondary, create_btn_success, create_btn_outline,
     create_btn_datepicker
 )
 
@@ -1254,8 +1251,8 @@ class ReportFinancialView(ctk.CTkFrame):
 
     def _print_html(self):
         """Mencetak dokumen resmi laporan keuangan via HTML printer browser."""
-        os.makedirs("receipts", exist_ok=True)
-        filename = f"receipts/laporan_keuangan_{datetime.now().strftime('%Y%m%d_%H%M%S')}.html"
+        receipts_dir = get_receipts_dir()
+        filename = os.path.join(receipts_dir, f"laporan_keuangan_{datetime.now().strftime('%Y%m%d_%H%M%S')}.html")
 
         store_val = self.cb_store.get()
         bs = self.report_data.get("balance_sheet") or {}
@@ -1266,9 +1263,11 @@ class ReportFinancialView(ctk.CTkFrame):
         is_est = pnl.get("is_costing_estimated", False)
         c_date = pnl.get("costing_cutover_date", "")
         c_str = c_date.strftime("%d/%m/%Y") if hasattr(c_date, "strftime") else str(c_date or "")
+        esc_c_str = html.escape(c_str)
+        esc_store_val = html.escape(str(store_val))
         est_banner_html = f"""
     <div style="background:{BG_WARNING}; border:1px solid {BORDER_WARNING_LIGHT}; border-left:4px solid {COLOR_WARNING}; padding:8px 12px; margin-bottom:12px; font-size:9.5pt; color:{TEXT_WARNING}; border-radius:4px;">
-        <strong>⚠️ Catatan Transisi Costing (MIG-127):</strong> Periode laporan mencakup transaksi sebelum tanggal aktivasi costing ({c_str}). Nilai HPP dan Laba Kotor untuk transaksi historis disajikan berdasarkan estimasi harga beli saat migrasi bootstrap.
+        <strong>⚠️ Catatan Transisi Costing (MIG-127):</strong> Periode laporan mencakup transaksi sebelum tanggal aktivasi costing ({esc_c_str}). Nilai HPP dan Laba Kotor untuk transaksi historis disajikan berdasarkan estimasi harga beli saat migrasi bootstrap.
     </div>
         """ if is_est else ""
         est_tag_html = f" <span style='color:{COLOR_WARNING}; font-size:8.5pt; font-weight:normal;'>[Estimasi Historis]</span>" if is_est else ""
@@ -1300,7 +1299,7 @@ class ReportFinancialView(ctk.CTkFrame):
     <h1>TOKOKU RETAIL SYSTEM</h1>
     <h2>LAPORAN KEUANGAN & PEMBUKUAN RESMI</h2>
     <div class="meta">
-        <div><strong>Unit Toko:</strong> {store_val}</div>
+        <div><strong>Unit Toko:</strong> {esc_store_val}</div>
         <div><strong>Tanggal Cetak:</strong> {datetime.now().strftime('%d-%m-%Y %H:%M')}</div>
     </div>
 

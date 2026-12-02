@@ -17,13 +17,17 @@ from tkinter import ttk
 from typing import List, Dict, Any, Optional, Callable, Union
 
 from desktop.styles import (
-    FONT_NAME, FONT_REGULAR, FONT_SMALL,
+    FONT_NAME,
     BG_INPUT_FIELD, BG_INPUT_MUTED, BG_SURFACE_CARD,
-    TEXT_PRIMARY, TEXT_MUTED, TEXT_ON_DARK, TEXT_SECONDARY,
+    TEXT_PRIMARY, TEXT_MUTED, TEXT_ON_DARK,
     BORDER_DEFAULT, BORDER_FOCUS, COLOR_PRIMARY,
-    scale_dpi, attach_focus_lifecycle
+    scale_dpi,
 )
 from desktop.design_system import FONT_BODY, resolve_widget_bg
+from desktop.api_client import run_in_background
+from desktop.logger import get_logger
+
+logger = get_logger("tokoku.gui.searchable_select")
 
 
 class SearchableSelect(tk.Frame):
@@ -69,6 +73,7 @@ class SearchableSelect(tk.Frame):
 
         self._selected_item: Optional[Any] = None
         self._debounce_job = None
+        self._remote_search_seq = 0
         self._popup_frame: Optional[tk.Frame] = None
         self._popup_listbox: Optional[tk.Listbox] = None
         self._popup_scrollbar: Optional[ttk.Scrollbar] = None
@@ -368,6 +373,8 @@ class SearchableSelect(tk.Frame):
 
     def _do_filter(self):
         q = self.entry.get().strip().lower()
+        self._remote_search_seq += 1
+        seq = self._remote_search_seq
         if q == self._placeholder.lower() or not q:
             self._populate_listbox(self._raw_items)
             return
@@ -378,25 +385,62 @@ class SearchableSelect(tk.Frame):
             if all(tok in searchable_text for tok in tokens):
                 matched.append(self._raw_items[idx])
 
-        # Fallback ke remote search jika lokal tidak ada / sedikit dan ada remote_search_fn
-        if (not matched or len(matched) <= 2) and getattr(self, "_remote_search_fn", None) and len(q) >= 2:
+        self._populate_listbox(matched)
+
+        # Fallback ke remote search secara async jika lokal tidak ada / sedikit dan ada remote_search_fn
+        remote_fn = getattr(self, "_remote_search_fn", None)
+        if (not matched or len(matched) <= 2) and remote_fn and len(q) >= 2:
+            if not matched and self._popup_listbox:
+                self._popup_listbox.delete(0, "end")
+                self._popup_listbox.insert("end", "  (Mencari di server...)")
+                self._popup_listbox.itemconfig("end", fg=TEXT_MUTED)
+
             try:
-                remote_items = self._remote_search_fn(q) or []
+                tk_root = self.winfo_toplevel()
+            except Exception:
+                tk_root = self
+
+            def _remote_task():
+                return remote_fn(q) or []
+
+            def _on_remote_done(remote_items):
+                try:
+                    if not self.winfo_exists() or seq != self._remote_search_seq:
+                        return
+                except Exception:
+                    return
                 if remote_items:
                     existing_ids = {self._value_fn(it) for it in self._raw_items}
+                    added = False
                     for r_it in remote_items:
                         if self._value_fn(r_it) not in existing_ids:
                             self._raw_items.append(r_it)
-                    self._rebuild_item_cache()
-                    # Re-filter with freshly cached items
-                    matched = []
-                    for idx, searchable_text in enumerate(self._item_search_index):
-                        if all(tok in searchable_text for tok in tokens):
-                            matched.append(self._raw_items[idx])
-            except Exception:
-                pass
+                            existing_ids.add(self._value_fn(r_it))
+                            added = True
+                    if added:
+                        self._rebuild_item_cache()
+                    fresh_matched = [
+                        self._raw_items[idx]
+                        for idx, searchable_text in enumerate(self._item_search_index)
+                        if all(tok in searchable_text for tok in tokens)
+                    ]
+                    self._populate_listbox(fresh_matched)
+                elif not matched:
+                    self._populate_listbox([])
 
-        self._populate_listbox(matched)
+            def _on_remote_err(err):
+                logger.warning(f"Remote search gagal ({q!r}): {err}")
+                try:
+                    if not self.winfo_exists() or seq != self._remote_search_seq:
+                        return
+                except Exception:
+                    return
+                if not matched and self._popup_listbox:
+                    self._popup_listbox.delete(0, "end")
+                    self._popup_listbox.insert("end", "  (Gagal memuat hasil dari server)")
+                    self._popup_listbox.itemconfig("end", fg=TEXT_MUTED)
+
+            run_in_background(_remote_task, on_done=_on_remote_done, on_error=_on_remote_err, root=tk_root)
 
     def _populate_listbox(self, items: List[Any]):
         self._filtered_items = list(items)

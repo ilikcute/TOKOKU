@@ -50,7 +50,6 @@ CONFIG_FILE_PATH = os.path.join(APP_DIR, ".dev_config.json")
 def get_config_candidates():
     candidates = [
         CONFIG_FILE_PATH,
-        os.path.join(BUNDLE_DIR, ".dev_config.json"),
         os.path.join(PROJECT_ROOT, "license_tools", ".dev_config.json"),
         os.path.join(PROJECT_ROOT, ".dev_config.json"),
         os.path.join(os.getcwd(), ".dev_config.json"),
@@ -126,17 +125,13 @@ def load_dev_config() -> dict:
                 with open(path, "r", encoding="utf-8") as f:
                     cfg = json.load(f)
                     if isinstance(cfg, dict):
-                        # Jika terbaca dari bundle/fallback dan di APP_DIR belum ada, salin ke APP_DIR jika writable
-                        if path != CONFIG_FILE_PATH and not os.path.exists(CONFIG_FILE_PATH):
-                            try:
-                                save_dev_config(cfg)
-                            except Exception:
-                                pass
                         return cfg
             except Exception:
                 pass
-    default_cfg = {"pin": DEFAULT_PIN, "default_app_code": "MT02"}
-    save_dev_config(default_cfg)
+    env_pin = os.getenv("DEV_GENERATOR_PIN", "").strip()
+    default_cfg = {"pin": env_pin or DEFAULT_PIN, "default_app_code": "MT02"}
+    if not getattr(sys, "frozen", False):
+        save_dev_config(default_cfg)
     return default_cfg
 
 
@@ -153,14 +148,14 @@ def get_developer_private_key() -> str:
 
     Mendukung resolusi otomatis dari:
     1. Environment Variable (DEV_LICENSE_PRIVATE_KEY)
-    2. File .dev_private_key
-    3. File .dev_config.json (APP_DIR, bundled _MEIPASS, atau workspace repo)
+    2. File .dev_private_key eksternal
+    3. File .dev_config.json (APP_DIR atau workspace repo)
     """
     priv_env = os.getenv("DEV_LICENSE_PRIVATE_KEY")
     if priv_env and len(priv_env.strip()) == 64:
         return priv_env.strip()
 
-    search_dirs = [APP_DIR, BUNDLE_DIR, os.path.join(PROJECT_ROOT, "license_tools"), PROJECT_ROOT, os.getcwd()]
+    search_dirs = [APP_DIR, os.path.join(PROJECT_ROOT, "license_tools"), PROJECT_ROOT, os.getcwd()]
     for d in search_dirs:
         key_file = os.path.join(d, ".dev_private_key")
         if os.path.exists(key_file):
@@ -291,7 +286,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self.ent_pin.bind("<Return>", lambda e: self._verify_pin())
 
         self.lbl_pin_hint = tk.Label(
-            card, text="PIN Default: 2026 (Tersimpan di license_tools/.dev_config.json)",
+            card, text="Masukkan PIN developer dari konfigurasi lokal / DEV_GENERATOR_PIN.",
             font=("Segoe UI", 8, "italic"), fg="#64748b", bg="#1e293b"
         )
         self.lbl_pin_hint.pack(pady=(0, 14))
@@ -1141,9 +1136,14 @@ class LicenseKeyGeneratorApp(tk.Tk):
             messagebox.showwarning("Form Belum Lengkap", "Lengkapi seluruh field untuk melakukan audit keabsahan key!", parent=self)
             return
 
-        # Calculate expected serial
+        # Calculate expected serial memakai app_code aktif dari konfigurasi (bukan hardcoded MT02)
+        audit_app_code = (
+            getattr(self, "var_app_code", None).get().strip().upper()
+            if getattr(self, "var_app_code", None) is not None
+            else ""
+        ) or str(self.cfg.get("default_app_code", "MT02")).strip().upper() or "MT02"
         exp_serial, exp_blocks = calculate_activation_blocks(
-            app_code="MT02",
+            app_code=audit_app_code,
             install_date_str=date_str,
             user_name=name,
             phone=phone,

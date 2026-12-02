@@ -10,8 +10,6 @@ Menyediakan antarmuka manajemen jadwal kerja dan shift retail:
 =============================================================================
 """
 
-import os
-import csv
 import calendar
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -19,11 +17,13 @@ import customtkinter as ctk
 import datetime
 from typing import List, Dict, Any, Optional
 
+from desktop.export_helper import export_records_to_csv, sanitize_excel_row
+
 from desktop.styles import (
     BG_MAIN, BG_SURFACE_CARD, BG_INPUT_FIELD, BORDER_DEFAULT,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
+    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
     COLOR_CYAN, COLOR_GREEN, COLOR_RED, COLOR_YELLOW, COLOR_BLUE,
-    COLOR_WARNING, COLOR_PURPLE, FONT_NAME, attach_focus_lifecycle
+    COLOR_WARNING, COLOR_PURPLE, FONT_NAME
 )
 from desktop.spacing import (
     SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
@@ -1334,39 +1334,39 @@ class EmployeeScheduleView(tk.Frame):
             return
 
         try:
-            with open(file_path, mode="w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f, delimiter=";")
-                writer.writerow([
-                    "No", "Tanggal", "Hari", "NIK", "Nama Karyawan",
-                    "Jabatan", "Toko", "Shift", "Jam Rencana", "Toleransi (Mnt)", "Catatan"
+            headers = [
+                "No", "Tanggal", "Hari", "NIK", "Nama Karyawan",
+                "Jabatan", "Toko", "Shift", "Jam Rencana", "Toleransi (Mnt)", "Catatan"
+            ]
+            rows = []
+            for idx, r in enumerate(self.all_records_cache, start=1):
+                s_date_str = r.get("schedule_date") or "-"
+                day_name = "-"
+                try:
+                    dt_obj = datetime.datetime.strptime(str(s_date_str)[:10], "%Y-%m-%d").date()
+                    day_name = INDONESIAN_DAY_NAMES[dt_obj.weekday()]
+                    date_formatted = dt_obj.strftime("%d/%m/%Y")
+                except Exception:
+                    date_formatted = s_date_str
+
+                start_t = str(r.get("start_time", ""))[:5]
+                end_t = str(r.get("end_time", ""))[:5]
+                work_hours = f"{start_t} - {end_t}" if start_t and end_t else "-"
+
+                rows.append([
+                    idx,
+                    date_formatted,
+                    day_name,
+                    r.get("display_nik") or r.get("nik") or "-",
+                    r.get("user_name", "-"),
+                    r.get("user_role", "-"),
+                    r.get("store_name", "-"),
+                    r.get("shift_name", "-"),
+                    work_hours,
+                    r.get("grace_period_minutes", 5),
+                    r.get("notes") or "-"
                 ])
-                for idx, r in enumerate(self.all_records_cache, start=1):
-                    s_date_str = r.get("schedule_date") or "-"
-                    day_name = "-"
-                    try:
-                        dt_obj = datetime.datetime.strptime(str(s_date_str)[:10], "%Y-%m-%d").date()
-                        day_name = INDONESIAN_DAY_NAMES[dt_obj.weekday()]
-                        date_formatted = dt_obj.strftime("%d/%m/%Y")
-                    except Exception:
-                        date_formatted = s_date_str
-
-                    start_t = str(r.get("start_time", ""))[:5]
-                    end_t = str(r.get("end_time", ""))[:5]
-                    work_hours = f"{start_t} - {end_t}" if start_t and end_t else "-"
-
-                    writer.writerow([
-                        idx,
-                        date_formatted,
-                        day_name,
-                        r.get("display_nik") or r.get("nik") or "-",
-                        r.get("user_name", "-"),
-                        r.get("user_role", "-"),
-                        r.get("store_name", "-"),
-                        r.get("shift_name", "-"),
-                        work_hours,
-                        r.get("grace_period_minutes", 5),
-                        r.get("notes") or "-"
-                    ])
+            export_records_to_csv(file_path, headers, rows)
 
             messagebox.showinfo("Export Berhasil", f"File CSV berhasil disimpan ke:\n{file_path}", parent=self)
         except Exception as e:
@@ -1457,7 +1457,7 @@ class EmployeeScheduleView(tk.Frame):
                 ]
 
                 r_idx = header_row + idx
-                for c_idx, val in enumerate(row_vals, start=1):
+                for c_idx, val in enumerate(sanitize_excel_row(row_vals), start=1):
                     cell = ws.cell(row=r_idx, column=c_idx, value=val)
                     cell.font = Font(name="Segoe UI", size=9)
                     cell.border = thin_border

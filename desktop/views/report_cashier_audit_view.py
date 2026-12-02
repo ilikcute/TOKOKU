@@ -1,7 +1,8 @@
-import csv
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
+
+from desktop.export_helper import export_records_to_csv
 
 from desktop.locale_id import get_today_wib, format_date_id
 from desktop.styles import (
@@ -365,30 +366,31 @@ class ReportCashierAuditView(tk.Frame):
             return
 
         try:
-            with open(filename, "w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f, delimiter=";")
-                writer.writerow([
-                    "No", "Username", "Nama Lengkap", "Total Shift", "Total Transaksi",
-                    "Total Omset Penjualan", "Total PPN Dipungut", "Selisih Kurang (Shortage)", "Selisih Lebih (Overage)",
-                    "Net Selisih Kas", "Jumlah Void", "Total Nominal Void", "Rasio Void (%)", "Tingkat Risiko"
-                ])
-                for idx, r in enumerate(self.filtered_items, start=1):
-                    writer.writerow([
-                        idx,
-                        r.get("username", ""),
-                        r.get("full_name", ""),
-                        r.get("shifts_count", 0),
-                        r.get("total_transactions", 0),
-                        r.get("total_sales", 0.0),
-                        r.get("total_tax", 0.0),
-                        r.get("shortage", 0.0),
-                        r.get("overage", 0.0),
-                        r.get("net_difference", 0.0),
-                        r.get("void_count", 0),
-                        r.get("void_amount", 0.0),
-                        f"{r.get('void_rate_pct', 0.0):.2f}%",
-                        r.get("risk_level", "NORMAL")
-                    ])
+            headers = [
+                "No", "Username", "Nama Lengkap", "Total Shift", "Total Transaksi",
+                "Total Omset Penjualan", "Total PPN Dipungut", "Selisih Kurang (Shortage)", "Selisih Lebih (Overage)",
+                "Net Selisih Kas", "Jumlah Void", "Total Nominal Void", "Rasio Void (%)", "Tingkat Risiko"
+            ]
+            rows = [
+                [
+                    idx,
+                    r.get("username", ""),
+                    r.get("full_name", ""),
+                    r.get("shifts_count", 0),
+                    r.get("total_transactions", 0),
+                    r.get("total_sales", 0.0),
+                    r.get("total_tax", 0.0),
+                    r.get("shortage", 0.0),
+                    r.get("overage", 0.0),
+                    r.get("net_difference", 0.0),
+                    r.get("void_count", 0),
+                    r.get("void_amount", 0.0),
+                    f"{r.get('void_rate_pct', 0.0):.2f}%",
+                    r.get("risk_level", "NORMAL")
+                ]
+                for idx, r in enumerate(self.filtered_items, start=1)
+            ]
+            export_records_to_csv(filename, headers, rows)
             messagebox.showinfo("Sukses", f"Data audit kasir berhasil diekspor ke:\n{filename}", parent=self)
         except Exception as e:
             messagebox.showerror("Error", f"Gagal mengekspor CSV: {e}", parent=self)

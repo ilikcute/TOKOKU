@@ -30,9 +30,7 @@ from desktop.styles import (
     COLOR_RED,
     COLOR_WARNING,
     COLOR_YELLOW,
-    FONT_NAME,
     TEXT_MUTED,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     attach_focus_lifecycle,
@@ -42,15 +40,12 @@ from desktop.styles import (
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
-from desktop.spacing import SP_0, SP_4, SP_8, SP_16
+from desktop.spacing import SP_0, SP_4, SP_16
 from desktop.design_system import (
     FONT_BODY,
-    FONT_CAPTION,
     FONT_EMPHASIS,
     FONT_LABEL,
     FONT_MICRO,
-    FONT_PAGE_TITLE,
-    FONT_SECTION,
     FONT_SUB_SECTION,
     build_page_container,
     build_toolbar,
@@ -61,15 +56,19 @@ from desktop.design_system import (
     ds_filter_button,
 )
 from desktop.api_client import api_client, run_in_background
+from desktop.logger import get_logger
 from desktop.config import client_config
+
+logger = get_logger("tokoku.gui.master_product")
+from desktop.export_helper import export_records_to_csv, sanitize_excel_row
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit,
+    create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_warning, create_btn_outline,
+    create_btn_save, create_btn_add,
     create_btn_refresh, create_btn_export
 )
 from desktop.views.pagination_helper import TablePaginator
-from desktop.views.modal_helper import StandardModal, show_error, show_warning, show_info
+from desktop.views.modal_helper import StandardModal, show_error
 from desktop.locale_id import parse_rupiah_input, parse_qty_input
 from desktop.views.searchable_select import SearchableSelect
 from desktop.views.view_mixins import SearchDebounceMixin
@@ -351,27 +350,22 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 limit=limit,
                 include_forecasting=True
             )
-            cats = supps = racks = units = ppn_cfg = None
-            try:
-                cats = api_client.get_categories() or []
-            except Exception:
-                pass
-            try:
-                supps = api_client.get_suppliers() or []
-            except Exception:
-                pass
-            try:
-                racks = api_client.get_racks(store_id=store_id) or []
-            except Exception:
-                pass
-            try:
-                units = api_client.get_units(is_active=True) or []
-            except Exception:
-                pass
-            try:
-                ppn_cfg = api_client.get_ppn_config() or {}
-            except Exception:
-                pass
+            meta_errors = []
+
+            def _load_meta(label, fn):
+                try:
+                    res = fn()
+                    return {} if (res is None and label == "PPN") else ([] if res is None else res)
+                except Exception as exc:
+                    logger.warning(f"Gagal memuat metadata {label} produk: {exc}")
+                    meta_errors.append(label)
+                    return None
+
+            cats = _load_meta("kategori", api_client.get_categories)
+            supps = _load_meta("supplier", api_client.get_suppliers)
+            racks = _load_meta("rak", lambda: api_client.get_racks(store_id=store_id))
+            units = _load_meta("satuan", lambda: api_client.get_units(is_active=True))
+            ppn_cfg = _load_meta("PPN", api_client.get_ppn_config)
             return {
                 "prods": prods,
                 "categories": cats,
@@ -379,6 +373,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 "racks": racks,
                 "units": units,
                 "ppn_cfg": ppn_cfg,
+                "meta_errors": meta_errors,
             }
 
         def _update_ui(payload):
@@ -399,7 +394,9 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     self.ppn_rate = float(ppn_cfg.get("ppn_rate") or 0.0)
                 if "price_includes_tax" in ppn_cfg:
                     self.price_includes_tax = bool(ppn_cfg.get("price_includes_tax", False))
+                self._last_meta_errors = payload.get("meta_errors") or []
             else:
+                self._last_meta_errors = []
                 prods = payload
 
             if not prods and prods != []:
@@ -611,8 +608,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 code = ""
                 try:
                     code = api_client.get_next_product_code()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(f"Gagal mengambil kode produk berikutnya dari server, memakai fallback lokal: {exc}")
                 if not code:
                     max_c = 0
                     for p in self.products:
@@ -2181,7 +2178,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                         status_str,
                         str(p.get("description") or "")
                     ]
-                    ws.append(row_data)
+                    ws.append(sanitize_excel_row(row_data))
                     row_idx = idx + 1
 
                     ws.cell(row_idx, 1).alignment = align_center
@@ -2219,62 +2216,61 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 if out_path.lower().endswith(".xlsx"):
                     out_path = out_path[:-5] + ".csv"
 
-                with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
-                    writer = csv.writer(f)
-                    writer.writerow(headers)
-                    for idx, p in enumerate(items, 1):
-                        buy_p = float(p.get("buy_price", 0) or 0)
-                        sell_p = float(p.get("sell_price", 0) or 0)
-                        margin_amt = float(p.get("margin_amount", 0) or (sell_p - buy_p))
-                        margin_pct = ((sell_p - buy_p) / buy_p * 100.0) if buy_p > 0 else 0.0
+                csv_rows = []
+                for idx, p in enumerate(items, 1):
+                    buy_p = float(p.get("buy_price", 0) or 0)
+                    sell_p = float(p.get("sell_price", 0) or 0)
+                    margin_amt = float(p.get("margin_amount", 0) or (sell_p - buy_p))
+                    margin_pct = ((sell_p - buy_p) / buy_p * 100.0) if buy_p > 0 else 0.0
 
-                        min_disp = int(p.get("min_display_stock", 0) or 0)
-                        max_disp = int(p.get("max_display_stock", 0) or 0)
-                        min_wh = int(p.get("min_warehouse_stock", 0) or 0)
-                        max_wh = int(p.get("max_warehouse_stock", 0) or 0)
-                        disp_stk = int(p.get("total_display_stock", 0) or 0)
-                        wh_stk = int(p.get("total_warehouse_stock", 0) or 0)
-                        tot_stk = int(p.get("total_stock", 0) or (disp_stk + wh_stk))
+                    min_disp = int(p.get("min_display_stock", 0) or 0)
+                    max_disp = int(p.get("max_display_stock", 0) or 0)
+                    min_wh = int(p.get("min_warehouse_stock", 0) or 0)
+                    max_wh = int(p.get("max_warehouse_stock", 0) or 0)
+                    disp_stk = int(p.get("total_display_stock", 0) or 0)
+                    wh_stk = int(p.get("total_warehouse_stock", 0) or 0)
+                    tot_stk = int(p.get("total_stock", 0) or (disp_stk + wh_stk))
 
-                        frac = int(p.get("order_fraction", 1) or 1)
-                        moq = int(p.get("min_order_qty", 1) or 1)
-                        lt = int(p.get("lead_time_days", 3) or 3)
-                        ss = int(p.get("safety_stock_days", 3) or 3)
-                        tc = int(p.get("target_coverage_days", 14) or 14)
+                    frac = int(p.get("order_fraction", 1) or 1)
+                    moq = int(p.get("min_order_qty", 1) or 1)
+                    lt = int(p.get("lead_time_days", 3) or 3)
+                    ss = int(p.get("safety_stock_days", 3) or 3)
+                    tc = int(p.get("target_coverage_days", 14) or 14)
 
-                        status_str = "Aktif" if p.get("is_active", True) else "Nonaktif"
-                        barcode_val = str(p.get("barcode") or "")
-                        csv_barcode = f"'{barcode_val}" if barcode_val else ""
+                    status_str = "Aktif" if p.get("is_active", True) else "Nonaktif"
+                    barcode_val = str(p.get("barcode") or "")
+                    csv_barcode = f"'{barcode_val}" if barcode_val else ""
 
-                        writer.writerow([
-                            idx,
-                            str(p.get("code") or ""),
-                            str(p.get("sku") or ""),
-                            csv_barcode,
-                            str(p.get("name") or ""),
-                            str(p.get("category_name") or "-"),
-                            str(p.get("unit") or p.get("unit_name") or "PCS"),
-                            str(p.get("rack_code") or p.get("rack_name") or "-"),
-                            str(p.get("supplier_name") or "-"),
-                            buy_p,
-                            sell_p,
-                            round(margin_amt, 2),
-                            f"{margin_pct:.2f}%",
-                            disp_stk,
-                            wh_stk,
-                            tot_stk,
-                            min_disp,
-                            max_disp,
-                            min_wh,
-                            max_wh,
-                            frac,
-                            moq,
-                            lt,
-                            ss,
-                            tc,
-                            status_str,
-                            str(p.get("description") or "")
-                        ])
+                    csv_rows.append([
+                        idx,
+                        str(p.get("code") or ""),
+                        str(p.get("sku") or ""),
+                        csv_barcode,
+                        str(p.get("name") or ""),
+                        str(p.get("category_name") or "-"),
+                        str(p.get("unit") or p.get("unit_name") or "PCS"),
+                        str(p.get("rack_code") or p.get("rack_name") or "-"),
+                        str(p.get("supplier_name") or "-"),
+                        buy_p,
+                        sell_p,
+                        round(margin_amt, 2),
+                        f"{margin_pct:.2f}%",
+                        disp_stk,
+                        wh_stk,
+                        tot_stk,
+                        min_disp,
+                        max_disp,
+                        min_wh,
+                        max_wh,
+                        frac,
+                        moq,
+                        lt,
+                        ss,
+                        tc,
+                        status_str,
+                        str(p.get("description") or "")
+                    ])
+                export_records_to_csv(out_path, headers, csv_rows, delimiter=",")
 
             return len(items), filepath
 
@@ -2362,7 +2358,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 num_curr = "#,##0"
 
                 for row_idx, row in enumerate(samples, 2):
-                    ws.append(row)
+                    ws.append(sanitize_excel_row(row))
                     ws.cell(row_idx, 1).alignment = align_center
                     ws.cell(row_idx, 1).number_format = "@"
                     ws.cell(row_idx, 2).alignment = align_center
@@ -2390,11 +2386,12 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 if filepath.lower().endswith(".xlsx"):
                     filepath = filepath[:-5] + ".csv"
 
-                with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
-                    writer = csv.writer(f)
-                    writer.writerow(headers)
-                    for row in samples:
-                        writer.writerow([row[0], row[1], f"'{row[2]}"] + row[3:])
+                export_records_to_csv(
+                    filepath,
+                    headers,
+                    [[row[0], row[1], f"'{row[2]}"] + row[3:] for row in samples],
+                    delimiter=",",
+                )
 
             messagebox.showinfo(
                 "Template Berhasil Disimpan",

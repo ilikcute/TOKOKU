@@ -1,7 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
-import csv
 from datetime import datetime
 
 try:
@@ -48,6 +47,7 @@ from desktop.design_system import (
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.export_helper import export_records_to_csv, sanitize_excel_row
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
@@ -556,14 +556,14 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
                 ws.title = cfg["export_sheet"]
                 ws.append(cfg["export_headers"])
                 for idx, rec in enumerate(records):
-                    ws.append(cfg["excel_row"](rec, idx))
+                    ws.append(sanitize_excel_row(cfg["excel_row"](rec, idx)))
                 wb.save(file_path)
             else:
-                with open(file_path, "w", newline="", encoding="utf-8") as f:
-                    writer = csv.writer(f)
-                    writer.writerow(["No"] + cfg["export_headers"][1:])
-                    for idx, rec in enumerate(records):
-                        writer.writerow(cfg["excel_row"](rec, idx))
+                export_records_to_csv(
+                    file_path,
+                    ["No"] + cfg["export_headers"][1:],
+                    [cfg["excel_row"](rec, idx) for idx, rec in enumerate(records)],
+                )
             return len(records)
 
         def _on_done(total_rows):

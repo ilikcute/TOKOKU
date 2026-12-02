@@ -37,6 +37,7 @@ from desktop.styles import (
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.export_helper import sanitize_excel_row
 from desktop.logger import get_logger
 from desktop.locale_id import today_wib
 from desktop.views.button_helper import create_btn_datepicker
@@ -835,7 +836,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
                     acc_code = line.get("account_code")
                     acc_name = line.get("account_name", "") or accounts_map.get(acc_code, "")
 
-                    ws.append([entry_no, entry_dt, src, ref, desc, acc_code, acc_name, deb, cred, line.get("description") or line.get("notes") or ""])
+                    ws.append(sanitize_excel_row([entry_no, entry_dt, src, ref, desc, acc_code, acc_name, deb, cred, line.get("description") or line.get("notes") or ""]))
                     current_row += 1
 
             ws.append(["", "", "", "", "TOTAL BUKU BESAR", "", "", tot_debit, tot_credit, ""])

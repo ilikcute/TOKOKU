@@ -3,16 +3,33 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import func, or_, text
 from typing import Optional
 
 from app.database import get_db, engine, Base
 from app.config import settings
-from app.models import User, ShiftLog, ShiftStatusEnum
+from app.models import (
+    Role,
+    ShiftLog,
+    ShiftStatusEnum,
+    TelegramBinding,
+    TelegramBotConfig,
+    User,
+    WarehouseStore,
+)
 
-from app.auth import get_current_user, require_permission, verify_password
+from app.auth import _is_global_store_actor, enforce_store_access, get_current_user, require_permission, verify_password
 from app.seed_data import seed_initial_data
 from app.services.account_seed import seed_default_chart_of_accounts
+from app.services.telegram.adapter import (
+    TelegramPairingService,
+    _resolve_role_and_stores,
+    decrypt_bot_token,
+    encrypt_bot_token,
+    mask_bot_token,
+)
+from app.services.telegram.manager import get_bot_runtime_status, reload_telegram_bot
+from app.utils.timezone import get_now_wib_naive
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/settings", tags=["Settings & Maintenance"])
@@ -185,3 +202,190 @@ def execute_database_factory_reset(
                 db.commit()
             except Exception as fk_err:
                 logger.warning(f"Gagal memulihkan FOREIGN_KEY_CHECKS: {fk_err}")
+
+
+# =============================================================================
+# INTERACTIVE TELEGRAM BOT CONFIG & OTP PAIRING
+# =============================================================================
+
+class TelegramBotConfigUpdate(BaseModel):
+    bot_token: Optional[str] = Field(None, description="Token bot Telegram (kosongkan jika tidak mengubah token)")
+    is_enabled: bool = Field(True, description="Aktifkan worker long-polling Telegram Bot")
+    clear_token: bool = Field(False, description="Hapus token tersimpan di server")
+
+
+class TelegramPairCodeRequest(BaseModel):
+    user_id: int = Field(..., gt=0, description="ID user TOKOKU yang akan diberi kode pairing")
+    can_view_hpp: bool = Field(False, description="Izinkan akses HPP, Margin, & Laba (Auditor/Owner)")
+
+
+def _check_store_admin_scope(current_user: User, target_user: User) -> None:
+    if target_user.warehouse_store_id is None:
+        # Non-admin cabang tidak boleh memodifikasi akun pusat/lintas cabang
+        if not _is_global_store_actor(current_user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Akses ditolak: Hanya admin pusat yang dapat mengelola akun lintas cabang.",
+            )
+        return
+    enforce_store_access(
+        current_user,
+        target_user.warehouse_store_id,
+        "Akses ditolak: Pengguna target berasal dari cabang lain.",
+    )
+
+
+def _build_telegram_config_payload(db: Session) -> dict:
+    cfg = db.query(TelegramBotConfig).order_by(TelegramBotConfig.id.asc()).first()
+    env_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    stored_token = decrypt_bot_token(cfg.bot_token_enc) if cfg else ""
+    effective_token = stored_token or env_token
+    runtime = get_bot_runtime_status()
+    return {
+        "has_token": bool(effective_token),
+        "token_masked": mask_bot_token(effective_token) if effective_token else "",
+        "is_enabled": bool(cfg.is_enabled) if cfg else bool(env_token),
+        "last_update_id": cfg.last_update_id if cfg else None,
+        "poller_running": runtime["running"],
+        "poller_error": runtime["last_error"],
+    }
+
+
+@router.get("/telegram/config")
+def get_telegram_bot_config(
+    current_user: User = Depends(require_permission("settings_telegram")),
+    db: Session = Depends(get_db),
+):
+    q_u = db.query(User, Role, WarehouseStore)\
+        .outerjoin(Role, Role.id == User.role_id)\
+        .outerjoin(WarehouseStore, WarehouseStore.id == User.warehouse_store_id)\
+        .filter(
+            User.is_active == True,
+            or_(Role.is_manager == True, func.lower(Role.name) == "admin"),
+        )
+    if not _is_global_store_actor(current_user) and current_user.warehouse_store_id is not None:
+        q_u = q_u.filter(User.warehouse_store_id == current_user.warehouse_store_id)
+
+    eligible_users = [
+        {
+            "id": u.id,
+            "full_name": u.full_name,
+            "username": u.username,
+            "role_name": r.name if r else "-",
+            "store_id": u.warehouse_store_id,
+            "store_name": st.name if st else "Semua Cabang",
+        }
+        for u, r, st in q_u.order_by(User.id.asc()).all()
+    ]
+    payload = _build_telegram_config_payload(db)
+    payload["eligible_users"] = eligible_users
+    return payload
+
+
+@router.put("/telegram/config")
+async def save_telegram_bot_config(
+    payload: TelegramBotConfigUpdate,
+    current_user: User = Depends(require_permission("settings_telegram")),
+    db: Session = Depends(get_db),
+):
+    cfg = db.query(TelegramBotConfig).order_by(TelegramBotConfig.id.asc()).first()
+    if cfg is None:
+        cfg = TelegramBotConfig(id=1, bot_token_enc="", is_enabled=bool(payload.is_enabled))
+        db.add(cfg)
+
+    if payload.clear_token:
+        cfg.bot_token_enc = ""
+    elif payload.bot_token is not None and payload.bot_token.strip():
+        cfg.bot_token_enc = encrypt_bot_token(payload.bot_token.strip())
+
+    cfg.is_enabled = bool(payload.is_enabled)
+    cfg.updated_at = get_now_wib_naive()
+    db.commit()
+
+    await reload_telegram_bot()
+    return _build_telegram_config_payload(db)
+
+
+@router.get("/telegram/bindings")
+def list_telegram_bindings(
+    current_user: User = Depends(require_permission("settings_telegram")),
+    db: Session = Depends(get_db),
+):
+    q = db.query(TelegramBinding, User, Role, WarehouseStore)\
+        .join(User, User.id == TelegramBinding.user_id)\
+        .outerjoin(Role, Role.id == User.role_id)\
+        .outerjoin(WarehouseStore, WarehouseStore.id == User.warehouse_store_id)
+    if not _is_global_store_actor(current_user) and current_user.warehouse_store_id is not None:
+        q = q.filter(User.warehouse_store_id == current_user.warehouse_store_id)
+
+    rows = q.order_by(TelegramBinding.id.desc()).all()
+    results = []
+    for binding, usr, role_obj, store_obj in rows:
+        tg_role, _ = _resolve_role_and_stores(db, usr, bool(binding.can_view_hpp))
+        results.append({
+            "id": binding.id,
+            "user_id": usr.id,
+            "user_full_name": usr.full_name,
+            "user_username": usr.username,
+            "role_name": role_obj.name if role_obj else "-",
+            "store_id": usr.warehouse_store_id,
+            "store_name": store_obj.name if store_obj else "Semua Cabang",
+            "chat_id": str(binding.chat_id),
+            "telegram_username": binding.username or "-",
+            "effective_bot_role": tg_role,
+            "can_view_hpp": bool(binding.can_view_hpp),
+            "is_active": bool(binding.is_active),
+            "created_at": binding.created_at.strftime("%Y-%m-%d %H:%M") if binding.created_at else "-",
+            "last_active_at": binding.last_active_at.strftime("%Y-%m-%d %H:%M") if binding.last_active_at else "-",
+        })
+    return results
+
+
+@router.post("/telegram/pair-code")
+def create_telegram_pair_code(
+    payload: TelegramPairCodeRequest,
+    current_user: User = Depends(require_permission("settings_telegram")),
+    db: Session = Depends(get_db),
+):
+    target_user = db.query(User).filter(User.id == payload.user_id, User.is_active == True).first()
+    if not target_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Pengguna tidak ditemukan atau tidak aktif.",
+        )
+    _check_store_admin_scope(current_user, target_user)
+
+    try:
+        code, expires_at = TelegramPairingService.generate_pairing_code(
+            db,
+            user_id=target_user.id,
+            can_view_hpp=payload.can_view_hpp,
+            created_by=current_user.id,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    return {
+        "code": code,
+        "expires_at": expires_at.strftime("%Y-%m-%d %H:%M:%S"),
+        "ttl_seconds": 300,
+        "user_id": target_user.id,
+        "user_full_name": target_user.full_name,
+    }
+
+
+@router.post("/telegram/bindings/{binding_id}/toggle")
+def toggle_telegram_binding(
+    binding_id: int,
+    current_user: User = Depends(require_permission("settings_telegram")),
+    db: Session = Depends(get_db),
+):
+    binding = db.query(TelegramBinding).filter(TelegramBinding.id == binding_id).first()
+    if not binding:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Binding Telegram tidak ditemukan.")
+    target_user = db.query(User).filter(User.id == binding.user_id).first()
+    if target_user:
+        _check_store_admin_scope(current_user, target_user)
+
+    binding.is_active = not bool(binding.is_active)
+    db.commit()
+    return {"id": binding.id, "is_active": bool(binding.is_active)}

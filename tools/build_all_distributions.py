@@ -98,7 +98,7 @@ def clean_dist_temporary(keep_final_setups=True):
                 except Exception:
                     pass
                 continue
-            if f.endswith(".zip") or f.startswith("Setup_TOKOKU_POS") or f in ("Setup_Client.exe", "Setup_Server.exe", "TOKOKU_POS.exe"):
+            if f.endswith(".zip") or f.startswith("Setup_TOKOKU_POS") or f in ("Setup_Client.exe", "Setup_Server.exe", "TOKOKU_POS.exe", ".dev_config.json"):
                 try:
                     os.remove(p)
                 except Exception:
@@ -224,13 +224,12 @@ def build_license_generator():
     if res.returncode != 0:
         raise RuntimeError("Build TOKOKU_License_Generator.exe gagal!")
     
-    # Salin .dev_config.json ke direktori dist untuk kemudahan akses dev tool
-    src_dev_cfg = os.path.join(PROJECT_ROOT, "license_tools", ".dev_config.json")
-    dst_dev_cfg = os.path.join(DIST_DIR, ".dev_config.json")
-    if os.path.exists(src_dev_cfg):
+    # Pastikan .dev_config.json tidak ikut disalin ke dist/ agar private key Ed25519 tidak bocor
+    stale_dev_cfg = os.path.join(DIST_DIR, ".dev_config.json")
+    if os.path.exists(stale_dev_cfg):
         try:
-            shutil.copy2(src_dev_cfg, dst_dev_cfg)
-        except Exception:
+            os.remove(stale_dev_cfg)
+        except OSError:
             pass
 
     log(f"TOKOKU_License_Generator.exe selesai ({time.time() - t0:.1f}s).")

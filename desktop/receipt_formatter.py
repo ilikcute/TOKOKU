@@ -1,4 +1,5 @@
 import os
+import re
 import textwrap
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Any, List, Optional
@@ -447,7 +448,17 @@ class ReceiptFormatter:
             from desktop.config import client_config
             logo_uri = receipt_data.get("store_logo") or client_config.get("store_logo")
             if logo_uri:
-                logo_html = f"<div class='receipt-logo'><img src='{logo_uri}' alt='Logo Toko'/></div>"
+                raw_logo = str(logo_uri).strip()
+                low_logo = raw_logo.lower()
+                is_safe_logo = (
+                    bool(re.match(r"^data:image/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$", raw_logo, re.IGNORECASE))
+                    or (
+                        not low_logo.startswith(("data:", "javascript:", "vbscript:"))
+                        and not any(ch in raw_logo for ch in ("'", '"', "<", ">"))
+                    )
+                )
+                if is_safe_logo:
+                    logo_html = f"<div class='receipt-logo'><img src='{html.escape(raw_logo, quote=True)}' alt='Logo Toko'/></div>"
         return (
             "<!DOCTYPE html><html><head><meta charset='utf-8'>"
             "<style>"

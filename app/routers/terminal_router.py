@@ -217,7 +217,7 @@ def delete_terminal(
 ):
     """Menghapus data station POS (Hanya Administrator)."""
     # 🛡️ Temuan 7: Pembatasan hak akses hapus hanya untuk Administrator
-    is_admin = (current_user.role and current_user.role.name == "Admin") or getattr(current_user, "is_superuser", False)
+    is_admin = bool(current_user.role and current_user.role.name == "Admin")
     if not is_admin:
         raise HTTPException(
             status_code=403,

@@ -1,8 +1,9 @@
-import csv
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
+
+from desktop.export_helper import export_records_to_csv
 
 from desktop.locale_id import get_today_wib, format_date_id
 from desktop.styles import (
@@ -369,28 +370,29 @@ class ReportProductABCView(tk.Frame):
             return
 
         try:
-            with open(filepath, "w", newline="", encoding="utf-8-sig") as f:
-                writer = csv.writer(f, delimiter=";")
-                writer.writerow([
-                    "No", "Kelas ABC", "Barcode", "Nama Produk", "Kategori", "Satuan",
-                    "Qty Terjual", "Omset Penjualan", "PPN (Rp)", "Total HPP", "Laba Kotor", "Margin %", "Kumulatif %"
-                ])
-                for idx, it in enumerate(self.filtered_items, start=1):
-                    writer.writerow([
-                        idx,
-                        f"Kelas {it.get('abc_class')}",
-                        it.get("barcode", ""),
-                        it.get("name", ""),
-                        it.get("category", ""),
-                        it.get("unit", ""),
-                        it.get("qty_sold", 0),
-                        it.get("gross_sales", 0.0),
-                        it.get("total_tax", 0.0),
-                        it.get("total_cogs", 0.0),
-                        it.get("gross_profit", 0.0),
-                        it.get("margin_pct", 0.0),
-                        it.get("cum_pct", 0.0)
-                    ])
+            headers = [
+                "No", "Kelas ABC", "Barcode", "Nama Produk", "Kategori", "Satuan",
+                "Qty Terjual", "Omset Penjualan", "PPN (Rp)", "Total HPP", "Laba Kotor", "Margin %", "Kumulatif %"
+            ]
+            rows = [
+                [
+                    idx,
+                    f"Kelas {it.get('abc_class')}",
+                    it.get("barcode", ""),
+                    it.get("name", ""),
+                    it.get("category", ""),
+                    it.get("unit", ""),
+                    it.get("qty_sold", 0),
+                    it.get("gross_sales", 0.0),
+                    it.get("total_tax", 0.0),
+                    it.get("total_cogs", 0.0),
+                    it.get("gross_profit", 0.0),
+                    it.get("margin_pct", 0.0),
+                    it.get("cum_pct", 0.0)
+                ]
+                for idx, it in enumerate(self.filtered_items, start=1)
+            ]
+            export_records_to_csv(filepath, headers, rows)
             messagebox.showinfo("Sukses", f"Data berhasil diekspor ke:\n{filepath}", parent=self)
         except Exception as e:
             messagebox.showerror("Error", f"Gagal mengekspor data: {e}", parent=self)

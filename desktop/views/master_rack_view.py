@@ -462,7 +462,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
                 f"{'LEMBAR ACUAN PENATAAN RAK & SOP DISPLAY (PLANOGRAM)':^{w}}",
                 sep_single,
                 f"KODE RAK   : {rack['code']:<20} TANGGAL CETAK: {datetime.now().strftime('%d/%m/%Y %H:%M')}",
-                f"NAMA RAK   : {rack['name']:<20} OPERATOR     : {self.main_app.current_user.get('fullname', 'Admin') if self.main_app.current_user else 'Admin'}",
+                f"NAMA RAK   : {rack['name']:<20} OPERATOR     : {(self.main_app.current_user.get('full_name') or self.main_app.current_user.get('username') or 'Admin') if isinstance(getattr(self.main_app, 'current_user', None), dict) else 'Admin'}",
                 f"LOKASI/LORONG: {rack.get('description') or '-':<18} TIPE RAK     : {'Display Toko' if rack.get('is_display_rack') else 'Gudang Cadangan'}",
                 sep_single,
                 f"{'NO':<4} {'BARCODE':<14} {'NAMA PRODUK':<26} {'SAT':<5} {'HARGA':<10} {'STOK':<7}",

@@ -1,6 +1,6 @@
+import time
 import pytest
 import tkinter as tk
-from unittest.mock import MagicMock
 from desktop.views.searchable_select import SearchableSelect
 
 
@@ -45,8 +45,13 @@ def test_searchable_select_remote_search_and_auto_select():
         sel.entry.delete(0, "end")
         sel.entry.insert(0, "S KAKI BABY 3S BINTIK LIPET 7308")
 
-        # 2. Filter dijalankan -> memicu fallback remote_search_fn
+        # 2. Filter dijalankan -> memicu fallback remote_search_fn secara async tanpa freeze UI
         sel._show_popup(filter_now=True)
+        for _ in range(40):
+            root.update()
+            if len(remote_called_with) >= 1 and len(sel._filtered_items) == 1:
+                break
+            time.sleep(0.025)
         assert len(remote_called_with) >= 1
         assert "s kaki baby 3s bintik lipet 7308" in remote_called_with[0]
 

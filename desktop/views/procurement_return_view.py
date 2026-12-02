@@ -811,8 +811,10 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
                     from desktop.telegram_notifier import send_purchase_return_notification
                     store_name = client_config.get("store_name", "TOKOKU POS")
                     proc_by = "-"
-                    if hasattr(self, "main_app") and getattr(self.main_app, "active_user", None):
-                        proc_by = self.main_app.active_user.get("full_name") or self.main_app.active_user.get("username", "Staff Gudang / Admin")
+                    if hasattr(self, "main_app") and getattr(self.main_app, "current_user", None):
+                        cu = self.main_app.current_user
+                        if isinstance(cu, dict):
+                            proc_by = cu.get("full_name") or cu.get("username", "Staff Gudang / Admin")
                     
                     ret_info = res.get("purchase_return", {}) if isinstance(res, dict) else {}
                     ret_no = ret_info.get("return_no") or res.get("return_no", "RET-Baru")

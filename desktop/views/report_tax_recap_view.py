@@ -28,7 +28,7 @@ from desktop.styles import (
     COLOR_RED,
     COLOR_YELLOW,
     FONT_MONO,
-    FONT_NAME, FONT_SUB_SECTION,
+    FONT_SUB_SECTION,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
@@ -54,7 +54,6 @@ from desktop.design_system import (
     FONT_EMPHASIS,
     FONT_LABEL,
     FONT_MICRO,
-    FONT_PAGE_TITLE,
     FONT_SECTION,
     FONT_SUB_SECTION,
     ds_search_entry,
@@ -67,6 +66,7 @@ from desktop.views.button_helper import (
     create_btn_save, create_btn_cancel, create_btn_datepicker
 )
 from desktop.views.modal_helper import setup_modal_window
+from desktop.views.pagination_helper import TablePaginator
 
 
 class TaxInvoiceStandardModal(tk.Toplevel):
@@ -552,6 +552,9 @@ class ReportTaxRecapView(tk.Frame):
         container = tk.Frame(self.tab_masukan, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         container.pack(fill="both", expand=True)
 
+        self.paginator_masukan = TablePaginator(container, self._render_tab_masukan, page_size=25, bg=BG_SURFACE_CARD)
+        self.paginator_masukan.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+
         tbl_frame = tk.Frame(container, bg=BG_SURFACE_CARD)
         tbl_frame.pack(fill="both", expand=True)
 
@@ -594,6 +597,9 @@ class ReportTaxRecapView(tk.Frame):
     def _build_tab_retur(self):
         container = tk.Frame(self.tab_retur, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         container.pack(fill="both", expand=True)
+
+        self.paginator_retur = TablePaginator(container, self._render_tab_retur, page_size=25, bg=BG_SURFACE_CARD)
+        self.paginator_retur.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
 
         tbl_frame = tk.Frame(container, bg=BG_SURFACE_CARD)
         tbl_frame.pack(fill="both", expand=True)
@@ -860,7 +866,9 @@ class ReportTaxRecapView(tk.Frame):
             self.tree_masukan.delete(item)
 
         invoices = self.tax_details.get("input_tax_invoices", [])
-        for idx, gr in enumerate(invoices, 1):
+        page_items, start_idx = self.paginator_masukan.get_slice(invoices)
+        for offset, gr in enumerate(page_items):
+            idx = start_idx + offset + 1
             tag = get_zebra_tag(idx)
             pkp_str = "PKP" if gr.get("is_pkp") else "Non-PKP"
             val = (
@@ -882,12 +890,10 @@ class ReportTaxRecapView(tk.Frame):
         for item in self.tree_retur.get_children():
             self.tree_retur.delete(item)
 
-        idx = 1
+        retur_rows = []
         # 1. Retur Penjualan
         for sr in self.tax_details.get("sales_returns", []):
-            tag = get_zebra_tag(idx)
-            val = (
-                idx,
+            retur_rows.append((
                 "Retur Jual (POS)",
                 sr.get("return_no", "-"),
                 sr.get("return_date", "-"),
@@ -896,16 +902,12 @@ class ReportTaxRecapView(tk.Frame):
                 format_rupiah(sr.get("total_refund", 0.0) - sr.get("tax_amount", 0.0)),
                 format_rupiah(sr.get("tax_amount", 0.0)),
                 format_rupiah(sr.get("total_refund", 0.0)),
-                sr.get("notes", "-")
-            )
-            self.tree_retur.insert("", "end", values=val, tags=(tag,))
-            idx += 1
+                sr.get("notes", "-"),
+            ))
 
         # 2. Retur Pembelian
         for pr in self.tax_details.get("purchase_returns", []):
-            tag = get_zebra_tag(idx)
-            val = (
-                idx,
+            retur_rows.append((
                 "Retur Beli (Supplier)",
                 pr.get("return_no", "-"),
                 pr.get("return_date", "-"),
@@ -914,10 +916,13 @@ class ReportTaxRecapView(tk.Frame):
                 format_rupiah(pr.get("dpp", 0.0)),
                 format_rupiah(pr.get("tax_amount", 0.0)),
                 format_rupiah(pr.get("grand_total", 0.0)),
-                pr.get("reason", "-")
-            )
-            self.tree_retur.insert("", "end", values=val, tags=(tag,))
-            idx += 1
+                pr.get("reason", "-"),
+            ))
+
+        page_rows, start_idx = self.paginator_retur.get_slice(retur_rows)
+        for offset, row in enumerate(page_rows):
+            idx = start_idx + offset + 1
+            self.tree_retur.insert("", "end", values=(idx, *row), tags=(get_zebra_tag(idx),))
 
     # -------------------------------------------------------------------------
     # Dialog Pratinjau Faktur Pajak Standar

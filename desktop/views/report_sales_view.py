@@ -71,7 +71,7 @@ from desktop.design_system import (
     ds_search_entry,
 )
 from desktop.api_client import api_client, run_in_background
-from desktop.export_helper import format_export_error
+from desktop.export_helper import format_export_error, sanitize_excel_row
 from desktop.config import client_config
 from desktop.logger import get_logger
 
@@ -1651,7 +1651,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                         sub,
                         d.get("payment_method", "CASH")
                     ]
-                    ws.append(row_vals)
+                    ws.append(sanitize_excel_row(row_vals))
                     row_num = 4 + idx
 
                     for col_idx in range(1, len(headers) + 1):
@@ -1780,7 +1780,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                         spd,
                         f"{pct:.2f}%"
                     ]
-                    ws.append(row_vals)
+                    ws.append(sanitize_excel_row(row_vals))
                     row_num = 4 + idx
 
                     for col_idx in range(1, len(headers) + 1):
@@ -1919,7 +1919,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                         t.get("payment_method", "CASH"),
                         t.get("status", "COMPLETED")
                     ]
-                    ws.append(row_vals)
+                    ws.append(sanitize_excel_row(row_vals))
                     row_num = 4 + idx
 
                     for col_idx in range(1, len(headers) + 1):

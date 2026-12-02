@@ -8,7 +8,7 @@ import tempfile
 import sqlite3
 import subprocess
 from datetime import datetime
-from urllib.parse import urlparse, quote, unquote
+from urllib.parse import urlparse, quote
 from sqlalchemy import create_engine, text
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -17,24 +17,74 @@ if PROJECT_ROOT not in sys.path:
 from app.config import settings
 from app.utils.timezone import get_now_wib_naive, WIB_TZ
 
+_DANGEROUS_CLI_PATTERN = re.compile(r"(?i)^\s*(?:\\!|system\b|source\b|\\.\s)")
+
 _DANGEROUS_SQL_PATTERNS = (
     (
-        re.compile(r"(?i)(?:^|;)\s*drop\s+(?:database|schema)\s+(?:if\s+exists\s+)?(?:`(?:mysql|sys|information_schema|performance_schema)`|(?:mysql|sys|information_schema|performance_schema)\b)"),
+        re.compile(r"(?is)(?:^|;)\s*drop\s+(?:database|schema)\s+(?:if\s+exists\s+)?(?:`(?:mysql|sys|information_schema|performance_schema)`|(?:mysql|sys|information_schema|performance_schema)\b)"),
         "DROP DATABASE/SCHEMA sistem",
     ),
     (
-        re.compile(r"(?i)\binto\s+(?:outfile|dumpfile)\b"),
+        re.compile(r"(?is)\binto\s+(?:outfile|dumpfile)\b"),
         "INTO OUTFILE/DUMPFILE",
     ),
     (
-        re.compile(r"(?i)(?:^|;)\s*(?:create|alter)\s+user\b"),
+        re.compile(r"(?is)(?:^|;)\s*(?:create|alter)\s+user\b"),
         "CREATE/ALTER USER",
     ),
     (
-        re.compile(r"(?i)(?:^|;)\s*grant\s+all\b"),
+        re.compile(r"(?is)(?:^|;)\s*grant\s+all\b"),
         "GRANT ALL",
     ),
+    (
+        re.compile(r"(?is)(?:^|;)\s*set\s+(?:global\b|@@global\.)"),
+        "SET GLOBAL",
+    ),
+    (
+        re.compile(r"(?is)(?:^|;)\s*create\s+(?:definer\s*=|trigger\b|event\b)"),
+        "CREATE DEFINER/TRIGGER/EVENT",
+    ),
 )
+
+
+def _scan_sql_dump_safety(sql_filepath: str) -> None:
+    """Memvalidasi isi dump MySQL secara streaming (per baris CLI & lintas-baris statement SQL)."""
+    stmt_buf = []
+    buf_chars = 0
+    with open(sql_filepath, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            stripped = line.lstrip()
+            if _DANGEROUS_CLI_PATTERN.match(stripped):
+                snippet = stripped.split()[0] if stripped.split() else stripped.strip()
+                raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah CLI berbahaya: '{snippet}'!")
+            if stripped.startswith("--") and ";" not in stripped:
+                continue
+            for pat, label in _DANGEROUS_SQL_PATTERNS:
+                m = pat.search(line)
+                if m:
+                    snippet = m.group(0).lstrip(";").strip()
+                    raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{snippet}' ({label})!")
+            # Tangkap statement lintas-baris (mis. DROP\nDATABASE mysql;) dengan buffer per statement
+            stmt_buf.append(line)
+            buf_chars += len(line)
+            if ";" in line or buf_chars > 65536:
+                joined = "".join(stmt_buf)
+                # Hilangkan pembungkus komentar kondisional MySQL /*!50000 ... */ sebelum dicek
+                normalized = re.sub(r"/\*!\d+\s*(.*?)\*/", r" \1 ", joined, flags=re.DOTALL)
+                for pat, label in _DANGEROUS_SQL_PATTERNS:
+                    m = pat.search(normalized)
+                    if m:
+                        snippet = re.sub(r"\s+", " ", m.group(0).lstrip(";")).strip()
+                        raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{snippet}' ({label})!")
+                stmt_buf = [stmt_buf[-1]] if ";" not in line else []
+                buf_chars = len(stmt_buf[0]) if stmt_buf else 0
+    if stmt_buf:
+        normalized = re.sub(r"/\*!\d+\s*(.*?)\*/", r" \1 ", "".join(stmt_buf), flags=re.DOTALL)
+        for pat, label in _DANGEROUS_SQL_PATTERNS:
+            m = pat.search(normalized)
+            if m:
+                snippet = re.sub(r"\s+", " ", m.group(0).lstrip(";")).strip()
+                raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{snippet}' ({label})!")
 
 
 def _private_runtime_dir(*parts: str) -> str:
@@ -707,7 +757,7 @@ def run_full_backup(
 def restore_mysql_database(
     sql_filepath: str,
     target_db_name: str = None,
-    safety_backup_dir: str = "backups/pre_restore_safety",
+    safety_backup_dir: str = None,
     verify_checksum: bool = True,
     db_config: dict = None,
     clean_target_db: bool = True
@@ -732,25 +782,21 @@ def restore_mysql_database(
     if "MySQL dump" not in header_sample and "CREATE TABLE" not in header_sample and "--" not in header_sample:
         raise ValueError(f"File '{sql_filepath}' bukan format dump MySQL yang valid!")
 
-    with open(sql_filepath, "r", encoding="utf-8", errors="ignore") as f:
-        for line in f:
-            stripped = line.lstrip()
-            if stripped.startswith("--") and ";" not in stripped:
-                continue
-            for pat, label in _DANGEROUS_SQL_PATTERNS:
-                m = pat.search(line)
-                if m:
-                    snippet = m.group(0).lstrip(";").strip()
-                    raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{snippet}' ({label})!")
+    if safety_backup_dir is None:
+        safety_backup_dir = os.path.join(PROJECT_ROOT, "backups", "pre_restore_safety")
+
+    _scan_sql_dump_safety(sql_filepath)
 
     # 2. Verifikasi Checksum SHA-256
     if verify_checksum:
         sha_file = sql_filepath + ".sha256"
-        if os.path.exists(sha_file):
-            if not verify_backup_checksum(sql_filepath, sha_file):
-                raise ValueError("RESTORE DITOLAK: Checksum SHA-256 tidak cocok! File backup mungkin rusak atau telah diubah.")
-        else:
-            print(f"[Warning] File sidecar checksum '{sha_file}' tidak ditemukan, melanjutkan restore dengan hati-hati...")
+        if not os.path.exists(sha_file):
+            raise ValueError(
+                f"RESTORE DITOLAK: File sidecar checksum '{os.path.basename(sha_file)}' tidak ditemukan! "
+                "Gunakan opsi tanpa verifikasi hanya jika sumber file benar-benar tepercaya."
+            )
+        if not verify_backup_checksum(sql_filepath, sha_file):
+            raise ValueError("RESTORE DITOLAK: Checksum SHA-256 tidak cocok! File backup mungkin rusak atau telah diubah.")
 
     if db_config:
         cfg = {
@@ -881,10 +927,10 @@ def restore_mysql_database(
         try:
             print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [MIGRATE] Menyelaraskan skema database `{target_db}` pasca-restore ke versi terbaru...")
             from app.migrations import run_all_migrations, ensure_orm_columns_exist
-            run_all_migrations(verify_engine, raise_on_error=False, force_recheck=True)
+            run_all_migrations(verify_engine, raise_on_error=True, force_recheck=True)
             ensure_orm_columns_exist(verify_engine)
         except Exception as mig_err:
-            print(f"[Warning] Sinkronisasi migrasi skema pasca-restore: {mig_err}")
+            raise RuntimeError(f"Sinkronisasi migrasi skema pasca-restore gagal: {mig_err}") from mig_err
 
         # 5. Pasca-Restore Verification
         with verify_engine.connect() as conn:
@@ -930,7 +976,7 @@ def restore_mysql_database(
 def restore_sqlite_database(
     backup_db_filepath: str,
     target_sqlite_path: str = None,
-    safety_backup_dir: str = "backups/pre_restore_safety",
+    safety_backup_dir: str = None,
     verify_checksum: bool = True
 ) -> dict:
     """
@@ -954,9 +1000,15 @@ def restore_sqlite_database(
     # 2. Verifikasi SHA-256 Checksum
     if verify_checksum:
         sha_file = backup_db_filepath + ".sha256"
-        if os.path.exists(sha_file):
-            if not verify_backup_checksum(backup_db_filepath, sha_file):
-                raise ValueError("RESTORE DITOLAK: Checksum SHA-256 tidak cocok! File backup SQLite mungkin korup atau telah dimodifikasi.")
+        if not os.path.exists(sha_file):
+            raise ValueError(
+                f"RESTORE DITOLAK: File sidecar checksum '{os.path.basename(sha_file)}' tidak ditemukan!"
+            )
+        if not verify_backup_checksum(backup_db_filepath, sha_file):
+            raise ValueError("RESTORE DITOLAK: Checksum SHA-256 tidak cocok! File backup SQLite mungkin korup atau telah dimodifikasi.")
+
+    if safety_backup_dir is None:
+        safety_backup_dir = os.path.join(PROJECT_ROOT, "backups", "pre_restore_safety")
 
     if target_sqlite_path is None:
         target_sqlite_path = os.path.join(PROJECT_ROOT, "tokoku.db")
@@ -1022,7 +1074,7 @@ def restore_sqlite_database(
 def run_database_restore(
     backup_filepath: str,
     target_db: str = None,
-    safety_backup_dir: str = "backups/pre_restore_safety",
+    safety_backup_dir: str = None,
     verify_checksum: bool = True,
     clean_target_db: bool = True
 ) -> dict:
