@@ -1,3 +1,4 @@
+import time
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
@@ -295,9 +296,12 @@ class ShiftView(tk.Frame):
 
             self.btn_open_shift.pack(side="left")
 
-        self.load_history()
+        now_ts = time.monotonic()
+        if not self.shift_history or (now_ts - getattr(self, "_last_hist_load_ts", 0.0)) > 15.0:
+            self.load_history()
 
     def load_history(self):
+        self._last_hist_load_ts = time.monotonic()
         store_id = client_config.get("store_id", 1)
 
         status_val = None
@@ -489,8 +493,7 @@ class ShiftView(tk.Frame):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_history(self):
-        for row in self.tree_history.get_children():
-            self.tree_history.delete(row)
+        self.tree_history.delete(*self.tree_history.get_children())
 
         page_items, start_idx = self.paginator.get_slice(self.shift_history)
 

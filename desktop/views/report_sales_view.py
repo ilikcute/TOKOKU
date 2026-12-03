@@ -1338,8 +1338,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
     def _render_rows(self, items, start_offset=None):
         # Bersihkan baris tabel
-        for row in self.tree.get_children():
-            self.tree.delete(row)
+        self.tree.delete(*self.tree.get_children())
 
         if start_offset is not None:
             offset = start_offset

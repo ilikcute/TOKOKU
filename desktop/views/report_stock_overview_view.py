@@ -325,8 +325,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         self._render_table()
 
     def _render_table(self):
-        for row in self.tree.get_children():
-            self.tree.delete(row)
+        self.tree.delete(*self.tree.get_children())
 
         tot_sku = len(self.filtered_products)
         tot_qty = 0
@@ -579,8 +578,8 @@ class ReportStockOverviewView(KPICardMixin, tk.Frame):
         self.tab_card.overview = self
         self.notebook.add(self.tab_card, text="  📋 2. Kartu Stok Persediaan  ")
 
-        # Tab 3: Rekapitulasi Mutasi Stok (LPPTK)
-        self.tab_movement = ReportMovementSummaryView(self.notebook, self.main_app)
+        # Tab 3: Rekapitulasi Mutasi Stok (LPPTK) - tunda fetch sampai tab dipilih
+        self.tab_movement = ReportMovementSummaryView(self.notebook, self.main_app, defer_load=True)
         self.tab_movement.overview = self
         self.notebook.add(self.tab_movement, text="  📊 3. Rekapitulasi Mutasi (LPPTK)  ")
 
@@ -589,6 +588,8 @@ class ReportStockOverviewView(KPICardMixin, tk.Frame):
         # Inisialisasi tab aktif awal
         if self.initial_tab_index and 0 <= self.initial_tab_index < 3:
             self.notebook.select(self.initial_tab_index)
+            if self.initial_tab_index == 2:
+                self.after(50, self.tab_movement.load_summary_data)
         elif self.initial_product_id is not None:
             self.switch_to_stock_card(self.initial_product_id)
         else:

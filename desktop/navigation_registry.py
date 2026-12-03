@@ -1201,13 +1201,19 @@ class LazyViewRegistry(dict):
             instance.set_compact_mode(False)
         instance.grid(row=0, column=0, sticky="nsew")
 
-        # Pertahankan stacking order tampilan aktif jika instansiasi terjadi di background
+        # Pertahankan stacking order tampilan aktif jika instansiasi terjadi di background (_warmup)
         active_key = getattr(self.main_window, "active_view_key", None)
-        if active_key and active_key != canonical and active_key in self._instances:
+        active_canonical = self.resolve_canonical(active_key) if active_key else None
+        if active_canonical and active_canonical != canonical:
             try:
-                self._instances[active_key].tkraise()
+                instance.grid_remove()
             except Exception:
                 pass
+            if active_canonical in self._instances:
+                try:
+                    self._instances[active_canonical].tkraise()
+                except Exception:
+                    pass
 
         self._instances[canonical] = instance
         super().__setitem__(canonical, instance)

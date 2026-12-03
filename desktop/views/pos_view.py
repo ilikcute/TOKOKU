@@ -718,60 +718,74 @@ class PromoDetailModal(tk.Toplevel):
                 btn_single = create_btn_primary(act_box, text="Masukkan Produk ke Keranjang", command=self._add_target_to_cart, size="md")
                 btn_single.pack(side="right", padx=(6, 0))
 
-    def _resolve_product(self, pid):
+    def _resolve_product_async(self, pid, on_done):
         if not pid:
-            return None
+            on_done(None)
+            return
         p = next((x for x in self.parent_pos.products if x["id"] == pid), None)
-        if not p:
-            store_id = client_config.get("store_id", 1)
-            try:
-                p = api_client.scan_product(str(pid), store_id)
-            except Exception:
-                p = None
-        return p
+        if p is not None:
+            on_done(p)
+            return
+        store_id = client_config.get("store_id", 1)
+        run_in_background(
+            lambda: api_client.scan_product(str(pid), store_id),
+            on_done=lambda res: is_widget_alive(self) and on_done(res),
+            on_error=lambda _err: is_widget_alive(self) and on_done(None),
+            root=self,
+        )
 
     def _add_target_to_cart(self):
         pid = self.promo.get("product_id")
         if not pid:
             messagebox.showinfo("Informasi", "Promosi ini mencakup kategori produk. Silakan scan barcode produk bersangkutan.", parent=self)
             return
-        p = self._resolve_product(pid)
-        if not p:
-            messagebox.showwarning("Produk Belum Terpanggil", "Produk target belum ada di memori kasir, silakan cari di [F1].", parent=self)
-            return
-        qty = self.promo.get("min_purchase_qty", 1) or 1
-        success = self.parent_pos.add_to_cart(p, qty=qty)
-        if success:
-            self.parent_pos.show_scan_alert(f"{qty}x '{p.get('name')}' berhasil dimasukkan ke keranjang!", is_error=False)
-            self.destroy()
+
+        def _after_resolve(p):
+            if not p:
+                messagebox.showwarning("Produk Belum Terpanggil", "Produk target belum ada di memori kasir, silakan cari di [F1].", parent=self)
+                return
+            qty = self.promo.get("min_purchase_qty", 1) or 1
+            if self.parent_pos.add_to_cart(p, qty=qty):
+                self.parent_pos.show_scan_alert(f"{qty}x '{p.get('name')}' berhasil dimasukkan ke keranjang!", is_error=False)
+                self.destroy()
+
+        self._resolve_product_async(pid, _after_resolve)
 
     def _add_bundle_to_cart(self):
         pid = self.promo.get("product_id")
         if not pid:
             return
-        target_p = self._resolve_product(pid)
-        if not target_p:
-            messagebox.showwarning("Produk Belum Terpanggil", "Produk target belum ada di memori kasir, silakan cari di [F1].", parent=self)
-            return
-
         rew_id = self.promo.get("reward_product_id") or pid
-        rew_p = self._resolve_product(rew_id)
         min_q = self.promo.get("min_purchase_qty", 1) or 1
         rew_q = self.promo.get("reward_qty", 1) or 1
 
-        if rew_id == pid:
-            total_q = min_q + rew_q
-            success = self.parent_pos.add_to_cart(target_p, qty=total_q)
-            if success:
-                self.parent_pos.show_scan_alert(f"Paket Promo: {total_q}x '{target_p.get('name')}' (termasuk {rew_q}x gratis) dimasukkan!", is_error=False)
-                self.destroy()
-        else:
-            s1 = self.parent_pos.add_to_cart(target_p, qty=min_q)
-            if rew_p:
-                self.parent_pos.add_to_cart(rew_p, qty=rew_q)
-            if s1:
-                self.parent_pos.show_scan_alert(f"Paket BOGO: {min_q}x '{target_p.get('name')}' + {rew_q}x Hadiah '{rew_p.get('name') if rew_p else ''}' dimasukkan!", is_error=False)
-                self.destroy()
+        def _apply_bundle(target_p, rew_p):
+            if not target_p:
+                messagebox.showwarning("Produk Belum Terpanggil", "Produk target belum ada di memori kasir, silakan cari di [F1].", parent=self)
+                return
+            if rew_id == pid:
+                total_q = min_q + rew_q
+                if self.parent_pos.add_to_cart(target_p, qty=total_q):
+                    self.parent_pos.show_scan_alert(f"Paket Promo: {total_q}x '{target_p.get('name')}' (termasuk {rew_q}x gratis) dimasukkan!", is_error=False)
+                    self.destroy()
+            else:
+                s1 = self.parent_pos.add_to_cart(target_p, qty=min_q)
+                if rew_p:
+                    self.parent_pos.add_to_cart(rew_p, qty=rew_q)
+                if s1:
+                    self.parent_pos.show_scan_alert(f"Paket BOGO: {min_q}x '{target_p.get('name')}' + {rew_q}x Hadiah '{rew_p.get('name') if rew_p else ''}' dimasukkan!", is_error=False)
+                    self.destroy()
+
+        def _after_target(target_p):
+            if not target_p:
+                _apply_bundle(None, None)
+                return
+            if rew_id == pid:
+                _apply_bundle(target_p, target_p)
+            else:
+                self._resolve_product_async(rew_id, lambda rew_p: _apply_bundle(target_p, rew_p))
+
+        self._resolve_product_async(pid, _after_target)
 
 
 class POSView(tk.Frame):
@@ -3634,8 +3648,7 @@ class POSView(tk.Frame):
         self._active_checkout_key = None
 
     def render_cart(self):
-        for row in self.cart_tree.get_children():
-            self.cart_tree.delete(row)
+        self.cart_tree.delete(*self.cart_tree.get_children())
 
         subtotal = 0.0
         total_discount = 0.0
@@ -3769,8 +3782,7 @@ class POSView(tk.Frame):
         self._catalog_timer = self.after(250, _do_load)
 
     def _populate_catalog_tree(self, products):
-        for row in self.catalog_tree.get_children():
-            self.catalog_tree.delete(row)
+        self.catalog_tree.delete(*self.catalog_tree.get_children())
 
         for p in products:
             p_code = p.get("barcode") or p.get("sku") or p.get("code") or f"{p['id']:08d}"

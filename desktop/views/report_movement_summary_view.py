@@ -70,7 +70,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
     Halaman Tab Utama untuk Matriks Terperinci: Saldo Awal | Pembelian | Retur Jual | Opname (+) |
     Penjualan | Retur Beli | Rusak | Opname (-) | Saldo Akhir.
     """
-    def __init__(self, parent, main_app):
+    def __init__(self, parent, main_app, defer_load: bool = False):
         super().__init__(parent, bg=BG_MAIN)
         self.main_app = main_app
         self.overview = None
@@ -82,7 +82,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self._build_ui()
         self._init_defaults()
         is_unauth_main = getattr(main_app, "__class__", None).__name__ == "MainWindow" and getattr(main_app, "current_user", None) is None
-        if not is_unauth_main:
+        if not defer_load and not is_unauth_main:
             self.load_summary_data()
 
     def _build_ui(self):

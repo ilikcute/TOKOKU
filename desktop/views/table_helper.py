@@ -14,11 +14,13 @@ Menyediakan utilitas terstandarisasi dan ringan untuk seluruh tabel aplikasi:
 3. Builder `create_scrolled_treeview` dengan urutan pack scrollbar yang aman anti-terpotong.
 """
 
+import time
 import tkinter as tk
 from tkinter import ttk
 import tkinter.font as tkfont
 from typing import Any, Dict, Iterable, Optional, Sequence, Tuple
 
+from desktop.logger import get_logger
 from desktop.styles import (
     BG_ROW_EVEN,
     BG_ROW_ODD,
@@ -26,6 +28,8 @@ from desktop.styles import (
     get_zebra_tag,
     scale_dpi,
 )
+
+logger = get_logger("tokoku.gui.table_helper")
 
 # Token identifikasi peran kolom untuk klasifikasi otomatis fleksibel vs tetap
 _TINY_COLS = frozenset({"no", "#", "check", "chk", "sel", "select"})
@@ -144,6 +148,7 @@ def reapply_zebra_striping(tree: ttk.Treeview, parent: str = "") -> None:
         return
 
     orig_item = getattr(tree, "_tokoku_orig_item", tree.item)
+    tree._tokoku_next_idx = len(children)
     tree._tokoku_internal_retagging = True
     try:
         for idx, iid in enumerate(children):
@@ -280,6 +285,7 @@ def autofit_treeview_columns(
     h_pad_px = scale_dpi(opts.get("header_pad", header_pad))
     sample_cap = int(opts.get("max_sample_rows", max_sample_rows))
 
+    t_start = time.perf_counter()
     init_map = _snapshot_initial_columns(tree, cols)
     flex_map = _resolve_flex_columns(cols, init_map, eff_flex, eff_fixed)
     body_font, hd_font = _get_tree_fonts(tree)
@@ -356,6 +362,13 @@ def autofit_treeview_columns(
                 tree.column(col_id, width=fit_w, minwidth=fit_w, stretch=is_flex)
         except tk.TclError:
             pass
+
+    tree._tokoku_fitted_cols = cols
+    if has_rows:
+        tree._tokoku_fitted_with_rows = True
+    elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+    if elapsed_ms >= 40.0:
+        logger.warning(f"[PERF] autofit_treeview_columns cols={len(cols)} rows={len(sampled)}: {elapsed_ms:.1f}ms")
 
 
 def _schedule_refresh(tree: ttk.Treeview, *, retag: bool = False, autofit: bool = False, delay_ms: int = 0) -> None:
@@ -474,8 +487,11 @@ def setup_data_table(
 
                 if not any(t in ("oddrow", "evenrow") for t in existing_tags):
                     try:
-                        if index == "end":
-                            row_idx = len(tree.get_children(parent))
+                        if index == "end" and parent == "":
+                            row_idx = getattr(tree, "_tokoku_next_idx", None)
+                            if row_idx is None:
+                                row_idx = len(tree.get_children(parent))
+                            tree._tokoku_next_idx = row_idx + 1
                         elif isinstance(index, int):
                             row_idx = index
                             need_retag_after = True
@@ -488,26 +504,35 @@ def setup_data_table(
                     kw["tags"] = (get_zebra_tag(row_idx), *existing_tags)
 
             res = orig_insert(parent, index, iid=iid, **kw)
+            need_fit = False
+            if opts.get("autofit", True):
+                try:
+                    cur_cols = tuple(tree["columns"] or ())
+                except tk.TclError:
+                    cur_cols = ()
+                need_fit = (
+                    cur_cols != getattr(tree, "_tokoku_fitted_cols", None)
+                    or not getattr(tree, "_tokoku_fitted_with_rows", False)
+                )
             _schedule_refresh(
                 tree,
                 retag=need_retag_after,
-                autofit=opts.get("autofit", True),
+                autofit=need_fit,
             )
             return res
 
         def _wrapped_delete(*items):
+            if not items:
+                return None
             res = orig_delete(*items)
+            tree._tokoku_next_idx = None
             opts = getattr(tree, "_tokoku_table_opts", {}) or {}
-            try:
-                has_rem = bool(tree.get_children(""))
-            except tk.TclError:
-                has_rem = False
-            if has_rem:
-                _schedule_refresh(
-                    tree,
-                    retag=opts.get("zebra", True),
-                    autofit=opts.get("autofit", True),
-                )
+            # Jadwalkan retag via after_idle tanpa memanggil get_children("") di setiap delete (hindari O(N^2))
+            _schedule_refresh(
+                tree,
+                retag=opts.get("zebra", True),
+                autofit=False,
+            )
             return res
 
         def _wrapped_item(item_id, option=None, **kw):

@@ -630,10 +630,8 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _render_master(self):
-        for item in self.tree_master.get_children():
-            self.tree_master.delete(item)
-        for item in self.tree_detail.get_children():
-            self.tree_detail.delete(item)
+        self.tree_master.delete(*self.tree_master.get_children())
+        self.tree_detail.delete(*self.tree_detail.get_children())
         self.lbl_detail_title.configure(text="RINCIAN BARIS DEBIT / KREDIT (Pilih jurnal di atas)")
 
         tot_deb = 0.0

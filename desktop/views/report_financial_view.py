@@ -13,6 +13,7 @@ Fitur: Filter Toko / Konsolidasi, DatePicker cut-off / periode, Ekspor XLSX, & C
 =============================================================================
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
@@ -97,6 +98,7 @@ class ReportFinancialView(ctk.CTkFrame):
         self.main_window = main_window
 
         self.stores_data = []
+        self._rendered_tabs = set()
         self.report_data = {
             "balance_sheet": None,
             "income_statement": None,
@@ -308,6 +310,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
         self.notebook = ttk.Notebook(main_card)
         self.notebook.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
+        self.notebook.bind("<<NotebookTabChanged>>", self._render_active_tab)
 
         # Tab 1: Neraca
         self.tab_bs = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
@@ -755,13 +758,14 @@ class ReportFinancialView(ctk.CTkFrame):
             self.lbl_status_sync.configure(text="Memuat data GL...", fg=COLOR_BLUE)
 
         def _fetch():
-            bs = api_client.get_balance_sheet(store_id=store_id, as_of=as_of, consolidated=consolidated)
-            pnl = api_client.get_income_statement(store_id=store_id, start_date=start_date, end_date=end_date, consolidated=consolidated)
-            eq = api_client.get_equity_statement(store_id=store_id, year=year, consolidated=consolidated)
-            cf = api_client.get_cash_flow_statement(store_id=store_id, start_date=start_date, end_date=end_date, consolidated=consolidated)
-            tb = api_client.get_trial_balance(store_id=store_id, as_of=as_of)
-            nt = api_client.get_financial_notes(store_id=store_id, year=year, consolidated=consolidated)
-            return bs, pnl, eq, cf, tb, nt
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                f_bs = pool.submit(api_client.get_balance_sheet, store_id=store_id, as_of=as_of, consolidated=consolidated)
+                f_pnl = pool.submit(api_client.get_income_statement, store_id=store_id, start_date=start_date, end_date=end_date, consolidated=consolidated)
+                f_eq = pool.submit(api_client.get_equity_statement, store_id=store_id, year=year, consolidated=consolidated)
+                f_cf = pool.submit(api_client.get_cash_flow_statement, store_id=store_id, start_date=start_date, end_date=end_date, consolidated=consolidated)
+                f_tb = pool.submit(api_client.get_trial_balance, store_id=store_id, as_of=as_of)
+                f_nt = pool.submit(api_client.get_financial_notes, store_id=store_id, year=year, consolidated=consolidated)
+                return f_bs.result(), f_pnl.result(), f_eq.result(), f_cf.result(), f_tb.result(), f_nt.result()
 
         def _on_done(result):
             if not self.winfo_exists():
@@ -774,12 +778,9 @@ class ReportFinancialView(ctk.CTkFrame):
             self.report_data["trial_balance"] = tb
             self.report_data["notes"] = nt
 
-            self._render_balance_sheet()
-            self._render_income_statement()
-            self._render_equity()
-            self._render_cash_flow()
-            self._render_trial_balance()
-            self._render_notes()
+            # Render hanya tab aktif sekarang; tab lain di-render malas saat dipilih user
+            self._rendered_tabs.clear()
+            self._render_active_tab()
 
             if hasattr(self, "lbl_status_sync"):
                 self.lbl_status_sync.configure(text="● Data GL Terkini", fg=COLOR_GREEN)
@@ -796,6 +797,25 @@ class ReportFinancialView(ctk.CTkFrame):
     # -------------------------------------------------------------------------
     # RENDERING METHODS
     # -------------------------------------------------------------------------
+    def _render_active_tab(self, event=None):
+        try:
+            idx = self.notebook.index(self.notebook.select())
+        except Exception:
+            idx = 0
+        if idx in self._rendered_tabs:
+            return
+        renderers = (
+            self._render_balance_sheet,
+            self._render_income_statement,
+            self._render_equity,
+            self._render_cash_flow,
+            self._render_trial_balance,
+            self._render_notes,
+        )
+        if 0 <= idx < len(renderers) and any(v is not None for v in self.report_data.values()):
+            renderers[idx]()
+            self._rendered_tabs.add(idx)
+
     def _render_balance_sheet(self):
         bs = self.report_data.get("balance_sheet")
         if not bs:
@@ -1068,8 +1088,7 @@ class ReportFinancialView(ctk.CTkFrame):
         if not tb:
             return
 
-        for item in self.tree_tb.get_children():
-            self.tree_tb.delete(item)
+        self.tree_tb.delete(*self.tree_tb.get_children())
 
         is_bal = tb.get("is_balanced", False)
         tot_d_mut = float(tb.get("total_debit_mutation", 0.0))

@@ -363,11 +363,14 @@ class BatchScheduleModal(StandardModal):
 
             self._refresh_user_conflicts()
 
-        try:
-            self.user_inner.update_idletasks()
-            self.user_canvas.configure(scrollregion=self.user_canvas.bbox("all"))
-        except Exception:
-            pass
+        def _sync_user_scroll():
+            try:
+                if self.user_canvas.winfo_exists():
+                    self.user_canvas.configure(scrollregion=self.user_canvas.bbox("all"))
+            except Exception:
+                pass
+
+        self.after_idle(_sync_user_scroll)
 
     def _schedule_conflict_refresh(self, delay_ms: int = 200):
         if self._conflict_after_id is not None:

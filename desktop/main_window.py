@@ -630,6 +630,7 @@ class MainWindow(tk.Tk):
         self.view_stack.pack(fill="both", expand=True)
         self.view_stack.grid_rowconfigure(0, weight=1)
         self.view_stack.grid_columnconfigure(0, weight=1)
+        self.view_stack.grid_propagate(False)
 
         # Default Empty Mint Canvas Frame with Centered Lock Screen Card
         self.home_canvas = tk.Frame(self.view_stack, bg=BG_MAIN_CANVAS)
@@ -915,10 +916,33 @@ class MainWindow(tk.Tk):
                 self.switch_to_tab("shift")
                 return
 
+        t_nav_start = time.perf_counter()
+        prev_key = getattr(self, "active_view_key", None)
         self.active_view_key = tab_name
         logger.info(f"Navigasi ke tampilan tab: '{tab_name}'")
         view = self.views[tab_name]
+        t_build_end = time.perf_counter()
+
+        # Keluarkan view latar dari manajer grid agar Tk hanya menghitung geometri halaman aktif
+        prev_view = self.views.get(prev_key) if prev_key else None
+        if prev_view is not None and prev_view is not view and hasattr(prev_view, "grid_remove"):
+            try:
+                prev_view.grid_remove()
+            except Exception:
+                pass
+        if hasattr(self, "home_canvas") and self.home_canvas and self.home_canvas.winfo_exists():
+            try:
+                if self.home_canvas is not view:
+                    self.home_canvas.grid_remove()
+            except Exception:
+                pass
+        if hasattr(view, "grid"):
+            try:
+                view.grid(row=0, column=0, sticky="nsew")
+            except Exception:
+                pass
         view.tkraise()
+        t_layout_end = time.perf_counter()
 
         # Setup tombol kembali dan judul breadcrumb
         self.lbl_current_view_title.configure(text=get_tab_breadcrumb(tab_name))
@@ -972,6 +996,15 @@ class MainWindow(tk.Tk):
                     view._last_nav_load_ts = now_ts
                     loader_fn()
             self.set_topbar_sync_time(f"{datetime.now().strftime('%H:%M:%S')} WIB")
+        t_end = time.perf_counter()
+        total_ms = (t_end - t_nav_start) * 1000.0
+        log_fn = logger.warning if total_ms >= 50.0 else logger.debug
+        log_fn(
+            f"[PERF] switch_to_tab('{tab_name}'): total={total_ms:.1f}ms "
+            f"(build={(t_build_end - t_nav_start) * 1000.0:.1f}ms, "
+            f"layout={(t_layout_end - t_build_end) * 1000.0:.1f}ms, "
+            f"loader={(t_end - t_layout_end) * 1000.0:.1f}ms)"
+        )
 
     def set_topbar_sync_time(self, time_str: str = ""):
         """Mengatur teks waktu sinkronisasi/pembaruan data pada content topbar."""
@@ -1017,8 +1050,14 @@ class MainWindow(tk.Tk):
             if not req_perms or self.has_permission(req_perms):
                 self.switch_to_tab(tab_key)
                 return
+        prev_key = self.active_view_key
         self.active_view_key = None
+        if prev_key:
+            prev_view = self.views.get(prev_key)
+            if prev_view is not None and hasattr(prev_view, "grid_remove"):
+                prev_view.grid_remove()
         if hasattr(self, "home_canvas") and self.home_canvas.winfo_exists():
+            self.home_canvas.grid(row=0, column=0, sticky="nsew")
             self.home_canvas.tkraise()
         if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists():
             self.content_topbar.pack_forget()
@@ -1037,7 +1076,13 @@ class MainWindow(tk.Tk):
         if self.current_user:
             self._open_default_home_view()
         else:
+            prev_key = self.active_view_key
             self.active_view_key = None
+            if prev_key:
+                prev_view = self.views.get(prev_key)
+                if prev_view is not None and hasattr(prev_view, "grid_remove"):
+                    prev_view.grid_remove()
+            self.home_canvas.grid(row=0, column=0, sticky="nsew")
             self.home_canvas.tkraise()
             self.content_topbar.pack_forget()
             if hasattr(self, "lock_screen_frame"):

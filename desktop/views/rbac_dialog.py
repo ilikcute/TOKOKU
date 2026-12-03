@@ -648,19 +648,8 @@ class UserFormDialog(StandardModal):
                 role_id = r.get("id")
                 break
 
-        if role_id is None and not self.roles:
-            try:
-                fetched_roles = api_client.get_roles()
-                if isinstance(fetched_roles, list):
-                    self.roles = fetched_roles
-                    for r in self.roles:
-                        if str(r.get("name", "")).strip().lower() == sel_role_name.lower():
-                            role_id = r.get("id")
-                            break
-            except Exception:
-                pass
-
-        if role_id is None:
+        need_bg_roles = role_id is None and not self.roles
+        if role_id is None and not need_bg_roles:
             messagebox.showwarning(
                 "Peringatan",
                 f"Role '{sel_role_name}' tidak ditemukan di sistem. Silakan pilih role yang valid dari daftar!",
@@ -681,6 +670,19 @@ class UserFormDialog(StandardModal):
         if hasattr(self, "btn_save"):
             self.btn_save.configure(state="disabled")
 
+        resolved_roles = []
+
+        def _resolve_role_id_bg():
+            if role_id is not None:
+                return role_id
+            fetched = api_client.get_roles()
+            if isinstance(fetched, list):
+                resolved_roles[:] = fetched
+                for r in fetched:
+                    if str(r.get("name", "")).strip().lower() == sel_role_name.lower():
+                        return r.get("id")
+            raise ValueError(f"Role '{sel_role_name}' tidak ditemukan di sistem. Silakan pilih role yang valid dari daftar!")
+
         if self.user:
             # Edit mode
             is_act = self.cb_status.get() == "Aktif" if hasattr(self, "cb_status") else True
@@ -698,11 +700,14 @@ class UserFormDialog(StandardModal):
 
             def _task():
                 try:
+                    payload["role_id"] = _resolve_role_id_bg()
                     return api_client.update_user(self.user["id"], payload)
                 finally:
                     self._is_saving = False
 
             def _on_done(res):
+                if resolved_roles:
+                    self.roles = list(resolved_roles)
                 self._is_saving = False
                 uid = self.user.get("id") if self.user else None
                 if isinstance(res, dict) and res.get("access_token"):
@@ -734,11 +739,14 @@ class UserFormDialog(StandardModal):
 
             def _task():
                 try:
+                    payload["role_id"] = _resolve_role_id_bg()
                     return api_client.create_user(payload)
                 finally:
                     self._is_saving = False
 
             def _on_done(res):
+                if resolved_roles:
+                    self.roles = list(resolved_roles)
                 self._is_saving = False
                 new_uid = res.get("user_id") if isinstance(res, dict) else None
                 messagebox.showinfo("Sukses", f"Pengguna '{u_name}' berhasil didaftarkan!", parent=self.master)

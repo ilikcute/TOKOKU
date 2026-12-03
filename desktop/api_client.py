@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 import uuid
 import urllib.request
 import urllib.error
@@ -97,43 +98,30 @@ def start_ui_pump(root, interval_ms=30):
             _ACTIVE_PUMP_ROOTS.discard(root_id)
             return
 
-        # Process all pending tasks in the queue
-        while True:
+        # Batasi eksekusi per tick (~14ms / 8 task) agar beberapa response bersamaan tidak membuat UI freeze
+        t_tick = time.perf_counter()
+        processed = 0
+        has_more = False
+        while processed < 8 and (time.perf_counter() - t_tick) < 0.014:
             try:
                 task = _UI_QUEUE.get_nowait()
             except queue.Empty:
                 break
+            processed += 1
             try:
                 cb, args = task
                 if cb:
-                    call_args = args
-                    if len(args) == 2:
-                        try:
-                            import inspect
-                            sig = inspect.signature(cb)
-                            pos_params = [
-                                p for p in sig.parameters.values()
-                                if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-                            ]
-                            has_varargs = any(
-                                p.kind == inspect.Parameter.VAR_POSITIONAL
-                                for p in sig.parameters.values()
-                            )
-                            if not has_varargs and len(pos_params) == 1:
-                                call_args = (args[0],)
-                        except Exception:
-                            pass
                     try:
-                        cb(*call_args)
+                        cb(*args)
                     except TypeError as te:
                         te_str = str(te)
-                        # Kompatibilitas arity hanya jika TypeError berasal dari call-site cb(*call_args), bukan dari dalam body cb
+                        # Kompatibilitas arity hanya jika TypeError berasal dari call-site cb(*args)
                         is_arity_err = te.__traceback__ is not None and te.__traceback__.tb_next is None
                         if is_arity_err and "positional argument" in te_str:
-                            if len(call_args) == 1:
-                                cb(call_args[0], None)
-                            elif len(call_args) == 2:
-                                cb(call_args[0])
+                            if len(args) == 1:
+                                cb(args[0], None)
+                            elif len(args) == 2:
+                                cb(args[0])
                             else:
                                 raise
                         else:
@@ -152,11 +140,14 @@ def start_ui_pump(root, interval_ms=30):
                     logger.error(f"[UI Callback Error]: {err}", exc_info=True)
                     print(f"[UI Callback Error]: {err}")
                     traceback.print_exc()
+        else:
+            has_more = not _UI_QUEUE.empty()
 
         # Check if root is still alive before re-scheduling
+        next_delay = 1 if has_more else interval_ms
         try:
             if root.winfo_exists():
-                root.after(interval_ms, _pump)
+                root.after(next_delay, _pump)
             else:
                 _ACTIVE_PUMP_ROOTS.discard(root_id)
         except Exception:
@@ -402,7 +393,7 @@ class APIClient:
                         raise APIError(err_msg, status_code=resp.status_code, error_code=err_code, raw_response=res_json)
 
                 logger.debug(f"[HTTP {resp.status_code}] {method_upper} {path}")
-                if use_cache and method_upper == "GET" and cache_key and res_json:
+                if use_cache and method_upper == "GET" and cache_key and res_json is not None:
                     self._cache.set(cache_key, res_json)
                 return res_json
             except (APIError, UnauthenticatedError, ForbiddenError, ConflictError):
@@ -435,7 +426,7 @@ class APIClient:
                 with urllib.request.urlopen(req, timeout=actual_timeout) as response:
                     content = response.read().decode("utf-8")
                     parsed = json.loads(content) if content else {}
-                    if use_cache and method_upper == "GET" and cache_key and parsed:
+                    if use_cache and method_upper == "GET" and cache_key and parsed is not None:
                         self._cache.set(cache_key, parsed)
                     return parsed
             except urllib.error.HTTPError as e:
@@ -646,9 +637,10 @@ class APIClient:
         if is_active is not None: params["is_active"] = is_active
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
-        use_cache = not (q or page or limit or is_active is not None)
+        use_cache = not (q or page or limit)
+        cache_key = f"units:active={is_active}" if use_cache else None
         return self.request("GET", "/api/products/units", params=params or None,
-                            use_cache=use_cache, cache_key="units" if use_cache else None)
+                            use_cache=use_cache, cache_key=cache_key)
 
     def create_unit(self, code, name, symbol="", description="", is_active=True):
         res = self.request("POST", "/api/products/units", data={
@@ -658,19 +650,19 @@ class APIClient:
             "description": description,
             "is_active": is_active
         })
-        self.invalidate_cache("units")
+        self.invalidate_cache_prefix("units:")
         return res
 
     def update_unit(self, unit_id, data, force=False):
         params = {"force": force} if force else None
         res = self.request("PUT", f"/api/products/units/{unit_id}", data=data, params=params)
-        self.invalidate_cache("units")
+        self.invalidate_cache_prefix("units:")
         return res
 
     def delete_unit(self, unit_id, force=False):
         params = {"force": force} if force else None
         res = self.request("DELETE", f"/api/products/units/{unit_id}", params=params)
-        self.invalidate_cache("units")
+        self.invalidate_cache_prefix("units:")
         return res
 
     def get_products(self, store_id=None, query=None, category_id=None, rack_id=None, supplier_id=None, unit_id=None, limit=None, offset=None, page=None, include_forecasting=None):
@@ -1366,24 +1358,25 @@ class APIClient:
         if sort_dir: params["sort_dir"] = sort_dir
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
-        use_cache = not (q or is_pkp is not None or terms_mode or is_active is not None or page or limit)
+        use_cache = not (q or is_pkp is not None or terms_mode or page or limit or sort_by != "name" or sort_dir != "asc")
+        cache_key = f"suppliers:active={is_active}" if use_cache else None
         return self.request("GET", "/api/procurement/suppliers", params=params or None,
-                            use_cache=use_cache, cache_key="suppliers" if use_cache else None)
+                            use_cache=use_cache, cache_key=cache_key)
 
     def create_supplier(self, data):
         res = self.request("POST", "/api/procurement/suppliers", data=data)
-        self.invalidate_cache("suppliers")
+        self.invalidate_cache_prefix("suppliers:")
         return res
 
     def update_supplier(self, supplier_id, data):
         res = self.request("PUT", f"/api/procurement/suppliers/{supplier_id}", data=data)
-        self.invalidate_cache("suppliers")
+        self.invalidate_cache_prefix("suppliers:")
         return res
 
     def delete_supplier(self, supplier_id, force=False):
         params = {"force": True} if force else None
         res = self.request("DELETE", f"/api/procurement/suppliers/{supplier_id}", params=params)
-        self.invalidate_cache("suppliers")
+        self.invalidate_cache_prefix("suppliers:")
         return res
 
     def get_supplier_audit_logs(self, supplier_id):
@@ -1634,7 +1627,7 @@ class APIClient:
         dibayar konsumen. Tarif tidak disimpan di station_config agar seluruh
         station selalu memakai tarif server yang sama.
         """
-        return self.request("GET", "/api/settings/ppn")
+        return self.request("GET", "/api/settings/ppn", use_cache=True, cache_key="settings:ppn")
 
     def factory_reset_database(self, admin_password: str, include_sample_products: bool = True, reset_store_profile: bool = True, timeout: int = 180):
         return self.request("POST", "/api/settings/factory-reset", data={
@@ -1816,16 +1809,24 @@ class APIClient:
         params = {}
         if is_active is not None: params["is_active"] = is_active
         if account_type: params["account_type"] = account_type
-        return self.request("GET", "/api/financial/coa", params=params)
+        use_cache = not account_type
+        cache_key = f"coa:active={is_active}" if use_cache else None
+        return self.request("GET", "/api/financial/coa", params=params, use_cache=use_cache, cache_key=cache_key)
 
     def create_account(self, data: dict):
-        return self.request("POST", "/api/financial/coa", data=data)
+        res = self.request("POST", "/api/financial/coa", data=data)
+        self.invalidate_cache_prefix("coa:")
+        return res
 
     def update_account(self, account_id: int, data: dict):
-        return self.request("PUT", f"/api/financial/coa/{account_id}", data=data)
+        res = self.request("PUT", f"/api/financial/coa/{account_id}", data=data)
+        self.invalidate_cache_prefix("coa:")
+        return res
 
     def delete_account(self, account_id: int):
-        return self.request("DELETE", f"/api/financial/coa/{account_id}")
+        res = self.request("DELETE", f"/api/financial/coa/{account_id}")
+        self.invalidate_cache_prefix("coa:")
+        return res
 
     def get_journal(self, store_id=None, start_date=None, end_date=None, source_type=None, search=None, page=1, limit=50):
         params = {"page": page, "limit": limit}

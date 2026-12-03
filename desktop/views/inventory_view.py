@@ -415,8 +415,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
             self.cb_rack.current(0)
 
     def _render_table(self):
-        for row in self.tree.get_children():
-            self.tree.delete(row)
+        self.tree.delete(*self.tree.get_children())
 
         if self.paginator.current_page_size_str == "Semua":
             start_num = 0

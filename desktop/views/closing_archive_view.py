@@ -232,8 +232,7 @@ class ClosingArchiveView(tk.Frame):
         self.tree.column("status", width=90, anchor="center")
 
     def _on_mode_changed(self):
-        for row in self.tree.get_children():
-            self.tree.delete(row)
+        self.tree.delete(*self.tree.get_children())
         mode = self.arch_mode_var.get()
         if mode == "DAILY":
             self._configure_tree_headings_daily()
@@ -308,8 +307,7 @@ class ClosingArchiveView(tk.Frame):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_table(self):
-        for row in self.tree.get_children():
-            self.tree.delete(row)
+        self.tree.delete(*self.tree.get_children())
 
         mode = self.arch_mode_var.get()
         if mode == "DAILY":

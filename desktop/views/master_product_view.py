@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import os
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, simpledialog
@@ -82,6 +83,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         self.racks = []
         self.units = []
         self.suppliers = []
+        self._meta_loaded = False
         self.ppn_rate = float(os.getenv("PPN_RATE", "12.0") or 12.0)
         self.price_includes_tax = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
 
@@ -119,7 +121,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(r1, text="MASTER DATA PRODUK & SATUAN", font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left", padx=(2, 10))
 
-        btn_refresh = create_btn_refresh(r1, command=self.load_data)
+        btn_refresh = create_btn_refresh(r1, command=lambda: self.load_data(reload_metadata=True))
         btn_refresh.pack(side="right", padx=(2, 0))
 
         btn_import = create_btn_warning(r1, text="Import", command=self.open_import_dialog)
@@ -325,7 +327,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 return u.get("id")
         return None
 
-    def load_data(self, reset_page=True):
+    def load_data(self, reset_page=True, reload_metadata=False):
         store_id = client_config.get("store_id", 1)
         # Snapshot filter & pagination on main thread so _fetch never touches Tk from worker thread
         if reset_page:
@@ -337,19 +339,9 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         rack_id = self._resolve_rack_id()
         supp_id = self._resolve_supplier_id()
         unit_id = self._resolve_unit_id()
+        need_meta = reload_metadata or not getattr(self, "_meta_loaded", False)
 
         def _fetch():
-            prods = api_client.get_products(
-                store_id=store_id,
-                query=q,
-                category_id=cat_id,
-                rack_id=rack_id,
-                supplier_id=supp_id,
-                unit_id=unit_id,
-                page=page,
-                limit=limit,
-                include_forecasting=True
-            )
             meta_errors = []
 
             def _load_meta(label, fn):
@@ -361,11 +353,34 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     meta_errors.append(label)
                     return None
 
-            cats = _load_meta("kategori", api_client.get_categories)
-            supps = _load_meta("supplier", api_client.get_suppliers)
-            racks = _load_meta("rak", lambda: api_client.get_racks(store_id=store_id))
-            units = _load_meta("satuan", lambda: api_client.get_units(is_active=True))
-            ppn_cfg = _load_meta("PPN", api_client.get_ppn_config)
+            def _get_prods():
+                return api_client.get_products(
+                    store_id=store_id,
+                    query=q,
+                    category_id=cat_id,
+                    rack_id=rack_id,
+                    supplier_id=supp_id,
+                    unit_id=unit_id,
+                    page=page,
+                    limit=limit,
+                    include_forecasting=True,
+                )
+
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                f_prods = pool.submit(_get_prods)
+                f_ppn = pool.submit(_load_meta, "PPN", api_client.get_ppn_config)
+                if need_meta:
+                    f_cats = pool.submit(_load_meta, "kategori", api_client.get_categories)
+                    f_supps = pool.submit(_load_meta, "supplier", api_client.get_suppliers)
+                    f_racks = pool.submit(_load_meta, "rak", lambda: api_client.get_racks(store_id=store_id))
+                    f_units = pool.submit(_load_meta, "satuan", lambda: api_client.get_units(is_active=True))
+                prods = f_prods.result()
+                ppn_cfg = f_ppn.result()
+                cats = f_cats.result() if need_meta else None
+                supps = f_supps.result() if need_meta else None
+                racks = f_racks.result() if need_meta else None
+                units = f_units.result() if need_meta else None
+
             return {
                 "prods": prods,
                 "categories": cats,
@@ -389,6 +404,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     self.racks = payload["racks"]
                 if payload["units"] is not None:
                     self.units = payload["units"]
+                if any(payload.get(k) is not None for k in ("categories", "suppliers", "racks", "units")):
+                    self._meta_loaded = True
                 ppn_cfg = payload.get("ppn_cfg") or {}
                 if "ppn_rate" in ppn_cfg:
                     self.ppn_rate = float(ppn_cfg.get("ppn_rate") or 0.0)
@@ -411,40 +428,40 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             self.products = items
             self.paginator.update_pagination(total_count)
 
-            # Populate category filter values
-            cat_names = sorted(list(set([c.get("name") for c in self.categories if isinstance(c, dict) and c.get("name")])))
-            self.cb_filter_category["values"] = ["Semua Kategori"] + cat_names
-            if not self.cb_filter_category.get():
-                self.cb_filter_category.set("Semua Kategori")
+            if not isinstance(payload, dict) or payload.get("categories") is not None:
+                cat_names = sorted(list(set([c.get("name") for c in self.categories if isinstance(c, dict) and c.get("name")])))
+                self.cb_filter_category["values"] = ["Semua Kategori"] + cat_names
+                if not self.cb_filter_category.get():
+                    self.cb_filter_category.set("Semua Kategori")
 
-            # Populate rack filter values
-            rack_items = []
-            for r in self.racks:
-                if isinstance(r, dict):
-                    rack_items.append(f"{r.get('code', '')} ({r.get('name', '')})")
-            self.cb_filter_rack["values"] = ["Semua Rak"] + sorted(rack_items)
-            if not self.cb_filter_rack.get():
-                self.cb_filter_rack.set("Semua Rak")
+            if not isinstance(payload, dict) or payload.get("racks") is not None:
+                rack_items = []
+                for r in self.racks:
+                    if isinstance(r, dict):
+                        rack_items.append(f"{r.get('code', '')} ({r.get('name', '')})")
+                self.cb_filter_rack["values"] = ["Semua Rak"] + sorted(rack_items)
+                if not self.cb_filter_rack.get():
+                    self.cb_filter_rack.set("Semua Rak")
 
-            # Populate supplier filter values
-            supp_names = sorted(list(set([s.get("name") for s in self.suppliers if isinstance(s, dict) and s.get("name")])))
-            self.cb_filter_supplier["values"] = ["Semua Supplier"] + supp_names
-            if not self.cb_filter_supplier.get():
-                self.cb_filter_supplier.set("Semua Supplier")
+            if not isinstance(payload, dict) or payload.get("suppliers") is not None:
+                supp_names = sorted(list(set([s.get("name") for s in self.suppliers if isinstance(s, dict) and s.get("name")])))
+                self.cb_filter_supplier["values"] = ["Semua Supplier"] + supp_names
+                if not self.cb_filter_supplier.get():
+                    self.cb_filter_supplier.set("Semua Supplier")
 
-            # Populate unit filter values
-            unit_set = set()
-            for u in self.units:
-                if isinstance(u, dict):
-                    if u.get("code"): unit_set.add(u["code"])
-                elif isinstance(u, str):
-                    unit_set.add(u)
-            for p in self.products:
-                if p.get("unit"):
-                    unit_set.add(str(p["unit"]).strip())
-            self.cb_filter_unit["values"] = ["Semua Satuan"] + sorted(list(unit_set))
-            if not self.cb_filter_unit.get():
-                self.cb_filter_unit.set("Semua Satuan")
+            if not isinstance(payload, dict) or payload.get("units") is not None:
+                unit_set = set()
+                for u in self.units:
+                    if isinstance(u, dict):
+                        if u.get("code"): unit_set.add(u["code"])
+                    elif isinstance(u, str):
+                        unit_set.add(u)
+                for p in self.products:
+                    if p.get("unit"):
+                        unit_set.add(str(p["unit"]).strip())
+                self.cb_filter_unit["values"] = ["Semua Satuan"] + sorted(list(unit_set))
+                if not self.cb_filter_unit.get():
+                    self.cb_filter_unit.set("Semua Satuan")
 
             self._render_table()
 
@@ -462,8 +479,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         supp_filter = self.cb_filter_supplier.get()
         unit_filter = self.cb_filter_unit.get()
 
-        for row in self.tree.get_children():
-            self.tree.delete(row)
+        self.tree.delete(*self.tree.get_children())
 
         filtered = list(self.products)
 

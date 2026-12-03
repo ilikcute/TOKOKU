@@ -100,8 +100,10 @@ class DashboardView(tk.Frame):
         self.canvas_bg.pack(side="left", fill="both", expand=True)
         self.v_scrollbar.pack(side="right", fill="y")
 
-        # Smooth MouseWheel scrolling
-        self.bind_all("<MouseWheel>", self._on_mousewheel, add="+")
+        # Pulihkan binding MouseWheel saat pointer masuk kanvas jika dialog lain sempat memanggil unbind_all
+        self.bind_all("<MouseWheel>", self._on_mousewheel)
+        for _w in (self.canvas_bg, self.scroll_content):
+            _w.bind("<Enter>", lambda _e: self.bind_all("<MouseWheel>", self._on_mousewheel), add="+")
 
         self._render_dashboard_content()
 
@@ -1115,8 +1117,7 @@ class DashboardView(tk.Frame):
 
             # 9. Update Top Selling Products Table (Khusus Manager)
             if curr_mgr and getattr(self, "tree_top", None) is not None:
-                for row in self.tree_top.get_children():
-                    self.tree_top.delete(row)
+                self.tree_top.delete(*self.tree_top.get_children())
                 top_prods = data.get("top_selling_products", [])
                 if not top_prods:
                     self.tree_top.insert("", "end", values=(
@@ -1136,8 +1137,7 @@ class DashboardView(tk.Frame):
 
             # 9. Update Recent Transactions Table (Khusus Kasir)
             if getattr(self, "tree_recent", None) is not None:
-                for row in self.tree_recent.get_children():
-                    self.tree_recent.delete(row)
+                self.tree_recent.delete(*self.tree_recent.get_children())
                 rec_trxs = data.get("recent_transactions", [])
                 if not rec_trxs:
                     self.tree_recent.insert("", "end", values=(
