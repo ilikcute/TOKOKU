@@ -315,3 +315,71 @@ def test_summary_penjualan_tanpa_ppn_tetap_konsisten(monkeypatch, data_uji):
     assert body["total_tax"] == 0.0
     assert body["total_dpp"] == 0.0
     assert body["total_sales"] == 0.0
+
+
+def test_inclusive_ppn_margin_and_pending_eod_notice(data_uji):
+    """Mode inklusif PPN tidak menghitung pajak ke margin penjualan, dan Laba Rugi melaporkan transaksi belum EOD."""
+    tgl_incl = TGL_UJI - timedelta(days=20)
+    db = next(get_db())
+    trx = Transaction(
+        transaction_no=f"TRX4-INCL-{RUN_TAG}",
+        shift_id=data_uji["shift_id"],
+        store_id=data_uji["store_id"],
+        user_id=data_uji["user_id"],
+        customer_name="Umum",
+        subtotal=112000.0,
+        discount_promo=0.0,
+        tax=12000.0,
+        dpp=100000.0,
+        grand_total=112000.0,
+        payment_method="CASH",
+        pay_amount=112000.0,
+        change_amount=0.0,
+        status="COMPLETED",
+        daily_closing_id=None,
+        created_at=datetime.combine(tgl_incl, datetime.min.time()) + timedelta(hours=14),
+    )
+    db.add(trx)
+    db.commit()
+    db.refresh(trx)
+    det = TransactionDetail(
+        transaction_id=trx.id,
+        product_id=data_uji["kena_id"],
+        qty=1,
+        sell_price=112000.0,
+        discount_amount=0.0,
+        subtotal=112000.0,
+        is_taxable=True,
+        tax_rate=12.0,
+        tax_base=100000.0,
+        tax_amount=12000.0,
+        unit_cost=80000.0,
+        line_cost=80000.0,
+    )
+    db.add(det)
+    db.commit()
+    try:
+        params = {
+            "store_id": data_uji["store_id"],
+            "start_date": tgl_incl.strftime("%Y-%m-%d"),
+            "end_date": tgl_incl.strftime("%Y-%m-%d"),
+        }
+        r_sum = client.get("/api/pos/transactions/summary", params=params, headers=data_uji["headers"])
+        assert r_sum.status_code == 200, r_sum.text
+        assert r_sum.json()["total_margin"] == 20000.0
+
+        r_items = client.get("/api/pos/transactions/items-summary", params={**params, "page": 1}, headers=data_uji["headers"])
+        assert r_items.status_code == 200, r_items.text
+        items_body = r_items.json()
+        assert items_body["total_margin"] == 20000.0
+        assert items_body["items"][0]["margin_amount"] == 20000.0
+
+        r_is = client.get("/api/financial/reports/income-statement", params=params, headers=data_uji["headers"])
+        assert r_is.status_code == 200, r_is.text
+        is_body = r_is.json()
+        assert is_body["pending_eod_count"] >= 1
+        assert float(is_body["pending_eod_sales"]) >= 112000.0
+    finally:
+        db.delete(det)
+        db.delete(trx)
+        db.commit()

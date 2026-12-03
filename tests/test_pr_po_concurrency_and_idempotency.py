@@ -89,14 +89,12 @@ def client(setup_test_env):
         finally:
             db.close()
 
-    from app.auth import get_current_user, require_role
+    from app.auth import get_current_user
     db = TestingSessionLocal()
     user = db.query(User).filter(User.id == setup_test_env["user_id"]).first()
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = lambda: user
-    app.dependency_overrides[require_role(["Admin", "Supervisor", "Warehouse", "Cashier"])] = lambda: user
-    app.dependency_overrides[require_role(["Admin", "Supervisor", "Warehouse"])] = lambda: user
 
     with TestClient(app) as c:
         yield c

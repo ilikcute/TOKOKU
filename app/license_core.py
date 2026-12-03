@@ -304,26 +304,33 @@ def get_hidden_token_paths():
     return paths
 
 
-def read_hidden_trial_start():
+def read_hidden_trial_state() -> tuple[str | None, str | None]:
     for path in get_hidden_token_paths():
         try:
             if os.path.exists(path):
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    val = data.get("trial_start")
-                    if val:
-                        return val
+                    t_start = data.get("trial_start")
+                    if t_start:
+                        return t_start, data.get("last_run")
         except Exception:
             pass
-    return None
+    return None, None
 
 
-def save_hidden_trial_start(trial_start_str):
+def read_hidden_trial_start():
+    return read_hidden_trial_state()[0]
+
+
+def save_hidden_trial_start(trial_start_str, last_run_str=None):
     for path in get_hidden_token_paths():
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
+            payload = {"trial_start": trial_start_str, "hwid": get_machine_hardware_id()}
+            if last_run_str:
+                payload["last_run"] = last_run_str
             with open(path, "w", encoding="utf-8") as f:
-                json.dump({"trial_start": trial_start_str, "hwid": get_machine_hardware_id()}, f)
+                json.dump(payload, f)
         except Exception:
             pass
 
@@ -437,14 +444,20 @@ def check_license_status():
                         "message": f"Aktif - Serial Number : {b_serial}"
                     }
 
-        hidden_start = read_hidden_trial_start()
+        hidden_start, hidden_last = read_hidden_trial_state()
         now_dt = _now_wib_naive()
         today_str = now_dt.strftime("%Y-%m-%d")
         trial_start_str = hidden_start or today_str
-        if not hidden_start:
-            save_hidden_trial_start(trial_start_str)
+        rollback_ref_dt = None
+        if hidden_last:
+            try:
+                rollback_ref_dt = datetime.strptime(hidden_last, "%Y-%m-%d")
+            except Exception:
+                rollback_ref_dt = None
+        if not hidden_start or not hidden_last or (rollback_ref_dt and now_dt.date() >= rollback_ref_dt.date()):
+            save_hidden_trial_start(trial_start_str, last_run_str=today_str)
 
-        return _evaluate_trial_window(trial_start_str, current_hwid, now_dt)
+        return _evaluate_trial_window(trial_start_str, current_hwid, now_dt, rollback_ref_dt=rollback_ref_dt)
 
     try:
         try:
@@ -526,7 +539,7 @@ def check_license_status():
         # 3. Cek Masa Percobaan (Trial 30 Hari) dengan Dual Tracking
         now_dt = _now_wib_naive()
         today_str = now_dt.strftime("%Y-%m-%d")
-        hidden_start = read_hidden_trial_start()
+        hidden_start, hidden_last = read_hidden_trial_state()
 
         try:
             trial_start_str, _ = winreg.QueryValueEx(key, "TrialStartDate")
@@ -537,18 +550,27 @@ def check_license_status():
             winreg.SetValueEx(key, "HardwareID", 0, winreg.REG_SZ, current_hwid)
             winreg.SetValueEx(key, "IsActivated", 0, winreg.REG_DWORD, 0)
 
-        if not hidden_start:
-            save_hidden_trial_start(trial_start_str)
-
-        # Anti-Clock Rollback check
+        # Anti-Clock Rollback check: jangan pernah mundurkan LastRunDate jika jam sistem dimundurkan
         last_run_dt = None
         try:
             last_run_str, _ = winreg.QueryValueEx(key, "LastRunDate")
             last_run_dt = datetime.strptime(last_run_str, "%Y-%m-%d")
         except Exception:
             last_run_dt = None
+        if hidden_last:
+            try:
+                hidden_last_dt = datetime.strptime(hidden_last, "%Y-%m-%d")
+                if last_run_dt is None or hidden_last_dt.date() > last_run_dt.date():
+                    last_run_dt = hidden_last_dt
+            except Exception:
+                pass
 
-        winreg.SetValueEx(key, "LastRunDate", 0, winreg.REG_SZ, today_str)
+        if last_run_dt is None or now_dt.date() >= last_run_dt.date():
+            winreg.SetValueEx(key, "LastRunDate", 0, winreg.REG_SZ, today_str)
+            save_hidden_trial_start(trial_start_str, last_run_str=today_str)
+        elif not hidden_start:
+            save_hidden_trial_start(trial_start_str, last_run_str=last_run_dt.strftime("%Y-%m-%d"))
+
         winreg.CloseKey(key)
         return _evaluate_trial_window(trial_start_str, current_hwid, now_dt, rollback_ref_dt=last_run_dt)
     except Exception as e:

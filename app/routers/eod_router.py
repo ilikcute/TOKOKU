@@ -17,7 +17,7 @@ from app.models import (
 )
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema, ReopenTheDaySchema, ReopenTheMonthSchema
 from app.auth import get_current_user, require_permission, enforce_store_access, resolve_scoped_store_id
-from app.services.journal_service import post_eod_batch, post_eom_closing
+from app.services.journal_service import post_eod_batch, post_eom_closing, AP_AR_CASH_CATEGORIES, ex_tax_line_revenue_expr
 from app.utils.timezone import get_today_wib, get_now_wib_naive
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 
@@ -41,6 +41,7 @@ def _get_eod_financial_metrics(
     agg = db.query(
         func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0).label("gross_items"),
         func.coalesce(func.sum(TransactionDetail.discount_amount), 0).label("line_discounts"),
+        func.coalesce(func.sum(TransactionDetail.subtotal - ex_tax_line_revenue_expr(TransactionDetail)), 0).label("incl_tax"),
         func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("tot_cogs"),
     ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
      .outerjoin(Product, Product.id == TransactionDetail.product_id)\
@@ -74,15 +75,25 @@ def _get_eod_financial_metrics(
                 (SalesReturnDetail.line_cost > 0, SalesReturnDetail.line_cost),
                 else_=SalesReturnDetail.return_qty * func.coalesce(Product.buy_price, 0.0)
             )
-        ), 0)
+        ), 0).label("ret_cogs"),
+        func.coalesce(func.sum(SalesReturnDetail.subtotal), 0).label("ret_line_subtotal"),
+        func.coalesce(func.sum(ex_tax_line_revenue_expr(SalesReturnDetail)), 0).label("ret_ex_tax"),
+        func.coalesce(func.sum(SalesReturnDetail.subtotal - ex_tax_line_revenue_expr(SalesReturnDetail)), 0).label("incl_ret_tax"),
     ).join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)\
      .outerjoin(Product, Product.id == SalesReturnDetail.product_id)\
      .filter(
          SalesReturn.store_id == store_id,
          SalesReturn.return_date == closing_date,
          SalesReturn.status != "CANCELLED"
-     )
-    return_cogs = to_decimal(ret_cogs_q.scalar())
+     ).first()
+    return_cogs = to_decimal(ret_cogs_q.ret_cogs if ret_cogs_q else 0)
+    ret_line_subtotal = to_decimal(ret_cogs_q.ret_line_subtotal if ret_cogs_q else 0)
+    ret_ex_tax = to_decimal(ret_cogs_q.ret_ex_tax if ret_cogs_q else 0)
+    effective_return_for_net = ret_line_subtotal if ret_line_subtotal > ZERO_MONEY else return_amount
+    incl_net_tax = max(
+        ZERO_MONEY,
+        to_decimal(agg.incl_tax if agg else 0) - to_decimal(ret_cogs_q.incl_ret_tax if ret_cogs_q else 0),
+    )
 
     net_cogs = max(ZERO_MONEY, tot_cogs - return_cogs)
 
@@ -90,15 +101,39 @@ def _get_eod_financial_metrics(
         gross_sales = grand_sales
         net_sales = grand_sales
         total_discount = ZERO_MONEY
+        net_sales_ex_tax = max(ZERO_MONEY, net_sales - incl_net_tax)
     else:
         gross_sales = gross_items
-        net_sales = max(ZERO_MONEY, gross_sales - total_discount - return_amount)
+        net_sales = max(ZERO_MONEY, gross_sales - total_discount - effective_return_for_net)
+        ex_tax_sales = max(ZERO_MONEY, gross_sales - total_discount - to_decimal(agg.incl_tax if agg else 0))
+        eff_ret_ex_tax = ret_ex_tax if (ret_ex_tax > ZERO_MONEY or ret_line_subtotal > ZERO_MONEY) else return_amount
+        net_sales_ex_tax = max(ZERO_MONEY, ex_tax_sales - eff_ret_ex_tax)
 
-    gross_margin = net_sales - net_cogs
-    gross_margin_pct = round(float((gross_margin / net_sales) * Decimal("100.0")), 2) if net_sales > ZERO_MONEY else 0.0
+    gross_margin = net_sales_ex_tax - net_cogs
+    gross_margin_pct = round(float((gross_margin / net_sales_ex_tax) * Decimal("100.0")), 2) if net_sales_ex_tax > ZERO_MONEY else 0.0
 
-    net_margin = gross_margin - total_expenses + total_other_income
-    net_margin_pct = round(float((net_margin / net_sales) * Decimal("100.0")), 2) if net_sales > ZERO_MONEY else 0.0
+    pnl_expenses = total_expenses
+    pnl_other_income = total_other_income
+    if shift_ids:
+        cm_apar = db.query(
+            func.coalesce(func.sum(case(
+                (CashMovement.movement_type.in_([CashMovementEnum.EXPENSE, CashMovementEnum.PAID_OUT]), CashMovement.amount),
+                else_=0,
+            )), 0).label("ap_exp"),
+            func.coalesce(func.sum(case(
+                (CashMovement.movement_type == CashMovementEnum.OTHER_INCOME, CashMovement.amount),
+                else_=0,
+            )), 0).label("ar_inc"),
+        ).filter(
+            CashMovement.shift_id.in_(shift_ids),
+            CashMovement.category.in_(AP_AR_CASH_CATEGORIES),
+        ).first()
+        if cm_apar:
+            pnl_expenses = max(ZERO_MONEY, total_expenses - to_decimal(cm_apar.ap_exp or 0))
+            pnl_other_income = max(ZERO_MONEY, total_other_income - to_decimal(cm_apar.ar_inc or 0))
+
+    net_margin = gross_margin - pnl_expenses + pnl_other_income
+    net_margin_pct = round(float((net_margin / net_sales_ex_tax) * Decimal("100.0")), 2) if net_sales_ex_tax > ZERO_MONEY else 0.0
 
     effective_apc_sales = grand_sales if grand_sales > ZERO_MONEY else net_sales
     apc = quantize_money(effective_apc_sales / Decimal(str(tot_trxs))) if tot_trxs > 0 else ZERO_MONEY
@@ -124,15 +159,47 @@ def _get_eod_financial_metrics(
             .group_by(Transaction.shift_id).all():
             trx_cnt_map[sid] = cnt
 
-        for sid, gross, cogs in db.query(
+        for sid, gross, ex_tax_rev, cogs in db.query(
             Transaction.shift_id,
             func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0),
+            func.coalesce(func.sum(ex_tax_line_revenue_expr(TransactionDetail)), 0),
             func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0),
         ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
          .outerjoin(Product, Product.id == TransactionDetail.product_id)\
          .filter(Transaction.shift_id.in_(all_closed_sids), Transaction.status != "VOID")\
          .group_by(Transaction.shift_id).all():
-            stn_agg_map[sid] = (to_decimal(gross), to_decimal(cogs))
+            stn_agg_map[sid] = (to_decimal(gross), to_decimal(ex_tax_rev), to_decimal(cogs))
+
+    # Kurangi nilai retur ex-PPN & HPP retur per shift untuk gross margin per stasiun
+    stn_ret_map = {}
+    if all_closed_sids:
+        for r_sid, r_uid, r_dt, r_ex_tax, r_cogs in db.query(
+            SalesReturn.shift_id,
+            SalesReturn.user_id,
+            SalesReturn.created_at,
+            func.coalesce(func.sum(ex_tax_line_revenue_expr(SalesReturnDetail)), 0),
+            func.coalesce(func.sum(
+                case(
+                    (SalesReturnDetail.line_cost > 0, SalesReturnDetail.line_cost),
+                    else_=SalesReturnDetail.return_qty * func.coalesce(Product.buy_price, 0.0)
+                )
+            ), 0),
+        ).join(SalesReturnDetail, SalesReturn.id == SalesReturnDetail.return_id)\
+         .outerjoin(Product, Product.id == SalesReturnDetail.product_id)\
+         .filter(
+             SalesReturn.store_id == store_id,
+             SalesReturn.return_date == closing_date,
+             SalesReturn.status != "CANCELLED",
+         ).group_by(SalesReturn.id, SalesReturn.shift_id, SalesReturn.user_id, SalesReturn.created_at).all():
+            target_sid = r_sid
+            if target_sid is None:
+                for sh_cand in closed_shifts:
+                    if sh_cand.user_id == r_uid and (not sh_cand.start_time or not r_dt or r_dt >= sh_cand.start_time) and (not sh_cand.end_time or not r_dt or r_dt <= sh_cand.end_time):
+                        target_sid = sh_cand.id
+                        break
+            if target_sid is not None:
+                prev_ex, prev_c = stn_ret_map.get(target_sid, (ZERO_MONEY, ZERO_MONEY))
+                stn_ret_map[target_sid] = (prev_ex + to_decimal(r_ex_tax), prev_c + to_decimal(r_cogs))
 
     station_breakdown = []
     for reg, s_list in sorted(station_map.items()):
@@ -145,11 +212,17 @@ def _get_eod_financial_metrics(
         stn_sales = stn_cash + stn_qris + stn_debit + stn_credit + stn_point
         stn_apc = quantize_money(stn_sales / Decimal(str(stn_trx))) if stn_trx > 0 else ZERO_MONEY
 
-        stn_gross = sum(stn_agg_map.get(s.id, (ZERO_MONEY, ZERO_MONEY))[0] for s in s_list)
-        stn_cogs = sum(stn_agg_map.get(s.id, (ZERO_MONEY, ZERO_MONEY))[1] for s in s_list)
+        stn_gross = sum(stn_agg_map.get(s.id, (ZERO_MONEY, ZERO_MONEY, ZERO_MONEY))[0] for s in s_list)
+        stn_ex_tax = sum(stn_agg_map.get(s.id, (ZERO_MONEY, ZERO_MONEY, ZERO_MONEY))[1] for s in s_list)
+        stn_cogs = sum(stn_agg_map.get(s.id, (ZERO_MONEY, ZERO_MONEY, ZERO_MONEY))[2] for s in s_list)
+        stn_ret_ex = sum(stn_ret_map.get(s.id, (ZERO_MONEY, ZERO_MONEY))[0] for s in s_list)
+        stn_ret_cogs = sum(stn_ret_map.get(s.id, (ZERO_MONEY, ZERO_MONEY))[1] for s in s_list)
+        stn_net_ex = max(ZERO_MONEY, stn_ex_tax - stn_ret_ex)
+        stn_net_cogs = max(ZERO_MONEY, stn_cogs - stn_ret_cogs)
         effective_stn_gross = stn_gross if stn_gross > ZERO_MONEY else stn_sales
-        stn_gm = stn_sales - stn_cogs
-        stn_gm_pct = round(float((stn_gm / stn_sales) * Decimal("100.0")), 2) if stn_sales > ZERO_MONEY else 0.0
+        eff_rev_for_gm = stn_net_ex if (stn_ex_tax > ZERO_MONEY or stn_gross > ZERO_MONEY) else stn_sales
+        stn_gm = eff_rev_for_gm - stn_net_cogs
+        stn_gm_pct = round(float((stn_gm / eff_rev_for_gm) * Decimal("100.0")), 2) if eff_rev_for_gm > ZERO_MONEY else 0.0
 
         station_breakdown.append({
             "register_no": reg,
@@ -160,7 +233,7 @@ def _get_eod_financial_metrics(
             "total_non_cash": float(quantize_money(stn_qris + stn_debit + stn_credit + stn_point)),
             "total_point": float(quantize_money(stn_point)),
             "total_gross_sales": float(quantize_money(effective_stn_gross)),
-            "total_cogs": float(quantize_money(stn_cogs)),
+            "total_cogs": float(quantize_money(stn_net_cogs)),
             "gross_margin": float(quantize_money(stn_gm)),
             "gross_margin_pct": stn_gm_pct,
             "apc": float(quantize_money(stn_apc))
@@ -1238,7 +1311,8 @@ def close_the_month(
                     year=payload.period_year,
                     month=payload.period_month,
                     user_id=current_user.id,
-                    create_journal=True
+                    create_journal=True,
+                    allow_locked_period=True,
                 )
         except Exception as depr_err:
             logger.warning(f"[EOM] Gagal posting penyusutan aktiva tetap toko #{payload.store_id} ({payload.period_year}-{payload.period_month:02d}): {depr_err}")

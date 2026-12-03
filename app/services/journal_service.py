@@ -35,6 +35,35 @@ from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 
 logger = logging.getLogger("tokoku.accounting.journal")
 
+AP_AR_CASH_CATEGORIES = ("Pembayaran Utang Supplier", "Penerimaan Piutang Pelanggan")
+
+
+def ex_tax_line_revenue_expr(model):
+    """Ekspresi SQL pendapatan baris ex-PPN untuk mode inklusif, eksklusif, maupun non-PPN."""
+    disc_cond = []
+    if hasattr(model, "discount_amount") and hasattr(model, "qty"):
+        disc_cond.append(
+            and_(
+                model.discount_amount > Decimal("0.05"),
+                func.abs((model.tax_base + model.tax_amount) - (model.qty * model.sell_price)) <= Decimal("0.05"),
+            )
+        )
+    return case(
+        (
+            and_(
+                model.tax_amount > 0,
+                model.tax_base > 0,
+                model.subtotal > 0,
+                or_(func.abs(model.tax_base - model.subtotal) > Decimal("0.05"), *disc_cond),
+            ),
+            case(
+                (model.subtotal > model.tax_amount, model.subtotal - model.tax_amount),
+                else_=Decimal("0.00"),
+            ),
+        ),
+        else_=model.subtotal,
+    )
+
 
 def get_account_by_code(db: Session, code: str) -> Account:
     """Mengambil record akun berdasarkan kode atau menyemai akun standar jika belum terdaftar."""
@@ -143,6 +172,9 @@ def post_entry(
         # Lewati baris nol
         if d_val == Decimal("0.00") and c_val == Decimal("0.00"):
             continue
+
+        if d_val < Decimal("0.00") or c_val < Decimal("0.00"):
+            raise ValueError(f"Baris jurnal index {idx} tidak valid: nominal debit maupun kredit tidak boleh bernilai negatif!")
 
         if d_val > Decimal("0.00") and c_val > Decimal("0.00"):
             raise ValueError(f"Baris jurnal index {idx} tidak valid: tidak boleh memiliki debit dan kredit sekaligus!")
@@ -384,7 +416,6 @@ def post_eod_batch(
             daily_closing_id = dc.id
 
     from app.models import ShiftLog, CashMovement, CashMovementTypeEnum, ShiftStatusEnum
-    _ap_ar_cash_categories = ("Pembayaran Utang Supplier", "Penerimaan Piutang Pelanggan")
     day_shifts = db.query(ShiftLog).filter(
         ShiftLog.store_id == store_id,
         ShiftLog.start_time >= start_dt,
@@ -408,7 +439,7 @@ def post_eod_batch(
     raw_inc = Decimal("0.00")
     for cm in cm_rows:
         cm_amt = quantize_money(to_decimal(cm.amount or 0.0))
-        is_ap_ar = (cm.category or "").strip() in _ap_ar_cash_categories
+        is_ap_ar = (cm.category or "").strip() in AP_AR_CASH_CATEGORIES
         if cm.movement_type in (CashMovementTypeEnum.EXPENSE, CashMovementTypeEnum.PAID_OUT):
             if is_ap_ar:
                 ap_ar_exp += cm_amt

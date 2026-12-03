@@ -780,7 +780,7 @@ def list_promotions(
 @router.post("/promotions/simulate")
 def simulate_promotion(
     payload: PromoSimulationRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission(["master_promos", "master_products_price"])),
     db: Session = Depends(get_db)
 ):
     product_id = payload.product_id
@@ -831,75 +831,80 @@ def simulate_promotion(
             }
 
     from app.config import CUSTOMER_TIER_DISCOUNTS
+    from app.utils.money import ZERO, to_decimal, quantize_money
     sim_tier = (getattr(payload, "customer_tier", None) or "REGULAR").strip().upper()
     sim_is_stackable = bool(getattr(payload, "is_stackable", False))
-    member_disc_pct = float(CUSTOMER_TIER_DISCOUNTS.get(sim_tier, 0.0) or 0.0)
+    member_disc_pct = to_decimal(CUSTOMER_TIER_DISCOUNTS.get(sim_tier, 0) or 0)
+    d_disc_pct = to_decimal(discount_percent)
+    d_disc_amt = to_decimal(discount_amount)
+    d_min_qty = to_decimal(min_purchase_qty)
+    d_reward_qty = to_decimal(reward_qty)
 
     results = []
     has_loss = False
     has_low = False
 
     for prod in target_products:
-        buy_price = float(prod.buy_price or 0)
-        normal_sell_price = float(prod.sell_price or 0)
-        normal_margin_rp = normal_sell_price - buy_price
-        normal_margin_pct = (normal_margin_rp / normal_sell_price * 100.0) if normal_sell_price > 0 else 0.0
+        buy_price = to_decimal(prod.buy_price or 0)
+        normal_sell_price = to_decimal(prod.sell_price or 0)
+        normal_margin_rp = quantize_money(normal_sell_price - buy_price)
+        normal_margin_pct = (normal_margin_rp / normal_sell_price * to_decimal(100)) if normal_sell_price > ZERO else ZERO
 
-        discount_promo_rp = 0.0
-        discount_member_rp = (member_disc_pct / 100.0) * normal_sell_price if member_disc_pct > 0 else 0.0
+        discount_promo_rp = ZERO
+        discount_member_rp = quantize_money((member_disc_pct / to_decimal(100)) * normal_sell_price) if member_disc_pct > ZERO else ZERO
         reward_info = None
         effective_hpp = buy_price
 
         if promo_type == "BUY_X_GET_Y":
             reward_name = reward_prod.name
-            reward_price = float(reward_prod.sell_price)
-            reward_buy_price = float(reward_prod.buy_price)
+            reward_price = to_decimal(reward_prod.sell_price or 0)
+            reward_buy_price = to_decimal(reward_prod.buy_price or 0)
             reward_info = f"Beli {min_purchase_qty:g} unit gratis {reward_qty:g} unit '{reward_name}'"
 
             # Nilai hadiah per unit pemicu, agar normal - diskon = harga akhir tetap konsisten.
-            discount_promo_rp = (reward_qty * reward_price) / min_purchase_qty if min_purchase_qty > 0 else 0.0
-            total_bundle_rev = min_purchase_qty * normal_sell_price
-            if discount_member_rp > 0:
+            discount_promo_rp = quantize_money((d_reward_qty * reward_price) / d_min_qty) if d_min_qty > ZERO else ZERO
+            total_bundle_rev = d_min_qty * normal_sell_price
+            if discount_member_rp > ZERO:
                 if sim_is_stackable:
-                    total_bundle_rev = max(0.0, total_bundle_rev - (min_purchase_qty * discount_member_rp))
+                    total_bundle_rev = max(ZERO, total_bundle_rev - (d_min_qty * discount_member_rp))
                 else:
-                    discount_member_rp = 0.0
-            total_bundle_cost = (min_purchase_qty * buy_price) + (reward_qty * reward_buy_price)
+                    discount_member_rp = ZERO
+            total_bundle_cost = (d_min_qty * buy_price) + (d_reward_qty * reward_buy_price)
             bundle_profit = total_bundle_rev - total_bundle_cost
-            new_margin_rp = bundle_profit / min_purchase_qty if min_purchase_qty > 0 else 0.0
-            new_margin_pct = (bundle_profit / total_bundle_rev * 100.0) if total_bundle_rev > 0 else 0.0
+            new_margin_rp = quantize_money(bundle_profit / d_min_qty) if d_min_qty > ZERO else ZERO
+            new_margin_pct = (bundle_profit / total_bundle_rev * to_decimal(100)) if total_bundle_rev > ZERO else ZERO
             total_discount_rp = discount_promo_rp + discount_member_rp
-            final_sell_price = max(0.0, normal_sell_price - total_discount_rp)
-            effective_hpp = total_bundle_cost / min_purchase_qty if min_purchase_qty > 0 else buy_price
+            final_sell_price = quantize_money(max(ZERO, normal_sell_price - total_discount_rp))
+            effective_hpp = quantize_money(total_bundle_cost / d_min_qty) if d_min_qty > ZERO else buy_price
         else:
             if promo_type in ("DIRECT_DISCOUNT", "MIN_PURCHASE"):
-                if discount_percent > 0:
-                    discount_promo_rp = (discount_percent / 100.0) * normal_sell_price
-                elif discount_amount > 0:
-                    discount_promo_rp = discount_amount
+                if d_disc_pct > ZERO:
+                    discount_promo_rp = quantize_money((d_disc_pct / to_decimal(100)) * normal_sell_price)
+                elif d_disc_amt > ZERO:
+                    discount_promo_rp = quantize_money(d_disc_amt)
 
             if sim_is_stackable:
                 total_discount_rp = discount_promo_rp + discount_member_rp
             elif discount_member_rp > discount_promo_rp:
-                discount_promo_rp = 0.0
+                discount_promo_rp = ZERO
                 total_discount_rp = discount_member_rp
             else:
-                discount_member_rp = 0.0
+                discount_member_rp = ZERO
                 total_discount_rp = discount_promo_rp
-            final_sell_price = max(0.0, normal_sell_price - total_discount_rp)
-            new_margin_rp = final_sell_price - buy_price
-            new_margin_pct = (new_margin_rp / final_sell_price * 100.0) if final_sell_price > 0 else 0.0
+            final_sell_price = quantize_money(max(ZERO, normal_sell_price - total_discount_rp))
+            new_margin_rp = quantize_money(final_sell_price - buy_price)
+            new_margin_pct = (new_margin_rp / final_sell_price * to_decimal(100)) if final_sell_price > ZERO else ZERO
 
         warning_msg = None
-        if new_margin_rp < 0:
+        if new_margin_rp < ZERO:
             margin_status = "LOSS"
             margin_status_label = "🔴 BAHAYA / JUAL DI BAWAH MODAL"
             warning_msg = f"Harga akhir (Rp {final_sell_price:,.0f}) di bawah modal HPP (Rp {effective_hpp:,.0f}). Toko merugi Rp {abs(new_margin_rp):,.0f}/pcs!"
             has_loss = True
-        elif new_margin_pct < 5.0:
+        elif new_margin_pct < to_decimal(5):
             margin_status = "LOW_MARGIN"
             margin_status_label = "🟡 MARGIN TIPIS (< 5%)"
-            warning_msg = f"Sisa margin sangat tipis ({new_margin_pct:.1f}% / Rp {new_margin_rp:,.0f})."
+            warning_msg = f"Sisa margin sangat tipis ({float(new_margin_pct):.1f}% / Rp {new_margin_rp:,.0f})."
             has_low = True
         else:
             margin_status = "SAFE"
@@ -909,16 +914,16 @@ def simulate_promotion(
             "product_id": prod.id,
             "product_code": prod.code or prod.sku,
             "product_name": prod.name,
-            "buy_price": buy_price,
-            "normal_sell_price": normal_sell_price,
-            "normal_margin_rp": normal_margin_rp,
-            "normal_margin_pct": round(normal_margin_pct, 2),
-            "discount_promo_rp": round(discount_promo_rp, 2),
-            "discount_member_rp": round(discount_member_rp, 2),
-            "total_discount_rp": round(total_discount_rp, 2),
-            "final_sell_price": round(final_sell_price, 2),
-            "new_margin_rp": round(new_margin_rp, 2),
-            "new_margin_pct": round(new_margin_pct, 2),
+            "buy_price": float(buy_price),
+            "normal_sell_price": float(normal_sell_price),
+            "normal_margin_rp": float(normal_margin_rp),
+            "normal_margin_pct": float(quantize_money(normal_margin_pct)),
+            "discount_promo_rp": float(quantize_money(discount_promo_rp)),
+            "discount_member_rp": float(quantize_money(discount_member_rp)),
+            "total_discount_rp": float(quantize_money(total_discount_rp)),
+            "final_sell_price": float(final_sell_price),
+            "new_margin_rp": float(new_margin_rp),
+            "new_margin_pct": float(quantize_money(new_margin_pct)),
             "margin_status": margin_status,
             "margin_status_label": margin_status_label,
             "warning_message": warning_msg,

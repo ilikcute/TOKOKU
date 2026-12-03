@@ -2165,8 +2165,10 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                     rcv_by = getattr(self.main_app, "current_user", {}).get("full_name", "Staff") if self.main_app else "Staff"
                     po_no_disp = str(po.get("po_no", "-")) if po else "Direct (Tanpa PO)"
                     supp_name_disp = str(po.get("supplier_name", "-")) if po else (cb_supp_dir.get().strip() if hasattr(cb_supp_dir, "get") else "-")
-                    from desktop.views.telegram_notifier import notify_bpb_received
-                    notify_bpb_received(
+                    from desktop.config import client_config
+                    from desktop.telegram_notifier import send_goods_receipt_notification
+                    send_goods_receipt_notification(
+                        store_name=client_config.get("store_name", "TOKOKU POS"),
                         receipt_no=str(res.get("receipt_no") or res.get("data", {}).get("receipt_no", "BPB-NEW")),
                         po_no=po_no_disp,
                         delivery_note=str(ent_sj.get().strip()),

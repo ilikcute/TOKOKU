@@ -140,14 +140,20 @@ def write_database_config(host=None, database=None, user=None, password=None, po
     if force_offline:
         db_url = SQLITE_URL_DEFAULT
     else:
-        raw_u = user if user is not None else "root"
-        raw_h = host if host is not None else "localhost"
-        raw_p = port if port is not None else "3306"
-        raw_d = database if database is not None else "pos_inventory_db"
+        def _clean_env_val(val: str) -> str:
+            return str(val or "").replace("\r", "").replace("\n", "").replace('"', "").strip()
 
-        enc_user = quote(str(raw_u), safe="")
-        if password:
-            enc_pass = quote(str(password), safe="")
+        raw_u = _clean_env_val(user if user is not None else "root")
+        raw_h = _clean_env_val(host if host is not None else "localhost")
+        raw_p = _clean_env_val(port if port is not None else "3306")
+        raw_d = _clean_env_val(database if database is not None else "pos_inventory_db")
+        if not raw_p.isdigit() or not (1 <= int(raw_p) <= 65535):
+            return False
+
+        enc_user = quote(raw_u, safe="")
+        clean_pw = str(password or "").replace("\r", "").replace("\n", "")
+        if clean_pw:
+            enc_pass = quote(clean_pw, safe="")
             db_url = f"mysql+pymysql://{enc_user}:{enc_pass}@{raw_h}:{raw_p}/{raw_d}"
         else:
             db_url = f"mysql+pymysql://{enc_user}@{raw_h}:{raw_p}/{raw_d}"
@@ -233,6 +239,7 @@ class DatabaseConfigDialog(StandardModal):
         )
 
         self.current_cfg = parse_database_url()
+        self._is_authenticated = bool(getattr(api_client, "token", None) or getattr(parent, "current_user", None))
         # Deteksi mode awal sesuai logika app/database.py (SQLite murni ATAU fallback diizinkan => offline)
         self.start_offline = detect_current_mode()
         self._build_ui()
@@ -335,7 +342,8 @@ class DatabaseConfigDialog(StandardModal):
 
         self.ent_password = tk.Entry(pwd_box, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor=BORDER_FOCUS)
         self.ent_password.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_6), ipady=4)
-        self.ent_password.insert(0, self.current_cfg.get("password", ""))
+        if self._is_authenticated:
+            self.ent_password.insert(0, self.current_cfg.get("password", ""))
 
         self.show_pwd_var = tk.BooleanVar(value=False)
         btn_eye = tk.Checkbutton(
@@ -343,6 +351,10 @@ class DatabaseConfigDialog(StandardModal):
             bg=BG_MODAL_CARD, fg=TEXT_MUTED, selectcolor=BG_MODAL_CARD, activebackground=BG_MODAL_CARD,
             activeforeground=TEXT_PRIMARY, command=self._toggle_pwd_visibility
         )
+        if not self._is_authenticated:
+            # Cegah intip password .env saat dialog dibuka dari layar belum login
+            btn_eye.configure(state="disabled")
+        self.btn_eye = btn_eye
         btn_eye.grid(row=0, column=1, sticky="e")
 
         # Row 4: Port
@@ -638,7 +650,23 @@ class DatabaseConfigDialog(StandardModal):
 
         run_in_background(_worker, on_done=_on_done, on_error=_on_upload_error, root=self)
 
+    def _effective_mysql_password(self, host: str, database: str, user: str) -> str:
+        typed = self.ent_password.get()
+        if typed or self._is_authenticated:
+            return typed
+        if (
+            host == (self.current_cfg.get("host") or "localhost")
+            and database == (self.current_cfg.get("database") or "pos_inventory_db")
+            and user == (self.current_cfg.get("user") or "root")
+        ):
+            return self.current_cfg.get("password", "")
+        return ""
+
     def _toggle_pwd_visibility(self):
+        if not self._is_authenticated:
+            self.show_pwd_var.set(False)
+            self.ent_password.configure(show="*")
+            return
         if self.show_pwd_var.get():
             self.ent_password.configure(show="")
         else:
@@ -657,7 +685,7 @@ class DatabaseConfigDialog(StandardModal):
         host = self.ent_host.get().strip() or "localhost"
         database = self.ent_database.get().strip() or "pos_inventory_db"
         user = self.ent_user.get().strip() or "root"
-        password = self.ent_password.get()
+        password = self._effective_mysql_password(host, database, user)
         port = self.ent_port.get().strip() or "3306"
 
         ok, msg = test_mysql_connection(host, database, user, password, port)
@@ -682,7 +710,7 @@ class DatabaseConfigDialog(StandardModal):
         host = self.ent_host.get().strip() or "localhost"
         database = self.ent_database.get().strip() or "pos_inventory_db"
         user = self.ent_user.get().strip() or "root"
-        password = self.ent_password.get()
+        password = self._effective_mysql_password(host, database, user)
         port = self.ent_port.get().strip() or "3306"
 
         ok, msg = test_mysql_connection(host, database, user, password, port)

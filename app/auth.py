@@ -114,21 +114,6 @@ def get_current_user_optional(token: Optional[str] = Depends(oauth2_scheme), db:
     except Exception:
         return None
 
-def require_role(roles: List[str]):
-    allowed = set(roles)
-    def role_checker(current_user: User = Depends(get_current_user)):
-        user_role = current_user.role.name if current_user.role else ""
-        # "Admin" diizinkan secara eksplisit untuk semua endpoint (exact match,
-        # bukan cek substring yang rawan bypass via role seperti "Sub-Admin").
-        if user_role != "Admin" and user_role not in allowed:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Akses ditolak. Fitur ini memerlukan hak akses: {', '.join(roles)}"
-            )
-        return current_user
-    return role_checker
-
-
 def get_user_permissions(user: User) -> List[str]:
     """Mengambil daftar permission keys aktif untuk pengguna."""
     role = getattr(user, "role", None)
@@ -137,7 +122,7 @@ def get_user_permissions(user: User) -> List[str]:
     role_name = getattr(role, "name", None)
 
     # Admin selalu memiliki akses penuh ke seluruh modul
-    if role_name == "Admin":
+    if (role_name or "").strip().lower() == "admin":
         from app.permissions_registry import get_default_role_permissions
         return get_default_role_permissions("Admin")
 
@@ -166,10 +151,12 @@ def require_permission(permission_keys: Union[str, List[str]]):
 
     def perm_checker(current_user: User = Depends(get_current_user)):
         user_role = current_user.role.name if current_user.role else ""
-        if user_role == "Admin":
+        if user_role.strip().lower() == "admin":
             return current_user
 
         user_perms = set(get_user_permissions(current_user))
+        if "*" in user_perms:
+            return current_user
         if not req_keys.intersection(user_perms):
             keys_fmt = ", ".join(repr(k) for k in sorted(req_keys))
             raise HTTPException(
@@ -186,9 +173,10 @@ def has_permission(user: User, perm_key: str) -> bool:
     if not user:
         return False
     user_role = getattr(user, "role", None)
-    if user_role and getattr(user_role, "name", None) == "Admin":
+    if user_role and (getattr(user_role, "name", None) or "").strip().lower() == "admin":
         return True
-    return perm_key in get_user_permissions(user)
+    perms = get_user_permissions(user)
+    return "*" in perms or perm_key in perms
 
 
 def _is_global_store_actor(current_user: Optional[User]) -> bool:

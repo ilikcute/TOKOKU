@@ -15,7 +15,7 @@ from app.models import (
     Supplier, Customer, CustomerTierEnum, Product, ProductStock, ProductPriceHistory,
     Promotion, PromotionTypeEnum, PriceTagQueue,
     DailyStockBalance, ShiftLog, CashMovement, Transaction, TransactionDetail,
-    TransactionPayment, DailyClosing, StockMovement, MovementTypeEnum, ShiftStatusEnum,
+    TransactionPayment, PaymentMethodEnum, DailyClosing, StockMovement, MovementTypeEnum, ShiftStatusEnum,
     CashMovementEnum, AccountsReceivable, DebtStatusEnum
 )
 
@@ -520,6 +520,7 @@ def _validate_server_trx_pricing(
         cust_disc_pct = Decimal(str(CUSTOMER_TIER_DISCOUNTS.get(tier_key, 0) or 0))
 
     max_allowed_disc = Decimal("0.00")
+    cart_net_base = Decimal("0.00")
     for raw_d in raw_details:
         prod_id = raw_d.get("product_id")
         prod = prod_map.get(prod_id)
@@ -546,11 +547,14 @@ def _validate_server_trx_pricing(
                 raise ValueError(
                     f"Harga jual produk #{prod_id} ({prod.name}) pada transaksi offline {trx_no} di bawah harga resmi server."
                 )
+            cart_net_base += quantize_money(dq * dp)
 
         member_disc_line = quantize_money(dq * dp * cust_disc_pct / Decimal("100"))
         best_promo_disc = Decimal("0.00")
         for pr in active_promos:
             if pr.promo_type == PromotionTypeEnum.BUY_X_GET_Y:
+                continue
+            if pr.product_id is None and pr.category_id is None:
                 continue
             if pr.product_id is not None and pr.product_id != prod.id:
                 continue
@@ -558,10 +562,22 @@ def _validate_server_trx_pricing(
                 continue
             pr_pct = Decimal(str(pr.discount_percent or 0))
             pr_amt = to_decimal(pr.discount_amount or 0)
-            cand = quantize_money((dq * dp * pr_pct / Decimal("100")) + (pr_amt * dq if pr.product_id else pr_amt))
+            is_flat_promo = (pr.promo_type == PromotionTypeEnum.MIN_PURCHASE)
+            cand = quantize_money((dq * dp * pr_pct / Decimal("100")) + (pr_amt if (is_flat_promo or not pr.product_id) else (pr_amt * dq)))
             if cand > best_promo_disc:
                 best_promo_disc = cand
         max_allowed_disc += (best_promo_disc + member_disc_line)
+
+    best_global_promo = Decimal("0.00")
+    for pr in active_promos:
+        if pr.promo_type == PromotionTypeEnum.BUY_X_GET_Y or pr.product_id is not None or pr.category_id is not None:
+            continue
+        pr_pct = Decimal(str(pr.discount_percent or 0))
+        pr_amt = to_decimal(pr.discount_amount or 0)
+        cand_global = quantize_money((cart_net_base * pr_pct / Decimal("100")) + pr_amt)
+        if cand_global > best_global_promo:
+            best_global_promo = cand_global
+    max_allowed_disc += best_global_promo
 
     if (sum_detail_disc + hdr_disc) > (max_allowed_disc + Decimal("5.00")):
         raise ValueError(
@@ -725,6 +741,47 @@ def _finalize_synced_shifts_and_eod(mysql_db, affected_shifts: set, affected_day
                 Transaction.daily_closing_id.is_(None)
             ).update({Transaction.daily_closing_id: dc.id}, synchronize_session=False)
             mysql_db.flush()
+
+            # Sinkronkan kembali ringkasan angka pada DailyClosing agar cocok dengan jurnal & transaksi aktual
+            dc_trxs = mysql_db.query(Transaction).filter(
+                Transaction.daily_closing_id == dc.id,
+                (Transaction.status.is_(None) | (Transaction.status != "VOID")),
+            ).all()
+            if dc_trxs:
+                m_tots = {
+                    PaymentMethodEnum.CASH: Decimal("0.00"),
+                    PaymentMethodEnum.QRIS: Decimal("0.00"),
+                    PaymentMethodEnum.DEBIT: Decimal("0.00"),
+                    PaymentMethodEnum.CREDIT: Decimal("0.00"),
+                    PaymentMethodEnum.POINT: Decimal("0.00"),
+                }
+                gt_sum = Decimal("0.00")
+                dpp_sum = Decimal("0.00")
+                tax_sum = Decimal("0.00")
+                for t_row in dc_trxs:
+                    g_a = quantize_money(to_decimal(t_row.grand_total or 0))
+                    gt_sum += g_a
+                    dpp_sum += quantize_money(to_decimal(getattr(t_row, "dpp", 0) or 0))
+                    tax_sum += quantize_money(to_decimal(getattr(t_row, "tax", 0) or 0))
+                    if t_row.payment_method == PaymentMethodEnum.SPLIT and getattr(t_row, "payments", None):
+                        for sp_row in t_row.payments:
+                            if sp_row.payment_method in m_tots:
+                                m_tots[sp_row.payment_method] += quantize_money(to_decimal(sp_row.amount or 0))
+                    elif t_row.payment_method in m_tots:
+                        m_tots[t_row.payment_method] += g_a
+                    else:
+                        m_tots[PaymentMethodEnum.CASH] += g_a
+                dc.total_transactions = len(dc_trxs)
+                dc.grand_total_sales = gt_sum
+                dc.total_cash = m_tots[PaymentMethodEnum.CASH]
+                dc.total_qris = m_tots[PaymentMethodEnum.QRIS]
+                dc.total_debit = m_tots[PaymentMethodEnum.DEBIT]
+                dc.total_credit = m_tots[PaymentMethodEnum.CREDIT]
+                dc.total_point = m_tots[PaymentMethodEnum.POINT]
+                dc.total_dpp = dpp_sum
+                dc.total_tax = tax_sum
+                mysql_db.flush()
+
             try:
                 post_eod_batch_fn(
                     mysql_db,
@@ -815,11 +872,18 @@ def sync_offline_trxs_to_mysql(current_user=None):
         for sh in offline_shifts:
             if forced_store_id is not None and int(sh.store_id or 0) != int(forced_store_id):
                 raise ValueError(f"Shift offline #{sh.id} ditolak: bukan milik cabang toko akun Anda.")
-            exist = mysql_db.query(ShiftLog).filter(
+            sh_q = mysql_db.query(ShiftLog).filter(
                 ShiftLog.store_id == sh.store_id,
                 ShiftLog.shift_number == sh.shift_number,
-                ShiftLog.register_no == sh.register_no
-            ).first()
+                ShiftLog.register_no == sh.register_no,
+            )
+            if sh.start_time is not None:
+                sh_day_start = datetime.combine(sh.start_time.date(), datetime.min.time())
+                sh_day_end = datetime.combine(sh.start_time.date(), datetime.max.time())
+                sh_q = sh_q.filter(ShiftLog.start_time >= sh_day_start, ShiftLog.start_time <= sh_day_end)
+            else:
+                sh_q = sh_q.filter(ShiftLog.status == ShiftStatusEnum.OPEN)
+            exist = sh_q.first()
             if not exist:
                 sh_dict = {col.name: getattr(sh, col.name) for col in ShiftLog.__table__.columns if col.name != "id"}
                 if forced_user_id is not None:

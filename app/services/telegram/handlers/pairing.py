@@ -34,7 +34,7 @@ class TelegramPairingHandlers:
         user: TelegramUserContext,
         args: list[str],
         bot: TelegramBotClient,
-    ) -> None:
+    ) -> bool:
         raw_code = args[0].strip() if args else ""
         if not raw_code or not raw_code.isdigit() or len(raw_code) != 6:
             await bot.send_message(
@@ -42,7 +42,7 @@ class TelegramPairingHandlers:
                 "Format perintah: <code>/pair KODE_6_DIGIT</code>\n"
                 "Minta kode pairing 6 digit dari menu Pengaturan Telegram di aplikasi desktop TOKOKU.",
             )
-            return
+            return False
 
         binding = await self._pairing.consume_pairing_code(
             code=raw_code,
@@ -54,7 +54,7 @@ class TelegramPairingHandlers:
                 user.chat_id,
                 "⛔ Kode pairing tidak valid, sudah digunakan, atau sudah kedaluwarsa (masa berlaku 5 menit).",
             )
-            return
+            return False
 
         role = str(binding.get("role") or "MANAGER").upper()
         allowed_stores = binding.get("allowed_stores")
@@ -82,6 +82,7 @@ class TelegramPairingHandlers:
             "Gunakan menu di bawah atau ketik <code>/menu</code> kapan saja."
         )
         await bot.send_message(user.chat_id, text, reply_markup=build_main_menu_keyboard(bound_ctx))
+        return True
 
     async def handle_nav_menu_callback(
         self,

@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.database import Base, get_db
 from app.models import User, Role
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user
 from app.schemas import CustomerCreate, CustomerUpdate
 from main import app
 

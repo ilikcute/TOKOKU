@@ -4,6 +4,7 @@ import customtkinter as ctk
 from datetime import timedelta
 
 from desktop.locale_id import get_today_wib, get_now_wib
+from desktop.export_helper import sanitize_excel_row
 
 try:
     import openpyxl
@@ -1107,13 +1108,13 @@ class ReportTaxRecapView(tk.Frame):
 
             ws1.append(["Bagian", "Uraian Transaksi", "Dasar Pengenaan Pajak (DPP)", "PPN Terutang", "Keterangan"])
             for vals in spt_rows:
-                ws1.append(vals)
+                ws1.append(sanitize_excel_row(list(vals)))
 
             # Sheet 2: Pajak Keluaran (gunakan nilai numerik agar dapat dihitung di Excel)
             ws2 = wb.create_sheet(title="Pajak Keluaran (Penjualan)")
             ws2.append(["No", "No. Transaksi", "Tanggal", "Pelanggan", "NIK/NPWP", "DPP (Rp)", "PPN Keluaran (Rp)", "Grand Total (Rp)", "Metode", "Jml Item"])
             for idx, inv in enumerate(self.tax_details.get("output_tax_invoices", []), 1):
-                ws2.append([
+                ws2.append(sanitize_excel_row([
                     idx,
                     inv.get("transaction_no", "-"),
                     str(inv.get("date", "-")),
@@ -1124,14 +1125,14 @@ class ReportTaxRecapView(tk.Frame):
                     float(inv.get("grand_total", 0.0)),
                     inv.get("payment_method", "CASH"),
                     inv.get("items_count", 0),
-                ])
+                ]))
 
             # Sheet 3: Pajak Masukan
             ws3 = wb.create_sheet(title="Pajak Masukan (BPB)")
             ws3.append(["No", "No. BPB", "No. Faktur Supplier", "Tanggal", "Supplier", "NPWP", "Status PKP", "DPP (Rp)", "Tarif %", "PPN Masukan (Rp)", "Grand Total (Rp)"])
             for idx, gr in enumerate(self.tax_details.get("input_tax_invoices", []), 1):
                 pkp_str = "PKP" if gr.get("is_pkp") else "Non-PKP"
-                ws3.append([
+                ws3.append(sanitize_excel_row([
                     idx,
                     gr.get("receipt_no", "-"),
                     gr.get("delivery_note_no", "-"),
@@ -1143,14 +1144,14 @@ class ReportTaxRecapView(tk.Frame):
                     float(gr.get("tax_percent", 0.0)),
                     float(gr.get("tax_amount", 0.0)),
                     float(gr.get("grand_total", 0.0)),
-                ])
+                ]))
 
             # Sheet 4: Nota Retur
             ws4 = wb.create_sheet(title="Nota Retur (Pembalik)")
             ws4.append(["No", "Jenis Retur", "No. Retur", "Tanggal", "Ref Nota/BPB", "Pihak Terkait", "DPP Retur (Rp)", "PPN Retur (Rp)", "Grand Total (Rp)", "Alasan"])
             idx_ret = 1
             for sr in self.tax_details.get("sales_returns", []):
-                ws4.append([
+                ws4.append(sanitize_excel_row([
                     idx_ret,
                     "Retur Jual (POS)",
                     sr.get("return_no", "-"),
@@ -1161,10 +1162,10 @@ class ReportTaxRecapView(tk.Frame):
                     float(sr.get("tax_amount", 0.0)),
                     float(sr.get("total_refund", 0.0)),
                     sr.get("notes", "-")
-                ])
+                ]))
                 idx_ret += 1
             for pr in self.tax_details.get("purchase_returns", []):
-                ws4.append([
+                ws4.append(sanitize_excel_row([
                     idx_ret,
                     "Retur Beli (Supplier)",
                     pr.get("return_no", "-"),
@@ -1175,7 +1176,7 @@ class ReportTaxRecapView(tk.Frame):
                     float(pr.get("tax_amount", 0.0)),
                     float(pr.get("grand_total", 0.0)),
                     pr.get("reason", "-")
-                ])
+                ]))
                 idx_ret += 1
 
             wb.save(filename)

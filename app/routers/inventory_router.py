@@ -1172,12 +1172,6 @@ def get_stock_opname_reconciliation(
             diff_qty = tot_phys - adjusted_system_stock
             diff_amount = float(diff_qty) * buy_price
 
-            it.sales_out_qty = sales_out
-            it.received_in_qty = received_in
-            it.adjusted_system_stock = adjusted_system_stock
-            it.difference_qty = diff_qty
-            it.difference_amount = diff_amount
-
         # Baseline check untuk analisis ketelitian awal
         if it.is_counted:
             init_tot = to_decimal(it.initial_total_physical_qty)
@@ -1226,9 +1220,6 @@ def get_stock_opname_reconciliation(
             counted_at=it.counted_at,
             notes=it.notes
         ))
-
-    if not is_closed:
-        db.commit()
 
     tot_items_cnt = len(items)
     accuracy_pct = (initial_matched_count / tot_items_cnt * 100.0) if tot_items_cnt > 0 else 100.0
@@ -2220,93 +2211,81 @@ def get_monthly_stock_balances_api(
     should_recalculate = not records or is_current_month or any(not r.is_locked for r in records)
 
     if should_recalculate:
-        daily_rows = db.query(
-            DailyStockBalance.product_id,
-            DailyStockBalance.opening_qty,
-            DailyStockBalance.purchase_qty,
-            DailyStockBalance.sales_return_qty,
-            DailyStockBalance.opname_surplus_qty,
-            DailyStockBalance.transfer_in_qty,
-            DailyStockBalance.other_in_qty,
-            DailyStockBalance.total_in_qty,
-            DailyStockBalance.sales_qty,
-            DailyStockBalance.purchase_return_qty,
-            DailyStockBalance.damage_loss_qty,
-            DailyStockBalance.opname_deficit_qty,
-            DailyStockBalance.transfer_out_qty,
-            DailyStockBalance.other_out_qty,
-            DailyStockBalance.total_out_qty,
-            DailyStockBalance.closing_qty,
-            DailyStockBalance.buy_price,
-            DailyStockBalance.total_cost_value,
+        from sqlalchemy import func
+        agg_q = db.query(
+            DailyStockBalance.product_id.label("product_id"),
+            func.coalesce(func.sum(DailyStockBalance.purchase_qty), 0).label("purchase_qty"),
+            func.coalesce(func.sum(DailyStockBalance.sales_return_qty), 0).label("sales_return_qty"),
+            func.coalesce(func.sum(DailyStockBalance.opname_surplus_qty), 0).label("opname_surplus_qty"),
+            func.coalesce(func.sum(DailyStockBalance.transfer_in_qty), 0).label("transfer_in_qty"),
+            func.coalesce(func.sum(DailyStockBalance.other_in_qty), 0).label("other_in_qty"),
+            func.coalesce(func.sum(DailyStockBalance.total_in_qty), 0).label("total_in_qty"),
+            func.coalesce(func.sum(DailyStockBalance.sales_qty), 0).label("sales_qty"),
+            func.coalesce(func.sum(DailyStockBalance.purchase_return_qty), 0).label("purchase_return_qty"),
+            func.coalesce(func.sum(DailyStockBalance.damage_loss_qty), 0).label("damage_loss_qty"),
+            func.coalesce(func.sum(DailyStockBalance.opname_deficit_qty), 0).label("opname_deficit_qty"),
+            func.coalesce(func.sum(DailyStockBalance.transfer_out_qty), 0).label("transfer_out_qty"),
+            func.coalesce(func.sum(DailyStockBalance.other_out_qty), 0).label("other_out_qty"),
+            func.coalesce(func.sum(DailyStockBalance.total_out_qty), 0).label("total_out_qty"),
+            func.max(DailyStockBalance.balance_date).label("last_date"),
         ).filter(
             DailyStockBalance.store_id == store_id,
             DailyStockBalance.balance_date >= d_from,
             DailyStockBalance.balance_date <= d_to,
-        ).order_by(DailyStockBalance.balance_date.asc()).all()
+        ).group_by(DailyStockBalance.product_id).subquery("dsb_agg")
 
-        if daily_rows:
-            agg = {}
-            for r in daily_rows:
-                pid = r.product_id
-                if pid not in agg:
-                    agg[pid] = {
-                        "opening_qty": r.opening_qty or 0,
-                        "purchase_qty": 0, "sales_return_qty": 0, "opname_surplus_qty": 0,
-                        "transfer_in_qty": 0, "other_in_qty": 0, "total_in_qty": 0,
-                        "sales_qty": 0, "purchase_return_qty": 0, "damage_loss_qty": 0,
-                        "opname_deficit_qty": 0, "transfer_out_qty": 0, "other_out_qty": 0,
-                        "total_out_qty": 0,
-                        "closing_qty": 0, "total_cost_value": 0.0, "buy_price": 0.0,
-                    }
-                a = agg[pid]
-                for fld in ["purchase_qty","sales_return_qty","opname_surplus_qty","transfer_in_qty",
-                            "other_in_qty","total_in_qty","sales_qty","purchase_return_qty",
-                            "damage_loss_qty","opname_deficit_qty","transfer_out_qty","other_out_qty","total_out_qty"]:
-                    a[fld] += getattr(r, fld) or 0
-                a["closing_qty"] = r.closing_qty if r.closing_qty is not None else a["closing_qty"]
-                a["buy_price"] = float(r.buy_price or 0)
-                a["total_cost_value"] = round(float(a["closing_qty"]) * a["buy_price"], 2)
+        last_rows = db.query(
+            agg_q.c.product_id,
+            agg_q.c.purchase_qty, agg_q.c.sales_return_qty, agg_q.c.opname_surplus_qty,
+            agg_q.c.transfer_in_qty, agg_q.c.other_in_qty, agg_q.c.total_in_qty,
+            agg_q.c.sales_qty, agg_q.c.purchase_return_qty, agg_q.c.damage_loss_qty,
+            agg_q.c.opname_deficit_qty, agg_q.c.transfer_out_qty, agg_q.c.other_out_qty,
+            agg_q.c.total_out_qty,
+            DailyStockBalance.closing_qty,
+            DailyStockBalance.buy_price,
+            Product.name.label("product_name"),
+            Product.barcode.label("product_barcode"),
+            Product.unit.label("unit"),
+        ).join(
+            DailyStockBalance,
+            and_(
+                DailyStockBalance.store_id == store_id,
+                DailyStockBalance.product_id == agg_q.c.product_id,
+                DailyStockBalance.balance_date == agg_q.c.last_date,
+            ),
+        ).outerjoin(Product, Product.id == agg_q.c.product_id).all()
 
-            # Hitung saldo awal yang konsisten: opening_qty = closing_qty - total_in + total_out
-            for pid, a in agg.items():
-                a["opening_qty"] = a["closing_qty"] - a["total_in_qty"] + a["total_out_qty"]
-
-            pids = list(agg.keys())
-            product_map = {}
-            if pids:
-                CHUNK = 2000
-                for i in range(0, len(pids), CHUNK):
-                    chunk_prods = db.query(Product).filter(Product.id.in_(pids[i:i + CHUNK])).all()
-                    product_map.update({p.id: p for p in chunk_prods})
-
+        if last_rows:
             results = []
-            for pid, a in agg.items():
-                prod = product_map.get(pid)
+            for r in last_rows:
+                t_in = r.total_in_qty or 0
+                t_out = r.total_out_qty or 0
+                closing = r.closing_qty if r.closing_qty is not None else 0
+                buy_p = float(r.buy_price or 0)
                 results.append({
-                    "product_id": pid,
-                    "product_name": prod.name if prod else f"Produk #{pid}",
-                    "product_barcode": prod.barcode if prod else "-",
-                    "unit": (prod.unit if prod and prod.unit else "PCS"),
+                    "product_id": r.product_id,
+                    "product_name": r.product_name or f"Produk #{r.product_id}",
+                    "product_barcode": r.product_barcode or "-",
+                    "unit": (r.unit or "PCS"),
                     "period_year": target_year,
                     "period_month": target_month,
-                    "opening_qty": a["opening_qty"],
-                    "purchase_qty": a["purchase_qty"],
-                    "sales_return_qty": a["sales_return_qty"],
-                    "opname_surplus_qty": a["opname_surplus_qty"],
-                    "transfer_in_qty": a.get("transfer_in_qty", 0),
-                    "other_in_qty": a.get("other_in_qty", 0),
-                    "total_in_qty": a["total_in_qty"],
-                    "sales_qty": a["sales_qty"],
-                    "purchase_return_qty": a["purchase_return_qty"],
-                    "damage_loss_qty": a["damage_loss_qty"],
-                    "opname_deficit_qty": a["opname_deficit_qty"],
-                    "transfer_out_qty": a.get("transfer_out_qty", 0),
-                    "other_out_qty": a.get("other_out_qty", 0),
-                    "total_out_qty": a["total_out_qty"],
-                    "closing_qty": a["closing_qty"],
-                    "buy_price": a["buy_price"],
-                    "total_cost_value": a["total_cost_value"],
+                    "opening_qty": closing - t_in + t_out,
+                    "purchase_qty": r.purchase_qty or 0,
+                    "sales_return_qty": r.sales_return_qty or 0,
+                    "opname_surplus_qty": r.opname_surplus_qty or 0,
+                    "transfer_in_qty": r.transfer_in_qty or 0,
+                    "other_in_qty": r.other_in_qty or 0,
+                    "total_in_qty": t_in,
+                    "sales_qty": r.sales_qty or 0,
+                    "purchase_return_qty": r.purchase_return_qty or 0,
+                    "damage_loss_qty": r.damage_loss_qty or 0,
+                    "opname_deficit_qty": r.opname_deficit_qty or 0,
+                    "transfer_out_qty": r.transfer_out_qty or 0,
+                    "other_out_qty": r.other_out_qty or 0,
+                    "total_out_qty": t_out,
+                    "closing_qty": closing,
+                    "buy_price": buy_p,
+                    "total_cost_value": round(float(closing) * buy_p, 2),
                     "is_locked": False,
                     "closed_at": None
                 })

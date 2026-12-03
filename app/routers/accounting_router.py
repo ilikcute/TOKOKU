@@ -51,7 +51,7 @@ from app.utils.timezone import get_today_wib, get_now_wib_naive, now_wib
 from app.services.document_number_service import generate_document_number
 from app.services.journal_service import (
     post_from_ap_payment, post_from_ar_payment,
-    post_entry, post_opening_balance
+    post_entry, post_opening_balance, is_period_locked
 )
 from app.routers.financial_router import (
     _serialize_journal as _serialize_journal_entry,
@@ -336,7 +336,8 @@ def _record_debt_installment(
                 cash_mov = CashMovement(
                     shift_id=active_shift.id,
                     movement_type=CashMovementEnum.PAID_OUT if is_payable else CashMovementEnum.OTHER_INCOME,
-                    amount=inst.amount + inst.penalty_amount,
+                    # Catat kas laci sebesar inst.amount agar konsisten 1:1 dengan Debit 1101 di GL AR
+                    amount=inst.amount,
                     category="Pembayaran Utang Supplier" if is_payable else "Penerimaan Piutang Pelanggan",
                     voucher_no=f"{'KK' if is_payable else 'KM'}-{inst.installment_no}",
                     person_in_charge=(
@@ -1283,7 +1284,8 @@ def execute_fixed_assets_depreciation(
     year: int,
     month: int,
     user_id: int = 1,
-    create_journal: bool = True
+    create_journal: bool = True,
+    allow_locked_period: bool = False,
 ) -> FixedAssetDepreciationResult:
     """
     ⚡ ENGINE PENYUSUTAN AKTIVA TETAP TOKOKU:
@@ -1293,6 +1295,11 @@ def execute_fixed_assets_depreciation(
     """
     if month < 1 or month > 12:
         raise HTTPException(status_code=400, detail="Bulan harus antara 1 sampai 12")
+    if not allow_locked_period and is_period_locked(db, store_id, year, month):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Penyusutan ditolak: Periode {year}-{month:02d} sudah ditutup buku permanen (EOM LOCKED)!"
+        )
 
     last_day = calendar.monthrange(year, month)[1]
     depr_date = date(year, month, last_day)
@@ -1379,53 +1386,35 @@ def execute_fixed_assets_depreciation(
             db.flush()
 
         source_ref = f"EOM-DEP-{store_id}-{year}{month:02d}"
-        existing_je = db.query(JournalEntry).filter(
-            JournalEntry.store_id == store_id,
-            JournalEntry.source_type.in_([JournalSourceTypeEnum.MANUAL_ADJUSTMENT, JournalSourceTypeEnum.EOM_CLOSING]),
-            JournalEntry.source_ref == source_ref,
-            JournalEntry.status == JournalEntryStatusEnum.POSTED
-        ).first()
-
-        entry_no = f"JE-{store_id}-{year}{month:02d}-DEP"
-        if existing_je:
-            journal_entry_no = existing_je.entry_no
-        else:
-            je = JournalEntry(
-                entry_no=entry_no,
+        try:
+            je = post_entry(
+                db=db,
                 store_id=store_id,
                 entry_date=depr_date,
-                period_year=year,
-                period_month=month,
                 source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
                 source_ref=source_ref,
                 description=f"Penyusutan Aktiva Tetap Periode {year}-{month:02d} ({len(processed_details)} Aset)",
-                total_debit=quantize_money(total_depr),
-                total_credit=quantize_money(total_depr),
-                status=JournalEntryStatusEnum.POSTED,
+                lines=[
+                    {
+                        "account_code": acc_expense.code,
+                        "debit": quantize_money(total_depr),
+                        "credit": ZERO_MONEY,
+                        "description": f"Beban Penyusutan Aktiva Tetap {year}-{month:02d}",
+                    },
+                    {
+                        "account_code": acc_accum.code,
+                        "debit": ZERO_MONEY,
+                        "credit": quantize_money(total_depr),
+                        "description": f"Akumulasi Penyusutan Aktiva Tetap {year}-{month:02d}",
+                    },
+                ],
+                created_by=user_id,
                 is_adjustment=True,
-                created_by=user_id
+                allow_locked_period=allow_locked_period,
             )
-            db.add(je)
-            db.flush()
-
-            line_dr = JournalLine(
-                journal_entry_id=je.id,
-                account_id=acc_expense.id,
-                store_id=store_id,
-                debit=quantize_money(total_depr),
-                credit=ZERO_MONEY,
-                description=f"Beban Penyusutan Aktiva Tetap {year}-{month:02d}"
-            )
-            line_cr = JournalLine(
-                journal_entry_id=je.id,
-                account_id=acc_accum.id,
-                store_id=store_id,
-                debit=ZERO_MONEY,
-                credit=quantize_money(total_depr),
-                description=f"Akumulasi Penyusutan Aktiva Tetap {year}-{month:02d}"
-            )
-            db.add_all([line_dr, line_cr])
             journal_entry_no = je.entry_no
+        except ValueError as je_err:
+            raise HTTPException(status_code=400, detail=str(je_err)) from je_err
 
     return FixedAssetDepreciationResult(
         year=year,

@@ -18,7 +18,7 @@ from app.models import (
     WarehouseStore,
 )
 
-from app.auth import _is_global_store_actor, enforce_store_access, get_current_user, require_permission, verify_password
+from app.auth import _is_global_store_actor, enforce_store_access, get_current_user, has_permission, require_permission, verify_password
 from app.seed_data import seed_initial_data
 from app.services.account_seed import seed_default_chart_of_accounts
 from app.services.telegram.adapter import (
@@ -219,7 +219,17 @@ class TelegramPairCodeRequest(BaseModel):
     can_view_hpp: bool = Field(False, description="Izinkan akses HPP, Margin, & Laba (Auditor/Owner)")
 
 
+def _is_admin_user(user: User) -> bool:
+    role_name = str(getattr(getattr(user, "role", None), "name", "") or "").strip().lower()
+    return role_name == "admin" or has_permission(user, "*")
+
+
 def _check_store_admin_scope(current_user: User, target_user: User) -> None:
+    if _is_admin_user(target_user) and not _is_admin_user(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: Hanya Administrator yang dapat menautkan atau mengubah binding Telegram akun Administrator.",
+        )
     if target_user.warehouse_store_id is None:
         # Non-admin cabang tidak boleh memodifikasi akun pusat/lintas cabang
         if not _is_global_store_actor(current_user):
@@ -265,6 +275,8 @@ def get_telegram_bot_config(
         )
     if not _is_global_store_actor(current_user) and current_user.warehouse_store_id is not None:
         q_u = q_u.filter(User.warehouse_store_id == current_user.warehouse_store_id)
+    if not _is_admin_user(current_user):
+        q_u = q_u.filter(func.lower(func.coalesce(Role.name, "")) != "admin")
 
     eligible_users = [
         {
@@ -288,6 +300,11 @@ async def save_telegram_bot_config(
     current_user: User = Depends(require_permission("settings_telegram")),
     db: Session = Depends(get_db),
 ):
+    if not _is_global_store_actor(current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: Hanya Admin pusat yang dapat mengubah konfigurasi Bot Telegram global.",
+        )
     cfg = db.query(TelegramBotConfig).order_by(TelegramBotConfig.id.asc()).first()
     if cfg is None:
         cfg = TelegramBotConfig(id=1, bot_token_enc="", is_enabled=bool(payload.is_enabled))

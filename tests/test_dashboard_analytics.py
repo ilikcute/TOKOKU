@@ -274,3 +274,78 @@ def test_dashboard_audit_scenario_five_transactions():
 
     # 7. Metadata
     assert "server_time" in d
+
+
+def test_dashboard_inclusive_ppn_and_ap_ar_cash_exclusion():
+    """Dashboard tidak boleh menghitung PPN sebagai laba maupun pelunasan utang supplier sebagai beban."""
+    from app.models import CashMovement, CashMovementEnum
+    from app.utils.timezone import get_now_wib_naive
+
+    client = TestClient(app)
+    before = client.get("/api/dashboard/summary?store_id=1").json()
+
+    db = TestingSessionLocal()
+    now_w = get_now_wib_naive()
+    trx = Transaction(
+        transaction_no="TRX-INCL-PPN-001",
+        shift_id=1,
+        store_id=1,
+        user_id=1,
+        customer_name="Umum",
+        subtotal=112000.0,
+        discount_promo=0.0,
+        tax=12000.0,
+        dpp=100000.0,
+        grand_total=112000.0,
+        payment_method=PaymentMethodEnum.CASH,
+        pay_amount=112000.0,
+        change_amount=0.0,
+        status="COMPLETED",
+        created_at=now_w,
+    )
+    db.add(trx)
+    db.flush()
+    det = TransactionDetail(
+        transaction_id=trx.id,
+        product_id=1,
+        qty=1,
+        sell_price=112000.0,
+        discount_amount=0.0,
+        subtotal=112000.0,
+        is_taxable=True,
+        tax_rate=12.0,
+        tax_base=100000.0,
+        tax_amount=12000.0,
+        unit_cost=80000.0,
+        line_cost=80000.0,
+    )
+    cm_ap = CashMovement(
+        shift_id=1, movement_type=CashMovementEnum.PAID_OUT,
+        amount=500000.0, category="Pembayaran Utang Supplier",
+        voucher_no="KK-AP-DASH-1", created_by=1, created_at=now_w,
+    )
+    cm_exp = CashMovement(
+        shift_id=1, movement_type=CashMovementEnum.EXPENSE,
+        amount=10000.0, category="Beli Kresek",
+        voucher_no="KK-OP-DASH-1", created_by=1, created_at=now_w,
+    )
+    cm_inc = CashMovement(
+        shift_id=1, movement_type=CashMovementEnum.OTHER_INCOME,
+        amount=5000.0, category="Komisi",
+        voucher_no="KM-INC-DASH-1", created_by=1, created_at=now_w,
+    )
+    db.add_all([det, cm_ap, cm_exp, cm_inc])
+    db.commit()
+    try:
+        after = client.get("/api/dashboard/summary?store_id=1").json()
+        # Omzet ex-PPN naik 100rb & HPP naik 80rb => Laba Kotor naik 20rb (bukan 32rb!)
+        assert after["gross_profit"] - before["gross_profit"] == 20000.0
+        # Beban operasional hanya naik 10rb (AP 500rb dikecualikan)
+        assert after["operating_expenses"] - before["operating_expenses"] == 10000.0
+        # Laba Bersih = +20rb - 10rb + 5rb other_income = +15rb
+        assert after["net_profit"] - before["net_profit"] == 15000.0
+    finally:
+        for obj in (det, trx, cm_ap, cm_exp, cm_inc):
+            db.delete(obj)
+        db.commit()
+        db.close()

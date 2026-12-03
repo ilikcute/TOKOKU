@@ -61,18 +61,34 @@ begin
   ServerPage.Values[1] := 'POS-02';
 end;
 
+function JsonEscape(const S: String): String;
+var
+  Res: String;
+begin
+  Res := S;
+  StringChangeEx(Res, '\', '\\', True);
+  StringChangeEx(Res, '"', '\"', True);
+  StringChangeEx(Res, #13, '', True);
+  StringChangeEx(Res, #10, '', True);
+  Result := Res;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ConfigFile: String;
   ConfigContent: String;
+  SafeUrl: String;
+  SafeStationId: String;
 begin
   if CurStep = ssPostInstall then
   begin
+    SafeUrl := JsonEscape(ServerPage.Values[0]);
+    SafeStationId := JsonEscape(ServerPage.Values[1]);
     ConfigFile := ExpandConstant('{app}\station_config.json');
     ConfigContent := '{'#13#10 +
-      '  "server_url": "' + ServerPage.Values[0] + '",'#13#10 +
-      '  "station_id": "' + ServerPage.Values[1] + '",'#13#10 +
-      '  "station_name": "Kasir ' + ServerPage.Values[1] + '",'#13#10 +
+      '  "server_url": "' + SafeUrl + '",'#13#10 +
+      '  "station_id": "' + SafeStationId + '",'#13#10 +
+      '  "station_name": "Kasir ' + SafeStationId + '",'#13#10 +
       '  "is_client_workstation": true,'#13#10 +
       '  "auto_print_receipt": true'#13#10 +
       '}';

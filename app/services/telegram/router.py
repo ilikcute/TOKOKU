@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 import time
+import traceback
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -11,6 +13,10 @@ import httpx
 from app.services.telegram.auth import TelegramAuthService, TelegramUserContext
 
 logger = logging.getLogger("tokoku.telegram.router")
+
+
+def redact_telegram_token(text: Any) -> str:
+    return re.sub(r"bot\d+:[A-Za-z0-9_-]+", "bot***", str(text or ""))
 
 HandlerFunc = Callable[[TelegramUserContext, list[str], "TelegramBotClient"], Awaitable[None]]
 CallbackFunc = Callable[[TelegramUserContext, str, dict[str, Any], "TelegramBotClient"], Awaitable[None]]
@@ -140,6 +146,9 @@ class TelegramRouter:
         chat_id = chat.get("id")
         if not text or not chat_id:
             return
+        chat_type = str(chat.get("type") or "").lower()
+        if (chat_type and chat_type != "private") or int(chat_id) < 0:
+            return
 
         if not text.startswith("/"):
             cid = int(chat_id)
@@ -177,8 +186,9 @@ class TelegramRouter:
                 allowed_stores=[],
                 username=(message.get("from") or {}).get("username"),
             )
-            await self._pair_handler(dummy_ctx, args, bot)
-            await self._auth.record_audit(cid, raw_cmd, "***", status="OK")
+            paired = await self._pair_handler(dummy_ctx, args, bot)
+            pair_status = "DENIED" if paired is False else "OK"
+            await self._auth.record_audit(cid, raw_cmd, "***", status=pair_status)
             return
 
         started = time.perf_counter()
@@ -212,7 +222,7 @@ class TelegramRouter:
         if handler is None:
             await bot.send_message(
                 user.chat_id,
-                f"Perintah <code>/{raw_cmd}</code> tidak dikenali. Ketik <code>/menu</code> untuk melihat daftar menu.",
+                f"Perintah <code>/{html.escape(str(raw_cmd))}</code> tidak dikenali. Ketik <code>/menu</code> untuk melihat daftar menu.",
             )
             return
 
@@ -222,7 +232,7 @@ class TelegramRouter:
             await self._auth.record_audit(user.chat_id, raw_cmd, " ".join(args), status="OK", duration_ms=elapsed_ms)
         except Exception as exc:
             elapsed_ms = int((time.perf_counter() - started) * 1000)
-            logger.error("Error command /%s: %s", raw_cmd, exc, exc_info=True)
+            logger.error("Error command /%s: %s\n%s", raw_cmd, redact_telegram_token(exc), redact_telegram_token(traceback.format_exc()))
             await self._auth.record_audit(user.chat_id, raw_cmd, " ".join(args), status="ERROR", duration_ms=elapsed_ms)
             err_detail = html.escape(str(exc)) if isinstance(exc, ValueError) else "Terjadi kesalahan internal."
             await bot.send_message(user.chat_id, f"Gagal memproses <code>/{html.escape(str(raw_cmd))}</code>: {err_detail}")
@@ -231,12 +241,16 @@ class TelegramRouter:
         cq_id = str(callback_query.get("id", ""))
         data = str(callback_query.get("data") or "")
         message = callback_query.get("message") or {}
-        chat_id = (message.get("chat") or {}).get("id")
+        chat = message.get("chat") or {}
+        chat_id = chat.get("id")
         message_id = message.get("message_id")
 
         if not chat_id or not data:
             if cq_id:
                 await bot.answer_callback_query(cq_id)
+            return
+        chat_type = str(chat.get("type") or "").lower()
+        if (chat_type and chat_type != "private") or int(chat_id) < 0:
             return
 
         started = time.perf_counter()
@@ -278,7 +292,7 @@ class TelegramRouter:
                 await bot.answer_callback_query(cq_id)
         except Exception as exc:
             elapsed_ms = int((time.perf_counter() - started) * 1000)
-            logger.error("Error callback %s: %s", data, exc, exc_info=True)
+            logger.error("Error callback %s: %s\n%s", data, redact_telegram_token(exc), redact_telegram_token(traceback.format_exc()))
             await self._auth.record_audit(user.chat_id, "callback", data[:255], status="ERROR", duration_ms=elapsed_ms)
             if cq_id:
                 err_detail = str(exc) if isinstance(exc, ValueError) else "Terjadi kesalahan internal."

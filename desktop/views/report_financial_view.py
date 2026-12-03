@@ -20,6 +20,7 @@ import os
 import html
 import webbrowser
 from datetime import date, datetime
+from desktop.export_helper import sanitize_excel_row
 
 try:
     import openpyxl
@@ -911,6 +912,13 @@ class ReportFinancialView(ctk.CTkFrame):
             self.banner_is_estimated.pack_forget()
 
         lines = []
+        pending_cnt = int(pnl.get("pending_eod_count", 0) or 0)
+        if pending_cnt > 0:
+            pending_amt = float(pnl.get("pending_eod_sales", 0.0) or 0.0)
+            lines.append("!" * 65)
+            lines.append(f"[INFO: {pending_cnt} TRANSAKSI ({format_rupiah(pending_amt)}) BELUM TUTUP HARI (EOD)]")
+            lines.append("   Penjualan POS & kas shift baru masuk Buku Besar (GL) setelah Tutup Hari.")
+            lines.append("!" * 65 + "\n")
         if is_estimated:
             lines.append("=" * 65)
             lines.append(f"[CATATAN ESTIMASI HPP - TRANSAKSI HISTORIS SEBELUM {cutover_str}]")
@@ -1195,7 +1203,7 @@ class ReportFinancialView(ctk.CTkFrame):
                 va = val_a[i] if i < len(val_a) else ""
                 nl = row_l[i] if i < len(row_l) else ""
                 vl = val_l[i] if i < len(val_l) else ""
-                ws_bs.append([na, va, "", nl, vl])
+                ws_bs.append(sanitize_excel_row([na, va, "", nl, vl]))
 
             ws_bs.append(["TOTAL ASET", float(assets.get("total_assets", 0.0)), "", "TOTAL PASIVA", float(bs.get("total_liabilities_and_equity", 0.0))])
 
@@ -1208,7 +1216,7 @@ class ReportFinancialView(ctk.CTkFrame):
             ws_is.append(["Penjualan Netto", float(pnl.get("net_sales", 0.0))])
             is_est = pnl.get("is_costing_estimated", False)
             hpp_label = "Harga Pokok Penjualan (HPP) [Estimasi Historis]" if is_est else "Harga Pokok Penjualan (HPP)"
-            ws_is.append([hpp_label, float(pnl.get("cogs", 0.0))])
+            ws_is.append(sanitize_excel_row([hpp_label, float(pnl.get("cogs", 0.0))]))
             ws_is.append(["Laba Kotor (Gross Profit)", float(pnl.get("gross_profit", 0.0))])
             ws_is.append(["Beban Usaha", float(pnl.get("operating_expenses", {}).get("total", 0.0))])
             ws_is.append(["Laba Usaha (Operasional)", float(pnl.get("operating_income", 0.0))])
@@ -1218,7 +1226,12 @@ class ReportFinancialView(ctk.CTkFrame):
                 c_date = pnl.get("costing_cutover_date", "")
                 c_str = c_date.strftime("%d/%m/%Y") if hasattr(c_date, "strftime") else str(c_date or "")
                 ws_is.append([])
-                ws_is.append(["* Catatan: Periode mencakup transaksi sebelum aktivasi costing (" + c_str + "). HPP historis dihitung dari estimasi harga beli master saat migrasi bootstrap."])
+                ws_is.append(sanitize_excel_row(["* Catatan: Periode mencakup transaksi sebelum aktivasi costing (" + c_str + "). HPP historis dihitung dari estimasi harga beli master saat migrasi bootstrap."]))
+
+            pend_cnt = int(pnl.get("pending_eod_count") or 0)
+            pend_amt = float(pnl.get("pending_eod_sales") or 0.0)
+            if pend_cnt > 0:
+                ws_is.append([f"* Catatan: Periode mencakup {pend_cnt} transaksi kasir yang belum Tutup Hari / EOD (total Rp {pend_amt:,.0f})."])
 
             # 3. Sheet Arus Kas
             ws_cf = wb.create_sheet("Arus Kas")
@@ -1271,6 +1284,12 @@ class ReportFinancialView(ctk.CTkFrame):
     </div>
         """ if is_est else ""
         est_tag_html = f" <span style='color:{COLOR_WARNING}; font-size:8.5pt; font-weight:normal;'>[Estimasi Historis]</span>" if is_est else ""
+        pending_eod_count = int(pnl.get("pending_eod_count") or 0)
+        pending_eod_banner_html = f"""
+    <div style="background:{BG_WARNING}; border:1px solid {BORDER_WARNING_LIGHT}; border-left:4px solid {COLOR_WARNING}; padding:8px 12px; margin-bottom:12px; font-size:9.5pt; color:{TEXT_WARNING}; border-radius:4px;">
+        <strong>⚠️ Catatan Tutup Hari (EOD):</strong> Terdapat {pending_eod_count} tanggal transaksi pada periode ini yang belum diselesaikan EOD-nya. Angka HPP dan penjualan belum mencerminkan jurnal penutup harian untuk tanggal tersebut.
+    </div>
+        """ if pending_eod_count > 0 else ""
 
         html_content = f"""<!DOCTYPE html>
 <html lang="id">
@@ -1325,6 +1344,7 @@ class ReportFinancialView(ctk.CTkFrame):
     <!-- LABA RUGI -->
     <h3 style="margin-bottom: 6px;">2. LAPORAN LABA RUGI KOMPREHENSIF</h3>
     {est_banner_html}
+    {pending_eod_banner_html}
     <table>
         <thead>
             <tr><th>Keterangan Komponen</th><th class="amount">Nilai (Rp)</th></tr>

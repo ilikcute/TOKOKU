@@ -12,6 +12,7 @@ from app.models import (
     GoodsReceipt, GoodsReceiptDetail, AccountsPayable, AccountsReceivable, DebtStatusEnum
 )
 from app.auth import require_permission, resolve_scoped_store_id
+from app.services.journal_service import AP_AR_CASH_CATEGORIES, ex_tax_line_revenue_expr
 from app.utils.timezone import get_today_wib, get_now_wib_naive
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
@@ -100,12 +101,12 @@ def compute_period_financial_totals(
                 else_=0
             )
         ), 0).label("tot_sales"),
-        # Revenue sebelum PPN (untuk laba kotor yang akurat saat PPN_RATE > 0)
+        # Revenue sebelum PPN (ex-PPN, berlaku untuk mode PPN inklusif, eksklusif, maupun non-PPN)
         func.coalesce(func.sum(
             case(
                 (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
                       Transaction.grand_total >= 0),
-                 Transaction.subtotal - func.coalesce(Transaction.discount_promo, 0)),
+                 Transaction.grand_total - func.coalesce(Transaction.tax, 0)),
                 else_=0
             )
         ), 0).label("tot_net_revenue"),
@@ -181,7 +182,7 @@ def compute_period_financial_totals(
     raw_sales = float(aggreg_stats.tot_sales) if aggreg_stats else 0.0
     discount_total = float(aggreg_stats.tot_discount) if aggreg_stats else 0.0
     gross_sales = raw_sales + discount_total
-    today_net_revenue = float(aggreg_stats.tot_net_revenue) if aggreg_stats and aggreg_stats.tot_net_revenue else raw_sales
+    today_net_revenue = float(aggreg_stats.tot_net_revenue) if aggreg_stats and aggreg_stats.tot_net_revenue is not None else raw_sales
     normal_trxs_count = int(aggreg_stats.tot_count) if aggreg_stats else 0
     today_void_amount = float(aggreg_stats.tot_void) if aggreg_stats else 0.0
     today_void_count = int(aggreg_stats.void_count) if aggreg_stats else 0
@@ -239,7 +240,7 @@ def compute_period_financial_totals(
     today_return_count = int(ret_count or 0)
 
     ret_detail_q = db.query(
-        func.coalesce(func.sum(SalesReturnDetail.subtotal), 0),
+        func.coalesce(func.sum(ex_tax_line_revenue_expr(SalesReturnDetail)), 0),
         func.coalesce(func.sum(SalesReturnDetail.line_cost), 0)
     ).join(SalesReturn, SalesReturnDetail.return_id == SalesReturn.id).filter(*ret_base)
     returned_net, returned_cogs = ret_detail_q.first()
@@ -514,8 +515,11 @@ def get_dashboard_summary(
         .having(tot_sum_expr <= Product.min_warehouse_stock)\
         .count()
 
-    # 9. Pending Price Tags count
-    pending_price_tags = db.query(PriceTagQueue).filter(PriceTagQueue.status == PriceTagStatusEnum.PENDING).count()
+    # 9. Pending Price Tags count (filter cabang bila store_id aktif)
+    pt_q = db.query(PriceTagQueue).filter(PriceTagQueue.status == PriceTagStatusEnum.PENDING)
+    if store_id:
+        pt_q = pt_q.filter(or_(PriceTagQueue.store_id == store_id, PriceTagQueue.store_id.is_(None)))
+    pending_price_tags = pt_q.count()
 
     # 10. Top 10 Produk Terlaris Hari Ini (Strictly Today)
     top_selling = db.query(
@@ -638,28 +642,37 @@ def get_dashboard_summary(
         # 13. Kalkulasi HPP, Laba Kotor, Biaya Operasional Kas, dan Laba Bersih (Khusus Manager / Supervisor)
         total_cogs = float(period_totals["total_cogs"] or 0.0)
 
-        # Beban operasional toko dari cash movement
-        exp_query = db.query(
-            func.coalesce(func.sum(CashMovement.amount), 0)
-        ).join(ShiftLog, CashMovement.shift_id == ShiftLog.id)\
-         .filter(
-             CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE]),
-             CashMovement.created_at >= period_start,
-             CashMovement.created_at < period_end
-         )
+        # Beban operasional & pendapatan lain kas laci (kecualikan pelunasan AP/AR)
+        drawer_q = db.query(
+            func.coalesce(func.sum(case(
+                (CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE]), CashMovement.amount),
+                else_=0,
+            )), 0).label("opex"),
+            func.coalesce(func.sum(case(
+                (CashMovement.movement_type == CashMovementEnum.OTHER_INCOME, CashMovement.amount),
+                else_=0,
+            )), 0).label("other_inc"),
+        ).join(ShiftLog, CashMovement.shift_id == ShiftLog.id).filter(
+            CashMovement.created_at >= period_start,
+            CashMovement.created_at < period_end,
+            or_(CashMovement.category.is_(None), CashMovement.category.notin_(AP_AR_CASH_CATEGORIES)),
+        )
         if store_id:
-            exp_query = exp_query.filter(ShiftLog.store_id == store_id)
-        operating_expenses = float(exp_query.scalar() or 0.0)
+            drawer_q = drawer_q.filter(ShiftLog.store_id == store_id)
+        drawer_row = drawer_q.first()
+        operating_expenses = float(drawer_row.opex or 0.0) if drawer_row else 0.0
+        other_income = float(drawer_row.other_inc or 0.0) if drawer_row else 0.0
 
         # Laba kotor riil berbasis omzet sebelum PPN (tanpa max() agar kerugian tidak tersembunyi)
         gross_revenue = today_net_revenue
         gross_profit = float(period_totals["gross_profit"] or 0.0)
         gross_margin_pct = float(period_totals["gross_margin_pct"] or 0.0)
-        net_profit = gross_profit - operating_expenses
+        net_profit = gross_profit - operating_expenses + other_income
         net_margin_pct = round((net_profit / gross_revenue * 100), 1) if gross_revenue > 0 else 0.0
 
         # 14. Peringatan Produk Mendekati Kedaluwarsa (< 30 Hari) dengan Sisa Stok > 0
         exp_q = db.query(func.count(func.distinct(GoodsReceiptDetail.product_id)))\
+            .join(GoodsReceipt, GoodsReceipt.id == GoodsReceiptDetail.receipt_id)\
             .join(ProductStock, ProductStock.product_id == GoodsReceiptDetail.product_id)\
             .filter(
                 GoodsReceiptDetail.expiry_date.isnot(None),
@@ -668,7 +681,10 @@ def get_dashboard_summary(
                 ProductStock.stock_qty > 0
             )
         if store_id:
-            exp_q = exp_q.filter(ProductStock.warehouse_store_id == store_id)
+            exp_q = exp_q.filter(
+                GoodsReceipt.store_id == store_id,
+                ProductStock.warehouse_store_id == store_id,
+            )
         expiring_soon_count = exp_q.scalar() or 0
 
         # 15. Posisi Kas Laci Aktual (Cash in Drawer) - Khusus Manager
@@ -696,10 +712,15 @@ def get_dashboard_summary(
                 elif m_type in [CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE, CashMovementEnum.CASH_DROP]:
                     total_cash_out += amt
 
-        expected_cash_drawer = max(0.0, total_initial_cash + today_cash + total_float_in - total_cash_out)
+        from app.routers.shift_router import recalculate_shift_sales
+        open_cash_sales = sum(
+            float(recalculate_shift_sales(db, s, persist=False)["cash"])
+            for s in open_shifts
+        )
+        expected_cash_drawer = max(0.0, total_initial_cash + open_cash_sales + total_float_in - total_cash_out)
         cash_in_drawer = {
             "initial_cash": total_initial_cash,
-            "cash_sales": today_cash,
+            "cash_sales": open_cash_sales,
             "cash_in_other": total_float_in,
             "cash_out": total_cash_out,
             "expected_cash": expected_cash_drawer,

@@ -83,19 +83,14 @@ class CustomerTierEnum(str, Enum):
     GOLD = "GOLD"             # Member Gold (Diskon 5% + Poin x1.5)
     PLATINUM = "PLATINUM"     # Member Platinum (Diskon 10% + Poin x2.0)
 
+from app.config import DEFAULT_TIER_SPEND_PER_POINT as _CFG_TIER_SPEND_PER_POINT
+
 DEFAULT_TIER_SPEND_PER_POINT = {
-    CustomerTierEnum.REGULAR: 1000.0,
-    CustomerTierEnum.SILVER: 1000.0,
-    CustomerTierEnum.GOLD: 1000.0,
-    CustomerTierEnum.PLATINUM: 1000.0,
+    tier: _CFG_TIER_SPEND_PER_POINT.get(tier.value, 1000.0)
+    for tier in CustomerTierEnum
 }
 
-DEFAULT_TIER_SPEND_PER_POINT_MAP = {
-    "REGULAR": 1000.0,
-    "SILVER": 1000.0,
-    "GOLD": 1000.0,
-    "PLATINUM": 1000.0,
-}
+DEFAULT_TIER_SPEND_PER_POINT_MAP = dict(_CFG_TIER_SPEND_PER_POINT)
 
 class DebtStatusEnum(str, Enum):
     UNPAID = "BELUM_LUNAS"    # Belum ada pembayaran sama sekali
@@ -1319,6 +1314,7 @@ class SalesReturn(Base):
     return_no = Column(String(50), unique=True, nullable=False, index=True) # SRET-YYYYMMDD-XXXX
     idempotency_key = Column(String(64), unique=True, nullable=True, index=True)
     transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True, index=True)
+    shift_id = Column(Integer, ForeignKey("shift_logs.id"), nullable=True, index=True)
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False) # Petugas Retur
@@ -1334,6 +1330,7 @@ class SalesReturn(Base):
     created_at = Column(DateTime, default=get_now_wib_naive)
 
     transaction = relationship("Transaction")
+    shift = relationship("ShiftLog")
     store = relationship("WarehouseStore")
     customer = relationship("Customer")
     user = relationship("User")
@@ -1821,7 +1818,7 @@ class TelegramPairingCode(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    code_hash = Column(String(64), unique=True, nullable=False, index=True)
+    code_hash = Column(String(64), nullable=False, index=True)
     can_view_hpp = Column(Boolean, default=False, server_default="0", nullable=False)
     expires_at = Column(DateTime, nullable=False, index=True)
     used_at = Column(DateTime, nullable=True)

@@ -9,10 +9,6 @@ import io
 import threading
 import time
 
-# 1. Single Instance Check (Wajib paling awal sebelum memuat modul berat)
-from desktop.single_instance import ensure_single_instance
-ensure_single_instance(app_name="TOKOKU_POS", window_title_keyword="TOKOKU")
-
 # ⚡ WIN-FROZEN: Pada PyInstaller windowed mode (console=False), sys.stdout dan sys.stderr adalah None.
 # Uvicorn, Click, dan logging memanggil sys.stdout.isatty() yang menyebabkan:
 # AttributeError: 'NoneType' object has no attribute 'isatty' -> ValueError: Unable to configure formatter 'default'
@@ -28,6 +24,45 @@ if sys.stdout is None:
     sys.stdout = _NullWriter()
 if sys.stderr is None:
     sys.stderr = _NullWriter()
+
+
+def _dispatch_cli_flags():
+    """Jalankan sub-mode CLI headless (Task Scheduler / START_SERVER.bat) sebelum kunci GUI."""
+    argv = sys.argv[1:]
+    if "--backup-run" in argv:
+        from app.logger import setup_logging
+        setup_logging("tokoku.backup")
+        from tools.scheduled_backup_runner import run_scheduled_backup
+        sys.exit(int(run_scheduled_backup()))
+    if "--integrity-run" in argv:
+        from app.logger import setup_logging
+        setup_logging("tokoku.integrity")
+        from tools.integrity_checker import run_integrity_check
+        sys.exit(int(run_integrity_check(notify=("--notify" in argv), print_table=("--table" in argv))))
+    if "--server-only" in argv:
+        from app.logger import setup_logging
+        setup_logging("tokoku.server")
+        from app.config import settings
+        import uvicorn
+        from main import app as fastapi_app
+        uvicorn.Server(
+            uvicorn.Config(
+                fastapi_app,
+                host=settings.HOST,
+                port=int(os.environ.get("PORT", settings.PORT)),
+                log_level="info",
+                log_config=None,
+            )
+        ).run()
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    _dispatch_cli_flags()
+
+# 1. Single Instance Check (Wajib paling awal sebelum memuat modul berat)
+from desktop.single_instance import ensure_single_instance
+ensure_single_instance(app_name="TOKOKU_POS", window_title_keyword="TOKOKU")
 
 # Inisialisasi logging terpusat dan penanganan exception sebelum modul lain dimuat
 from app.logger import (

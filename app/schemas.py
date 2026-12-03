@@ -1594,8 +1594,8 @@ class AccountOut(BaseModel):
 
 class JournalLineCreate(BaseModel):
     account_code: str
-    debit: Decimal = Decimal("0.00")
-    credit: Decimal = Decimal("0.00")
+    debit: Decimal = Field(Decimal("0.00"), ge=Decimal("0.00"))
+    credit: Decimal = Field(Decimal("0.00"), ge=Decimal("0.00"))
     description: Optional[str] = None
 
 
@@ -1714,6 +1714,8 @@ class IncomeStatementOut(BaseModel):
     is_costing_estimated: bool = False
     costing_cutover_date: Optional[date] = None
     costing_disclaimer: Optional[str] = None
+    pending_eod_count: int = 0
+    pending_eod_sales: Decimal = Decimal("0.00")
 
 
 class BalanceSheetOut(BaseModel):

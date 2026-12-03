@@ -1428,8 +1428,71 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Ensure interactive Telegram bot config, binding, OTP pairing, and audit tables exist",
             _ensure_telegram_bot_tables
         ),
+        MigrationStep(
+            "MIG-239-TELEGRAM-CODEHASH-NONUNIQUE",
+            "Drop unique constraint on telegram_pairing_codes.code_hash to prevent OTP birthday collision",
+            _ensure_telegram_codehash_nonunique
+        ),
+        MigrationStep(
+            "MIG-240-SALES-RETURN-SHIFT-ID",
+            "Add shift_id column and index on sales_returns for supervisor-authorized returns reconciliation",
+            _ensure_sales_return_shift_id_column
+        ),
     ]
     return steps
+
+
+def _ensure_sales_return_shift_id_column(conn: Connection, dialect: str = "") -> None:
+    dl = (dialect or conn.dialect.name or "").lower()
+    if not _mig_col_exists(conn, dl, "sales_returns", "shift_id"):
+        col_def = "INT NULL" if dl.startswith("mysql") else "INTEGER NULL"
+        conn.execute(text(f"ALTER TABLE `sales_returns` ADD COLUMN `shift_id` {col_def};"))
+        conn.commit()
+    try:
+        conn.execute(text("CREATE INDEX ix_sales_returns_shift_id ON sales_returns (shift_id);"))
+        conn.commit()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+
+
+def _ensure_telegram_codehash_nonunique(conn: Connection, dialect: str = "") -> None:
+    """Lepas unique index pada code_hash agar tumbukan OTP 6-digit historis tidak menyebabkan IntegrityError."""
+    dl = (dialect or conn.dialect.name or "").lower()
+    if dl.startswith("mysql"):
+        idx_rows = conn.execute(text("""
+            SELECT DISTINCT index_name
+            FROM information_schema.statistics
+            WHERE table_schema = DATABASE()
+              AND LOWER(table_name) = 'telegram_pairing_codes'
+              AND LOWER(column_name) = 'code_hash'
+              AND non_unique = 0
+              AND index_name != 'PRIMARY';
+        """)).fetchall()
+        for (idx_name,) in idx_rows:
+            conn.execute(text(f"ALTER TABLE `telegram_pairing_codes` DROP INDEX `{idx_name}`;"))
+        has_nonuniq = conn.execute(text("""
+            SELECT 1 FROM information_schema.statistics
+            WHERE table_schema = DATABASE()
+              AND LOWER(table_name) = 'telegram_pairing_codes'
+              AND LOWER(column_name) = 'code_hash'
+              AND non_unique = 1
+            LIMIT 1;
+        """)).fetchone()
+        if not has_nonuniq:
+            conn.execute(text("CREATE INDEX `ix_telegram_pairing_codes_code_hash` ON `telegram_pairing_codes` (`code_hash`);"))
+        conn.commit()
+    else:
+        for row in conn.execute(text("PRAGMA index_list('telegram_pairing_codes');")).fetchall():
+            idx_name, is_uniq = row[1], row[2]
+            if is_uniq:
+                cols = [c[2] for c in conn.execute(text(f"PRAGMA index_info('{idx_name}');")).fetchall()]
+                if cols == ["code_hash"] and not str(idx_name).startswith("sqlite_autoindex_"):
+                    conn.execute(text(f'DROP INDEX IF EXISTS "{idx_name}";'))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_telegram_pairing_codes_code_hash ON telegram_pairing_codes (code_hash);"))
+        conn.commit()
 
 
 def _ensure_telegram_bot_tables(conn: Connection, dialect: str = "") -> None:

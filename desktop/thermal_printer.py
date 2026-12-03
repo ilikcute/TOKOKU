@@ -39,10 +39,11 @@ from desktop.styles import (
 )
 
 def clean_tspl_text(txt: str) -> str:
-    """Membersihkan teks dari karakter yang berpotensi merusak sintaks perintah TSPL printer label."""
+    """Membersihkan teks dari karakter/byte kontrol dan backslash yang berpotensi merusak sintaks TSPL."""
     if not txt:
         return ""
-    return str(txt).replace('"', "''").replace("\r", "").replace("\n", " ").strip()
+    cleaned = re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(txt))
+    return cleaned.replace("\\", "/").replace('"', "''").strip()
 
 
 def clean_escpos_text(txt: Any) -> str:
@@ -1164,8 +1165,9 @@ def print_cup_sticker(
             it_copy["item_index"] = i
             it_copy["total_items"] = tot_items
             sticker_txt = generate_cup_sticker_string(it_copy, order_info=order_info, width=col_w)
+            safe_sticker_txt = re.sub(r"[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f]", " ", sticker_txt)
             for _ in range(copies):
-                payload.extend(sticker_txt.encode("ascii", errors="replace"))
+                payload.extend(safe_sticker_txt.encode("ascii", errors="replace"))
                 payload.extend(b"\r\n\r\n\r\n\r\n\r\n")
                 payload.extend(GS_CUT_FULL)
         return send_raw_to_printer(target_printer, bytes(payload), doc_name="Cup Sticker ESCPOS")

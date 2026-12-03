@@ -1410,11 +1410,17 @@ def create_leave_request(
     if target_user_id != current_user.id and not _is_hr_viewer(current_user):
         raise HTTPException(status_code=403, detail="Hanya Supervisor/Admin yang dapat mengajukan cuti untuk karyawan lain.")
 
-    target_user = db.query(User).options(joinedload(User.role), joinedload(User.store)).filter(User.id == target_user_id).first()
+    target_user = db.query(User).options(joinedload(User.role), joinedload(User.store)).filter(User.id == target_user_id).with_for_update().first()
     if not target_user or not target_user.is_active:
         raise HTTPException(status_code=404, detail="Karyawan aktif tidak ditemukan.")
 
+    enforce_store_access(current_user, target_user.warehouse_store_id, "Akses ditolak: Anda tidak berhak mengajukan cuti untuk karyawan cabang lain.")
     enforce_store_access(current_user, payload.store_id)
+    if payload.store_id and target_user.warehouse_store_id and int(payload.store_id) != int(target_user.warehouse_store_id):
+        raise HTTPException(
+            status_code=403,
+            detail="Akses ditolak: Cabang pengajuan cuti tidak sesuai dengan cabang penugasan karyawan."
+        )
     if payload.end_date < payload.start_date:
         raise HTTPException(status_code=400, detail="Tanggal selesai tidak boleh lebih awal dari tanggal mulai.")
     clean_reason = (payload.reason or "").strip()

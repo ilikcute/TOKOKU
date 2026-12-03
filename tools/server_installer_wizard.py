@@ -790,13 +790,14 @@ class ServerInstallerWizard(tk.Tk):
             db_auth = f"{db_user_enc}:{quote_plus(db_pass)}" if db_pass else db_user_enc
             db_url = f"mysql+pymysql://{db_auth}@{db_host}:{db_port}/{db_name}"
 
+            safe_store_name = str(store_name or "TOKOKU POS").replace("\r", " ").replace("\n", " ").replace('"', "").replace("\\", "").strip() or "TOKOKU POS"
             env_content = (
                 f"# Konfigurasi Server TOKOKU POS (Dibuat otomatis oleh Setup_Server)\n"
                 f"DATABASE_URL=\"{db_url}\"\n"
                 f"SECRET_KEY={secret_key}\n"
                 f"ALGORITHM=HS256\n"
                 f"ACCESS_TOKEN_EXPIRE_MINUTES=1440\n"
-                f"APP_NAME=\"{store_name} - TOKOKU POS\"\n"
+                f"APP_NAME=\"{safe_store_name} - TOKOKU POS\"\n"
                 f"HOST=0.0.0.0\n"
                 f"PORT=8000\n"
                 f"DEBUG=False\n"

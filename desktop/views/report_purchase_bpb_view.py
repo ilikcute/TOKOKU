@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from datetime import timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
+from desktop.export_helper import sanitize_csv_cell
 from concurrent.futures import ThreadPoolExecutor
 
 try:
@@ -319,25 +320,25 @@ padx=SP_16, pady=SP_8
             ws["A1"].alignment = Alignment(horizontal="left", vertical="center")
 
             ws["A2"] = "No. BPB / LPB"
-            ws["B2"] = f": {self.gr_data.get('receipt_no', '-')}"
+            ws["B2"] = sanitize_csv_cell(f": {self.gr_data.get('receipt_no', '-')}")
             ws["B2"].font = Font(name="Arial", size=10, bold=True, color="0284C7")
             
             ws["D2"] = "Supplier"
-            ws["E2"] = f": {self.gr_data.get('supplier_name', '-')} ({self.gr_data.get('supplier_code', '-')})"
+            ws["E2"] = sanitize_csv_cell(f": {self.gr_data.get('supplier_name', '-')} ({self.gr_data.get('supplier_code', '-')})")
             ws["E2"].font = Font(name="Arial", size=10, bold=True)
 
             ws["A3"] = "Tanggal Terima"
-            ws["B3"] = f": {self.gr_data.get('receipt_date', '-')}"
+            ws["B3"] = sanitize_csv_cell(f": {self.gr_data.get('receipt_date', '-')}")
             ws["D3"] = "Surat Jalan / Faktur"
-            ws["E3"] = f": {self.gr_data.get('delivery_note_no', '-')}"
+            ws["E3"] = sanitize_csv_cell(f": {self.gr_data.get('delivery_note_no', '-')}")
 
             ws["A4"] = "No. PO Ref"
-            ws["B4"] = f": {self.gr_data.get('po_no', '-')}"
+            ws["B4"] = sanitize_csv_cell(f": {self.gr_data.get('po_no', '-')}")
             ws["D4"] = "Gudang / Cabang"
-            ws["E4"] = f": {self.gr_data.get('store_name', '-')}"
+            ws["E4"] = sanitize_csv_cell(f": {self.gr_data.get('store_name', '-')}")
 
             ws["A5"] = "Penerima"
-            ws["B5"] = f": {self.gr_data.get('received_by', '-')}"
+            ws["B5"] = sanitize_csv_cell(f": {self.gr_data.get('received_by', '-')}")
 
             subtotal_val = float(self.gr_data.get("total_amount", 0) or 0)
             dpp_val = float(self.gr_data.get("dpp", 0) or 0)
@@ -365,7 +366,7 @@ padx=SP_16, pady=SP_8
             notes_val = self.gr_data.get("notes")
             if notes_val and notes_val != "-":
                 ws[f"A{last_hdr_row + 1}"] = "Catatan"
-                ws[f"B{last_hdr_row + 1}"] = f": {notes_val}"
+                ws[f"B{last_hdr_row + 1}"] = sanitize_csv_cell(f": {notes_val}")
                 start_table_row = last_hdr_row + 3
             else:
                 start_table_row = last_hdr_row + 2
@@ -437,7 +438,8 @@ padx=SP_16, pady=SP_8
                 ]
 
                 for col_idx, (val, align_h, num_fmt) in enumerate(row_vals, 1):
-                    c = ws.cell(row=curr_row, column=col_idx, value=val)
+                    safe_val = sanitize_csv_cell(val) if isinstance(val, str) else val
+                    c = ws.cell(row=curr_row, column=col_idx, value=safe_val)
                     c.fill = fill_color
                     c.font = Font(name="Arial", size=9)
                     c.border = border_thin
@@ -1050,7 +1052,8 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
                 ]
 
                 for col_idx, (val, align_h, num_fmt) in enumerate(row_vals, 1):
-                    c = ws.cell(row=curr_row, column=col_idx, value=val)
+                    safe_val = sanitize_csv_cell(val) if isinstance(val, str) else val
+                    c = ws.cell(row=curr_row, column=col_idx, value=safe_val)
                     c.fill = fill_color
                     c.font = Font(name="Arial", size=9)
                     c.border = border_thin

@@ -688,10 +688,14 @@ def create_purchase_request(
     current_user: User = Depends(require_permission("purchase_request")),
     db: Session = Depends(get_db)
 ):
+    enforce_store_access(current_user, payload.store_id, "Akses ditolak: Anda hanya dapat membuat PR untuk cabang toko Anda sendiri!")
     # ⚡ CONC-004: Idempotency Protection for Purchase Request
     if payload.idempotency_key:
         existing_pr = db.query(PurchaseRequest).filter(PurchaseRequest.idempotency_key == payload.idempotency_key).first()
         if existing_pr:
+            enforce_store_access(current_user, existing_pr.store_id)
+            if payload.store_id and existing_pr.store_id != payload.store_id:
+                raise HTTPException(status_code=409, detail="Idempotency key sudah digunakan oleh dokumen PR di cabang lain!")
             return {
                 "message": f"Pengajuan Pembelian '{existing_pr.request_no}' telah diproses sebelumnya (Idempotent Resolution).",
                 "id": existing_pr.id,
@@ -701,7 +705,6 @@ def create_purchase_request(
 
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar item pengajuan tidak boleh kosong!")
-    enforce_store_access(current_user, payload.store_id, "Akses ditolak: Anda hanya dapat membuat PR untuk cabang toko Anda sendiri!")
 
     # Auto-infer supplier if not given
     supp_id = payload.supplier_id
@@ -1126,10 +1129,14 @@ def create_purchase_order(
     current_user: User = Depends(require_permission("purchase_order")),
     db: Session = Depends(get_db)
 ):
+    enforce_store_access(current_user, payload.store_id, "Akses ditolak: Anda hanya dapat menerbitkan PO untuk cabang toko Anda sendiri!")
     # ⚡ CONC-005: Idempotency Protection for Purchase Order
     if payload.idempotency_key:
         existing_po = db.query(PurchaseOrder).filter(PurchaseOrder.idempotency_key == payload.idempotency_key).first()
         if existing_po:
+            enforce_store_access(current_user, existing_po.store_id)
+            if payload.store_id and existing_po.store_id != payload.store_id:
+                raise HTTPException(status_code=409, detail="Idempotency key sudah digunakan oleh dokumen PO di cabang lain!")
             return {
                 "message": f"Purchase Order '{existing_po.po_no}' telah diproses sebelumnya (Idempotent Resolution).",
                 "id": existing_po.id,
@@ -1138,7 +1145,6 @@ def create_purchase_order(
 
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar barang dalam PO tidak boleh kosong!")
-    enforce_store_access(current_user, payload.store_id, "Akses ditolak: Anda hanya dapat menerbitkan PO untuk cabang toko Anda sendiri!")
 
     supp = db.query(Supplier).filter(Supplier.id == payload.supplier_id).first()
     if not supp:
@@ -1476,6 +1482,9 @@ def create_goods_receipt(
     if payload.idempotency_key:
         existing_gr = db.query(GoodsReceipt).filter(GoodsReceipt.idempotency_key == payload.idempotency_key).first()
         if existing_gr:
+            enforce_store_access(current_user, existing_gr.store_id)
+            if payload.store_id and existing_gr.store_id != payload.store_id:
+                raise HTTPException(status_code=409, detail="Idempotency key sudah digunakan oleh dokumen BPB di cabang lain!")
             return {
                 "message": f"Penerimaan Barang '{existing_gr.receipt_no}' telah diproses sebelumnya (Idempotent Resolution).",
                 "id": existing_gr.id,
@@ -1505,6 +1514,11 @@ def create_goods_receipt(
         if not po:
             raise HTTPException(status_code=404, detail=f"Purchase Order (PO) ID #{payload.po_id} tidak ditemukan!")
         enforce_store_access(current_user, po.store_id)
+        if payload.store_id and po.store_id != payload.store_id:
+            raise HTTPException(
+                status_code=400,
+                detail=f"BPB ditolak: Cabang penerima (#{payload.store_id}) tidak cocok dengan cabang PO #{po.po_no} (#{po.store_id})!"
+            )
         if po.status not in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED):
             raise HTTPException(status_code=400, detail=f"PO #{po.po_no} memiliki status '{po.status.value}', tidak dapat diproses BPB lagi!")
         if po.order_date and rec_date < po.order_date:
@@ -2079,6 +2093,9 @@ def create_purchase_return(
     if payload.idempotency_key:
         existing_ret = db.query(PurchaseReturn).filter(PurchaseReturn.idempotency_key == payload.idempotency_key).first()
         if existing_ret:
+            enforce_store_access(current_user, existing_ret.store_id)
+            if payload.store_id and existing_ret.store_id != payload.store_id:
+                raise HTTPException(status_code=409, detail="Idempotency key sudah digunakan oleh retur pembelian cabang lain!")
             ext_total = float(existing_ret.total_amount or 0.0)
             ext_tax = float(existing_ret.tax_amount or 0.0)
             return {

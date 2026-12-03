@@ -18,6 +18,7 @@ from app.models import (
 
 from app.schemas import POSCheckoutSchema, POSCartPreviewSchema, POSReturnSchema, POSQRISGenerateSchema
 from app.auth import require_permission, enforce_store_access, resolve_scoped_store_id, has_permission
+from app.services.journal_service import ex_tax_line_revenue_expr
 from decimal import Decimal, ROUND_DOWN
 from app.config import settings, CUSTOMER_TIER_DISCOUNTS
 from app.utils.money import (
@@ -925,6 +926,7 @@ def pos_checkout(
         # Pre-check existing idempotency di database
         existing_trx = db.query(Transaction).filter(Transaction.idempotency_key == payload.idempotency_key).first()
         if existing_trx:
+            enforce_store_access(current_user, existing_trx.store_id)
             expected_cust = (payload.customer_name or "").strip() or "Umum"
             actual_cust = (existing_trx.customer_name or "").strip() or "Umum"
 
@@ -1521,7 +1523,7 @@ def pos_checkout(
                         DailyStockBalance.store_id == canonical_store_id,
                         DailyStockBalance.product_id.in_(list(qty_by_prod.keys())),
                         DailyStockBalance.balance_date == today_wib()
-                    ).all()
+                    ).order_by(DailyStockBalance.product_id.asc()).with_for_update().all()
                     for dsb_row in dsb_rows:
                         sold_dec = qty_by_prod.get(dsb_row.product_id, Decimal("0.000"))
                         dsb_row.sales_qty = to_decimal(dsb_row.sales_qty or 0) + sold_dec
@@ -2093,6 +2095,7 @@ def get_transactions_summary(
 
     agg = query.with_entities(
         func.coalesce(func.sum(TransactionDetail.subtotal), 0).label("tot_sales"),
+        func.coalesce(func.sum(ex_tax_line_revenue_expr(TransactionDetail)), 0).label("tot_net_ex_tax"),
         func.coalesce(func.sum(TransactionDetail.discount_amount), 0).label("tot_discount"),
         func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("tot_cogs"),
         func.coalesce(func.sum(TransactionDetail.qty), 0).label("tot_qty"),
@@ -2116,11 +2119,12 @@ def get_transactions_summary(
     ).first()
 
     tot_sales = round(float(agg.tot_sales or 0.0), 2)
+    tot_net_ex_tax = round(float(agg.tot_net_ex_tax or 0.0), 2)
     tot_discount = round(float(agg.tot_discount or 0.0), 2)
     tot_gross_sales = round(tot_sales + tot_discount, 2)
     tot_cogs = round(float(agg.tot_cogs or 0.0), 2)
-    tot_margin = round(tot_sales - tot_cogs, 2)
-    margin_pct = round((tot_margin / tot_sales * 100.0), 2) if tot_sales > 0 else 0.0
+    tot_margin = round(tot_net_ex_tax - tot_cogs, 2)
+    margin_pct = round((tot_margin / tot_net_ex_tax * 100.0), 2) if tot_net_ex_tax > 0 else 0.0
     tot_count = int(agg.tot_trxs or 0)
     tot_qty = format_qty(agg.tot_qty or 0)
     unique_cust = int(agg.unique_cust or 0)
@@ -2344,6 +2348,7 @@ def get_sales_by_items_summary(
         func.count(func.distinct(Transaction.id)).label("total_trxs"),
         func.coalesce(func.sum(TransactionDetail.discount_amount), 0.0).label("total_discount"),
         func.coalesce(func.sum(TransactionDetail.subtotal), 0.0).label("total_sales"),
+        func.coalesce(func.sum(ex_tax_line_revenue_expr(TransactionDetail)), 0.0).label("total_net_ex_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_amount), 0.0).label("total_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_base), 0.0).label("total_dpp"),
         func.coalesce(func.sum(TransactionDetail.line_cost), 0.0).label("raw_line_cost")
@@ -2419,6 +2424,7 @@ def get_sales_by_items_summary(
         item_sales.c.total_trxs,
         item_sales.c.total_discount,
         item_sales.c.total_sales,
+        item_sales.c.total_net_ex_tax,
         item_sales.c.total_tax,
         item_sales.c.total_dpp,
         c_cogs.label("total_cogs")
@@ -2452,8 +2458,9 @@ def get_sales_by_items_summary(
     s_col = (sort_by or "qty").lower()
     c_qty = func.coalesce(item_sales.c.total_qty, 0)
     c_sales = func.coalesce(item_sales.c.total_sales, 0.0)
-    c_margin = c_sales - c_cogs
-    c_margin_pct = case((c_sales > 0, (c_margin / c_sales) * 100.0), else_=0.0)
+    c_net_ex_tax = func.coalesce(item_sales.c.total_net_ex_tax, 0.0)
+    c_margin = c_net_ex_tax - c_cogs
+    c_margin_pct = case((c_net_ex_tax > 0, (c_margin / c_net_ex_tax) * 100.0), else_=0.0)
 
     def _dir(expr):
         return desc(expr) if is_desc else expr.asc()
@@ -2500,6 +2507,7 @@ def get_sales_by_items_summary(
     page_query = query.add_columns(
         func.count(item_sales.c.product_id).over().label("w_rows"),
         func.sum(item_sales.c.total_sales).over().label("w_sales"),
+        func.sum(item_sales.c.total_net_ex_tax).over().label("w_net_ex_tax"),
         func.sum(item_sales.c.total_tax).over().label("w_tax"),
         func.sum(item_sales.c.total_dpp).over().label("w_dpp"),
         func.sum(item_sales.c.total_discount).over().label("w_discount"),
@@ -2519,6 +2527,7 @@ def get_sales_by_items_summary(
         _w = page_rows[0]
         total_count = int(_w.w_rows or 0)
         grand_sales_float = float(_w.w_sales or 0.0)
+        grand_net_ex_tax_float = float(_w.w_net_ex_tax or 0.0)
         grand_tax_float = float(_w.w_tax or 0.0)
         grand_dpp_float = float(_w.w_dpp or 0.0)
         grand_discount_float = float(_w.w_discount or 0.0)
@@ -2528,6 +2537,7 @@ def get_sales_by_items_summary(
         totals_row = query.with_entities(
             func.count(item_sales.c.product_id).label("t_rows"),
             func.coalesce(func.sum(item_sales.c.total_sales), 0.0).label("t_sales"),
+            func.coalesce(func.sum(item_sales.c.total_net_ex_tax), 0.0).label("t_net_ex_tax"),
             func.coalesce(func.sum(item_sales.c.total_tax), 0.0).label("t_tax"),
             func.coalesce(func.sum(item_sales.c.total_dpp), 0.0).label("t_dpp"),
             func.coalesce(func.sum(item_sales.c.total_discount), 0.0).label("t_discount"),
@@ -2538,6 +2548,7 @@ def get_sales_by_items_summary(
         ).one()
         total_count = int(totals_row.t_rows or 0)
         grand_sales_float = float(totals_row.t_sales or 0.0)
+        grand_net_ex_tax_float = float(totals_row.t_net_ex_tax or 0.0)
         grand_tax_float = float(totals_row.t_tax or 0.0)
         grand_dpp_float = float(totals_row.t_dpp or 0.0)
         grand_discount_float = float(totals_row.t_discount or 0.0)
@@ -2555,16 +2566,15 @@ def get_sales_by_items_summary(
         t_trxs = int(r.total_trxs or 0)
         t_cogs = float(r.total_cogs or 0.0)
         buy_p = float(r.buy_price or 0.0)
-        margin_amt = round(t_sales - t_cogs, 2)
-        margin_pct = round((margin_amt / t_sales * 100.0), 2) if t_sales > 0 else 0.0
+        t_tax = float(r.total_tax or 0.0)
+        t_dpp = float(r.total_dpp or 0.0)
+        net_sales = float(r.total_net_ex_tax or 0.0)
+        margin_amt = round(net_sales - t_cogs, 2)
+        margin_pct = round((margin_amt / net_sales * 100.0), 2) if net_sales > 0 else 0.0
         avg_price = round(t_sales / t_qty, 2) if t_qty > 0 else 0.0
         std_val = round(t_trxs / period_days, 2)
         spd_val = round(t_sales / period_days, 2)
         contrib_pct = round((t_sales / grand_sales_float * 100.0), 2) if grand_sales_float > 0 else 0.0
-
-        t_tax = float(r.total_tax or 0.0)
-        t_dpp = float(r.total_dpp or 0.0)
-        net_sales = t_dpp if t_dpp > 0 else (round(t_sales - t_tax, 2) if t_tax > 0 else t_sales)
 
         results_all.append({
             "product_id": r.product_id,
@@ -2591,7 +2601,7 @@ def get_sales_by_items_summary(
             "contribution_pct": contrib_pct
         })
 
-    grand_margin_float = round(grand_sales_float - grand_cogs_float, 2)
+    grand_margin_float = round(grand_net_ex_tax_float - grand_cogs_float, 2)
 
     # Hitung total struk & pelanggan unik yang relevan dengan filter
     tx_base = db.query(Transaction).outerjoin(
@@ -2659,7 +2669,7 @@ def get_sales_by_items_summary(
 
     distinct_trxs_int = int(tx_agg.tot_trxs or 0) if tx_agg else 0
     unique_cust_int = int(tx_agg.unique_cust or 0) if tx_agg else 0
-    avg_margin_pct = round((grand_margin_float / grand_sales_float * 100.0), 2) if grand_sales_float > 0 else 0.0
+    avg_margin_pct = round((grand_margin_float / grand_net_ex_tax_float * 100.0), 2) if grand_net_ex_tax_float > 0 else 0.0
     period_spd = round(grand_sales_float / period_days, 2)
     period_std = round(distinct_trxs_int / period_days, 2)
 
@@ -2857,6 +2867,12 @@ def pos_sales_return(
             SalesReturn.idempotency_key == payload.idempotency_key
         ).first()
         if existing_sr:
+            enforce_store_access(current_user, existing_sr.store_id)
+            if payload.store_id and existing_sr.store_id != payload.store_id:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Idempotency key sudah digunakan oleh dokumen retur pada cabang lain!"
+                )
             return {
                 "message": f"Retur Penjualan '{existing_sr.return_no}' telah diproses sebelumnya (Idempotent Resolution).",
                 "id": existing_sr.id,
@@ -3040,6 +3056,7 @@ def pos_sales_return(
                 return_no=return_no,
                 idempotency_key=payload.idempotency_key,
                 transaction_id=trx.id,
+                shift_id=shift.id,
                 store_id=canonical_store_id,
                 customer_id=trx.customer_id,
                 user_id=current_user.id,
@@ -3316,7 +3333,8 @@ def pos_sales_return(
                 )
 
             # Jika transaksi asal adalah penjualan tempo (CREDIT) dan masih ada saldo Piutang Usaha (AR) terbuka,
-            # kurangi tagihan AccountsReceivable secara proporsional sebesar porsi non-poin.
+            # potong saldo AccountsReceivable terlebih dahulu agar tidak terjadi pengembalian ganda (hapus AR + kurangi kas).
+            ar_deduct = ZERO_MONEY
             if (trx.payment_method == PaymentMethodEnum.CREDIT or refund_method == PaymentMethodEnum.CREDIT) and cash_refund_dec > ZERO_MONEY:
                 ar_rec = db.query(AccountsReceivable).filter(
                     AccountsReceivable.transaction_id == trx.id,
@@ -3329,21 +3347,25 @@ def pos_sales_return(
                     ar_rec.return_deduction_amount = curr_ret + ar_deduct
                     ar_rec.notes = (ar_rec.notes or "") + f" | Retur #{return_no} potong Rp {ar_deduct:,.2f}"
                     ar_rec.recalculate_status()
-                    if payload.refund_method is None:
+                    if ar_deduct >= cash_refund_dec:
                         refund_method = PaymentMethodEnum.CREDIT
+                        new_sr.refund_method = "CREDIT"
 
-            # Sesuaikan akumulasi omset di Shift Log (pisahkan porsi poin dan non-poin)
+            # Sesuaikan akumulasi omset di Shift Log (pisahkan porsi poin, potongan piutang AR, & sisa refund tunai/non-tunai)
             if point_refund_dec > ZERO_MONEY:
                 shift.total_point_sales = to_decimal(getattr(shift, "total_point_sales", 0)) - point_refund_dec
-            if cash_refund_dec > ZERO_MONEY:
+            if ar_deduct > ZERO_MONEY:
+                shift.total_credit_sales = to_decimal(shift.total_credit_sales) - ar_deduct
+            excess_refund_dec = max(ZERO_MONEY, cash_refund_dec - ar_deduct)
+            if excess_refund_dec > ZERO_MONEY:
                 if refund_method == PaymentMethodEnum.CASH:
-                    shift.total_cash_sales = to_decimal(shift.total_cash_sales) - cash_refund_dec
+                    shift.total_cash_sales = to_decimal(shift.total_cash_sales) - excess_refund_dec
                 elif refund_method == PaymentMethodEnum.QRIS:
-                    shift.total_qris_sales = to_decimal(shift.total_qris_sales) - cash_refund_dec
+                    shift.total_qris_sales = to_decimal(shift.total_qris_sales) - excess_refund_dec
                 elif refund_method == PaymentMethodEnum.DEBIT:
-                    shift.total_debit_sales = to_decimal(shift.total_debit_sales) - cash_refund_dec
+                    shift.total_debit_sales = to_decimal(shift.total_debit_sales) - excess_refund_dec
                 elif refund_method == PaymentMethodEnum.CREDIT:
-                    shift.total_credit_sales = to_decimal(shift.total_credit_sales) - cash_refund_dec
+                    shift.total_credit_sales = to_decimal(shift.total_credit_sales) - excess_refund_dec
 
             # Penyesuaian poin loyalitas: pulihkan poin terpakai + clawback poin reward porsi tunai/non-poin
             if trx.customer_id:

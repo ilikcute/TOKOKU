@@ -1249,10 +1249,10 @@ CREATE TABLE journal_lines (
 
 -- 1. ROLES
 INSERT IGNORE INTO roles (id, name, description, permissions, is_manager) VALUES
-(1, 'Admin', 'Administrator Sistem & Pemilik Toko', '*', 1),
-(2, 'Supervisor', 'Supervisor Toko & Otorisasi Transaksi/EOD', 'pos:*,inventory:*,eod:*', 1),
-(3, 'Cashier', 'Kasir Station POS', 'pos:create,pos:read,shift:manage', 0),
-(4, 'Warehouse', 'Staff Gudang & Logistik', 'inventory:*,procurement:*', 0);
+(1, 'Admin', 'Administrator Sistem & Pemilik Toko', '["*"]', 1),
+(2, 'Supervisor', 'Supervisor Toko & Otorisasi Transaksi/EOD', '["pos", "pos_return", "pos_history", "pos_void", "shift_open", "shift_cash_move", "shift_close", "attendance_manage", "hr_leave_request", "hr_leave_approve", "master_products", "master_products_price", "master_customers", "customer_points_adjust", "customer_pricing_manage", "master_suppliers", "master_units", "master_categories", "master_racks", "master_promos", "pricetag_manage", "barcode_print", "purchase_request", "purchase_request_approval", "purchase_order", "purchase_receipt", "purchase_return", "supplier_bank_manage", "inventory_opname", "inventory_opname_start", "inventory_opname_count", "inventory_opname_finalize", "inventory_opname_cancel", "accounting_ap", "accounting_ar", "report_tax_recap", "accounting_coa", "accounting_journal", "accounting_fixed_asset", "report_financial", "dashboard_analytics", "report_sales", "report_sales_return", "report_purchase_bpb", "report_purchase_return", "report_stock_card", "report_movement_summary", "inventory_kkso_report", "eod_z_report", "eom_closing", "period_archive", "settings_station"]', 1),
+(3, 'Cashier', 'Kasir Station POS', '["pos", "pos_history", "shift_open", "shift_cash_move", "shift_close", "hr_leave_request", "master_customers", "dashboard_analytics"]', 0),
+(4, 'Warehouse', 'Staff Gudang & Logistik', '["hr_leave_request", "master_products", "master_suppliers", "master_racks", "pricetag_manage", "barcode_print", "purchase_request", "purchase_receipt", "purchase_return", "inventory_opname", "inventory_opname_count", "report_stock_card", "report_movement_summary"]', 0);
 
 -- 2. WAREHOUSES & STORES
 INSERT IGNORE INTO warehouses_stores (id, code, name, type, address, phone, is_active, created_at) VALUES

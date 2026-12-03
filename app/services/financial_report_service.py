@@ -26,7 +26,7 @@ from app.models import (
     Account, AccountTypeEnum, NormalBalanceEnum,
     JournalEntry, JournalLine, JournalSourceTypeEnum, JournalEntryStatusEnum,
     WarehouseStore, MonthlyStockBalance, AccountsPayable, AccountsReceivable,
-    DebtStatusEnum
+    DebtStatusEnum, Transaction
 )
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 from app.utils.timezone import get_today_wib
@@ -100,7 +100,7 @@ def get_account_balances(
     atau 4102 Retur Penjualan dengan normal_balance DEBIT pada tipe PENDAPATAN)
     secara otomatis menghasilkan nilai yang tepat tanpa perhitungan ganda.
     """
-    accounts_q = db.query(Account).filter(Account.is_active == True)
+    accounts_q = db.query(Account)
     if account_types:
         accounts_q = accounts_q.filter(Account.account_type.in_(account_types))
     accounts = accounts_q.order_by(Account.code.asc()).all()
@@ -137,6 +137,9 @@ def get_account_balances(
     result = {}
     for acc in accounts:
         tot_deb, tot_cred = agg_map.get(acc.id, (ZERO_MONEY, ZERO_MONEY))
+        # Tetap sertakan akun non-aktif bila memiliki mutasi agar Neraca/Laba Rugi tetap seimbang
+        if not acc.is_active and tot_deb == ZERO_MONEY and tot_cred == ZERO_MONEY:
+            continue
         
         # Hitung saldo normal
         if acc.normal_balance == NormalBalanceEnum.DEBIT:
@@ -334,6 +337,21 @@ def get_income_statement(
         if is_costing_estimated else None
     )
 
+    pending_q = db.query(
+        func.count(Transaction.id).label("cnt"),
+        func.coalesce(func.sum(Transaction.grand_total), Decimal("0.00")).label("tot"),
+    ).filter(
+        Transaction.daily_closing_id.is_(None),
+        or_(Transaction.status.is_(None), Transaction.status != "VOID"),
+        Transaction.created_at >= datetime.combine(s_date, datetime.min.time()),
+        Transaction.created_at <= datetime.combine(e_date, datetime.max.time()),
+    )
+    if effective_store_id:
+        pending_q = pending_q.filter(Transaction.store_id == effective_store_id)
+    pending_row = pending_q.first()
+    pending_eod_count = int(pending_row.cnt or 0) if pending_row else 0
+    pending_eod_sales = quantize_money(to_decimal(pending_row.tot if pending_row else 0))
+
     return {
         "start_date": s_date,
         "end_date": e_date,
@@ -365,7 +383,9 @@ def get_income_statement(
         "net_income": net_income,
         "is_costing_estimated": is_costing_estimated,
         "costing_cutover_date": cutover_date,
-        "costing_disclaimer": costing_disclaimer
+        "costing_disclaimer": costing_disclaimer,
+        "pending_eod_count": pending_eod_count,
+        "pending_eod_sales": pending_eod_sales,
     }
 
 
@@ -792,7 +812,7 @@ def get_cash_flow_statement(
 
     # 1. Hitung Saldo Kas Awal:
     # Mutasi sebelum start_date + transaksi OPENING_BALANCE tepat pada start_date
-    cash_accounts = db.query(Account).filter(Account.is_cash == True, Account.is_active == True).all()
+    cash_accounts = db.query(Account).filter(Account.is_cash == True).all()
     cash_account_ids = {a.id for a in cash_accounts}
 
     beg_cash_prior_q = db.query(
@@ -978,11 +998,13 @@ def get_notes_to_financial_statements(
     }
 
     # 2. Rincian Kas & Setara Kas
-    cash_accounts = db.query(Account).filter(Account.is_cash == True, Account.is_active == True).all()
+    cash_accounts = db.query(Account).filter(Account.is_cash == True).all()
     cash_details = []
     tot_cash = ZERO_MONEY
     bals = get_account_balances(db, as_of_date=as_of, store_id=effective_store_id)
     for ca in cash_accounts:
+        if ca.code not in bals:
+            continue
         c_amt = bals.get(ca.code, {}).get("normal_balance_amount", ZERO_MONEY)
         tot_cash += c_amt
         cash_details.append({

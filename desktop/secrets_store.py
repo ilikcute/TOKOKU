@@ -64,6 +64,28 @@ def load_encrypted_token() -> str:
         return None
 
 
+def _restrict_windows_acl(path: str) -> None:
+    """Batasi izin NTFS agar file secret hanya dapat diakses user Windows aktif."""
+    if os.name != "nt":
+        return
+    try:
+        import subprocess
+        username = os.environ.get("USERNAME") or ""
+        if not username:
+            return
+        domain = os.environ.get("USERDOMAIN") or ""
+        principal = f"{domain}\\{username}" if domain else username
+        subprocess.run(
+            ["icacls", path, "/inheritance:r", "/grant:r", f"{principal}:(R,W)"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=5,
+        )
+    except Exception:
+        pass
+
+
 def save_encrypted_token(token: str) -> bool:
     """Menyimpan token secara terenkripsi. Melempar RuntimeError bila kunci belum di-set."""
     fernet = _fernet()
@@ -84,6 +106,7 @@ def save_encrypted_token(token: str) -> bool:
         os.chmod(SECRETS_FILE, 0o600)
     except OSError:
         pass
+    _restrict_windows_acl(SECRETS_FILE)
     return True
 
 

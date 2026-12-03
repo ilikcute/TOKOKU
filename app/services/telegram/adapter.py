@@ -5,6 +5,7 @@ import base64
 from datetime import datetime, timedelta
 from decimal import Decimal
 import hashlib
+import hmac
 import logging
 import os
 import secrets
@@ -105,12 +106,24 @@ def _open_ro_session(session_factory: SessionFactory) -> Session:
         if bind is not None and bind.dialect.name == "mysql":
             try:
                 db.execute(text("SET SESSION max_execution_time = 10000;"))
+                db.info["_tg_max_exec_set"] = True
             except Exception:
                 pass
         return db
     except Exception:
         db.close()
         raise
+
+
+def _close_ro_session(db: Session) -> None:
+    try:
+        if db.info.pop("_tg_max_exec_set", False):
+            try:
+                db.execute(text("SET SESSION max_execution_time = 0;"))
+            except Exception:
+                pass
+    finally:
+        db.close()
 
 
 def _is_telegram_authorized_user(db: Session, user: User) -> bool:
@@ -180,9 +193,10 @@ def _compute_shift_cash_metrics(
     starts = [sh.start_time for sh in shifts if sh.start_time is not None]
     min_start = min(starts) if starts else None
 
-    returns_by_actor: dict[tuple[int, int], list[tuple[datetime, str, Decimal]]] = {}
+    returns_by_actor: dict[tuple[int, int], list[tuple[int | None, datetime, str, Decimal]]] = {}
     if store_ids_set and user_ids_set:
         q_ret = db.query(
+            SalesReturn.shift_id,
             SalesReturn.store_id,
             SalesReturn.user_id,
             SalesReturn.created_at,
@@ -191,18 +205,22 @@ def _compute_shift_cash_metrics(
             func.coalesce(SalesReturn.point_refund_amount, 0),
         ).filter(
             SalesReturn.store_id.in_(store_ids_set),
-            SalesReturn.user_id.in_(user_ids_set),
+            SalesReturn.status != "CANCELLED",
+            or_(
+                SalesReturn.shift_id.in_(shift_ids),
+                and_(SalesReturn.shift_id.is_(None), SalesReturn.user_id.in_(user_ids_set)),
+            ),
         )
         if min_start is not None:
-            q_ret = q_ret.filter(SalesReturn.created_at >= min_start)
-        for st_id, u_id, c_at, r_method, tot_amt, pt_amt in q_ret.all():
+            q_ret = q_ret.filter(or_(SalesReturn.shift_id.in_(shift_ids), SalesReturn.created_at >= min_start))
+        for r_sid, st_id, u_id, c_at, r_method, tot_amt, pt_amt in q_ret.all():
             m_str = str(r_method or "CASH").upper()
             tot_d = to_decimal(tot_amt or 0)
             pt_d = to_decimal(pt_amt or 0)
             if m_str == "POINT" and pt_d == ZERO_MONEY:
                 pt_d = tot_d
             cash_rem = max(ZERO_MONEY, tot_d - pt_d)
-            returns_by_actor.setdefault((int(st_id), int(u_id)), []).append((c_at, m_str, cash_rem))
+            returns_by_actor.setdefault((int(st_id), int(u_id)), []).append((r_sid, c_at, m_str, cash_rem))
 
     metrics: dict[int, tuple[int, int, int, int]] = {}
     for sh in shifts:
@@ -210,14 +228,23 @@ def _compute_shift_cash_metrics(
         opening = int(round(float(sh.initial_cash_float or 0)))
         c_in_dec, c_out_dec = mov_map.get(sid, (ZERO_MONEY, ZERO_MONEY))
 
-        actor_returns = returns_by_actor.get((int(sh.store_id), int(sh.user_id)), [])
+        actor_returns = [
+            item
+            for (k_st, _k_u), lst in returns_by_actor.items()
+            if k_st == int(sh.store_id)
+            for item in lst
+        ]
         matched_ret_cash = ZERO_MONEY
         has_any_ret = False
-        for r_dt, r_m, r_cash in actor_returns:
-            if sh.start_time and r_dt and r_dt < sh.start_time:
-                continue
-            if sh.end_time and r_dt and r_dt > sh.end_time:
-                continue
+        for r_sid, r_dt, r_m, r_cash in actor_returns:
+            if r_sid is not None:
+                if int(r_sid) != sid:
+                    continue
+            else:
+                if r_dt and sh.start_time and r_dt < sh.start_time:
+                    continue
+                if r_dt and sh.end_time and r_dt > sh.end_time:
+                    continue
             has_any_ret = True
             if r_m == "CASH":
                 matched_ret_cash += r_cash
@@ -354,7 +381,8 @@ class TelegramPairingService:
 
     @staticmethod
     def _hash_code(code: str) -> str:
-        return hashlib.sha256(code.strip().encode("utf-8")).hexdigest()
+        secret = (getattr(settings, "SECRET_KEY", "") or "tokoku-otp").encode("utf-8")
+        return hmac.new(secret, code.strip().encode("utf-8"), hashlib.sha256).hexdigest()
 
     @classmethod
     def generate_pairing_code(
@@ -375,11 +403,27 @@ class TelegramPairingService:
             TelegramPairingCode.used_at.is_(None),
         ).update({"used_at": now}, synchronize_session=False)
 
-        raw_code = f"{secrets.randbelow(1_000_000):06d}"
+        raw_code = ""
+        code_hash = ""
+        for _ in range(8):
+            cand = f"{secrets.randbelow(1_000_000):06d}"
+            cand_hash = cls._hash_code(cand)
+            clash = db.query(TelegramPairingCode.id).filter(
+                TelegramPairingCode.code_hash == cand_hash,
+                TelegramPairingCode.used_at.is_(None),
+                TelegramPairingCode.expires_at > now,
+            ).first()
+            if not clash:
+                raw_code = cand
+                code_hash = cand_hash
+                break
+        if not raw_code:
+            raise ValueError("Gagal membuat kode OTP unik sementara, silakan coba lagi.")
+
         expires_at = now + timedelta(minutes=ttl_minutes)
         rec = TelegramPairingCode(
             user_id=user.id,
-            code_hash=cls._hash_code(raw_code),
+            code_hash=code_hash,
             can_view_hpp=bool(can_view_hpp),
             expires_at=expires_at,
             created_by=created_by,
@@ -406,6 +450,16 @@ class TelegramPairingService:
         db = self._session_factory()
         try:
             now = get_now_wib_naive()
+            # Batasi brute-force OTP lintas chat_id dalam jendela 5 menit
+            recent_fails = db.query(func.count(TelegramAuditLog.id)).filter(
+                TelegramAuditLog.command == "pair",
+                TelegramAuditLog.status == "DENIED",
+                TelegramAuditLog.created_at >= (now - timedelta(minutes=5)),
+            ).scalar() or 0
+            if recent_fails >= 8:
+                logger.warning("[TELEGRAM] Pairing OTP dikunci sementara karena >=8 kegagalan beruntun (5 menit).")
+                return None
+
             code_hash = self._hash_code(code)
             pair_row = db.query(TelegramPairingCode).filter(
                 TelegramPairingCode.code_hash == code_hash,
@@ -504,7 +558,7 @@ class TelegramReportAdapter:
                 payment_breakdown=payments,
             )
         finally:
-            db.close()
+            _close_ro_session(db)
 
     async def get_profit_summary(self, period: str, store_ids: list[int] | None) -> ProfitSummaryData:
         return await asyncio.to_thread(self._profit_sync, period, store_ids)
@@ -522,7 +576,7 @@ class TelegramReportAdapter:
                 margin_pct=float(tot["gross_margin_pct"] or 0.0),
             )
         finally:
-            db.close()
+            _close_ro_session(db)
 
     async def get_cash_drawer_status(self, store_ids: list[int] | None) -> list[CashDrawerData]:
         return await asyncio.to_thread(self._cash_sync, store_ids)
@@ -647,7 +701,7 @@ class TelegramReportAdapter:
                     ))
             return items
         finally:
-            db.close()
+            _close_ro_session(db)
 
     async def get_critical_stock(
         self,
@@ -677,7 +731,7 @@ class TelegramReportAdapter:
                 for r in rows
             ]
         finally:
-            db.close()
+            _close_ro_session(db)
 
     async def search_products(
         self,
@@ -764,7 +818,7 @@ class TelegramReportAdapter:
                 )
             return results
         finally:
-            db.close()
+            _close_ro_session(db)
 
     async def list_stores(self) -> list[tuple[int, str]]:
         return await asyncio.to_thread(self._list_stores_sync)
@@ -777,7 +831,7 @@ class TelegramReportAdapter:
             ).order_by(WarehouseStore.id.asc()).all()
             return [(int(r[0]), str(r[1])) for r in rows]
         finally:
-            db.close()
+            _close_ro_session(db)
 
     async def export_report(
         self,
@@ -838,6 +892,7 @@ class TelegramReportAdapter:
                      .filter(
                          Transaction.created_at >= dt_start,
                          Transaction.created_at < dt_end,
+                         or_(Transaction.status.is_(None), Transaction.status != "VOID"),
                      )
                     if store_ids is not None:
                         cogs_q = cogs_q.filter(Transaction.store_id.in_(store_ids) if store_ids else text("1=0"))
@@ -848,6 +903,7 @@ class TelegramReportAdapter:
                 q = q.join(WarehouseStore, WarehouseStore.id == Transaction.store_id).filter(
                     Transaction.created_at >= dt_start,
                     Transaction.created_at < dt_end,
+                    or_(Transaction.status.is_(None), Transaction.status != "VOID"),
                 )
                 if store_ids is not None:
                     q = q.filter(Transaction.store_id.in_(store_ids) if store_ids else text("1=0"))
@@ -876,7 +932,7 @@ class TelegramReportAdapter:
                             round(gt_v, 2),
                         ]
                         if include_hpp:
-                            net_rev = max(0.0, sub_v - disc_v)
+                            net_rev = max(0.0, gt_v - tax_v)
                             cost_v = float(getattr(r, "trx_cost", 0) or 0)
                             profit_v = net_rev - cost_v
                             margin = round((profit_v / net_rev * 100), 1) if net_rev > 0 else 0.0
@@ -966,4 +1022,4 @@ class TelegramReportAdapter:
 
             raise ValueError("Jenis ekspor harus salah satu dari: penjualan, stok_kritis, kas.")
         finally:
-            db.close()
+            _close_ro_session(db)

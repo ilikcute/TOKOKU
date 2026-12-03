@@ -263,7 +263,7 @@ def create_customer(
     discount_val = float(payload.discount_percent or 0.0)
 
     # ⚡ SMART HYBRID POIN: 1 poin per kelipatan Rp 1.000 seragam untuk semua tier
-    from app.models import DEFAULT_TIER_SPEND_PER_POINT
+    from app.config import DEFAULT_TIER_SPEND_PER_POINT
     default_spend_ratio = DEFAULT_TIER_SPEND_PER_POINT.get(tier_val, 1000.0)
     if payload.spend_per_point is not None and float(payload.spend_per_point) >= 100.0:
         spend_val = float(payload.spend_per_point)

@@ -195,9 +195,10 @@ def sanitize_csv_cell(cell: Any) -> str:
         return str(cell)
 
     s = str(cell)
-    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+    stripped = s.lstrip("\r\n\t ")
+    if s and (s[0] in ("=", "+", "-", "@", "\t", "\r", "\n") or (stripped and stripped[0] in ("=", "+", "-", "@"))):
         # Jika string diawali tanda + atau - namun sebenarnya angka valid (misal "-1500" atau "+25.5")
-        if s[0] in ("+", "-"):
+        if s[0] in ("+", "-") and not s[0].isspace():
             try:
                 float(s)
                 return s

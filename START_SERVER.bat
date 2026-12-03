@@ -28,10 +28,16 @@ echo [*] Memulai Uvicorn FastAPI Server di 0.0.0.0:8000...
 echo     (Tekan Ctrl+C untuk menghentikan server)
 echo.
 
+if exist "%~dp0TOKOKU_POS.exe" (
+    "%~dp0TOKOKU_POS.exe" --server-only
+    goto :done
+)
+
 if exist "Scripts\activate.bat" (
     call Scripts\activate.bat
 )
 
 python -m uvicorn main:app --host 0.0.0.0 --port 8000 --log-level info
 
+:done
 pause

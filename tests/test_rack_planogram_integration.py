@@ -7,7 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.models import WarehouseStore, RackShelf, Category, Unit, Product, ProductStock, User, Role
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user
 from main import app
 
 TEST_DATABASE_URL = "sqlite:///:memory:"
@@ -39,9 +39,6 @@ def setup_database():
     Base.metadata.create_all(bind=engine)
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_require_admin
-    app.dependency_overrides[require_role(["Admin", "Supervisor", "Warehouse"])] = override_require_admin
-    app.dependency_overrides[require_role(["Admin", "Supervisor"])] = override_require_admin
-    app.dependency_overrides[require_role(["Admin"])] = override_require_admin
 
     # Setup initial role, user, store, category, and unit
     db = TestingSessionLocal()

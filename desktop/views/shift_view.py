@@ -908,6 +908,7 @@ class ShiftView(tk.Frame):
                 try:
                     from desktop.telegram_notifier import send_cash_movement_notification
                     store_name = client_config.get("store_name", "TOKOKU POS")
+                    cashier_name = str(shift.get("cashier_name") or shift.get("user_name") or "-")
                     if cashier_name == "-":
                         user = getattr(self.main_app, "current_user", None) or getattr(self.main_app, "active_user", None)
                         if user:

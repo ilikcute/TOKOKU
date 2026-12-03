@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.models import Customer, CustomerTierEnum, User, Role
-from app.auth import get_current_user, require_role
+from app.auth import get_current_user
 from main import app
 
 TEST_DATABASE_URL = "sqlite:///:memory:"

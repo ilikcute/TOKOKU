@@ -496,13 +496,15 @@ class PromoDetailModal(tk.Toplevel):
         self.parent_pos = parent_pos
         self.promo = promo_data
         self.title(f"Detail Mekanisme Promo: {promo_data.get('name', 'Promo')}")
-        modal_w = scale_dpi(680)
-        modal_h = scale_dpi(580)
+        modal_w = scale_dpi(700)
+        modal_h = scale_dpi(640)
         self.geometry(f"{modal_w}x{modal_h}")
-        self.minsize(scale_dpi(580), scale_dpi(480))
+        self.minsize(scale_dpi(580), scale_dpi(500))
         self.configure(bg=BG_MAIN)
         self.transient(parent_pos)
         self.grab_set()
+        self._wrap_body_labels = []
+        self._wrap_scheme_labels = []
 
         center_window(self, modal_w, modal_h, parent=parent_pos)
         self._build_ui()
@@ -513,6 +515,8 @@ class PromoDetailModal(tk.Toplevel):
         ptype = p.get("promo_type", "DIRECT_DISCOUNT")
         pname = p.get("name", "Promo")
         pcode = p.get("code", "-")
+        body_wrap = scale_dpi(604)
+        scheme_wrap = scale_dpi(480)
 
         # 1. Header Card
         header = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -526,7 +530,12 @@ class PromoDetailModal(tk.Toplevel):
 
         title_row = tk.Frame(header, bg=BG_SURFACE_CARD)
         title_row.pack(fill="x", padx=12, pady=(2, 6))
-        tk.Label(title_row, text=pname, font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w")
+        lbl_title = tk.Label(
+            title_row, text=pname, font=FONT_SECTION, fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD, anchor="w", justify="left", wraplength=body_wrap,
+        )
+        lbl_title.pack(fill="x", anchor="w")
+        self._wrap_body_labels.append(lbl_title)
 
         info_row = tk.Frame(header, bg=BG_SURFACE_CARD)
         info_row.pack(fill="x", padx=12, pady=(0, 10))
@@ -551,7 +560,12 @@ class PromoDetailModal(tk.Toplevel):
         def _add_row(r_idx, label, val_text, val_fg=TEXT_PRIMARY, val_bold=False):
             tk.Label(grid_f, text=label, font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=r_idx, column=0, sticky="nw", pady=3)
             fnt = FONT_LABEL if val_bold else FONT_CAPTION
-            tk.Label(grid_f, text=val_text, font=fnt, fg=val_fg, bg=BG_SURFACE_CARD, wraplength=scale_dpi(450), justify="left").grid(row=r_idx, column=1, sticky="w", padx=(10, 0), pady=3)
+            val_lbl = tk.Label(
+                grid_f, text=val_text, font=fnt, fg=val_fg, bg=BG_SURFACE_CARD,
+                wraplength=scheme_wrap, anchor="w", justify="left",
+            )
+            val_lbl.grid(row=r_idx, column=1, sticky="ew", padx=(10, 0), pady=3)
+            self._wrap_scheme_labels.append(val_lbl)
 
         row_c = 0
         if ptype == "BUY_X_GET_Y":
@@ -644,7 +658,12 @@ class PromoDetailModal(tk.Toplevel):
                 f"3. Potongan langsung terlihat di kolom Diskon pada daftar transaksi kasir."
             )
 
-        tk.Label(card_guide, text=guide_txt, font=FONT_CAPTION, fg=COLOR_SUCCESS, bg=BG_SUCCESS, justify="left", padx=12).pack(anchor="w", pady=(0, 10))
+        guide_lbl = tk.Label(
+            card_guide, text=guide_txt, font=FONT_CAPTION, fg=COLOR_SUCCESS,
+            bg=BG_SUCCESS, anchor="w", justify="left", wraplength=body_wrap,
+        )
+        guide_lbl.pack(fill="x", anchor="w", padx=12, pady=(0, 10))
+        self._wrap_body_labels.append(guide_lbl)
 
         # Card C: Kebijakan Stacking & Floor Price
         card_policy = ctk.CTkFrame(body_scroll, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -658,9 +677,31 @@ class PromoDetailModal(tk.Toplevel):
         floor_txt = "Aktif (Harga Akhir Tidak Boleh Lebih Rendah dari HPP Modal)" if p.get("floor_price_protection", True) else "Nonaktif"
         tier_txt = f"Target Member: {p.get('target_tier', 'ALL')}"
 
-        tk.Label(pol_grid, text=f"• Stacking Member: {stack_txt}", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=1)
-        tk.Label(pol_grid, text=f"• Proteksi Margin HPP: {floor_txt}", font=FONT_SMALL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=1)
-        tk.Label(pol_grid, text=f"• Hak Member Tier: {tier_txt}", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", pady=1)
+        for pol_text, pol_fg in (
+            (f"• Stacking Member: {stack_txt}", TEXT_SECONDARY),
+            (f"• Proteksi Margin HPP: {floor_txt}", COLOR_PRIMARY),
+            (f"• Hak Member Tier: {tier_txt}", TEXT_MUTED),
+        ):
+            pol_lbl = tk.Label(
+                pol_grid, text=pol_text, font=FONT_SMALL, fg=pol_fg,
+                bg=BG_SURFACE_CARD, anchor="w", justify="left", wraplength=body_wrap,
+            )
+            pol_lbl.pack(fill="x", anchor="w", pady=1)
+            self._wrap_body_labels.append(pol_lbl)
+
+        def _sync_wrap(event):
+            if not is_widget_alive(self) or event.widget is not self or event.width < 200:
+                return
+            w_body = max(scale_dpi(320), event.width - scale_dpi(96))
+            w_scheme = max(scale_dpi(220), event.width - scale_dpi(210))
+            for lbl in self._wrap_body_labels:
+                if is_widget_alive(lbl):
+                    lbl.configure(wraplength=w_body)
+            for lbl in self._wrap_scheme_labels:
+                if is_widget_alive(lbl):
+                    lbl.configure(wraplength=w_scheme)
+
+        self.bind("<Configure>", _sync_wrap)
 
         # 3. Action Buttons Frame
         act_box = tk.Frame(self, bg=BG_MAIN)
@@ -2316,6 +2357,7 @@ class POSView(tk.Frame):
         self.pending_sales.append(entry)
         self._persist_pending()
         self.cart.clear()
+        self._invalidate_checkout_key()
         self.selected_customer = None
         if hasattr(self, "lbl_cust_badge") and self.lbl_cust_badge.winfo_exists():
             self.lbl_cust_badge.configure(text="Pelanggan Umum", fg=TEXT_MUTED)
@@ -2337,6 +2379,7 @@ class POSView(tk.Frame):
         stashed = self.pending_sales.pop(idx)
         self._persist_pending()
         self.cart = stashed["cart"]
+        self._invalidate_checkout_key()
         self.selected_customer = stashed.get("selected_customer")
         cust_name = stashed.get("customer", "Umum")
         self.ent_customer.delete(0, "end")
@@ -2827,6 +2870,7 @@ class POSView(tk.Frame):
                 return
             if not isinstance(res, dict):
                 return
+            self._qris_poll_errors = 0
             st = res.get("status", "")
             if st == "PAID":
                 self._stop_qris_polling()
@@ -2845,7 +2889,20 @@ class POSView(tk.Frame):
                 # Poll lagi 3 detik kemudian
                 self._qris_poll_timer = self.after(3000, self._poll_qris_status)
 
-        run_in_background(_check, on_done=_on_result, root=self)
+        def _on_error(err):
+            if not is_widget_alive(self):
+                return
+            self._qris_poll_errors = getattr(self, "_qris_poll_errors", 0) + 1
+            if self._qris_poll_errors < 5:
+                self._qris_poll_timer = self.after(3000, self._poll_qris_status)
+                return
+            self._stop_qris_polling()
+            self.show_scan_alert(
+                f"⚠️ Gagal memeriksa status QRIS #{order_id}: {err}",
+                is_warning=True
+            )
+
+        run_in_background(_check, on_done=_on_result, on_error=_on_error, root=self)
 
     def _stop_qris_polling(self):
         """Hentikan polling QRIS aktif."""

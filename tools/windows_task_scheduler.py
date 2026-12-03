@@ -56,9 +56,17 @@ def build_schtasks_command(
     if clean_level not in VALID_RUN_LEVELS:
         clean_level = "LIMITED"
 
-    # Action command: python "path_to_runner.py" [extra_args]
-    # Di Windows Task Scheduler, /TR membungkus eksekusi program + argumen
-    action_str = f'"{py_exe}" "{runner}"'
+    # Action command: python "path_to_runner.py" [extra_args], or EXE --backup-run / --integrity-run when frozen
+    is_frozen = (
+        getattr(sys, "frozen", False)
+        and (python_path is None or os.path.abspath(str(py_exe)) == os.path.abspath(sys.executable))
+    ) or os.path.basename(str(py_exe)).lower() in ("tokoku_pos.exe", "tokoku.exe")
+    if is_frozen:
+        is_integrity = (task_name == INTEGRITY_TASK_NAME) or ("integrity_checker" in str(runner).lower())
+        cli_flag = "--integrity-run" if is_integrity else "--backup-run"
+        action_str = f'"{py_exe}" {cli_flag}'
+    else:
+        action_str = f'"{py_exe}" "{runner}"'
     if extra_args:
         action_str = f"{action_str} {extra_args.strip()}"
 
@@ -147,7 +155,8 @@ def register_scheduled_task(
     python_path: str = None,
     script_path: str = None,
     run_level: str = "LIMITED",
-    user_account: str = None
+    user_account: str = None,
+    extra_args: str = ""
 ) -> dict:
     """
     Mendaftarkan atau memperbarui Task di Windows Task Scheduler.
@@ -160,7 +169,8 @@ def register_scheduled_task(
         python_path=python_path,
         script_path=script_path,
         run_level=run_level,
-        user_account=user_account
+        user_account=user_account,
+        extra_args=extra_args
     )
 
     try:
@@ -182,7 +192,8 @@ def register_scheduled_task(
                     python_path=python_path,
                     script_path=script_path,
                     run_level="LIMITED",
-                    user_account=user_account
+                    user_account=user_account,
+                    extra_args=extra_args
                 )
                 proc_fb = subprocess.run(
                     fallback_info["cli_args"],

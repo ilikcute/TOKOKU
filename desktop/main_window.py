@@ -830,6 +830,7 @@ class MainWindow(tk.Tk):
             deny_msg="Role akun Anda tidak memiliki izin untuk mengakses modul Pengadaan & Pembelian!"
         ):
             return
+        self.switch_to_tab("procurement")
         proc_view = self.views.get("procurement")
         if proc_view:
             if hasattr(proc_view, "select_tab"):
@@ -843,7 +844,6 @@ class MainWindow(tk.Tk):
                         proc_view.notebook.select(sub_tab_idx)
                     except Exception as e:
                         logger.debug(f"Gagal memilih sub-tab procurement idx {sub_tab_idx}: {e}")
-        self.switch_to_tab("procurement")
 
     def _open_procurement_po(self):
         """⚡ Navigasi ke Purchase Order (PO Supplier Resmi)."""
@@ -1003,7 +1003,7 @@ class MainWindow(tk.Tk):
         """Membuka halaman awal sesuai izin user tanpa memicu popup Akses Ditolak."""
         for tab_key, req_perms in (
             ("dashboard", ["dashboard_analytics", "pos"]),
-            ("shift", ["shift_view", "shift_open", "shift_close"]),
+            ("shift", ["shift_open", "shift_cash_move", "shift_close"]),
             ("inventory", ["inventory_opname", "report_stock_card"]),
             ("procurement", ["purchase_request", "purchase_order", "purchase_receipt", "purchase_return"]),
             ("master_products", ["master_products"]),

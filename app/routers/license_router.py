@@ -17,7 +17,7 @@ from typing import Optional, Dict, List
 from fastapi import APIRouter, HTTPException, Request, status, Depends
 from pydantic import BaseModel, Field
 
-from app.auth import require_permission
+from app.auth import require_permission, has_permission
 from app.models import User
 from app.license_core import (
     calculate_activation_blocks,
@@ -76,8 +76,14 @@ def activate_license(
     Memvalidasi data aktivasi stasiun kasir, menghitung blok serial yang sah,
     menandatangani payload dengan Private Key Asimetris Ed25519 resmi di server,
     dan mengembalikan signature digital terverifikasi.
-    Wajib autentikasi dengan role Administrator / hak akses settings_profile.
+    Hanya Administrator (atau role dengan wildcard '*') yang diizinkan.
     """
+    role_l = (getattr(getattr(current_user, "role", None), "name", None) or "").strip().lower()
+    if role_l != "admin" and not has_permission(current_user, "*"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses ditolak: Hanya Administrator yang berhak menandatangani aktivasi lisensi!"
+        )
     clean_hwid = req.hwid.strip().upper()
     if not HWID_REGEX.match(clean_hwid):
         raise HTTPException(

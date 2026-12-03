@@ -2,19 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 
-from app.services.telegram.router import TelegramBotClient, TelegramRouter
+from app.services.telegram.router import TelegramBotClient, TelegramRouter, redact_telegram_token
 
 logger = logging.getLogger("tokoku.telegram.poller")
-
-
-def _redact_token(text: Any) -> str:
-    return re.sub(r"bot\d+:[A-Za-z0-9_-]+", "bot***", str(text or ""))
+_redact_token = redact_telegram_token
 
 
 class TelegramPollerWorker:

@@ -442,11 +442,12 @@ class LegacyMigrationRunner:
 
         # 2. Roles (Admin, Supervisor, Cashier, Warehouse)
         if not self.is_dry_run and tgt_cur:
+            from app.permissions_registry import get_default_role_permissions
             roles = [
                 ("Admin", "Full System Administrator", '["*"]'),
-                ("Supervisor", "Store Supervisor", '["pos:access", "inventory:access", "reports:access"]'),
-                ("Cashier", "Front POS Cashier", '["pos:access"]'),
-                ("Warehouse", "Warehouse & Stock Keeper", '["inventory:access"]')
+                ("Supervisor", "Store Supervisor", json.dumps(get_default_role_permissions("Supervisor"))),
+                ("Cashier", "Front POS Cashier", json.dumps(get_default_role_permissions("Cashier"))),
+                ("Warehouse", "Warehouse & Stock Keeper", json.dumps(get_default_role_permissions("Warehouse"))),
             ]
             for r_name, r_desc, r_perms in roles:
                 tgt_cur.execute("""
@@ -999,10 +1000,17 @@ class LegacyMigrationRunner:
 
         if not self.is_dry_run and tgt_cur:
             self.logger.info(f"  [TRANSACTION DETAILS] Memulai streaming bulk insert {total_jd:,} baris item penjualan...")
+            src_cur.execute("SHOW KEYS FROM t_jual_detail WHERE Key_name = 'PRIMARY' ORDER BY Seq_in_index;")
+            jd_pk_cols = [k["Column_name"] for k in src_cur.fetchall() if k.get("Column_name")]
+            if not jd_pk_cols:
+                src_cur.execute("SHOW COLUMNS FROM t_jual_detail;")
+                jd_all_cols = {c["Field"] for c in src_cur.fetchall()}
+                jd_pk_cols = [c for c in ("kd_jual", "kd_brg", "id") if c in jd_all_cols]
+            jd_order = f" ORDER BY {', '.join(f'`{c}` ASC' for c in jd_pk_cols)}" if jd_pk_cols else ""
             offset = 0
             inserted = 0
             while offset < total_jd:
-                src_cur.execute(f"SELECT * FROM t_jual_detail LIMIT {self.batch_size} OFFSET {offset};")
+                src_cur.execute(f"SELECT * FROM t_jual_detail{jd_order} LIMIT {self.batch_size} OFFSET {offset};")
                 batch_rows = src_cur.fetchall()
                 if not batch_rows:
                     break
@@ -1611,7 +1619,7 @@ class LegacyMigrationRunner:
                 n_initial += 1
 
         # ---- 6. Mulai transaksi; bersihkan ledger hasil migrasi sebelumnya (idempoten)
-        tgt_cur.execute("DELETE FROM stock_movements WHERE movement_no LIKE %s;", (f"{LOG_PREFIX}-%",))
+        tgt_cur.execute("DELETE FROM stock_movements WHERE movement_no LIKE %s;", ("MIG-LEDGER-%",))
 
         # 6a. Per-document movements: PURCHASE_RECEIPT (per BPB)
         tgt_cur.execute("""

@@ -503,11 +503,12 @@ class ProductionMigrationApp(tk.Tk):
                 database=tgt_cfg["database"]
             )
             with conn.cursor() as cur:
+                from app.permissions_registry import get_default_role_permissions
                 roles_data = [
                     ("Admin", "Full System Administrator", '["*"]'),
-                    ("Supervisor", "Store Supervisor", '["pos:access", "inventory:access", "reports:access"]'),
-                    ("Cashier", "Front POS Cashier", '["pos:access"]'),
-                    ("Warehouse", "Warehouse & Stock Keeper", '["inventory:access"]')
+                    ("Supervisor", "Store Supervisor", json.dumps(get_default_role_permissions("Supervisor"))),
+                    ("Cashier", "Front POS Cashier", json.dumps(get_default_role_permissions("Cashier"))),
+                    ("Warehouse", "Warehouse & Stock Keeper", json.dumps(get_default_role_permissions("Warehouse"))),
                 ]
                 for r_name, r_desc, r_perms in roles_data:
                     cur.execute("""
@@ -840,19 +841,22 @@ class ProductionMigrationApp(tk.Tk):
                     self.btn_audit.config(state="normal")
 
                     if success:
+                        stats = payload if isinstance(payload, dict) else {}
+                        _cnt = lambda key, field="inserted_count": int((stats.get(key) or {}).get(field) or 0)
+                        _mcnt = lambda key: _cnt(key, "inserted_count") or _cnt(key, "mapped_count")
                         self.lbl_progress_status.config(text="Status: Migrasi Selesai Sukses 100%!", fg="#059669")
                         messagebox.showinfo(
                             "Migrasi Selesai & Berhasil",
                             "SELAMAT! Migrasi database produksi TOKOKU berhasil diselesaikan 100%.\n\n"
                             "📋 RESUME RINGKASAN DATA:\n"
-                            "• Master Produk: 18.134 total (15.247 produk master aktif + 2.887 produk arsip historis transaksi)\n"
-                            "• Satuan (Units): 9 satuan baku (seluruh typo legacy seperti PCD, PS, PCA distandarkan ke PCS)\n"
-                            "• Penjualan: 127.397 transaksi Tunai di 'transactions' + 1 faktur kredit (#N20250219001 Rp 1.500) aman di 'legacy_migration_archive'\n"
-                            "• Detail Penjualan: 490.727 baris item terjual\n"
-                            "• Pembelian PO/BPB: 5.870 faktur (57.089 detail item)\n"
-                            "• Retur: 1.081 retur beli & 196 retur jual\n"
-                            "• Stock Opname: 1.531 sesi (7.558 item fisik)\n"
-                            "• Shift Kasir: 2.285 sesi\n\n"
+                            f"• Master Produk: {_mcnt('products'):,} produk\n"
+                            f"• Satuan (Units): {_mcnt('units'):,} satuan baku\n"
+                            f"• Penjualan: {_mcnt('transactions'):,} transaksi di 'transactions'\n"
+                            f"• Detail Penjualan: {_mcnt('transaction_details'):,} baris item terjual\n"
+                            f"• Pembelian PO/BPB: {_mcnt('purchase_orders'):,} PO / {_mcnt('goods_receipts'):,} BPB\n"
+                            f"• Retur: {_mcnt('purchase_returns'):,} retur beli & {_mcnt('sales_returns'):,} retur jual\n"
+                            f"• Stock Opname: {_mcnt('stock_opname_sessions'):,} sesi ({_mcnt('stock_opname_items'):,} item fisik)\n"
+                            f"• Shift Kasir: {_mcnt('shifts'):,} sesi\n\n"
                             "Seluruh laporan audit rekonsiliasi & file Excel tersimpan di folder 'reports'."
                         )
                     else:

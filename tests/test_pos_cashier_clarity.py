@@ -252,3 +252,48 @@ def test_kembalian_error_contrast_wcag_aa():
         f"Kontras TEXT_ERROR ({TEXT_ERROR}) di atas BG_ERROR ({BG_ERROR}) "
         f"= {ratio:.2f}:1, di bawah WCAG AA (4.5:1)."
     )
+
+
+def test_promo_detail_modal_wraps_guide_left_aligned():
+    """Modal Detail Mekanisme Promo harus me-wrap panduan & kebijakan rata kiri agar tidak terpotong."""
+    import tkinter as tk
+    import pytest
+    from desktop.views.pos_view import PromoDetailModal
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except tk.TclError as exc:
+        pytest.skip(f"Tkinter environment tidak tersedia: {exc}")
+
+    try:
+        promo = {
+            "code": "PRM-0001",
+            "name": "BELI 1 GRATIS 1 EMPENG SILICONE AKACHAN A-38S SUPER PANJANG UNTUK UJI WRAP",
+            "promo_type": "BUY_X_GET_Y",
+            "product_id": 10,
+            "product_name": "EMPENG SILICONE AKACHAN A-38S",
+            "product_barcode": "8994202003193",
+            "min_purchase_qty": 1,
+            "reward_product_id": 20,
+            "reward_product_name": "RINSO DET MICELAR SOFT 6X42GR",
+            "reward_product_barcode": "8999999603762",
+            "reward_qty": 1,
+            "start_date": "2026-11-26",
+            "end_date": "2026-11-30",
+            "is_stackable": False,
+            "floor_price_protection": True,
+            "target_tier": "ALL",
+        }
+        modal = PromoDetailModal(root, promo)
+        modal.update_idletasks()
+        # Minimal 5 label: judul + teks panduan kasir + 3 baris kebijakan
+        assert len(modal._wrap_body_labels) >= 5
+        for lbl in modal._wrap_body_labels:
+            assert str(lbl.cget("anchor")) == "w"
+            assert str(lbl.cget("justify")) == "left"
+            assert int(lbl.cget("wraplength")) > 0
+        guide_lbl = modal._wrap_body_labels[1]
+        assert guide_lbl.winfo_reqwidth() <= int(guide_lbl.cget("wraplength")) + 40
+    finally:
+        root.destroy()

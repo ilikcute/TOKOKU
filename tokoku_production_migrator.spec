@@ -28,8 +28,8 @@ hiddenimports = [
     'sqlite3',
     'bcrypt',
     'pydantic',
-    'pydantic_settings',
     'dotenv',
+    'tools.backup_db',
     'cryptography',
     'tkinter',
     'tkinter.ttk',
@@ -38,23 +38,8 @@ hiddenimports = [
     'tkinter.filedialog',
 ]
 
-_EXCLUDED_TOOLS = {
-    'tools.build_all_distributions',
-    'tools.encrypt_telegram_token',
-    'tools.generate_routing_map',
-    'tools.installer_common',
-    'tools.integrity_checker',
-    'tools.record_tutorials',
-    'tools.server_installer_wizard',
-    'tools.tutorial_pages',
-    'tools.tutorial_pages_a',
-    'tools.tutorial_pages_b',
-    'tools.tutorial_seed',
-    'tools.tutorial_studio',
-}
 hiddenimports += collect_submodules('migration_tools')
 hiddenimports += collect_submodules('app')
-hiddenimports += [m for m in collect_submodules('tools') if m not in _EXCLUDED_TOOLS]
 
 a = Analysis(
     [os.path.join('migration_tools', 'run_production_migrator.py')],

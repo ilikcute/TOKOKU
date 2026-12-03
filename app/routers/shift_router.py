@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload, contains_eager
-from sqlalchemy import func, case
+from sqlalchemy import func, case, and_, or_
 from typing import List, Optional
 from datetime import datetime, date, time, timedelta
 import time as time_mod
@@ -91,14 +91,19 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog, persist: bool = True) 
         return {"cash": ZERO_MONEY, "qris": ZERO_MONEY, "debit": ZERO_MONEY, "credit": ZERO_MONEY, "point": ZERO_MONEY}
 
     has_any_trx = db.query(Transaction.id).filter(Transaction.shift_id == shift.id).first() is not None
-    ret_filter = [
+    legacy_window = [
+        SalesReturn.shift_id.is_(None),
         SalesReturn.store_id == shift.store_id,
-        SalesReturn.user_id == shift.user_id
+        SalesReturn.user_id == shift.user_id,
     ]
     if shift.start_time:
-        ret_filter.append(SalesReturn.created_at >= shift.start_time)
+        legacy_window.append(SalesReturn.created_at >= shift.start_time)
     if shift.end_time:
-        ret_filter.append(SalesReturn.created_at <= shift.end_time)
+        legacy_window.append(SalesReturn.created_at <= shift.end_time)
+    ret_filter = [
+        SalesReturn.status != "CANCELLED",
+        or_(SalesReturn.shift_id == shift.id, and_(*legacy_window)),
+    ]
     has_any_return = db.query(SalesReturn.id).filter(*ret_filter).first() is not None
 
     if not has_any_trx and not has_any_return:
@@ -1186,19 +1191,26 @@ def reopen_shift(
             detail=f"Hanya sesi shift yang berstatus CLOSED yang dapat dibuka kembali (status saat ini: {shift.status.value if hasattr(shift.status, 'value') else shift.status})!"
         )
 
-    # ⚡ GUARD 1: Cek apakah transaksi pada shift ini sudah dikunci permanen oleh Tutup Hari (EOD)
+    # ⚡ GUARD 1: Cek apakah shift/tanggalnya sudah dikunci oleh EOD atau EOM (termasuk shift 0-transaksi)
     locked_trxs = db.query(func.count(Transaction.id)).filter(
         Transaction.shift_id == shift.id,
         Transaction.daily_closing_id.isnot(None)
     ).scalar() or 0
+    shift_ref_date = (shift.end_time or shift.start_time or get_now_wib_naive()).date()
+    eod_closed = db.query(DailyClosing.id).filter(
+        DailyClosing.store_id == shift.store_id,
+        DailyClosing.closing_date == shift_ref_date,
+    ).first()
+    from app.services.journal_service import is_period_locked
+    eom_locked = is_period_locked(db, shift.store_id, shift_ref_date.year, shift_ref_date.month)
 
-    if locked_trxs > 0:
+    if locked_trxs > 0 or eod_closed is not None or eom_locked:
         db.rollback()
         raise HTTPException(
             status_code=400,
             detail=(
                 f"Shift #{shift.shift_number} ({shift.register_no or 'POS'}) DITOLAK untuk dibuka kembali!\n\n"
-                f"Ditemukan {locked_trxs} transaksi pada shift ini yang sudah dikonsolidasi ke dalam Tutup Hari (EOD Z-Report).\n"
+                f"Sesi ini berada pada hari/bulan yang sudah Tutup Hari (EOD Z-Report) atau Tutup Buku Bulanan (EOM).\n"
                 f"Harap buka kembali Tutup Hari tanggal tersebut terlebih dahulu sebelum membuka shift ini."
             )
         )
@@ -1286,19 +1298,26 @@ def adjust_shift_cash_count(
             detail="Penyesuaian kas fisik hanya berlaku untuk sesi shift yang berstatus CLOSED!"
         )
 
-    # ⚡ GUARD: Cek apakah shift sudah terkunci di EOD
+    # ⚡ GUARD: Cek apakah shift atau tanggalnya sudah terkunci di EOD/EOM
     locked_trxs = db.query(func.count(Transaction.id)).filter(
         Transaction.shift_id == shift.id,
         Transaction.daily_closing_id.isnot(None)
     ).scalar() or 0
+    shift_ref_date = (shift.end_time or shift.start_time or get_now_wib_naive()).date()
+    eod_closed = db.query(DailyClosing.id).filter(
+        DailyClosing.store_id == shift.store_id,
+        DailyClosing.closing_date == shift_ref_date,
+    ).first()
+    from app.services.journal_service import is_period_locked
+    eom_locked = is_period_locked(db, shift.store_id, shift_ref_date.year, shift_ref_date.month)
 
-    if locked_trxs > 0:
+    if locked_trxs > 0 or eod_closed is not None or eom_locked:
         db.rollback()
         raise HTTPException(
             status_code=400,
             detail=(
                 f"Shift #{shift.shift_number} DITOLAK untuk dikoreksi!\n\n"
-                f"Shift ini sudah dikonsolidasi ke dalam Tutup Hari (EOD Z-Report).\n"
+                f"Sesi ini sudah terkunci dalam Tutup Hari (EOD Z-Report) atau Tutup Buku Bulanan (EOM).\n"
                 f"Harap buka kembali Tutup Hari tanggal tersebut terlebih dahulu sebelum mengoreksi kas shift ini."
             )
         )

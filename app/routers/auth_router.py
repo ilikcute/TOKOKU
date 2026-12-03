@@ -51,8 +51,6 @@ def _prune_ip_fails(ip: str, now_ts: float) -> List[float]:
 
 def _check_login_ip_rate_limit(request: Optional[Request]) -> str:
     ip = _client_ip(request)
-    if ip == "unknown":
-        return ip
     now_ts = time.monotonic()
     with _LOGIN_IP_LOCK:
         recent = _prune_ip_fails(ip, now_ts)
@@ -65,8 +63,6 @@ def _check_login_ip_rate_limit(request: Optional[Request]) -> str:
 
 
 def _record_login_ip_failure(ip: str) -> None:
-    if ip == "unknown":
-        return
     now_ts = time.monotonic()
     with _LOGIN_IP_LOCK:
         recent = _prune_ip_fails(ip, now_ts)
@@ -718,17 +714,23 @@ def create_user(
             detail=f"Role dengan ID {payload.role_id} tidak ditemukan!"
         )
 
-    # 🛡️ PENCEGAHAN ESKALASI HAK AKSES (Temuan Kritis 1):
-    actor_is_admin = bool(current_user.role and current_user.role.name.lower() == "admin")
-    if role.name.lower() == "admin" and not actor_is_admin:
-        logger.warning(
-            f"[SECURITY ALERT] Percobaan eskalasi hak akses oleh '{current_user.username}': "
-            f"Mencoba membuat akun baru '{payload.username}' dengan Role Admin."
-        )
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Eskalasi Hak Akses Ditolak: Hanya pengguna dengan Role Administrator yang berhak membuat akun dengan Role Admin!"
-        )
+    # 🛡️ PENCABUTAN HAK ESKALASI NON-ADMIN (Temuan Kritis 1 & Audit 2):
+    actor_is_admin = bool(current_user.role and current_user.role.name.strip().lower() == "admin") or has_permission(current_user, "*")
+    if not actor_is_admin:
+        if role.name.strip().lower() == "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Eskalasi Hak Akses Ditolak: Hanya pengguna dengan Role Administrator yang berhak membuat akun dengan Role Admin!"
+            )
+        actor_perms = set(_extract_user_perms(current_user)[1])
+        target_perms_raw = json.loads(role.permissions) if isinstance(role.permissions, str) and role.permissions else (role.permissions or get_default_role_permissions(role.name))
+        target_perms = set(target_perms_raw or [])
+        if "*" in target_perms or not target_perms.issubset(actor_perms) or (bool(role.is_manager) and not bool(current_user.role and current_user.role.is_manager)):
+            logger.warning(f"[SECURITY ALERT] Percobaan eskalasi role oleh '{current_user.username}' -> role '{role.name}'.")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Eskalasi Hak Akses Ditolak: Anda tidak dapat memberikan role dengan hak akses di luar wewenang Anda."
+            )
 
     target_store_id = resolve_scoped_store_id(
         current_user,
@@ -855,12 +857,22 @@ def update_user(
                 detail=f"Role dengan ID {payload.role_id} tidak ditemukan!"
             )
 
-        # 🛡️ PENCEGAHAN ESKALASI HAK AKSES (Temuan Kritis 1):
-        if role.name.lower() == "admin" and not actor_is_admin:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Eskalasi Hak Akses Ditolak: Hanya Administrator yang berhak menetapkan Role Admin!"
-            )
+        # 🛡️ PENCEGAHAN ESKALASI HAK AKSES (Temuan Kritis 1 & Audit 2):
+        actor_is_super = actor_is_admin or has_permission(current_user, "*")
+        if not actor_is_super:
+            if role.name.strip().lower() == "admin":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Eskalasi Hak Akses Ditolak: Hanya Administrator yang berhak menetapkan Role Admin!"
+                )
+            actor_perms = set(_extract_user_perms(current_user)[1])
+            target_perms_raw = json.loads(role.permissions) if isinstance(role.permissions, str) and role.permissions else (role.permissions or get_default_role_permissions(role.name))
+            target_perms = set(target_perms_raw or [])
+            if "*" in target_perms or not target_perms.issubset(actor_perms) or (bool(role.is_manager) and not bool(current_user.role and current_user.role.is_manager)):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Eskalasi Hak Akses Ditolak: Anda tidak dapat menaikkan pengguna ke role dengan izin di atas wewenang Anda."
+                )
 
         if user.username.lower() == "admin" and role.name.lower() != "admin":
             raise HTTPException(
@@ -880,16 +892,27 @@ def update_user(
             user.role_id = payload.role_id
             token_needs_bump = True
 
-    if payload.warehouse_store_id is not None:
-        store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.warehouse_store_id).first()
-        if not store:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Cabang/Toko dengan ID {payload.warehouse_store_id} tidak ditemukan!"
-            )
-        if user.warehouse_store_id != payload.warehouse_store_id:
-            user.warehouse_store_id = payload.warehouse_store_id
-            token_needs_bump = True
+    fields_set = getattr(payload, "model_fields_set", getattr(payload, "__fields_set__", set()))
+    if "warehouse_store_id" in fields_set:
+        if payload.warehouse_store_id is None:
+            if not (actor_is_admin or getattr(current_user, "warehouse_store_id", None) is None):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Akses ditolak: Hanya Admin/pusat yang berhak mengatur akun menjadi lintas cabang!"
+                )
+            if user.warehouse_store_id is not None:
+                user.warehouse_store_id = None
+                token_needs_bump = True
+        else:
+            store = db.query(WarehouseStore).filter(WarehouseStore.id == payload.warehouse_store_id).first()
+            if not store:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Cabang/Toko dengan ID {payload.warehouse_store_id} tidak ditemukan!"
+                )
+            if user.warehouse_store_id != payload.warehouse_store_id:
+                user.warehouse_store_id = payload.warehouse_store_id
+                token_needs_bump = True
 
     if payload.nik is not None:
         if str(payload.nik).strip():
@@ -907,7 +930,6 @@ def update_user(
         user.full_name = payload.full_name.strip()
     if payload.email is not None:
         user.email = payload.email
-    fields_set = getattr(payload, "model_fields_set", getattr(payload, "__fields_set__", set()))
     if "photo" in fields_set:
         user.photo = _validate_user_photo_data_uri(payload.photo)
     if payload.is_active is not None and user.is_active != payload.is_active:

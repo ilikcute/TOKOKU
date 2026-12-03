@@ -282,7 +282,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
             self.btn_kkso_count.configure(state="normal" if _has_perm(self.main_app, "inventory_opname_count") else "disabled")
         if hasattr(self, "btn_kkso_reconcile"):
             self.btn_kkso_reconcile.configure(
-                state="normal" if _has_perm(self.main_app, ["inventory_opname_finalize", "inventory_opname_revision"]) else "disabled"
+                state="normal" if _has_perm(self.main_app, ["inventory_opname_finalize", "inventory_opname_count"]) else "disabled"
             )
         if hasattr(self, "btn_kkso_cancel"):
             self.btn_kkso_cancel.configure(state="normal" if _has_perm(self.main_app, "inventory_opname_cancel") else "disabled")
@@ -2044,7 +2044,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
             command=self._open_revision_dialog
         )
         self.btn_recount.pack(side="left", padx=(0, 12))
-        if not _has_perm(self.master, "inventory_opname_revision"):
+        if not _has_perm(self.master, ["inventory_opname_count", "inventory_opname_finalize"]):
             self.btn_recount.configure(state="disabled")
 
         formula_lbl = tk.Label(
@@ -2232,7 +2232,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
             ), tags=(tag,))
 
     def _open_revision_dialog(self):
-        if not _has_perm(self.master, "inventory_opname_revision"):
+        if not _has_perm(self.master, ["inventory_opname_count", "inventory_opname_finalize"]):
             messagebox.showwarning("Akses Ditolak", "Anda tidak memiliki izin untuk melakukan koreksi / revisi hitungan KKSO.", parent=self)
             return
         sel = self.tree.selection()

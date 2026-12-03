@@ -21,6 +21,7 @@ def create_windows_shortcut(target_path, shortcut_path, icon_path=None, descript
         ps_target = target_path.replace("'", "''")
         ps_lnk = shortcut_path.replace("'", "''")
         work_dir = os.path.dirname(target_path).replace("'", "''")
+        ps_desc = str(description or "TOKOKU POS").replace("\r", " ").replace("\n", " ").replace("'", "''")
 
         icon_cmd = ""
         if icon_path and os.path.exists(icon_path):
@@ -32,7 +33,7 @@ def create_windows_shortcut(target_path, shortcut_path, icon_path=None, descript
             f"$s = $ws.CreateShortcut('{ps_lnk}'); "
             f"$s.TargetPath = '{ps_target}'; "
             f"$s.WorkingDirectory = '{work_dir}'; "
-            f"$s.Description = '{description}'; "
+            f"$s.Description = '{ps_desc}'; "
             f"{icon_cmd} "
             f"$s.Save()"
         )

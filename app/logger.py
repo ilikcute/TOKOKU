@@ -152,6 +152,10 @@ def setup_logging(app_name: str = "tokoku", level: int = logging.INFO) -> loggin
                 except Exception:
                     pass
 
+            # Jangan catat URL bot Telegram beserta token pada log INFO httpx/httpcore
+            logging.getLogger("httpx").setLevel(logging.WARNING)
+            logging.getLogger("httpcore").setLevel(logging.WARNING)
+
             _IS_CONFIGURED = True
 
     return logging.getLogger(app_name)

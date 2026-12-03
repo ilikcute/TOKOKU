@@ -523,10 +523,6 @@ class TelegramConfigDialog(StandardModal):
         self.bindings_tree.pack(side="left", fill="both", expand=True)
 
     def destroy(self):
-        try:
-            self.unbind_all("<MouseWheel>")
-        except Exception:
-            pass
         super().destroy()
 
     def _set_all_checkboxes(self, state: bool):

@@ -898,21 +898,25 @@ def generate_cup_sticker_string(
     (terinspirasi dari rptStruk-Sticker.rpt Point Coffee pada Indomaret POS).
     Dirancang untuk printer kasir thermal atau thermal sticker roll 58mm (32 col).
     """
+    def _s(v: Any) -> str:
+        import re
+        return re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(v or "")).strip()
+
     info = order_info or {}
-    brand = str(info.get("store_name") or info.get("brand") or "TOKOKU CAFE & BAKERY").strip()
-    order_no = str(info.get("order_no") or info.get("transaction_no") or info.get("queue_no") or "-").strip()
-    customer = str(info.get("customer_name") or "Umum").strip()
-    service_type = str(info.get("service_type") or info.get("order_type") or "TAKE AWAY").upper().strip()
+    brand = _s(info.get("store_name") or info.get("brand") or "TOKOKU CAFE & BAKERY")
+    order_no = _s(info.get("order_no") or info.get("transaction_no") or info.get("queue_no") or "-")
+    customer = _s(info.get("customer_name") or "Umum")
+    service_type = _s(info.get("service_type") or info.get("order_type") or "TAKE AWAY").upper()
 
     created_at = info.get("created_at")
     if not created_at:
         date_str = datetime.now().strftime("%d/%m/%y %H:%M")
     else:
-        date_str = str(created_at)[:16]
+        date_str = _s(created_at)[:16]
 
-    item_name = str(item.get("name") or item.get("product_name") or "MINUMAN").strip().upper()
-    variant = str(item.get("variant") or item.get("size") or "").strip().upper()
-    temp = str(item.get("temperature") or ("HOT" if "HOT" in item_name else ("ICE" if "ICE" in item_name else ""))).strip().upper()
+    item_name = _s(item.get("name") or item.get("product_name") or "MINUMAN").upper()
+    variant = _s(item.get("variant") or item.get("size") or "").upper()
+    temp = _s(item.get("temperature") or ("HOT" if "HOT" in item_name else ("ICE" if "ICE" in item_name else ""))).upper()
 
     idx = item.get("item_index", 1)
     tot = item.get("total_items", 1)
@@ -954,16 +958,16 @@ def generate_cup_sticker_string(
     if isinstance(mods, str):
         mods = [m.strip() for m in mods.split(",") if m.strip()]
     for m in mods:
-        for chunk in textwrap.wrap(f"  • {m}", width=width):
+        for chunk in textwrap.wrap(f"  • {_s(m)}", width=width):
             lines.append(chunk)
 
     notes = item.get("notes") or item.get("note")
     if notes:
-        for chunk in textwrap.wrap(f"  Catatan: {notes}", width=width):
+        for chunk in textwrap.wrap(f"  Catatan: {_s(notes)}", width=width):
             lines.append(chunk)
 
     lines.append(sep_single)
-    tagline = str(info.get("tagline") or "Sajikan Dingin & Nikmati!").strip()
+    tagline = _s(info.get("tagline") or "Sajikan Dingin & Nikmati!")
     lines.append(center_line(tagline, width))
     lines.append(sep_double)
 
