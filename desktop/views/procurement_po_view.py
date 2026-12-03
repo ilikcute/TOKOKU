@@ -1,3 +1,4 @@
+import os
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
@@ -69,6 +70,7 @@ from desktop.design_system import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
+from desktop.export_helper import get_safe_export_dir
 from desktop.views.receipt_dialog import ReceiptDialog
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
@@ -133,6 +135,12 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         self.btn_cancel_po.pack(side="right", padx=SP_4)
         self.btn_cancel_po.configure(state="disabled")
 
+        self.btn_submit_draft = create_btn_success(
+            tb_r1, text="Sahkan Draft PO", command=self.submit_selected_draft_po, size="sm"
+        )
+        self.btn_submit_draft.pack(side="right", padx=SP_4)
+        self.btn_submit_draft.configure(state="disabled")
+
         self.btn_print = create_btn_secondary(
             tb_r1, text="Cetak PO", command=self.print_selected_po, size="sm"
         )
@@ -145,10 +153,23 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         self.btn_view.pack(side="right", padx=SP_4)
         self.btn_view.configure(state="disabled")
 
+        can_po = (
+            not hasattr(self.main_app, "has_permission")
+            or self.main_app.has_permission(["purchase_order"])
+        )
+        self.btn_generate_draft = create_btn_warning(
+            tb_r1, text="Generate Draft PO", command=self.generate_draft_pos, size="sm"
+        )
+        self.btn_generate_draft.pack(side="right", padx=SP_4)
+        if not can_po:
+            self.btn_generate_draft.configure(state="disabled")
+
         btn_add = create_btn_success(
             tb_r1, text="+ Terbitkan PO Resmi", command=self.open_add_po_dialog, size="sm"
         )
         btn_add.pack(side="right", padx=SP_4)
+        if not can_po:
+            btn_add.configure(state="disabled")
 
         # Row 2: Filter Pencarian & Status
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
@@ -156,7 +177,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
 
         ds_filter_label(tb_r2, text="Status:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_po_filter = ds_filter_combobox(
-            tb_r2, values=["ALL", "ORDERED", "PARTIAL_RECEIVED", "RECEIVED", "CANCELLED"],
+            tb_r2, values=["ALL", "DRAFT", "ORDERED", "PARTIAL_RECEIVED", "RECEIVED", "CANCELLED"],
             width=14, on_select=lambda: self.load_data(reset_page=True)
         )
         self.cb_po_filter.current(0)
@@ -225,14 +246,35 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         self.tree_po.bind("<<TreeviewSelect>>", lambda e: self._update_po_action_buttons())
 
     def _update_po_action_buttons(self):
-        has_sel = bool(self.tree_po.selection())
+        sel = self.tree_po.selection()
+        has_sel = bool(sel)
         st = "normal" if has_sel else "disabled"
         if hasattr(self, "btn_view") and self.btn_view.winfo_exists():
             self.btn_view.configure(state=st)
         if hasattr(self, "btn_print") and self.btn_print.winfo_exists():
             self.btn_print.configure(state=st)
+
+        sel_po = None
+        if has_sel:
+            try:
+                po_id = int(sel[0])
+                sel_po = next((p for p in self.po_list if p.get("id") == po_id), None)
+            except Exception:
+                sel_po = None
+        sel_status = sel_po.get("status") if sel_po else None
+        can_po = (
+            not hasattr(self.main_app, "has_permission")
+            or self.main_app.has_permission(["purchase_order"])
+        )
+
+        if hasattr(self, "btn_submit_draft") and self.btn_submit_draft.winfo_exists():
+            self.btn_submit_draft.configure(
+                state="normal" if (can_po and sel_status == "DRAFT") else "disabled"
+            )
         if hasattr(self, "btn_cancel_po") and self.btn_cancel_po.winfo_exists():
-            self.btn_cancel_po.configure(state=st)
+            self.btn_cancel_po.configure(
+                state="normal" if (can_po and sel_status in ("DRAFT", "ORDERED")) else "disabled"
+            )
 
     def _on_search_key(self, event=None):
         if hasattr(self, "_search_timer") and self._search_timer:
@@ -255,7 +297,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         if po.get("status") == "CANCELLED":
             messagebox.showinfo("Informasi", f"PO '{po['po_no']}' sudah berstatus CANCELLED (Dibatalkan).", parent=self)
             return
-        if po.get("status") not in ("ORDERED",):
+        if po.get("status") not in ("DRAFT", "ORDERED"):
             messagebox.showwarning("Peringatan", f"PO '{po['po_no']}' berstatus '{po.get('status')}' dan tidak dapat dibatalkan!", parent=self)
             return
         if po.get("bpb_no") and po.get("bpb_no") != "-":
@@ -271,6 +313,109 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                 self.load_data()
 
             run_in_background(_task, on_done=_on_done, on_error=lambda err: show_error("Gagal Membatalkan PO", err, parent=self), root=self)
+
+    def submit_selected_draft_po(self):
+        if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_order"]):
+            messagebox.showwarning("Akses Ditolak", "Anda tidak memiliki hak akses mengesahkan PO ('purchase_order').", parent=self)
+            return
+        sel = self.tree_po.selection()
+        if not sel:
+            messagebox.showinfo("Pilih Draft PO", "Pilih baris Draf PO yang ingin disahkan menjadi ORDERED!", parent=self)
+            return
+        po_id = int(sel[0])
+        po = next((p for p in self.po_list if p["id"] == po_id), None)
+        if not po or po.get("status") != "DRAFT":
+            messagebox.showwarning("Status Tidak Sesuai", "Hanya PO berstatus DRAFT yang dapat disahkan.", parent=self)
+            return
+
+        if not messagebox.askyesno(
+            "Konfirmasi Sahkan Draft PO",
+            f"Sahkan Draf PO '{po['po_no']}' ({po.get('supplier_name', '-')}) menjadi PO resmi (ORDERED)?\n\nSetelah disahkan, PO dapat diproses penerimaannya melalui modul BPB.",
+            parent=self,
+        ):
+            return
+
+        def _task():
+            return api_client.submit_draft_purchase_order(po_id)
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            messagebox.showinfo("Draft PO Disahkan", (res or {}).get("message", "Draft PO disahkan."), parent=self)
+            self.load_data(reset_page=False)
+
+        run_in_background(_task, on_done=_on_done, on_error=lambda err: show_error("Gagal Mengesahkan Draft PO", err, parent=self), root=self)
+
+    def generate_draft_pos(self):
+        if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_order"]):
+            messagebox.showwarning("Akses Ditolak", "Anda tidak memiliki hak akses membuat Draft PO ('purchase_order').", parent=self)
+            return
+
+        if hasattr(self, "btn_generate_draft") and self.btn_generate_draft.winfo_exists():
+            self.btn_generate_draft.configure(state="disabled", text="Menghitung ROP...")
+
+        def _task():
+            store_id = client_config.get("store_id", 1)
+            res = api_client.generate_draft_pos(store_id=store_id, export_xlsx=True) or {}
+            local_xlsx = None
+            draft_pos = res.get("draft_pos") or []
+            skipped = res.get("skipped_no_supplier") or []
+            if draft_pos or skipped:
+                try:
+                    from app.services.procurement_rop_service import export_draft_po_workbook
+                    local_dir = os.path.join(get_safe_export_dir(), "TOKOKU_DraftPO")
+                    local_xlsx = export_draft_po_workbook(
+                        draft_pos=draft_pos,
+                        skipped_no_supplier=skipped,
+                        store_code=res.get("store_code") or f"S{store_id}",
+                        target_date=get_today_wib(),
+                        window_days=int(res.get("window_days") or 30),
+                        target_dir=local_dir,
+                    )
+                except Exception as xl_err:
+                    logger.warning(f"Gagal ekspor salinan XLSX lokal Draft PO: {xl_err}")
+            res["local_xlsx_path"] = local_xlsx
+            return res
+
+        def _restore_btn():
+            if hasattr(self, "btn_generate_draft") and self.btn_generate_draft.winfo_exists():
+                self.btn_generate_draft.configure(state="normal", text="Generate Draft PO")
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            _restore_btn()
+            cnt = int((res or {}).get("created_count") or 0)
+            skipped = (res or {}).get("skipped_no_supplier") or []
+            win = int((res or {}).get("window_days") or 30)
+            local_xl = (res or {}).get("local_xlsx_path") or (res or {}).get("xlsx_path")
+
+            if cnt == 0 and not skipped:
+                messagebox.showinfo(
+                    "Smart ROP Aman",
+                    f"Tidak ada SKU kritis (stok efektif <= ROP {win} hari) yang perlu dipesan saat ini.",
+                    parent=self,
+                )
+                return
+
+            lines = [f"Evaluasi Smart ROP ({win} hari) selesai: {cnt} Draf PO berhasil dibuat dan dikelompokkan per supplier."]
+            if cnt > 0:
+                po_nos = ", ".join(p.get("po_no", "-") for p in (res.get("draft_pos") or [])[:5])
+                lines.append(f"Nomor Draft PO: {po_nos}" + (" ..." if cnt > 5 else ""))
+            if skipped:
+                lines.append(f"Peringatan: {len(skipped)} SKU kritis belum memiliki supplier utama aktif (lihat sheet 'Tanpa Supplier').")
+            if local_xl:
+                lines.append(f"File Excel tersimpan di:\n{local_xl}")
+            messagebox.showinfo("Generate Draft PO Selesai", "\n\n".join(lines), parent=self)
+            self.load_data(reset_page=True)
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            _restore_btn()
+            show_error("Gagal Generate Draft PO", err, parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _reset_po_filters(self):
         self.cb_po_filter.set("ALL")
@@ -298,7 +443,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                 p.get("payment_term", p.get("payment_terms", "TEMPO")),
                 p.get("payment_due_date", p.get("due_date", "-")),
                 format_rupiah(p["grand_total"]),
-                p["status"],
+                ("DRAFT (AUTO)" if p.get("status") == "DRAFT" and p.get("is_auto_generated") else p["status"]),
                 p.get("created_by_name", p.get("created_by", "Admin"))
             ), tags=(get_zebra_tag(idx),))
 
@@ -1410,6 +1555,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
 
         # Status badge color mapping
         status_colors = {
+            "DRAFT": (BG_WARNING, COLOR_YELLOW_HOVER),
             "ORDERED": (BG_INFO_CONTAINER, TEXT_INFO),
             "RECEIVED": (BG_SUCCESS, COLOR_GREEN_HOVER),
             "PARTIAL": (BG_WARNING, COLOR_YELLOW_HOVER),

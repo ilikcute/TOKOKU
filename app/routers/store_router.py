@@ -373,6 +373,12 @@ def list_stores(
         query = query.filter(WarehouseStore.type == type.upper())
     return query.all()
 
+def _validate_rop_window(days: int) -> int:
+    if days not in (14, 30):
+        raise HTTPException(status_code=400, detail="Jendela moving average ROP hanya mendukung 14 atau 30 hari.")
+    return days
+
+
 @router.post("", response_model=StoreOut)
 def create_store(
     payload: StoreCreate,
@@ -401,6 +407,8 @@ def create_store(
         phone=payload.phone.strip() if payload.phone else None,
         logo=payload.logo.strip() if payload.logo else None,
         qris_static_payload=qris_clean,
+        auto_draft_po_on_eod=bool(payload.auto_draft_po_on_eod),
+        rop_window_days=_validate_rop_window(int(payload.rop_window_days or 30)),
         is_active=payload.is_active if payload.is_active is not None else True
     )
     db.add(new_store)
@@ -474,6 +482,10 @@ def update_store(
             except ValueError as ve:
                 raise HTTPException(status_code=400, detail=f"Format QRIS statis toko tidak valid: {ve}")
         store.qris_static_payload = qris_clean
+    if payload.auto_draft_po_on_eod is not None:
+        store.auto_draft_po_on_eod = bool(payload.auto_draft_po_on_eod)
+    if payload.rop_window_days is not None:
+        store.rop_window_days = _validate_rop_window(int(payload.rop_window_days))
     if payload.is_active is not None:
         store.is_active = payload.is_active
 

@@ -612,14 +612,24 @@ class EODView(tk.Frame):
             self.lbl_eod_info.pack_forget()
             self.btn_eod_exec.configure(state="normal", text="Eksekusi Tutup Hari & Cetak Z-Report")
 
-            messagebox.showinfo("Tutup Hari Selesai", res.get("message", "Tutup hari berhasil diproses!"), parent=self)
-            self.main_app.refresh_active_shift()
-            self.load_data()
-
             # F4-GUI: Ekstrak z_report dari respons API (perbaikan NameError z_data/z_txt)
             res_dict = res if isinstance(res, dict) else {}
             z_report = res_dict.get("z_report") or {}
             z_txt = format_z_report_text(z_report) if z_report else "-"
+
+            info_msg = res_dict.get("message", "Tutup hari berhasil diproses!")
+            auto_po_info = z_report.get("auto_draft_po") or {}
+            if auto_po_info.get("enabled"):
+                po_cnt = int(auto_po_info.get("created_count") or 0)
+                if po_cnt > 0:
+                    po_nos = ", ".join(auto_po_info.get("po_numbers") or [])
+                    info_msg += f"\n\nAuto Draft PO ROP ({auto_po_info.get('window_days', 30)}h): {po_cnt} draf PO dibuat ({po_nos})."
+                if auto_po_info.get("filename"):
+                    info_msg += f"\nArsip Excel: {auto_po_info['filename']}"
+
+            messagebox.showinfo("Tutup Hari Selesai", info_msg, parent=self)
+            self.main_app.refresh_active_shift()
+            self.load_data()
 
             # Kirim Notifikasi Telegram Tutup Hari (EOD Z-Report)
             try:

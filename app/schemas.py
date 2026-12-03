@@ -139,6 +139,8 @@ class StoreCreate(BaseModel):
     phone: Optional[str] = Field(None, max_length=50)
     logo: Optional[str] = Field(None, description="Base64 Data URI string logo toko")
     qris_static_payload: Optional[str] = Field(None, max_length=2000, description="Payload EMVCo QRIS statis resmi toko")
+    auto_draft_po_on_eod: bool = False
+    rop_window_days: int = Field(30, description="Jendela moving average ROP dalam hari (14 atau 30)")
     is_active: Optional[bool] = True
 
 class StoreUpdate(BaseModel):
@@ -149,6 +151,8 @@ class StoreUpdate(BaseModel):
     phone: Optional[str] = Field(None, max_length=50)
     logo: Optional[str] = Field(None, description="Base64 Data URI string logo toko")
     qris_static_payload: Optional[str] = Field(None, max_length=2000, description="Payload EMVCo QRIS statis resmi toko")
+    auto_draft_po_on_eod: Optional[bool] = None
+    rop_window_days: Optional[int] = None
     is_active: Optional[bool] = None
 
 class StoreOut(BaseModel):
@@ -160,6 +164,8 @@ class StoreOut(BaseModel):
     phone: Optional[str] = None
     logo: Optional[str] = None
     qris_static_payload: Optional[str] = None
+    auto_draft_po_on_eod: bool = False
+    rop_window_days: int = 30
     is_active: bool
 
     class Config:
@@ -343,7 +349,7 @@ class ProductCreate(BaseModel):
     max_display_stock: int = Field(50, ge=0)
     order_fraction: int = Field(1, gt=0)
     min_order_qty: int = Field(1, gt=0)
-    lead_time_days: int = Field(3, ge=1)
+    lead_time_days: Optional[int] = Field(None, ge=1)
     safety_stock_days: int = Field(3, ge=1)
     target_coverage_days: int = Field(14, ge=1)
     initial_warehouse_stock: float = Field(0.0, ge=0)
@@ -1228,6 +1234,12 @@ class POCreateSchema(BaseModel):
     tax_percent: Optional[float] = Field(None, ge=0)
     notes: Optional[str] = None
     items: List[POItemSchema] = Field(..., min_length=1, description="Daftar item PO (wajib minimal 1 item)")
+
+
+class AutoDraftPORequest(BaseModel):
+    store_id: Optional[int] = None
+    window_days: Optional[int] = None
+    export_xlsx: bool = True
 
 # 3. Goods Receipt / BPB
 class ReceiptItemSchema(BaseModel):

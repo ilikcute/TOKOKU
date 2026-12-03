@@ -1438,8 +1438,45 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Add shift_id column and index on sales_returns for supervisor-authorized returns reconciliation",
             _ensure_sales_return_shift_id_column
         ),
+        MigrationStep(
+            "MIG-241-SMART-ROP-AUTO-PO",
+            "Add Auto Draft PO settings on warehouses_stores, is_auto_generated on purchase_orders, and nullable product lead_time_days",
+            _ensure_smart_rop_and_auto_po_columns
+        ),
     ]
     return steps
+
+
+def _ensure_smart_rop_and_auto_po_columns(conn: Connection, dialect: str = "") -> None:
+    dl = (dialect or conn.dialect.name or "").lower()
+    if not _mig_col_exists(conn, dl, "warehouses_stores", "auto_draft_po_on_eod"):
+        col_def = "TINYINT(1) NOT NULL DEFAULT 0" if dl.startswith("mysql") else "BOOLEAN NOT NULL DEFAULT 0"
+        conn.execute(text(f"ALTER TABLE `warehouses_stores` ADD COLUMN `auto_draft_po_on_eod` {col_def};"))
+        conn.commit()
+    if not _mig_col_exists(conn, dl, "warehouses_stores", "rop_window_days"):
+        col_def = "INT NOT NULL DEFAULT 30" if dl.startswith("mysql") else "INTEGER NOT NULL DEFAULT 30"
+        conn.execute(text(f"ALTER TABLE `warehouses_stores` ADD COLUMN `rop_window_days` {col_def};"))
+        conn.commit()
+    if not _mig_col_exists(conn, dl, "purchase_orders", "is_auto_generated"):
+        col_def = "TINYINT(1) NOT NULL DEFAULT 0" if dl.startswith("mysql") else "BOOLEAN NOT NULL DEFAULT 0"
+        conn.execute(text(f"ALTER TABLE `purchase_orders` ADD COLUMN `is_auto_generated` {col_def};"))
+        conn.commit()
+    try:
+        conn.execute(text("CREATE INDEX ix_purchase_orders_is_auto_generated ON purchase_orders (is_auto_generated);"))
+        conn.commit()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+    if dl.startswith("mysql") and _mig_col_exists(conn, dl, "products", "lead_time_days"):
+        row = conn.execute(text("""
+            SELECT IS_NULLABLE FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'products' AND COLUMN_NAME = 'lead_time_days';
+        """)).fetchone()
+        if row and str(row[0]).upper() == "NO":
+            conn.execute(text("ALTER TABLE `products` MODIFY COLUMN `lead_time_days` INT NULL DEFAULT NULL;"))
+            conn.commit()
 
 
 def _ensure_sales_return_shift_id_column(conn: Connection, dialect: str = "") -> None:

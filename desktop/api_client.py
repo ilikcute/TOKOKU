@@ -1431,6 +1431,17 @@ class APIClient:
     def cancel_purchase_order(self, order_id, reason=""):
         return self.request("PUT", f"/api/procurement/orders/{order_id}/cancel", data={"reason": reason})
 
+    def generate_draft_pos(self, store_id=None, window_days=None, export_xlsx=True):
+        payload = {"export_xlsx": bool(export_xlsx)}
+        if store_id is not None:
+            payload["store_id"] = int(store_id)
+        if window_days is not None:
+            payload["window_days"] = int(window_days)
+        return self.request("POST", "/api/procurement/orders/generate-draft", data=payload)
+
+    def submit_draft_purchase_order(self, order_id):
+        return self.request("PUT", f"/api/procurement/orders/{order_id}/submit")
+
     # Goods Receipts (BPB / LPB)
     def get_goods_receipts(self, store_id=None, supplier_id=None, start_date=None, end_date=None, q=None, page=None, limit=None):
         params = {}

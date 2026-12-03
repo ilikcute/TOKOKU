@@ -98,7 +98,7 @@ class StoreProfileDialog(StandardModal):
             parent,
             title="Pengaturan Profil Toko & Cabang",
             width=700,
-            height=610,
+            height=645,
             icon_symbol="",
             resizable=True
         )
@@ -213,6 +213,10 @@ class StoreProfileDialog(StandardModal):
         )
         self.cb_status.grid(row=7, column=1, sticky="ew", pady=SP_4, ipady=3)
         self.cb_status.current(0)
+        if hasattr(self, "var_auto_draft_po"):
+            self.var_auto_draft_po.set(False)
+        if hasattr(self, "cb_rop_window"):
+            self.cb_rop_window.current(0)
 
         # 7. QRIS Statis Toko (EMVCo String Opsional)
         tk.Label(
@@ -239,14 +243,40 @@ class StoreProfileDialog(StandardModal):
         )
         self.lbl_qris_status.grid(row=1, column=0, sticky="w", pady=(SP_2, SP_0))
 
-        # 8. Logo Toko (Header)
+        # 8. Smart ROP & Auto Draft PO pasca-EOD
         tk.Label(
-            card_container, text="Logo Toko (Header)", font=FONT_LABEL,
+            card_container, text="Auto Draft PO (EOD)", font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
         ).grid(row=9, column=0, sticky="w", pady=SP_4)
 
+        rop_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
+        rop_box.grid(row=9, column=1, sticky="ew", pady=SP_4)
+        self.var_auto_draft_po = tk.BooleanVar(value=False)
+        self.chk_auto_draft_po = ttk.Checkbutton(
+            rop_box,
+            text="Buat Draft PO otomatis tiap Tutup Hari (EOD)",
+            variable=self.var_auto_draft_po,
+        )
+        self.chk_auto_draft_po.pack(side="left", padx=(SP_0, SP_12))
+
+        tk.Label(
+            rop_box, text="Moving Avg:", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CARD
+        ).pack(side="left", padx=(SP_0, SP_4))
+        self.cb_rop_window = ttk.Combobox(
+            rop_box, state="readonly", font=FONT_CAPTION, width=10,
+            values=["30 Hari", "14 Hari"]
+        )
+        self.cb_rop_window.current(0)
+        self.cb_rop_window.pack(side="left")
+
+        # 9. Logo Toko (Header)
+        tk.Label(
+            card_container, text="Logo Toko (Header)", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+        ).grid(row=10, column=0, sticky="w", pady=SP_4)
+
         logo_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        logo_box.grid(row=9, column=1, sticky="w", pady=SP_4)
+        logo_box.grid(row=10, column=1, sticky="w", pady=SP_4)
 
         self.lbl_logo_preview = tk.Label(
             logo_box, text="Belum Ada Logo", font=FONT_CAPTION, fg=TEXT_MUTED,
@@ -400,6 +430,12 @@ class StoreProfileDialog(StandardModal):
         is_act = store.get("is_active", True)
         self.cb_status.current(0 if is_act else 1)
 
+        if hasattr(self, "var_auto_draft_po"):
+            self.var_auto_draft_po.set(bool(store.get("auto_draft_po_on_eod", False)))
+        if hasattr(self, "cb_rop_window"):
+            win_days = int(store.get("rop_window_days", 30) or 30)
+            self.cb_rop_window.current(1 if win_days == 14 else 0)
+
         self.current_logo_data = store.get("logo") or ""
         self._update_logo_preview()
 
@@ -416,6 +452,10 @@ class StoreProfileDialog(StandardModal):
             self.ent_qris_static.delete(0, "end")
             self._validate_qris_preview()
         self.cb_status.current(0)
+        if hasattr(self, "var_auto_draft_po"):
+            self.var_auto_draft_po.set(False)
+        if hasattr(self, "cb_rop_window"):
+            self.cb_rop_window.current(0)
         self.current_logo_data = ""
         self._update_logo_preview()
         self.cb_store_select.set("— Daftarkan Cabang / Toko Baru —")
@@ -466,6 +506,8 @@ class StoreProfileDialog(StandardModal):
             "phone": phone,
             "logo": self.current_logo_data if self.current_logo_data else None,
             "qris_static_payload": qris_static if qris_static else None,
+            "auto_draft_po_on_eod": bool(self.var_auto_draft_po.get()) if hasattr(self, "var_auto_draft_po") else False,
+            "rop_window_days": (14 if hasattr(self, "cb_rop_window") and "14" in self.cb_rop_window.get() else 30),
             "is_active": is_active
         }
 

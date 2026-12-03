@@ -196,6 +196,8 @@ class WarehouseStore(Base):
     phone = Column(String(30), nullable=True)
     logo = Column(Text, nullable=True)                       # Base64 string / Data URI logo toko
     qris_static_payload = Column(Text, nullable=True)        # String EMVCo QRIS statis resmi toko untuk konversi dinamis
+    auto_draft_po_on_eod = Column(Boolean, default=False, server_default="0", nullable=False)
+    rop_window_days = Column(Integer, default=30, server_default="30", nullable=False)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=get_now_wib_naive)
 
@@ -354,7 +356,7 @@ class Product(Base):
     max_display_stock = Column(Integer, default=50)
     order_fraction = Column(Integer, default=1)  # Kelipatan pemesanan / fraction karton/dus dari supplier (misal 1, 10, 24, 40)
     min_order_qty = Column(Integer, default=1)   # Batas minimal order / MOQ (Minimum Order Quantity)
-    lead_time_days = Column(Integer, default=3)  # Estimasi hari tunggu pengiriman supplier sampai tiba
+    lead_time_days = Column(Integer, nullable=True, default=None)  # NULL = ikuti Supplier.lead_time_days
     safety_stock_days = Column(Integer, default=3)  # Hari cadangan buffer stok pengaman (Safety Stock)
     target_coverage_days = Column(Integer, default=14)  # Target hari kecukupan stok toko untuk barang ini
     image_url = Column(String(255), nullable=True)
@@ -1192,6 +1194,7 @@ class PurchaseOrder(Base):
     tax_amount = Column(Numeric(15, 2), default=0.00)
     grand_total = Column(Numeric(15, 2), default=0.00)
     status = Column(SQLEnum(POStatusEnum), default=POStatusEnum.ORDERED)
+    is_auto_generated = Column(Boolean, default=False, server_default="0", nullable=False, index=True)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime, default=get_now_wib_naive)
 

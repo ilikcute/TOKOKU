@@ -28,6 +28,7 @@ from app.schemas import (
     SupplierCreate, SupplierUpdate, SupplierOut, SupplierAuditLogOut,
     PRCreateSchema, PRApprovalSchema,
     POCreateSchema,
+    AutoDraftPORequest,
     GoodsReceiptCreateSchema,
     PurchaseReturnCreateSchema
 )
@@ -977,6 +978,7 @@ def _format_po_dict(po: PurchaseOrder) -> dict:
         "tax_amount": tax_val,
         "grand_total": grand_val,
         "status": po.status.value if hasattr(po.status, "value") else str(po.status),
+        "is_auto_generated": bool(getattr(po, "is_auto_generated", False)),
         "notes": po.notes or "-",
         "created_by": po.user.full_name if po.user else "-",
         "items_count": len(items),
@@ -1066,6 +1068,36 @@ def list_purchase_orders(
         }
     return results
 
+@router.post("/orders/generate-draft")
+def generate_smart_rop_draft_pos(
+    payload: Optional[AutoDraftPORequest] = None,
+    current_user: User = Depends(require_permission("purchase_order")),
+    db: Session = Depends(get_db)
+):
+    """Menghitung ulang Smart ROP (14/30 hari + on-order) dan membuat Draft PO per supplier utama."""
+    req = payload or AutoDraftPORequest()
+    eff_store_id = resolve_scoped_store_id(
+        current_user,
+        req.store_id if req.store_id is not None else getattr(current_user, "warehouse_store_id", None) or 1,
+    ) or 1
+    if req.window_days is not None and req.window_days not in (14, 30):
+        raise HTTPException(status_code=400, detail="Jendela moving average ROP hanya mendukung 14 atau 30 hari.")
+
+    from app.services.procurement_rop_service import generate_auto_draft_pos_for_store
+    try:
+        res = generate_auto_draft_pos_for_store(
+            db=db,
+            store_id=int(eff_store_id),
+            user_id=current_user.id,
+            is_eod=False,
+            export_xlsx=bool(req.export_xlsx),
+            window_days=req.window_days,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=404, detail=str(ve))
+    return res
+
+
 @router.get("/orders/{order_id}")
 def get_purchase_order_detail(
     order_id: int,
@@ -1098,7 +1130,7 @@ def cancel_purchase_order(
     enforce_store_access(current_user, po.store_id)
     if po.status == POStatusEnum.CANCELLED:
         return {"message": f"Purchase Order '{po.po_no}' sudah berstatus DIBATALKAN (CANCELLED)."}
-    if po.status != POStatusEnum.ORDERED:
+    if po.status not in (POStatusEnum.ORDERED, POStatusEnum.DRAFT):
         raise HTTPException(
             status_code=400,
             detail=f"Purchase Order '{po.po_no}' berstatus '{po.status.value}' dan tidak dapat dibatalkan!"
@@ -1122,6 +1154,44 @@ def cancel_purchase_order(
 
     db.commit()
     return {"message": f"Purchase Order '{po.po_no}' berhasil dibatalkan."}
+
+
+@router.put("/orders/{order_id}/submit")
+def submit_draft_purchase_order(
+    order_id: int,
+    current_user: User = Depends(require_permission("purchase_order")),
+    db: Session = Depends(get_db)
+):
+    """Mengesahkan Draf PO (DRAFT -> ORDERED) agar siap dikirim ke supplier & diterima di BPB."""
+    po = db.query(PurchaseOrder).filter(PurchaseOrder.id == order_id).with_for_update().first()
+    if not po:
+        raise HTTPException(status_code=404, detail="Purchase Order tidak ditemukan")
+    enforce_store_access(current_user, po.store_id)
+    if po.status != POStatusEnum.DRAFT:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Hanya PO berstatus DRAFT yang dapat disahkan (status saat ini: '{po.status.value}')."
+        )
+
+    today_val = get_today_wib()
+    if po.order_date and po.order_date < today_val:
+        delta_days = (po.expected_delivery_date - po.order_date).days if po.expected_delivery_date else None
+        due_delta = (po.payment_due_date - po.order_date).days if po.payment_due_date else None
+        po.order_date = today_val
+        if delta_days is not None and delta_days >= 0:
+            po.expected_delivery_date = today_val + timedelta(days=delta_days)
+        if due_delta is not None and due_delta >= 0:
+            po.payment_due_date = today_val + timedelta(days=due_delta)
+
+    po.status = POStatusEnum.ORDERED
+    po.user_id = current_user.id
+    db.commit()
+    db.refresh(po)
+    return {
+        "message": f"Draft PO '{po.po_no}' berhasil disahkan menjadi ORDERED!",
+        "order": _format_po_dict(po),
+    }
+
 
 @router.post("/orders")
 def create_purchase_order(

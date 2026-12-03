@@ -1366,24 +1366,24 @@ def list_products(
     # Aliased Rack for Product Master Rack vs Stock Rack
     ProdRack = aliased(RackShelf)
 
-    # APP-004: Conditional 30-day sales history subquery for demand forecasting
+    # APP-004: Conditional moving average (14/30d) net sales history subqueries (Smart ROP)
+    from app.services.procurement_rop_service import build_net_sales_subqueries, compute_product_rop_metrics
+
+    rop_window = 30
+    if store_id:
+        st_win = db.query(WarehouseStore.rop_window_days).filter(WarehouseStore.id == store_id).scalar()
+        if st_win in (14, 30):
+            rop_window = int(st_win)
+
     if include_forecasting:
-        thirty_days_ago = now_wib().replace(tzinfo=None) - timedelta(days=30)
-        sales_sub_q = db.query(
-            TransactionDetail.product_id,
-            func.coalesce(func.sum(TransactionDetail.qty), 0).label("sold_30d")
-        ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-         .filter(
-             Transaction.created_at >= thirty_days_ago,
-             Transaction.status != "VOID"
-         )
-        if store_id:
-            sales_sub_q = sales_sub_q.filter(Transaction.store_id == store_id)
-        sales_sub = sales_sub_q.group_by(TransactionDetail.product_id).subquery()
-        sold_expr = func.coalesce(sales_sub.c.sold_30d, 0).label("total_sold_30d")
+        sales_sub, ret_sub = build_net_sales_subqueries(db, store_id=store_id, window_days=rop_window)
+        sold_expr = func.coalesce(sales_sub.c.sold_qty, 0).label("total_sold_30d")
+        ret_expr = func.coalesce(ret_sub.c.ret_qty, 0).label("total_ret_30d")
     else:
         sales_sub = None
+        ret_sub = None
         sold_expr = func.coalesce(0, 0).label("total_sold_30d")
+        ret_expr = func.coalesce(0, 0).label("total_ret_30d")
 
     # Single SQL conditional aggregation query (O(1)) with strict partition rules & store scoping
     disp_expr = func.coalesce(
@@ -1452,6 +1452,7 @@ def list_products(
         Product.tier_platinum_price,
         Supplier.lead_time_days.label("supplier_lead_time_days"),
         sold_expr,
+        ret_expr,
         Product.is_active,
         disp_expr,
         wh_expr,
@@ -1463,6 +1464,8 @@ def list_products(
 
     if sales_sub is not None:
         query = query.outerjoin(sales_sub, sales_sub.c.product_id == Product.id)
+    if ret_sub is not None:
+        query = query.outerjoin(ret_sub, ret_sub.c.product_id == Product.id)
 
     query = query.outerjoin(ProductStock, join_cond)\
                  .outerjoin(RackShelf, RackShelf.id == ProductStock.rack_shelf_id)\
@@ -1552,7 +1555,9 @@ def list_products(
         Product.is_active
     ]
     if sales_sub is not None:
-        group_cols.append(sales_sub.c.sold_30d)
+        group_cols.append(sales_sub.c.sold_qty)
+    if ret_sub is not None:
+        group_cols.append(ret_sub.c.ret_qty)
 
     query = query.group_by(*group_cols).order_by(Product.name.asc())
 
@@ -1590,35 +1595,34 @@ def list_products(
         frac = getattr(r, "order_fraction", 1) or 1
         moq = getattr(r, "min_order_qty", 1) or 1
 
-        # Dynamic Demand Forecasting calculations (APP-004)
+        # Dynamic Demand Forecasting calculations (APP-004, unified Smart ROP helper)
+        supp_lt = getattr(r, "supplier_lead_time_days", None)
         if include_forecasting:
-            sold_30d = float(getattr(r, "total_sold_30d", 0) or 0)
-            ads = round(sold_30d / 30.0, 2)
-            effective_lead = getattr(r, "lead_time_days", None) or getattr(r, "supplier_lead_time_days", None) or 3
-            safety_days = getattr(r, "safety_stock_days", 3) or 3
-            coverage_days = getattr(r, "target_coverage_days", 14) or 14
-
-            if ads > 0:
-                lead_demand = ads * effective_lead
-                safety_stk = ads * safety_days
-                dyn_min = max(int(math.ceil(lead_demand + safety_stk)), min_wh)
-                dyn_max = max(int(math.ceil((ads * coverage_days) + safety_stk)), static_max)
-            else:
-                dyn_min = min_wh
-                dyn_max = static_max
-
-            deficit = max(0, dyn_max - total_stk)
-
-            if total_stk <= dyn_min:
-                suggested = max(int(math.ceil(deficit / frac) * frac), moq)
-            elif deficit > 0:
-                suggested = int(math.ceil(deficit / frac) * frac)
-            else:
-                suggested = 0
+            rop_m = compute_product_rop_metrics(
+                total_stock=total_stk,
+                sold_qty=float(getattr(r, "total_sold_30d", 0) or 0),
+                returned_qty=float(getattr(r, "total_ret_30d", 0) or 0),
+                window_days=rop_window,
+                prod_lead_time_days=getattr(r, "lead_time_days", None),
+                supplier_lead_time_days=supp_lt,
+                safety_stock_days=getattr(r, "safety_stock_days", 3),
+                target_coverage_days=getattr(r, "target_coverage_days", 14),
+                min_warehouse_stock=min_wh,
+                max_warehouse_stock=max_wh,
+                max_display_stock=max_disp,
+                order_fraction=frac,
+                min_order_qty=moq,
+            )
+            ads = rop_m["avg_daily_sales"]
+            effective_lead = rop_m["effective_lead_time_days"]
+            safety_days = rop_m["safety_stock_days"]
+            coverage_days = rop_m["target_coverage_days"]
+            dyn_min = rop_m["dynamic_min_stock"]
+            dyn_max = rop_m["dynamic_max_stock"]
+            suggested = rop_m["suggested_order_qty"]
         else:
-            sold_30d = 0.0
             ads = 0.0
-            effective_lead = getattr(r, "lead_time_days", None) or getattr(r, "supplier_lead_time_days", None) or 3
+            effective_lead = int(getattr(r, "lead_time_days", None) or supp_lt or 3)
             safety_days = getattr(r, "safety_stock_days", 3) or 3
             coverage_days = getattr(r, "target_coverage_days", 14) or 14
             dyn_min = min_wh
@@ -1731,43 +1735,58 @@ def get_product(
     total_stk = wh_stock + display_stock
 
     # 30-day sales calculation
-    thirty_days_ago = now_wib().replace(tzinfo=None) - timedelta(days=30)
-    sales_30d_q = db.query(func.coalesce(func.sum(TransactionDetail.qty), 0))\
+    from app.services.procurement_rop_service import compute_product_rop_metrics, normalize_rop_window_days
+    from app.models import SalesReturn, SalesReturnDetail
+
+    rop_window = 30
+    if store_id:
+        st_win = db.query(WarehouseStore.rop_window_days).filter(WarehouseStore.id == store_id).scalar()
+        rop_window = normalize_rop_window_days(st_win)
+
+    win_ago = now_wib().replace(tzinfo=None) - timedelta(days=rop_window)
+    sales_q = db.query(func.coalesce(func.sum(TransactionDetail.qty), 0))\
         .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
         .filter(
             TransactionDetail.product_id == p.id,
             Transaction.status != "VOID",
-            Transaction.created_at >= thirty_days_ago
+            Transaction.created_at >= win_ago
+        )
+    ret_q = db.query(func.coalesce(func.sum(SalesReturnDetail.return_qty), 0))\
+        .join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)\
+        .filter(
+            SalesReturnDetail.product_id == p.id,
+            SalesReturn.status != "CANCELLED",
+            SalesReturn.created_at >= win_ago
         )
     if store_id:
-        sales_30d_q = sales_30d_q.filter(Transaction.store_id == store_id)
-    sold_30d = float(sales_30d_q.scalar() or 0)
-    ads = round(sold_30d / 30.0, 2)
+        sales_q = sales_q.filter(Transaction.store_id == store_id)
+        ret_q = ret_q.filter(SalesReturn.store_id == store_id)
 
     supp_lead = p.supplier.lead_time_days if p.supplier and hasattr(p.supplier, "lead_time_days") else 3
-    effective_lead = getattr(p, "lead_time_days", None) or supp_lead or 3
-    safety_days = getattr(p, "safety_stock_days", 3) or 3
-    coverage_days = getattr(p, "target_coverage_days", 14) or 14
-
-    if ads > 0:
-        lead_demand = ads * effective_lead
-        safety_stk = ads * safety_days
-        dyn_min = max(int(math.ceil(lead_demand + safety_stk)), min_wh)
-        dyn_max = max(int(math.ceil((ads * coverage_days) + safety_stk)), static_max)
-    else:
-        dyn_min = min_wh
-        dyn_max = static_max
-
-    frac = p.order_fraction or 1
-    moq = p.min_order_qty or 1
-    deficit = max(0, dyn_max - total_stk)
-
-    if total_stk <= dyn_min:
-        suggested = max(int(math.ceil(deficit / frac) * frac), moq)
-    elif deficit > 0:
-        suggested = int(math.ceil(deficit / frac) * frac)
-    else:
-        suggested = 0
+    rop_m = compute_product_rop_metrics(
+        total_stock=total_stk,
+        sold_qty=float(sales_q.scalar() or 0),
+        returned_qty=float(ret_q.scalar() or 0),
+        window_days=rop_window,
+        prod_lead_time_days=getattr(p, "lead_time_days", None),
+        supplier_lead_time_days=supp_lead,
+        safety_stock_days=getattr(p, "safety_stock_days", 3),
+        target_coverage_days=getattr(p, "target_coverage_days", 14),
+        min_warehouse_stock=min_wh,
+        max_warehouse_stock=max_wh,
+        max_display_stock=max_disp,
+        order_fraction=p.order_fraction or 1,
+        min_order_qty=p.min_order_qty or 1,
+    )
+    ads = rop_m["avg_daily_sales"]
+    effective_lead = rop_m["effective_lead_time_days"]
+    safety_days = rop_m["safety_stock_days"]
+    coverage_days = rop_m["target_coverage_days"]
+    dyn_min = rop_m["dynamic_min_stock"]
+    dyn_max = rop_m["dynamic_max_stock"]
+    frac = rop_m["order_fraction"]
+    moq = rop_m["min_order_qty"]
+    suggested = rop_m["suggested_order_qty"]
 
     p_code = p.code or p.sku or f"{p.id:08d}"
 
@@ -1930,7 +1949,7 @@ def create_product(
         max_display_stock=payload.max_display_stock,
         order_fraction=max(1, payload.order_fraction or 1),
         min_order_qty=max(1, payload.min_order_qty or 1),
-        lead_time_days=max(1, payload.lead_time_days or 3),
+        lead_time_days=(max(1, payload.lead_time_days) if payload.lead_time_days is not None else None),
         safety_stock_days=max(1, payload.safety_stock_days or 3),
         target_coverage_days=max(1, payload.target_coverage_days or 14),
         is_active=True
@@ -2146,7 +2165,10 @@ def update_product(
         prod.order_fraction = max(1, payload.order_fraction)
     if payload.min_order_qty is not None:
         prod.min_order_qty = max(1, payload.min_order_qty)
-    if payload.lead_time_days is not None:
+    u_fields_set = getattr(payload, "model_fields_set", getattr(payload, "__fields_set__", set()))
+    if "lead_time_days" in u_fields_set:
+        prod.lead_time_days = max(1, payload.lead_time_days) if payload.lead_time_days is not None else None
+    elif payload.lead_time_days is not None:
         prod.lead_time_days = max(1, payload.lead_time_days)
     if payload.safety_stock_days is not None:
         prod.safety_stock_days = max(1, payload.safety_stock_days)
@@ -2411,7 +2433,8 @@ def bulk_import_products(
 
             order_fraction = max(1, int(row.get("order_fraction") or 1))
             min_order_qty = max(1, int(row.get("min_order_qty") or 1))
-            lead_time_days = max(1, int(row.get("lead_time_days") or 3))
+            raw_lt = row.get("lead_time_days")
+            lead_time_days = max(1, int(raw_lt)) if raw_lt not in (None, "") else None
             safety_stock_days = max(1, int(row.get("safety_stock_days") or 3))
             target_coverage_days = max(1, int(row.get("target_coverage_days") or 14))
         except (ValueError, TypeError):

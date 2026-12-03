@@ -524,6 +524,7 @@ def close_the_day(
 
         # Simpan representasi string/primitif sebelum commit agar tidak terpengaruh expire_on_commit
         store_name = store.name if store else "-"
+        auto_po_enabled = bool(getattr(store, "auto_draft_po_on_eod", False))
         closed_by_name = current_user.full_name if (current_user and current_user.full_name) else (current_user.username if current_user else "-")
         closing_status_val = new_closing.status.value if hasattr(new_closing.status, "value") else str(new_closing.status or "LOCKED")
 
@@ -564,6 +565,35 @@ def close_the_day(
     except Exception as arch_err:
         logger.error(f"[EOD] Gagal membuat arsip fisik jurnal XLSX untuk {closing_no}: {arch_err}", exc_info=True)
 
+    # Smart ROP Auto Draft PO pasca-EOD (best-effort & idempoten per cabang/supplier/tanggal)
+    auto_po_res = {"enabled": auto_po_enabled, "created_count": 0, "xlsx_path": None}
+    if auto_po_enabled:
+        try:
+            from app.services.procurement_rop_service import generate_auto_draft_pos_for_store
+            po_gen = generate_auto_draft_pos_for_store(
+                db=db,
+                store_id=payload.store_id,
+                user_id=current_user.id,
+                target_date=target_date,
+                is_eod=True,
+                export_xlsx=True,
+            )
+            auto_po_res = {
+                "enabled": True,
+                "window_days": po_gen["window_days"],
+                "created_count": po_gen["created_count"],
+                "po_numbers": [p["po_no"] for p in po_gen["draft_pos"]],
+                "skipped_no_supplier_count": len(po_gen["skipped_no_supplier"]),
+                "xlsx_path": po_gen["xlsx_path"],
+                "filename": po_gen["filename"],
+            }
+        except Exception as auto_po_err:
+            try:
+                db.rollback()
+            except Exception:
+                pass
+            logger.error(f"[EOD] Auto Draft PO ROP gagal (best-effort) untuk {closing_no}: {auto_po_err}", exc_info=True)
+
     fin_metrics = _get_eod_financial_metrics(
         db=db,
         store_id=payload.store_id,
@@ -602,6 +632,7 @@ def close_the_day(
             "total_taxable_net_sales": float(total_taxable_net_sales),
             "total_non_taxable_sales": float(total_non_taxable_sales),
             "status": closing_status_val,
+            "auto_draft_po": auto_po_res,
             **fin_metrics
         }
     }
@@ -1333,6 +1364,7 @@ def close_the_month(
 
         # Simpan representasi string/primitif sebelum commit agar tidak terpengaruh expire_on_commit
         store_name = store.name if store else "-"
+        auto_po_enabled = bool(getattr(store, "auto_draft_po_on_eod", False))
         closed_by_name = current_user.full_name if (current_user and current_user.full_name) else (current_user.username if current_user else "-")
         m_status_val = new_m_closing.status.value if hasattr(new_m_closing.status, "value") else str(new_m_closing.status or "LOCKED")
         created_at_str = new_m_closing.created_at.strftime("%Y-%m-%d %H:%M:%S") if new_m_closing.created_at else get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S")
