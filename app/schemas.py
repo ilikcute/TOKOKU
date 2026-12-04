@@ -558,6 +558,12 @@ class StockOpnameCountItemInput(BaseModel):
 class StockOpnameCountBatchRequest(BaseModel):
     items: List[StockOpnameCountItemInput]
     counted_by: Optional[str] = None
+    counted_device: Optional[str] = None
+
+class StockOpnamePhaseCompleteRequest(BaseModel):
+    uncounted_mode: str = "reject"  # "reject" | "zero" | "leave_uncounted"
+    counted_by: Optional[str] = None
+    counted_device: Optional[str] = None
 
 class StockOpnameFinalizeRequest(BaseModel):
     notes: Optional[str] = None
@@ -587,8 +593,16 @@ class StockOpnameItemOut(BaseModel):
     buy_price: float = 0.0
     difference_amount: float = 0.0
     is_counted: bool = False
+    is_warehouse_counted: bool = False
+    is_display_counted: bool = False
     is_revised: bool = False
     counted_at: Optional[datetime] = None
+    counted_device: Optional[str] = None
+    counted_by: Optional[str] = None
+    wh_counted_device: Optional[str] = None
+    wh_counted_by: Optional[str] = None
+    disp_counted_device: Optional[str] = None
+    disp_counted_by: Optional[str] = None
     notes: Optional[str] = None
 
     class Config:
@@ -635,11 +649,18 @@ class StockOpnameSessionOut(BaseModel):
     target_category_id: Optional[int] = None
     target_category_name: Optional[str] = None
     status: str
+    warehouse_count_status: str = "IN_PROGRESS"
+    display_count_status: str = "NOT_STARTED"
+    active_phase: str = "WAREHOUSE"
+    warehouse_completed_at: Optional[datetime] = None
+    display_completed_at: Optional[datetime] = None
     start_time: datetime
     end_time: Optional[datetime] = None
     notes: Optional[str] = None
     created_by_name: Optional[str] = None
     finalized_by_name: Optional[str] = None
+    counting_devices: Optional[str] = None
+    counting_operators: Optional[str] = None
     total_items: int = 0
     counted_items: int = 0
     total_diff_qty: float = 0.0

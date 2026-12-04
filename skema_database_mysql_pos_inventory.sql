@@ -566,6 +566,12 @@ CREATE TABLE stock_opname_sessions (
 	target_rack_id INTEGER, 
 	target_category_id INTEGER, 
 	status ENUM('IN_PROGRESS','DRAFT_RECONCILED','FINALIZED','CANCELLED') NOT NULL, 
+	warehouse_count_status VARCHAR(20) NOT NULL DEFAULT 'IN_PROGRESS', 
+	display_count_status VARCHAR(20) NOT NULL DEFAULT 'NOT_STARTED', 
+	warehouse_completed_at DATETIME, 
+	warehouse_completed_by INTEGER, 
+	display_completed_at DATETIME, 
+	display_completed_by INTEGER, 
 	start_time DATETIME NOT NULL, 
 	end_time DATETIME, 
 	notes TEXT, 
@@ -884,7 +890,6 @@ CREATE TABLE product_stocks (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE INDEX ix_product_stocks_product_id ON product_stocks (product_id);
 CREATE INDEX ix_product_stocks_rack_shelf_id ON product_stocks (rack_shelf_id);
-ALTER TABLE product_stocks ADD UNIQUE INDEX uq_store_product_rack_nullsafe (warehouse_store_id, product_id, (COALESCE(rack_shelf_id, 0)));
 
 DROP TABLE IF EXISTS `promotions`;
 CREATE TABLE promotions (
@@ -1014,8 +1019,16 @@ CREATE TABLE stock_opname_items (
 	buy_price NUMERIC(15, 2) NOT NULL, 
 	difference_amount NUMERIC(15, 2) NOT NULL, 
 	is_counted BOOL NOT NULL, 
+	is_warehouse_counted BOOL NOT NULL DEFAULT 0, 
+	is_display_counted BOOL NOT NULL DEFAULT 0, 
 	is_revised BOOL NOT NULL, 
 	counted_at DATETIME, 
+	counted_device VARCHAR(30), 
+	counted_by VARCHAR(100), 
+	wh_counted_device VARCHAR(30), 
+	wh_counted_by VARCHAR(100), 
+	disp_counted_device VARCHAR(30), 
+	disp_counted_by VARCHAR(100), 
 	notes VARCHAR(255), 
 	PRIMARY KEY (id), 
 	CONSTRAINT uq_opname_session_product UNIQUE (session_id, product_id), 

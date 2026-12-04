@@ -177,11 +177,21 @@
         let html5QrCode = null;
         let isScanning = false;
 
+        let assetToastTimer = null;
+
         function showToast(msg, isErr = false) {
             const t = document.getElementById('toast');
+            if (!t) return;
+            if (assetToastTimer) {
+                clearTimeout(assetToastTimer);
+                assetToastTimer = null;
+            }
             t.textContent = msg;
             t.className = 'toast show' + (isErr ? ' err' : '');
-            setTimeout(() => t.classList.remove('show'), 2300);
+            assetToastTimer = setTimeout(() => {
+                t.classList.remove('show');
+                assetToastTimer = null;
+            }, isErr ? 3500 : 2300);
         }
 
         function escapeHtml(val) {

@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from app.models import (
     Product, ProductStock, StockMovement, MovementTypeEnum,
     DailyStockBalance, MonthlyStockBalance, WarehouseStore, User,
-    ProductAvgCost
+    ProductAvgCost, StockOpnameSession, OpnameStatusEnum
 )
 from app.utils.money import to_decimal, format_qty, quantize_money
 from app.utils.timezone import get_now_wib_naive, get_today_wib
@@ -45,6 +45,18 @@ def record_stock_movement(
         raise ValueError("Kuantitas pergerakan stok tidak boleh 0 (nol).")
     if qty_dec < Decimal("0.000") and movement_type != MovementTypeEnum.STOCK_OPNAME:
         raise ValueError(f"Kuantitas pergerakan stok untuk tipe '{movement_type.value}' harus bernilai positif (> 0).")
+
+    if movement_type == MovementTypeEnum.DISPLAY_LOAD:
+        target_store_id = from_store_id or to_store_id
+        if target_store_id:
+            active_kkso = db.query(StockOpnameSession.opname_no).filter(
+                StockOpnameSession.store_id == target_store_id,
+                StockOpnameSession.status.in_([OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED]),
+            ).first()
+            if active_kkso:
+                raise ValueError(
+                    f"Pemindahan stok Gudang ke Display (DISPLAY_LOAD) diblokir sementara selama sesi KKSO '{active_kkso.opname_no}' masih aktif untuk mencegah hitung ganda."
+                )
 
     now = created_at or get_now_wib_naive()
     mov_no = f"MV-{now.strftime('%Y%m%d%H%M%S%f')[:17]}-{product_id}-{uuid.uuid4().hex[:6].upper()}"

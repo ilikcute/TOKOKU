@@ -85,6 +85,26 @@ def _format_kkso_scope(session_data: Optional[dict], short: bool = False) -> str
     return "Full Store" if short else "Seluruh Stok Toko (Full Store)"
 
 
+def _format_kkso_item_sources(it: dict) -> tuple[str, str]:
+    """Ringkas label perangkat & petugas dari hitungan Gudang dan Display."""
+    wh_dev, wh_by = it.get("wh_counted_device"), it.get("wh_counted_by")
+    disp_dev, disp_by = it.get("disp_counted_device"), it.get("disp_counted_by")
+    if wh_dev and disp_dev:
+        dev_str = wh_dev if wh_dev == disp_dev else f"Gdg:{wh_dev} | Dsp:{disp_dev}"
+    elif wh_dev or disp_dev:
+        dev_str = f"Gdg:{wh_dev}" if wh_dev else f"Dsp:{disp_dev}"
+    else:
+        dev_str = it.get("counted_device") or "-"
+
+    if wh_by and disp_by:
+        by_str = wh_by if wh_by == disp_by else f"Gdg:{wh_by} | Dsp:{disp_by}"
+    elif wh_by or disp_by:
+        by_str = f"Gdg:{wh_by}" if wh_by else f"Dsp:{disp_by}"
+    else:
+        by_str = it.get("counted_by") or "-"
+    return dev_str, by_str
+
+
 class InventoryView(SearchDebounceMixin, tk.Frame):
     def __init__(self, parent, main_app, compact: bool = True):
         super().__init__(parent, bg=BG_MAIN)
@@ -373,8 +393,14 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
             kk = self.active_kkso
             if kk:
                 target_str = _format_kkso_scope(kk)
+                if kk.get("warehouse_count_status", "IN_PROGRESS") != "COMPLETED":
+                    phase_txt = f"Tahap 1 Gudang ({kk.get('warehouse_counted_items', 0)}/{kk.get('total_items', 0)}) | Display: Menunggu"
+                elif kk.get("display_count_status", "NOT_STARTED") != "COMPLETED":
+                    phase_txt = f"Gudang Selesai | Tahap 2 Display ({kk.get('display_counted_items', 0)}/{kk.get('total_items', 0)})"
+                else:
+                    phase_txt = f"Gudang & Display Selesai ({kk.get('counted_items', 0)}/{kk.get('total_items', 0)} Item)"
                 self.lbl_kkso_banner.configure(
-                    text=f"Sesi KKSO Aktif: {kk.get('opname_no')} ({target_str}) — {kk.get('counted_items', 0)}/{kk.get('total_items', 0)} Item Terhitung"
+                    text=f"Sesi KKSO Aktif: {kk.get('opname_no')} ({target_str}) — {phase_txt}"
                 )
                 self.kkso_banner_frame.pack(fill="x", pady=(0, 6), before=self.tree.master.master)
             else:
@@ -1035,6 +1061,8 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             self._is_syncing = False
             if not self.winfo_exists():
                 return
+            if res.get("session"):
+                self.session_data.update(res["session"])
             if res.get("server_time"):
                 self._last_sync_time = res.get("server_time")
             new_items = res.get("items", [])
@@ -1053,12 +1081,20 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 has_diff = (len(new_items) != len(self.items))
                 if not has_diff:
                     for n, o in zip(new_items, self.items):
-                        if n.get("total_physical_qty") != o.get("total_physical_qty") or n.get("is_counted") != o.get("is_counted"):
+                        if (
+                            n.get("total_physical_qty") != o.get("total_physical_qty")
+                            or n.get("is_counted") != o.get("is_counted")
+                            or n.get("is_warehouse_counted") != o.get("is_warehouse_counted")
+                            or n.get("is_display_counted") != o.get("is_display_counted")
+                            or n.get("counted_device") != o.get("counted_device")
+                            or n.get("counted_by") != o.get("counted_by")
+                        ):
                             has_diff = True
                             break
                 if has_diff:
                     self.items = new_items
 
+            self._apply_phase_lock()
             if has_diff:
                 sel = self.tree.selection()
                 self._render_worksheet()
@@ -1114,9 +1150,21 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         )
         btn_reconcile.pack(side="right", padx=(0, 8))
 
+        self.btn_complete_phase = create_btn_warning(
+            bottom_bar, text="Selesaikan Hitung Gudang", size="md",
+            command=self._complete_active_phase
+        )
+        self.btn_complete_phase.pack(side="left")
+
         # 3. Main Card Container
         card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(10, 10))
+
+        self.lbl_phase_banner = tk.Label(
+            card, text="", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INFO,
+            padx=10, pady=6, anchor="w", relief="solid", bd=1, highlightbackground=BORDER_DEFAULT
+        )
+        self.lbl_phase_banner.pack(fill="x", pady=(0, 8))
 
         # Top Quick Input Form
         input_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
@@ -1145,32 +1193,33 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         )
         self.lbl_selected_prod.grid(row=0, column=2, columnspan=3, sticky="ew", pady=4)
 
-        # Row 1: Physical Toko & Gudang
-        tk.Label(input_card, text="Fisik Display/Toko *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=4)
-        self.ent_disp_qty = tk.Entry(
-            input_card, font=FONT_SUB_SECTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
-            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
-        )
-        self.ent_disp_qty.insert(0, "0")
-        self.ent_disp_qty.grid(row=1, column=1, sticky="ew", padx=(0, 12), pady=4, ipady=3)
-        self.ent_disp_qty.bind("<Return>", self._on_disp_qty_enter)
-        attach_focus_lifecycle(self.ent_disp_qty)
-
-        tk.Label(input_card, text="Fisik Gudang *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=4)
+        # Row 1: Physical Gudang & Toko/Display (terkunci sesuai fase aktif)
+        tk.Label(input_card, text="1. Fisik Gudang *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=4)
         self.ent_wh_qty = tk.Entry(
             input_card, font=FONT_SUB_SECTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_wh_qty.insert(0, "0")
-        self.ent_wh_qty.grid(row=1, column=3, sticky="ew", padx=(0, 12), pady=4, ipady=3)
+        self.ent_wh_qty.grid(row=1, column=1, sticky="ew", padx=(0, 12), pady=4, ipady=3)
         self.ent_wh_qty.bind("<Return>", lambda e: self._save_current_item_count())
         attach_focus_lifecycle(self.ent_wh_qty)
+
+        tk.Label(input_card, text="2. Fisik Display/Toko *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=4)
+        self.ent_disp_qty = tk.Entry(
+            input_card, font=FONT_SUB_SECTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
+        )
+        self.ent_disp_qty.insert(0, "0")
+        self.ent_disp_qty.grid(row=1, column=3, sticky="ew", padx=(0, 12), pady=4, ipady=3)
+        self.ent_disp_qty.bind("<Return>", lambda e: self._save_current_item_count())
+        attach_focus_lifecycle(self.ent_disp_qty)
 
         self.btn_save_item = create_btn_success(
             input_card, text="Simpan Hitung", size="sm",
             command=self._save_current_item_count
         )
         self.btn_save_item.grid(row=1, column=4, sticky="ew", pady=4)
+        self._apply_phase_lock()
 
         # Filter, Auto-Sync & QR Code Bar
         mid_bar = tk.Frame(card, bg=BG_SURFACE_CARD)
@@ -1206,7 +1255,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True)
 
-        cols = ("no", "barcode", "name", "unit", "disp_qty", "wh_qty", "tot_qty", "status", "time")
+        cols = ("no", "barcode", "name", "unit", "disp_qty", "wh_qty", "tot_qty", "status", "device", "counter", "time")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=11)
         self.tree.heading("no", text="No.")
         self.tree.heading("barcode", text="Barcode")
@@ -1216,17 +1265,21 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.tree.heading("wh_qty", text="Fisik Gudang")
         self.tree.heading("tot_qty", text="Total Fisik")
         self.tree.heading("status", text="Status")
+        self.tree.heading("device", text="Perangkat")
+        self.tree.heading("counter", text="Oleh / Petugas")
         self.tree.heading("time", text="Waktu Hitung")
 
         self.tree.column("no", width=48, anchor="center", stretch=False)
         self.tree.column("barcode", width=130, anchor="w", stretch=False)
-        self.tree.column("name", width=360, anchor="w", stretch=True)
-        self.tree.column("unit", width=70, anchor="center", stretch=False)
-        self.tree.column("disp_qty", width=105, anchor="center", stretch=False)
-        self.tree.column("wh_qty", width=105, anchor="center", stretch=False)
-        self.tree.column("tot_qty", width=105, anchor="center", stretch=False)
-        self.tree.column("status", width=125, anchor="center", stretch=False)
-        self.tree.column("time", width=120, anchor="center", stretch=False)
+        self.tree.column("name", width=290, anchor="w", stretch=True)
+        self.tree.column("unit", width=65, anchor="center", stretch=False)
+        self.tree.column("disp_qty", width=95, anchor="center", stretch=False)
+        self.tree.column("wh_qty", width=95, anchor="center", stretch=False)
+        self.tree.column("tot_qty", width=95, anchor="center", stretch=False)
+        self.tree.column("status", width=95, anchor="center", stretch=False)
+        self.tree.column("device", width=90, anchor="center", stretch=False)
+        self.tree.column("counter", width=155, anchor="w", stretch=False)
+        self.tree.column("time", width=95, anchor="center", stretch=False)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(tree_box, orient="horizontal", command=self.tree.xview)
@@ -1252,8 +1305,11 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         def _on_done(res):
             if not self.winfo_exists():
                 return
+            if res.get("session"):
+                self.session_data.update(res["session"])
             self.items = res.get("items", [])
             self._last_sync_time = res.get("server_time")
+            self._apply_phase_lock()
             self._render_worksheet()
 
         def _on_err(err):
@@ -1345,10 +1401,17 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             existing_iids = set(self.tree.get_children())
             new_iids = set()
 
+            phase = self._active_phase()
+            wh_cnt = 0
+            disp_cnt = 0
             counted_cnt = 0
             idx = 1
             max_display = 250 if not q else 500
             for it in self.items:
+                if it.get("is_warehouse_counted"):
+                    wh_cnt += 1
+                if it.get("is_display_counted"):
+                    disp_cnt += 1
                 if it.get("is_counted"):
                     counted_cnt += 1
 
@@ -1364,7 +1427,9 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                     iid = str(it["product_id"])
                     new_iids.add(iid)
 
-                    status_str = "Dihitung" if it.get("is_counted") else "Belum"
+                    wh_ok = bool(it.get("is_warehouse_counted"))
+                    disp_ok = bool(it.get("is_display_counted"))
+                    status_str = f"Gdg {'✓' if wh_ok else '·'} | Dsp {'✓' if disp_ok else '·'}"
                     t_str = it.get("counted_at")
                     if t_str and "T" in str(t_str):
                         try:
@@ -1375,6 +1440,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                     else:
                         t_str = "-"
 
+                    dev_str, actor_str = _format_kkso_item_sources(it)
                     vals = (
                         idx,
                         p_bc,
@@ -1384,6 +1450,8 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                         it.get("physical_qty_warehouse", 0),
                         it.get("total_physical_qty", 0),
                         status_str,
+                        dev_str,
+                        actor_str,
                         t_str
                     )
 
@@ -1397,9 +1465,11 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 self.tree.delete(old_iid)
 
             tot = len(self.items)
-            pct = (counted_cnt / tot * 100) if tot > 0 else 0
+            active_cnt = wh_cnt if phase == "WAREHOUSE" else (disp_cnt if phase == "DISPLAY" else counted_cnt)
+            phase_lbl = "Gudang" if phase == "WAREHOUSE" else ("Display" if phase == "DISPLAY" else "Total")
+            pct = (active_cnt / tot * 100) if tot > 0 else 0
             filter_note = f" (Filter: '{q}', {len(new_iids)} produk)" if q else ""
-            self.lbl_progress.configure(text=f"Progress: {counted_cnt} / {tot} Produk Dihitung ({pct:.1f}%){filter_note}")
+            self.lbl_progress.configure(text=f"Progress {phase_lbl}: {active_cnt} / {tot} Produk ({pct:.1f}%){filter_note}")
         finally:
             self._suppress_selection_event = False
 
@@ -1436,8 +1506,8 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             return "break"
 
         self._set_active_item(match_item, from_tree_click=False)
-        # Safely focus display entry on next tick to avoid key event bleed
-        self.after(50, self._focus_disp_entry)
+        # Safely focus active phase entry on next tick to avoid key event bleed
+        self.after(50, self._focus_active_qty_entry)
         return "break"
 
     def _add_unlisted_product_to_kkso(self, barcode_or_sku):
@@ -1453,7 +1523,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                     self.items.append(new_item)
                 self._render_worksheet()
                 self._set_active_item(new_item, from_tree_click=False)
-                self.after(50, self._focus_disp_entry)
+                self.after(50, self._focus_active_qty_entry)
                 messagebox.showinfo("Berhasil Ditambahkan", f"Produk '{new_item.get('product_name')}' berhasil ditambahkan ke lembar KKSO!", parent=self)
 
         def _on_err(err):
@@ -1466,29 +1536,75 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
 
-    def _focus_disp_entry(self):
-        if self.winfo_exists():
-            self.ent_disp_qty.focus_set()
-            self.ent_disp_qty.select_range(0, "end")
+    def _active_phase(self) -> str:
+        if (self.session_data.get("warehouse_count_status") or "IN_PROGRESS") != "COMPLETED":
+            return "WAREHOUSE"
+        if (self.session_data.get("display_count_status") or "NOT_STARTED") != "COMPLETED":
+            return "DISPLAY"
+        return "COMPLETED"
+
+    def _apply_phase_lock(self):
+        if not self.winfo_exists():
+            return
+        phase = self._active_phase()
+        st = self.session_data.get("status", "IN_PROGRESS")
+        if st != "IN_PROGRESS":
+            phase = "COMPLETED"
+        if phase == "WAREHOUSE":
+            self.lbl_phase_banner.configure(
+                text="TAHAP 1: HITUNG GUDANG [SEDANG PROSES]  |  Display Toko: [MENUNGGU / TERKUNCI]",
+                fg=COLOR_PRIMARY, bg=BG_INFO
+            )
+            self.ent_wh_qty.configure(state="normal")
+            self.ent_disp_qty.configure(state="disabled")
+            self.btn_save_item.configure(state="normal")
+            self.btn_complete_phase.configure(text="Selesaikan Hitung Gudang", state="normal")
+        elif phase == "DISPLAY":
+            self.lbl_phase_banner.configure(
+                text="TAHAP 2: HITUNG DISPLAY TOKO [SEDANG PROSES]  |  Gudang: [SELESAI / TERKUNCI]",
+                fg=COLOR_GREEN_HOVER, bg=BG_SUCCESS
+            )
+            self.ent_wh_qty.configure(state="disabled")
+            self.ent_disp_qty.configure(state="normal")
+            self.btn_save_item.configure(state="normal")
+            self.btn_complete_phase.configure(text="Selesaikan Hitung Display", state="normal")
+        else:
+            self.lbl_phase_banner.configure(
+                text="Gudang: [SELESAI]  |  Display Toko: [SELESAI]  —  Siap Rekonsiliasi & Finalisasi",
+                fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
+            )
+            self.ent_wh_qty.configure(state="disabled")
+            self.ent_disp_qty.configure(state="disabled")
+            self.btn_save_item.configure(state="disabled")
+            self.btn_complete_phase.configure(text="Tahap Hitung Selesai", state="disabled")
+
+    def _focus_active_qty_entry(self):
+        if not self.winfo_exists():
+            return
+        phase = self._active_phase()
+        target = self.ent_wh_qty if phase == "WAREHOUSE" else self.ent_disp_qty
+        if str(target.cget("state")) == "normal":
+            target.focus_set()
+            target.select_range(0, "end")
 
     def _on_disp_qty_enter(self, event=None):
-        self.after(50, self._focus_wh_entry)
+        self.after(50, self._focus_active_qty_entry)
         return "break"
 
     def _focus_wh_entry(self):
-        if self.winfo_exists():
-            self.ent_wh_qty.focus_set()
-            self.ent_wh_qty.select_range(0, "end")
+        self._focus_active_qty_entry()
 
     def _reset_input_form(self):
         self.selected_item = None
         self.lbl_selected_prod.configure(
             text="[Belum ada produk dipilih / di-scan]"
         )
-        self.ent_disp_qty.delete(0, "end")
-        self.ent_disp_qty.insert(0, "0")
-        self.ent_wh_qty.delete(0, "end")
-        self.ent_wh_qty.insert(0, "0")
+        for ent in (self.ent_wh_qty, self.ent_disp_qty):
+            prev_state = str(ent.cget("state"))
+            ent.configure(state="normal")
+            ent.delete(0, "end")
+            ent.insert(0, "0")
+            ent.configure(state=prev_state)
         self.ent_scan.delete(0, "end")
         self.ent_scan.focus_set()
 
@@ -1505,17 +1621,19 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         match_item = next((it for it in self.items if it["product_id"] == p_id), None)
         if match_item:
             self._set_active_item(match_item, from_tree_click=True)
-            self.after(50, self._focus_disp_entry)
+            self.after(50, self._focus_active_qty_entry)
 
     def _set_active_item(self, it, from_tree_click=False):
         self.selected_item = it
         self.lbl_selected_prod.configure(
             text=f"{it.get('product_name')} ({it.get('product_barcode') or '-'}) — Satuan: {it.get('unit', 'PCS')}"
         )
-        self.ent_disp_qty.delete(0, "end")
-        self.ent_disp_qty.insert(0, str(it.get("physical_qty_display", 0)))
-        self.ent_wh_qty.delete(0, "end")
-        self.ent_wh_qty.insert(0, str(it.get("physical_qty_warehouse", 0)))
+        for ent, key in ((self.ent_disp_qty, "physical_qty_display"), (self.ent_wh_qty, "physical_qty_warehouse")):
+            prev_state = str(ent.cget("state"))
+            ent.configure(state="normal")
+            ent.delete(0, "end")
+            ent.insert(0, str(it.get(key, 0)))
+            ent.configure(state=prev_state)
 
         # Highlight row in tree without recursive event triggering
         if not from_tree_click:
@@ -1532,16 +1650,30 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         if getattr(self, "_is_saving", False):
             return "break"
 
+        phase = self._active_phase()
+        if phase == "COMPLETED":
+            messagebox.showinfo("Tahap Selesai", "Tahap Gudang dan Display sudah diselesaikan. Gunakan menu Rekonsiliasi untuk koreksi.", parent=self)
+            return "break"
+
         if not self.selected_item:
             messagebox.showwarning("Pilih Produk", "Scan barcode atau pilih produk dari tabel terlebih dahulu!", parent=self)
             self.ent_scan.focus_set()
             return "break"
 
+        p_id = self.selected_item["product_id"]
         try:
-            disp = float(self.ent_disp_qty.get().strip().replace(",", ".") or "0")
-            wh = float(self.ent_wh_qty.get().strip().replace(",", ".") or "0")
-            if disp < 0 or wh < 0:
-                raise Exception("Jumlah fisik tidak boleh negatif!")
+            if phase == "WAREHOUSE":
+                wh = float(self.ent_wh_qty.get().strip().replace(",", ".") or "0")
+                if wh < 0:
+                    raise Exception("Jumlah fisik Gudang tidak boleh negatif!")
+                disp = float(self.selected_item.get("physical_qty_display") or 0)
+                payload_items = [{"product_id": p_id, "physical_qty_warehouse": wh, "notes": "Input Fisik Gudang (PC)"}]
+            else:
+                disp = float(self.ent_disp_qty.get().strip().replace(",", ".") or "0")
+                if disp < 0:
+                    raise Exception("Jumlah fisik Display tidak boleh negatif!")
+                wh = float(self.selected_item.get("physical_qty_warehouse") or 0)
+                payload_items = [{"product_id": p_id, "physical_qty_display": disp, "notes": "Input Fisik Display (PC)"}]
         except ValueError:
             messagebox.showerror("Input Salah", "Jumlah fisik harus berupa angka numerik valid!", parent=self)
             return "break"
@@ -1552,14 +1684,6 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self._is_saving = True
         self.btn_save_item.configure(state="disabled")
 
-        p_id = self.selected_item["product_id"]
-        payload_items = [{
-            "product_id": p_id,
-            "physical_qty_display": disp,
-            "physical_qty_warehouse": wh,
-            "notes": "Input Fisik KKSO (PC)"
-        }]
-
         def _task():
             return api_client.submit_stock_opname_counts(self.session_data["id"], payload_items)
 
@@ -1567,16 +1691,27 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             self._is_saving = False
             if not self.winfo_exists():
                 return
-            self.btn_save_item.configure(state="normal")
+            self._apply_phase_lock()
 
-            # Update local list item
+            dev_val = (res or {}).get("counted_device") or "Komputer"
+            by_val = (res or {}).get("counted_by_label") or (res or {}).get("counted_by") or "-"
             for it in self.items:
                 if it["product_id"] == p_id:
                     it["physical_qty_display"] = disp
                     it["physical_qty_warehouse"] = wh
                     it["total_physical_qty"] = disp + wh
-                    it["is_counted"] = True
+                    if phase == "WAREHOUSE":
+                        it["is_warehouse_counted"] = True
+                        it["wh_counted_device"] = dev_val
+                        it["wh_counted_by"] = by_val
+                    else:
+                        it["is_display_counted"] = True
+                        it["disp_counted_device"] = dev_val
+                        it["disp_counted_by"] = by_val
+                        it["is_counted"] = True
                     it["counted_at"] = datetime.now().isoformat()
+                    it["counted_device"] = dev_val
+                    it["counted_by"] = by_val
                     break
 
             self._render_worksheet()
@@ -1589,13 +1724,79 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             self._is_saving = False
             if not self.winfo_exists():
                 return
-            self.btn_save_item.configure(state="normal")
+            self._apply_phase_lock()
             show_error("Gagal", err, parent=self)
+            if "terkunci" in str(err).lower() or "tahap" in str(err).lower():
+                self.load_items()
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
         return "break"
 
+    def _complete_active_phase(self):
+        phase = self._active_phase()
+        if phase == "COMPLETED":
+            return
+        if phase == "WAREHOUSE":
+            uncnt = sum(1 for it in self.items if not it.get("is_warehouse_counted"))
+            label_loc, api_fn = "Gudang", api_client.complete_stock_opname_warehouse
+            next_msg = "Tahap 2 (Hitung Display/Toko) akan langsung dibuka setelah ini."
+        else:
+            uncnt = sum(1 for it in self.items if not it.get("is_display_counted"))
+            label_loc, api_fn = "Display / Toko", api_client.complete_stock_opname_display
+            next_msg = "Sesi KKSO siap dilanjutkan ke Rekonsiliasi & Finalisasi."
+
+        mode = "reject"
+        if uncnt > 0:
+            if not messagebox.askyesno(
+                f"Selesaikan Hitung {label_loc}",
+                f"Masih terdapat {uncnt} produk yang belum dihitung di lokasi {label_loc}.\n\n"
+                f"Produk yang belum dihitung akan dianggap bernilai 0 di lokasi {label_loc}.\n"
+                f"{next_msg}\n\nYakin selesaikan tahap {label_loc}?",
+                parent=self,
+            ):
+                return
+            mode = "zero"
+        else:
+            if not messagebox.askyesno(
+                f"Selesaikan Hitung {label_loc}",
+                f"Seluruh produk di lokasi {label_loc} sudah dihitung.\n\n{next_msg}\n\nLanjutkan?",
+                parent=self,
+            ):
+                return
+
+        self.btn_complete_phase.configure(state="disabled", text="Menyelesaikan Tahap...")
+
+        def _task():
+            return api_fn(self.session_data["id"], uncounted_mode=mode)
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            if res:
+                for k in ("warehouse_count_status", "display_count_status", "active_phase"):
+                    if k in res:
+                        self.session_data[k] = res[k]
+            messagebox.showinfo("Tahap Selesai", res.get("message", f"Tahap {label_loc} selesai."), parent=self)
+            self.load_items()
+            if self.on_updated:
+                self.on_updated()
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            self._apply_phase_lock()
+            show_error("Gagal Menyelesaikan Tahap", err, parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
     def _go_to_reconciliation(self):
+        if self._active_phase() != "COMPLETED":
+            messagebox.showwarning(
+                "Tahap Hitung Belum Selesai",
+                "Selesaikan perhitungan lokasi Gudang dan lokasi Display terlebih dahulu sebelum masuk ke Draft Rekonsiliasi & Finalisasi.",
+                parent=self,
+            )
+            return
         st = self.session_data.get("status")
         if st == "IN_PROGRESS":
             if messagebox.askyesno(
@@ -2079,7 +2280,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         tree_box = tk.Frame(card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True)
 
-        cols = ("no", "barcode", "name", "cap_stk", "sales", "rcvd", "adj_stk", "init_tot", "phys_tot", "diff_qty", "diff_rp", "status")
+        cols = ("no", "barcode", "name", "cap_stk", "sales", "rcvd", "adj_stk", "init_tot", "phys_tot", "diff_qty", "diff_rp", "device", "counter", "status")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=11)
         self.tree.heading("no", text="No.")
         self.tree.heading("barcode", text="Barcode")
@@ -2092,11 +2293,13 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.tree.heading("phys_tot", text="F.Final Tot")
         self.tree.heading("diff_qty", text="Selisih Final")
         self.tree.heading("diff_rp", text="Selisih (Rp)")
+        self.tree.heading("device", text="Perangkat")
+        self.tree.heading("counter", text="Dihitung Oleh")
         self.tree.heading("status", text="Status Audit")
 
         self.tree.column("no", width=35, anchor="center")
         self.tree.column("barcode", width=110, anchor="w")
-        self.tree.column("name", width=220, anchor="w")
+        self.tree.column("name", width=210, anchor="w")
         self.tree.column("cap_stk", width=65, anchor="center")
         self.tree.column("sales", width=60, anchor="center")
         self.tree.column("rcvd", width=60, anchor="center")
@@ -2105,6 +2308,8 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.tree.column("phys_tot", width=75, anchor="center")
         self.tree.column("diff_qty", width=80, anchor="center")
         self.tree.column("diff_rp", width=105, anchor="e")
+        self.tree.column("device", width=85, anchor="center")
+        self.tree.column("counter", width=145, anchor="w")
         self.tree.column("status", width=105, anchor="center")
 
         self.tree.tag_configure("surplus", background=BG_INFO, foreground=COLOR_BLUE)
@@ -2185,6 +2390,12 @@ class KKSOReconciliationDialog(tk.Toplevel):
             or q in (it.get("product_barcode", "-") or "").lower()
             or q in (it.get("product_sku", "-") or "").lower()
             or q in (it.get("category_name", "-") or "-").lower()
+            or q in (it.get("counted_device") or "").lower()
+            or q in (it.get("counted_by") or "").lower()
+            or q in (it.get("wh_counted_device") or "").lower()
+            or q in (it.get("wh_counted_by") or "").lower()
+            or q in (it.get("disp_counted_device") or "").lower()
+            or q in (it.get("disp_counted_by") or "").lower()
         ]
         sliced_items, start_idx = self.paginator.get_slice(filtered) if hasattr(self, "paginator") else (filtered, 0)
 
@@ -2215,6 +2426,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
                 tag = "match"
                 stat_str = "Sesuai"
 
+            dev_str, by_str = _format_kkso_item_sources(it)
             self.tree.insert("", "end", iid=str(it["id"]), values=(
                 idx,
                 p_bc,
@@ -2227,6 +2439,8 @@ class KKSOReconciliationDialog(tk.Toplevel):
                 format_qty_display(it.get("total_physical_qty", 0)),
                 diff_q_str,
                 format_rupiah(diff_rp),
+                dev_str,
+                by_str,
                 stat_str
             ), tags=(tag,))
 
@@ -2412,6 +2626,10 @@ def generate_berita_acara_text(recon_data, is_final=False):
         lines.append(f" Waktu Finalisasi  : {end_str}")
     lines.append(f" Waktu Cetak       : {now_str}")
     lines.append(f" Petugas Pelaksana : {session.get('created_by_name', '-')}")
+    if session.get("counting_devices") and session.get("counting_devices") != "-":
+        lines.append(f" Perangkat Hitung  : {session.get('counting_devices')}")
+    if session.get("counting_operators") and session.get("counting_operators") != "-":
+        lines.append(f" Tim Penghitung    : {session.get('counting_operators')}")
     if is_final and session.get('finalized_by_name'):
         lines.append(f" Supervisor/Final  : {session.get('finalized_by_name')}")
     lines.append(sep_single)

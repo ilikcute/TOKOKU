@@ -74,6 +74,8 @@ hiddenimports = [
     'dotenv',
     'cryptography',
     'sqlite3',
+    'cv2',
+    'numpy',
     'main',
 ]
 
@@ -106,7 +108,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['pytest', 'tests', 'cv2', 'edge_tts'],
+    excludes=['pytest', 'tests', 'edge_tts'],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,
     noarchive=False,

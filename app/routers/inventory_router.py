@@ -25,7 +25,7 @@ from app.models import (
 )
 from app.schemas import (
     StockOpnameRequest,
-    StockOpnameStartRequest, StockOpnameCountBatchRequest,
+    StockOpnameStartRequest, StockOpnameCountBatchRequest, StockOpnamePhaseCompleteRequest,
     StockOpnameFinalizeRequest, StockOpnameItemOut, StockOpnameSessionOut,
     StockOpnameReconciliationOut, StockOpnameRevisionCreate, StockOpnameRevisionOut
 )
@@ -130,6 +130,106 @@ def _session_scope_fields(session: StockOpnameSession) -> dict:
         "target_category_id": getattr(session, "target_category_id", None),
         "target_category_name": session.category.name if getattr(session, "category", None) else None,
     }
+
+
+def _resolve_opname_device(
+    explicit_device: Optional[str],
+    header_device: Optional[str],
+    user_agent: Optional[str],
+    current_user: Optional[User],
+) -> str:
+    """Normalisasi sumber perangkat hitung KKSO menjadi 'HP' atau 'Komputer'."""
+    raw = (explicit_device or header_device or "").strip()
+    if raw:
+        low = raw.lower()
+        if low in ("hp", "mobile", "phone", "smartphone", "android", "ios", "lan"):
+            return "HP"
+        if low in ("komputer", "computer", "pc", "desktop", "workstation", "laptop"):
+            return "Komputer"
+        return raw[:30]
+    ua = (user_agent or "").lower()
+    if any(tok in ua for tok in ("android", "iphone", "ipad", "ipod", "mobile", "okhttp")):
+        return "HP"
+    if current_user is None:
+        return "HP"
+    return "Komputer"
+
+
+def _resolve_opname_actor(
+    current_user: Optional[User],
+    explicit_name: Optional[str],
+    header_operator: Optional[str],
+) -> tuple[str, str]:
+    """Kembalikan (actor_name_log, counter_label_bersih) untuk pengguna Desktop maupun HP LAN."""
+    if current_user:
+        actor_name = f"{current_user.full_name} ({current_user.username})"
+        return actor_name, actor_name[:100]
+    raw_name = (explicit_name or (unquote(header_operator) if header_operator else "") or "Petugas HP LAN").strip()
+    return f"[LAN] {raw_name[:30]}", raw_name[:100]
+
+
+def _active_opname_phase(session: StockOpnameSession) -> str:
+    if (getattr(session, "warehouse_count_status", "IN_PROGRESS") or "IN_PROGRESS") != "COMPLETED":
+        return "WAREHOUSE"
+    if (getattr(session, "display_count_status", "NOT_STARTED") or "NOT_STARTED") != "COMPLETED":
+        return "DISPLAY"
+    return "COMPLETED"
+
+
+def _session_phase_fields(session: StockOpnameSession) -> dict:
+    return {
+        "warehouse_count_status": getattr(session, "warehouse_count_status", "IN_PROGRESS") or "IN_PROGRESS",
+        "display_count_status": getattr(session, "display_count_status", "NOT_STARTED") or "NOT_STARTED",
+        "active_phase": _active_opname_phase(session),
+        "warehouse_completed_at": getattr(session, "warehouse_completed_at", None),
+        "display_completed_at": getattr(session, "display_completed_at", None),
+    }
+
+
+def _opname_item_dict(it: StockOpnameItem) -> dict:
+    p = it.product
+    return {
+        "id": it.id,
+        "session_id": it.session_id,
+        "product_id": it.product_id,
+        "product_name": p.name if p else "-",
+        "product_sku": p.sku if p else "-",
+        "product_barcode": p.barcode if p else "-",
+        "category_name": p.category.name if p and p.category else "-",
+        "unit": p.unit or "PCS" if p else "PCS",
+        "captured_system_stock": it.captured_system_stock,
+        "physical_qty_display": it.physical_qty_display,
+        "physical_qty_warehouse": it.physical_qty_warehouse,
+        "total_physical_qty": it.total_physical_qty,
+        "sales_out_qty": it.sales_out_qty,
+        "received_in_qty": it.received_in_qty,
+        "adjusted_system_stock": it.adjusted_system_stock,
+        "difference_qty": it.difference_qty,
+        "buy_price": float(it.buy_price or 0.0),
+        "difference_amount": float(it.difference_amount or 0.0),
+        "is_counted": it.is_counted,
+        "is_warehouse_counted": bool(getattr(it, "is_warehouse_counted", False)),
+        "is_display_counted": bool(getattr(it, "is_display_counted", False)),
+        "counted_at": it.counted_at,
+        "counted_device": it.counted_device,
+        "counted_by": it.counted_by,
+        "wh_counted_device": getattr(it, "wh_counted_device", None),
+        "wh_counted_by": getattr(it, "wh_counted_by", None),
+        "disp_counted_device": getattr(it, "disp_counted_device", None),
+        "disp_counted_by": getattr(it, "disp_counted_by", None),
+        "notes": it.notes,
+    }
+
+
+def _summarize_opname_sources(pairs) -> tuple[str, str]:
+    """Ringkas daftar unik perangkat dan petugas penghitung dari pasangan (device, operator)."""
+    devs, ops = [], []
+    for dev, op in pairs:
+        if dev and dev not in devs:
+            devs.append(dev)
+        if op and op not in ops:
+            ops.append(op)
+    return (", ".join(devs) if devs else "-"), (", ".join(ops) if ops else "-")
 
 
 def _collect_opname_movements(db: Session, session: StockOpnameSession):
@@ -343,6 +443,8 @@ def start_stock_opname_session(
                     target_rack_id=payload.target_rack_id if op_type_str == "BY_RACK" else None,
                     target_category_id=payload.target_category_id if op_type_str == "BY_CATEGORY" else None,
                     status=OpnameStatusEnum.IN_PROGRESS,
+                    warehouse_count_status="IN_PROGRESS",
+                    display_count_status="NOT_STARTED",
                     start_time=get_now_wib_naive(),
                     notes=payload.notes,
                     created_by=current_user.id
@@ -452,6 +554,7 @@ def start_stock_opname_session(
         opname_type=session.opname_type.value,
         **_session_scope_fields(session),
         status=session.status.value,
+        **_session_phase_fields(session),
         start_time=session.start_time,
         end_time=session.end_time,
         notes=session.notes,
@@ -511,9 +614,13 @@ def get_active_stock_opname_session(
     item_stats = db.query(
         func.count(StockOpnameItem.id).label("tot"),
         func.sum(case((StockOpnameItem.is_counted == True, 1), else_=0)).label("cnt"),
+        func.sum(case((StockOpnameItem.is_warehouse_counted == True, 1), else_=0)).label("wh_cnt"),
+        func.sum(case((StockOpnameItem.is_display_counted == True, 1), else_=0)).label("disp_cnt"),
     ).filter(StockOpnameItem.session_id == session.id).first()
     total_items = int(item_stats.tot or 0) if item_stats else 0
     counted_items = int(item_stats.cnt or 0) if item_stats else 0
+    wh_counted_items = int(item_stats.wh_cnt or 0) if item_stats else 0
+    disp_counted_items = int(item_stats.disp_cnt or 0) if item_stats else 0
 
     return {
         "active_session": {
@@ -525,11 +632,14 @@ def get_active_stock_opname_session(
             "opname_type": session.opname_type.value,
             **_session_scope_fields(session),
             "status": session.status.value,
+            **_session_phase_fields(session),
             "start_time": session.start_time,
             "notes": session.notes,
             "created_by_name": session.creator.full_name if session.creator else "-",
             "total_items": total_items,
             "counted_items": counted_items,
+            "warehouse_counted_items": wh_counted_items,
+            "display_counted_items": disp_counted_items,
             "created_at": session.created_at
         }
     }
@@ -577,11 +687,39 @@ def list_stock_opname_sessions(
         ).filter(StockOpnameItem.session_id.in_(session_ids)).group_by(StockOpnameItem.session_id).all()
         stats_map = {r.session_id: r for r in stats_rows}
 
+    sources_by_sid = {}
+    if session_ids:
+        src_rows = db.query(
+            StockOpnameItem.session_id,
+            StockOpnameItem.wh_counted_device,
+            StockOpnameItem.wh_counted_by,
+            StockOpnameItem.disp_counted_device,
+            StockOpnameItem.disp_counted_by,
+            StockOpnameItem.counted_device,
+            StockOpnameItem.counted_by,
+        ).filter(
+            StockOpnameItem.session_id.in_(session_ids),
+            or_(
+                StockOpnameItem.is_counted == True,
+                StockOpnameItem.is_warehouse_counted == True,
+                StockOpnameItem.is_display_counted == True,
+            ),
+        ).distinct().all()
+        for sid, wh_dev, wh_by, disp_dev, disp_by, c_dev, c_by in src_rows:
+            bucket = sources_by_sid.setdefault(sid, [])
+            if wh_dev or wh_by:
+                bucket.append((wh_dev, wh_by))
+            if disp_dev or disp_by:
+                bucket.append((disp_dev, disp_by))
+            if c_dev or c_by:
+                bucket.append((c_dev, c_by))
+
     results = []
     for s in sessions:
         st = stats_map.get(s.id)
         tot = int(st.tot) if st else 0
         cnt = int(st.cnt) if st else 0
+        devs_str, ops_str = _summarize_opname_sources(sources_by_sid.get(s.id, []))
         results.append({
             "id": s.id,
             "opname_no": s.opname_no,
@@ -594,11 +732,14 @@ def list_stock_opname_sessions(
             "target_category_id": getattr(s, "target_category_id", None),
             "target_category_name": s.category.name if getattr(s, "category", None) else "-",
             "status": s.status.value,
+            **_session_phase_fields(s),
             "start_time": s.start_time,
             "end_time": s.end_time,
             "notes": s.notes,
             "created_by_name": s.creator.full_name if s.creator else "-",
             "finalized_by_name": s.finalizer.full_name if s.finalizer else None,
+            "counting_devices": devs_str,
+            "counting_operators": ops_str,
             "total_items": tot,
             "counted_items": cnt,
             "total_diff_qty": float(st.tot_diff_qty) if st and st.tot_diff_qty is not None else 0.0,
@@ -632,13 +773,16 @@ def get_stock_opname_detail(
     authenticate_opname_session_access(session, current_user, None, x_opname_token)
     now_sync = get_now_wib_naive()
 
-    tot_items = db.query(func.count(StockOpnameItem.id)).filter(
-        StockOpnameItem.session_id == session.id
-    ).scalar() or 0
-    cnt_items = db.query(func.count(StockOpnameItem.id)).filter(
-        StockOpnameItem.session_id == session.id,
-        StockOpnameItem.is_counted == True
-    ).scalar() or 0
+    item_stats = db.query(
+        func.count(StockOpnameItem.id).label("tot"),
+        func.sum(case((StockOpnameItem.is_counted == True, 1), else_=0)).label("cnt"),
+        func.sum(case((StockOpnameItem.is_warehouse_counted == True, 1), else_=0)).label("wh_cnt"),
+        func.sum(case((StockOpnameItem.is_display_counted == True, 1), else_=0)).label("disp_cnt"),
+    ).filter(StockOpnameItem.session_id == session.id).first()
+    tot_items = int(item_stats.tot or 0) if item_stats else 0
+    cnt_items = int(item_stats.cnt or 0) if item_stats else 0
+    wh_cnt_items = int(item_stats.wh_cnt or 0) if item_stats else 0
+    disp_cnt_items = int(item_stats.disp_cnt or 0) if item_stats else 0
 
     items_query = db.query(StockOpnameItem).options(
         joinedload(StockOpnameItem.product).joinedload(Product.category),
@@ -649,7 +793,13 @@ def get_stock_opname_detail(
         items_query = items_query.filter(StockOpnameItem.counted_at.isnot(None), StockOpnameItem.counted_at >= ua_naive)
 
     if only_uncounted:
-        items_query = items_query.filter(StockOpnameItem.is_counted == False)
+        phase = _active_opname_phase(session)
+        if phase == "WAREHOUSE":
+            items_query = items_query.filter(StockOpnameItem.is_warehouse_counted == False)
+        elif phase == "DISPLAY":
+            items_query = items_query.filter(StockOpnameItem.is_display_counted == False)
+        else:
+            items_query = items_query.filter(StockOpnameItem.is_counted == False)
 
     if q and q.strip():
         kw = f"%{q.strip()}%"
@@ -668,32 +818,7 @@ def get_stock_opname_detail(
         items_query = items_query.offset((page_num - 1) * limit).limit(limit)
 
     items = items_query.all()
-    item_list = []
-    for it in items:
-        p = it.product
-        item_list.append({
-            "id": it.id,
-            "session_id": it.session_id,
-            "product_id": it.product_id,
-            "product_name": p.name if p else "-",
-            "product_sku": p.sku if p else "-",
-            "product_barcode": p.barcode if p else "-",
-            "category_name": p.category.name if p and p.category else "-",
-            "unit": p.unit or "PCS" if p else "PCS",
-            "captured_system_stock": it.captured_system_stock,
-            "physical_qty_display": it.physical_qty_display,
-            "physical_qty_warehouse": it.physical_qty_warehouse,
-            "total_physical_qty": it.total_physical_qty,
-            "sales_out_qty": it.sales_out_qty,
-            "received_in_qty": it.received_in_qty,
-            "adjusted_system_stock": it.adjusted_system_stock,
-            "difference_qty": it.difference_qty,
-            "buy_price": float(it.buy_price or 0.0),
-            "difference_amount": float(it.difference_amount or 0.0),
-            "is_counted": it.is_counted,
-            "counted_at": it.counted_at,
-            "notes": it.notes
-        })
+    item_list = [_opname_item_dict(it) for it in items]
 
     return {
         "session": {
@@ -705,6 +830,7 @@ def get_stock_opname_detail(
             "opname_type": session.opname_type.value,
             **_session_scope_fields(session),
             "status": session.status.value,
+            **_session_phase_fields(session),
             "start_time": session.start_time,
             "end_time": session.end_time,
             "notes": session.notes,
@@ -712,6 +838,8 @@ def get_stock_opname_detail(
             "finalized_by_name": session.finalizer.full_name if session.finalizer else None,
             "total_items": tot_items,
             "counted_items": cnt_items,
+            "warehouse_counted_items": wh_cnt_items,
+            "display_counted_items": disp_cnt_items,
             "created_at": session.created_at
         },
         "server_time": now_sync.isoformat(),
@@ -725,6 +853,8 @@ def submit_stock_opname_counts(
     payload: StockOpnameCountBatchRequest,
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
+    x_opname_device: Optional[str] = Header(None, alias="X-Opname-Device"),
+    user_agent: Optional[str] = Header(None, alias="User-Agent"),
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
@@ -735,11 +865,39 @@ def submit_stock_opname_counts(
     if session.status != OpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menerima input hitungan fisik.")
 
-    if current_user:
-        actor_name = f"{current_user.full_name} ({current_user.username})"
-    else:
-        raw_name = (payload.counted_by or (unquote(x_opname_operator) if x_opname_operator else "") or "Petugas HP LAN").strip()
-        actor_name = f"[LAN] {raw_name[:30]}"
+    phase = _active_opname_phase(session)
+    if phase == "COMPLETED":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tahap perhitungan Gudang dan Display sudah diselesaikan. Gunakan menu Revisi untuk mengoreksi hitungan.",
+        )
+
+    for item_input in payload.items:
+        if phase == "WAREHOUSE":
+            if item_input.physical_qty_display is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Tahap aktif adalah Hitung Gudang. Lokasi Display masih terkunci sampai perhitungan Gudang diselesaikan.",
+                )
+            if item_input.physical_qty_warehouse is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Tahap aktif adalah Hitung Gudang; kuantitas fisik Gudang wajib diisi.",
+                )
+        elif phase == "DISPLAY":
+            if item_input.physical_qty_warehouse is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Tahap Hitung Gudang sudah selesai dan dikunci. Silakan input lokasi Display (atau gunakan Koreksi/Revisi untuk mengubah Gudang).",
+                )
+            if item_input.physical_qty_display is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Tahap aktif adalah Hitung Display; kuantitas fisik Display wajib diisi.",
+                )
+
+    device_label = _resolve_opname_device(payload.counted_device, x_opname_device, user_agent, current_user)
+    actor_name, counter_label = _resolve_opname_actor(current_user, payload.counted_by, x_opname_operator)
 
     updated_count = 0
     now_time = get_now_wib_naive()
@@ -759,29 +917,27 @@ def submit_stock_opname_counts(
     ) if unique_pids else []
     op_items_map = {item.product_id: item for item in op_items}
 
+    wh_done = (session.warehouse_count_status == "COMPLETED")
     for item_input in payload.items:
         op_item = op_items_map.get(item_input.product_id)
+        if not op_item:
+            continue
 
-        if op_item:
-            prev_disp = to_decimal(op_item.physical_qty_display or 0)
-            prev_wh = to_decimal(op_item.physical_qty_warehouse or 0)
-            # Pertahankan nilai lokasi lain jika klien mobile hanya mengirim salah satu lokasi (None)
-            new_disp = max(Decimal("0.000"), to_decimal(item_input.physical_qty_display)) if item_input.physical_qty_display is not None else prev_disp
-            new_wh = max(Decimal("0.000"), to_decimal(item_input.physical_qty_warehouse)) if item_input.physical_qty_warehouse is not None else prev_wh
+        prev_disp = to_decimal(op_item.physical_qty_display or 0)
+        prev_wh = to_decimal(op_item.physical_qty_warehouse or 0)
+        adj_sys_cur = to_decimal(op_item.adjusted_system_stock or op_item.captured_system_stock or Decimal("0.000"))
+        buy_p = float(op_item.buy_price or 0.0)
+
+        if phase == "WAREHOUSE":
+            new_disp = prev_disp
+            new_wh = max(Decimal("0.000"), to_decimal(item_input.physical_qty_warehouse))
             new_tot = new_disp + new_wh
-
-            if not op_item.is_counted:
-                op_item.initial_physical_qty_display = new_disp
+            if not op_item.is_warehouse_counted:
                 op_item.initial_physical_qty_warehouse = new_wh
-                op_item.initial_total_physical_qty = new_tot
-            elif prev_disp != new_disp or prev_wh != new_wh:
-                # Catat jejak audit revisi hitungan fisik
+                op_item.initial_total_physical_qty = to_decimal(op_item.initial_physical_qty_display or 0) + new_wh
+                op_item.is_warehouse_counted = True
+            elif prev_wh != new_wh:
                 prev_tot = to_decimal(op_item.total_physical_qty)
-                adj_sys = to_decimal(op_item.adjusted_system_stock or op_item.captured_system_stock or Decimal("0.000"))
-                buy_p = float(op_item.buy_price or 0.0)
-                init_var_qty = prev_tot - adj_sys
-                rev_var_qty = new_tot - adj_sys
-
                 db.add(StockOpnameRevision(
                     session_id=session.id,
                     item_id=op_item.id,
@@ -789,42 +945,79 @@ def submit_stock_opname_counts(
                     initial_display_qty=prev_disp,
                     initial_warehouse_qty=prev_wh,
                     initial_total_qty=prev_tot,
-                    initial_variance_qty=init_var_qty,
-                    initial_variance_amount=float(init_var_qty) * buy_p,
+                    initial_variance_qty=prev_tot - adj_sys_cur,
+                    initial_variance_amount=float(prev_tot - adj_sys_cur) * buy_p,
                     revised_display_qty=new_disp,
                     revised_warehouse_qty=new_wh,
                     revised_total_qty=new_tot,
-                    revised_variance_qty=rev_var_qty,
-                    revised_variance_amount=float(rev_var_qty) * buy_p,
-                    revision_reason=f"Koreksi hitungan fisik oleh {actor_name}" + (f": {item_input.notes}" if item_input.notes else ""),
+                    revised_variance_qty=new_tot - adj_sys_cur,
+                    revised_variance_amount=float(new_tot - adj_sys_cur) * buy_p,
+                    revision_reason=f"Koreksi hitungan fisik Gudang oleh {actor_name}" + (f": {item_input.notes}" if item_input.notes else ""),
                     revised_by=current_user.id if current_user else (session.created_by or 1),
                     created_at=now_time
                 ))
                 op_item.is_revised = True
+            op_item.wh_counted_device = device_label
+            op_item.wh_counted_by = counter_label
+        else:
+            new_disp = max(Decimal("0.000"), to_decimal(item_input.physical_qty_display))
+            new_wh = prev_wh
+            new_tot = new_disp + new_wh
+            if not op_item.is_display_counted:
+                op_item.initial_physical_qty_display = new_disp
+                op_item.initial_total_physical_qty = new_disp + to_decimal(op_item.initial_physical_qty_warehouse or 0)
+                op_item.is_display_counted = True
+            elif prev_disp != new_disp:
+                prev_tot = to_decimal(op_item.total_physical_qty)
+                db.add(StockOpnameRevision(
+                    session_id=session.id,
+                    item_id=op_item.id,
+                    product_id=op_item.product_id,
+                    initial_display_qty=prev_disp,
+                    initial_warehouse_qty=prev_wh,
+                    initial_total_qty=prev_tot,
+                    initial_variance_qty=prev_tot - adj_sys_cur,
+                    initial_variance_amount=float(prev_tot - adj_sys_cur) * buy_p,
+                    revised_display_qty=new_disp,
+                    revised_warehouse_qty=new_wh,
+                    revised_total_qty=new_tot,
+                    revised_variance_qty=new_tot - adj_sys_cur,
+                    revised_variance_amount=float(new_tot - adj_sys_cur) * buy_p,
+                    revision_reason=f"Koreksi hitungan fisik Display oleh {actor_name}" + (f": {item_input.notes}" if item_input.notes else ""),
+                    revised_by=current_user.id if current_user else (session.created_by or 1),
+                    created_at=now_time
+                ))
+                op_item.is_revised = True
+            op_item.disp_counted_device = device_label
+            op_item.disp_counted_by = counter_label
 
-            op_item.physical_qty_display = new_disp
-            op_item.physical_qty_warehouse = new_wh
-            op_item.total_physical_qty = new_tot
-            adj_sys_cur = to_decimal(op_item.adjusted_system_stock or op_item.captured_system_stock or Decimal("0.000"))
-            diff_q_cur = new_tot - adj_sys_cur
-            op_item.difference_qty = diff_q_cur
-            op_item.difference_amount = float(diff_q_cur) * float(op_item.buy_price or 0.0)
-            op_item.is_counted = True
-            op_item.counted_at = now_time
-            if item_input.notes:
-                op_item.notes = f"{item_input.notes} ({actor_name})" if not current_user else item_input.notes
-            elif not current_user:
-                op_item.notes = f"Dihitung oleh: {actor_name}"
-            updated_count += 1
+        op_item.physical_qty_display = new_disp
+        op_item.physical_qty_warehouse = new_wh
+        op_item.total_physical_qty = new_tot
+        diff_q_cur = new_tot - adj_sys_cur
+        op_item.difference_qty = diff_q_cur
+        op_item.difference_amount = float(diff_q_cur) * buy_p
+        op_item.is_counted = bool((op_item.is_warehouse_counted or wh_done) and op_item.is_display_counted)
+        op_item.counted_at = now_time
+        op_item.counted_device = device_label
+        op_item.counted_by = counter_label
+        if item_input.notes:
+            op_item.notes = f"{item_input.notes} ({actor_name})" if not current_user else item_input.notes
+        elif not current_user:
+            op_item.notes = f"Dihitung oleh: {actor_name}"
+        updated_count += 1
 
     db.commit()
 
-    logger.info(f"[STOCK_OPNAME] Hitungan fisik {updated_count} item tersimpan untuk sesi {session.opname_no} (Aktor: {actor_name})")
+    logger.info(f"[STOCK_OPNAME] Hitungan fisik ({phase}) {updated_count} item tersimpan untuk sesi {session.opname_no} (Perangkat: {device_label} | Aktor: {actor_name})")
 
     return {
-        "message": f"Berhasil memperbarui {updated_count} hitungan fisik produk.",
+        "message": f"Berhasil memperbarui {updated_count} hitungan fisik produk ({'Gudang' if phase == 'WAREHOUSE' else 'Display'}).",
         "updated_items": updated_count,
-        "counted_by": actor_name
+        "counted_by": actor_name,
+        "counted_by_label": counter_label,
+        "counted_device": device_label,
+        **_session_phase_fields(session),
     }
 
 @router.post("/opname/{session_id}/add-item")
@@ -853,12 +1046,12 @@ def add_product_to_stock_opname(
 
     product = db.query(Product).filter(
         *scope_filters,
-        or_(Product.barcode == raw, Product.sku == raw),
+        or_(Product.barcode == raw, Product.sku == raw, Product.code == raw),
     ).first()
     if not product:
         product = db.query(Product).filter(
             *scope_filters,
-            or_(Product.name.ilike(f"%{raw}%"), Product.sku.ilike(f"%{raw}%")),
+            or_(Product.name.ilike(f"%{raw}%"), Product.sku.ilike(f"%{raw}%"), Product.code.ilike(f"%{raw}%")),
         ).first()
 
     if not product:
@@ -894,7 +1087,9 @@ def add_product_to_stock_opname(
             difference_qty=-live_qty,
             buy_price=bp_val,
             difference_amount=float(-live_qty) * bp_val,
-            is_counted=False
+            is_counted=False,
+            is_warehouse_counted=(session.warehouse_count_status == "COMPLETED"),
+            is_display_counted=False,
         )
         db.add(op_item)
         try:
@@ -916,30 +1111,145 @@ def add_product_to_stock_opname(
 
     return {
         "message": f"Produk '{p.name}' berhasil ditambahkan ke lembar KKSO.",
-        "item": {
-            "id": op_item.id,
-            "session_id": op_item.session_id,
-            "product_id": op_item.product_id,
-            "product_name": p.name if p else "-",
-            "product_sku": p.sku if p else "-",
-            "product_barcode": p.barcode if p else "-",
-            "category_name": p.category.name if p and p.category else "-",
-            "unit": p.unit or "PCS" if p else "PCS",
-            "captured_system_stock": op_item.captured_system_stock,
-            "physical_qty_display": op_item.physical_qty_display,
-            "physical_qty_warehouse": op_item.physical_qty_warehouse,
-            "total_physical_qty": op_item.total_physical_qty,
-            "sales_out_qty": op_item.sales_out_qty,
-            "received_in_qty": op_item.received_in_qty,
-            "adjusted_system_stock": op_item.adjusted_system_stock,
-            "difference_qty": op_item.difference_qty,
-            "buy_price": float(op_item.buy_price or 0.0),
-            "difference_amount": float(op_item.difference_amount or 0.0),
-            "is_counted": op_item.is_counted,
-            "counted_at": op_item.counted_at,
-            "notes": op_item.notes
-        }
+        "item": _opname_item_dict(op_item)
     }
+
+
+def _complete_opname_phase(
+    session_id: int,
+    target_phase: str,
+    payload: StockOpnamePhaseCompleteRequest,
+    x_opname_token: Optional[str],
+    x_opname_operator: Optional[str],
+    x_opname_device: Optional[str],
+    user_agent: Optional[str],
+    current_user: Optional[User],
+    db: Session,
+) -> dict:
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+    authenticate_opname_session_access(session, current_user, None, x_opname_token)
+    if session.status != OpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menyelesaikan tahap hitung.")
+
+    mode = (payload.uncounted_mode or "reject").strip().lower()
+    if mode not in ("reject", "zero", "leave_uncounted"):
+        raise HTTPException(status_code=400, detail="Mode penyelesaian tidak valid (gunakan reject, zero, atau leave_uncounted).")
+
+    now_time = get_now_wib_naive()
+    device_label = _resolve_opname_device(payload.counted_device, x_opname_device, user_agent, current_user)
+    actor_name, counter_label = _resolve_opname_actor(current_user, payload.counted_by, x_opname_operator)
+    zeroed_count = 0
+
+    if target_phase == "WAREHOUSE":
+        if session.warehouse_count_status == "COMPLETED":
+            raise HTTPException(status_code=409, detail="Tahap perhitungan lokasi Gudang sudah diselesaikan sebelumnya.")
+        uncounted_items = db.query(StockOpnameItem).filter(
+            StockOpnameItem.session_id == session.id,
+            StockOpnameItem.is_warehouse_counted == False,
+        ).order_by(StockOpnameItem.product_id.asc()).with_for_update().all()
+        if uncounted_items and mode == "reject":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Masih ada {len(uncounted_items)} produk yang belum dihitung di lokasi Gudang.",
+            )
+        if mode == "zero":
+            for it in uncounted_items:
+                it.physical_qty_warehouse = Decimal("0.000")
+                it.initial_physical_qty_warehouse = Decimal("0.000")
+                it.is_warehouse_counted = True
+                it.wh_counted_device = device_label
+                it.wh_counted_by = counter_label
+                it.counted_device = device_label
+                it.counted_by = counter_label
+                it.counted_at = it.counted_at or now_time
+                zeroed_count += 1
+        session.warehouse_count_status = "COMPLETED"
+        session.warehouse_completed_at = now_time
+        session.warehouse_completed_by = current_user.id if current_user else None
+        session.display_count_status = "IN_PROGRESS"
+        msg = f"Tahap hitung GUDANG sesi '{session.opname_no}' selesai. Tahap Display sekarang terbuka."
+    else:
+        if session.warehouse_count_status != "COMPLETED":
+            raise HTTPException(status_code=409, detail="Selesaikan perhitungan lokasi Gudang terlebih dahulu sebelum menyelesaikan Display.")
+        if session.display_count_status == "COMPLETED":
+            raise HTTPException(status_code=409, detail="Tahap perhitungan lokasi Display sudah diselesaikan sebelumnya.")
+        uncounted_items = db.query(StockOpnameItem).filter(
+            StockOpnameItem.session_id == session.id,
+            StockOpnameItem.is_display_counted == False,
+        ).order_by(StockOpnameItem.product_id.asc()).with_for_update().all()
+        if uncounted_items and mode == "reject":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Masih ada {len(uncounted_items)} produk yang belum dihitung di lokasi Display.",
+            )
+        if mode == "zero":
+            for it in uncounted_items:
+                wh_q = to_decimal(it.physical_qty_warehouse or 0)
+                init_wh_q = to_decimal(it.initial_physical_qty_warehouse or 0)
+                adj_sys_cur = to_decimal(it.adjusted_system_stock or it.captured_system_stock or Decimal("0.000"))
+                buy_p = float(it.buy_price or 0.0)
+                it.physical_qty_display = Decimal("0.000")
+                it.initial_physical_qty_display = Decimal("0.000")
+                it.total_physical_qty = wh_q
+                it.initial_total_physical_qty = init_wh_q
+                diff_q = wh_q - adj_sys_cur
+                it.difference_qty = diff_q
+                it.difference_amount = float(diff_q) * buy_p
+                it.is_warehouse_counted = True
+                it.is_display_counted = True
+                it.is_counted = True
+                it.disp_counted_device = device_label
+                it.disp_counted_by = counter_label
+                it.counted_device = device_label
+                it.counted_by = counter_label
+                it.counted_at = it.counted_at or now_time
+                zeroed_count += 1
+        session.display_count_status = "COMPLETED"
+        session.display_completed_at = now_time
+        session.display_completed_by = current_user.id if current_user else None
+        msg = f"Tahap hitung DISPLAY sesi '{session.opname_no}' selesai. Sesi siap masuk Rekonsiliasi & Finalisasi."
+
+    db.commit()
+    logger.info(f"[STOCK_OPNAME] {target_phase} completed untuk {session.opname_no} (mode={mode}, zeroed={zeroed_count}, aktor={actor_name})")
+    return {
+        "message": msg,
+        "zeroed_items_count": zeroed_count,
+        **_session_phase_fields(session),
+    }
+
+
+@router.post("/opname/{session_id}/complete-warehouse")
+def complete_warehouse_opname_phase(
+    session_id: int,
+    payload: StockOpnamePhaseCompleteRequest = StockOpnamePhaseCompleteRequest(),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
+    x_opname_device: Optional[str] = Header(None, alias="X-Opname-Device"),
+    user_agent: Optional[str] = Header(None, alias="User-Agent"),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db)
+):
+    return _complete_opname_phase(
+        session_id, "WAREHOUSE", payload, x_opname_token, x_opname_operator, x_opname_device, user_agent, current_user, db
+    )
+
+
+@router.post("/opname/{session_id}/complete-display")
+def complete_display_opname_phase(
+    session_id: int,
+    payload: StockOpnamePhaseCompleteRequest = StockOpnamePhaseCompleteRequest(),
+    x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
+    x_opname_device: Optional[str] = Header(None, alias="X-Opname-Device"),
+    user_agent: Optional[str] = Header(None, alias="User-Agent"),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db)
+):
+    return _complete_opname_phase(
+        session_id, "DISPLAY", payload, x_opname_token, x_opname_operator, x_opname_device, user_agent, current_user, db
+    )
 
 
 @router.post("/opname/{session_id}/lock-draft")
@@ -958,6 +1268,11 @@ def lock_stock_opname_to_draft(
     _check_store_access(current_user, session.store_id)
     if session.status not in (OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED):
         raise HTTPException(status_code=400, detail="Sesi ini tidak dapat dikunci ke status Draft.")
+    if _active_opname_phase(session) != "COMPLETED":
+        raise HTTPException(
+            status_code=400,
+            detail="Tahap hitung Gudang dan Display harus diselesaikan terlebih dahulu sebelum masuk Draft Rekonsiliasi.",
+        )
 
     # Simpan snapshot hitungan awal untuk seluruh item
     items = db.query(StockOpnameItem).filter(StockOpnameItem.session_id == session.id).all()
@@ -979,6 +1294,8 @@ def lock_stock_opname_to_draft(
 def submit_stock_opname_revision(
     session_id: int,
     payload: StockOpnameRevisionCreate,
+    x_opname_device: Optional[str] = Header(None, alias="X-Opname-Device"),
+    user_agent: Optional[str] = Header(None, alias="User-Agent"),
     current_user: User = Depends(require_permission("inventory_opname_count")),
     db: Session = Depends(get_db)
 ):
@@ -1059,7 +1376,19 @@ def submit_stock_opname_revision(
     op_item.difference_qty = rev_var_qty
     op_item.difference_amount = rev_var_amt
     op_item.is_counted = True
+    op_item.is_warehouse_counted = True
+    op_item.is_display_counted = True
     op_item.counted_at = now_time
+    rev_dev = _resolve_opname_device(None, x_opname_device, user_agent, current_user)
+    rev_by = f"{current_user.full_name} ({current_user.username})"[:100] if current_user else "Supervisor"
+    if init_wh != rev_wh or not op_item.wh_counted_by:
+        op_item.wh_counted_device = rev_dev
+        op_item.wh_counted_by = rev_by
+    if init_disp != rev_disp or not op_item.disp_counted_by:
+        op_item.disp_counted_device = rev_dev
+        op_item.disp_counted_by = rev_by
+    op_item.counted_device = rev_dev
+    op_item.counted_by = rev_by
     op_item.is_revised = True
     op_item.notes = f"Koreksi: {payload.revision_reason.strip()}"
 
@@ -1238,8 +1567,16 @@ def get_stock_opname_reconciliation(
             buy_price=buy_price,
             difference_amount=diff_amount,
             is_counted=it.is_counted,
+            is_warehouse_counted=bool(getattr(it, "is_warehouse_counted", False)),
+            is_display_counted=bool(getattr(it, "is_display_counted", False)),
             is_revised=it.is_revised,
             counted_at=it.counted_at,
+            counted_device=it.counted_device,
+            counted_by=it.counted_by,
+            wh_counted_device=getattr(it, "wh_counted_device", None),
+            wh_counted_by=getattr(it, "wh_counted_by", None),
+            disp_counted_device=getattr(it, "disp_counted_device", None),
+            disp_counted_by=getattr(it, "disp_counted_by", None),
             notes=it.notes
         ))
 
@@ -1290,6 +1627,16 @@ def get_stock_opname_reconciliation(
             created_at=r.created_at
         ))
 
+    src_pairs = []
+    for it in items:
+        if it.is_counted or getattr(it, "is_warehouse_counted", False) or getattr(it, "is_display_counted", False):
+            if getattr(it, "wh_counted_device", None) or getattr(it, "wh_counted_by", None):
+                src_pairs.append((it.wh_counted_device, it.wh_counted_by))
+            if getattr(it, "disp_counted_device", None) or getattr(it, "disp_counted_by", None):
+                src_pairs.append((it.disp_counted_device, it.disp_counted_by))
+            if it.counted_device or it.counted_by:
+                src_pairs.append((it.counted_device, it.counted_by))
+    devs_str, ops_str = _summarize_opname_sources(src_pairs)
     session_out = StockOpnameSessionOut(
         id=session.id,
         opname_no=session.opname_no,
@@ -1298,11 +1645,14 @@ def get_stock_opname_reconciliation(
         opname_type=session.opname_type.value,
         **_session_scope_fields(session),
         status=session.status.value,
+        **_session_phase_fields(session),
         start_time=session.start_time,
         end_time=session.end_time,
         notes=session.notes,
         created_by_name=session.creator.full_name if session.creator else "-",
         finalized_by_name=session.finalizer.full_name if session.finalizer else None,
+        counting_devices=devs_str,
+        counting_operators=ops_str,
         total_items=len(items),
         counted_items=counted_count,
         total_diff_qty=total_diff_qty,
@@ -1331,6 +1681,11 @@ def finalize_stock_opname_session(
     _check_store_access(current_user, session.store_id)
     if session.status not in (OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED):
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS atau DRAFT_RECONCILED yang dapat difinalisasi.")
+    if _active_opname_phase(session) != "COMPLETED":
+        raise HTTPException(
+            status_code=400,
+            detail="Tahap hitung Gudang dan Display harus diselesaikan terlebih dahulu sebelum finalisasi KKSO.",
+        )
 
     # CONC-002: Deterministic canonical lock ordering (product_id ASC) to eliminate deadlock cycles with POS checkout
     # and eager load product to eliminate N+1 queries during reconciliation
@@ -1795,6 +2150,77 @@ class ImageDecodePayload(BaseModel):
 MAX_DECODE_IMAGE_BASE64_CHARS = 5_000_000
 
 
+def _extract_barcode_from_candidates(bd, clahe_obj, img) -> Optional[str]:
+    """Decode barcode 1D across scales, 4 orientations, CLAHE, & ROI crop upscaling."""
+    import cv2
+
+    def _first_valid(ok, decoded_info):
+        if ok and decoded_info:
+            for code_str in decoded_info:
+                if code_str and str(code_str).strip():
+                    return str(code_str).strip()
+        return None
+
+    h0, w0 = img.shape[:2]
+    max0 = max(h0, w0)
+    scales = [img]
+    for target_max in (900, 560, 360, 240):
+        if max0 > target_max * 1.15:
+            r = target_max / float(max0)
+            scales.append(cv2.resize(img, (max(1, int(w0 * r)), max(1, int(h0 * r))), interpolation=cv2.INTER_AREA))
+
+    def _rotations(src):
+        return (
+            src,
+            cv2.rotate(src, cv2.ROTATE_90_CLOCKWISE),
+            cv2.rotate(src, cv2.ROTATE_90_COUNTERCLOCKWISE),
+            cv2.rotate(src, cv2.ROTATE_180),
+        )
+
+    # Pass 1: Fast multi-scale x 4 rotations (handles close-up & medium barcodes ~26-80ms)
+    for base in scales:
+        for cand_img in _rotations(base):
+            ok, decoded_info, _, _ = bd.detectAndDecodeWithType(cand_img)
+            hit = _first_valid(ok, decoded_info)
+            if hit:
+                return hit
+
+    # Pass 2: CLAHE contrast + ROI detect/crop/upscale/sharpen for small, blurry, or curved barcodes
+    for base in scales[:2]:
+        for cand_img in _rotations(base):
+            gray = cv2.cvtColor(cand_img, cv2.COLOR_BGR2GRAY) if len(cand_img.shape) == 3 else cand_img
+            clahe = clahe_obj.apply(gray)
+            ok_c, info_c, _, _ = bd.detectAndDecodeWithType(clahe)
+            hit = _first_valid(ok_c, info_c)
+            if hit:
+                return hit
+
+            det_ok, pts = bd.detect(cand_img)
+            if not det_ok or pts is None or len(pts) == 0:
+                det_ok, pts = bd.detect(clahe)
+            if not det_ok or pts is None or len(pts) == 0:
+                continue
+
+            ih, iw = clahe.shape[:2]
+            for box in pts[:4]:
+                xs = [int(p[0]) for p in box]
+                ys = [int(p[1]) for p in box]
+                x1, x2 = max(0, min(xs) - 24), min(iw, max(xs) + 24)
+                y1, y2 = max(0, min(ys) - 24), min(ih, max(ys) + 24)
+                if x2 <= x1 or y2 <= y1:
+                    continue
+                roi = clahe[y1:y2, x1:x2]
+                up = cv2.resize(roi, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+                sharp = cv2.addWeighted(up, 1.8, cv2.GaussianBlur(up, (0, 0), 2), -0.8, 0)
+                blur = cv2.GaussianBlur(roi, (3, 3), 0)
+                for variant in (up, sharp, blur):
+                    ok_r, info_r, _, _ = bd.detectAndDecodeWithType(variant)
+                    hit = _first_valid(ok_r, info_r)
+                    if hit:
+                        return hit
+    return None
+
+
 def decode_code_from_base64_image(image_base64: str) -> Optional[str]:
     """Decode QR Code atau 1D barcode dari data URL/base64 gambar secara offline memakai OpenCV."""
     import base64
@@ -1815,11 +2241,9 @@ def decode_code_from_base64_image(image_base64: str) -> Optional[str]:
         if val and val.strip():
             return val.strip()
         if hasattr(cv2, "barcode") and hasattr(cv2.barcode, "BarcodeDetector"):
-            ok, decoded_info, _, _ = cv2.barcode.BarcodeDetector().detectAndDecodeWithType(img)
-            if ok and decoded_info:
-                for code_str in decoded_info:
-                    if code_str and str(code_str).strip():
-                        return str(code_str).strip()
+            bd = cv2.barcode.BarcodeDetector()
+            clahe_obj = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+            return _extract_barcode_from_candidates(bd, clahe_obj, img)
         return None
     except Exception:
         return None

@@ -1466,6 +1466,16 @@ def get_all_migration_steps() -> List[MigrationStep]:
             _compact_mysql_indexes_and_decimal_pct,
             dialect="mysql"
         ),
+        MigrationStep(
+            "MIG-246-OPNAME-COUNT-SOURCE",
+            "Add stock_opname_items.counted_device and counted_by",
+            _ensure_opname_count_source_columns
+        ),
+        MigrationStep(
+            "MIG-247-OPNAME-PHASE-FLAGS",
+            "Add sequential Warehouse->Display KKSO phase columns and per-location item flags",
+            _ensure_opname_phase_flags
+        ),
     ]
     return steps
 
@@ -1559,6 +1569,18 @@ def _ensure_opname_item_unique(conn: Connection, dialect: str = "") -> None:
         conn.commit()
 
 
+def _supports_mysql_functional_index(conn: Connection) -> bool:
+    """Functional index ((expr)) hanya didukung di MySQL >= 8.0.13 (bukan 5.7 / MariaDB)."""
+    ver = str(conn.execute(text("SELECT VERSION();")).scalar() or "").strip()
+    if not ver or "mariadb" in ver.lower():
+        return False
+    parts = ver.split("-", 1)[0].split(".")
+    try:
+        return tuple(int(p) for p in (parts + ["0", "0"])[:3]) >= (8, 0, 13)
+    except ValueError:
+        return False
+
+
 def _ensure_product_stock_nullsafe_unique(conn: Connection, dialect: str = "") -> None:
     """Gabungkan stok gudang tanpa rak ganda lalu tegakkan functional unique index MySQL."""
     from decimal import Decimal
@@ -1596,8 +1618,8 @@ def _ensure_product_stock_nullsafe_unique(conn: Connection, dialect: str = "") -
           AND LOWER(table_name) = 'product_stocks'
           AND LOWER(index_name) = 'uq_store_product_rack_nullsafe'
         LIMIT 1;
-    """), ).fetchone()
-    if not has_idx:
+    """)).fetchone()
+    if not has_idx and _supports_mysql_functional_index(conn):
         conn.execute(text(
             "ALTER TABLE `product_stocks` "
             "ADD UNIQUE INDEX `uq_store_product_rack_nullsafe` "
@@ -1789,6 +1811,66 @@ def _ensure_store_qris_column(conn: Connection, dialect: str = "") -> None:
     if not _mig_col_exists(conn, dl, "warehouses_stores", "qris_static_payload"):
         conn.execute(text("ALTER TABLE warehouses_stores ADD COLUMN qris_static_payload TEXT NULL;"))
         conn.commit()
+
+
+def _ensure_opname_count_source_columns(conn: Connection, dialect: str = "") -> None:
+    """Tambah kolom counted_device dan counted_by pada stock_opname_items."""
+    dl = (dialect or conn.dialect.name or "").lower()
+    for col, col_len in (("counted_device", 30), ("counted_by", 100)):
+        if not _mig_col_exists(conn, dl, "stock_opname_items", col):
+            conn.execute(text(f"ALTER TABLE stock_opname_items ADD COLUMN {col} VARCHAR({col_len}) NULL;"))
+    conn.commit()
+
+
+def _ensure_opname_phase_flags(conn: Connection, dialect: str = "") -> None:
+    """Tambah kolom penanda fase Gudang/Display di sesi & item KKSO secara idempoten."""
+    dl = (dialect or conn.dialect.name or "").lower()
+    int_type = "INT NULL" if dl.startswith("mysql") else "INTEGER NULL"
+    bool_zero = "TINYINT(1) NOT NULL DEFAULT 0" if dl.startswith("mysql") else "INTEGER NOT NULL DEFAULT 0"
+
+    sess_cols = [
+        ("warehouse_count_status", "VARCHAR(20) NOT NULL DEFAULT 'IN_PROGRESS'"),
+        ("display_count_status", "VARCHAR(20) NOT NULL DEFAULT 'NOT_STARTED'"),
+        ("warehouse_completed_at", "DATETIME NULL"),
+        ("warehouse_completed_by", int_type),
+        ("display_completed_at", "DATETIME NULL"),
+        ("display_completed_by", int_type),
+    ]
+    added_sess = False
+    for col, ddl in sess_cols:
+        if not _mig_col_exists(conn, dl, "stock_opname_sessions", col):
+            conn.execute(text(f"ALTER TABLE stock_opname_sessions ADD COLUMN {col} {ddl};"))
+            added_sess = True
+
+    item_cols = [
+        ("is_warehouse_counted", bool_zero),
+        ("is_display_counted", bool_zero),
+        ("wh_counted_device", "VARCHAR(30) NULL"),
+        ("wh_counted_by", "VARCHAR(100) NULL"),
+        ("disp_counted_device", "VARCHAR(30) NULL"),
+        ("disp_counted_by", "VARCHAR(100) NULL"),
+    ]
+    added_items = False
+    for col, ddl in item_cols:
+        if not _mig_col_exists(conn, dl, "stock_opname_items", col):
+            conn.execute(text(f"ALTER TABLE stock_opname_items ADD COLUMN {col} {ddl};"))
+            added_items = True
+
+    # Sesi lama yang sudah DRAFT_RECONCILED / FINALIZED / CANCELLED dianggap telah melewati fase Gudang & Display
+    if added_sess or added_items:
+        conn.execute(text("""
+            UPDATE stock_opname_sessions
+            SET warehouse_count_status = 'COMPLETED',
+                display_count_status = 'COMPLETED'
+            WHERE status IN ('DRAFT_RECONCILED', 'FINALIZED', 'CANCELLED');
+        """))
+        conn.execute(text("""
+            UPDATE stock_opname_items
+            SET is_warehouse_counted = is_counted,
+                is_display_counted = is_counted
+            WHERE is_counted = 1;
+        """))
+    conn.commit()
 
 
 def _ensure_opname_by_category_schema(conn: Connection, dialect: str = "") -> None:

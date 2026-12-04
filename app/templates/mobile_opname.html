@@ -240,6 +240,21 @@
             border: 2px solid var(--accent);
         }
 
+        .scan-status-banner {
+            display: none;
+            margin-bottom: 10px;
+            padding: 10px 12px;
+            border-radius: var(--radius-md);
+            font-size: 13px;
+            font-weight: 600;
+            line-height: 1.4;
+            border: 1px solid transparent;
+        }
+        .scan-status-banner.loading { display: block; background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+        .scan-status-banner.success { display: block; background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
+        .scan-status-banner.error { display: block; background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+        .scan-status-banner.warn { display: block; background: #fffbeb; color: #b45309; border-color: #fde68a; }
+
         .search-input-box {
             position: relative;
             width: 100%;
@@ -374,6 +389,80 @@
         .loc-input:focus {
             border-color: var(--accent);
             box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
+        }
+
+        .loc-box.locked {
+            opacity: 0.5;
+            background: #f1f5f9;
+            pointer-events: none;
+        }
+
+        .loc-lock-note {
+            font-size: 10px;
+            color: #64748b;
+            margin-top: 4px;
+            font-weight: 600;
+            display: none;
+        }
+
+        .phase-banner {
+            border-radius: var(--radius-md);
+            padding: 10px 12px;
+            margin-bottom: 10px;
+            border: 1px solid #bae6fd;
+            background: #f0f9ff;
+            font-size: 12px;
+        }
+
+        .phase-banner.display {
+            border-color: #a7f3d0;
+            background: #ecfdf5;
+        }
+
+        .phase-banner.completed {
+            border-color: #cbd5e1;
+            background: #f1f5f9;
+        }
+
+        .phase-banner-title {
+            font-weight: 800;
+            color: #0369a1;
+            margin-bottom: 2px;
+        }
+
+        .phase-banner.display .phase-banner-title {
+            color: #047857;
+        }
+
+        .phase-banner.completed .phase-banner-title {
+            color: #334155;
+        }
+
+        .phase-banner-flags {
+            font-size: 11px;
+            color: #475569;
+        }
+
+        .btn-complete-phase {
+            width: 100%;
+            background: linear-gradient(135deg, #d97706, #b45309);
+            color: #ffffff;
+            border: none;
+            padding: 12px 14px;
+            border-radius: var(--radius-md);
+            font-size: 14px;
+            font-weight: 800;
+            cursor: pointer;
+            margin-bottom: 10px;
+        }
+
+        .btn-complete-phase.display-mode {
+            background: linear-gradient(135deg, #059669, #047857);
+        }
+
+        .btn-complete-phase:disabled {
+            background: #94a3b8;
+            cursor: not-allowed;
         }
 
         .quick-steppers {
@@ -949,6 +1038,12 @@
                 </p>
             </div>
 
+            <!-- Phase Status Banner (Gudang -> Display) -->
+            <div id="phaseBanner" class="phase-banner">
+                <div class="phase-banner-title" id="lblPhaseTitle">📦 TAHAP 1: HITUNG GUDANG</div>
+                <div class="phase-banner-flags" id="lblPhaseFlags">Gudang: Sedang Proses • Display: Menunggu Gudang Selesai</div>
+            </div>
+
             <!-- Progress Summary -->
             <div class="progress-card">
                 <div class="progress-header">
@@ -976,6 +1071,7 @@
                     </button>
                 </div>
                 <div id="reader"></div>
+                <div id="scanStatusBanner" class="scan-status-banner" role="status" aria-live="polite"></div>
 
                 <div class="search-input-box">
                     <span class="search-icon">🔍</span>
@@ -994,23 +1090,9 @@
                     <div class="active-item-meta" id="actItemBarcode">Barcode: -</div>
 
                     <div class="locations-grid">
-                        <!-- Display Location -->
-                        <div class="loc-box">
-                            <div class="loc-title">🏬 Fisik Toko / Rak</div>
-                            <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" step="any" inputmode="decimal" oninput="markDirty('display')">
-                            <div class="quick-steppers">
-                                <button class="btn-step btn-step-sub" onclick="stepQty('actQtyDisplay', -1)">-1</button>
-                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 1)">+1</button>
-                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 5)">+5</button>
-                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 10)">+10</button>
-                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 50)">+50</button>
-                                <button class="btn-step btn-step-reset" onclick="setQty('actQtyDisplay', 0)">0</button>
-                            </div>
-                        </div>
-
-                        <!-- Warehouse Location -->
-                        <div class="loc-box">
-                            <div class="loc-title">📦 Fisik Gudang</div>
+                        <!-- Warehouse Location (Phase 1) -->
+                        <div class="loc-box" id="boxLocWarehouse">
+                            <div class="loc-title">📦 1. Fisik Gudang</div>
                             <input type="number" id="actQtyWarehouse" class="loc-input" value="0" min="0" step="any" inputmode="decimal" oninput="markDirty('warehouse')">
                             <div class="quick-steppers">
                                 <button class="btn-step btn-step-sub" onclick="stepQty('actQtyWarehouse', -1)">-1</button>
@@ -1020,6 +1102,22 @@
                                 <button class="btn-step" onclick="stepQty('actQtyWarehouse', 50)">+50</button>
                                 <button class="btn-step btn-step-reset" onclick="setQty('actQtyWarehouse', 0)">0</button>
                             </div>
+                            <div class="loc-lock-note" id="lblLockWarehouse">🔒 Tahap Gudang sudah selesai</div>
+                        </div>
+
+                        <!-- Display Location (Phase 2) -->
+                        <div class="loc-box" id="boxLocDisplay">
+                            <div class="loc-title">🏬 2. Fisik Display / Rak</div>
+                            <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" step="any" inputmode="decimal" oninput="markDirty('display')">
+                            <div class="quick-steppers">
+                                <button class="btn-step btn-step-sub" onclick="stepQty('actQtyDisplay', -1)">-1</button>
+                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 1)">+1</button>
+                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 5)">+5</button>
+                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 10)">+10</button>
+                                <button class="btn-step" onclick="stepQty('actQtyDisplay', 50)">+50</button>
+                                <button class="btn-step btn-step-reset" onclick="setQty('actQtyDisplay', 0)">0</button>
+                            </div>
+                            <div class="loc-lock-note" id="lblLockDisplay">🔒 Dibuka setelah Gudang selesai</div>
                         </div>
                     </div>
 
@@ -1048,8 +1146,11 @@
 
             <!-- Finish and Close Section -->
             <div class="finish-section">
+                <button id="btnCompletePhase" class="btn-complete-phase" onclick="confirmCompleteCurrentPhase()">
+                    ✅ Selesaikan Hitung Gudang -> Lanjut Display
+                </button>
                 <button class="btn-finish-main" onclick="confirmFinishAndClose()">
-                    🏁 <span>Selesai Input & Tutup Sesi Mobile</span>
+                    🏁 <span>Tutup Halaman Mobile</span>
                 </button>
                 <p style="font-size: 11px; color: #64748b; margin-top: 6px;">
                     Klik jika Anda telah selesai melakukan perhitungan fisik di HP
@@ -1065,7 +1166,10 @@
     <script>
         // State & Auth Token
         const urlParams = new URLSearchParams(window.location.search);
-        let sessionId = urlParams.get('session_id') ? parseInt(urlParams.get('session_id'), 10) : null;
+        const rawSidParam = urlParams.get('session_id');
+        if (rawSidParam) sessionStorage.setItem('tokoku_opname_sid', rawSidParam);
+        const savedSidParam = sessionStorage.getItem('tokoku_opname_sid');
+        let sessionId = rawSidParam ? parseInt(rawSidParam, 10) : (savedSidParam ? parseInt(savedSidParam, 10) : null);
         let storeId = urlParams.get('store_id') ? parseInt(urlParams.get('store_id'), 10) : null;
         let opnameToken = urlParams.get('token') || sessionStorage.getItem('tokoku_opname_token') || '';
         if (urlParams.get('token')) {
@@ -1149,6 +1253,7 @@
         // Authenticated Network Fetcher for LAN Mobile (header-only token, zero query leaks)
         async function opnameFetch(url, options = {}) {
             const headers = options.headers ? { ...options.headers } : {};
+            headers['X-Opname-Device'] = 'HP';
             if (opnameToken) {
                 headers['X-Opname-Token'] = opnameToken;
             }
@@ -1181,14 +1286,34 @@
             }
         }
 
+        let toastTimer = null;
+
         function showToast(msg, isError = false) {
             const toast = document.getElementById('toast');
+            if (!toast) return;
+            if (toastTimer) {
+                clearTimeout(toastTimer);
+                toastTimer = null;
+            }
             toast.textContent = msg;
             toast.style.background = isError ? '#dc2626' : '#059669';
             toast.classList.add('show');
-            setTimeout(() => {
+            toastTimer = setTimeout(() => {
                 toast.classList.remove('show');
-            }, 2000);
+                toastTimer = null;
+            }, isError ? 3800 : 2200);
+        }
+
+        function setScanStatus(kind, msg) {
+            const el = document.getElementById('scanStatusBanner');
+            if (!el) return;
+            if (!msg) {
+                el.className = 'scan-status-banner';
+                el.textContent = '';
+                return;
+            }
+            el.className = `scan-status-banner ${kind}`;
+            el.textContent = msg;
         }
 
         async function initSessionData(isManualRefresh = false) {
@@ -1342,7 +1467,7 @@
                 document.getElementById('unauthorizedSection').style.display = 'none';
                 document.getElementById('mainWorksheetSection').style.display = 'block';
 
-                const isLocked = (sessionData.status === 'DRAFT_RECONCILED');
+                const isLocked = (sessionData.status === 'DRAFT_RECONCILED' || getActivePhase() === 'COMPLETED');
                 const lockBanner = document.getElementById('draftLockedBanner');
                 const scanCard = document.getElementById('scannerCard');
                 if (lockBanner && scanCard) {
@@ -1356,6 +1481,7 @@
                     }
                 }
 
+                updatePhaseUI();
                 updateProgress();
                 renderItemsList();
                 if (isManualRefresh) showToast("✅ Data KKSO disegarkan");
@@ -1365,9 +1491,59 @@
             }
         }
 
+        function getActivePhase() {
+            if (!sessionData) return 'WAREHOUSE';
+            if (sessionData.warehouse_count_status && sessionData.warehouse_count_status !== 'COMPLETED') return 'WAREHOUSE';
+            if (sessionData.display_count_status && sessionData.display_count_status !== 'COMPLETED') return 'DISPLAY';
+            return sessionData.active_phase || 'COMPLETED';
+        }
+
+        function isItemDoneInPhase(it) {
+            const phase = getActivePhase();
+            if (phase === 'WAREHOUSE') return Boolean(it.is_warehouse_counted);
+            if (phase === 'DISPLAY') return Boolean(it.is_display_counted);
+            return Boolean(it.is_counted);
+        }
+
+        function updatePhaseUI() {
+            const phase = getActivePhase();
+            const banner = document.getElementById('phaseBanner');
+            const titleEl = document.getElementById('lblPhaseTitle');
+            const flagsEl = document.getElementById('lblPhaseFlags');
+            const btnPhase = document.getElementById('btnCompletePhase');
+            if (banner && titleEl && flagsEl) {
+                banner.className = `phase-banner ${phase === 'DISPLAY' ? 'display' : (phase === 'COMPLETED' ? 'completed' : '')}`;
+                if (phase === 'WAREHOUSE') {
+                    titleEl.textContent = '📦 TAHAP 1: HITUNG GUDANG';
+                    flagsEl.textContent = 'Gudang: Sedang Proses • Display: Menunggu Gudang Selesai 🔒';
+                } else if (phase === 'DISPLAY') {
+                    titleEl.textContent = '🏬 TAHAP 2: HITUNG DISPLAY / TOKO';
+                    flagsEl.textContent = 'Gudang: Selesai ✅ • Display: Sedang Proses';
+                } else {
+                    titleEl.textContent = '🏁 TAHAP GUDANG & DISPLAY SELESAI';
+                    flagsEl.textContent = 'Gudang: Selesai ✅ • Display: Selesai ✅ (Siap Rekonsiliasi PC)';
+                }
+            }
+            if (btnPhase) {
+                if (phase === 'WAREHOUSE') {
+                    btnPhase.style.display = 'block';
+                    btnPhase.disabled = false;
+                    btnPhase.className = 'btn-complete-phase';
+                    btnPhase.textContent = '✅ Selesaikan Hitung Gudang -> Lanjut Display';
+                } else if (phase === 'DISPLAY') {
+                    btnPhase.style.display = 'block';
+                    btnPhase.disabled = false;
+                    btnPhase.className = 'btn-complete-phase display-mode';
+                    btnPhase.textContent = '✅ Selesaikan Hitung Display';
+                } else {
+                    btnPhase.style.display = 'none';
+                }
+            }
+        }
+
         function updateProgress() {
             const total = items.length;
-            const counted = items.filter(it => it.is_counted).length;
+            const counted = items.filter(it => isItemDoneInPhase(it)).length;
             const pct = total > 0 ? (counted / total * 100).toFixed(0) : 0;
 
             document.getElementById('lblProgressText').textContent = `${counted} / ${total} (${pct}%)`;
@@ -1391,63 +1567,92 @@
             renderItemsList();
         }
 
+        async function processBarcodeLookup(rawQuery, fromScan = false) {
+            const q = (rawQuery || '').trim();
+            if (!q) return;
+
+            if (!sessionId) {
+                await initSessionData();
+            }
+
+            const qLower = q.toLowerCase();
+            // Prioritaskan pencocokan persis (barcode / SKU / kode produk), seperti scan POS kasir
+            let match = items.find(it =>
+                (it.product_barcode && String(it.product_barcode).trim() === q) ||
+                (it.product_sku && String(it.product_sku).trim().toLowerCase() === qLower)
+            );
+            if (!match && !fromScan) {
+                match = items.find(it => (it.product_name || '').toLowerCase().includes(qLower));
+            }
+
+            if (match) {
+                document.getElementById('searchInput').value = '';
+                renderItemsList();
+                selectActiveItem(match);
+                setScanStatus('success', `✅ Barcode ${q} ditemukan: ${match.product_name}`);
+                showToast(`✅ Ditemukan: ${match.product_name}`);
+                playBeep(1200, 'sine', 0.1);
+                vibratePhone(50);
+                return;
+            }
+
+            // Tidak ada di lembar lokal -> cek ke server Master Produk & tambahkan ke sesi KKSO (setara lookup POS)
+            if (sessionId) {
+                setScanStatus('loading', `🔍 Mengecek barcode ${q} di Master Produk...`);
+                showToast(`🔍 Mengecek barcode ${q}...`, false);
+                try {
+                    const res = await opnameFetch(`/api/inventory/opname/${sessionId}/add-item?barcode_or_sku=${encodeURIComponent(q)}`, {
+                        method: 'POST'
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        const newItem = data.item;
+                        if (newItem) {
+                            if (!items.some(it => it.product_id === newItem.product_id)) {
+                                items.push(newItem);
+                            }
+                            document.getElementById('searchInput').value = '';
+                            updateProgress();
+                            renderItemsList();
+                            selectActiveItem(newItem);
+                            playBeep(1200, 'sine', 0.1);
+                            vibratePhone([50, 50]);
+                            setScanStatus('success', `✅ Barcode ${q} ditemukan & ditambahkan: ${newItem.product_name}`);
+                            showToast(`➕ ${newItem.product_name} ditambahkan ke KKSO!`);
+                            return;
+                        }
+                    } else {
+                        if (res.status === 401 || res.status === 403) {
+                            document.getElementById('mainWorksheetSection').style.display = 'none';
+                            document.getElementById('unauthorizedSection').style.display = 'block';
+                            return;
+                        }
+                        const err = await res.json().catch(() => ({}));
+                        const errMsg = (err.error && err.error.message) || err.detail || `Barcode '${q}' tidak ditemukan di Master Produk.`;
+                        setScanStatus('error', `❌ Barcode ${q}: ${errMsg}`);
+                        showToast(errMsg, true);
+                        playBeep(300, 'sawtooth', 0.2);
+                        return;
+                    }
+                } catch (err) {
+                    const msg = `Gagal menghubungi server saat cek barcode ${q}.`;
+                    setScanStatus('error', `⚠️ ${msg}`);
+                    showToast(msg, true);
+                    playBeep(300, 'sawtooth', 0.2);
+                    return;
+                }
+            }
+
+            const notFoundMsg = `Barcode '${q}' tidak ditemukan atau belum ada sesi KKSO aktif.`;
+            setScanStatus('error', `❌ ${notFoundMsg}`);
+            showToast(notFoundMsg, true);
+            playBeep(300, 'sawtooth', 0.2);
+        }
+
         async function handleSearchKey(e) {
             if (e.key === 'Enter') {
                 const q = document.getElementById('searchInput').value.trim();
-                if (!q) return;
-
-                // Match exact barcode first, then SKU, then name
-                const match = items.find(it => (it.product_barcode && it.product_barcode === q) || (it.product_sku && it.product_sku === q) || it.product_name.toLowerCase().includes(q.toLowerCase()));
-                if (match) {
-                    document.getElementById('searchInput').value = '';
-                    renderItemsList();
-                    selectActiveItem(match);
-                    playBeep(1200, 'sine', 0.1);
-                    vibratePhone(50);
-                } else {
-                    // Check in Master Product and auto-add to active KKSO session
-                    if (sessionId) {
-                        showToast('🔍 Mencari di Master Produk...', false);
-                        try {
-                            const res = await opnameFetch(`/api/inventory/opname/${sessionId}/add-item?barcode_or_sku=${encodeURIComponent(q)}`, {
-                                method: 'POST'
-                            });
-                            if (res.ok) {
-                                const data = await res.json();
-                                const newItem = data.item;
-                                if (newItem) {
-                                    if (!items.some(it => it.product_id === newItem.product_id)) {
-                                        items.push(newItem);
-                                    }
-                                    document.getElementById('searchInput').value = '';
-                                    updateProgress();
-                                    renderItemsList();
-                                    selectActiveItem(newItem);
-                                    playBeep(1200, 'sine', 0.1);
-                                    vibratePhone([50, 50]);
-                                    showToast(`➕ ${newItem.product_name} ditambahkan ke KKSO!`);
-                                    return;
-                                }
-                            } else {
-                                if (res.status === 401 || res.status === 403) {
-                                    document.getElementById('mainWorksheetSection').style.display = 'none';
-                                    document.getElementById('unauthorizedSection').style.display = 'block';
-                                    return;
-                                }
-                                const err = await res.json().catch(() => ({}));
-                                const errMsg = (err.error && err.error.message) || err.detail;
-                                if (errMsg) {
-                                    showToast(errMsg, true);
-                                    playBeep(300, 'sawtooth', 0.2);
-                                    return;
-                                }
-                            }
-                        } catch (err) {}
-                    }
-
-                    showToast(`Produk '${q}' tidak ditemukan di Master Produk`, true);
-                    playBeep(300, 'sawtooth', 0.2);
-                }
+                await processBarcodeLookup(q, false);
             }
         }
 
@@ -1466,8 +1671,9 @@
             container.innerHTML = '';
 
             let filtered = items.filter(it => {
-                if (activeFilterTab === 'counted' && !it.is_counted) return false;
-                if (activeFilterTab === 'uncounted' && it.is_counted) return false;
+                const done = isItemDoneInPhase(it);
+                if (activeFilterTab === 'counted' && !done) return false;
+                if (activeFilterTab === 'uncounted' && done) return false;
                 if (q) {
                     const mName = it.product_name.toLowerCase().includes(q);
                     const mBc = (it.product_barcode || '').toLowerCase().includes(q);
@@ -1480,37 +1686,48 @@
 
             if (activeFilterTab !== 'counted') {
                 filtered = filtered.sort((a, b) => {
-                    if (a.is_counted !== b.is_counted) return a.is_counted ? 1 : -1;
+                    const da = isItemDoneInPhase(a);
+                    const db = isItemDoneInPhase(b);
+                    if (da !== db) return da ? 1 : -1;
                     return (a.product_name || '').localeCompare(b.product_name || '');
                 });
             }
 
             if (filtered.length === 0) {
                 const emptyMsg = activeFilterTab === 'uncounted' && items.length > 0
-                    ? 'Semua produk sudah dihitung! 👏'
+                    ? 'Semua produk di tahap ini sudah dihitung! 👏'
                     : 'Tidak ada produk yang cocok.';
                 container.innerHTML = `<div style="text-align:center; padding: 25px; color: #94a3b8; font-size: 13px;">${escapeHtml(emptyMsg)}</div>`;
                 return;
             }
 
+            const phase = getActivePhase();
             const slice = filtered.slice(0, visibleCount);
             slice.forEach(it => {
+                const done = isItemDoneInPhase(it);
                 const card = document.createElement('div');
-                card.className = `item-card ${it.is_counted ? 'counted' : 'uncounted'}`;
+                card.className = `item-card ${done ? 'counted' : 'uncounted'}`;
                 card.onclick = () => selectActiveItem(it);
 
-                const statusTag = it.is_counted
+                const statusTag = done
                     ? '<span class="item-status-tag tag-counted">✅ Sudah</span>'
                     : '<span class="item-status-tag tag-uncounted">⏳ Belum</span>';
 
+                const qtyShown = phase === 'WAREHOUSE' ? it.physical_qty_warehouse : (phase === 'DISPLAY' ? it.physical_qty_display : it.total_physical_qty);
+                const locDev = phase === 'WAREHOUSE' ? it.wh_counted_device : (phase === 'DISPLAY' ? it.disp_counted_device : it.counted_device);
+                const locBy = phase === 'WAREHOUSE' ? it.wh_counted_by : (phase === 'DISPLAY' ? it.disp_counted_by : it.counted_by);
                 const catBadge = (it.category_name && it.category_name !== '-') ? ` | Kat: ${escapeHtml(it.category_name)}` : '';
+                const devIcon = (locDev || it.counted_device) === 'Komputer' ? '💻' : '📱';
+                const srcBadge = done && (locDev || locBy)
+                    ? ` | ${devIcon} ${escapeHtml(locDev || 'HP')}${locBy ? ' • ' + escapeHtml(locBy) : ''}`
+                    : '';
                 card.innerHTML = `
                     <div class="item-info">
                         <div class="item-name">${escapeHtml(it.product_name)}</div>
-                        <div class="item-meta">Barcode: ${escapeHtml(it.product_barcode || '-')} | Satuan: ${escapeHtml(it.unit || 'PCS')}${catBadge}</div>
+                        <div class="item-meta">Barcode: ${escapeHtml(it.product_barcode || '-')} | Satuan: ${escapeHtml(it.unit || 'PCS')}${catBadge}${srcBadge}</div>
                     </div>
                     <div class="item-badge-box">
-                        <div class="item-qty-badge">${escapeHtml(it.total_physical_qty)}</div>
+                        <div class="item-qty-badge">${escapeHtml(qtyShown)}</div>
                         ${statusTag}
                     </div>
                 `;
@@ -1530,6 +1747,11 @@
         }
 
         function selectActiveItem(item) {
+            const phase = getActivePhase();
+            if (phase === 'COMPLETED') {
+                showToast('Tahap Gudang & Display sudah selesai semua.', true);
+                return;
+            }
             activeItem = item;
             dirtyDisplay = false;
             dirtyWarehouse = false;
@@ -1538,14 +1760,29 @@
             document.getElementById('actItemBarcode').textContent = `Barcode: ${item.product_barcode || '-'} | SKU: ${item.product_sku || '-'}`;
             document.getElementById('actItemUnit').textContent = item.unit || 'PCS';
 
-            document.getElementById('actQtyDisplay').value = item.physical_qty_display || 0;
-            document.getElementById('actQtyWarehouse').value = item.physical_qty_warehouse || 0;
+            const elDisp = document.getElementById('actQtyDisplay');
+            const elWh = document.getElementById('actQtyWarehouse');
+            const boxDisp = document.getElementById('boxLocDisplay');
+            const boxWh = document.getElementById('boxLocWarehouse');
+            const lblLockDisp = document.getElementById('lblLockDisplay');
+            const lblLockWh = document.getElementById('lblLockWarehouse');
+
+            elDisp.value = item.physical_qty_display || 0;
+            elWh.value = item.physical_qty_warehouse || 0;
+
+            const isWhPhase = (phase === 'WAREHOUSE');
+            elWh.disabled = !isWhPhase;
+            elDisp.disabled = isWhPhase;
+            if (boxWh) boxWh.classList.toggle('locked', !isWhPhase);
+            if (boxDisp) boxDisp.classList.toggle('locked', isWhPhase);
+            if (lblLockWh) lblLockWh.style.display = isWhPhase ? 'none' : 'block';
+            if (lblLockDisp) lblLockDisp.style.display = isWhPhase ? 'block' : 'none';
             updateTotalSum();
 
-            // Scroll to form smoothly
             document.getElementById('activeItemSection').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            document.getElementById('actQtyDisplay').focus();
-            document.getElementById('actQtyDisplay').select();
+            const activeEl = isWhPhase ? elWh : elDisp;
+            activeEl.focus();
+            activeEl.select();
         }
 
         function closeActiveItemSection() {
@@ -1579,10 +1816,17 @@
         async function submitCurrentItemCount() {
             if (!activeItem || !sessionId || isSubmittingCount) return;
 
+            const phase = getActivePhase();
+            if (phase === 'COMPLETED') {
+                showToast('Tahap hitung Gudang & Display sudah selesai.', true);
+                return;
+            }
+
             const disp = parseQty(document.getElementById('actQtyDisplay').value || '0');
             const wh = parseQty(document.getElementById('actQtyWarehouse').value || '0');
+            const activeVal = (phase === 'WAREHOUSE') ? wh : disp;
 
-            if (isNaN(disp) || isNaN(wh) || disp < 0 || wh < 0) {
+            if (isNaN(activeVal) || activeVal < 0) {
                 showToast('Jumlah fisik tidak boleh negatif!', true);
                 return;
             }
@@ -1595,15 +1839,15 @@
                 saveBtn.innerHTML = '⏳ Menyimpan...';
             }
 
-            // Send only edited location(s) so multi-HP counters do not clobber each other
-            const sendBoth = (!dirtyDisplay && !dirtyWarehouse);
+            const locNote = phase === 'WAREHOUSE' ? 'Input Gudang HP' : 'Input Display HP';
             const payload = {
                 counted_by: opnameOperator || undefined,
+                counted_device: 'HP',
                 items: [{
                     product_id: activeItem.product_id,
-                    physical_qty_display: (sendBoth || dirtyDisplay) ? disp : null,
-                    physical_qty_warehouse: (sendBoth || dirtyWarehouse) ? wh : null,
-                    notes: opnameOperator ? `Hitungan fisik oleh ${opnameOperator}` : "Input Mobile Web"
+                    physical_qty_display: phase === 'DISPLAY' ? activeVal : null,
+                    physical_qty_warehouse: phase === 'WAREHOUSE' ? activeVal : null,
+                    notes: opnameOperator ? `${locNote} (${opnameOperator})` : locNote
                 }]
             };
 
@@ -1622,36 +1866,50 @@
                     }
                     const err = await res.json().catch(() => ({}));
                     const errMsg = (err.error && err.error.message) || err.detail || 'Gagal menyimpan hitungan';
+                    if (res.status === 409) {
+                        initSessionData(false);
+                    }
                     throw new Error(errMsg);
                 }
 
-                // Update local state preserving untouched location count
-                const savedDisp = (sendBoth || dirtyDisplay) ? disp : parseQty(activeItem.physical_qty_display || 0);
-                const savedWh = (sendBoth || dirtyWarehouse) ? wh : parseQty(activeItem.physical_qty_warehouse || 0);
-                activeItem.physical_qty_display = isNaN(savedDisp) ? 0 : savedDisp;
-                activeItem.physical_qty_warehouse = isNaN(savedWh) ? 0 : savedWh;
-                activeItem.total_physical_qty = Math.round((activeItem.physical_qty_display + activeItem.physical_qty_warehouse) * 1000) / 1000;
-                activeItem.is_counted = true;
+                const resData = await res.json().catch(() => ({}));
+                const devVal = resData.counted_device || 'HP';
+                const byVal = resData.counted_by_label || opnameOperator || 'Petugas HP LAN';
+                if (phase === 'WAREHOUSE') {
+                    activeItem.physical_qty_warehouse = activeVal;
+                    activeItem.is_warehouse_counted = true;
+                    activeItem.wh_counted_device = devVal;
+                    activeItem.wh_counted_by = byVal;
+                } else {
+                    activeItem.physical_qty_display = activeVal;
+                    activeItem.is_display_counted = true;
+                    activeItem.disp_counted_device = devVal;
+                    activeItem.disp_counted_by = byVal;
+                    activeItem.is_counted = true;
+                }
+                activeItem.total_physical_qty = Math.round((Number(activeItem.physical_qty_display || 0) + Number(activeItem.physical_qty_warehouse || 0)) * 1000) / 1000;
+                activeItem.counted_device = devVal;
+                activeItem.counted_by = byVal;
                 dirtyDisplay = false;
                 dirtyWarehouse = false;
 
                 playBeep(900, 'triangle', 0.15);
                 vibratePhone([40, 30, 40]);
+                setScanStatus('', '');
                 showToast(`✅ ${activeItem.product_name} tersimpan!`);
 
                 document.getElementById('searchInput').value = '';
                 updateProgress();
                 renderItemsList();
 
-                // Auto-advance to next uncounted item (cleanest workflow on HP)
                 const current = activeItem;
-                const next = items.find(it => !it.is_counted && it.product_id !== current.product_id);
+                const next = items.find(it => !isItemDoneInPhase(it) && it.product_id !== current.product_id);
                 if (next) {
                     selectActiveItem(next);
                 } else {
                     closeActiveItemSection();
-                    if (items.length > 0 && items.every(it => it.is_counted)) {
-                        showToast('🎉 Semua produk telah dihitung!', false);
+                    if (items.length > 0 && items.every(it => isItemDoneInPhase(it))) {
+                        showToast(phase === 'WAREHOUSE' ? '🎉 Semua item Gudang sudah dihitung!' : '🎉 Semua item Display sudah dihitung!', false);
                     }
                 }
             } catch (err) {
@@ -1666,12 +1924,50 @@
             }
         }
 
+        async function confirmCompleteCurrentPhase() {
+            if (!sessionId) return;
+            const phase = getActivePhase();
+            if (phase === 'COMPLETED') return;
+            const isWh = (phase === 'WAREHOUSE');
+            const label = isWh ? 'Gudang' : 'Display / Toko';
+            const uncnt = items.filter(it => !isItemDoneInPhase(it)).length;
+            const msg = uncnt > 0
+                ? `Masih ada ${uncnt} produk belum dihitung di lokasi ${label}.\n\nProduk yang belum dihitung dianggap 0 di ${label}.\nLanjutkan selesaikan tahap ${label}?`
+                : `Semua produk lokasi ${label} sudah dihitung.\n\nYakin selesaikan tahap ${label}?`;
+            if (!confirm(msg)) return;
+
+            const endpoint = isWh ? 'complete-warehouse' : 'complete-display';
+            try {
+                const res = await opnameFetch(`/api/inventory/opname/${sessionId}/${endpoint}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        uncounted_mode: uncnt > 0 ? 'zero' : 'reject',
+                        counted_by: opnameOperator || undefined,
+                        counted_device: 'HP'
+                    })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    const errMsg = (data.error && data.error.message) || data.detail || `Gagal menyelesaikan tahap ${label}`;
+                    throw new Error(errMsg);
+                }
+                closeActiveItemSection();
+                showToast(`✅ ${data.message || ('Tahap ' + label + ' selesai!')}`);
+                await initSessionData(false);
+            } catch (err) {
+                showToast(err.message, true);
+            }
+        }
+
         function triggerCameraPhoto() {
             const fileInput = document.getElementById('cameraFileInput');
+            if (!fileInput) return;
+            fileInput.value = '';
             fileInput.click();
         }
 
-        async function fileToDownscaledJpegDataUrl(file, maxDim = 1280) {
+        async function fileToDownscaledJpegDataUrl(file, maxDim = 1600) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.onload = () => {
@@ -1687,7 +1983,7 @@
                         canvas.width = w;
                         canvas.height = h;
                         canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-                        resolve(canvas.toDataURL('image/jpeg', 0.85));
+                        resolve(canvas.toDataURL('image/jpeg', 0.90));
                     };
                     img.onerror = reject;
                     img.src = reader.result;
@@ -1700,9 +1996,14 @@
         async function handleCameraPhoto(input) {
             if (!input.files || input.files.length === 0) return;
             const file = input.files[0];
+            setScanStatus('loading', '⏳ Memproses & membaca barcode dari foto kamera...');
             showToast('🔍 Memindai barcode dari foto...', false);
 
             try {
+                if (!sessionId) {
+                    await initSessionData();
+                }
+
                 let decodedText = null;
                 // 1. Client-side Html5Qrcode when available
                 if (typeof Html5Qrcode !== 'undefined') {
@@ -1726,32 +2027,45 @@
                         }
                     } catch (e) {}
                 }
-                // 3. Offline LAN fallback: server OpenCV decoder
-                if (!decodedText && sessionId) {
+                // 3. Offline LAN fallback: server OpenCV decoder (multi-orientasi + ROI)
+                if (!decodedText) {
+                    if (!sessionId) {
+                        throw new Error('Sesi KKSO aktif tidak ditemukan. Silakan segarkan halaman.');
+                    }
                     const imageDataUrl = await fileToDownscaledJpegDataUrl(file);
                     const decRes = await opnameFetch(`/api/inventory/opname/${sessionId}/decode-image`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ image_base64: imageDataUrl })
                     });
-                    if (decRes.ok) {
-                        const decData = await decRes.json();
-                        if (decData && decData.code) {
-                            decodedText = decData.code;
+                    if (!decRes.ok) {
+                        if (decRes.status === 401 || decRes.status === 403) {
+                            document.getElementById('mainWorksheetSection').style.display = 'none';
+                            document.getElementById('unauthorizedSection').style.display = 'block';
+                            throw new Error('Token sesi KKSO tidak sah. Scan ulang QR Code kasir.');
                         }
+                        const decErr = await decRes.json().catch(() => ({}));
+                        const errDetail = (decErr.error && decErr.error.message) || decErr.detail || `Server gagal memindai foto (HTTP ${decRes.status})`;
+                        throw new Error(errDetail);
+                    }
+                    const decData = await decRes.json();
+                    if (decData && decData.code) {
+                        decodedText = decData.code;
                     }
                 }
                 if (!decodedText) {
-                    throw new Error('not-decoded');
+                    throw new Error('Barcode tidak terbaca pada foto. Pastikan barcode utuh, fokus, & pencahayaan cukup.');
                 }
                 const code = normalizeBarcode(decodedText);
-                playBeep(1200, 'sine', 0.1);
-                vibratePhone(50);
-                showToast(`✅ Barcode terdeteksi: ${code}`);
+                if (!code) {
+                    throw new Error('Barcode tidak terbaca pada foto. Pastikan barcode utuh, fokus, & pencahayaan cukup.');
+                }
                 document.getElementById('searchInput').value = code;
-                handleSearchKey({ key: 'Enter' });
+                await processBarcodeLookup(code, true);
             } catch (err) {
-                showToast('Barcode tidak terbaca pada foto. Pastikan barcode tegak, jelas & pencahayaan cukup.', true);
+                const msg = (err && err.message) ? err.message : 'Barcode tidak terbaca pada foto. Pastikan barcode tegak, jelas & pencahayaan cukup.';
+                setScanStatus('warn', `⚠️ ${msg}`);
+                showToast(msg, true);
                 playBeep(300, 'sawtooth', 0.2);
             } finally {
                 input.value = '';
@@ -1778,10 +2092,8 @@
             } else {
                 lastDecodedAt = now;
             }
-            playBeep(1200, 'sine', 0.1);
-            vibratePhone(50);
             document.getElementById('searchInput').value = code;
-            handleSearchKey({ key: 'Enter' });
+            processBarcodeLookup(code, true);
         }
 
         // Camera Barcode Scanner Logic

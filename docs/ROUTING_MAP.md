@@ -2,7 +2,7 @@
 
 > **Dibuat otomatis** oleh `tools/generate_routing_map.py` langsung dari kode. Jangan edit manual — jalankan ulang skripnya setelah mengubah form/endpoint.
 
-**Ringkasan:** 70 fitur menu · 123 kelas form/view · 237 method `api_client` · 244 endpoint di 17 router · 60 model tabel.
+**Ringkasan:** 70 fitur menu · 123 kelas form/view · 239 method `api_client` · 246 endpoint di 17 router · 60 model tabel.
 
 ## 0. Alur satu klik
 
@@ -58,7 +58,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 
 | Menu | Izin (perm) | Form utama | Form anak | Endpoint | Catatan |
 |---|---|---|---|---|---|
-|  Stock Opname Fisik (KKSO / Koreksi Stok) <br>`inventory` | `inventory_opname` | `views/inventory_view.py:88` **InventoryView** | KKSODocumentPreviewDialog, KKSOPhysicalCountDialog, KKSOQRCodeDialog, KKSOReconciliationDialog, KKSORevisionDialog, KKSORevisionHistoryDialog, StartKKSODialog, InventoryRecalculationDialog | 19 |  |
+|  Stock Opname Fisik (KKSO / Koreksi Stok) <br>`inventory` | `inventory_opname` | `views/inventory_view.py:108` **InventoryView** | KKSODocumentPreviewDialog, KKSOPhysicalCountDialog, KKSOQRCodeDialog, KKSOReconciliationDialog, KKSORevisionDialog, KKSORevisionHistoryDialog, StartKKSODialog, InventoryRecalculationDialog | 21 |  |
 |  Rekalkulasi & Sinkronisasi Saldo Persediaan <br>`inventory_recalculation` | `inventory_recalculation` | `views/recalculation_dialog.py:54` **InventoryRecalculationDialog** | — | 2 |  |
 |  Cetak Price Tag (Label Rak) <br>`pricetag` | `pricetag_manage` | `views/pricetag_view.py:126` **PriceTagView** | AddPriceTagQueueDialog, DashedGridCell, PriceTagPrintPreviewDialog | 13 |  |
 |  Cetak Barcode Produk & Handbook Kasir <br>`barcode_print` | `barcode_print` | `views/barcode_print_view.py:122` **BarcodePrintView** | AddManualBarcodeDialog, BarcodePrintPreviewDialog | 5 |  |
@@ -290,7 +290,7 @@ _Dialog Opname Aktiva Tetap (Desktop & QR Scanner HP) dengan opsi hapus buku & j
 | `finalize_asset_opname()` | `POST /api/accounting/fixed-assets/opname/{session_id}/finalize` | `accounting_router.py:2278` finalize_asset_opname_session() | (publik) | AssetConditionEnum, AssetOpnameStatusEnum, fixed_asset_opname_items, fixed_asset_opname_sessions, fixed_assets |
 | `get_active_asset_opname()` | `GET /api/accounting/fixed-assets/opname/active` | `accounting_router.py:2014` get_active_asset_opname_session() | (opsional) | AssetOpnameStatusEnum, fixed_asset_opname_sessions |
 | `get_asset_opname_detail()` | `GET /api/accounting/fixed-assets/opname/{session_id}` | `accounting_router.py:2153` get_asset_opname_detail() | (opsional) | fixed_asset_opname_items, fixed_asset_opname_sessions |
-| `get_server_network_info()` | `GET /api/inventory/server-info` | `inventory_router.py:1856` get_server_network_info() | (semua login) | — |
+| `get_server_network_info()` | `GET /api/inventory/server-info` | `inventory_router.py:2280` get_server_network_info() | (semua login) | — |
 | `scan_asset_opname_item()` | `POST /api/accounting/fixed-assets/opname/{session_id}/scan` | `accounting_router.py:2187` scan_asset_opname_item() | (opsional) | AssetConditionEnum, AssetOpnameStatusEnum, fixed_asset_opname_items, fixed_asset_opname_sessions, fixed_assets |
 | `start_asset_opname()` | `POST /api/accounting/fixed-assets/opname/start` | `accounting_router.py:2069` start_asset_opname_session() | (publik) | AssetConditionEnum, AssetOpnameStatusEnum, fixed_asset_opname_items, fixed_asset_opname_sessions, fixed_assets |
 
@@ -618,68 +618,70 @@ _Halaman Khusus Penutupan Bulan Toko (Month End / EOM / Tutup Buku Bulanan)_
 
 ### `desktop/views/inventory_view.py`
 
-**InventoryView** — View (halaman) · baris 88 · turunan dari `SearchDebounceMixin, tk.Frame`
+**InventoryView** — View (halaman) · baris 108 · turunan dari `SearchDebounceMixin, tk.Frame`
 - Membuka: `KKSOPhysicalCountDialog`, `KKSOReconciliationDialog`, `StartKKSODialog`, `InventoryRecalculationDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `cancel_stock_opname()` | `POST /api/inventory/opname/{session_id}/cancel` | `inventory_router.py:1506` cancel_stock_opname_session() | inventory_opname_cancel | OpnameStatusEnum, stock_opname_sessions |
-| `get_active_stock_opname()` | `GET /api/inventory/opname/active` | `inventory_router.py:467` get_active_stock_opname_session() | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
+| `cancel_stock_opname()` | `POST /api/inventory/opname/{session_id}/cancel` | `inventory_router.py:1861` cancel_stock_opname_session() | inventory_opname_cancel | OpnameStatusEnum, stock_opname_sessions |
+| `get_active_stock_opname()` | `GET /api/inventory/opname/active` | `inventory_router.py:570` get_active_stock_opname_session() | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
 | `get_categories()` | `GET /api/products/categories` | `product_router.py:41` list_categories() | (semua login) | categories |
-| `get_low_stock_alerts()` | `GET /api/inventory/low-stock-alerts` | `inventory_router.py:1758` get_low_stock_alerts() | (semua login) | product_stocks, products |
+| `get_low_stock_alerts()` | `GET /api/inventory/low-stock-alerts` | `inventory_router.py:2113` get_low_stock_alerts() | (semua login) | product_stocks, products |
 | `get_products()` | `GET /api/products` | `product_router.py:1343` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, units, warehouses_stores |
 | `get_racks()` | `GET /api/stores/racks` | `store_router.py:24` list_racks() | (semua login) | product_stocks, products, racks_shelves |
-| `stock_opname()` | `POST /api/inventory/stock-opname` | `inventory_router.py:1526` stock_opname() | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, products, racks_shelves, stock_movements, stock_opname_sessions, warehouses_stores |
+| `stock_opname()` | `POST /api/inventory/stock-opname` | `inventory_router.py:1881` stock_opname() | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, products, racks_shelves, stock_movements, stock_opname_sessions, warehouses_stores |
 
-**StartKKSODialog** — Dialog / Modal · baris 676 · turunan dari `StandardModal`
+**StartKKSODialog** — Dialog / Modal · baris 702 · turunan dari `StandardModal`
 - Dibuka dari: `InventoryView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `start_stock_opname()` | `POST /api/inventory/opname/start` | `inventory_router.py:284` start_stock_opname_session() | inventory_opname_start | OpnameStatusEnum, OpnameTypeEnum, categories, product_stocks, products, racks_shelves, stock_opname_items, stock_opname_sessions, warehouses_stores |
+| `start_stock_opname()` | `POST /api/inventory/opname/start` | `inventory_router.py:384` start_stock_opname_session() | inventory_opname_start | OpnameStatusEnum, OpnameTypeEnum, categories, product_stocks, products, racks_shelves, stock_opname_items, stock_opname_sessions, warehouses_stores |
 
-**KKSOQRCodeDialog** — Dialog / Modal · baris 827 · turunan dari `StandardModal`
+**KKSOQRCodeDialog** — Dialog / Modal · baris 853 · turunan dari `StandardModal`
 - Dibuka dari: `KKSOPhysicalCountDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_server_network_info()` | `GET /api/inventory/server-info` | `inventory_router.py:1856` get_server_network_info() | (semua login) | — |
+| `get_server_network_info()` | `GET /api/inventory/server-info` | `inventory_router.py:2280` get_server_network_info() | (semua login) | — |
 
-**KKSOPhysicalCountDialog** — Dialog / Modal · baris 939 · turunan dari `tk.Toplevel`
+**KKSOPhysicalCountDialog** — Dialog / Modal · baris 965 · turunan dari `tk.Toplevel`
 - Dibuka dari: `InventoryView`
 - Membuka: `KKSOQRCodeDialog`, `KKSOReconciliationDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `add_stock_opname_item()` | `POST /api/inventory/opname/{session_id}/add-item` | `inventory_router.py:831` add_product_to_stock_opname() | (opsional) | OpnameStatusEnum, OpnameTypeEnum, product_stocks, products, stock_opname_items, stock_opname_sessions |
-| `get_stock_opname_detail()` | `GET /api/inventory/opname/{session_id}` | `inventory_router.py:611` get_stock_opname_detail() | (opsional) | categories, products, stock_opname_items, stock_opname_sessions |
-| `lock_stock_opname_draft()` | `POST /api/inventory/opname/{session_id}/lock-draft` | `inventory_router.py:946` lock_stock_opname_to_draft() | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
-| `submit_stock_opname_counts()` | `POST /api/inventory/opname/{session_id}/count` | `inventory_router.py:723` submit_stock_opname_counts() | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
+| `add_stock_opname_item()` | `POST /api/inventory/opname/{session_id}/add-item` | `inventory_router.py:1024` add_product_to_stock_opname() | (opsional) | OpnameStatusEnum, OpnameTypeEnum, product_stocks, products, stock_opname_items, stock_opname_sessions |
+| `complete_stock_opname_display()` | `POST /api/inventory/opname/{session_id}/complete-display` | `inventory_router.py:1240` complete_display_opname_phase() | (opsional) | — |
+| `complete_stock_opname_warehouse()` | `POST /api/inventory/opname/{session_id}/complete-warehouse` | `inventory_router.py:1224` complete_warehouse_opname_phase() | (opsional) | — |
+| `get_stock_opname_detail()` | `GET /api/inventory/opname/{session_id}` | `inventory_router.py:752` get_stock_opname_detail() | (opsional) | categories, products, stock_opname_items, stock_opname_sessions |
+| `lock_stock_opname_draft()` | `POST /api/inventory/opname/{session_id}/lock-draft` | `inventory_router.py:1256` lock_stock_opname_to_draft() | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
+| `submit_stock_opname_counts()` | `POST /api/inventory/opname/{session_id}/count` | `inventory_router.py:851` submit_stock_opname_counts() | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
 
-**KKSORevisionDialog** — Dialog / Modal · baris 1635 · turunan dari `StandardModal`
+**KKSORevisionDialog** — Dialog / Modal · baris 1836 · turunan dari `StandardModal`
 - Dibuka dari: `KKSOReconciliationDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `submit_stock_opname_revision()` | `POST /api/inventory/opname/{session_id}/revisions` | `inventory_router.py:979` submit_stock_opname_revision() | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
+| `submit_stock_opname_revision()` | `POST /api/inventory/opname/{session_id}/revisions` | `inventory_router.py:1294` submit_stock_opname_revision() | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
 
-**KKSORevisionHistoryDialog** — Dialog / Modal · baris 1820 · turunan dari `tk.Toplevel`
+**KKSORevisionHistoryDialog** — Dialog / Modal · baris 2021 · turunan dari `tk.Toplevel`
 - Dibuka dari: `KKSOReconciliationDialog`, `ReportKKSOView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_stock_opname_revisions()` | `GET /api/inventory/opname/{session_id}/revisions` | `inventory_router.py:1092` get_stock_opname_revisions() | inventory_opname, inventory_kkso_report | stock_opname_revisions, stock_opname_sessions |
+| `get_stock_opname_revisions()` | `GET /api/inventory/opname/{session_id}/revisions` | `inventory_router.py:1421` get_stock_opname_revisions() | inventory_opname, inventory_kkso_report | stock_opname_revisions, stock_opname_sessions |
 
-**KKSOReconciliationDialog** — Dialog / Modal · baris 1943 · turunan dari `tk.Toplevel`
+**KKSOReconciliationDialog** — Dialog / Modal · baris 2144 · turunan dari `tk.Toplevel`
 - Dibuka dari: `InventoryView`, `KKSOPhysicalCountDialog`, `ReportKKSOView`
 - Membuka: `KKSODocumentPreviewDialog`, `KKSORevisionDialog`, `KKSORevisionHistoryDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `finalize_stock_opname()` | `POST /api/inventory/opname/{session_id}/finalize` | `inventory_router.py:1322` finalize_stock_opname_session() | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, stock_movements, stock_opname_items, stock_opname_sessions |
-| `get_stock_opname_reconciliation()` | `GET /api/inventory/opname/{session_id}/reconciliation` | `inventory_router.py:1138` get_stock_opname_reconciliation() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
+| `finalize_stock_opname()` | `POST /api/inventory/opname/{session_id}/finalize` | `inventory_router.py:1672` finalize_stock_opname_session() | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, stock_movements, stock_opname_items, stock_opname_sessions |
+| `get_stock_opname_reconciliation()` | `GET /api/inventory/opname/{session_id}/reconciliation` | `inventory_router.py:1467` get_stock_opname_reconciliation() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
 
-**KKSODocumentPreviewDialog** — Dialog / Modal · baris 2469 · turunan dari `tk.Toplevel`
+**KKSODocumentPreviewDialog** — Dialog / Modal · baris 2687 · turunan dari `tk.Toplevel`
 - Dibuka dari: `KKSOReconciliationDialog`, `ReportKKSOView`
 
 ### `desktop/views/log_viewer_dialog.py`
@@ -1036,7 +1038,7 @@ _⚡ Modern StandardModal: Dialog UI Engine Rekalkulasi & Sinkronisasi Saldo Per
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_stores()` | `GET /api/stores` | `store_router.py:363` list_stores() | (semua login) | warehouses_stores |
-| `recalculate_inventory()` | `POST /api/inventory/recalculate` | `inventory_router.py:2371` recalculate_inventory() | inventory_recalculation | ShiftStatusEnum, shift_logs, warehouses_stores |
+| `recalculate_inventory()` | `POST /api/inventory/recalculate` | `inventory_router.py:2795` recalculate_inventory() | inventory_recalculation | ShiftStatusEnum, shift_logs, warehouses_stores |
 
 ### `desktop/views/receipt_dialog.py`
 
@@ -1110,8 +1112,8 @@ _📑 View Laporan Hasil Stock Opname (KKSO)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_stock_opname_reconciliation()` | `GET /api/inventory/opname/{session_id}/reconciliation` | `inventory_router.py:1138` get_stock_opname_reconciliation() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
-| `get_stock_opname_sessions()` | `GET /api/inventory/opname/sessions` | `inventory_router.py:538` list_stock_opname_sessions() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
+| `get_stock_opname_reconciliation()` | `GET /api/inventory/opname/{session_id}/reconciliation` | `inventory_router.py:1467` get_stock_opname_reconciliation() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
+| `get_stock_opname_sessions()` | `GET /api/inventory/opname/sessions` | `inventory_router.py:648` list_stock_opname_sessions() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
 
 ### `desktop/views/report_movement_summary_view.py`
 
@@ -1122,8 +1124,8 @@ _📊 View Laporan Rekapitulasi Mutasi Stok Barang (Stock Movement Summary Repor
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_daily_stock_balances()` | `GET /api/inventory/daily-balances` | `inventory_router.py:1925` get_daily_stock_balances_api() | report_stock_card, report_movement_summary, inventory_recalculation | daily_stock_balances, product_stocks, products |
-| `get_monthly_stock_balances()` | `GET /api/inventory/monthly-balances` | `inventory_router.py:2190` get_monthly_stock_balances_api() | report_movement_summary, report_stock_card, inventory_recalculation | daily_stock_balances, monthly_stock_balances, products |
+| `get_daily_stock_balances()` | `GET /api/inventory/daily-balances` | `inventory_router.py:2349` get_daily_stock_balances_api() | report_stock_card, report_movement_summary, inventory_recalculation | daily_stock_balances, product_stocks, products |
+| `get_monthly_stock_balances()` | `GET /api/inventory/monthly-balances` | `inventory_router.py:2614` get_monthly_stock_balances_api() | report_movement_summary, report_stock_card, inventory_recalculation | daily_stock_balances, monthly_stock_balances, products |
 
 ### `desktop/views/report_product_abc_view.py`
 
@@ -1219,7 +1221,7 @@ _📋 View Laporan Kartu Stok Persediaan Barang (Inventory Stock Card Report)_
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_products()` | `GET /api/products` | `product_router.py:1343` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, units, warehouses_stores |
-| `get_stock_card()` | `GET /api/inventory/stock-card` | `inventory_router.py:1887` get_stock_card() | report_stock_card, inventory_opname | — |
+| `get_stock_card()` | `GET /api/inventory/stock-card` | `inventory_router.py:2311` get_stock_card() | report_stock_card, inventory_opname | — |
 | `search_products_light()` | `GET /api/products/search` | `product_router.py:1269` search_products_light() | (semua login) | products |
 
 ### `desktop/views/report_stock_overview_view.py`
@@ -1525,28 +1527,30 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `POST /api/inventory/opname/start` | `start_stock_opname_session()` :284 | inventory_opname_start | OpnameStatusEnum, OpnameTypeEnum, categories, product_stocks, products, racks_shelves, stock_opname_items, stock_opname_sessions, warehouses_stores | StartKKSODialog |
-| `GET /api/inventory/opname/active` | `get_active_stock_opname_session()` :467 | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_sessions | InventoryView |
-| `GET /api/inventory/opname/sessions` | `list_stock_opname_sessions()` :538 | inventory_opname, inventory_kkso_report | OpnameStatusEnum, stock_opname_items, stock_opname_sessions | ReportKKSOView |
-| `GET /api/inventory/opname/{session_id}` | `get_stock_opname_detail()` :611 | (opsional) | categories, products, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
-| `POST /api/inventory/opname/{session_id}/count` | `submit_stock_opname_counts()` :723 | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSOPhysicalCountDialog |
-| `POST /api/inventory/opname/{session_id}/add-item` | `add_product_to_stock_opname()` :831 | (opsional) | OpnameStatusEnum, OpnameTypeEnum, product_stocks, products, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
-| `POST /api/inventory/opname/{session_id}/lock-draft` | `lock_stock_opname_to_draft()` :946 | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
-| `POST /api/inventory/opname/{session_id}/revisions` | `submit_stock_opname_revision()` :979 | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSORevisionDialog |
-| `GET /api/inventory/opname/{session_id}/revisions` | `get_stock_opname_revisions()` :1092 | inventory_opname, inventory_kkso_report | stock_opname_revisions, stock_opname_sessions | KKSORevisionHistoryDialog |
-| `GET /api/inventory/opname/{session_id}/reconciliation` | `get_stock_opname_reconciliation()` :1138 | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSOReconciliationDialog, ReportKKSOView |
-| `POST /api/inventory/opname/{session_id}/finalize` | `finalize_stock_opname_session()` :1322 | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, stock_movements, stock_opname_items, stock_opname_sessions | KKSOReconciliationDialog |
-| `POST /api/inventory/opname/{session_id}/cancel` | `cancel_stock_opname_session()` :1506 | inventory_opname_cancel | OpnameStatusEnum, stock_opname_sessions | InventoryView |
-| `POST /api/inventory/stock-opname` | `stock_opname()` :1526 | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, products, racks_shelves, stock_movements, stock_opname_sessions, warehouses_stores | InventoryView |
-| `GET /api/inventory/movements` | `list_stock_movements()` :1638 | report_stock_card, report_movement_summary, inventory_opname, inventory_recalculation | MovementTypeEnum, stock_movements | — (tidak dipanggil desktop) |
-| `GET /api/inventory/low-stock-alerts` | `get_low_stock_alerts()` :1758 | (semua login) | product_stocks, products | InventoryView |
-| `POST /api/inventory/opname/{session_id}/decode-image` | `decode_opname_barcode_image()` :1829 | (opsional) | stock_opname_sessions | — (tidak dipanggil desktop) |
-| `GET /api/inventory/mobile/opname` | `get_mobile_opname_page()` :1848 | (publik) | — | — (tidak dipanggil desktop) |
-| `GET /api/inventory/server-info` | `get_server_network_info()` :1856 | (semua login) | — | AssetOpnameDialog, KKSOQRCodeDialog |
-| `GET /api/inventory/stock-card` | `get_stock_card()` :1887 | report_stock_card, inventory_opname | — | ReportStockCardView |
-| `GET /api/inventory/daily-balances` | `get_daily_stock_balances_api()` :1925 | report_stock_card, report_movement_summary, inventory_recalculation | daily_stock_balances, product_stocks, products | ReportMovementSummaryView |
-| `GET /api/inventory/monthly-balances` | `get_monthly_stock_balances_api()` :2190 | report_movement_summary, report_stock_card, inventory_recalculation | daily_stock_balances, monthly_stock_balances, products | ReportMovementSummaryView |
-| `POST /api/inventory/recalculate` | `recalculate_inventory()` :2371 | inventory_recalculation | ShiftStatusEnum, shift_logs, warehouses_stores | InventoryRecalculationDialog |
+| `POST /api/inventory/opname/start` | `start_stock_opname_session()` :384 | inventory_opname_start | OpnameStatusEnum, OpnameTypeEnum, categories, product_stocks, products, racks_shelves, stock_opname_items, stock_opname_sessions, warehouses_stores | StartKKSODialog |
+| `GET /api/inventory/opname/active` | `get_active_stock_opname_session()` :570 | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_sessions | InventoryView |
+| `GET /api/inventory/opname/sessions` | `list_stock_opname_sessions()` :648 | inventory_opname, inventory_kkso_report | OpnameStatusEnum, stock_opname_items, stock_opname_sessions | ReportKKSOView |
+| `GET /api/inventory/opname/{session_id}` | `get_stock_opname_detail()` :752 | (opsional) | categories, products, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/count` | `submit_stock_opname_counts()` :851 | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/add-item` | `add_product_to_stock_opname()` :1024 | (opsional) | OpnameStatusEnum, OpnameTypeEnum, product_stocks, products, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/complete-warehouse` | `complete_warehouse_opname_phase()` :1224 | (opsional) | — | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/complete-display` | `complete_display_opname_phase()` :1240 | (opsional) | — | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/lock-draft` | `lock_stock_opname_to_draft()` :1256 | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/revisions` | `submit_stock_opname_revision()` :1294 | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSORevisionDialog |
+| `GET /api/inventory/opname/{session_id}/revisions` | `get_stock_opname_revisions()` :1421 | inventory_opname, inventory_kkso_report | stock_opname_revisions, stock_opname_sessions | KKSORevisionHistoryDialog |
+| `GET /api/inventory/opname/{session_id}/reconciliation` | `get_stock_opname_reconciliation()` :1467 | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSOReconciliationDialog, ReportKKSOView |
+| `POST /api/inventory/opname/{session_id}/finalize` | `finalize_stock_opname_session()` :1672 | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, stock_movements, stock_opname_items, stock_opname_sessions | KKSOReconciliationDialog |
+| `POST /api/inventory/opname/{session_id}/cancel` | `cancel_stock_opname_session()` :1861 | inventory_opname_cancel | OpnameStatusEnum, stock_opname_sessions | InventoryView |
+| `POST /api/inventory/stock-opname` | `stock_opname()` :1881 | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, products, racks_shelves, stock_movements, stock_opname_sessions, warehouses_stores | InventoryView |
+| `GET /api/inventory/movements` | `list_stock_movements()` :1993 | report_stock_card, report_movement_summary, inventory_opname, inventory_recalculation | MovementTypeEnum, stock_movements | — (tidak dipanggil desktop) |
+| `GET /api/inventory/low-stock-alerts` | `get_low_stock_alerts()` :2113 | (semua login) | product_stocks, products | InventoryView |
+| `POST /api/inventory/opname/{session_id}/decode-image` | `decode_opname_barcode_image()` :2253 | (opsional) | stock_opname_sessions | — (tidak dipanggil desktop) |
+| `GET /api/inventory/mobile/opname` | `get_mobile_opname_page()` :2272 | (publik) | — | — (tidak dipanggil desktop) |
+| `GET /api/inventory/server-info` | `get_server_network_info()` :2280 | (semua login) | — | AssetOpnameDialog, KKSOQRCodeDialog |
+| `GET /api/inventory/stock-card` | `get_stock_card()` :2311 | report_stock_card, inventory_opname | — | ReportStockCardView |
+| `GET /api/inventory/daily-balances` | `get_daily_stock_balances_api()` :2349 | report_stock_card, report_movement_summary, inventory_recalculation | daily_stock_balances, product_stocks, products | ReportMovementSummaryView |
+| `GET /api/inventory/monthly-balances` | `get_monthly_stock_balances_api()` :2614 | report_movement_summary, report_stock_card, inventory_recalculation | daily_stock_balances, monthly_stock_balances, products | ReportMovementSummaryView |
+| `POST /api/inventory/recalculate` | `recalculate_inventory()` :2795 | inventory_recalculation | ShiftStatusEnum, shift_logs, warehouses_stores | InventoryRecalculationDialog |
 
 ### `app/routers/license_router.py`
 
@@ -1712,15 +1716,15 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
     - GET /api/attendance/qr-code/{user_id} → attendance_router.py:775 generate_user_qr_code()
     - POST /api/auth/token → auth_router.py:210 login_form()
     - GET /api/auth/me → auth_router.py:225 get_me()
-    - GET /api/inventory/movements → inventory_router.py:1638 list_stock_movements()
-    - POST /api/inventory/opname/{session_id}/decode-image → inventory_router.py:1829 decode_opname_barcode_image()
-    - GET /api/inventory/mobile/opname → inventory_router.py:1848 get_mobile_opname_page()
+    - GET /api/inventory/movements → inventory_router.py:1993 list_stock_movements()
+    - POST /api/inventory/opname/{session_id}/decode-image → inventory_router.py:2253 decode_opname_barcode_image()
+    - GET /api/inventory/mobile/opname → inventory_router.py:2272 get_mobile_opname_page()
     - GET /api/procurement/suppliers/{supplier_id} → procurement_router.py:197 get_supplier()
     - GET /api/products/units/list → product_router.py:691 list_standard_units()
     - GET /api/products/{product_id} → product_router.py:1696 get_product()
     - POST /api/sync/push-trxs → sync_router.py:78 api_push_offline_trxs()
     - GET /api/sync/pull-delta → sync_router.py:96 api_pull_catalog_delta()
-- ✅ **Method api_client tanpa endpoint di backend** — Semua 237 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
+- ✅ **Method api_client tanpa endpoint di backend** — Semua 239 method api_client cocok dengan endpoint di app/routers/ (tidak ada 404 karena salah path).
 
 ## 5. Checklist menambah form / menu baru
 

@@ -152,7 +152,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
         table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_10))
 
-        cols = ("no", "opname_no", "store", "type", "items", "diff_qty", "diff_amount", "status", "start_time", "end_time", "creator", "finalizer")
+        cols = ("no", "opname_no", "store", "type", "items", "diff_qty", "diff_amount", "status", "start_time", "end_time", "creator", "devices", "counters", "finalizer")
         self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", selectmode="browse")
 
         self.tree.heading("no", text="No.")
@@ -165,7 +165,9 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         self.tree.heading("status", text="Status")
         self.tree.heading("start_time", text="Waktu Mulai")
         self.tree.heading("end_time", text="Waktu Selesai")
-        self.tree.heading("creator", text="Petugas Input")
+        self.tree.heading("creator", text="Pembuat Sesi")
+        self.tree.heading("devices", text="Perangkat")
+        self.tree.heading("counters", text="Dihitung Oleh")
         self.tree.heading("finalizer", text="Finalisator")
 
         self.tree.column("no", width=35, anchor="center")
@@ -179,6 +181,8 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         self.tree.column("start_time", width=125, anchor="center")
         self.tree.column("end_time", width=125, anchor="center")
         self.tree.column("creator", width=110, anchor="w")
+        self.tree.column("devices", width=105, anchor="center")
+        self.tree.column("counters", width=160, anchor="w")
         self.tree.column("finalizer", width=110, anchor="w")
 
         setup_treeview_zebra_striping(self.tree)
@@ -283,9 +287,18 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
 
             op_no = s.get("opname_no", "-")
             creator = s.get("created_by_name", "-")
+            devices = s.get("counting_devices", "-") or "-"
+            counters = s.get("counting_operators", "-") or "-"
             finalizer = s.get("finalized_by_name", "-") or "-"
 
-            if q and q not in op_no.lower() and q not in creator.lower() and q not in finalizer.lower():
+            if (
+                q
+                and q not in op_no.lower()
+                and q not in creator.lower()
+                and q not in devices.lower()
+                and q not in counters.lower()
+                and q not in finalizer.lower()
+            ):
                 continue
 
             filtered_sessions.append(s)
@@ -300,6 +313,8 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
             st = s.get("status", "")
             op_no = s.get("opname_no", "-")
             creator = s.get("created_by_name", "-")
+            devices = s.get("counting_devices", "-") or "-"
+            counters = s.get("counting_operators", "-") or "-"
             finalizer = s.get("finalized_by_name", "-") or "-"
 
             tot_it = s.get("total_items", 0)
@@ -340,7 +355,12 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
             elif st == "DRAFT_RECONCILED":
                 stat_badge = "Draft Rekonsiliasi"
             elif st == "IN_PROGRESS":
-                stat_badge = "Sedang Dihitung"
+                if s.get("warehouse_count_status") != "COMPLETED":
+                    stat_badge = "Proses (Gudang)"
+                elif s.get("display_count_status") != "COMPLETED":
+                    stat_badge = "Proses (Display)"
+                else:
+                    stat_badge = "Siap Rekonsiliasi"
             else:
                 stat_badge = st
 
@@ -356,6 +376,8 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
                 st_time,
                 end_time,
                 creator,
+                devices,
+                counters,
                 finalizer
             ), tags=(get_zebra_tag(idx - 1),))
 

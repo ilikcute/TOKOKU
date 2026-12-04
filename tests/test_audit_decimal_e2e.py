@@ -310,30 +310,26 @@ def test_stock_opname_finalization_with_decimal_remainder(decimal_env):
     assert start_res.status_code == 200, start_res.text
     session_id = start_res.json()["id"]
 
-    # Input hitungan fisik untuk seluruh item di toko
+    # Input hitungan fisik bertahap: Tahap 1 Gudang -> Selesai Gudang -> Tahap 2 Display -> Selesai Display
     with TestingSessionLocal() as db_check:
         items_in_session = db_check.query(StockOpnameItem).filter(StockOpnameItem.session_id == session_id).all()
-        count_items = []
-        for it in items_in_session:
-            if it.product_id == prod_so_id:
-                count_items.append({
-                    "product_id": it.product_id,
-                    "physical_qty_display": 3.5,
-                    "physical_qty_warehouse": 5.0
-                })
-            else:
-                count_items.append({
-                    "product_id": it.product_id,
-                    "physical_qty_display": float(it.captured_system_stock),
-                    "physical_qty_warehouse": 0.0
-                })
+        wh_items = [
+            {"product_id": it.product_id, "physical_qty_warehouse": 5.0 if it.product_id == prod_so_id else 0.0}
+            for it in items_in_session
+        ]
+        disp_items = [
+            {
+                "product_id": it.product_id,
+                "physical_qty_display": 3.5 if it.product_id == prod_so_id else float(it.captured_system_stock),
+            }
+            for it in items_in_session
+        ]
 
-    count_res = client.post(
-        f"/api/inventory/opname/{session_id}/count",
-        headers=headers,
-        json={"items": count_items}
-    )
+    assert client.post(f"/api/inventory/opname/{session_id}/count", headers=headers, json={"items": wh_items}).status_code == 200
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-warehouse", headers=headers, json={"uncounted_mode": "reject"}).status_code == 200
+    count_res = client.post(f"/api/inventory/opname/{session_id}/count", headers=headers, json={"items": disp_items})
     assert count_res.status_code == 200, count_res.text
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-display", headers=headers, json={"uncounted_mode": "reject"}).status_code == 200
 
     # Finalisasi Stock Opname: harus sukses tanpa TypeError pada range(remainder)
     finalize_res = client.post(

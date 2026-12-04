@@ -378,7 +378,10 @@ def test_s4_rbac_granular_endpoint_enforcement(setup_env):
         db.add(session)
         db.commit()
 
-        # 1. Lock Draft -> Diizinkan karena memiliki 'inventory_opname_count'
+        # Lock Draft ditolak jika tahap Gudang & Display belum selesai, lalu sukses pasca-selesai
+        assert client.post(f"/api/inventory/opname/{session.id}/lock-draft", headers=counter_headers).status_code == 400
+        assert client.post(f"/api/inventory/opname/{session.id}/complete-warehouse", json={"uncounted_mode": "leave_uncounted"}, headers=counter_headers).status_code == 200
+        assert client.post(f"/api/inventory/opname/{session.id}/complete-display", json={"uncounted_mode": "leave_uncounted"}, headers=counter_headers).status_code == 200
         res_lock = client.post(f"/api/inventory/opname/{session.id}/lock-draft", headers=counter_headers)
         assert res_lock.status_code == 200, res_lock.text
 
@@ -580,30 +583,52 @@ def test_mobile_opname_multi_hp_decimals_sum_delta_decode_and_store_isolation(se
     assert r_add.status_code == 200, r_add.text
     assert float(r_add.json()["item"]["captured_system_stock"]) == pytest.approx(8.0)
 
-    # Multi-HP + Desimal: HP-1 isi Toko 4.25 (Gudang=None), HP-2 isi Gudang 6.75 (Toko=None)
-    r_c1 = client.post(
+    # Input bertahap 2-fase: Tahap 1 Gudang dulu, Display dikunci (409); setelah Gudang selesai baru buka Display (tanpa revisi palsu!)
+    r_block_disp = client.post(
         f"/api/inventory/opname/{sid}/count",
-        json={"items": [{"product_id": p1_id, "physical_qty_display": 4.25, "physical_qty_warehouse": None}]},
+        json={"items": [{"product_id": p1_id, "physical_qty_display": 4.25}]},
         headers=tok_hdr,
     )
-    assert r_c1.status_code == 200
-    r_c2 = client.post(
-        f"/api/inventory/opname/{sid}/count",
-        json={"items": [{"product_id": p1_id, "physical_qty_display": None, "physical_qty_warehouse": 6.75}]},
-        headers=tok_hdr,
-    )
-    assert r_c2.status_code == 200
+    assert r_block_disp.status_code == 409
 
-    # Mundurkan counted_at p1 5 menit lalu update p2 agar delta polling teruji deterministik
+    r_wh1 = client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={"items": [{"product_id": p1_id, "physical_qty_warehouse": 6.75}]},
+        headers=tok_hdr,
+    )
+    assert r_wh1.status_code == 200
+    r_wh2 = client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={"items": [{"product_id": p2_id, "physical_qty_warehouse": 2.5}]},
+        headers=tok_hdr,
+    )
+    assert r_wh2.status_code == 200
+    assert client.post(f"/api/inventory/opname/{sid}/complete-warehouse", json={"uncounted_mode": "reject"}, headers=tok_hdr).status_code == 200
+
+    # Input Gudang setelah selesai ditolak (409)
+    assert client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={"items": [{"product_id": p1_id, "physical_qty_warehouse": 9.0}]},
+        headers=tok_hdr,
+    ).status_code == 409
+
+    # Mundurkan counted_at p1 5 menit lalu update Display p1 & p2
+    r_d1 = client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={"items": [{"product_id": p1_id, "physical_qty_display": 4.25}]},
+        headers=tok_hdr,
+    )
+    assert r_d1.status_code == 200
     with TestingSessionLocal() as db:
         it1 = db.query(StockOpnameItem).filter_by(session_id=sid, product_id=p1_id).first()
+        assert it1.is_revised is False  # Input Display pertama kali setelah Gudang bukan revisi!
         it1.counted_at = get_now_wib_naive() - timedelta(minutes=5)
         db.commit()
     cutoff = (get_now_wib_naive() - timedelta(minutes=1)).isoformat()
 
     r_c3 = client.post(
         f"/api/inventory/opname/{sid}/count",
-        json={"items": [{"product_id": p2_id, "physical_qty_display": 1.5, "physical_qty_warehouse": 2.5}]},
+        json={"items": [{"product_id": p2_id, "physical_qty_display": 1.5}]},
         headers=tok_hdr,
     )
     assert r_c3.status_code == 200
@@ -733,7 +758,9 @@ def test_kkso_revision_float_decimal_and_post_finalized_immutability(setup_env):
     listed = next(s for s in r_list.json() if s["id"] == sid)
     assert listed["total_diff_qty"] == pytest.approx(-1.5)
 
-    # Finalisasi sesi
+    # Selesaikan kedua fase lalu Finalisasi sesi
+    assert client.post(f"/api/inventory/opname/{sid}/complete-warehouse", json={"uncounted_mode": "leave_uncounted"}, headers=admin_headers).status_code == 200
+    assert client.post(f"/api/inventory/opname/{sid}/complete-display", json={"uncounted_mode": "leave_uncounted"}, headers=admin_headers).status_code == 200
     r_fin = client.post(
         f"/api/inventory/opname/{sid}/finalize",
         json={"notes": "Final test immutability", "partial_counted_only": False},
@@ -830,18 +857,33 @@ def test_kkso_clamped_gl_mixed_surplus_deficit_heal_and_discrete_pcs_allocation(
         ps_b.stock_qty = Decimal("2.000")
         db.commit()
 
+    r_wh = client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={
+            "items": [
+                {"product_id": pa_id, "physical_qty_warehouse": 4},
+                {"product_id": pb_id, "physical_qty_warehouse": 0},
+                {"product_id": pc_id, "physical_qty_warehouse": 0},
+            ]
+        },
+        headers=admin_headers,
+    )
+    assert r_wh.status_code == 200, r_wh.text
+    assert client.post(f"/api/inventory/opname/{sid}/complete-warehouse", json={"uncounted_mode": "leave_uncounted"}, headers=admin_headers).status_code == 200
+
     r_cnt = client.post(
         f"/api/inventory/opname/{sid}/count",
         json={
             "items": [
-                {"product_id": pa_id, "physical_qty_display": 5, "physical_qty_warehouse": 4},
-                {"product_id": pb_id, "physical_qty_display": 0, "physical_qty_warehouse": 0},
-                {"product_id": pc_id, "physical_qty_display": 13, "physical_qty_warehouse": 0},
+                {"product_id": pa_id, "physical_qty_display": 5},
+                {"product_id": pb_id, "physical_qty_display": 0},
+                {"product_id": pc_id, "physical_qty_display": 13},
             ]
         },
         headers=admin_headers,
     )
     assert r_cnt.status_code == 200, r_cnt.text
+    assert client.post(f"/api/inventory/opname/{sid}/complete-display", json={"uncounted_mode": "leave_uncounted"}, headers=admin_headers).status_code == 200
 
     r_fin = client.post(
         f"/api/inventory/opname/{sid}/finalize",
@@ -879,5 +921,247 @@ def test_kkso_clamped_gl_mixed_surplus_deficit_heal_and_discrete_pcs_allocation(
         h_lines = db.query(JournalLine).filter_by(journal_entry_id=healed_je.id).all()
         assert Decimal("40000.00") in [Decimal(str(l.debit)) for l in h_lines]
         assert Decimal("24000.00") in [Decimal(str(l.credit)) for l in h_lines]
+
+
+def _build_ean13_bars(code13: str) -> str:
+    """Bangun pola bit EAN-13 standar untuk uji regresi dekoder gambar rotasi 90°."""
+    L = ("0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011")
+    G = ("0100111", "0110011", "0011011", "0100001", "0011101", "0111001", "0000101", "0010001", "0001001", "0010111")
+    R = ("1110010", "1100110", "1101100", "1000010", "1011100", "1001110", "1010000", "1000100", "1001000", "1110100")
+    PARITY = ("LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL")
+    digits = [int(c) for c in code13]
+    pat = PARITY[digits[0]]
+    bits = ["101"]
+    for i, d in enumerate(digits[1:7]):
+        bits.append(L[d] if pat[i] == "L" else G[d])
+    bits.append("01010")
+    for d in digits[7:]:
+        bits.append(R[d])
+    bits.append("101")
+    return "".join(bits)
+
+
+def test_mobile_opname_rotated_barcode_decode_and_pos_parity_lookup(setup_env):
+    """Uji foto barcode 1D terputar 90°, deteksi terdaftar/tidak via add-item (termasuk Product.code), & UI feedback HTML."""
+    import base64
+    import cv2
+    import numpy as np
+
+    client, admin_headers = setup_env
+    with TestingSessionLocal() as db:
+        store = WarehouseStore(code=f"TK-CAM-{uuid.uuid4().hex[:4]}", name="Toko Kamera", is_active=True)
+        db.add(store)
+        db.flush()
+        p_code = f"KPK-{uuid.uuid4().hex[:4]}"
+        prod = Product(
+            code=p_code,
+            sku=f"SKU-{uuid.uuid4().hex[:5]}",
+            barcode="8996001600597" if not db.query(Product).filter_by(barcode="8996001600597").first() else f"899{uuid.uuid4().hex[:9]}",
+            name="Kopiko Uji Foto Barcode",
+            buy_price=Decimal("4000"),
+            sell_price=Decimal("5500"),
+            unit="PCS",
+            is_active=True,
+        )
+        db.add(prod)
+        db.flush()
+        db.add(ProductStock(product_id=prod.id, warehouse_store_id=store.id, rack_shelf_id=None, stock_qty=Decimal("10.000")))
+        db.commit()
+        store_id, bc, prod_id = store.id, prod.barcode, prod.id
+
+    r_start = client.post(
+        "/api/inventory/opname/start",
+        json={"store_id": store_id, "opname_type": "FULL_STORE"},
+        headers=admin_headers,
+    )
+    assert r_start.status_code == 200, r_start.text
+    sess = r_start.json()
+    sid = sess["id"]
+    tok_hdr = {"X-Opname-Token": sess["session_token"]}
+
+    # Gambar EAN-13 di dalam frame abu-abu ber-margin lalu diputar 90 derajat CW (simulasi botol tegak difoto HP)
+    test_bc = "8996001600597"
+    bits = _build_ean13_bars(test_bc)
+    module_px = 4
+    bw = len(bits) * module_px
+    canvas = np.full((420, 620, 3), 240, dtype=np.uint8)
+    x0, y0 = 110, 120
+    cv2.rectangle(canvas, (x0 - 40, y0 - 20), (x0 + bw + 40, y0 + 180), (255, 255, 255), -1)
+    for i, b in enumerate(bits):
+        if b == "1":
+            canvas[y0:y0 + 160, x0 + i * module_px:x0 + (i + 1) * module_px] = 0
+    rot_img = cv2.rotate(canvas, cv2.ROTATE_90_CLOCKWISE)
+    _, jpg_buf = cv2.imencode(".jpg", rot_img)
+    b64_rot = "data:image/jpeg;base64," + base64.b64encode(jpg_buf).decode("ascii")
+    r_dec = client.post(f"/api/inventory/opname/{sid}/decode-image", json={"image_base64": b64_rot}, headers=tok_hdr)
+    assert r_dec.status_code == 200
+    assert r_dec.json()["code"] == test_bc
+
+    # Cek add-item menemukan produk via Product.code (setara lookup POS) dan menolak kode tak terdaftar (404)
+    r_code = client.post(f"/api/inventory/opname/{sid}/add-item?barcode_or_sku={p_code}", headers=tok_hdr)
+    assert r_code.status_code == 200
+    assert r_code.json()["item"]["product_id"] == prod_id
+
+    r_missing = client.post(f"/api/inventory/opname/{sid}/add-item?barcode_or_sku=9999999999999", headers=tok_hdr)
+    assert r_missing.status_code == 404
+
+    page_html = client.get("/api/inventory/mobile/opname").text
+    assert "scanStatusBanner" in page_html
+    assert "clearTimeout(toastTimer)" in page_html
+    assert "processBarcodeLookup" in page_html
+    assert "tokoku_opname_sid" in page_html
+    assert "X-Opname-Device" in page_html
+
+    client.post(f"/api/inventory/opname/{sid}/cancel", headers=admin_headers)
+
+
+def test_kkso_records_device_and_operator_for_hp_and_komputer(setup_env):
+    """Pencatatan fase Gudang->Display, blokir DISPLAY_LOAD, serta sumber perangkat (HP vs Komputer) dan petugas KKSO."""
+    from sqlalchemy import create_engine, text
+    from app.migrations import _ensure_opname_count_source_columns, _ensure_opname_phase_flags
+    from desktop.views.inventory_view import generate_berita_acara_text
+
+    client, admin_headers = setup_env
+
+    # 1. Uji idempotensi migrasi MIG-246 & MIG-247 pada tabel SQLite legacy
+    mem_engine = create_engine("sqlite:///:memory:")
+    with mem_engine.connect() as conn:
+        conn.execute(text("CREATE TABLE stock_opname_sessions (id INTEGER PRIMARY KEY, status VARCHAR(20));"))
+        conn.execute(text("CREATE TABLE stock_opname_items (id INTEGER PRIMARY KEY, is_counted BOOLEAN);"))
+        conn.execute(text("INSERT INTO stock_opname_sessions (id, status) VALUES (1, 'FINALIZED');"))
+        conn.execute(text("INSERT INTO stock_opname_items (id, is_counted) VALUES (1, 1);"))
+        conn.commit()
+        _ensure_opname_count_source_columns(conn, "sqlite")
+        _ensure_opname_phase_flags(conn, "sqlite")
+        _ensure_opname_phase_flags(conn, "sqlite")  # Harus idempoten 2x
+        s_row = conn.execute(text("SELECT warehouse_count_status, display_count_status FROM stock_opname_sessions WHERE id=1;")).fetchone()
+        i_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(stock_opname_items);")).fetchall()}
+        assert s_row == ("COMPLETED", "COMPLETED")
+        assert {"counted_device", "counted_by", "is_warehouse_counted", "is_display_counted", "wh_counted_device", "disp_counted_device"}.issubset(i_cols)
+
+    with TestingSessionLocal() as db:
+        uid = uuid.uuid4().hex[:5]
+        store = WarehouseStore(code=f"TK-DEV-{uid}", name=f"Toko Device {uid}", is_active=True)
+        db.add(store)
+        db.flush()
+        prods = []
+        for idx in range(2):
+            p = Product(
+                code=f"KD-{uid}-{idx}",
+                sku=f"SKU-DEV-{uid}-{idx}",
+                barcode=f"89911{uid}{idx}",
+                name=f"Prod Device Test {idx}",
+                buy_price=Decimal("1000"),
+                sell_price=Decimal("1500"),
+                unit="PCS",
+                is_active=True,
+            )
+            db.add(p)
+            db.flush()
+            db.add(ProductStock(product_id=p.id, warehouse_store_id=store.id, rack_shelf_id=None, stock_qty=Decimal("5.000")))
+            prods.append(p)
+        db.commit()
+        store_id = store.id
+        p1_id, p2_id = prods[0].id, prods[1].id
+
+    r_start = client.post(
+        "/api/inventory/opname/start",
+        json={"store_id": store_id, "opname_type": "FULL_STORE"},
+        headers=admin_headers,
+    )
+    assert r_start.status_code == 200, r_start.text
+    sess = r_start.json()
+    assert sess["warehouse_count_status"] == "IN_PROGRESS"
+    assert sess["display_count_status"] == "NOT_STARTED"
+    assert sess["active_phase"] == "WAREHOUSE"
+    sid = sess["id"]
+    tok_hdr = {"X-Opname-Token": sess["session_token"], "X-Opname-Device": "HP"}
+
+    # Guard DISPLAY_LOAD: pemindahan Gudang -> Display diblokir selama KKSO aktif
+    with TestingSessionLocal() as db:
+        u_adm = db.query(User).filter(User.username == "admin").first()
+        with pytest.raises(ValueError, match="DISPLAY_LOAD"):
+            record_stock_movement(
+                db=db,
+                product_id=p1_id,
+                movement_type=MovementTypeEnum.DISPLAY_LOAD,
+                qty=1,
+                created_by=u_adm.id,
+                from_store_id=store_id,
+                to_store_id=store_id,
+            )
+
+    # Tahap 1 Gudang: hitung p1 dari HP ("Budi HP"), Display ditolak (409), lalu selesaikan Gudang
+    assert client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={"items": [{"product_id": p1_id, "physical_qty_display": 2}]},
+        headers=admin_headers,
+    ).status_code == 409
+
+    r_hp = client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={"counted_by": "Budi HP", "counted_device": "HP", "items": [{"product_id": p1_id, "physical_qty_warehouse": 3}]},
+        headers=tok_hdr,
+    )
+    assert r_hp.status_code == 200, r_hp.text
+    assert r_hp.json()["counted_device"] == "HP"
+    assert r_hp.json()["counted_by_label"] == "Budi HP"
+
+    # Sebelum complete-warehouse, complete-display & finalize wajib ditolak
+    assert client.post(f"/api/inventory/opname/{sid}/complete-display", json={}, headers=admin_headers).status_code == 409
+    assert client.post(f"/api/inventory/opname/{sid}/finalize", json={"partial_counted_only": True}, headers=admin_headers).status_code == 400
+
+    r_cw = client.post(f"/api/inventory/opname/{sid}/complete-warehouse", json={"uncounted_mode": "zero"}, headers=admin_headers)
+    assert r_cw.status_code == 200, r_cw.text
+    assert r_cw.json()["warehouse_count_status"] == "COMPLETED"
+    assert r_cw.json()["display_count_status"] == "IN_PROGRESS"
+
+    # Tahap 2 Display: hitung p1 & p2 dari Komputer (tidak boleh memicu revisi palsu & tidak menimpa wh_counted_by HP!)
+    r_pc = client.post(
+        f"/api/inventory/opname/{sid}/count",
+        json={"counted_device": "Komputer", "items": [
+            {"product_id": p1_id, "physical_qty_display": 2},
+            {"product_id": p2_id, "physical_qty_display": 1},
+        ]},
+        headers=admin_headers,
+    )
+    assert r_pc.status_code == 200, r_pc.text
+    assert r_pc.json()["counted_device"] == "Komputer"
+    assert r_pc.json()["counted_by_label"]
+    assert client.post(f"/api/inventory/opname/{sid}/complete-display", json={"uncounted_mode": "leave_uncounted"}, headers=admin_headers).status_code == 200
+
+    # Verifikasi GET detail, reconciliation, sessions list, & Berita Acara menyimpan WH & Display terpisah
+    detail_items = {it["product_id"]: it for it in client.get(f"/api/inventory/opname/{sid}", headers=admin_headers).json()["items"]}
+    assert detail_items[p1_id]["wh_counted_device"] == "HP"
+    assert detail_items[p1_id]["wh_counted_by"] == "Budi HP"
+    assert detail_items[p1_id]["disp_counted_device"] == "Komputer"
+    assert detail_items[p1_id]["disp_counted_by"]
+    assert detail_items[p1_id]["is_warehouse_counted"] is True
+    assert detail_items[p1_id]["is_display_counted"] is True
+
+    recon = client.get(f"/api/inventory/opname/{sid}/reconciliation", headers=admin_headers).json()
+    p1_recon = next(it for it in recon["items"] if it["product_id"] == p1_id)
+    assert p1_recon["is_revised"] is False
+    assert float(p1_recon["initial_total_physical_qty"]) == 5.0
+    assert recon["accuracy_analysis"]["revised_items_count"] == 0
+    assert recon["accuracy_analysis"]["initial_matched_items"] >= 1
+    assert "HP" in recon["session"]["counting_devices"]
+    assert "Komputer" in recon["session"]["counting_devices"]
+    assert "Budi HP" in recon["session"]["counting_operators"]
+    ba_text = generate_berita_acara_text(recon)
+    assert "Perangkat Hitung" in ba_text
+    assert "Tim Penghitung" in ba_text
+    assert "Budi HP" in ba_text
+
+    sessions_list = client.get(f"/api/inventory/opname/sessions?store_id={store_id}", headers=admin_headers).json()
+    row_s = next(s for s in sessions_list if s["id"] == sid)
+    assert row_s["warehouse_count_status"] == "COMPLETED"
+    assert row_s["display_count_status"] == "COMPLETED"
+    assert "HP" in row_s["counting_devices"]
+    assert "Komputer" in row_s["counting_devices"]
+    assert "Budi HP" in row_s["counting_operators"]
+
+    client.post(f"/api/inventory/opname/{sid}/cancel", headers=admin_headers)
+
 
 

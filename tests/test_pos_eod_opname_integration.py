@@ -799,29 +799,30 @@ def test_opname_start_count_finalize_full_flow(client_and_token):
     assert session["status"] == "IN_PROGRESS"
     assert session["total_items"] >= 1
 
-    # 2. Hitung seluruh item: yang lain dicocokkan dengan saldo sistem, target produk = 8 (selisih -2)
+    # 2. Hitung seluruh item bertahap: Gudang (0) -> Selesai Gudang -> Display (target=8) -> Selesai Display
     with TestingSessionLocal() as db:
         prods = db.query(Product).filter(Product.is_active == True).all()
-        item_counts = []
+        wh_counts = []
+        disp_counts = []
         for p in prods:
             sys_stock = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
                 ProductStock.product_id == p.id,
                 ProductStock.warehouse_store_id == store_id
             ).scalar() or 0
             physical = 8 if p.id == prod_id else int(sys_stock)
-            item_counts.append({
-                "product_id": p.id,
-                "physical_qty_display": physical,
-                "physical_qty_warehouse": 0
-            })
+            wh_counts.append({"product_id": p.id, "physical_qty_warehouse": 0})
+            disp_counts.append({"product_id": p.id, "physical_qty_display": physical})
 
+    assert client.post(f"/api/inventory/opname/{session_id}/count", json={"items": wh_counts}, headers=headers).status_code == 200
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-warehouse", json={"uncounted_mode": "reject"}, headers=headers).status_code == 200
     count_res = client.post(
         f"/api/inventory/opname/{session_id}/count",
-        json={"items": item_counts},
+        json={"items": disp_counts},
         headers=headers
     )
     assert count_res.status_code == 200, count_res.text
-    assert count_res.json()["updated_items"] == len(item_counts)
+    assert count_res.json()["updated_items"] == len(disp_counts)
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-display", json={"uncounted_mode": "reject"}, headers=headers).status_code == 200
 
     # 3. Finalize → seluruh item terhitung, stok produk target disesuaikan 10 → 8
     fin_res = client.post(f"/api/inventory/opname/{session_id}/finalize",
@@ -951,7 +952,8 @@ def test_opname_reconciliation_excludes_void_transactions_and_uses_stock_movemen
         ))
         db.commit()
 
-    # 3. Hitung fisik: di toko fisik tersisa 9 pcs (10 awal - 1 terjual; 3 void tidak pernah keluar)
+    # 3. Tahap Gudang kosong (0) lalu hitung Display: di toko fisik tersisa 9 pcs (10 awal - 1 terjual)
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-warehouse", json={"uncounted_mode": "zero"}, headers=headers).status_code == 200
     with TestingSessionLocal() as db:
         prods = db.query(Product).filter(Product.is_active == True).all()
         item_counts = []
@@ -964,7 +966,6 @@ def test_opname_reconciliation_excludes_void_transactions_and_uses_stock_movemen
             item_counts.append({
                 "product_id": p.id,
                 "physical_qty_display": physical,
-                "physical_qty_warehouse": 0
             })
 
     count_res = client.post(
@@ -973,6 +974,7 @@ def test_opname_reconciliation_excludes_void_transactions_and_uses_stock_movemen
         headers=headers
     )
     assert count_res.status_code == 200, count_res.text
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-display", json={"uncounted_mode": "reject"}, headers=headers).status_code == 200
 
     # 4. Verifikasi rekonsiliasi: sales_out_qty harus 1 (hanya mutasi real), BUKAN 4 (1 + 3 void)
     recon_res = client.get(
@@ -1024,9 +1026,15 @@ def test_opname_finalize_rejects_uncounted_items(client_and_token):
     assert res.status_code == 200, res.text
     session_id = res.json()["id"]
 
-    # Tanpa input hitungan → harus ditolak
-    fin = client.post(f"/api/inventory/opname/{session_id}/finalize",
-                      json={}, headers=headers)
+    # 1. Tahap belum diselesaikan -> harus ditolak
+    fin_phase = client.post(f"/api/inventory/opname/{session_id}/finalize", json={}, headers=headers)
+    assert fin_phase.status_code == 400, fin_phase.text
+    assert "Gudang dan Display" in _err_msg(fin_phase)
+
+    # 2. Setelah fase ditutup tanpa nol (leave_uncounted), finalisasi penuh atas item belum dihitung tetap ditolak
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-warehouse", json={"uncounted_mode": "leave_uncounted"}, headers=headers).status_code == 200
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-display", json={"uncounted_mode": "leave_uncounted"}, headers=headers).status_code == 200
+    fin = client.post(f"/api/inventory/opname/{session_id}/finalize", json={}, headers=headers)
     assert fin.status_code == 400, fin.text
     assert "belum dihitung" in _err_msg(fin)
 
@@ -1090,16 +1098,22 @@ def test_mobile_opname_unauthenticated_flow(client_and_token):
     assert valid_detail.status_code == 200, valid_detail.text
     assert valid_detail.json()["session"]["id"] == session_id
 
-    # B. Input hitungan fisik via header X-Opname-Token & catat nama operator
+    # B. Di tahap Gudang, input Display wajib DITOLAK (409), lalu input Gudang via token HP BERHASIL
+    blocked_disp = client.post(
+        f"/api/inventory/opname/{session_id}/count",
+        json={"counted_by": "Budi Handphone", "items": [{"product_id": prod_id, "physical_qty_display": 12}]},
+        headers={"X-Opname-Token": session_token},
+    )
+    assert blocked_disp.status_code == 409, blocked_disp.text
+
     valid_count = client.post(
         f"/api/inventory/opname/{session_id}/count",
         json={
             "counted_by": "Budi Handphone",
             "items": [{
                 "product_id": prod_id,
-                "physical_qty_display": 12,
                 "physical_qty_warehouse": 3,
-                "notes": "Input Fisik Rak A"
+                "notes": "Input Fisik Gudang Rak A"
             }]
         },
         headers={"X-Opname-Token": session_token},
@@ -1108,14 +1122,37 @@ def test_mobile_opname_unauthenticated_flow(client_and_token):
     assert valid_count.json()["updated_items"] == 1
     assert "Budi Handphone" in valid_count.json()["counted_by"]
 
-    # Verifikasi database terupdate dan mencatat operator
+    assert client.post(
+        f"/api/inventory/opname/{session_id}/complete-warehouse",
+        json={"uncounted_mode": "zero"},
+        headers={"X-Opname-Token": session_token},
+    ).status_code == 200
+
+    valid_disp = client.post(
+        f"/api/inventory/opname/{session_id}/count",
+        json={
+            "counted_by": "Budi Handphone",
+            "items": [{
+                "product_id": prod_id,
+                "physical_qty_display": 12,
+                "notes": "Input Fisik Rak A"
+            }]
+        },
+        headers={"X-Opname-Token": session_token},
+    )
+    assert valid_disp.status_code == 200, valid_disp.text
+
+    # Verifikasi database terupdate dan mencatat operator & status per lokasi
     with TestingSessionLocal() as db:
         op_item = db.query(StockOpnameItem).filter(
             StockOpnameItem.session_id == session_id,
             StockOpnameItem.product_id == prod_id
         ).first()
         assert op_item is not None
+        assert op_item.is_warehouse_counted is True
+        assert op_item.is_display_counted is True
         assert op_item.is_counted is True
+        assert op_item.is_revised is False
         assert op_item.physical_qty_display == 12
         assert op_item.physical_qty_warehouse == 3
         assert op_item.total_physical_qty == 15
@@ -1162,14 +1199,23 @@ def test_opname_count_batch_with_duplicate_products_applies_all(client_and_token
     assert res.status_code == 200, res.text
     session_id = res.json()["id"]
 
-    # Kirim 2 update untuk produk yang sama dalam 1 batch
-    batch_items = [
-        {"product_id": prod_id, "physical_qty_display": 5, "physical_qty_warehouse": 0, "notes": "Count 1"},
-        {"product_id": prod_id, "physical_qty_display": 5, "physical_qty_warehouse": 7, "notes": "Count 2"}
+    # Kirim 2 update Gudang berurutan, selesaikan Gudang, lalu kirim 2 update Display berurutan
+    wh_batch = [
+        {"product_id": prod_id, "physical_qty_warehouse": 3, "notes": "WH 1"},
+        {"product_id": prod_id, "physical_qty_warehouse": 7, "notes": "WH 2"}
+    ]
+    count_wh = client.post(f"/api/inventory/opname/{session_id}/count", json={"items": wh_batch}, headers=headers)
+    assert count_wh.status_code == 200, count_wh.text
+    assert count_wh.json()["updated_items"] == 2
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-warehouse", json={"uncounted_mode": "zero"}, headers=headers).status_code == 200
+
+    disp_batch = [
+        {"product_id": prod_id, "physical_qty_display": 2, "notes": "Disp 1"},
+        {"product_id": prod_id, "physical_qty_display": 5, "notes": "Disp 2"}
     ]
     count_res = client.post(
         f"/api/inventory/opname/{session_id}/count",
-        json={"items": batch_items},
+        json={"items": disp_batch},
         headers=headers
     )
     assert count_res.status_code == 200, count_res.text
@@ -1304,10 +1350,15 @@ def test_opname_by_category_partial_finalize_and_sessions_token(client_and_token
     assert p3_id not in pids_in_sheet
 
     # Hitung hanya p1 (p2 dibiarkan uncounted), uji finalisasi parsial
+    assert client.post(f"/api/inventory/opname/{session_id}/count", json={
+        "items": [{"product_id": p1_id, "physical_qty_warehouse": 0}]
+    }, headers=headers).status_code == 200
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-warehouse", json={"uncounted_mode": "leave_uncounted"}, headers=headers).status_code == 200
     c_res = client.post(f"/api/inventory/opname/{session_id}/count", json={
-        "items": [{"product_id": p1_id, "physical_qty_display": 12, "physical_qty_warehouse": 0}]
+        "items": [{"product_id": p1_id, "physical_qty_display": 12}]
     }, headers=headers)
     assert c_res.status_code == 200
+    assert client.post(f"/api/inventory/opname/{session_id}/complete-display", json={"uncounted_mode": "leave_uncounted"}, headers=headers).status_code == 200
 
     # Finalize penuh tetap menolak (karena p2 belum dihitung)
     fin_strict = client.post(f"/api/inventory/opname/{session_id}/finalize", json={"partial_counted_only": False}, headers=headers)
@@ -1382,11 +1433,16 @@ def test_opname_by_rack_filters_skus_and_counts_storewide_locations(client_and_t
     row = next(it for it in det["items"] if it["product_id"] == prod_id)
     assert float(row["captured_system_stock"]) == 30.0
 
-    # Hitung fisik gabungan Display (7) + Gudang (18) = 25 -> selisih -5
+    # Hitung fisik bertahap: Gudang (18) -> Selesai Gudang -> Display (7) -> Selesai Display -> Total 25 (selisih -5)
+    assert client.post(f"/api/inventory/opname/{sid}/count", json={
+        "items": [{"product_id": prod_id, "physical_qty_warehouse": 18}]
+    }, headers=headers).status_code == 200
+    assert client.post(f"/api/inventory/opname/{sid}/complete-warehouse", json={"uncounted_mode": "leave_uncounted"}, headers=headers).status_code == 200
     c_res = client.post(f"/api/inventory/opname/{sid}/count", json={
-        "items": [{"product_id": prod_id, "physical_qty_display": 7, "physical_qty_warehouse": 18}]
+        "items": [{"product_id": prod_id, "physical_qty_display": 7}]
     }, headers=headers)
     assert c_res.status_code == 200, c_res.text
+    assert client.post(f"/api/inventory/opname/{sid}/complete-display", json={"uncounted_mode": "leave_uncounted"}, headers=headers).status_code == 200
 
     f_res = client.post(f"/api/inventory/opname/{sid}/finalize", json={"partial_counted_only": True}, headers=headers)
     assert f_res.status_code == 200, f_res.text

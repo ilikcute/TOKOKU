@@ -1166,8 +1166,14 @@ class APIClient:
             params["updated_after"] = updated_after
         return self.request("GET", f"/api/inventory/opname/{session_id}", params=params)
 
-    def submit_stock_opname_counts(self, session_id, items):
-        return self.request("POST", f"/api/inventory/opname/{session_id}/count", data={"items": items})
+    def submit_stock_opname_counts(self, session_id, items, counted_device="Komputer"):
+        return self.request("POST", f"/api/inventory/opname/{session_id}/count", data={"items": items, "counted_device": counted_device})
+
+    def complete_stock_opname_warehouse(self, session_id, uncounted_mode="reject", counted_device="Komputer"):
+        return self.request("POST", f"/api/inventory/opname/{session_id}/complete-warehouse", data={"uncounted_mode": uncounted_mode, "counted_device": counted_device})
+
+    def complete_stock_opname_display(self, session_id, uncounted_mode="reject", counted_device="Komputer"):
+        return self.request("POST", f"/api/inventory/opname/{session_id}/complete-display", data={"uncounted_mode": uncounted_mode, "counted_device": counted_device})
 
     def add_stock_opname_item(self, session_id, barcode_or_sku):
         return self.request("POST", f"/api/inventory/opname/{session_id}/add-item", params={"barcode_or_sku": barcode_or_sku})

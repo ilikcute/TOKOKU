@@ -594,7 +594,40 @@ def test_migration_243_and_244_opname_dedup_and_nullsafe_product_stock(tmp_path)
             conn.commit()
     sq_engine.dispose()
 
-    # Verifikasi indeks hasil kompaksi & COALESCE functional unique index di MySQL test DB
+    # Verifikasi indeks hasil kompaksi & capability guard functional unique index di MySQL
+    from app.migrations import _supports_mysql_functional_index, _ensure_product_stock_nullsafe_unique
+
+    class _FakeVerConn:
+        def __init__(self, ver):
+            self.ver = ver
+            self.stmts = []
+
+        def execute(self, stmt, params=None):
+            s = str(stmt)
+            self.stmts.append(s)
+            class _Res:
+                def __init__(self, scalar_val=None, rows=None):
+                    self._s = scalar_val
+                    self._r = rows or []
+                def scalar(self):
+                    return self._s
+                def fetchall(self):
+                    return self._r
+                def fetchone(self):
+                    return self._r[0] if self._r else None
+            if "SELECT VERSION" in s:
+                return _Res(scalar_val=self.ver)
+            return _Res()
+
+    assert _supports_mysql_functional_index(_FakeVerConn("5.7.44")) is False
+    assert _supports_mysql_functional_index(_FakeVerConn("10.4.32-MariaDB")) is False
+    assert _supports_mysql_functional_index(_FakeVerConn("8.0.12")) is False
+    assert _supports_mysql_functional_index(_FakeVerConn("8.0.13")) is True
+    assert _supports_mysql_functional_index(_FakeVerConn("8.0.30-0ubuntu0")) is True
+    fake_57 = _FakeVerConn("5.7.44")
+    _ensure_product_stock_nullsafe_unique(fake_57, dialect="mysql")
+    assert not any("COALESCE" in s for s in fake_57.stmts)
+
     with test_mysql_engine.connect() as mconn:
         ps_indexes = {
             r[0]
@@ -603,7 +636,8 @@ def test_migration_243_and_244_opname_dedup_and_nullsafe_product_stock(tmp_path)
                 WHERE table_schema = DATABASE() AND LOWER(table_name) = 'product_stocks';
             """)).fetchall()
         }
-        assert "uq_store_product_rack_nullsafe" in ps_indexes
+        if _supports_mysql_functional_index(mconn):
+            assert "uq_store_product_rack_nullsafe" in ps_indexes
         jl_indexes = {
             r[0]
             for r in mconn.execute(text("""
@@ -674,5 +708,6 @@ def test_spv_randomized_in_wizard_and_60_table_installer_sql():
     tables_in_sql = re.findall(r"CREATE TABLE(?:\s+IF NOT EXISTS)?\s+`?([a-zA-Z0-9_]+)`?", sql_text)
     assert set(tables_in_sql) == set(Base.metadata.tables.keys())
     assert "must_change_password" in sql_text and "annual_leave_quota" in sql_text
-    assert "uq_store_product_rack_nullsafe" in sql_text
+    assert "uq_store_product_rack" in sql_text
+    assert "COALESCE(`rack_shelf_id`" not in sql_text and "COALESCE(rack_shelf_id" not in sql_text
 

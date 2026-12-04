@@ -106,8 +106,8 @@ class LegacyMigrationRunner:
                 )
                 os.environ["DATABASE_URL"] = tgt_url
                 settings.DATABASE_URL = tgt_url
-            except Exception as arch_err:
-                self.logger.warning(f"  [ARCHIVE] Melewati tabel arsip `{tbl}`: {arch_err}")
+            except Exception as cfg_err:
+                logging.getLogger("LegacyMigration").warning(f"  [CONFIG] Melewati sinkronisasi DATABASE_URL awal: {cfg_err}")
 
         # Setup Logging
         log_file = os.path.join(LOGS_DIR, f"migration_{'dry_run' if is_dry_run else 'live'}_{self.timestamp}.log")
@@ -158,18 +158,18 @@ class LegacyMigrationRunner:
         if self.progress_callback:
             try:
                 self.progress_callback(percent, stage_name)
-            except Exception as arch_err:
-                self.logger.warning(f"  [ARCHIVE] Melewati tabel arsip `{tbl}`: {arch_err}")
+            except Exception as cb_err:
+                self.logger.debug(f"Callback progress diabaikan: {cb_err}")
 
 
-    def get_source_connection(self):
+    def get_source_connection(self, cursorclass=pymysql.cursors.DictCursor):
         conn = pymysql.connect(
             host=self.source_config.get("host", "localhost"),
             port=self.source_config.get("port", 3306),
             user=self.source_config.get("user", "root"),
             password=self.source_config.get("password", ""),
             database=self.source_config.get("database", "db_mytoko"),
-            cursorclass=pymysql.cursors.DictCursor,
+            cursorclass=cursorclass,
             read_timeout=120,
             write_timeout=120,
             autocommit=True
@@ -218,8 +218,8 @@ class LegacyMigrationRunner:
             try:
                 from app.config import settings
                 settings.DATABASE_URL = url
-            except Exception as arch_err:
-                self.logger.warning(f"  [ARCHIVE] Melewati tabel arsip `{tbl}`: {arch_err}")
+            except Exception as cfg_err:
+                self.logger.warning(f"  [SCHEMA] Melewati sinkronisasi settings.DATABASE_URL: {cfg_err}")
 
             from app import models as app_models
             app_models.Base.metadata.create_all(engine)
@@ -896,6 +896,44 @@ class LegacyMigrationRunner:
         self.id_map["shifts"]["DEFAULT"] = 1
         self.logger.info(f"  [SHIFT] Shift Logs: {self.stats['shift_logs']['mapped_count']:,} sesi shift kasir diproses.")
 
+    def _iter_t_jual_detail_batches(self, src_cur, total_jd: int):
+        """Stream baris t_jual_detail per batch secara efisien dan deterministik."""
+        src_conn = getattr(src_cur, "connection", None)
+        if isinstance(src_conn, pymysql.connections.Connection) and self.source_config:
+            # Unbuffered SSDictCursor: single sequential table pass tanpa 500x filesort
+            stream_conn = self.get_source_connection(cursorclass=pymysql.cursors.SSDictCursor)
+            try:
+                with stream_conn.cursor() as stream_cur:
+                    stream_cur.execute("SELECT * FROM t_jual_detail;")
+                    while True:
+                        batch = stream_cur.fetchmany(self.batch_size)
+                        if not batch:
+                            break
+                        yield batch
+            finally:
+                stream_conn.close()
+            return
+
+        src_cur.execute("SHOW KEYS FROM t_jual_detail WHERE Key_name = 'PRIMARY';")
+        pk_rows = sorted(
+            (k for k in src_cur.fetchall() if k.get("Column_name")),
+            key=lambda k: int(k.get("Seq_in_index") or 0),
+        )
+        jd_pk_cols = [k["Column_name"] for k in pk_rows]
+        if not jd_pk_cols:
+            src_cur.execute("SHOW COLUMNS FROM t_jual_detail;")
+            jd_all_cols = {c["Field"] for c in src_cur.fetchall()}
+            jd_pk_cols = [c for c in ("kd_jual", "kd_brg", "id") if c in jd_all_cols]
+        jd_order = f" ORDER BY {', '.join(f'`{c}` ASC' for c in jd_pk_cols)}" if jd_pk_cols else ""
+        offset = 0
+        while offset < total_jd:
+            src_cur.execute(f"SELECT * FROM t_jual_detail{jd_order} LIMIT {self.batch_size} OFFSET {offset};")
+            batch = src_cur.fetchall()
+            if not batch:
+                break
+            yield batch
+            offset += self.batch_size
+
     # =========================================================================
     # TAHAP 3: MIGRASI TRANSAKSI (PENJUALAN, PEMBELIAN, RETUR)
     # =========================================================================
@@ -1000,21 +1038,10 @@ class LegacyMigrationRunner:
 
         if not self.is_dry_run and tgt_cur:
             self.logger.info(f"  [TRANSACTION DETAILS] Memulai streaming bulk insert {total_jd:,} baris item penjualan...")
-            src_cur.execute("SHOW KEYS FROM t_jual_detail WHERE Key_name = 'PRIMARY' ORDER BY Seq_in_index;")
-            jd_pk_cols = [k["Column_name"] for k in src_cur.fetchall() if k.get("Column_name")]
-            if not jd_pk_cols:
-                src_cur.execute("SHOW COLUMNS FROM t_jual_detail;")
-                jd_all_cols = {c["Field"] for c in src_cur.fetchall()}
-                jd_pk_cols = [c for c in ("kd_jual", "kd_brg", "id") if c in jd_all_cols]
-            jd_order = f" ORDER BY {', '.join(f'`{c}` ASC' for c in jd_pk_cols)}" if jd_pk_cols else ""
-            offset = 0
+            processed = 0
             inserted = 0
-            while offset < total_jd:
-                src_cur.execute(f"SELECT * FROM t_jual_detail{jd_order} LIMIT {self.batch_size} OFFSET {offset};")
-                batch_rows = src_cur.fetchall()
-                if not batch_rows:
-                    break
-
+            next_log_at = 25000
+            for batch_rows in self._iter_t_jual_detail_batches(src_cur, total_jd):
                 insert_batch = []
                 for r in batch_rows:
                     kd_jual = r.get("kd_jual")
@@ -1039,11 +1066,13 @@ class LegacyMigrationRunner:
                     """, insert_batch)
                     inserted += len(insert_batch)
 
-                offset += self.batch_size
-                if offset % 25000 == 0 or offset >= total_jd:
-                    pct = 60.0 + (float(min(offset, total_jd)) / max(float(total_jd), 1.0)) * 25.0
-                    self.report_progress(pct, f"Item Penjualan: {min(offset, total_jd):,} / {total_jd:,} baris...")
-                    self.logger.info(f"    Progress Detail Penjualan: {min(offset, total_jd):,} / {total_jd:,} baris...")
+                processed += len(batch_rows)
+                if processed >= next_log_at or processed >= total_jd:
+                    while next_log_at <= processed:
+                        next_log_at += 25000
+                    pct = 60.0 + (float(min(processed, total_jd)) / max(float(total_jd), 1.0)) * 25.0
+                    self.report_progress(pct, f"Item Penjualan: {min(processed, total_jd):,} / {total_jd:,} baris...")
+                    self.logger.info(f"    Progress Detail Penjualan: {min(processed, total_jd):,} / {total_jd:,} baris...")
 
             # Persist sales mapping HANYA SETELAH seluruh detail penjualan selesai
             tgt_cur.execute("SELECT id, transaction_no FROM transactions WHERE store_id = %s;", (store_id,))
@@ -1115,9 +1144,10 @@ class LegacyMigrationRunner:
             self.stats["purchase_order_details"]["source_count"] = total_bd
 
             self.logger.info(f"  [PURCHASE DETAILS] Memproses {total_bd:,} baris item detail pembelian...")
+            po_map = dict(po_tuples)
             src_cur.execute("SELECT * FROM t_beli_detail;")
             for r in src_cur.fetchall():
-                po_id = dict(po_tuples).get(r.get("kd_beli")) or self.id_map["purchases"].get(r.get("kd_beli"))
+                po_id = po_map.get(r.get("kd_beli")) or self.id_map["purchases"].get(r.get("kd_beli"))
                 prod_id = self.id_map["products"].get(r.get("kd_brg"), 1)
                 if not po_id:
                     continue
@@ -1430,8 +1460,9 @@ class LegacyMigrationRunner:
                 else:
                     tgt_cur.execute("""
                         INSERT INTO stock_opname_sessions (
-                            opname_no, store_id, opname_type, status, start_time, end_time, created_by, finalized_by, created_at
-                        ) VALUES (%s, %s, 'FULL_STORE', 'FINALIZED', %s, %s, %s, %s, NOW());
+                            opname_no, store_id, opname_type, status, warehouse_count_status, display_count_status,
+                            start_time, end_time, created_by, finalized_by, created_at
+                        ) VALUES (%s, %s, 'FULL_STORE', 'FINALIZED', 'COMPLETED', 'COMPLETED', %s, %s, %s, %s, NOW());
                     """, (so_no, store_id, start_t, start_t, user_id, user_id))
                     sess_id = tgt_cur.lastrowid
                 so_session_map[kd_so] = sess_id
@@ -1454,8 +1485,19 @@ class LegacyMigrationRunner:
                 tgt_cur.execute("""
                     INSERT INTO stock_opname_items (
                         session_id, product_id, captured_system_stock, physical_qty_display, 
-                        total_physical_qty, difference_qty, buy_price, difference_amount, is_counted
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 1);
+                        total_physical_qty, difference_qty, buy_price, difference_amount,
+                        is_counted, is_warehouse_counted, is_display_counted
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 1, 1, 1)
+                    ON DUPLICATE KEY UPDATE
+                        captured_system_stock=VALUES(captured_system_stock),
+                        physical_qty_display=VALUES(physical_qty_display),
+                        total_physical_qty=VALUES(total_physical_qty),
+                        difference_qty=VALUES(difference_qty),
+                        buy_price=VALUES(buy_price),
+                        difference_amount=VALUES(difference_amount),
+                        is_counted=VALUES(is_counted),
+                        is_warehouse_counted=VALUES(is_warehouse_counted),
+                        is_display_counted=VALUES(is_display_counted);
                 """, (sess_id, prod_id, q_comp, q_real, q_real, diff, hpp, diff_amt))
 
             # Catat mapping sesi opname HANYA setelah seluruh item selesai
