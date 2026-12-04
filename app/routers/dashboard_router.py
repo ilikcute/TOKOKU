@@ -17,6 +17,27 @@ from app.utils.timezone import get_today_wib, get_now_wib_naive
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
 
+def _parse_dash_date(raw: str, label: str) -> date:
+    try:
+        return datetime.strptime(raw.strip(), "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Format {label} tidak valid (gunakan YYYY-MM-DD).") from exc
+
+
+def _inclusive_aware_line_gross_expr(detail_cls):
+    return case(
+        (
+            and_(
+                detail_cls.tax_base > 0,
+                detail_cls.tax_amount > 0,
+                func.abs(detail_cls.subtotal - (detail_cls.tax_base + detail_cls.tax_amount)) <= 0.05,
+            ),
+            detail_cls.subtotal,
+        ),
+        else_=detail_cls.subtotal + func.coalesce(detail_cls.tax_amount, 0),
+    )
+
+
 def _apply_store_scope_filter(filters: list, column, store_ids: Optional[list[int]]) -> None:
     if store_ids is None:
         return
@@ -294,6 +315,8 @@ def compute_period_financial_totals(
          )
         if store_ids:
             cogs_query = cogs_query.filter(Transaction.store_id.in_(store_ids))
+        if cashier_user_id is not None:
+            cogs_query = cogs_query.filter(Transaction.user_id == cashier_user_id)
         total_cogs = max(0.0, float(cogs_query.scalar() or 0.0) - returned_cogs)
         gross_profit = today_net_revenue - total_cogs
         gross_margin_pct = round((gross_profit / today_net_revenue * 100), 1) if today_net_revenue > 0 else 0.0
@@ -895,12 +918,12 @@ def get_product_abc_analysis(
     if not start_date:
         start_dt = datetime.combine(today.replace(day=1), datetime.min.time())
     else:
-        start_dt = datetime.combine(datetime.strptime(start_date, "%Y-%m-%d").date(), datetime.min.time())
+        start_dt = datetime.combine(_parse_dash_date(start_date, "start_date"), datetime.min.time())
     
     if not end_date:
         end_dt = datetime.combine(today + timedelta(days=1), datetime.min.time())
     else:
-        end_dt = datetime.combine(datetime.strptime(end_date, "%Y-%m-%d").date() + timedelta(days=1), datetime.min.time())
+        end_dt = datetime.combine(_parse_dash_date(end_date, "end_date") + timedelta(days=1), datetime.min.time())
 
     query = db.query(
         Product.id.label("product_id"),
@@ -912,6 +935,7 @@ def get_product_abc_analysis(
         func.coalesce(func.sum(TransactionDetail.subtotal), 0).label("gross_sales"),
         func.coalesce(func.sum(TransactionDetail.tax_amount), 0).label("total_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_base), 0).label("total_dpp"),
+        func.coalesce(func.sum(_inclusive_aware_line_gross_expr(TransactionDetail)), 0).label("total_with_tax"),
         func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("total_cogs")
     ).select_from(TransactionDetail)\
      .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
@@ -935,7 +959,8 @@ def get_product_abc_analysis(
     total_sales = sum(float(r.gross_sales or 0) for r in results)
     total_tax = sum(float(r.total_tax or 0) for r in results)
     total_dpp = sum(float(r.total_dpp or 0) for r in results)
-    total_qty = sum(int(r.qty_sold or 0) for r in results)
+    total_with_tax = sum(float(r.total_with_tax or 0) for r in results)
+    total_qty = round(sum(float(r.qty_sold or 0) for r in results), 3)
     total_cogs = sum(float(r.total_cogs or 0) for r in results)
     total_profit = total_sales - total_cogs
     overall_margin = round((total_profit / total_sales * 100), 2) if total_sales > 0 else 0.0
@@ -998,7 +1023,7 @@ def get_product_abc_analysis(
             "total_sales": round(total_sales, 2),
             "total_tax": round(total_tax, 2),
             "total_dpp": round(total_dpp, 2),
-            "total_with_tax": round(total_sales + total_tax, 2),
+            "total_with_tax": round(total_with_tax, 2),
             "total_cogs": round(total_cogs, 2),
             "total_profit": round(total_profit, 2),
             "overall_margin_pct": overall_margin,
@@ -1190,12 +1215,12 @@ def get_cashier_audit_analysis(
     if not start_date:
         start_dt = datetime.combine(today.replace(day=1), datetime.min.time())
     else:
-        start_dt = datetime.combine(datetime.strptime(start_date, "%Y-%m-%d").date(), datetime.min.time())
+        start_dt = datetime.combine(_parse_dash_date(start_date, "start_date"), datetime.min.time())
     
     if not end_date:
         end_dt = datetime.combine(today + timedelta(days=1), datetime.min.time())
     else:
-        end_dt = datetime.combine(datetime.strptime(end_date, "%Y-%m-%d").date() + timedelta(days=1), datetime.min.time())
+        end_dt = datetime.combine(_parse_dash_date(end_date, "end_date") + timedelta(days=1), datetime.min.time())
 
     shift_total_sales_expr = (
         func.coalesce(ShiftLog.total_cash_sales, 0) +

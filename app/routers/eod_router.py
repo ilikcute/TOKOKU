@@ -713,7 +713,12 @@ def reopen_the_day(
             DailyStockBalance.balance_date == target_date
         ).delete(synchronize_session=False)
 
-        # 4. Hapus Record DailyClosing
+        # 4. Hapus Record DailyClosing (catat snapshot audit terstruktur sebelum hapus)
+        logger.warning(
+            "[EOD REOPEN AUDIT] closing_no=%s store_id=%s date=%s net_sales=%s unlinked_trxs=%s deleted_jes=%s user=%s reason=%s",
+            closing_no_saved, payload.store_id, target_date, float(getattr(d_closing, "grand_total_sales", 0.0) or 0.0),
+            unlinked_trxs, [je.entry_no for je in eod_jes], current_user.username, payload.reason or "-"
+        )
         db.delete(d_closing)
 
         db.commit()
@@ -801,10 +806,12 @@ def get_pending_eod_status(
 
     # 4. Susun daftar pending_dates (hanya tanggal yang belum ada di closed_dates)
     pending_dates = []
+    seen_op_dates = set()
     for row in shift_summary:
         if not row.op_date:
             continue
         op_date_str = row.op_date.isoformat() if hasattr(row.op_date, "isoformat") else str(row.op_date)
+        seen_op_dates.add(op_date_str)
         if op_date_str in closed_dates:
             continue
 
@@ -840,6 +847,22 @@ def get_pending_eod_status(
             "total_sales": total_sales,
             "status_code": status_code,
             "status_label": status_label
+        })
+
+    for op_date_str, trx_info in trx_map.items():
+        if op_date_str in closed_dates or op_date_str in seen_op_dates:
+            continue
+        pending_dates.append({
+            "date": op_date_str,
+            "is_today": (op_date_str == today_str),
+            "is_past": (op_date_str < today_str),
+            "total_shifts": 0,
+            "open_shifts": 0,
+            "closed_shifts": 0,
+            "total_transactions": trx_info.get("count", 0),
+            "total_sales": trx_info.get("sales", 0.0),
+            "status_code": "READY",
+            "status_label": "✅ Siap Tutup Hari (Transaksi Tanpa Shift)"
         })
 
     # Urutkan secara kronologis (tanggal terlama di paling atas agar penutupan teratur)
@@ -1505,7 +1528,13 @@ def reopen_the_month(
             MonthlyStockBalance.period_month == payload.period_month
         ).delete(synchronize_session=False)
 
-        # 4. Hapus Record MonthlyClosing
+        # 4. Hapus Record MonthlyClosing (catat snapshot audit terstruktur sebelum hapus)
+        logger.warning(
+            "[EOM REOPEN AUDIT] closing_no=%s store_id=%s period=%s-%02d net_revenue=%s unlinked_days=%s deleted_jes=%s user=%s reason=%s",
+            closing_no_saved, payload.store_id, payload.period_year, payload.period_month,
+            float(getattr(m_closing, "grand_total_sales", 0.0) or 0.0), unlinked_days, [je.entry_no for je in eom_jes],
+            current_user.username, payload.reason or "-"
+        )
         db.delete(m_closing)
 
         db.commit()

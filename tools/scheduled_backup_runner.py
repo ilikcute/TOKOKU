@@ -4,10 +4,13 @@ import json
 import logging
 from datetime import datetime
 
-# Set Project Root in sys.path
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if getattr(sys, "frozen", False):
+    PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
+from app.utils.timezone import get_now_wib_naive
 
 CONFIG_PATH = os.path.join(PROJECT_ROOT, "backup_schedule_config.json")
 LOG_DIR = os.path.join(PROJECT_ROOT, "logs")
@@ -126,8 +129,8 @@ def run_scheduled_backup():
             backup_mysql=should_backup_mysql,
             backup_sqlite=cfg.get("backup_sqlite", True),
             verify_mysql=cfg.get("verify_mysql", True),
-            retention_days=ret_days,
-            retention_max_files=ret_files
+            retention_days=None if mysql_preflight_failed else ret_days,
+            retention_max_files=None if mysql_preflight_failed else ret_files
         )
 
         # Jika MySQL gagal di pre-flight, masukkan status gagal ke payload hasil
@@ -142,7 +145,7 @@ def run_scheduled_backup():
             else:
                 res["status"] = "FAILED"
 
-        cfg["last_run"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        cfg["last_run"] = get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S")
         cfg["last_status"] = res.get("status", "UNKNOWN")
         if res.get("status") == "SUCCESS":
             cfg["last_error"] = None
@@ -160,11 +163,11 @@ def run_scheduled_backup():
         if res.get("retention"):
             logging.info(f"Retensi File: Terhapus={res['retention'].get('total_deleted')} file")
 
-        # Notifikasi Telegram jika aktif
+        # Notifikasi Telegram jika aktif (tunggu selesai agar thread daemon tidak terpotong sys.exit)
         if cfg.get("telegram_notification", True):
             try:
                 from desktop.telegram_notifier import send_backup_notification
-                send_backup_notification(res)
+                send_backup_notification(res, wait=True)
             except Exception as tg_err:
                 logging.warning(f"Notifikasi Telegram gagal dikirim: {tg_err}")
 
@@ -177,7 +180,7 @@ def run_scheduled_backup():
 
     except Exception as err:
         logging.error(f"FATAL ERROR saat menjalankan backup terjadwal: {err}", exc_info=True)
-        cfg["last_run"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        cfg["last_run"] = get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S")
         cfg["last_status"] = "FAILED"
         cfg["last_error"] = str(err)
         save_schedule_config(cfg)

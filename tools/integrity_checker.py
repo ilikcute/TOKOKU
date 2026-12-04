@@ -28,9 +28,13 @@ import os
 import sys
 from datetime import datetime
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if getattr(sys, "frozen", False):
+    PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
+from app.utils.timezone import get_now_wib_naive
 
 LOG_DIR = os.path.join(PROJECT_ROOT, "logs")
 REPORT_DIR = os.path.join(PROJECT_ROOT, "integrity_reports")
@@ -183,7 +187,7 @@ def run_checks(cur, prev_ts):
         "SELECT COUNT(*) FROM (SELECT po_id, SUM(total_amount + COALESCE(tax_amount, 0)) tot_gr "
         "FROM goods_receipts WHERE po_id IS NOT NULL GROUP BY po_id) g "
         "JOIN purchase_orders p ON p.id = g.po_id "
-        "WHERE p.status = 'COMPLETED' AND ABS(g.tot_gr - p.grand_total) > 1.0"
+        "WHERE p.status = 'RECEIVED' AND ABS(g.tot_gr - p.grand_total) > 1.0"
     )
     checks.append({
         "code": "INV-06", "name": "Total GR tidak sama dgn grand_total PO (PO Selesai)",
@@ -230,15 +234,16 @@ def summarize(checks, overall):
 
 
 def write_report(report: dict):
-    path = os.path.join(REPORT_DIR, f"integrity_{datetime.now():%Y-%m-%d_%H%M%S}.json")
+    path = os.path.join(REPORT_DIR, f"integrity_{get_now_wib_naive():%Y-%m-%d_%H%M%S}.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
     return path
 
 
 def run_integrity_check(notify: bool = False, print_table: bool = False) -> int:
-    now = datetime.now()
+    now = get_now_wib_naive()
     checked_at = now.strftime("%Y-%m-%d %H:%M:%S")
+    prev_ts = None
     logging.info("=" * 60)
     logging.info("MEMULAI INVARIANT CHECK HARIAN TOKOKU")
     logging.info("=" * 60)
@@ -321,7 +326,7 @@ def run_integrity_check(notify: bool = False, print_table: bool = False) -> int:
         try:
             write_report({
                 "checked_at": checked_at,
-                "sebelumnya": prev_ts if "prev_ts" in dir() else None,
+                "sebelumnya": prev_ts,
                 "overall": "ERROR",
                 "error": str(err),
                 "exit_rekomendasi": 1,

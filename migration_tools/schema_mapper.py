@@ -71,8 +71,9 @@ def hash_legacy_password(plain_pass: str) -> str:
     Menghash password legacy menggunakan bcrypt standar (kompatibel dengan app/auth.py).
     """
     pwd = str(plain_pass).strip() if plain_pass else "123456"
+    pw_bytes = pwd.encode("utf-8")[:72]
     salt = bcrypt.gensalt()
-    return bcrypt.hashpw(pwd.encode("utf-8"), salt).decode("utf-8")
+    return bcrypt.hashpw(pw_bytes, salt).decode("utf-8")
 
 
 UNIT_CANONICAL_MAP = {

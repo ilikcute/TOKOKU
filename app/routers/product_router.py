@@ -6,6 +6,7 @@ from typing import List, Optional, Union
 from datetime import datetime
 from app.utils.timezone import now_wib, get_now_wib_naive
 import logging
+import math
 import uuid
 
 logger = logging.getLogger("tokoku.products")
@@ -755,7 +756,7 @@ def list_promotions(
             "reward_product_sell_price": float(pr.reward_product.sell_price) if pr.reward_product else (float(pr.product.sell_price) if pr.product else 0.0),
             "reward_product_unit": pr.reward_product.unit if pr.reward_product else (pr.product.unit if pr.product else "PCS"),
             "reward_qty": float(pr.reward_qty or 1.0),
-            "discount_percent": pr.discount_percent or 0.0,
+            "discount_percent": float(pr.discount_percent or 0.0),
             "discount_amount": float(pr.discount_amount or 0),
             "min_purchase_qty": float(pr.min_purchase_qty or 1.0),
             "min_purchase_amount": float(pr.min_purchase_amount or 0),
@@ -831,7 +832,7 @@ def simulate_promotion(
             }
 
     from app.config import CUSTOMER_TIER_DISCOUNTS
-    from app.utils.money import ZERO, to_decimal, quantize_money
+    from app.utils.money import ZERO_MONEY as ZERO, to_decimal, quantize_money
     sim_tier = (getattr(payload, "customer_tier", None) or "REGULAR").strip().upper()
     sim_is_stackable = bool(getattr(payload, "is_stackable", False))
     member_disc_pct = to_decimal(CUSTOMER_TIER_DISCOUNTS.get(sim_tier, 0) or 0)
@@ -1070,8 +1071,9 @@ def create_promotion(
     pt_data = None
     if auto_pt and prod_id and promo_type_enum == PromotionTypeEnum.DIRECT_DISCOUNT:
         old_p = float(target_prod.sell_price or 0.0)
-        if new_promo.discount_percent and new_promo.discount_percent > 0:
-            new_p = max(0.0, old_p - (new_promo.discount_percent / 100.0 * old_p))
+        disc_pct_val = float(new_promo.discount_percent or 0.0)
+        if disc_pct_val > 0:
+            new_p = max(0.0, old_p - (disc_pct_val / 100.0 * old_p))
         elif new_promo.discount_amount and new_promo.discount_amount > 0:
             new_p = max(0.0, old_p - float(new_promo.discount_amount))
         else:
@@ -1908,8 +1910,15 @@ def create_product(
     else:
         is_taxable_val = True
 
-    # Permission check for setting prices
-    if (payload.sell_price > 0 or payload.buy_price > 0) and not has_permission(current_user, "master_products_price"):
+    # Permission check for setting retail or wholesale tier prices
+    has_price_inputs = any(
+        (v or 0) > 0 for v in (
+            payload.sell_price, payload.buy_price,
+            payload.tier_silver_price, payload.tier_gold_price, payload.tier_platinum_price,
+            payload.tier_silver_min_qty, payload.tier_gold_min_qty, payload.tier_platinum_min_qty,
+        )
+    )
+    if has_price_inputs and not has_permission(current_user, "master_products_price"):
         raise HTTPException(
             status_code=403,
             detail="Akun Anda tidak memiliki izin untuk menentukan harga jual / HPP produk baru (dibutuhkan izin 'master_products_price')."
@@ -2044,8 +2053,17 @@ def update_product(
     old_sell_price = prod.sell_price
     old_buy_price = prod.buy_price
 
+    tier_price_changing = any(
+        getattr(payload, fld) is not None and float(getattr(payload, fld) or 0) != float(getattr(prod, fld) or 0)
+        for fld in (
+            "tier_silver_min_qty", "tier_silver_price",
+            "tier_gold_min_qty", "tier_gold_price",
+            "tier_platinum_min_qty", "tier_platinum_price",
+        )
+    )
     price_changing = (payload.sell_price is not None and payload.sell_price != old_sell_price) or \
-                     (payload.buy_price is not None and payload.buy_price != old_buy_price)
+                     (payload.buy_price is not None and payload.buy_price != old_buy_price) or \
+                     tier_price_changing
     if price_changing and not has_permission(current_user, "master_products_price"):
         raise HTTPException(
             status_code=403,
@@ -2422,22 +2440,22 @@ def bulk_import_products(
         try:
             buy_price = float(row.get("buy_price", 0) or 0)
             sell_price = float(row.get("sell_price", 0) or 0)
-            min_disp = int(row.get("min_display_stock") or row.get("min_stock") or 5)
-            max_disp = int(row.get("max_display_stock") or (row.get("max_stock") // 2 if row.get("max_stock") else 50))
-            min_wh = int(row.get("min_warehouse_stock") or row.get("min_stock") or 10)
-            max_wh = int(row.get("max_warehouse_stock") or row.get("max_stock") or 100)
+            min_disp = int(float(row.get("min_display_stock") or row.get("min_stock") or 5))
+            max_disp = int(float(row.get("max_display_stock") or (float(row.get("max_stock")) / 2 if row.get("max_stock") not in (None, "") else 50)))
+            min_wh = int(float(row.get("min_warehouse_stock") or row.get("min_stock") or 10))
+            max_wh = int(float(row.get("max_warehouse_stock") or row.get("max_stock") or 100))
             initial_stock = float(row.get("initial_stock", 0) or row.get("total_stock", 0) or 0)
-            if any(v < 0 for v in (buy_price, sell_price, initial_stock, min_disp, max_disp, min_wh, max_wh)):
-                errors.append(f"Baris {idx + 1} ({name}): Harga, stok awal, dan batas stok tidak boleh bernilai negatif!")
+            if any(math.isnan(v) or math.isinf(v) or v < 0 for v in (buy_price, sell_price, initial_stock, min_disp, max_disp, min_wh, max_wh)):
+                errors.append(f"Baris {idx + 1} ({name}): Harga, stok awal, dan batas stok harus angka valid dan tidak boleh negatif!")
                 continue
 
-            order_fraction = max(1, int(row.get("order_fraction") or 1))
-            min_order_qty = max(1, int(row.get("min_order_qty") or 1))
+            order_fraction = max(1, int(float(row.get("order_fraction") or 1)))
+            min_order_qty = max(1, int(float(row.get("min_order_qty") or 1)))
             raw_lt = row.get("lead_time_days")
-            lead_time_days = max(1, int(raw_lt)) if raw_lt not in (None, "") else None
-            safety_stock_days = max(1, int(row.get("safety_stock_days") or 3))
-            target_coverage_days = max(1, int(row.get("target_coverage_days") or 14))
-        except (ValueError, TypeError):
+            lead_time_days = max(1, int(float(raw_lt))) if raw_lt not in (None, "") else None
+            safety_stock_days = max(1, int(float(row.get("safety_stock_days") or 3)))
+            target_coverage_days = max(1, int(float(row.get("target_coverage_days") or 14)))
+        except (ValueError, TypeError, OverflowError):
             errors.append(f"Baris {idx + 1} ({name}): Format harga atau nilai numerik tidak valid!")
             continue
 

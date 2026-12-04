@@ -38,6 +38,7 @@ from app.schemas import (
 from app.auth import (
     get_current_user, require_permission, get_user_permissions,
     enforce_store_access, resolve_scoped_store_id, validate_raster_image_data_uri,
+    _is_global_store_actor,
 )
 from app.utils.timezone import now_wib, today_wib
 from app.logger import get_logger
@@ -69,14 +70,26 @@ LEAVE_TO_ATT_STATUS = {
     "SICK": AttendanceStatusEnum.SICK,
 }
 
-_HR_VIEW_PERMS = {"attendance_manage", "hr_leave_approve", "settings_rbac", "report_sales"}
+_HR_VIEW_PERMS = {"attendance_manage", "hr_leave_approve", "settings_rbac"}
 _HR_APPROVE_PERMS = {"hr_leave_approve", "settings_rbac"}
 
 
 def _user_perm_set(user: User) -> set:
-    if user and getattr(user, "role", None) and getattr(user.role, "name", "") == "Admin":
+    if user and getattr(user, "role", None) and (getattr(user.role, "name", "") or "").strip().lower() == "admin":
         return {"*"}
     return set(get_user_permissions(user)) if user else set()
+
+
+def _enforce_target_user_store_access(
+    current_user: User,
+    target_user: User,
+    detail: str = "Akses ditolak: Anda tidak berhak mengakses data karyawan cabang lain!",
+) -> None:
+    if current_user.id == target_user.id:
+        return
+    if target_user.warehouse_store_id is None and not _is_global_store_actor(current_user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+    enforce_store_access(current_user, target_user.warehouse_store_id, detail)
 
 
 def _is_hr_viewer(user: User) -> bool:
@@ -246,7 +259,7 @@ def _format_overtime_out(ot: EmployeeOvertime) -> OvertimeOut:
 def get_hr_staff_options(
     current_user: User = Depends(require_permission([
         "attendance_manage", "hr_leave_request", "hr_leave_approve",
-        "settings_rbac", "report_sales"
+        "settings_rbac"
     ])),
     db: Session = Depends(get_db),
 ):
@@ -287,7 +300,7 @@ def get_hr_staff_options(
     }
 
 
-def _resolve_user_from_scan(db: Session, raw_scan: str) -> User:
+def _resolve_user_from_scan(db: Session, raw_scan: str, check_active: bool = True) -> User:
     clean_text = raw_scan.strip()
     if not clean_text:
         raise HTTPException(status_code=400, detail="Data scan ID card kosong.")
@@ -327,7 +340,7 @@ def _resolve_user_from_scan(db: Session, raw_scan: str) -> User:
             detail=f"Karyawan dengan identitas ID Card '{clean_text}' tidak ditemukan dalam database."
         )
 
-    if not user.is_active:
+    if check_active and not user.is_active:
         raise HTTPException(
             status_code=400,
             detail=f"Akun karyawan '{user.full_name}' berstatus NONAKTIF. Hubungi Administrator."
@@ -371,7 +384,7 @@ def scan_employee_attendance(
     Scan QR Code ID Card Karyawan untuk absensi otomatis (Check-In / Check-Out),
     termasuk Shift Malam lintas tengah malam & proteksi duplikasi/status Cuti-Izin.
     """
-    user = _resolve_user_from_scan(db, payload.qr_code_or_id)
+    user = _resolve_user_from_scan(db, payload.qr_code_or_id, check_active=False)
     if user.id != current_user.id:
         role_l = (current_user.role.name if current_user.role else "").strip().lower()
         is_kiosk_or_hr = _is_hr_viewer(current_user) or _is_hr_approver(current_user) or role_l in ("admin", "supervisor")
@@ -380,7 +393,16 @@ def scan_employee_attendance(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Akses ditolak: Anda hanya dapat mencatat absensi untuk akun Anda sendiri!"
             )
-        enforce_store_access(current_user, user.warehouse_store_id, "Akses ditolak: Anda tidak dapat mencatat absensi staf cabang lain!")
+        _enforce_target_user_store_access(
+            current_user, user,
+            "Akses ditolak: Anda tidak dapat mencatat absensi staf cabang lain!"
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Akun karyawan '{user.full_name}' berstatus NONAKTIF. Hubungi Administrator."
+        )
 
     scoped_req_store = resolve_scoped_store_id(current_user, payload.store_id)
     store_id = scoped_req_store or user.warehouse_store_id or current_user.warehouse_store_id or 1
@@ -763,7 +785,7 @@ def generate_user_qr_code(
     if not user:
         raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan.")
     if current_user.id != user.id:
-        enforce_store_access(current_user, user.warehouse_store_id)
+        _enforce_target_user_store_access(current_user, user)
 
     qr = qrcode.QRCode(
         version=1,
@@ -972,6 +994,23 @@ def create_batch_schedules(
     unique_user_ids = list(dict.fromkeys(payload.user_ids or []))
     if not unique_user_ids:
         raise HTTPException(status_code=400, detail="Pilih minimal 1 karyawan untuk dibuatkan jadwal.")
+
+    target_users = db.query(User).filter(User.id.in_(unique_user_ids)).all()
+    if len(target_users) != len(unique_user_ids):
+        raise HTTPException(status_code=404, detail="Satu atau lebih karyawan yang dipilih tidak ditemukan.")
+    for tu in target_users:
+        if not tu.is_active:
+            raise HTTPException(status_code=400, detail=f"Karyawan '{tu.full_name}' berstatus nonaktif.")
+        if tu.warehouse_store_id is None:
+            _enforce_target_user_store_access(
+                current_user, tu,
+                "Akses ditolak: Anda tidak berhak menjadwalkan akun pusat/lintas cabang."
+            )
+        elif int(tu.warehouse_store_id) != int(payload.store_id):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Akses ditolak: Karyawan '{tu.full_name}' terdaftar di cabang lain.",
+            )
 
     curr_date = payload.start_date
     target_dates = []
@@ -1367,7 +1406,7 @@ def get_user_leave_quota(
     if not user:
         raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan.")
     if current_user.id != user.id:
-        enforce_store_access(current_user, user.warehouse_store_id)
+        _enforce_target_user_store_access(current_user, user)
 
     target_year = year or today_wib().year
     annual_quota = int(getattr(user, "annual_leave_quota", 12) or 12)
@@ -1394,7 +1433,7 @@ def update_user_leave_quota(
     if not user:
         raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan.")
     if current_user.id != user.id:
-        enforce_store_access(current_user, user.warehouse_store_id)
+        _enforce_target_user_store_access(current_user, user)
     user.annual_leave_quota = payload.annual_leave_quota
     db.commit()
     return {"message": f"Kuota cuti tahunan {user.full_name} diperbarui menjadi {payload.annual_leave_quota} hari.", "annual_leave_quota": user.annual_leave_quota}
@@ -1414,7 +1453,10 @@ def create_leave_request(
     if not target_user or not target_user.is_active:
         raise HTTPException(status_code=404, detail="Karyawan aktif tidak ditemukan.")
 
-    enforce_store_access(current_user, target_user.warehouse_store_id, "Akses ditolak: Anda tidak berhak mengajukan cuti untuk karyawan cabang lain.")
+    _enforce_target_user_store_access(
+        current_user, target_user,
+        "Akses ditolak: Anda tidak berhak mengajukan cuti untuk karyawan cabang lain."
+    )
     enforce_store_access(current_user, payload.store_id)
     if payload.store_id and target_user.warehouse_store_id and int(payload.store_id) != int(target_user.warehouse_store_id):
         raise HTTPException(

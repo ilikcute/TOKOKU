@@ -1752,8 +1752,24 @@ class POSView(tk.Frame):
         self.bind("<F11>", _wrap(lambda e: self.toggle_customer_display()))
         self.bind("<Control-d>", _wrap(lambda e: self.toggle_customer_display()))
         self.bind("<Control-D>", _wrap(lambda e: self.toggle_customer_display()))
+        def _on_delete_key(e):
+            w = e.widget if e is not None else self.focus_get()
+            try:
+                w_cls = w.winfo_class() if w is not None else ""
+            except Exception:
+                w_cls = ""
+            if w_cls in ("Entry", "TEntry", "Text", "Spinbox", "TCombobox") or isinstance(
+                w, (tk.Entry, tk.Text, tk.Spinbox)
+            ):
+                return None
+            try:
+                self._remove_selected_cart()
+            except Exception:
+                pass
+            return "break"
+
         self.bind("<F12>", _wrap(lambda e: self._do_execute_checkout()))
-        self.bind("<Delete>", _wrap(lambda e: self._remove_selected_cart()))
+        self.bind("<Delete>", _on_delete_key)
         self.bind("<Control-plus>", _wrap(lambda e: self._change_cart_qty(1)))
         self.bind("<Control-equal>", _wrap(lambda e: self._change_cart_qty(1)))
         self.bind("<Control-KP_Add>", _wrap(lambda e: self._change_cart_qty(1)))
@@ -2371,7 +2387,8 @@ class POSView(tk.Frame):
         self.pending_sales.append(entry)
         self._persist_pending()
         self.cart.clear()
-        self._invalidate_checkout_key()
+        if hasattr(self, "_invalidate_checkout_key"):
+            self._invalidate_checkout_key()
         self.selected_customer = None
         if hasattr(self, "lbl_cust_badge") and self.lbl_cust_badge.winfo_exists():
             self.lbl_cust_badge.configure(text="Pelanggan Umum", fg=TEXT_MUTED)
@@ -2825,8 +2842,15 @@ class POSView(tk.Frame):
             self.customer_display.show_qris(qr_string, amount_val, getattr(self, "_active_qris_order_id", "") or "")
 
     def _update_inline_qris_qr(self, amount_val: float):
-        initial_qr = self._build_qris_payload_string(amount_val)
         has_static = bool((client_config.get("qris_static_payload") or "").strip())
+        cur_order = getattr(self, "_active_qris_order_id", None)
+        cur_amt = getattr(self, "_active_qris_amount", None)
+        cur_str = getattr(self, "_active_qris_string", None)
+        if cur_order and cur_str and cur_amt is not None and abs(float(cur_amt) - float(amount_val)) < 0.01:
+            self._render_qris_targets(cur_str, amount_val, is_real_qris=has_static)
+            return
+
+        initial_qr = self._build_qris_payload_string(amount_val)
         self._active_qris_string = initial_qr
         self._active_qris_amount = float(amount_val)
         self._render_qris_targets(initial_qr, amount_val, is_real_qris=has_static)
@@ -2850,7 +2874,7 @@ class POSView(tk.Frame):
             )
 
         def _on_gen(res):
-            if not is_widget_alive(self):
+            if not is_widget_alive(self) or order_id != getattr(self, "_active_qris_order_id", None):
                 return
             if isinstance(res, dict):
                 srv_qr = res.get("qr_string")
@@ -2863,7 +2887,7 @@ class POSView(tk.Frame):
                     self._poll_qris_status()
 
         def _on_gen_err(err):
-            if is_widget_alive(self):
+            if is_widget_alive(self) and order_id == getattr(self, "_active_qris_order_id", None):
                 self.show_scan_alert(f"QRIS server gagal dibuat: {err} (mode QR lokal)", is_warning=True)
 
         run_in_background(_gen, on_done=_on_gen, on_error=_on_gen_err, root=self)
@@ -2880,7 +2904,7 @@ class POSView(tk.Frame):
             return api_client.check_pos_qris_status(order_id)
 
         def _on_result(res):
-            if not is_widget_alive(self):
+            if not is_widget_alive(self) or order_id != getattr(self, "_active_qris_order_id", None):
                 return
             if not isinstance(res, dict):
                 return
@@ -2904,7 +2928,7 @@ class POSView(tk.Frame):
                 self._qris_poll_timer = self.after(3000, self._poll_qris_status)
 
         def _on_error(err):
-            if not is_widget_alive(self):
+            if not is_widget_alive(self) or order_id != getattr(self, "_active_qris_order_id", None):
                 return
             self._qris_poll_errors = getattr(self, "_qris_poll_errors", 0) + 1
             if self._qris_poll_errors < 5:

@@ -1153,7 +1153,7 @@
                 headers['X-Opname-Token'] = opnameToken;
             }
             if (opnameOperator) {
-                headers['X-Opname-Operator'] = opnameOperator;
+                headers['X-Opname-Operator'] = encodeURIComponent(opnameOperator);
             }
             return fetch(url, { ...options, headers });
         }
@@ -1574,8 +1574,10 @@
             document.getElementById('lblTotalPhys').textContent = `${total} ${unit}`;
         }
 
+        let isSubmittingCount = false;
+
         async function submitCurrentItemCount() {
-            if (!activeItem || !sessionId) return;
+            if (!activeItem || !sessionId || isSubmittingCount) return;
 
             const disp = parseQty(document.getElementById('actQtyDisplay').value || '0');
             const wh = parseQty(document.getElementById('actQtyWarehouse').value || '0');
@@ -1583,6 +1585,14 @@
             if (isNaN(disp) || isNaN(wh) || disp < 0 || wh < 0) {
                 showToast('Jumlah fisik tidak boleh negatif!', true);
                 return;
+            }
+
+            isSubmittingCount = true;
+            const saveBtn = document.querySelector('.btn-save-count');
+            const origBtnHtml = saveBtn ? saveBtn.innerHTML : '';
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.innerHTML = '⏳ Menyimpan...';
             }
 
             // Send only edited location(s) so multi-HP counters do not clobber each other
@@ -1647,6 +1657,12 @@
             } catch (err) {
                 playBeep(300, 'sawtooth', 0.2);
                 showToast(err.message, true);
+            } finally {
+                isSubmittingCount = false;
+                if (saveBtn) {
+                    saveBtn.disabled = false;
+                    saveBtn.innerHTML = origBtnHtml;
+                }
             }
         }
 

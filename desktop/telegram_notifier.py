@@ -174,9 +174,10 @@ def send_telegram_msg(message: str, chat_id: str = None, token: str = None, pars
     except Exception as e:
         return False, parse_telegram_error(e, "Gagal menghubungi server Telegram")
 
-def send_telegram_broadcast(message: str, filter_category: str = "notify_activation"):
+def send_telegram_broadcast(message: str, filter_category: str = "notify_activation", wait: bool = False):
     """
     ⚡ IO-003: Mengirim notifikasi secara background paralel menggunakan ThreadPoolExecutor.
+    Jika wait=True (untuk skrip CLI/Task Scheduler), menunggu thread selesai sebelum keluar.
     """
     from concurrent.futures import ThreadPoolExecutor
 
@@ -206,8 +207,10 @@ def send_telegram_broadcast(message: str, filter_category: str = "notify_activat
         with ThreadPoolExecutor(max_workers=min(len(target_chats), 5)) as executor:
             list(executor.map(_send, target_chats))
 
-    thread = threading.Thread(target=_worker, daemon=True)
+    thread = threading.Thread(target=_worker, daemon=not wait)
     thread.start()
+    if wait:
+        thread.join(timeout=15)
 
 def _format_item_summary_lines(items: list, max_items: int = 6) -> str:
     """Format daftar item ringkasan yang rapi dan aman untuk Telegram HTML."""
@@ -470,7 +473,7 @@ def send_low_stock_notification(store_name: str, item_name: str, current_stock: 
     )
     send_telegram_broadcast(msg, filter_category="notify_low_stock")
 
-def send_backup_notification(backup_result: dict):
+def send_backup_notification(backup_result: dict, wait: bool = False):
     """11. Notifikasi laporan hasil backup otomatis database TOKOKU."""
     status = backup_result.get("status", "UNKNOWN")
     time_str = format_datetime_id()
@@ -507,7 +510,7 @@ def send_backup_notification(backup_result: dict):
         f"{extra_warnings}\n\n"
         "🛡️ <i>Sistem TOKOKU menjamin keamanan & integritas data operasional Anda.</i>"
     )
-    send_telegram_broadcast(msg, filter_category="notify_backup_restore")
+    send_telegram_broadcast(msg, filter_category="notify_backup_restore", wait=wait)
 
 def send_cash_movement_notification(
     store_name: str, shift_number: str, register_no: str, cashier_name: str,
@@ -556,7 +559,8 @@ def send_restore_notification(
     products_count: any = "-",
     users_count: any = "-",
     safety_backup_file: str = None,
-    error_message: str = None
+    error_message: str = None,
+    wait: bool = False
 ):
     """13. Notifikasi penting saat proses Restore Database selesai dieksekusi (Sukses / Gagal)."""
     time_str = format_datetime_id()
@@ -592,5 +596,5 @@ def send_restore_notification(
         f"🛡️ <i>Sistem otomatis membuat Safety Net sebelum restore untuk proteksi Zero-Data-Loss.</i>"
         f"{err_section}"
     )
-    send_telegram_broadcast(msg, filter_category="notify_backup_restore")
+    send_telegram_broadcast(msg, filter_category="notify_backup_restore", wait=wait)
 

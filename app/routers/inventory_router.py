@@ -12,6 +12,7 @@ from sqlalchemy import or_, and_, func, case
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 from datetime import datetime, date, timedelta
+from urllib.parse import unquote
 
 logger = logging.getLogger("tokoku.inventory")
 
@@ -727,18 +728,17 @@ def submit_stock_opname_counts(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
-    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+    authenticate_opname_session_access(session, current_user, None, x_opname_token)
     if session.status != OpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menerima input hitungan fisik.")
-
-    authenticate_opname_session_access(session, current_user, None, x_opname_token)
 
     if current_user:
         actor_name = f"{current_user.full_name} ({current_user.username})"
     else:
-        raw_name = (payload.counted_by or x_opname_operator or "Petugas HP LAN").strip()
+        raw_name = (payload.counted_by or (unquote(x_opname_operator) if x_opname_operator else "") or "Petugas HP LAN").strip()
         actor_name = f"[LAN] {raw_name[:30]}"
 
     updated_count = 0
@@ -836,25 +836,33 @@ def add_product_to_stock_opname(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
-    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
+    authenticate_opname_session_access(session, current_user, None, x_opname_token)
     if session.status != OpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menambahkan item.")
 
-    authenticate_opname_session_access(session, current_user, None, x_opname_token)
+    raw = (barcode_or_sku or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Barcode atau kata kunci pencarian produk tidak boleh kosong.")
 
-    raw = barcode_or_sku.strip()
+    scope_filters = [Product.is_active == True]  # noqa: E712
+    if session.opname_type == OpnameTypeEnum.BY_CATEGORY and session.target_category_id:
+        scope_filters.append(Product.category_id == session.target_category_id)
+
     product = db.query(Product).filter(
-        or_(
-            Product.barcode == raw,
-            Product.sku == raw,
-            Product.name.ilike(f"%{raw}%")
-        )
+        *scope_filters,
+        or_(Product.barcode == raw, Product.sku == raw),
     ).first()
+    if not product:
+        product = db.query(Product).filter(
+            *scope_filters,
+            or_(Product.name.ilike(f"%{raw}%"), Product.sku.ilike(f"%{raw}%")),
+        ).first()
 
     if not product:
-        raise HTTPException(status_code=404, detail=f"Produk dengan barcode/kode '{raw}' tidak terdaftar di Master Produk.")
+        raise HTTPException(status_code=404, detail=f"Produk aktif dengan barcode/kode '{raw}' tidak ditemukan atau di luar cakupan KKSO.")
 
     op_item = db.query(StockOpnameItem).filter(
         StockOpnameItem.session_id == session.id,
@@ -862,11 +870,15 @@ def add_product_to_stock_opname(
     ).first()
 
     if not op_item:
-        cap_raw = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
+        live_raw = db.query(func.coalesce(func.sum(ProductStock.stock_qty), 0)).filter(
             ProductStock.product_id == product.id,
             ProductStock.warehouse_store_id == session.store_id
         ).scalar()
-        cap_qty = to_decimal(cap_raw or 0)
+        live_qty = to_decimal(live_raw or 0)
+        sales_map, receipts_map = _collect_opname_movements(db, session)
+        sales_out = sales_map.get(product.id, Decimal("0.000"))
+        received_in = receipts_map.get(product.id, Decimal("0.000"))
+        cap_qty = max(Decimal("0.000"), live_qty + sales_out - received_in)
         bp_val = float(product.buy_price or 0.0)
 
         op_item = StockOpnameItem(
@@ -876,20 +888,30 @@ def add_product_to_stock_opname(
             physical_qty_display=0,
             physical_qty_warehouse=0,
             total_physical_qty=0,
-            sales_out_qty=0,
-            received_in_qty=0,
-            adjusted_system_stock=cap_qty,
-            difference_qty=-cap_qty,
+            sales_out_qty=sales_out,
+            received_in_qty=received_in,
+            adjusted_system_stock=live_qty,
+            difference_qty=-live_qty,
             buy_price=bp_val,
-            difference_amount=float(-cap_qty) * bp_val,
+            difference_amount=float(-live_qty) * bp_val,
             is_counted=False
         )
         db.add(op_item)
-        db.commit()
-        db.refresh(op_item)
+        try:
+            db.commit()
+            db.refresh(op_item)
+        except IntegrityError:
+            db.rollback()
+            op_item = db.query(StockOpnameItem).filter(
+                StockOpnameItem.session_id == session.id,
+                StockOpnameItem.product_id == product.id
+            ).first()
+            if not op_item:
+                raise
 
     p = op_item.product
-    actor_name = f"{current_user.full_name} ({current_user.username})" if current_user else f"[LAN] {(x_opname_operator or 'Petugas HP LAN').strip()[:30]}"
+    decoded_op = (unquote(x_opname_operator) if x_opname_operator else "") or "Petugas HP LAN"
+    actor_name = f"{current_user.full_name} ({current_user.username})" if current_user else f"[LAN] {decoded_op.strip()[:30]}"
     logger.info(f"[STOCK_OPNAME] Menambahkan produk '{p.name if p else raw}' ke KKSO {session.opname_no} (Aktor: {actor_name})")
 
     return {
@@ -930,7 +952,7 @@ def lock_stock_opname_to_draft(
     Kunci hitungan fisik awal (Tahap 1) dan alihkan sesi KKSO ke status DRAFT_RECONCILED.
     Hitungan awal disimpan sebagai baseline permanen untuk analisis ketelitian user.
     """
-    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
     _check_store_access(current_user, session.store_id)
@@ -963,7 +985,7 @@ def submit_stock_opname_revision(
     """
     Menyimpan koreksi hitung ulang atas item selisih pada tahap Draft Rekonsiliasi ke tabel `stock_opname_revisions`.
     """
-    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
     _check_store_access(current_user, session.store_id)
@@ -1398,16 +1420,7 @@ def finalize_stock_opname_session(
                 it.notes = f"{it.notes or ''} [Peringatan: Selisih kekurangan fisik melebihi saldo sistem sebesar {unadjusted_shortage} unit]".strip()
             new_total = old_total + actual_diff
 
-            unit_str = (it.product.unit if it.product and it.product.unit else "PCS").upper().strip()
-            _apply_stock_rows_total(
-                db, session.store_id, p_id, stock_rows, old_total, new_total,
-                default_rack_id=session.target_rack_id,
-                target_display=it.physical_qty_display,
-                target_warehouse=it.physical_qty_warehouse,
-                is_discrete=(unit_str not in DECIMAL_UNITS),
-            )
-
-            # Update moving average costing persediaan
+            # Update moving average costing persediaan sebelum mutasi ProductStock
             if actual_diff > 0:
                 opname_cost = get_avg_cost(db, session.store_id, p_id)
                 if opname_cost <= Decimal("0"):
@@ -1419,6 +1432,15 @@ def finalize_stock_opname_session(
                     opname_cost = Decimal(str(item_buy_price))
             else:
                 opname_cost = Decimal("0")
+
+            unit_str = (it.product.unit if it.product and it.product.unit else "PCS").upper().strip()
+            _apply_stock_rows_total(
+                db, session.store_id, p_id, stock_rows, old_total, new_total,
+                default_rack_id=session.target_rack_id,
+                target_display=it.physical_qty_display,
+                target_warehouse=it.physical_qty_warehouse,
+                is_discrete=(unit_str not in DECIMAL_UNITS),
+            )
 
             # Sinkronkan difference_amount ke nilai selisih stok efektif agar GL cocok dengan kartu stok
             it.difference_amount = float(quantize_money(actual_diff * opname_cost)) if actual_diff != 0 else 0.0
@@ -1486,7 +1508,7 @@ def cancel_stock_opname_session(
     current_user: User = Depends(require_permission("inventory_opname_cancel")),
     db: Session = Depends(get_db)
 ):
-    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
     _check_store_access(current_user, session.store_id)
@@ -1513,6 +1535,13 @@ def stock_opname(
     prod = db.query(Product).filter(Product.id == payload.product_id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
+    if payload.rack_id is not None:
+        rack_ok = db.query(RackShelf.id).filter(
+            RackShelf.id == payload.rack_id,
+            RackShelf.warehouse_store_id == payload.store_id,
+        ).first()
+        if not rack_ok:
+            raise HTTPException(status_code=400, detail="Rak tidak ditemukan atau bukan milik cabang toko ini.")
 
     # CONC-005: Cegah penyesuaian stok manual jika ada sesi KKSO aktif untuk toko ini
     active_so = db.query(StockOpnameSession).filter(
@@ -1538,14 +1567,7 @@ def stock_opname(
     act_dec = to_decimal(payload.actual_qty)
     diff_qty = act_dec - old_qty
 
-    unit_str = (prod.unit or "PCS").upper().strip()
-    _apply_stock_rows_total(
-        db, payload.store_id, payload.product_id, stock_rows, old_qty, act_dec,
-        default_rack_id=payload.rack_id,
-        is_discrete=(unit_str not in DECIMAL_UNITS),
-    )
-
-    # Update moving average costing persediaan
+    # Update moving average costing persediaan sebelum mutasi ProductStock
     if diff_qty > 0:
         opname_cost = get_avg_cost(db, payload.store_id, prod.id)
         if opname_cost <= Decimal("0"):
@@ -1559,6 +1581,13 @@ def stock_opname(
         opname_cost = get_avg_cost(db, payload.store_id, prod.id)
         if opname_cost <= Decimal("0"):
             opname_cost = Decimal(str(prod.buy_price or 0.0))
+
+    unit_str = (prod.unit or "PCS").upper().strip()
+    _apply_stock_rows_total(
+        db, payload.store_id, payload.product_id, stock_rows, old_qty, act_dec,
+        default_rack_id=payload.rack_id,
+        is_discrete=(unit_str not in DECIMAL_UNITS),
+    )
 
     # Log Movement - Audit Ledger Invariant
     now_time = get_now_wib_naive()
@@ -1610,8 +1639,8 @@ def list_stock_movements(
     product_id: Optional[int] = None,
     store_id: Optional[int] = None,
     movement_type: Optional[str] = None,
-    limit: int = 50,
-    current_user: User = Depends(get_current_user),
+    limit: int = Query(50, ge=1, le=500),
+    current_user: User = Depends(require_permission(["report_stock_card", "report_movement_summary", "inventory_opname", "inventory_recalculation"])),
     db: Session = Depends(get_db)
 ):
     store_id = resolve_scoped_store_id(
@@ -1619,6 +1648,11 @@ def list_stock_movements(
         store_id,
         "Akses ditolak: Anda hanya dapat melihat mutasi stok cabang Anda sendiri.",
     )
+    if movement_type:
+        try:
+            movement_type = MovementTypeEnum(movement_type.strip().upper())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Tipe mutasi stok '{movement_type}' tidak valid.") from exc
     if store_id and not product_id and not movement_type:
         # ⚡ OPT-001: 2-step indexed ID lookup (idx_mov_from_store_created & idx_mov_to_store_created)
         # Menghindari full table scan 557k baris (mempercepat eksekusi dari ~800ms menjadi ~1ms)
@@ -1915,8 +1949,11 @@ def get_daily_stock_balances_api(
         "Akses ditolak: Anda hanya dapat melihat saldo stok harian cabang Anda sendiri.",
     ) or 1
     today = get_today_wib()
-    d_from = datetime.strptime(date_from, "%Y-%m-%d").date() if date_from else (today - timedelta(days=7))
-    d_to = datetime.strptime(date_to, "%Y-%m-%d").date() if date_to else today
+    try:
+        d_from = datetime.strptime(date_from.strip(), "%Y-%m-%d").date() if date_from else (today - timedelta(days=7))
+        d_to = datetime.strptime(date_to.strip(), "%Y-%m-%d").date() if date_to else today
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Format date_from / date_to tidak valid (gunakan YYYY-MM-DD).") from exc
     if d_from > d_to:
         d_from, d_to = d_to, d_from
 
@@ -2207,8 +2244,8 @@ def get_monthly_stock_balances_api(
         MonthlyStockBalance.period_month == target_month
     ).all()
 
-    # Jika record kosong atau belum dikunci (is_locked=False) pada bulan berjalan, hitung on-the-fly dari daily_stock_balances
-    should_recalculate = not records or is_current_month or any(not r.is_locked for r in records)
+    # Jika record kosong atau belum dikunci (is_locked=False), hitung on-the-fly dari daily_stock_balances
+    should_recalculate = (not records) or any(not r.is_locked for r in records)
 
     if should_recalculate:
         from sqlalchemy import func

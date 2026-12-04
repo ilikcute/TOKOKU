@@ -249,8 +249,11 @@ class APIClient:
         self._on_session_expired = None
         self._cache = TTLCache(ttl_seconds=60)
         self._state_lock = threading.Lock()
+        self._thread_local = threading.local()
+        self._owner_tid = threading.get_ident()
         if self.session is not None:
-            self._configure_session()
+            self._configure_session(self.session)
+            self._thread_local.session = self.session
 
     def switch_to_offline_mode(self, local_url="http://127.0.0.1:8000"):
         """Beralih ke mode offline lokal menggunakan SQLite mirror."""
@@ -270,22 +273,42 @@ class APIClient:
             self._cache.clear()
         logger.info(f"[API] Beralih kembali ke Mode Online Server: {self.base_url}")
 
-    def _configure_session(self):
+    def _configure_session(self, target_session=None):
         """Terapkan connection pooling + retry agar reuse koneksi & tahan gangguan singkat.
 
         Retry hanya untuk metode idempoten (GET/PUT/DELETE) sesuai default urllib3,
         sehingga POST (mis. checkout) tidak pernah diulang otomatis.
         """
+        sess = target_session if target_session is not None else self.session
+        if sess is None:
+            return
         try:
             retry = None
             if Retry is not None:
                 # read=False: cegah retry otomatis saat read timeout agar tidak memperparah antrean server
                 retry = Retry(total=2, connect=2, read=False, status=2, backoff_factor=0.3, status_forcelist=(500, 502, 503, 504), raise_on_status=False)
             adapter = HTTPAdapter(pool_connections=15, pool_maxsize=30, max_retries=retry)
-            self.session.mount("http://", adapter)
-            self.session.mount("https://", adapter)
+            sess.mount("http://", adapter)
+            sess.mount("https://", adapter)
         except Exception:
             logger.warning("[APIClient] Gagal memasang HTTPAdapter (connection pooling).", exc_info=True)
+
+    def _get_session(self):
+        """Mengembalikan session HTTP thread-local yang aman untuk thread UI & background."""
+        if not HAS_REQUESTS:
+            return None
+        if self.session is not None and not isinstance(self.session, requests.Session):
+            # Test mock (_FakeSession) di-inject langsung ke client.session
+            return self.session
+        sess = getattr(self._thread_local, "session", None)
+        if sess is None:
+            if threading.get_ident() == getattr(self, "_owner_tid", None) and self.session is not None:
+                sess = self.session
+            else:
+                sess = requests.Session()
+                self._configure_session(sess)
+            self._thread_local.session = sess
+        return sess
 
     def _cached_get(self, cache_key, fetch_fn):
         """Ambil dari cache TTL; bila miss, panggil ``fetch_fn()`` lalu simpan hasilnya."""
@@ -312,28 +335,35 @@ class APIClient:
 
     def set_token(self, token, user=None):
         with self._state_lock:
+            token_changed = (token != self.token)
             self.token = token
             self.user = user
-            if self.session:
+            if self.session is not None and hasattr(self.session, "headers"):
                 if token:
                     self.session.headers.update({"Authorization": f"Bearer {token}"})
                 else:
                     self.session.headers.pop("Authorization", None)
+        if token_changed and hasattr(self, "_cache"):
+            self._cache.clear()
 
     def logout(self):
         """Memberitahu server untuk mencabut token JWT sesi aktif."""
-        if not self.token:
+        with self._state_lock:
+            has_token = bool(self.token)
+        if not has_token:
             return None
         try:
-            return self.request("POST", "/api/auth/logout", timeout=3)
+            return self.request("POST", "/api/auth/logout", timeout=1.5)
         except Exception as exc:
             logger.debug(f"[API] Server logout notice failed (offline/network): {exc}")
             return None
 
     def _headers(self):
         headers = {"Content-Type": "application/json"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
+        with self._state_lock:
+            tok = self.token
+        if tok:
+            headers["Authorization"] = f"Bearer {tok}"
         return headers
 
     def request(self, method, path, data=None, params=None, timeout=None, use_cache=False, cache_key=None):
@@ -350,20 +380,21 @@ class APIClient:
                 return cached
 
         if HAS_REQUESTS:
+            sess = self._get_session()
             try:
                 req_kw = {"params": params, "timeout": timeout}
-                if isinstance(self.session, requests.Session):
+                if isinstance(sess, requests.Session):
                     req_kw["headers"] = self._headers()
                 if method_upper == "GET":
-                    resp = self.session.get(url, **req_kw)
+                    resp = sess.get(url, **req_kw)
                 elif method_upper == "POST":
-                    resp = self.session.post(url, json=data, **req_kw)
+                    resp = sess.post(url, json=data, **req_kw)
                 elif method_upper == "PUT":
-                    resp = self.session.put(url, json=data, **req_kw)
+                    resp = sess.put(url, json=data, **req_kw)
                 elif method_upper == "DELETE":
-                    resp = self.session.delete(url, **req_kw)
+                    resp = sess.delete(url, **req_kw)
                 else:
-                    resp = self.session.request(method, url, json=data, **req_kw)
+                    resp = sess.request(method, url, json=data, **req_kw)
 
                 try:
                     res_json = resp.json() if resp.content else {}
@@ -527,7 +558,7 @@ class APIClient:
         if page is not None: params["page"] = int(page)
         if limit is not None: params["limit"] = int(limit)
         use_cache = not (q or page or limit)
-        cache_key = f"racks:{store_id}" if use_cache else None
+        cache_key = f"racks:{store_id}:{is_display_rack}" if use_cache else None
         return self.request("GET", "/api/stores/racks", params=params or None,
                             use_cache=use_cache, cache_key=cache_key)
 
@@ -583,7 +614,7 @@ class APIClient:
         if limit is not None: params["limit"] = int(limit)
         use_cache = not (q or page or limit)
         return self.request("GET", "/api/products/categories", params=params or None,
-                            use_cache=use_cache, cache_key="categories" if use_cache else None)
+                            use_cache=use_cache, cache_key=f"categories:{is_active}" if use_cache else None)
 
     def create_category(self, name, description="", default_is_taxable=True):
         res = self.request("POST", "/api/products/categories", data={
@@ -591,7 +622,7 @@ class APIClient:
             "description": description,
             "default_is_taxable": bool(default_is_taxable),
         })
-        self.invalidate_cache("categories")
+        self.invalidate_cache_prefix("categories")
         return res
 
     def update_category(self, cat_id, name=None, description=None, is_active=None, default_is_taxable=None, apply_to_products=None, force=False):
@@ -603,7 +634,7 @@ class APIClient:
         if apply_to_products is not None: data["apply_to_products"] = bool(apply_to_products)
         params = {"force": True} if force else None
         res = self.request("PUT", f"/api/products/categories/{cat_id}", data=data, params=params)
-        self.invalidate_cache("categories")
+        self.invalidate_cache_prefix("categories")
         if apply_to_products:
             self.invalidate_cache("products")
         return res
@@ -621,13 +652,13 @@ class APIClient:
         res = self.request("POST", "/api/products/bulk-set-taxable", data=data)
         self.invalidate_cache("products")
         if apply_to_category_default:
-            self.invalidate_cache("categories")
+            self.invalidate_cache_prefix("categories")
         return res
 
     def delete_category(self, cat_id, force=False):
         params = {"force": True} if force else None
         res = self.request("DELETE", f"/api/products/categories/{cat_id}", params=params)
-        self.invalidate_cache("categories")
+        self.invalidate_cache_prefix("categories")
         return res
 
     # --- UNITS (SATUAN PRODUK) ---
@@ -1630,11 +1661,14 @@ class APIClient:
         return self.request("GET", "/api/settings/ppn", use_cache=True, cache_key="settings:ppn")
 
     def factory_reset_database(self, admin_password: str, include_sample_products: bool = True, reset_store_profile: bool = True, timeout: int = 180):
-        return self.request("POST", "/api/settings/factory-reset", data={
+        res = self.request("POST", "/api/settings/factory-reset", data={
             "admin_password": admin_password,
             "include_sample_products": include_sample_products,
             "reset_store_profile": reset_store_profile
         }, timeout=timeout)
+        if hasattr(self, "_cache"):
+            self._cache.clear()
+        return res
 
     # --- INTERACTIVE TELEGRAM BOT & OTP PAIRING ---
     def get_telegram_bot_config(self):

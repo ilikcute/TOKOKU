@@ -221,7 +221,7 @@ def generate_strong_password(length=12):
             return pw
 
 
-def randomize_default_user_passwords(db_host, db_port, db_user, db_pass, db_name, usernames=("admin", "kasir"), admin_password=None):
+def randomize_default_user_passwords(db_host, db_port, db_user, db_pass, db_name, usernames=("admin", "kasir", "spv"), admin_password=None):
     """
     Mengganti password akun bawaan hasil seed SQL (admin/kasir, default admin123/kasir123)
     dengan password baru (kustom atau acak kuat) sebelum server pernah online.
@@ -256,6 +256,8 @@ def randomize_default_user_passwords(db_host, db_port, db_user, db_pass, db_name
                 set_clauses.append("failed_login_attempts = 0")
             if "locked_until" in existing_cols:
                 set_clauses.append("locked_until = NULL")
+            if "must_change_password" in existing_cols:
+                set_clauses.append("must_change_password = 1")
             update_sql = f"UPDATE users SET {', '.join(set_clauses)} WHERE username = %s;"
 
             for uname in usernames:
@@ -768,7 +770,7 @@ class ServerInstallerWizard(tk.Tk):
                     # 4b. Ganti password akun bawaan (admin/kasir) HANYA jika database dibuat baru -
                     # mencegah kredensial publik admin123/kasir123 aktif di instalasi produksi,
                     # namun tidak mereset password akun produksi jika memakai database eksisting.
-                    self.after(0, lambda: self.var_status.set("Mengamankan akun login bawaan (admin/kasir)..."))
+                    self.after(0, lambda: self.var_status.set("Mengamankan akun login bawaan (admin/spv/kasir)..."))
                     try:
                         self.generated_credentials = randomize_default_user_passwords(
                             db_host=db_host, db_port=db_port, db_user=db_user,
@@ -777,7 +779,7 @@ class ServerInstallerWizard(tk.Tk):
                         )
                     except Exception as cred_err:
                         raise RuntimeError(
-                            f"Gagal mengamankan password akun bawaan (admin/kasir): {cred_err}. "
+                            f"Gagal mengamankan password akun bawaan (admin/spv/kasir): {cred_err}. "
                             "Instalasi dibatalkan agar kredensial default tidak aktif di produksi."
                         ) from cred_err
 
@@ -896,7 +898,7 @@ class ServerInstallerWizard(tk.Tk):
             )
         elif creds:
             cred_lines = "\n".join(
-                f"• {'Administrator' if u == 'admin' else 'Kasir Utama':<14}: username: {u:<6} | password: {p}"
+                f"• {('Administrator' if u == 'admin' else ('Supervisor' if u == 'spv' else 'Kasir Utama')):<14}: username: {u:<6} | password: {p}"
                 for u, p in creds.items()
             )
             # Salin otomatis ke clipboard sistem agar pengguna tidak kehilangan password acak

@@ -5,7 +5,7 @@ import threading
 
 from dotenv import load_dotenv
 
-from desktop.secrets_store import load_encrypted_token
+from desktop.secrets_store import has_encryption_key, load_encrypted_token, save_encrypted_token
 
 CONFIG_LOCK = threading.RLock()
 
@@ -47,12 +47,21 @@ def load_client_config():
         except Exception:
             pass
 
-        # 🛡️ Temuan 3: Bersihkan token Telegram plaintext warisan dari station_config.json jika masih ada di disk
+        # 🛡️ Temuan 3: Enkripsi (jika memungkinkan) lalu bersihkan token Telegram plaintext warisan secara atomik
         if has_legacy_token and disk_cfg:
+            legacy_tok = str(disk_cfg.get("telegram_bot_token") or "").strip()
+            if legacy_tok and has_encryption_key() and not load_encrypted_token():
+                try:
+                    save_encrypted_token(legacy_tok)
+                except Exception:
+                    pass
             try:
                 cleaned_disk = {k: v for k, v in disk_cfg.items() if k != "telegram_bot_token"}
-                with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-                    json.dump(cleaned_disk, f, indent=2)
+                with CONFIG_LOCK:
+                    tmp_file = f"{CONFIG_FILE}.tmp"
+                    with open(tmp_file, "w", encoding="utf-8") as f:
+                        json.dump(cleaned_disk, f, indent=2)
+                    os.replace(tmp_file, CONFIG_FILE)
                 print("[SECURITY NOTICE] Token Telegram plaintext warisan berhasil dihapus dari station_config.json.")
             except Exception as scrub_err:
                 print(f"[SECURITY NOTICE] Gagal membersihkan token warisan: {scrub_err}")

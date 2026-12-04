@@ -313,7 +313,7 @@ def create_customer(
                 action="CREATE",
                 field_name="profile",
                 old_value=None,
-                new_value=f"Tier: {cust.tier.value}, Disc: {cust.discount_percent}%",
+                new_value=f"Tier: {cust.tier.value}, Disc: {float(cust.discount_percent or 0.0)}%",
                 user_id=valid_uid
             ))
             db.commit()

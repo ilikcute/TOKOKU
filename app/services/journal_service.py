@@ -968,7 +968,8 @@ def post_from_sales_return(
     sr: SalesReturn,
     user_id: int = 1,
     allow_locked_period: bool = False,
-    point_refund_amount: Optional[Decimal] = None
+    point_refund_amount: Optional[Decimal] = None,
+    ar_refund_amount: Optional[Decimal] = None,
 ) -> Optional[JournalEntry]:
     """
     Jurnal Pembalik Retur Penjualan:
@@ -1058,12 +1059,25 @@ def post_from_sales_return(
             "description": f"Pembalikan Beban Penukaran Poin Retur #{sr.return_no}"
         })
 
-    cash_or_ar_refund = quantize_money(refund_total - pt_refund)
-    if cash_or_ar_refund > Decimal("0.00"):
+    non_pt_refund = quantize_money(refund_total - pt_refund)
+    ar_ded = quantize_money(to_decimal(ar_refund_amount or 0))
+    if ar_ded < Decimal("0.00"):
+        ar_ded = Decimal("0.00")
+    if ar_ded > non_pt_refund:
+        ar_ded = non_pt_refund
+    rem_refund = quantize_money(non_pt_refund - ar_ded)
+    if ar_ded > Decimal("0.00"):
+        lines.append({
+            "account_code": "1201",
+            "debit": Decimal("0.00"),
+            "credit": ar_ded,
+            "description": f"Pengurangan Piutang Usaha Retur #{sr.return_no}"
+        })
+    if rem_refund > Decimal("0.00"):
         lines.append({
             "account_code": credit_acc,
             "debit": Decimal("0.00"),
-            "credit": cash_or_ar_refund,
+            "credit": rem_refund,
             "description": (
                 f"Pengurangan Piutang Usaha Retur #{sr.return_no}"
                 if credit_acc == "1201"

@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Union, Dict, Any
 from datetime import datetime, date, timedelta
 from decimal import Decimal
+from urllib.parse import unquote
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
 from app.auth import enforce_store_access, resolve_scoped_store_id
 
@@ -262,6 +263,8 @@ def _record_debt_installment(
     doc_no = debt.payable_no if is_payable else debt.receivable_no
     if debt.status == DebtStatusEnum.PAID:
         raise HTTPException(status_code=400, detail=f"{label} '{doc_no}' sudah lunas penuh!")
+    if debt.status == DebtStatusEnum.CANCELLED:
+        raise HTTPException(status_code=400, detail=f"{label} '{doc_no}' berstatus dibatalkan (CANCELLED) dan tidak dapat dibayar.")
 
     pay_amt = quantize_money(to_decimal(payload.amount))
     disc_amt = quantize_money(to_decimal(payload.discount_amount or 0.0))
@@ -274,12 +277,13 @@ def _record_debt_installment(
         raise HTTPException(status_code=400, detail="Nominal denda/penalti keterlambatan tidak boleh bernilai negatif!")
 
     current_rem = quantize_money(to_decimal(debt.remaining_amount))
+    effective_rem = current_rem if is_payable else quantize_money(current_rem + penalty_amt)
     total_reduction = quantize_money(pay_amt + disc_amt)
-    if total_reduction > current_rem + Decimal("0.01"):
+    if total_reduction > effective_rem:
         action_lbl = "bayar + diskon" if is_payable else "setoran + potongan"
         raise HTTPException(
             status_code=400,
-            detail=f"Jumlah {action_lbl} (Rp {float(total_reduction):,.0f}) melebihi sisa {label.lower()} saat ini (Rp {float(current_rem):,.0f})!"
+            detail=f"Jumlah {action_lbl} (Rp {float(total_reduction):,.0f}) melebihi sisa {label.lower()} saat ini (Rp {float(effective_rem):,.0f})!"
         )
 
     # Cocokkan shift aktif dengan toko faktur agar kas laci antar cabang tidak tertukar
@@ -291,10 +295,16 @@ def _record_debt_installment(
 
     method_enum = PaymentMethodEnum.CASH
     if payload.payment_method:
+        raw_pm = str(payload.payment_method).strip().upper()
+        if raw_pm in ("SPLIT", "POINT", "CREDIT"):
+            raise HTTPException(status_code=400, detail=f"Metode pembayaran '{raw_pm}' tidak valid untuk pelunasan cicilan {label}.")
         try:
-            method_enum = PaymentMethodEnum[payload.payment_method.upper()]
-        except KeyError:
-            method_enum = PaymentMethodEnum.CASH
+            method_enum = PaymentMethodEnum[raw_pm]
+        except KeyError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Metode pembayaran '{payload.payment_method}' tidak valid! Pilih CASH, TRANSFER, DEBIT, atau QRIS."
+            ) from exc
 
     init_paid = debt.paid_amount
     init_discount = debt.discount_amount
@@ -336,8 +346,8 @@ def _record_debt_installment(
                 cash_mov = CashMovement(
                     shift_id=active_shift.id,
                     movement_type=CashMovementEnum.PAID_OUT if is_payable else CashMovementEnum.OTHER_INCOME,
-                    # Catat kas laci sebesar inst.amount agar konsisten 1:1 dengan Debit 1101 di GL AR
-                    amount=inst.amount,
+                    # Untuk AP, kas keluar mencakup denda keterlambatan (konsisten dengan Credit 1101 di post_from_ap_payment).
+                    amount=quantize_money(to_decimal(inst.amount) + to_decimal(inst.penalty_amount or 0)) if is_payable else inst.amount,
                     category="Pembayaran Utang Supplier" if is_payable else "Penerimaan Piutang Pelanggan",
                     voucher_no=f"{'KK' if is_payable else 'KM'}-{inst.installment_no}",
                     person_in_charge=(
@@ -1129,14 +1139,22 @@ def export_efaktur_csv(
             "JUMLAH_DPP", "JUMLAH_PPN", "JUMLAH_PPNBM", "IS_CREDITABLE"
         ])
 
-        gr_q = db.query(GoodsReceipt).options(joinedload(GoodsReceipt.supplier)).filter(GoodsReceipt.tax_amount > 0)
+        gr_id_q = db.query(GoodsReceipt.id).filter(GoodsReceipt.tax_amount > 0)
         if store_id:
-            gr_q = gr_q.filter(GoodsReceipt.store_id == store_id)
+            gr_id_q = gr_id_q.filter(GoodsReceipt.store_id == store_id)
         if t_start is not None:
-            gr_q = gr_q.filter(GoodsReceipt.receipt_date >= t_start.date())
+            gr_id_q = gr_id_q.filter(GoodsReceipt.receipt_date >= t_start.date())
         if t_end is not None:
-            gr_q = gr_q.filter(GoodsReceipt.receipt_date <= t_end.date())
-        gr_rows = gr_q.order_by(GoodsReceipt.receipt_date).all()
+            gr_id_q = gr_id_q.filter(GoodsReceipt.receipt_date <= t_end.date())
+        gr_ids = [r[0] for r in gr_id_q.order_by(GoodsReceipt.receipt_date).all()]
+
+        gr_rows = []
+        for i in range(0, len(gr_ids), 500):
+            chunk_ids = gr_ids[i:i + 500]
+            gr_rows.extend(
+                db.query(GoodsReceipt).options(joinedload(GoodsReceipt.supplier))
+                .filter(GoodsReceipt.id.in_(chunk_ids)).order_by(GoodsReceipt.receipt_date).all()
+            )
 
         for gr in gr_rows:
             g_dt = gr.receipt_date or get_today_wib()
@@ -1165,6 +1183,64 @@ def export_efaktur_csv(
             writer.writerow([_clean_efaktur_val(x) for x in [
                 "FM", "01", "0", nomor_faktur, g_masa, g_tahun, tgl_str,
                 supp_npwp, supp_name, supp_address, dpp_round, ppn_round, 0, 1
+            ]])
+
+    if doc_type in ("retur", "semua"):
+        writer.writerow([
+            "NR", "JENIS_RETUR", "NOMOR_RETUR", "TANGGAL_RETUR", "MASA_PAJAK",
+            "TAHUN_PAJAK", "NPWP", "NAMA", "JUMLAH_DPP_RETUR", "JUMLAH_PPN_RETUR"
+        ])
+        sr_id_q = db.query(SalesReturn.id).filter(SalesReturn.tax_amount > 0, SalesReturn.status != "CANCELLED")
+        pr_ret_id_q = db.query(PurchaseReturn.id).filter(PurchaseReturn.tax_amount > 0, PurchaseReturn.status != "CANCELLED")
+        if store_id:
+            sr_id_q = sr_id_q.filter(SalesReturn.store_id == store_id)
+            pr_ret_id_q = pr_ret_id_q.filter(PurchaseReturn.store_id == store_id)
+        if t_start is not None:
+            sr_id_q = sr_id_q.filter(SalesReturn.return_date >= t_start.date())
+            pr_ret_id_q = pr_ret_id_q.filter(PurchaseReturn.return_date >= t_start.date())
+        if t_end is not None:
+            sr_id_q = sr_id_q.filter(SalesReturn.return_date <= t_end.date())
+            pr_ret_id_q = pr_ret_id_q.filter(PurchaseReturn.return_date <= t_end.date())
+        sr_ids = [r[0] for r in sr_id_q.order_by(SalesReturn.return_date).all()]
+        pr_ret_ids = [r[0] for r in pr_ret_id_q.order_by(PurchaseReturn.return_date).all()]
+
+        sr_rows = []
+        for i in range(0, len(sr_ids), 500):
+            sr_rows.extend(
+                db.query(SalesReturn).options(joinedload(SalesReturn.customer))
+                .filter(SalesReturn.id.in_(sr_ids[i:i + 500])).order_by(SalesReturn.return_date).all()
+            )
+        for sr in sr_rows:
+            r_dt = sr.return_date or get_today_wib()
+            ppn_r = int(round(float(sr.tax_amount or 0.0)))
+            dpp_r = int(round(max(0.0, float(sr.total_amount or 0.0) - float(sr.tax_amount or 0.0))))
+            cust_npwp = (sr.customer.npwp.strip().replace("-", "").replace(".", "") if (sr.customer and sr.customer.npwp) else "000000000000000")
+            cust_nm = (sr.customer.name if sr.customer else "Pelanggan Umum") or "Pelanggan Umum"
+            total_dpp -= Decimal(str(dpp_r))
+            total_ppn -= Decimal(str(ppn_r))
+            total_records += 1
+            writer.writerow([_clean_efaktur_val(x) for x in [
+                "NR", "RETUR_KELUARAN", sr.return_no, r_dt.strftime("%d/%m/%Y"),
+                r_dt.month, r_dt.year, cust_npwp, cust_nm, dpp_r, ppn_r
+            ]])
+        pr_ret_rows = []
+        for i in range(0, len(pr_ret_ids), 500):
+            pr_ret_rows.extend(
+                db.query(PurchaseReturn).options(joinedload(PurchaseReturn.supplier))
+                .filter(PurchaseReturn.id.in_(pr_ret_ids[i:i + 500])).order_by(PurchaseReturn.return_date).all()
+            )
+        for pr_r in pr_ret_rows:
+            r_dt = pr_r.return_date or get_today_wib()
+            ppn_r = int(round(float(pr_r.tax_amount or 0.0)))
+            dpp_r = int(round(float(pr_r.total_amount or 0.0)))
+            s_npwp = (pr_r.supplier.npwp.strip().replace("-", "").replace(".", "") if (pr_r.supplier and pr_r.supplier.npwp) else "000000000000000")
+            s_nm = (pr_r.supplier.name if pr_r.supplier else "Supplier Umum") or "Supplier Umum"
+            total_dpp += Decimal(str(dpp_r))
+            total_ppn += Decimal(str(ppn_r))
+            total_records += 1
+            writer.writerow([_clean_efaktur_val(x) for x in [
+                "NR", "RETUR_MASUKAN", pr_r.return_no, r_dt.strftime("%d/%m/%Y"),
+                r_dt.month, r_dt.year, s_npwp, s_nm, dpp_r, ppn_r
             ]])
 
     csv_content = output.getvalue()
@@ -1830,21 +1906,28 @@ def _serialize_asset_opname_session(
     db: Session,
     session: FixedAssetOpnameSession,
     include_token: bool = False,
+    store_name: Optional[str] = None,
+    counts: Optional[Any] = None,
 ) -> Dict[str, Any]:
-    store = db.query(WarehouseStore).filter(WarehouseStore.id == session.store_id).first()
-    counts = db.query(
-        func.count(FixedAssetOpnameItem.id),
-        func.coalesce(func.sum(case((FixedAssetOpnameItem.is_checked == True, 1), else_=0)), 0),
-        func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.FOUND_GOOD, 1), else_=0)), 0),
-        func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.FOUND_DAMAGED, 1), else_=0)), 0),
-        func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.MISSING, 1), else_=0)), 0),
-    ).filter(FixedAssetOpnameItem.session_id == session.id).first()
+    if store_name is None:
+        store = db.query(WarehouseStore).filter(WarehouseStore.id == session.store_id).first()
+        resolved_store_name = store.name if store else f"Toko #{session.store_id}"
+    else:
+        resolved_store_name = store_name
+    if counts is None:
+        counts = db.query(
+            func.count(FixedAssetOpnameItem.id),
+            func.coalesce(func.sum(case((FixedAssetOpnameItem.is_checked == True, 1), else_=0)), 0),
+            func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.FOUND_GOOD, 1), else_=0)), 0),
+            func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.FOUND_DAMAGED, 1), else_=0)), 0),
+            func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.MISSING, 1), else_=0)), 0),
+        ).filter(FixedAssetOpnameItem.session_id == session.id).first()
 
     data = {
         "id": session.id,
         "opname_no": session.opname_no,
         "store_id": session.store_id,
-        "store_name": store.name if store else f"Toko #{session.store_id}",
+        "store_name": resolved_store_name,
         "status": session.status.value if hasattr(session.status, "value") else str(session.status),
         "notes": session.notes,
         "created_by": session.created_by,
@@ -1898,7 +1981,33 @@ def list_asset_opname_sessions(
             raise HTTPException(status_code=400, detail=f"Status opname aset '{status_filter}' tidak valid")
 
     sessions = q.order_by(desc(FixedAssetOpnameSession.id)).limit(limit).all()
-    return [_serialize_asset_opname_session(db, s, include_token=True) for s in sessions]
+    if not sessions:
+        return []
+    store_ids = {s.store_id for s in sessions if s.store_id is not None}
+    store_map = {
+        r[0]: r[1]
+        for r in db.query(WarehouseStore.id, WarehouseStore.name).filter(WarehouseStore.id.in_(store_ids)).all()
+    } if store_ids else {}
+    sess_ids = [s.id for s in sessions]
+    agg_rows = db.query(
+        FixedAssetOpnameItem.session_id,
+        func.count(FixedAssetOpnameItem.id),
+        func.coalesce(func.sum(case((FixedAssetOpnameItem.is_checked == True, 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.FOUND_GOOD, 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.FOUND_DAMAGED, 1), else_=0)), 0),
+        func.coalesce(func.sum(case((FixedAssetOpnameItem.physical_status == AssetConditionEnum.MISSING, 1), else_=0)), 0),
+    ).filter(FixedAssetOpnameItem.session_id.in_(sess_ids)).group_by(FixedAssetOpnameItem.session_id).all()
+    counts_map = {r[0]: r[1:] for r in agg_rows}
+    return [
+        _serialize_asset_opname_session(
+            db,
+            s,
+            include_token=True,
+            store_name=store_map.get(s.store_id, f"Toko #{s.store_id}"),
+            counts=counts_map.get(s.id, (0, 0, 0, 0, 0)),
+        )
+        for s in sessions
+    ]
 
 
 @router.get("/fixed-assets/opname/active", summary="Cek Sesi Opname Aktiva Tetap Aktif")
@@ -1924,9 +2033,13 @@ def get_active_asset_opname_session(
         matched = next((s for s in candidates if s.session_token and secrets.compare_digest(s.session_token, eff_token)), None)
         if not matched:
             # Check if session already ended so mobile can show completed/locked summary cleanly
+            ended_q = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.status != AssetOpnameStatusEnum.IN_PROGRESS)
             if session_id is not None:
-                ended = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).first()
-                if ended and ended.session_token and secrets.compare_digest(ended.session_token, eff_token):
+                ended_q = ended_q.filter(FixedAssetOpnameSession.id == session_id)
+            elif store_id is not None:
+                ended_q = ended_q.filter(FixedAssetOpnameSession.store_id == store_id)
+            for ended in ended_q.order_by(desc(FixedAssetOpnameSession.id)).limit(20).all():
+                if ended.session_token and secrets.compare_digest(ended.session_token, eff_token):
                     return {"active_session": None}
             raise HTTPException(status_code=403, detail="Token sesi opname aset tidak valid.")
         if matched.created_at and (get_now_wib_naive() - matched.created_at) > timedelta(hours=24):
@@ -2118,7 +2231,7 @@ def scan_asset_opname_item(
     now_wib = get_now_wib_naive()
     operator_name = (
         (payload.checked_by or "").strip()
-        or (x_opname_operator or "").strip()
+        or (unquote(x_opname_operator).strip() if x_opname_operator else "")
         or (current_user.full_name if current_user else "Petugas HP")
     )
 

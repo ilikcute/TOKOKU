@@ -423,3 +423,256 @@ def test_shortcut_scanner_does_not_assume_pos_ready():
     w = DummyWin()
     w._shortcut_scanner()
     assert called == ["pos"]
+
+
+# ---------------------------------------------------------------------------
+# Regresi Tambahan Audit Keamanan, Desktop UI, DB Kompaksi, & Installer
+# ---------------------------------------------------------------------------
+def test_database_config_dialog_blocks_unauthenticated_save(tmp_path, monkeypatch):
+    from desktop.views import database_config_dialog as dcd
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("SECRET_KEY=keep_me\n", encoding="utf-8")
+    monkeypatch.setattr(dcd, "ENV_PATH", str(env_file))
+
+    errors = []
+    monkeypatch.setattr(dcd.messagebox, "showerror", lambda title, msg, **kw: errors.append((title, msg)))
+
+    stub = SimpleNamespace(
+        _is_authenticated=False,
+        mode_var=SimpleNamespace(get=lambda: "online"),
+    )
+    dcd.DatabaseConfigDialog._do_save(stub)
+
+    assert errors and "Akses Ditolak" in errors[0][0]
+    assert env_file.read_text(encoding="utf-8") == "SECRET_KEY=keep_me\n"
+
+
+def test_backup_restore_dialog_requires_sha256_sidecar(tmp_path, monkeypatch):
+    from desktop.views import backup_restore_dialog as brd
+
+    dump_file = tmp_path / "backup_test.sql"
+    dump_file.write_text("SELECT 1;\n", encoding="utf-8")
+
+    errors = []
+    called_restore = []
+    monkeypatch.setattr(brd.api_client, "get_sync_status", lambda: {"pending_offline_trxs": 0})
+    monkeypatch.setattr(brd.messagebox, "showerror", lambda title, msg, **kw: errors.append((title, msg)))
+    monkeypatch.setattr(brd, "run_database_restore", lambda *a, **kw: called_restore.append((a, kw)))
+
+    stub = SimpleNamespace(is_processing=False)
+    brd.BackupRestoreDialog._execute_restore_confirmed(stub, str(dump_file))
+
+    assert errors and "SHA-256" in errors[0][0]
+    assert called_restore == []
+
+
+def test_api_client_thread_local_session_and_cache_isolation():
+    import threading
+    from desktop.api_client import APIClient
+
+    client = APIClient("http://127.0.0.1:9999")
+    owner_sess = client._get_session()
+
+    worker_sessions = []
+    t = threading.Thread(target=lambda: worker_sessions.append(client._get_session()))
+    t.start()
+    t.join()
+
+    assert len(worker_sessions) == 1
+    assert worker_sessions[0] is not owner_sess
+    assert client.session is owner_sess
+
+    calls = []
+
+    def _fake_request(method, path, data=None, params=None, timeout=None, use_cache=False, cache_key=None):
+        calls.append((method, path, params, use_cache, cache_key))
+        return [{"key": cache_key}]
+
+    client.request = _fake_request
+    client.get_racks(store_id=1, is_display_rack=True)
+    client.get_racks(store_id=1, is_display_rack=False)
+    client.get_categories(is_active=True)
+    client.get_categories(is_active=False)
+
+    assert calls[0][4] == "racks:1:True"
+    assert calls[1][4] == "racks:1:False"
+    assert calls[2][4] == "categories:True"
+    assert calls[3][4] == "categories:False"
+
+    client._cache.set("k1", {"v": 1})
+    client.set_token("tok_a", {"id": 1})
+    assert client._cache.get("k1") is None
+
+    client._cache.set("k2", {"v": 2})
+    client.factory_reset_database("pw")
+    assert client._cache.get("k2") is None
+
+
+def test_main_window_strict_admin_and_mandatory_activation_reset(monkeypatch):
+    from desktop import main_window as mw
+
+    non_admin = SimpleNamespace(current_user={"role": "Owner", "permissions": []})
+    admin_user = SimpleNamespace(current_user={"role": "Admin", "permissions": []})
+    assert mw.MainWindow.has_permission(non_admin, "pos") is False
+    assert mw.MainWindow.has_permission(admin_user, "pos") is True
+
+    login_success_calls = []
+    tokens_set = []
+    monkeypatch.setattr(mw, "check_license_status", lambda: {"status": "EXPIRED", "days_remaining": 0})
+    monkeypatch.setattr(mw.messagebox, "showerror", lambda *a, **kw: None)
+    monkeypatch.setattr(mw.api_client, "set_token", lambda tok, usr=None: tokens_set.append((tok, usr)))
+
+    captured_on_success = []
+
+    class _DummyActivationDialog:
+        def __init__(self, parent, is_mandatory=False, on_success_callback=None):
+            pass
+
+    monkeypatch.setattr(mw, "ActivationDialog", _DummyActivationDialog)
+
+    win = SimpleNamespace(
+        current_user=None,
+        _update_license_badge=lambda *_a: None,
+        _open_login_modal=lambda on_success=None: captured_on_success.append(on_success),
+        _open_activation_dialog=lambda **_kw: None,
+        _on_login_success=lambda user: login_success_calls.append(user),
+        wait_window=lambda _dlg: None,
+    )
+    mw.MainWindow._check_auth(win)
+    assert len(captured_on_success) == 1
+
+    # Aktivasi tidak diselesaikan -> _on_login_success batal, current_user & token dibersihkan
+    captured_on_success[0]({"username": "admin", "role": "Admin", "permissions": ["*"]})
+    assert login_success_calls == []
+    assert win.current_user is None
+    assert (None, None) in tokens_set
+
+
+def test_migration_243_and_244_opname_dedup_and_nullsafe_product_stock(tmp_path):
+    from sqlalchemy import create_engine, text
+    from app.database import engine as test_mysql_engine
+    from app.migrations import _ensure_opname_item_unique
+
+    sq_engine = create_engine(f"sqlite:///{tmp_path / 'opname_dedup.db'}")
+    with sq_engine.connect() as conn:
+        conn.execute(text("""
+            CREATE TABLE stock_opname_items (
+                id INTEGER PRIMARY KEY,
+                session_id INTEGER NOT NULL,
+                product_id INTEGER NOT NULL,
+                is_counted INTEGER NOT NULL DEFAULT 0,
+                is_revised INTEGER NOT NULL DEFAULT 0
+            );
+        """))
+        conn.execute(text("""
+            CREATE TABLE stock_opname_revisions (
+                id INTEGER PRIMARY KEY,
+                session_id INTEGER NOT NULL,
+                item_id INTEGER NOT NULL,
+                product_id INTEGER NOT NULL
+            );
+        """))
+        conn.execute(text("CREATE INDEX ix_stock_opname_items_session_id ON stock_opname_items (session_id);"))
+        conn.execute(text("INSERT INTO stock_opname_items VALUES (1, 7, 100, 1, 0), (2, 7, 100, 0, 0);"))
+        conn.execute(text("INSERT INTO stock_opname_revisions VALUES (10, 7, 2, 100);"))
+        conn.commit()
+
+        _ensure_opname_item_unique(conn, dialect="sqlite")
+
+        remaining = conn.execute(text("SELECT id FROM stock_opname_items WHERE session_id=7 AND product_id=100;")).fetchall()
+        assert [r[0] for r in remaining] == [1]
+        rev_item_id = conn.execute(text("SELECT item_id FROM stock_opname_revisions WHERE id=10;")).scalar()
+        assert rev_item_id == 1
+
+        idx_names = {r[1] for r in conn.execute(text("PRAGMA index_list('stock_opname_items');")).fetchall()}
+        assert "uq_opname_session_product" in idx_names
+        assert "ix_stock_opname_items_session_id" not in idx_names
+
+        with pytest.raises(Exception):
+            conn.execute(text("INSERT INTO stock_opname_items VALUES (3, 7, 100, 0, 0);"))
+            conn.commit()
+    sq_engine.dispose()
+
+    # Verifikasi indeks hasil kompaksi & COALESCE functional unique index di MySQL test DB
+    with test_mysql_engine.connect() as mconn:
+        ps_indexes = {
+            r[0]
+            for r in mconn.execute(text("""
+                SELECT DISTINCT index_name FROM information_schema.statistics
+                WHERE table_schema = DATABASE() AND LOWER(table_name) = 'product_stocks';
+            """)).fetchall()
+        }
+        assert "uq_store_product_rack_nullsafe" in ps_indexes
+        jl_indexes = {
+            r[0]
+            for r in mconn.execute(text("""
+                SELECT DISTINCT index_name FROM information_schema.statistics
+                WHERE table_schema = DATABASE() AND LOWER(table_name) = 'journal_lines';
+            """)).fetchall()
+        }
+        assert "ix_journal_lines_account_id" not in jl_indexes
+        assert "idx_jl_entry" not in jl_indexes
+
+
+def test_product_bulk_import_rejects_nan_inf_and_handles_float_int():
+    import uuid
+    from fastapi.testclient import TestClient
+    from main import app
+    from app.database import SessionLocal
+    from app.auth import create_access_token
+    from app.models import Product, ProductStock, StockMovement, User
+
+    db = SessionLocal()
+    bc_ok = f"899{uuid.uuid4().hex[:8]}"
+    try:
+        admin = db.query(User).filter(User.username == "admin").first()
+        assert admin is not None
+        tok = create_access_token(data={"sub": admin.username, "user_id": admin.id, "role": "Admin", "permissions": ["*"]})
+        headers = {"Authorization": f"Bearer {tok}"}
+
+        res = TestClient(app).post(
+            "/api/products/bulk-import",
+            json={
+                "items": [
+                    {"barcode": f"NAN{uuid.uuid4().hex[:6]}", "name": "NaN Item", "buy_price": "nan", "sell_price": 1000},
+                    {"barcode": f"INF{uuid.uuid4().hex[:6]}", "name": "Inf MinStock", "min_stock": "inf", "sell_price": 1000},
+                    {"barcode": bc_ok, "name": "Float Int Item", "buy_price": 1000, "sell_price": 2000, "min_stock": "5.0", "order_fraction": "2.0"},
+                ]
+            },
+            headers=headers,
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["total_processed"] == 3
+        assert len(body.get("errors", [])) >= 2
+        assert body["created_count"] >= 1
+    finally:
+        prod = db.query(Product).filter(Product.barcode == bc_ok).first()
+        if prod:
+            db.query(StockMovement).filter(StockMovement.product_id == prod.id).delete(synchronize_session=False)
+            db.query(ProductStock).filter(ProductStock.product_id == prod.id).delete(synchronize_session=False)
+            db.delete(prod)
+            db.commit()
+        db.close()
+
+
+def test_spv_randomized_in_wizard_and_60_table_installer_sql():
+    import inspect
+    import re
+    import app.models  # noqa: F401
+    from app.database import Base
+    from tools import server_installer_wizard as siw
+
+    sig = inspect.signature(siw.randomize_default_user_passwords)
+    assert sig.parameters["usernames"].default == ("admin", "kasir", "spv")
+
+    wiz_src = pathlib.Path("tools/server_installer_wizard.py").read_text(encoding="utf-8")
+    assert "(admin/spv/kasir)" in wiz_src
+
+    sql_text = pathlib.Path("skema_database_mysql_pos_inventory.sql").read_text(encoding="utf-8")
+    tables_in_sql = re.findall(r"CREATE TABLE(?:\s+IF NOT EXISTS)?\s+`?([a-zA-Z0-9_]+)`?", sql_text)
+    assert set(tables_in_sql) == set(Base.metadata.tables.keys())
+    assert "must_change_password" in sql_text and "annual_leave_quota" in sql_text
+    assert "uq_store_product_rack_nullsafe" in sql_text
+

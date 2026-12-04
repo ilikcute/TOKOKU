@@ -725,14 +725,18 @@ def test_ar_cash_payment_creates_other_income_cash_movement_and_preserves_sales(
         s = db.query(ShiftLog).filter(ShiftLog.id == shift_id).first()
         assert float(s.total_cash_sales) == 150000.0
 
-        # CashMovement tercatat sebagai OTHER_INCOME dengan nominal setoran + denda (55000)
+        # CashMovement tercatat sebagai OTHER_INCOME sebesar uang setoran pokok (50000), konsisten 1:1 dengan Debit 1101 GL AR,
+        # sementara denda keterlambatan (5000) dikapitalisasi ke saldo Piutang (AccountsReceivable).
         mov = db.query(CashMovement).filter(
             CashMovement.shift_id == shift_id,
             CashMovement.voucher_no == f"KM-{inst_no}"
         ).first()
         assert mov is not None
         assert mov.movement_type == CashMovementEnum.OTHER_INCOME
-        assert float(mov.amount) == 55000.0
+        assert float(mov.amount) == 50000.0
+        ar_after = db.query(AccountsReceivable).filter(AccountsReceivable.id == ar_id).first()
+        assert float(ar_after.penalty_amount) == 5000.0
+        assert float(ar_after.remaining_amount) == 155000.0
         assert mov.category == "Penerimaan Piutang Pelanggan"
 
     # 2. Bayar transfer dengan bank_name

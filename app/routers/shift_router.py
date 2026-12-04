@@ -40,6 +40,28 @@ def _is_admin_or_supervisor(user: Optional[User]) -> bool:
     return "*" in perms or "settings_rbac" in perms
 
 
+def _authorize_shift_supervisor(
+    db: Session,
+    current_user: User,
+    store_id: int,
+    supervisor_username: Optional[str],
+    supervisor_password: str,
+) -> User:
+    from app.routers.auth_router import authenticate_supervisor_user
+    target_username = (supervisor_username or "").strip() or current_user.username
+    try:
+        return authenticate_supervisor_user(
+            db,
+            target_username,
+            supervisor_password,
+            target_store_id=store_id,
+            allow_manager_role=True,
+        )
+    except HTTPException:
+        db.rollback()
+        raise
+
+
 def _safe_float(val, default: float = 0.0) -> float:
     if val is None:
         return default
@@ -909,23 +931,10 @@ def close_shift(
                 detail="Wajib memasukkan password Administrator / Supervisor untuk otorisasi penutupan shift ini!"
             )
 
-        if payload.supervisor_username:
-            sup_user = db.query(User).filter(User.username == payload.supervisor_username).first()
-            if not _is_admin_or_supervisor(sup_user):
-                db.rollback()
-                raise HTTPException(status_code=403, detail="Pengguna yang dimasukkan bukan Administrator atau Supervisor yang sah!")
-            if not verify_password(payload.supervisor_password, sup_user.password_hash):
-                db.rollback()
-                raise HTTPException(status_code=401, detail="Password otorisasi Administrator / Supervisor tidak valid!")
-            sup_auth_user = sup_user
-        else:
-            if not is_admin_or_sup:
-                db.rollback()
-                raise HTTPException(status_code=403, detail="Akun Anda bukan Administrator atau Supervisor. Masukkan username Supervisor!")
-            if not verify_password(payload.supervisor_password, current_user.password_hash):
-                db.rollback()
-                raise HTTPException(status_code=401, detail="Password otorisasi Administrator / Supervisor tidak valid!")
-            sup_auth_user = current_user
+        sup_auth_user = _authorize_shift_supervisor(
+            db, current_user, shift.store_id,
+            payload.supervisor_username, payload.supervisor_password,
+        )
 
     # ⚡ Rekalkulasi penjualan riil dari transaksi sebelum penutupan kas
     recalculate_shift_sales(db, shift)
@@ -1097,23 +1106,10 @@ def reconcile_shift(
 
     sup_auth_user = None
     if payload.supervisor_password:
-        if payload.supervisor_username:
-            sup_user = db.query(User).filter(User.username == payload.supervisor_username).first()
-            if not _is_admin_or_supervisor(sup_user):
-                db.rollback()
-                raise HTTPException(status_code=403, detail="Pengguna yang dimasukkan bukan Administrator atau Supervisor yang sah!")
-            if not verify_password(payload.supervisor_password, sup_user.password_hash):
-                db.rollback()
-                raise HTTPException(status_code=401, detail="Password otorisasi Supervisor / Admin tidak valid!")
-            sup_auth_user = sup_user
-        else:
-            if not is_admin_or_sup:
-                db.rollback()
-                raise HTTPException(status_code=403, detail="Akun Anda bukan Administrator atau Supervisor. Masukkan username Supervisor!")
-            if not verify_password(payload.supervisor_password, current_user.password_hash):
-                db.rollback()
-                raise HTTPException(status_code=401, detail="Password otorisasi Supervisor / Admin tidak valid!")
-            sup_auth_user = current_user
+        sup_auth_user = _authorize_shift_supervisor(
+            db, current_user, shift.store_id,
+            payload.supervisor_username, payload.supervisor_password,
+        )
     else:
         if not is_admin_or_sup:
             db.rollback()
@@ -1639,23 +1635,35 @@ def list_shifts(
 
         pair_keys = {(s.store_id, s.user_id) for s in recalc_targets}
         min_start = min((s.start_time for s in recalc_targets if s.start_time), default=None)
-        ret_q = db.query(SalesReturn).filter(
-            SalesReturn.store_id.in_([pk[0] for pk in pair_keys]),
-            SalesReturn.user_id.in_([pk[1] for pk in pair_keys]),
-        )
+        ret_filters = [
+            SalesReturn.status != "CANCELLED",
+            or_(
+                SalesReturn.shift_id.in_(recalc_ids),
+                and_(
+                    SalesReturn.shift_id.is_(None),
+                    SalesReturn.store_id.in_([pk[0] for pk in pair_keys]),
+                    SalesReturn.user_id.in_([pk[1] for pk in pair_keys]),
+                ),
+            ),
+        ]
+        ret_q = db.query(SalesReturn).filter(*ret_filters)
         if min_start is not None:
-            ret_q = ret_q.filter(SalesReturn.created_at >= min_start)
+            ret_q = ret_q.filter(or_(SalesReturn.shift_id.in_(recalc_ids), SalesReturn.created_at >= min_start))
         all_rets = ret_q.all()
         has_ret_sids = set()
         for s in recalc_targets:
             t_map = live_totals_by_shift[s.id]
             for r in all_rets:
-                if r.store_id != s.store_id or r.user_id != s.user_id:
-                    continue
-                if s.start_time and r.created_at and r.created_at < s.start_time:
-                    continue
-                if s.end_time and r.created_at and r.created_at > s.end_time:
-                    continue
+                if r.shift_id is not None:
+                    if r.shift_id != s.id:
+                        continue
+                else:
+                    if r.store_id != s.store_id or r.user_id != s.user_id:
+                        continue
+                    if s.start_time and r.created_at and r.created_at < s.start_time:
+                        continue
+                    if s.end_time and r.created_at and r.created_at > s.end_time:
+                        continue
                 has_ret_sids.add(s.id)
                 m_key = str(r.refund_method or "CASH").upper()
                 tot_ret = to_decimal(r.total_amount or 0)

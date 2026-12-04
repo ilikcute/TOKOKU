@@ -299,7 +299,9 @@ def generate_escpos_raster_image(
             raw_b64 = img_input
             if "," in raw_b64:
                 raw_b64 = raw_b64.split(",", 1)[1]
-            img = Image.open(io.BytesIO(base64.b64decode(raw_b64)))
+            with Image.open(io.BytesIO(base64.b64decode(raw_b64))) as opened_img:
+                opened_img.load()
+                img = opened_img.copy()
         else:
             img = img_input
 
@@ -407,16 +409,16 @@ def render_receipt_to_image(
                 raw_b64 = str(client_config["store_logo"])
                 if "," in raw_b64:
                     raw_b64 = raw_b64.split(",", 1)[1]
-                logo_raw = Image.open(io.BytesIO(base64.b64decode(raw_b64)))
-                if logo_raw.mode in ("RGBA", "LA") or (logo_raw.mode == "P" and "transparency" in logo_raw.info):
-                    bg_w = Image.new("RGBA", logo_raw.size, (255, 255, 255, 255))
-                    bg_w.paste(logo_raw, (0, 0), logo_raw.convert("RGBA"))
-                    logo_raw = bg_w.convert("RGB")
-                else:
-                    logo_raw = logo_raw.convert("RGB")
+                with Image.open(io.BytesIO(base64.b64decode(raw_b64))) as logo_raw:
+                    if logo_raw.mode in ("RGBA", "LA") or (logo_raw.mode == "P" and "transparency" in logo_raw.info):
+                        bg_w = Image.new("RGBA", logo_raw.size, (255, 255, 255, 255))
+                        bg_w.paste(logo_raw, (0, 0), logo_raw.convert("RGBA"))
+                        logo_proc = bg_w.convert("RGB")
+                    else:
+                        logo_proc = logo_raw.convert("RGB")
                 max_logo_w = int(img_w * 0.6)
-                logo_raw.thumbnail((max_logo_w, 90), Image.Resampling.LANCZOS)
-                logo_img = logo_raw
+                logo_proc.thumbnail((max_logo_w, 90), Image.Resampling.LANCZOS)
+                logo_img = logo_proc
                 logo_h = logo_img.height + 16
             except Exception as e:
                 print(f"[render_receipt_to_image] Logo load error: {e}")
@@ -588,13 +590,14 @@ def print_receipt_silent(
         except Exception as logo_err:
             print(f"[ThermalPrinter] Gagal generate ESC/POS logo struk: {logo_err}")
 
-    # Normalisasi text
-    normalized_text = receipt_text.replace("\r\n", "\n").replace("\n", "\r\n")
+    # Normalisasi text & bersihkan karakter kontrol ESC/POS selain whitespace baris
+    safe_receipt_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]", " ", receipt_text or "")
+    normalized_text = safe_receipt_text.replace("\r\n", "\n").replace("\n", "\r\n")
 
     # Ekstraksi nomor transaksi jika barcode aktif
     trx_no = None
     if print_barcode:
-        trx_no = transaction_no.strip() if transaction_no else None
+        trx_no = clean_escpos_text(transaction_no) if transaction_no else None
         
         # Fallback: ekstrak dari teks
         if not trx_no:
@@ -858,7 +861,7 @@ def generate_tspl_cup_sticker(
     if not created_at:
         date_str = datetime.now().strftime("%d/%m %H:%M")
     else:
-        date_str = str(created_at)[:14]
+        date_str = clean_tspl_text(str(created_at))[:14]
 
     p_name = clean_tspl_text(item_info.get("name") or item_info.get("product_name") or "MINUMAN")[:24].upper()
     variant = str(item_info.get("variant") or item_info.get("size") or "").strip().upper()
@@ -1563,8 +1566,8 @@ window.onload = function() {{ window.print(); }};
                 subprocess.run(cmd, capture_output=True, text=True, timeout=15)
 
                 if os.path.exists(png_path) and os.path.getsize(png_path) > 0:
-                    img = Image.open(png_path)
-                    ok, gdi_msg = print_image_via_windows_gdi(target_p, img, doc_name=f"Price Tag A4 - {store_name}")
+                    with Image.open(png_path) as img:
+                        ok, gdi_msg = print_image_via_windows_gdi(target_p, img, doc_name=f"Price Tag A4 - {store_name}")
                     if ok:
                         return True, f"Sebanyak {len(expanded_items)} label harga A4 berhasil dicetak ke printer '{target_p}'."
                     else:

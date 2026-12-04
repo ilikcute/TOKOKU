@@ -11,7 +11,10 @@ from datetime import datetime
 from urllib.parse import urlparse, quote
 from sqlalchemy import create_engine, text
 
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if getattr(sys, "frozen", False):
+    PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 from app.config import settings
@@ -25,20 +28,40 @@ _DANGEROUS_SQL_PATTERNS = (
         "DROP DATABASE/SCHEMA sistem",
     ),
     (
+        re.compile(r"(?is)(?:^|;)\s*use\s+(?:`(?:mysql|sys|information_schema|performance_schema)`|(?:mysql|sys|information_schema|performance_schema)\b)"),
+        "USE database sistem",
+    ),
+    (
+        re.compile(r"(?is)\b(?:mysql|sys)\s*\.\s*(?:user|global_priv|db|tables_priv)\b"),
+        "Akses tabel kredensial sistem MySQL",
+    ),
+    (
         re.compile(r"(?is)\binto\s+(?:outfile|dumpfile)\b"),
         "INTO OUTFILE/DUMPFILE",
+    ),
+    (
+        re.compile(r"(?is)\bload\s+data\b"),
+        "LOAD DATA INFILE",
+    ),
+    (
+        re.compile(r"(?is)\bload_file\s*\("),
+        "LOAD_FILE()",
+    ),
+    (
+        re.compile(r"(?is)(?:^|;)\s*install\s+plugin\b"),
+        "INSTALL PLUGIN",
     ),
     (
         re.compile(r"(?is)(?:^|;)\s*(?:create|alter)\s+user\b"),
         "CREATE/ALTER USER",
     ),
     (
-        re.compile(r"(?is)(?:^|;)\s*grant\s+all\b"),
-        "GRANT ALL",
+        re.compile(r"(?is)(?:^|;)\s*grant\s+"),
+        "GRANT",
     ),
     (
-        re.compile(r"(?is)(?:^|;)\s*set\s+(?:global\b|@@global\.)"),
-        "SET GLOBAL",
+        re.compile(r"(?is)(?:^|;)\s*set\s+(?:global\b|persist\b|@@(?:global|persist)\.)"),
+        "SET GLOBAL/PERSIST",
     ),
     (
         re.compile(r"(?is)(?:^|;)\s*create\s+(?:definer\s*=|trigger\b|event\b)"),
@@ -46,11 +69,32 @@ _DANGEROUS_SQL_PATTERNS = (
     ),
 )
 
+_RE_MYSQL_CONDITIONAL_COMMENT = re.compile(r"/\*!\d+\s*(.*?)\*/", re.DOTALL)
+_RE_C_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+
+def _strip_sql_comments(sql_text: str) -> str:
+    """Kupas komentar MySQL kondisional (ambil isinya) dan komentar blok C /* ... */."""
+    cleaned = _RE_MYSQL_CONDITIONAL_COMMENT.sub(r" \1 ", sql_text)
+    cleaned = _RE_C_BLOCK_COMMENT.sub(" ", cleaned)
+    return cleaned
+
 
 def _scan_sql_dump_safety(sql_filepath: str) -> None:
-    """Memvalidasi isi dump MySQL secara streaming (per baris CLI & lintas-baris statement SQL)."""
-    stmt_buf = []
+    """Memvalidasi isi dump MySQL secara streaming tanpa celah komentar C /*...*/ atau bypass buffer >64KB."""
+    def _check_chunk(chunk: str) -> None:
+        normalized = _strip_sql_comments(chunk)
+        for pat, label in _DANGEROUS_SQL_PATTERNS:
+            m = pat.search(normalized)
+            if m:
+                snippet = re.sub(r"\s+", " ", m.group(0).lstrip(";")).strip()
+                raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{snippet}' ({label})!")
+
+    stmt_parts = []
     buf_chars = 0
+    in_insert_stmt = False
+    tail_overlap = ""
+
     with open(sql_filepath, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
             stripped = line.lstrip()
@@ -59,32 +103,43 @@ def _scan_sql_dump_safety(sql_filepath: str) -> None:
                 raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah CLI berbahaya: '{snippet}'!")
             if stripped.startswith("--") and ";" not in stripped:
                 continue
-            for pat, label in _DANGEROUS_SQL_PATTERNS:
-                m = pat.search(line)
-                if m:
-                    snippet = m.group(0).lstrip(";").strip()
-                    raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{snippet}' ({label})!")
-            # Tangkap statement lintas-baris (mis. DROP\nDATABASE mysql;) dengan buffer per statement
-            stmt_buf.append(line)
+
+            _check_chunk(line)
+
+            if in_insert_stmt:
+                # Untuk INSERT massal >64KB, tetap pindai jendela geser 2KB hingga akhir statement ';'
+                window = tail_overlap + line
+                _check_chunk(window)
+                tail_overlap = window[-2048:]
+                if ";" in line:
+                    in_insert_stmt = False
+                    stmt_parts = [line.rsplit(";", 1)[1]]
+                    buf_chars = len(stmt_parts[0])
+                    tail_overlap = ""
+                continue
+
+            stmt_parts.append(line)
             buf_chars += len(line)
-            if ";" in line or buf_chars > 65536:
-                joined = "".join(stmt_buf)
-                # Hilangkan pembungkus komentar kondisional MySQL /*!50000 ... */ sebelum dicek
-                normalized = re.sub(r"/\*!\d+\s*(.*?)\*/", r" \1 ", joined, flags=re.DOTALL)
-                for pat, label in _DANGEROUS_SQL_PATTERNS:
-                    m = pat.search(normalized)
-                    if m:
-                        snippet = re.sub(r"\s+", " ", m.group(0).lstrip(";")).strip()
-                        raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{snippet}' ({label})!")
-                stmt_buf = [stmt_buf[-1]] if ";" not in line else []
-                buf_chars = len(stmt_buf[0]) if stmt_buf else 0
-    if stmt_buf:
-        normalized = re.sub(r"/\*!\d+\s*(.*?)\*/", r" \1 ", "".join(stmt_buf), flags=re.DOTALL)
-        for pat, label in _DANGEROUS_SQL_PATTERNS:
-            m = pat.search(normalized)
-            if m:
-                snippet = re.sub(r"\s+", " ", m.group(0).lstrip(";")).strip()
-                raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{snippet}' ({label})!")
+            if ";" in line:
+                _check_chunk("".join(stmt_parts))
+                stmt_parts = []
+                buf_chars = 0
+            elif buf_chars > 65536:
+                joined = "".join(stmt_parts)
+                _check_chunk(joined)
+                head_norm = _strip_sql_comments(joined[:512]).lstrip().upper()
+                if head_norm.startswith(("INSERT ", "INSERT\n", "REPLACE ")):
+                    in_insert_stmt = True
+                    tail_overlap = joined[-2048:]
+                    stmt_parts = []
+                    buf_chars = 0
+                else:
+                    # Jangan buang header statement non-INSERT saat komentar/spasi panjang
+                    if buf_chars > 2 * 1024 * 1024:
+                        raise ValueError("RESTORE DITOLAK: Statement DDL melebihi batas ukuran aman (2 MB)!")
+
+    if stmt_parts:
+        _check_chunk("".join(stmt_parts))
 
 
 def _private_runtime_dir(*parts: str) -> str:
@@ -182,6 +237,9 @@ def create_temp_mysql_option_file(cfg: dict) -> str:
     for field_val in (host_val, user_val, pw):
         if "\n" in field_val or "\r" in field_val:
             raise ValueError("Kredensial/konfigurasi MySQL tidak valid: mengandung karakter baris baru.")
+    for field_val in (host_val, user_val):
+        if any(ch in field_val for ch in ("#", ";", '"', "'")):
+            raise ValueError("Host/user MySQL mengandung karakter kontrol tidak valid.")
 
     temp_dir = _private_runtime_dir("tmp")
     cnf_filename = f".tokoku_my_{uuid.uuid4().hex[:12]}.cnf"
@@ -212,6 +270,11 @@ user={user_val}
 
     try:
         os.chmod(cnf_path, 0o600)
+    except Exception:
+        pass
+    try:
+        from desktop.secrets_store import _restrict_windows_acl
+        _restrict_windows_acl(cnf_path)
     except Exception:
         pass
 
@@ -284,13 +347,14 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
             disposable_db
         ]
 
-        with open(sql_filepath, "r", encoding="utf-8") as dump_in:
+        with open(sql_filepath, "rb") as dump_in:
             proc = subprocess.run(
                 mysql_cmd,
                 stdin=dump_in,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 shell=False
             )
 
@@ -300,41 +364,34 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
         # 5. Comprehensive Structural & Integrity Verification
         disposable_engine_url = build_mysql_url(cfg, disposable_db)
         disp_engine = create_engine(disposable_engine_url, pool_pre_ping=True)
-
-        # Pastikan migrasi terbaru diterapkan pada disposable DB jika dump berasal dari skema lama
         try:
             from app.migrations import run_all_migrations
-            run_all_migrations(disp_engine, raise_on_error=False, force_recheck=True)
-        except Exception as mig_err:
-            print(f"[Notice] Migrasi verifikasi disposable DB: {mig_err}")
+            run_all_migrations(disp_engine, raise_on_error=True, force_recheck=True)
 
-        with disp_engine.connect() as disp_conn:
-            # Check Table Count
-            tables = [r[0] for r in disp_conn.execute(text("SHOW TABLES;")).fetchall()]
-            required_tables = [
-                "products", "product_stocks", "warehouses_stores", "racks_shelves",
-                "users", "roles", "transactions", "transaction_details", "stock_movements",
-                "shift_logs", "cash_movements", "daily_closings"
-            ]
+            with disp_engine.connect() as disp_conn:
+                tables = [r[0] for r in disp_conn.execute(text("SHOW TABLES;")).fetchall()]
+                required_tables = [
+                    "products", "product_stocks", "warehouses_stores", "racks_shelves",
+                    "users", "roles", "transactions", "transaction_details", "stock_movements",
+                    "shift_logs", "cash_movements", "daily_closings"
+                ]
 
-            missing_tables = [t for t in required_tables if t not in tables]
-            if missing_tables:
-                raise AssertionError(f"Restored DB is missing critical tables: {missing_tables}")
+                missing_tables = [t for t in required_tables if t not in tables]
+                if missing_tables:
+                    raise AssertionError(f"Restored DB is missing critical tables: {missing_tables}")
 
-            # Verify Row Count Sanity
-            products_cnt = disp_conn.execute(text("SELECT COUNT(*) FROM products;")).scalar()
-            users_cnt = disp_conn.execute(text("SELECT COUNT(*) FROM users;")).scalar()
+                products_cnt = disp_conn.execute(text("SELECT COUNT(*) FROM products;")).scalar()
+                users_cnt = disp_conn.execute(text("SELECT COUNT(*) FROM users;")).scalar()
 
-            # Verify Constraints (Unique Constraint & Composite Index)
-            dc_indexes = [r[2] for r in disp_conn.execute(text("SHOW INDEX FROM daily_closings;")).fetchall()]
-            ps_indexes = [r[2] for r in disp_conn.execute(text("SHOW INDEX FROM product_stocks;")).fetchall()]
+                dc_indexes = [r[2] for r in disp_conn.execute(text("SHOW INDEX FROM daily_closings;")).fetchall()]
+                ps_indexes = [r[2] for r in disp_conn.execute(text("SHOW INDEX FROM product_stocks;")).fetchall()]
 
-            if "uq_store_closing_date" not in dc_indexes:
-                raise AssertionError("Restored DB missing unique constraint 'uq_store_closing_date' on daily_closings")
-            if "uq_store_product_rack" not in ps_indexes and "idx_store_product_rack" not in ps_indexes:
-                raise AssertionError("Restored DB missing composite unique index on product_stocks ('uq_store_product_rack')")
-
-        disp_engine.dispose()
+                if "uq_store_closing_date" not in dc_indexes:
+                    raise AssertionError("Restored DB missing unique constraint 'uq_store_closing_date' on daily_closings")
+                if "uq_store_product_rack" not in ps_indexes and "idx_store_product_rack" not in ps_indexes:
+                    raise AssertionError("Restored DB missing composite unique index on product_stocks ('uq_store_product_rack')")
+        finally:
+            disp_engine.dispose()
 
         return {
             "disposable_db": disposable_db,
@@ -400,6 +457,9 @@ def run_enterprise_backup(
         if target_db_name:
             cfg["db_name"] = target_db_name
 
+    if not re.match(r"^[a-zA-Z0-9_]{1,64}$", str(cfg.get("db_name") or "")):
+        raise ValueError(f"Nama database target backup tidak valid: '{cfg.get('db_name')}'")
+
     cnf_path = create_temp_mysql_option_file(cfg)
 
     timestamp = get_now_wib_naive().strftime("%Y%m%d_%H%M%S")
@@ -417,9 +477,8 @@ def run_enterprise_backup(
             f"--defaults-extra-file={cnf_path}",
             "--single-transaction",
             "--quick",
-            "--routines",
-            "--triggers",
             "--result-file=" + tmp_sql_file,
+            "--",
             cfg["db_name"]
         ]
 
@@ -659,12 +718,12 @@ def apply_retention_policy(backup_dir: str = "backups", max_files: int = None, m
         "total_deleted": len(deleted_files)
     }
 
-def list_backup_files(backup_dir: str = "backups", verify_checksum: bool = False) -> list:
+def list_backup_files(backup_dir: str = "backups", verify_checksum: bool = True) -> list:
     """
     Mengembalikan daftar seluruh file backup di backup_dir secara terurut (terbaru di atas)
     lengkap dengan status keberadaan checksum SHA-256 dan ukuran file.
-    Jika verify_checksum=True, melakukan kalkulasi hash SHA-256 penuh untuk setiap file.
-    Secara default verify_checksum=False untuk kecepatan loading instan (<1ms).
+    Jika verify_checksum=True (default), menghitung hash SHA-256 penuh;
+    jika False, checksum_valid dikembalikan None (bukan True palsu).
     """
     if not os.path.exists(backup_dir):
         return []
@@ -686,7 +745,7 @@ def list_backup_files(backup_dir: str = "backups", verify_checksum: bool = False
             db_type = "SQLite" if fname.endswith(".db") else "MySQL"
             sha_path = fpath + ".sha256"
             has_sha = os.path.exists(sha_path)
-            is_valid = (verify_backup_checksum(fpath, sha_path) if verify_checksum else True) if has_sha else False
+            is_valid = (verify_backup_checksum(fpath, sha_path) if verify_checksum else None) if has_sha else False
             size_kb = os.path.getsize(fpath) / 1024.0
 
             backups.append({
@@ -853,22 +912,63 @@ def restore_mysql_database(
     except Exception:
         pass
 
+    def _dispose_global_engine():
+        try:
+            from app.database import engine as global_app_engine
+            if global_app_engine is not None:
+                global_app_engine.dispose()
+        except Exception:
+            pass
+
+    def _clean_recreate_db():
+        clean_engine = create_engine(server_engine_url, pool_pre_ping=True)
+        try:
+            with clean_engine.connect() as conn:
+                conn.execute(text(f"DROP DATABASE IF EXISTS `{target_db}`;"))
+                conn.execute(text(f"CREATE DATABASE `{target_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
+                conn.commit()
+        finally:
+            clean_engine.dispose()
+
+    def _rollback_from_safety(reason_msg: str) -> str:
+        if not (safety_backup and os.path.exists(safety_backup.get("backup_file", ""))):
+            return ""
+        safety_file = safety_backup["backup_file"]
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [ROLLBACK] Memulihkan otomatis database `{target_db}` dari Safety Net: {safety_file}...")
+        try:
+            _clean_recreate_db()
+        except Exception:
+            pass
+        try:
+            with open(safety_file, "rb") as rb_in:
+                rb_proc = subprocess.run(
+                    mysql_cmd,
+                    stdin=rb_in,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    encoding="utf-8",
+                    errors="replace",
+                    shell=False
+                )
+            if rb_proc.returncode == 0:
+                return f"\n\n[ROLLBACK SUKSES] Database `{target_db}` berhasil dipulihkan kembali secara otomatis ke kondisi semula dari Safety Net:\n{safety_file}"
+            return f"\n\n[PERINGATAN ROLLBACK] Pemulihan otomatis dari Safety Net gagal ({rb_proc.stderr.strip()}). File Safety Net tersimpan di:\n{safety_file}"
+        except Exception as rb_ex:
+            return f"\n\n[PERINGATAN ROLLBACK] Gagal memulihkan dari Safety Net ({rb_ex}). File Safety Net tersimpan di:\n{safety_file}"
+
     cnf_path = create_temp_mysql_option_file(cfg)
     try:
+        # Lepas pool aplikasi aktif sebelum DROP/restore agar metadata lock tidak tertahan
+        _dispose_global_engine()
+
         # Clean Recreate: Kosongkan database target setelah Safety Net tersimpan untuk mencegah residu tabel orfan
         if clean_target_db and target_db_has_tables:
             print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [CLEAN] Menyiapkan kanvas bersih database `{target_db}` (Zero Residual Tables)...")
-            clean_engine = create_engine(server_engine_url, pool_pre_ping=True)
             try:
-                with clean_engine.connect() as conn:
-                    conn.execute(text(f"DROP DATABASE IF EXISTS `{target_db}`;"))
-                    conn.execute(text(f"CREATE DATABASE `{target_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
-                    conn.commit()
+                _clean_recreate_db()
                 print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [CLEAN] Database `{target_db}` berhasil disiapkan ulang (fresh canvas).")
             except Exception as cln_err:
-                print(f"[Warning] Gagal melakukan clean recreate `{target_db}`: {cln_err}, melanjutkan restore di atas skema yang ada.")
-            finally:
-                clean_engine.dispose()
+                raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membersihkan database target `{target_db}` ({cln_err})") from cln_err
 
         # 4. Eksekusi Restore via mysql CLI
         print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Restore MySQL ke database `{target_db}` dari `{os.path.basename(sql_filepath)}`...")
@@ -876,6 +976,7 @@ def restore_mysql_database(
         mysql_cmd = [
             mysql_bin,
             f"--defaults-extra-file={cnf_path}",
+            "--",
             target_db
         ]
 
@@ -897,27 +998,8 @@ def restore_mysql_database(
             err_msg = f"Eksekusi mysql restore gagal ({run_ex})"
 
         if err_msg:
-            rollback_msg = ""
-            if safety_backup and os.path.exists(safety_backup.get("backup_file", "")):
-                safety_file = safety_backup["backup_file"]
-                print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [ROLLBACK] Memulihkan otomatis database `{target_db}` dari Safety Net: {safety_file}...")
-                try:
-                    with open(safety_file, "rb") as rb_in:
-                        rb_proc = subprocess.run(
-                            mysql_cmd,
-                            stdin=rb_in,
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE,
-                            encoding="utf-8",
-                            errors="replace",
-                            shell=False
-                        )
-                    if rb_proc.returncode == 0:
-                        rollback_msg = f"\n\n[ROLLBACK SUKSES] Database `{target_db}` berhasil dipulihkan kembali secara otomatis ke kondisi semula dari Safety Net:\n{safety_file}"
-                    else:
-                        rollback_msg = f"\n\n[PERINGATAN ROLLBACK] Pemulihan otomatis dari Safety Net gagal ({rb_proc.stderr.strip()}). File Safety Net tersimpan di:\n{safety_file}"
-                except Exception as rb_ex:
-                    rollback_msg = f"\n\n[PERINGATAN ROLLBACK] Gagal memulihkan dari Safety Net ({rb_ex}). File Safety Net tersimpan di:\n{safety_file}"
+            rollback_msg = _rollback_from_safety(err_msg)
+            _dispose_global_engine()
             raise RuntimeError(f"{err_msg}{rollback_msg}")
 
         # 4.5. Sinkronisasi Migrasi Skema Pasca-Restore (agar backup versi lama kompatibel dengan fitur terbaru)
@@ -925,27 +1007,26 @@ def restore_mysql_database(
         verify_engine = create_engine(target_engine_url, pool_pre_ping=True)
 
         try:
-            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [MIGRATE] Menyelaraskan skema database `{target_db}` pasca-restore ke versi terbaru...")
-            from app.migrations import run_all_migrations, ensure_orm_columns_exist
-            run_all_migrations(verify_engine, raise_on_error=True, force_recheck=True)
-            ensure_orm_columns_exist(verify_engine)
-        except Exception as mig_err:
-            raise RuntimeError(f"Sinkronisasi migrasi skema pasca-restore gagal: {mig_err}") from mig_err
+            try:
+                print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [MIGRATE] Menyelaraskan skema database `{target_db}` pasca-restore ke versi terbaru...")
+                from app.migrations import run_all_migrations, ensure_orm_columns_exist
+                run_all_migrations(verify_engine, raise_on_error=True, force_recheck=True)
+                ensure_orm_columns_exist(verify_engine)
+            except Exception as mig_err:
+                rollback_msg = _rollback_from_safety(str(mig_err))
+                _dispose_global_engine()
+                raise RuntimeError(f"Sinkronisasi migrasi skema pasca-restore gagal: {mig_err}{rollback_msg}") from mig_err
 
-        # 5. Pasca-Restore Verification
-        with verify_engine.connect() as conn:
-            tables = [r[0] for r in conn.execute(text("SHOW TABLES;")).fetchall()]
-            products_cnt = conn.execute(text("SELECT COUNT(*) FROM products;")).scalar() if "products" in tables else 0
-            users_cnt = conn.execute(text("SELECT COUNT(*) FROM users;")).scalar() if "users" in tables else 0
-        verify_engine.dispose()
+            # 5. Pasca-Restore Verification
+            with verify_engine.connect() as conn:
+                tables = [r[0] for r in conn.execute(text("SHOW TABLES;")).fetchall()]
+                products_cnt = conn.execute(text("SELECT COUNT(*) FROM products;")).scalar() if "products" in tables else 0
+                users_cnt = conn.execute(text("SELECT COUNT(*) FROM users;")).scalar() if "users" in tables else 0
+        finally:
+            verify_engine.dispose()
 
         # Segarkan connection pool global aplikasi jika ada di proses yang sama
-        try:
-            from app.database import engine as global_app_engine
-            if global_app_engine is not None:
-                global_app_engine.dispose()
-        except Exception:
-            pass
+        _dispose_global_engine()
 
         print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SUCCESS] Restore MySQL berhasil diselesaikan: {len(tables)} tabel, {products_cnt} produk, {users_cnt} user.")
 
@@ -1024,37 +1105,76 @@ def restore_sqlite_database(
         except Exception as e:
             raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup SQLite sebelum restore ({e})!")
 
-    # 4. Restore via Backup API
-    print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Restore SQLite ke `{target_sqlite_path}` dari `{os.path.basename(backup_db_filepath)}`...")
-    src_conn = sqlite3.connect(backup_db_filepath)
-    dst_conn = sqlite3.connect(target_sqlite_path)
+    restore_lock_path = os.path.join(PROJECT_ROOT, ".restore_in_progress.lock")
     try:
-        src_conn.backup(dst_conn)
-    finally:
-        dst_conn.close()
-        src_conn.close()
+        with open(restore_lock_path, "w", encoding="utf-8") as lf:
+            lf.write(get_now_wib_naive().isoformat())
+    except Exception:
+        pass
 
-    # 5. Pasca-Restore Verification & Schema Sync
-    chk_conn = sqlite3.connect(target_sqlite_path)
-    tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
-    chk_conn.close()
-
-    if "users" in tables and "products" in tables:
+    def _restore_sqlite_safety():
+        if not (safety_backup and os.path.exists(safety_backup.get("backup_file", ""))):
+            return
+        sf = safety_backup["backup_file"]
+        s_in = sqlite3.connect(sf)
+        d_out = sqlite3.connect(target_sqlite_path)
         try:
+            s_in.backup(d_out)
+        finally:
+            d_out.close()
+            s_in.close()
+
+    try:
+        # 4. Restore via Backup API
+        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Restore SQLite ke `{target_sqlite_path}` dari `{os.path.basename(backup_db_filepath)}`...")
+        src_conn = sqlite3.connect(backup_db_filepath)
+        dst_conn = sqlite3.connect(target_sqlite_path)
+        try:
+            src_conn.backup(dst_conn)
+        except Exception as bk_err:
+            dst_conn.close()
+            src_conn.close()
+            _restore_sqlite_safety()
+            raise RuntimeError(f"Restore SQLite gagal ({bk_err}); database dipulihkan dari Safety Net.") from bk_err
+        finally:
+            try:
+                dst_conn.close()
+            except Exception:
+                pass
+            try:
+                src_conn.close()
+            except Exception:
+                pass
+
+        # 5. Pasca-Restore Verification & Schema Sync
+        chk_conn = sqlite3.connect(target_sqlite_path)
+        tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+        chk_conn.close()
+
+        if "users" in tables and "products" in tables:
             from sqlalchemy.pool import NullPool
             from app.migrations import run_all_migrations, ensure_orm_columns_exist
             sq_engine = create_engine(f"sqlite:///{os.path.abspath(target_sqlite_path)}", connect_args={"check_same_thread": False}, poolclass=NullPool)
-            run_all_migrations(sq_engine, raise_on_error=False, force_recheck=True)
-            ensure_orm_columns_exist(sq_engine)
-            sq_engine.dispose()
-        except Exception as mig_err:
-            print(f"[Warning] Sinkronisasi skema SQLite pasca-restore: {mig_err}")
+            try:
+                run_all_migrations(sq_engine, raise_on_error=True, force_recheck=True)
+                ensure_orm_columns_exist(sq_engine)
+            except Exception as mig_err:
+                _restore_sqlite_safety()
+                raise RuntimeError(f"Sinkronisasi skema SQLite pasca-restore gagal ({mig_err}); dipulihkan dari Safety Net.") from mig_err
+            finally:
+                sq_engine.dispose()
 
-    chk_conn = sqlite3.connect(target_sqlite_path)
-    tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
-    prod_cnt = chk_conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] if "products" in tables else 0
-    user_cnt = chk_conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] if "users" in tables else 0
-    chk_conn.close()
+        chk_conn = sqlite3.connect(target_sqlite_path)
+        tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+        prod_cnt = chk_conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] if "products" in tables else 0
+        user_cnt = chk_conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] if "users" in tables else 0
+        chk_conn.close()
+    finally:
+        if os.path.exists(restore_lock_path):
+            try:
+                os.remove(restore_lock_path)
+            except Exception:
+                pass
 
     print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SUCCESS] Restore SQLite berhasil diselesaikan: {len(tables)} tabel, {prod_cnt} produk, {user_cnt} user.")
 

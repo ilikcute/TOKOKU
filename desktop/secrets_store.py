@@ -76,7 +76,7 @@ def _restrict_windows_acl(path: str) -> None:
         domain = os.environ.get("USERDOMAIN") or ""
         principal = f"{domain}\\{username}" if domain else username
         subprocess.run(
-            ["icacls", path, "/inheritance:r", "/grant:r", f"{principal}:(R,W)"],
+            ["icacls", path, "/inheritance:r", "/grant:r", f"{principal}:(F)"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

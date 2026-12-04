@@ -717,10 +717,11 @@ class MainWindow(tk.Tk):
 
         if admin_only:
             role_str = str(self.current_user.get("role") or self.current_user.get("role_name") or "").strip().lower()
-            if role_str not in ("admin", "administrator", "superadmin", "owner"):
+            user_perms = self.current_user.get("permissions") or []
+            if role_str != "admin" and not (isinstance(user_perms, list) and "*" in user_perms):
                 messagebox.showerror(
                     "Akses Ditolak (Khusus Admin)",
-                    deny_msg or "Menu ini hanya dapat diakses dan dijalankan oleh pengguna dengan Role Administrator / Pemilik Toko!",
+                    deny_msg or "Menu ini hanya dapat diakses dan dijalankan oleh pengguna dengan Role Administrator!",
                     parent=self
                 )
                 return False
@@ -745,7 +746,7 @@ class MainWindow(tk.Tk):
             return False
 
         role_str = str(self.current_user.get("role") or self.current_user.get("role_name") or "").strip().lower()
-        if role_str in ("admin", "administrator", "superadmin", "owner"):
+        if role_str == "admin":
             return True
 
         user_perms = self.current_user.get("permissions")
@@ -1341,8 +1342,19 @@ class MainWindow(tk.Tk):
             if not self.current_user:
                 # Aktivasi butuh sesi Administrator yang sah (endpoint /activate terproteksi).
                 def _login_then_activate(user):
-                    self._on_login_success(user)
-                    self._open_activation_dialog(is_mandatory=True)
+                    self.current_user = user
+                    activated = [False]
+
+                    def _on_activated(_serial):
+                        activated[0] = True
+                        self._update_license_badge()
+                        self._on_login_success(user)
+
+                    dlg = ActivationDialog(self, is_mandatory=True, on_success_callback=_on_activated)
+                    self.wait_window(dlg)
+                    if not activated[0] and check_license_status().get("status") != "ACTIVATED":
+                        self.current_user = None
+                        api_client.set_token(None, None)
 
                 self._open_login_modal(on_success=_login_then_activate)
                 return
@@ -1559,16 +1571,17 @@ class MainWindow(tk.Tk):
                 except Exception:
                     pass
 
-            # 3. Cabut token sesi di server (POST /api/auth/logout)
-            try:
-                api_client.logout()
-            except Exception:
-                pass
+            # 3. Cabut token sesi di server secara non-blocking agar UI tidak macet saat jaringan lambat
+            if getattr(api_client, "token", None):
+                t_logout = threading.Thread(target=lambda: api_client.logout(), daemon=True)
+                t_logout.start()
+                t_logout.join(timeout=0.25)
 
             # 4. Kosongkan sesi klien TERLEBIH DAHULU agar penutupan view tidak memicu navigasi tab atau request data
             self.current_user = None
             self.active_shift = None
             self.is_standby_active = False
+            self._sync_loop_started = False
             api_client.set_token(None, None)
 
             # 5. Tutup view aktif (karena current_user sudah None, UI langsung kembali ke lock screen tanpa fetch data)
@@ -1629,40 +1642,51 @@ class MainWindow(tk.Tk):
             self.lbl_status_station.unbind("<Button-1>")
 
     def _reconnect_to_server(self):
-        """Mencoba menghubungkan kembali ke Server Pusat dari Mode Offline."""
+        """Mencoba menghubungkan kembali ke Server Pusat dari Mode Offline tanpa memblokir UI."""
         from desktop.local_server import is_server_online
         target_url = getattr(api_client, "configured_server_url", None) or client_config.get("server_url", "http://localhost:8000")
-        if not is_server_online(target_url):
-            messagebox.showwarning(
-                "Server Masih Belum Terhubung",
-                f"Server Backend Pusat di {target_url} belum aktif atau tidak merespons.\n\n"
-                "• Pastikan komputer server sudah dinyalakan dan terkoneksi ke jaringan LAN.\n"
-                "• Anda masih dapat melanjutkan transaksi kasir dalam Mode Offline Lokal.",
+
+        def _on_checked(online):
+            if not is_widget_alive(self):
+                return
+            if not online:
+                messagebox.showwarning(
+                    "Server Masih Belum Terhubung",
+                    f"Server Backend Pusat di {target_url} belum aktif atau tidak merespons.\n\n"
+                    "• Pastikan komputer server sudah dinyalakan dan terkoneksi ke jaringan LAN.\n"
+                    "• Anda masih dapat melanjutkan transaksi kasir dalam Mode Offline Lokal.",
+                    parent=self
+                )
+                return
+
+            if messagebox.askyesno(
+                "Server Pusat Terdeteksi Aktif",
+                f"Server Backend Pusat di {target_url} terdeteksi AKTIF!\n\n"
+                "Apakah Anda ingin mengunggah seluruh transaksi offline dan kembali ke Mode Online sekarang?",
                 parent=self
-            )
-            return
+            ):
+                def _upload():
+                    api_client.switch_to_online_mode()
+                    from desktop.sync_worker import run_sync_cycle
+                    run_sync_cycle()
+                    return {"message": "Sinkronisasi transaksi offline dan katalog ke server pusat selesai."}
 
-        if messagebox.askyesno(
-            "Server Pusat Terdeteksi Aktif",
-            f"Server Backend Pusat di {target_url} terdeteksi AKTIF!\n\n"
-            "Apakah Anda ingin mengunggah seluruh transaksi offline dan kembali ke Mode Online sekarang?",
-            parent=self
-        ):
-            def _upload():
-                api_client.switch_to_online_mode()
-                from desktop.sync_worker import run_sync_cycle
-                run_sync_cycle()
-                return {"message": "Sinkronisasi transaksi offline dan katalog ke server pusat selesai."}
+                def _done(res):
+                    self._update_offline_badge()
+                    msg = res.get("message", "Transaksi offline berhasil disinkronkan ke server pusat.") if isinstance(res, dict) else "Transaksi berhasil disinkronkan."
+                    messagebox.showinfo("Sinkronisasi Berhasil", f"Berhasil kembali ke Mode Online!\n\n{msg}", parent=self)
 
-            def _done(res):
-                self._update_offline_badge()
-                msg = res.get("message", "Transaksi offline berhasil disinkronkan ke server pusat.") if isinstance(res, dict) else "Transaksi berhasil disinkronkan."
-                messagebox.showinfo("Sinkronisasi Berhasil", f"Berhasil kembali ke Mode Online!\n\n{msg}", parent=self)
+                def _err(err):
+                    messagebox.showerror("Gagal Sinkronisasi", f"Gagal mengunggah transaksi offline:\n{err}", parent=self)
 
-            def _err(err):
-                messagebox.showerror("Gagal Sinkronisasi", f"Gagal mengunggah transaksi offline:\n{err}", parent=self)
+                run_in_background(_upload, on_done=_done, on_error=_err, root=self)
 
-            run_in_background(_upload, on_done=_done, on_error=_err, root=self)
+        run_in_background(
+            lambda: is_server_online(target_url),
+            on_done=_on_checked,
+            on_error=lambda err: _on_checked(False),
+            root=self,
+        )
 
     def _open_activation_dialog(self, is_mandatory=False):
         def _on_activated(serial):

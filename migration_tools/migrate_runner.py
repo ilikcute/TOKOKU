@@ -106,8 +106,8 @@ class LegacyMigrationRunner:
                 )
                 os.environ["DATABASE_URL"] = tgt_url
                 settings.DATABASE_URL = tgt_url
-            except Exception:
-                pass
+            except Exception as arch_err:
+                self.logger.warning(f"  [ARCHIVE] Melewati tabel arsip `{tbl}`: {arch_err}")
 
         # Setup Logging
         log_file = os.path.join(LOGS_DIR, f"migration_{'dry_run' if is_dry_run else 'live'}_{self.timestamp}.log")
@@ -158,8 +158,8 @@ class LegacyMigrationRunner:
         if self.progress_callback:
             try:
                 self.progress_callback(percent, stage_name)
-            except Exception:
-                pass
+            except Exception as arch_err:
+                self.logger.warning(f"  [ARCHIVE] Melewati tabel arsip `{tbl}`: {arch_err}")
 
 
     def get_source_connection(self):
@@ -218,8 +218,8 @@ class LegacyMigrationRunner:
             try:
                 from app.config import settings
                 settings.DATABASE_URL = url
-            except Exception:
-                pass
+            except Exception as arch_err:
+                self.logger.warning(f"  [ARCHIVE] Melewati tabel arsip `{tbl}`: {arch_err}")
 
             from app import models as app_models
             app_models.Base.metadata.create_all(engine)
@@ -1319,6 +1319,7 @@ class LegacyMigrationRunner:
                 if not self.is_dry_run and tgt_cur and receivable_no in existing_ar:
                     continue
                 cust_id = self.id_map["customers"].get(row.get("kd_plgn"))
+                cust_name = clean_str(row.get("nm_plgn"), 100) or "Pelanggan Migrasi"
                 trx_id = self.id_map["sales"].get(kd)
                 total = clean_decimal(row.get("total_piutang"))
                 paid = clean_decimal(row.get("bayar_piutang"))
@@ -1326,20 +1327,20 @@ class LegacyMigrationRunner:
                 penalty = clean_decimal(row.get("denda_piutang"))
                 rem = max(0.0, (total + penalty) - (paid + disc))
                 if rem <= 0:
-                    status = "LUNAS"
+                    status = "PAID"
                 elif paid > 0 or disc > 0:
-                    status = "SEBAGIAN"
+                    status = "PARTIAL"
                 else:
-                    status = "BELUM_LUNAS"
+                    status = "UNPAID"
                 tgl = parse_legacy_datetime(row.get("tgl_jual")).date()
                 jth = parse_legacy_datetime(row.get("jth_tmp")).date()
                 if not self.is_dry_run and tgt_cur:
                     tgt_cur.execute("""
                         INSERT INTO accounts_receivable
-                            (receivable_no, store_id, customer_id, transaction_id, transaction_date, due_date,
+                            (receivable_no, store_id, customer_id, customer_name, transaction_id, transaction_date, due_date,
                              total_amount, paid_amount, discount_amount, penalty_amount, remaining_amount, status, notes)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
-                    """, (receivable_no, store_id, cust_id, trx_id, tgl, jth,
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+                    """, (receivable_no, store_id, cust_id, cust_name, trx_id, tgl, jth,
                           total, paid, disc, penalty, rem, status, "Migrasi db_mytoko"))
                     ar_imported += 1
         self.stats["accounts_receivable"]["source_count"] = len(piutang_rows)
@@ -1368,7 +1369,7 @@ class LegacyMigrationRunner:
                 paid = clean_decimal(row.get("bayar_hutang"))
                 disc = clean_decimal(row.get("dskn_hutang"))
                 rem = max(0.0, total - paid - disc)
-                status = "LUNAS" if rem <= 0 else ("SEBAGIAN" if paid > 0 else "BELUM_LUNAS")
+                status = "PAID" if rem <= 0 else ("PARTIAL" if paid > 0 or disc > 0 else "UNPAID")
                 tgl = parse_legacy_datetime(row.get("tgl_beli")).date()
                 jth = parse_legacy_datetime(row.get("jth_tmp")).date()
                 po_id = self.id_map["purchases"].get(kd)
@@ -2064,8 +2065,8 @@ class LegacyMigrationRunner:
                             INSERT INTO legacy_migration_archive (source_table, record_identifier, raw_data, migrated_at)
                             VALUES (%s, %s, %s, NOW());
                         """, (tbl, ident, json.dumps(r, default=str)))
-            except Exception:
-                pass
+            except Exception as arch_err:
+                self.logger.warning(f"  [ARCHIVE] Melewati tabel arsip `{tbl}`: {arch_err}")
 
         self.logger.info(f"  [ARCHIVE] {total_archived} data sementara diarsipkan ke legacy_migration_archive.")
 
@@ -2177,8 +2178,8 @@ class LegacyMigrationRunner:
                 else:
                     self.logger.info("[SAFETY] Database target dalam kondisi bersih/kosong (0 record), safety backup dilewati.")
             except Exception as e:
-                self.logger.warning(f"[SAFETY WARNING] Safety backup database target dilewati: {e}")
-                self.logger.warning("[SAFETY] Melanjutkan proses migrasi data...")
+                self.logger.error(f"[SAFETY ABORT] Safety backup database target gagal: {e}")
+                return False, None, f"Migrasi dibatalkan demi keamanan: safety backup gagal ({e})"
 
 
         try:
@@ -2220,6 +2221,10 @@ class LegacyMigrationRunner:
 
             if tgt_conn:
                 self.report_progress(97.0, "Menyimpan seluruh perubahan (Commit)...")
+                try:
+                    tgt_cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
+                except Exception:
+                    pass
                 tgt_conn.commit()
                 tgt_cur.close()
                 tgt_conn.close()

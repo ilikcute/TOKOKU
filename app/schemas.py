@@ -319,6 +319,7 @@ class UnitOut(BaseModel):
         from_attributes = True
 
 class ProductCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     category_id: Optional[int] = None
     unit_id: Optional[int] = None
     rack_id: Optional[int] = None
@@ -360,6 +361,7 @@ class ProductCreate(BaseModel):
     negative_margin_reason: Optional[str] = Field(None, description="Alasan margin minus")
 
 class ProductUpdate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     category_id: Optional[int] = None
     unit_id: Optional[int] = None
     rack_id: Optional[int] = None
@@ -532,6 +534,7 @@ class PurchaseReceiptRequest(BaseModel):
     notes: Optional[str] = None
 
 class StockOpnameRequest(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     product_id: int
     store_id: int
     rack_id: Optional[int] = None
@@ -546,6 +549,7 @@ class StockOpnameStartRequest(BaseModel):
     notes: Optional[str] = None
 
 class StockOpnameCountItemInput(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     product_id: int
     physical_qty_display: Optional[float] = Field(None, ge=0)
     physical_qty_warehouse: Optional[float] = Field(None, ge=0)
@@ -748,6 +752,7 @@ class CashMovementOut(BaseModel):
 # POS CHECKOUT SCHEMAS
 # -----------------------------------------------------------------------------
 class CartItemSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     product_id: int
     rack_shelf_id: Optional[int] = None
     qty: float = Field(..., gt=0, description="Kuantitas produk yang dibeli (wajib > 0, mendukung desimal misal 1.5 KG)")
@@ -763,11 +768,13 @@ class POSCartPreviewSchema(BaseModel):
     items: List[CartItemSchema] = Field(..., min_length=1, description="Daftar item belanja untuk kalkulasi preview")
 
 class SplitPaymentItemSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     payment_method: PaymentMethodEnum
     amount: float = Field(..., gt=0, description="Nominal pembayaran untuk metode ini (wajib > 0)")
     reference_no: Optional[str] = Field(None, description="Nomor referensi RRN QRIS / Approval EDC untuk metode ini")
 
 class POSCheckoutSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     idempotency_key: Optional[str] = None
     shift_id: int
     store_id: int
@@ -781,6 +788,7 @@ class POSCheckoutSchema(BaseModel):
 
 
 class POSQRISGenerateSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     amount: float = Field(..., gt=0, description="Nominal pembayaran (wajib > 0)")
     order_id: Optional[str] = Field(None, description="Nomor transaksi / order reference")
     store_id: Optional[int] = Field(None, description="ID toko/cabang untuk mengambil QRIS statis toko")
@@ -789,6 +797,7 @@ class POSQRISGenerateSchema(BaseModel):
 
 
 class POSReturnItemSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     product_id: int
     qty: float = Field(..., gt=0, description="Kuantitas barang yang diretur (wajib > 0)")
     rack_shelf_id: Optional[int] = None
@@ -1198,6 +1207,7 @@ class CustomerOut(BaseModel):
 
 # 1. Purchase Request (PR)
 class PRItemSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     product_id: int
     requested_qty: float = Field(..., gt=0, description="Kuantitas permintaan barang (wajib > 0)")
     buy_price: Optional[float] = Field(None, ge=0, description="Estimasi harga beli satuan")
@@ -1212,18 +1222,26 @@ class PRCreateSchema(BaseModel):
     notes: Optional[str] = None
     items: List[PRItemSchema] = Field(..., min_length=1, description="Daftar item PR (wajib minimal 1 item)")
 
+class PRApprovedItemSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    product_id: int
+    approved_qty: float = Field(..., ge=0)
+
 class PRApprovalSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     status: str # APPROVED, REJECTED
-    approved_items: Optional[List[dict]] = None # [{"product_id": 1, "approved_qty": 10}]
+    approved_items: Optional[List[PRApprovedItemSchema]] = None
     notes: Optional[str] = None
 
 # 2. Purchase Order (PO)
 class POItemSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     product_id: int
     ordered_qty: float = Field(..., gt=0, description="Kuantitas pemesanan (wajib > 0)")
     buy_price: float = Field(..., ge=0, description="Harga beli satuan (wajib >= 0)")
 
 class POCreateSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     idempotency_key: Optional[str] = None
     request_id: Optional[int] = None
     store_id: int
@@ -1243,6 +1261,7 @@ class AutoDraftPORequest(BaseModel):
 
 # 3. Goods Receipt / BPB
 class ReceiptItemSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     product_id: int
     rack_shelf_id: Optional[int] = None
     received_qty: float = Field(..., gt=0, description="Kuantitas barang diterima (wajib > 0)")
@@ -1268,6 +1287,7 @@ class GoodsReceiptCreateSchema(BaseModel):
 
 # 4. Purchase Return
 class ReturnItemSchema(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     product_id: int
     rack_shelf_id: Optional[int] = None
     return_qty: float = Field(..., gt=0, description="Kuantitas retur pembelian (wajib > 0)")
@@ -1290,6 +1310,7 @@ class PurchaseReturnCreateSchema(BaseModel):
 # 5. PROMOTIONS & SIMULATION SCHEMAS
 # -----------------------------------------------------------------------------
 class PromotionCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     code: Optional[str] = None
     name: str
     promo_type: str = "DIRECT_DISCOUNT" # DIRECT_DISCOUNT, BUY_X_GET_Y, MIN_PURCHASE
@@ -1435,6 +1456,7 @@ class PromoSimulationResult(BaseModel):
 # ACCOUNTS PAYABLE & ACCOUNTS RECEIVABLE SCHEMAS
 # =============================================================================
 class PayableInstallmentCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     amount: float = Field(..., gt=0, description="Nominal pembayaran cicilan hutang (wajib > 0)")
     discount_amount: Optional[float] = Field(0.0, ge=0)
     penalty_amount: Optional[float] = Field(0.0, ge=0)
@@ -1490,6 +1512,7 @@ class AccountsPayableOut(BaseModel):
         from_attributes = True
 
 class ReceivableInstallmentCreate(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     amount: float = Field(..., gt=0, description="Nominal penerimaan cicilan piutang (wajib > 0)")
     discount_amount: Optional[float] = Field(0.0, ge=0)
     penalty_amount: Optional[float] = Field(0.0, ge=0)

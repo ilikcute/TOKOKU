@@ -411,22 +411,21 @@ def _prune_supervisor_attempts(now: datetime) -> None:
         _supervisor_verify_attempts.pop(next(iter(_supervisor_verify_attempts)), None)
 
 
-@router.post("/verify-supervisor")
-def verify_supervisor(
-    payload: VerifySupervisorSchema,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
-):
-    """Verifikasi otorisasi Supervisor / Administrator untuk aksi cepat di kasir (mis. Void / Diskon).
-    
-    Tidak mengubah sesi login kasir yang sedang aktif dan tidak mengunci login akun secara global.
-    """
-    clean_username = payload.username.strip()
-    user = db.query(User).filter(User.username == clean_username).first()
+def authenticate_supervisor_user(
+    db: Session,
+    username: str,
+    password: str,
+    required_permission: Optional[str] = None,
+    target_store_id: Optional[int] = None,
+    allow_manager_role: bool = False,
+) -> User:
+    """Shared verification for Admin/Supervisor password overrides with lockout & store checks."""
+    clean_username = (username or "").strip()
+    user = db.query(User).filter(User.username == clean_username).first() if clean_username else None
     now = get_now_wib_naive()
 
     if not user:
-        verify_password(payload.password, DUMMY_BCRYPT_HASH)
+        verify_password(password, DUMMY_BCRYPT_HASH)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Username atau kata sandi tidak valid / tidak cocok!"
@@ -436,18 +435,26 @@ def verify_supervisor(
         raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
 
     role_name, user_perms = _extract_user_perms(user)
-    is_admin_or_spv = role_name.lower() in ("admin", "supervisor")
-    req_perm = payload.required_permission.strip() if payload.required_permission else None
+    role_l = role_name.strip().lower()
+    allowed_roles = ("admin", "administrator", "supervisor", "supervisor toko", "superadmin", "owner", "manager") if allow_manager_role else ("admin", "supervisor")
+    is_admin_or_spv = role_l in allowed_roles or (allow_manager_role and bool(getattr(user.role, "is_manager", False)))
+    req_perm = required_permission.strip() if required_permission else None
     has_req_perm = (req_perm in user_perms) if req_perm else False
+    if allow_manager_role and ("*" in user_perms or "settings_rbac" in user_perms):
+        is_admin_or_spv = True
 
-    # Periksa kewenangan role sebelum memverifikasi password agar akun non-supervisor tidak bisa di-brute-force.
     if not is_admin_or_spv and not has_req_perm:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Pengguna '{user.username}' bukan Supervisor/Admin atau tidak memiliki izin otorisasi yang dibutuhkan."
         )
 
-    # 1. Cek lockout global login akun dari database
+    if target_store_id is not None:
+        enforce_store_access(
+            user, target_store_id,
+            "Akses ditolak: Supervisor/Admin cabang lain tidak dapat mengotorisasi cabang ini!"
+        )
+
     if user.locked_until and user.locked_until > now:
         remaining_seconds = int((user.locked_until - now).total_seconds())
         remaining_minutes = max(1, (remaining_seconds + 59) // 60)
@@ -456,7 +463,6 @@ def verify_supervisor(
             detail=f"Akun terkunci sementara. Coba lagi dalam {remaining_minutes} menit."
         )
 
-    # 2. Cek lockout khusus fitur verifikasi supervisor (thread-safe per username)
     spv_key = clean_username.lower()
     with _SPV_VERIFY_LOCK:
         spv_attempts, spv_locked_until = _supervisor_verify_attempts.get(spv_key, (0, None))
@@ -468,7 +474,7 @@ def verify_supervisor(
                 detail=f"Otorisasi supervisor terkunci sementara karena 5x kesalahan kata sandi. Coba lagi dalam {remaining_minutes} menit."
             )
 
-    if not verify_password(payload.password, user.password_hash):
+    if not verify_password(password, user.password_hash):
         with _SPV_VERIFY_LOCK:
             spv_attempts, _ = _supervisor_verify_attempts.get(spv_key, (0, None))
             _prune_supervisor_attempts(now)
@@ -482,6 +488,24 @@ def verify_supervisor(
 
     with _SPV_VERIFY_LOCK:
         _supervisor_verify_attempts.pop(spv_key, None)
+
+    return user
+
+
+@router.post("/verify-supervisor")
+def verify_supervisor(
+    payload: VerifySupervisorSchema,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Verifikasi otorisasi Supervisor / Administrator untuk aksi cepat di kasir (mis. Void / Diskon).
+    
+    Tidak mengubah sesi login kasir yang sedang aktif dan tidak mengunci login akun secara global.
+    """
+    user = authenticate_supervisor_user(
+        db, payload.username, payload.password, required_permission=payload.required_permission
+    )
+    role_name = user.role.name if user.role else "Cashier"
 
     logger.info(f"[SECURITY] Quick Supervisor Override disetujui oleh '{user.username}' (Role: {role_name}).")
     return {

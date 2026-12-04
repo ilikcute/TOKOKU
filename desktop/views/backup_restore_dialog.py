@@ -355,7 +355,7 @@ class BackupRestoreDialog(StandardModal):
 
     def _open_backup_folder(self):
         dest = self.ent_backup_dest.get()
-        if os.path.exists(dest):
+        if os.path.isdir(dest):
             os.startfile(dest)
         else:
             messagebox.showwarning("Folder Tidak Ada", f"Folder `{dest}` belum dibuat.", parent=self)
@@ -365,13 +365,42 @@ class BackupRestoreDialog(StandardModal):
         for item in self.tree_history.get_children():
             self.tree_history.delete(item)
 
-        files = list_backup_files(dest)
+        files = list_backup_files(dest, verify_checksum=False)
+        item_targets = []
         for i, f in enumerate(files):
             tag = get_zebra_tag(i)
-            chk_status = "VALID" if f["checksum_valid"] else ("TIDAK ADA" if not f["has_checksum"] else "KORUP")
+            if not f["has_checksum"]:
+                chk_status = "TIDAK ADA"
+            elif f["checksum_valid"] is True:
+                chk_status = "VALID"
+            elif f["checksum_valid"] is False:
+                chk_status = "KORUP"
+            else:
+                chk_status = "MEMERIKSA..."
             sz_str = f"{f['file_size_kb']:.1f} KB" if f['file_size_kb'] < 1024 else f"{(f['file_size_kb']/1024):.2f} MB"
             date_str = f.get("created_at") or f.get("created_at_str", "-")
-            self.tree_history.insert("", "end", values=(f["filename"], f["db_type"], sz_str, date_str, chk_status), tags=(tag,))
+            iid = self.tree_history.insert("", "end", values=(f["filename"], f["db_type"], sz_str, date_str, chk_status), tags=(tag,))
+            if f["has_checksum"] and f["checksum_valid"] is None:
+                item_targets.append((iid, f["filepath"], f["sha256_filepath"]))
+
+        if item_targets:
+            def _verify_all():
+                return [(iid, verify_backup_checksum(fp, sp)) for iid, fp, sp in item_targets]
+
+            def _apply_verified(results):
+                if not self.winfo_exists():
+                    return
+                for iid, ok in results:
+                    if self.tree_history.exists(iid):
+                        vals = list(self.tree_history.item(iid, "values"))
+                        if len(vals) >= 5:
+                            vals[4] = "VALID" if ok else "KORUP"
+                            self.tree_history.item(iid, values=vals)
+
+            try:
+                run_in_background(_verify_all, on_done=_apply_verified, root=self)
+            except Exception:
+                pass
 
     def _do_run_backup_manual(self):
         if self.is_processing:
@@ -536,16 +565,30 @@ class BackupRestoreDialog(StandardModal):
 
         sha_path = fpath + ".sha256"
         if os.path.exists(sha_path):
-            is_valid = verify_backup_checksum(fpath, sha_path)
-            chk_str = "VALID & COCOK" if is_valid else "KORUP / CHECKSUM TIDAK COCOK"
-            chk_color = COLOR_GREEN if is_valid else COLOR_RED
+            if sz <= 5120:
+                is_valid = verify_backup_checksum(fpath, sha_path)
+                chk_str = "VALID & COCOK" if is_valid else "KORUP / CHECKSUM TIDAK COCOK"
+                chk_color = COLOR_GREEN if is_valid else COLOR_RED
+                self.lbl_meta_checksum.config(text=f"Status SHA-256: {chk_str}", fg=chk_color)
+            else:
+                self.lbl_meta_checksum.config(text="Status SHA-256: Memeriksa integritas file besar...", fg=COLOR_BLUE)
+                run_in_background(
+                    lambda: verify_backup_checksum(fpath, sha_path),
+                    on_done=lambda valid: (
+                        self.winfo_exists()
+                        and self.ent_restore_file.get().strip() == fpath
+                        and self.lbl_meta_checksum.config(
+                            text=f"Status SHA-256: {'VALID & COCOK' if valid else 'KORUP / CHECKSUM TIDAK COCOK'}",
+                            fg=COLOR_GREEN if valid else COLOR_RED,
+                        )
+                    ),
+                    root=self,
+                )
         else:
-            chk_str = "Tidak Ada File .sha256 Sidecar (Harap Berhati-hati)"
-            chk_color = COLOR_YELLOW
+            self.lbl_meta_checksum.config(text="Status SHA-256: Tidak Ada File .sha256 Sidecar (Harap Berhati-hati)", fg=COLOR_YELLOW)
 
         self.lbl_meta_type.config(text=f"Tipe Database : {db_type_str}")
         self.lbl_meta_size.config(text=f"Ukuran File   : {sz_str}")
-        self.lbl_meta_checksum.config(text=f"Status SHA-256: {chk_str}", fg=chk_color)
 
         if is_sql and sz < 2048:
             self.lbl_meta_warning.config(
@@ -683,17 +726,16 @@ class BackupRestoreDialog(StandardModal):
             if not messagebox.askyesno("Peringatan Status Offline", warn_sync_fail, parent=self, icon="warning"):
                 return
 
-        # 2. Pengecekan file checksum .sha256
+        # 2. Pengecekan file checksum .sha256 wajib ada demi integritas restore
         sha_path = fpath + ".sha256"
         if not os.path.exists(sha_path):
-            sha_warn = (
-                f"PERINGATAN INTEGRITAS CHECKSUM\n\n"
-                f"File sidecar verifikasi integritas '{fname}.sha256' TIDAK DITEMUKAN!\n\n"
-                f"Tanpa file checksum, integritas data backup tidak dapat dipastikan 100% aman dan utuh.\n\n"
-                f"Apakah Anda yakin ingin tetap melanjutkan restore tanpa verifikasi checksum?"
+            messagebox.showerror(
+                "Checksum SHA-256 Wajib Tidak Ditemukan",
+                f"RESTORE DITOLAK: File sidecar integritas '{fname}.sha256' tidak ditemukan!\n\n"
+                "Untuk mencegah pemulihan dari dump rusak atau termodifikasi, restore dari UI mewajibkan file sidecar .sha256 yang valid.",
+                parent=self
             )
-            if not messagebox.askyesno("Checksum Tidak Ditemukan", sha_warn, parent=self, icon="warning"):
-                return
+            return
 
         # 3. Pengecekan disparitas ukuran file
         if is_sql and sz < 2048:
@@ -736,11 +778,9 @@ class BackupRestoreDialog(StandardModal):
         clean_target = self.var_clean_restore.get() if hasattr(self, "var_clean_restore") else True
         api_client.is_maintenance_busy = True
 
-        has_sha_sidecar = os.path.exists(sha_path)
-
         def _task():
             try:
-                return run_database_restore(fpath, verify_checksum=has_sha_sidecar, clean_target_db=clean_target)
+                return run_database_restore(fpath, verify_checksum=True, clean_target_db=clean_target)
             finally:
                 api_client.is_maintenance_busy = False
 
@@ -790,7 +830,7 @@ class BackupRestoreDialog(StandardModal):
                 )
                 messagebox.showinfo("Restore Sukses", msg, parent=self)
                 try:
-                    self.destroy()
+                    self.close_modal()
                 except Exception:
                     pass
                 if self.main_app and hasattr(self.main_app, "_do_logout"):
@@ -963,25 +1003,47 @@ class BackupRestoreDialog(StandardModal):
         cfg["telegram_notification"] = self.var_sch_tg.get()
         save_schedule_config(cfg)
 
-        if cfg["enabled"]:
-            res = register_scheduled_task(frequency=cfg["frequency"], time_str=cfg["time"])
-            if res.get("status") == "SUCCESS":
-                messagebox.showinfo("Jadwal Disimpan", "Konfigurasi jadwal berhasil disimpan dan didaftarkan ke Windows Task Scheduler!", parent=self)
-            else:
-                messagebox.showwarning("Peringatan Jadwal", f"Konfigurasi JSON tersimpan, namun registrasi OS:\n{res.get('error')}", parent=self)
-        else:
-            delete_scheduled_task()
-            messagebox.showinfo("Jadwal Dinonaktifkan", "Penjadwalan backup otomatis berhasil dinonaktifkan di Windows Task Scheduler.", parent=self)
+        def _worker():
+            if cfg["enabled"]:
+                return ("register", register_scheduled_task(frequency=cfg["frequency"], time_str=cfg["time"]))
+            return ("delete", delete_scheduled_task())
 
-        self._load_scheduler_ui_status()
+        def _done(out):
+            if not self.winfo_exists():
+                return
+            action, res = out
+            if action == "register":
+                if res.get("status") == "SUCCESS":
+                    messagebox.showinfo("Jadwal Disimpan", "Konfigurasi jadwal berhasil disimpan dan didaftarkan ke Windows Task Scheduler!", parent=self)
+                else:
+                    messagebox.showwarning("Peringatan Jadwal", f"Konfigurasi JSON tersimpan, namun registrasi OS:\n{res.get('error')}", parent=self)
+            else:
+                messagebox.showinfo("Jadwal Dinonaktifkan", "Penjadwalan backup otomatis berhasil dinonaktifkan di Windows Task Scheduler.", parent=self)
+            self._load_scheduler_ui_status()
+
+        run_in_background(
+            _worker,
+            on_done=_done,
+            on_error=lambda err: self.winfo_exists() and messagebox.showerror("Jadwal Gagal", f"Gagal mengatur Task Scheduler:\n{err}", parent=self),
+            root=self,
+        )
 
     def _do_trigger_sch_now(self):
-        res = run_scheduled_task_now()
-        if res.get("status") == "SUCCESS":
-            messagebox.showinfo("Task Dipicu", "Perintah eksekusi telah dikirim ke Windows Task Scheduler. Periksa log atau riwayat setelah beberapa detik.", parent=self)
-        else:
-            messagebox.showerror("Gagal Memicu", f"Gagal memicu task di Task Scheduler:\n{res.get('error')}", parent=self)
-        self.after(3000, self._load_scheduler_ui_status)
+        def _done(res):
+            if not self.winfo_exists():
+                return
+            if res.get("status") == "SUCCESS":
+                messagebox.showinfo("Task Dipicu", "Perintah eksekusi telah dikirim ke Windows Task Scheduler. Periksa log atau riwayat setelah beberapa detik.", parent=self)
+            else:
+                messagebox.showerror("Gagal Memicu", f"Gagal memicu task di Task Scheduler:\n{res.get('error')}", parent=self)
+            self.after(3000, self._load_scheduler_ui_status)
+
+        run_in_background(
+            run_scheduled_task_now,
+            on_done=_done,
+            on_error=lambda err: self.winfo_exists() and messagebox.showerror("Gagal Memicu", f"Gagal memicu task:\n{err}", parent=self),
+            root=self,
+        )
 
 
 __all__ = ["BackupRestoreDialog", "OperationLoadingModal"]

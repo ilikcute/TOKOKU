@@ -195,7 +195,7 @@ def sanitize_csv_cell(cell: Any) -> str:
         return str(cell)
 
     s = str(cell)
-    stripped = s.lstrip("\r\n\t ")
+    stripped = s.lstrip()
     if s and (s[0] in ("=", "+", "-", "@", "\t", "\r", "\n") or (stripped and stripped[0] in ("=", "+", "-", "@"))):
         # Jika string diawali tanda + atau - namun sebenarnya angka valid (misal "-1500" atau "+25.5")
         if s[0] in ("+", "-") and not s[0].isspace():
@@ -210,7 +210,15 @@ def sanitize_csv_cell(cell: Any) -> str:
 
 def sanitize_excel_row(row: List[Any]) -> List[Any]:
     """Sanitasi sel teks dalam baris Excel dari Formula Injection (CWE-1236) sambil menjaga tipe numerik."""
-    return [sanitize_csv_cell(v) if isinstance(v, str) else v for v in row]
+    out = []
+    for v in row:
+        if isinstance(v, str):
+            out.append(sanitize_csv_cell(v))
+        elif isinstance(v, (int, float, Decimal, bool, type(None), datetime, date)):
+            out.append(v)
+        else:
+            out.append(sanitize_csv_cell(str(v)))
+    return out
 
 
 def export_records_to_csv(filepath: str, headers: List[str], rows: List[List[Any]], delimiter: str = ";") -> str:
@@ -290,12 +298,12 @@ def export_treeview_to_excel(
     headers = headers or []
 
     # Title row
-    ws.append([title])
+    ws.append([sanitize_csv_cell(title)])
     ws.cell(row=1, column=1).font = Font(name="Segoe UI", size=13, bold=True, color="0F766E")
     ws.append([])
 
     start_row = 3
-    ws.append(headers)
+    ws.append(sanitize_excel_row(headers))
     header_fill = PatternFill(start_color=header_color, end_color=header_color, fill_type="solid")
     header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
     thin_border = Border(

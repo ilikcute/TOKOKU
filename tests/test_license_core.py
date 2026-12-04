@@ -38,5 +38,5 @@ def test_license_backup_paths_includes_toko_and_tokoku_lic():
     basenames = {p.split("\\")[-1].split("/")[-1] for p in paths}
     assert "tokoku.lic" in basenames
     assert "toko.lic" in basenames
-    assert any("Downloads" in p for p in paths)
+    assert not any("Downloads" in p for p in paths)
 

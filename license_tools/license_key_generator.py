@@ -52,8 +52,6 @@ def get_config_candidates():
         CONFIG_FILE_PATH,
         os.path.join(PROJECT_ROOT, "license_tools", ".dev_config.json"),
         os.path.join(PROJECT_ROOT, ".dev_config.json"),
-        os.path.join(os.getcwd(), ".dev_config.json"),
-        os.path.join(os.getcwd(), "license_tools", ".dev_config.json"),
     ]
     seen = set()
     result = []
@@ -91,7 +89,6 @@ def try_load_env():
     candidates = [
         os.path.join(APP_DIR, ".env"),
         os.path.join(PROJECT_ROOT, ".env"),
-        os.path.join(os.getcwd(), ".env"),
     ]
     for p in candidates:
         if os.path.exists(p):
@@ -129,33 +126,58 @@ def load_dev_config() -> dict:
             except Exception:
                 pass
     env_pin = os.getenv("DEV_GENERATOR_PIN", "").strip()
-    default_cfg = {"pin": env_pin or DEFAULT_PIN, "default_app_code": "MT02"}
-    if not getattr(sys, "frozen", False):
-        save_dev_config(default_cfg)
-    return default_cfg
+    return {"default_app_code": "MT02", **({"pin": env_pin} if env_pin else {})}
+
+
+def _hash_pin_pbkdf2(pin: str, salt_hex: str = None) -> str:
+    import hashlib
+    import secrets
+    salt = bytes.fromhex(salt_hex) if salt_hex else secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, 100_000)
+    return f"pbkdf2$100000${salt.hex()}${dk.hex()}"
+
+
+def _verify_stored_pin(pin_input: str, cfg: dict) -> bool:
+    import hashlib
+    import hmac
+    stored_hash = str(cfg.get("pin_hash") or "").strip()
+    if stored_hash.startswith("pbkdf2$"):
+        try:
+            _, iter_s, salt_hex, dk_hex = stored_hash.split("$", 3)
+            dk = hashlib.pbkdf2_hmac("sha256", pin_input.encode("utf-8"), bytes.fromhex(salt_hex), int(iter_s))
+            return hmac.compare_digest(dk.hex(), dk_hex)
+        except Exception:
+            return False
+    expected = str(cfg.get("pin") or os.getenv("DEV_GENERATOR_PIN") or DEFAULT_PIN).strip()
+    return hmac.compare_digest(pin_input, expected)
 
 
 def save_dev_config(cfg: dict):
     try:
-        with open(CONFIG_FILE_PATH, "w", encoding="utf-8") as f:
+        tmp_cfg = CONFIG_FILE_PATH + ".tmp"
+        with open(tmp_cfg, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
+        try:
+            os.chmod(tmp_cfg, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_cfg, CONFIG_FILE_PATH)
+        try:
+            from desktop.secrets_store import _restrict_windows_acl
+            _restrict_windows_acl(CONFIG_FILE_PATH)
+        except Exception:
+            pass
     except Exception as e:
         print(f"Failed to save dev config: {e}")
 
 
 def get_developer_private_key() -> str:
-    """Mengambil Kunci Privat Developer dari ENV atau file lokal rahasia developer.
-
-    Mendukung resolusi otomatis dari:
-    1. Environment Variable (DEV_LICENSE_PRIVATE_KEY)
-    2. File .dev_private_key eksternal
-    3. File .dev_config.json (APP_DIR atau workspace repo)
-    """
+    """Mengambil Kunci Privat Developer dari ENV atau file lokal rahasia developer."""
     priv_env = os.getenv("DEV_LICENSE_PRIVATE_KEY")
     if priv_env and len(priv_env.strip()) == 64:
         return priv_env.strip()
 
-    search_dirs = [APP_DIR, os.path.join(PROJECT_ROOT, "license_tools"), PROJECT_ROOT, os.getcwd()]
+    search_dirs = [APP_DIR, os.path.join(PROJECT_ROOT, "license_tools"), PROJECT_ROOT]
     for d in search_dirs:
         key_file = os.path.join(d, ".dev_private_key")
         if os.path.exists(key_file):
@@ -239,7 +261,8 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self.configure(bg="#f8fafc")
 
         self.cfg = load_dev_config()
-        self.correct_pin = str(self.cfg.get("pin", DEFAULT_PIN))
+        self._pin_fail_count = 0
+        self._pin_locked_until = 0.0
 
         self._center_window(960, 680)
         self._build_pin_screen()
@@ -305,11 +328,21 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self.after(100, lambda: self.ent_pin.focus_set())
 
     def _verify_pin(self):
+        import time
+        now = time.monotonic()
+        if now < getattr(self, "_pin_locked_until", 0.0):
+            rem = int(self._pin_locked_until - now) + 1
+            messagebox.showerror("Akses Terkunci", f"Terlalu banyak percobaan PIN salah. Tunggu {rem} detik.", parent=self)
+            return
         pin_input = self.ent_pin.get().strip()
-        if pin_input == self.correct_pin:
+        if _verify_stored_pin(pin_input, self.cfg):
+            self._pin_fail_count = 0
             self.pin_container.destroy()
             self._build_main_ui()
         else:
+            self._pin_fail_count += 1
+            if self._pin_fail_count >= 5:
+                self._pin_locked_until = now + 60.0
             messagebox.showerror("PIN Salah", "PIN Developer yang Anda masukkan salah!", parent=self)
             self.ent_pin.delete(0, "end")
             self.ent_pin.focus_set()
@@ -571,6 +604,8 @@ class LicenseKeyGeneratorApp(tk.Tk):
         )
 
         self.generated_key = serial_key
+        self.generated_signature = ""
+        self._signed_snapshot = None
         self.lbl_serial_key.config(text=serial_key, fg="#0f766e")
         self.lbl_block_info.config(
             text=f"Rincian Blok: [B1: {blocks[0]}] - [B2: {blocks[1]}] - [B3: {blocks[2]}] - [B4: {blocks[3]}] - [B5: {blocks[4]}]"
@@ -580,6 +615,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
         try:
             signature = sign_asymmetric_license(app_code, hwid, user_name, phone, install_date, serial_key)
         except Exception as e:
+            self.lbl_serial_key.config(text="---- ---- ---- ---- ----", fg="#b91c1c")
             ans = messagebox.askyesno(
                 "Private Key Tidak Tersedia",
                 f"Gagal menandatangani lisensi:\n{e}\n\n"
@@ -591,6 +627,15 @@ class LicenseKeyGeneratorApp(tk.Tk):
             return
 
         self.generated_signature = signature
+        self._signed_snapshot = {
+            "app_code": app_code,
+            "install_date": install_date,
+            "user_name": user_name,
+            "phone": phone,
+            "serial": serial_key,
+            "hwid": hwid,
+            "signature": signature,
+        }
 
         # Log to local history
         log_entry = {
@@ -657,10 +702,9 @@ class LicenseKeyGeneratorApp(tk.Tk):
         grid.pack(fill="x")
         grid.columnconfigure(1, weight=1)
 
-        tk.Label(grid, text="PIN Developer:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=0, sticky="w", pady=6)
-        ent_pin = tk.Entry(grid, font=("Segoe UI", 10), relief="solid", bd=1, width=14)
+        tk.Label(grid, text="PIN Developer Baru (kosongkan jika tetap):", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=0, column=0, sticky="w", pady=6)
+        ent_pin = tk.Entry(grid, font=("Segoe UI", 10), show="•", relief="solid", bd=1, width=14)
         ent_pin.grid(row=0, column=1, sticky="w", pady=6, ipady=2)
-        ent_pin.insert(0, str(self.cfg.get("pin", DEFAULT_PIN)))
 
         tk.Label(grid, text="Default Kode App:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=1, column=0, sticky="w", pady=6)
         cbo_app = ttk.Combobox(grid, values=["MT02", "MT01", "POS01"], state="readonly", width=12)
@@ -668,7 +712,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
         cbo_app.set(self.cfg.get("default_app_code", "MT02"))
 
         tk.Label(grid, text="Private Key Ed25519 (Hex 64-char):", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=2, column=0, columnspan=2, sticky="w", pady=(10, 4))
-        ent_key = tk.Entry(grid, font=("Consolas", 9), relief="solid", bd=1)
+        ent_key = tk.Entry(grid, font=("Consolas", 9), show="•", relief="solid", bd=1)
         ent_key.grid(row=3, column=0, columnspan=2, sticky="ew", pady=2, ipady=4)
         curr_key = self.cfg.get("license_private_key_hex", "")
         if not curr_key:
@@ -689,7 +733,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
         btn_box.pack(fill="x", padx=16, pady=(0, 14))
 
         def _save():
-            new_pin = ent_pin.get().strip() or DEFAULT_PIN
+            new_pin = ent_pin.get().strip()
             new_app = cbo_app.get().strip() or "MT02"
             new_key = ent_key.get().strip()
 
@@ -711,14 +755,27 @@ class LicenseKeyGeneratorApp(tk.Tk):
                     )
                     return
 
-            self.cfg["pin"] = new_pin
+            if new_pin:
+                self.cfg["pin_hash"] = _hash_pin_pbkdf2(new_pin)
+                self.cfg.pop("pin", None)
             self.cfg["default_app_code"] = new_app
             if new_key:
-                self.cfg["license_private_key_hex"] = new_key
-            self.correct_pin = new_pin
+                key_path = os.path.join(APP_DIR, ".dev_private_key")
+                with open(key_path, "w", encoding="utf-8") as kf:
+                    kf.write(new_key)
+                try:
+                    os.chmod(key_path, 0o600)
+                except OSError:
+                    pass
+                try:
+                    from desktop.secrets_store import _restrict_windows_acl
+                    _restrict_windows_acl(key_path)
+                except Exception:
+                    pass
+                self.cfg.pop("license_private_key_hex", None)
             save_dev_config(self.cfg)
             self._refresh_key_status_badge()
-            messagebox.showinfo("Berhasil", "Pengaturan developer berhasil disimpan!", parent=dlg)
+            messagebox.showinfo("Berhasil", "Pengaturan developer berhasil disimpan (PIN ter-hash & Key terlindungi ACL)!", parent=dlg)
             dlg.destroy()
 
         tk.Button(
@@ -754,16 +811,12 @@ class LicenseKeyGeneratorApp(tk.Tk):
         if not file_path:
             return
 
-        lic_data = {
-            "app_code": self.cb_app_code.get().strip().upper() or "MT02",
-            "install_date": self.ent_install_date.get().strip(),
-            "user_name": self.ent_customer_name.get().strip(),
-            "phone": self.ent_customer_phone.get().strip(),
-            "serial": key,
-            "hwid": self.ent_customer_hwid.get().strip().upper(),
-            "signature": sig,
-            "is_activated": True
-        }
+        snap = getattr(self, "_signed_snapshot", None)
+        if not snap or snap.get("signature") != sig or snap.get("serial") != key:
+            messagebox.showwarning("Snapshot Tidak Cocok", "Generate ulang serial & signature sebelum ekspor!", parent=self)
+            return
+
+        lic_data = {**snap, "is_activated": True}
 
         try:
             with open(file_path, "w", encoding="utf-8") as f:
@@ -778,11 +831,12 @@ class LicenseKeyGeneratorApp(tk.Tk):
             messagebox.showwarning("Key Kosong", "Generate key terlebih dahulu!", parent=self)
             return
 
-        name = self.ent_customer_name.get().strip() or "Pelanggan"
-        phone = self.ent_customer_phone.get().strip()
-        date_str = self.ent_install_date.get().strip()
-        hwid = self.ent_customer_hwid.get().strip().upper()
-        sig = getattr(self, "generated_signature", "")
+        snap = getattr(self, "_signed_snapshot", None) or {}
+        name = snap.get("user_name") or self.ent_customer_name.get().strip() or "Pelanggan"
+        phone = snap.get("phone") or self.ent_customer_phone.get().strip()
+        date_str = snap.get("install_date") or self.ent_install_date.get().strip()
+        hwid = snap.get("hwid") or self.ent_customer_hwid.get().strip().upper()
+        sig = snap.get("signature") or getattr(self, "generated_signature", "")
 
         wa_text = (
             f"Halo Bpk/Ibu *{name}*,\n"
@@ -1016,9 +1070,10 @@ class LicenseKeyGeneratorApp(tk.Tk):
                 cell.alignment = Alignment(horizontal="center", vertical="center")
                 cell.border = thin_border
 
-            # Data rows
+            # Data rows (sanitized against Excel formula injection)
+            from desktop.export_helper import sanitize_excel_row
             for idx, entry in enumerate(logs, start=1):
-                row = [
+                row = sanitize_excel_row([
                     idx,
                     entry.get("timestamp", "-"),
                     entry.get("customer_name", "-"),
@@ -1027,7 +1082,7 @@ class LicenseKeyGeneratorApp(tk.Tk):
                     entry.get("app_code", "MT02"),
                     entry.get("install_date", "-"),
                     entry.get("serial_key", "-")
-                ]
+                ])
                 ws.append(row)
                 row_idx = idx + 1
                 for col_idx in range(1, len(headers) + 1):
@@ -1137,9 +1192,10 @@ class LicenseKeyGeneratorApp(tk.Tk):
             return
 
         # Calculate expected serial memakai app_code aktif dari konfigurasi (bukan hardcoded MT02)
+        cb_app = getattr(self, "cb_app_code", None)
         audit_app_code = (
-            getattr(self, "var_app_code", None).get().strip().upper()
-            if getattr(self, "var_app_code", None) is not None
+            cb_app.get().strip().upper()
+            if cb_app is not None
             else ""
         ) or str(self.cfg.get("default_app_code", "MT02")).strip().upper() or "MT02"
         exp_serial, exp_blocks = calculate_activation_blocks(

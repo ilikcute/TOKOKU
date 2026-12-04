@@ -366,7 +366,6 @@ def get_license_backup_paths():
     search_dirs.append(os.path.join(local_app, "EMSSoft"))
     user_home = os.path.expanduser("~")
     search_dirs.append(user_home)
-    search_dirs.append(os.path.join(user_home, "Downloads"))
 
     # Varian nama file yang didukung (mencegah typo toko.lic vs tokoku.lic)
     filenames = ["tokoku.lic", "toko.lic", "license.lic", "license.json", "license_backup.dat"]
@@ -406,7 +405,7 @@ def read_license_backup() -> dict:
                 with open(p, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, dict):
-                        if data.get("is_activated") or (data.get("signature") and data.get("serial")):
+                        if data.get("signature") and data.get("serial"):
                             return data
         except Exception:
             pass

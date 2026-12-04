@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload, selectinload
-from sqlalchemy import or_, func, desc, case
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import or_, and_, func, desc, case
+from sqlalchemy.exc import IntegrityError, OperationalError
 from typing import List, Optional, Any, Dict
 from datetime import datetime, timedelta
 import logging
@@ -31,6 +31,20 @@ from app.utils.timezone import today_wib, now_wib, get_now_wib_naive
 
 router = APIRouter(prefix="/api/pos", tags=["POS Checkout & Transactions"])
 logger = logging.getLogger("tokoku.pos")
+
+def _inclusive_aware_line_gross_expr(detail_cls):
+    return case(
+        (
+            and_(
+                detail_cls.tax_base > 0,
+                detail_cls.tax_amount > 0,
+                func.abs(detail_cls.subtotal - (detail_cls.tax_base + detail_cls.tax_amount)) <= 0.05,
+            ),
+            detail_cls.subtotal,
+        ),
+        else_=detail_cls.subtotal + func.coalesce(detail_cls.tax_amount, 0),
+    )
+
 
 # In-memory thread-safe cache for active promotions snapshot (POS-004)
 _ACTIVE_PROMO_CACHE = {"data": None, "timestamp": 0.0}
@@ -464,10 +478,9 @@ def calculate_cart_pricing_and_stock(
         if not prod:
             raise HTTPException(status_code=400, detail=f"Produk ID {item.product_id} tidak valid atau nonaktif!")
 
-        if item.qty <= 0:
+        qty_dec = to_decimal(item.qty).quantize(Decimal("0.001"))
+        if qty_dec <= Decimal("0.000"):
             raise HTTPException(status_code=400, detail=f"Jumlah beli untuk '{prod.name}' harus lebih dari 0!")
-
-        qty_dec = Decimal(item.qty)
         buy_price = to_decimal(prod.buy_price or 0.0)
 
         is_reward_item = bool(getattr(item, "is_reward", False))
@@ -1071,6 +1084,12 @@ def pos_checkout(
     normalized_split_legs = []
     point_paid_dec = ZERO_MONEY
 
+    if payload.payment_method == PaymentMethodEnum.TRANSFER:
+        raise HTTPException(
+            status_code=400,
+            detail="Metode TRANSFER hanya digunakan untuk pelunasan AP/AR; gunakan CASH, QRIS, DEBIT, CREDIT, POINT, atau SPLIT di kasir POS."
+        )
+
     # ⚡ GEMINI.md Bab 5.3: Transaksi kredit (tempo) atau Split Bill dengan porsi kredit WAJIB memilih pelanggan terdaftar
     has_credit_component = (payload.payment_method == PaymentMethodEnum.CREDIT) or any(
         sp.payment_method == PaymentMethodEnum.CREDIT for sp in (payload.split_payments or [])
@@ -1252,8 +1271,8 @@ def pos_checkout(
                     )
                 )
 
-            # Generate Nomor Transaksi Unik
-            trx_no = f"TRX-{now_wib().strftime('%Y%m%d%H%M%S')}-{canonical_store_id}-{current_user.id}-{int(time.time()*1000)%1000:03d}"
+            # Generate Nomor Transaksi Unik dengan random salt anti-kolisi
+            trx_no = f"TRX-{now_wib().strftime('%Y%m%d%H%M%S')}-{canonical_store_id}-{current_user.id}-{int(time.time()*1000)%1000:03d}-{uuid.uuid4().hex[:4].upper()}"
 
             # Resolusi data Member / Customer terdaftar
             cust_id = getattr(payload, "customer_id", None)
@@ -1323,7 +1342,7 @@ def pos_checkout(
                 tax=tax_total,
                 dpp=dpp_total,
                 grand_total=grand_total,
-                payment_method=payload.payment_method,
+                payment_method=PaymentMethodEnum.SPLIT if normalized_split_legs else payload.payment_method,
                 pay_amount=pay_amount_dec,
                 change_amount=change_amount,
                 points_redeemed=points_to_redeem,
@@ -1519,18 +1538,21 @@ def pos_checkout(
                     qty_by_prod[pid] = qty_by_prod.get(pid, Decimal("0.000")) + to_decimal(_it["qty"])
                 if qty_by_prod:
                     now_snapshot = get_now_wib_naive()
-                    dsb_rows = db.query(DailyStockBalance).filter(
-                        DailyStockBalance.store_id == canonical_store_id,
-                        DailyStockBalance.product_id.in_(list(qty_by_prod.keys())),
-                        DailyStockBalance.balance_date == today_wib()
-                    ).order_by(DailyStockBalance.product_id.asc()).with_for_update().all()
-                    for dsb_row in dsb_rows:
-                        sold_dec = qty_by_prod.get(dsb_row.product_id, Decimal("0.000"))
-                        dsb_row.sales_qty = to_decimal(dsb_row.sales_qty or 0) + sold_dec
-                        dsb_row.total_out_qty = to_decimal(dsb_row.total_out_qty or 0) + sold_dec
-                        dsb_row.closing_qty = to_decimal(dsb_row.closing_qty or 0) - sold_dec
-                        dsb_row.total_cost_value = dsb_row.closing_qty * to_decimal(dsb_row.buy_price or 0)
-                        dsb_row.updated_at = now_snapshot
+                    with db.begin_nested():
+                        dsb_rows = db.query(DailyStockBalance).filter(
+                            DailyStockBalance.store_id == canonical_store_id,
+                            DailyStockBalance.product_id.in_(list(qty_by_prod.keys())),
+                            DailyStockBalance.balance_date == today_wib()
+                        ).order_by(DailyStockBalance.product_id.asc()).with_for_update().all()
+                        for dsb_row in dsb_rows:
+                            sold_dec = qty_by_prod.get(dsb_row.product_id, Decimal("0.000"))
+                            dsb_row.sales_qty = to_decimal(dsb_row.sales_qty or 0) + sold_dec
+                            dsb_row.total_out_qty = to_decimal(dsb_row.total_out_qty or 0) + sold_dec
+                            dsb_row.closing_qty = to_decimal(dsb_row.closing_qty or 0) - sold_dec
+                            dsb_row.total_cost_value = dsb_row.closing_qty * to_decimal(dsb_row.buy_price or 0)
+                            dsb_row.updated_at = now_snapshot
+            except OperationalError:
+                raise
             except Exception as sync_err:
                 logger.exception(f"[POS SYNC] Incremental snapshot error: {sync_err}")
 
@@ -1852,6 +1874,10 @@ def list_transactions(
     db: Session = Depends(get_db)
 ):
     store_id = resolve_scoped_store_id(current_user, store_id)
+    can_view_cost = any(
+        has_permission(current_user, k)
+        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
+    )
     query = db.query(Transaction).outerjoin(Transaction.user).outerjoin(Transaction.customer).outerjoin(Transaction.shift)
 
     if store_id:
@@ -2018,6 +2044,10 @@ def get_transactions_summary(
 ):
     """Server-Side SQL Aggregation Summary untuk Laporan Penjualan (Standardized across all modes)"""
     store_id = resolve_scoped_store_id(current_user, store_id)
+    can_view_cost = any(
+        has_permission(current_user, k)
+        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
+    )
     query = db.query(TransactionDetail).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
     ).outerjoin(
@@ -2116,15 +2146,20 @@ def get_transactions_summary(
         )), 0).label("tot_net_non_taxable"),
         func.coalesce(func.sum(TransactionDetail.tax_amount), 0).label("tot_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_base), 0).label("tot_dpp"),
+        func.coalesce(func.sum(_inclusive_aware_line_gross_expr(TransactionDetail)), 0).label("tot_with_tax"),
     ).first()
 
     tot_sales = round(float(agg.tot_sales or 0.0), 2)
     tot_net_ex_tax = round(float(agg.tot_net_ex_tax or 0.0), 2)
     tot_discount = round(float(agg.tot_discount or 0.0), 2)
     tot_gross_sales = round(tot_sales + tot_discount, 2)
-    tot_cogs = round(float(agg.tot_cogs or 0.0), 2)
-    tot_margin = round(tot_net_ex_tax - tot_cogs, 2)
-    margin_pct = round((tot_margin / tot_net_ex_tax * 100.0), 2) if tot_net_ex_tax > 0 else 0.0
+    can_view_cost = any(
+        has_permission(current_user, k)
+        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
+    )
+    tot_cogs = round(float(agg.tot_cogs or 0.0), 2) if can_view_cost else 0.0
+    tot_margin = round(tot_net_ex_tax - tot_cogs, 2) if can_view_cost else 0.0
+    margin_pct = round((tot_margin / tot_net_ex_tax * 100.0), 2) if (can_view_cost and tot_net_ex_tax > 0) else 0.0
     tot_count = int(agg.tot_trxs or 0)
     tot_qty = format_qty(agg.tot_qty or 0)
     unique_cust = int(agg.unique_cust or 0)
@@ -2134,6 +2169,7 @@ def get_transactions_summary(
     # ⚡ PPN-001 (FASE 4): pemisahan pajak pada laporan penjualan.
     tot_tax = round(float(agg.tot_tax or 0.0), 2)
     tot_dpp = round(float(agg.tot_dpp or 0.0), 2)
+    tot_with_tax = round(float(agg.tot_with_tax or 0.0), 2)
     tot_net_taxable = round(float(agg.tot_net_taxable or 0.0), 2)
     tot_net_non_taxable = round(float(agg.tot_net_non_taxable or 0.0), 2)
 
@@ -2167,8 +2203,8 @@ def get_transactions_summary(
         "total_dpp": tot_dpp,
         "total_net_taxable": tot_net_taxable,
         "total_net_non_taxable": tot_net_non_taxable,
-        "total_with_tax": round(tot_sales + tot_tax, 2),
-        "grand_total_with_tax": round(tot_sales + tot_tax, 2)
+        "total_with_tax": tot_with_tax,
+        "grand_total_with_tax": tot_with_tax
     }
 
 
@@ -2196,7 +2232,16 @@ def list_transaction_details(
     Menjabarkan transaksi menjadi baris-baris produk yang terjual untuk audit terperinci.
     """
     store_id = resolve_scoped_store_id(current_user, store_id)
-    query = db.query(TransactionDetail).join(
+    can_view_cost = any(
+        has_permission(current_user, k)
+        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
+    )
+    query = db.query(TransactionDetail).options(
+        joinedload(TransactionDetail.transaction).joinedload(Transaction.user),
+        joinedload(TransactionDetail.transaction).joinedload(Transaction.shift),
+        joinedload(TransactionDetail.transaction).joinedload(Transaction.customer),
+        joinedload(TransactionDetail.product).joinedload(Product.category),
+    ).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
     ).outerjoin(
         User, Transaction.user_id == User.id
@@ -2341,6 +2386,10 @@ def get_sales_by_items_summary(
     serta metrik ritel harian: STD (Sales Transaction per Day) dan SPD (Sales per Day).
     """
     store_id = resolve_scoped_store_id(current_user, store_id)
+    can_view_cost = any(
+        has_permission(current_user, k)
+        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
+    )
     # TAHAP 1: Subquery agregasi transaksi per product_id (GROUP BY hanya pada kolom integer product_id)
     sub_query = db.query(
         TransactionDetail.product_id.label("product_id"),
@@ -2351,6 +2400,7 @@ def get_sales_by_items_summary(
         func.coalesce(func.sum(ex_tax_line_revenue_expr(TransactionDetail)), 0.0).label("total_net_ex_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_amount), 0.0).label("total_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_base), 0.0).label("total_dpp"),
+        func.coalesce(func.sum(_inclusive_aware_line_gross_expr(TransactionDetail)), 0.0).label("total_with_tax"),
         func.coalesce(func.sum(TransactionDetail.line_cost), 0.0).label("raw_line_cost")
     ).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
@@ -2427,6 +2477,7 @@ def get_sales_by_items_summary(
         item_sales.c.total_net_ex_tax,
         item_sales.c.total_tax,
         item_sales.c.total_dpp,
+        item_sales.c.total_with_tax,
         c_cogs.label("total_cogs")
     ).join(
         Product, item_sales.c.product_id == Product.id
@@ -2473,11 +2524,11 @@ def get_sales_by_items_summary(
     elif s_col in ("tax", "ppn", "total_tax"):
         c_tax = func.coalesce(item_sales.c.total_tax, 0.0)
         order_exprs = [_dir(c_tax), _dir(c_qty)]
-    elif s_col in ("cogs", "total_cogs", "hpp"):
+    elif s_col in ("cogs", "total_cogs", "hpp") and can_view_cost:
         order_exprs = [_dir(c_cogs), _dir(c_qty)]
-    elif s_col in ("margin", "margin_sales", "margin_amount"):
+    elif s_col in ("margin", "margin_sales", "margin_amount") and can_view_cost:
         order_exprs = [_dir(c_margin), _dir(c_sales)]
-    elif s_col in ("margin_pct", "margin_percent"):
+    elif s_col in ("margin_pct", "margin_percent") and can_view_cost:
         order_exprs = [_dir(c_margin_pct), _dir(c_margin)]
     elif s_col in ("trxs", "struk"):
         order_exprs = [_dir(item_sales.c.total_trxs), _dir(c_qty)]
@@ -2510,6 +2561,7 @@ def get_sales_by_items_summary(
         func.sum(item_sales.c.total_net_ex_tax).over().label("w_net_ex_tax"),
         func.sum(item_sales.c.total_tax).over().label("w_tax"),
         func.sum(item_sales.c.total_dpp).over().label("w_dpp"),
+        func.sum(item_sales.c.total_with_tax).over().label("w_with_tax"),
         func.sum(item_sales.c.total_discount).over().label("w_discount"),
         func.sum(item_sales.c.total_qty).over().label("w_qty"),
         func.sum(c_cogs).over().label("w_cogs"),
@@ -2530,6 +2582,7 @@ def get_sales_by_items_summary(
         grand_net_ex_tax_float = float(_w.w_net_ex_tax or 0.0)
         grand_tax_float = float(_w.w_tax or 0.0)
         grand_dpp_float = float(_w.w_dpp or 0.0)
+        grand_with_tax_float = float(_w.w_with_tax or 0.0)
         grand_discount_float = float(_w.w_discount or 0.0)
         grand_cogs_float = float(_w.w_cogs or 0.0)
         grand_qty_int = format_qty(_w.w_qty or 0)
@@ -2540,6 +2593,7 @@ def get_sales_by_items_summary(
             func.coalesce(func.sum(item_sales.c.total_net_ex_tax), 0.0).label("t_net_ex_tax"),
             func.coalesce(func.sum(item_sales.c.total_tax), 0.0).label("t_tax"),
             func.coalesce(func.sum(item_sales.c.total_dpp), 0.0).label("t_dpp"),
+            func.coalesce(func.sum(item_sales.c.total_with_tax), 0.0).label("t_with_tax"),
             func.coalesce(func.sum(item_sales.c.total_discount), 0.0).label("t_discount"),
             func.coalesce(func.sum(item_sales.c.total_qty), 0).label("t_qty"),
             func.coalesce(
@@ -2551,6 +2605,7 @@ def get_sales_by_items_summary(
         grand_net_ex_tax_float = float(totals_row.t_net_ex_tax or 0.0)
         grand_tax_float = float(totals_row.t_tax or 0.0)
         grand_dpp_float = float(totals_row.t_dpp or 0.0)
+        grand_with_tax_float = float(totals_row.t_with_tax or 0.0)
         grand_discount_float = float(totals_row.t_discount or 0.0)
         grand_cogs_float = float(totals_row.t_cogs or 0.0)
         grand_qty_int = format_qty(totals_row.t_qty or 0)
@@ -2564,13 +2619,13 @@ def get_sales_by_items_summary(
         t_disc = float(r.total_discount or 0.0)
         t_gross = round(t_sales + t_disc, 2)
         t_trxs = int(r.total_trxs or 0)
-        t_cogs = float(r.total_cogs or 0.0)
-        buy_p = float(r.buy_price or 0.0)
+        t_cogs = float(r.total_cogs or 0.0) if can_view_cost else 0.0
+        buy_p = float(r.buy_price or 0.0) if can_view_cost else 0.0
         t_tax = float(r.total_tax or 0.0)
         t_dpp = float(r.total_dpp or 0.0)
         net_sales = float(r.total_net_ex_tax or 0.0)
-        margin_amt = round(net_sales - t_cogs, 2)
-        margin_pct = round((margin_amt / net_sales * 100.0), 2) if net_sales > 0 else 0.0
+        margin_amt = round(net_sales - t_cogs, 2) if can_view_cost else 0.0
+        margin_pct = round((margin_amt / net_sales * 100.0), 2) if (can_view_cost and net_sales > 0) else 0.0
         avg_price = round(t_sales / t_qty, 2) if t_qty > 0 else 0.0
         std_val = round(t_trxs / period_days, 2)
         spd_val = round(t_sales / period_days, 2)
@@ -2601,7 +2656,9 @@ def get_sales_by_items_summary(
             "contribution_pct": contrib_pct
         })
 
-    grand_margin_float = round(grand_net_ex_tax_float - grand_cogs_float, 2)
+    if not can_view_cost:
+        grand_cogs_float = 0.0
+    grand_margin_float = round(grand_net_ex_tax_float - grand_cogs_float, 2) if can_view_cost else 0.0
 
     # Hitung total struk & pelanggan unik yang relevan dengan filter
     tx_base = db.query(Transaction).outerjoin(
@@ -2669,7 +2726,7 @@ def get_sales_by_items_summary(
 
     distinct_trxs_int = int(tx_agg.tot_trxs or 0) if tx_agg else 0
     unique_cust_int = int(tx_agg.unique_cust or 0) if tx_agg else 0
-    avg_margin_pct = round((grand_margin_float / grand_net_ex_tax_float * 100.0), 2) if grand_net_ex_tax_float > 0 else 0.0
+    avg_margin_pct = round((grand_margin_float / grand_net_ex_tax_float * 100.0), 2) if (can_view_cost and grand_net_ex_tax_float > 0) else 0.0
     period_spd = round(grand_sales_float / period_days, 2)
     period_std = round(distinct_trxs_int / period_days, 2)
 
@@ -2706,8 +2763,8 @@ def get_sales_by_items_summary(
             "grand_total_dpp": grand_dpp_float,
             "net_sales": grand_dpp_float if grand_dpp_float > 0 else (round(grand_sales_float - grand_tax_float, 2) if grand_tax_float > 0 else grand_sales_float),
             "grand_total_net_sales": grand_dpp_float if grand_dpp_float > 0 else (round(grand_sales_float - grand_tax_float, 2) if grand_tax_float > 0 else grand_sales_float),
-            "total_with_tax": round(grand_sales_float + grand_tax_float, 2),
-            "grand_total_with_tax": round(grand_sales_float + grand_tax_float, 2),
+            "total_with_tax": round(grand_with_tax_float, 2),
+            "grand_total_with_tax": round(grand_with_tax_float, 2),
             "items": results_all
         }
     return results_all
@@ -3232,21 +3289,24 @@ def pos_sales_return(
 
                 # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur jual (+)
                 try:
-                    ret_dsb_q = db.query(DailyStockBalance).filter(
-                        DailyStockBalance.store_id == canonical_store_id,
-                        DailyStockBalance.product_id == itm.product_id,
-                        DailyStockBalance.balance_date == today_wib()
-                    )
-                    updated_ret_dsb = ret_dsb_q.update({
-                        DailyStockBalance.sales_return_qty: DailyStockBalance.sales_return_qty + itm_qty_dec,
-                        DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + itm_qty_dec,
-                        DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + itm_qty_dec,
-                        DailyStockBalance.updated_at: get_now_wib_naive()
-                    }, synchronize_session=False)
-                    if updated_ret_dsb:
-                        ret_dsb_q.update({
-                            DailyStockBalance.total_cost_value: DailyStockBalance.closing_qty * DailyStockBalance.buy_price
+                    with db.begin_nested():
+                        ret_dsb_q = db.query(DailyStockBalance).filter(
+                            DailyStockBalance.store_id == canonical_store_id,
+                            DailyStockBalance.product_id == itm.product_id,
+                            DailyStockBalance.balance_date == today_wib()
+                        )
+                        updated_ret_dsb = ret_dsb_q.update({
+                            DailyStockBalance.sales_return_qty: DailyStockBalance.sales_return_qty + itm_qty_dec,
+                            DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + itm_qty_dec,
+                            DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + itm_qty_dec,
+                            DailyStockBalance.updated_at: get_now_wib_naive()
                         }, synchronize_session=False)
+                        if updated_ret_dsb:
+                            ret_dsb_q.update({
+                                DailyStockBalance.total_cost_value: DailyStockBalance.closing_qty * DailyStockBalance.buy_price
+                            }, synchronize_session=False)
+                except OperationalError:
+                    raise
                 except Exception as sync_err:
                     logger.exception(f"[POS SYNC] Incremental return snapshot error: {sync_err}")
 
@@ -3324,18 +3384,21 @@ def pos_sales_return(
 
             new_sr.refund_method = getattr(refund_method, "value", str(refund_method)).upper()
 
-            # Validasi metode CREDIT hanya untuk transaksi yang memiliki riwayat tempo/piutang
-            if payload.refund_method == PaymentMethodEnum.CREDIT and trx.payment_method != PaymentMethodEnum.CREDIT:
+            # Validasi metode CREDIT untuk transaksi kredit langsung atau Split Bill ber-komponen kredit/piutang
+            has_credit_orig = (trx.payment_method == PaymentMethodEnum.CREDIT) or any(
+                p.payment_method == PaymentMethodEnum.CREDIT for p in (getattr(trx, "payments", None) or [])
+            )
+            if payload.refund_method == PaymentMethodEnum.CREDIT and not has_credit_orig:
                 db.rollback()
                 raise HTTPException(
                     status_code=400,
                     detail="Pengembalian dana metode CREDIT hanya diizinkan untuk transaksi asal dengan tempo kredit (piutang)!"
                 )
 
-            # Jika transaksi asal adalah penjualan tempo (CREDIT) dan masih ada saldo Piutang Usaha (AR) terbuka,
+            # Jika transaksi asal memiliki porsi tempo (CREDIT atau SPLIT+CREDIT) dan masih ada saldo Piutang Usaha (AR) terbuka,
             # potong saldo AccountsReceivable terlebih dahulu agar tidak terjadi pengembalian ganda (hapus AR + kurangi kas).
             ar_deduct = ZERO_MONEY
-            if (trx.payment_method == PaymentMethodEnum.CREDIT or refund_method == PaymentMethodEnum.CREDIT) and cash_refund_dec > ZERO_MONEY:
+            if (has_credit_orig or refund_method == PaymentMethodEnum.CREDIT) and cash_refund_dec > ZERO_MONEY:
                 ar_rec = db.query(AccountsReceivable).filter(
                     AccountsReceivable.transaction_id == trx.id,
                     AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
@@ -3409,8 +3472,14 @@ def pos_sales_return(
             new_sr.refund_method = getattr(refund_method, "value", str(refund_method)).upper()
             db.flush()
 
-            # Auto-Journaling GL Hook (Double-Entry Engine: Retur Penjualan D, PPN Keluaran D, Beban Poin K / Kas K, Persediaan D, HPP K)
-            post_from_sales_return(db=db, sr=new_sr, user_id=current_user.id, point_refund_amount=point_refund_dec)
+            # Auto-Journaling GL Hook (Double-Entry Engine: Retur Penjualan D, PPN Keluaran D, Beban Poin K / Piutang K / Kas K, Persediaan D, HPP K)
+            post_from_sales_return(
+                db=db,
+                sr=new_sr,
+                user_id=current_user.id,
+                point_refund_amount=point_refund_dec,
+                ar_refund_amount=ar_deduct,
+            )
 
             db.commit()
 
@@ -3479,6 +3548,10 @@ def list_sales_returns(
     Respons flat per item agar tetap kompatibel dengan laporan desktop.
     """
     store_id = resolve_scoped_store_id(current_user, store_id)
+    can_view_cost = any(
+        has_permission(current_user, k)
+        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
+    )
     query = db.query(SalesReturn).options(
         selectinload(SalesReturn.details).selectinload(SalesReturnDetail.product),
         joinedload(SalesReturn.transaction),

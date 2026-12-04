@@ -1443,8 +1443,222 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Add Auto Draft PO settings on warehouses_stores, is_auto_generated on purchase_orders, and nullable product lead_time_days",
             _ensure_smart_rop_and_auto_po_columns
         ),
+        MigrationStep(
+            "MIG-242-PAYMENT-METHOD-TRANSFER",
+            "Expand payment_method ENUM columns on MySQL to include TRANSFER",
+            _expand_payment_method_enums_with_transfer,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-243-OPNAME-ITEM-UNIQUE",
+            "Deduplicate stock_opname_items (session_id, product_id) and enforce unique constraint",
+            _ensure_opname_item_unique
+        ),
+        MigrationStep(
+            "MIG-244-PRODUCT-STOCK-NULLSAFE-UQ",
+            "Merge NULL-rack product_stocks duplicates and add COALESCE functional unique index on MySQL",
+            _ensure_product_stock_nullsafe_unique,
+            dialect="mysql"
+        ),
+        MigrationStep(
+            "MIG-245-COMPACT-INDEXES-AND-DECIMAL-PCT",
+            "Convert discount_percent to DECIMAL(5,2) and drop redundant secondary indexes on MySQL",
+            _compact_mysql_indexes_and_decimal_pct,
+            dialect="mysql"
+        ),
     ]
     return steps
+
+
+def _safe_mysql_drop_index(conn: Connection, table_name: str, index_name: str) -> None:
+    exists = conn.execute(text("""
+        SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE()
+          AND LOWER(table_name) = LOWER(:tbl)
+          AND LOWER(index_name) = LOWER(:idx)
+        LIMIT 1;
+    """), {"tbl": table_name, "idx": index_name}).fetchone()
+    if not exists:
+        return
+    try:
+        conn.execute(text(f"ALTER TABLE `{table_name}` DROP INDEX `{index_name}`;"))
+        conn.commit()
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        orig = getattr(e, "orig", None)
+        err_code = orig.args[0] if orig and hasattr(orig, "args") and orig.args and isinstance(orig.args[0], int) else None
+        if is_idempotent_db_error(e) or err_code == 1553:
+            return
+        raise
+
+
+def _ensure_opname_item_unique(conn: Connection, dialect: str = "") -> None:
+    """Bersihkan duplikat stock_opname_items(session_id, product_id) lalu tegakkan UNIQUE constraint."""
+    dl = (dialect or conn.dialect.name or "").lower()
+    dup_pairs = conn.execute(text("""
+        SELECT session_id, product_id
+        FROM stock_opname_items
+        GROUP BY session_id, product_id
+        HAVING COUNT(*) > 1;
+    """)).fetchall()
+
+    for sid, pid in dup_pairs:
+        rows = conn.execute(text("""
+            SELECT id FROM stock_opname_items
+            WHERE session_id = :sid AND product_id = :pid
+            ORDER BY is_counted DESC, is_revised DESC, id DESC;
+        """), {"sid": sid, "pid": pid}).fetchall()
+        if len(rows) <= 1:
+            continue
+        winner_id = int(rows[0][0])
+        for (loser_row,) in rows[1:]:
+            loser_id = int(loser_row)
+            conn.execute(
+                text("UPDATE stock_opname_revisions SET item_id = :win WHERE item_id = :lose;"),
+                {"win": winner_id, "lose": loser_id},
+            )
+            conn.execute(
+                text("DELETE FROM stock_opname_items WHERE id = :lose;"),
+                {"lose": loser_id},
+            )
+    if dup_pairs:
+        conn.commit()
+
+    if dl.startswith("mysql"):
+        has_uq = conn.execute(text("""
+            SELECT 1 FROM information_schema.statistics
+            WHERE table_schema = DATABASE()
+              AND LOWER(table_name) = 'stock_opname_items'
+              AND LOWER(index_name) = 'uq_opname_session_product'
+            LIMIT 1;
+        """)).fetchone()
+        if not has_uq:
+            conn.execute(text(
+                "CREATE UNIQUE INDEX `uq_opname_session_product` "
+                "ON `stock_opname_items` (`session_id`, `product_id`);"
+            ))
+            conn.commit()
+        _safe_mysql_drop_index(conn, "stock_opname_items", "ix_stock_opname_items_session_id")
+    else:
+        has_uq = False
+        for row in conn.execute(text("PRAGMA index_list('stock_opname_items');")).fetchall():
+            if row[2]:
+                cols = [c[2] for c in conn.execute(text(f"PRAGMA index_info('{row[1]}');")).fetchall()]
+                if cols == ["session_id", "product_id"]:
+                    has_uq = True
+                    break
+        if not has_uq:
+            conn.execute(text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_opname_session_product "
+                "ON stock_opname_items (session_id, product_id);"
+            ))
+        conn.execute(text("DROP INDEX IF EXISTS ix_stock_opname_items_session_id;"))
+        conn.commit()
+
+
+def _ensure_product_stock_nullsafe_unique(conn: Connection, dialect: str = "") -> None:
+    """Gabungkan stok gudang tanpa rak ganda lalu tegakkan functional unique index MySQL."""
+    from decimal import Decimal
+    dup_pairs = conn.execute(text("""
+        SELECT warehouse_store_id, product_id
+        FROM product_stocks
+        WHERE rack_shelf_id IS NULL
+        GROUP BY warehouse_store_id, product_id
+        HAVING COUNT(*) > 1;
+    """)).fetchall()
+
+    for ws_id, p_id in dup_pairs:
+        rows = conn.execute(text("""
+            SELECT id, stock_qty
+            FROM product_stocks
+            WHERE warehouse_store_id = :ws AND product_id = :pid AND rack_shelf_id IS NULL
+            ORDER BY id ASC;
+        """), {"ws": ws_id, "pid": p_id}).fetchall()
+        if len(rows) <= 1:
+            continue
+        winner_id = int(rows[0][0])
+        total_qty = sum((Decimal(str(r[1])) if r[1] is not None else Decimal("0.000")) for r in rows)
+        conn.execute(
+            text("UPDATE product_stocks SET stock_qty = :qty WHERE id = :wid;"),
+            {"qty": total_qty, "wid": winner_id},
+        )
+        for r in rows[1:]:
+            conn.execute(text("DELETE FROM product_stocks WHERE id = :lid;"), {"lid": int(r[0])})
+    if dup_pairs:
+        conn.commit()
+
+    has_idx = conn.execute(text("""
+        SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE()
+          AND LOWER(table_name) = 'product_stocks'
+          AND LOWER(index_name) = 'uq_store_product_rack_nullsafe'
+        LIMIT 1;
+    """), ).fetchone()
+    if not has_idx:
+        conn.execute(text(
+            "ALTER TABLE `product_stocks` "
+            "ADD UNIQUE INDEX `uq_store_product_rack_nullsafe` "
+            "(`warehouse_store_id`, `product_id`, (COALESCE(`rack_shelf_id`, 0)));"
+        ))
+        conn.commit()
+
+
+def _compact_mysql_indexes_and_decimal_pct(conn: Connection, dialect: str = "") -> None:
+    """Konversi persentase diskon ke DECIMAL(5,2) dan bersihkan indeks sekunder redundan."""
+    for tbl in ("promotions", "customers"):
+        row = conn.execute(text("""
+            SELECT data_type FROM information_schema.columns
+            WHERE table_schema = DATABASE()
+              AND LOWER(table_name) = :tbl
+              AND LOWER(column_name) = 'discount_percent'
+            LIMIT 1;
+        """), {"tbl": tbl}).fetchone()
+        if row and str(row[0]).lower() != "decimal":
+            conn.execute(text(
+                f"ALTER TABLE `{tbl}` MODIFY COLUMN `discount_percent` DECIMAL(5, 2) NULL DEFAULT 0.00;"
+            ))
+            conn.commit()
+
+    _drop_redundant_mysql_pk_indexes(conn, dialect or "mysql")
+
+    redundant_indexes = [
+        ("product_stocks", "ix_product_stocks_warehouse_store_id"),
+        ("product_avg_costs", "ix_product_avg_costs_store_id"),
+        ("product_avg_costs", "idx_pac_store_prod"),
+        ("daily_stock_balances", "ix_daily_stock_balances_store_id"),
+        ("monthly_stock_balances", "ix_monthly_stock_balances_store_id"),
+        ("monthly_closings", "ix_monthly_closings_store_id"),
+        ("monthly_closings", "idx_monthly_closing_store_period"),
+        ("accounts_payable", "ix_accounts_payable_store_id"),
+        ("accounts_receivable", "ix_accounts_receivable_store_id"),
+        ("journal_entries", "ix_journal_entries_store_id"),
+        ("journal_lines", "ix_journal_lines_account_id"),
+        ("fixed_assets", "ix_fixed_assets_store_id"),
+        ("employee_attendances", "ix_employee_attendances_store_id"),
+        ("employee_attendances", "ix_employee_attendances_user_id"),
+        ("employee_leaves", "ix_employee_leaves_store_id"),
+        ("employee_leaves", "ix_employee_leaves_user_id"),
+        ("employee_overtimes", "ix_employee_overtimes_store_id"),
+        ("employee_overtimes", "ix_employee_overtimes_user_id"),
+        ("employee_schedules", "ix_employee_schedules_store_id"),
+        ("employee_schedules", "ix_employee_schedules_user_id"),
+        ("employee_schedules", "idx_sch_user_date"),
+    ]
+    for tbl, idx in redundant_indexes:
+        _safe_mysql_drop_index(conn, tbl, idx)
+
+    has_ix_jl = conn.execute(text("""
+        SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE()
+          AND LOWER(table_name) = 'journal_lines'
+          AND LOWER(index_name) = 'ix_journal_lines_journal_entry_id'
+        LIMIT 1;
+    """)).fetchone()
+    if has_ix_jl:
+        _safe_mysql_drop_index(conn, "journal_lines", "idx_jl_entry")
 
 
 def _ensure_smart_rop_and_auto_po_columns(conn: Connection, dialect: str = "") -> None:
@@ -1648,6 +1862,15 @@ def _mig_col_exists(conn: Connection, dialect: str, table_name: str, col_name: s
 
 def _expand_payment_method_enums_with_point(conn: Connection, dialect: str = "") -> None:
     """Memperluas kolom ENUM payment_method di MySQL agar mendukung metode pembayaran POINT."""
+    _expand_payment_method_enums(conn, required_token="POINT", enum_values="ENUM('CASH','QRIS','DEBIT','CREDIT','SPLIT','POINT')")
+
+
+def _expand_payment_method_enums_with_transfer(conn: Connection, dialect: str = "") -> None:
+    """Memperluas kolom ENUM payment_method di MySQL agar mendukung metode pembayaran TRANSFER."""
+    _expand_payment_method_enums(conn, required_token="TRANSFER", enum_values="ENUM('CASH','QRIS','DEBIT','CREDIT','SPLIT','POINT','TRANSFER')")
+
+
+def _expand_payment_method_enums(conn: Connection, required_token: str, enum_values: str) -> None:
     rows = conn.execute(text("""
         SELECT table_name, column_name, is_nullable, column_default, column_type
         FROM information_schema.columns
@@ -1656,13 +1879,13 @@ def _expand_payment_method_enums_with_point(conn: Connection, dialect: str = "")
           AND column_type LIKE 'enum(%'
     """)).fetchall()
     for t_name, c_name, is_null, col_def, col_type in rows:
-        if "'POINT'" in (col_type or "").upper():
+        if f"'{required_token}'" in (col_type or "").upper():
             continue
         null_sql = "NULL" if str(is_null).upper() == "YES" else "NOT NULL"
         def_sql = f" DEFAULT '{col_def}'" if col_def is not None else ""
         conn.execute(text(
             f"ALTER TABLE `{t_name}` MODIFY COLUMN `{c_name}` "
-            f"ENUM('CASH','QRIS','DEBIT','CREDIT','SPLIT','POINT') {null_sql}{def_sql};"
+            f"{enum_values} {null_sql}{def_sql};"
         ))
     conn.commit()
 

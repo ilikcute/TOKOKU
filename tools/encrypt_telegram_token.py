@@ -22,8 +22,14 @@ import shutil
 import sys
 from datetime import datetime
 
-from desktop.config import CONFIG_FILE
+if getattr(sys, "frozen", False):
+    _ROOT_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    _ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG_FILE = os.path.join(_ROOT_DIR, "station_config.json")
+
 from desktop.secrets_store import (
+    _restrict_windows_acl,
     save_encrypted_token,
     load_encrypted_token,
     clear_encrypted_token,
@@ -61,7 +67,7 @@ def main():
     if args.show:
         token = load_encrypted_token()
         if token:
-            if ":" in token and len(token.split(":", 1)[1]) > 6:
+            if ":" in token and len(token.split(":", 1)[1]) > 10:
                 pfx, sec = token.split(":", 1)
                 masked = f"{pfx}:{sec[:3]}***{sec[-4:]}"
             else:
@@ -85,8 +91,12 @@ def main():
         print(f"{WARN} station_config.json tidak ditemukan. Tidak ada yang dimigrasi.")
         return 0
 
-    with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-        cfg = json.load(f)
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+    except Exception as e:
+        print(f"{ERR} Gagal membaca {CONFIG_FILE}: {e}")
+        return 1
 
     token = cfg.get("telegram_bot_token")
     if not token or not str(token).strip():
@@ -103,11 +113,18 @@ def main():
 
     backup = f"{CONFIG_FILE}.bak-{datetime.now():%Y%m%d%H%M%S}"
     shutil.copy2(CONFIG_FILE, backup)
-    print(f"{OK} Backup dibuat: {backup}")
+    try:
+        os.chmod(backup, 0o600)
+    except OSError:
+        pass
+    _restrict_windows_acl(backup)
+    print(f"{OK} Backup dibuat (terproteksi ACL): {backup}")
 
     cfg.pop("telegram_bot_token", None)
-    with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+    tmp_cfg = f"{CONFIG_FILE}.tmp"
+    with open(tmp_cfg, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
+    os.replace(tmp_cfg, CONFIG_FILE)
 
     print(f"{OK} Token Telegram dipindah ke station_secrets.enc dan dihapus dari station_config.json.")
     return 0

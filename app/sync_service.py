@@ -271,27 +271,40 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None, mode="full", since_time=None
             table_names = set(inspector.get_table_names())
             pending_trxs = 0
             pending_custs = 0
-            if "transactions" in table_names:
-                try:
-                    pending_trxs = sqlite_db.execute(text("SELECT COUNT(*) FROM transactions WHERE is_synced = 0")).scalar() or 0
-                except Exception:
-                    pass
-            if "customers" in table_names:
-                try:
-                    pending_custs = sqlite_db.execute(text("SELECT COUNT(*) FROM customers WHERE is_synced = 0")).scalar() or 0
-                except Exception:
-                    pass
+            pending_shifts = 0
+            pending_cash_movs = 0
+            for tbl_name, var_name in (
+                ("transactions", "pending_trxs"),
+                ("customers", "pending_custs"),
+                ("shift_logs", "pending_shifts"),
+                ("cash_movements", "pending_cash_movs"),
+            ):
+                if tbl_name in table_names:
+                    try:
+                        cnt = sqlite_db.execute(text(f"SELECT COUNT(*) FROM {tbl_name} WHERE is_synced = 0")).scalar() or 0
+                        if var_name == "pending_trxs":
+                            pending_trxs = cnt
+                        elif var_name == "pending_custs":
+                            pending_custs = cnt
+                        elif var_name == "pending_shifts":
+                            pending_shifts = cnt
+                        else:
+                            pending_cash_movs = cnt
+                    except Exception:
+                        pass
 
-            if pending_trxs > 0 or pending_custs > 0:
+            if pending_trxs > 0 or pending_custs > 0 or pending_shifts > 0 or pending_cash_movs > 0:
                 logger.warning(
-                    f"[SYNC] Mirror penuh ditolak: terdapat {pending_trxs} transaksi dan {pending_custs} pelanggan offline belum diunggah."
+                    f"[SYNC] Mirror penuh ditolak: pending transaksi={pending_trxs}, pelanggan={pending_custs}, "
+                    f"shift={pending_shifts}, mutasi_kas={pending_cash_movs}."
                 )
                 return {
                     "success": False,
                     "message": (
-                        f"Mirror Penuh Ditolak: Masih terdapat {pending_trxs} transaksi offline dan {pending_custs} pelanggan baru "
+                        f"Mirror Penuh Ditolak: Masih terdapat {pending_trxs} transaksi offline, {pending_shifts} shift, "
+                        f"{pending_cash_movs} mutasi kas, dan {pending_custs} pelanggan baru "
                         f"di SQLite lokal yang belum diunggah ke MySQL Server!\n\n"
-                        f"Silakan jalankan 'Unggah Transaksi Offline' terlebih dahulu agar data penjualan kasir tidak terhapus."
+                        f"Silakan jalankan 'Unggah Transaksi Offline' terlebih dahulu agar data kasir tidak terhapus."
                     )
                 }
 
@@ -493,13 +506,21 @@ def _load_server_pricing_context(mysql_db, all_prod_ids: set, cutoff_90d: dateti
             if ph.new_sell_price is not None:
                 s.add(quantize_money(to_decimal(ph.new_sell_price)))
     active_promos = mysql_db.query(Promotion).filter(
-        (Promotion.is_active == True) | (Promotion.end_date >= cutoff_90d.date())
+        (Promotion.is_active == True) | (Promotion.end_date.is_(None)) | (Promotion.end_date >= cutoff_90d.date())
     ).all()
     reward_promo_prod_ids = {
         pr.reward_product_id for pr in active_promos
         if pr.promo_type == PromotionTypeEnum.BUY_X_GET_Y and pr.reward_product_id
     }
     return prod_map, hist_price_map, active_promos, reward_promo_prod_ids
+
+
+def _is_promo_valid_on_date(pr: Promotion, trx_date: date) -> bool:
+    if pr.start_date is not None and pr.start_date > trx_date:
+        return False
+    if pr.end_date is not None and pr.end_date < trx_date:
+        return False
+    return bool(pr.is_active or pr.end_date is not None)
 
 
 def _validate_server_trx_pricing(
@@ -512,8 +533,16 @@ def _validate_server_trx_pricing(
     hist_price_map: dict,
     active_promos: list,
     reward_promo_prod_ids: set,
+    trx_date: date = None,
 ):
     """Validasi otoritatif server atas harga jual (termasuk tier & histori) serta batas diskon promo/member."""
+    eff_date = trx_date or get_now_wib_naive().date()
+    dated_promos = [pr for pr in active_promos if _is_promo_valid_on_date(pr, eff_date)]
+    dated_reward_ids = {
+        pr.reward_product_id for pr in dated_promos
+        if pr.promo_type == PromotionTypeEnum.BUY_X_GET_Y and pr.reward_product_id
+    } if reward_promo_prod_ids else set()
+
     cust_disc_pct = Decimal(str(getattr(cust_obj, "discount_percent", 0) or 0))
     if cust_disc_pct <= 0 and cust_obj and getattr(cust_obj, "tier", None):
         tier_key = getattr(cust_obj.tier, "value", str(cust_obj.tier))
@@ -529,7 +558,7 @@ def _validate_server_trx_pricing(
         dq = _parse_sync_dec(raw_d.get("qty"))
         dp = _parse_sync_dec(raw_d.get("sell_price"))
         if raw_d.get("is_reward"):
-            if prod_id not in reward_promo_prod_ids:
+            if prod_id not in dated_reward_ids:
                 raise ValueError(
                     f"Item hadiah gratis #{prod_id} pada transaksi offline {trx_no} tidak cocok dengan promo BUY_X_GET_Y yang aktif."
                 )
@@ -543,7 +572,7 @@ def _validate_server_trx_pricing(
                 allowed_prices.append(quantize_money(to_decimal(prod.tier_platinum_price)))
             allowed_prices.extend(hist_price_map.get(prod_id, ()))
             min_allowed_sell = min(allowed_prices)
-            if dp + Decimal("1.00") < min_allowed_sell:
+            if dp + Decimal("0.01") < min_allowed_sell:
                 raise ValueError(
                     f"Harga jual produk #{prod_id} ({prod.name}) pada transaksi offline {trx_no} di bawah harga resmi server."
                 )
@@ -551,7 +580,7 @@ def _validate_server_trx_pricing(
 
         member_disc_line = quantize_money(dq * dp * cust_disc_pct / Decimal("100"))
         best_promo_disc = Decimal("0.00")
-        for pr in active_promos:
+        for pr in dated_promos:
             if pr.promo_type == PromotionTypeEnum.BUY_X_GET_Y:
                 continue
             if pr.product_id is None and pr.category_id is None:
@@ -569,7 +598,7 @@ def _validate_server_trx_pricing(
         max_allowed_disc += (best_promo_disc + member_disc_line)
 
     best_global_promo = Decimal("0.00")
-    for pr in active_promos:
+    for pr in dated_promos:
         if pr.promo_type == PromotionTypeEnum.BUY_X_GET_Y or pr.product_id is not None or pr.category_id is not None:
             continue
         pr_pct = Decimal(str(pr.discount_percent or 0))
@@ -579,7 +608,7 @@ def _validate_server_trx_pricing(
             best_global_promo = cand_global
     max_allowed_disc += best_global_promo
 
-    if (sum_detail_disc + hdr_disc) > (max_allowed_disc + Decimal("5.00")):
+    if (sum_detail_disc + hdr_disc) > (max_allowed_disc + Decimal("1.00")):
         raise ValueError(
             f"Total diskon transaksi offline {trx_no} melebihi batas promo/member yang sah di server."
         )
@@ -1471,6 +1500,7 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                 hist_price_map,
                 active_promos,
                 reward_promo_prod_ids,
+                trx_date=trx_date_chk,
             )
 
             raw_payments = trx.get("payments") or []
@@ -1479,7 +1509,7 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                 sum(_parse_sync_dec(pm.get("amount")) for pm in raw_payments)
                 if raw_payments else trx_dict.get("pay_amount", Decimal("0.00"))
             )
-            if pay_method_str != "CREDIT" and (paid_cov + Decimal("5.00")) < hdr_grand:
+            if pay_method_str != "CREDIT" and (paid_cov + Decimal("0.01")) < hdr_grand:
                 raise ValueError(f"Total pembayaran transaksi offline {trx_no} kurang dari grand total.")
 
             new_trx = Transaction(**trx_dict)

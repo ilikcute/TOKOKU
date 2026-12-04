@@ -187,7 +187,20 @@ def write_database_config(host=None, database=None, user=None, password=None, po
     try:
         with open(tmp_env, "w", encoding="utf-8") as f:
             f.writelines(new_lines)
+        try:
+            os.chmod(tmp_env, 0o600)
+        except OSError:
+            pass
         os.replace(tmp_env, ENV_PATH)
+        try:
+            os.chmod(ENV_PATH, 0o600)
+        except OSError:
+            pass
+        try:
+            from desktop.secrets_store import _restrict_windows_acl
+            _restrict_windows_acl(ENV_PATH)
+        except Exception:
+            pass
         return True
     except Exception:
         if os.path.exists(tmp_env):
@@ -248,10 +261,10 @@ class DatabaseConfigDialog(StandardModal):
 
     def _build_ui(self):
         # 1. BOTTOM ACTION BUTTONS (BOTTOM PINNED)
-        btn_save = create_btn_save(
+        self.btn_save = create_btn_save(
             self.bottom_bar, text="Simpan Pengaturan", size="sm", command=self._do_save
         )
-        btn_save.pack(side="right", padx=(SP_0, SP_6))
+        self.btn_save.pack(side="right", padx=(SP_0, SP_6))
 
         self.btn_test = create_btn_primary(
             self.bottom_bar, text="Tes Koneksi MySQL", size="sm", command=self._do_test_connection
@@ -688,23 +701,50 @@ class DatabaseConfigDialog(StandardModal):
         password = self._effective_mysql_password(host, database, user)
         port = self.ent_port.get().strip() or "3306"
 
-        ok, msg = test_mysql_connection(host, database, user, password, port)
-        if ok:
-            messagebox.showinfo(
-                "Tes Koneksi Sukses",
-                f"Berhasil terhubung ke MySQL Server!\n\n• Server: {host}:{port}\n• Database: {database}\n• User: {user}",
-                parent=self
-            )
-        else:
-            messagebox.showerror(
-                "Tes Koneksi Gagal",
-                f"Gagal terhubung ke MySQL Server:\n\n{msg}\n\nPastikan MySQL Server aktif dan IP/Port dapat dijangkau dari komputer ini.",
-                parent=self
-            )
+        self.btn_test.configure(state="disabled", text="Menguji...")
+        self.btn_save.configure(state="disabled")
+
+        def _worker():
+            return test_mysql_connection(host, database, user, password, port)
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            self.btn_test.configure(state="normal", text="Tes Koneksi MySQL")
+            self.btn_save.configure(state="normal")
+            ok, msg = res
+            if ok:
+                messagebox.showinfo(
+                    "Tes Koneksi Sukses",
+                    f"Berhasil terhubung ke MySQL Server!\n\n• Server: {host}:{port}\n• Database: {database}\n• User: {user}",
+                    parent=self
+                )
+            else:
+                messagebox.showerror(
+                    "Tes Koneksi Gagal",
+                    f"Gagal terhubung ke MySQL Server:\n\n{msg}\n\nPastikan MySQL Server aktif dan IP/Port dapat dijangkau dari komputer ini.",
+                    parent=self
+                )
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            self.btn_test.configure(state="normal", text="Tes Koneksi MySQL")
+            self.btn_save.configure(state="normal")
+            messagebox.showerror("Tes Koneksi Gagal", f"Gagal menguji koneksi: {err}", parent=self)
+
+        run_in_background(_worker, on_done=_on_done, on_error=_on_err, root=self)
 
     def _do_save(self):
         if self.mode_var.get() == "offline":
             self._save_offline_mode()
+            return
+        if not self._is_authenticated and os.path.exists(ENV_PATH):
+            messagebox.showerror(
+                "Akses Ditolak",
+                "Perubahan konfigurasi server MySQL (.env) hanya dapat dilakukan setelah login sebagai Administrator/Supervisor.",
+                parent=self
+            )
             return
 
         host = self.ent_host.get().strip() or "localhost"
@@ -713,31 +753,58 @@ class DatabaseConfigDialog(StandardModal):
         password = self._effective_mysql_password(host, database, user)
         port = self.ent_port.get().strip() or "3306"
 
-        ok, msg = test_mysql_connection(host, database, user, password, port)
-        if not ok:
-            messagebox.showerror(
-                "Koneksi Gagal — Tidak Dapat Menyimpan",
-                f"Koneksi ke MySQL Server gagal diuji:\n\n{msg}\n\n"
-                "Pengaturan koneksi yang gagal TIDAK BOLEH disimpan karena akan menyebabkan aplikasi tidak dapat dibuka kembali.\n"
-                "Silakan periksa kembali Host, Port, Database, User, dan Password.",
-                parent=self
-            )
-            return
+        self.btn_save.configure(state="disabled", text="Menguji & Menyimpan...")
+        self.btn_test.configure(state="disabled")
 
-        saved = write_database_config(host, database, user, password, port,
-                                      force_offline=False, fallback_allowed=False)
-        if saved:
-            messagebox.showinfo(
-                "Pengaturan Disimpan",
-                f"Mode ONLINE (MySQL Terpusat) berhasil disimpan!\n\n• Server: {host}:{port}\n• Database: {database}\n• User: {user}\n\nAplikasi akan berhenti (fail-fast) bila MySQL tidak dapat dijangkau, untuk mencegah data tertulis ke SQLite lokal.\n\nSilakan restart aplikasi agar koneksi baru aktif sepenuhnya.",
-                parent=self
-            )
-            self.close_modal()
-        else:
-            messagebox.showerror("Error", "Gagal menyimpan konfigurasi database!", parent=self)
+        def _worker():
+            return test_mysql_connection(host, database, user, password, port)
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            self.btn_save.configure(state="normal", text="Simpan Pengaturan")
+            self.btn_test.configure(state="normal")
+            ok, msg = res
+            if not ok:
+                messagebox.showerror(
+                    "Koneksi Gagal — Tidak Dapat Menyimpan",
+                    f"Koneksi ke MySQL Server gagal diuji:\n\n{msg}\n\n"
+                    "Pengaturan koneksi yang gagal TIDAK BOLEH disimpan karena akan menyebabkan aplikasi tidak dapat dibuka kembali.\n"
+                    "Silakan periksa kembali Host, Port, Database, User, dan Password.",
+                    parent=self
+                )
+                return
+
+            saved = write_database_config(host, database, user, password, port,
+                                          force_offline=False, fallback_allowed=False)
+            if saved:
+                messagebox.showinfo(
+                    "Pengaturan Disimpan",
+                    f"Mode ONLINE (MySQL Terpusat) berhasil disimpan!\n\n• Server: {host}:{port}\n• Database: {database}\n• User: {user}\n\nAplikasi akan berhenti (fail-fast) bila MySQL tidak dapat dijangkau, untuk mencegah data tertulis ke SQLite lokal.\n\nSilakan restart aplikasi agar koneksi baru aktif sepenuhnya.",
+                    parent=self
+                )
+                self.close_modal()
+            else:
+                messagebox.showerror("Error", "Gagal menyimpan konfigurasi database!", parent=self)
+
+        def _on_err(err):
+            if not self.winfo_exists():
+                return
+            self.btn_save.configure(state="normal", text="Simpan Pengaturan")
+            self.btn_test.configure(state="normal")
+            messagebox.showerror("Error", f"Gagal menguji koneksi MySQL: {err}", parent=self)
+
+        run_in_background(_worker, on_done=_on_done, on_error=_on_err, root=self)
 
     def _save_offline_mode(self):
         """Menyimpan mode OFFLINE: DATABASE_URL=sqlite + ALLOW_SQLITE_FALLBACK=false (engine lokal murni)."""
+        if not self._is_authenticated:
+            messagebox.showerror(
+                "Akses Ditolak",
+                "Pengalihan permanen ke Mode Offline (.env) hanya dapat dilakukan setelah login sebagai Administrator/Supervisor.",
+                parent=self
+            )
+            return
         if not messagebox.askyesno(
             "Konfirmasi Mode Offline",
             "Anda akan beralih ke MODE OFFLINE (SQLite Lokal / tokoku.db).\n\n"

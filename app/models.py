@@ -4,7 +4,7 @@ from app.utils.timezone import get_now_wib_naive, get_today_wib
 from enum import Enum
 from sqlalchemy import (
     Column, Integer, BigInteger, String, Numeric, DateTime, Date, 
-    Enum as SQLEnum, ForeignKey, Text, Boolean, Float, Index, UniqueConstraint, event, desc
+    Enum as SQLEnum, ForeignKey, Text, Boolean, Index, UniqueConstraint, event, desc
 )
 from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.orm import relationship
@@ -35,6 +35,7 @@ class PaymentMethodEnum(str, Enum):
     CREDIT = "CREDIT"
     SPLIT = "SPLIT"
     POINT = "POINT"
+    TRANSFER = "TRANSFER"
 
 class ShiftStatusEnum(str, Enum):
     OPEN = "OPEN"
@@ -449,7 +450,7 @@ class Promotion(Base):
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=True) # Promo per Kategori
     reward_product_id = Column(Integer, ForeignKey("products.id"), nullable=True) # Hadiah Item Gratis (BUY_X_GET_Y)
     reward_qty = Column(Numeric(12, 3), default=1.000) # Qty Hadiah
-    discount_percent = Column(Float, default=0.0) # misal 10%
+    discount_percent = Column(Numeric(5, 2), default=0.00) # misal 10%
     discount_amount = Column(Numeric(15, 2), default=0.00) # misal Rp 2.000
     min_purchase_qty = Column(Numeric(12, 3), default=1.000)
     min_purchase_amount = Column(Numeric(15, 2), default=0.00)
@@ -481,7 +482,7 @@ class Customer(Base):
     city = Column(String(50), nullable=True)
     
     tier = Column(SQLEnum(CustomerTierEnum), default=CustomerTierEnum.REGULAR)
-    discount_percent = Column(Float, default=0.0) # Diskon khusus member (misal 2.0%)
+    discount_percent = Column(Numeric(5, 2), default=0.00) # Diskon khusus member (misal 2.0%)
     spend_per_point = Column(Numeric(15, 2), default=1000.00) # Nominal kelipatan belanja per 1 poin loyalty
     payment_terms_days = Column(Integer, default=14) # Default termin kredit pelanggan (14 hari)
 
@@ -544,7 +545,7 @@ class ProductStock(Base):
     __tablename__ = "product_stocks"
     id = Column(Integer, primary_key=True, index=True)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
-    warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     rack_shelf_id = Column(Integer, ForeignKey("racks_shelves.id"), nullable=True, index=True) # None = Stok Umum Gudang
     stock_qty = Column(Numeric(12, 3), default=0.000, nullable=False)
     updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
@@ -564,7 +565,7 @@ class ProductAvgCost(Base):
     __tablename__ = "product_avg_costs"
 
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id", ondelete="CASCADE"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id", ondelete="CASCADE"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
     qty_on_hand = Column(Numeric(12, 3), default=0.000, nullable=False)
     avg_cost = Column(Numeric(15, 4), default=0.0000, server_default="0.0000", nullable=False)
@@ -576,7 +577,6 @@ class ProductAvgCost(Base):
 
     __table_args__ = (
         UniqueConstraint("store_id", "product_id", name="uq_pac_store_product"),
-        Index("idx_pac_store_prod", "store_id", "product_id"),
     )
 
 class StockMovement(Base):
@@ -610,7 +610,7 @@ class StockMovement(Base):
 class DailyStockBalance(Base):
     __tablename__ = "daily_stock_balances"
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     balance_date = Column(Date, nullable=False, index=True)
     
@@ -653,7 +653,7 @@ class DailyStockBalance(Base):
 class MonthlyStockBalance(Base):
     __tablename__ = "monthly_stock_balances"
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     period_year = Column(Integer, nullable=False)
     period_month = Column(Integer, nullable=False)
@@ -739,8 +739,11 @@ class StockOpnameSession(Base):
 
 class StockOpnameItem(Base):
     __tablename__ = "stock_opname_items"
+    __table_args__ = (
+        UniqueConstraint("session_id", "product_id", name="uq_opname_session_product"),
+    )
     id = Column(Integer, primary_key=True, index=True)
-    session_id = Column(Integer, ForeignKey("stock_opname_sessions.id"), nullable=False, index=True)
+    session_id = Column(Integer, ForeignKey("stock_opname_sessions.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
     captured_system_stock = Column(Numeric(12, 3), default=0.000, nullable=False)
     
@@ -1014,7 +1017,7 @@ class MonthlyClosing(Base):
     __tablename__ = "monthly_closings"
     id = Column(Integer, primary_key=True, index=True)
     closing_no = Column(String(50), unique=True, nullable=False, index=True) # Misal: EOM-1-202608
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     period_year = Column(Integer, nullable=False)
     period_month = Column(Integer, nullable=False)
     total_days_operated = Column(Integer, default=0)
@@ -1041,7 +1044,6 @@ class MonthlyClosing(Base):
 
     __table_args__ = (
         UniqueConstraint("store_id", "period_year", "period_month", name="uq_store_period_monthly_closing"),
-        Index("idx_monthly_closing_store_period", "store_id", "period_year", "period_month"),
     )
 
     store = relationship("WarehouseStore")
@@ -1370,7 +1372,7 @@ class AccountsPayable(Base):
     __table_args__ = (Index("idx_ap_store_status", "store_id", "status"),)
     id = Column(Integer, primary_key=True, index=True)
     payable_no = Column(String(50), unique=True, nullable=False, index=True) # AP-YYYYMMDD-XXXX
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     supplier_id = Column(Integer, ForeignKey("suppliers.id"), nullable=False, index=True)
     purchase_order_id = Column(Integer, ForeignKey("purchase_orders.id"), nullable=True, index=True)
     goods_receipt_id = Column(Integer, ForeignKey("goods_receipts.id"), nullable=True, index=True)
@@ -1439,7 +1441,7 @@ class AccountsReceivable(Base):
     __table_args__ = (Index("idx_ar_store_status", "store_id", "status"),)
     id = Column(Integer, primary_key=True, index=True)
     receivable_no = Column(String(50), unique=True, nullable=False, index=True) # AR-YYYYMMDD-XXXX
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True, index=True)
     customer_name = Column(String(100), default="Umum", nullable=False)
     transaction_id = Column(Integer, ForeignKey("transactions.id"), nullable=True, index=True)
@@ -1528,7 +1530,7 @@ class JournalEntry(Base):
     __tablename__ = "journal_entries"
     id = Column(Integer, primary_key=True, index=True)
     entry_no = Column(String(50), unique=True, nullable=False, index=True)
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     entry_date = Column(Date, nullable=False, index=True)
     period_year = Column(Integer, nullable=False, index=True)
     period_month = Column(Integer, nullable=False, index=True)
@@ -1560,14 +1562,13 @@ class JournalLine(Base):
     __tablename__ = "journal_lines"
     id = Column(Integer, primary_key=True, index=True)
     journal_entry_id = Column(Integer, ForeignKey("journal_entries.id", ondelete="CASCADE"), nullable=False, index=True)
-    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=False, index=True)
+    account_id = Column(Integer, ForeignKey("accounts.id"), nullable=False)
     store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
     debit = Column(Numeric(15, 2), default=0.00, nullable=False)
     credit = Column(Numeric(15, 2), default=0.00, nullable=False)
     description = Column(String(255), nullable=True)
 
     __table_args__ = (
-        Index("idx_jl_entry", "journal_entry_id"),
         Index("idx_jl_account", "account_id", "store_id"),
     )
 
@@ -1580,7 +1581,7 @@ class FixedAsset(Base):
     __tablename__ = "fixed_assets"
 
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
     asset_code = Column(String(32), unique=True, nullable=False, index=True)
     name = Column(String(128), nullable=False, index=True)
     brand = Column(String(64), nullable=True)          # Merk barang (cth: Epson, Samsung, Honda, dsb)
@@ -1667,8 +1668,8 @@ class EmployeeAttendance(Base):
     __tablename__ = "employee_attendances"
 
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     attendance_date = Column(Date, default=get_today_wib, nullable=False, index=True)
     check_in_time = Column(DateTime, nullable=True)
     check_out_time = Column(DateTime, nullable=True)
@@ -1697,8 +1698,8 @@ class EmployeeLeave(Base):
     __tablename__ = "employee_leaves"
 
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     leave_type = Column(SQLEnum(LeaveTypeEnum), nullable=False, index=True)
     start_date = Column(Date, nullable=False, index=True)
     end_date = Column(Date, nullable=False, index=True)
@@ -1731,8 +1732,8 @@ class EmployeeOvertime(Base):
     __tablename__ = "employee_overtimes"
 
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     overtime_date = Column(Date, nullable=False, index=True)
     start_time = Column(String(8), nullable=False)
     end_time = Column(String(8), nullable=False)
@@ -1766,8 +1767,8 @@ class EmployeeSchedule(Base):
     __tablename__ = "employee_schedules"
 
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     schedule_date = Column(Date, nullable=False, index=True)
     shift_name = Column(String(50), nullable=False, default="Shift 1 (Pagi)")
     start_time = Column(String(8), nullable=False, default="07:00:00")

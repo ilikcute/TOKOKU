@@ -152,7 +152,10 @@
 
     <script>
         const urlParams = new URLSearchParams(window.location.search);
-        let sessionId = urlParams.get('session_id') ? parseInt(urlParams.get('session_id'), 10) : null;
+        const rawSidParam = urlParams.get('session_id');
+        if (rawSidParam) sessionStorage.setItem('tokoku_asset_opname_sid', rawSidParam);
+        const savedSidParam = sessionStorage.getItem('tokoku_asset_opname_sid');
+        let sessionId = rawSidParam ? parseInt(rawSidParam, 10) : (savedSidParam ? parseInt(savedSidParam, 10) : null);
         let opnameToken = urlParams.get('token') || sessionStorage.getItem('tokoku_asset_opname_token') || '';
         if (urlParams.get('token')) {
             sessionStorage.setItem('tokoku_asset_opname_token', opnameToken);
@@ -214,7 +217,7 @@
         async function assetFetch(url, options = {}) {
             const headers = options.headers ? { ...options.headers } : {};
             if (opnameToken) headers['X-Opname-Token'] = opnameToken;
-            if (operatorName) headers['X-Opname-Operator'] = operatorName;
+            if (operatorName) headers['X-Opname-Operator'] = encodeURIComponent(operatorName);
             return fetch(url, { ...options, headers });
         }
 
@@ -397,38 +400,55 @@
             activeItem = null;
         }
 
-        async function saveAssetScan() {
-            if (!activeItem || !sessionId) return;
-            const loc = (document.getElementById('actLocation').value || '').trim();
-            const notes = (document.getElementById('actNotes').value || '').trim();
-            const res = await assetFetch(`/api/accounting/fixed-assets/opname/${sessionId}/scan`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    item_id: activeItem.id,
-                    condition: selectedCondition,
-                    actual_location: loc || null,
-                    notes: notes || null,
-                    checked_by: operatorName || null,
-                }),
-            });
-            if (!res.ok) {
-                const err = await res.json().catch(() => ({}));
-                return showToast((err.error && err.error.message) || err.detail || 'Gagal menyimpan kondisi aset', true);
-            }
-            const data = await res.json();
-            if (data.item) {
-                const idx = items.findIndex(x => x.id === data.item.id);
-                if (idx >= 0) items[idx] = data.item;
-            }
-            showToast(`✅ ${activeItem.asset_code} tersimpan!`);
-            document.getElementById('searchInput').value = '';
-            updateStats();
-            renderList();
+        let isSavingAssetScan = false;
 
-            const next = items.find(it => !it.is_checked && it.id !== activeItem.id);
-            if (next) selectItem(next);
-            else closeForm();
+        async function saveAssetScan() {
+            if (!activeItem || !sessionId || isSavingAssetScan) return;
+            isSavingAssetScan = true;
+            const saveBtn = document.querySelector('#activeFormCard .btn-save');
+            const origText = saveBtn ? saveBtn.textContent : '';
+            if (saveBtn) {
+                saveBtn.disabled = true;
+                saveBtn.textContent = '⏳ Menyimpan...';
+            }
+            try {
+                const loc = (document.getElementById('actLocation').value || '').trim();
+                const notes = (document.getElementById('actNotes').value || '').trim();
+                const res = await assetFetch(`/api/accounting/fixed-assets/opname/${sessionId}/scan`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        item_id: activeItem.id,
+                        condition: selectedCondition,
+                        actual_location: loc || null,
+                        notes: notes || null,
+                        checked_by: operatorName || null,
+                    }),
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    return showToast((err.error && err.error.message) || err.detail || 'Gagal menyimpan kondisi aset', true);
+                }
+                const data = await res.json();
+                if (data.item) {
+                    const idx = items.findIndex(x => x.id === data.item.id);
+                    if (idx >= 0) items[idx] = data.item;
+                }
+                showToast(`✅ ${activeItem.asset_code} tersimpan!`);
+                document.getElementById('searchInput').value = '';
+                updateStats();
+                renderList();
+
+                const next = items.find(it => !it.is_checked && it.id !== activeItem.id);
+                if (next) selectItem(next);
+                else closeForm();
+            } finally {
+                isSavingAssetScan = false;
+                if (saveBtn) {
+                    saveBtn.disabled = false;
+                    saveBtn.textContent = origText;
+                }
+            }
         }
 
         function triggerPhotoScan() {

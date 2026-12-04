@@ -20,7 +20,7 @@ if %errorLevel% neq 0 (
 
 echo [*] Menambahkan Inbound Rule ke Windows Firewall...
 netsh advfirewall firewall delete rule name="TOKOKU POS Server Port 8000" >nul 2>&1
-netsh advfirewall firewall add rule name="TOKOKU POS Server Port 8000" dir=in action=allow protocol=TCP localport=8000 description="Mengizinkan kasir client terhubung ke TOKOKU POS FastAPI Server"
+netsh advfirewall firewall add rule name="TOKOKU POS Server Port 8000" dir=in action=allow protocol=TCP localport=8000 profile=private,domain remoteip=localsubnet description="Mengizinkan kasir client LAN terhubung ke TOKOKU POS FastAPI Server"
 
 if %errorLevel% equ 0 (
     echo.
