@@ -37,7 +37,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
-from desktop.views.modal_helper import setup_modal_window
+from desktop.views.modal_helper import StandardModal
 from desktop.design_system import (
     FONT_LABEL,
     ds_filter_button,
@@ -47,20 +47,22 @@ from desktop.design_system import (
 )
 
 
-class AccountFormModal(tk.Toplevel):
+class AccountFormModal(StandardModal):
     """Modal Formulir Tambah / Ubah Akun CoA."""
 
     def __init__(self, parent, account_data=None, on_saved=None):
-        super().__init__(parent)
-        self.parent = parent
         self.account_data = account_data
         self.on_saved = on_saved
         self.is_edit = account_data is not None
 
-        setup_modal_window(
-            self, parent, width=540, height=600,
-            title="Ubah Akun CoA" if self.is_edit else "Tambah Akun Baru",
-            resizable=False
+        title_text = f"Ubah Akun CoA: {account_data.get('code', '')}" if self.is_edit else "Tambah Akun CoA Baru"
+        super().__init__(
+            parent,
+            title=title_text,
+            subtitle="Pastikan kode akun dan saldo normal sesuai kaidah klasifikasi akuntansi.",
+            width=540,
+            height=560,
+            resizable=False,
         )
 
         self._build_ui()
@@ -68,25 +70,7 @@ class AccountFormModal(tk.Toplevel):
             self._fill_form()
 
     def _build_ui(self):
-        # 1. Header Card
-        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_12, SP_8))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        title_text = f"EDIT AKUN: {self.account_data.get('code', '')}" if self.is_edit else "TAMBAH AKUN COA BARU"
-        tk.Label(head_row, text=title_text, font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(anchor="w")
-        tk.Label(
-            head_row, text="Pastikan kode akun dan saldo normal sesuai kaidah klasifikasi akuntansi.",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
-        ).pack(anchor="w", pady=(2, 0))
-
-        # 2. Body Form Card
-        body = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        body.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_10))
-
-        f_inner = tk.Frame(body, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        f_inner = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         f_inner.pack(fill="both", expand=True)
 
         # 1. Kode Akun
@@ -150,13 +134,9 @@ class AccountFormModal(tk.Toplevel):
         )
         self.chk_active.pack(anchor="w")
 
-        # 3. Action Buttons
-        btn_box = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_8)
-        btn_box.pack(fill="x", side="bottom")
-
-        self.btn_save = create_btn_save(btn_box, text="Simpan Akun", command=self._on_save, size="sm")
+        # 3. Action Buttons pada bottom_bar StandardModal
+        self.btn_save = create_btn_save(self.bottom_bar, text="Simpan Akun", command=self._on_save, size="sm")
         self.btn_save.pack(side="right", padx=(SP_8, 0))
-        create_btn_cancel(btn_box, text="Batal", command=self.destroy, size="sm").pack(side="right")
 
     def _on_type_changed(self, event=None):
         self.cb_normal.set("DEBIT" if self.cb_type.get() in ("ASET", "BEBAN") else "KREDIT")

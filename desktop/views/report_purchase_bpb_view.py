@@ -58,7 +58,7 @@ from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
-from desktop.views.modal_helper import setup_modal_window
+from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary,
     create_btn_secondary,
@@ -69,57 +69,37 @@ from desktop.views.button_helper import (
 from desktop.design_system import auto_wrap_label
 
 
-class BPBDetailModal(tk.Toplevel):
+class BPBDetailModal(StandardModal):
     """
     Modal Dialog Rincian Dokumen BPB / LPB (Read-Only)
     Menampilkan detail lengkap surat jalan, supplier, dan daftar produk yang diterima.
     """
     def __init__(self, parent, gr_data):
-        super().__init__(parent)
         self.gr_data = gr_data
         rcpt_no = gr_data.get("receipt_no", "-")
-        setup_modal_window(self, parent, width=980, height=620, title=f"Rincian BPB: {rcpt_no}")
+        super().__init__(
+            parent,
+            title=f"Bukti Penerimaan Barang (BPB): {rcpt_no}",
+            subtitle=f"Detail surat jalan, supplier, pajak masukan, dan daftar barang diterima (No. {rcpt_no}).",
+            width=980,
+            height=620,
+            resizable=True,
+        )
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Header Bar
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
-        header.pack(fill="x", side="top")
-
-        tk.Label(
-            header, text="BUKTI PENERIMAAN BARANG (BPB / LPB)",
-            font=(FONT_NAME, 12, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(side="left")
-
-        lbl_no = tk.Label(
-            header, text=f"No. {self.gr_data.get('receipt_no', '-')}",
-            font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
-            padx=SP_12, pady=SP_4, relief="solid", bd=1
-        )
-        lbl_no.pack(side="right")
-
-        # 2. Bottom Action Bar (Packed First for safety)
-        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_close = create_btn_secondary(
-            bottom_bar, text="Tutup Rincian",
-            command=self.destroy, padx=SP_16, pady=SP_6
-        )
-        btn_close.pack(side="right")
-
+        self.btn_cancel.configure(text="Tutup Rincian [Esc]")
         btn_export = create_btn_outline(
-            bottom_bar, text="Export Excel",
-            command=self._export_detail_excel, padx=SP_16, pady=SP_6
+            self.bottom_bar, text="Export Excel",
+            command=self._export_detail_excel, size="sm"
         )
         btn_export.pack(side="right", padx=(SP_0, SP_10))
 
-        # 3. Main Content Container
-        main_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
+        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
         main_frame.pack(fill="both", expand=True)
 
         # Meta Info Card (Structured 4-Column Grid)
-        meta_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         meta_card.pack(fill="x", pady=(SP_0, SP_10))
 
         meta_grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
@@ -167,7 +147,7 @@ class BPBDetailModal(tk.Toplevel):
             self._add_grid_field(meta_grid, next_row, 0, "Catatan Dokumen:", notes_val, span_val=3)
 
         # Items Table Card
-        table_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        table_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         tk.Label(

@@ -774,6 +774,7 @@ class RBACDialog(StandardModal):
         super().__init__(
             parent,
             title="Manajemen Hak Akses & Pengguna (RBAC)",
+            subtitle="Kelola akun pengguna, penugasan role, cabang akses, dan matriks izin granular sistem.",
             width=1080,
             height=620,
             icon_symbol="",

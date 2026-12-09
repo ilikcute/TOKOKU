@@ -70,8 +70,10 @@ from desktop.design_system import (
     FONT_PAGE_TITLE,
     FONT_SECTION,
     FONT_SUB_SECTION,
+    ds_search_entry,
 )
 from desktop.spacing import SP_16
+from desktop.views.modal_helper import StandardModal
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config, save_client_config
 from app.services.payment_gateway_adapter import build_qris_payload
@@ -87,28 +89,24 @@ from desktop.views.button_helper import (
 # --- M4: Persist pending sales ke disk ---
 _PENDING_FILE = Path(os.getenv("APPDATA", Path.home() / "AppData" / "Roaming")) / "TOKOKU" / "pending_sales.json"
 
-class ProductSearchModal(tk.Toplevel):
+class ProductSearchModal(StandardModal):
     """
     Modal Dialog Pencarian Produk & Katalog Luas & Lebar (Tombol Cepat [F1]).
-    Membuka jendela Toplevel terpisah berukuran 980x620 pixel agar kasir leluasa
+    Membuka jendela StandardModal berukuran 980x620 pixel agar kasir leluasa
     mencari ribuan produk berdasarkan nama, barcode, atau kategori.
     """
     def __init__(self, parent_pos, initial_query=""):
-        super().__init__(parent_pos)
         self.parent_pos = parent_pos
-        self.title("Pencarian Produk & Katalog Barang - TOKOKU POS [F1]")
-        modal_w = scale_dpi(980)
-        modal_h = scale_dpi(620)
-        self.geometry(f"{modal_w}x{modal_h}")
-        self.minsize(min(modal_w, scale_dpi(700)), min(modal_h, scale_dpi(480)))
-        self.configure(bg=BG_MAIN)
-        self.transient(parent_pos)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
-
-        center_window(self, modal_w, modal_h, parent=parent_pos)
+        super().__init__(
+            parent_pos,
+            title="Pencarian Produk & Katalog Barang [F1]",
+            subtitle="Ketik kata kunci lalu tekan [ENTER] atau klik ganda produk untuk memasukkan ke keranjang.",
+            width=980,
+            height=620,
+            min_width=700,
+            min_height=480,
+            resizable=True,
+        )
 
         self._search_timer = None
         self.products_data = []
@@ -116,40 +114,27 @@ class ProductSearchModal(tk.Toplevel):
         self._build_ui(initial_query)
         self._load_products(initial_query)
 
-        self.bind("<Escape>", lambda e: self.destroy())
-
     def _build_ui(self, initial_query):
-        # 1. Header Card
-        header = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        header.pack(fill="x", padx=SP_16, pady=(12, 8))
+        body = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=12, pady=10)
+        body.pack(fill="both", expand=True)
 
-        top_info = tk.Frame(header, bg=BG_SURFACE_CARD)
-        top_info.pack(fill="x", padx=12, pady=(10, 4))
-        tk.Label(
-            top_info, text="PENCARIAN PRODUK / KATALOG BARANG [F1]",
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left")
-        tk.Label(
-            top_info, text="Ketik kata kunci lalu tekan [ENTER] atau klik ganda produk untuk memasukkan ke keranjang",
-            font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(side="right")
-
-        search_row = tk.Frame(header, bg=BG_SURFACE_CARD)
-        search_row.pack(fill="x", padx=12, pady=(4, 10))
+        # 1. Search Bar Row
+        search_row = tk.Frame(body, bg=BG_SURFACE_CARD)
+        search_row.pack(fill="x", pady=(0, 8))
 
         tk.Label(search_row, text="Cari Produk:", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left")
-        self.ent_search = ctk.CTkEntry(
-            search_row, placeholder_text="Ketik nama barang, kode barcode, atau kategori...",
-            font=FONT_SECTION, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=38
+        self.ent_search = ds_search_entry(
+            search_row,
+            placeholder_text="Ketik nama barang, kode barcode, atau kategori...",
+            font=FONT_SECTION,
+            width=40,
         )
-        self.ent_search.pack(side="left", fill="x", expand=True, padx=(8, 10))
+        self.ent_search.pack(side="left", fill="x", expand=True, padx=(8, 10), ipady=4)
         if initial_query:
             self.ent_search.insert(0, initial_query)
         self.ent_search.bind("<KeyRelease>", self._on_search_keyrelease)
         self.ent_search.bind("<Return>", lambda e: self._on_enter_pressed())
         self.ent_search.bind("<Down>", lambda e: self._focus_table())
-        attach_focus_lifecycle(self.ent_search)
 
         tk.Label(search_row, text="Qty:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
 
@@ -157,19 +142,16 @@ class ProductSearchModal(tk.Toplevel):
         if hasattr(self.parent_pos, "ent_qty"):
             init_qty = self.parent_pos.ent_qty.get().strip() or "1"
 
-        self.ent_qty = ctk.CTkEntry(
-            search_row, font=FONT_SECTION, width=55, height=38,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=6
-        )
-        self.ent_qty.pack(side="left", padx=(4, 10))
+        self.ent_qty = ds_search_entry(search_row, placeholder="", font=FONT_SECTION, width=6)
+        self.ent_qty.pack(side="left", padx=(4, 10), ipady=4)
         self.ent_qty.insert(0, init_qty)
 
         btn_reset = create_btn_secondary(search_row, text="Reset", command=self._reset_search, size="sm")
         btn_reset.pack(side="left", padx=(0, 6))
 
-        # 2. Main Table Card
-        table_frame = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        table_frame.pack(fill="both", expand=True, padx=SP_16, pady=(0, 8))
+        # 2. Main Table Container
+        table_frame = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        table_frame.pack(fill="both", expand=True)
 
         cols = ("barcode", "name", "category", "price", "stock", "unit")
         self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", selectmode="browse")
@@ -192,24 +174,19 @@ class ProductSearchModal(tk.Toplevel):
         self.tree.configure(yscrollcommand=scr_y.set, xscrollcommand=scr_x.set)
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
-        scr_y.pack(side="right", fill="y", pady=8, padx=(0, 8))
+        self.tree.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=4)
+        scr_y.pack(side="right", fill="y", pady=4, padx=(0, 4))
 
         self.tree.bind("<Double-1>", lambda e: self._choose_selected())
         self.tree.bind("<Return>", lambda e: self._choose_selected())
 
-        # 3. Bottom Action Bar
-        bottom_bar = tk.Frame(self, bg=BG_MAIN)
-        bottom_bar.pack(fill="x", padx=SP_16, pady=(0, 12))
-
-        self.lbl_status = tk.Label(bottom_bar, text="Memuat produk...", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_MAIN)
+        # 3. Bottom Action Bar (pakai bottom_bar StandardModal)
+        self.lbl_status = tk.Label(self.bottom_bar, text="Memuat produk...", font=FONT_SMALL, fg=TEXT_MUTED, bg=self.bottom_bar.cget("bg"))
         self.lbl_status.pack(side="left")
+        self.btn_cancel.configure(text="[ESC] Tutup / Batal")
 
-        btn_cancel = create_btn_secondary(bottom_bar, text="[ESC] Tutup / Batal", command=self.destroy, size="sm")
-        btn_cancel.pack(side="right", padx=(6, 0))
-
-        btn_select = create_btn_primary(bottom_bar, text="[ENTER] Masukkan ke Keranjang", command=self._choose_selected, size="sm")
-        btn_select.pack(side="right")
+        btn_select = create_btn_primary(self.bottom_bar, text="[ENTER] Masukkan ke Keranjang", command=self._choose_selected, size="sm")
+        btn_select.pack(side="right", padx=(6, 0))
 
         safe_after(self, 50, lambda: self.ent_search.focus_set() if is_widget_alive(getattr(self, "ent_search", None)) else None)
 
@@ -337,79 +314,63 @@ class ProductSearchModal(tk.Toplevel):
         self.parent_pos.focus_scanner()
 
 
-class ChangeReturnModal(tk.Toplevel):
+class ChangeReturnModal(StandardModal):
     """
     Modal Khusus Uang Kembalian Kasir (Font Besar & Tebal Hitam).
     Mempermudah kasir dalam mengambil uang di laci kasir agar perhitungan
     tidak terjadi selisih dan transaksi selesai dengan cepat.
     """
     def __init__(self, parent, change_amount, grand_total=0.0, cash_paid=0.0, on_close=None):
-        super().__init__(parent)
-        self.parent = parent
         self.change_amount = float(change_amount)
         self.grand_total = float(grand_total)
         self.cash_paid = float(cash_paid)
         self.on_close = on_close
 
-        self.title("UANG KEMBALIAN KASIR - TOKOKU POS")
-        modal_w = scale_dpi(700)
-        modal_h = scale_dpi(520)
-        self.geometry(f"{modal_w}x{modal_h}")
-        self.minsize(modal_w, modal_h)
-        self.configure(bg=BG_SURFACE_CARD)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
-        self.resizable(False, False)
-
-        center_window(self, modal_w, modal_h, parent=parent)
+        super().__init__(
+            parent,
+            title="Informasi Uang Kembalian Pelanggan",
+            subtitle="Periksa nominal uang kembalian sebelum menyerahkan ke pelanggan.",
+            width=700,
+            height=520,
+            resizable=False,
+            on_close=on_close,
+        )
 
         self._build_ui()
         self._bind_keys()
 
     def _build_ui(self):
-        # 1. Header Bar (POS.NET Retail Navy + Golden Yellow Accent)
-        header = tk.Frame(self, bg=POSNET_NAVY, height=50)
-        header.pack(fill="x", side="top")
-        tk.Label(
-            header, text="INFORMASI UANG KEMBALIAN PELANGGAN",
-            font=FONT_SECTION, fg=POSNET_YELLOW, bg=POSNET_NAVY
-        ).pack(side="left", padx=16, pady=12)
+        # 1. Ringkasan Finansial Transaksi
+        body = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=20, pady=12)
+        body.pack(fill="both", expand=True)
 
-        # 2. Ringkasan Finansial Transaksi
-        info_frame = tk.Frame(self, bg=BG_SURFACE_CARD, padx=24, pady=10)
-        info_frame.pack(fill="x")
-
-        r1 = tk.Frame(info_frame, bg=BG_SURFACE_CARD)
+        r1 = tk.Frame(body, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=2)
         tk.Label(r1, text="Total Tagihan Belanja:", font=FONT_SECTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         tk.Label(r1, text=format_rupiah(self.grand_total), font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="right")
 
-        r2 = tk.Frame(info_frame, bg=BG_SURFACE_CARD)
+        r2 = tk.Frame(body, bg=BG_SURFACE_CARD)
         r2.pack(fill="x", pady=2)
         tk.Label(r2, text="Uang Tunai Diterima:", font=FONT_SECTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         tk.Label(r2, text=format_rupiah(self.cash_paid), font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="right")
 
-        sep = tk.Frame(self, height=2, bg=BORDER_DEFAULT)
-        sep.pack(fill="x", padx=24, pady=6)
+        sep = tk.Frame(body, height=2, bg=BORDER_DEFAULT)
+        sep.pack(fill="x", pady=8)
 
-        # 3. KOTAK KEMBALIAN UTAMA (FONT BESAR & TEBAL HITAM)
-        box_center = tk.Frame(self, bg=BG_INPUT_MUTED, bd=2, relief="solid", highlightbackground=TEXT_PRIMARY)
-        box_center.pack(fill="both", expand=True, padx=24, pady=(6, 10))
+        # 2. KOTAK KEMBALIAN UTAMA (FONT BESAR & TEBAL HITAM)
+        box_center = tk.Frame(body, bg=BG_INPUT_MUTED, bd=2, relief="solid", highlightbackground=TEXT_PRIMARY)
+        box_center.pack(fill="both", expand=True, pady=(4, 4))
 
         tk.Label(
             box_center, text="UANG KEMBALIAN YANG HARUS DIAMBIL DARI LACI:",
             font=FONT_SUB_SECTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED
-        ).pack(pady=(16, 4))
+        ).pack(pady=(14, 4))
 
         # Angka Kembalian Besar & Tebal Hitam (PRINT_INK_BLACK / TEXT_PRIMARY)
-        # Ukuran font adaptif agar tidak terpotong pada angka panjang ataupun "Rp 0 (UANG PAS)"
         change_str = format_rupiah(self.change_amount) if self.change_amount > 0 else "Rp 0 (UANG PAS)"
         if len(change_str) > 16:
             font_size = 28
-        elif len(change_str) >= 13:  # e.g. "Rp 0 (UANG PAS)"
+        elif len(change_str) >= 13:
             font_size = 32
         elif len(change_str) >= 10:
             font_size = 36
@@ -432,18 +393,16 @@ class ChangeReturnModal(tk.Toplevel):
                 font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
             ).pack()
 
-        # 4. Tombol Aksi Bawah
-        bottom_bar = tk.Frame(self, bg=BG_SURFACE_CARD, padx=24, pady=12)
-        bottom_bar.pack(fill="x", side="bottom")
-
+        # 3. Tombol Aksi Bawah Penuh pada bottom_bar StandardModal
+        self.btn_cancel.pack_forget()
         btn_finish = create_btn_success(
-            bottom_bar, text="[ENTER / SPASI] SELESAI & LANJUT TRANSAKSI BERIKUTNYA [ESC]",
+            self.bottom_bar, text="[ENTER / SPASI] SELESAI & LANJUT TRANSAKSI BERIKUTNYA [ESC]",
             command=self._close_modal
         )
         btn_finish._normal_bg = POSNET_GREEN
         btn_finish._hover_bg = POSNET_GREEN_HOVER
         btn_finish.configure(bg=POSNET_GREEN, activebackground=POSNET_GREEN_HOVER)
-        btn_finish.pack(fill="x", ipady=8)
+        btn_finish.pack(fill="x", ipady=6)
 
     def _get_cash_breakdown(self, amount: int) -> str:
         if amount <= 0:
@@ -472,81 +431,47 @@ class ChangeReturnModal(tk.Toplevel):
         self.focus_set()
 
     def _close_modal(self):
-        self.destroy()
-        if self.on_close:
-            try:
-                self.on_close()
-            except Exception:
-                pass
+        self.close_modal()
 
 
-class PromoDetailModal(tk.Toplevel):
+class PromoDetailModal(StandardModal):
     """
-    Modal Dialog Detail & Mekanisme Promosi:
-    Memberikan rincian mekanisme promosi aktif secara lengkap:
-    - Beli X Gratis Y: Barang target pembelian, barang hadiah gratis, kelipatan bonus, cara input kasir.
-    - Potongan Langsung: Persentase/nominal diskon dan min qty pembelian pada SKU tertentu.
-    - Minimal Belanja: Hanya untuk data promosi lama (backend menolak pembuatan baru).
-    - Dilengkapi tombol cepat untuk langsung memasukkan produk target & hadiah ke keranjang kasir.
+    Modal Dialog Detail & Mekanisme Promosi (StandardModal scrollable dengan ttk.Scrollbar terpadu).
     """
     def __init__(self, parent_pos, promo_data):
-        super().__init__(parent_pos)
         self.parent_pos = parent_pos
         self.promo = promo_data
-        self.title(f"Detail Mekanisme Promo: {promo_data.get('name', 'Promo')}")
-        modal_w = scale_dpi(700)
-        modal_h = scale_dpi(640)
-        self.geometry(f"{modal_w}x{modal_h}")
-        self.minsize(scale_dpi(580), scale_dpi(500))
-        self.configure(bg=BG_MAIN)
-        self.transient(parent_pos)
-        self.grab_set()
+        pname = promo_data.get("name", "Promo")
+        pcode = promo_data.get("code", "-")
+        start_d = promo_data.get("start_date") or "-"
+        end_d = promo_data.get("end_date") or "-"
         self._wrap_body_labels = []
         self._wrap_scheme_labels = []
 
-        center_window(self, modal_w, modal_h, parent=parent_pos)
+        super().__init__(
+            parent_pos,
+            title=f"Mekanisme & Ketentuan Promo: {pname}",
+            subtitle=f"Kode: {pcode}   |   Periode: {start_d} s/d {end_d}   |   Status: AKTIF BERJALAN",
+            width=700,
+            height=640,
+            min_width=580,
+            min_height=500,
+            resizable=True,
+            scrollable=True,
+        )
         self._build_ui()
-        self.bind("<Escape>", lambda e: self.destroy())
 
     def _build_ui(self):
         p = self.promo
         ptype = p.get("promo_type", "DIRECT_DISCOUNT")
-        pname = p.get("name", "Promo")
-        pcode = p.get("code", "-")
-        body_wrap = scale_dpi(604)
-        scheme_wrap = scale_dpi(480)
+        body_wrap = scale_dpi(580)
+        scheme_wrap = scale_dpi(460)
 
-        # 1. Header Card
-        header = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        header.pack(fill="x", padx=SP_16, pady=(12, 8))
-
-        top_h = tk.Frame(header, bg=BG_SURFACE_CARD)
-        top_h.pack(fill="x", padx=12, pady=(10, 4))
-        tk.Label(top_h, text="MEKANISME & KETENTUAN PROMO", font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
-        status_lbl = tk.Label(top_h, text="AKTIF BERJALAN", font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SUCCESS, padx=6, pady=2, relief="solid", bd=1)
-        status_lbl.pack(side="right")
-
-        title_row = tk.Frame(header, bg=BG_SURFACE_CARD)
-        title_row.pack(fill="x", padx=12, pady=(2, 6))
-        lbl_title = tk.Label(
-            title_row, text=pname, font=FONT_SECTION, fg=TEXT_PRIMARY,
-            bg=BG_SURFACE_CARD, anchor="w", justify="left", wraplength=body_wrap,
-        )
-        lbl_title.pack(fill="x", anchor="w")
-        self._wrap_body_labels.append(lbl_title)
-
-        info_row = tk.Frame(header, bg=BG_SURFACE_CARD)
-        info_row.pack(fill="x", padx=12, pady=(0, 10))
-        start_d = p.get("start_date") or "-"
-        end_d = p.get("end_date") or "-"
-        tk.Label(info_row, text=f"Kode: {pcode}   |   Periode: {start_d} s/d {end_d}", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-
-        # 2. Body Container (Scrollable)
-        body_scroll = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        body_scroll.pack(fill="both", expand=True, padx=SP_16, pady=(0, 8))
+        body_scroll = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=14, pady=12)
+        body_scroll.pack(fill="both", expand=True)
 
         # Card A: Rincian Target & Skema Promo
-        card_scheme = ctk.CTkFrame(body_scroll, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_scheme = tk.Frame(body_scroll, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card_scheme.pack(fill="x", pady=(0, 8))
 
         tk.Label(card_scheme, text="RINCIAN SKEMA PROMOSI", font=FONT_EMPHASIS, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(10, 6))
@@ -615,7 +540,7 @@ class PromoDetailModal(tk.Toplevel):
             row_c += 1
 
         # Card B: Panduan Mekanisme Bagi Kasir
-        card_guide = ctk.CTkFrame(body_scroll, fg_color=BG_SUCCESS, corner_radius=8, border_width=1, border_color=BORDER_SUCCESS_LIGHT)
+        card_guide = tk.Frame(body_scroll, bg=BG_SUCCESS, relief="solid", bd=1, highlightbackground=BORDER_SUCCESS_LIGHT)
         card_guide.pack(fill="x", pady=(0, 8))
 
         tk.Label(card_guide, text="PANDUAN CARA KERJA & MEKANISME KASIR", font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS).pack(anchor="w", padx=12, pady=(10, 4))
@@ -664,7 +589,7 @@ class PromoDetailModal(tk.Toplevel):
         self._wrap_body_labels.append(guide_lbl)
 
         # Card C: Kebijakan Stacking & Floor Price
-        card_policy = ctk.CTkFrame(body_scroll, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_policy = tk.Frame(body_scroll, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card_policy.pack(fill="x", pady=(0, 6))
 
         tk.Label(card_policy, text="KEBIJAKAN STACKING & JAGAAN MARGIN", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(8, 4))
@@ -701,19 +626,14 @@ class PromoDetailModal(tk.Toplevel):
 
         self.bind("<Configure>", _sync_wrap)
 
-        # 3. Action Buttons Frame
-        act_box = tk.Frame(self, bg=BG_MAIN)
-        act_box.pack(fill="x", padx=SP_16, pady=(6, 12))
-
-        btn_close = create_btn_outline(act_box, text="Tutup [Esc]", command=self.destroy, size="md")
-        btn_close.pack(side="right", padx=(6, 0))
-
+        # 3. Action Buttons pada bottom_bar StandardModal
+        self.btn_cancel.configure(text="Tutup [Esc]")
         if p.get("product_id"):
             if ptype == "BUY_X_GET_Y":
-                btn_pkg = create_btn_success(act_box, text="Masukkan Paket Promo ke Keranjang", command=self._add_bundle_to_cart, size="md")
+                btn_pkg = create_btn_success(self.bottom_bar, text="Masukkan Paket Promo ke Keranjang", command=self._add_bundle_to_cart, size="sm")
                 btn_pkg.pack(side="right", padx=(6, 0))
             else:
-                btn_single = create_btn_primary(act_box, text="Masukkan Produk ke Keranjang", command=self._add_target_to_cart, size="md")
+                btn_single = create_btn_primary(self.bottom_bar, text="Masukkan Produk ke Keranjang", command=self._add_target_to_cart, size="sm")
                 btn_single.pack(side="right", padx=(6, 0))
 
     def _resolve_product_async(self, pid, on_done):

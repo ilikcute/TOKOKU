@@ -1313,6 +1313,37 @@ class APIClient:
         if end_date: params["end_date"] = end_date
         return self.request("GET", "/api/dashboard/analytics/cashier-audit", params=params)
 
+    def get_owner_target_planner(self, store_id=None, year=None, month=None):
+        params = {}
+        if store_id: params["store_id"] = store_id
+        if year: params["year"] = int(year)
+        if month: params["month"] = int(month)
+        return self.request("GET", "/api/dashboard/analytics/target-planner", params=params)
+
+    def save_sales_target(self, payload):
+        return self.request("PUT", "/api/dashboard/analytics/sales-targets", data=payload)
+
+    def get_owner_promo_advisor(self, store_id=None, start_date=None, end_date=None, limit=100):
+        params = {"limit": limit}
+        if store_id: params["store_id"] = store_id
+        if start_date: params["start_date"] = start_date
+        if end_date: params["end_date"] = end_date
+        return self.request("GET", "/api/dashboard/analytics/promo-advisor", params=params)
+
+    def get_owner_staffing_heatmap(self, store_id=None, start_date=None, end_date=None):
+        params = {}
+        if store_id: params["store_id"] = store_id
+        if start_date: params["start_date"] = start_date
+        if end_date: params["end_date"] = end_date
+        return self.request("GET", "/api/dashboard/analytics/staffing-heatmap", params=params)
+
+    def get_owner_cost_efficiency(self, store_id=None, start_date=None, end_date=None):
+        params = {}
+        if store_id: params["store_id"] = store_id
+        if start_date: params["start_date"] = start_date
+        if end_date: params["end_date"] = end_date
+        return self.request("GET", "/api/dashboard/analytics/cost-efficiency", params=params)
+
     # --- RBAC & USER MANAGEMENT ---
     def get_available_permissions(self):
         return self.request("GET", "/api/auth/permissions/list")

@@ -187,34 +187,61 @@ def test_daily_and_monthly_stock_balances_live_sales_recap(auth_client):
 
 
 def test_ensure_daily_snapshots_auto_heal_past_date(auth_client):
-    """Memverifikasi bahwa tanggal lampau tanpa snapshot di-auto-heal saat diminta."""
+    """Memverifikasi auto-heal sparse: tanggal tanpa mutasi tidak menulis baris idle, sedangkan tanggal bermutasi di-auto-heal."""
     from app.services.inventory_ledger_service import ensure_daily_snapshots_exist
-    from app.models import DailyStockBalance
+    from app.models import DailyStockBalance, Product, StockMovement, MovementTypeEnum, User
     from app.database import SessionLocal
     db = SessionLocal()
+    created_mov_id = None
+    past_date = date.today() - timedelta(days=3)
     try:
-        past_date = date.today() - timedelta(days=3)
-        # Hapus snapshot jika ada untuk simulasi gap
+        # Hapus snapshot & mutasi sintetis jika ada untuk simulasi gap
         db.query(DailyStockBalance).filter(
             DailyStockBalance.store_id == 1,
             DailyStockBalance.balance_date == past_date
         ).delete()
         db.commit()
 
-        # Panggil auto-heal
-        healed = ensure_daily_snapshots_exist(db, store_id=1, d_from=past_date, d_to=past_date)
-        db.commit()
-        count_now = db.query(DailyStockBalance).filter(
-            DailyStockBalance.store_id == 1,
-            DailyStockBalance.balance_date == past_date
-        ).count()
-        assert count_now > 0
+        # 1. Jika ada mutasi pada past_date, auto-heal harus membuat snapshot untuk produk bermutasi
+        prod = db.query(Product).filter(Product.is_active == True).first()
+        admin = db.query(User).first()
+        if prod and admin:
+            mov = StockMovement(
+                movement_no=f"MV-TEST-AUTOHEAL-{past_date.strftime('%Y%m%d')}",
+                product_id=prod.id,
+                to_store_id=1,
+                movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
+                qty=2,
+                reference_no="TEST-AUTOHEAL-SPARSE",
+                created_by=admin.id,
+                created_at=datetime.combine(past_date, datetime.min.time()) + timedelta(hours=10),
+            )
+            db.add(mov)
+            db.commit()
+            created_mov_id = mov.id
 
-        # API query ke tanggal lampau berhasil mengembalikan data lengkap (bukan kosong)
+            healed = ensure_daily_snapshots_exist(db, store_id=1, d_from=past_date, d_to=past_date)
+            db.commit()
+            assert past_date in healed
+            count_now = db.query(DailyStockBalance).filter(
+                DailyStockBalance.store_id == 1,
+                DailyStockBalance.balance_date == past_date
+            ).count()
+            assert count_now >= 1
+
+        # 2. API query ke tanggal lampau berhasil mengembalikan data (bukan kosong)
         res = auth_client.get(f"/api/inventory/daily-balances?store_id=1&date_from={past_date}&date_to={past_date}")
         assert res.status_code == 200
         assert len(res.json()) > 0
     finally:
+        db.rollback()
+        if created_mov_id is not None:
+            db.query(StockMovement).filter(StockMovement.id == created_mov_id).delete()
+        db.query(DailyStockBalance).filter(
+            DailyStockBalance.store_id == 1,
+            DailyStockBalance.balance_date == past_date
+        ).delete()
+        db.commit()
         db.close()
 
 

@@ -80,7 +80,7 @@ from desktop.views.button_helper import (
     create_btn_save, create_btn_cancel
 )
 from desktop.views.view_mixins import SupplierResolverMixin
-from desktop.views.modal_helper import show_error
+from desktop.views.modal_helper import setup_modal_window, show_error
 from desktop.views.searchable_select import SearchableSelect
 
 
@@ -528,30 +528,12 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
             return
 
         dlg = tk.Toplevel(self)
-        dlg.title("Penerbitan Purchase Order (PO Supplier)")
-
-        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
-        w = scale_dpi(960)
-        h = scale_dpi(600)
-        try:
-            sw = self.winfo_screenwidth()
-            sh = self.winfo_screenheight()
-            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
-            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
-            w = min(w, max_safe_w)
-            h = min(h, max_safe_h)
-        except Exception:
-            pass
-
-        dlg.geometry(f"{w}x{h}")
-        dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
-        dlg.resizable(True, True)
+        setup_modal_window(
+            dlg, getattr(self, "main_app", None) or self.winfo_toplevel(),
+            width=960, height=600, title="Penerbitan Purchase Order (PO Supplier)", resizable=True,
+        )
+        dlg.minsize(scale_dpi(800), scale_dpi(480))
         dlg.configure(bg=BG_MODAL_HEADER)
-        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
-        try:
-            dlg.grab_set()
-        except Exception:
-            pass
         # Defer maximize to after initial layout is rendered
         def _defer_maximize():
             if not dlg.winfo_exists():
@@ -1167,16 +1149,8 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
             cur_qty = it.get("qty", 1)
 
             edit_dlg = tk.Toplevel(dlg)
-            edit_dlg.title(f"Ubah Qty - {it['name']}")
-            edit_dlg.geometry("440x260")
-            edit_dlg.resizable(False, False)
+            setup_modal_window(edit_dlg, dlg, width=440, height=260, title=f"Ubah Qty - {it['name']}", resizable=False)
             edit_dlg.configure(bg=BG_INPUT_MUTED)
-            edit_dlg.transient(dlg)
-            try:
-                edit_dlg.grab_set()
-            except Exception:
-                pass
-            center_window(edit_dlg, 440, 260, dlg)
 
             # Header
             ed_header = tk.Frame(edit_dlg, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
@@ -1484,30 +1458,11 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
 
     def open_view_po_detail_dialog(self, po):
         dlg = tk.Toplevel(self)
-        dlg.title(f"Detail Purchase Order - {po.get('po_no', '-')}")
-
-        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
-        w = scale_dpi(960)
-        h = scale_dpi(600)
-        try:
-            sw = self.winfo_screenwidth()
-            sh = self.winfo_screenheight()
-            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
-            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
-            w = min(w, max_safe_w)
-            h = min(h, max_safe_h)
-        except Exception:
-            pass
-
-        dlg.geometry(f"{w}x{h}")
-        dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
-        dlg.resizable(True, True)
-        dlg.configure(bg=BG_MODAL_CANVAS)
-        try:
-            dlg.grab_set()
-        except Exception:
-            pass
-        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
+        setup_modal_window(
+            dlg, getattr(self, "main_app", None) or self.winfo_toplevel(),
+            width=960, height=600, title=f"Detail Purchase Order - {po.get('po_no', '-')}", resizable=True,
+        )
+        dlg.minsize(scale_dpi(800), scale_dpi(480))
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)

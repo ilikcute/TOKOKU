@@ -30,7 +30,7 @@ def test_backup_restore_dialog_instantiation(tk_root):
     assert dlg.ent_backup_dest is not None
     assert dlg.var_bk_mysql.get() is True
     assert dlg.var_bk_sqlite.get() is True
-    assert dlg.var_bk_verify.get() is True
+    assert dlg.var_bk_verify.get() is False
     assert dlg.tree_history is not None
 
     # Tab 2: Restore controls
@@ -78,20 +78,31 @@ def test_restore_file_inspection_logic(tk_root):
 def test_operation_loading_modal_lifecycle(tk_root):
     from desktop.views.backup_restore_dialog import OperationLoadingModal
 
+    cancelled = []
     modal = OperationLoadingModal(
         tk_root,
         title="Testing Loading",
         header_title="TEST PROSES",
         header_subtitle="Subtitle test",
-        default_headline="Headline test"
+        default_headline="Headline test",
+        on_cancel=lambda: cancelled.append(True),
     )
     assert modal.winfo_exists()
     assert modal.prog_bar is not None
     assert modal.lbl_timer is not None
+    assert modal.btn_cancel_op is not None
 
-    # Check ticker animation execution
+    modal.set_progress("Tahap 1/4: Mengekspor MySQL...")
+    assert modal._has_real_progress is True
+    assert "Mengekspor MySQL" in modal.lbl_step_detail.cget("text")
+
+    # Check ticker animation execution tidak menimpa progress nyata
     modal._tick_animation()
     assert modal._frame_idx > 0
+    assert "Mengekspor MySQL" in modal.lbl_step_detail.cget("text")
+
+    modal._handle_cancel()
+    assert cancelled == [True]
 
     # Stop and close
     modal.stop_and_close()

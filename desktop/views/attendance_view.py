@@ -93,7 +93,7 @@ class ManualAttendanceModal(StandardModal):
             parent,
             title="Input / Koreksi Absensi Manual",
             subtitle="Catat kehadiran atau perbaiki jam masuk/pulang staf yang lupa scan ID Card.",
-            icon_symbol="✏️",
+            icon_symbol="",
             width=540,
             height=470,
             resizable=False,
@@ -102,9 +102,7 @@ class ManualAttendanceModal(StandardModal):
         self._build_footer()
 
     def _build_body(self):
-        card = ctk.CTkFrame(self.card_container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.pack(fill="both", expand=True, padx=SP_16, pady=SP_12)
-        in_f = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        in_f = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         in_f.pack(fill="both", expand=True)
 
         # 1. Karyawan

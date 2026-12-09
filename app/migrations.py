@@ -1488,6 +1488,11 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Add index on journal_entries(source_ref) to eliminate full scans in document_number_service",
             lambda conn, dialect: _ensure_journal_source_ref_idx(conn, dialect)
         ),
+        MigrationStep(
+            "MIG-250-OWNER-DECISION-INSIGHTS",
+            "Add sales_targets table, transaction_details.promotion_id, and hourly_cost_rate on roles/users",
+            lambda conn, dialect: _ensure_owner_decision_insights_schema(conn, dialect)
+        ),
     ]
     return steps
 
@@ -1525,6 +1530,61 @@ def _ensure_journal_source_ref_idx(conn: Connection, dialect: str) -> None:
     else:
         conn.execute(text("CREATE INDEX IF NOT EXISTS idx_je_source_ref ON journal_entries (source_ref);"))
         conn.commit()
+
+
+def _ensure_owner_decision_insights_schema(conn: Connection, dialect: str) -> None:
+    from sqlalchemy import inspect as sa_inspect
+    dl = (dialect or conn.dialect.name or "").lower()
+    insp = sa_inspect(conn)
+    dec_type = "DECIMAL(12, 2)" if dl.startswith("mysql") else "NUMERIC(12, 2)"
+
+    for tbl in ("roles", "users"):
+        if insp.has_table(tbl) and not _mig_col_exists(conn, dl, tbl, "hourly_cost_rate"):
+            conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN hourly_cost_rate {dec_type} NOT NULL DEFAULT 0.00;"))
+
+    if insp.has_table("transaction_details") and not _mig_col_exists(conn, dl, "transaction_details", "promotion_id"):
+        conn.execute(text("ALTER TABLE transaction_details ADD COLUMN promotion_id INTEGER NULL;"))
+        try:
+            conn.execute(text("CREATE INDEX ix_transaction_details_promotion_id ON transaction_details (promotion_id);"))
+        except Exception:
+            pass
+
+    if not insp.has_table("sales_targets"):
+        if dl.startswith("mysql"):
+            conn.execute(text(
+                "CREATE TABLE IF NOT EXISTS sales_targets ("
+                "id INTEGER NOT NULL AUTO_INCREMENT PRIMARY KEY, "
+                "store_id INTEGER NOT NULL, "
+                "period_year INTEGER NOT NULL, "
+                "period_month INTEGER NOT NULL, "
+                "target_revenue DECIMAL(15, 2) NOT NULL DEFAULT 0.00, "
+                "target_gross_margin_pct DECIMAL(5, 2) NOT NULL DEFAULT 20.00, "
+                "max_opex_ratio_pct DECIMAL(5, 2) NOT NULL DEFAULT 15.00, "
+                "notes VARCHAR(255) NULL, "
+                "updated_by INTEGER NULL, "
+                "updated_at DATETIME NULL, "
+                "CONSTRAINT uq_sales_target_store_period UNIQUE (store_id, period_year, period_month), "
+                "FOREIGN KEY(store_id) REFERENCES warehouses_stores (id) ON DELETE CASCADE, "
+                "FOREIGN KEY(updated_by) REFERENCES users (id) ON DELETE SET NULL"
+                ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
+            ))
+        else:
+            conn.execute(text(
+                "CREATE TABLE IF NOT EXISTS sales_targets ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "store_id INTEGER NOT NULL, "
+                "period_year INTEGER NOT NULL, "
+                "period_month INTEGER NOT NULL, "
+                "target_revenue NUMERIC(15, 2) NOT NULL DEFAULT 0.00, "
+                "target_gross_margin_pct NUMERIC(5, 2) NOT NULL DEFAULT 20.00, "
+                "max_opex_ratio_pct NUMERIC(5, 2) NOT NULL DEFAULT 15.00, "
+                "notes VARCHAR(255), "
+                "updated_by INTEGER, "
+                "updated_at DATETIME, "
+                "CONSTRAINT uq_sales_target_store_period UNIQUE (store_id, period_year, period_month)"
+                ");"
+            ))
+    conn.commit()
 
 
 def _safe_mysql_drop_index(conn: Connection, table_name: str, index_name: str) -> None:

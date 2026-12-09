@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import ttk, messagebox
 import re
 from PIL import ImageTk
 
@@ -29,6 +29,7 @@ class ReceiptDialog(StandardModal):
         super().__init__(
             parent,
             title=title,
+            subtitle="Pratinjau dokumen struk thermal sebelum dicetak ke printer kasir.",
             width=width,
             height=height,
             icon_symbol="",
@@ -72,7 +73,7 @@ class ReceiptDialog(StandardModal):
             paper_card, font=(FONT_MONO_NAME, 9), bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
             width=target_cols, wrap="none", relief="flat", bd=0, padx=SP_4, pady=SP_4
         )
-        scroll_y = tk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)
+        scroll_y = ttk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)
         text_widget.configure(yscrollcommand=scroll_y.set)
 
         # Mousewheel scroll support

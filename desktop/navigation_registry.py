@@ -895,6 +895,15 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
             "aliases": ["attendance_report", "report_attendance_view"]
         }
     },
+    "report_owner_insights": {
+        "title": "Pusat Keputusan Owner (Target, Promo, Jadwal Staf, & Efisiensi Biaya)",
+        "icon": "",
+        "perm": ["report_financial", "report_sales"],
+        "category": "Laporan-laporan",
+        "separator_before": True,
+        "tab": "report_owner_insights",
+        "action": "_open_report_owner_insights"
+    },
 
     # -------------------------------------------------------------------------
     # 11. About & Bantuan
@@ -990,7 +999,8 @@ MENU_CASCADES: List[Dict[str, Any]] = [
             "report_stock_overview", "report_kkso",
             "report_financial",
             "report_product_abc", "report_dead_stock", "report_cashier_audit",
-            "report_attendance"
+            "report_attendance",
+            "report_owner_insights"
         ]
     },
     {

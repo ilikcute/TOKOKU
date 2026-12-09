@@ -59,6 +59,7 @@ class UserCreateSchema(BaseModel):
     role_id: int
     warehouse_store_id: Optional[int] = None
     photo: Optional[str] = None
+    hourly_cost_rate: Optional[float] = Field(None, ge=0)
 
     @field_validator("password")
     @classmethod
@@ -74,6 +75,7 @@ class UserUpdateSchema(BaseModel):
     password: Optional[str] = None
     is_active: Optional[bool] = None
     photo: Optional[str] = None
+    hourly_cost_rate: Optional[float] = Field(None, ge=0)
 
     @field_validator("password")
     @classmethod
@@ -90,22 +92,34 @@ class RoleCreateSchema(BaseModel):
     name: str
     description: Optional[str] = None
     is_manager: Optional[bool] = False
+    hourly_cost_rate: Optional[float] = Field(None, ge=0)
     permissions: Optional[List[str]] = None
 
 class RoleUpdateSchema(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     is_manager: Optional[bool] = None
+    hourly_cost_rate: Optional[float] = Field(None, ge=0)
     permissions: Optional[List[str]] = None
 
 class RoleOut(BaseModel):
     id: int
     name: str
     description: Optional[str] = None
+    hourly_cost_rate: Optional[float] = 0.0
     permissions: Optional[List[str]] = None
 
     class Config:
         from_attributes = True
+
+class SalesTargetUpsertSchema(BaseModel):
+    store_id: Optional[int] = None
+    period_year: int = Field(..., ge=2020, le=2100)
+    period_month: int = Field(..., ge=1, le=12)
+    target_revenue: float = Field(..., ge=0)
+    target_gross_margin_pct: float = Field(20.0, ge=0, le=100)
+    max_opex_ratio_pct: float = Field(15.0, ge=0, le=100)
+    notes: Optional[str] = Field(None, max_length=255)
 
 class UserOut(BaseModel):
     id: int

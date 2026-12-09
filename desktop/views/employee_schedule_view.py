@@ -163,7 +163,13 @@ class BatchScheduleModal(StandardModal):
         self.day_check_vars: List[tk.BooleanVar] = []
         self.shift_presets = []
         self._load_error: Optional[str] = None
-        super().__init__(parent, title="Buat Jadwal Kerja Shift Karyawan (Batch)", width=720, height=640)
+        super().__init__(
+            parent,
+            title="Buat Jadwal Kerja Shift Karyawan (Batch)",
+            subtitle="Tetapkan jadwal shift massal untuk beberapa karyawan dan rentang tanggal sekaligus.",
+            width=720,
+            height=640,
+        )
         self._build_body()
         self._build_footer()
         if not self.stores or not self.users:
@@ -608,16 +614,18 @@ class CopyWeekModal(StandardModal):
     def __init__(self, parent, stores: List[Dict[str, Any]], on_success_callback=None):
         self.stores = stores
         self.on_success_callback = on_success_callback
-        super().__init__(parent, title="Salin Jadwal Roster Mingguan (Copy Week)", width=520, height=360)
+        super().__init__(
+            parent,
+            title="Salin Jadwal Roster Mingguan (Copy Week)",
+            subtitle="Duplikasi pola jadwal kerja 7 hari dari minggu sumber ke minggu tujuan.",
+            width=520,
+            height=360,
+        )
         self._build_body()
         self._build_footer()
 
     def _build_body(self):
-        container = self.card_container
-        card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.pack(fill="both", expand=True, padx=SP_16, pady=SP_12)
-
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16)
+        inner = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16)
         inner.pack(fill="both", expand=True)
 
         tk.Label(inner, text="Fitur ini akan menyalin seluruh jadwal 7 hari dari minggu sumber ke minggu tujuan secara otomatis.", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, wraplength=440, justify="left").pack(anchor="w", pady=(0, SP_12))
@@ -707,14 +715,18 @@ class EditScheduleModal(StandardModal):
         self.schedule = dict(schedule or {})
         self.stores = list(stores or [])
         self.on_success_callback = on_success_callback
-        super().__init__(parent, title="Edit Jadwal Shift Karyawan", width=540, height=430)
+        super().__init__(
+            parent,
+            title="Edit Jadwal Shift Karyawan",
+            subtitle="Perbarui toko, jam shift, atau status libur untuk jadwal yang dipilih.",
+            width=540,
+            height=430,
+        )
         self._build_body()
         self._build_footer()
 
     def _build_body(self):
-        card = ctk.CTkFrame(self.card_container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.pack(fill="both", expand=True, padx=SP_16, pady=SP_12)
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        inner = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         inner.pack(fill="both", expand=True)
 
         # Info tetap (Karyawan & Tanggal tidak bisa diubah agar tidak menimpa jadwal lain)

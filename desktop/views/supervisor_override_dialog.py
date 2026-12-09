@@ -19,57 +19,38 @@ from desktop.styles import (
 )
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20
 from desktop.views.button_helper import create_btn_primary, create_btn_outline
-from desktop.views.modal_helper import setup_modal_window
+from desktop.views.modal_helper import StandardModal
 from desktop.api_client import api_client, run_in_background
 
-class SupervisorOverrideDialog(tk.Toplevel):
+class SupervisorOverrideDialog(StandardModal):
     """
     Dialog Otorisasi Cepat Supervisor / Asisten Toko (Quick Supervisor Override)
     Terinspirasi dari modul FrmLoginAS POSMain.exe.
-    
-    Digunakan saat kasir membutuhkan persetujuan supervisor untuk tindakan sensitif
-    (seperti Void Transaksi, Void Item, Diskon Khusus, atau Retur) tanpa harus
-    melakukan logout dari sesi kasir yang sedang aktif.
     """
     def __init__(self, parent, action_name="Void / Batal Transaksi", required_permission="pos_void", on_authorized=None, include_credentials=False):
-        super().__init__(parent)
-        setup_modal_window(self, parent, width=440, height=360, title="Otorisasi Supervisor - TOKOKU POS", resizable=False)
-
         self.action_name = action_name
         self.required_permission = required_permission
         self.on_authorized = on_authorized
         self.include_credentials = include_credentials
         self.is_verifying = False
 
+        super().__init__(
+            parent,
+            title="Otorisasi Supervisor",
+            subtitle="Persetujuan Asisten Toko / Supervisor diperlukan untuk aksi sensitif ini.",
+            width=440,
+            height=370,
+            resizable=False,
+        )
         self._build_ui()
 
+    def close_modal(self):
+        if not self.is_verifying:
+            super().close_modal()
+
     def _build_ui(self):
-        # 1. Header (Emerald Teal Header with Shield / Key Icon)
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=70, padx=SP_16, pady=SP_12)
-        header.pack(fill="x", side="top")
-
-        lbl_icon = tk.Label(
-            header, text="", font=("Segoe UI Emoji", 18),
-            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=2, height=1, relief="flat"
-        )
-        lbl_icon.pack(side="left", padx=(SP_0, SP_12))
-
-        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="OTORISASI SUPERVISOR",
-            font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Persetujuan Asisten Toko / Supervisor Diperlukan",
-            font=(FONT_NAME, 8), fg=BORDER_TEAL_ACCENT, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        # 2. Main Form Card
-        card = tk.Frame(self, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_16, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        card.pack(fill="both", expand=True, padx=SP_16, pady=SP_12)
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_12)
+        card.pack(fill="both", expand=True)
 
         # Action description notice
         notice_box = tk.Frame(card, bg=BG_ERROR, padx=SP_10, pady=SP_8, highlightbackground=BORDER_ERROR, highlightthickness=1)
@@ -103,19 +84,11 @@ class SupervisorOverrideDialog(tk.Toplevel):
         # Progress bar (hidden initially)
         self.prog_bar = ttk.Progressbar(card, mode="indeterminate")
 
-        # Buttons Frame
-        btn_box = tk.Frame(card, bg=BG_MODAL_CARD)
-        btn_box.pack(fill="x", side="bottom")
-
-        self.btn_cancel = create_btn_outline(
-            btn_box, text="Batal [Esc]", size="md", command=self._do_cancel
-        )
-        self.btn_cancel.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_6))
-
+        # Action buttons pada bottom_bar StandardModal
         self.btn_submit = create_btn_primary(
-            btn_box, text="Setujui Aksi [Enter]", size="md", command=self._do_verify
+            self.bottom_bar, text="Setujui Aksi [Enter]", size="sm", command=self._do_verify
         )
-        self.btn_submit.pack(side="right", fill="x", expand=True, padx=(SP_6, SP_0))
+        self.btn_submit.pack(side="right", padx=(SP_6, SP_0))
 
         # Bindings
         self.bind("<Return>", lambda e: self._do_verify())
@@ -123,8 +96,7 @@ class SupervisorOverrideDialog(tk.Toplevel):
         self.after(60, lambda: self.ent_username.focus_set() if self.winfo_exists() else None)
 
     def _do_cancel(self):
-        if not self.is_verifying:
-            self.destroy()
+        self.close_modal()
 
     def _do_verify(self):
         if self.is_verifying:

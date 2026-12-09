@@ -563,6 +563,7 @@ def list_roles(
             "name": r.name,
             "description": r.description or "",
             "is_manager": bool(r.is_manager),
+            "hourly_cost_rate": float(getattr(r, "hourly_cost_rate", 0) or 0.0),
             "permissions": perms_list
         })
     return result
@@ -600,7 +601,8 @@ def create_role(
         name=clean_name,
         description=payload.description.strip() if payload.description else "",
         permissions=perms_json,
-        is_manager=bool(payload.is_manager)
+        is_manager=bool(payload.is_manager),
+        hourly_cost_rate=float(payload.hourly_cost_rate or 0.0),
     )
     db.add(new_role)
     db.commit()
@@ -650,6 +652,8 @@ def update_role(
     role.is_manager = True if is_admin_role else bool(
         role.is_manager if payload.is_manager is None else payload.is_manager
     )
+    if payload.hourly_cost_rate is not None:
+        role.hourly_cost_rate = float(payload.hourly_cost_rate)
 
     # 🛡️ PENCABUTAN SESI: Naikkan token_version pengguna ber-role ini agar izin lama langsung gugur
     db.query(User).filter(User.role_id == role_id).update(
@@ -714,6 +718,7 @@ def list_users(
             "store_id": u.warehouse_store_id,
             "store_name": u.store.name if u.store else "Semua Cabang",
             "is_active": u.is_active,
+            "hourly_cost_rate": float(getattr(u, "hourly_cost_rate", 0) or 0.0),
             "failed_login_attempts": u.failed_login_attempts or 0,
             "locked_until": u.locked_until.isoformat() if u.locked_until else None,
             "is_locked": is_locked,
@@ -793,6 +798,7 @@ def create_user(
         photo=_validate_user_photo_data_uri(payload.photo),
         role_id=payload.role_id,
         warehouse_store_id=target_store_id,
+        hourly_cost_rate=float(payload.hourly_cost_rate or 0.0),
         is_active=True,
         token_version=1
     )
@@ -956,6 +962,8 @@ def update_user(
         user.email = payload.email
     if "photo" in fields_set:
         user.photo = _validate_user_photo_data_uri(payload.photo)
+    if payload.hourly_cost_rate is not None:
+        user.hourly_cost_rate = float(payload.hourly_cost_rate)
     if payload.is_active is not None and user.is_active != payload.is_active:
         user.is_active = payload.is_active
         token_needs_bump = True

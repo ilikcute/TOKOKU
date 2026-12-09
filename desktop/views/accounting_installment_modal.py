@@ -26,17 +26,16 @@ from desktop.styles import (
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION, ds_search_entry
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.views.button_helper import create_btn_outline, create_btn_save, create_btn_cancel
-from desktop.views.modal_helper import setup_modal_window
+from desktop.views.modal_helper import StandardModal
 from desktop.api_client import api_client, run_in_background
 
 
-class InstallmentPaymentModal(tk.Toplevel):
+class InstallmentPaymentModal(StandardModal):
     """
     Modal Dialog Transaksi Pembayaran Cicilan Utang (AP) atau Penerimaan Setoran Piutang (AR).
     Menyediakan validasi batas sisa tagihan, metode bayar kasir, potongan/diskon, dan mutasi kas.
     """
     def __init__(self, parent, target_data: dict, mode: str = "AP", on_success_callback=None):
-        super().__init__(parent)
         self.target_data = target_data
         self.mode = mode.upper()  # "AP" atau "AR"
         self.on_success_callback = on_success_callback
@@ -44,44 +43,28 @@ class InstallmentPaymentModal(tk.Toplevel):
         is_ap = (self.mode == "AP")
         title_prefix = "Pembayaran Utang Supplier" if is_ap else "Penerimaan Cicilan Piutang"
         code_no = target_data.get("payable_no" if is_ap else "receivable_no", "-")
-        setup_modal_window(
-            self, parent, width=640, height=580,
-            title=f"{title_prefix} - {code_no}", resizable=False
+        super().__init__(
+            parent,
+            title=f"{title_prefix} - {code_no}",
+            subtitle="Validasi sisa tagihan, metode bayar, potongan/diskon, dan jurnal mutasi kas otomatis.",
+            width=640,
+            height=580,
+            resizable=False,
         )
-
         self._build_ui()
 
     def _build_ui(self):
         is_ap = (self.mode == "AP")
         ref_no = self.target_data.get("payable_no" if is_ap else "receivable_no", "-")
 
-        # 1. Header Bar
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
-        header.pack(fill="x", side="top")
-        tk.Label(
-            header, text="PEMBAYARAN UTANG SUPPLIER" if is_ap else "SETORAN CICILAN PIUTANG",
-            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(side="left")
-        tk.Label(
-            header, text=f"No. {ref_no}", font=FONT_EMPHASIS,
-            fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER, padx=SP_10, pady=SP_4, relief="solid", bd=1
-        ).pack(side="right")
-
-        # 2. Bottom Action Bar
-        bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_12)
-        bottom_bar.pack(fill="x", side="bottom")
-        self.btn_cancel = create_btn_cancel(bottom_bar, text="Batal [Esc]", command=self.destroy, padx=SP_16, pady=SP_6)
-        self.btn_cancel.pack(side="right")
-
         btn_action_text = "Simpan Pembayaran Utang" if is_ap else "Simpan Setoran Piutang"
-        self.btn_submit = create_btn_save(bottom_bar, text=btn_action_text, command=self._submit_installment, padx=SP_16, pady=SP_6)
+        self.btn_submit = create_btn_save(self.bottom_bar, text=btn_action_text, command=self._submit_installment, size="sm")
         self.btn_submit.pack(side="right", padx=(SP_0, SP_10))
 
-        # 3. Main Form Container
-        main_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
+        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
         main_frame.pack(fill="both", expand=True)
 
-        summary_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        summary_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         summary_card.pack(fill="x", pady=(SP_0, SP_12))
 
         sm_grid = tk.Frame(summary_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -114,7 +97,7 @@ class InstallmentPaymentModal(tk.Toplevel):
         tk.Label(rem_frame, text=f"SISA TAGIHAN SAAT INI: {format_rupiah(rem_val)}", font=FONT_SUB_SECTION, fg=COLOR_RED, bg=BG_ERROR).pack(anchor="center")
 
         # Form Inputs
-        form_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        form_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         form_card.pack(fill="both", expand=True)
         form_box = tk.Frame(form_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         form_box.pack(fill="both", expand=True)

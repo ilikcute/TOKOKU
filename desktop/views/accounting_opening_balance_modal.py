@@ -59,7 +59,7 @@ from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.locale_id import today_wib
 from desktop.views.button_helper import create_btn_secondary, create_btn_save
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
 
 logger = get_logger("tokoku.gui.accounting_opening_balance")
 
@@ -556,9 +556,9 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
                 font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
             ).pack(fill="both")
 
-        # 4c. Scrollable Table Container (Mengisi sisa vertikal, berlatar putih dengan zebra rows)
-        self.scroll_frame = ctk.CTkScrollableFrame(table_card, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        self.scroll_frame.pack(fill="both", expand=True, padx=SP_10, pady=(2, SP_6))
+        # 4c. Scrollable Table Container (tk.Canvas + ttk.Scrollbar terpadu)
+        self.scroll_frame = ScrollableCardFrame(table_card, bg=BG_SURFACE_CARD, border_color=BORDER_DEFAULT)
+        self.scroll_frame.outer_frame.pack(fill="both", expand=True, padx=SP_10, pady=(2, SP_6))
 
         # 4d. Bottom Action Bar di Bawah Tabel
         bottom_bar = tk.Frame(table_card, bg=BG_SURFACE_CARD)
@@ -586,7 +586,7 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
             parent,
             title="Inisialisasi Saldo Awal & Modal Usaha",
             subtitle="Penetapan saldo awal akun buku besar & modal pemilik saat pembukaan toko. Hanya dijalankan sekali.",
-            icon_symbol="⚖️",
+            icon_symbol="",
             width=1100,
             height=760,
             min_width=860,
@@ -612,7 +612,7 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
         f_card = self.card
 
         # 1. Control Toolbar Card
-        ctrl_frame = ctk.CTkFrame(f_card, fg_color=BG_SURFACE, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        ctrl_frame = tk.Frame(f_card, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         ctrl_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
 
         tb = tk.Frame(ctrl_frame, bg=BG_SURFACE, padx=SP_10, pady=SP_6)
@@ -643,7 +643,7 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
         self.lbl_banner.pack(fill="x")
 
         # 3. Pinned Balance Summary Card
-        self.summary_box = ctk.CTkFrame(f_card, fg_color=BG_SURFACE, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        self.summary_box = tk.Frame(f_card, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         self.summary_box.pack(fill="x", padx=SP_12, pady=(0, SP_4))
 
         sb_inner = tk.Frame(self.summary_box, bg=BG_SURFACE, padx=SP_10, pady=SP_6)
@@ -685,9 +685,9 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
                 font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
             ).pack(fill="both")
 
-        # 5. Scrollable Table Container
-        self.scroll_frame = ctk.CTkScrollableFrame(f_card, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        self.scroll_frame.pack(fill="both", expand=True, padx=SP_12, pady=(0, SP_6))
+        # 5. Scrollable Table Container (tk.Canvas + ttk.Scrollbar terpadu)
+        self.scroll_frame = ScrollableCardFrame(f_card, bg=BG_SURFACE_CARD, border_color=BORDER_DEFAULT)
+        self.scroll_frame.outer_frame.pack(fill="both", expand=True, padx=SP_12, pady=(0, SP_6))
 
         # 6. Tombol Simpan di Bottom Bar Standar (StandardModal)
         self.btn_save = create_btn_save(

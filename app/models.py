@@ -184,6 +184,7 @@ class Role(Base):
     description = Column(String(255), nullable=True)
     permissions = Column(Text, nullable=True) # JSON list of permission keys
     is_manager = Column(Boolean, default=False, nullable=False) # Level manajerial (akses laba/HPP & laporan eksekutif)
+    hourly_cost_rate = Column(Numeric(12, 2), default=0.00, server_default="0.00", nullable=False)
 
     users = relationship("User", back_populates="role")
 
@@ -223,6 +224,7 @@ class User(Base):
     warehouse_store_id = Column(Integer, ForeignKey("warehouses_stores.id"), nullable=True)
     is_active = Column(Boolean, default=True)
     annual_leave_quota = Column(Integer, default=12, server_default="12", nullable=False)
+    hourly_cost_rate = Column(Numeric(12, 2), default=0.00, server_default="0.00", nullable=False)
     failed_login_attempts = Column(Integer, default=0, nullable=False)
     locked_until = Column(DateTime, nullable=True)
     token_version = Column(Integer, default=1, nullable=False)
@@ -952,6 +954,7 @@ class TransactionDetail(Base):
     line_cost = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     # ⚡ AUDIT-M3 / S2: Penanda eksplisit baris barang hadiah (BOGO)
     is_reward = Column(Boolean, default=False, server_default="0", nullable=False)
+    promotion_id = Column(Integer, ForeignKey("promotions.id", ondelete="SET NULL"), nullable=True, index=True)
 
     transaction = relationship("Transaction", back_populates="details")
     product = relationship("Product", back_populates="transaction_details")
@@ -1858,6 +1861,28 @@ class TelegramAuditLog(Base):
     status = Column(String(20), nullable=False)
     duration_ms = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=get_now_wib_naive, index=True)
+
+
+class SalesTarget(Base):
+    __tablename__ = "sales_targets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id", ondelete="CASCADE"), nullable=False)
+    period_year = Column(Integer, nullable=False)
+    period_month = Column(Integer, nullable=False)
+    target_revenue = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    target_gross_margin_pct = Column(Numeric(5, 2), default=20.00, server_default="20.00", nullable=False)
+    max_opex_ratio_pct = Column(Numeric(5, 2), default=15.00, server_default="15.00", nullable=False)
+    notes = Column(String(255), nullable=True)
+    updated_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at = Column(DateTime, default=get_now_wib_naive, onupdate=get_now_wib_naive)
+
+    __table_args__ = (
+        UniqueConstraint("store_id", "period_year", "period_month", name="uq_sales_target_store_period"),
+    )
+
+    store = relationship("WarehouseStore")
+    updater = relationship("User", foreign_keys=[updated_by])
 
 
 

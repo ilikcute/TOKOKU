@@ -1,4 +1,5 @@
 import os
+import threading
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from datetime import datetime
@@ -29,7 +30,7 @@ from desktop.styles import (
 )
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL, FONT_MICRO, FONT_SUB_SECTION, auto_wrap_label, ds_search_entry
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_32
-from desktop.api_client import api_client, run_in_background, ForbiddenError
+from desktop.api_client import api_client, post_to_ui, run_in_background, ForbiddenError
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
@@ -71,6 +72,7 @@ class OperationLoadingModal(tk.Toplevel):
         default_headline="Sedang Memulihkan Database...",
         steps=None,
         warn_text=None,
+        on_cancel=None,
         width=520,
         height=310
     ):
@@ -82,10 +84,15 @@ class OperationLoadingModal(tk.Toplevel):
             "Langkah 3/3: Memvalidasi integritas relasi tabel...",
         ]
         self._default_headline = default_headline
+        self._on_cancel = on_cancel
+        self._has_real_progress = False
         self._start_time = datetime.now()
         self._frame_idx = 0
         self._anim_timer = None
         self._is_closed = False
+
+        if on_cancel is not None and height == 310:
+            height = 355
 
         sw, sh = scale_dpi(width), scale_dpi(height)
         self.title(title)
@@ -158,7 +165,39 @@ class OperationLoadingModal(tk.Toplevel):
         )
         tk.Label(warn_box, text=warning_msg, font=FONT_MICRO, fg=TEXT_WARNING, bg=BG_WARNING, justify="left").pack(anchor="w")
 
+        self.btn_cancel_op = None
+        if self._on_cancel is not None:
+            btn_row = tk.Frame(body, bg=BG_MODAL_CARD)
+            btn_row.pack(fill="x", pady=(SP_10, SP_0))
+            self.btn_cancel_op = create_btn_cancel(
+                btn_row, text="Batalkan Proses", command=self._handle_cancel, size="sm", variant="outline"
+            )
+            self.btn_cancel_op.pack(side="right")
+
         self._tick_animation()
+
+    def set_progress(self, step_text: str):
+        if self._is_closed or not self.winfo_exists():
+            return
+        self._has_real_progress = True
+        try:
+            self.lbl_step_detail.configure(text=step_text)
+        except Exception:
+            pass
+
+    def _handle_cancel(self):
+        if self._is_closed or self._on_cancel is None:
+            return
+        if self.btn_cancel_op is not None:
+            try:
+                self.btn_cancel_op.configure(state="disabled", text="Membatalkan...")
+            except Exception:
+                pass
+        self.set_progress("Membatalkan proses & membersihkan file sementara...")
+        try:
+            self._on_cancel()
+        except Exception:
+            pass
 
     def _tick_animation(self):
         if self._is_closed or not self.winfo_exists():
@@ -172,7 +211,7 @@ class OperationLoadingModal(tk.Toplevel):
             self.lbl_anim_icon.configure(text=icons[self._frame_idx % len(icons)])
             dots = "." * ((self._frame_idx % 4) + 1)
             self.lbl_timer.configure(text=f"Waktu berjalan: {time_str} detik (sedang bekerja{dots})")
-            if len(self._steps) >= 3:
+            if not self._has_real_progress and len(self._steps) >= 3:
                 step_txt = self._steps[0] if elapsed < 4 else (self._steps[1] if elapsed < 10 else self._steps[2])
                 self.lbl_step_detail.configure(text=step_txt)
         except Exception:
@@ -298,11 +337,11 @@ class BackupRestoreDialog(StandardModal):
 
         self.var_bk_mysql = tk.BooleanVar(value=True)
         self.var_bk_sqlite = tk.BooleanVar(value=True)
-        self.var_bk_verify = tk.BooleanVar(value=True)
+        self.var_bk_verify = tk.BooleanVar(value=False)
 
         ttk.Checkbutton(opt_box, text="MySQL Server (pos_inventory_db)", variable=self.var_bk_mysql).pack(side="left", padx=(SP_0, SP_16))
         ttk.Checkbutton(opt_box, text="SQLite Lokal Mirror (tokoku.db)", variable=self.var_bk_sqlite).pack(side="left", padx=(SP_0, SP_16))
-        ttk.Checkbutton(opt_box, text="Uji Validasi Restore Terisolasi", variable=self.var_bk_verify).pack(side="left")
+        ttk.Checkbutton(opt_box, text="Uji Restore Penuh (lambat untuk DB besar)", variable=self.var_bk_verify).pack(side="left")
 
         # Row 3: Action Trigger & Progress
         act_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
@@ -322,6 +361,8 @@ class BackupRestoreDialog(StandardModal):
         tk.Label(hist_header, text="Riwayat File Backup Terkini:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left")
 
         create_btn_outline(hist_header, text="Buka Folder", command=self._open_backup_folder, size="sm").pack(side="right", padx=(SP_6, SP_0))
+        self.btn_verify_sha = create_btn_outline(hist_header, text="Verifikasi SHA-256", command=self._verify_selected_history_checksum, size="sm")
+        self.btn_verify_sha.pack(side="right", padx=(SP_6, SP_0))
         create_btn_secondary(hist_header, text="Refresh", command=self._load_history_list, size="sm").pack(side="right")
 
         # Treeview History
@@ -367,8 +408,8 @@ class BackupRestoreDialog(StandardModal):
         for item in self.tree_history.get_children():
             self.tree_history.delete(item)
 
+        self._history_map = {}
         files = list_backup_files(dest, verify_checksum=False)
-        item_targets = []
         for i, f in enumerate(files):
             tag = get_zebra_tag(i)
             if not f["has_checksum"]:
@@ -378,31 +419,42 @@ class BackupRestoreDialog(StandardModal):
             elif f["checksum_valid"] is False:
                 chk_status = "KORUP"
             else:
-                chk_status = "MEMERIKSA..."
+                # Hindari hashing otomatis puluhan GB saat membuka dialog; verifikasi on-demand via tombol.
+                chk_status = "SIAP (.sha256)"
             sz_str = f"{f['file_size_kb']:.1f} KB" if f['file_size_kb'] < 1024 else f"{(f['file_size_kb']/1024):.2f} MB"
             date_str = f.get("created_at") or f.get("created_at_str", "-")
             iid = self.tree_history.insert("", "end", values=(f["filename"], f["db_type"], sz_str, date_str, chk_status), tags=(tag,))
-            if f["has_checksum"] and f["checksum_valid"] is None:
-                item_targets.append((iid, f["filepath"], f["sha256_filepath"]))
+            self._history_map[iid] = f
 
-        if item_targets:
-            def _verify_all():
-                return [(iid, verify_backup_checksum(fp, sp)) for iid, fp, sp in item_targets]
+    def _verify_selected_history_checksum(self):
+        sel = self.tree_history.selection()
+        if not sel:
+            messagebox.showinfo("Pilih File", "Pilih satu file backup pada daftar riwayat terlebih dahulu.", parent=self)
+            return
+        iid = sel[0]
+        info = getattr(self, "_history_map", {}).get(iid)
+        if not info:
+            return
+        if not info.get("has_checksum"):
+            messagebox.showwarning("Sidecar Tidak Ada", f"File '{info['filename']}' tidak memiliki file .sha256.", parent=self)
+            return
 
-            def _apply_verified(results):
-                if not self.winfo_exists():
-                    return
-                for iid, ok in results:
-                    if self.tree_history.exists(iid):
-                        vals = list(self.tree_history.item(iid, "values"))
-                        if len(vals) >= 5:
-                            vals[4] = "VALID" if ok else "KORUP"
-                            self.tree_history.item(iid, values=vals)
+        vals = list(self.tree_history.item(iid, "values"))
+        if len(vals) >= 5:
+            vals[4] = "MEMERIKSA..."
+            self.tree_history.item(iid, values=vals)
 
-            try:
-                run_in_background(_verify_all, on_done=_apply_verified, root=self)
-            except Exception:
-                pass
+        fp, sp = info["filepath"], info["sha256_filepath"]
+
+        def _apply_one(ok):
+            if not self.winfo_exists() or not self.tree_history.exists(iid):
+                return
+            v = list(self.tree_history.item(iid, "values"))
+            if len(v) >= 5:
+                v[4] = "VALID" if ok else "KORUP"
+                self.tree_history.item(iid, values=v)
+
+        run_in_background(lambda: verify_backup_checksum(fp, sp), on_done=_apply_one, root=self)
 
     def _do_run_backup_manual(self):
         if self.is_processing:
@@ -416,23 +468,24 @@ class BackupRestoreDialog(StandardModal):
 
         self._set_processing_state(True, self.btn_run_backup, "Sedang Mem-backup...", self.lbl_backup_status, "Menjalankan eksekusi backup dan menghitung SHA-256...", COLOR_BLUE)
 
+        cancel_event = threading.Event()
         loading_modal = OperationLoadingModal(
             self,
             title="Memproses Backup Database...",
             header_title="PROSES BACKUP DATABASE SEDANG BERJALAN",
             header_subtitle="Sistem sedang mencadangkan database dan menghitung checksum SHA-256",
             default_headline="Sedang Mencadangkan Database...",
-            steps=[
-                "Langkah 1/3: Mengekstrak data & skema database...",
-                "Langkah 2/3: Menghitung checksum SHA-256 & verifikasi...",
-                "Langkah 3/3: Menerapkan kebijakan retensi backup...",
-            ],
-            warn_text="PROTEKSI SISTEM AKTIF:\nSemua klik dikunci sementara untuk mencegah Not Responding.\nMohon tunggu dan JANGAN menutup aplikasi sampai proses backup selesai!"
+            steps=["Menyiapkan eksekusi backup database..."],
+            warn_text="PROTEKSI SISTEM AKTIF:\nSemua klik dikunci sementara untuk mencegah Not Responding.\nGunakan tombol 'Batalkan Proses' di bawah jika perlu menghentikan backup.",
+            on_cancel=cancel_event.set,
         )
 
         cfg = load_schedule_config()
         ret_days = cfg.get("retention_days", 30) if cfg.get("retention_enabled", True) else None
         ret_files = cfg.get("retention_max_files", 14) if cfg.get("retention_enabled", True) else None
+
+        def _on_progress(step_msg):
+            post_to_ui(loading_modal.set_progress, step_msg)
 
         def _task():
             return run_full_backup(
@@ -441,7 +494,9 @@ class BackupRestoreDialog(StandardModal):
                 backup_sqlite=bk_sq,
                 verify_mysql=vf_my,
                 retention_days=ret_days,
-                retention_max_files=ret_files
+                retention_max_files=ret_files,
+                on_progress=_on_progress,
+                cancel_event=cancel_event,
             )
 
         def _on_done(res):
@@ -460,6 +515,9 @@ class BackupRestoreDialog(StandardModal):
                 except Exception as ex:
                     logger.warning(f"[Telegram Notice] Gagal kirim notifikasi backup: {ex}")
                 messagebox.showinfo("Backup Sukses", "Pencadangan database berhasil diselesaikan secara utuh!", parent=self)
+            elif st == "CANCELLED":
+                self.lbl_backup_status.config(text="Backup dibatalkan oleh pengguna.", fg=COLOR_AMBER)
+                messagebox.showinfo("Backup Dibatalkan", "Proses pencadangan telah dibatalkan dan file sementara dibersihkan.", parent=self)
             else:
                 self.lbl_backup_status.config(text=f"Status Backup: {st}", fg=COLOR_YELLOW)
                 messagebox.showwarning("Status Backup", f"Hasil Backup: {st}\nDetail: {res}", parent=self)

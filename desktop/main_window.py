@@ -890,6 +890,7 @@ class MainWindow(tk.Tk):
             "report_dead_stock": self._open_report_dead_stock,
             "report_cashier_audit": self._open_report_cashier_audit,
             "report_attendance": self._open_report_attendance,
+            "report_owner_insights": self._open_report_owner_insights,
         }
 
         if tab_name not in self.views and tab_name not in standalone_dispatch:
@@ -2450,5 +2451,16 @@ class MainWindow(tk.Tk):
             "report_attendance",
             "LAPORAN REKAPITULASI ABSENSI & KEHADIRAN KARYAWAN",
             ReportAttendanceView
+        )
+
+    def _open_report_owner_insights(self):
+        """Membuka Pusat Keputusan Owner (Target & Event, Promo, Jam Sibuk Staf, Efisiensi Biaya)."""
+        if not self._guard(feature_key="report_owner_insights"):
+            return
+        from desktop.views.report_owner_insights_view import ReportOwnerInsightsView
+        self.open_standalone_report(
+            "report_owner_insights",
+            "PUSAT KEPUTUSAN OWNER — TARGET, PROMO, JADWAL STAF & EFISIENSI BIAYA",
+            ReportOwnerInsightsView
         )
 

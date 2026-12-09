@@ -66,6 +66,7 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
         super().__init__(
             parent,
             title="Engine Rekalkulasi & Sinkronisasi Saldo Persediaan",
+            subtitle="Rekonstruksi saldo stok harian/bulanan, stok aktual, dan sinkronisasi jurnal buku besar.",
             width=1100,
             height=640,
             icon_symbol="",

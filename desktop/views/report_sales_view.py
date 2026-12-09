@@ -68,7 +68,7 @@ logger = get_logger("tokoku.gui.report_sales")
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
-from desktop.views.modal_helper import setup_modal_window
+from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
     create_btn_primary,
     create_btn_secondary,
@@ -80,16 +80,22 @@ from desktop.views.button_helper import (
 )
 
 
-class SalesDetailModal(tk.Toplevel):
+class SalesDetailModal(StandardModal):
     """
     Modal Dialog Rincian Dokumen Struk Transaksi Penjualan (Read-Only)
     Menampilkan informasi lengkap kasir, shift, pelanggan, metode bayar, dan rincian produk yang terjual.
     """
     def __init__(self, parent, trx_data):
-        super().__init__(parent)
         self.trx_data = trx_data
         trx_no = trx_data.get("transaction_no", "-")
-        setup_modal_window(self, parent, width=1180, height=720, title=f"Rincian Struk Transaksi: {trx_no}")
+        super().__init__(
+            parent,
+            title=f"Rincian Struk Transaksi: {trx_no}",
+            subtitle=f"Detail kasir, metode pembayaran, DPP/PPN, dan item produk terjual (No. {trx_no}).",
+            width=1180,
+            height=720,
+            resizable=True,
+        )
         self._build_ui()
 
         # Cek jika data item belum memuat rincian pajak (misal modal dibuka dari dataset ringkas)
@@ -101,28 +107,12 @@ class SalesDetailModal(tk.Toplevel):
             self._fetch_full_details_async(trx_no)
 
     def _build_ui(self):
-        # 1. Header Bar
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
-        header.pack(fill="x", side="top")
-
-        tk.Label(
-            header, text="RINCIAN STRUK TRANSAKSI PENJUALAN",
-            font=(FONT_NAME, 12, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(side="left")
-
-        lbl_no = tk.Label(
-            header, text=f"No. {self.trx_data.get('transaction_no', '-')}",
-            font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
-            padx=SP_12, pady=SP_4, relief="solid", bd=1
-        )
-        lbl_no.pack(side="right")
-
         # Main Container with Padding
-        body = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
+        body = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
         body.pack(fill="both", expand=True)
 
-        # 2. Metadata Cards (3 Kolom Ringkasan Informasi)
-        meta_card = ctk.CTkFrame(body, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        # 1. Metadata Cards (3 Kolom Ringkasan Informasi)
+        meta_card = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         meta_card.pack(fill="x", pady=(SP_0, SP_10))
 
         meta_inner = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -188,8 +178,8 @@ class SalesDetailModal(tk.Toplevel):
         if self.trx_data.get("pay_amount"):
             self._add_meta_row(col3, "Nominal Bayar / Kembali", f"{format_rupiah(self.trx_data.get('pay_amount', 0))} / {format_rupiah(self.trx_data.get('change_amount', 0))}")
 
-        # 3. Item List Card (Treeview)
-        table_card = ctk.CTkFrame(body, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        # 2. Item List Card (Treeview)
+        table_card = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
@@ -236,10 +226,7 @@ class SalesDetailModal(tk.Toplevel):
         setup_treeview_zebra_striping(self.tree)
         self._populate_items()
 
-        # 4. Bottom Summary & Close Action
-        bot_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_10)
-        bot_bar.pack(fill="x", side="bottom")
-
+        # 3. Bottom Summary & Action pada bottom_bar StandardModal
         tot_sku = len(self.trx_data.get("items", []))
         tot_qty = sum(it.get("qty", 0) for it in self.trx_data.get("items", []))
         tot_val = self.trx_data.get("grand_total", 0)
@@ -247,20 +234,15 @@ class SalesDetailModal(tk.Toplevel):
         tot_dpp = dpp_val
 
         self.lbl_summary = tk.Label(
-            bot_bar,
+            self.bottom_bar,
             text=f"Total: {tot_sku} SKU ({tot_qty} Pcs)  |  DPP: {format_rupiah(tot_dpp)}  |  PPN: {format_rupiah(tot_tax)}  |  Grand Total: {format_rupiah(tot_val)}",
-            font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN
+            font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=self.bottom_bar.cget("bg")
         )
         self.lbl_summary.pack(side="left")
 
-        btn_close = create_btn_secondary(
-            bot_bar, text="Tutup Rincian", size="md",
-            command=self.destroy
-        )
-        btn_close.pack(side="right")
-
+        self.btn_cancel.configure(text="Tutup Rincian [Esc]")
         self.btn_reprint = create_btn_primary(
-            bot_bar, text="Cetak Ulang Struk", size="md",
+            self.bottom_bar, text="Cetak Ulang Struk", size="sm",
             command=self._do_reprint_receipt
         )
         self.btn_reprint.pack(side="right", padx=(SP_0, SP_8))

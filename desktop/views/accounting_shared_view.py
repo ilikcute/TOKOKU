@@ -51,51 +51,42 @@ from desktop.views.button_helper import (
     create_btn_datepicker
 )
 from desktop.views.view_mixins import KPICardMixin
-from desktop.views.modal_helper import setup_modal_window
+from desktop.views.modal_helper import StandardModal
 from desktop.views.accounting_installment_modal import InstallmentPaymentModal
 
 
-class AccountingLedgerDetailModal(tk.Toplevel):
+class AccountingLedgerDetailModal(StandardModal):
     """Base Modal Rincian Utang/Piutang + histori cicilan; teks & kolom dari CONFIG."""
     CONFIG = {}
 
     def __init__(self, parent, data: dict, on_refresh_callback=None):
-        super().__init__(parent)
         cfg = self.CONFIG
         self.data = data
         self.on_refresh_callback = on_refresh_callback
-        setup_modal_window(
-            self, parent, width=980, height=620,
-            title=f"{cfg['modal_title_prefix']} {data.get(cfg['number_key'], '-')}"
+        doc_no = data.get(cfg["number_key"], "-")
+        super().__init__(
+            parent,
+            title=f"{cfg['modal_title_prefix']} {doc_no}",
+            subtitle=f"{cfg['header_title']} — No. {doc_no}",
+            width=980,
+            height=620,
+            resizable=True,
         )
-
         self._build_ui()
 
     def _build_ui(self):
         cfg = self.CONFIG
-
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
-        header.pack(fill="x", side="top")
-        tk.Label(header, text=cfg["header_title"], font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER).pack(side="left")
-        tk.Label(
-            header, text=f"No. {self.data.get(cfg['number_key'], '-')}",
-            font=FONT_EMPHASIS, fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
-            padx=SP_10, pady=SP_4, relief="solid", bd=1
-        ).pack(side="right")
-
-        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
-        bottom_bar.pack(fill="x", side="bottom")
-        create_btn_secondary(bottom_bar, text="Tutup Rincian", command=self.destroy, padx=SP_16, pady=SP_6).pack(side="right")
+        self.btn_cancel.configure(text="Tutup Rincian [Esc]")
         if self.data.get("status") != "PAID" and float(self.data.get("remaining_amount") or 0) > 0:
             create_btn_success(
-                bottom_bar, text=cfg["pay_btn_text"],
-                command=self._open_pay_modal, padx=SP_16, pady=SP_6
+                self.bottom_bar, text=cfg["pay_btn_text"],
+                command=self._open_pay_modal, size="sm"
             ).pack(side="right", padx=(SP_0, SP_10))
 
-        main_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
+        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
         main_frame.pack(fill="both", expand=True)
 
-        meta_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         meta_card.pack(fill="x", pady=(SP_0, SP_10))
         grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         grid.pack(fill="x")
@@ -154,7 +145,7 @@ class AccountingLedgerDetailModal(tk.Toplevel):
 
         tk.Label(main_frame, text=cfg["hist_label"], font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(SP_4, SP_4))
 
-        tbl_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        tbl_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True)
 
         tree_box = tk.Frame(tbl_card, bg=BG_SURFACE_CARD)

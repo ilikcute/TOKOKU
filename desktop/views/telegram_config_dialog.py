@@ -9,6 +9,7 @@ from desktop.styles import (
     BG_SUCCESS,
     BG_SURFACE_CARD,
     BG_WARNING,
+    BORDER_FOCUS,
     COLOR_BLUE,
     COLOR_PRIMARY,
     COLOR_RED,
@@ -43,7 +44,7 @@ from desktop.telegram_notifier import (
     send_telegram_msg,
     redact_telegram_token,
 )
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
 from desktop.views.button_helper import (
     create_btn_primary,
     create_btn_danger,
@@ -110,39 +111,12 @@ class TelegramConfigDialog(StandardModal):
         body.columnconfigure(0, weight=48, minsize=520)  # Left: Bot + Recipient Form
         body.columnconfigure(1, weight=52, minsize=520)  # Right: Recipients Table
 
-        # --- LEFT PANEL: BOT SETTINGS & RECIPIENT FORM (SCROLLABLE CANVAS) ---
+        # --- LEFT PANEL: BOT SETTINGS & RECIPIENT FORM (ScrollableCardFrame terpadu) ---
         left_outer = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1)
         left_outer.grid(row=0, column=0, sticky="nsew", padx=(SP_0, SP_6))
 
-        canvas_left = tk.Canvas(left_outer, bg=BG_SURFACE_CARD, highlightthickness=0)
-        scroll_left = ttk.Scrollbar(left_outer, orient="vertical", command=canvas_left.yview)
-        canvas_left.configure(yscrollcommand=scroll_left.set)
-
-        left_panel = tk.Frame(canvas_left, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
-        win_left_id = canvas_left.create_window((0, 0), window=left_panel, anchor="nw")
-
-        def _on_left_frame_config(e):
-            canvas_left.configure(scrollregion=canvas_left.bbox("all"))
-
-        def _on_canvas_config(e):
-            canvas_left.itemconfig(win_left_id, width=e.width)
-
-        left_panel.bind("<Configure>", _on_left_frame_config)
-        canvas_left.bind("<Configure>", _on_canvas_config)
-
-        def _on_mousewheel(event):
-            try:
-                canvas_left.yview_scroll(int(-1 * (event.delta / 120)), "units")
-            except Exception:
-                pass
-
-        def _bind_mousewheel_recursive(w):
-            w.bind("<MouseWheel>", _on_mousewheel, add="+")
-            for c in w.winfo_children():
-                _bind_mousewheel_recursive(c)
-
-        scroll_left.pack(side="right", fill="y")
-        canvas_left.pack(side="left", fill="both", expand=True)
+        left_panel = ScrollableCardFrame(left_outer, bg=BG_SURFACE_CARD, border_width=0, padx=SP_12, pady=SP_8)
+        left_panel.outer_frame.pack(fill="both", expand=True)
 
         # 1. Bot API Token Section — EDITABLE
         bot_box = tk.LabelFrame(
@@ -161,7 +135,7 @@ class TelegramConfigDialog(StandardModal):
 
         self.ent_bot_token = tk.Entry(
             tok_f, font=(FONT_MONO_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=COLOR_BLUE,
-            relief="solid", bd=1, show="*"
+            relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor=BORDER_FOCUS
         )
         self.ent_bot_token.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_4), ipady=3)
         current_token = get_active_bot_token()
@@ -245,17 +219,17 @@ class TelegramConfigDialog(StandardModal):
 
         # Row 1: Chat ID
         tk.Label(form_box, text="Telegram Chat ID *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
-        self.ent_chat_id = tk.Entry(form_box, font=(FONT_MONO_NAME, 10, "bold"), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_chat_id = tk.Entry(form_box, font=(FONT_MONO_NAME, 10, "bold"), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         self.ent_chat_id.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=3)
 
         # Row 2: Nama Penerima
         tk.Label(form_box, text="Nama / Role *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
-        self.ent_recipient_name = tk.Entry(form_box, font=FONT_BODY, bg=BG_INPUT_MUTED, relief="solid", bd=1)
+        self.ent_recipient_name = tk.Entry(form_box, font=FONT_BODY, bg=BG_INPUT_MUTED, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         self.ent_recipient_name.grid(row=2, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=3)
 
         # Row 3: Username
         tk.Label(form_box, text="Username Telegram:", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=3, column=0, sticky="w", pady=SP_2)
-        self.ent_username = tk.Entry(form_box, font=FONT_CAPTION, bg=BG_INPUT_MUTED, relief="solid", bd=1)
+        self.ent_username = tk.Entry(form_box, font=FONT_CAPTION, bg=BG_INPUT_MUTED, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         self.ent_username.grid(row=3, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=3)
 
         # Row 4: Status Penerima
@@ -364,9 +338,7 @@ class TelegramConfigDialog(StandardModal):
         )
         self.btn_send_test.pack(side="left")
 
-        # Bind MouseWheel recursively to all widgets in left_panel
-        _bind_mousewheel_recursive(left_panel)
-        _bind_mousewheel_recursive(canvas_left)
+        left_panel.bind_mousewheel(left_panel)
 
         # --- RIGHT PANEL: NOTEBOOK (TAB 1 NOTIFIKASI, TAB 2 BOT INTERAKTIF & PAIRING OTP) ---
         right_panel = tk.Frame(body, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8, relief="solid", bd=1)

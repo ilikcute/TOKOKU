@@ -1,6 +1,5 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
-import customtkinter as ctk
 from typing import Union, Optional
 
 from desktop.styles import (
@@ -18,6 +17,110 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline,
     create_btn_save, create_btn_cancel
 )
+
+class ModalCardFrame(tk.Frame):
+    """Kartu kontainer modal kotak tegas 1px solid (seragam dengan DSFilterEntry & UIButton)."""
+
+    def __init__(self, master, bg=BG_MODAL_CARD, border_color=BORDER_DEFAULT, border_width=1, **kwargs):
+        super().__init__(
+            master,
+            bg=bg,
+            relief="flat",
+            bd=0,
+            highlightthickness=border_width,
+            highlightbackground=border_color,
+            highlightcolor=border_color,
+            **kwargs,
+        )
+
+    def cget(self, key):
+        if key == "fg_color":
+            return super().cget("bg")
+        return super().cget(key)
+
+
+class ScrollableCardFrame(tk.Frame):
+    """
+    Kontainer scroll modal terpadu (tk.Canvas + ttk.Scrollbar) dengan bingkai kotak tegas 1px.
+    Instance ini adalah inner frame untuk widget anak, sedangkan `outer_frame` adalah bingkai luarnya.
+    """
+
+    def __init__(self, master, bg=BG_MODAL_CARD, border_color=BORDER_DEFAULT, border_width=1, **kwargs):
+        self.outer_frame = tk.Frame(
+            master,
+            bg=bg,
+            relief="flat",
+            bd=0,
+            highlightthickness=border_width,
+            highlightbackground=border_color,
+            highlightcolor=border_color,
+        )
+        self.canvas = tk.Canvas(self.outer_frame, bg=bg, highlightthickness=0, bd=0)
+        self.scrollbar = ttk.Scrollbar(self.outer_frame, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        super().__init__(self.canvas, bg=bg, **kwargs)
+
+        self._win_id = self.canvas.create_window((0, 0), window=self, anchor="nw")
+        self._scrollbar_visible = False
+        self._bound_wheel_ids = set()
+
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.bind("<Configure>", self._sync_scroll, add="+")
+        self.canvas.bind("<Configure>", self._on_canvas_configure, add="+")
+        self.canvas.bind("<MouseWheel>", self._on_mousewheel, add="+")
+        self.bind("<MouseWheel>", self._on_mousewheel, add="+")
+        self.bind("<Map>", lambda _e: self.bind_mousewheel(self), add="+")
+
+    def cget(self, key):
+        if key == "fg_color":
+            return super().cget("bg")
+        return super().cget(key)
+
+    def _sync_scroll(self, _event=None):
+        try:
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+            bbox = self.canvas.bbox("all")
+            ch = self.canvas.winfo_height()
+            if bbox and ch > 1:
+                need = (bbox[3] - bbox[1]) > ch
+                if need and not self._scrollbar_visible:
+                    self.scrollbar.pack(side="right", fill="y")
+                    self._scrollbar_visible = True
+                elif not need and self._scrollbar_visible:
+                    self.scrollbar.pack_forget()
+                    self.canvas.yview_moveto(0.0)
+                    self._scrollbar_visible = False
+            self.bind_mousewheel(self)
+        except Exception:
+            pass
+
+    def _on_canvas_configure(self, event):
+        try:
+            self.canvas.itemconfig(self._win_id, width=event.width)
+            self._sync_scroll()
+        except Exception:
+            pass
+
+    def _on_mousewheel(self, event):
+        try:
+            if self._scrollbar_visible:
+                self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        except Exception:
+            pass
+
+    def bind_mousewheel(self, widget):
+        """Pasang binding MouseWheel lokal (tanpa bind_all global yang rawan bocor saat modal ditutup)."""
+        try:
+            wid = str(widget)
+            if wid not in self._bound_wheel_ids:
+                widget.bind("<MouseWheel>", self._on_mousewheel, add="+")
+                self._bound_wheel_ids.add(wid)
+            for child in widget.winfo_children():
+                if not isinstance(child, (ttk.Treeview, tk.Text, tk.Listbox)):
+                    self.bind_mousewheel(child)
+        except Exception:
+            pass
+
 
 class StandardModal(tk.Toplevel):
     """
@@ -124,18 +227,21 @@ class StandardModal(tk.Toplevel):
         )
         self.btn_cancel.pack(side="right", padx=(scale_dpi(6), 0))
 
-        # 3. MAIN CARD CONTAINER (WHITE FORM CONTAINER)
+        # 3. MAIN CARD CONTAINER (WHITE FORM CONTAINER — KOTAK TEGAS + SCROLLBAR TTK TERPADU)
         if scrollable:
-            self.card_container = ctk.CTkScrollableFrame(
-                self, fg_color=BG_MODAL_CARD, corner_radius=8,
-                border_width=1, border_color=BORDER_DEFAULT
+            self.card_container = ScrollableCardFrame(
+                self, bg=BG_MODAL_CARD, border_color=BORDER_DEFAULT
+            )
+            self.card_container.outer_frame.pack(
+                fill="both", expand=True, padx=scale_dpi(16), pady=(scale_dpi(8), scale_dpi(6))
             )
         else:
-            self.card_container = ctk.CTkFrame(
-                self, fg_color=BG_MODAL_CARD, corner_radius=8,
-                border_width=1, border_color=BORDER_DEFAULT
+            self.card_container = ModalCardFrame(
+                self, bg=BG_MODAL_CARD, border_color=BORDER_DEFAULT
             )
-        self.card_container.pack(fill="both", expand=True, padx=scale_dpi(16), pady=(scale_dpi(8), scale_dpi(6)))
+            self.card_container.pack(
+                fill="both", expand=True, padx=scale_dpi(16), pady=(scale_dpi(8), scale_dpi(6))
+            )
         self.card = self.card_container
 
         # Keyboard Shortcut: Escape untuk menutup modal

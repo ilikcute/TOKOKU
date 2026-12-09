@@ -37,7 +37,7 @@ def load_schedule_config() -> dict:
         "time": "23:00",
         "backup_mysql": True,
         "backup_sqlite": True,
-        "verify_mysql": True,
+        "verify_mysql": False,
         "destination_dir": "backups",
         "retention_enabled": True,
         "retention_max_files": 14,
@@ -129,7 +129,7 @@ def run_scheduled_backup():
             output_dir=dest_dir,
             backup_mysql=should_backup_mysql,
             backup_sqlite=cfg.get("backup_sqlite", True),
-            verify_mysql=cfg.get("verify_mysql", True),
+            verify_mysql=cfg.get("verify_mysql", False),
             retention_days=None if mysql_preflight_failed else ret_days,
             retention_max_files=None if mysql_preflight_failed else ret_files
         )

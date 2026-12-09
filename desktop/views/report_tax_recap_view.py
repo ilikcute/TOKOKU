@@ -66,61 +66,38 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
     create_btn_save, create_btn_cancel, create_btn_datepicker
 )
-from desktop.views.modal_helper import setup_modal_window
+from desktop.views.modal_helper import StandardModal, setup_modal_window
 from desktop.views.pagination_helper import TablePaginator
 
 
-class TaxInvoiceStandardModal(tk.Toplevel):
+class TaxInvoiceStandardModal(StandardModal):
     """
     Modal Dialog Pratinjau & Cetak Dokumen Faktur Pajak Standar / Komersial.
     Sesuai ketentuan PER-03/PJ/2022 dokumen yang dipersamakan dengan Faktur Pajak
     lengkap dengan Identitas PKP Penjual, Identitas Pembeli (NIK/NPWP), dan Rincian BKP.
     """
     def __init__(self, parent, invoice_data, store_profile=None):
-        super().__init__(parent)
         self.invoice_data = invoice_data
         self.store_profile = store_profile or {}
-        
         trx_no = invoice_data.get("transaction_no", "-")
-        setup_modal_window(self, parent, width=860, height=680, title=f"Dokumen Faktur Pajak Standar: {trx_no}")
+        super().__init__(
+            parent,
+            title=f"Dokumen Faktur Pajak Standar: {trx_no}",
+            subtitle=f"Pratinjau dokumen dipersamakan Faktur Pajak (PER-03/PJ/2022) — Ref. {trx_no}.",
+            width=860,
+            height=680,
+            resizable=True,
+        )
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Header Bar
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
-        header.pack(fill="x", side="top")
-
-        tk.Label(
-            header, text="DOKUMEN FAKTUR PAJAK STANDAR / KOMERSIAL",
-            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(side="left")
-
-        lbl_no = tk.Label(
-            header, text=f"Ref. {self.invoice_data.get('transaction_no', '-')}",
-            font=FONT_SUB_SECTION, fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,
-            padx=SP_12, pady=SP_4, relief="solid", bd=1
-        )
-        lbl_no.pack(side="right")
-
-        # Bottom Action Bar
-        bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
-        bottom_bar.pack(fill="x", side="bottom")
-
-        btn_close = create_btn_secondary(
-            bottom_bar, text="Tutup", command=self.destroy, padx=SP_16, pady=SP_6
-        )
-        btn_close.pack(side="right")
-
+        self.btn_cancel.configure(text="Tutup [Esc]")
         btn_save_txt = create_btn_save(
-            bottom_bar, text="Simpan Dokumen Teks", command=self._save_as_text, padx=SP_16, pady=SP_6, variant="outline"
+            self.bottom_bar, text="Simpan Dokumen Teks", command=self._save_as_text, size="sm", variant="outline"
         )
         btn_save_txt.pack(side="right", padx=(SP_0, SP_10))
 
-        # Main Scrollable Preview
-        main_frame = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
-        main_frame.pack(fill="both", expand=True)
-
-        txt_card = ctk.CTkFrame(main_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        txt_card = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         txt_card.pack(fill="both", expand=True)
 
         self.txt_preview = tk.Text(

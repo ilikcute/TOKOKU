@@ -2357,6 +2357,105 @@ def get_stock_card(
         raise HTTPException(status_code=500, detail="Gagal mengambil kartu stok. Silakan periksa log server.")
 
 
+def _fallback_sparse_stock_rows(
+    db: Session,
+    store_id: int,
+    as_of_date: date,
+    product_id: Optional[int] = None,
+    limit: Optional[int] = None,
+    monthly_period: Optional[tuple] = None,
+):
+    """Fallback read-only saat periode tidak punya mutasi di `daily_stock_balances` (mode sparse)."""
+    from app.models import DailyStockBalance, Product
+
+    cap = limit or 200
+    latest_sq = db.query(
+        DailyStockBalance.product_id.label("pid"),
+        func.max(DailyStockBalance.balance_date).label("max_dt"),
+    ).filter(
+        DailyStockBalance.store_id == store_id,
+        DailyStockBalance.balance_date <= as_of_date,
+    )
+    if product_id:
+        latest_sq = latest_sq.filter(DailyStockBalance.product_id == product_id)
+    latest_sq = latest_sq.group_by(DailyStockBalance.product_id).subquery()
+
+    snap_rows = db.query(DailyStockBalance).options(
+        joinedload(DailyStockBalance.product)
+    ).join(
+        latest_sq,
+        and_(
+            DailyStockBalance.product_id == latest_sq.c.pid,
+            DailyStockBalance.balance_date == latest_sq.c.max_dt,
+        ),
+    ).filter(DailyStockBalance.store_id == store_id).order_by(
+        DailyStockBalance.closing_qty.desc(), DailyStockBalance.product_id.asc()
+    ).limit(cap).all()
+
+    out = []
+    if snap_rows:
+        for r in snap_rows:
+            p = r.product
+            p_unit = p.unit if p and p.unit else "PCS"
+            cl = format_qty(r.closing_qty or 0, p_unit)
+            bp = float(r.buy_price or (p.buy_price if p else 0.0) or 0.0)
+            row = {
+                "product_id": r.product_id,
+                "product_name": p.name if p else f"Produk #{r.product_id}",
+                "product_barcode": p.barcode if p else "-",
+                "unit": p_unit,
+                "opening_qty": cl,
+                "purchase_qty": 0, "sales_return_qty": 0, "opname_surplus_qty": 0,
+                "transfer_in_qty": 0, "other_in_qty": 0, "total_in_qty": 0,
+                "sales_qty": 0, "purchase_return_qty": 0, "damage_loss_qty": 0,
+                "opname_deficit_qty": 0, "transfer_out_qty": 0, "other_out_qty": 0,
+                "total_out_qty": 0, "closing_qty": cl,
+                "buy_price": bp, "total_cost_value": round(float(cl) * bp, 2),
+            }
+            if monthly_period:
+                row.update({"period_year": monthly_period[0], "period_month": monthly_period[1], "is_locked": False, "closed_at": None})
+            else:
+                row["balance_date"] = str(as_of_date)
+            out.append(row)
+        return out
+
+    # Fallback terakhir: baca saldo live ProductStock (atau produk aktif) tanpa menulis baris snapshot baru
+    stk_q = db.query(
+        Product.id, Product.name, Product.barcode, Product.unit, Product.buy_price,
+        func.coalesce(func.sum(ProductStock.stock_qty), 0).label("qty"),
+    ).outerjoin(
+        ProductStock,
+        and_(ProductStock.product_id == Product.id, ProductStock.warehouse_store_id == store_id),
+    ).filter(Product.is_active == True)
+    if product_id:
+        stk_q = stk_q.filter(Product.id == product_id)
+    stk_rows = stk_q.group_by(
+        Product.id, Product.name, Product.barcode, Product.unit, Product.buy_price
+    ).order_by(func.coalesce(func.sum(ProductStock.stock_qty), 0).desc(), Product.id.asc()).limit(cap).all()
+
+    for r in stk_rows:
+        p_unit = r.unit or "PCS"
+        cl = format_qty(r.qty or 0, p_unit)
+        bp = float(r.buy_price or 0.0)
+        row = {
+            "product_id": r.id, "product_name": r.name or f"Produk #{r.id}",
+            "product_barcode": r.barcode or "-", "unit": p_unit,
+            "opening_qty": cl,
+            "purchase_qty": 0, "sales_return_qty": 0, "opname_surplus_qty": 0,
+            "transfer_in_qty": 0, "other_in_qty": 0, "total_in_qty": 0,
+            "sales_qty": 0, "purchase_return_qty": 0, "damage_loss_qty": 0,
+            "opname_deficit_qty": 0, "transfer_out_qty": 0, "other_out_qty": 0,
+            "total_out_qty": 0, "closing_qty": cl,
+            "buy_price": bp, "total_cost_value": round(float(cl) * bp, 2),
+        }
+        if monthly_period:
+            row.update({"period_year": monthly_period[0], "period_month": monthly_period[1], "is_locked": False, "closed_at": None})
+        else:
+            row["balance_date"] = str(as_of_date)
+        out.append(row)
+    return out
+
+
 @router.get("/daily-balances")
 def get_daily_stock_balances_api(
     store_id: Optional[int] = None,
@@ -2454,6 +2553,8 @@ def get_daily_stock_balances_api(
                     "buy_price": float(r.buy_price or 0.0),
                     "total_cost_value": float(r.total_cost_value or 0.0),
                 })
+            if not results:
+                results = _fallback_sparse_stock_rows(db, store_id, d_to, product_id=product_id, limit=limit)
         else:
             # Rentang multi-hari: Agregasi per produk
             agg_query = db.query(
@@ -2589,6 +2690,8 @@ def get_daily_stock_balances_api(
                     "buy_price": buy_price,
                     "total_cost_value": cost_val
                 })
+            if not results:
+                results = _fallback_sparse_stock_rows(db, store_id, d_to, product_id=product_id, limit=limit)
 
         # Urutkan: Produk yang bergerak (sales/purchase/return/opname) berada paling atas!
         results.sort(key=lambda x: (-(x["total_in_qty"] + x["total_out_qty"]), -x["closing_qty"], x["product_name"]))
@@ -2791,6 +2894,8 @@ def get_monthly_stock_balances_api(
                 })
             results.sort(key=lambda x: (-(x["total_in_qty"] + x["total_out_qty"]), -x["closing_qty"], x["product_name"]))
             return results
+        if not records:
+            return _fallback_sparse_stock_rows(db, store_id, min(d_to, today), monthly_period=(target_year, target_month))
 
     results = []
     for r in records:

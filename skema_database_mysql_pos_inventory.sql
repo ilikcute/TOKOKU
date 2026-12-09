@@ -84,6 +84,7 @@ CREATE TABLE roles (
 	description VARCHAR(255), 
 	permissions TEXT, 
 	is_manager BOOL NOT NULL, 
+	hourly_cost_rate NUMERIC(12, 2) NOT NULL DEFAULT '0.00', 
 	PRIMARY KEY (id), 
 	UNIQUE (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -217,6 +218,7 @@ CREATE TABLE users (
 	warehouse_store_id INTEGER, 
 	is_active BOOL, 
 	annual_leave_quota INTEGER NOT NULL DEFAULT '12', 
+	hourly_cost_rate NUMERIC(12, 2) NOT NULL DEFAULT '0.00', 
 	failed_login_attempts INTEGER NOT NULL, 
 	locked_until DATETIME, 
 	token_version INTEGER NOT NULL, 
@@ -1387,13 +1389,16 @@ CREATE TABLE transaction_details (
 	unit_cost NUMERIC(15, 4) NOT NULL DEFAULT '0.0000', 
 	line_cost NUMERIC(15, 2) NOT NULL DEFAULT '0.00', 
 	is_reward BOOL NOT NULL DEFAULT '0', 
+	promotion_id INTEGER, 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(transaction_id) REFERENCES transactions (id), 
 	FOREIGN KEY(product_id) REFERENCES products (id), 
-	FOREIGN KEY(rack_shelf_id) REFERENCES racks_shelves (id)
+	FOREIGN KEY(rack_shelf_id) REFERENCES racks_shelves (id), 
+	FOREIGN KEY(promotion_id) REFERENCES promotions (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE INDEX idx_td_prod_trx ON transaction_details (product_id, transaction_id);
 CREATE INDEX idx_td_trx_prod ON transaction_details (transaction_id, product_id);
+CREATE INDEX ix_transaction_details_promotion_id ON transaction_details (promotion_id);
 
 DROP TABLE IF EXISTS `transaction_payments`;
 CREATE TABLE transaction_payments (
@@ -1495,6 +1500,24 @@ CREATE TABLE sales_return_details (
 	FOREIGN KEY(return_id) REFERENCES sales_returns (id), 
 	FOREIGN KEY(product_id) REFERENCES products (id), 
 	FOREIGN KEY(rack_shelf_id) REFERENCES racks_shelves (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `sales_targets`;
+CREATE TABLE sales_targets (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	store_id INTEGER NOT NULL, 
+	period_year INTEGER NOT NULL, 
+	period_month INTEGER NOT NULL, 
+	target_revenue NUMERIC(15, 2) NOT NULL DEFAULT '0.00', 
+	target_gross_margin_pct NUMERIC(5, 2) NOT NULL DEFAULT '20.00', 
+	max_opex_ratio_pct NUMERIC(5, 2) NOT NULL DEFAULT '15.00', 
+	notes VARCHAR(255), 
+	updated_by INTEGER, 
+	updated_at DATETIME, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_sales_target_store_period UNIQUE (store_id, period_year, period_month), 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id) ON DELETE CASCADE, 
+	FOREIGN KEY(updated_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------

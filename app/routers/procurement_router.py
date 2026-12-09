@@ -1909,12 +1909,11 @@ def create_goods_receipt(
                             }, synchronize_session=False)
 
                         if updated_dsb == 0:
-                            prev_date = rec_date - timedelta(days=1)
                             prev_b = db.query(DailyStockBalance.closing_qty).filter(
                                 DailyStockBalance.store_id == payload.store_id,
                                 DailyStockBalance.product_id == itm.product_id,
-                                DailyStockBalance.balance_date == prev_date
-                            ).first()
+                                DailyStockBalance.balance_date < rec_date
+                            ).order_by(DailyStockBalance.balance_date.desc()).first()
                             op_qty = prev_b[0] if prev_b else Decimal("0.000")
                             cl_qty = op_qty + rec_qty_dec
                             b_p = Decimal(str(b_price or prod.buy_price or 0.0))
@@ -2505,12 +2504,11 @@ def create_purchase_return(
                             }, synchronize_session=False)
 
                         if updated_ret_dsb == 0:
-                            prev_date = ret_dt - timedelta(days=1)
                             prev_b = db.query(DailyStockBalance.closing_qty).filter(
                                 DailyStockBalance.store_id == payload.store_id,
                                 DailyStockBalance.product_id == itm.product_id,
-                                DailyStockBalance.balance_date == prev_date
-                            ).first()
+                                DailyStockBalance.balance_date < ret_dt
+                            ).order_by(DailyStockBalance.balance_date.desc()).first()
                             op_qty = prev_b[0] if prev_b else Decimal("0.000")
                             cl_qty = op_qty - ret_qty_dec
                             b_p = Decimal(str(itm.buy_price or prod.buy_price or 0.0))

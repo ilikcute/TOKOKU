@@ -106,7 +106,7 @@ class LeaveRequestModal(StandardModal):
             parent,
             title="Ajukan Cuti / Izin / Sakit Karyawan",
             subtitle="Pengajuan yang disetujui otomatis menyinkronkan Jadwal Shift dan Absensi.",
-            icon_symbol="📝",
+            icon_symbol="",
             width=580,
             height=500,
             resizable=False,
@@ -116,9 +116,7 @@ class LeaveRequestModal(StandardModal):
         self._refresh_quota_badge()
 
     def _build_body(self):
-        card = ctk.CTkFrame(self.card_container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.pack(fill="both", expand=True, padx=SP_16, pady=SP_12)
-        in_f = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        in_f = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         in_f.pack(fill="both", expand=True)
 
         # 1. Karyawan
@@ -291,7 +289,7 @@ class OvertimeRequestModal(StandardModal):
             parent,
             title="Ajukan Surat Perintah Lembur (SPKL)",
             subtitle="Catat rencana jam lembur karyawan untuk disetujui Supervisor.",
-            icon_symbol="⏱️",
+            icon_symbol="",
             width=540,
             height=410,
             resizable=False,
@@ -300,9 +298,7 @@ class OvertimeRequestModal(StandardModal):
         self._build_footer()
 
     def _build_body(self):
-        card = ctk.CTkFrame(self.card_container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.pack(fill="both", expand=True, padx=SP_16, pady=SP_12)
-        in_f = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        in_f = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         in_f.pack(fill="both", expand=True)
 
         if not self.is_manager and self.current_user.get("id"):

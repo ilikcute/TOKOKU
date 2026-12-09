@@ -4,7 +4,7 @@ from datetime import datetime, date, timedelta
 from decimal import Decimal
 from typing import Optional, Dict, Any, List
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, and_, or_, case
+from sqlalchemy import func, and_, or_, case, text
 from sqlalchemy.exc import IntegrityError
 
 from app.models import (
@@ -175,59 +175,159 @@ def record_stock_movement(
 # =============================================================================
 # 2. DAILY STOCK BALANCE SNAPSHOT GENERATION (END OF DAY HELPER)
 # =============================================================================
+def _get_latest_daily_closing_map(
+    db: Session,
+    store_id: int,
+    before_date: date,
+    product_ids: Optional[List[int]] = None,
+) -> Dict[int, Any]:
+    """Ambil closing_qty terakhir sebelum `before_date` per product_id (aman untuk snapshot sparse)."""
+    result: Dict[int, Any] = {}
+    if product_ids is not None:
+        if not product_ids:
+            return result
+        chunks = [product_ids[i:i + 5000] for i in range(0, len(product_ids), 5000)]
+    else:
+        chunks = [None]
+
+    for chunk in chunks:
+        sq = db.query(
+            DailyStockBalance.product_id.label("pid"),
+            func.max(DailyStockBalance.balance_date).label("max_dt"),
+        ).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.balance_date < before_date,
+        )
+        if chunk is not None:
+            sq = sq.filter(DailyStockBalance.product_id.in_(chunk))
+        sq = sq.group_by(DailyStockBalance.product_id).subquery()
+
+        rows = db.query(
+            DailyStockBalance.product_id,
+            DailyStockBalance.closing_qty,
+        ).join(
+            sq,
+            and_(
+                DailyStockBalance.product_id == sq.c.pid,
+                DailyStockBalance.balance_date == sq.c.max_dt,
+            ),
+        ).filter(DailyStockBalance.store_id == store_id).all()
+        for pid, qty in rows:
+            result[pid] = qty
+    return result
+
+
+def _calc_opening_from_movements(
+    db: Session,
+    store_id: int,
+    start_dt: datetime,
+    product_ids: List[int],
+) -> Dict[int, Decimal]:
+    """Hitung saldo awal sebelum `start_dt` dari StockMovement untuk produk yang belum punya snapshot."""
+    opening_calc_map: Dict[int, Decimal] = {}
+    if not product_ids:
+        return opening_calc_map
+
+    in_before_map: Dict[int, Any] = {}
+    out_before_map: Dict[int, Any] = {}
+    adj_before_map: Dict[int, Any] = {}
+    for i in range(0, len(product_ids), 5000):
+        id_chunk = product_ids[i:i + 5000]
+        in_before_rows = db.query(
+            StockMovement.product_id,
+            func.coalesce(func.sum(StockMovement.qty), 0)
+        ).filter(
+            StockMovement.product_id.in_(id_chunk),
+            StockMovement.to_store_id == store_id,
+            StockMovement.movement_type != MovementTypeEnum.STOCK_OPNAME,
+            StockMovement.created_at < start_dt
+        ).group_by(StockMovement.product_id).all()
+        in_before_map.update(dict(in_before_rows))
+
+        # INV-001: Use func.abs(StockMovement.qty) so outbound quantity is positive
+        out_before_rows = db.query(
+            StockMovement.product_id,
+            func.coalesce(func.sum(func.abs(StockMovement.qty)), 0)
+        ).filter(
+            StockMovement.product_id.in_(id_chunk),
+            StockMovement.from_store_id == store_id,
+            StockMovement.movement_type != MovementTypeEnum.STOCK_OPNAME,
+            StockMovement.created_at < start_dt
+        ).group_by(StockMovement.product_id).all()
+        out_before_map.update(dict(out_before_rows))
+
+        adj_before_rows = db.query(
+            StockMovement.product_id,
+            func.coalesce(func.sum(StockMovement.qty), 0)
+        ).filter(
+            StockMovement.product_id.in_(id_chunk),
+            StockMovement.movement_type == MovementTypeEnum.STOCK_OPNAME,
+            or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id),
+            StockMovement.created_at < start_dt
+        ).group_by(StockMovement.product_id).all()
+        adj_before_map.update(dict(adj_before_rows))
+
+    for mid in product_ids:
+        in_b = to_decimal(in_before_map.get(mid, 0))
+        out_b = to_decimal(out_before_map.get(mid, 0))
+        adj_b = to_decimal(adj_before_map.get(mid, 0))
+        opening_calc_map[mid] = in_b - out_b + adj_b
+    return opening_calc_map
+
+
 def generate_daily_stock_snapshot(
     db: Session,
     store_id: int,
     closing_date: date,
     _preloaded_products: Optional[List[Any]] = None,
     _preloaded_avg_cost_map: Optional[Dict[int, float]] = None,
-    _preloaded_prev_map: Optional[Dict[int, int]] = None
+    _preloaded_prev_map: Optional[Dict[int, int]] = None,
+    sparse: bool = True,
 ) -> Dict[str, Any]:
     """
     Mengkompilasi dan menyimpan snapshot saldo harian ke tabel `daily_stock_balances`
-    untuk seluruh produk aktif di toko pada tanggal `closing_date` dengan breakdown transaksi terperinci.
+    pada tanggal `closing_date` dengan breakdown transaksi terperinci.
+    Mode default `sparse=True` hanya menulis baris untuk produk yang bermutasi (atau sudah ada),
+    mencegah penumpukan jutaan baris idle nol-mutasi.
     Formula: Saldo Akhir = Saldo Awal + Total Masuk - Total Keluar
     """
     start_dt = datetime.combine(closing_date, datetime.min.time())
     end_dt = datetime.combine(closing_date, datetime.max.time())
-    prev_date = closing_date - timedelta(days=1)
 
-    # ⚡ OPTIMASI 100K+ SKU: Gunakan preloaded tuple jika dipanggil dari loop rekalkulasi
-    if _preloaded_products is not None:
-        products = _preloaded_products
-    else:
-        products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
-
-    # Ambil saldo akhir hari kemarin sebagai baseline saldo awal
-    if _preloaded_prev_map is not None:
-        prev_map = _preloaded_prev_map
-    else:
-        prev_balances_q = db.query(DailyStockBalance.product_id, DailyStockBalance.closing_qty).filter(
-            DailyStockBalance.store_id == store_id,
-            DailyStockBalance.balance_date == prev_date
-        ).all()
-        prev_map = {b.product_id: b.closing_qty for b in prev_balances_q}
-
-    # Ambil seluruh mutasi stok pada tanggal closing_date
+    # Ambil seluruh mutasi stok pada tanggal closing_date lebih dulu agar hari sepi selesai O(1)
     movements = db.query(StockMovement).filter(
         or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id),
         StockMovement.created_at >= start_dt,
         StockMovement.created_at <= end_dt
     ).all()
 
-    # Agregasi pergerakan terperinci per produk
-    purchase_map: Dict[int, int] = {}
-    sales_ret_map: Dict[int, int] = {}
-    op_surplus_map: Dict[int, int] = {}
-    tf_in_map: Dict[int, int] = {}
-    other_in_map: Dict[int, int] = {}
+    existing_records = db.query(DailyStockBalance).filter(
+        DailyStockBalance.store_id == store_id,
+        DailyStockBalance.balance_date == closing_date
+    ).all()
+    existing_rec_map = {r.product_id: r for r in existing_records}
 
-    sales_map: Dict[int, int] = {}
-    pur_ret_map: Dict[int, int] = {}
-    damage_map: Dict[int, int] = {}
-    op_deficit_map: Dict[int, int] = {}
-    tf_out_map: Dict[int, int] = {}
-    other_out_map: Dict[int, int] = {}
+    if sparse and not movements and not existing_rec_map:
+        return {
+            "store_id": store_id,
+            "balance_date": str(closing_date),
+            "products_processed": 0,
+            "_closing_map": dict(_preloaded_prev_map) if _preloaded_prev_map is not None else {},
+        }
+
+    # Agregasi pergerakan terperinci per produk
+    purchase_map: Dict[int, Any] = {}
+    sales_ret_map: Dict[int, Any] = {}
+    op_surplus_map: Dict[int, Any] = {}
+    tf_in_map: Dict[int, Any] = {}
+    other_in_map: Dict[int, Any] = {}
+
+    sales_map: Dict[int, Any] = {}
+    pur_ret_map: Dict[int, Any] = {}
+    damage_map: Dict[int, Any] = {}
+    op_deficit_map: Dict[int, Any] = {}
+    tf_out_map: Dict[int, Any] = {}
+    other_out_map: Dict[int, Any] = {}
 
     for m in movements:
         p_id = m.product_id
@@ -246,7 +346,7 @@ def generate_daily_stock_snapshot(
             other_in_map[p_id] = other_in_map.get(p_id, 0) + qty_val
 
         # Kelompok Keluar (-)
-        # ⚡ INV-001: Use abs(qty_val) for all outbound movements to prevent negative sign inversion bug
+        # INV-001: Use abs(qty_val) for all outbound movements to prevent negative sign inversion bug
         if m.movement_type == MovementTypeEnum.CASHIER_SALE and m.from_store_id == store_id:
             sales_map[p_id] = sales_map.get(p_id, 0) + abs(qty_val)
         elif m.movement_type == MovementTypeEnum.SUPPLIER_RETURN and m.from_store_id == store_id:
@@ -260,77 +360,54 @@ def generate_daily_stock_snapshot(
         elif m.from_store_id == store_id and m.movement_type != MovementTypeEnum.STOCK_OPNAME and qty_val != 0:
             other_out_map[p_id] = other_out_map.get(p_id, 0) + abs(qty_val)
 
+    moved_pids = (
+        set(purchase_map) | set(sales_ret_map) | set(op_surplus_map) | set(tf_in_map) | set(other_in_map)
+        | set(sales_map) | set(pur_ret_map) | set(damage_map) | set(op_deficit_map) | set(tf_out_map) | set(other_out_map)
+    )
+    target_pid_set = moved_pids | set(existing_rec_map.keys())
+
+    # OPTIMASI 100K+ SKU: Di mode sparse, hanya proses produk yang bermutasi / sudah punya baris hari ini
+    if sparse:
+        if _preloaded_products is not None:
+            products = [p for p in _preloaded_products if p.id in target_pid_set]
+        else:
+            products = db.query(Product.id, Product.buy_price).filter(
+                Product.id.in_(list(target_pid_set))
+            ).all() if target_pid_set else []
+    else:
+        if _preloaded_products is not None:
+            products = _preloaded_products
+        else:
+            products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
+
+    target_ids = [p.id for p in products]
+
+    # Ambil saldo akhir terakhir sebelum closing_date sebagai baseline saldo awal
+    if _preloaded_prev_map is not None:
+        prev_map = _preloaded_prev_map
+    else:
+        prev_map = _get_latest_daily_closing_map(db, store_id, closing_date, product_ids=target_ids)
+
+    missing_prev_ids = [pid for pid in target_ids if pid not in prev_map]
+    opening_calc_map = _calc_opening_from_movements(db, store_id, start_dt, missing_prev_ids)
+
     processed_count = 0
     now = get_now_wib_naive()
-
-    # APP-001 + 100K+ SKU OPTIMIZATION: Chunked batch aggregation for missing opening balances
-    missing_prev_ids = [p.id for p in products if p.id not in prev_map]
-    opening_calc_map = {}
-    if missing_prev_ids:
-        in_before_map = {}
-        out_before_map = {}
-        adj_before_map = {}
-        CHUNK_IN_SIZE = 5000
-        for i in range(0, len(missing_prev_ids), CHUNK_IN_SIZE):
-            id_chunk = missing_prev_ids[i:i + CHUNK_IN_SIZE]
-            in_before_rows = db.query(
-                StockMovement.product_id,
-                func.coalesce(func.sum(StockMovement.qty), 0)
-            ).filter(
-                StockMovement.product_id.in_(id_chunk),
-                StockMovement.to_store_id == store_id,
-                StockMovement.movement_type != MovementTypeEnum.STOCK_OPNAME,
-                StockMovement.created_at < start_dt
-            ).group_by(StockMovement.product_id).all()
-            in_before_map.update(dict(in_before_rows))
-
-            # ⚡ INV-001: Use func.abs(StockMovement.qty) so outbound quantity is positive
-            out_before_rows = db.query(
-                StockMovement.product_id,
-                func.coalesce(func.sum(func.abs(StockMovement.qty)), 0)
-            ).filter(
-                StockMovement.product_id.in_(id_chunk),
-                StockMovement.from_store_id == store_id,
-                StockMovement.movement_type != MovementTypeEnum.STOCK_OPNAME,
-                StockMovement.created_at < start_dt
-            ).group_by(StockMovement.product_id).all()
-            out_before_map.update(dict(out_before_rows))
-
-            adj_before_rows = db.query(
-                StockMovement.product_id,
-                func.coalesce(func.sum(StockMovement.qty), 0)
-            ).filter(
-                StockMovement.product_id.in_(id_chunk),
-                StockMovement.movement_type == MovementTypeEnum.STOCK_OPNAME,
-                or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id),
-                StockMovement.created_at < start_dt
-            ).group_by(StockMovement.product_id).all()
-            adj_before_map.update(dict(adj_before_rows))
-
-        for mid in missing_prev_ids:
-            in_b = to_decimal(in_before_map.get(mid, 0))
-            out_b = to_decimal(out_before_map.get(mid, 0))
-            adj_b = to_decimal(adj_before_map.get(mid, 0))
-            opening_calc_map[mid] = in_b - out_b + adj_b
-
-    # APP-001 OPTIMIZATION: Single batch lookup for existing daily balances on closing_date
-    existing_records = db.query(DailyStockBalance).filter(
-        DailyStockBalance.store_id == store_id,
-        DailyStockBalance.balance_date == closing_date
-    ).all()
-    existing_rec_map = {r.product_id: r for r in existing_records}
     new_daily_records = []
 
-    # ⚡ HPP Moving Average: Pre-fetch cost map untuk efisiensi O(1) & valuasi akuntansi
+    # HPP Moving Average: Pre-fetch cost map untuk efisiensi O(1) & valuasi akuntansi
     if _preloaded_avg_cost_map is not None:
         avg_cost_map = _preloaded_avg_cost_map
-    else:
+    elif target_ids:
         avg_costs = db.query(ProductAvgCost.product_id, ProductAvgCost.avg_cost).filter(
-            ProductAvgCost.store_id == store_id
+            ProductAvgCost.store_id == store_id,
+            ProductAvgCost.product_id.in_(target_ids),
         ).all()
         avg_cost_map = {pac.product_id: float(pac.avg_cost) for pac in avg_costs if pac.avg_cost and pac.avg_cost > 0}
+    else:
+        avg_cost_map = {}
 
-    next_prev_map: Dict[int, int] = {}
+    next_prev_map: Dict[int, Any] = dict(_preloaded_prev_map) if _preloaded_prev_map is not None else {}
 
     for p in products:
         p_id = p.id
@@ -406,7 +483,7 @@ def generate_daily_stock_snapshot(
                 rec.buy_price = buy_p
                 rec.total_cost_value = cost_val
                 rec.updated_at = now
-        else:
+        elif not sparse or tot_in != 0 or tot_out != 0:
             new_daily_records.append({
                 "store_id": store_id,
                 "product_id": p_id,
@@ -431,6 +508,8 @@ def generate_daily_stock_snapshot(
                 "created_at": now,
                 "updated_at": now
             })
+        else:
+            continue
         processed_count += 1
 
     if new_daily_records:
@@ -450,36 +529,15 @@ def generate_daily_stock_snapshot(
 
 def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
     """
-    Menyelaraskan snapshot saldo harian (DailyStockBalance) untuk hari berjalan (today).
-    Jika snapshot hari ini belum ada, buat baseline snapshot dari hari kemarin.
-    Jika snapshot sudah ada, lakukan sinkronisasi real-time untuk seluruh produk yang memiliki
-    mutasi (StockMovement) hari ini.
+    Menyelaraskan snapshot saldo harian (DailyStockBalance) untuk hari berjalan (today)
+    KHUSUS bagi produk yang memiliki mutasi (StockMovement) hari ini (sparse).
     Mengembalikan jumlah produk yang dimutasi/diperbarui.
     """
     today = get_today_wib()
     start_dt = datetime.combine(today, datetime.min.time())
     end_dt = datetime.combine(today, datetime.max.time())
 
-    # Cek apakah snapshot hari ini sudah terisi lengkap untuk toko ini
-    today_count = db.query(DailyStockBalance.id).filter(
-        DailyStockBalance.store_id == store_id,
-        DailyStockBalance.balance_date == today
-    ).count()
-
-    active_prod_count = db.query(Product.id).filter(Product.is_active == True).count()
-
-    if today_count < active_prod_count:
-        # Belum lengkap / belum di-generate untuk seluruh katalog hari ini: generate full baseline snapshot
-        try:
-            res = generate_daily_stock_snapshot(db, store_id, today)
-            db.flush()
-            return res.get("products_processed", 0)
-        except IntegrityError:
-            db.rollback()
-            logger.info(f"[DAILY BALANCES] Snapshot hari ini untuk store #{store_id} sudah dibuat oleh sesi konkuren lain.")
-            return 0
-
-    # Jika sudah ada, ambil seluruh mutasi yang terjadi hari ini untuk store ini
+    # Ambil seluruh mutasi yang terjadi hari ini lebih dulu; jika kosong tidak perlu menulis baris idle
     today_movs = db.query(StockMovement).filter(
         or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id),
         StockMovement.created_at >= start_dt,
@@ -490,7 +548,7 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
         return 0
 
     # Agregasi mutasi hari ini per produk
-    p_moves: Dict[int, Dict[str, int]] = {}
+    p_moves: Dict[int, Dict[str, Any]] = {}
     for m in today_movs:
         pid = m.product_id
         if pid not in p_moves:
@@ -535,20 +593,24 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
     ).all()
     rec_map = {r.product_id: r for r in existing_recs}
 
-    # Pre-fetch master buy_price dan closing_qty kemarin untuk produk baru (eliminasi 2N queries)
+    # Pre-fetch master buy_price, avg_cost, dan closing_qty terakhir sebelum hari ini
     missing_pids = [pid for pid in p_moves if pid not in rec_map]
-    missing_prod_map = {}
-    prev_balance_map = {}
+    missing_prod_map: Dict[int, float] = {}
+    prev_balance_map: Dict[int, Any] = {}
     if missing_pids:
         missing_prods = db.query(Product.id, Product.buy_price).filter(Product.id.in_(missing_pids)).all()
         missing_prod_map = {p.id: float(p.buy_price or 0.0) for p in missing_prods}
-        prev_date = today - timedelta(days=1)
-        prev_b_rows = db.query(DailyStockBalance.product_id, DailyStockBalance.closing_qty).filter(
-            DailyStockBalance.store_id == store_id,
-            DailyStockBalance.product_id.in_(missing_pids),
-            DailyStockBalance.balance_date == prev_date
+        avg_rows = db.query(ProductAvgCost.product_id, ProductAvgCost.avg_cost).filter(
+            ProductAvgCost.store_id == store_id,
+            ProductAvgCost.product_id.in_(missing_pids),
         ).all()
-        prev_balance_map = {r.product_id: r.closing_qty for r in prev_b_rows}
+        for pid_a, avg_c in avg_rows:
+            if avg_c and avg_c > 0:
+                missing_prod_map[pid_a] = float(avg_c)
+        prev_balance_map = _get_latest_daily_closing_map(db, store_id, today, product_ids=missing_pids)
+        still_missing = [pid for pid in missing_pids if pid not in prev_balance_map]
+        if still_missing:
+            prev_balance_map.update(_calc_opening_from_movements(db, store_id, start_dt, still_missing))
 
     updated_count = 0
     now = get_now_wib_naive()
@@ -663,16 +725,20 @@ def generate_monthly_stock_snapshot(
         ).filter(DailyStockBalance.store_id == store_id).all()
     }
 
-    # Fallback ke penutupan terakhir sebelum first_date untuk produk yang belum punya record di bulan ini
-    prev_month_end = first_date - timedelta(days=1)
-    prev_closing_map = {
+    # Fallback ke penutupan bulan sebelumnya (MonthlyStockBalance) lalu snapshot harian terakhir < first_date
+    prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
+    prev_closing_map: Dict[int, Any] = {
         pid: qty for pid, qty in db.query(
-            DailyStockBalance.product_id, DailyStockBalance.closing_qty
+            MonthlyStockBalance.product_id, MonthlyStockBalance.closing_qty
         ).filter(
-            DailyStockBalance.store_id == store_id,
-            DailyStockBalance.balance_date == prev_month_end
+            MonthlyStockBalance.store_id == store_id,
+            MonthlyStockBalance.period_year == prev_year,
+            MonthlyStockBalance.period_month == prev_month,
         ).all()
     }
+    daily_prev_map = _get_latest_daily_closing_map(db, store_id, first_date)
+    for pid, qty in daily_prev_map.items():
+        prev_closing_map.setdefault(pid, qty)
 
     daily_stats_records = db.query(
         DailyStockBalance.product_id,
@@ -875,9 +941,18 @@ def recalculate_and_heal_inventory_ledger(
 
     # 2. Loop dari start_from_date sampai hari ini dengan in-memory prev_map chaining
     import calendar
+    all_active_ids = [p.id for p in preloaded_products]
+    running_prev_map = _get_latest_daily_closing_map(db, store_id, start_from_date, product_ids=all_active_ids)
+    missing_init_ids = [pid for pid in all_active_ids if pid not in running_prev_map]
+    if missing_init_ids:
+        running_prev_map.update(
+            _calc_opening_from_movements(
+                db, store_id, datetime.combine(start_from_date, datetime.min.time()), missing_init_ids
+            )
+        )
+
     curr_date = start_from_date
     days_count = 0
-    running_prev_map = None
     while curr_date <= today:
         snap_res = generate_daily_stock_snapshot(
             db,
@@ -885,9 +960,10 @@ def recalculate_and_heal_inventory_ledger(
             curr_date,
             _preloaded_products=preloaded_products,
             _preloaded_avg_cost_map=preloaded_avg_map,
-            _preloaded_prev_map=running_prev_map
+            _preloaded_prev_map=running_prev_map,
+            sparse=True,
         )
-        running_prev_map = snap_res.get("_closing_map")
+        running_prev_map = snap_res.get("_closing_map") or running_prev_map
         # Jika akhir bulan, update snapshot bulanan
         _, last_d = calendar.monthrange(curr_date.year, curr_date.month)
         if curr_date.day == last_d or curr_date == today:
@@ -895,15 +971,12 @@ def recalculate_and_heal_inventory_ledger(
         curr_date += timedelta(days=1)
         days_count += 1
 
-    # 3. Sinkronkan saldo live `product_stocks` dengan snapshot hari ini
-    # ⚡ CONC-002: Canonical deterministic lock ordering (product_id ASC) & with_for_update()
-    latest_balances = db.query(DailyStockBalance).filter(
-        DailyStockBalance.store_id == store_id,
-        DailyStockBalance.balance_date == today
-    ).order_by(DailyStockBalance.product_id.asc()).all()
+    # 3. Sinkronkan saldo live `product_stocks` dari running_prev_map (aman untuk snapshot harian sparse)
+    # CONC-002: Canonical deterministic lock ordering (product_id ASC) & with_for_update()
+    latest_items = sorted(running_prev_map.items(), key=lambda kv: kv[0])
 
     # Pre-fetch and lock ProductStock (semua rak + gudang) and ProductAvgCost in chunked batches
-    b_pids = [b.product_id for b in latest_balances]
+    b_pids = [pid for pid, _ in latest_items]
     wh_stocks_map = {}
     disp_stocks_map = {}
     pac_map = {}
@@ -928,10 +1001,10 @@ def recalculate_and_heal_inventory_ledger(
             pac_map[pac.product_id] = pac
 
     discrepancies_fixed = 0
-    for b in latest_balances:
-        target_total = to_decimal(b.closing_qty or 0)
-        wh_rows = wh_stocks_map.get(b.product_id, [])
-        disp_rows = disp_stocks_map.get(b.product_id, [])
+    for pid, closing_val in latest_items:
+        target_total = to_decimal(closing_val or 0)
+        wh_rows = wh_stocks_map.get(pid, [])
+        disp_rows = disp_stocks_map.get(pid, [])
         disp_sum = sum((to_decimal(r.stock_qty or 0) for r in disp_rows), Decimal("0.000"))
 
         if disp_sum > Decimal("0.000") and target_total < disp_sum:
@@ -961,7 +1034,7 @@ def recalculate_and_heal_inventory_ledger(
                     discrepancies_fixed += 1
         else:
             new_stk = ProductStock(
-                product_id=b.product_id,
+                product_id=pid,
                 warehouse_store_id=store_id,
                 rack_shelf_id=None,
                 stock_qty=wh_target,
@@ -970,8 +1043,8 @@ def recalculate_and_heal_inventory_ledger(
             db.add(new_stk)
             discrepancies_fixed += 1
 
-        # 🛡️ Sinkronkan saldo akun Moving Average (ProductAvgCost) agar total stok toko 100% klop
-        pac = pac_map.get(b.product_id)
+        # Sinkronkan saldo akun Moving Average (ProductAvgCost) agar total stok toko 100% klop
+        pac = pac_map.get(pid)
         if pac:
             if pac.qty_on_hand != target_total:
                 pac.qty_on_hand = target_total
@@ -1004,7 +1077,7 @@ def recalculate_and_heal_inventory_ledger(
         "start_date": str(start_from_date),
         "days_rebuilt": days_count,
         "discrepancies_healed": discrepancies_fixed,
-        "total_products": len(latest_balances),
+        "total_products": len(latest_items),
         "journals_healed": gl_recalc_stats.get("total_journals_healed", 0),
         "healed_eod_journals": gl_recalc_stats.get("healed_eod_journals", 0),
         "healed_document_journals": gl_recalc_stats.get("healed_document_journals", 0),
@@ -1205,7 +1278,9 @@ def ensure_daily_snapshots_exist(db: Session, store_id: int, d_from: date, d_to:
             dates_to_check.add(raw_d.date())
         else:
             dates_to_check.add(raw_d)
-    dates_to_check.add(eff_to)
+
+    if not dates_to_check:
+        return []
 
     # 2. Filter tanggal yang belum memiliki record di DailyStockBalance (1 query IN)
     existing_dates = set(r[0] for r in db.query(DailyStockBalance.balance_date).filter(
@@ -1248,4 +1323,54 @@ def ensure_daily_snapshots_exist(db: Session, store_id: int, d_from: date, d_to:
             db.rollback()
 
     return generated
+
+
+def compact_idle_daily_stock_balances(
+    db: Session,
+    keep_days: int = 30,
+    batch_size: int = 25000,
+    max_batches: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Memangkas baris historis idle (total_in_qty = 0 AND total_out_qty = 0) pada `daily_stock_balances`
+    yang lebih tua dari `keep_days` secara bertahap (chunked) agar tidak mengunci tabel atau membengkakkan undo log.
+    Semua baris bermutasi (total_in_qty != 0 atau total_out_qty != 0) dan `keep_days` terakhir tetap dipertahankan.
+    """
+    cutoff = get_today_wib() - timedelta(days=max(1, int(keep_days)))
+    lim = max(100, int(batch_size))
+    dialect = (db.bind.dialect.name if db.bind is not None else "").lower()
+
+    if dialect == "sqlite":
+        del_sql = text(
+            "DELETE FROM daily_stock_balances WHERE id IN ("
+            "  SELECT id FROM daily_stock_balances "
+            "  WHERE total_in_qty = 0 AND total_out_qty = 0 AND balance_date < :cutoff "
+            "  LIMIT :lim"
+            ")"
+        )
+    else:
+        del_sql = text(
+            "DELETE FROM daily_stock_balances "
+            "WHERE total_in_qty = 0 AND total_out_qty = 0 AND balance_date < :cutoff "
+            "LIMIT :lim"
+        )
+
+    total_deleted = 0
+    batches = 0
+    while True:
+        if max_batches is not None and batches >= max_batches:
+            break
+        res = db.execute(del_sql, {"cutoff": cutoff, "lim": lim})
+        db.commit()
+        deleted = int(res.rowcount or 0)
+        total_deleted += deleted
+        batches += 1
+        if deleted < lim:
+            break
+
+    return {
+        "cutoff_date": str(cutoff),
+        "deleted_rows": total_deleted,
+        "batches": batches,
+    }
 

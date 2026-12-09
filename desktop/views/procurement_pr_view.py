@@ -64,7 +64,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_outline, create_btn_cancel,
     create_btn_datepicker
 )
-from desktop.views.modal_helper import show_error
+from desktop.views.modal_helper import setup_modal_window, show_error
 from desktop.views.view_mixins import SupplierResolverMixin
 from desktop.views.searchable_select import SearchableSelect
 
@@ -364,16 +364,12 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
     def open_add_pr_dialog(self):
         import math
         dlg = tk.Toplevel(self)
-        dlg.title("Buat Pengajuan Permintaan Pembelian (PR)")
-        sw = self.winfo_screenwidth()
-        sh = self.winfo_screenheight()
-        dlg_w = min(1140, max(800, sw - 60))
-        dlg_h = min(640, max(480, sh - 95))
-        dlg.geometry(f"{dlg_w}x{dlg_h}")
+        setup_modal_window(
+            dlg, getattr(self, "main_app", None) or self.winfo_toplevel(),
+            width=1140, height=640, title="Buat Pengajuan Permintaan Pembelian (PR)", resizable=True,
+        )
         dlg.minsize(800, 480)
-        dlg.resizable(True, True)
         dlg.configure(bg=BG_MODAL_HEADER)
-        center_window(dlg, dlg_w, dlg_h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # Asynchronously load suppliers if not yet populated
         if not self.suppliers:
@@ -384,13 +380,6 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 self.suppliers = supp_list or []
                 cb_pr_supp.set_items(self.suppliers)
             run_in_background(_fetch_init_supp, on_done=_on_init_supp, root=dlg)
-
-        # Maximize safely: grab_set must come BEFORE state("zoomed") to avoid
-        # "invalid command name frame2" on Windows (internal frame destroy/recreate)
-        try:
-            dlg.grab_set()
-        except Exception:
-            pass
 
         # Defer maximize to after initial layout is rendered
         def _defer_maximize():

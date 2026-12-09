@@ -26,7 +26,7 @@ from desktop.design_system import (
 )
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.config import client_config, save_client_config
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
 from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_save, create_btn_outline
 from desktop.locale_id import get_now_wib, format_date_id, format_rupiah
 from desktop.utils.barcode_generator import Code128Generator
@@ -98,6 +98,7 @@ class ReceiptTemplateDialog(StandardModal):
         super().__init__(
             parent,
             title="Pengaturan & Desain Tampilan Nota Kasir",
+            subtitle="Atur ukuran kertas thermal 58mm/80mm, header/footer toko, logo, barcode, dan printer kasir.",
             width=dlg_w,
             height=dlg_h,
             icon_symbol="",
@@ -134,42 +135,11 @@ class ReceiptTemplateDialog(StandardModal):
         left_card = tk.Frame(body, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_6, relief="solid", bd=1)
         left_card.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_8))
 
-        # Canvas & Scrollbar for left form (auto-hide jika konten muat penuh)
-        form_canvas = tk.Canvas(left_card, bg=BG_SURFACE_CARD, highlightthickness=0)
-        self.form_scrollbar = ttk.Scrollbar(left_card, orient="vertical", command=form_canvas.yview)
-        form_content = tk.Frame(form_canvas, bg=BG_SURFACE_CARD)
-
-        def _update_canvas_scroll(event=None):
-            form_canvas.configure(scrollregion=form_canvas.bbox("all"))
-            bbox = form_canvas.bbox("all")
-            c_h = form_canvas.winfo_height()
-            if bbox and c_h > 1:
-                content_h = bbox[3] - bbox[1]
-                if content_h <= c_h:
-                    self.form_scrollbar.pack_forget()
-                    form_canvas.yview_moveto(0.0)
-                else:
-                    self.form_scrollbar.pack(side="right", fill="y")
-
-        form_content.bind("<Configure>", _update_canvas_scroll)
-        form_window = form_canvas.create_window((0, 0), window=form_content, anchor="nw")
-
-        def _on_c_config(event):
-            form_canvas.itemconfig(form_window, width=event.width)
-            _update_canvas_scroll(event)
-
-        form_canvas.bind("<Configure>", _on_c_config)
-        form_canvas.configure(yscrollcommand=self.form_scrollbar.set)
-
-        # Smooth mousewheel scroll support jika jendela diperkecil
-        def _on_mousewheel(event):
-            form_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-
-        form_canvas.bind("<Enter>", lambda e: form_canvas.bind_all("<MouseWheel>", _on_mousewheel))
-        form_canvas.bind("<Leave>", lambda e: form_canvas.unbind_all("<MouseWheel>"))
-
-        form_canvas.pack(side="left", fill="both", expand=True)
-        self.after(60, lambda: form_canvas.yview_moveto(0.0))
+        # Kontainer scroll terpadu (ttk.Scrollbar auto-hide + mousewheel lokal tanpa bind_all bocor)
+        form_content = ScrollableCardFrame(left_card, bg=BG_SURFACE_CARD, border_width=0)
+        form_content.outer_frame.pack(fill="both", expand=True)
+        self.form_scrollbar = form_content.scrollbar
+        self.after(60, lambda: form_content.canvas.yview_moveto(0.0))
 
         # Top Control: Ukuran Kertas & Format Kolom
         grp_paper = tk.LabelFrame(

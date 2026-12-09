@@ -7,7 +7,8 @@ import shutil
 import tempfile
 import sqlite3
 import subprocess
-from datetime import datetime
+import time
+from datetime import datetime, timedelta
 from urllib.parse import urlparse, quote
 from sqlalchemy import create_engine, text
 
@@ -317,7 +318,91 @@ def verify_backup_checksum(filepath: str, sha256_filepath: str = None) -> bool:
     except Exception:
         return False
 
-def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict:
+def verify_sql_dump_fast(sql_filepath: str) -> bool:
+    """Verifikasi cepat struktur dump MySQL (<2ms): ukuran > 0, header valid, & penanda akhir lengkap."""
+    if not os.path.exists(sql_filepath):
+        raise RuntimeError(f"File dump SQL tidak ditemukan: {sql_filepath}")
+    size = os.path.getsize(sql_filepath)
+    if size == 0:
+        raise RuntimeError("mysqldump menghasilkan file kosong (0 bytes)!")
+    with open(sql_filepath, "rb") as f:
+        head = f.read(512).decode("utf-8", errors="ignore")
+        f.seek(max(0, size - 4096))
+        tail = f.read(4096).decode("utf-8", errors="ignore")
+    if "MySQL dump" not in head and "CREATE TABLE" not in head and "--" not in head:
+        raise RuntimeError("Header file dump MySQL tidak valid!")
+    if "-- Dump completed" not in tail:
+        raise RuntimeError("File dump MySQL terpotong (penanda '-- Dump completed' tidak ditemukan)!")
+    return True
+
+
+def _run_subprocess_cancellable(cmd: list, stdin_file=None, timeout_sec: int = 1800, cancel_event=None) -> tuple[int, str]:
+    """Jalankan CLI mysql/mysqldump tanpa jendela konsol, bebas pipe deadlock, dengan timeout & batal bersih."""
+    kwargs = {
+        "stdin": stdin_file if stdin_file is not None else subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "shell": False,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+    with tempfile.TemporaryFile(mode="w+b") as err_tmp:
+        proc = subprocess.Popen(cmd, stderr=err_tmp, **kwargs)
+        deadline = time.monotonic() + max(10, int(timeout_sec or 1800))
+        try:
+            while proc.poll() is None:
+                if cancel_event is not None and cancel_event.is_set():
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    raise RuntimeError("Proses backup dibatalkan oleh pengguna.")
+                if time.monotonic() > deadline:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    raise RuntimeError(f"Proses '{os.path.basename(cmd[0])}' melebihi batas waktu ({timeout_sec} detik).")
+                time.sleep(0.25)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+        err_tmp.seek(0)
+        stderr_txt = err_tmp.read(65536).decode("utf-8", errors="replace")
+        return proc.returncode, stderr_txt
+
+
+def cleanup_stale_verify_databases(cfg: dict, max_age_hours: int = 2) -> list[str]:
+    """Hapus DB sementara tokoku_restore_verify_* yatim yang usianya > max_age_hours."""
+    dropped = []
+    server_engine = create_engine(build_mysql_url(cfg), pool_pre_ping=True)
+    cutoff = get_now_wib_naive() - timedelta(hours=max(1, int(max_age_hours)))
+    try:
+        with server_engine.connect() as conn:
+            rows = conn.execute(text("SHOW DATABASES LIKE 'tokoku_restore_verify_%';")).fetchall()
+            for (db_name,) in rows:
+                m = re.match(r"^tokoku_restore_verify_([0-9]{8}_[0-9]{6})_[a-f0-9]{8}$", str(db_name))
+                if not m:
+                    continue
+                try:
+                    ts = datetime.strptime(m.group(1), "%Y%m%d_%H%M%S")
+                except ValueError:
+                    continue
+                if ts <= cutoff:
+                    conn.execute(text(f"DROP DATABASE IF EXISTS `{db_name}`;"))
+                    dropped.append(db_name)
+            if dropped:
+                conn.commit()
+    except Exception:
+        pass
+    finally:
+        server_engine.dispose()
+    return dropped
+
+
+def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str, on_progress=None, cancel_event=None) -> dict:
     """
     Melakukan verifikasi restore ke database temporer terisolasi (disposable DB)
     dengan Production Guard yang ketat.
@@ -331,6 +416,9 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
             "reason": "Verifikasi restore disposable DB dilewati pada environment produksi.",
         }
 
+    # Bersihkan DB sementara yatim dari proses lama yang pernah terputus (>2 jam)
+    cleanup_stale_verify_databases(cfg, max_age_hours=2)
+
     # 2. Generate Unique Disposable DB Name
     ts_str = get_now_wib_naive().strftime("%Y%m%d_%H%M%S")
     disposable_db = f"tokoku_restore_verify_{ts_str}_{uuid.uuid4().hex[:8]}"
@@ -343,32 +431,32 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
     server_engine = create_engine(server_engine_url, pool_pre_ping=True)
 
     try:
+        if on_progress:
+            on_progress("Uji Restore: Membuat database sementara & mengimpor dump SQL...")
         # 3. Create Disposable Database
         with server_engine.connect() as conn:
             conn.execute(text(f"CREATE DATABASE `{disposable_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"))
             conn.commit()
 
-        # 4. Restore Dump via mysql CLI with option file
+        # 4. Restore Dump via mysql CLI with option file (matikan cek FK/unique per baris agar impor lebih cepat)
         mysql_bin = find_mysql_binary("mysql")
         mysql_cmd = [
             mysql_bin,
             f"--defaults-extra-file={cnf_path}",
+            "--init-command=SET unique_checks=0; SET foreign_key_checks=0;",
             disposable_db
         ]
 
         with open(sql_filepath, "rb") as dump_in:
-            proc = subprocess.run(
+            rc, err_out = _run_subprocess_cancellable(
                 mysql_cmd,
-                stdin=dump_in,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                encoding="utf-8",
-                errors="replace",
-                shell=False
+                stdin_file=dump_in,
+                timeout_sec=1800,
+                cancel_event=cancel_event,
             )
 
-        if proc.returncode != 0:
-            raise RuntimeError(f"MySQL restore failed (code {proc.returncode}): {proc.stderr}")
+        if rc != 0:
+            raise RuntimeError(f"MySQL restore failed (code {rc}): {err_out}")
 
         # 5. Comprehensive Structural & Integrity Verification
         disposable_engine_url = build_mysql_url(cfg, disposable_db)
@@ -437,9 +525,11 @@ def ensure_writable_output_dir(output_dir: str) -> str:
 
 def run_enterprise_backup(
     output_dir="backups", 
-    verify_restore=True, 
+    verify_restore=False, 
     target_db_name: str = None,
-    db_config: dict = None
+    db_config: dict = None,
+    on_progress=None,
+    cancel_event=None,
 ) -> dict:
     """
     Eksekusi Enterprise Database Backup Lifecycle untuk MySQL:
@@ -479,6 +569,8 @@ def run_enterprise_backup(
 
     try:
         print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Enterprise Backup MySQL `{cfg['db_name']}`...")
+        if on_progress:
+            on_progress(f"Tahap 1/4: Mengekspor MySQL `{cfg['db_name']}` (mysqldump)...")
         
         mysqldump_bin = find_mysql_binary("mysqldump")
         dump_cmd = [
@@ -491,19 +583,18 @@ def run_enterprise_backup(
             cfg["db_name"]
         ]
 
-        proc = subprocess.run(
+        rc, err_out = _run_subprocess_cancellable(
             dump_cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            shell=False
+            timeout_sec=1800,
+            cancel_event=cancel_event,
         )
 
-        if proc.returncode != 0:
-            raise RuntimeError(f"mysqldump gagal (exit code {proc.returncode}): {proc.stderr}")
+        if rc != 0:
+            raise RuntimeError(f"mysqldump gagal (exit code {rc}): {err_out}")
 
-        if not os.path.exists(tmp_sql_file) or os.path.getsize(tmp_sql_file) == 0:
-            raise RuntimeError("mysqldump menghasilkan file kosong (0 bytes)!")
+        if on_progress:
+            on_progress("Tahap 2/4: Memverifikasi kelengkapan dump & menghitung SHA-256...")
+        verify_sql_dump_fast(tmp_sql_file)
 
         file_size_kb = os.path.getsize(tmp_sql_file) / 1024.0
         print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Dump berhasil diekspor: {file_size_kb:.2f} KB.")
@@ -513,11 +604,13 @@ def run_enterprise_backup(
         with open(tmp_sha_file, "w", encoding="utf-8") as f:
             f.write(f"{checksum}  {os.path.basename(final_sql_file)}\n")
 
-        # Isolated Restore Verification
-        restore_info = None
+        # Isolated Restore Verification (hanya bila diminta eksplisit karena impor ulang penuh ke MySQL)
+        restore_info = {"status": "FAST_VERIFIED", "total_tables": 0}
         if verify_restore:
             print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Menjalankan uji verifikasi restore pada disposable test DB...")
-            restore_info = verify_restore_isolated(tmp_sql_file, cfg, cnf_path)
+            if on_progress:
+                on_progress("Tahap 3/4: Menjalankan uji restore terisolasi (bisa memakan beberapa menit)...")
+            restore_info = verify_restore_isolated(tmp_sql_file, cfg, cnf_path, on_progress=on_progress, cancel_event=cancel_event)
             if restore_info.get("status") == "SKIPPED_PRODUCTION":
                 print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] {restore_info.get('reason')}")
             else:
@@ -605,10 +698,10 @@ def run_sqlite_backup(sqlite_source_path: str = None, output_dir: str = "backups
     try:
         print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Backup SQLite `{sqlite_source_path}` via Backup API...")
         
-        src_conn = sqlite3.connect(sqlite_source_path)
-        dst_conn = sqlite3.connect(tmp_db_file)
+        src_conn = sqlite3.connect(sqlite_source_path, timeout=30.0)
+        dst_conn = sqlite3.connect(tmp_db_file, timeout=30.0)
         try:
-            src_conn.backup(dst_conn)
+            src_conn.backup(dst_conn, pages=1000)
         finally:
             dst_conn.close()
             src_conn.close()
@@ -782,9 +875,11 @@ def run_full_backup(
     output_dir: str = "backups",
     backup_mysql: bool = True,
     backup_sqlite: bool = True,
-    verify_mysql: bool = True,
+    verify_mysql: bool = False,
     retention_days: int = None,
-    retention_max_files: int = None
+    retention_max_files: int = None,
+    on_progress=None,
+    cancel_event=None,
 ) -> dict:
     """
     Menjalankan proses backup MySQL dan/atau SQLite sekaligus dan menerapkan retensi.
@@ -806,7 +901,14 @@ def run_full_backup(
 
     if backup_mysql:
         try:
-            results["mysql"] = run_enterprise_backup(output_dir=output_dir, verify_restore=verify_mysql)
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("Proses backup dibatalkan oleh pengguna.")
+            bk_kw = {"output_dir": output_dir, "verify_restore": verify_mysql}
+            if on_progress is not None:
+                bk_kw["on_progress"] = on_progress
+            if cancel_event is not None:
+                bk_kw["cancel_event"] = cancel_event
+            results["mysql"] = run_enterprise_backup(**bk_kw)
             if (results["mysql"] or {}).get("status") == "SUCCESS":
                 succeeded_kinds.append("mysql")
             else:
@@ -817,6 +919,10 @@ def run_full_backup(
 
     if backup_sqlite:
         try:
+            if cancel_event is not None and cancel_event.is_set():
+                raise RuntimeError("Proses backup dibatalkan oleh pengguna.")
+            if on_progress:
+                on_progress("Tahap 4/4: Mencadangkan SQLite mirror & menerapkan retensi...")
             results["sqlite"] = run_sqlite_backup(output_dir=output_dir)
             if (results["sqlite"] or {}).get("status") == "SUCCESS":
                 succeeded_kinds.append("sqlite")
@@ -826,7 +932,9 @@ def run_full_backup(
             results["sqlite"] = {"status": "FAILED", "error": str(e)}
             failed_kinds.append("sqlite")
 
-    if failed_kinds and not succeeded_kinds:
+    if cancel_event is not None and cancel_event.is_set():
+        results["status"] = "CANCELLED"
+    elif failed_kinds and not succeeded_kinds:
         results["status"] = "FAILED"
     elif failed_kinds and succeeded_kinds:
         results["status"] = "PARTIAL"
@@ -834,7 +942,9 @@ def run_full_backup(
         results["status"] = "SUCCESS"
 
     # Terapkan retensi HANYA pada jenis database yang backup-nya berhasil pada run ini
-    if (retention_days or retention_max_files) and succeeded_kinds:
+    if results["status"] != "CANCELLED" and (retention_days or retention_max_files) and succeeded_kinds:
+        if on_progress:
+            on_progress("Tahap 4/4: Menerapkan kebijakan retensi file backup lama...")
         try:
             results["retention"] = apply_retention_policy(
                 backup_dir=output_dir,

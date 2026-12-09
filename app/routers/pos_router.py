@@ -494,12 +494,14 @@ def calculate_cart_pricing_and_stock(
         line_gross = quantize_money(qty_dec * canonical_price)
         tier_savings = quantize_money(qty_dec * (sell_price - canonical_price)) if is_wholesale_item else ZERO_MONEY
 
+        applied_promo_id = None
         if is_reward_item:
             # 🎁 Item Hadiah Promosi (BUY_X_GET_Y): 100% Gratis
             line_discount = line_gross
             matching_prm = next((p for p in active_promos if p["id"] == reward_prm_id), None)
             prm_title = matching_prm.get("name") if matching_prm else "Hadiah Promo"
             promo_tag = f"🎁 Gratis ({prm_title})"
+            applied_promo_id = reward_prm_id
             is_wholesale_item = False
         else:
             # Evaluasi Diskon Promosi per Produk (Direct SKU Promo atau Category Promo)
@@ -543,13 +545,17 @@ def calculate_cart_pricing_and_stock(
                 if top_prm["is_stackable"]:
                     promo_line_disc = quantize_money(top_p_disc + member_discount)
                     promo_tag = f"🏷️ {prm_name} + Member" if member_discount > ZERO_MONEY else f"🏷️ {prm_name}"
+                    if top_p_disc > ZERO_MONEY or has_bogo_reward:
+                        applied_promo_id = top_prm["id"]
                 else:
                     if top_p_disc >= member_discount and top_p_disc > ZERO_MONEY:
                         promo_line_disc = top_p_disc
                         promo_tag = f"🏷️ {prm_name}"
+                        applied_promo_id = top_prm["id"]
                     elif has_bogo_reward:
                         promo_line_disc = member_discount
                         promo_tag = f"🎁 {prm_name} + Member ({customer_tier})" if member_discount > ZERO_MONEY else f"🎁 {prm_name}"
+                        applied_promo_id = top_prm["id"]
                     elif member_discount > ZERO_MONEY:
                         promo_line_disc = member_discount
                         promo_tag = f"⭐ Member ({customer_tier})"
@@ -614,6 +620,7 @@ def calculate_cart_pricing_and_stock(
             "is_stock_sufficient": is_sufficient,
             "is_reward": is_reward_item,
             "reward_promo_id": reward_prm_id,
+            "promotion_id": applied_promo_id,
             "is_wholesale": bool(is_wholesale_item),
             "tier_savings": float(tier_savings) if is_wholesale_item else 0.0,
             "normal_price": float(prod.sell_price),
@@ -630,6 +637,7 @@ def calculate_cart_pricing_and_stock(
         ZERO_MONEY
     )
     cart_discount = ZERO_MONEY
+    best_cart_promo_id = None
     if retail_canonical_subtotal > ZERO_MONEY:
         for prm in active_promos:
             min_purch_amt = to_decimal(prm["min_purchase_amount"])
@@ -653,7 +661,13 @@ def calculate_cart_pricing_and_stock(
                 max_cart_allowable = max(ZERO_MONEY, retail_canonical_subtotal - retail_total_cost)
                 curr_disc = min(curr_disc, max_cart_allowable)
 
-                cart_discount = max(cart_discount, curr_disc)
+                if curr_disc > cart_discount:
+                    cart_discount = curr_disc
+                    best_cart_promo_id = prm["id"]
+    if cart_discount > ZERO_MONEY and best_cart_promo_id is not None:
+        for it in validated_items:
+            if not it.get("is_wholesale") and not it.get("is_reward") and not it.get("promotion_id"):
+                it["promotion_id"] = best_cart_promo_id
 
     total_discount = min(total_line_discounts + cart_discount, canonical_subtotal)
 
@@ -1494,6 +1508,7 @@ def pos_checkout(
                     unit_cost=item_unit_cost,
                     line_cost=item_line_cost,
                     is_reward=bool(item.get("is_reward", False)),
+                    promotion_id=item.get("promotion_id"),
                     is_taxable=bool(item.get("is_taxable", False)),
                     tax_rate=to_decimal(item.get("tax_rate", 0)),
                     tax_base=to_decimal(item.get("tax_base", 0)),

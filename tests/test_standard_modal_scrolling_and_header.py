@@ -4,7 +4,7 @@ from unittest.mock import patch
 import customtkinter as ctk
 
 from desktop.styles import scale_dpi
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, ModalCardFrame, ScrollableCardFrame
 from desktop.views.activation_dialog import ActivationDialog
 from desktop.views.rbac_dialog import RolePermissionDialog, UserFormDialog
 from desktop.views.report_sales_view import SalesDetailModal
@@ -24,14 +24,14 @@ def root_tk():
 
 
 def test_standard_modal_card_types_and_defaults(root_tk):
-    """Verifikasi bahwa StandardModal mendukung scrollable=False (CTkFrame) dan scrollable=True (CTkScrollableFrame)."""
+    """Verifikasi bahwa StandardModal mendukung scrollable=False (ModalCardFrame) dan scrollable=True (ScrollableCardFrame)."""
     if not root_tk:
         pytest.skip("No graphical display available")
 
     # 1. Non-scrollable (default)
     modal_normal = StandardModal(root_tk, title="Modal Biasa", subtitle="Subtitle Biasa", width=600, height=400, scrollable=False)
-    assert isinstance(modal_normal.card, ctk.CTkFrame)
-    assert not isinstance(modal_normal.card, ctk.CTkScrollableFrame)
+    assert isinstance(modal_normal.card, ModalCardFrame)
+    assert not isinstance(modal_normal.card, ScrollableCardFrame)
     assert modal_normal.resizable() == (True, True)
     # Header tidak mematikan pack_propagate (dinamis mengikuti teks)
     assert modal_normal.header_frame.pack_propagate() == 1
@@ -39,7 +39,7 @@ def test_standard_modal_card_types_and_defaults(root_tk):
 
     # 2. Scrollable
     modal_scroll = StandardModal(root_tk, title="Modal Scroll", subtitle="Subtitle Scroll", width=600, height=400, scrollable=True)
-    assert isinstance(modal_scroll.card, ctk.CTkScrollableFrame)
+    assert isinstance(modal_scroll.card, ScrollableCardFrame)
     assert modal_scroll.resizable() == (True, True)
     modal_scroll.destroy()
 
@@ -103,16 +103,16 @@ def test_rbac_user_form_dialog_is_compact_and_safe(root_tk):
     roles = [{"id": 1, "name": "Admin"}]
     # Mode Tambah Pengguna Baru
     dlg = UserFormDialog(root_tk, user=None, roles=roles, stores=[])
-    assert isinstance(dlg.card, ctk.CTkFrame)
-    assert not isinstance(dlg.card, ctk.CTkScrollableFrame)
+    assert isinstance(dlg.card, ModalCardFrame)
+    assert not isinstance(dlg.card, ScrollableCardFrame)
     assert dlg.resizable() == (False, False)
     dlg.destroy()
 
     # Mode Edit Pengguna
     edit_user = {"id": 10, "username": "admin", "full_name": "Administrator", "role_name": "Admin", "is_active": True}
     dlg_edit = UserFormDialog(root_tk, user=edit_user, roles=roles, stores=[])
-    assert isinstance(dlg_edit.card, ctk.CTkFrame)
-    assert not isinstance(dlg_edit.card, ctk.CTkScrollableFrame)
+    assert isinstance(dlg_edit.card, ModalCardFrame)
+    assert not isinstance(dlg_edit.card, ScrollableCardFrame)
     assert dlg_edit.resizable() == (False, False)
     dlg_edit.destroy()
 

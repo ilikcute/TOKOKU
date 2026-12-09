@@ -3,7 +3,7 @@ import tkinter as tk
 import customtkinter as ctk
 from unittest.mock import MagicMock, patch
 
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
 from desktop.views.master_product_view import MasterProductView
 from desktop.views.master_promo_view import MasterPromoView
 from desktop.views.master_customer_view import MasterCustomerView
@@ -206,7 +206,7 @@ def test_instantiate_dialogs_with_standard_modal_contract(root_tk):
         dlg_db = DatabaseConfigDialog(root_tk)
         assert hasattr(dlg_db, "card_container")
         assert hasattr(dlg_db, "bottom_bar")
-        assert isinstance(dlg_db.card_container, ctk.CTkScrollableFrame)
+        assert isinstance(dlg_db.card_container, ScrollableCardFrame)
         assert hasattr(dlg_db, "btn_mirror_sync")
         assert hasattr(dlg_db, "btn_upload_trxs")
         assert dlg_db.grid_mysql.grid_columnconfigure(0)["minsize"] >= 160
@@ -494,7 +494,7 @@ def test_master_promo_bogo_scan_target_keeps_reward_empty(root_tk):
         with patch("desktop.views.master_promo_view.StandardModal.close_modal"):
             view._open_promo_form_dialog(promo=None)
             dlg = [w for w in view.winfo_children() if isinstance(w, StandardModal)][-1]
-            assert isinstance(dlg.card_container, ctk.CTkScrollableFrame)
+            assert isinstance(dlg.card_container, ScrollableCardFrame)
 
             cards = {}
             for child in dlg.card_container.winfo_children():

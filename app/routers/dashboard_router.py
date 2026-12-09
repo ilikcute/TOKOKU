@@ -32,6 +32,7 @@ from app.models import (
     DebtStatusEnum,
 )
 from app.auth import require_permission, resolve_scoped_store_id, can_view_cost
+from app.schemas import SalesTargetUpsertSchema
 from app.services.journal_service import AP_AR_CASH_CATEGORIES, ex_tax_line_revenue_expr, inclusive_aware_line_gross_expr
 from app.utils.timezone import get_today_wib, get_now_wib_naive
 
@@ -1125,7 +1126,10 @@ def get_dead_stock_analysis(
             and_(last_sale_sub.c.last_sold_at.is_(None), func.coalesce(Product.created_at, cutoff_dt) <= cutoff_dt)
         )
     )
-    rows = query.order_by(stock_sub.c.total_stock_qty.desc()).limit(limit).all()
+    rows = query.order_by(
+        (stock_sub.c.total_stock_qty * func.coalesce(cost_sub.c.avg_cost, Product.buy_price, 0.0)).desc(),
+        stock_sub.c.total_stock_qty.desc(),
+    ).limit(limit).all()
 
     show_cost = can_view_cost(current_user)
     items = []
@@ -1367,84 +1371,198 @@ def get_expiring_batches_report(
     db: Session = Depends(get_db)
 ):
     """
-    ⚠️ Laporan Batch Produk Mendekati Tanggal Kedaluwarsa (Near Expiry Alert).
-    Memantau penerimaan barang dengan sisa waktu <= N hari untuk diskon clearance / retur supplier.
+    ⚠️ Laporan Batch Produk Mendekati Tanggal Kedaluwarsa (FIFO-allocated Near Expiry Alert).
     """
-    today = get_today_wib()
+    from app.services.owner_insights_service import compute_fifo_expiring_batches
+
     store_id = resolve_scoped_store_id(current_user, store_id)
-    max_expiry = today + timedelta(days=days_threshold)
-
-    stock_subq_q = db.query(
-        ProductStock.product_id.label("product_id"),
-        func.coalesce(func.sum(ProductStock.stock_qty), 0).label("current_stock")
+    return compute_fifo_expiring_batches(
+        db=db,
+        store_id=store_id,
+        days_threshold=days_threshold,
+        show_cost=can_view_cost(current_user),
     )
-    if store_id:
-        stock_subq_q = stock_subq_q.filter(ProductStock.warehouse_store_id == store_id)
-    stock_subq = stock_subq_q.group_by(ProductStock.product_id).subquery()
 
-    query = db.query(
-        Product.id.label("product_id"),
-        Product.barcode.label("barcode"),
-        Product.name.label("name"),
-        Category.name.label("category_name"),
-        Unit.name.label("unit_name"),
-        GoodsReceiptDetail.batch_no,
-        GoodsReceiptDetail.expiry_date,
-        GoodsReceiptDetail.received_qty,
-        GoodsReceiptDetail.buy_price,
-        func.coalesce(stock_subq.c.current_stock, 0).label("current_stock")
-    ).select_from(GoodsReceiptDetail)\
-     .join(GoodsReceipt, GoodsReceiptDetail.receipt_id == GoodsReceipt.id)\
-     .join(Product, GoodsReceiptDetail.product_id == Product.id)\
-     .outerjoin(Category, Product.category_id == Category.id)\
-     .outerjoin(Unit, Product.unit_id == Unit.id)\
-     .outerjoin(stock_subq, Product.id == stock_subq.c.product_id)\
-     .filter(
-         GoodsReceiptDetail.expiry_date.isnot(None),
-         GoodsReceiptDetail.expiry_date <= max_expiry
-     )
 
-    if store_id:
-        query = query.filter(GoodsReceipt.store_id == store_id)
+@router.get("/analytics/sales-targets")
+def get_sales_targets(
+    store_id: Optional[int] = None,
+    year: Optional[int] = Query(None, ge=2020, le=2100),
+    month: Optional[int] = Query(None, ge=1, le=12),
+    current_user: User = Depends(require_permission(["dashboard_analytics", "report_sales", "report_financial"])),
+    db: Session = Depends(get_db),
+):
+    from app.models import SalesTarget
 
-    rows = query.order_by(GoodsReceiptDetail.expiry_date.asc()).limit(100).all()
+    today = get_today_wib()
+    eff_store = resolve_scoped_store_id(current_user, store_id)
+    q = db.query(SalesTarget).filter(
+        SalesTarget.period_year == (year or today.year),
+        SalesTarget.period_month == (month or today.month),
+    )
+    if eff_store is not None:
+        q = q.filter(SalesTarget.store_id == eff_store)
+    rows = q.order_by(SalesTarget.store_id.asc()).all()
+    return [
+        {
+            "id": r.id,
+            "store_id": r.store_id,
+            "period_year": r.period_year,
+            "period_month": r.period_month,
+            "target_revenue": float(r.target_revenue or 0),
+            "target_gross_margin_pct": float(r.target_gross_margin_pct or 20.0),
+            "max_opex_ratio_pct": float(r.max_opex_ratio_pct or 15.0),
+            "notes": r.notes or "",
+        }
+        for r in rows
+    ]
 
-    show_cost = can_view_cost(current_user)
-    items = []
-    total_at_risk_value = 0.0
 
-    for r in rows:
-        exp_date = r.expiry_date
-        days_left = (exp_date - today).days if exp_date else 0
-        stock = float(r.current_stock or 0.0)
-        cost = float(r.buy_price or 0.0) if show_cost else 0.0
-        risk_val = round(stock * cost, 2) if show_cost else 0.0
-        total_at_risk_value += risk_val
+@router.put("/analytics/sales-targets")
+def upsert_sales_target(
+    payload: SalesTargetUpsertSchema,
+    current_user: User = Depends(require_permission(["report_financial", "settings_store_profile"])),
+    db: Session = Depends(get_db),
+):
+    from app.models import SalesTarget, WarehouseStore
+    from app.utils.money import quantize_money, to_decimal
 
-        status_label = "EXPIRED" if days_left < 0 else ("KRITIS (<7 hr)" if days_left <= 7 else "PERINGATAN")
+    target_store = resolve_scoped_store_id(current_user, payload.store_id)
+    if target_store is None:
+        first_store = db.query(WarehouseStore.id).order_by(WarehouseStore.id.asc()).first()
+        if not first_store:
+            raise HTTPException(status_code=400, detail="Belum ada cabang toko terdaftar.")
+        target_store = int(first_store[0])
 
-        items.append({
-            "product_id": r.product_id,
-            "barcode": r.barcode,
-            "name": r.name,
-            "category": r.category_name or "Umum",
-            "unit": r.unit_name or "PCS",
-            "batch_no": r.batch_no or "-",
-            "expiry_date": exp_date.strftime("%Y-%m-%d") if exp_date else "-",
-            "days_left": days_left,
-            "stock_qty": stock,
-            "unit_cost": cost,
-            "at_risk_value": risk_val,
-            "status": status_label
-        })
-
+    existing = db.query(SalesTarget).filter(
+        SalesTarget.store_id == target_store,
+        SalesTarget.period_year == payload.period_year,
+        SalesTarget.period_month == payload.period_month,
+    ).first()
+    if existing:
+        existing.target_revenue = quantize_money(to_decimal(payload.target_revenue))
+        existing.target_gross_margin_pct = quantize_money(to_decimal(payload.target_gross_margin_pct))
+        existing.max_opex_ratio_pct = quantize_money(to_decimal(payload.max_opex_ratio_pct))
+        existing.notes = (payload.notes or "").strip() or None
+        existing.updated_by = current_user.id
+        existing.updated_at = get_now_wib_naive()
+        rec = existing
+    else:
+        rec = SalesTarget(
+            store_id=target_store,
+            period_year=payload.period_year,
+            period_month=payload.period_month,
+            target_revenue=quantize_money(to_decimal(payload.target_revenue)),
+            target_gross_margin_pct=quantize_money(to_decimal(payload.target_gross_margin_pct)),
+            max_opex_ratio_pct=quantize_money(to_decimal(payload.max_opex_ratio_pct)),
+            notes=(payload.notes or "").strip() or None,
+            updated_by=current_user.id,
+            updated_at=get_now_wib_naive(),
+        )
+        db.add(rec)
+    db.commit()
+    db.refresh(rec)
     return {
-        "as_of_date": today.strftime("%Y-%m-%d"),
-        "days_threshold": days_threshold,
-        "summary": {
-            "total_expiring_batches": len(items),
-            "total_at_risk_value": round(total_at_risk_value, 2)
-        },
-        "items": items
+        "id": rec.id,
+        "store_id": rec.store_id,
+        "period_year": rec.period_year,
+        "period_month": rec.period_month,
+        "target_revenue": float(rec.target_revenue or 0),
+        "target_gross_margin_pct": float(rec.target_gross_margin_pct or 20.0),
+        "max_opex_ratio_pct": float(rec.max_opex_ratio_pct or 15.0),
+        "notes": rec.notes or "",
     }
+
+
+@router.get("/analytics/target-planner")
+def get_owner_target_planner(
+    store_id: Optional[int] = None,
+    year: Optional[int] = Query(None, ge=2020, le=2100),
+    month: Optional[int] = Query(None, ge=1, le=12),
+    current_user: User = Depends(require_permission(["report_sales", "report_financial"])),
+    db: Session = Depends(get_db),
+):
+    """🎯 Perencanaan Target Bulanan, Proyeksi Run-Rate, Pola Kalender, & Segmentasi Member."""
+    from app.services.owner_insights_service import compute_target_planner
+
+    today = get_today_wib()
+    eff_store = resolve_scoped_store_id(current_user, store_id)
+    return compute_target_planner(
+        db=db,
+        store_id=eff_store,
+        year=year or today.year,
+        month=month or today.month,
+        show_cost=can_view_cost(current_user),
+    )
+
+
+@router.get("/analytics/promo-advisor")
+def get_owner_promo_advisor(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    limit: int = Query(100, ge=1, le=500),
+    current_user: User = Depends(require_permission(["report_sales", "report_financial", "master_promos"])),
+    db: Session = Depends(get_db),
+):
+    """🏷️ Rekomendasi Item Promosi (Near-Expiry, Overstock, Margin Tinggi, Bundling) & ROI Promo."""
+    from app.services.owner_insights_service import compute_promo_advisor
+
+    eff_store = resolve_scoped_store_id(current_user, store_id)
+    d_start = _parse_dash_date(start_date, "start_date") if start_date else None
+    d_end = _parse_dash_date(end_date, "end_date") if end_date else None
+    return compute_promo_advisor(
+        db=db,
+        store_id=eff_store,
+        start_date=d_start,
+        end_date=d_end,
+        show_cost=can_view_cost(current_user),
+        limit=limit,
+    )
+
+
+@router.get("/analytics/staffing-heatmap")
+def get_owner_staffing_heatmap(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: User = Depends(require_permission(["report_sales", "report_financial", "attendance_manage"])),
+    db: Session = Depends(get_db),
+):
+    """⏰ Matriks Jam Sibuk x Hari vs Kehadiran & Lembur Staf untuk Optimasi Jadwal Kerja."""
+    from app.services.owner_insights_service import compute_staffing_heatmap
+
+    eff_store = resolve_scoped_store_id(current_user, store_id)
+    d_start = _parse_dash_date(start_date, "start_date") if start_date else None
+    d_end = _parse_dash_date(end_date, "end_date") if end_date else None
+    return compute_staffing_heatmap(
+        db=db,
+        store_id=eff_store,
+        start_date=d_start,
+        end_date=d_end,
+        show_cost=can_view_cost(current_user),
+    )
+
+
+@router.get("/analytics/cost-efficiency")
+def get_owner_cost_efficiency(
+    store_id: Optional[int] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: User = Depends(require_permission(["report_financial"])),
+    db: Session = Depends(get_db),
+):
+    """💰 Analisis Efisiensi Biaya GL & Kebocoran Laba (Shrinkage, Shortage, Dead Stock, Lembur)."""
+    from app.services.owner_insights_service import compute_cost_efficiency
+
+    eff_store = resolve_scoped_store_id(current_user, store_id)
+    d_start = _parse_dash_date(start_date, "start_date") if start_date else None
+    d_end = _parse_dash_date(end_date, "end_date") if end_date else None
+    return compute_cost_efficiency(
+        db=db,
+        store_id=eff_store,
+        start_date=d_start,
+        end_date=d_end,
+        show_cost=can_view_cost(current_user),
+    )
 

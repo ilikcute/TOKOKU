@@ -83,6 +83,7 @@ class PaymentDialog(StandardModal):
         super().__init__(
             parent,
             title="Pembayaran Kasir POS",
+            subtitle="Pilih metode pembayaran (Tunai [F4], Debit [F7], QRIS [F8]) dan konfirmasi pelunasan.",
             width=620,
             height=640,
             icon_symbol="",

@@ -242,6 +242,7 @@ class DatabaseConfigDialog(StandardModal):
         super().__init__(
             parent,
             title="Pengaturan Database & Sinkronisasi Offline",
+            subtitle="Konfigurasi server MySQL terpusat, mode darurat offline, dan sinkronisasi replika SQLite lokal.",
             width=760,
             height=670,
             icon_symbol="",
@@ -276,14 +277,14 @@ class DatabaseConfigDialog(StandardModal):
         card_container.pack(fill="x", expand=True)
 
         # --- MODE SELECTOR: ONLINE (MySQL Pusat) / OFFLINE (SQLite Lokal) ---
-        mode_head = tk.Label(
-            card_container, text="MODE KONEKSI DATABASE",
-            font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_MODAL_CARD
+        mode_box = tk.LabelFrame(
+            card_container, text="Mode Koneksi Database",
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_8
         )
-        mode_head.pack(anchor="w", pady=(SP_0, SP_2))
+        mode_box.pack(fill="x", pady=(SP_0, SP_10))
 
-        mode_bar = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        mode_bar.pack(fill="x", pady=(SP_0, SP_8))
+        mode_bar = tk.Frame(mode_box, bg=BG_MODAL_CARD)
+        mode_bar.pack(fill="x", pady=(SP_0, SP_6))
 
         self.mode_var = tk.StringVar(value="offline" if self.start_offline else "online")
 
@@ -309,21 +310,19 @@ class DatabaseConfigDialog(StandardModal):
         auto_wrap_label(rb_offline)
 
         self.lbl_mode_warning = tk.Label(
-            card_container,
+            mode_box,
             text="",
             font=(FONT_NAME, 8, "bold"), fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, justify="left",
-            anchor="w", padx=SP_10, pady=SP_8
+            anchor="w", padx=SP_10, pady=SP_8, relief="solid", bd=1
         )
-        self.lbl_mode_warning.pack(fill="x", pady=(SP_0, SP_10))
+        self.lbl_mode_warning.pack(fill="x", pady=(SP_2, SP_0))
         auto_wrap_label(self.lbl_mode_warning)
 
         # --- SECTION A: MYSQL SERVER CONFIGURATION ---
-        tk.Label(
-            card_container, text="KONEKSI DATABASE UTAMA (MYSQL SERVER)",
-            font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_MODAL_CARD
-        ).pack(anchor="w", pady=(SP_0, SP_6))
-
-        grid_mysql = tk.Frame(card_container, bg=BG_MODAL_CARD)
+        grid_mysql = tk.LabelFrame(
+            card_container, text="Koneksi Database Utama (MySQL Server)",
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD, padx=SP_10, pady=SP_8
+        )
         grid_mysql.pack(fill="x", pady=(SP_0, SP_10))
         grid_mysql.columnconfigure(0, weight=0, minsize=160)
         grid_mysql.columnconfigure(1, weight=1)
@@ -376,16 +375,14 @@ class DatabaseConfigDialog(StandardModal):
         self.ent_port.grid(row=4, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4, ipady=4)
         self.ent_port.insert(0, self.current_cfg.get("port", "3306"))
 
-        # Divider
-        tk.Frame(card_container, bg=BG_STATUS_BAR, height=1).pack(fill="x", pady=(SP_4, SP_8))
-
         # --- SECTION B: SQLITE OFFLINE MIRROR & SYNC CONTROLS ---
-        tk.Label(
-            card_container, text="BASIS DATA REPLIKA OFFLINE LOKAL (SQLITE MIRROR)",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD
-        ).pack(anchor="w", pady=(SP_0, SP_4))
+        sync_box = tk.LabelFrame(
+            card_container, text="Basis Data Replika Offline Lokal (SQLite Mirror)",
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD, padx=SP_10, pady=SP_8
+        )
+        sync_box.pack(fill="x", pady=(SP_0, SP_8))
 
-        sync_card = tk.Frame(card_container, bg=BG_TEAL_TINT, relief="solid", bd=1, padx=SP_12, pady=SP_10)
+        sync_card = tk.Frame(sync_box, bg=BG_TEAL_TINT, relief="solid", bd=1, padx=SP_12, pady=SP_10)
         sync_card.pack(fill="x", pady=(SP_0, SP_8))
 
         self.lbl_sync_engine = tk.Label(
@@ -407,8 +404,8 @@ class DatabaseConfigDialog(StandardModal):
         self.lbl_offline_trxs.pack(anchor="w", pady=(SP_0, SP_2))
 
         # Sync Action Buttons Grid (Rata 2 Kolom Simetris, Tidak Terputus)
-        sync_btn_bar = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        sync_btn_bar.pack(fill="x", pady=(SP_2, SP_12))
+        sync_btn_bar = tk.Frame(sync_box, bg=BG_MODAL_CARD)
+        sync_btn_bar.pack(fill="x", pady=(SP_2, SP_2))
         sync_btn_bar.columnconfigure(0, weight=1, uniform="sync_action")
         sync_btn_bar.columnconfigure(1, weight=1, uniform="sync_action")
 

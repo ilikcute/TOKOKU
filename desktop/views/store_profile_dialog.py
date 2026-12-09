@@ -97,6 +97,7 @@ class StoreProfileDialog(StandardModal):
         super().__init__(
             parent,
             title="Pengaturan Profil Toko & Cabang",
+            subtitle="Kelola identitas toko/cabang, alamat, kontak WhatsApp, QRIS statis, auto-draft PO, dan logo struk.",
             width=700,
             height=645,
             icon_symbol="",

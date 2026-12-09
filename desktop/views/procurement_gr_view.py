@@ -5,6 +5,7 @@ import customtkinter as ctk
 from datetime import datetime, timedelta
 from desktop.locale_id import get_today_wib, parse_rupiah_input
 from concurrent.futures import ThreadPoolExecutor
+from desktop.views.modal_helper import setup_modal_window
 
 from desktop.styles import (
     BG_DARK_TEAL,
@@ -643,27 +644,11 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
     def open_view_po_recap_dialog(self, po):
         dlg = tk.Toplevel(self)
-        dlg.title(f"Detail Rekap PO & Status BPB - {po.get('po_no', '-')}")
-
-        w = scale_dpi(980)
-        h = scale_dpi(620)
-        try:
-            sw = self.winfo_screenwidth()
-            sh = self.winfo_screenheight()
-            w = min(w, max(scale_dpi(500), sw - scale_dpi(40)))
-            h = min(h, max(scale_dpi(380), sh - scale_dpi(85)))
-        except Exception:
-            pass
-
-        dlg.geometry(f"{w}x{h}")
-        dlg.minsize(min(w, scale_dpi(820)), min(h, scale_dpi(500)))
-        dlg.resizable(True, True)
-        dlg.configure(bg=BG_MODAL_CANVAS)
-        try:
-            dlg.grab_set()
-        except Exception:
-            pass
-        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
+        setup_modal_window(
+            dlg, getattr(self, "main_app", None) or self.winfo_toplevel(),
+            width=980, height=620, title=f"Detail Rekap PO & Status BPB - {po.get('po_no', '-')}", resizable=True,
+        )
+        dlg.minsize(scale_dpi(820), scale_dpi(500))
 
         # 1. Header
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
@@ -883,15 +868,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         first_bpb = bpb_list[0] if bpb_list else None
 
         dlg = tk.Toplevel(self)
-        dlg.title("Pilih Dokumen untuk Dicetak")
-        dlg.geometry("450x240")
-        dlg.resizable(False, False)
+        setup_modal_window(dlg, self.winfo_toplevel(), width=450, height=240, title="Pilih Dokumen untuk Dicetak", resizable=False)
         dlg.configure(bg=BG_SURFACE_CARD)
-        try:
-            dlg.grab_set()
-        except Exception:
-            pass
-        center_window(dlg, 450, 240, self.winfo_toplevel())
 
         tk.Label(
             dlg, text="PILIH DOKUMEN CETAK",
@@ -1196,29 +1174,12 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             display_pos = open_pos
 
         dlg = tk.Toplevel(self)
-        dlg.title("Penerimaan Barang Supplier (BPB)")
-
-        w = scale_dpi(1000)
-        h = scale_dpi(680)
-        try:
-            sw = self.winfo_screenwidth()
-            sh = self.winfo_screenheight()
-            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
-            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
-            w = min(w, max_safe_w)
-            h = min(h, max_safe_h)
-        except Exception:
-            pass
-
-        dlg.geometry(f"{w}x{h}")
-        dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
-        dlg.resizable(True, True)
+        setup_modal_window(
+            dlg, getattr(self, "main_app", None) or self.winfo_toplevel(),
+            width=1000, height=680, title="Penerimaan Barang Supplier (BPB)", resizable=True,
+        )
+        dlg.minsize(scale_dpi(800), scale_dpi(480))
         dlg.configure(bg=BG_MODAL_HEADER)
-        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
-        try:
-            dlg.grab_set()
-        except Exception:
-            pass
 
         # Defer maximize to after initial layout is rendered
         def _defer_maximize():
@@ -1854,15 +1815,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
             it = gr_items_data[idx]
 
             eq_dlg = tk.Toplevel(dlg)
-            eq_dlg.title("Ubah Qty & Harga Beli Faktur")
-            eq_dlg.geometry("450x420")
-            eq_dlg.resizable(False, False)
+            setup_modal_window(eq_dlg, dlg, width=450, height=420, title="Ubah Qty & Harga Beli Faktur", resizable=False)
             eq_dlg.configure(bg=BG_SURFACE_CARD)
-            try:
-                eq_dlg.grab_set()
-            except Exception:
-                pass
-            center_window(eq_dlg, 450, 420, dlg)
 
             tk.Label(
                 eq_dlg, text="Ubah Kuantitas & Harga Satuan Faktur",
@@ -2308,29 +2262,12 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
     def open_view_gr_detail_dialog(self, gr):
         dlg = tk.Toplevel(self)
-        dlg.title(f"Detail Penerimaan Barang - {gr.get('receipt_no', '-')}")
-
-        w = scale_dpi(960)
-        h = scale_dpi(600)
-        try:
-            sw = self.winfo_screenwidth()
-            sh = self.winfo_screenheight()
-            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
-            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
-            w = min(w, max_safe_w)
-            h = min(h, max_safe_h)
-        except Exception:
-            pass
-
-        dlg.geometry(f"{w}x{h}")
-        dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
-        dlg.resizable(True, True)
+        setup_modal_window(
+            dlg, getattr(self, "main_app", None) or self.winfo_toplevel(),
+            width=960, height=600, title=f"Detail Penerimaan Barang - {gr.get('receipt_no', '-')}", resizable=True,
+        )
+        dlg.minsize(scale_dpi(800), scale_dpi(480))
         dlg.configure(bg=BG_MODAL_HEADER)
-        try:
-            dlg.grab_set()
-        except Exception:
-            pass
-        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)

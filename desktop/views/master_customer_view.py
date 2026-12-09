@@ -1076,7 +1076,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             self,
             title="Riwayat Mutasi Poin Loyalty Member",
             subtitle=f"{cust.get('code', '-')} - {cust.get('name', '-')} (Tier: {cust.get('tier', 'REGULAR')})",
-            icon_symbol="🎁",
+            icon_symbol="",
             width=scale_dpi(780),
             height=scale_dpi(500),
             resizable=True

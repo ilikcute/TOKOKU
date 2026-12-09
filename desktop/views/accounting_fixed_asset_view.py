@@ -109,7 +109,7 @@ class FixedAssetFormModal(StandardModal):
             parent,
             title=title,
             subtitle=subtitle,
-            icon_symbol="🏢",
+            icon_symbol="",
             width=700,
             height=720,
             resizable=False,
@@ -469,40 +469,23 @@ class FixedAssetFormModal(StandardModal):
         run_in_background(_do_save, on_done=_on_done, on_error=_on_error, root=self)
 
 
-class DepreciationPostingModal(tk.Toplevel):
+class DepreciationPostingModal(StandardModal):
     """Modal Posting Beban Penyusutan Bulanan ke Jurnal Umum."""
 
     def __init__(self, parent, on_posted=None):
-        super().__init__(parent)
-        self.parent = parent
         self.on_posted = on_posted
-
-        setup_modal_window(
-            self, parent, width=500, height=380,
+        super().__init__(
+            parent,
             title="Posting Penyusutan Bulanan Aktiva Tetap",
-            resizable=False
+            subtitle="Beban depresiasi bulan terpilih akan diposting otomatis ke Jurnal Umum.",
+            width=500,
+            height=380,
+            resizable=False,
         )
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Header Card
-        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_12, SP_8))
-
-        head_row = tk.Frame(header_card, bg=BG_SURFACE, padx=SP_16, pady=SP_10)
-        head_row.pack(fill="x")
-
-        tk.Label(head_row, text="POSTING PENYUSUTAN BULANAN", font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE).pack(anchor="w")
-        tk.Label(
-            head_row, text="Beban depresiasi bulan terpilih akan diposting ke Jurnal Umum.",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE
-        ).pack(anchor="w", pady=(2, 0))
-
-        # 2. Body
-        body = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        body.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_10))
-
-        f_inner = tk.Frame(body, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16)
+        f_inner = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16)
         f_inner.pack(fill="both", expand=True)
 
         now = date.today()
@@ -536,13 +519,9 @@ class DepreciationPostingModal(tk.Toplevel):
             font=(FONT_NAME, 8), fg=TEXT_PRIMARY, bg=BG_MAIN, justify="left"
         ).pack(anchor="w")
 
-        # 3. Action Buttons
-        bot_bar = tk.Frame(self, bg=BG_SURFACE, padx=SP_16, pady=SP_12)
-        bot_bar.pack(fill="x", side="bottom")
-
-        create_btn_cancel(bot_bar, text="Batal", command=self.destroy, size="sm").pack(side="right", padx=(SP_6, 0))
-        self.btn_post = create_btn_primary(bot_bar, text="Posting Jurnal", command=self._do_post, size="sm")
-        self.btn_post.pack(side="right")
+        # 3. Action Buttons pada bottom_bar StandardModal
+        self.btn_post = create_btn_primary(self.bottom_bar, text="Posting Jurnal", command=self._do_post, size="sm")
+        self.btn_post.pack(side="right", padx=(SP_6, 0))
 
     def _do_post(self):
         try:
@@ -594,7 +573,7 @@ class AssetDisposalModal(StandardModal):
             parent,
             title="Pelepasan / Penghapusan Aktiva Tetap",
             subtitle=f"[{asset_data.get('asset_code', '-')}] {asset_data.get('name', '-')}",
-            icon_symbol="⚠️",
+            icon_symbol="",
             width=560,
             height=520,
             resizable=False,
@@ -717,7 +696,7 @@ class AssetLabelPrintModal(StandardModal):
             parent,
             title="Cetak Label & QR Aktiva Tetap",
             subtitle=f"{len(assets)} unit aktiva dipilih untuk pelabelan fisik",
-            icon_symbol="🏷️",
+            icon_symbol="",
             width=480,
             height=340,
             resizable=False,
@@ -1128,7 +1107,7 @@ class AssetOpnameDialog(StandardModal):
             title="Opname Aktiva Tetap (Audit Fisik Aset)",
             width=1060,
             height=650,
-            icon_symbol="📋",
+            icon_symbol="",
             subtitle="Scan QR label aset, catat kondisi (Baik/Rusak/Hilang) & lokasi aktual, lalu finalisasi",
         )
         self.btn_cancel.configure(text="Tutup [Esc]")

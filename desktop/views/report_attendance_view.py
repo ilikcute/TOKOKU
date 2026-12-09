@@ -75,14 +75,18 @@ class AttendanceDetailModal(StandardModal):
     def __init__(self, parent, att_data: Dict[str, Any]):
         self.att_data = att_data
         emp_name = att_data.get("user_name", "-")
-        super().__init__(parent, title=f"Rincian Kehadiran: {emp_name}", width=560, height=480)
+        super().__init__(
+            parent,
+            title=f"Rincian Kehadiran: {emp_name}",
+            subtitle="Detail waktu check-in, check-out, durasi kerja, dan status kehadiran karyawan.",
+            width=560,
+            height=480,
+        )
+        self.btn_cancel.configure(text="Tutup [Esc]")
+        self._build_body()
 
     def _build_body(self):
-        container = self.body_frame
-        card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        card.pack(fill="both", expand=True, padx=SP_16, pady=SP_12)
-
-        grid = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16)
+        grid = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16)
         grid.pack(fill="both", expand=True)
         grid.columnconfigure(1, weight=1)
 
@@ -104,10 +108,6 @@ class AttendanceDetailModal(StandardModal):
             tk.Label(grid, text=f"{label}:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=row_idx, column=0, sticky="w", pady=4)
             fg_val = COLOR_CYAN if "NIK" in label or "Durasi" in label else (COLOR_GREEN if "Status" in label else TEXT_PRIMARY)
             tk.Label(grid, text=str(val), font=(FONT_NAME, 9, "bold" if "NIK" in label else "normal"), fg=fg_val, bg=BG_SURFACE_CARD, anchor="w").grid(row=row_idx, column=1, sticky="w", padx=SP_8, pady=4)
-
-    def _build_footer(self):
-        btn = create_btn_secondary(self.footer_frame, text="Tutup", command=self.destroy)
-        btn.pack(side="right", padx=SP_8)
 
 
 class ReportAttendanceView(tk.Frame):

@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from concurrent.futures import ThreadPoolExecutor
+from desktop.views.modal_helper import setup_modal_window
 
 from desktop.styles import (
     BG_DARK_RED,
@@ -358,30 +359,12 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
             return
 
         dlg = tk.Toplevel(self)
-        dlg.title("Retur Pembelian Barang ke Supplier")
-
-        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
-        w = scale_dpi(960)
-        h = scale_dpi(600)
-        try:
-            sw = self.winfo_screenwidth()
-            sh = self.winfo_screenheight()
-            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
-            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
-            w = min(w, max_safe_w)
-            h = min(h, max_safe_h)
-        except Exception:
-            pass
-
-        dlg.geometry(f"{w}x{h}")
-        dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
-        dlg.resizable(True, True)
+        setup_modal_window(
+            dlg, getattr(self, "main_app", None) or self.winfo_toplevel(),
+            width=960, height=600, title="Retur Pembelian Barang ke Supplier", resizable=True,
+        )
+        dlg.minsize(scale_dpi(800), scale_dpi(480))
         dlg.configure(bg=BG_MODAL_HEADER)
-        try:
-            dlg.grab_set()
-        except Exception:
-            pass
-        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
@@ -624,15 +607,8 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
             it = ret_items_data[idx]
 
             eq_dlg = tk.Toplevel(dlg)
-            eq_dlg.title("Ubah Qty & Alasan Retur")
-            eq_dlg.geometry("400x320")
-            eq_dlg.resizable(False, False)
+            setup_modal_window(eq_dlg, dlg, width=400, height=320, title="Ubah Qty & Alasan Retur", resizable=False)
             eq_dlg.configure(bg=BG_SURFACE_CARD)
-            try:
-                eq_dlg.grab_set()
-            except Exception:
-                pass
-            center_window(eq_dlg, 400, 320, dlg)
 
             tk.Label(
                 eq_dlg, text="Ubah Kuantitas & Alasan Retur",
@@ -912,30 +888,12 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
     def open_view_ret_detail_dialog(self, ret):
         dlg = tk.Toplevel(self)
-        dlg.title(f"Detail Retur Pembelian - {ret.get('return_no', '-')}")
-
-        # Terapkan High-DPI scaling & batas aman layar (muat nyaman di 1024x768 & 1280x720)
-        w = scale_dpi(960)
-        h = scale_dpi(600)
-        try:
-            sw = self.winfo_screenwidth()
-            sh = self.winfo_screenheight()
-            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
-            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
-            w = min(w, max_safe_w)
-            h = min(h, max_safe_h)
-        except Exception:
-            pass
-
-        dlg.geometry(f"{w}x{h}")
-        dlg.minsize(min(w, scale_dpi(800)), min(h, scale_dpi(480)))
-        dlg.resizable(True, True)
+        setup_modal_window(
+            dlg, getattr(self, "main_app", None) or self.winfo_toplevel(),
+            width=960, height=600, title=f"Detail Retur Pembelian - {ret.get('return_no', '-')}", resizable=True,
+        )
+        dlg.minsize(scale_dpi(800), scale_dpi(480))
         dlg.configure(bg=BG_MODAL_HEADER)
-        try:
-            dlg.grab_set()
-        except Exception:
-            pass
-        center_window(dlg, w, h, getattr(self, "main_app", None) or self.winfo_toplevel())
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
