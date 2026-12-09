@@ -3,7 +3,6 @@ import json
 import logging
 import sqlite3
 import threading
-from datetime import datetime
 from desktop.config import SQLITE_DB_PATH, PROJECT_ROOT
 from desktop.api_client import api_client
 
@@ -184,13 +183,15 @@ def mark_offline_data_as_synced(sync_result):
             conn.close()
 
 
-def apply_catalog_delta(delta):
+def apply_catalog_delta(delta) -> bool:
     """
     Menerapkan pembaruan master data & harga dari server ke SQLite lokal (tokoku.db).
+    Mengembalikan True jika seluruh batch berhasil diterapkan, False jika ada baris yang gagal.
     """
     if not os.path.exists(SQLITE_DB_PATH) or not delta:
-        return
+        return True
 
+    all_ok = True
     with _SQLITE_SYNC_LOCK:
         conn = _connect_sqlite()
         try:
@@ -224,11 +225,18 @@ def apply_catalog_delta(delta):
                 try:
                     cur.executemany(sql, vals)
                 except Exception as err:
-                    logger.warning(f"[SYNC-APPLY-DELTA] Gagal update tabel {table_name}: {err}")
+                    logger.warning(f"[SYNC-APPLY-DELTA] Batch {table_name} konflik ({err}), fallback per-baris...")
+                    for row_val in vals:
+                        try:
+                            cur.execute(sql, row_val)
+                        except Exception as row_err:
+                            all_ok = False
+                            logger.warning(f"[SYNC-APPLY-DELTA] Gagal baris di {table_name}: {row_err}")
 
             conn.commit()
         finally:
             conn.close()
+    return all_ok
 
 
 def pull_catalog_delta(full=False):
@@ -240,6 +248,7 @@ def pull_catalog_delta(full=False):
     cursor = {}
     pages = 0
     server_time = None
+    all_applied = True
 
     while True:
         params = {}
@@ -253,8 +262,8 @@ def pull_catalog_delta(full=False):
             return False, (res or {}).get("message", "Gagal mengunduh master data dari server."), pages
 
         delta = res.get("delta") or {}
-        if delta:
-            apply_catalog_delta(delta)
+        if delta and not apply_catalog_delta(delta):
+            all_applied = False
         pages += 1
         server_time = res.get("server_time") or server_time
 
@@ -264,49 +273,86 @@ def pull_catalog_delta(full=False):
         if not cursor or pages >= 10000:  # safety: cegah loop tak berujung
             break
 
+    if not all_applied:
+        return False, f"Sebagian data katalog gagal diterapkan ke SQLite lokal ({pages} halaman); last_sync_time ditahan.", pages
+
     if server_time:
         save_last_client_sync_time(server_time)
     return True, f"Master data tersinkron ({pages} halaman).", pages
 
 
-def run_sync_cycle():
+def run_sync_cycle() -> dict:
     """
     Eksekusi 1 siklus sinkronisasi dua arah otomatis:
-    1. PUSH: Kirim transaksi & shift offline dari SQLite lokal ke server MySQL.
+    1. PUSH: Kirim seluruh batch transaksi & shift offline dari SQLite lokal ke server MySQL.
     2. PULL: Ambil katalog & harga terbaru dari server MySQL ke SQLite lokal.
-    Aman dipanggil di background thread (fail-silent jika jaringan/server offline).
+    Mengembalikan dict status agar pemanggil UI dapat menampilkan hasil/error aktual.
     """
+    result = {
+        "ok": True,
+        "busy": False,
+        "pushed_batches": 0,
+        "pushed_trxs": 0,
+        "push_error": None,
+        "pull_ok": True,
+        "pull_message": "",
+    }
     if getattr(api_client, "is_offline_mode", False) or not getattr(api_client, "token", None):
-        return
+        result["ok"] = False
+        result["push_error"] = "Client masih dalam mode offline atau belum login."
+        return result
     if not _SYNC_CYCLE_LOCK.acquire(blocking=False):
-        return
+        result["ok"] = False
+        result["busy"] = True
+        result["push_error"] = "Siklus sinkronisasi lain sedang berjalan."
+        return result
 
     try:
-        # 1. PUSH OFFLINE TRANSACTIONS
+        # 1. PUSH OFFLINE TRANSACTIONS (loop sampai seluruh antrean habis, maks 50 batch = 5.000 nota)
         try:
-            payload = collect_unsynced_offline_data()
-            if payload:
+            for _ in range(50):
+                payload = collect_unsynced_offline_data()
+                if not payload:
+                    break
                 n_trx = len(payload.get("transactions", []))
                 n_sh = len(payload.get("shifts", []))
                 logger.info(f"[SYNC] Mengirim {n_trx} transaksi & {n_sh} shift offline ke server...")
                 res = api_client.request("POST", "/api/sync/push-trxs", data=payload)
                 if res and res.get("success"):
                     mark_offline_data_as_synced(res)
+                    synced_cnt = len(res.get("synced_trx_nos") or []) + len(res.get("synced_shift_ids") or []) + len(res.get("synced_customer_codes") or []) + len(res.get("synced_cash_mov_vouchers") or [])
+                    result["pushed_batches"] += 1
+                    result["pushed_trxs"] += len(res.get("synced_trx_nos") or [])
                     logger.info(f"[SYNC] Push transaksi berhasil: {res.get('message')}")
+                    if synced_cnt == 0:
+                        break
                 else:
+                    msg = (res or {}).get("message", str(res))
+                    result["ok"] = False
+                    result["push_error"] = msg
                     logger.warning(f"[SYNC] Push transaksi offline ditolak server: {res}")
+                    break
         except Exception as e:
-            logger.warning(f"[SYNC] Push transaksi dilewati (server/koneksi): {e}")
+            result["ok"] = False
+            result["push_error"] = str(e)
+            logger.warning(f"[SYNC] Push transaksi gagal (server/koneksi): {e}")
 
         # 2. PULL DELTA MASTER (semua halaman)
         try:
             ok, message, pages = pull_catalog_delta()
+            result["pull_ok"] = ok
+            result["pull_message"] = message
             if ok:
                 logger.info(f"[SYNC] Pull delta katalog barang berhasil: {message}")
             else:
-                logger.warning(f"[SYNC] Pull delta ditolak server: {message}")
+                result["ok"] = False
+                logger.warning(f"[SYNC] Pull delta ditolak/parsial: {message}")
         except Exception as e:
+            result["pull_ok"] = False
+            result["pull_message"] = str(e)
+            result["ok"] = False
             logger.debug(f"[SYNC] Pull delta dilewati (server/koneksi): {e}")
     finally:
         _SYNC_CYCLE_LOCK.release()
+    return result
 

@@ -90,6 +90,11 @@ def _scan_sql_dump_safety(sql_filepath: str) -> None:
                 snippet = re.sub(r"\s+", " ", m.group(0).lstrip(";")).strip()
                 raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah berbahaya: '{snippet}' ({label})!")
 
+    _SINGLE_QUOTED_LIT = re.compile(r"'(?:\\.|''|[^'\\])*'")
+
+    def _strip_sql_literals(chunk: str) -> str:
+        return _SINGLE_QUOTED_LIT.sub("''", chunk) if "'" in chunk else chunk
+
     stmt_parts = []
     buf_chars = 0
     in_insert_stmt = False
@@ -104,23 +109,26 @@ def _scan_sql_dump_safety(sql_filepath: str) -> None:
             if stripped.startswith("--") and ";" not in stripped:
                 continue
 
-            _check_chunk(line)
+            # Hindari false-positive saat data teks INSERT memuat frasa biasa (mis. 'Gagal load data')
+            is_insert_line = in_insert_stmt or stripped.upper().startswith("INSERT ")
+            scan_line = _strip_sql_literals(line) if is_insert_line else line
+            _check_chunk(scan_line)
 
             if in_insert_stmt:
                 # Untuk INSERT massal >64KB, tetap pindai jendela geser 2KB hingga akhir statement ';'
-                window = tail_overlap + line
+                window = tail_overlap + scan_line
                 _check_chunk(window)
                 tail_overlap = window[-2048:]
-                if ";" in line:
+                if ";" in scan_line:
                     in_insert_stmt = False
-                    stmt_parts = [line.rsplit(";", 1)[1]]
+                    stmt_parts = [scan_line.rsplit(";", 1)[1]]
                     buf_chars = len(stmt_parts[0])
                     tail_overlap = ""
                 continue
 
-            stmt_parts.append(line)
-            buf_chars += len(line)
-            if ";" in line:
+            stmt_parts.append(scan_line)
+            buf_chars += len(scan_line)
+            if ";" in scan_line:
                 _check_chunk("".join(stmt_parts))
                 stmt_parts = []
                 buf_chars = 0
@@ -314,13 +322,14 @@ def verify_restore_isolated(sql_filepath: str, cfg: dict, cnf_path: str) -> dict
     Melakukan verifikasi restore ke database temporer terisolasi (disposable DB)
     dengan Production Guard yang ketat.
     """
-    # 1. Production Guard (Fail-Closed)
+    # 1. Production Guard: lewati verifikasi disposable DB di produksi tanpa membatalkan backup utama
     app_env = os.getenv("APP_ENV", "development").lower()
-    if app_env in ("prod", "production"):
-        raise RuntimeError("RESTORE VERIFICATION ABORTED: Cannot run disposable restore in production environment!")
-
-    if cfg["host"] in ("production.internal", "db.tokoku.com"):
-        raise RuntimeError("RESTORE VERIFICATION ABORTED: Target DB Host is marked as production!")
+    if app_env in ("prod", "production") or cfg["host"] in ("production.internal", "db.tokoku.com"):
+        return {
+            "status": "SKIPPED_PRODUCTION",
+            "total_tables": 0,
+            "reason": "Verifikasi restore disposable DB dilewati pada environment produksi.",
+        }
 
     # 2. Generate Unique Disposable DB Name
     ts_str = get_now_wib_naive().strftime("%Y%m%d_%H%M%S")
@@ -509,7 +518,10 @@ def run_enterprise_backup(
         if verify_restore:
             print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Menjalankan uji verifikasi restore pada disposable test DB...")
             restore_info = verify_restore_isolated(tmp_sql_file, cfg, cnf_path)
-            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Verifikasi restore berhasil: {restore_info['total_tables']} tabel tervalidasi!")
+            if restore_info.get("status") == "SKIPPED_PRODUCTION":
+                print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] {restore_info.get('reason')}")
+            else:
+                print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Verifikasi restore berhasil: {restore_info['total_tables']} tabel tervalidasi!")
 
         # Atomic Rename Sidecars
         if os.path.exists(final_sql_file):
@@ -644,7 +656,7 @@ def run_sqlite_backup(sqlite_source_path: str = None, output_dir: str = "backups
             except Exception:
                 pass
 
-def apply_retention_policy(backup_dir: str = "backups", max_files: int = None, max_days: int = None) -> dict:
+def apply_retention_policy(backup_dir: str = "backups", max_files: int = None, max_days: int = None, db_kinds=None) -> dict:
     """
     Membersihkan file backup lama sesuai konfigurasi kebijakan retensi:
     - max_days: hapus file backup yang umurnya lebih dari N hari
@@ -674,6 +686,8 @@ def apply_retention_policy(backup_dir: str = "backups", max_files: int = None, m
                 file_dt = datetime.fromtimestamp(os.path.getmtime(fpath), tz=WIB_TZ).replace(tzinfo=None)
 
             db_type = "sqlite" if fname.endswith(".db") else "mysql"
+            if db_kinds is not None and db_type not in db_kinds:
+                continue
             backup_entries.append({
                 "filename": fname,
                 "filepath": fpath,
@@ -787,26 +801,46 @@ def run_full_backup(
         "retention": None
     }
 
+    succeeded_kinds = []
+    failed_kinds = []
+
     if backup_mysql:
         try:
             results["mysql"] = run_enterprise_backup(output_dir=output_dir, verify_restore=verify_mysql)
+            if (results["mysql"] or {}).get("status") == "SUCCESS":
+                succeeded_kinds.append("mysql")
+            else:
+                failed_kinds.append("mysql")
         except Exception as e:
             results["mysql"] = {"status": "FAILED", "error": str(e)}
-            results["status"] = "PARTIAL" if results["status"] == "SUCCESS" else "FAILED"
+            failed_kinds.append("mysql")
 
     if backup_sqlite:
         try:
             results["sqlite"] = run_sqlite_backup(output_dir=output_dir)
+            if (results["sqlite"] or {}).get("status") == "SUCCESS":
+                succeeded_kinds.append("sqlite")
+            else:
+                failed_kinds.append("sqlite")
         except Exception as e:
             results["sqlite"] = {"status": "FAILED", "error": str(e)}
-            results["status"] = "PARTIAL" if results["status"] == "SUCCESS" else "FAILED"
+            failed_kinds.append("sqlite")
 
-    if retention_days or retention_max_files:
+    if failed_kinds and not succeeded_kinds:
+        results["status"] = "FAILED"
+    elif failed_kinds and succeeded_kinds:
+        results["status"] = "PARTIAL"
+    else:
+        results["status"] = "SUCCESS"
+
+    # Terapkan retensi HANYA pada jenis database yang backup-nya berhasil pada run ini
+    if (retention_days or retention_max_files) and succeeded_kinds:
         try:
             results["retention"] = apply_retention_policy(
                 backup_dir=output_dir,
                 max_files=retention_max_files,
-                max_days=retention_days
+                max_days=retention_days,
+                db_kinds=set(succeeded_kinds),
             )
         except Exception as e:
             results["retention"] = {"status": "FAILED", "error": str(e)}
@@ -1116,35 +1150,43 @@ def restore_sqlite_database(
         if not (safety_backup and os.path.exists(safety_backup.get("backup_file", ""))):
             return
         sf = safety_backup["backup_file"]
-        s_in = sqlite3.connect(sf)
-        d_out = sqlite3.connect(target_sqlite_path)
+        s_in = sqlite3.connect(sf, timeout=30.0)
+        d_out = sqlite3.connect(target_sqlite_path, timeout=30.0)
         try:
             s_in.backup(d_out)
         finally:
             d_out.close()
             s_in.close()
 
+    from contextlib import nullcontext
     try:
-        # 4. Restore via Backup API
+        from desktop.sync_worker import _SQLITE_SYNC_LOCK
+        sync_lock_ctx = _SQLITE_SYNC_LOCK
+    except Exception:
+        sync_lock_ctx = nullcontext()
+
+    try:
+        # 4. Restore via Backup API (koordinasikan lock sinkronisasi SQLite + timeout 30s)
         print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Restore SQLite ke `{target_sqlite_path}` dari `{os.path.basename(backup_db_filepath)}`...")
-        src_conn = sqlite3.connect(backup_db_filepath)
-        dst_conn = sqlite3.connect(target_sqlite_path)
-        try:
-            src_conn.backup(dst_conn)
-        except Exception as bk_err:
-            dst_conn.close()
-            src_conn.close()
-            _restore_sqlite_safety()
-            raise RuntimeError(f"Restore SQLite gagal ({bk_err}); database dipulihkan dari Safety Net.") from bk_err
-        finally:
+        with sync_lock_ctx:
+            src_conn = sqlite3.connect(backup_db_filepath, timeout=30.0)
+            dst_conn = sqlite3.connect(target_sqlite_path, timeout=30.0)
             try:
+                src_conn.backup(dst_conn)
+            except Exception as bk_err:
                 dst_conn.close()
-            except Exception:
-                pass
-            try:
                 src_conn.close()
-            except Exception:
-                pass
+                _restore_sqlite_safety()
+                raise RuntimeError(f"Restore SQLite gagal ({bk_err}); database dipulihkan dari Safety Net.") from bk_err
+            finally:
+                try:
+                    dst_conn.close()
+                except Exception:
+                    pass
+                try:
+                    src_conn.close()
+                except Exception:
+                    pass
 
         # 5. Pasca-Restore Verification & Schema Sync
         chk_conn = sqlite3.connect(target_sqlite_path)

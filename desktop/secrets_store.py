@@ -14,6 +14,8 @@ import os
 import sys
 
 from dotenv import load_dotenv
+import logging
+logger = logging.getLogger(__name__)
 
 if getattr(sys, "frozen", False):
     PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable))
@@ -56,11 +58,11 @@ def load_encrypted_token() -> str:
             return None
         fernet = _fernet()
         if fernet is None:
-            print("[SecretsStore] station_secrets.enc ada namun TELEGRAM_ENCRYPTION_KEY tidak valid/tidak tersedia.")
+            logger.warning("[SecretsStore] station_secrets.enc ada namun TELEGRAM_ENCRYPTION_KEY tidak valid/tidak tersedia.")
             return None
         return fernet.decrypt(blob["payload"].encode()).decode("utf-8")
     except Exception as e:
-        print(f"[SecretsStore] Gagal membaca {SECRETS_FILE}: {e}")
+        logger.warning(f"[SecretsStore] Gagal membaca {SECRETS_FILE}: {e}")
         return None
 
 

@@ -1,13 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload, contains_eager
 from sqlalchemy import func, case, and_, or_
-from typing import List, Optional
-from datetime import datetime, date, time, timedelta
+from typing import Optional
+from datetime import datetime, time, timedelta
 import time as time_mod
-import uuid
 from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
-from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
+from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 from app.utils.timezone import get_today_wib, get_now_wib_naive
 
 from app.database import get_db
@@ -17,12 +16,21 @@ from app.models import (
     TransactionDetail, SalesReturnDetail, Product, TransactionPayment, PaymentMethodEnum
 )
 from app.schemas import (
-    OpenShiftSchema, CloseShiftSchema, ReconcileShiftSchema, CashMovementSchema, CashMovementOut,
-    ReopenShiftSchema, AdjustShiftCashCountSchema
+    OpenShiftSchema,
+    CloseShiftSchema,
+    ReconcileShiftSchema,
+    CashMovementSchema,
+    ReopenShiftSchema,
+    AdjustShiftCashCountSchema,
 )
 from app.auth import (
-    get_current_user, require_permission, verify_password, get_user_permissions,
-    enforce_store_access, resolve_scoped_store_id, has_permission,
+    get_current_user,
+    require_permission,
+    get_user_permissions,
+    enforce_store_access,
+    resolve_scoped_store_id,
+    has_permission,
+    can_view_cost,
 )
 from app.logger import get_logger
 
@@ -192,11 +200,12 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog, persist: bool = True) 
         elif pm_str == "POINT":
             c_point += amt_dec
 
-    # 3. Retur Penjualan per Metode Refund (pisahkan porsi point_refund_amount & pengembalian dana non-poin)
+    # 3. Retur Penjualan per Metode Refund (pisahkan porsi point_refund_amount, ar_refund_amount, & sisa dana)
     ret_q = db.query(
         func.coalesce(SalesReturn.refund_method, "CASH"),
         func.coalesce(func.sum(SalesReturn.total_amount), 0),
-        func.coalesce(func.sum(func.coalesce(SalesReturn.point_refund_amount, 0)), 0)
+        func.coalesce(func.sum(func.coalesce(SalesReturn.point_refund_amount, 0)), 0),
+        func.coalesce(func.sum(func.coalesce(SalesReturn.ar_refund_amount, 0)), 0),
     ).filter(*ret_filter)
     ret_rows = ret_q.group_by(SalesReturn.refund_method).all()
     ret_by_method = {}
@@ -204,10 +213,12 @@ def recalculate_shift_sales(db: Session, shift: ShiftLog, persist: bool = True) 
         m_key = str(row[0] or "CASH").upper()
         tot_ret = to_decimal(row[1])
         pt_ret = to_decimal(row[2])
+        ar_ret = to_decimal(row[3])
         if m_key == "POINT" and pt_ret == Decimal("0.00"):
             pt_ret = tot_ret
         c_point -= pt_ret
-        cash_rem = max(Decimal("0.00"), tot_ret - pt_ret)
+        c_credit -= ar_ret
+        cash_rem = max(Decimal("0.00"), tot_ret - pt_ret - ar_ret)
         ret_by_method[m_key] = ret_by_method.get(m_key, Decimal("0.00")) + cash_rem
 
     c_cash = c_cash - ret_by_method.get("CASH", Decimal("0.00"))
@@ -554,21 +565,7 @@ def record_cash_movement(
                 detail=f"Kas di laci tidak mencukupi! Target kas laci saat ini: Rp {float(current_drawer):,.0f}, nominal mutasi: Rp {float(payload.amount):,.0f}."
             )
 
-    # Generate Nomor Bukti Kas Otomatis:
-    # KK-YYYYMMDD-XXXX (Kas Keluar / Beban)
-    # KM-YYYYMMDD-XXXX (Kas Masuk / Pendapatan Lain)
-    # CD-YYYYMMDD-XXXX (Setoran Brankas)
-    # FA-YYYYMMDD-XXXX (Tambah Modal)
-    prefix_map = {
-        CashMovementEnum.EXPENSE: "KK",
-        CashMovementEnum.PAID_OUT: "KK",
-        CashMovementEnum.OTHER_INCOME: "KM",
-        CashMovementEnum.CASH_DROP: "CD",
-        CashMovementEnum.FLOAT_ADD: "FA"
-    }
-    prefix = prefix_map.get(payload.movement_type, "KM")
-    today_str = get_today_wib().strftime("%Y%m%d")
-
+    # Generate Nomor Bukti Kas Otomatis (KK/KM/CD/FA-YYYYMMDD-XXXX) via document_number_service
     from app.services.document_number_service import generate_voucher_number
 
     # ⚡ CONC-006: Skema Nomor Bukti Kas Bebas Benturan & Bounded Retry
@@ -747,18 +744,23 @@ def _get_shift_tax_aggregates(db: Session, shift: ShiftLog) -> dict:
     row = db.query(
         func.coalesce(func.sum(Transaction.tax), 0),
         func.coalesce(func.sum(Transaction.dpp), 0),
-    ).filter(Transaction.shift_id == shift.id).first()
+    ).filter(
+        Transaction.shift_id == shift.id,
+        or_(Transaction.status.is_(None), Transaction.status != "VOID"),
+    ).first()
     tax_gross = to_decimal(row[0]) if row else ZERO_MONEY
     dpp = to_decimal(row[1]) if row else ZERO_MONEY
 
+    legacy_win = [SalesReturn.shift_id.is_(None), SalesReturn.user_id == shift.user_id]
+    if shift.start_time:
+        legacy_win.append(SalesReturn.created_at >= shift.start_time)
+    if shift.end_time:
+        legacy_win.append(SalesReturn.created_at <= shift.end_time)
     ret_q = db.query(func.coalesce(func.sum(SalesReturn.tax_amount), 0)).filter(
         SalesReturn.store_id == shift.store_id,
-        SalesReturn.user_id == shift.user_id
+        or_(SalesReturn.status.is_(None), SalesReturn.status != "CANCELLED"),
+        or_(SalesReturn.shift_id == shift.id, and_(*legacy_win)),
     )
-    if shift.start_time:
-        ret_q = ret_q.filter(SalesReturn.created_at >= shift.start_time)
-    if shift.end_time:
-        ret_q = ret_q.filter(SalesReturn.created_at <= shift.end_time)
     return_tax = to_decimal(ret_q.scalar())
 
     tax_net = tax_gross - return_tax
@@ -809,18 +811,20 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog, live_sales: Optio
     total_discount = max(line_discounts, promo_discounts)
     tot_cogs = to_decimal(agg.tot_cogs if agg else 0)
 
-    # Retur penjualan selama shift berjalan
-    ret_q = db.query(
-        func.coalesce(func.sum(SalesReturn.total_amount), 0)
-    ).filter(
-        SalesReturn.store_id == shift.store_id,
-        SalesReturn.user_id == shift.user_id
-    )
+    # Retur penjualan selama shift berjalan (prioritaskan shift_id, fallback jendela waktu untuk data legacy)
+    legacy_ret_win = [SalesReturn.shift_id.is_(None), SalesReturn.user_id == shift.user_id]
     if shift.start_time:
-        ret_q = ret_q.filter(SalesReturn.created_at >= shift.start_time)
+        legacy_ret_win.append(SalesReturn.created_at >= shift.start_time)
     if shift.end_time:
-        ret_q = ret_q.filter(SalesReturn.created_at <= shift.end_time)
-    return_amount = to_decimal(ret_q.scalar())
+        legacy_ret_win.append(SalesReturn.created_at <= shift.end_time)
+    ret_match = [
+        SalesReturn.store_id == shift.store_id,
+        or_(SalesReturn.status.is_(None), SalesReturn.status != "CANCELLED"),
+        or_(SalesReturn.shift_id == shift.id, and_(*legacy_ret_win)),
+    ]
+    return_amount = to_decimal(
+        db.query(func.coalesce(func.sum(SalesReturn.total_amount), 0)).filter(*ret_match).scalar()
+    )
 
     ret_cogs_q = db.query(
         func.coalesce(func.sum(
@@ -831,14 +835,7 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog, live_sales: Optio
         ), 0)
     ).join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)\
      .outerjoin(Product, Product.id == SalesReturnDetail.product_id)\
-     .filter(
-        SalesReturn.store_id == shift.store_id,
-        SalesReturn.user_id == shift.user_id
-     )
-    if shift.start_time:
-        ret_cogs_q = ret_cogs_q.filter(SalesReturn.created_at >= shift.start_time)
-    if shift.end_time:
-        ret_cogs_q = ret_cogs_q.filter(SalesReturn.created_at <= shift.end_time)
+     .filter(*ret_match)
     return_cogs = to_decimal(ret_cogs_q.scalar())
 
     net_cogs = max(ZERO_MONEY, tot_cogs - return_cogs)
@@ -1017,6 +1014,9 @@ def close_shift(
     db.commit()
 
     fin_metrics = _get_shift_financial_metrics(db, shift)
+    if not can_view_cost(current_user):
+        for _k in ("total_cogs", "gross_margin", "gross_margin_pct", "net_margin", "net_margin_pct"):
+            fin_metrics[_k] = None
 
     return {
         "message": "Shift kasir berhasil ditutup (X-Report Generated)",
@@ -1171,6 +1171,12 @@ def reopen_shift(
             detail="Akses ditolak: Hanya Supervisor atau Administrator yang berhak membuka kembali sesi shift kasir!"
         )
 
+    sh_store_row = db.query(ShiftLog.store_id).filter(ShiftLog.id == shift_id).first()
+    if not sh_store_row:
+        raise HTTPException(status_code=404, detail="Data sesi shift kasir tidak ditemukan!")
+    # Kunci L0 WarehouseStore terlebih dahulu (selaras urutan lock close_the_day agar bebas race EOD)
+    db.query(WarehouseStore.id).filter(WarehouseStore.id == sh_store_row[0]).with_for_update().first()
+
     shift = db.query(ShiftLog).filter(
         ShiftLog.id == shift_id
     ).with_for_update().first()
@@ -1187,18 +1193,24 @@ def reopen_shift(
             detail=f"Hanya sesi shift yang berstatus CLOSED yang dapat dibuka kembali (status saat ini: {shift.status.value if hasattr(shift.status, 'value') else shift.status})!"
         )
 
-    # ⚡ GUARD 1: Cek apakah shift/tanggalnya sudah dikunci oleh EOD atau EOM (termasuk shift 0-transaksi)
+    # ⚡ GUARD 1: Cek apakah shift/tanggalnya (baik start_time maupun end_time) sudah dikunci EOD/EOM
     locked_trxs = db.query(func.count(Transaction.id)).filter(
         Transaction.shift_id == shift.id,
         Transaction.daily_closing_id.isnot(None)
     ).scalar() or 0
-    shift_ref_date = (shift.end_time or shift.start_time or get_now_wib_naive()).date()
+    ref_dates = set()
+    if shift.start_time:
+        ref_dates.add(shift.start_time.date())
+    if shift.end_time:
+        ref_dates.add(shift.end_time.date())
+    if not ref_dates:
+        ref_dates.add(get_now_wib_naive().date())
     eod_closed = db.query(DailyClosing.id).filter(
         DailyClosing.store_id == shift.store_id,
-        DailyClosing.closing_date == shift_ref_date,
-    ).first()
+        DailyClosing.closing_date.in_(list(ref_dates)),
+    ).with_for_update().first()
     from app.services.journal_service import is_period_locked
-    eom_locked = is_period_locked(db, shift.store_id, shift_ref_date.year, shift_ref_date.month)
+    eom_locked = any(is_period_locked(db, shift.store_id, d.year, d.month) for d in ref_dates)
 
     if locked_trxs > 0 or eod_closed is not None or eom_locked:
         db.rollback()
@@ -1278,6 +1290,12 @@ def adjust_shift_cash_count(
             detail="Akses ditolak: Hanya Supervisor atau Administrator yang berhak mengoreksi hitungan fisik kas shift!"
         )
 
+    sh_store_row = db.query(ShiftLog.store_id).filter(ShiftLog.id == shift_id).first()
+    if not sh_store_row:
+        raise HTTPException(status_code=404, detail="Data sesi shift kasir tidak ditemukan!")
+    # Kunci L0 WarehouseStore terlebih dahulu (selaras urutan lock close_the_day agar bebas race EOD)
+    db.query(WarehouseStore.id).filter(WarehouseStore.id == sh_store_row[0]).with_for_update().first()
+
     shift = db.query(ShiftLog).filter(
         ShiftLog.id == shift_id
     ).with_for_update().first()
@@ -1294,18 +1312,24 @@ def adjust_shift_cash_count(
             detail="Penyesuaian kas fisik hanya berlaku untuk sesi shift yang berstatus CLOSED!"
         )
 
-    # ⚡ GUARD: Cek apakah shift atau tanggalnya sudah terkunci di EOD/EOM
+    # ⚡ GUARD: Cek apakah shift atau tanggalnya (start_time & end_time) sudah terkunci di EOD/EOM
     locked_trxs = db.query(func.count(Transaction.id)).filter(
         Transaction.shift_id == shift.id,
         Transaction.daily_closing_id.isnot(None)
     ).scalar() or 0
-    shift_ref_date = (shift.end_time or shift.start_time or get_now_wib_naive()).date()
+    ref_dates = set()
+    if shift.start_time:
+        ref_dates.add(shift.start_time.date())
+    if shift.end_time:
+        ref_dates.add(shift.end_time.date())
+    if not ref_dates:
+        ref_dates.add(get_now_wib_naive().date())
     eod_closed = db.query(DailyClosing.id).filter(
         DailyClosing.store_id == shift.store_id,
-        DailyClosing.closing_date == shift_ref_date,
-    ).first()
+        DailyClosing.closing_date.in_(list(ref_dates)),
+    ).with_for_update().first()
     from app.services.journal_service import is_period_locked
-    eom_locked = is_period_locked(db, shift.store_id, shift_ref_date.year, shift_ref_date.month)
+    eom_locked = any(is_period_locked(db, shift.store_id, d.year, d.month) for d in ref_dates)
 
     if locked_trxs > 0 or eod_closed is not None or eom_locked:
         db.rollback()
@@ -1387,6 +1411,9 @@ def get_x_report(
     other_incomes = aggs["other_incomes"]
 
     fin_metrics = _get_shift_financial_metrics(db, shift, live_sales=live_sales)
+    if not can_view_cost(current_user):
+        for _k in ("total_cogs", "gross_margin", "gross_margin_pct", "net_margin", "net_margin_pct"):
+            fin_metrics[_k] = None
 
     c_sales = _safe_float(live_sales["cash"])
     q_sales = _safe_float(live_sales["qris"])

@@ -1,7 +1,9 @@
 import os
 import sys
+import json
 import time
 import socket
+import subprocess
 import threading
 import urllib.request
 import logging
@@ -11,8 +13,15 @@ logger = logging.getLogger("tokoku.desktop.local_server")
 
 _BG_SERVER = None
 _BG_THREAD = None
+_OFFLINE_PROC = None
+_OFFLINE_SERVER_URL = None
 _BG_SERVER_ATTEMPTED = False
 _LAST_SERVER_ERROR = None
+
+
+def get_offline_server_url() -> str:
+    """URL server lokal SQLite offline yang aktif."""
+    return _OFFLINE_SERVER_URL or "http://127.0.0.1:8000"
 
 
 def get_last_server_error():
@@ -47,36 +56,48 @@ def is_port_in_use(port, host="127.0.0.1"):
         return False
 
 
-def is_server_online(url):
-    """Memeriksa apakah server backend merespons endpoint /api/health."""
+def get_server_health(url):
+    """Mengambil payload JSON /api/health server backend (atau None jika tidak merespons)."""
     try:
         req = urllib.request.Request(f"{url.rstrip('/')}/api/health", method="GET")
         with urllib.request.urlopen(req, timeout=1.5) as resp:
-            return resp.status == 200
+            if resp.status != 200:
+                return None
+            return json.loads(resp.read().decode("utf-8", errors="ignore") or "{}")
     except Exception:
-        return False
+        return None
 
 
-def start_background_server():
+def is_server_online(url):
+    """Memeriksa apakah server backend merespons endpoint /api/health."""
+    return get_server_health(url) is not None
+
+
+def _is_sqlite_health(health: dict | None) -> bool:
+    return bool(health and "sqlite" in str(health.get("database_engine", "")).lower())
+
+
+def start_background_server(port=None):
     """Menjalankan server FastAPI backend otomatis di background jika belum aktif."""
     global _BG_SERVER, _BG_SERVER_ATTEMPTED, _LAST_SERVER_ERROR
     _BG_SERVER_ATTEMPTED = True
     _LAST_SERVER_ERROR = None
     try:
         from app.config import settings
+        bind_port = int(port) if port is not None else int(settings.PORT)
         # Guard ganda sebelum mengikat socket
-        if is_port_in_use(settings.PORT):
-            logger.info(f"Port {settings.PORT} sudah aktif di sistem. Melewati eksekusi background server.")
+        if is_port_in_use(bind_port):
+            logger.info(f"Port {bind_port} sudah aktif di sistem. Melewati eksekusi background server.")
             return
 
-        logger.info("Memulai Background Server FastAPI (Uvicorn)...")
+        logger.info(f"Memulai Background Server FastAPI (Uvicorn) pada port {bind_port}...")
         import uvicorn
         try:
             from main import app as fastapi_app
             config = uvicorn.Config(
                 fastapi_app,
                 host=settings.HOST,
-                port=settings.PORT,
+                port=bind_port,
                 log_level="warning",
                 log_config=None
             )
@@ -84,7 +105,7 @@ def start_background_server():
             config = uvicorn.Config(
                 "main:app",
                 host=settings.HOST,
-                port=settings.PORT,
+                port=bind_port,
                 log_level="warning",
                 log_config=None
             )
@@ -108,14 +129,30 @@ def start_background_server():
 
 
 def stop_background_server():
-    """Menghentikan background server Uvicorn secara bersih saat aplikasi desktop ditutup."""
-    global _BG_SERVER
+    """Menghentikan background server Uvicorn & subprocess offline secara bersih saat aplikasi ditutup."""
+    global _BG_SERVER, _BG_THREAD, _OFFLINE_PROC
     if _BG_SERVER is not None:
         try:
             _BG_SERVER.should_exit = True
             logger.info("Sinyal penghentian uvicorn server berhasil dikirim.")
         except Exception as e:
             logger.warning(f"Gagal menghentikan background server: {e}")
+    if _BG_THREAD is not None and _BG_THREAD.is_alive():
+        try:
+            _BG_THREAD.join(timeout=3.0)
+        except Exception:
+            pass
+    if _OFFLINE_PROC is not None:
+        try:
+            if _OFFLINE_PROC.poll() is None:
+                _OFFLINE_PROC.terminate()
+                _OFFLINE_PROC.wait(timeout=3.0)
+        except Exception:
+            try:
+                _OFFLINE_PROC.kill()
+            except Exception:
+                pass
+        _OFFLINE_PROC = None
 
 
 def _start_and_wait_server(target_url: str, port: int, thread_name: str, wait_seconds: float = 8.0) -> bool:
@@ -128,6 +165,7 @@ def _start_and_wait_server(target_url: str, port: int, thread_name: str, wait_se
     if not is_port_in_use(port) and (_BG_THREAD is None or not _BG_THREAD.is_alive()):
         _BG_THREAD = threading.Thread(
             target=start_background_server,
+            kwargs={"port": int(port)},
             daemon=True,
             name=thread_name,
         )
@@ -178,17 +216,67 @@ def ensure_local_online_server(server_url: str = "http://127.0.0.1:8000", wait_s
 
 def ensure_local_offline_server(port=8000) -> bool:
     """
-    Memastikan server lokal FastAPI berjalan dalam mode SQLite offline (tokoku.db).
-    Mengembalikan True jika server lokal siap menerima request.
+    Memastikan server lokal FastAPI benar-benar berjalan dalam mode SQLite offline (tokoku.db).
+    Jika port utama masih menjalankan engine MySQL (atau app.database sudah terimpor di proses ini),
+    luncurkan subprocess SQLite terisolasi di port cadangan (port+1).
     """
+    global _OFFLINE_PROC, _OFFLINE_SERVER_URL
     local_url = f"http://127.0.0.1:{port}"
-    if is_server_online(local_url):
+    health = get_server_health(local_url)
+    if _is_sqlite_health(health):
+        _OFFLINE_SERVER_URL = local_url
         return True
 
     from desktop.config import SQLITE_DB_PATH
-    _sync_runtime_db_settings(database_url=f"sqlite:///{SQLITE_DB_PATH}", allow_fallback=True)
-    ok = _start_and_wait_server(local_url, int(port), "OfflineLocalUvicornServer", wait_seconds=5.0)
-    if ok:
-        logger.info(f"Local offline server siap di {local_url}")
-    return ok
+    sqlite_url = f"sqlite:///{SQLITE_DB_PATH}"
+
+    # Jika port utama kosong dan app.database belum terimpor di proses ini, pakai thread internal
+    if health is None and not is_port_in_use(port) and "app.database" not in sys.modules:
+        _sync_runtime_db_settings(database_url=sqlite_url, allow_fallback=True)
+        ok = _start_and_wait_server(local_url, int(port), "OfflineLocalUvicornServer", wait_seconds=5.0)
+        if ok and _is_sqlite_health(get_server_health(local_url)):
+            _OFFLINE_SERVER_URL = local_url
+            logger.info(f"Local offline server siap di {local_url}")
+            return True
+
+    # Port utama sedang dipakai server MySQL atau app.database sudah terikat -> pakai subprocess terisolasi
+    offline_port = int(port) + 1
+    offline_url = f"http://127.0.0.1:{offline_port}"
+    if _is_sqlite_health(get_server_health(offline_url)):
+        _OFFLINE_SERVER_URL = offline_url
+        return True
+
+    env = os.environ.copy()
+    env["DATABASE_URL"] = sqlite_url
+    env["ALLOW_SQLITE_FALLBACK"] = "true"
+    env["HOST"] = "127.0.0.1"
+    env["PORT"] = str(offline_port)
+
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--server-only"]
+    else:
+        entry = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "desktop_app.py"))
+        cmd = [sys.executable, entry, "--server-only"]
+
+    try:
+        _OFFLINE_PROC = subprocess.Popen(
+            cmd,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except Exception as exc:
+        logger.error(f"Gagal memulai subprocess offline SQLite: {exc}")
+        return False
+
+    for _ in range(40):
+        time.sleep(0.2)
+        if _is_sqlite_health(get_server_health(offline_url)):
+            _OFFLINE_SERVER_URL = offline_url
+            logger.info(f"Local offline SQLite server (terisolasi) siap di {offline_url}")
+            return True
+        if _OFFLINE_PROC.poll() is not None:
+            break
+    return False
 

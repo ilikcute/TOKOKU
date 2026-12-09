@@ -1,7 +1,5 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-import customtkinter as ctk
-import csv
 from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
 
 try:
@@ -26,7 +24,6 @@ from desktop.styles import (
     COLOR_PRIMARY,
     COLOR_SUCCESS,
     COLOR_YELLOW,
-    FONT_NAME,
     TEXT_MUTED,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
@@ -36,15 +33,12 @@ from desktop.styles import (
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
-from desktop.spacing import SP_0, SP_8, SP_16
+from desktop.spacing import SP_0, SP_16
 from desktop.design_system import (
     FONT_BODY,
-    FONT_CAPTION,
     FONT_EMPHASIS,
     FONT_LABEL,
     FONT_MICRO,
-    FONT_PAGE_TITLE,
-    FONT_SECTION,
     FONT_SUB_SECTION,
     build_page_container,
     build_toolbar,
@@ -56,10 +50,12 @@ from desktop.design_system import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit,
-    create_btn_refresh, create_btn_export
+    create_btn_primary,
+    create_btn_danger,
+    create_btn_save,
+    create_btn_add,
+    create_btn_refresh,
+    create_btn_export,
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal, show_error

@@ -13,6 +13,8 @@ import hashlib
 import platform
 import subprocess
 from datetime import datetime, timedelta, timezone
+import logging
+logger = logging.getLogger(__name__)
 
 _WIB_TZ = timezone(timedelta(hours=7))
 
@@ -502,7 +504,7 @@ def check_license_status():
                             "message": f"Aktif - Serial Number : {serial}"
                         }
                 else:
-                    print("[SECURITY] Hardware ID tidak cocok dengan komputer fisik ini.")
+                    logger.warning("[SECURITY] Hardware ID tidak cocok dengan komputer fisik ini.")
         except Exception:
             pass
 
@@ -640,7 +642,7 @@ def save_registry_activation(app_code, install_date, user_name, phone, activatio
             winreg.SetValueEx(key, "IsActivated", 0, winreg.REG_DWORD, 1)
             winreg.CloseKey(key)
         except Exception as e:
-            print(f"Error write registry: {e}")
+            logger.warning(f"Error write registry: {e}")
 
     save_license_backup({
         "app_code": str(app_code),

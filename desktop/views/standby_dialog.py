@@ -13,7 +13,7 @@ from desktop.styles import (
     BORDER_FOCUS,
     COLOR_PRIMARY,
     COLOR_RED,
-    COLOR_YELLOW,
+    POSNET_YELLOW,
     EMOJI_SUPPORTED,
     FONT_NAME,
     TEXT_MUTED,
@@ -38,7 +38,7 @@ from desktop.spacing import (
     SP_4,
     SP_6,
 )
-from desktop.views.button_helper import create_btn_primary, create_btn_danger, create_btn_outline
+from desktop.views.button_helper import create_btn_primary, create_btn_outline
 from desktop.api_client import api_client, run_in_background
 
 class StandbyDialog(tk.Toplevel):
@@ -102,7 +102,7 @@ class StandbyDialog(tk.Toplevel):
         icon_text = "🔒" if EMOJI_SUPPORTED else "[*]"
         lbl_icon = tk.Label(
             header, text=icon_text, font=("Segoe UI Emoji", 20) if EMOJI_SUPPORTED else (FONT_NAME, 12, "bold"),
-            bg=BG_SIDEBAR_HOVER, fg=COLOR_YELLOW, width=3, height=1, relief="flat"
+            bg=BG_SIDEBAR_HOVER, fg=POSNET_YELLOW, width=3, height=1, relief="flat"
         )
         lbl_icon.pack(side="left", padx=(SP_0, SP_12))
 

@@ -3,10 +3,7 @@ from typing import List, Optional, Any, Dict, Union
 from datetime import datetime, date
 from decimal import Decimal
 import re
-from app.models import (
-    MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, CashMovementEnum,
-    ClosingStatusEnum, PriceTagStatusEnum, StoreTypeEnum, CustomerTierEnum
-)
+from app.models import PaymentMethodEnum, CashMovementEnum, StoreTypeEnum
 
 # -----------------------------------------------------------------------------
 # AUTH & USER SCHEMAS
@@ -569,6 +566,8 @@ class StockOpnameFinalizeRequest(BaseModel):
     notes: Optional[str] = None
     force_finalize_high_variance: bool = False
     partial_counted_only: bool = False
+    supervisor_username: Optional[str] = None
+    supervisor_password: Optional[str] = None
 
 class StockOpnameItemOut(BaseModel):
     id: int

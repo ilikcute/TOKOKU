@@ -227,7 +227,7 @@ class LoginDialog(tk.Toplevel):
             self.mode_var.set("online")
             return
 
-        from desktop.local_server import ensure_local_offline_server
+        from desktop.local_server import ensure_local_offline_server, get_offline_server_url
         self._start_loading_animation(custom_msg="Menyiapkan Server Lokal")
 
         def _bg():
@@ -236,7 +236,7 @@ class LoginDialog(tk.Toplevel):
         def _done(ok):
             self._stop_loading_animation()
             if ok:
-                api_client.switch_to_offline_mode()
+                api_client.switch_to_offline_mode(get_offline_server_url())
                 self.lbl_mode_info.configure(
                     text="⚠️ Mode: Basis Data Lokal Offline (tokoku.db)",
                     fg=COLOR_WARNING

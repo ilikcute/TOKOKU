@@ -1745,22 +1745,34 @@ def finalize_stock_opname_session(
     # Ambang batas pengendalian internal untuk selisih varian tinggi (> Rp 10 Juta)
     MAX_UNCONFIRMED_VARIANCE_AMT = Decimal("10000000.00")
     user_role = (current_user.role.name if getattr(current_user, "role", None) else "").lower()
-    if abs_total_diff > MAX_UNCONFIRMED_VARIANCE_AMT and not getattr(payload, "force_finalize_high_variance", False) and user_role not in ("admin", "supervisor"):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Total nilai selisih opname (Rp {int(abs_total_diff):,}) melebihi ambang batas pengendalian internal (Rp 10.000.000). Konfirmasi persetujuan supervisor diperlukan untuk finalisasi."
+    is_manager_actor = user_role in ("admin", "supervisor") or bool(getattr(getattr(current_user, "role", None), "is_manager", False))
+    if abs_total_diff > MAX_UNCONFIRMED_VARIANCE_AMT and not is_manager_actor:
+        sup_u = (getattr(payload, "supervisor_username", None) or "").strip()
+        sup_p = getattr(payload, "supervisor_password", None) or ""
+        if not sup_u or not sup_p:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Total nilai selisih opname (Rp {int(abs_total_diff):,}) melebihi ambang batas pengendalian internal (Rp 10.000.000). Otorisasi kredensial supervisor diperlukan untuk finalisasi."
+            )
+        from app.routers.auth_router import authenticate_supervisor_user
+        sup_user = authenticate_supervisor_user(
+            db, sup_u, sup_p, required_permission="inventory_opname", target_store_id=session.store_id
         )
+        sup_tag = f"[ApprovedHighVar:{sup_user.username}]"
+        session.notes = f"{session.notes or ''} {sup_tag}".strip()
 
-    # Pre-fetch & lock ProductStock rows in deterministic canonical order for items with difference (eliminates N+1)
-    diff_pids = [p_id for it, diff_qty, p_id, _bp in reconciled_items if diff_qty != 0]
+    # Pre-fetch & lock ProductStock rows in deterministic canonical order (di-chunk per 500 ID untuk batas SQLite 999 params)
+    diff_pids = sorted({p_id for it, diff_qty, p_id, _bp in reconciled_items if diff_qty != 0})
     stock_rows_by_pid = {}
     if diff_pids:
-        all_diff_stocks = db.query(ProductStock).filter(
-            ProductStock.product_id.in_(diff_pids),
-            ProductStock.warehouse_store_id == session.store_id
-        ).order_by(ProductStock.product_id.asc(), ProductStock.id.asc()).with_for_update().all()
-        for s in all_diff_stocks:
-            stock_rows_by_pid.setdefault(s.product_id, []).append(s)
+        for i in range(0, len(diff_pids), 500):
+            batch_pids = diff_pids[i:i + 500]
+            all_diff_stocks = db.query(ProductStock).filter(
+                ProductStock.product_id.in_(batch_pids),
+                ProductStock.warehouse_store_id == session.store_id
+            ).order_by(ProductStock.product_id.asc(), ProductStock.id.asc()).with_for_update().all()
+            for s in all_diff_stocks:
+                stock_rows_by_pid.setdefault(s.product_id, []).append(s)
 
     for it, diff_qty, p_id, item_buy_price in reconciled_items:
         # Jika ada selisih, posting penyesuaian stok toko
@@ -2491,9 +2503,36 @@ def get_daily_stock_balances_api(
                     chunk_prods = db.query(Product).filter(Product.id.in_(pids[i:i + CHUNK])).all()
                     product_map.update({p.id: p for p in chunk_prods})
 
+            # Fallback ke snapshot penutup terakhir <= d_to bila tepat di tanggal d_to belum ada
+            missing_cl_pids = [pid for pid in pids if pid not in closing_map]
+            if missing_cl_pids:
+                CHUNK = 2000
+                for i in range(0, len(missing_cl_pids), CHUNK):
+                    c_pids = missing_cl_pids[i:i + CHUNK]
+                    latest_sq = db.query(
+                        DailyStockBalance.product_id.label("pid"),
+                        func.max(DailyStockBalance.balance_date).label("max_dt"),
+                    ).filter(
+                        DailyStockBalance.store_id == store_id,
+                        DailyStockBalance.product_id.in_(c_pids),
+                        DailyStockBalance.balance_date <= d_to,
+                    ).group_by(DailyStockBalance.product_id).subquery()
+                    latest_rows = db.query(
+                        DailyStockBalance.product_id,
+                        DailyStockBalance.closing_qty,
+                        DailyStockBalance.buy_price,
+                        DailyStockBalance.total_cost_value,
+                    ).join(
+                        latest_sq,
+                        (DailyStockBalance.product_id == latest_sq.c.pid)
+                        & (DailyStockBalance.balance_date == latest_sq.c.max_dt),
+                    ).filter(DailyStockBalance.store_id == store_id).all()
+                    for r in latest_rows:
+                        closing_map[r.product_id] = r
+                missing_cl_pids = [pid for pid in pids if pid not in closing_map]
+
             # Fallback live ProductStock jika closing_map pada d_to belum lengkap
             fallback_stock_map = {}
-            missing_cl_pids = [pid for pid in pids if pid not in closing_map]
             if missing_cl_pids and d_to >= today:
                 CHUNK = 2000
                 for i in range(0, len(missing_cl_pids), CHUNK):

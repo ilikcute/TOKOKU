@@ -23,10 +23,10 @@ from desktop.styles import (
     COLOR_CYAN,
     COLOR_GREEN,
     COLOR_PRIMARY,
-    COLOR_SKY,
     COLOR_SUCCESS,
     COLOR_WARNING,
     FONT_MONO,
+    FONT_MONO_NAME,
     FONT_NAME,
     PRINT_INK_BLACK,
     PRINT_PAPER_WHITE,
@@ -65,6 +65,8 @@ from desktop.views.button_helper import (
 )
 from desktop.views.view_mixins import ManualQueuePickerMixin
 from desktop.utils.barcode_generator import Code128Generator
+import logging
+logger = logging.getLogger(__name__)
 
 _BARCODE_QUEUE_FILE = Path(os.getenv("APPDATA", Path.home() / "AppData" / "Roaming")) / "TOKOKU" / "barcode_print_queue.json"
 
@@ -150,7 +152,7 @@ class BarcodePrintView(tk.Frame):
                     if isinstance(data, dict):
                         return {_normalize_queue_key(k): v for k, v in data.items()}
         except Exception as e:
-            print(f"[BarcodeQueue] Gagal memuat antrean cetak dari disk: {e}")
+            logger.warning(f"[BarcodeQueue] Gagal memuat antrean cetak dari disk: {e}")
         return {}
 
     def _find_queue_key(self, item_id):
@@ -167,7 +169,7 @@ class BarcodePrintView(tk.Frame):
             with open(_BARCODE_QUEUE_FILE, "w", encoding="utf-8") as f:
                 json.dump(self.queue_data, f, indent=2, ensure_ascii=False)
         except Exception as e:
-            print(f"[BarcodeQueue] Gagal menyimpan antrean cetak ke disk: {e}")
+            logger.warning(f"[BarcodeQueue] Gagal menyimpan antrean cetak ke disk: {e}")
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=10)
@@ -260,7 +262,7 @@ class BarcodePrintView(tk.Frame):
 
         lbl_hint = tk.Label(
             f_box, text="Klik '+ Tambah Produk Manual' untuk menambahkan item",
-            font=(FONT_NAME, 8, "italic"), fg=COLOR_SKY, bg=BG_SURFACE_CARD
+            font=(FONT_NAME, 8, "italic"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD
         )
         lbl_hint.pack(side="left", padx=4)
 
@@ -793,7 +795,7 @@ class BarcodePrintView(tk.Frame):
         # 4. Barcode String Human-Readable Text
         tk.Label(
             card, text=f"*{barcode_str}*",
-            font=("Consolas", 6 if is_mini_sticker else (7 if is_compact else 8), "bold"),
+            font=(FONT_MONO_NAME, 6 if is_mini_sticker else (7 if is_compact else 8), "bold"),
             fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
         ).pack(anchor="center")
 
@@ -803,7 +805,7 @@ class BarcodePrintView(tk.Frame):
 
         tk.Label(
             b_frame, text=f"PLU:{p_code}",
-            font=("Consolas", 5 if is_mini_sticker else (6 if is_compact else 7), "bold"),
+            font=(FONT_MONO_NAME, 5 if is_mini_sticker else (6 if is_compact else 7), "bold"),
             fg=COLOR_BLUE, bg=PRINT_PAPER_WHITE
         ).pack(side="left")
 
@@ -2032,6 +2034,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.configure(bg=BG_MODAL_HEADER)
         self.transient(parent)
         self.grab_set()
+        self.bind("<Escape>", lambda e: self.destroy())
 
         # Build expanded items
         self.all_expanded_products = []

@@ -20,11 +20,9 @@ from desktop.styles import (
     COLOR_RED,
     COLOR_SUCCESS,
     COLOR_WARNING,
-    FONT_NAME,
     TEXT_ERROR,
     TEXT_MUTED,
     TEXT_ON_DARK,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     TEXT_SUCCESS,
@@ -39,12 +37,9 @@ from desktop.styles import (
 from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.design_system import (
     FONT_BODY,
-    FONT_CAPTION,
     FONT_EMPHASIS,
     FONT_LABEL,
     FONT_MICRO,
-    FONT_PAGE_TITLE,
-    FONT_SECTION,
     FONT_SUB_SECTION,
     ds_search_entry,
     ds_filter_label,
@@ -54,15 +49,20 @@ from desktop.design_system import (
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete, create_btn_edit,
-    create_btn_datepicker
+    UIButton,
+    create_btn_primary,
+    create_btn_danger,
+    create_btn_secondary,
+    create_btn_save,
+    create_btn_add,
+    create_btn_datepicker,
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.modal_helper import StandardModal, show_error
 from desktop.views.view_mixins import SearchDebounceMixin
+import logging
+logger = logging.getLogger(__name__)
 
 PROMO_TYPE_LABELS = {
     "DIRECT_DISCOUNT": "Potongan Langsung",
@@ -137,12 +137,12 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 try:
                     cb(self.products, self.categories)
                 except Exception as e:
-                    print(f"[MasterPromoView] Metadata callback error: {e}")
+                    logger.warning(f"[MasterPromoView] Metadata callback error: {e}")
 
         def _on_err(err):
             self._metadata_loading = False
             self._metadata_callbacks = []
-            print(f"[MasterPromoView] Gagal load metadata: {err}")
+            logger.warning(f"[MasterPromoView] Gagal load metadata: {err}")
 
         run_in_background(_fetch, on_done=_done, on_error=_on_err, root=self)
 

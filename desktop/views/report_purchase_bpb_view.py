@@ -17,7 +17,6 @@ except ImportError:
 
 from desktop.styles import (
     BG_INFO_CONTAINER,
-    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_MODAL_HEADER,
@@ -37,14 +36,10 @@ from desktop.styles import (
     FONT_SMALL,
     TEXT_MUTED,
     TEXT_ON_DARK,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    attach_focus_lifecycle,
-    center_window,
     format_rupiah,
     get_zebra_tag,
-    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
@@ -57,12 +52,7 @@ from desktop.spacing import (
     SP_6,
     SP_8,
 )
-from desktop.design_system import (
-    ds_filter_button,
-    ds_filter_combobox,
-    ds_filter_label,
-    ds_search_entry,
-)
+from desktop.design_system import ds_filter_combobox, ds_filter_label, ds_search_entry
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
@@ -74,9 +64,7 @@ from desktop.views.button_helper import (
     create_btn_secondary,
     create_btn_success,
     create_btn_outline,
-    create_btn_refresh,
-    create_btn_export,
-    create_btn_datepicker
+    create_btn_datepicker,
 )
 from desktop.design_system import auto_wrap_label
 
@@ -100,7 +88,7 @@ class BPBDetailModal(tk.Toplevel):
 
         tk.Label(
             header, text="BUKTI PENERIMAAN BARANG (BPB / LPB)",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 12, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         lbl_no = tk.Label(
@@ -539,8 +527,8 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         title_bar.pack(fill="x", pady=(SP_0, SP_10))
 
         lbl_icon = tk.Label(
-            title_bar, text="", font=("Segoe UI Emoji", 14),
-            bg=BG_SIDEBAR_HOVER, fg=COLOR_CYAN, width=2, height=1, relief="solid", bd=1
+            title_bar, text="BPB", font=(FONT_NAME, 9, "bold"),
+            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_6, pady=SP_2, relief="solid", bd=1
         )
         lbl_icon.pack(side="left", padx=(SP_0, SP_12))
 

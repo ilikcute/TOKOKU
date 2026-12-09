@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload, selectinload
-from sqlalchemy import or_, and_, func, desc, case
+from sqlalchemy import or_, func, desc, case
 from sqlalchemy.exc import IntegrityError, OperationalError
 from typing import List, Optional, Any, Dict
 from datetime import datetime, timedelta
 import logging
+import threading
 import time
 import uuid
 
@@ -26,28 +27,16 @@ from app.utils.money import (
     calculate_loyalty_points, extract_transaction_point_paid
 )
 from app.services.moving_average_service import relieve_cost, receive_cost, get_avg_cost
-from app.services.journal_service import post_from_sales_return
+from app.services.journal_service import post_from_sales_return, inclusive_aware_line_gross_expr
 from app.utils.timezone import today_wib, now_wib, get_now_wib_naive
 
 router = APIRouter(prefix="/api/pos", tags=["POS Checkout & Transactions"])
 logger = logging.getLogger("tokoku.pos")
 
-def _inclusive_aware_line_gross_expr(detail_cls):
-    return case(
-        (
-            and_(
-                detail_cls.tax_base > 0,
-                detail_cls.tax_amount > 0,
-                func.abs(detail_cls.subtotal - (detail_cls.tax_base + detail_cls.tax_amount)) <= 0.05,
-            ),
-            detail_cls.subtotal,
-        ),
-        else_=detail_cls.subtotal + func.coalesce(detail_cls.tax_amount, 0),
-    )
-
 
 # In-memory thread-safe cache for active promotions snapshot (POS-004)
 _ACTIVE_PROMO_CACHE = {"data": None, "timestamp": 0.0}
+_ACTIVE_PROMO_LOCK = threading.Lock()
 _ACTIVE_PROMO_TTL = 30.0  # seconds
 
 # Harga grosir bertingkat: field lama bernama tier_*_ tetapi kini berlaku untuk semua konsumen.
@@ -72,16 +61,16 @@ def resolve_wholesale_tier_price(prod, qty_dec: Decimal):
 
 
 def invalidate_promo_cache():
-    global _ACTIVE_PROMO_CACHE
-    _ACTIVE_PROMO_CACHE["data"] = None
-    _ACTIVE_PROMO_CACHE["timestamp"] = 0.0
+    with _ACTIVE_PROMO_LOCK:
+        _ACTIVE_PROMO_CACHE["data"] = None
+        _ACTIVE_PROMO_CACHE["timestamp"] = 0.0
 
 def _get_active_promotions_snapshot(db: Session) -> List[dict]:
-    import time
-    global _ACTIVE_PROMO_CACHE
     now_ts = time.time()
-    if _ACTIVE_PROMO_CACHE["data"] is not None and (now_ts - _ACTIVE_PROMO_CACHE["timestamp"]) < _ACTIVE_PROMO_TTL:
-        return _ACTIVE_PROMO_CACHE["data"]
+    with _ACTIVE_PROMO_LOCK:
+        cached = _ACTIVE_PROMO_CACHE["data"]
+        if cached is not None and (now_ts - _ACTIVE_PROMO_CACHE["timestamp"]) < _ACTIVE_PROMO_TTL:
+            return cached
 
     from app.models import Promotion
     today_dt = today_wib()
@@ -113,8 +102,9 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
             "min_purchase_amount": to_decimal(p.min_purchase_amount or 0.0)
         })
 
-    _ACTIVE_PROMO_CACHE["data"] = snapshot
-    _ACTIVE_PROMO_CACHE["timestamp"] = now_ts
+    with _ACTIVE_PROMO_LOCK:
+        _ACTIVE_PROMO_CACHE["data"] = snapshot
+        _ACTIVE_PROMO_CACHE["timestamp"] = now_ts
     return snapshot
 
 # --- 1. SCAN BARCODE / SKU UNTUK POS ---
@@ -1874,10 +1864,6 @@ def list_transactions(
     db: Session = Depends(get_db)
 ):
     store_id = resolve_scoped_store_id(current_user, store_id)
-    can_view_cost = any(
-        has_permission(current_user, k)
-        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
-    )
     query = db.query(Transaction).outerjoin(Transaction.user).outerjoin(Transaction.customer).outerjoin(Transaction.shift)
 
     if store_id:
@@ -2044,10 +2030,6 @@ def get_transactions_summary(
 ):
     """Server-Side SQL Aggregation Summary untuk Laporan Penjualan (Standardized across all modes)"""
     store_id = resolve_scoped_store_id(current_user, store_id)
-    can_view_cost = any(
-        has_permission(current_user, k)
-        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
-    )
     query = db.query(TransactionDetail).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
     ).outerjoin(
@@ -2146,7 +2128,7 @@ def get_transactions_summary(
         )), 0).label("tot_net_non_taxable"),
         func.coalesce(func.sum(TransactionDetail.tax_amount), 0).label("tot_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_base), 0).label("tot_dpp"),
-        func.coalesce(func.sum(_inclusive_aware_line_gross_expr(TransactionDetail)), 0).label("tot_with_tax"),
+        func.coalesce(func.sum(inclusive_aware_line_gross_expr(TransactionDetail)), 0).label("tot_with_tax"),
     ).first()
 
     tot_sales = round(float(agg.tot_sales or 0.0), 2)
@@ -2232,10 +2214,6 @@ def list_transaction_details(
     Menjabarkan transaksi menjadi baris-baris produk yang terjual untuk audit terperinci.
     """
     store_id = resolve_scoped_store_id(current_user, store_id)
-    can_view_cost = any(
-        has_permission(current_user, k)
-        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
-    )
     query = db.query(TransactionDetail).options(
         joinedload(TransactionDetail.transaction).joinedload(Transaction.user),
         joinedload(TransactionDetail.transaction).joinedload(Transaction.shift),
@@ -2316,7 +2294,12 @@ def list_transaction_details(
     else:
         query = query.limit(500)
 
-    details = query.all()
+    details = query.options(
+        joinedload(TransactionDetail.transaction).joinedload(Transaction.user),
+        joinedload(TransactionDetail.transaction).joinedload(Transaction.shift),
+        joinedload(TransactionDetail.transaction).joinedload(Transaction.customer),
+        joinedload(TransactionDetail.product).joinedload(Product.category),
+    ).all()
     results = []
     for d in details:
         t = d.transaction
@@ -2400,7 +2383,7 @@ def get_sales_by_items_summary(
         func.coalesce(func.sum(ex_tax_line_revenue_expr(TransactionDetail)), 0.0).label("total_net_ex_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_amount), 0.0).label("total_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_base), 0.0).label("total_dpp"),
-        func.coalesce(func.sum(_inclusive_aware_line_gross_expr(TransactionDetail)), 0.0).label("total_with_tax"),
+        func.coalesce(func.sum(inclusive_aware_line_gross_expr(TransactionDetail)), 0.0).label("total_with_tax"),
         func.coalesce(func.sum(TransactionDetail.line_cost), 0.0).label("raw_line_cost")
     ).join(
         Transaction, TransactionDetail.transaction_id == Transaction.id
@@ -2660,11 +2643,13 @@ def get_sales_by_items_summary(
         grand_cogs_float = 0.0
     grand_margin_float = round(grand_net_ex_tax_float - grand_cogs_float, 2) if can_view_cost else 0.0
 
-    # Hitung total struk & pelanggan unik yang relevan dengan filter
+    # Hitung total struk & pelanggan unik yang relevan dengan filter (kecualikan nota VOID)
     tx_base = db.query(Transaction).outerjoin(
         Customer, Transaction.customer_id == Customer.id
     ).outerjoin(
         ShiftLog, Transaction.shift_id == ShiftLog.id
+    ).filter(
+        or_(Transaction.status.is_(None), Transaction.status != "VOID")
     )
     if store_id:
         tx_base = tx_base.filter(Transaction.store_id == store_id)
@@ -2678,24 +2663,25 @@ def get_sales_by_items_summary(
         tx_base = tx_base.filter(or_(Customer.name == customer_name, Transaction.customer_name == customer_name))
     if payment_method and payment_method != "ALL":
         tx_base = tx_base.filter(Transaction.payment_method == payment_method)
-    if start_date:
-        try:
-            sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
-        tx_base = tx_base.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
-        if end_date:
+    if not shift_id:
+        if start_date:
+            try:
+                sd = datetime.strptime(start_date.strip(), "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Format start_date harus YYYY-MM-DD")
+            tx_base = tx_base.filter(Transaction.created_at >= datetime.combine(sd.date(), datetime.min.time()))
+            if end_date:
+                try:
+                    ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
+                except ValueError:
+                    raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
+                tx_base = tx_base.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
+        elif end_date:
             try:
                 ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
             except ValueError:
                 raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
             tx_base = tx_base.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
-    elif end_date:
-        try:
-            ed = datetime.strptime(end_date.strip(), "%Y-%m-%d")
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
-        tx_base = tx_base.filter(Transaction.created_at <= datetime.combine(ed.date(), datetime.max.time()))
 
     if category_id or (category_name and category_name != "Semua Kategori") or (q and q.strip()):
         tx_base = tx_base.join(
@@ -3063,6 +3049,17 @@ def pos_sales_return(
 
             canonical_store_id = shift.store_id
 
+            # 🛡️ Guard shift lintas hari (stale shift): cegah retur memotong kas shift kemarin sementara GL tercatat hari ini
+            if shift.start_time and shift.start_time.date() < today_wib():
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Retur ditolak: Sesi Shift #{shift.shift_number} ({shift.register_no}) dibuka pada tanggal "
+                        f"{shift.start_time.strftime('%Y-%m-%d')} (hari sebelumnya). Tutup shift lama dan buka shift hari ini terlebih dahulu!"
+                    ),
+                )
+
             # 🛡️ Temuan Kritis 2: Tolak retur jika cabang toko nonaktif
             if shift.store and not shift.store.is_active:
                 db.rollback()
@@ -3413,6 +3410,7 @@ def pos_sales_return(
                     if ar_deduct >= cash_refund_dec:
                         refund_method = PaymentMethodEnum.CREDIT
                         new_sr.refund_method = "CREDIT"
+            new_sr.ar_refund_amount = ar_deduct
 
             # Sesuaikan akumulasi omset di Shift Log (pisahkan porsi poin, potongan piutang AR, & sisa refund tunai/non-tunai)
             if point_refund_dec > ZERO_MONEY:
@@ -3519,6 +3517,13 @@ def pos_sales_return(
 
             logger.exception(f"IntegrityError saat retur penjualan POS: {ie}")
             raise HTTPException(status_code=400, detail="Terjadi benturan data retur penjualan. Silakan coba lagi.")
+        except OperationalError as oe:
+            db.rollback()
+            err_msg = str(oe).lower()
+            if ("1213" in err_msg or "deadlock" in err_msg or "1205" in err_msg or "lock wait timeout" in err_msg) and attempt < max_retries - 1:
+                time.sleep(0.08 * (attempt + 1))
+                continue
+            raise
         except ValueError as ve:
             db.rollback()
             raise HTTPException(status_code=400, detail=str(ve))
@@ -3548,10 +3553,6 @@ def list_sales_returns(
     Respons flat per item agar tetap kompatibel dengan laporan desktop.
     """
     store_id = resolve_scoped_store_id(current_user, store_id)
-    can_view_cost = any(
-        has_permission(current_user, k)
-        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
-    )
     query = db.query(SalesReturn).options(
         selectinload(SalesReturn.details).selectinload(SalesReturnDetail.product),
         joinedload(SalesReturn.transaction),
@@ -3602,15 +3603,16 @@ def list_sales_returns(
         )
 
     if summary:
-        base_ids = [rid for (rid,) in query.with_entities(SalesReturn.id).all()]
-        tot_qty = db.query(func.coalesce(func.sum(SalesReturnDetail.return_qty), 0)).filter(
-            SalesReturnDetail.return_id.in_(base_ids)
-        ).scalar() if base_ids else 0
-        tot_amt = db.query(func.coalesce(func.sum(SalesReturnDetail.subtotal), 0)).filter(
-            SalesReturnDetail.return_id.in_(base_ids)
-        ).scalar() if base_ids else 0
+        ret_subq = query.with_entities(SalesReturn.id.label("rid")).subquery()
+        total_cnt = db.query(func.count()).select_from(ret_subq).scalar() or 0
+        agg_row = db.query(
+            func.coalesce(func.sum(SalesReturnDetail.return_qty), 0),
+            func.coalesce(func.sum(SalesReturnDetail.subtotal), 0),
+        ).join(ret_subq, SalesReturnDetail.return_id == ret_subq.c.rid).first()
+        tot_qty = agg_row[0] if agg_row else 0
+        tot_amt = agg_row[1] if agg_row else 0
         return {
-            "total_count": len(base_ids),
+            "total_count": int(total_cnt),
             "total_qty": float(tot_qty or 0),
             "total_amount": float(tot_amt or 0)
         }

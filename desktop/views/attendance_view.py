@@ -16,12 +16,30 @@ from typing import List, Optional, Dict, Any
 import customtkinter as ctk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
+    BG_MAIN,
+    BG_SURFACE_CARD,
+    BG_INPUT_FIELD,
+    BG_INPUT_MUTED,
+    BG_SUCCESS,
+    BG_INFO,
+    BG_WARNING_LIGHT,
+    BG_ERROR,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_MUTED,
     BORDER_DEFAULT,
-    COLOR_BLUE, COLOR_PRIMARY, COLOR_CYAN, COLOR_SUCCESS, COLOR_DANGER, COLOR_WARNING,
-    FONT_NAME, FONT_SUB_SECTION,
-    scale_dpi, setup_treeview_zebra_striping, get_zebra_tag, attach_focus_lifecycle
+    COLOR_BLUE,
+    COLOR_PRIMARY,
+    COLOR_CYAN,
+    COLOR_SUCCESS,
+    COLOR_DANGER,
+    COLOR_WARNING,
+    FONT_NAME,
+    FONT_SUB_SECTION,
+    scale_dpi,
+    setup_treeview_zebra_striping,
+    get_zebra_tag,
+    attach_focus_lifecycle,
 )
 from desktop.spacing import SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.design_system import (
@@ -320,8 +338,8 @@ class AttendanceView(tk.Frame):
             corner_radius=6,
             border_width=2,
             border_color=COLOR_PRIMARY,
-            fg_color="#ffffff",
-            text_color="#0f172a"
+            fg_color=BG_INPUT_FIELD,
+            text_color=TEXT_PRIMARY
         )
         self.ent_scan.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
         self.ent_scan.bind("<Return>", self._on_scan_return)
@@ -330,20 +348,20 @@ class AttendanceView(tk.Frame):
         create_btn_primary(scan_box_row, text="Catat Absen", command=self._on_scan_return, size="sm").pack(side="right")
 
         self.feedback_frame = tk.Frame(
-            kiosk_inner, bg="#f8fafc", padx=SP_12, pady=SP_6,
+            kiosk_inner, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6,
             relief="solid", bd=1
         )
         self.feedback_frame.pack(side="right", fill="y")
 
         self.lbl_feedback_title = tk.Label(
             self.feedback_frame, text="SIAP MEMINDAI KARTU",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg="#f8fafc", anchor="w"
+            font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w"
         )
         self.lbl_feedback_title.pack(fill="x")
 
         self.lbl_feedback_msg = tk.Label(
             self.feedback_frame, text="Arahkan ID Card Karyawan ke scanner untuk mencatat absensi masuk atau pulang.",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg="#f8fafc", anchor="w", justify="left",
+            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, anchor="w", justify="left",
             wraplength=scale_dpi(340)
         )
         self.lbl_feedback_msg.pack(fill="x", pady=(2, 0))
@@ -549,13 +567,13 @@ class AttendanceView(tk.Frame):
             user_name = att.get("user_name", "Karyawan")
 
             if action == "CHECK_IN":
-                bg_col, fg_col = "#ecfdf5", COLOR_SUCCESS
+                bg_col, fg_col = BG_SUCCESS, COLOR_SUCCESS
                 title = f"✅ ABSEN MASUK (CLOCK-IN) BERHASIL: {user_name.upper()}"
             elif action == "CHECK_OUT":
-                bg_col, fg_col = "#eff6ff", COLOR_BLUE
+                bg_col, fg_col = BG_INFO, COLOR_BLUE
                 title = f"👋 ABSEN PULANG (CLOCK-OUT) BERHASIL: {user_name.upper()}"
             else:
-                bg_col, fg_col = "#fefce8", COLOR_WARNING
+                bg_col, fg_col = BG_WARNING_LIGHT, COLOR_WARNING
                 title = f"ℹ️ SUDAH LENGKAP: {user_name.upper()}"
 
             self.feedback_frame.configure(bg=bg_col)
@@ -568,7 +586,7 @@ class AttendanceView(tk.Frame):
         def _on_error(err):
             if not self.winfo_exists():
                 return
-            bg_col, fg_col = "#fef2f2", COLOR_DANGER
+            bg_col, fg_col = BG_ERROR, COLOR_DANGER
             self.feedback_frame.configure(bg=bg_col)
             self.lbl_feedback_title.configure(text="❌ GAGAL MEMPROSES SCAN ID CARD", fg=fg_col, bg=bg_col)
             self.lbl_feedback_msg.configure(text=str(err), fg=COLOR_DANGER, bg=bg_col)

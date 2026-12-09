@@ -1,3 +1,4 @@
+import math
 import tkinter as tk
 from tkinter import messagebox
 try:
@@ -30,12 +31,15 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_SLATE_200,
     format_rupiah,
+    parse_rupiah_input,
     scale_dpi,
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_PAGE_TITLE, FONT_SECTION, auto_wrap_label
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_16, SP_20
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_success, UIButton
+import logging
+logger = logging.getLogger(__name__)
 
 
 def make_qris_qr_image(amount: float, ref_code: str = "POS-QRIS", size: int = 150, static_qris: str = None):
@@ -66,7 +70,7 @@ def make_qris_qr_image(amount: float, ref_code: str = "POS-QRIS", size: int = 15
         img = img.resize((size, size), Image.Resampling.LANCZOS)
         return ImageTk.PhotoImage(img)
     except Exception as e:
-        print(f"[PaymentDialog] Error generating QRIS image: {e}")
+        logger.warning(f"[PaymentDialog] Error generating QRIS image: {e}")
         return None
 
 
@@ -131,8 +135,10 @@ class PaymentDialog(StandardModal):
         for text, key in methods:
             btn = UIButton(
                 method_frame, text=text, font=(FONT_NAME, 11, "bold"),
+                variant="outline",
                 bg=POSNET_NAVY if key == "CASH" else BG_SURFACE_CARD,
-                fg=TEXT_ON_DARK if key == "CASH" else TEXT_MUTED,
+                fg=TEXT_ON_DARK if key == "CASH" else TEXT_PRIMARY,
+                hover_bg=POSNET_NAVY_HOVER if key == "CASH" else BG_MODAL_CANVAS,
                 activebackground=POSNET_NAVY_HOVER, activeforeground=TEXT_ON_DARK,
                 relief="flat" if key == "CASH" else "solid", bd=1,
                 cursor="hand2", padx=scale_dpi(12), pady=scale_dpi(12),
@@ -166,7 +172,9 @@ class PaymentDialog(StandardModal):
         for i, (label, val) in enumerate(cash_presets):
             btn = UIButton(
                 presets_frame, text=label, font=(FONT_NAME, 11, "bold"),
-                bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, activebackground=BG_STATUS_BAR, activeforeground=TEXT_PRIMARY,
+                variant="outline",
+                bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, hover_bg=BG_STATUS_BAR,
+                activebackground=BG_STATUS_BAR, activeforeground=TEXT_PRIMARY,
                 relief="solid", bd=1, cursor="hand2", pady=scale_dpi(10),
                 command=lambda v=val: self._set_quick_cash(v)
             )
@@ -228,13 +236,15 @@ class PaymentDialog(StandardModal):
         for key, btn in self.method_buttons.items():
             is_active = (key == method)
             if is_active:
+                btn._hover_bg = POSNET_NAVY_HOVER
                 btn.configure(
                     bg=POSNET_NAVY, fg=TEXT_ON_DARK, activebackground=POSNET_NAVY_HOVER,
                     activeforeground=TEXT_ON_DARK, relief="flat"
                 )
             else:
+                btn._hover_bg = BG_MODAL_CANVAS
                 btn.configure(
-                    bg=BG_SURFACE_CARD, fg=TEXT_MUTED, activebackground=BG_MODAL_CANVAS,
+                    bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, activebackground=BG_MODAL_CANVAS,
                     activeforeground=TEXT_PRIMARY, relief="solid"
                 )
 
@@ -274,7 +284,10 @@ class PaymentDialog(StandardModal):
 
     def _calc_change(self):
         try:
-            pay = float(self.ent_pay_amount.get().strip() or "0")
+            raw = self.ent_pay_amount.get().strip()
+            pay = parse_rupiah_input(raw) if raw else 0.0
+            if not math.isfinite(pay):
+                raise ValueError("Nominal tidak valid")
             change = pay - self.grand_total
             if change < 0:
                 self.lbl_change.configure(text=f"Kurang: -{format_rupiah(abs(change))}", fg=COLOR_RED)
@@ -287,7 +300,10 @@ class PaymentDialog(StandardModal):
         pay_amount = self.grand_total
         if self.payment_method == "CASH":
             try:
-                pay_amount = float(self.ent_pay_amount.get().strip() or "0")
+                raw = self.ent_pay_amount.get().strip()
+                pay_amount = parse_rupiah_input(raw) if raw else 0.0
+                if not math.isfinite(pay_amount):
+                    raise ValueError("Nominal tidak valid")
                 if pay_amount < self.grand_total:
                     messagebox.showwarning("Uang Kurang", "Nominal pembayaran yang dimasukkan masih kurang dari total tagihan!", parent=self)
                     return

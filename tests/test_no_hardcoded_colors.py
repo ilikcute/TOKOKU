@@ -1,6 +1,6 @@
-import os
+import io
 import re
-import pytest
+import tokenize
 from pathlib import Path
 
 # Direktori target
@@ -8,8 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 VIEWS_DIR = REPO_ROOT / "desktop" / "views"
 
 # Regex mendeteksi string literal warna hex seperti "#dc2626", '#f0fdf4', '#fff'
-# Mengabaikan tag/hash non-warna jika bukan 3, 6, atau 8 digit hex
-HEX_COLOR_PATTERN = re.compile(r'["\']#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})["\']')
+HEX_COLOR_PATTERN = re.compile(r'^[rRuUfF]*["\']#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})["\']$')
 
 
 def test_desktop_views_no_hardcoded_hex_colors():
@@ -25,43 +24,20 @@ def test_desktop_views_no_hardcoded_hex_colors():
 
     for file_path in VIEWS_DIR.glob("**/*.py"):
         rel_path = file_path.relative_to(REPO_ROOT)
-        with open(file_path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
+        src = file_path.read_text(encoding="utf-8-sig")
+        lines = src.splitlines()
 
-        in_multiline_docstring = False
-        quote_delim = None
-
-        for line_no, raw_line in enumerate(lines, start=1):
-            line = raw_line.strip()
-
-            # Tangani multiline docstrings (\"\"\" atau ''')
-            if not in_multiline_docstring:
-                if line.startswith('"""') or line.startswith("'''"):
-                    quote_delim = line[:3]
-                    # Cek apakah docstring satu baris penuh
-                    if line.count(quote_delim) >= 2 and len(line) > 3:
-                        continue
-                    in_multiline_docstring = True
-                    continue
-            else:
-                if quote_delim in line:
-                    in_multiline_docstring = False
-                    quote_delim = None
+        for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+            if tok.type != tokenize.STRING:
                 continue
-
-            # Abaikan baris komentar python murni
-            if line.startswith("#"):
+            # Abaikan triple-quoted docstrings & template cetak HTML
+            if tok.string.lstrip("rRuUfFbB").startswith(('"""', "'''")):
                 continue
-
-            # Bersihkan komentar inline di ujung baris sebelum mencocokkan kode aktif
-            # Contoh: `btn.config(bg=COLOR_BLUE)  # komentar`
-            code_part = raw_line.split("#")[0] if "#" in raw_line else raw_line
-
-            # Cari string literal hex
-            matches = HEX_COLOR_PATTERN.findall(code_part)
-            if matches:
+            if HEX_COLOR_PATTERN.fullmatch(tok.string):
+                line_no = tok.start[0]
+                line_txt = lines[line_no - 1].strip() if 0 < line_no <= len(lines) else tok.string
                 violations.append(
-                    f"{rel_path}:{line_no} -> Ditemukan hardcode {matches} di baris:\n  {line}"
+                    f"{rel_path}:{line_no} -> Ditemukan hardcode {tok.string} di baris:\n  {line_txt}"
                 )
 
     error_msg = (

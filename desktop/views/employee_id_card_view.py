@@ -29,8 +29,11 @@ import qrcode
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE_CARD,
+    BORDER_TEAL_ACCENT,
     COLOR_PRIMARY, COLOR_CYAN,
     FONT_NAME, FONT_SUB_SECTION,
+    PRINT_IDCARD_DARK, PRINT_IDCARD_FRAME, PRINT_PAPER_WHITE,
+    TEXT_ON_DARK, TEXT_SLATE_200, TEXT_TEAL_ACCENT,
     scale_dpi, setup_treeview_zebra_striping, get_zebra_tag
 )
 from desktop.spacing import SP_4, SP_6, SP_8, SP_10, SP_12
@@ -281,10 +284,10 @@ class EmployeeIdCardView(tk.Frame):
 
         self.preview_card = ctk.CTkFrame(
             preview_holder,
-            fg_color="#093330",
+            fg_color=PRINT_IDCARD_DARK,
             corner_radius=12,
             border_width=2,
-            border_color="#0f766e",
+            border_color=COLOR_PRIMARY,
             width=scale_dpi(240),
             height=scale_dpi(380)
         )
@@ -335,121 +338,121 @@ class EmployeeIdCardView(tk.Frame):
             self.preview_card.configure(width=scale_dpi(356), height=scale_dpi(224))
 
         # 1. Header Kartu: (Logo / Nama Perusahaan)
-        self.card_hdr = tk.Frame(self.preview_card, bg="#0f766e", padx=SP_8, pady=SP_6)
+        self.card_hdr = tk.Frame(self.preview_card, bg=COLOR_PRIMARY, padx=SP_8, pady=SP_6)
         self.card_hdr.pack(fill="x")
 
-        hdr_left = tk.Frame(self.card_hdr, bg="#0f766e")
+        hdr_left = tk.Frame(self.card_hdr, bg=COLOR_PRIMARY)
         hdr_left.pack(side="left", fill="x", expand=True)
 
-        self.lbl_card_logo = tk.Label(hdr_left, bg="#ffffff", bd=0)
+        self.lbl_card_logo = tk.Label(hdr_left, bg=PRINT_PAPER_WHITE, bd=0)
         self.lbl_card_store_name = tk.Label(
             hdr_left, text="TOKOKU RETAIL SYSTEM",
             font=(FONT_NAME, 8 if is_vert else 9, "bold"),
-            fg="#ffffff", bg="#0f766e", anchor="w", justify="left"
+            fg=TEXT_ON_DARK, bg=COLOR_PRIMARY, anchor="w", justify="left"
         )
         self.lbl_card_store_name.pack(side="left", fill="x", expand=True)
 
         if not is_vert:
             tk.Label(
                 self.card_hdr, text="ID CARD",
-                font=(FONT_NAME, 7, "bold"), fg="#99f6e4", bg="#0f766e"
+                font=(FONT_NAME, 7, "bold"), fg=BORDER_TEAL_ACCENT, bg=COLOR_PRIMARY
             ).pack(side="right")
 
-        card_body = tk.Frame(self.preview_card, bg="#093330", padx=SP_10, pady=SP_8)
+        card_body = tk.Frame(self.preview_card, bg=PRINT_IDCARD_DARK, padx=SP_10, pady=SP_8)
         card_body.pack(fill="both", expand=True)
 
         if is_vert:
             # Susunan Vertikal: (Logo/Nama Perusahaan) -> Photo 6x8 -> Nama -> NIK & Bagian -> QR
             photo_w, photo_h = scale_dpi(84), scale_dpi(112)
             photo_frame = tk.Frame(
-                card_body, bg="#0f4c46", width=photo_w, height=photo_h,
-                highlightbackground="#99f6e4", highlightthickness=1
+                card_body, bg=PRINT_IDCARD_FRAME, width=photo_w, height=photo_h,
+                highlightbackground=BORDER_TEAL_ACCENT, highlightthickness=1
             )
             photo_frame.pack(pady=(2, SP_6))
             photo_frame.pack_propagate(False)
 
             self.lbl_card_photo = tk.Label(
                 photo_frame, text="ID", font=(FONT_NAME, 16, "bold"),
-                fg="#99f6e4", bg="#0f4c46"
+                fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_FRAME
             )
             self.lbl_card_photo.pack(fill="both", expand=True)
 
             self.lbl_card_emp_name = tk.Label(
                 card_body, text="PILIH KARYAWAN",
-                font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#093330",
+                font=(FONT_NAME, 10, "bold"), fg=TEXT_ON_DARK, bg=PRINT_IDCARD_DARK,
                 wraplength=scale_dpi(210), justify="center"
             )
             self.lbl_card_emp_name.pack(pady=(0, 2))
 
             self.lbl_card_nik = tk.Label(
                 card_body, text="NIK: -",
-                font=(FONT_NAME, 8, "bold"), fg="#e2e8f0", bg="#093330"
+                font=(FONT_NAME, 8, "bold"), fg=TEXT_SLATE_200, bg=PRINT_IDCARD_DARK
             )
             self.lbl_card_nik.pack()
 
             self.lbl_card_role = tk.Label(
                 card_body, text="Bagian: -",
-                font=(FONT_NAME, 8, "bold"), fg="#5eead4", bg="#093330"
+                font=(FONT_NAME, 8, "bold"), fg=TEXT_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
             )
             self.lbl_card_role.pack(pady=(1, SP_6))
 
-            self.qr_box = tk.Label(card_body, bg="#ffffff", padx=4, pady=4, relief="solid", bd=1)
+            self.qr_box = tk.Label(card_body, bg=PRINT_PAPER_WHITE, padx=4, pady=4, relief="solid", bd=1)
             self.qr_box.pack(pady=(2, 0))
 
             tk.Label(
                 card_body, text="SCAN ABSENSI",
-                font=(FONT_NAME, 7, "bold"), fg="#99f6e4", bg="#093330"
+                font=(FONT_NAME, 7, "bold"), fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
             ).pack(pady=(3, 0))
         else:
             # Susunan Horizontal: Header atas, bawah: Photo 6x8 | Nama, NIK & Bagian | QR Code
-            row_body = tk.Frame(card_body, bg="#093330")
+            row_body = tk.Frame(card_body, bg=PRINT_IDCARD_DARK)
             row_body.pack(fill="both", expand=True)
 
             photo_w, photo_h = scale_dpi(72), scale_dpi(96)
             photo_frame = tk.Frame(
-                row_body, bg="#0f4c46", width=photo_w, height=photo_h,
-                highlightbackground="#99f6e4", highlightthickness=1
+                row_body, bg=PRINT_IDCARD_FRAME, width=photo_w, height=photo_h,
+                highlightbackground=BORDER_TEAL_ACCENT, highlightthickness=1
             )
             photo_frame.pack(side="left", pady=4)
             photo_frame.pack_propagate(False)
 
             self.lbl_card_photo = tk.Label(
                 photo_frame, text="ID", font=(FONT_NAME, 14, "bold"),
-                fg="#99f6e4", bg="#0f4c46"
+                fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_FRAME
             )
             self.lbl_card_photo.pack(fill="both", expand=True)
 
-            info_col = tk.Frame(row_body, bg="#093330", padx=SP_8)
+            info_col = tk.Frame(row_body, bg=PRINT_IDCARD_DARK, padx=SP_8)
             info_col.pack(side="left", fill="both", expand=True)
 
             self.lbl_card_emp_name = tk.Label(
                 info_col, text="PILIH KARYAWAN",
-                font=(FONT_NAME, 10, "bold"), fg="#ffffff", bg="#093330",
+                font=(FONT_NAME, 10, "bold"), fg=TEXT_ON_DARK, bg=PRINT_IDCARD_DARK,
                 wraplength=scale_dpi(145), justify="left", anchor="w"
             )
             self.lbl_card_emp_name.pack(fill="x", pady=(10, 4))
 
             self.lbl_card_nik = tk.Label(
                 info_col, text="NIK: -",
-                font=(FONT_NAME, 8, "bold"), fg="#e2e8f0", bg="#093330", anchor="w"
+                font=(FONT_NAME, 8, "bold"), fg=TEXT_SLATE_200, bg=PRINT_IDCARD_DARK, anchor="w"
             )
             self.lbl_card_nik.pack(fill="x")
 
             self.lbl_card_role = tk.Label(
                 info_col, text="Bagian: -",
-                font=(FONT_NAME, 8, "bold"), fg="#5eead4", bg="#093330", anchor="w"
+                font=(FONT_NAME, 8, "bold"), fg=TEXT_TEAL_ACCENT, bg=PRINT_IDCARD_DARK, anchor="w"
             )
             self.lbl_card_role.pack(fill="x", pady=(2, 0))
 
-            qr_col = tk.Frame(row_body, bg="#093330")
+            qr_col = tk.Frame(row_body, bg=PRINT_IDCARD_DARK)
             qr_col.pack(side="right", padx=(4, 0))
 
-            self.qr_box = tk.Label(qr_col, bg="#ffffff", padx=4, pady=4, relief="solid", bd=1)
+            self.qr_box = tk.Label(qr_col, bg=PRINT_PAPER_WHITE, padx=4, pady=4, relief="solid", bd=1)
             self.qr_box.pack(pady=(6, 0))
 
             tk.Label(
                 qr_col, text="SCAN ABSENSI",
-                font=(FONT_NAME, 6, "bold"), fg="#99f6e4", bg="#093330"
+                font=(FONT_NAME, 6, "bold"), fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
             ).pack(pady=(3, 0))
 
     def _on_layout_change(self):
@@ -678,7 +681,7 @@ class EmployeeIdCardView(tk.Frame):
         )
         qr.add_data(f"TOKOKU:EMP:{u_id}")
         qr.make(fit=True)
-        qr_img = qr.make_image(fill_color="#093330", back_color="white").convert("RGB")
+        qr_img = qr.make_image(fill_color=PRINT_IDCARD_DARK, back_color="white").convert("RGB")
         qr_px = scale_dpi(66) if is_vert else scale_dpi(70)
         qr_img = qr_img.resize((qr_px, qr_px), Image.Resampling.NEAREST)
 
@@ -753,7 +756,7 @@ class EmployeeIdCardView(tk.Frame):
         )
         qr.add_data(f"TOKOKU:EMP:{user_id}")
         qr.make(fit=True)
-        img = qr.make_image(fill_color="#093330", back_color="white")
+        img = qr.make_image(fill_color=PRINT_IDCARD_DARK, back_color="white")
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         return base64.b64encode(buf.getvalue()).decode("ascii")

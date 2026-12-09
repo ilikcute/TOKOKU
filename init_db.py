@@ -1,7 +1,6 @@
 """
 Script Inisialisasi Database & Seeding Data Awal untuk TOKOKU POS & Inventory
 """
-import sys
 import logging
 from app.database import engine, Base, SessionLocal
 from app.models import (

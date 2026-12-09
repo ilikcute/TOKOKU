@@ -10,24 +10,42 @@ Menyediakan pengelolaan buku pembantu aktiva tetap toko:
 =============================================================================
 """
 
-import io
 import os
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox
 from datetime import datetime, date
 import customtkinter as ctk
 import qrcode
 from PIL import Image, ImageTk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BG_INPUT_FIELD, BG_MODAL_CARD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
+    BG_MAIN,
+    BG_SURFACE,
+    BG_SURFACE_CARD,
+    BG_MODAL_CARD,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_MUTED,
     BORDER_DEFAULT,
-    COLOR_BLUE, COLOR_GREEN, COLOR_PRIMARY, COLOR_CYAN, COLOR_SUCCESS, COLOR_DANGER, COLOR_WARNING,
-    FONT_NAME, FONT_SUB_SECTION, FONT_MICRO, FONT_LABEL, FONT_SMALL, FONT_REGULAR, FONT_BOLD,
-    scale_dpi, attach_focus_lifecycle
+    COLOR_PRIMARY,
+    COLOR_CYAN,
+    COLOR_WARNING,
+    FONT_NAME,
+    FONT_SUB_SECTION,
+    FONT_LABEL,
+    FONT_SMALL,
+    FONT_BOLD,
+    scale_dpi,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import (
+    SP_2,
+    SP_4,
+    SP_6,
+    SP_8,
+    SP_10,
+    SP_12,
+    SP_16,
+)
 from desktop.config import client_config
 from desktop.api_client import api_client, run_in_background
 from desktop.export_helper import export_treeview_to_excel
@@ -1210,12 +1228,20 @@ class AssetOpnameDialog(StandardModal):
 
         # Footer Actions (di bottom_bar StandardModal)
         self.var_auto_dispose = tk.BooleanVar(value=True)
-        self.chk_auto_dispose = ctk.CTkCheckBox(
+        bar_bg = self.bottom_bar.cget("bg")
+        self.chk_auto_dispose = tk.Checkbutton(
             self.bottom_bar,
             text="Otomatis Hapus Buku & Jurnal Aset Rusak/Hilang saat Finalisasi",
             variable=self.var_auto_dispose,
             font=(FONT_NAME, 10, "bold"),
-            text_color=TEXT_PRIMARY,
+            fg=TEXT_PRIMARY,
+            bg=bar_bg,
+            activebackground=bar_bg,
+            activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_MODAL_CARD,
+            highlightthickness=1,
+            highlightcolor=COLOR_PRIMARY,
+            takefocus=1,
         )
         self.chk_auto_dispose.pack(side="left", padx=(0, SP_10))
 
@@ -1482,7 +1508,7 @@ class AssetOpnameDialog(StandardModal):
             img = qrcode.make(full_url).resize((260, 260), Image.Resampling.LANCZOS)
             self._qr_img_ref = ImageTk.PhotoImage(img)
             tk.Label(qr_win, text="Scan QR Code dari HP (Wi-Fi LAN Toko):", font=FONT_BOLD, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY, pady=8).pack(fill="x", padx=SP_12, pady=(SP_10, 4))
-            tk.Label(qr_win, image=self._qr_img_ref, bg="#ffffff", pady=8).pack(pady=SP_8)
+            tk.Label(qr_win, image=self._qr_img_ref, bg=BG_MODAL_CARD, pady=8).pack(pady=SP_8)
             tk.Label(qr_win, text=f"Token Sesi: {tok}", font=FONT_BOLD, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD, pady=4).pack(fill="x", padx=SP_12)
             ent_url = tk.Entry(qr_win, justify="center")
             ent_url.insert(0, full_url)

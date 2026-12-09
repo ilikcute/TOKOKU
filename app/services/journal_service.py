@@ -25,11 +25,25 @@ from sqlalchemy.exc import IntegrityError
 from app.utils.timezone import get_today_wib, get_now_wib_naive
 
 from app.models import (
-    Account, JournalEntry, JournalLine,
-    JournalSourceTypeEnum, JournalEntryStatusEnum,
-    Transaction, TransactionDetail, DailyClosing, GoodsReceipt, PurchaseReturn,
-    SalesReturn, PayableInstallment, ReceivableInstallment, StockOpnameSession,
-    PaymentMethodEnum, PaymentTermEnum, PurchaseOrder, AccountsPayable, AccountsReceivable, User
+    Account,
+    JournalEntry,
+    JournalLine,
+    JournalSourceTypeEnum,
+    JournalEntryStatusEnum,
+    Transaction,
+    TransactionDetail,
+    DailyClosing,
+    GoodsReceipt,
+    PurchaseReturn,
+    SalesReturn,
+    PayableInstallment,
+    ReceivableInstallment,
+    StockOpnameSession,
+    PaymentMethodEnum,
+    PaymentTermEnum,
+    PurchaseOrder,
+    AccountsPayable,
+    AccountsReceivable,
 )
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 
@@ -62,6 +76,29 @@ def ex_tax_line_revenue_expr(model):
             ),
         ),
         else_=model.subtotal,
+    )
+
+
+def inclusive_aware_line_gross_expr(detail_cls):
+    """
+    Total bruto pelanggan per baris detail transaksi (termasuk PPN) tanpa menghitung ganda
+    PPN pada baris inklusif yang mendapat diskon (tax_base + tax_amount == qty * sell_price).
+    """
+    line_gross = detail_cls.qty * detail_cls.sell_price
+    tax_sum = detail_cls.tax_base + detail_cls.tax_amount
+    return case(
+        (
+            and_(
+                detail_cls.tax_base > 0,
+                detail_cls.tax_amount > 0,
+                or_(
+                    func.abs(detail_cls.subtotal - tax_sum) <= Decimal("0.05"),
+                    func.abs(line_gross - tax_sum) <= Decimal("0.05"),
+                ),
+            ),
+            detail_cls.subtotal,
+        ),
+        else_=detail_cls.subtotal + func.coalesce(detail_cls.tax_amount, 0),
     )
 
 
@@ -315,15 +352,16 @@ def post_eod_batch(
     start_dt = datetime.combine(closing_date, datetime.min.time())
     end_dt = datetime.combine(closing_date, datetime.max.time())
 
+    from sqlalchemy.orm import selectinload
     trxs = []
     if daily_closing_id:
-        trxs = db.query(Transaction).filter(
+        trxs = db.query(Transaction).options(selectinload(Transaction.payments)).filter(
             Transaction.daily_closing_id == daily_closing_id,
             or_(Transaction.status.is_(None), Transaction.status != "VOID")
         ).all()
 
     if not trxs:
-        trxs_query = db.query(Transaction).filter(
+        trxs_query = db.query(Transaction).options(selectinload(Transaction.payments)).filter(
             Transaction.store_id == store_id,
             Transaction.created_at >= start_dt,
             Transaction.created_at <= end_dt,
@@ -995,6 +1033,9 @@ def post_from_sales_return(
         pt_refund = refund_total
 
     tax_return = quantize_money(to_decimal(getattr(sr, "tax_amount", 0.0)))
+    # Jaga keseimbangan jurnal pada retur PPN inklusif berdiskon besar (refund_total < tax_return)
+    if tax_return > refund_total:
+        tax_return = refund_total
     net_revenue_return = max(Decimal("0.00"), quantize_money(refund_total - tax_return))
 
     # Hitung HPP barang yang kembali dari rincian retur (atau fallback ke transaksi asal, batch 1 query)
@@ -1060,7 +1101,8 @@ def post_from_sales_return(
         })
 
     non_pt_refund = quantize_money(refund_total - pt_refund)
-    ar_ded = quantize_money(to_decimal(ar_refund_amount or 0))
+    ar_raw = ar_refund_amount if ar_refund_amount is not None else (getattr(sr, "ar_refund_amount", 0) or 0)
+    ar_ded = quantize_money(to_decimal(ar_raw))
     if ar_ded < Decimal("0.00"):
         ar_ded = Decimal("0.00")
     if ar_ded > non_pt_refund:
@@ -1610,10 +1652,11 @@ def recalculate_and_heal_financial_journals(
         for gr in gr_q.order_by(GoodsReceipt.receipt_date.asc(), GoodsReceipt.id.asc()).all():
             if gr.receipt_no not in existing_gr_refs:
                 try:
-                    if gr.receipt_date:
-                        _unlock_eom_if_needed(db, sid, gr.receipt_date.year, gr.receipt_date.month, touched_months)
-                    gr_user = getattr(gr, "user_id", None) or getattr(gr, "received_by", None) or user_id
-                    je = post_from_goods_receipt(db=db, receipt=gr, user_id=gr_user, allow_locked_period=True)
+                    with db.begin_nested():
+                        if gr.receipt_date:
+                            _unlock_eom_if_needed(db, sid, gr.receipt_date.year, gr.receipt_date.month, touched_months)
+                        gr_user = getattr(gr, "user_id", None) or getattr(gr, "received_by", None) or user_id
+                        je = post_from_goods_receipt(db=db, receipt=gr, user_id=gr_user, allow_locked_period=True)
                     if je:
                         existing_refs.add((JournalSourceTypeEnum.PURCHASE_RECEIPT, gr.receipt_no))
                         healed_doc_journals += 1
@@ -1629,10 +1672,11 @@ def recalculate_and_heal_financial_journals(
         for pr in pr_q.order_by(PurchaseReturn.return_date.asc(), PurchaseReturn.id.asc()).all():
             if (JournalSourceTypeEnum.PURCHASE_RETURN, pr.return_no) not in existing_refs:
                 try:
-                    if pr.return_date:
-                        _unlock_eom_if_needed(db, sid, pr.return_date.year, pr.return_date.month, touched_months)
-                    pr_user = getattr(pr, "user_id", None) or getattr(pr, "created_by", None) or user_id
-                    je = post_from_purchase_return(db=db, ret=pr, user_id=pr_user, allow_locked_period=True)
+                    with db.begin_nested():
+                        if pr.return_date:
+                            _unlock_eom_if_needed(db, sid, pr.return_date.year, pr.return_date.month, touched_months)
+                        pr_user = getattr(pr, "user_id", None) or getattr(pr, "created_by", None) or user_id
+                        je = post_from_purchase_return(db=db, ret=pr, user_id=pr_user, allow_locked_period=True)
                     if je:
                         existing_refs.add((JournalSourceTypeEnum.PURCHASE_RETURN, pr.return_no))
                         healed_doc_journals += 1
@@ -1646,10 +1690,11 @@ def recalculate_and_heal_financial_journals(
         for sr in sr_q.order_by(SalesReturn.return_date.asc(), SalesReturn.id.asc()).all():
             if (JournalSourceTypeEnum.SALES_RETURN, sr.return_no) not in existing_refs:
                 try:
-                    if sr.return_date:
-                        _unlock_eom_if_needed(db, sid, sr.return_date.year, sr.return_date.month, touched_months)
-                    sr_user = getattr(sr, "user_id", None) or getattr(sr, "processed_by", None) or user_id
-                    je = post_from_sales_return(db=db, sr=sr, user_id=sr_user, allow_locked_period=True)
+                    with db.begin_nested():
+                        if sr.return_date:
+                            _unlock_eom_if_needed(db, sid, sr.return_date.year, sr.return_date.month, touched_months)
+                        sr_user = getattr(sr, "user_id", None) or getattr(sr, "processed_by", None) or user_id
+                        je = post_from_sales_return(db=db, sr=sr, user_id=sr_user, allow_locked_period=True)
                     if je:
                         existing_refs.add((JournalSourceTypeEnum.SALES_RETURN, sr.return_no))
                         healed_doc_journals += 1
@@ -1667,10 +1712,11 @@ def recalculate_and_heal_financial_journals(
         for inst in ap_inst_q.order_by(PayableInstallment.payment_date.asc(), PayableInstallment.id.asc()).all():
             if (JournalSourceTypeEnum.AP_PAYMENT, inst.installment_no) not in existing_refs:
                 try:
-                    if inst.payment_date:
-                        _unlock_eom_if_needed(db, sid, inst.payment_date.year, inst.payment_date.month, touched_months)
-                    inst_user = getattr(inst, "created_by", None) or user_id
-                    je = post_from_ap_payment(db=db, installment=inst, user_id=inst_user, allow_locked_period=True)
+                    with db.begin_nested():
+                        if inst.payment_date:
+                            _unlock_eom_if_needed(db, sid, inst.payment_date.year, inst.payment_date.month, touched_months)
+                        inst_user = getattr(inst, "created_by", None) or user_id
+                        je = post_from_ap_payment(db=db, installment=inst, user_id=inst_user, allow_locked_period=True)
                     if je:
                         existing_refs.add((JournalSourceTypeEnum.AP_PAYMENT, inst.installment_no))
                         healed_doc_journals += 1
@@ -1688,10 +1734,11 @@ def recalculate_and_heal_financial_journals(
         for inst in ar_inst_q.order_by(ReceivableInstallment.payment_date.asc(), ReceivableInstallment.id.asc()).all():
             if (JournalSourceTypeEnum.AR_PAYMENT, inst.installment_no) not in existing_refs:
                 try:
-                    if inst.payment_date:
-                        _unlock_eom_if_needed(db, sid, inst.payment_date.year, inst.payment_date.month, touched_months)
-                    ar_user = getattr(inst, "created_by", None) or getattr(inst, "received_by", None) or user_id
-                    je = post_from_ar_payment(db=db, installment=inst, user_id=ar_user, allow_locked_period=True)
+                    with db.begin_nested():
+                        if inst.payment_date:
+                            _unlock_eom_if_needed(db, sid, inst.payment_date.year, inst.payment_date.month, touched_months)
+                        ar_user = getattr(inst, "created_by", None) or getattr(inst, "received_by", None) or user_id
+                        je = post_from_ar_payment(db=db, installment=inst, user_id=ar_user, allow_locked_period=True)
                     if je:
                         existing_refs.add((JournalSourceTypeEnum.AR_PAYMENT, inst.installment_no))
                         healed_doc_journals += 1
@@ -1729,16 +1776,17 @@ def recalculate_and_heal_financial_journals(
                     def_dec = quantize_money(to_decimal(def_raw))
                     if surp_dec > Decimal("0.00") or def_dec > Decimal("0.00"):
                         dt_op = sess.end_time.date() if sess.end_time else today
-                        _unlock_eom_if_needed(db, sid, dt_op.year, dt_op.month, touched_months)
-                        je = post_from_stock_opname(
-                            db=db,
-                            session_opname=sess,
-                            diff_amount=surp_dec - def_dec,
-                            user_id=sess.finalized_by or sess.created_by or user_id,
-                            allow_locked_period=True,
-                            deficit_amount=def_dec,
-                            surplus_amount=surp_dec,
-                        )
+                        with db.begin_nested():
+                            _unlock_eom_if_needed(db, sid, dt_op.year, dt_op.month, touched_months)
+                            je = post_from_stock_opname(
+                                db=db,
+                                session_opname=sess,
+                                diff_amount=surp_dec - def_dec,
+                                user_id=sess.finalized_by or sess.created_by or user_id,
+                                allow_locked_period=True,
+                                deficit_amount=def_dec,
+                                surplus_amount=surp_dec,
+                            )
                         if je:
                             existing_refs.add((JournalSourceTypeEnum.STOCK_OPNAME, sess.opname_no))
                             healed_doc_journals += 1

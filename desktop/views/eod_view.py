@@ -652,7 +652,7 @@ class EODView(tk.Frame):
                     non_cash_sales=float(z_report.get("total_qris", 0.0)) + float(z_report.get("total_debit", 0.0)) + float(z_report.get("total_credit", 0.0)) + float(z_report.get("total_point", 0.0))
                 )
             except Exception as tg_err:
-                print(f"[Telegram EOD Error]: {tg_err}")
+                logger.warning(f"[Telegram EOD Error]: {tg_err}")
 
             ReceiptDialog(self, "Laporan Resmi Z-Report (Tutup Hari)", z_txt, open_drawer=False)
             self._switch_tab("hist")

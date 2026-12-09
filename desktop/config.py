@@ -6,6 +6,8 @@ import threading
 from dotenv import load_dotenv
 
 from desktop.secrets_store import has_encryption_key, load_encrypted_token, save_encrypted_token
+import logging
+logger = logging.getLogger(__name__)
 
 CONFIG_LOCK = threading.RLock()
 
@@ -62,9 +64,9 @@ def load_client_config():
                     with open(tmp_file, "w", encoding="utf-8") as f:
                         json.dump(cleaned_disk, f, indent=2)
                     os.replace(tmp_file, CONFIG_FILE)
-                print("[SECURITY NOTICE] Token Telegram plaintext warisan berhasil dihapus dari station_config.json.")
+                logger.warning("[SECURITY NOTICE] Token Telegram plaintext warisan berhasil dihapus dari station_config.json.")
             except Exception as scrub_err:
-                print(f"[SECURITY NOTICE] Gagal membersihkan token warisan: {scrub_err}")
+                logger.warning(f"[SECURITY NOTICE] Gagal membersihkan token warisan: {scrub_err}")
     if not cfg.get("telegram_bot_token"):
         token = load_encrypted_token()
         if token:
@@ -93,7 +95,7 @@ def save_client_config(config_dict) -> bool:
             os.replace(tmp_file, CONFIG_FILE)
         return True
     except Exception as e:
-        print(f"Error saving station config: {e}")
+        logger.warning(f"Error saving station config: {e}")
         return False
 
 

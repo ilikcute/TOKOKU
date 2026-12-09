@@ -48,6 +48,8 @@ from desktop.views.button_helper import (
     create_btn_datepicker
 )
 from desktop.locale_id import format_datetime_id
+import logging
+logger = logging.getLogger(__name__)
 
 class ShiftView(tk.Frame):
     def __init__(self, parent, main_app):
@@ -666,7 +668,7 @@ class ShiftView(tk.Frame):
                         initial_float=val_float
                     )
                 except Exception as tg_err:
-                    print(f"[Telegram Shift Open Error]: {tg_err}")
+                    logger.warning(f"[Telegram Shift Open Error]: {tg_err}")
 
                 messagebox.showinfo("Sukses", "Shift kasir berhasil dibuka!", parent=dlg)
                 dlg.close_modal()
@@ -930,7 +932,7 @@ class ShiftView(tk.Frame):
                         notes=notes_val
                     )
                 except Exception as tg_err:
-                    print(f"[Telegram Cash Move Error]: {tg_err}")
+                    logger.warning(f"[Telegram Cash Move Error]: {tg_err}")
 
                 dlg.close_modal()
                 self.main_app.refresh_active_shift()
@@ -1583,7 +1585,7 @@ class ShiftView(tk.Frame):
                         edc_sales=float(x_data.get("total_debit_sales", 0.0)) + float(x_data.get("total_credit_sales", 0.0))
                     )
                 except Exception as tg_err:
-                    print(f"[Telegram Shift Close Error]: {tg_err}")
+                    logger.warning(f"[Telegram Shift Close Error]: {tg_err}")
 
                 ReceiptDialog(self, f"X-Report Shift #{shift.get('shift_number', shift['id'])}", x_txt)
 

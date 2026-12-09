@@ -49,27 +49,20 @@ from desktop.views.button_helper import create_btn_primary, create_btn_success, 
 # Re-export all license core constants and functions from single source of truth
 from desktop.license_core import (
     REG_PATH,
-    TRIAL_DAYS_LIMIT,
     DEVELOPER_PHONE,
-    DEVELOPER_SMS,
     DEVELOPER_EMAIL,
-    MASTER_ED25519_PUBLIC_KEY_HEX,
-    get_all_mac_addresses,
     get_all_machine_hardware_ids,
     is_hardware_id_matched,
     get_machine_hardware_id,
     calculate_activation_blocks,
     verify_asymmetric_license,
-    verify_license_signature,
-    get_hidden_token_paths,
-    read_hidden_trial_start,
-    save_hidden_trial_start,
     get_license_backup_paths,
-    save_license_backup,
     read_license_backup,
     check_license_status,
     save_registry_activation,
 )
+import logging
+logger = logging.getLogger(__name__)
 
 
 class ActivationDialog(StandardModal):
@@ -511,61 +504,75 @@ class ActivationDialog(StandardModal):
                     break
 
         if entered_key == expected_key:
+            if getattr(self, "_activating", False):
+                return
             server_sig = self.ent_signature.get().strip() if hasattr(self, "ent_signature") else None
             if not server_sig:
                 server_sig = None
 
-            # 1. Coba request signature otomatis dari backend jika terhubung
-            if not server_sig:
-                try:
-                    from desktop.api_client import api_client
-                    res = api_client.activate_license(app_code, inst_date, u_name, phone, target_hwid, entered_key)
-                    if isinstance(res, dict) and res.get("status") == "ACTIVATED":
-                        server_sig = res.get("signature")
-                except Exception:
-                    pass
+            def _complete_activation(sig_val):
+                self._activating = False
+                if not self.winfo_exists():
+                    return
+                if not sig_val:
+                    backup = read_license_backup()
+                    if backup and backup.get("signature"):
+                        b_sig = str(backup.get("signature", "")).strip()
+                        b_ser = str(backup.get("serial", "")).strip().upper()
+                        if (not b_ser or b_ser == entered_key) and verify_asymmetric_license(
+                            app_code, target_hwid, u_name, phone, inst_date, entered_key, b_sig
+                        ):
+                            sig_val = b_sig
 
-            # 2. Cek apakah ada file lisensi (tokoku.lic / toko.lic) di folder aplikasi yang cocok
-            if not server_sig:
-                backup = read_license_backup()
-                if backup and backup.get("signature"):
-                    b_sig = str(backup.get("signature", "")).strip()
-                    b_ser = str(backup.get("serial", "")).strip().upper()
-                    if (not b_ser or b_ser == entered_key) and verify_asymmetric_license(
-                        app_code, target_hwid, u_name, phone, inst_date, entered_key, b_sig
-                    ):
-                        server_sig = b_sig
+                saved = save_registry_activation(app_code, inst_date, u_name, phone, entered_key, hwid=target_hwid, signature=sig_val)
+                if saved:
+                    try:
+                        from desktop.telegram_notifier import send_activation_notification
+                        send_activation_notification(
+                            store_name=u_name,
+                            hardware_id=self.current_hwid,
+                            hostname=platform.node(),
+                            license_key=entered_key
+                        )
+                    except Exception as e:
+                        logger.warning(f"Telegram notification error: {e}")
 
-            saved = save_registry_activation(app_code, inst_date, u_name, phone, entered_key, hwid=target_hwid, signature=server_sig)
-            if saved:
-                try:
-                    from desktop.telegram_notifier import send_activation_notification
-                    send_activation_notification(
-                        store_name=u_name,
-                        hardware_id=self.current_hwid,
-                        hostname=platform.node(),
-                        license_key=entered_key
+                    self.status_card.configure(bg=BG_SUCCESS)
+                    self.lbl_status.configure(
+                        text=f"STATUS: LISENSI PERMANEN AKTIF\nSerial: {entered_key}\n(Terkunci pada {self.current_hwid})",
+                        fg=COLOR_SUCCESS, bg=BG_SUCCESS
                     )
-                except Exception as e:
-                    print(f"Telegram notification error: {e}")
+                    messagebox.showinfo("Sukses Aktivasi", f"Aplikasi Berhasil Diaktifkan Permanen!\n\nSerial Number:\n{entered_key}\n\nLisensi telah dikunci khusus untuk komputer ini ({self.current_hwid}).", parent=self)
+                    if self.on_success:
+                        self.on_success(entered_key)
+                    self.close_modal()
+                else:
+                    messagebox.showwarning(
+                        "Aktivasi Membutuhkan Signature / File Lisensi",
+                        "Serial Key cocok dengan Hardware ID komputer ini.\n\n"
+                        "Namun, sistem membutuhkan Digital Signature Ed25519 atau file 'tokoku.lic' dari Developer untuk mengunci lisensi permanen secara aman.\n\n"
+                        "Silakan klik tombol 'Tempel Format WA' atau 'Impor tokoku.lic' yang Anda terima dari Developer.",
+                        parent=self
+                    )
 
-                self.status_card.configure(bg=BG_SUCCESS)
-                self.lbl_status.configure(
-                    text=f"STATUS: LISENSI PERMANEN AKTIF\nSerial: {entered_key}\n(Terkunci pada {self.current_hwid})",
-                    fg=COLOR_SUCCESS, bg=BG_SUCCESS
-                )
-                messagebox.showinfo("Sukses Aktivasi", f"Aplikasi Berhasil Diaktifkan Permanen!\n\nSerial Number:\n{entered_key}\n\nLisensi telah dikunci khusus untuk komputer ini ({self.current_hwid}).", parent=self)
-                if self.on_success:
-                    self.on_success(entered_key)
-                self.close_modal()
-            else:
-                messagebox.showwarning(
-                    "Aktivasi Membutuhkan Signature / File Lisensi",
-                    "Serial Key cocok dengan Hardware ID komputer ini.\n\n"
-                    "Namun, sistem membutuhkan Digital Signature Ed25519 atau file 'tokoku.lic' dari Developer untuk mengunci lisensi permanen secara aman.\n\n"
-                    "Silakan klik tombol 'Tempel Format WA' atau 'Impor tokoku.lic' yang Anda terima dari Developer.",
-                    parent=self
-                )
+            # 1. Coba request signature otomatis dari backend di background thread jika terhubung
+            if not server_sig:
+                self._activating = True
+                from desktop.api_client import api_client, run_in_background
+
+                def _fetch_sig():
+                    try:
+                        res = api_client.activate_license(app_code, inst_date, u_name, phone, target_hwid, entered_key)
+                        if isinstance(res, dict) and res.get("status") == "ACTIVATED":
+                            return res.get("signature")
+                    except Exception:
+                        pass
+                    return None
+
+                run_in_background(_fetch_sig, on_done=_complete_activation, on_error=lambda _e: _complete_activation(None))
+                return
+
+            _complete_activation(server_sig)
         else:
             messagebox.showerror("Aktivasi Gagal", f"Kode Aktifasi tidak valid untuk Hardware ID '{self.current_hwid}'!\n\nPastikan data pengguna dan Hardware ID sesuai saat meminta kode ke Developer ({DEVELOPER_PHONE}).", parent=self)
 

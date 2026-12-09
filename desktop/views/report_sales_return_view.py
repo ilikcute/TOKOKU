@@ -1,7 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
-import csv
 from datetime import datetime, timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
 from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
@@ -19,12 +18,10 @@ from desktop.styles import (
     BG_DARK_BLUE,
     BG_DARK_RED,
     BG_DARK_TEAL,
-    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_MODAL_HEADER,
     BG_SIDEBAR_HOVER,
-    BG_SURFACE,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     COLOR_CYAN,
@@ -34,11 +31,8 @@ from desktop.styles import (
     FONT_NAME,
     TEXT_MUTED,
     TEXT_ON_DARK,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    attach_focus_lifecycle,
-    center_window,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
@@ -62,12 +56,7 @@ from desktop.views.button_helper import (
     create_btn_datepicker
 )
 from desktop.views.modal_helper import setup_modal_window
-from desktop.design_system import (
-    ds_filter_button,
-    ds_filter_combobox,
-    ds_filter_label,
-    ds_search_entry,
-)
+from desktop.design_system import ds_filter_label, ds_search_entry
 
 
 class SalesReturnDetailModal(tk.Toplevel):
@@ -89,7 +78,7 @@ class SalesReturnDetailModal(tk.Toplevel):
 
         tk.Label(
             header, text="RINCIAN RETUR PENJUALAN KONSUMEN",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 12, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         lbl_no = tk.Label(

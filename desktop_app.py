@@ -6,7 +6,6 @@ Entry point utama untuk menjalankan aplikasi Kasir Desktop Station.
 import sys
 import os
 import io
-import threading
 import time
 
 # ⚡ WIN-FROZEN: Pada PyInstaller windowed mode (console=False), sys.stdout dan sys.stderr adalah None.
@@ -60,17 +59,8 @@ def _dispatch_cli_flags():
 if __name__ == "__main__":
     _dispatch_cli_flags()
 
-# 1. Single Instance Check (Wajib paling awal sebelum memuat modul berat)
-from desktop.single_instance import ensure_single_instance
-ensure_single_instance(app_name="TOKOKU_POS", window_title_keyword="TOKOKU")
-
 # Inisialisasi logging terpusat dan penanganan exception sebelum modul lain dimuat
-from app.logger import (
-    setup_logging,
-    get_logger,
-    install_global_excepthook,
-    install_tkinter_excepthook
-)
+from app.logger import setup_logging, install_global_excepthook, install_tkinter_excepthook
 
 logger = setup_logging("tokoku.desktop")
 install_global_excepthook(logger)
@@ -107,13 +97,15 @@ except ModuleNotFoundError as err:
 from desktop.local_server import (
     is_port_in_use,
     is_server_online,
-    start_background_server,
     stop_background_server,
-    ensure_local_offline_server,
+    ensure_local_online_server,
     get_last_server_error,
 )
 
 def main():
+    from desktop.single_instance import ensure_single_instance
+    ensure_single_instance(app_name="TOKOKU_POS", window_title_keyword="TOKOKU")
+
     logger.info("=" * 60)
     logger.info("MEMULAI SESI APLIKASI DESKTOP TOKOKU POS & INVENTORY")
     logger.info(f"Platform: {sys.platform} | Python: {sys.version.split()[0]}")
@@ -146,59 +138,17 @@ def main():
         else:
             logger.info(f"Menyalakan backend server TOKOKU di {server_url} (Port {target_port})...")
             print(f"[*] Menyalakan backend server TOKOKU di {server_url}...")
-            t = threading.Thread(target=start_background_server, daemon=True, name="BackgroundUvicornServer")
-            t.start()
-
-            # Tunggu server siap secara adaptif (maksimal 12 detik jika migrasi/seed database sedang jalan)
-            for attempt in range(60):
-                time.sleep(0.2)
-                if is_server_online(server_url):
-                    logger.info(f"Backend Server Siap ({attempt * 0.2:.1f}s).")
-                    print(f"[✓] Backend Server Siap ({attempt * 0.2:.1f}s).")
-                    break
-                if not t.is_alive():
-                    err_hint = get_last_server_error()
-                    logger.warning(f"Backend server berhenti saat startup: {err_hint or 'lihat error.log'}")
-                    break
+            if ensure_local_online_server(server_url=server_url, wait_seconds=12.0):
+                logger.info("Backend Server Siap.")
+                print("[✓] Backend Server Siap.")
             else:
-                logger.info("Server backend sedang proses inisialisasi di latar belakang.")
+                err_hint = get_last_server_error()
+                if err_hint:
+                    logger.warning(f"Backend server berhenti saat startup: {err_hint}")
+                else:
+                    logger.info("Server backend sedang proses inisialisasi di latar belakang.")
 
-    # Jalankan GUI Desktop Tkinter
-    # High-DPI Adaptation: Aktifkan Per-Monitor High-DPI Awareness di Windows
-    # agar aplikasi mengisi 100% layar monitor pada semua resolusi (1080p, 2K, 4K)
-    # dan skala DPI Windows (100%, 125%, 150%, 200%).
-    def _setup_windows_dpi():
-        if sys.platform == "win32":
-            try:
-                import ctypes
-                try:
-                    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # Per-Monitor V2
-                    return
-                except Exception:
-                    pass
-                try:
-                    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # Per-Monitor V1
-                    return
-                except Exception:
-                    pass
-                try:
-                    ctypes.windll.user32.SetProcessDPIAware()  # System DPI
-                    return
-                except Exception:
-                    pass
-            except Exception:
-                pass
-
-    _setup_windows_dpi()
-
-    import customtkinter as ctk
-    from desktop.styles import DPI_SCALE
-    # Widget scaling disinkronkan dengan DPI_SCALE sistem (Windows Per-Monitor DPI aware).
-    # CustomTkinter font & widget scaling aman dari bug float ("bad screen distance") karena
-    # styles.py telah mem-patch _apply_widget_scaling dengan pembulatan integer int(round()).
-    ctk.set_widget_scaling(DPI_SCALE)
-    ctk.set_window_scaling(1.0)
-
+    # High-DPI & widget scaling sudah diterapkan saat import desktop.main_window -> desktop.styles
     logger.info("Menginisialisasi Antarmuka Kasir Desktop Tkinter MainWindow...")
     print("[*] Membuka Antarmuka Kasir Desktop Tkinter TOKOKU...")
     app = MainWindow()
@@ -212,6 +162,11 @@ def main():
         try:
             from desktop.single_instance import release_single_instance
             release_single_instance("TOKOKU_POS")
+        except Exception:
+            pass
+        try:
+            import logging
+            logging.shutdown()
         except Exception:
             pass
         os._exit(0)

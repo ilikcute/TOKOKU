@@ -26,13 +26,25 @@ except ImportError:
     HAS_OPENPYXL = False
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BG_INPUT_FIELD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
+    BG_MAIN,
+    BG_SURFACE,
+    BG_SURFACE_CARD,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_MUTED,
     BORDER_DEFAULT,
-    COLOR_BLUE, COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_DANGER,
+    COLOR_BLUE,
+    COLOR_GREEN,
+    COLOR_RED,
+    COLOR_CYAN,
+    COLOR_DANGER,
     FONT_SUB_SECTION,
-    format_rupiah, parse_rupiah_input, center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
-    attach_focus_lifecycle, is_widget_alive
+    format_rupiah,
+    parse_rupiah_input,
+    setup_treeview_zebra_striping,
+    get_zebra_tag,
+    scale_dpi,
+    is_widget_alive,
 )
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
@@ -51,13 +63,10 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import (
-    FONT_BODY,
     FONT_CAPTION,
     FONT_EMPHASIS,
     FONT_LABEL,
     FONT_MICRO,
-    FONT_PAGE_TITLE,
-    FONT_SECTION,
     FONT_SUB_SECTION,
     ds_filter_button,
     ds_filter_combobox,
@@ -74,13 +83,8 @@ class ManualJournalModal(tk.Toplevel):
     def __init__(self, parent, accounts_list=None, on_saved=None):
         super().__init__(parent)
         self.parent = parent
-        if accounts_list is not None:
-            self.accounts_list = accounts_list
-        else:
-            try:
-                self.accounts_list = api_client.get_coa(is_active=True) or []
-            except Exception:
-                self.accounts_list = []
+        need_fetch_coa = accounts_list is None
+        self.accounts_list = list(accounts_list) if accounts_list is not None else []
         self.on_saved = on_saved
 
         setup_modal_window(
@@ -93,6 +97,22 @@ class ManualJournalModal(tk.Toplevel):
         self.line_rows = []
         self._build_ui()
         self._init_default_lines()
+        if need_fetch_coa:
+            def _on_coa_loaded(rows):
+                if not is_widget_alive(self):
+                    return
+                self.accounts_list = rows or []
+                for row_data in self.line_rows:
+                    cb = row_data["cb_acc"]
+                    cb.set_items(self.accounts_list)
+                    if self.accounts_list and not cb.get():
+                        cb.set_item(self.accounts_list[0], trigger_callback=False)
+
+            run_in_background(
+                lambda: api_client.get_coa(is_active=True) or [],
+                on_done=_on_coa_loaded,
+                on_error=lambda _e: None,
+            )
 
     def _build_ui(self):
         # 1. Header Card

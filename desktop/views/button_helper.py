@@ -12,7 +12,7 @@ from desktop.styles import (
     BG_ERROR, BG_ERROR_CONTAINER,
     TEXT_ON_DARK,
     COLOR_TEAL_DARK, COLOR_TEAL_DEEPEST,
-    BORDER_DEFAULT, BORDER_FOCUS
+    BORDER_DEFAULT, BORDER_FOCUS, POSNET_YELLOW
 )
 
 # Standard Palette matching RBAC Management Modal & Desktop Theme
@@ -191,6 +191,7 @@ class UIButton(tk.Button):
         self._highlightbackground = var_spec.get("highlightbackground", None)
         self._highlightcolor = var_spec.get("highlightcolor", None)
         self._hover_border = var_spec.get("hover_border", None)
+        self._base_highlightthickness = var_spec.get("highlightthickness", 0)
 
         self._disabled_bg = kwargs.pop("disabled_bg", BG_INPUT_DISABLED)
         self._disabled_fg = kwargs.pop("disabled_fg", TEXT_PLACEHOLDER)
@@ -230,10 +231,13 @@ class UIButton(tk.Button):
         btn_kwargs.update(kwargs)
         super().__init__(parent, **btn_kwargs)
 
-        # Bind hover feedback
+        # Bind hover & keyboard focus feedback
         self._is_hovered = False
+        self._is_focused = False
         self.bind("<Enter>", self._on_enter, add="+")
         self.bind("<Leave>", self._on_leave, add="+")
+        self.bind("<FocusIn>", self._on_focus_in, add="+")
+        self.bind("<FocusOut>", self._on_focus_out, add="+")
 
     def _on_enter(self, event=None):
         if self.cget("state") == "normal":
@@ -246,10 +250,34 @@ class UIButton(tk.Button):
     def _on_leave(self, event=None):
         if self.cget("state") == "normal":
             self._is_hovered = False
-            cfg = {"bg": self._normal_bg}
-            if self._highlightbackground:
+            cfg = {"bg": self._hover_bg if self._is_focused else self._normal_bg}
+            if self._highlightbackground and not self._is_focused:
                 cfg["highlightbackground"] = self._highlightbackground
             self.configure(**cfg)
+
+    def _on_focus_in(self, event=None):
+        if self.cget("state") == "normal":
+            self._is_focused = True
+            ring_color = BORDER_FOCUS if self.variant_name.startswith("outline") else POSNET_YELLOW
+            super().configure(
+                bg=self._hover_bg,
+                highlightthickness=2,
+                highlightcolor=ring_color,
+                highlightbackground=ring_color,
+            )
+
+    def _on_focus_out(self, event=None):
+        self._is_focused = False
+        if self.cget("state") == "normal":
+            cfg = {
+                "bg": self._hover_bg if self._is_hovered else self._normal_bg,
+                "highlightthickness": self._base_highlightthickness,
+            }
+            if self._highlightbackground:
+                cfg["highlightbackground"] = self._hover_border if (self._is_hovered and self._hover_border) else self._highlightbackground
+            if self._highlightcolor:
+                cfg["highlightcolor"] = self._highlightcolor
+            super().configure(**cfg)
 
     def set_variant(self, variant):
         """Ubah styling variant secara dinamis (primary, success, danger, secondary, dll)"""
@@ -604,7 +632,7 @@ def set_tab_button_state(button, is_active: bool):
         button.configure(
             bg=TAB_INACTIVE_BG,
             fg=TAB_INACTIVE_FG,
-            activebackground="#cbd5e1",
+            activebackground=BORDER_DEFAULT,
             activeforeground=TEXT_PRIMARY,
             font=(FONT_NAME, 10, "normal"),
             relief="flat",

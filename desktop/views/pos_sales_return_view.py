@@ -35,6 +35,8 @@ from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
+import logging
+logger = logging.getLogger(__name__)
 
 
 class _ReturnStateDict(dict):
@@ -544,7 +546,7 @@ class POSSalesReturnView(tk.Frame):
                     total_refund=float(total_refund)
                 )
             except Exception as tg_err:
-                print(f"[Telegram Sales Return Error]: {tg_err}")
+                logger.warning(f"[Telegram Sales Return Error]: {tg_err}")
 
             if self.main_app and hasattr(self.main_app, "refresh_active_shift"):
                 self.main_app.refresh_active_shift()

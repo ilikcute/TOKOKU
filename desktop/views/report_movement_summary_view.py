@@ -16,21 +16,16 @@ except ImportError:
 from desktop.styles import (
     BG_INPUT_FIELD,
     BG_MAIN,
-    BG_SURFACE,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     COLOR_BLUE,
-    COLOR_CYAN,
     COLOR_GREEN,
     COLOR_PRIMARY,
     COLOR_PURPLE,
     COLOR_RED,
     FONT_NAME,
-    TEXT_MUTED,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    attach_focus_lifecycle,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
@@ -51,17 +46,14 @@ from desktop.export_helper import export_records_to_csv, format_export_error, sa
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
-    create_btn_datepicker
+    create_btn_primary,
+    create_btn_success,
+    create_btn_outline,
+    create_btn_datepicker,
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
-from desktop.design_system import (
-    ds_filter_button,
-    ds_filter_combobox,
-    ds_filter_label,
-    ds_search_entry,
-)
+from desktop.design_system import ds_filter_label, ds_search_entry
 
 
 class ReportMovementSummaryView(KPICardMixin, tk.Frame):
@@ -180,18 +172,20 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.btn_open_card.configure(state="disabled")
 
         self.show_rp_var = tk.BooleanVar(value=False)
-        self.chk_show_rp = ctk.CTkCheckBox(
+        self.chk_show_rp = tk.Checkbutton(
             row2,
             text="Tampilkan Nilai (Rp) / LPPTK",
             variable=self.show_rp_var,
             command=self._on_toggle_rp_display,
             font=(FONT_NAME, 9, "bold"),
-            text_color=TEXT_PRIMARY,
-            fg_color=COLOR_PRIMARY,
-            border_color=BORDER_DEFAULT,
-            corner_radius=4,
-            width=20,
-            height=20
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
+            activebackground=BG_SURFACE_CARD,
+            activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_SURFACE_CARD,
+            highlightthickness=1,
+            highlightcolor=COLOR_PRIMARY,
+            takefocus=1,
         )
         self.chk_show_rp.pack(side="left", padx=(SP_10, SP_4))
 

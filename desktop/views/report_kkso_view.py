@@ -4,9 +4,7 @@ import customtkinter as ctk
 from datetime import datetime
 
 from desktop.styles import (
-    BG_INPUT_FIELD,
     BG_MAIN,
-    BG_SURFACE,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     COLOR_CYAN,
@@ -14,11 +12,7 @@ from desktop.styles import (
     COLOR_PRIMARY,
     COLOR_YELLOW,
     FONT_NAME,
-    TEXT_MUTED,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
-    TEXT_SECONDARY,
-    attach_focus_lifecycle,
     center_window,
     format_rupiah,
     get_zebra_tag,
@@ -29,7 +23,6 @@ from desktop.spacing import (
     SP_10,
     SP_12,
     SP_16,
-    SP_2,
     SP_4,
     SP_8,
 )
@@ -37,16 +30,13 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.locale_id import format_qty_display
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
-    create_btn_refresh
+    create_btn_primary,
+    create_btn_success,
+    create_btn_outline,
+    create_btn_refresh,
 )
 from desktop.views.pagination_helper import TablePaginator
-from desktop.design_system import (
-    ds_filter_button,
-    ds_filter_combobox,
-    ds_filter_label,
-    ds_search_entry,
-)
+from desktop.design_system import ds_filter_combobox, ds_filter_label, ds_search_entry
 from desktop.views.view_mixins import KPICardMixin
 from desktop.views.inventory_view import (
     generate_berita_acara_text, KKSODocumentPreviewDialog,

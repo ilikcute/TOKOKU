@@ -37,6 +37,8 @@ from desktop.styles import (
     PRINT_INK_BLACK, PRINT_PAPER_WHITE, PRINT_PAPER_YELLOW, PRINT_BANNER_RED,
     PRINT_LABEL_OUTLINE, FONT_NAME, FONT_MONO_NAME, COLOR_SUCCESS
 )
+import logging
+logger = logging.getLogger(__name__)
 
 def clean_tspl_text(txt: str) -> str:
     """Membersihkan teks dari karakter/byte kontrol dan backslash yang berpotensi merusak sintaks TSPL."""
@@ -88,7 +90,7 @@ def get_default_windows_printer() -> Optional[str]:
         if winspool.GetDefaultPrinterW(buf, ctypes.byref(size)):
             return buf.value
     except Exception as e:
-        print(f"[ThermalPrinter] Gagal deteksi default printer: {e}")
+        logger.warning(f"[ThermalPrinter] Gagal deteksi default printer: {e}")
     return None
 
 
@@ -153,7 +155,7 @@ def get_installed_windows_printers(force_refresh: bool = False) -> List[str]:
                     if p_name and p_name not in printers:
                         printers.append(p_name)
     except Exception as e:
-        print(f"[ThermalPrinter] Win32 EnumPrintersW error: {e}")
+        logger.warning(f"[ThermalPrinter] Win32 EnumPrintersW error: {e}")
 
     # Fallback to default printer if empty
     if not printers:
@@ -172,11 +174,11 @@ def send_raw_to_printer(printer_name: str, raw_data: bytes, doc_name: str = "Str
         return False, "Sistem operasi bukan Windows atau ctypes tidak tersedia"
 
     try:
-        winspool = ctypes.WinDLL("winspool.drv")
+        winspool = ctypes.WinDLL("winspool.drv", use_last_error=True)
         h_printer = wintypes.HANDLE()
 
         if not winspool.OpenPrinterW(printer_name, ctypes.byref(h_printer), None):
-            err_code = ctypes.GetLastError()
+            err_code = ctypes.get_last_error()
             return False, f"Gagal membuka koneksi ke printer '{printer_name}' (Kode Win32: {err_code})"
 
         doc_active = False
@@ -188,12 +190,12 @@ def send_raw_to_printer(printer_name: str, raw_data: bytes, doc_name: str = "Str
 
             job_id = winspool.StartDocPrinterW(h_printer, 1, ctypes.byref(doc_info))
             if job_id == 0:
-                err_code = ctypes.GetLastError()
+                err_code = ctypes.get_last_error()
                 return False, f"Gagal memulai pekerjaan cetak di '{printer_name}' (Kode Win32: {err_code})"
             doc_active = True
 
             if not winspool.StartPagePrinter(h_printer):
-                err_code = ctypes.GetLastError()
+                err_code = ctypes.get_last_error()
                 winspool.AbortPrinter(h_printer)
                 doc_active = False
                 return False, f"Gagal memulai halaman cetak di '{printer_name}' (Kode Win32: {err_code})"
@@ -206,7 +208,7 @@ def send_raw_to_printer(printer_name: str, raw_data: bytes, doc_name: str = "Str
                 ctypes.byref(bytes_written)
             )
             if not success or bytes_written.value < len(raw_data):
-                err_code = ctypes.GetLastError()
+                err_code = ctypes.get_last_error()
                 winspool.AbortPrinter(h_printer)
                 doc_active = False
                 return False, f"Gagal menulis byte data ke spooler printer (Kode Win32: {err_code})"
@@ -348,7 +350,7 @@ def generate_escpos_raster_image(
         footer = b"\r\n\x1b\x61\x00"
         return header + esc_data + footer
     except Exception as e:
-        print(f"[ThermalPrinter] Gagal generate ESC/POS raster logo: {e}")
+        logger.warning(f"[ThermalPrinter] Gagal generate ESC/POS raster logo: {e}")
         return b""
 
 
@@ -421,7 +423,7 @@ def render_receipt_to_image(
                 logo_img = logo_proc
                 logo_h = logo_img.height + 16
             except Exception as e:
-                print(f"[render_receipt_to_image] Logo load error: {e}")
+                logger.warning(f"[render_receipt_to_image] Logo load error: {e}")
 
         # Siapkan barcode jika ada
         bc_img = None
@@ -434,7 +436,7 @@ def render_receipt_to_image(
                 bc_img = bc_pil
                 bc_h = bc_img.height + 16
             except Exception as e:
-                print(f"[render_receipt_to_image] Barcode error: {e}")
+                logger.warning(f"[render_receipt_to_image] Barcode error: {e}")
 
         total_h = padding_y * 2 + logo_h + (len(lines) * line_h) + bc_h
         img = Image.new("RGB", (img_w, total_h), (255, 255, 255))
@@ -459,7 +461,7 @@ def render_receipt_to_image(
 
         return img
     except Exception as e:
-        print(f"[render_receipt_to_image] Render error: {e}")
+        logger.warning(f"[render_receipt_to_image] Render error: {e}")
         return None
 
 
@@ -536,7 +538,7 @@ def print_receipt_silent(
             f.write(receipt_text)
         cleanup_old_receipt_files(max_days=60)
     except Exception as log_err:
-        print(f"[ThermalPrinter] Gagal simpan salinan struk: {log_err}")
+        logger.warning(f"[ThermalPrinter] Gagal simpan salinan struk: {log_err}")
 
     # 2. Tentukan printer tujuan
     target_printer = printer_name or client_config.get("printer_name")
@@ -588,7 +590,7 @@ def print_receipt_silent(
                 payload.extend(logo_bytes)
                 payload.extend(b"\r\n")
         except Exception as logo_err:
-            print(f"[ThermalPrinter] Gagal generate ESC/POS logo struk: {logo_err}")
+            logger.warning(f"[ThermalPrinter] Gagal generate ESC/POS logo struk: {logo_err}")
 
     # Normalisasi text & bersihkan karakter kontrol ESC/POS selain whitespace baris
     safe_receipt_text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]", " ", receipt_text or "")
@@ -652,7 +654,7 @@ def print_receipt_silent(
             payload.extend(b"\x1b\x61\x00")
             
         except Exception as bc_err:
-            print(f"[ThermalPrinter] Gagal generate ESC/POS barcode: {bc_err}")
+            logger.warning(f"[ThermalPrinter] Gagal generate ESC/POS barcode: {bc_err}")
             payload.extend(b"\x1b\x61\x01")
             payload.extend(f"*{trx_no}*\r\n".encode("ascii", errors="replace"))
             payload.extend(b"\x1b\x61\x00")
@@ -686,7 +688,7 @@ def print_receipt_silent(
         if success:
             return True, f"Struk berhasil dicetak ke '{target_printer}'"
         else:
-            print(f"[ThermalPrinter] Gagal kirim ke '{target_printer}': {msg}")
+            logger.warning(f"[ThermalPrinter] Gagal kirim ke '{target_printer}': {msg}")
             if default_p and default_p != target_printer:
                 s2, m2 = send_raw_to_printer(default_p, bytes(payload))
                 if s2:
@@ -1253,10 +1255,15 @@ def print_image_via_windows_gdi(printer_name: str, img: "Image.Image", doc_name:
     ]
     StretchDIBits.restype = ctypes.c_int
 
+    AbortDoc = gdi32.AbortDoc
+    AbortDoc.argtypes = [wintypes.HDC]
+    AbortDoc.restype = ctypes.c_int
+
     hdc = CreateDCW("WINSPOOL", printer_name, None, None)
     if not hdc:
         return False, f"Tidak dapat membuka koneksi GDI ke printer '{printer_name}'"
 
+    doc_started = False
     try:
         pw = GetDeviceCaps(hdc, 8)   # HORZRES
         ph = GetDeviceCaps(hdc, 10)  # VERTRES
@@ -1265,8 +1272,9 @@ def print_image_via_windows_gdi(printer_name: str, img: "Image.Image", doc_name:
         img_rgb = img.convert("RGB")
         w, h = img_rgb.size
 
-        # Windows DIB mengharapkan scanline bottom-to-top dan urutan kanal BGR
-        raw_bgr = img_rgb.tobytes("raw", "BGR", 0, -1)
+        # Windows DIB mensyaratkan scanline bottom-to-top, BGR, dan 4-byte DWORD-aligned
+        stride = ((w * 3 + 3) // 4) * 4
+        raw_bgr = img_rgb.tobytes("raw", "BGR", stride, -1)
 
         bmi = BITMAPINFOHEADER()
         bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
@@ -1284,8 +1292,12 @@ def print_image_via_windows_gdi(printer_name: str, img: "Image.Image", doc_name:
         job_id = StartDocW(hdc, ctypes.byref(di))
         if job_id <= 0:
             return False, f"Gagal memulai pekerjaan cetak (StartDoc) di printer '{printer_name}'"
+        doc_started = True
 
-        StartPage(hdc)
+        if StartPage(hdc) <= 0:
+            AbortDoc(hdc)
+            doc_started = False
+            return False, f"Gagal memulai halaman GDI (StartPage) di printer '{printer_name}'"
 
         # Mode HALFTONE (4) untuk ketajaman teks & barcode
         SetStretchBltMode(hdc, 4)
@@ -1313,12 +1325,22 @@ def print_image_via_windows_gdi(printer_name: str, img: "Image.Image", doc_name:
             raw_bgr, ctypes.byref(bmi),
             DIB_RGB_COLORS, SRCCOPY
         )
+        if res <= 0:
+            AbortDoc(hdc)
+            doc_started = False
+            return False, f"Gagal merender gambar cetak (StretchDIBits) di printer '{printer_name}'"
 
         EndPage(hdc)
         EndDoc(hdc)
+        doc_started = False
 
         return True, f"Dokumen berhasil dikirim ke printer '{printer_name}'"
     except Exception as e:
+        if doc_started:
+            try:
+                AbortDoc(hdc)
+            except Exception:
+                pass
         return False, f"Error saat mencetak ke '{printer_name}': {e}"
     finally:
         DeleteDC(hdc)
@@ -1571,9 +1593,9 @@ window.onload = function() {{ window.print(); }};
                     if ok:
                         return True, f"Sebanyak {len(expanded_items)} label harga A4 berhasil dicetak ke printer '{target_p}'."
                     else:
-                        print(f"[PriceTagA4] Direct GDI print gagal: {gdi_msg}")
+                        logger.warning(f"[PriceTagA4] Direct GDI print gagal: {gdi_msg}")
             except Exception as e:
-                print(f"[PriceTagA4] Error direct print via Edge & GDI: {e}")
+                logger.warning(f"[PriceTagA4] Error direct print via Edge & GDI: {e}")
 
         # Fallback jika Edge atau GDI tidak merespons: Buka browser untuk print dialog
         try:

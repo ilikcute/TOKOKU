@@ -20,16 +20,36 @@ from tkinter import ttk, messagebox
 import customtkinter as ctk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BG_INPUT_FIELD,
-    BG_ROW_ODD, BG_ROW_EVEN,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
+    BG_MAIN,
+    BG_SURFACE,
+    BG_SURFACE_CARD,
+    BG_STATUS_BAR,
+    BG_ROW_ODD,
+    BG_ROW_EVEN,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_MUTED,
     BORDER_DEFAULT,
-    COLOR_BLUE, COLOR_GREEN, COLOR_PRIMARY, COLOR_CYAN,
-    FONT_NAME, FONT_SUB_SECTION, FONT_LABEL,
-    format_rupiah, parse_rupiah_input, scale_dpi,
-    attach_focus_lifecycle
+    COLOR_BLUE,
+    COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_CYAN,
+    FONT_NAME,
+    FONT_SUB_SECTION,
+    FONT_LABEL,
+    format_rupiah,
+    parse_rupiah_input,
+    scale_dpi,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import (
+    SP_2,
+    SP_4,
+    SP_6,
+    SP_8,
+    SP_10,
+    SP_12,
+    SP_16,
+)
 from desktop.design_system import (
     FONT_BODY, build_page_container, build_toolbar, build_card,
     ds_filter_label, ds_filter_combobox, ds_filter_button, ds_search_entry
@@ -154,12 +174,12 @@ class OpeningBalanceLogicMixin:
                 continue
 
             # Header Grouping Visual (Aksen grup akun dengan border pemisah jelas)
-            grp_hdr = tk.Frame(self.scroll_frame, bg="#f1f5f9", padx=SP_10, pady=SP_4, relief="solid", bd=1)
+            grp_hdr = tk.Frame(self.scroll_frame, bg=BG_MAIN, padx=SP_10, pady=SP_4, relief="solid", bd=1)
             grp_hdr.pack(fill="x", padx=SP_2, pady=(SP_6, 2))
 
             tk.Label(
                 grp_hdr, text=cat_title, anchor="w",
-                font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg="#f1f5f9"
+                font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_MAIN
             ).pack(side="left")
 
             for acc in cat_accs:
@@ -516,8 +536,8 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
         self.lbl_balance_badge.pack(side="right")
         self.lbl_status = self.lbl_balance_badge
 
-        # 4b. Table Header Bar (Disinkronkan dengan Treeview Heading: Background #e2e8f0, Teks Gelap Bold)
-        self.table_hdr = tk.Frame(table_card, bg="#e2e8f0", relief="flat")
+        # 4b. Table Header Bar (Disinkronkan dengan Treeview Heading: Background BG_STATUS_BAR, Teks Gelap Bold)
+        self.table_hdr = tk.Frame(table_card, bg=BG_STATUS_BAR, relief="flat")
         self.table_hdr.pack(fill="x", padx=SP_10, pady=(SP_2, 0))
 
         col_defs = (
@@ -529,11 +549,11 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
             ("Kredit (Rp)", 22, "e"),
         )
         for text, width, anchor in col_defs:
-            col_cell = tk.Frame(self.table_hdr, bg="#e2e8f0", relief="flat")
+            col_cell = tk.Frame(self.table_hdr, bg=BG_STATUS_BAR, relief="flat")
             col_cell.pack(side="left", padx=2, pady=SP_4)
             tk.Label(
                 col_cell, text=text, width=width, anchor=anchor,
-                font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#e2e8f0"
+                font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
             ).pack(fill="both")
 
         # 4c. Scrollable Table Container (Mengisi sisa vertikal, berlatar putih dengan zebra rows)
@@ -645,8 +665,8 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
         self.lbl_balance_badge.pack(side="right")
         self.lbl_status = self.lbl_balance_badge
 
-        # 4. Table Header Bar (Heading Slate-200 #e2e8f0)
-        self.table_hdr = tk.Frame(f_card, bg="#e2e8f0", relief="flat")
+        # 4. Table Header Bar (Heading Slate-200)
+        self.table_hdr = tk.Frame(f_card, bg=BG_STATUS_BAR, relief="flat")
         self.table_hdr.pack(fill="x", padx=SP_12, pady=(0, 2))
 
         col_defs = (
@@ -658,11 +678,11 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
             ("Kredit (Rp)", 22, "e"),
         )
         for text, width, anchor in col_defs:
-            col_cell = tk.Frame(self.table_hdr, bg="#e2e8f0", relief="flat")
+            col_cell = tk.Frame(self.table_hdr, bg=BG_STATUS_BAR, relief="flat")
             col_cell.pack(side="left", padx=2, pady=SP_4)
             tk.Label(
                 col_cell, text=text, width=width, anchor=anchor,
-                font=(FONT_NAME, 9, "bold"), fg="#0f172a", bg="#e2e8f0"
+                font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
             ).pack(fill="both")
 
         # 5. Scrollable Table Container

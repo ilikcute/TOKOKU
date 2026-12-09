@@ -32,7 +32,6 @@ from app.models import (
     ShiftStatusEnum,
     TelegramAuditLog,
     TelegramBinding,
-    TelegramBotConfig,
     TelegramPairingCode,
     Transaction,
     TransactionDetail,
@@ -203,6 +202,7 @@ def _compute_shift_cash_metrics(
             func.coalesce(SalesReturn.refund_method, "CASH"),
             SalesReturn.total_amount,
             func.coalesce(SalesReturn.point_refund_amount, 0),
+            func.coalesce(SalesReturn.ar_refund_amount, 0),
         ).filter(
             SalesReturn.store_id.in_(store_ids_set),
             SalesReturn.status != "CANCELLED",
@@ -213,13 +213,14 @@ def _compute_shift_cash_metrics(
         )
         if min_start is not None:
             q_ret = q_ret.filter(or_(SalesReturn.shift_id.in_(shift_ids), SalesReturn.created_at >= min_start))
-        for r_sid, st_id, u_id, c_at, r_method, tot_amt, pt_amt in q_ret.all():
+        for r_sid, st_id, u_id, c_at, r_method, tot_amt, pt_amt, ar_amt in q_ret.all():
             m_str = str(r_method or "CASH").upper()
             tot_d = to_decimal(tot_amt or 0)
             pt_d = to_decimal(pt_amt or 0)
+            ar_d = to_decimal(ar_amt or 0)
             if m_str == "POINT" and pt_d == ZERO_MONEY:
                 pt_d = tot_d
-            cash_rem = max(ZERO_MONEY, tot_d - pt_d)
+            cash_rem = max(ZERO_MONEY, tot_d - pt_d - ar_d)
             returns_by_actor.setdefault((int(st_id), int(u_id)), []).append((r_sid, c_at, m_str, cash_rem))
 
     metrics: dict[int, tuple[int, int, int, int]] = {}
@@ -230,9 +231,10 @@ def _compute_shift_cash_metrics(
 
         actor_returns = [
             item
-            for (k_st, _k_u), lst in returns_by_actor.items()
+            for (k_st, k_u), lst in returns_by_actor.items()
             if k_st == int(sh.store_id)
             for item in lst
+            if (item[0] is not None and int(item[0]) == sid) or (item[0] is None and k_u == int(sh.user_id))
         ]
         matched_ret_cash = ZERO_MONEY
         has_any_ret = False

@@ -5,7 +5,6 @@ from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import datetime
 import uuid
-import threading
 import json
 import os
 from pathlib import Path
@@ -19,10 +18,10 @@ from desktop.styles import (
     BG_MAIN,
     BG_STATUS_BAR,
     BG_SUCCESS,
-    BG_SURFACE,
     BG_SURFACE_CARD,
     BG_WARNING,
     BORDER_DEFAULT,
+    BORDER_FOCUS,
     BORDER_SUCCESS_LIGHT,
     BORDER_WARNING_LIGHT,
     COLOR_CYAN,
@@ -61,7 +60,7 @@ from desktop.styles import (
     scale_dpi,
     setup_treeview_zebra_striping,
 )
-from desktop.locale_id import parse_qty_input, is_decimal_unit
+from desktop.locale_id import parse_qty_input
 from desktop.design_system import (
     FONT_BODY,
     FONT_CAPTION,
@@ -76,7 +75,6 @@ from desktop.spacing import SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config, save_client_config
 from app.services.payment_gateway_adapter import build_qris_payload
-from desktop.views.payment_dialog import PaymentDialog
 from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
 from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
 from desktop.views.customer_display_view import CustomerDisplayWindow
@@ -1315,7 +1313,9 @@ class POSView(tk.Frame):
 
         self.promo_listbox = tk.Listbox(
             self.frame_promo, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
-            font=FONT_CAPTION, bd=0, highlightthickness=0, selectbackground=BG_SURFACE
+            font=FONT_CAPTION, bd=0, highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS,
+            selectbackground=COLOR_PRIMARY, selectforeground=TEXT_ON_DARK
         )
         promo_scroll = ttk.Scrollbar(self.frame_promo, orient="vertical", command=self.promo_listbox.yview)
         self.promo_listbox.configure(yscrollcommand=promo_scroll.set)
@@ -2762,9 +2762,11 @@ class POSView(tk.Frame):
         return f"{int(digits):,}".replace(",", ".")
 
     def _apply_quick_cash(self, val):
+        import math
         grand_total = self._get_grand_total()
         if val == "EXACT":
-            cash_val = int(grand_total)
+            # Bulatkan ke atas pada total pecahan (barang timbangan KG/PPN eksklusif) agar F12 tidak ditolak kurang bayar
+            cash_val = int(math.ceil(grand_total - 1e-9)) if grand_total > 0 else 0
         else:
             cash_val = int(val)
 
@@ -4122,31 +4124,47 @@ class POSView(tk.Frame):
                 trx_no = receipt_data.get("sale_number") or receipt_data.get("transaction_no") or res.get("transaction_no") or "-"
                 self.last_transaction_no = trx_no if trx_no != "-" else None
 
-                # ⚡ IO-001: Langsung cetak ke Printer Thermal di background thread non-blocking
-                def _async_print():
-                    try:
+                # ⚡ IO-001: Cetak ke Printer Thermal hanya bila auto_print_receipt aktif & laporkan jika gagal
+                print_trx_no = self.last_transaction_no
+                if client_config.get("auto_print_receipt", True):
+                    def _async_print():
                         from desktop.thermal_printer import print_receipt_silent
                         has_cash_leg = (payment_method == "CASH") or any(
                             sp.get("payment_method") == "CASH" and float(sp.get("amount", 0)) > 0
                             for sp in (split_payments or [])
                         )
                         tmpl = client_config.get("active_receipt_template") or {}
-                        print_receipt_silent(
+                        return print_receipt_silent(
                             receipt_txt,
                             printer_name=client_config.get("printer_name"),
                             open_drawer=has_cash_leg,
                             auto_cut=tmpl.get("auto_cut", True),
                             print_barcode=tmpl.get("show_barcode", True),
-                            transaction_no=self.last_transaction_no
+                            transaction_no=print_trx_no,
                         )
-                    except Exception as print_err:
-                        print(f"[POSView Direct Print Error]: {print_err}")
 
-                run_in_background(_async_print, root=self)
+                    def _on_print_done(print_res):
+                        if not is_widget_alive(self.lbl_catalog_status):
+                            return
+                        ok_p, msg_p = print_res if isinstance(print_res, tuple) and len(print_res) == 2 else (True, "")
+                        if not ok_p:
+                            self.lbl_catalog_status.configure(
+                                text=f"Transaksi {trx_no} SELESAI • Peringatan cetak struk: {msg_p}"
+                            )
 
-                self.lbl_catalog_status.configure(
-                    text=f"Transaksi {trx_no} SELESAI • Struk telah dikirim ke Printer Thermal"
-                )
+                    run_in_background(
+                        _async_print,
+                        on_done=_on_print_done,
+                        on_error=lambda err: _on_print_done((False, str(err))),
+                        root=self,
+                    )
+                    self.lbl_catalog_status.configure(
+                        text=f"Transaksi {trx_no} SELESAI • Struk telah dikirim ke Printer Thermal"
+                    )
+                else:
+                    self.lbl_catalog_status.configure(
+                        text=f"Transaksi {trx_no} SELESAI • Cetak otomatis nonaktif (F8 untuk cetak ulang)"
+                    )
 
                 # Kirim Notifikasi Telegram Otomatis ke Owner / Kasir
                 try:
@@ -4159,7 +4177,7 @@ class POSView(tk.Frame):
                         payment_method=payment_method
                     )
                 except Exception as tg_err:
-                    print(f"Telegram sale notify error: {tg_err}")
+                    logger.warning(f"Telegram sale notify error: {tg_err}")
 
                 # Khusus Transaksi Tunai: Buka Modal Kembalian Font Besar & Tebal Hitam
                 change_amt = float(receipt_data.get("change_amount", 0.0))

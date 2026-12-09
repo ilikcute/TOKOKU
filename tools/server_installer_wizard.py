@@ -647,12 +647,25 @@ class ServerInstallerWizard(tk.Tk):
         self.progress_bar.start(10)
         self.var_status.set("Memulai proses instalasi Server & Database...")
 
-        threading.Thread(target=self._run_install_thread, daemon=True).start()
+        # Baca seluruh Tk variable di main thread agar worker thread bebas pelanggaran thread-safety
+        install_params = {
+            "target_dir": os.path.abspath(self.var_install_dir.get().strip()),
+            "db_host": self.var_db_host.get().strip() or "localhost",
+            "db_port": self.var_db_port.get().strip() or "3306",
+            "db_user": self.var_db_user.get().strip() or "root",
+            "db_pass": self.var_db_pass.get(),
+            "db_name": self.var_db_name.get().strip() or "pos_inventory_db",
+            "store_name": self.var_store_name.get().strip() or DEFAULT_STORE_NAME,
+            "init_db": bool(self.var_init_db.get()),
+            "admin_pass": self.var_admin_pass.get().strip() or None,
+            "open_firewall": bool(self.var_open_firewall.get()),
+        }
+        threading.Thread(target=self._run_install_thread, args=(install_params,), daemon=True).start()
 
-    def _run_install_thread(self):
+    def _run_install_thread(self, params=None):
         try:
             # 0. Hentikan instance TOKOKU_POS.exe yang sedang berjalan agar file & koneksi database tidak terkunci
-            self.var_status.set("Memeriksa dan menutup instance TOKOKU POS yang sedang aktif...")
+            self.after(0, lambda: self.var_status.set("Memeriksa dan menutup instance TOKOKU POS yang sedang aktif..."))
             try:
                 subprocess.run(
                     ["taskkill", "/F", "/IM", "TOKOKU_POS.exe"],
@@ -664,13 +677,17 @@ class ServerInstallerWizard(tk.Tk):
             except Exception:
                 pass
 
-            target_dir = os.path.abspath(self.var_install_dir.get().strip())
-            db_host = self.var_db_host.get().strip() or "localhost"
-            db_port = self.var_db_port.get().strip() or "3306"
-            db_user = self.var_db_user.get().strip() or "root"
-            db_pass = self.var_db_pass.get()
-            db_name = self.var_db_name.get().strip() or "pos_inventory_db"
-            store_name = self.var_store_name.get().strip() or DEFAULT_STORE_NAME
+            p = params or {}
+            target_dir = p.get("target_dir") or os.path.abspath(self.var_install_dir.get().strip())
+            db_host = p.get("db_host", "localhost")
+            db_port = p.get("db_port", "3306")
+            db_user = p.get("db_user", "root")
+            db_pass = p.get("db_pass", "")
+            db_name = p.get("db_name", "pos_inventory_db")
+            store_name = p.get("store_name") or DEFAULT_STORE_NAME
+            do_init_db = bool(p.get("init_db", True))
+            admin_pass_opt = p.get("admin_pass")
+            do_open_firewall = bool(p.get("open_firewall", False))
 
             # 1. Buat folder target
             os.makedirs(target_dir, exist_ok=True)
@@ -740,7 +757,7 @@ class ServerInstallerWizard(tk.Tk):
             # 4. Inisialisasi Database MySQL jika dipilih
             self.generated_credentials = {}
             self.tables_created = 0
-            if self.var_init_db.get():
+            if do_init_db:
                 if getattr(self, "use_existing_database", False):
                     self.tables_created = getattr(self, "existing_tables_count", 0)
                     self.after(0, lambda: self.var_status.set(f"Menggunakan database MySQL eksisting ({self.tables_created} tabel)..."))
@@ -775,7 +792,7 @@ class ServerInstallerWizard(tk.Tk):
                         self.generated_credentials = randomize_default_user_passwords(
                             db_host=db_host, db_port=db_port, db_user=db_user,
                             db_pass=db_pass, db_name=db_name,
-                            admin_password=self.var_admin_pass.get().strip() or None
+                            admin_password=admin_pass_opt
                         )
                     except Exception as cred_err:
                         raise RuntimeError(
@@ -783,9 +800,30 @@ class ServerInstallerWizard(tk.Tk):
                             "Instalasi dibatalkan agar kredensial default tidak aktif di produksi."
                         ) from cred_err
 
-            # 5. Buat file .env server
+            # 5. Buat/perbarui file .env server (pertahankan SECRET_KEY & TELEGRAM_ENCRYPTION_KEY eksisting)
             self.after(0, lambda: self.var_status.set("Membuat file konfigurasi server .env..."))
-            secret_key = secrets.token_urlsafe(64)
+            env_path = os.path.join(target_dir, ".env")
+            existing_env_vals = {}
+            if os.path.exists(env_path):
+                try:
+                    with open(env_path, "r", encoding="utf-8") as ef:
+                        for raw_line in ef:
+                            s_line = raw_line.strip()
+                            if not s_line or s_line.startswith("#") or "=" not in s_line:
+                                continue
+                            k, v = s_line.split("=", 1)
+                            existing_env_vals[k.strip()] = v.strip().strip('"').strip("'")
+                except Exception:
+                    pass
+
+            secret_key = existing_env_vals.get("SECRET_KEY") or secrets.token_urlsafe(64)
+            tg_enc_key = existing_env_vals.get("TELEGRAM_ENCRYPTION_KEY", "")
+            if not tg_enc_key:
+                try:
+                    from cryptography.fernet import Fernet
+                    tg_enc_key = Fernet.generate_key().decode("ascii")
+                except Exception:
+                    tg_enc_key = ""
             # URL-encode user & password: karakter seperti @ : / # ? pada password MySQL
             # akan merusak parsing DATABASE_URL kalau ditulis apa adanya.
             db_user_enc = quote_plus(db_user)
@@ -804,11 +842,12 @@ class ServerInstallerWizard(tk.Tk):
                 f"PORT=8000\n"
                 f"DEBUG=False\n"
                 f"ALLOW_SQLITE_FALLBACK=false\n"
+                f"TELEGRAM_ENCRYPTION_KEY={tg_enc_key}\n"
             )
-            with open(os.path.join(target_dir, ".env"), "w", encoding="utf-8") as f:
+            with open(env_path, "w", encoding="utf-8") as f:
                 f.write(env_content)
 
-            # 6. Buat station_config.json (Kasir Utama / POS-01)
+            # 6. Buat/perbarui station_config.json (pertahankan pengaturan printer & template pada reinstall)
             self.after(0, lambda: self.var_status.set("Membuat station_config.json (Kasir Utama POS-01)..."))
             config_file = os.path.join(target_dir, "station_config.json")
             example_cfg = os.path.join(target_dir, "station_config.example.json")
@@ -820,29 +859,30 @@ class ServerInstallerWizard(tk.Tk):
                         config_data = json.load(f)
                 except Exception:
                     pass
+            if os.path.exists(config_file):
+                try:
+                    with open(config_file, "r", encoding="utf-8") as f:
+                        existing_cfg = json.load(f)
+                    if isinstance(existing_cfg, dict):
+                        config_data.update(existing_cfg)
+                except Exception:
+                    pass
 
             # Bersihkan field kredensial DB yang mungkin terbawa dari template konfigurasi lama
             for db_key in ("db_host", "db_port", "db_user", "db_password", "db_name"):
                 config_data.pop(db_key, None)
 
-            # CATATAN KEAMANAN: kredensial MySQL (host/port/user/password) SENGAJA tidak
-            # ditulis ke station_config.json. Tidak ada kode desktop yang membacanya dari
-            # sana (client selalu bicara ke server lewat HTTP API, bukan konek MySQL
-            # langsung) - jadi menyimpannya di sini hanya menambah permukaan bocor data
-            # tanpa manfaat fungsional. Kredensial DB yang sah hanya ada di `.env` server.
-            config_data.update({
-                "server_url": "http://localhost:8000",
-                "station_id": "POS-01",
-                "station_name": "Kasir Utama 01",
-                "store_name": store_name,
-                "auto_print_receipt": True
-            })
+            config_data.setdefault("server_url", "http://localhost:8000")
+            config_data.setdefault("station_id", "POS-01")
+            config_data.setdefault("station_name", "Kasir Utama 01")
+            config_data["store_name"] = store_name
+            config_data.setdefault("auto_print_receipt", True)
 
             with open(config_file, "w", encoding="utf-8") as f:
                 json.dump(config_data, f, indent=2)
 
             # 7. Buka Firewall jika dipilih
-            if self.var_open_firewall.get():
+            if do_open_firewall:
                 self.after(0, lambda: self.var_status.set("Membuka Port 8000 pada Windows Firewall..."))
                 open_firewall_port_8000()
 

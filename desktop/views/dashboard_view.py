@@ -55,7 +55,7 @@ from desktop.spacing import (
 from desktop.api_client import api_client, run_in_background
 from desktop.navigation_registry import get_feature_permissions
 from desktop.config import client_config
-from desktop.views.button_helper import create_btn_secondary, UIButton
+from desktop.views.button_helper import UIButton
 
 class DashboardView(tk.Frame):
     """
@@ -273,7 +273,7 @@ class DashboardView(tk.Frame):
         cmd = item.get("cmd")
 
         card = tk.Frame(
-            parent, bg=card_bg, cursor="hand2",
+            parent, bg=card_bg, cursor="hand2", takefocus=1,
             highlightbackground=border_col, highlightcolor=accent_col, highlightthickness=1,
             padx=SP_8, pady=SP_4
         )
@@ -313,6 +313,11 @@ class DashboardView(tk.Frame):
             w.bind("<Button-1>", lambda e, c=cmd: c() if c else None)
             w.bind("<Enter>", _on_enter)
             w.bind("<Leave>", _on_leave)
+
+        card.bind("<Return>", lambda e, c=cmd: c() if c else None)
+        card.bind("<space>", lambda e, c=cmd: c() if c else None)
+        card.bind("<FocusIn>", lambda e: (_on_enter(e), card.configure(highlightthickness=2)))
+        card.bind("<FocusOut>", lambda e: (_on_leave(e), card.configure(highlightthickness=1)))
 
     def _build_kpi_metrics(self, parent):
         kpi_header = tk.Frame(parent, bg=BG_MAIN_CANVAS)
@@ -494,7 +499,7 @@ class DashboardView(tk.Frame):
             c1.grid(row=0, column=0, padx=SP_4, pady=SP_2, sticky="nsew")
 
             c2 = self._create_metric_card(
-                grid, "SESI SHIFT SAYA", "cashier_shift_title", "Shift Aktif", COLOR_SKY,
+                grid, "SESI SHIFT SAYA", "cashier_shift_title", "Shift Aktif", COLOR_BLUE,
                 sub_key="cashier_shift_sub", sub_default="Register: POS-01",
                 on_click=_on_click_my_shift
             )
@@ -566,6 +571,7 @@ class DashboardView(tk.Frame):
             self.cards[sub_key] = lbl_sub
 
         if on_click:
+            card.configure(takefocus=1, highlightcolor=accent_color)
             interactive_widgets = [card, strip, lbl_title, lbl_main]
             if sub_key:
                 interactive_widgets.append(lbl_sub)
@@ -577,6 +583,11 @@ class DashboardView(tk.Frame):
                 w.bind("<Button-1>", lambda e, cb=on_click: cb())
                 w.bind("<Enter>", lambda e: card.configure(bg=BG_HOVER_CARD, highlightbackground=accent_color))
                 w.bind("<Leave>", lambda e: card.configure(bg=BG_SURFACE_CARD, highlightbackground=BORDER_DEFAULT))
+
+            card.bind("<Return>", lambda e, cb=on_click: cb())
+            card.bind("<space>", lambda e, cb=on_click: cb())
+            card.bind("<FocusIn>", lambda e: card.configure(bg=BG_HOVER_CARD, highlightbackground=accent_color, highlightthickness=2))
+            card.bind("<FocusOut>", lambda e: card.configure(bg=BG_SURFACE_CARD, highlightbackground=BORDER_DEFAULT, highlightthickness=1))
 
         return card
 

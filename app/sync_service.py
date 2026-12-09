@@ -7,9 +7,10 @@ from enum import Enum
 from sqlalchemy import create_engine, text, inspect, func
 from sqlalchemy.orm import sessionmaker
 
-from app.config import CUSTOMER_TIER_DISCOUNTS
+from app.config import CUSTOMER_TIER_DISCOUNTS, settings
+from app.auth import has_permission
 from app.utils.timezone import get_now_wib_naive
-from app.utils.money import to_decimal, quantize_money
+from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 from app.models import (
     Base, Role, User, WarehouseStore, RackShelf, Category, Unit,
     Supplier, Customer, CustomerTierEnum, Product, ProductStock, ProductPriceHistory,
@@ -548,6 +549,9 @@ def _validate_server_trx_pricing(
         tier_key = getattr(cust_obj.tier, "value", str(cust_obj.tier))
         cust_disc_pct = Decimal(str(CUSTOMER_TIER_DISCOUNTS.get(tier_key, 0) or 0))
 
+    paid_qty_by_prod: dict = {}
+    paid_qty_by_cat: dict = {}
+    reward_qty_by_prod: dict = {}
     max_allowed_disc = Decimal("0.00")
     cart_net_base = Decimal("0.00")
     for raw_d in raw_details:
@@ -562,6 +566,7 @@ def _validate_server_trx_pricing(
                 raise ValueError(
                     f"Item hadiah gratis #{prod_id} pada transaksi offline {trx_no} tidak cocok dengan promo BUY_X_GET_Y yang aktif."
                 )
+            reward_qty_by_prod[prod_id] = reward_qty_by_prod.get(prod_id, ZERO_MONEY) + dq
         else:
             allowed_prices = [quantize_money(to_decimal(prod.sell_price or 0))]
             if prod.tier_silver_min_qty and to_decimal(prod.tier_silver_min_qty) > 0 and dq >= to_decimal(prod.tier_silver_min_qty) and prod.tier_silver_price is not None:
@@ -577,6 +582,9 @@ def _validate_server_trx_pricing(
                     f"Harga jual produk #{prod_id} ({prod.name}) pada transaksi offline {trx_no} di bawah harga resmi server."
                 )
             cart_net_base += quantize_money(dq * dp)
+            paid_qty_by_prod[prod_id] = paid_qty_by_prod.get(prod_id, ZERO_MONEY) + dq
+            if prod.category_id is not None:
+                paid_qty_by_cat[prod.category_id] = paid_qty_by_cat.get(prod.category_id, ZERO_MONEY) + dq
 
         member_disc_line = quantize_money(dq * dp * cust_disc_pct / Decimal("100"))
         best_promo_disc = Decimal("0.00")
@@ -597,9 +605,36 @@ def _validate_server_trx_pricing(
                 best_promo_disc = cand
         max_allowed_disc += (best_promo_disc + member_disc_line)
 
+    # Validasi hak & batas kuantitas hadiah BUY_X_GET_Y berdasarkan item pemicu aktual
+    for r_pid, req_r_qty in reward_qty_by_prod.items():
+        max_entitled = ZERO_MONEY
+        for pr in dated_promos:
+            if pr.promo_type != PromotionTypeEnum.BUY_X_GET_Y or pr.reward_product_id != r_pid:
+                continue
+            min_q = to_decimal(getattr(pr, "min_purchase_qty", 1) or 1)
+            if min_q <= ZERO_MONEY:
+                min_q = Decimal("1")
+            rew_q = to_decimal(getattr(pr, "reward_qty", 1) or 1)
+            if pr.product_id is not None:
+                trig_qty = paid_qty_by_prod.get(pr.product_id, ZERO_MONEY)
+            elif pr.category_id is not None:
+                trig_qty = paid_qty_by_cat.get(pr.category_id, ZERO_MONEY)
+            else:
+                trig_qty = sum(paid_qty_by_prod.values(), ZERO_MONEY)
+            bundles = int(trig_qty // min_q)
+            if bundles > 0:
+                max_entitled += Decimal(str(bundles)) * rew_q
+        if req_r_qty > max_entitled + Decimal("0.001"):
+            raise ValueError(
+                f"Kuantitas item hadiah gratis #{r_pid} pada transaksi offline {trx_no} melebihi hak promo BUY_X_GET_Y."
+            )
+
     best_global_promo = Decimal("0.00")
     for pr in dated_promos:
         if pr.promo_type == PromotionTypeEnum.BUY_X_GET_Y or pr.product_id is not None or pr.category_id is not None:
+            continue
+        min_amt = to_decimal(getattr(pr, "min_purchase_amount", 0) or 0)
+        if min_amt > ZERO_MONEY and cart_net_base < min_amt:
             continue
         pr_pct = Decimal(str(pr.discount_percent or 0))
         pr_amt = to_decimal(pr.discount_amount or 0)
@@ -608,7 +643,10 @@ def _validate_server_trx_pricing(
             best_global_promo = cand_global
     max_allowed_disc += best_global_promo
 
-    if (sum_detail_disc + hdr_disc) > (max_allowed_disc + Decimal("1.00")):
+    # Header discount_promo di POS sudah mencakup sum(detail.discount_amount) + diskon nota;
+    # ambil max agar tidak menghitung ganda diskon item pada transaksi berdiskon yang sah.
+    effective_disc = max(sum_detail_disc, hdr_disc)
+    if effective_disc > (max_allowed_disc + Decimal("1.00")):
         raise ValueError(
             f"Total diskon transaksi offline {trx_no} melebihi batas promo/member yang sah di server."
         )
@@ -771,8 +809,10 @@ def _finalize_synced_shifts_and_eod(mysql_db, affected_shifts: set, affected_day
             ).update({Transaction.daily_closing_id: dc.id}, synchronize_session=False)
             mysql_db.flush()
 
-            # Sinkronkan kembali ringkasan angka pada DailyClosing agar cocok dengan jurnal & transaksi aktual
-            dc_trxs = mysql_db.query(Transaction).filter(
+            # Sinkronkan kembali ringkasan angka pada DailyClosing (eager load payments + kurangi retur penjualan)
+            from sqlalchemy.orm import selectinload
+            from app.models import SalesReturn
+            dc_trxs = mysql_db.query(Transaction).options(selectinload(Transaction.payments)).filter(
                 Transaction.daily_closing_id == dc.id,
                 (Transaction.status.is_(None) | (Transaction.status != "VOID")),
             ).all()
@@ -800,6 +840,37 @@ def _finalize_synced_shifts_and_eod(mysql_db, affected_shifts: set, affected_day
                         m_tots[t_row.payment_method] += g_a
                     else:
                         m_tots[PaymentMethodEnum.CASH] += g_a
+
+                # Kurangkan retur penjualan aktif pada tanggal yang sama agar Z-Report akurat
+                ret_rows = mysql_db.query(
+                    SalesReturn.refund_method,
+                    SalesReturn.total_amount,
+                    func.coalesce(SalesReturn.point_refund_amount, 0),
+                    func.coalesce(SalesReturn.ar_refund_amount, 0),
+                    func.coalesce(SalesReturn.tax_amount, 0),
+                ).filter(
+                    SalesReturn.store_id == s_id,
+                    SalesReturn.return_date == t_date,
+                    (SalesReturn.status.is_(None) | (SalesReturn.status != "CANCELLED")),
+                ).all()
+                pm_lookup = {pm.value: pm for pm in PaymentMethodEnum}
+                for r_meth, r_tot, r_pt, r_ar, r_tax in ret_rows:
+                    tot_r = quantize_money(to_decimal(r_tot or 0))
+                    pt_r = quantize_money(to_decimal(r_pt or 0))
+                    ar_r = quantize_money(to_decimal(r_ar or 0))
+                    tax_r = quantize_money(to_decimal(r_tax or 0))
+                    m_key = str(getattr(r_meth, "value", r_meth) or "CASH").upper()
+                    if m_key == "POINT" and pt_r == ZERO_MONEY:
+                        pt_r = tot_r
+                    gt_sum = max(ZERO_MONEY, gt_sum - tot_r)
+                    tax_sum = max(ZERO_MONEY, tax_sum - tax_r)
+                    m_tots[PaymentMethodEnum.POINT] = max(ZERO_MONEY, m_tots[PaymentMethodEnum.POINT] - pt_r)
+                    m_tots[PaymentMethodEnum.CREDIT] = max(ZERO_MONEY, m_tots[PaymentMethodEnum.CREDIT] - ar_r)
+                    rem_r = max(ZERO_MONEY, tot_r - pt_r - ar_r)
+                    target_pm = pm_lookup.get(m_key, PaymentMethodEnum.CASH)
+                    if target_pm in m_tots:
+                        m_tots[target_pm] = max(ZERO_MONEY, m_tots[target_pm] - rem_r)
+
                 dc.total_transactions = len(dc_trxs)
                 dc.grand_total_sales = gt_sum
                 dc.total_cash = m_tots[PaymentMethodEnum.CASH]
@@ -844,7 +915,12 @@ def sync_offline_trxs_to_mysql(current_user=None):
     if not os.path.exists(SQLITE_DB_PATH):
         return {"success": True, "message": "Tidak ada database offline lokal.", "synced_count": 0}
 
+    if not _SYNC_LOCK.acquire(blocking=False):
+        return {"success": False, "status_code": 409, "message": "Proses sinkronisasi SQLite lain sedang berjalan. Coba beberapa saat lagi."}
+
     sqlite_engine = get_sqlite_engine()
+    mysql_db = None
+    sqlite_db = None
 
     try:
         MySQLSession = sessionmaker(bind=mysql_engine)
@@ -1102,11 +1178,21 @@ def sync_offline_trxs_to_mysql(current_user=None):
                 mysql_db.rollback()
             except Exception:
                 pass
+        if sqlite_db:
+            try:
+                sqlite_db.rollback()
+            except Exception:
+                pass
         return {"success": False, "status_code": 400, "message": str(ve)}
     except Exception as e:
         if mysql_db:
             try:
                 mysql_db.rollback()
+            except Exception:
+                pass
+        if sqlite_db:
+            try:
+                sqlite_db.rollback()
             except Exception:
                 pass
         logger.error(f"Error syncing offline transactions to MySQL: {e}", exc_info=True)
@@ -1125,6 +1211,7 @@ def sync_offline_trxs_to_mysql(current_user=None):
         _safe_dispose_mysql(mysql_engine)
         if sqlite_engine:
             sqlite_engine.dispose()
+        _SYNC_LOCK.release()
 
 
 def _parse_sync_dt(val):
@@ -1260,6 +1347,10 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                             sh_dict[col.name] = val
                 sh_dict["store_id"] = shift_store_id
                 sh_dict["user_id"] = shift_user_id
+                # Tolak klaim rekonsiliasi shift dari klien non-Admin (wajib rekonsiliasi di server)
+                if forced_user_id is not None or (current_user is not None and not has_permission(current_user, "*")):
+                    sh_dict["is_reconciled"] = False
+                    sh_dict["reconciled_at"] = None
                 sh_dict["reconciled_by"] = None
                 try:
                     sh_dict["status"] = ShiftStatusEnum(str(sh_dict.get("status") or "CLOSED").upper())
@@ -1419,7 +1510,13 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
             hdr_sub = trx_dict.get("subtotal", Decimal("0.00"))
             hdr_disc = trx_dict.get("discount_promo", Decimal("0.00"))
             hdr_grand = trx_dict.get("grand_total", Decimal("0.00"))
-            if abs(hdr_sub - sum_detail_sub) > Decimal("5.00"):
+            sum_detail_gross = sum_detail_sub + sum_detail_disc
+            # POS menyimpan bruto pra-diskon di Transaction.subtotal dan neto pasca-diskon di TransactionDetail.subtotal
+            sub_matches = (
+                abs(hdr_sub - sum_detail_gross) <= Decimal("5.00")
+                or (hdr_disc == ZERO_MONEY and abs(hdr_sub - sum_detail_sub) <= Decimal("5.00"))
+            )
+            if not sub_matches:
                 raise ValueError(f"Subtotal transaksi offline {trx_no} tidak cocok dengan total rincian item.")
             if hdr_grand + Decimal("5.00") < max(Decimal("0.00"), hdr_sub - hdr_disc):
                 raise ValueError(f"Grand total transaksi offline {trx_no} lebih rendah dari subtotal dikurangi diskon.")
@@ -1512,6 +1609,38 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
             if pay_method_str != "CREDIT" and (paid_cov + Decimal("0.01")) < hdr_grand:
                 raise ValueError(f"Total pembayaran transaksi offline {trx_no} kurang dari grand total.")
 
+            # Hitung ulang PPN & DPP secara otoritatif di server agar tidak dapat dipalsukan klien
+            srv_ppn_rate = to_decimal(getattr(settings, "PPN_RATE", 0.0) or 0.0)
+            srv_price_incl = bool(getattr(settings, "PRICE_INCLUDES_TAX", False))
+            auth_dpp_total = ZERO_MONEY
+            auth_tax_total = ZERO_MONEY
+            auth_detail_tax = {}
+            for d_idx_t, d_item_t in enumerate(raw_details):
+                p_obj_t = prod_map.get(d_item_t.get("product_id"))
+                is_txbl = bool(getattr(p_obj_t, "is_taxable", True)) if p_obj_t is not None else True
+                if srv_ppn_rate <= ZERO_MONEY or not is_txbl:
+                    auth_detail_tax[d_idx_t] = (is_txbl, ZERO_MONEY, ZERO_MONEY, ZERO_MONEY)
+                    continue
+                dq_t = _parse_sync_dec(d_item_t.get("qty"))
+                dp_t = _parse_sync_dec(d_item_t.get("sell_price"))
+                ds_t = _parse_sync_dec(d_item_t.get("subtotal"))
+                gross_t = quantize_money(dq_t * dp_t)
+                if srv_price_incl:
+                    div_t = Decimal("1.0") + (srv_ppn_rate / Decimal("100.0"))
+                    base_t = quantize_money(gross_t / div_t)
+                    tax_t = quantize_money(gross_t - base_t)
+                else:
+                    base_t = gross_t if d_item_t.get("is_reward") else ds_t
+                    tax_t = quantize_money(base_t * srv_ppn_rate / Decimal("100.0"))
+                auth_detail_tax[d_idx_t] = (is_txbl, srv_ppn_rate, base_t, tax_t)
+                auth_dpp_total += base_t
+                auth_tax_total += tax_t
+            trx_dict["dpp"] = quantize_money(auth_dpp_total)
+            trx_dict["tax"] = quantize_money(auth_tax_total)
+            if srv_ppn_rate > ZERO_MONEY and not srv_price_incl:
+                if hdr_grand + Decimal("5.00") < max(ZERO_MONEY, hdr_sub - hdr_disc + auth_tax_total):
+                    raise ValueError(f"Grand total transaksi offline {trx_no} tidak mencakup PPN wajib server.")
+
             new_trx = Transaction(**trx_dict)
             mysql_db.add(new_trx)
             mysql_db.flush()
@@ -1533,8 +1662,11 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
             } if trx_prod_ids else {}
 
             # Details (diurutkan product_id asc untuk canonical locking order)
-            sorted_raw_details = sorted(trx.get("details", []), key=lambda x: (x.get("product_id") or 0, x.get("id") or 0))
-            for det_idx, d in enumerate(sorted_raw_details, 1):
+            indexed_raw_details = sorted(
+                enumerate(raw_details),
+                key=lambda pair: (pair[1].get("product_id") or 0, pair[1].get("id") or 0)
+            )
+            for det_idx, (orig_idx, d) in enumerate(indexed_raw_details, 1):
                 d_dict = {}
                 for col in TransactionDetail.__table__.columns:
                     if col.name in ("id", "transaction_id"):
@@ -1547,6 +1679,11 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                             d_dict[col.name] = bool(val)
                         else:
                             d_dict[col.name] = val
+                is_txbl_a, rate_a, base_a, tax_a = auth_detail_tax.get(orig_idx, (True, ZERO_MONEY, ZERO_MONEY, ZERO_MONEY))
+                d_dict["is_taxable"] = is_txbl_a
+                d_dict["tax_rate"] = rate_a
+                d_dict["tax_base"] = base_a
+                d_dict["tax_amount"] = tax_a
                 if d_dict.get("qty", Decimal("0")) <= 0:
                     raise ValueError(f"Qty detail transaksi {trx_no} harus lebih besar dari 0.")
                 for money_field in ("sell_price", "discount_amount", "subtotal", "unit_cost", "tax_rate", "tax_base", "tax_amount"):
@@ -1649,14 +1786,16 @@ def get_catalog_delta(since_time: str = None, cursor: dict = None, current_user=
     try:
         scoped_store_id = None
         can_view_nik = True
+        user_can_view_cost = True
         if current_user is not None:
-            from app.auth import has_permission
+            from app.auth import has_permission, can_view_cost
             is_global_actor = has_permission(current_user, "*") or getattr(current_user, "warehouse_store_id", None) is None
             if not is_global_actor:
                 scoped_store_id = int(current_user.warehouse_store_id)
             can_view_nik = has_permission(current_user, "*") or (
                 bool(getattr(current_user, "role", None)) and has_permission(current_user, "customer_pricing_manage")
             )
+            user_can_view_cost = can_view_cost(current_user)
 
         since_dt = None
         if since_time:
@@ -1717,6 +1856,8 @@ def get_catalog_delta(since_time: str = None, cursor: dict = None, current_user=
                     nik = str(row_dict["id_card_number"])
                     if len(nik) >= 8:
                         row_dict["id_card_number"] = nik[:4] + ("*" * (len(nik) - 8)) + nik[-4:]
+                if model_cls is Product and not user_can_view_cost and "buy_price" in row_dict:
+                    row_dict["buy_price"] = 0.0
                 serialized.append(row_dict)
             delta[table_name] = serialized
 

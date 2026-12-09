@@ -643,6 +643,9 @@
         }
 
         .item-card {
+            width: 100%;
+            text-align: left;
+            font: inherit;
             background: var(--bg-card);
             border-radius: var(--radius-md);
             padding: 12px;
@@ -652,6 +655,12 @@
             align-items: center;
             cursor: pointer;
             box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+        }
+
+        .item-card:focus-visible,
+        button:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
         }
 
         .item-card:active {
@@ -938,8 +947,8 @@
             </div>
         </div>
         <div style="display: flex; align-items: center; gap: 6px;">
-            <button class="btn-finish-header" onclick="confirmFinishAndClose()" title="Selesai Input & Tutup">🏁 Selesai</button>
-            <button class="btn-refresh" onclick="initSessionData(true)" title="Segarkan Data">🔄</button>
+            <button type="button" class="btn-finish-header" onclick="confirmFinishAndClose()" title="Selesai Input & Tutup">🏁 Selesai</button>
+            <button type="button" class="btn-refresh" onclick="initSessionData(true)" title="Segarkan Data" aria-label="Segarkan data opname">🔄</button>
         </div>
     </header>
 
@@ -953,7 +962,7 @@
                 Silakan scan ulang <b>QR Code KKSO</b> langsung dari layar monitor kasir Tokoku.
             </p>
             <div style="display: flex; gap: 8px; max-width: 400px; margin: 0 auto;">
-                <input type="text" id="manualTokenInput" class="search-input" placeholder="Tempel token sesi KKSO..." style="padding: 10px; font-size: 13px; flex: 1;">
+                <input type="text" id="manualTokenInput" class="search-input" aria-label="Token sesi KKSO" placeholder="Tempel token sesi KKSO..." style="padding: 10px; font-size: 13px; flex: 1;">
                 <button class="btn-action-primary" onclick="applyManualToken()" style="white-space: nowrap;">Buka Sesi</button>
             </div>
         </div>
@@ -1075,7 +1084,7 @@
 
                 <div class="search-input-box">
                     <span class="search-icon">🔍</span>
-                    <input type="text" id="searchInput" class="search-input" placeholder="Ketik barcode / nama produk..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="filterItemsList()" onkeypress="handleSearchKey(event)">
+                    <input type="text" id="searchInput" class="search-input" aria-label="Cari barcode atau nama produk" placeholder="Ketik barcode / nama produk..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" oninput="filterItemsList()" onkeypress="handleSearchKey(event)">
                 </div>
             </div>
 
@@ -1092,7 +1101,7 @@
                     <div class="locations-grid">
                         <!-- Warehouse Location (Phase 1) -->
                         <div class="loc-box" id="boxLocWarehouse">
-                            <div class="loc-title">📦 1. Fisik Gudang</div>
+                            <label for="actQtyWarehouse" class="loc-title" style="display:block;">📦 1. Fisik Gudang</label>
                             <input type="number" id="actQtyWarehouse" class="loc-input" value="0" min="0" step="any" inputmode="decimal" oninput="markDirty('warehouse')">
                             <div class="quick-steppers">
                                 <button class="btn-step btn-step-sub" onclick="stepQty('actQtyWarehouse', -1)">-1</button>
@@ -1107,7 +1116,7 @@
 
                         <!-- Display Location (Phase 2) -->
                         <div class="loc-box" id="boxLocDisplay">
-                            <div class="loc-title">🏬 2. Fisik Display / Rak</div>
+                            <label for="actQtyDisplay" class="loc-title" style="display:block;">🏬 2. Fisik Display / Rak</label>
                             <input type="number" id="actQtyDisplay" class="loc-input" value="0" min="0" step="any" inputmode="decimal" oninput="markDirty('display')">
                             <div class="quick-steppers">
                                 <button class="btn-step btn-step-sub" onclick="stepQty('actQtyDisplay', -1)">-1</button>
@@ -1157,11 +1166,10 @@
                 </p>
             </div>
         </div>
-        </div>
     </div>
 
     <!-- Toast Notification -->
-    <div id="toast" class="toast">✅ Data tersimpan</div>
+    <div id="toast" class="toast" role="status" aria-live="polite">✅ Data tersimpan</div>
 
     <script>
         // State & Auth Token
@@ -1705,7 +1713,8 @@
             const slice = filtered.slice(0, visibleCount);
             slice.forEach(it => {
                 const done = isItemDoneInPhase(it);
-                const card = document.createElement('div');
+                const card = document.createElement('button');
+                card.type = 'button';
                 card.className = `item-card ${done ? 'counted' : 'uncounted'}`;
                 card.onclick = () => selectActiveItem(it);
 

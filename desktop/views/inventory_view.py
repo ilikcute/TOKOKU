@@ -17,6 +17,7 @@ from desktop.styles import (
     BG_MAIN,
     BG_MODAL_CARD,
     BG_MODAL_HEADER,
+    BG_SIDEBAR_HOVER,
     BG_SIDEBAR_TEAL,
     BG_SUCCESS,
     BG_SURFACE_CARD,
@@ -32,10 +33,7 @@ from desktop.styles import (
     COLOR_YELLOW,
     COLOR_YELLOW_HOVER,
     FONT_MONO,
-    FONT_MONO_NAME,
-    FONT_NAME,
     FONT_PAGE_TITLE,
-    FONT_SMALL,
     TEXT_AMBER_LIGHT,
     TEXT_MUTED,
     TEXT_ON_DARK,
@@ -52,18 +50,42 @@ from desktop.styles import (
     scale_dpi,
 )
 from desktop.design_system import (
-    FONT_PAGE_TITLE, FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
-    build_page_container, build_toolbar, build_tree_card,
-    auto_wrap_label, ds_search_entry, ds_filter_label, ds_filter_combobox, ds_filter_button
+    FONT_PAGE_TITLE,
+    FONT_SECTION,
+    FONT_SUB_SECTION,
+    FONT_EMPHASIS,
+    FONT_BODY,
+    FONT_LABEL,
+    FONT_CAPTION,
+    FONT_MICRO,
+    build_page_container,
+    build_toolbar,
+    build_tree_card,
+    auto_wrap_label,
+    ds_search_entry,
+    ds_filter_label,
+    ds_filter_combobox,
 )
-from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_24
+from desktop.spacing import (
+    SP_2,
+    SP_4,
+    SP_8,
+    SP_12,
+    SP_16,
+    SP_24,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.locale_id import format_qty_display
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete
+    create_btn_primary,
+    create_btn_success,
+    create_btn_danger,
+    create_btn_secondary,
+    create_btn_warning,
+    create_btn_outline,
+    create_btn_save,
+    create_btn_cancel,
 )
 from desktop.views.modal_helper import StandardModal, show_error
 from desktop.views.pagination_helper import TablePaginator
@@ -582,7 +604,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
 
         lbl_badge = tk.Label(
             header, text="SO", font=FONT_PAGE_TITLE,
-            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=3, height=1, relief="solid", bd=1
+            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=3, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
 
@@ -591,7 +613,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(
             title_box, text="Quick Stock Opname Satuan",
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -986,6 +1008,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.minsize(min(900, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
+        self.bind("<Escape>", lambda e: self.destroy())
 
         self._build_ui()
         self._maximize_window()
@@ -1117,7 +1140,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         lbl_badge = tk.Label(
             header, text="SO", font=FONT_PAGE_TITLE,
-            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=3, height=1, relief="solid", bd=1
+            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=3, height=1, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
 
@@ -1126,7 +1149,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text=f"Lembar Hitung Fisik KKSO: {self.session_data.get('opname_no')}",
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         target_name = _format_kkso_scope(self.session_data, short=False)
@@ -2029,6 +2052,8 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         self.minsize(860, 480)
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
+        self.transient(parent)
+        self.bind("<Escape>", lambda e: self.destroy())
 
         self._build_ui()
         center_window(self, 960, 560, parent)
@@ -2040,12 +2065,12 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         header = tk.Frame(self, bg=BG_MODAL_HEADER, height=60, padx=16, pady=10)
         header.pack(fill="x", side="top")
 
-        lbl_badge = tk.Label(header, text="", font=FONT_PAGE_TITLE, bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1)
+        lbl_badge = tk.Label(header, text="LOG", font=FONT_SECTION, bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_8, pady=SP_4, relief="solid", bd=1)
         lbl_badge.pack(side="left", padx=(0, 12))
 
         title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         title_box.pack(side="left", fill="y")
-        tk.Label(title_box, text=f"Riwayat Log Audit Koreksi Revisi KKSO: {self.opname_no}", font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER).pack(anchor="w")
+        tk.Label(title_box, text=f"Riwayat Log Audit Koreksi Revisi KKSO: {self.opname_no}", font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER).pack(anchor="w")
         tk.Label(title_box, text="Daftar seluruh investigasi selisih dan hitung ulang yang telah dilakukan beserta alasan", font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER).pack(anchor="w")
 
         # Bottom bar
@@ -2157,6 +2182,8 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.minsize(min(960, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
+        self.transient(parent)
+        self.bind("<Escape>", lambda e: self.destroy())
 
         self._build_ui()
         center_window(self, dlg_w, dlg_h, parent)
@@ -2169,8 +2196,8 @@ class KKSOReconciliationDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Grafik", font=FONT_PAGE_TITLE,
-            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
+            header, text="SO", font=FONT_PAGE_TITLE,
+            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_8, pady=SP_2, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
 
@@ -2179,7 +2206,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text=f"Draft Rekonsiliasi & Finalisasi: {self.session_data.get('opname_no')}",
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
@@ -2506,60 +2533,82 @@ class KKSOReconciliationDialog(tk.Toplevel):
         if not messagebox.askyesno("Konfirmasi Finalisasi KKSO", confirm_msg, parent=self):
             return
 
-        force_flag = False
+        def _execute_finalize(sup_username=None, sup_password=None):
+            self.btn_finalize.configure(state="disabled", text="Memposting Penyesuaian...")
+
+            def _task():
+                res = api_client.finalize_stock_opname(
+                    self.session_data["id"],
+                    notes="Finalisasi KKSO Parsial" if partial_only else "Finalisasi KKSO Terverifikasi",
+                    force_finalize_high_variance=bool(abs(net_amt) > 10_000_000),
+                    partial_counted_only=partial_only,
+                    supervisor_username=sup_username,
+                    supervisor_password=sup_password,
+                )
+                # Fetch latest finalized reconciliation off the UI thread for Official Final Berita Acara
+                try:
+                    final_recon = api_client.get_stock_opname_reconciliation(self.session_data["id"])
+                except Exception:
+                    final_recon = None
+                return res, final_recon
+
+            def _on_done(payload_res):
+                if not self.winfo_exists():
+                    return
+                res, final_recon = payload_res
+                messagebox.showinfo(
+                    "Finalisasi Berhasil",
+                    f"Sesi Stock Opname '{self.session_data.get('opname_no')}' berhasil difinalisasi!\n\n"
+                    f"{res.get('adjusted_items_count', 0)} item berhasil disesuaikan secara permanen ke saldo stok toko.\n\n"
+                    f"Sistem akan menampilkan Berita Acara Resmi Finalisasi Penyesuaian Stok.",
+                    parent=self
+                )
+
+                final_doc = generate_berita_acara_text(final_recon or self.recon_data, is_final=True)
+
+                doc_dlg = KKSODocumentPreviewDialog(self.master, doc_text=final_doc, opname_no=self.session_data.get("opname_no", "KKSO"))
+                center_window(doc_dlg, 1080, 740, self.winfo_toplevel())
+
+                self.destroy()
+                if self.on_finalized:
+                    self.on_finalized()
+
+            def _on_err(err):
+                if not self.winfo_exists():
+                    return
+                self.btn_finalize.configure(state="normal", text="Posting & Finalisasi Penyesuaian Stok")
+                show_error("Gagal Finalisasi", err, parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+
         if abs(net_amt) > 10_000_000:
-            if not messagebox.askyesno(
-                "Persetujuan Varian Selisih Tinggi",
-                f"PERINGATAN: Total nilai varian selisih ({format_rupiah(abs(net_amt))}) melebihi ambang batas pengendalian internal (Rp 10.000.000).\n\nApakah Anda menyetujui penyesuaian nilai tinggi ini?",
-                parent=self
-            ):
-                return
-            force_flag = True
+            main_app = getattr(self.master, "main_app", None)
+            cur_u = getattr(main_app, "current_user", None) or {}
+            cur_role = str(cur_u.get("role") or "").strip().lower()
+            is_mgr = cur_role in ("admin", "supervisor") or bool(cur_u.get("is_manager"))
+            if is_mgr:
+                if not messagebox.askyesno(
+                    "Persetujuan Varian Selisih Tinggi",
+                    f"PERINGATAN: Total nilai varian selisih ({format_rupiah(abs(net_amt))}) melebihi ambang batas pengendalian internal (Rp 10.000.000).\n\nApakah Anda menyetujui penyesuaian nilai tinggi ini?",
+                    parent=self
+                ):
+                    return
+                _execute_finalize()
+            else:
+                from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
+                SupervisorOverrideDialog(
+                    self,
+                    action_name=f"Finalisasi KKSO Varian Tinggi ({format_rupiah(abs(net_amt))})",
+                    required_permission="inventory_opname",
+                    include_credentials=True,
+                    on_authorized=lambda res: _execute_finalize(
+                        sup_username=res.get("_supervisor_username"),
+                        sup_password=res.get("_supervisor_password"),
+                    ),
+                )
+            return
 
-        self.btn_finalize.configure(state="disabled", text="Memposting Penyesuaian...")
-
-        def _task():
-            res = api_client.finalize_stock_opname(
-                self.session_data["id"],
-                notes="Finalisasi KKSO Parsial" if partial_only else "Finalisasi KKSO Terverifikasi",
-                force_finalize_high_variance=force_flag,
-                partial_counted_only=partial_only,
-            )
-            # Fetch latest finalized reconciliation off the UI thread for Official Final Berita Acara
-            try:
-                final_recon = api_client.get_stock_opname_reconciliation(self.session_data["id"])
-            except Exception:
-                final_recon = None
-            return res, final_recon
-
-        def _on_done(payload_res):
-            if not self.winfo_exists():
-                return
-            res, final_recon = payload_res
-            messagebox.showinfo(
-                "Finalisasi Berhasil",
-                f"Sesi Stock Opname '{self.session_data.get('opname_no')}' berhasil difinalisasi!\n\n"
-                f"{res.get('adjusted_items_count', 0)} item berhasil disesuaikan secara permanen ke saldo stok toko.\n\n"
-                f"Sistem akan menampilkan Berita Acara Resmi Finalisasi Penyesuaian Stok.",
-                parent=self
-            )
-
-            final_doc = generate_berita_acara_text(final_recon or self.recon_data, is_final=True)
-
-            doc_dlg = KKSODocumentPreviewDialog(self.master, doc_text=final_doc, opname_no=self.session_data.get("opname_no", "KKSO"))
-            center_window(doc_dlg, 1080, 740, self.winfo_toplevel())
-
-            self.destroy()
-            if self.on_finalized:
-                self.on_finalized()
-
-        def _on_err(err):
-            if not self.winfo_exists():
-                return
-            self.btn_finalize.configure(state="normal", text="Posting & Finalisasi Penyesuaian Stok")
-            show_error("Gagal Finalisasi", err, parent=self)
-
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        _execute_finalize()
 
     def _print_preview_kkso(self):
         if not self.recon_data:
@@ -2699,6 +2748,8 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         self.minsize(min(880, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
+        self.transient(parent)
+        self.bind("<Escape>", lambda e: self.destroy())
 
         self._build_ui()
         center_window(self, dlg_w, dlg_h, parent)
@@ -2710,8 +2761,8 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_badge = tk.Label(
-            header, text="Cetak", font=FONT_PAGE_TITLE,
-            bg=COLOR_CYAN, fg=BG_MODAL_HEADER, width=2, height=1, relief="solid", bd=1
+            header, text="BA", font=FONT_PAGE_TITLE,
+            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_8, pady=SP_2, relief="solid", bd=1
         )
         lbl_badge.pack(side="left", padx=(0, SP_16))
 
@@ -2720,7 +2771,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text=f"Pratinjau Dokumen Berita Acara KKSO: {self.opname_no}",
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(

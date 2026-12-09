@@ -1420,7 +1420,7 @@ class PriceTagView(tk.Frame):
             if not success:
                 raise RuntimeError(f"Gagal mengirim cetakan thermal ke '{target}':\n{err_msg}")
         except Exception as e:
-            print(f"[PriceTag] Gagal direct thermal print: {e}")
+            logger.warning(f"[PriceTag] Gagal direct thermal print: {e}")
             raise
 
     def _do_print_selected(self):

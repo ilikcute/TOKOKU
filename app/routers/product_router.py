@@ -3,7 +3,6 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, and_, func
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Union
-from datetime import datetime
 from app.utils.timezone import now_wib, get_now_wib_naive
 import logging
 import math
@@ -1304,20 +1303,8 @@ def search_products_light(
 
 def _can_view_product_cost(user: Optional[User]) -> bool:
     """Memeriksa apakah pengguna memiliki hak akses melihat harga pokok (buy_price) dan margin produk."""
-    if not user:
-        return False
-    user_role = user.role.name if getattr(user, "role", None) else ""
-    if user_role == "Admin":
-        return True
-    try:
-        from app.auth import get_user_permissions
-        user_perms = set(get_user_permissions(user))
-        return "*" in user_perms or bool(user_perms.intersection({
-            "master_products", "master_products_price", "report_financial",
-            "purchase_order", "purchase_receipt", "purchase_return",
-        }))
-    except Exception:
-        return False
+    from app.auth import can_view_cost
+    return can_view_cost(user)
 
 
 def _validate_barcode_ascii(barcode_str: Optional[str]) -> Optional[str]:
@@ -2409,12 +2396,19 @@ def bulk_import_products(
     all_skus = {str(row.get("sku") or row.get("barcode") or "").strip() for row in items if (row.get("sku") or row.get("barcode"))}
     existing_prods_list = []
     if all_barcodes or all_skus:
-        conditions = []
-        if all_barcodes:
-            conditions.append(Product.barcode.in_(list(all_barcodes)))
-        if all_skus:
-            conditions.append(Product.sku.in_(list(all_skus)))
-        existing_prods_list = db.query(Product).filter(or_(*conditions)).all()
+        seen_pids = set()
+        bc_list = list(all_barcodes)
+        sku_list = list(all_skus)
+        for i in range(0, len(bc_list), 500):
+            for p in db.query(Product).filter(Product.barcode.in_(bc_list[i:i + 500])).all():
+                if p.id not in seen_pids:
+                    seen_pids.add(p.id)
+                    existing_prods_list.append(p)
+        for i in range(0, len(sku_list), 500):
+            for p in db.query(Product).filter(Product.sku.in_(sku_list[i:i + 500])).all():
+                if p.id not in seen_pids:
+                    seen_pids.add(p.id)
+                    existing_prods_list.append(p)
     barcode_map = {p.barcode: p for p in existing_prods_list if p.barcode}
     sku_map = {p.sku: p for p in existing_prods_list if p.sku}
     last_s = db.query(Supplier.id).order_by(Supplier.id.desc()).first()

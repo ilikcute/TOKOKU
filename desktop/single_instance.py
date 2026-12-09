@@ -11,6 +11,8 @@ import sys
 import os
 import time
 import tempfile
+import logging
+logger = logging.getLogger(__name__)
 
 _MUTEX_HANDLE = None
 _LOCK_SOCKET = None
@@ -56,6 +58,16 @@ def _read_pid(app_name: str = "TOKOKU_POS"):
     except Exception:
         pass
     return None
+
+
+def _pid_file_age_seconds(app_name: str = "TOKOKU_POS") -> float:
+    try:
+        p = _get_pid_file_path(app_name)
+        if os.path.exists(p):
+            return max(0.0, time.time() - os.path.getmtime(p))
+    except Exception:
+        pass
+    return 9999.0
 
 
 def _remove_pid(app_name: str = "TOKOKU_POS"):
@@ -179,12 +191,12 @@ def ensure_single_instance(app_name="TOKOKU_POS", window_title_keyword="TOKOKU")
         ERROR_ALREADY_EXISTS = 183
         mutex_name = f"Local\\{app_name}_SINGLE_INSTANCE_MUTEX"
 
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         user32 = ctypes.windll.user32
 
         # Buat named mutex lokal sesi pengguna
         _MUTEX_HANDLE = kernel32.CreateMutexW(None, False, mutex_name)
-        last_error = kernel32.GetLastError()
+        last_error = ctypes.get_last_error()
 
         if last_error == ERROR_ALREADY_EXISTS:
             old_pid = _read_pid(app_name)
@@ -210,6 +222,18 @@ def ensure_single_instance(app_name="TOKOKU_POS", window_title_keyword="TOKOKU")
                 )
                 title = "TOKOKU POS - Program Sudah Berjalan"
                 user32.MessageBoxW(0, msg, title, flags)
+                sys.exit(0)
+            elif _pid_file_age_seconds(app_name) < 15.0:
+                # Instansi 1 baru saja mulai (< 15 detik, kemungkinan sedang migrasi DB): jangan tawarkan kill paksa
+                MB_ICONINFORMATION = 0x00000040
+                MB_TOPMOST = 0x00040000
+                MB_SETFOREGROUND = 0x00010000
+                user32.MessageBoxW(
+                    0,
+                    "Program TOKOKU POS sedang memulai sistem & inisialisasi database.\nMohon tunggu beberapa detik hingga jendela utama tampil.",
+                    "TOKOKU POS - Sedang Memulai",
+                    MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND,
+                )
                 sys.exit(0)
             else:
                 # 2. Proses memegang mutex tapi TIDAK MEMILIKI JENDELA SAMA SEKALI (Zombie Process)
@@ -255,7 +279,7 @@ def ensure_single_instance(app_name="TOKOKU_POS", window_title_keyword="TOKOKU")
             _write_pid(app_name)
             return True
         except socket.error:
-            print("[!] Program TOKOKU POS sudah berjalan di sistem.")
+            logger.warning("[!] Program TOKOKU POS sudah berjalan di sistem.")
             try:
                 import tkinter as tk
                 from tkinter import messagebox

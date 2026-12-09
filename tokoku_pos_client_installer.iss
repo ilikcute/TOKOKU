@@ -85,13 +85,16 @@ begin
     SafeUrl := JsonEscape(ServerPage.Values[0]);
     SafeStationId := JsonEscape(ServerPage.Values[1]);
     ConfigFile := ExpandConstant('{app}\station_config.json');
-    ConfigContent := '{'#13#10 +
-      '  "server_url": "' + SafeUrl + '",'#13#10 +
-      '  "station_id": "' + SafeStationId + '",'#13#10 +
-      '  "station_name": "Kasir ' + SafeStationId + '",'#13#10 +
-      '  "is_client_workstation": true,'#13#10 +
-      '  "auto_print_receipt": true'#13#10 +
-      '}';
-    SaveStringToFile(ConfigFile, ConfigContent, False);
+    if not FileExists(ConfigFile) then
+    begin
+      ConfigContent := '{'#13#10 +
+        '  "server_url": "' + SafeUrl + '",'#13#10 +
+        '  "station_id": "' + SafeStationId + '",'#13#10 +
+        '  "station_name": "Kasir ' + SafeStationId + '",'#13#10 +
+        '  "is_client_workstation": true,'#13#10 +
+        '  "auto_print_receipt": true'#13#10 +
+        '}';
+      SaveStringToFile(ConfigFile, ConfigContent, False);
+    end;
   end;
 end;

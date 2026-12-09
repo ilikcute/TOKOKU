@@ -15,13 +15,20 @@ from tkinter import ttk, messagebox
 import customtkinter as ctk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BG_INPUT_FIELD,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
+    BG_MAIN,
+    BG_SURFACE,
+    BG_SURFACE_CARD,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_MUTED,
     BORDER_DEFAULT,
-    COLOR_BLUE, COLOR_GREEN, COLOR_PRIMARY, COLOR_CYAN,
-    FONT_NAME, FONT_SUB_SECTION,
-    center_window, set_window_icon, setup_treeview_zebra_striping, get_zebra_tag, scale_dpi,
-    attach_focus_lifecycle
+    COLOR_PRIMARY,
+    COLOR_CYAN,
+    FONT_NAME,
+    FONT_SUB_SECTION,
+    setup_treeview_zebra_striping,
+    get_zebra_tag,
+    scale_dpi,
 )
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
@@ -124,16 +131,22 @@ class AccountFormModal(tk.Toplevel):
         chk_frame.pack(fill="x", pady=(0, SP_8))
 
         self.chk_cash_var = tk.BooleanVar(value=False)
-        self.chk_cash = ctk.CTkCheckBox(
+        self.chk_cash = tk.Checkbutton(
             chk_frame, text="Akun Kas & Setara Kas (Masuk Arus Kas)",
-            variable=self.chk_cash_var, font=ctk.CTkFont(family=FONT_NAME, size=11), text_color=TEXT_PRIMARY
+            variable=self.chk_cash_var, font=(FONT_NAME, 10),
+            fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
+            activeforeground=TEXT_PRIMARY, selectcolor=BG_SURFACE_CARD,
+            highlightthickness=1, highlightcolor=COLOR_PRIMARY, takefocus=1
         )
         self.chk_cash.pack(anchor="w", pady=(0, SP_4))
 
         self.chk_active_var = tk.BooleanVar(value=True)
-        self.chk_active = ctk.CTkCheckBox(
+        self.chk_active = tk.Checkbutton(
             chk_frame, text="Status Aktif (Dapat Dijurnal)",
-            variable=self.chk_active_var, font=ctk.CTkFont(family=FONT_NAME, size=11), text_color=TEXT_PRIMARY
+            variable=self.chk_active_var, font=(FONT_NAME, 10),
+            fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
+            activeforeground=TEXT_PRIMARY, selectcolor=BG_SURFACE_CARD,
+            highlightthickness=1, highlightcolor=COLOR_PRIMARY, takefocus=1
         )
         self.chk_active.pack(anchor="w")
 

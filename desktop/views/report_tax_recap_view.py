@@ -92,7 +92,7 @@ class TaxInvoiceStandardModal(tk.Toplevel):
 
         tk.Label(
             header, text="DOKUMEN FAKTUR PAJAK STANDAR / KOMERSIAL",
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         lbl_no = tk.Label(
@@ -965,7 +965,7 @@ class ReportTaxRecapView(tk.Frame):
 
         header = tk.Frame(dialog, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
         header.pack(fill="x")
-        tk.Label(header, text="EKSPOR CSV e-FAKTUR DJP", font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER).pack(side="left")
+        tk.Label(header, text="EKSPOR CSV e-FAKTUR DJP", font=FONT_SUB_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER).pack(side="left")
 
         body = tk.Frame(dialog, bg=BG_MAIN, padx=SP_16, pady=SP_16)
         body.pack(fill="both", expand=True)

@@ -1,7 +1,6 @@
 import html
 import tkinter as tk
 from tkinter import ttk, messagebox
-import requests
 
 from desktop.styles import (
     BG_INFO,
@@ -24,21 +23,38 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
+from desktop.spacing import (
+    SP_0,
+    SP_10,
+    SP_12,
+    SP_2,
+    SP_4,
+    SP_6,
+    SP_8,
+)
 from desktop.config import client_config, save_client_config
 from desktop.api_client import api_client, run_in_background
 from desktop.secrets_store import has_encryption_key, save_encrypted_token
 from desktop.telegram_notifier import (
-    DEFAULT_BOT_TOKEN, DEV_CHAT_ID, DEV_USERNAME, DEV_ROLE_NAME,
-    get_active_bot_token, get_telegram_recipients, is_configured_bot_token,
-    send_telegram_msg, redact_telegram_token
+    DEV_CHAT_ID,
+    get_active_bot_token,
+    get_telegram_recipients,
+    is_configured_bot_token,
+    send_telegram_msg,
+    redact_telegram_token,
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline,
-    create_btn_save, create_btn_add, create_btn_delete
+    create_btn_primary,
+    create_btn_danger,
+    create_btn_secondary,
+    create_btn_outline,
+    create_btn_save,
+    create_btn_add,
+    create_btn_delete,
 )
+import logging
+logger = logging.getLogger(__name__)
 
 class TelegramConfigDialog(StandardModal):
     """
@@ -902,7 +918,7 @@ class TelegramConfigDialog(StandardModal):
                     save_encrypted_token(token)
                     token_saved_permanently = True
                 except Exception as e:
-                    print(f"[TelegramConfig] Gagal enkripsi token: {e}")
+                    logger.warning(f"[TelegramConfig] Gagal enkripsi token: {e}")
                     token_saved_permanently = False
 
         # 3. Simpan daftar penerima (disimpan ke station_config.json tanpa plaintext bot token)
@@ -916,46 +932,64 @@ class TelegramConfigDialog(StandardModal):
             )
             return
 
-        # 4. Sinkronkan token & status Bot Interaktif ke backend server (jika login aktif)
-        server_synced = False
-        server_sync_note = ""
-        if getattr(api_client, "token", None):
-            try:
-                cfg_res = api_client.save_telegram_bot_config(
-                    bot_token=token if has_local_tok else None,
-                    is_enabled=bool(self.var_bot_interactive.get()),
+        # 4. Sinkronkan token & status Bot Interaktif ke backend server (non-blocking)
+        def _finish_save(server_synced: bool, server_sync_note: str):
+            self._saving = False
+            if not self.winfo_exists():
+                return
+            if token_saved_permanently or server_synced:
+                messagebox.showinfo(
+                    "Konfigurasi Disimpan",
+                    "Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!"
+                    + ("\nToken Bot lokal telah terenkripsi permanen di komputer kasir ini." if token_saved_permanently else "")
+                    + server_sync_note,
+                    parent=self
                 )
-                server_synced = True
-                if isinstance(cfg_res, dict):
+            else:
+                messagebox.showwarning(
+                    "Penyimpanan Sementara (Sesi Ini Saja)",
+                    "PERHATIAN: Kunci enkripsi (TELEGRAM_ENCRYPTION_KEY) belum dikonfigurasi di file .env.\n\n"
+                    "• Token Bot HANYA aktif selama aplikasi sedang berjalan saat ini.\n"
+                    "• Token AKAN HILANG setelah aplikasi ditutup / direstart.\n\n"
+                    "Untuk mengaktifkan penyimpanan token permanen & aman, tambahkan kunci Fernet ke TELEGRAM_ENCRYPTION_KEY pada file .env sistem.",
+                    parent=self
+                )
+
+            if self.on_saved:
+                self.on_saved()
+            self.close_modal()
+
+        if getattr(api_client, "token", None):
+            if getattr(self, "_saving", False):
+                return
+            self._saving = True
+            bot_interactive = bool(self.var_bot_interactive.get())
+            tok_payload = token if has_local_tok else None
+
+            def _sync_worker():
+                return api_client.save_telegram_bot_config(
+                    bot_token=tok_payload,
+                    is_enabled=bot_interactive,
+                )
+
+            def _on_sync_done(cfg_res):
+                if isinstance(cfg_res, dict) and self.winfo_exists():
                     self._apply_poller_status(cfg_res)
                 if self._server_poller_running:
-                    server_sync_note = "\nWorker Telegram Bot Interaktif sedang berjalan di server."
-                elif bool(self.var_bot_interactive.get()):
-                    server_sync_note = "\nKonfigurasi bot tersimpan aman di database server."
-            except Exception as api_err:
-                server_sync_note = f"\nCatatan sinkronisasi server: {api_err}"
+                    note = "\nWorker Telegram Bot Interaktif sedang berjalan di server."
+                elif bot_interactive:
+                    note = "\nKonfigurasi bot tersimpan aman di database server."
+                else:
+                    note = ""
+                _finish_save(True, note)
 
-        if token_saved_permanently or server_synced:
-            messagebox.showinfo(
-                "Konfigurasi Disimpan",
-                "Seluruh konfigurasi Bot & Penerima Notifikasi Telegram berhasil disimpan!"
-                + ("\nToken Bot lokal telah terenkripsi permanen di komputer kasir ini." if token_saved_permanently else "")
-                + server_sync_note,
-                parent=self
-            )
-        else:
-            messagebox.showwarning(
-                "Penyimpanan Sementara (Sesi Ini Saja)",
-                "PERHATIAN: Kunci enkripsi (TELEGRAM_ENCRYPTION_KEY) belum dikonfigurasi di file .env.\n\n"
-                "• Token Bot HANYA aktif selama aplikasi sedang berjalan saat ini.\n"
-                "• Token AKAN HILANG setelah aplikasi ditutup / direstart.\n\n"
-                "Untuk mengaktifkan penyimpanan token permanen & aman, tambahkan kunci Fernet ke TELEGRAM_ENCRYPTION_KEY pada file .env sistem.",
-                parent=self
-            )
+            def _on_sync_err(api_err):
+                _finish_save(False, f"\nCatatan sinkronisasi server: {api_err}")
 
-        if self.on_saved:
-            self.on_saved()
-        self.close_modal()
+            run_in_background(_sync_worker, on_done=_on_sync_done, on_error=_on_sync_err)
+            return
+
+        _finish_save(False, "")
 
     def _refresh_interactive_data(self):
         if not getattr(api_client, "token", None):

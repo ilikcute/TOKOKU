@@ -1339,6 +1339,17 @@ def create_purchase_order(
 
     for attempt in range(max_retries):
         try:
+            # Kunci ulang PR di dalam loop retry agar rollback akibat tabrakan po_no tidak melepas lock FOR UPDATE
+            if payload.request_id:
+                ref_pr = db.query(PurchaseRequest).filter(PurchaseRequest.id == payload.request_id).with_for_update().first()
+                if not ref_pr:
+                    raise HTTPException(status_code=404, detail="Purchase Request acuan tidak ditemukan")
+                if ref_pr.status != PRStatusEnum.APPROVED:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Purchase Request '{ref_pr.request_no}' berstatus '{ref_pr.status.value}'. Hanya PR berstatus APPROVED yang dapat diterbitkan menjadi PO!"
+                    )
+
             po_no = generate_procurement_number(db, "PO", store_id=payload.store_id, with_salt=(attempt > 0))
 
             pr_ref_no = None
@@ -1649,6 +1660,14 @@ def create_goods_receipt(
 
     for attempt in range(max_retries):
         try:
+            # Kunci ulang PO di dalam loop retry agar rollback akibat tabrakan receipt_no tidak melepas lock FOR UPDATE
+            if payload.po_id:
+                po = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).with_for_update().first()
+                if not po:
+                    raise HTTPException(status_code=404, detail=f"Purchase Order (PO) ID #{payload.po_id} tidak ditemukan!")
+                if po.status not in (POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED):
+                    raise HTTPException(status_code=400, detail=f"PO #{po.po_no} memiliki status '{po.status.value}', tidak dapat diproses BPB lagi!")
+
             use_salt = (attempt > 0)
             receipt_no = generate_procurement_number(
                 db, "BPB", store_id=payload.store_id, with_salt=use_salt

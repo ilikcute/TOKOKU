@@ -35,6 +35,8 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.employee_id_card_view import _prepare_photo_6x8_data_uri, _decode_data_uri_image
+import logging
+logger = logging.getLogger(__name__)
 
 # Master permissions dictionary fallback (terputus aman saat berjalan di client murni tanpa app backend)
 try:
@@ -978,7 +980,7 @@ class RBACDialog(StandardModal):
             self._render_roles_table()
 
         def _on_err(e):
-            print(f"Error load RBAC data: {e}")
+            logger.warning(f"Error load RBAC data: {e}")
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 

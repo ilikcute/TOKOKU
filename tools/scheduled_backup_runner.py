@@ -2,7 +2,6 @@ import os
 import sys
 import json
 import logging
-from datetime import datetime
 
 if getattr(sys, "frozen", False):
     PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable))
@@ -57,12 +56,14 @@ def load_schedule_config() -> dict:
             logging.warning(f"Gagal membaca `{CONFIG_PATH}`: {e}. Menggunakan konfigurasi default.")
     return default_cfg
 
-def save_schedule_config(cfg: dict):
+def save_schedule_config(cfg: dict) -> bool:
     try:
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2)
+        return True
     except Exception as e:
         logging.error(f"Gagal menyimpan status backup ke `{CONFIG_PATH}`: {e}")
+        return False
 
 def check_mysql_connection_preflight() -> tuple[bool, str]:
     """

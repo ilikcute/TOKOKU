@@ -1,10 +1,8 @@
 import tkinter as tk
 from tkinter import messagebox
-import customtkinter as ctk
 
 from desktop.styles import (
     BG_ERROR,
-    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MODAL_CARD,
     BORDER_DEFAULT,
@@ -14,7 +12,6 @@ from desktop.styles import (
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    attach_focus_lifecycle,
 )
 from desktop.design_system import FONT_BODY, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, auto_wrap_label, ds_search_entry
 from desktop.spacing import (
@@ -212,7 +209,7 @@ class DatabaseResetDialog(StandardModal):
             )
             self.close_modal()
             if self.main_app and hasattr(self.main_app, "_do_logout"):
-                self.main_app._do_logout()
+                self.main_app._do_logout(force=True)
 
         def _on_err(err):
             self.is_running = False

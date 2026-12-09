@@ -1363,16 +1363,17 @@ def test_employee_leave_cashier_cannot_trigger_approve_or_reject(monkeypatch, at
         def _raise_403():
             raise api_mod.ForbiddenError("Akses ditolak", status_code=403)
 
-        orig_thread = api_mod.threading.Thread
-        class _SyncThread:
-            def __init__(self, target=None, daemon=None):
-                self._target = target
-            def start(self):
-                self._target()
-        monkeypatch.setattr(api_mod.threading, "Thread", _SyncThread)
+        if hasattr(api_mod, "_BG_EXECUTOR"):
+            monkeypatch.setattr(api_mod._BG_EXECUTOR, "submit", lambda fn, *a, **kw: fn(*a, **kw))
+        else:
+            class _SyncThread:
+                def __init__(self, target=None, daemon=None):
+                    self._target = target
+                def start(self):
+                    self._target()
+            monkeypatch.setattr(api_mod.threading, "Thread", _SyncThread)
         monkeypatch.setattr(api_mod._UI_QUEUE, "put", lambda item: item[0](*item[1]))
         api_mod.run_in_background(_raise_403, on_error=lambda e: errs_cb.append(e))
-        monkeypatch.setattr(api_mod.threading, "Thread", orig_thread)
         assert len(warnings) == 1
         assert errors == []
         assert len(errs_cb) == 1

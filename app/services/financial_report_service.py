@@ -19,14 +19,21 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Dict, List, Any, Optional
 
-from sqlalchemy.orm import Session, joinedload, selectinload
-from sqlalchemy import func, and_, or_, case, text
+from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import func, or_, text
 
 from app.models import (
-    Account, AccountTypeEnum, NormalBalanceEnum,
-    JournalEntry, JournalLine, JournalSourceTypeEnum, JournalEntryStatusEnum,
-    WarehouseStore, MonthlyStockBalance, AccountsPayable, AccountsReceivable,
-    DebtStatusEnum, Transaction
+    Account,
+    AccountTypeEnum,
+    NormalBalanceEnum,
+    JournalEntry,
+    JournalLine,
+    JournalSourceTypeEnum,
+    JournalEntryStatusEnum,
+    AccountsPayable,
+    AccountsReceivable,
+    DebtStatusEnum,
+    Transaction,
 )
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
 from app.utils.timezone import get_today_wib
@@ -688,10 +695,8 @@ def get_equity_statement(
         opening_equity_q = opening_equity_q.filter(JournalEntry.store_id == effective_store_id)
     opening_rows = opening_equity_q.group_by(Account.normal_balance).all()
     for r in opening_rows:
-        if r.normal_balance == NormalBalanceEnum.KREDIT:
-            initial_equity += to_decimal(r.net_credit)
-        else:
-            initial_equity -= to_decimal(r.net_credit)
+        # credit - debit sudah bertanda negatif untuk akun kontra-ekuitas (Prive/Dividen)
+        initial_equity += to_decimal(r.net_credit)
     initial_equity = quantize_money(initial_equity)
 
     # 2. Mutasi Tambahan Modal Pemilik (Akun 3101) selama tahun Y (di luar Saldo Awal)
@@ -762,6 +767,7 @@ def get_equity_statement(
     ).filter(
         Account.code.in_(["3401", "3402"]),
         JournalEntry.status == JournalEntryStatusEnum.POSTED,
+        JournalEntry.source_type != JournalSourceTypeEnum.OPENING_BALANCE,
         JournalEntry.entry_date >= current_year_start,
         JournalEntry.entry_date <= current_year_end
     )

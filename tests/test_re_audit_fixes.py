@@ -523,7 +523,7 @@ def test_gui_realtime_ui_pump_api_threads_and_date_parser():
         client.set_token("tok-123", {"username": "kasir1"})
         mock_resp = MagicMock(ok=True, status_code=200, content=b'{"ok":true}')
         mock_resp.json.return_value = {"ok": True}
-        with patch.object(client.session, "get", return_value=mock_resp) as m_get:
+        with patch("requests.Session.get", return_value=mock_resp) as m_get:
             with ThreadPoolExecutor(max_workers=4) as pool:
                 outs = list(pool.map(lambda _: client.request("GET", "/api/stores"), range(8)))
         assert len(outs) == 8

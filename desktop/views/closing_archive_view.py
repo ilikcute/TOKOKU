@@ -9,11 +9,8 @@ from desktop.styles import (
     COLOR_AMBER,
     COLOR_BLUE,
     COLOR_CYAN,
-    COLOR_PRIMARY,
     COLOR_PURPLE,
     FONT_NAME,
-    TEXT_MUTED,
-    TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     format_rupiah,
@@ -35,18 +32,10 @@ from desktop.config import client_config
 from desktop.views.receipt_dialog import (
     ReceiptDialog, format_x_report_text, format_z_report_text, format_eom_report_text
 )
-from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
-)
+from desktop.views.button_helper import create_btn_primary, create_btn_secondary
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.table_helper import autofit_treeview_columns
-from desktop.design_system import (
-    ds_filter_button,
-    ds_filter_combobox,
-    ds_filter_label,
-    ds_search_entry,
-)
+from desktop.design_system import ds_filter_label, ds_search_entry
 
 
 class ClosingArchiveView(tk.Frame):

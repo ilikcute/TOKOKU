@@ -1,5 +1,6 @@
 import csv
 import os
+import re
 import sys
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, date
@@ -290,7 +291,7 @@ def export_treeview_to_excel(
 
     wb = openpyxl.Workbook()
     ws = wb.active
-    ws.title = title[:31]
+    ws.title = re.sub(r"[:\\/?*\[\]]", "-", str(title or "Laporan"))[:31].strip() or "Laporan"
 
     if headers is None and tree is not None:
         cols = tree["columns"]

@@ -1407,9 +1407,16 @@ class MainWindow(tk.Tk):
 
         # Otomatis jalankan sinkronisasi background saat user berhasil login
         self._trigger_background_sync()
+        old_sync_timer = getattr(self, "_sync_timer_id", None)
+        if old_sync_timer:
+            try:
+                self.after_cancel(old_sync_timer)
+            except Exception:
+                pass
+            self._sync_timer_id = None
         if not getattr(self, "_sync_loop_started", False):
             self._sync_loop_started = True
-            self.after(60000, self._schedule_periodic_sync)
+            self._sync_timer_id = self.after(60000, self._schedule_periodic_sync)
 
         # Pre-warm view utama ritel secara bertahap di idle time agar saat diklik tidak freeze
         self.after(1000, self._warmup_priority_views)
@@ -1421,36 +1428,50 @@ class MainWindow(tk.Tk):
         """Meminta pengguna mengganti kata sandi bawaan yang lemah pada login pertama."""
         if not self.winfo_exists() or not getattr(self, "current_user", None):
             return
-        dlg = tk.Toplevel(self)
-        dlg.title("Wajib Ganti Kata Sandi Default")
-        dlg.transient(self)
-        dlg.grab_set()
-        dlg.geometry("400x260")
-        dlg.resizable(False, False)
+        from desktop.styles import BG_MODAL_CARD, BG_INPUT_FIELD, BORDER_FOCUS, TEXT_SECONDARY, attach_focus_lifecycle
+        from desktop.spacing import SP_6, SP_8, SP_10, SP_12, SP_16, FORM_LABEL_WIDTH
+        from desktop.design_system import FONT_LABEL, FONT_BODY
+        from desktop.views.modal_helper import StandardModal
+        from desktop.views.button_helper import create_btn_primary
 
-        tk.Label(
-            dlg,
-            text="Akun ini masih menggunakan kata sandi bawaan.\nBuat kata sandi baru minimal 8 karakter (huruf & angka).",
-            justify="left",
-            wraplength=360,
-        ).pack(padx=16, pady=(14, 8), anchor="w")
+        dlg = StandardModal(
+            self,
+            title="Wajib Ganti Kata Sandi Default",
+            subtitle="Akun ini masih memakai kata sandi bawaan. Buat kata sandi baru minimal 8 karakter (huruf & angka).",
+            width=500,
+            height=340,
+            resizable=False,
+        )
+
+        form = tk.Frame(dlg.card, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_16)
+        form.pack(fill="both", expand=True)
+        form.columnconfigure(0, minsize=scale_dpi(FORM_LABEL_WIDTH))
+        form.columnconfigure(1, weight=1)
 
         ents = {}
-        for key, lbl in (("cur", "Kata Sandi Lama:"), ("new", "Kata Sandi Baru:"), ("cfm", "Ulangi Sandi Baru:")):
-            row = tk.Frame(dlg)
-            row.pack(fill="x", padx=16, pady=4)
-            tk.Label(row, text=lbl, width=18, anchor="w").pack(side="left")
-            e = tk.Entry(row, show="•")
-            e.pack(side="right", fill="x", expand=True)
+        fields = (
+            ("cur", "Kata Sandi Lama:"),
+            ("new", "Kata Sandi Baru:"),
+            ("cfm", "Ulangi Sandi Baru:"),
+        )
+        for row_idx, (key, lbl) in enumerate(fields):
+            tk.Label(
+                form, text=lbl, font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w"
+            ).grid(row=row_idx, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_8)
+            e = tk.Entry(
+                form, show="•", font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+                relief="solid", bd=1, highlightthickness=1,
+                highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS,
+            )
+            e.grid(row=row_idx, column=1, sticky="ew", pady=SP_8, ipady=scale_dpi(4))
+            attach_focus_lifecycle(e)
             ents[key] = e
-        ents["cur"].focus_set()
 
-        btns = tk.Frame(dlg)
-        btns.pack(fill="x", padx=16, pady=14)
-        btn_save = tk.Button(btns, text="Simpan Kata Sandi Baru")
-        btn_save.pack(side="right")
+        def _logout_now():
+            dlg.close_modal()
+            self._do_logout(force=True)
 
-        def _submit():
+        def _submit(event=None):
             cur_pw = ents["cur"].get()
             new_pw = ents["new"].get()
             cfm_pw = ents["cfm"].get()
@@ -1469,7 +1490,7 @@ class MainWindow(tk.Tk):
                 if isinstance(res, dict) and res.get("user"):
                     self.current_user = res["user"]
                 messagebox.showinfo("Berhasil", "Kata sandi berhasil diperbarui.", parent=dlg)
-                dlg.destroy()
+                dlg.close_modal()
 
             def _on_err(err):
                 if not dlg.winfo_exists():
@@ -1479,9 +1500,15 @@ class MainWindow(tk.Tk):
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
 
-        btn_save.configure(command=_submit)
-        tk.Button(btns, text="Nanti (Logout)", command=lambda: (dlg.destroy(), self._do_logout(force=True))).pack(side="left")
+        for e in ents.values():
+            e.bind("<Return>", _submit)
+
+        dlg.btn_cancel.configure(text="Nanti (Logout)", command=_logout_now)
+        btn_save = create_btn_primary(dlg.bottom_bar, text="Simpan Kata Sandi Baru", command=_submit, size="sm")
+        btn_save.pack(side="right", padx=(SP_8, 0))
         dlg.protocol("WM_DELETE_WINDOW", lambda: None)
+        dlg.bind("<Escape>", lambda e: "break")
+        ents["cur"].focus_set()
 
     def _warmup_priority_views(self):
         """Pre-warm view utama ritel secara bertahap di idle time agar saat diklik tidak ada freeze."""
@@ -1520,21 +1547,26 @@ class MainWindow(tk.Tk):
 
     def _schedule_periodic_sync(self):
         """Loop otomatis setiap 60 detik untuk memeriksa & menyinkronkan data offline."""
+        self._sync_timer_id = None
         if getattr(self, "current_user", None) and self.winfo_exists():
             self._trigger_background_sync()
-            self.after(60000, self._schedule_periodic_sync)
+            self._sync_timer_id = self.after(60000, self._schedule_periodic_sync)
 
     def _handle_session_expired(self):
         """Dipanggil saat API Client menerima status 401 Unauthorized (token kedaluwarsa)."""
-        if getattr(self, "_is_logging_out", False) or not self.current_user:
+        if getattr(self, "_is_logging_out", False) or getattr(self, "_session_expired_dialog_open", False) or not self.current_user:
             return
-        logger.warning("[AUTH] Sesi login telah kedaluwarsa (401 Unauthorized). Mengalihkan ke login modal.")
-        messagebox.showwarning(
-            "Sesi Berakhir",
-            "Sesi login Anda telah kedaluwarsa atau tidak valid.\nSilakan login kembali untuk melanjutkan transaksi.",
-            parent=self
-        )
-        self._do_logout(force=True)
+        self._session_expired_dialog_open = True
+        try:
+            logger.warning("[AUTH] Sesi login telah kedaluwarsa (401 Unauthorized). Mengalihkan ke login modal.")
+            messagebox.showwarning(
+                "Sesi Berakhir",
+                "Sesi login Anda telah kedaluwarsa atau tidak valid.\nSilakan login kembali untuk melanjutkan transaksi.",
+                parent=self
+            )
+            self._do_logout(force=True)
+        finally:
+            self._session_expired_dialog_open = False
 
     def _do_logout(self, force=False):
         if getattr(self, "_is_logging_out", False):
@@ -1571,13 +1603,21 @@ class MainWindow(tk.Tk):
                 except Exception:
                     pass
 
-            # 3. Cabut token sesi di server secara non-blocking agar UI tidak macet saat jaringan lambat
-            if getattr(api_client, "token", None):
-                t_logout = threading.Thread(target=lambda: api_client.logout(), daemon=True)
+            # 3. Cabut token sesi di server dengan token yang sudah di-capture agar tidak balapan dengan set_token(None)
+            logout_tok = getattr(api_client, "token", None)
+            if logout_tok:
+                t_logout = threading.Thread(target=lambda tok=logout_tok: api_client.logout(token=tok), daemon=True)
                 t_logout.start()
                 t_logout.join(timeout=0.25)
 
-            # 4. Kosongkan sesi klien TERLEBIH DAHULU agar penutupan view tidak memicu navigasi tab atau request data
+            # 4. Kosongkan sesi klien & batalkan timer sync agar tidak mengganda saat login ulang
+            old_sync_timer = getattr(self, "_sync_timer_id", None)
+            if old_sync_timer:
+                try:
+                    self.after_cancel(old_sync_timer)
+                except Exception:
+                    pass
+                self._sync_timer_id = None
             self.current_user = None
             self.active_shift = None
             self.is_standby_active = False
@@ -1629,16 +1669,25 @@ class MainWindow(tk.Tk):
                 text=f"{station} [OFFLINE LOKAL — KLIK REKONEKSI]",
                 fg=TEXT_ERROR,
                 bg=BG_ERROR,
-                cursor="hand2"
+                cursor="hand2",
+                takefocus=1,
+                highlightthickness=1,
+                highlightcolor=TEXT_ERROR,
             )
+            self.lbl_status_station.bind("<Return>", lambda e: self._reconnect_to_server())
+            self.lbl_status_station.bind("<space>", lambda e: self._reconnect_to_server())
             self.lbl_status_station.bind("<Button-1>", lambda e: self._reconnect_to_server())
         else:
             self.lbl_status_station.configure(
                 text=f"{station} (Online)",
                 fg=COLOR_PRIMARY,
                 bg=BG_TEAL_TINT,
-                cursor=""
+                cursor="",
+                takefocus=0,
+                highlightthickness=0,
             )
+            self.lbl_status_station.unbind("<Return>")
+            self.lbl_status_station.unbind("<space>")
             self.lbl_status_station.unbind("<Button-1>")
 
     def _reconnect_to_server(self):
@@ -1668,13 +1717,29 @@ class MainWindow(tk.Tk):
                 def _upload():
                     api_client.switch_to_online_mode()
                     from desktop.sync_worker import run_sync_cycle
-                    run_sync_cycle()
-                    return {"message": "Sinkronisasi transaksi offline dan katalog ke server pusat selesai."}
+                    sync_res = run_sync_cycle()
+                    if isinstance(sync_res, dict) and not sync_res.get("ok"):
+                        detail_parts = []
+                        if sync_res.get("push_error"):
+                            detail_parts.append(f"Unggah transaksi: {sync_res['push_error']}")
+                        if not sync_res.get("pull_ok") and sync_res.get("pull_message"):
+                            detail_parts.append(f"Unduh katalog: {sync_res['pull_message']}")
+                        return {
+                            "ok": False,
+                            "message": "\n".join(detail_parts) or "Sebagian sinkronisasi belum berhasil.",
+                        }
+                    return {
+                        "ok": True,
+                        "message": f"Sinkronisasi selesai ({(sync_res or {}).get('pushed_trxs', 0)} transaksi offline diunggah).",
+                    }
 
                 def _done(res):
                     self._update_offline_badge()
                     msg = res.get("message", "Transaksi offline berhasil disinkronkan ke server pusat.") if isinstance(res, dict) else "Transaksi berhasil disinkronkan."
-                    messagebox.showinfo("Sinkronisasi Berhasil", f"Berhasil kembali ke Mode Online!\n\n{msg}", parent=self)
+                    if isinstance(res, dict) and res.get("ok") is False:
+                        messagebox.showwarning("Sinkronisasi Belum Lengkap", f"Kembali ke Mode Online, namun terdapat kendala sinkronisasi:\n\n{msg}", parent=self)
+                    else:
+                        messagebox.showinfo("Sinkronisasi Berhasil", f"Berhasil kembali ke Mode Online!\n\n{msg}", parent=self)
 
                 def _err(err):
                     messagebox.showerror("Gagal Sinkronisasi", f"Gagal mengunggah transaksi offline:\n{err}", parent=self)

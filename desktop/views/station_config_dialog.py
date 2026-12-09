@@ -33,6 +33,8 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_outline,
     create_btn_save, create_btn_add, create_btn_delete
 )
+import logging
+logger = logging.getLogger(__name__)
 
 def detect_installed_printers():
     """Mendeteksi seluruh printer fisik dan virtual yang terpasang di Windows via Native Winreg (Instant < 1ms)."""
@@ -519,7 +521,7 @@ class StationConfigDialog(StandardModal):
                 self._reset_to_new_station()
 
         def _on_err(err):
-            print(f"[StationConfigDialog Error]: {err}")
+            logger.warning(f"[StationConfigDialog Error]: {err}")
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 

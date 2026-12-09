@@ -8,9 +8,16 @@ from sqlalchemy import func, and_, or_, case
 from sqlalchemy.exc import IntegrityError
 
 from app.models import (
-    Product, ProductStock, StockMovement, MovementTypeEnum,
-    DailyStockBalance, MonthlyStockBalance, WarehouseStore, User,
-    ProductAvgCost, StockOpnameSession, OpnameStatusEnum
+    Product,
+    ProductStock,
+    StockMovement,
+    MovementTypeEnum,
+    DailyStockBalance,
+    MonthlyStockBalance,
+    WarehouseStore,
+    ProductAvgCost,
+    StockOpnameSession,
+    OpnameStatusEnum,
 )
 from app.utils.money import to_decimal, format_qty, quantize_money
 from app.utils.timezone import get_now_wib_naive, get_today_wib
@@ -88,9 +95,8 @@ def record_stock_movement(
     )
     db.add(movement)
 
-    # ⚡ INV-004: Canonical deterministic lock ordering to prevent AB-BA deadlock in transfers
-    stores_to_lock = sorted(list({s for s in [from_store_id, to_store_id] if s is not None}))
-
+    # ⚡ INV-004: Canonical deterministic lock ordering (store_id, rack_id) to prevent AB-BA deadlocks
+    # on both inter-store and intra-store (display <-> warehouse rack) transfers.
     def _fetch_stock_locked(store_id_val, rack_id_val):
         q = db.query(ProductStock).filter(
             ProductStock.product_id == product_id,
@@ -103,13 +109,20 @@ def record_stock_movement(
             q = q.filter(ProductStock.rack_shelf_id.is_(None))
         return q.with_for_update().first()
 
-    # Pre-lock stores in canonical order
+    lock_targets = []
+    if from_store_id is not None:
+        lock_targets.append((int(from_store_id), int(from_rack_id or 0), "from", from_store_id, from_rack_id))
+    if to_store_id is not None:
+        lock_targets.append((int(to_store_id), int(to_rack_id or 0), "to", to_store_id, to_rack_id))
+    lock_targets.sort(key=lambda t: (t[0], t[1], t[2]))
+
     stocks_locked = {}
-    for s_id in stores_to_lock:
-        if s_id == from_store_id:
-            stocks_locked[("from", s_id)] = _fetch_stock_locked(s_id, from_rack_id)
-        if s_id == to_store_id:
-            stocks_locked[("to", s_id)] = _fetch_stock_locked(s_id, to_rack_id)
+    locked_by_key = {}
+    for _, _, role_tag, s_id, r_id in lock_targets:
+        lock_key = (s_id, r_id)
+        if lock_key not in locked_by_key:
+            locked_by_key[lock_key] = _fetch_stock_locked(s_id, r_id)
+        stocks_locked[(role_tag, s_id)] = locked_by_key[lock_key]
 
     # 1. Update stok toko keluar (dari toko asal)
     if from_store_id and qty_dec > Decimal("0.000") and movement_type != MovementTypeEnum.STOCK_OPNAME:
@@ -616,30 +629,50 @@ def generate_monthly_stock_snapshot(
     processed_count = 0
     now = get_now_wib_naive()
 
-    # APP-001 + HISTORICAL MONTH OPTIMIZATION:
-    # Ambil saldo awal dari snapshot harian paling awal di bulan tsb (atau penutupan terakhir sebelum first_date),
-    # dan saldo akhir dari snapshot harian paling akhir di bulan tsb agar bulan-bulan yang tidak memiliki
-    # record tepat di tgl 1 atau tgl terakhir bulan tetap memiliki saldo awal & akhir yang akurat.
-    month_daily_records = db.query(DailyStockBalance).filter(
+    # APP-001 + HISTORICAL MONTH OPTIMIZATION (SQL-only MIN/MAX date join agar tidak memuat jutaan ORM row ke RAM)
+    bounds_subq = db.query(
+        DailyStockBalance.product_id.label("product_id"),
+        func.min(DailyStockBalance.balance_date).label("min_dt"),
+        func.max(DailyStockBalance.balance_date).label("max_dt"),
+    ).filter(
         DailyStockBalance.store_id == store_id,
         DailyStockBalance.balance_date >= first_date,
-        DailyStockBalance.balance_date <= last_date
-    ).order_by(DailyStockBalance.balance_date.asc()).all()
+        DailyStockBalance.balance_date <= last_date,
+    ).group_by(DailyStockBalance.product_id).subquery()
 
-    first_day_map = {}
-    last_day_map = {}
-    for r in month_daily_records:
-        if r.product_id not in first_day_map:
-            first_day_map[r.product_id] = r
-        last_day_map[r.product_id] = r
+    first_day_opening_map = {
+        pid: qty for pid, qty in db.query(
+            DailyStockBalance.product_id, DailyStockBalance.opening_qty
+        ).join(
+            bounds_subq,
+            and_(
+                DailyStockBalance.product_id == bounds_subq.c.product_id,
+                DailyStockBalance.balance_date == bounds_subq.c.min_dt,
+            ),
+        ).filter(DailyStockBalance.store_id == store_id).all()
+    }
+    last_day_closing_map = {
+        pid: qty for pid, qty in db.query(
+            DailyStockBalance.product_id, DailyStockBalance.closing_qty
+        ).join(
+            bounds_subq,
+            and_(
+                DailyStockBalance.product_id == bounds_subq.c.product_id,
+                DailyStockBalance.balance_date == bounds_subq.c.max_dt,
+            ),
+        ).filter(DailyStockBalance.store_id == store_id).all()
+    }
 
     # Fallback ke penutupan terakhir sebelum first_date untuk produk yang belum punya record di bulan ini
     prev_month_end = first_date - timedelta(days=1)
-    prev_month_records = db.query(DailyStockBalance).filter(
-        DailyStockBalance.store_id == store_id,
-        DailyStockBalance.balance_date == prev_month_end
-    ).all()
-    prev_closing_map = {r.product_id: r.closing_qty for r in prev_month_records}
+    prev_closing_map = {
+        pid: qty for pid, qty in db.query(
+            DailyStockBalance.product_id, DailyStockBalance.closing_qty
+        ).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.balance_date == prev_month_end
+        ).all()
+    }
 
     daily_stats_records = db.query(
         DailyStockBalance.product_id,
@@ -681,11 +714,11 @@ def generate_monthly_stock_snapshot(
         buy_p = avg_c if avg_c is not None else float(p.buy_price or 0.0)
 
         # O(1) memory lookups
-        first_day_bal = first_day_map.get(p_id)
-        last_day_bal = last_day_map.get(p_id)
+        first_open_val = first_day_opening_map.get(p_id)
+        last_close_val = last_day_closing_map.get(p_id)
         daily_stats = daily_stats_map.get(p_id)
 
-        opening_qty = to_decimal(first_day_bal.opening_qty if first_day_bal else prev_closing_map.get(p_id, Decimal("0.000")))
+        opening_qty = to_decimal(first_open_val if first_open_val is not None else prev_closing_map.get(p_id, Decimal("0.000")))
         p_qty = to_decimal(daily_stats.tot_purchase) if daily_stats else Decimal("0.000")
         s_ret_qty = to_decimal(daily_stats.tot_sales_return) if daily_stats else Decimal("0.000")
         op_surplus = to_decimal(daily_stats.tot_opname_surplus) if daily_stats else Decimal("0.000")
@@ -701,7 +734,7 @@ def generate_monthly_stock_snapshot(
         oth_out = to_decimal(daily_stats.tot_other_out) if daily_stats else Decimal("0.000")
         tot_out = to_decimal(daily_stats.tot_out) if daily_stats else Decimal("0.000")
 
-        closing_qty = to_decimal(last_day_bal.closing_qty if last_day_bal else max(Decimal("0.000"), opening_qty + tot_in - tot_out))
+        closing_qty = to_decimal(last_close_val if last_close_val is not None else max(Decimal("0.000"), opening_qty + tot_in - tot_out))
         cost_val = float(quantize_money(to_decimal(max(Decimal("0.000"), closing_qty)) * to_decimal(buy_p)))
 
         # Upsert monthly balance (O(1) memory lookup)
@@ -779,7 +812,8 @@ def generate_monthly_stock_snapshot(
         processed_count += 1
 
     if new_monthly_records:
-        db.bulk_insert_mappings(MonthlyStockBalance, new_monthly_records)
+        for i in range(0, len(new_monthly_records), 1000):
+            db.bulk_insert_mappings(MonthlyStockBalance, new_monthly_records[i:i + 1000])
     db.flush()
     logger.info(f"[MONTHLY CLOSING] Snapshot bulanan toko #{store_id} {year}-{month:02d} terkunci ({processed_count} produk).")
 
@@ -1157,7 +1191,20 @@ def ensure_daily_snapshots_exist(db: Session, store_id: int, d_from: date, d_to:
         StockMovement.created_at <= end_dt
     ).distinct().all()
 
-    dates_to_check = set(r[0] for r in mov_dates_query if r[0])
+    dates_to_check = set()
+    for r in mov_dates_query:
+        raw_d = r[0]
+        if not raw_d:
+            continue
+        if isinstance(raw_d, str):
+            try:
+                dates_to_check.add(date.fromisoformat(raw_d[:10]))
+            except ValueError:
+                continue
+        elif isinstance(raw_d, datetime):
+            dates_to_check.add(raw_d.date())
+        else:
+            dates_to_check.add(raw_d)
     dates_to_check.add(eff_to)
 
     # 2. Filter tanggal yang belum memiliki record di DailyStockBalance (1 query IN)

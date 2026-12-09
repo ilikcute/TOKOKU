@@ -423,7 +423,7 @@ class EOMView(tk.Frame):
                     total_shifts=int(eom_data.get("total_shifts", 0))
                 )
             except Exception as tg_err:
-                print(f"[Telegram EOM Error]: {tg_err}")
+                logger.warning(f"[Telegram EOM Error]: {tg_err}")
 
             ReceiptDialog(self, f"Laporan Resmi EOM ({yr}-{mo:02d})", eom_txt, open_drawer=False)
 

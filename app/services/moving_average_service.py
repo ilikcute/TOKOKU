@@ -16,7 +16,6 @@ Modul ini mengimplementasikan metode akuntansi persediaan Rata-Rata Bergerak
 """
 
 import logging
-from datetime import datetime
 from app.utils.timezone import get_now_wib_naive
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional, Tuple
@@ -145,24 +144,20 @@ def receive_cost(
 
     pac = get_or_create_avg_cost(db, store_id, product_id, for_update=True)
 
-    curr_qty = to_decimal(pac.qty_on_hand)
+    raw_curr_qty = to_decimal(pac.qty_on_hand)
     curr_value = to_decimal(pac.total_value)
+    actual_new_qty = raw_curr_qty + in_qty
 
-    # Bila stok awal minus / nol, nilai persediaan awal dianggap 0
-    if curr_qty < Decimal("0") or curr_value < Decimal("0"):
-        curr_qty = Decimal("0")
-        curr_value = Decimal("0")
-
-    inbound_value = in_qty * in_price
-    new_qty = curr_qty + in_qty
-    new_value = curr_value + inbound_value
-
-    if new_qty > Decimal("0"):
-        new_avg = new_value / new_qty
-    else:
+    # Bila stok awal <= 0 (mis. oversell offline), HPP baru mengikuti harga masuk tanpa menggembungkan qty_on_hand
+    if raw_curr_qty <= Decimal("0") or curr_value < Decimal("0"):
         new_avg = in_price
+        new_value = max(Decimal("0"), actual_new_qty) * new_avg
+    else:
+        inbound_value = in_qty * in_price
+        new_value = curr_value + inbound_value
+        new_avg = (new_value / actual_new_qty) if actual_new_qty > Decimal("0") else in_price
 
-    pac.qty_on_hand = new_qty
+    pac.qty_on_hand = actual_new_qty
     pac.avg_cost = quantize_cost(new_avg)
     pac.total_value = quantize_money(new_value)
     pac.updated_at = get_now_wib_naive()

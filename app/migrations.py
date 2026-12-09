@@ -312,6 +312,8 @@ def _seed_chart_of_accounts_action(conn: Connection, dialect: str) -> None:
             return
         logger.error(f"Seed CoA failed: {e}")
         raise
+    finally:
+        session.close()
 
 
 def _add_cashier_dashboard_permission(conn: Connection, dialect: str) -> None:
@@ -1476,8 +1478,53 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Add sequential Warehouse->Display KKSO phase columns and per-location item flags",
             _ensure_opname_phase_flags
         ),
+        MigrationStep(
+            "MIG-248-SALES-RETURN-AR-REFUND",
+            "Add ar_refund_amount column to sales_returns for split-credit return accounting",
+            lambda conn, dialect: _ensure_sales_return_ar_refund_col(conn, dialect)
+        ),
+        MigrationStep(
+            "MIG-249-JOURNAL-SOURCE-REF-IDX",
+            "Add index on journal_entries(source_ref) to eliminate full scans in document_number_service",
+            lambda conn, dialect: _ensure_journal_source_ref_idx(conn, dialect)
+        ),
     ]
     return steps
+
+
+def _ensure_sales_return_ar_refund_col(conn: Connection, dialect: str) -> None:
+    from sqlalchemy import inspect as sa_inspect
+    dl = (dialect or conn.dialect.name or "").lower()
+    if not sa_inspect(conn).has_table("sales_returns"):
+        return
+    if _mig_col_exists(conn, dl, "sales_returns", "ar_refund_amount"):
+        return
+    if dl.startswith("mysql"):
+        conn.execute(text("ALTER TABLE sales_returns ADD COLUMN ar_refund_amount DECIMAL(15, 2) NOT NULL DEFAULT 0.00 AFTER point_refund_amount;"))
+    else:
+        conn.execute(text("ALTER TABLE sales_returns ADD COLUMN ar_refund_amount NUMERIC(15, 2) NOT NULL DEFAULT 0.00;"))
+    conn.commit()
+
+
+def _ensure_journal_source_ref_idx(conn: Connection, dialect: str) -> None:
+    from sqlalchemy import inspect as sa_inspect
+    dl = (dialect or conn.dialect.name or "").lower()
+    if not sa_inspect(conn).has_table("journal_entries"):
+        return
+    if dl.startswith("mysql"):
+        exists = conn.execute(text("""
+            SELECT 1 FROM information_schema.statistics
+            WHERE table_schema = DATABASE()
+              AND LOWER(table_name) = 'journal_entries'
+              AND LOWER(index_name) = 'idx_je_source_ref'
+            LIMIT 1;
+        """)).fetchone()
+        if not exists:
+            conn.execute(text("CREATE INDEX idx_je_source_ref ON journal_entries (source_ref);"))
+            conn.commit()
+    else:
+        conn.execute(text("CREATE INDEX IF NOT EXISTS idx_je_source_ref ON journal_entries (source_ref);"))
+        conn.commit()
 
 
 def _safe_mysql_drop_index(conn: Connection, table_name: str, index_name: str) -> None:

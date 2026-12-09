@@ -11,7 +11,6 @@ except ImportError:
     HAS_OPENPYXL = False
 
 from desktop.styles import (
-    BG_INPUT_FIELD,
     BG_MAIN,
     BG_MODAL_HEADER,
     BG_SIDEBAR_HOVER,
@@ -27,8 +26,6 @@ from desktop.styles import (
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    attach_focus_lifecycle,
-    center_window,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
@@ -39,7 +36,6 @@ from desktop.design_system import (
     FONT_LABEL,
     FONT_SECTION,
     FONT_SUB_SECTION,
-    ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
     ds_search_entry,
@@ -80,7 +76,7 @@ class AccountingLedgerDetailModal(tk.Toplevel):
 
         header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
         header.pack(fill="x", side="top")
-        tk.Label(header, text=cfg["header_title"], font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_MODAL_HEADER).pack(side="left")
+        tk.Label(header, text=cfg["header_title"], font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER).pack(side="left")
         tk.Label(
             header, text=f"No. {self.data.get(cfg['number_key'], '-')}",
             font=FONT_EMPHASIS, fg=TEXT_ON_DARK, bg=BG_SIDEBAR_HOVER,

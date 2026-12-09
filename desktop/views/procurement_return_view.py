@@ -6,31 +6,25 @@ from concurrent.futures import ThreadPoolExecutor
 from desktop.styles import (
     BG_DARK_RED,
     BG_ERROR,
-    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_MODAL_CANVAS,
     BG_MODAL_HEADER,
-    BG_SURFACE,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     COLOR_BLUE,
     COLOR_CYAN,
     COLOR_GREEN,
     COLOR_RED,
-    COLOR_SKY,
     COLOR_SUCCESS,
     COLOR_YELLOW,
-    FONT_NAME,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_RED_LIGHT,
     TEXT_SECONDARY,
-    TEXT_SKY_ACCENT,
     TEXT_TEAL_LIGHT,
-    attach_focus_lifecycle,
     center_window,
     format_rupiah,
     get_zebra_tag,
@@ -41,12 +35,10 @@ from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
 )
 from desktop.design_system import (
-    FONT_BODY,
     FONT_CAPTION,
     FONT_EMPHASIS,
     FONT_LABEL,
     FONT_MICRO,
-    FONT_PAGE_TITLE,
     FONT_SECTION,
     FONT_SUB_SECTION,
     auto_wrap_label,
@@ -60,11 +52,15 @@ from desktop.config import client_config
 from desktop.views.receipt_dialog import ReceiptDialog
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline,
-    create_btn_save, create_btn_cancel
+    create_btn_primary,
+    create_btn_danger,
+    create_btn_secondary,
+    create_btn_save,
+    create_btn_cancel,
 )
 from desktop.views.view_mixins import SupplierResolverMixin, SearchDebounceMixin
+import logging
+logger = logging.getLogger(__name__)
 
 
 class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
@@ -836,7 +832,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
                         total_amount=tot_val
                     )
                 except Exception as tg_err:
-                    print(f"[Telegram Purchase Return Error]: {tg_err}")
+                    logger.warning(f"[Telegram Purchase Return Error]: {tg_err}")
 
                 messagebox.showinfo("Sukses", res.get("message", "Retur pembelian berhasil diproses!"), parent=dlg)
                 dlg.destroy()

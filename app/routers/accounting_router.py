@@ -19,40 +19,71 @@ from app.auth import enforce_store_access, resolve_scoped_store_id
 
 from app.database import get_db
 from app.models import (
-    AccountsPayable, PayableInstallment,
-    AccountsReceivable, ReceivableInstallment,
-    DebtStatusEnum, PaymentMethodEnum, ShiftStatusEnum,
-    Customer, Supplier, User, ShiftLog,
+    AccountsPayable,
+    PayableInstallment,
+    AccountsReceivable,
+    ReceivableInstallment,
+    DebtStatusEnum,
+    PaymentMethodEnum,
+    ShiftStatusEnum,
+    Customer,
+    Supplier,
+    User,
+    ShiftLog,
     GoodsReceipt,
-    Transaction, TransactionDetail,
-    SalesReturn, PurchaseReturn,
-    Account, JournalEntry, JournalLine,
-    AccountTypeEnum, NormalBalanceEnum,
-    JournalSourceTypeEnum, JournalEntryStatusEnum,
-    CashMovement, CashMovementEnum,
-    FixedAsset, FixedAssetStatusEnum,
-    WarehouseStore, AssetConditionEnum, AssetOpnameStatusEnum,
-    FixedAssetOpnameSession, FixedAssetOpnameItem
+    Transaction,
+    TransactionDetail,
+    SalesReturn,
+    PurchaseReturn,
+    Account,
+    JournalEntry,
+    AccountTypeEnum,
+    NormalBalanceEnum,
+    JournalSourceTypeEnum,
+    JournalEntryStatusEnum,
+    CashMovement,
+    CashMovementEnum,
+    FixedAsset,
+    FixedAssetStatusEnum,
+    WarehouseStore,
+    AssetConditionEnum,
+    AssetOpnameStatusEnum,
+    FixedAssetOpnameSession,
+    FixedAssetOpnameItem,
 )
 
 from app.schemas import (
-    AccountsPayableOut, PayableInstallmentCreate, PayableInstallmentOut,
-    AccountsReceivableOut, ReceivableInstallmentCreate, ReceivableInstallmentOut,
-    PaginatedAccountsPayableOut, PaginatedAccountsReceivableOut,
-    JournalLineOut,
-    JournalEntryManualCreate, OpeningBalanceCreate,
-    JournalEntryOut, PaginatedJournalEntriesOut,
-    FixedAssetCreate, FixedAssetUpdate, FixedAssetOut,
-    FixedAssetSummaryOut, PaginatedFixedAssetsOut,
-    FixedAssetDepreciationRequest, FixedAssetDepreciationResult, FixedAssetDisposeRequest,
-    FixedAssetOpnameStartRequest, FixedAssetOpnameScanRequest, FixedAssetOpnameFinalizeRequest
+    AccountsPayableOut,
+    PayableInstallmentCreate,
+    PayableInstallmentOut,
+    AccountsReceivableOut,
+    ReceivableInstallmentCreate,
+    ReceivableInstallmentOut,
+    PaginatedAccountsPayableOut,
+    PaginatedAccountsReceivableOut,
+    JournalEntryManualCreate,
+    OpeningBalanceCreate,
+    JournalEntryOut,
+    FixedAssetCreate,
+    FixedAssetUpdate,
+    FixedAssetOut,
+    FixedAssetSummaryOut,
+    PaginatedFixedAssetsOut,
+    FixedAssetDepreciationRequest,
+    FixedAssetDepreciationResult,
+    FixedAssetDisposeRequest,
+    FixedAssetOpnameStartRequest,
+    FixedAssetOpnameScanRequest,
+    FixedAssetOpnameFinalizeRequest,
 )
-from app.auth import get_current_user, get_current_user_optional, has_permission, require_permission
+from app.auth import get_current_user_optional, has_permission, require_permission
 from app.utils.timezone import get_today_wib, get_now_wib_naive, now_wib
 from app.services.document_number_service import generate_document_number
 from app.services.journal_service import (
-    post_from_ap_payment, post_from_ar_payment,
-    post_entry, post_opening_balance, is_period_locked
+    post_from_ap_payment,
+    post_from_ar_payment,
+    post_entry,
+    is_period_locked,
 )
 from app.routers.financial_router import (
     _serialize_journal as _serialize_journal_entry,
@@ -1214,7 +1245,7 @@ def export_efaktur_csv(
             r_dt = sr.return_date or get_today_wib()
             ppn_r = int(round(float(sr.tax_amount or 0.0)))
             dpp_r = int(round(max(0.0, float(sr.total_amount or 0.0) - float(sr.tax_amount or 0.0))))
-            cust_npwp = (sr.customer.npwp.strip().replace("-", "").replace(".", "") if (sr.customer and sr.customer.npwp) else "000000000000000")
+            cust_npwp = (sr.customer.id_card_number.strip().replace("-", "").replace(".", "") if (sr.customer and sr.customer.id_card_number) else "000000000000000")
             cust_nm = (sr.customer.name if sr.customer else "Pelanggan Umum") or "Pelanggan Umum"
             total_dpp -= Decimal(str(dpp_r))
             total_ppn -= Decimal(str(ppn_r))
@@ -1571,7 +1602,7 @@ def post_fixed_assets_depreciation(
         current_user,
         payload.store_id,
         "Akses ditolak: Anda hanya dapat memposting penyusutan aktiva tetap cabang Anda sendiri.",
-    ) or getattr(current_user, "store_id", None) or 1
+    ) or getattr(current_user, "warehouse_store_id", None) or 1
     result = execute_fixed_assets_depreciation(
         db=db,
         store_id=target_store,
@@ -1651,7 +1682,7 @@ def create_fixed_asset(
         current_user,
         payload.store_id,
         "Akses ditolak: Anda hanya dapat menambah aktiva tetap di cabang Anda sendiri.",
-    ) or getattr(current_user, "store_id", None) or 1
+    ) or getattr(current_user, "warehouse_store_id", None) or 1
     cost = quantize_money(to_decimal(payload.acquisition_cost))
     if cost <= ZERO_MONEY:
         raise HTTPException(status_code=400, detail="Nilai perolehan harus lebih besar dari 0")
@@ -1760,18 +1791,6 @@ class _AssetImageDecodePayload(BaseModel):
     image_base64: str
 
 
-def _assert_asset_store_access(current_user: User, store_id: int):
-    """Isolasi cabang untuk user non-Admin agar tidak memodifikasi aset toko lain."""
-    role_name = (getattr(getattr(current_user, "role", None), "name", None) or "").lower()
-    user_store_id = getattr(current_user, "warehouse_store_id", None)
-    if role_name != "admin" and not has_permission(current_user, "*") and user_store_id is not None:
-        if int(user_store_id) != int(store_id):
-            raise HTTPException(
-                status_code=403,
-                detail="Akses ditolak: Anda hanya dapat mengelola aktiva tetap di cabang/toko Anda sendiri."
-            )
-
-
 def _execute_asset_disposal(
     db: Session,
     asset: FixedAsset,
@@ -1859,7 +1878,7 @@ def _authenticate_asset_opname_access(
     if current_user is not None:
         if not any(has_permission(current_user, p) for p in _FIXED_ASSET_PERMS):
             raise HTTPException(status_code=403, detail="Anda tidak memiliki hak akses opname aktiva tetap")
-        _assert_asset_store_access(current_user, session.store_id)
+        enforce_store_access(current_user, session.store_id)
         return
 
     effective_token = (x_opname_token or "").strip()
@@ -2061,7 +2080,7 @@ def get_active_asset_opname_session(
 
     sess = q.order_by(desc(FixedAssetOpnameSession.id)).first()
     if sess and role_name != "admin" and not has_permission(current_user, "*") and user_store_id is not None:
-        _assert_asset_store_access(current_user, sess.store_id)
+        enforce_store_access(current_user, sess.store_id)
     return {"active_session": _serialize_asset_opname_session(db, sess, include_token=True) if sess else None}
 
 
@@ -2072,7 +2091,7 @@ def start_asset_opname_session(
     db: Session = Depends(get_db),
 ):
     target_store_id = payload.store_id or getattr(current_user, "warehouse_store_id", None) or 1
-    _assert_asset_store_access(current_user, target_store_id)
+    enforce_store_access(current_user, target_store_id)
 
     active_exists = db.query(FixedAssetOpnameSession).filter(
         FixedAssetOpnameSession.store_id == target_store_id,
@@ -2285,7 +2304,7 @@ def finalize_asset_opname_session(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 
-    _assert_asset_store_access(current_user, session.store_id)
+    enforce_store_access(current_user, session.store_id)
     if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail=f"Sesi '{session.opname_no}' sudah berstatus {session.status.value}.")
 
@@ -2381,7 +2400,7 @@ def cancel_asset_opname_session(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 
-    _assert_asset_store_access(current_user, session.store_id)
+    enforce_store_access(current_user, session.store_id)
     if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail=f"Sesi '{session.opname_no}' sudah berstatus {session.status.value}.")
 
@@ -2405,7 +2424,7 @@ def update_fixed_asset(
     asset = db.query(FixedAsset).filter(FixedAsset.id == asset_id).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Aktiva tetap tidak ditemukan")
-    _assert_asset_store_access(current_user, asset.store_id)
+    enforce_store_access(current_user, asset.store_id)
 
     if payload.name is not None and payload.name.strip():
         asset.name = payload.name.strip()
@@ -2468,7 +2487,7 @@ def dispose_fixed_asset(
     asset = db.query(FixedAsset).filter(FixedAsset.id == asset_id).with_for_update().first()
     if not asset:
         raise HTTPException(status_code=404, detail="Aktiva tetap tidak ditemukan")
-    _assert_asset_store_access(current_user, asset.store_id)
+    enforce_store_access(current_user, asset.store_id)
 
     disp_date = payload.disposal_date or get_today_wib()
     dtype = (payload.disposal_type or "").strip().upper()
@@ -2504,7 +2523,7 @@ def delete_fixed_asset(
     asset = db.query(FixedAsset).filter(FixedAsset.id == asset_id).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Aktiva tetap tidak ditemukan")
-    _assert_asset_store_access(current_user, asset.store_id)
+    enforce_store_access(current_user, asset.store_id)
 
     has_acq_je = db.query(JournalEntry.id).filter(
         JournalEntry.store_id == asset.store_id,

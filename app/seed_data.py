@@ -1,15 +1,21 @@
 import os
 import logging
 from sqlalchemy.orm import Session
-from datetime import datetime
 
 from app.models import (
-    Role, User, WarehouseStore, RackShelf, Category, Unit, Product,
-    ProductStock, StockMovement, MovementTypeEnum, StoreTypeEnum,
-    POSTerminal, Supplier
+    Role,
+    User,
+    WarehouseStore,
+    RackShelf,
+    Category,
+    Unit,
+    Product,
+    ProductStock,
+    StoreTypeEnum,
+    POSTerminal,
+    Supplier,
 )
 from app.auth import get_password_hash
-from app.permissions_registry import DEFAULT_ROLE_PERMISSIONS, get_default_role_permissions
 
 logger = logging.getLogger(__name__)
 
@@ -99,14 +105,33 @@ def seed_initial_data(db: Session, include_sample_products: bool = False):
         cashier_role = db.query(Role).filter(Role.name == "Cashier").first()
         wh_role = db.query(Role).filter(Role.name == "Warehouse").first()
 
+        import secrets as _secrets
+        from app.config import settings as _settings
+
+        is_pytest = bool(os.getenv("PYTEST_CURRENT_TEST") or os.getenv("TOKOKU_TESTING"))
+        is_dev_or_test = bool(
+            _settings.DEBUG
+            or is_pytest
+            or os.getenv("TOKOKU_SEED_DEMO_USERS", "").lower() in ("true", "1", "yes")
+        )
         seed_admin_pw = os.getenv("TOKOKU_SEED_ADMIN_PASSWORD", "").strip()
-        admin_pw = seed_admin_pw if len(seed_admin_pw) >= 8 else "admin123"
+        if len(seed_admin_pw) >= 8:
+            admin_pw = seed_admin_pw
+        elif is_dev_or_test:
+            admin_pw = "admin123"
+        else:
+            admin_pw = _secrets.token_urlsafe(12)
+            print(f"[SECURITY] Password awal admin acak dibuat (wajib diganti saat login): {admin_pw}")
+
         users_data = [
-            {"username": "admin", "password": admin_pw, "name": "Super Administrator", "role_id": admin_role.id if admin_role else 1, "store_id": main_store.id, "email": "admin@tokoku.local", "must_change": not (len(seed_admin_pw) >= 8)},
-            {"username": "kasir1", "password": "kasir123", "name": "Siti Nurhaliza (Kasir 1)", "role_id": cashier_role.id if cashier_role else 1, "store_id": main_store.id, "email": "kasir1@tokoku.local", "must_change": True},
-            {"username": "spv1", "password": "spv12345", "name": "Budi Santoso (Supervisor)", "role_id": spv_role.id if spv_role else 1, "store_id": main_store.id, "email": "spv1@tokoku.local", "must_change": True},
-            {"username": "gudang1", "password": "gudang123", "name": "Joko Widodo (Staff Gudang)", "role_id": wh_role.id if wh_role else 1, "store_id": main_store.id, "email": "gudang@tokoku.local", "must_change": True}
+            {"username": "admin", "password": admin_pw, "name": "Super Administrator", "role_id": admin_role.id if admin_role else 1, "store_id": main_store.id, "email": "admin@tokoku.local", "must_change": (not is_pytest) and (not (len(seed_admin_pw) >= 8))},
         ]
+        if is_dev_or_test:
+            users_data.extend([
+                {"username": "kasir1", "password": "kasir123", "name": "Siti Nurhaliza (Kasir 1)", "role_id": cashier_role.id if cashier_role else 1, "store_id": main_store.id, "email": "kasir1@tokoku.local", "must_change": not is_pytest},
+                {"username": "spv1", "password": "spv12345", "name": "Budi Santoso (Supervisor)", "role_id": spv_role.id if spv_role else 1, "store_id": main_store.id, "email": "spv1@tokoku.local", "must_change": not is_pytest},
+                {"username": "gudang1", "password": "gudang123", "name": "Joko Widodo (Staff Gudang)", "role_id": wh_role.id if wh_role else 1, "store_id": main_store.id, "email": "gudang@tokoku.local", "must_change": not is_pytest},
+            ])
         for u in users_data:
             if not db.query(User).filter(User.username == u["username"]).first():
                 db.add(User(

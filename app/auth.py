@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Union
 import json
 import re
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session, joinedload
 
@@ -52,7 +52,18 @@ def _is_token_version_valid(user: User, payload: dict) -> bool:
     return token_v == expected_v
 
 
-def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+_PASSWORD_CHANGE_ALLOWED_PATHS = {
+    "/api/auth/change-password",
+    "/api/auth/logout",
+    "/api/auth/me",
+}
+
+
+def get_current_user(
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+    request: Request = None,
+) -> User:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Sesi telah berakhir atau kredensial otentikasi tidak valid",
@@ -97,6 +108,13 @@ def get_current_user(token: Optional[str] = Depends(oauth2_scheme), db: Session 
         raise HTTPException(status_code=400, detail="Pengguna ini sedang nonaktif")
     if not _is_token_version_valid(user, payload):
         raise credentials_exception
+    if getattr(user, "must_change_password", False):
+        req_path = request.url.path if (request is not None and getattr(request, "url", None)) else ""
+        if req_path and req_path not in _PASSWORD_CHANGE_ALLOWED_PATHS:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Wajib mengganti kata sandi default terlebih dahulu sebelum mengakses sistem.",
+            )
     return user
 
 def get_current_user_optional(token: Optional[str] = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> Optional[User]:
@@ -177,6 +195,28 @@ def has_permission(user: User, perm_key: str) -> bool:
         return True
     perms = get_user_permissions(user)
     return "*" in perms or perm_key in perms
+
+
+_COST_VIEW_PERMISSIONS = {
+    "master_products",
+    "master_products_price",
+    "report_financial",
+    "accounting_avg_cost",
+    "purchase_order",
+    "purchase_receipt",
+    "purchase_return",
+}
+
+
+def can_view_cost(user: Optional[User]) -> bool:
+    """True jika user berwenang melihat HPP (buy_price), COGS, dan margin laba."""
+    if not user:
+        return False
+    role = getattr(user, "role", None)
+    if role and ((getattr(role, "name", "") or "").strip().lower() == "admin" or bool(getattr(role, "is_manager", False))):
+        return True
+    perms = set(get_user_permissions(user))
+    return "*" in perms or bool(perms.intersection(_COST_VIEW_PERMISSIONS))
 
 
 def _is_global_store_actor(current_user: Optional[User]) -> bool:

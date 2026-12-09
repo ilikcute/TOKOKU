@@ -4,7 +4,6 @@ from tkinter import ttk
 from desktop.styles import (
     BG_ERROR,
     BG_INPUT_FIELD,
-    BG_MODAL_CANVAS,
     BG_MODAL_CARD,
     BG_MODAL_HEADER,
     BG_SIDEBAR_HOVER,
@@ -17,11 +16,9 @@ from desktop.styles import (
     TEXT_ERROR,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
-    center_window,
-    set_window_icon,
 )
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20
-from desktop.views.button_helper import create_btn_primary, create_btn_danger, create_btn_outline
+from desktop.views.button_helper import create_btn_primary, create_btn_outline
 from desktop.views.modal_helper import setup_modal_window
 from desktop.api_client import api_client, run_in_background
 
@@ -34,13 +31,14 @@ class SupervisorOverrideDialog(tk.Toplevel):
     (seperti Void Transaksi, Void Item, Diskon Khusus, atau Retur) tanpa harus
     melakukan logout dari sesi kasir yang sedang aktif.
     """
-    def __init__(self, parent, action_name="Void / Batal Transaksi", required_permission="pos_void", on_authorized=None):
+    def __init__(self, parent, action_name="Void / Batal Transaksi", required_permission="pos_void", on_authorized=None, include_credentials=False):
         super().__init__(parent)
         setup_modal_window(self, parent, width=440, height=360, title="Otorisasi Supervisor - TOKOKU POS", resizable=False)
 
         self.action_name = action_name
         self.required_permission = required_permission
         self.on_authorized = on_authorized
+        self.include_credentials = include_credentials
         self.is_verifying = False
 
         self._build_ui()
@@ -161,6 +159,8 @@ class SupervisorOverrideDialog(tk.Toplevel):
             self.prog_bar.stop()
             self.destroy()
             if callable(self.on_authorized):
+                if self.include_credentials and isinstance(res, dict):
+                    res = {**res, "_supervisor_username": username, "_supervisor_password": password}
                 self.on_authorized(res)
 
         def _on_err(err):

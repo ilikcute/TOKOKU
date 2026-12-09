@@ -9,28 +9,25 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable, Optional
 import qrcode
-from PIL import Image, ImageTk
+from PIL import ImageTk
 
 from desktop.config import client_config
 from desktop.styles import (
     BG_MAIN,
     BG_SURFACE_CARD,
-    BG_SURFACE,
-    BG_SUCCESS,
     COLOR_SUCCESS,
-    COLOR_PRIMARY,
     COLOR_CYAN,
     COLOR_YELLOW_HOVER,
     POSNET_NAVY,
     POSNET_NAVY_DARK,
     POSNET_GREEN,
+    POSNET_YELLOW,
+    TEXT_EMERALD_LIGHT,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    TEXT_MUTED,
-    BORDER_DEFAULT,
+    TEXT_SLATE_200,
     FONT_NAME,
-    FONT_LARGE_TOTAL,
     format_rupiah,
     is_widget_alive,
     scale_dpi,
@@ -118,7 +115,7 @@ class CustomerDisplayWindow(tk.Toplevel):
             self.header_frame,
             text="SELAMAT DATANG",
             font=(FONT_NAME, 12, "bold"),
-            fg=COLOR_YELLOW_HOVER,
+            fg=POSNET_YELLOW,
             bg=POSNET_NAVY,
         )
         self.lbl_status_subtitle.pack(side="right")
@@ -186,17 +183,17 @@ class CustomerDisplayWindow(tk.Toplevel):
         left_summary.pack(side="left")
 
         self.lbl_subtotal_info = tk.Label(
-            left_summary, text="Subtotal: Rp 0", font=(FONT_NAME, 11), fg=TEXT_MUTED, bg=POSNET_NAVY_DARK
+            left_summary, text="Subtotal: Rp 0", font=(FONT_NAME, 11), fg=TEXT_SLATE_200, bg=POSNET_NAVY_DARK
         )
         self.lbl_subtotal_info.pack(anchor="w")
 
         self.lbl_discount_info = tk.Label(
-            left_summary, text="Diskon/Hemat: Rp 0", font=(FONT_NAME, 11), fg=COLOR_SUCCESS, bg=POSNET_NAVY_DARK
+            left_summary, text="Diskon/Hemat: Rp 0", font=(FONT_NAME, 11), fg=TEXT_EMERALD_LIGHT, bg=POSNET_NAVY_DARK
         )
         self.lbl_discount_info.pack(anchor="w")
 
         self.lbl_tax_info = tk.Label(
-            left_summary, text="PPN (12% Inklusif): Rp 0", font=(FONT_NAME, 10), fg=TEXT_MUTED, bg=POSNET_NAVY_DARK
+            left_summary, text="PPN (12% Inklusif): Rp 0", font=(FONT_NAME, 10), fg=TEXT_SLATE_200, bg=POSNET_NAVY_DARK
         )
         self.lbl_tax_info.pack(anchor="w")
 
@@ -212,7 +209,7 @@ class CustomerDisplayWindow(tk.Toplevel):
             right_summary,
             text="Rp 0",
             font=(FONT_NAME, 26, "bold"),
-            fg=COLOR_YELLOW_HOVER,
+            fg=POSNET_YELLOW,
             bg=POSNET_NAVY_DARK,
         )
         self.lbl_grand_total.pack(anchor="e")
@@ -317,7 +314,7 @@ class CustomerDisplayWindow(tk.Toplevel):
             info_bar,
             text="",
             font=(FONT_NAME, 10),
-            fg=COLOR_CYAN,
+            fg=TEXT_SLATE_200,
             bg=POSNET_NAVY_DARK,
             anchor="center",
             padx=10,
@@ -362,7 +359,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         if store_name:
             self.store_name = store_name
             self.lbl_store_title.configure(text=store_name.upper())
-        self.lbl_status_subtitle.configure(text="SELAMAT DATANG", fg=COLOR_YELLOW_HOVER)
+        self.lbl_status_subtitle.configure(text="SELAMAT DATANG", fg=POSNET_YELLOW)
         self.current_state = self.STATE_WELCOME
         self._switch_view(self.view_welcome)
 
@@ -438,7 +435,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         if not is_widget_alive(self):
             return
         self.current_state = self.STATE_QRIS
-        self.lbl_status_subtitle.configure(text="SCAN QRIS UNTUK BAYAR", fg=COLOR_YELLOW_HOVER)
+        self.lbl_status_subtitle.configure(text="SCAN QRIS UNTUK BAYAR", fg=POSNET_YELLOW)
         self.lbl_qris_amount.configure(text=f"Total Bayar: {format_rupiah(amount)}")
 
         try:

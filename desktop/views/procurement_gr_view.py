@@ -74,6 +74,8 @@ from desktop.views.button_helper import (
 )
 from desktop.views.view_mixins import SupplierResolverMixin, SearchDebounceMixin
 from desktop.views.searchable_select import SearchableSelect
+import logging
+logger = logging.getLogger(__name__)
 
 
 class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
@@ -2183,7 +2185,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                         total_amount=tot_val
                     )
                 except Exception as tg_err:
-                    print(f"[Telegram BPB Error]: {tg_err}")
+                    logger.warning(f"[Telegram BPB Error]: {tg_err}")
 
                 price_changed_items = [
                     it for it in active_items

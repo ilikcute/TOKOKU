@@ -10,10 +10,24 @@ logger = logging.getLogger("tokoku.eod")
 from decimal import Decimal
 from app.database import get_db
 from app.models import (
-    DailyClosing, MonthlyClosing, ShiftLog, Transaction, ShiftStatusEnum,
-    ClosingStatusEnum, User, WarehouseStore, MonthlyStockBalance, DailyStockBalance, CashMovement, CashMovementEnum,
-    TransactionDetail, SalesReturn, Product, SalesReturnDetail,
-    PaymentMethodEnum, TransactionPayment, JournalEntry, JournalSourceTypeEnum
+    DailyClosing,
+    MonthlyClosing,
+    ShiftLog,
+    Transaction,
+    ShiftStatusEnum,
+    ClosingStatusEnum,
+    User,
+    WarehouseStore,
+    MonthlyStockBalance,
+    DailyStockBalance,
+    CashMovement,
+    CashMovementEnum,
+    TransactionDetail,
+    SalesReturn,
+    Product,
+    SalesReturnDetail,
+    JournalEntry,
+    JournalSourceTypeEnum,
 )
 from app.schemas import CloseTheDaySchema, CloseTheMonthSchema, ReopenTheDaySchema, ReopenTheMonthSchema
 from app.auth import get_current_user, require_permission, enforce_store_access, resolve_scoped_store_id
@@ -1387,7 +1401,6 @@ def close_the_month(
 
         # Simpan representasi string/primitif sebelum commit agar tidak terpengaruh expire_on_commit
         store_name = store.name if store else "-"
-        auto_po_enabled = bool(getattr(store, "auto_draft_po_on_eod", False))
         closed_by_name = current_user.full_name if (current_user and current_user.full_name) else (current_user.username if current_user else "-")
         m_status_val = new_m_closing.status.value if hasattr(new_m_closing.status, "value") else str(new_m_closing.status or "LOCKED")
         created_at_str = new_m_closing.created_at.strftime("%Y-%m-%d %H:%M:%S") if new_m_closing.created_at else get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S")

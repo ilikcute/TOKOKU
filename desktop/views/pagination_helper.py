@@ -45,10 +45,10 @@ class TablePaginator:
         btn_box = tk.Frame(self.frame, bg=self.bg)
         btn_box.pack(side="right", padx=SP_4 if self.compact else SP_8)
 
-        first_txt = "" if self.compact else "Awal"
+        first_txt = "«" if self.compact else "Awal"
         prev_txt = "◀" if self.compact else "◀ Prev"
         next_txt = "▶" if self.compact else "Next ▶"
-        last_txt = "" if self.compact else "Akhir"
+        last_txt = "»" if self.compact else "Akhir"
 
         self.btn_first = UIButton(
             btn_box, text=first_txt, variant="outline", size="sm",

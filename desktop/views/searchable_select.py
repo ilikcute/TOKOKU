@@ -153,6 +153,10 @@ class SearchableSelect(tk.Frame):
         self.entry.bind("<FocusIn>", self._on_focus_in)
         self.entry.bind("<FocusOut>", self._on_focus_out)
         self.entry.bind("<Button-1>", lambda e: self._show_popup(filter_now=False))
+        self.entry.bind("<Alt-Down>", lambda e: (self._toggle_popup(), "break")[1])
+        self.entry.bind("<Control-BackSpace>", lambda e: (self.clear_selection(trigger_callback=True), "break")[1])
+        self.entry.bind("<Tab>", lambda e: self._hide_popup())
+        self.entry.bind("<Shift-Tab>", lambda e: self._hide_popup())
 
         # Default placeholder
         self.entry.insert(0, self._placeholder)
@@ -266,6 +270,17 @@ class SearchableSelect(tk.Frame):
             else:
                 self.entry.insert(0, self._placeholder)
                 self.entry.configure(fg=TEXT_MUTED)
+        self.after(120, self._hide_popup_if_unfocused)
+
+    def _hide_popup_if_unfocused(self):
+        try:
+            if not self.winfo_exists() or not self._is_popup_open():
+                return
+            focused = self.focus_get()
+            if focused not in (self.entry, self._popup_listbox):
+                self._hide_popup()
+        except Exception:
+            pass
 
     def _is_popup_open(self) -> bool:
         return self._popup_frame is not None and self._popup_frame.winfo_ismapped()

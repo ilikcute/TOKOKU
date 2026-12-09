@@ -4,7 +4,6 @@ from datetime import datetime
 import customtkinter as ctk
 
 from desktop.styles import (
-    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_MODAL_CARD,
@@ -14,11 +13,8 @@ from desktop.styles import (
     COLOR_BLUE,
     COLOR_CYAN,
     COLOR_YELLOW,
-    FONT_NAME,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    attach_focus_lifecycle,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
@@ -26,13 +22,9 @@ from desktop.styles import (
 from desktop.spacing import SP_8, SP_16
 from desktop.design_system import (
     FONT_BODY,
-    FONT_CAPTION,
     FONT_EMPHASIS,
     FONT_LABEL,
-    FONT_MICRO,
     FONT_MONO,
-    FONT_PAGE_TITLE,
-    FONT_SECTION,
     FONT_SUB_SECTION,
     ds_search_entry,
     ds_filter_label,
@@ -42,9 +34,13 @@ from desktop.design_system import (
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_add, create_btn_delete
+    create_btn_primary,
+    create_btn_success,
+    create_btn_danger,
+    create_btn_secondary,
+    create_btn_warning,
+    create_btn_save,
+    create_btn_add,
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal

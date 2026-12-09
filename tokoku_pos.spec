@@ -51,7 +51,6 @@ hiddenimports = [
     'pymysql.cursors',
     'bcrypt',
     'jwt',
-    'pyjwt',
     'customtkinter',
     'ttkbootstrap',
     'PIL',
@@ -82,7 +81,6 @@ hiddenimports = [
 # Dynamically add runtime tools only (exclude offline dev/wizard/tutorial modules)
 _EXCLUDED_TOOLS = {
     'tools.build_all_distributions',
-    'tools.client_installer_wizard',
     'tools.encrypt_telegram_token',
     'tools.generate_routing_map',
     'tools.installer_common',

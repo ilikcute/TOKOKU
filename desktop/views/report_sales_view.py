@@ -18,7 +18,6 @@ from desktop.styles import (
     BG_ERROR,
     BG_INFO,
     BG_INFO_CONTAINER,
-    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_MODAL_HEADER,
@@ -42,15 +41,10 @@ from desktop.styles import (
     FONT_SMALL,
     TEXT_MUTED,
     TEXT_ON_DARK,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    TEXT_WHITE,
-    attach_focus_lifecycle,
-    center_window,
     format_rupiah,
     get_zebra_tag,
-    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
@@ -64,12 +58,7 @@ from desktop.spacing import (
     SP_8,
 )
 from desktop.views.table_helper import autofit_treeview_columns
-from desktop.design_system import (
-    ds_filter_button,
-    ds_filter_combobox,
-    ds_filter_label,
-    ds_search_entry,
-)
+from desktop.design_system import ds_filter_combobox, ds_filter_label, ds_search_entry
 from desktop.api_client import api_client, run_in_background
 from desktop.export_helper import format_export_error, sanitize_excel_row
 from desktop.config import client_config
@@ -81,8 +70,13 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
 from desktop.views.modal_helper import setup_modal_window
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline, UIButton,
-    create_btn_refresh, create_btn_export, create_btn_datepicker
+    create_btn_primary,
+    create_btn_secondary,
+    create_btn_outline,
+    UIButton,
+    create_btn_refresh,
+    create_btn_export,
+    create_btn_datepicker,
 )
 
 
@@ -113,7 +107,7 @@ class SalesDetailModal(tk.Toplevel):
 
         tk.Label(
             header, text="RINCIAN STRUK TRANSAKSI PENJUALAN",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_MODAL_HEADER
+            font=(FONT_NAME, 12, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(side="left")
 
         lbl_no = tk.Label(
@@ -824,8 +818,8 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         for k, btn in getattr(self, "btn_modes", {}).items():
             if k == self.report_mode:
                 btn.configure(
-                    bg=COLOR_PRIMARY, fg=TEXT_WHITE,
-                    activebackground=BG_SIDEBAR_ACTIVE, activeforeground=TEXT_WHITE
+                    bg=COLOR_PRIMARY, fg=TEXT_ON_DARK,
+                    activebackground=BG_SIDEBAR_ACTIVE, activeforeground=TEXT_ON_DARK
                 )
             else:
                 btn.configure(

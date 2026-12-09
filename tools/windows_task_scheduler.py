@@ -6,7 +6,10 @@ import csv
 import io
 from datetime import datetime
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if getattr(sys, "frozen", False):
+    PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TASK_NAME = "TOKOKU_Database_AutoBackup"
 INTEGRITY_TASK_NAME = "TOKOKU_IntegrityCheck_Daily"
 INTEGRITY_TASK_TIME = "06:30"

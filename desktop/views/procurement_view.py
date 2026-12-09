@@ -10,20 +10,11 @@ terpisah untuk setiap tahapan siklus pengadaan:
 
 import tkinter as tk
 from tkinter import ttk
-import customtkinter as ctk
 
-from desktop.styles import (
-    BG_MAIN,
-    BG_SURFACE,
-    BORDER_DEFAULT,
-    COLOR_CYAN,
-    FONT_NAME,
-    TEXT_SECONDARY,
-)
+from desktop.styles import BG_MAIN, COLOR_CYAN, FONT_NAME
 from desktop.spacing import (
     SP_0,
     SP_6,
-    SP_8,
     SP_10,
     SP_12,
     SP_16,

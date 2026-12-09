@@ -1342,6 +1342,7 @@ class SalesReturn(Base):
     # ⚡ PPN-001: Porsi PPN yang dikembalikan (mengurangi PPN keluaran hari itu).
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     point_refund_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    ar_refund_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
     refund_method = Column(String(20), default="CASH", server_default="CASH", nullable=False)
     reason = Column(String(255), nullable=True) # Salah Kirim / Konsumen Batalkan / Rusak
     notes = Column(Text, nullable=True)
@@ -1564,6 +1565,7 @@ class JournalEntry(Base):
         Index("idx_je_period", "store_id", "period_year", "period_month"),
         Index("idx_je_date", "store_id", "entry_date"),
         Index("idx_je_store_status_date", "store_id", "status", "entry_date"),
+        Index("idx_je_source_ref", "source_ref"),
     )
 
     store = relationship("WarehouseStore")

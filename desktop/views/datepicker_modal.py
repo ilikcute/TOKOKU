@@ -59,8 +59,12 @@ class DatePickerModal(tk.Toplevel):
         self.resizable(True, True)
         self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)
-        self.grab_set()
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass
         self.protocol("WM_DELETE_WINDOW", self._close_modal)
+        self.bind("<Escape>", lambda e: self._close_modal())
         set_window_icon(self)
 
         today = get_today_wib()

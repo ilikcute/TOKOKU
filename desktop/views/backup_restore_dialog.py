@@ -53,6 +53,8 @@ from tools.scheduled_backup_runner import (
     load_schedule_config,
     save_schedule_config,
 )
+import logging
+logger = logging.getLogger(__name__)
 
 
 class OperationLoadingModal(tk.Toplevel):
@@ -456,7 +458,7 @@ class BackupRestoreDialog(StandardModal):
                     from desktop.telegram_notifier import send_backup_notification
                     send_backup_notification(res)
                 except Exception as ex:
-                    print(f"[Telegram Notice] Gagal kirim notifikasi backup: {ex}")
+                    logger.warning(f"[Telegram Notice] Gagal kirim notifikasi backup: {ex}")
                 messagebox.showinfo("Backup Sukses", "Pencadangan database berhasil diselesaikan secara utuh!", parent=self)
             else:
                 self.lbl_backup_status.config(text=f"Status Backup: {st}", fg=COLOR_YELLOW)
@@ -702,31 +704,7 @@ class BackupRestoreDialog(StandardModal):
         sz_str = f"{sz:.1f} KB" if sz < 1024 else f"{(sz / 1024):.2f} MB"
         is_sql = fpath.lower().endswith(".sql")
 
-        # 1. Pengecekan antrean transaksi offline belum terunggah
-        try:
-            sync_stat = api_client.get_sync_status()
-            pending_trxs = sync_stat.get("pending_offline_trxs", 0) if sync_stat else 0
-            if pending_trxs > 0:
-                warn_offline = (
-                    f"PERINGATAN TRANSAKSI OFFLINE BELUM TERUNGGAH\n\n"
-                    f"Terdapat {pending_trxs} transaksi kasir di database SQLite lokal yang belum diunggah ke server MySQL!\n\n"
-                    f"Menjalankan restore sekarang akan menimpa master data dan berisiko menghilangkan data transaksi offline.\n\n"
-                    f"Disarankan mengunggah transaksi offline terlebih dahulu di menu Pengaturan Database.\n\n"
-                    f"Apakah Anda yakin ingin mengabaikan dan tetap melanjutkan restore?"
-                )
-                if not messagebox.askyesno("Peringatan Antrian Offline", warn_offline, parent=self, icon="warning"):
-                    return
-        except Exception as err:
-            warn_sync_fail = (
-                f"PERINGATAN PEMERIKSAAN SINKRONISASI GAGAL\n\n"
-                f"Sistem tidak dapat memeriksa status transaksi offline lokal ({err}).\n\n"
-                f"Jika terdapat transaksi kasir offline yang belum terunggah, proses restore akan menimpanya secara permanen!\n\n"
-                f"Apakah Anda yakin ingin mengabaikan dan tetap melanjutkan proses restore?"
-            )
-            if not messagebox.askyesno("Peringatan Status Offline", warn_sync_fail, parent=self, icon="warning"):
-                return
-
-        # 2. Pengecekan file checksum .sha256 wajib ada demi integritas restore
+        # 1. Pengecekan file checksum .sha256 wajib ada demi integritas restore (fail-fast lokal)
         sha_path = fpath + ".sha256"
         if not os.path.exists(sha_path):
             messagebox.showerror(
@@ -737,6 +715,49 @@ class BackupRestoreDialog(StandardModal):
             )
             return
 
+        # 2. Pengecekan antrean transaksi offline belum terunggah (non-blocking di background thread)
+        if hasattr(self, "btn_run_restore"):
+            self.btn_run_restore.configure(state="disabled", text="Memeriksa Antrean Offline...")
+
+        def _check_sync():
+            return api_client.get_sync_status()
+
+        def _after_sync_check(sync_stat=None, sync_err=None):
+            if hasattr(self, "winfo_exists") and not self.winfo_exists():
+                return
+            if hasattr(self, "btn_run_restore"):
+                self.btn_run_restore.configure(state="normal", text="Mulai Restore Database...")
+            if sync_err is not None:
+                warn_sync_fail = (
+                    f"PERINGATAN PEMERIKSAAN SINKRONISASI GAGAL\n\n"
+                    f"Sistem tidak dapat memeriksa status transaksi offline lokal ({sync_err}).\n\n"
+                    f"Jika terdapat transaksi kasir offline yang belum terunggah, proses restore akan menimpanya secara permanen!\n\n"
+                    f"Apakah Anda yakin ingin mengabaikan dan tetap melanjutkan proses restore?"
+                )
+                if not messagebox.askyesno("Peringatan Status Offline", warn_sync_fail, parent=self, icon="warning"):
+                    return
+            else:
+                pending_trxs = sync_stat.get("pending_offline_trxs", 0) if sync_stat else 0
+                if pending_trxs > 0:
+                    warn_offline = (
+                        f"PERINGATAN TRANSAKSI OFFLINE BELUM TERUNGGAH\n\n"
+                        f"Terdapat {pending_trxs} transaksi kasir di database SQLite lokal yang belum diunggah ke server MySQL!\n\n"
+                        f"Menjalankan restore sekarang akan menimpa master data dan berisiko menghilangkan data transaksi offline.\n\n"
+                        f"Disarankan mengunggah transaksi offline terlebih dahulu di menu Pengaturan Database.\n\n"
+                        f"Apakah Anda yakin ingin mengabaikan dan tetap melanjutkan restore?"
+                    )
+                    if not messagebox.askyesno("Peringatan Antrian Offline", warn_offline, parent=self, icon="warning"):
+                        return
+            self._continue_restore_confirmed(fpath, fname, sz, sz_str, is_sql)
+
+        run_in_background(
+            _check_sync,
+            on_done=lambda stat: _after_sync_check(sync_stat=stat),
+            on_error=lambda err: _after_sync_check(sync_err=err),
+            root=self,
+        )
+
+    def _continue_restore_confirmed(self, fpath, fname, sz, sz_str, is_sql):
         # 3. Pengecekan disparitas ukuran file
         if is_sql and sz < 2048:
             disparity_warn = (
@@ -813,7 +834,7 @@ class BackupRestoreDialog(StandardModal):
                     error_message=None if st == "SUCCESS" else str(res)
                 )
             except Exception as ex:
-                print(f"[Telegram Notice] Gagal kirim notifikasi restore: {ex}")
+                logger.warning(f"[Telegram Notice] Gagal kirim notifikasi restore: {ex}")
 
             if st == "SUCCESS":
                 self.lbl_restore_status.config(text="Restore database berhasil 100%!", fg=COLOR_GREEN)
@@ -834,7 +855,7 @@ class BackupRestoreDialog(StandardModal):
                 except Exception:
                     pass
                 if self.main_app and hasattr(self.main_app, "_do_logout"):
-                    self.main_app._do_logout()
+                    self.main_app._do_logout(force=True)
             else:
                 self.lbl_restore_status.config(text=f"Status Restore: {st}", fg=COLOR_YELLOW)
                 messagebox.showwarning("Status Restore", f"Hasil: {st}\nDetail: {res}", parent=self)
@@ -848,7 +869,7 @@ class BackupRestoreDialog(StandardModal):
                 admin_name = cur_user.get("username") or cur_user.get("name") or "Administrator"
                 send_restore_notification(status="FAILED", target_file=fpath, restored_by=admin_name, error_message=str(err))
             except Exception as ex:
-                print(f"[Telegram Notice] Gagal kirim notifikasi restore gagal: {ex}")
+                logger.warning(f"[Telegram Notice] Gagal kirim notifikasi restore gagal: {ex}")
 
             err_text = str(err)
             messagebox.showerror(
@@ -1001,7 +1022,14 @@ class BackupRestoreDialog(StandardModal):
         except Exception:
             pass
         cfg["telegram_notification"] = self.var_sch_tg.get()
-        save_schedule_config(cfg)
+        if not save_schedule_config(cfg):
+            messagebox.showerror(
+                "Gagal Menyimpan Jadwal",
+                "Tidak dapat menulis file konfigurasi backup_schedule_config.json.\n"
+                "Periksa hak akses tulis folder aplikasi (atau jalankan sebagai Administrator).",
+                parent=self,
+            )
+            return
 
         def _worker():
             if cfg["enabled"]:

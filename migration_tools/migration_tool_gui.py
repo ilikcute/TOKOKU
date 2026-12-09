@@ -7,15 +7,17 @@ ke sistem baru (pos_inventory_db) dengan aman, akurat, dan dapat dijalankan ulan
 import os
 import sys
 import json
-import time
 import queue
 import logging
 import threading
 import subprocess
 from datetime import datetime
 
-# Setup paths
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+# Setup paths (hormati sys.frozen agar folder backup/log tidak mengarah ke %TEMP%\_MEIPASS)
+if getattr(sys, "frozen", False):
+    PROJECT_ROOT = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
@@ -23,13 +25,8 @@ import pymysql
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext
 
-from migration_tools.migrate_runner import (
-    LegacyMigrationRunner,
-    LOGS_DIR,
-    REPORTS_DIR
-)
+from migration_tools.migrate_runner import LegacyMigrationRunner, REPORTS_DIR
 from migration_tools.migration_audit import run_audit
-from tools.backup_db import run_enterprise_backup
 
 # Custom Logging Handler to forward logs to Tkinter GUI Console
 class TkQueueLogHandler(logging.Handler):

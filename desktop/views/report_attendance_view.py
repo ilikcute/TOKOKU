@@ -11,7 +11,6 @@ Menyediakan modul laporan audit kehadiran karyawan toko/cabang:
 """
 
 import html as _html
-import io
 import os
 import tempfile
 import webbrowser
@@ -22,32 +21,42 @@ from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 
 from desktop.styles import (
-    BG_MAIN, BG_SURFACE, BG_SURFACE_CARD, BG_MODAL_HEADER, BG_SIDEBAR_HOVER,
-    BG_DARK_TEAL, BG_DARK_BLUE, BG_DARK_RED, BG_ROW_ODD, BG_ROW_EVEN,
-    TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS,
-    COLOR_BLUE, COLOR_GREEN, COLOR_PRIMARY, COLOR_CYAN, COLOR_SUCCESS, COLOR_DANGER, COLOR_WARNING, COLOR_YELLOW,
-    FONT_NAME, FONT_SUB_SECTION, FONT_LABEL, FONT_BODY, FONT_MICRO,
-    scale_dpi, setup_treeview_zebra_striping, get_zebra_tag, attach_focus_lifecycle
+    BG_MAIN,
+    BG_SURFACE_CARD,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_MUTED,
+    BORDER_DEFAULT,
+    COLOR_BLUE,
+    COLOR_GREEN,
+    COLOR_CYAN,
+    COLOR_SUCCESS,
+    COLOR_WARNING,
+    COLOR_YELLOW,
+    FONT_NAME,
+    scale_dpi,
+    setup_treeview_zebra_striping,
+    get_zebra_tag,
 )
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+    SP_2,
+    SP_4,
+    SP_6,
+    SP_8,
+    SP_10,
+    SP_12,
+    SP_16,
 )
-from desktop.design_system import (
-    build_page_container, build_toolbar, build_card, build_tree_card,
-    ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button
-)
+from desktop.design_system import ds_filter_combobox, ds_search_entry, ds_filter_button
 from desktop.api_client import api_client, run_in_background, ForbiddenError
-from desktop.config import client_config
-from desktop.locale_id import get_today_wib, get_now_wib, format_date_id, format_tanggal_pendek, parse_date_input
+from desktop.locale_id import get_today_wib, get_now_wib, parse_date_input
 from desktop.logger import get_logger
 from desktop.export_helper import export_records_to_csv, export_treeview_to_excel, sanitize_csv_cell
 from desktop.views.button_helper import (
     create_btn_secondary, create_btn_primary, create_btn_success, create_btn_outline, create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
-from desktop.views.datepicker_modal import DatePickerModal
-from desktop.views.modal_helper import setup_modal_window, StandardModal
+from desktop.views.modal_helper import StandardModal
 
 logger = get_logger("tokoku.gui.report_attendance")
 

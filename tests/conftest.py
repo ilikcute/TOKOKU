@@ -201,10 +201,11 @@ def isolated_test_database():
 
     with database.SessionLocal() as db:
         seed_initial_data(db, include_sample_products=True)
-        admin_user = db.query(User).filter(User.username == "admin").first()
-        if admin_user:
-            admin_user.password_hash = get_password_hash("admin123")
-            db.commit()
+        for u in db.query(User).filter(User.username.in_(["admin", "kasir1", "spv1", "gudang1"])).all():
+            if u.username == "admin":
+                u.password_hash = get_password_hash("admin123")
+            u.must_change_password = False
+        db.commit()
     yield
     try:
         database.engine.dispose()

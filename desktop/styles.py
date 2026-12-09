@@ -506,6 +506,8 @@ PRINT_PAPER_WHITE = "#ffffff"   # Kertas / stiker putih fisik
 PRINT_PAPER_YELLOW = "#ffeb3b"  # Kertas kuning label rak promo fisik
 PRINT_BANNER_RED = "#dc2626"    # Tinta merah pita promo fisik
 PRINT_LABEL_OUTLINE = "#777777" # Garis putus-putus pembatas fisik label rak stiker
+PRINT_IDCARD_DARK = "#093330"   # Latar gelap kartu ID karyawan fisik
+PRINT_IDCARD_FRAME = "#0f4c46"  # Bingkai foto kartu ID karyawan fisik
 
 
 # -----------------------------------------------------------------------------

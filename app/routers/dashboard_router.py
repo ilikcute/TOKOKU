@@ -1,18 +1,38 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, desc, and_, or_, extract, case
-from typing import List, Optional
+from typing import Optional
 from datetime import datetime, date, timedelta
 
 from app.database import get_db
 from app.models import (
-    Transaction, TransactionDetail, TransactionPayment, Product, ShiftLog, ShiftStatusEnum,
-    ProductStock, RackShelf, PriceTagQueue, PriceTagStatusEnum, WarehouseStore, User, Category,
-    PaymentMethodEnum, Unit, ProductAvgCost, SalesReturn, SalesReturnDetail, CashMovement, CashMovementEnum,
-    GoodsReceipt, GoodsReceiptDetail, AccountsPayable, AccountsReceivable, DebtStatusEnum
+    Transaction,
+    TransactionDetail,
+    TransactionPayment,
+    Product,
+    ShiftLog,
+    ShiftStatusEnum,
+    ProductStock,
+    RackShelf,
+    PriceTagQueue,
+    PriceTagStatusEnum,
+    User,
+    Category,
+    PaymentMethodEnum,
+    Unit,
+    ProductAvgCost,
+    SalesReturn,
+    SalesReturnDetail,
+    CashMovement,
+    CashMovementEnum,
+    GoodsReceipt,
+    GoodsReceiptDetail,
+    AccountsPayable,
+    AccountsReceivable,
+    DebtStatusEnum,
 )
-from app.auth import require_permission, resolve_scoped_store_id
-from app.services.journal_service import AP_AR_CASH_CATEGORIES, ex_tax_line_revenue_expr
+from app.auth import require_permission, resolve_scoped_store_id, can_view_cost
+from app.services.journal_service import AP_AR_CASH_CATEGORIES, ex_tax_line_revenue_expr, inclusive_aware_line_gross_expr
 from app.utils.timezone import get_today_wib, get_now_wib_naive
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard & Analytics"])
@@ -22,20 +42,6 @@ def _parse_dash_date(raw: str, label: str) -> date:
         return datetime.strptime(raw.strip(), "%Y-%m-%d").date()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"Format {label} tidak valid (gunakan YYYY-MM-DD).") from exc
-
-
-def _inclusive_aware_line_gross_expr(detail_cls):
-    return case(
-        (
-            and_(
-                detail_cls.tax_base > 0,
-                detail_cls.tax_amount > 0,
-                func.abs(detail_cls.subtotal - (detail_cls.tax_base + detail_cls.tax_amount)) <= 0.05,
-            ),
-            detail_cls.subtotal,
-        ),
-        else_=detail_cls.subtotal + func.coalesce(detail_cls.tax_amount, 0),
-    )
 
 
 def _apply_store_scope_filter(filters: list, column, store_ids: Optional[list[int]]) -> None:
@@ -274,18 +280,22 @@ def compute_period_financial_totals(
     ret_rows_m = db.query(
         SalesReturn.refund_method,
         func.coalesce(func.sum(SalesReturn.total_amount), 0),
-        func.coalesce(func.sum(func.coalesce(SalesReturn.point_refund_amount, 0)), 0)
+        func.coalesce(func.sum(func.coalesce(SalesReturn.point_refund_amount, 0)), 0),
+        func.coalesce(func.sum(func.coalesce(SalesReturn.ar_refund_amount, 0)), 0),
     ).filter(*ret_base).group_by(SalesReturn.refund_method).all()
     if ret_rows_m:
         ret_by_method = {}
-        for r_m, r_tot, r_pt in ret_rows_m:
+        for r_m, r_tot, r_pt, r_ar in ret_rows_m:
             m_str = str(r_m or "CASH").upper()
             pt_flt = float(r_pt or 0.0)
+            ar_flt = float(r_ar or 0.0)
             tot_flt = float(r_tot or 0.0)
             if m_str == "POINT" and pt_flt <= 0:
                 pt_flt = tot_flt
             today_point = max(0.0, today_point - pt_flt)
-            rem_flt = max(0.0, tot_flt - pt_flt)
+            if ar_flt > 0:
+                today_credit = max(0.0, today_credit - ar_flt)
+            rem_flt = max(0.0, tot_flt - pt_flt - ar_flt)
             ret_by_method[m_str] = ret_by_method.get(m_str, 0.0) + rem_flt
         today_cash = max(0.0, today_cash - ret_by_method.get("CASH", 0.0))
         today_qris = max(0.0, today_qris - ret_by_method.get("QRIS", 0.0))
@@ -735,11 +745,9 @@ def get_dashboard_summary(
                 elif m_type in [CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE, CashMovementEnum.CASH_DROP]:
                     total_cash_out += amt
 
-        from app.routers.shift_router import recalculate_shift_sales
-        open_cash_sales = sum(
-            float(recalculate_shift_sales(db, s, persist=False)["cash"])
-            for s in open_shifts
-        )
+        from app.services.telegram.adapter import _compute_shift_cash_metrics
+        shift_cash_map = _compute_shift_cash_metrics(db, open_shifts)
+        open_cash_sales = sum(float(shift_cash_map.get(int(s.id), (0, 0, 0, 0))[1]) for s in open_shifts)
         expected_cash_drawer = max(0.0, total_initial_cash + open_cash_sales + total_float_in - total_cash_out)
         cash_in_drawer = {
             "initial_cash": total_initial_cash,
@@ -903,7 +911,7 @@ def get_product_abc_analysis(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     category_id: Optional[int] = None,
-    current_user: User = Depends(require_permission(["dashboard_analytics", "report_sales"])),
+    current_user: User = Depends(require_permission(["report_sales", "report_financial"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -935,7 +943,7 @@ def get_product_abc_analysis(
         func.coalesce(func.sum(TransactionDetail.subtotal), 0).label("gross_sales"),
         func.coalesce(func.sum(TransactionDetail.tax_amount), 0).label("total_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_base), 0).label("total_dpp"),
-        func.coalesce(func.sum(_inclusive_aware_line_gross_expr(TransactionDetail)), 0).label("total_with_tax"),
+        func.coalesce(func.sum(inclusive_aware_line_gross_expr(TransactionDetail)), 0).label("total_with_tax"),
         func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("total_cogs")
     ).select_from(TransactionDetail)\
      .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
@@ -956,14 +964,15 @@ def get_product_abc_analysis(
     results = query.group_by(Product.id, Product.barcode, Product.name, Category.name, Unit.name)\
                    .order_by(desc("gross_sales")).all()
 
+    show_cost = can_view_cost(current_user)
     total_sales = sum(float(r.gross_sales or 0) for r in results)
     total_tax = sum(float(r.total_tax or 0) for r in results)
     total_dpp = sum(float(r.total_dpp or 0) for r in results)
     total_with_tax = sum(float(r.total_with_tax or 0) for r in results)
     total_qty = round(sum(float(r.qty_sold or 0) for r in results), 3)
-    total_cogs = sum(float(r.total_cogs or 0) for r in results)
-    total_profit = total_sales - total_cogs
-    overall_margin = round((total_profit / total_sales * 100), 2) if total_sales > 0 else 0.0
+    total_cogs = sum(float(r.total_cogs or 0) for r in results) if show_cost else 0.0
+    total_profit = (total_sales - total_cogs) if show_cost else 0.0
+    overall_margin = (round((total_profit / total_sales * 100), 2) if total_sales > 0 else 0.0) if show_cost else 0.0
 
     items = []
     cum_sales = 0.0
@@ -976,9 +985,9 @@ def get_product_abc_analysis(
 
     for idx, r in enumerate(results):
         sales = float(r.gross_sales or 0)
-        cogs = float(r.total_cogs or 0)
-        profit = sales - cogs
-        margin_pct = round((profit / sales * 100), 2) if sales > 0 else 0.0
+        cogs = float(r.total_cogs or 0) if show_cost else 0.0
+        profit = (sales - cogs) if show_cost else 0.0
+        margin_pct = (round((profit / sales * 100), 2) if sales > 0 else 0.0) if show_cost else 0.0
         
         cum_sales += sales
         cum_pct = round((cum_sales / total_sales * 100), 2) if total_sales > 0 else 100.0
@@ -1047,7 +1056,7 @@ def get_dead_stock_analysis(
     days_threshold: int = Query(60, ge=7, le=365),
     category_id: Optional[int] = None,
     limit: int = Query(500, ge=1, le=5000),
-    current_user: User = Depends(require_permission(["dashboard_analytics", "report_stock_card", "inventory_opname"])),
+    current_user: User = Depends(require_permission(["report_stock_card", "inventory_opname", "report_financial"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -1118,6 +1127,7 @@ def get_dead_stock_analysis(
     )
     rows = query.order_by(stock_sub.c.total_stock_qty.desc()).limit(limit).all()
 
+    show_cost = can_view_cost(current_user)
     items = []
     total_dead_capital = 0.0
     total_dead_qty = 0.0
@@ -1142,8 +1152,8 @@ def get_dead_stock_analysis(
             continue
 
         stock_qty = float(r.stock_qty or 0)
-        unit_cost = float(r.unit_cost or 0)
-        trapped_val = round(stock_qty * unit_cost, 2)
+        unit_cost = float(r.unit_cost or 0) if show_cost else 0.0
+        trapped_val = round(stock_qty * unit_cost, 2) if show_cost else 0.0
 
         total_dead_capital += trapped_val
         total_dead_qty += stock_qty
@@ -1202,7 +1212,7 @@ def get_cashier_audit_analysis(
     store_id: Optional[int] = None,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    current_user: User = Depends(require_permission(["dashboard_analytics", "shift_close", "eod_z_report"])),
+    current_user: User = Depends(require_permission(["eod_z_report", "report_sales", "report_financial", "settings_rbac"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -1353,7 +1363,7 @@ def get_cashier_audit_analysis(
 def get_expiring_batches_report(
     store_id: Optional[int] = None,
     days_threshold: int = Query(30, ge=1, le=180),
-    current_user: User = Depends(require_permission(["dashboard_analytics", "report_stock_card", "inventory_opname"])),
+    current_user: User = Depends(require_permission(["report_stock_card", "inventory_opname", "report_financial"])),
     db: Session = Depends(get_db)
 ):
     """
@@ -1399,6 +1409,7 @@ def get_expiring_batches_report(
 
     rows = query.order_by(GoodsReceiptDetail.expiry_date.asc()).limit(100).all()
 
+    show_cost = can_view_cost(current_user)
     items = []
     total_at_risk_value = 0.0
 
@@ -1406,8 +1417,8 @@ def get_expiring_batches_report(
         exp_date = r.expiry_date
         days_left = (exp_date - today).days if exp_date else 0
         stock = float(r.current_stock or 0.0)
-        cost = float(r.buy_price or 0.0)
-        risk_val = round(stock * cost, 2)
+        cost = float(r.buy_price or 0.0) if show_cost else 0.0
+        risk_val = round(stock * cost, 2) if show_cost else 0.0
         total_at_risk_value += risk_val
 
         status_label = "EXPIRED" if days_left < 0 else ("KRITIS (<7 hr)" if days_left <= 7 else "PERINGATAN")

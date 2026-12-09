@@ -4,6 +4,9 @@ import time
 import uuid
 import urllib.request
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
+
+_BG_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="tokoku-bg")
 from desktop.cache import TTLCache, MISS
 from desktop.config import client_config
 from desktop.logger import get_logger
@@ -138,7 +141,7 @@ def start_ui_pump(root, interval_ms=30):
                 else:
                     import traceback
                     logger.error(f"[UI Callback Error]: {err}", exc_info=True)
-                    print(f"[UI Callback Error]: {err}")
+                    logger.warning(f"[UI Callback Error]: {err}")
                     traceback.print_exc()
         else:
             has_more = not _UI_QUEUE.empty()
@@ -204,7 +207,7 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
                 except Exception:
                     _UI_QUEUE.put((on_done, (None,)))
             else:
-                print(f"[Background Task Error]: {err}")
+                logger.warning(f"[Background Task Error]: {err}")
 
         try:
             res = task_fn()
@@ -231,8 +234,7 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
             logger.error(f"[Background Task Error] task={task_name}: {e}", exc_info=True)
             _dispatch_error(e)
 
-    t = threading.Thread(target=_worker, daemon=True)
-    t.start()
+    _BG_EXECUTOR.submit(_worker)
 
 class APIClient:
     # Timeout per metode HTTP (detik). Pemanggil bisa menimpa lewat argumen ``timeout``.
@@ -346,14 +348,19 @@ class APIClient:
         if token_changed and hasattr(self, "_cache"):
             self._cache.clear()
 
-    def logout(self):
+    def logout(self, token=None):
         """Memberitahu server untuk mencabut token JWT sesi aktif."""
         with self._state_lock:
-            has_token = bool(self.token)
-        if not has_token:
+            eff_token = token or self.token
+        if not eff_token:
             return None
         try:
-            return self.request("POST", "/api/auth/logout", timeout=1.5)
+            if not HAS_REQUESTS:
+                return None
+            url = f"{self.base_url}/api/auth/logout"
+            headers = {"Content-Type": "application/json", "Authorization": f"Bearer {eff_token}"}
+            self._get_session().post(url, headers=headers, timeout=1.5)
+            return {"status": "ok"}
         except Exception as exc:
             logger.debug(f"[API] Server logout notice failed (offline/network): {exc}")
             return None
@@ -1195,12 +1202,24 @@ class APIClient:
     def get_stock_opname_reconciliation(self, session_id):
         return self.request("GET", f"/api/inventory/opname/{session_id}/reconciliation")
 
-    def finalize_stock_opname(self, session_id, notes="", force_finalize_high_variance=False, partial_counted_only=False):
-        return self.request("POST", f"/api/inventory/opname/{session_id}/finalize", data={
+    def finalize_stock_opname(
+        self,
+        session_id,
+        notes="",
+        force_finalize_high_variance=False,
+        partial_counted_only=False,
+        supervisor_username=None,
+        supervisor_password=None,
+    ):
+        payload = {
             "notes": notes,
             "force_finalize_high_variance": force_finalize_high_variance,
             "partial_counted_only": partial_counted_only,
-        })
+        }
+        if supervisor_username and supervisor_password:
+            payload["supervisor_username"] = supervisor_username
+            payload["supervisor_password"] = supervisor_password
+        return self.request("POST", f"/api/inventory/opname/{session_id}/finalize", data=payload)
 
     def cancel_stock_opname(self, session_id):
         return self.request("POST", f"/api/inventory/opname/{session_id}/cancel")
