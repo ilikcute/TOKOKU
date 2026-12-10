@@ -5,7 +5,9 @@ routing view, serta aturan pintasan Quick Action Dashboard (SSOT RBAC) untuk sel
 """
 
 import importlib
+import time
 from typing import Dict, List, Optional, Any
+from desktop.api_client import get_bg_submit_seq
 from desktop.logger import get_logger
 from desktop.styles import EMOJI_SUPPORTED, strip_emoji
 
@@ -1203,10 +1205,13 @@ class LazyViewRegistry(dict):
             # Fallback jika ada custom key yang dimasukkan manual ke dict
             return super().__getitem__(key)
 
-        # Buat instance baru secara on-demand
+        # Buat instance baru secara on-demand & deteksi jika __init__ sudah memicu fetch awal (cegah double-fetch)
         logger.info(f"Lazy Instantiating view: '{canonical}' (dipicu oleh akses '{key}')...")
         view_cls = self.get_view_class(canonical)
+        seq_before = get_bg_submit_seq()
         instance = view_cls(self.view_stack, self.main_window)
+        if get_bg_submit_seq() != seq_before and canonical not in ("pricetag", "pos"):
+            instance._last_nav_load_ts = time.time()
         if canonical == "inventory" and hasattr(instance, "set_compact_mode"):
             instance.set_compact_mode(False)
         instance.grid(row=0, column=0, sticky="nsew")

@@ -16,21 +16,13 @@ Fitur: Filter Toko / Konsolidasi, DatePicker cut-off / periode, Ekspor XLSX, & C
 from concurrent.futures import ThreadPoolExecutor
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-import customtkinter as ctk
 import os
 import html
 import webbrowser
 from datetime import date, datetime
-from desktop.export_helper import sanitize_excel_row
+from desktop.export_helper import sanitize_excel_row, has_openpyxl, load_openpyxl
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_APP_CANVAS,
@@ -75,7 +67,7 @@ from desktop.spacing import (
     SP_6,
     SP_8,
 )
-from desktop.design_system import ds_search_entry
+from desktop.design_system import FlatCardFrame, ds_search_entry
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
@@ -90,11 +82,11 @@ from desktop.views.button_helper import (
 logger = get_logger("tokoku.gui.report_financial")
 
 
-class ReportFinancialView(ctk.CTkFrame):
+class ReportFinancialView(tk.Frame):
     """Tampilan Layar 5 Laporan Keuangan Pokok & Catatan Berbasis General Ledger."""
 
     def __init__(self, parent, main_window):
-        super().__init__(parent, fg_color=BG_MAIN)
+        super().__init__(parent, bg=BG_MAIN)
         self.main_window = main_window
 
         self.stores_data = []
@@ -140,7 +132,7 @@ class ReportFinancialView(ctk.CTkFrame):
 
     def _build_ui(self):
         # 1. Control Toolbar (Unified Single Card)
-        toolbar = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        toolbar = FlatCardFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         toolbar.pack(fill="x", padx=SP_16, pady=(SP_10, SP_8))
 
         # Row 1: Judul Modul & Tombol Aksi
@@ -305,7 +297,7 @@ class ReportFinancialView(ctk.CTkFrame):
         create_btn_outline(tb_row2, text="Tahun Ini", size="sm", command=self._set_this_year).pack(side="left", padx=(SP_0, SP_8))
 
         # 3. Main Notebook Tabs (Standard TOKOKU Notebook matching theme design tokens)
-        main_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = FlatCardFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_16))
 
         self.notebook = ttk.Notebook(main_card)
@@ -505,7 +497,7 @@ class ReportFinancialView(ctk.CTkFrame):
         cols_frame.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         # Kolom Kiri: Aset
-        left_card = ctk.CTkFrame(cols_frame, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        left_card = FlatCardFrame(cols_frame, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         left_card.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_4))
 
         tk.Label(
@@ -518,7 +510,7 @@ class ReportFinancialView(ctk.CTkFrame):
         self.txt_bs_assets = self._create_report_textarea(left_card)
 
         # Kolom Kanan: Liabilitas & Ekuitas
-        right_card = ctk.CTkFrame(cols_frame, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        right_card = FlatCardFrame(cols_frame, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         right_card.pack(side="right", fill="both", expand=True, padx=(SP_4, SP_0))
 
         tk.Label(
@@ -559,7 +551,7 @@ class ReportFinancialView(ctk.CTkFrame):
         self.badge_is_estimated.pack_forget()
 
         # Alert banner penjelas
-        self.banner_is_estimated = ctk.CTkFrame(
+        self.banner_is_estimated = FlatCardFrame(
             self.tab_is,
             fg_color=BG_WARNING,
             corner_radius=6,
@@ -578,7 +570,7 @@ class ReportFinancialView(ctk.CTkFrame):
         self.lbl_banner_is_estimated.pack(fill="x", padx=SP_10, pady=SP_6)
         self.banner_is_estimated.pack_forget()
 
-        self.card_is = ctk.CTkFrame(self.tab_is, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        self.card_is = FlatCardFrame(self.tab_is, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         self.card_is.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         self.txt_is = self._create_report_textarea(self.card_is)
@@ -599,7 +591,7 @@ class ReportFinancialView(ctk.CTkFrame):
         )
         self.lbl_eq_summary.pack(side="left")
 
-        card = ctk.CTkFrame(self.tab_eq, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_eq, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         self.txt_eq = self._create_report_textarea(card)
@@ -620,7 +612,7 @@ class ReportFinancialView(ctk.CTkFrame):
         )
         self.lbl_cf_summary.pack(side="left")
 
-        card = ctk.CTkFrame(self.tab_cf, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_cf, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         self.txt_cf = self._create_report_textarea(card)
@@ -641,7 +633,7 @@ class ReportFinancialView(ctk.CTkFrame):
         )
         self.lbl_tb_summary.pack(side="left")
 
-        card = ctk.CTkFrame(self.tab_tb, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_tb, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         cols = ("code", "name", "type", "normal", "deb_mut", "cred_mut", "end_deb", "end_cred")
@@ -690,7 +682,7 @@ class ReportFinancialView(ctk.CTkFrame):
         )
         self.lbl_nt_summary.pack(side="left")
 
-        card = ctk.CTkFrame(self.tab_nt, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_nt, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         self.txt_notes = self._create_report_textarea(card)
@@ -752,6 +744,8 @@ class ReportFinancialView(ctk.CTkFrame):
 
     def load_data(self):
         """Memuat seluruh data 5 laporan keuangan pokok + CALK secara asinkron."""
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
         store_id, consolidated, as_of, start_date, end_date, year = self._get_filter_params()
 
         if hasattr(self, "lbl_status_sync"):
@@ -768,7 +762,7 @@ class ReportFinancialView(ctk.CTkFrame):
                 return f_bs.result(), f_pnl.result(), f_eq.result(), f_cf.result(), f_tb.result(), f_nt.result()
 
         def _on_done(result):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             bs, pnl, eq, cf, tb, nt = result
             self.report_data["balance_sheet"] = bs
@@ -786,7 +780,7 @@ class ReportFinancialView(ctk.CTkFrame):
                 self.lbl_status_sync.configure(text="● Data GL Terkini", fg=COLOR_GREEN)
 
         def _on_err(exc):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             if hasattr(self, "lbl_status_sync"):
                 self.lbl_status_sync.configure(text="Gagal Memuat", fg=COLOR_RED)
@@ -1198,6 +1192,7 @@ class ReportFinancialView(ctk.CTkFrame):
         report_data = dict(self.report_data or {})
 
         def _bg_task():
+            openpyxl, *_ = load_openpyxl()
             wb = openpyxl.Workbook()
             # 1. Sheet Neraca
             ws_bs = wb.active

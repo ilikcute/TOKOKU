@@ -4,7 +4,6 @@ from pathlib import Path
 import json
 import tkinter as tk
 from tkinter import ttk, messagebox
-import customtkinter as ctk
 from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
@@ -47,7 +46,7 @@ from desktop.styles import (
 )
 from desktop.design_system import (
     FONT_SECTION, FONT_SUB_SECTION, FONT_EMPHASIS, FONT_BODY, FONT_LABEL, FONT_MICRO,
-    ds_filter_label, ds_search_entry, ds_filter_combobox
+    FlatCardFrame, ds_filter_label, ds_search_entry, ds_filter_combobox
 )
 from desktop.spacing import SP_4, SP_6, SP_8, SP_12, SP_16, SP_24, SP_32
 from desktop.api_client import api_client, run_in_background
@@ -55,7 +54,7 @@ from desktop.config import client_config
 from desktop.thermal_printer import (
     print_barcode_labels_to_printer, is_thermal_printer, get_default_windows_printer, get_receipts_dir
 )
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, bind_local_mousewheel
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.views.button_helper import (
@@ -64,7 +63,6 @@ from desktop.views.button_helper import (
     create_btn_save, create_btn_cancel
 )
 from desktop.views.view_mixins import ManualQueuePickerMixin
-from desktop.utils.barcode_generator import Code128Generator
 import logging
 logger = logging.getLogger(__name__)
 
@@ -100,25 +98,8 @@ def _setup_scrolled_canvas(parent, canvas, sheet, pad: int = 10):
         if bbox:
             canvas.configure(scrollregion=(0, 0, bbox[2] + pad, bbox[3] + pad))
 
-    def _on_wheel(e):
-        if not canvas.winfo_exists():
-            return
-        delta = int(-1 * (e.delta / 120)) or (-1 if e.delta > 0 else 1)
-        if e.state & 0x1:
-            canvas.xview_scroll(delta, "units")
-        else:
-            canvas.yview_scroll(delta, "units")
-
-    def _unbind_wheel(e):
-        w = canvas.winfo_containing(e.x_root, e.y_root)
-        if w is not None and (w == canvas or str(w).startswith(str(canvas) + ".")):
-            return
-        canvas.unbind_all("<MouseWheel>")
-
     sheet.bind("<Configure>", _sync_scrollregion)
-    for w in (canvas, sheet):
-        w.bind("<Enter>", lambda _e: canvas.bind_all("<MouseWheel>", _on_wheel), add="+")
-        w.bind("<Leave>", _unbind_wheel, add="+")
+    bind_local_mousewheel(sheet, canvas, shift_x=True)
 
 
 class BarcodePrintView(tk.Frame):
@@ -142,7 +123,17 @@ class BarcodePrintView(tk.Frame):
         self.barcode_img_cache = {}
 
         self.filtered_queue_keys = []
+        self._mockup_job = None
         self._build_ui()
+
+    def destroy(self):
+        if getattr(self, "_mockup_job", None) is not None:
+            try:
+                self.after_cancel(self._mockup_job)
+            except Exception:
+                pass
+            self._mockup_job = None
+        super().destroy()
 
     def _load_queue_from_disk(self) -> dict:
         try:
@@ -176,7 +167,7 @@ class BarcodePrintView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. HEADER CONTROL TOOLBAR CARD
-        header_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        header_card = FlatCardFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         header_card.pack(fill="x", pady=(0, 8))
 
         h_inner = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=12, pady=8)
@@ -230,13 +221,13 @@ class BarcodePrintView(tk.Frame):
         body_split.columnconfigure(1, weight=1, minsize=420)
 
         # LEFT PANE: QUEUE TABLE & BATCH CONTROLS
-        left_pane = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        left_pane = FlatCardFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         left_pane.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
         self._build_left_pane(left_pane)
 
         # RIGHT PANE: INTERACTIVE PAPER / STICKER PREVIEW
-        right_pane = ctk.CTkFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        right_pane = FlatCardFrame(body_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         right_pane.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
         self._build_right_pane(right_pane)
@@ -402,10 +393,26 @@ class BarcodePrintView(tk.Frame):
         self.paper_window_id = self.paper_canvas.create_window((10, 10), window=self.paper_sheet, anchor="nw")
         _setup_scrolled_canvas(p_canvas_frame, self.paper_canvas, self.paper_sheet, pad=10)
 
+    def _schedule_live_mockup(self):
+        """Jadwalkan render preview barcode di idle frame agar transisi tab tetap instan (<20ms)."""
+        if getattr(self, "_mockup_job", None) is not None:
+            try:
+                self.after_cancel(self._mockup_job)
+            except Exception:
+                pass
+            self._mockup_job = None
+
+        def _run():
+            self._mockup_job = None
+            if self.winfo_exists():
+                self._render_live_mockup()
+
+        self._mockup_job = self.after_idle(_run)
+
     def load_data(self):
         """Optional reload queue trigger"""
         self._filter_and_render_table()
-        self._render_live_mockup()
+        self._schedule_live_mockup()
 
     def _filter_and_render_table(self):
         q = self.ent_search.get().strip().lower()
@@ -665,6 +672,7 @@ class BarcodePrintView(tk.Frame):
         if key in self.barcode_img_cache:
             return self.barcode_img_cache[key]
         try:
+            from desktop.utils.barcode_generator import Code128Generator
             pil_img = Code128Generator.generate_image(clean_bc, module_width=module_width, height=height, show_text=False)
             photo = ImageTk.PhotoImage(pil_img, master=self)
             self.barcode_img_cache[key] = photo
@@ -752,6 +760,7 @@ class BarcodePrintView(tk.Frame):
                 is_mini_sticker=is_mini
             )
             card.grid(row=r, column=c, padx=3, pady=3, sticky="nsew")
+        bind_local_mousewheel(self.paper_sheet, self.paper_canvas, shift_x=True)
 
     def _create_barcode_label_widget(self, parent, prod, show_price, show_store, store_name, is_compact=False, is_mini_sticker=False):
         pad_x = 4 if is_mini_sticker else 6
@@ -1863,6 +1872,7 @@ def _load_font(size):
 
 
 def _fit_barcode_image(text, target_w, height=100, quiet=8):
+    from desktop.utils.barcode_generator import Code128Generator
     modules = Code128Generator.encode_text_to_modules(text)
     mw = max(1, (max(20, target_w) - 2 * quiet) // max(1, len(modules)))
     img = Code128Generator.generate_image(

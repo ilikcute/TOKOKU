@@ -1338,6 +1338,8 @@ def list_products(
     offset: Optional[int] = None,
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman untuk server-side pagination"),
     include_forecasting: bool = Query(True),
+    stock_status: Optional[str] = Query(None, description="Filter status stok: empty | low | safe"),
+    include_stock_summary: bool = Query(False, description="Sertakan agregat KPI stok SQL untuk laporan posisi stok"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -1490,20 +1492,83 @@ def list_products(
     if unit_id:
         query = query.filter(Product.unit_id == unit_id)
 
+    stock_status_norm = stock_status.strip().lower() if isinstance(stock_status, str) and stock_status.strip() else None
+    want_stock_summary = include_stock_summary is True
+    stock_agg_sub = None
+    stock_status_filter = None
+    if stock_status_norm in ("empty", "low", "safe") or want_stock_summary:
+        stock_agg_q = db.query(
+            ProductStock.product_id.label("product_id"),
+            func.coalesce(func.sum(ProductStock.stock_qty), 0).label("total_stock"),
+        )
+        if store_id:
+            stock_agg_q = stock_agg_q.filter(ProductStock.warehouse_store_id == store_id)
+        stock_agg_sub = stock_agg_q.group_by(ProductStock.product_id).subquery()
+        tot_stk_col = func.coalesce(stock_agg_sub.c.total_stock, 0)
+        min_stk_col = func.coalesce(Product.min_warehouse_stock, 10)
+        if stock_status_norm == "empty":
+            stock_status_filter = (tot_stk_col <= 0)
+        elif stock_status_norm == "low":
+            stock_status_filter = and_(tot_stk_col > 0, tot_stk_col <= min_stk_col)
+        elif stock_status_norm == "safe":
+            stock_status_filter = (tot_stk_col > min_stk_col)
+
+        if stock_status_filter is not None:
+            query = query.outerjoin(stock_agg_sub, stock_agg_sub.c.product_id == Product.id).filter(stock_status_filter)
+
+    can_view_cost = _can_view_product_cost(current_user)
     total_count = None
+    stock_summary = None
     if page is not None:
-        count_query = db.query(func.count(func.distinct(Product.id))).filter(Product.is_active == True)
-        if filter_exprs is not None:
-            count_query = count_query.filter(filter_exprs)
-        if category_id:
-            count_query = count_query.filter(Product.category_id == category_id)
-        if rack_id:
-            count_query = count_query.filter(Product.rack_id == rack_id)
-        if supplier_id:
-            count_query = count_query.filter(Product.supplier_id == supplier_id)
-        if unit_id:
-            count_query = count_query.filter(Product.unit_id == unit_id)
-        total_count = count_query.scalar() or 0
+        if want_stock_summary and stock_agg_sub is not None:
+            tot_stk_col = func.coalesce(stock_agg_sub.c.total_stock, 0)
+            min_stk_col = func.coalesce(Product.min_warehouse_stock, 10)
+            asset_expr = case(
+                (tot_stk_col > 0, tot_stk_col * func.coalesce(Product.buy_price, 0)),
+                else_=0
+            ) if can_view_cost else 0
+            alert_expr = case((tot_stk_col <= min_stk_col, 1), else_=0)
+            sum_q = db.query(
+                func.count(Product.id).label("total_sku"),
+                func.coalesce(func.sum(tot_stk_col), 0).label("total_qty"),
+                func.coalesce(func.sum(asset_expr), 0).label("total_asset"),
+                func.coalesce(func.sum(alert_expr), 0).label("low_stock_count"),
+            ).outerjoin(stock_agg_sub, stock_agg_sub.c.product_id == Product.id).filter(Product.is_active == True)
+            if filter_exprs is not None:
+                sum_q = sum_q.filter(filter_exprs)
+            if category_id:
+                sum_q = sum_q.filter(Product.category_id == category_id)
+            if rack_id:
+                sum_q = sum_q.filter(Product.rack_id == rack_id)
+            if supplier_id:
+                sum_q = sum_q.filter(Product.supplier_id == supplier_id)
+            if unit_id:
+                sum_q = sum_q.filter(Product.unit_id == unit_id)
+            if stock_status_filter is not None:
+                sum_q = sum_q.filter(stock_status_filter)
+            s_row = sum_q.first()
+            total_count = int(getattr(s_row, "total_sku", 0) or 0)
+            stock_summary = {
+                "total_sku": total_count,
+                "total_qty": float(getattr(s_row, "total_qty", 0) or 0),
+                "total_asset": round(float(getattr(s_row, "total_asset", 0) or 0), 2) if can_view_cost else 0.0,
+                "low_stock_count": int(getattr(s_row, "low_stock_count", 0) or 0),
+            }
+        else:
+            count_query = db.query(func.count(func.distinct(Product.id))).filter(Product.is_active == True)
+            if stock_status_filter is not None and stock_agg_sub is not None:
+                count_query = count_query.outerjoin(stock_agg_sub, stock_agg_sub.c.product_id == Product.id).filter(stock_status_filter)
+            if filter_exprs is not None:
+                count_query = count_query.filter(filter_exprs)
+            if category_id:
+                count_query = count_query.filter(Product.category_id == category_id)
+            if rack_id:
+                count_query = count_query.filter(Product.rack_id == rack_id)
+            if supplier_id:
+                count_query = count_query.filter(Product.supplier_id == supplier_id)
+            if unit_id:
+                count_query = count_query.filter(Product.unit_id == unit_id)
+            total_count = count_query.scalar() or 0
 
     group_cols = [
         Product.id,
@@ -1561,7 +1626,6 @@ def list_products(
         query = query.limit(limit if limit is not None else 500)
 
     rows = query.all()
-    can_view_cost = _can_view_product_cost(current_user)
     results = []
     for r in rows:
         disp_qty = round(float(r.total_display_stock or 0.0), 3)
@@ -1670,13 +1734,16 @@ def list_products(
         ))
 
     if page is not None:
-        return {
+        payload = {
             "total_count": total_count,
             "page": page,
             "limit": eff_limit,
             "total_pages": total_pages,
             "items": results
         }
+        if stock_summary is not None:
+            payload["summary"] = stock_summary
+        return payload
     return results
 
 @router.get("/{product_id}", response_model=ProductOut)

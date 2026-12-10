@@ -315,14 +315,21 @@ class LoginDialog(tk.Toplevel):
             try:
                 return api_client.login(username, password)
             except APIError as err:
-                if (
-                    getattr(err, "status_code", None) in (503, 504)
-                    and not getattr(api_client, "is_offline_mode", False)
+                is_local_online = (
+                    not getattr(api_client, "is_offline_mode", False)
                     and ("localhost" in api_client.base_url or "127.0.0.1" in api_client.base_url)
-                ):
+                )
+                if getattr(err, "status_code", None) in (503, 504) and is_local_online:
                     from desktop.local_server import has_background_server_attempted, ensure_local_online_server
                     if has_background_server_attempted() and ensure_local_online_server(api_client.base_url):
                         return api_client.login(username, password)
+                if getattr(err, "status_code", None) == 404 and is_local_online:
+                    from urllib.parse import urlparse
+                    from desktop.local_server import probe_local_port_status, record_port_conflict
+                    if probe_local_port_status(api_client.base_url) == "foreign_http":
+                        port = urlparse(api_client.base_url).port or 8000
+                        conflict = record_port_conflict(port, api_client.base_url)
+                        err._port_conflict_msg = conflict["message"]
                 raise
 
         def _on_done(res):
@@ -340,6 +347,12 @@ class LoginDialog(tk.Toplevel):
             if not self.winfo_exists():
                 return
             self._stop_loading_animation()
+            conflict_msg = getattr(err, "_port_conflict_msg", None)
+            if conflict_msg:
+                messagebox.showerror("Port Server Bentrok", conflict_msg, parent=self)
+                self.ent_password.delete(0, "end")
+                self.ent_password.focus_set()
+                return
             err_str = str(err)
             if "Tidak dapat terhubung ke Server" in err_str or "10061" in err_str or "Connection" in err_str or "Timeout" in err_str:
                 from desktop.config import SQLITE_DB_PATH

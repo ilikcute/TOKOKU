@@ -67,9 +67,8 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_outline, create_btn_add, create_btn_cancel
 )
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, bind_local_mousewheel
 from desktop.views.view_mixins import ManualQueuePickerMixin
-from desktop.utils.barcode_generator import Code128Generator
 
 # =============================================================================
 # ⚡ PPN-001 (FASE 3): HARGA BAYAR KONSUMEN UNTUK LABEL HARGA RAK
@@ -437,14 +436,7 @@ class PriceTagView(tk.Frame):
         self.preview_scroll.pack(side="right", fill="y")
         self.preview_canvas.pack(side="left", fill="both", expand=True)
 
-        def _on_mousewheel(event):
-            if self.preview_canvas.winfo_exists():
-                self.preview_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-
-        self.preview_canvas.bind("<Enter>", lambda e: self.preview_canvas.bind_all("<MouseWheel>", _on_mousewheel))
-        self.preview_canvas.bind("<Leave>", lambda e: self.preview_canvas.unbind_all("<MouseWheel>"))
-        self.tags_grid_frame.bind("<Enter>", lambda e: self.preview_canvas.bind_all("<MouseWheel>", _on_mousewheel))
-        self.tags_grid_frame.bind("<Leave>", lambda e: self.preview_canvas.unbind_all("<MouseWheel>"))
+        bind_local_mousewheel(self.tags_grid_frame, self.preview_canvas)
 
         self._preview_barcode_photos = []
 
@@ -1684,24 +1676,13 @@ class PriceTagPrintPreviewDialog(StandardModal):
         canvas.bind("<Configure>", _on_c_config)
         canvas.configure(yscrollcommand=scrollbar.set)
 
-        def _on_mousewheel(event):
-            try:
-                if canvas.winfo_exists():
-                    canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-            except Exception:
-                pass
-
-        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
-        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
-        scroll_content.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
-        scroll_content.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
-
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
         # Render labels on simulated paper
         self._scroll_content = scroll_content
         self._render_paper_content()
+        bind_local_mousewheel(scroll_content, canvas)
 
     def _render_paper_content(self):
         """
@@ -2136,13 +2117,6 @@ class PriceTagPrintPreviewDialog(StandardModal):
             lbl_date.pack(side="right")
 
             return card
-
-    def destroy(self):
-        try:
-            self.unbind_all("<MouseWheel>")
-        except Exception:
-            pass
-        super().destroy()
 
     def _confirm(self):
         is_thermal_p = is_thermal_printer(self.printer_name)

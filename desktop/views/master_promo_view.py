@@ -114,7 +114,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 elif isinstance(res, list):
                     prods = res
             if prods is None and hasattr(api_client, "get_all_products"):
-                res = api_client.get_all_products(store_id=st_id)
+                res = api_client.get_all_products(store_id=st_id, chunk_size=200, max_pages=1)
                 if isinstance(res, list):
                     prods = res
             if not isinstance(prods, list):

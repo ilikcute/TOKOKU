@@ -3,17 +3,10 @@ from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from datetime import timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
-from desktop.export_helper import sanitize_csv_cell
+from desktop.export_helper import sanitize_csv_cell, has_openpyxl, load_openpyxl
 from concurrent.futures import ThreadPoolExecutor
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_INFO_CONTAINER,
@@ -277,6 +270,7 @@ padx=SP_16, pady=SP_8
         items = list(gr_data.get("items", []))
 
         def _bg_task():
+            openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Rincian BPB"
@@ -929,6 +923,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         data_to_export = list(self.filtered_data)
 
         def _bg_task():
+            openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Rekap BPB"

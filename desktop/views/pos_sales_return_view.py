@@ -285,6 +285,8 @@ class POSSalesReturnView(tk.Frame):
             messagebox.showinfo("Cari Nota", "Ketikkan nomor nota transaksi terlebih dahulu!", parent=self)
             return
 
+        self._search_seq = getattr(self, "_search_seq", 0) + 1
+        req_seq = self._search_seq
         self.btn_search.configure(state="disabled", text="Mencari...")
         self.lbl_trx_meta.configure(text=f"Sedang mencari data nota #{trx_no} dari server...", fg=COLOR_BLUE)
 
@@ -292,7 +294,7 @@ class POSSalesReturnView(tk.Frame):
             return api_client.get_pos_transaction(trx_no)
 
         def _on_done(res):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_search_seq", 0) != req_seq:
                 return
             self.btn_search.configure(state="normal", text="Cari Nota")
             if not res or not res.get("transaction_no"):
@@ -304,7 +306,7 @@ class POSSalesReturnView(tk.Frame):
             self._render_transaction_details(res)
 
         def _on_err(err):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_search_seq", 0) != req_seq:
                 return
             self.btn_search.configure(state="normal", text="Cari Nota")
             self.lbl_trx_meta.configure(text=f"Gagal memuat transaksi: {err}", fg=COLOR_RED)

@@ -16,14 +16,8 @@ import customtkinter as ctk
 from datetime import date
 from decimal import Decimal
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+from desktop.export_helper import has_openpyxl, load_openpyxl
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_MAIN,
@@ -592,6 +586,9 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         is_all = (getattr(self, "paginator", None) and self.paginator.current_page_size_str == "Semua")
         req_limit = 500 if is_all else (self.paginator.page_size if hasattr(self, "paginator") else 25)
 
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
+
         def _fetch():
             res = api_client.get_journal(
                 store_id=store_id,
@@ -606,7 +603,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
             return res, coa
 
         def _on_done(result):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             res, coa = result
             self.accounts_list = coa
@@ -627,7 +624,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
             self._render_master()
 
         def _on_error(err):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             messagebox.showerror("Error", f"Gagal memuat jurnal umum:\n{err}", parent=self)
 
@@ -790,6 +787,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         store_id = client_config.get("store_id", 1)
 
         def _bg_task():
+            openpyxl, Font, PatternFill, Alignment, _Border, _Side, get_column_letter = load_openpyxl()
             entries = active_entries
             if export_all:
                 try:

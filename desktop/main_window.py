@@ -61,12 +61,13 @@ from desktop.views.button_helper import (
 from desktop.locale_id import get_now_wib, format_date_id
 from desktop.config import client_config, save_client_config, update_client_config, SQLITE_DB_PATH
 from desktop.logger import get_logger
-from desktop.api_client import api_client, run_in_background, start_ui_pump, post_to_ui
+from desktop.api_client import api_client, run_in_background, start_ui_pump, post_to_ui, set_ui_busy_handler, get_bg_submit_seq
 from desktop.views.login_dialog import LoginDialog
 from desktop.views.activation_dialog import ActivationDialog, check_license_status, DEVELOPER_PHONE
 
 # RBAC Menu & Centralized Navigation Registry (Single Source of Truth)
 from desktop.widgets.rbac_menu import AutoNumberedMenu, AutoNumberedMenuBar
+from desktop.widgets.loading_overlay import LoadingOverlay
 from desktop.navigation_registry import (
     FEATURE_REGISTRY,
     TAB_DEFINITIONS,
@@ -137,9 +138,14 @@ class MainWindow(tk.Tk):
         self.last_activity_time = time.time()
         self.is_standby_active = False
         self._open_report_windows = {}
+        self._open_modals = {}
+        self._opening_modals = set()
+        self._nav_seq = 0
+        self._topbar_busy_timer = None
         self._is_logging_out = False
         # Harus dikirim lewat post_to_ui agar tidak menyentuh Tk dari worker HTTP thread
         api_client.set_session_expired_handler(lambda: post_to_ui(self._handle_session_expired))
+        set_ui_busy_handler(self._on_global_ui_busy)
 
         self._build_menu_bar()
         self._build_header()
@@ -182,6 +188,22 @@ class MainWindow(tk.Tk):
 
         # Cek Lisensi & Modal Login on Launch
         self.after(200, self._check_auth)
+        # Pre-warm tabel glyph Segoe UI Emoji di Windows GDI saat pengguna berada di layar login
+        # agar buka DashboardView pertama kali turun dari ~580ms -> ~30ms tanpa memperlambat splash
+        if sys.platform == "win32" and not os.environ.get("PYTEST_CURRENT_TEST"):
+            self.after(450, self._prewarm_emoji_font)
+
+    def _prewarm_emoji_font(self):
+        """Memanaskan font Windows Segoe UI Emoji sekali saja di waktu idle layar login."""
+        if not is_widget_alive(self) or getattr(self, "_emoji_prewarmed", False):
+            return
+        self._emoji_prewarmed = True
+        try:
+            probe = tk.Label(self, text="📊", font=("Segoe UI Emoji", 10))
+            probe.winfo_reqwidth()
+            probe.destroy()
+        except Exception:
+            pass
 
     def get_current_monitor_geometry(self):
         """Mendapatkan resolusi fisik monitor tempat window berada (mendukung multi-monitor & High-DPI)."""
@@ -303,23 +325,29 @@ class MainWindow(tk.Tk):
                             wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
                         )
 
+                        old_wndproc = self._old_wndproc_ptr
+                        call_wndproc = user32.CallWindowProcW
+
                         def _custom_wndproc(h, msg, wp, lp):
-                            # Blokir double click pada titlebar/toolbar agar tidak bisa mengecil/un-maximize
-                            if msg == WM_NCLBUTTONDBLCLK and wp == HTCAPTION:
-                                return 0
-                            # Blokir perintah restore, minimize, maximize
-                            if msg == WM_SYSCOMMAND and (wp & 0xFFF0) in (SC_RESTORE, SC_MINIMIZE, SC_MAXIMIZE):
-                                return 0
-                            # Blokir klik pada tombol min/max
-                            if msg == WM_NCLBUTTONDOWN and wp in (HTMINBUTTON, HTMAXBUTTON):
-                                return 0
-                            # Netralkan hit test pada area tombol min/max agar dianggap titlebar biasa
-                            if msg == WM_NCHITTEST:
-                                hit = user32.CallWindowProcW(self._old_wndproc_ptr, h, msg, wp, lp)
-                                if hit in (HTMINBUTTON, HTMAXBUTTON):
-                                    return HTCAPTION
-                                return hit
-                            return user32.CallWindowProcW(self._old_wndproc_ptr, h, msg, wp, lp)
+                            try:
+                                # Blokir double click pada titlebar/toolbar agar tidak bisa mengecil/un-maximize
+                                if msg == WM_NCLBUTTONDBLCLK and wp == HTCAPTION:
+                                    return 0
+                                # Blokir perintah restore, minimize, maximize
+                                if msg == WM_SYSCOMMAND and (wp & 0xFFF0) in (SC_RESTORE, SC_MINIMIZE, SC_MAXIMIZE):
+                                    return 0
+                                # Blokir klik pada tombol min/max
+                                if msg == WM_NCLBUTTONDOWN and wp in (HTMINBUTTON, HTMAXBUTTON):
+                                    return 0
+                                # Netralkan hit test pada area tombol min/max agar dianggap titlebar biasa
+                                if msg == WM_NCHITTEST:
+                                    hit = call_wndproc(old_wndproc, h, msg, wp, lp)
+                                    if hit in (HTMINBUTTON, HTMAXBUTTON):
+                                        return HTCAPTION
+                                    return hit
+                            except Exception:
+                                pass
+                            return call_wndproc(old_wndproc, h, msg, wp, lp)
 
                         # Simpan referensi callback agar tidak di-garbage-collect oleh Python
                         self._wndproc_cb = WNDPROC_TYPE(_custom_wndproc)
@@ -625,12 +653,27 @@ class MainWindow(tk.Tk):
         )
         self.lbl_topbar_sync.pack(side="right", padx=(4, 6), pady=5)
 
+        # Indikator animasi loading ringan di topbar saat background fetch API aktif
+        self._topbar_busy_box = tk.Frame(self.content_topbar, bg=BG_SURFACE_CARD)
+        self.pb_topbar_busy = ttk.Progressbar(
+            self._topbar_busy_box, mode="indeterminate", length=scale_dpi(84)
+        )
+        self.pb_topbar_busy.pack(side="left", padx=(0, 4))
+        self.lbl_topbar_busy = tk.Label(
+            self._topbar_busy_box, text="Memuat data...", font=(FONT_NAME, 8, "bold"),
+            fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+        )
+        self.lbl_topbar_busy.pack(side="left")
+
         # View Stack Container (Full Width 100%)
         self.view_stack = tk.Frame(self.content_container, bg=BG_MAIN_CANVAS)
         self.view_stack.pack(fill="both", expand=True)
         self.view_stack.grid_rowconfigure(0, weight=1)
         self.view_stack.grid_columnconfigure(0, weight=1)
         self.view_stack.grid_propagate(False)
+
+        # Reusable instant LoadingOverlay (<2ms) untuk transisi antar tab
+        self._loading_overlay = LoadingOverlay(self.view_stack, bg=BG_MAIN_CANVAS)
 
         # Default Empty Mint Canvas Frame with Centered Lock Screen Card
         self.home_canvas = tk.Frame(self.view_stack, bg=BG_MAIN_CANVAS)
@@ -824,17 +867,105 @@ class MainWindow(tk.Tk):
                 self.lock_screen_frame.place_forget()
 
     # =========================================================================
-    # 6. VIEW NAVIGATION & ACTIONS
+    # 6. VIEW NAVIGATION, LOADING FEEDBACK & SINGLETON MODALS
     # =========================================================================
+    def _on_global_ui_busy(self, is_busy: bool):
+        """Menampilkan/menyembunyikan animasi loading ringan di topbar saat request API UI berlangsung."""
+        if not is_widget_alive(self) or not hasattr(self, "_topbar_busy_box"):
+            return
+        timer = getattr(self, "_topbar_busy_timer", None)
+        if timer:
+            try:
+                self.after_cancel(timer)
+            except Exception:
+                pass
+            self._topbar_busy_timer = None
+
+        if is_busy:
+            def _show_busy():
+                self._topbar_busy_timer = None
+                if not is_widget_alive(self) or not is_widget_alive(self._topbar_busy_box):
+                    return
+                if not self._topbar_busy_box.winfo_ismapped():
+                    try:
+                        if is_widget_alive(self.lbl_topbar_sync) and self.lbl_topbar_sync.winfo_ismapped():
+                            self._topbar_busy_box.pack(side="right", padx=(4, 8), pady=5, before=self.lbl_topbar_sync)
+                        else:
+                            self._topbar_busy_box.pack(side="right", padx=(4, 8), pady=5)
+                        self.pb_topbar_busy.start(12)
+                    except Exception:
+                        pass
+
+            # Debounce 80ms agar request lokal ultra-cepat tidak menimbulkan kedipan visual
+            self._topbar_busy_timer = self.after(80, _show_busy)
+        else:
+            if is_widget_alive(self._topbar_busy_box) and self._topbar_busy_box.winfo_ismapped():
+                try:
+                    self.pb_topbar_busy.stop()
+                    self._topbar_busy_box.pack_forget()
+                except Exception:
+                    pass
+
+    def _set_busy_cursor(self, busy: bool):
+        try:
+            if is_widget_alive(self):
+                self.configure(cursor="watch" if busy else "")
+        except Exception:
+            pass
+
+    def _open_singleton_modal(self, modal_key: str, factory):
+        """
+        Membuka modal dialog dengan singleton & re-entrancy guard (anti double-click / grab_set deadlock).
+        Jika modal dengan key sama sudah terbuka, jendela lama diangkat ke depan dan difokuskan.
+        """
+        if not hasattr(self, "_open_modals") or not isinstance(self._open_modals, dict):
+            self._open_modals = {}
+        if not hasattr(self, "_opening_modals") or not isinstance(self._opening_modals, set):
+            self._opening_modals = set()
+
+        if modal_key in self._opening_modals:
+            return None
+
+        existing = self._open_modals.get(modal_key)
+        if existing is not None and is_widget_alive(existing):
+            try:
+                existing.deiconify()
+                existing.lift()
+                existing.focus_force()
+            except Exception as exc:
+                logger.debug(f"Gagal memfokuskan modal '{modal_key}': {exc}")
+            return existing
+
+        self._opening_modals.add(modal_key)
+        self._set_busy_cursor(True)
+        try:
+            dlg = factory()
+            if dlg is not None and is_widget_alive(dlg):
+                self._open_modals[modal_key] = dlg
+
+                def _on_destroy(event, k=modal_key, w=dlg):
+                    if event.widget is w and self._open_modals.get(k) is w:
+                        self._open_modals.pop(k, None)
+
+                try:
+                    dlg.bind("<Destroy>", _on_destroy, add="+")
+                except Exception:
+                    pass
+            return dlg
+        finally:
+            self._opening_modals.discard(modal_key)
+            self._set_busy_cursor(False)
+
     def _open_procurement_tab(self, sub_tab_idx=0):
         if not self._guard(
             feature_key="procurement",
             deny_msg="Role akun Anda tidak memiliki izin untuk mengakses modul Pengadaan & Pembelian!"
         ):
             return
-        self.switch_to_tab("procurement")
-        proc_view = self.views.get("procurement")
-        if proc_view:
+
+        def _select_subtab(proc_view):
+            if not proc_view:
+                return
             if hasattr(proc_view, "select_tab"):
                 try:
                     proc_view.select_tab(sub_tab_idx)
@@ -847,6 +978,8 @@ class MainWindow(tk.Tk):
                     except Exception as e:
                         logger.debug(f"Gagal memilih sub-tab procurement idx {sub_tab_idx}: {e}")
 
+        self.switch_to_tab("procurement", on_ready=_select_subtab)
+
     def _open_procurement_po(self):
         """⚡ Navigasi ke Purchase Order (PO Supplier Resmi)."""
         self.switch_to_tab("procurement_po")
@@ -855,7 +988,104 @@ class MainWindow(tk.Tk):
         """⚡ Navigasi ke Retur Pembelian ke Supplier."""
         self.switch_to_tab("procurement_return")
 
-    def switch_to_tab(self, tab_name):
+    def _configure_topbar_for_tab(self, tab_name):
+        self.lbl_current_view_title.configure(text=get_tab_breadcrumb(tab_name))
+        if tab_name in ("dashboard",):
+            if hasattr(self, "btn_back_home") and self.btn_back_home.winfo_ismapped():
+                self.btn_back_home.pack_forget()
+        elif tab_name == "pos":
+            self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_pos_view)
+            if hasattr(self, "btn_back_home") and not self.btn_back_home.winfo_ismapped():
+                self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
+        else:
+            self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_active_view)
+            if hasattr(self, "btn_back_home") and not self.btn_back_home.winfo_ismapped():
+                self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
+
+    def _activate_tab_view(self, tab_name, view, prev_view, t_nav_start, t_build_end, on_ready=None):
+        # Keluarkan view latar dari manajer grid agar Tk hanya menghitung geometri halaman aktif
+        if prev_view is not None and prev_view is not view and hasattr(prev_view, "grid_remove"):
+            try:
+                prev_view.grid_remove()
+            except Exception:
+                pass
+        if hasattr(self, "home_canvas") and self.home_canvas and self.home_canvas.winfo_exists():
+            try:
+                if self.home_canvas is not view:
+                    self.home_canvas.grid_remove()
+            except Exception:
+                pass
+        if hasattr(view, "grid"):
+            try:
+                view.grid(row=0, column=0, sticky="nsew")
+            except Exception:
+                pass
+        view.tkraise()
+        t_layout_end = time.perf_counter()
+
+        # Setup tombol kembali dan judul breadcrumb
+        MainWindow._configure_topbar_for_tab(self, tab_name)
+
+        # Trigger async data loader on-demand
+        if tab_name == "pos":
+            # Mode Penjualan: Otomatis aktifkan Kiosk Fullscreen & sembunyikan topbar agar layar lega
+            self.enter_kiosk_mode()
+            if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists() and self.content_topbar.winfo_ismapped():
+                self.content_topbar.pack_forget()
+            if hasattr(view, "update_shift_header"):
+                view.update_shift_header()
+            already_init_loaded = bool(getattr(view, "_init_pos_loaded", False))
+            if already_init_loaded:
+                view._init_pos_loaded = False
+            if not already_init_loaded:
+                if hasattr(view, "load_catalog"):
+                    view.load_catalog()
+                if hasattr(view, "load_active_promotions"):
+                    view.load_active_promotions()
+                if hasattr(view, "_load_ppn_config"):
+                    view._load_ppn_config()
+            if hasattr(view, "focus_scanner"):
+                view.focus_scanner()
+            if hasattr(view, "ensure_promo_polling"):
+                view.ensure_promo_polling()
+        else:
+            if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists():
+                if not self.content_topbar.winfo_ismapped():
+                    if hasattr(self, "view_stack") and self.view_stack.winfo_exists() and self.view_stack.winfo_manager() == "pack":
+                        self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
+                    else:
+                        self.content_topbar.pack(fill="x", side="top")
+            loader_name = (TAB_DEFINITIONS.get(tab_name) or {}).get("loader", "load_data")
+            loader_fn = getattr(view, loader_name, None) or getattr(view, "load_data", None)
+            if tab_name == "shift":
+                if loader_fn:
+                    loader_fn()
+            elif loader_fn:
+                # Freshness guard 20 detik: cegah pengosongan & render ulang tabel jika baru dibuka
+                now_ts = time.time()
+                last_load = getattr(view, "_last_nav_load_ts", 0)
+                if now_ts - last_load > 20:
+                    view._last_nav_load_ts = now_ts
+                    loader_fn()
+            self.set_topbar_sync_time(f"{datetime.now().strftime('%H:%M:%S')} WIB")
+
+        if callable(on_ready):
+            try:
+                on_ready(view)
+            except Exception as exc:
+                logger.debug(f"Error pada callback on_ready tab '{tab_name}': {exc}")
+
+        t_end = time.perf_counter()
+        total_ms = (t_end - t_nav_start) * 1000.0
+        log_fn = logger.warning if total_ms >= 50.0 else logger.debug
+        log_fn(
+            f"[PERF] switch_to_tab('{tab_name}'): total={total_ms:.1f}ms "
+            f"(build={(t_build_end - t_nav_start) * 1000.0:.1f}ms, "
+            f"layout={(t_layout_end - t_build_end) * 1000.0:.1f}ms, "
+            f"loader={(t_end - t_layout_end) * 1000.0:.1f}ms)"
+        )
+
+    def switch_to_tab(self, tab_name, on_ready=None):
         if tab_name != "home":
             req_perms = get_tab_permissions(tab_name)
             role_name = (self.current_user.get("role") or self.current_user.get("role_name") or "Pengguna") if self.current_user else "Pengguna"
@@ -919,94 +1149,78 @@ class MainWindow(tk.Tk):
                 return
 
         t_nav_start = time.perf_counter()
+        prev_seq = getattr(self, "_nav_seq", 0)
+        nav_seq = (prev_seq + 1) if isinstance(prev_seq, int) else 1
+        self._nav_seq = nav_seq
+
         prev_key = getattr(self, "active_view_key", None)
         self.active_view_key = tab_name
         logger.info(f"Navigasi ke tampilan tab: '{tab_name}'")
-        view = self.views[tab_name]
-        t_build_end = time.perf_counter()
-
-        # Keluarkan view latar dari manajer grid agar Tk hanya menghitung geometri halaman aktif
         prev_view = self.views.get(prev_key) if prev_key else None
-        if prev_view is not None and prev_view is not view and hasattr(prev_view, "grid_remove"):
-            try:
-                prev_view.grid_remove()
-            except Exception:
-                pass
-        if hasattr(self, "home_canvas") and self.home_canvas and self.home_canvas.winfo_exists():
-            try:
-                if self.home_canvas is not view:
+        overlay = getattr(self, "_loading_overlay", None)
+        has_overlay = isinstance(overlay, LoadingOverlay)
+
+        # Jalur Instan Non-Blocking untuk view yang baru pertama kali dibuka (cold import + widget build):
+        # langsung tampilkan animasi LoadingOverlay (<5ms) sebelum import/instansiasi dijalankan di tick berikutnya,
+        # sehingga klik berulang aman (dibatalkan oleh _nav_seq) dan aplikasi tidak pernah tampak freeze.
+        should_defer_build = (
+            not os.environ.get("PYTEST_CURRENT_TEST")
+            and isinstance(self.views, LazyViewRegistry)
+            and not self.views.is_instantiated(tab_name)
+            and has_overlay
+        )
+        if should_defer_build:
+            if prev_view is not None and hasattr(prev_view, "grid_remove"):
+                try:
+                    prev_view.grid_remove()
+                except Exception:
+                    pass
+            if hasattr(self, "home_canvas") and self.home_canvas and self.home_canvas.winfo_exists():
+                try:
                     self.home_canvas.grid_remove()
-            except Exception:
-                pass
-        if hasattr(view, "grid"):
-            try:
-                view.grid(row=0, column=0, sticky="nsew")
-            except Exception:
-                pass
-        view.tkraise()
-        t_layout_end = time.perf_counter()
-
-        # Setup tombol kembali dan judul breadcrumb
-        self.lbl_current_view_title.configure(text=get_tab_breadcrumb(tab_name))
-        if tab_name in ("dashboard",):
-            if hasattr(self, "btn_back_home") and self.btn_back_home.winfo_ismapped():
-                self.btn_back_home.pack_forget()
-        elif tab_name == "pos":
-            self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_pos_view)
-            if hasattr(self, "btn_back_home") and not self.btn_back_home.winfo_ismapped():
-                self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
-        else:
-            self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_active_view)
-            if hasattr(self, "btn_back_home") and not self.btn_back_home.winfo_ismapped():
-                self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
-
-        # Trigger async data loader on-demand
-        if tab_name == "pos":
-            # Mode Penjualan: Otomatis aktifkan Kiosk Fullscreen & sembunyikan topbar agar layar lega
-            self.enter_kiosk_mode()
-            if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists() and self.content_topbar.winfo_ismapped():
-                self.content_topbar.pack_forget()
-            if hasattr(view, "update_shift_header"):
-                view.update_shift_header()
-            if hasattr(view, "load_catalog"):
-                view.load_catalog()
-            if hasattr(view, "load_active_promotions"):
-                view.load_active_promotions()
-            if hasattr(view, "focus_scanner"):
-                view.focus_scanner()
-            if hasattr(view, "_load_ppn_config"):
-                view._load_ppn_config()
-            if hasattr(view, "ensure_promo_polling"):
-                view.ensure_promo_polling()
-        else:
-            if hasattr(self, "content_topbar") and self.content_topbar.winfo_exists():
+                except Exception:
+                    pass
+            if tab_name != "pos" and hasattr(self, "content_topbar") and self.content_topbar.winfo_exists():
                 if not self.content_topbar.winfo_ismapped():
                     if hasattr(self, "view_stack") and self.view_stack.winfo_exists() and self.view_stack.winfo_manager() == "pack":
                         self.content_topbar.pack(fill="x", side="top", before=self.view_stack)
                     else:
                         self.content_topbar.pack(fill="x", side="top")
-            loader_name = (TAB_DEFINITIONS.get(tab_name) or {}).get("loader", "load_data")
-            loader_fn = getattr(view, loader_name, None) or getattr(view, "load_data", None)
-            if tab_name == "shift":
-                if loader_fn:
-                    loader_fn()
-            elif loader_fn:
-                # Freshness guard 20 detik: cegah pengosongan & render ulang tabel jika baru dibuka
-                now_ts = time.time()
-                last_load = getattr(view, "_last_nav_load_ts", 0)
-                if now_ts - last_load > 20:
-                    view._last_nav_load_ts = now_ts
-                    loader_fn()
-            self.set_topbar_sync_time(f"{datetime.now().strftime('%H:%M:%S')} WIB")
-        t_end = time.perf_counter()
-        total_ms = (t_end - t_nav_start) * 1000.0
-        log_fn = logger.warning if total_ms >= 50.0 else logger.debug
-        log_fn(
-            f"[PERF] switch_to_tab('{tab_name}'): total={total_ms:.1f}ms "
-            f"(build={(t_build_end - t_nav_start) * 1000.0:.1f}ms, "
-            f"layout={(t_layout_end - t_build_end) * 1000.0:.1f}ms, "
-            f"loader={(t_end - t_layout_end) * 1000.0:.1f}ms)"
-        )
+            MainWindow._configure_topbar_for_tab(self, tab_name)
+            overlay.show(f"Membuka {get_tab_title(tab_name)}")
+            self._set_busy_cursor(True)
+
+            def _complete_lazy_switch():
+                if not is_widget_alive(self) or getattr(self, "_nav_seq", 0) != nav_seq:
+                    return
+                try:
+                    view = self.views[tab_name]
+                    t_build_end = time.perf_counter()
+                    if not is_widget_alive(self) or getattr(self, "_nav_seq", 0) != nav_seq:
+                        try:
+                            view.grid_remove()
+                        except Exception:
+                            pass
+                        return
+                    overlay.hide()
+                    self._set_busy_cursor(False)
+                    MainWindow._activate_tab_view(self, tab_name, view, prev_view, t_nav_start, t_build_end, on_ready=on_ready)
+                except Exception as exc:
+                    overlay.hide()
+                    self._set_busy_cursor(False)
+                    logger.error(f"Gagal membuka tampilan tab '{tab_name}': {exc}", exc_info=True)
+                    messagebox.showerror("Gagal Membuka Halaman", f"Terjadi kesalahan saat memuat halaman:\n{exc}", parent=self)
+
+            self.after(10, _complete_lazy_switch)
+            return
+
+        if has_overlay:
+            overlay.hide()
+            self._set_busy_cursor(False)
+
+        view = self.views[tab_name]
+        t_build_end = time.perf_counter()
+        MainWindow._activate_tab_view(self, tab_name, view, prev_view, t_nav_start, t_build_end, on_ready=on_ready)
 
     def set_topbar_sync_time(self, time_str: str = ""):
         """Mengatur teks waktu sinkronisasi/pembaruan data pada content topbar."""
@@ -1078,6 +1292,12 @@ class MainWindow(tk.Tk):
         if self.current_user:
             self._open_default_home_view()
         else:
+            prev_seq = getattr(self, "_nav_seq", 0)
+            self._nav_seq = (prev_seq + 1) if isinstance(prev_seq, int) else 1
+            overlay = getattr(self, "_loading_overlay", None)
+            if isinstance(overlay, LoadingOverlay):
+                overlay.hide()
+            self._set_busy_cursor(False)
             prev_key = self.active_view_key
             self.active_view_key = None
             if prev_key:
@@ -1112,7 +1332,10 @@ class MainWindow(tk.Tk):
             self._open_login_modal()
 
     def _open_login_modal(self, on_success=None):
-        LoginDialog(self, on_success_callback=on_success or self._on_login_success)
+        self._open_singleton_modal(
+            "login",
+            lambda: LoginDialog(self, on_success_callback=on_success or self._on_login_success)
+        )
 
     def _do_exit_app(self):
         # 1. Cegah keluar jika proses checkout pembayaran kasir sedang dikirim ke server (Temuan 5)
@@ -1180,6 +1403,7 @@ class MainWindow(tk.Tk):
         self.destroy()
 
     def destroy(self):
+        set_ui_busy_handler(None)
         if sys.platform == "win32" and hasattr(self, "_old_wndproc_ptr") and hasattr(self, "_hwnd"):
             try:
                 import ctypes
@@ -1190,13 +1414,17 @@ class MainWindow(tk.Tk):
         super().destroy()
 
     def _show_about_dialog(self):
-        from desktop.views.about_dialog import AboutDialog
-        AboutDialog(self)
+        def _factory():
+            from desktop.views.about_dialog import AboutDialog
+            return AboutDialog(self)
+        self._open_singleton_modal("about", _factory)
 
     def _show_log_viewer_modal(self):
-        from desktop.views.log_viewer_dialog import LogViewerDialog
-        logger.info("Membuka jendela LogViewerDialog dari menu bar.")
-        LogViewerDialog(self)
+        def _factory():
+            from desktop.views.log_viewer_dialog import LogViewerDialog
+            logger.info("Membuka jendela LogViewerDialog dari menu bar.")
+            return LogViewerDialog(self)
+        self._open_singleton_modal("log_viewer", _factory)
 
     def _open_log_folder(self):
         from desktop.logger import open_log_folder
@@ -1308,9 +1536,7 @@ class MainWindow(tk.Tk):
         if not self.current_user:
             self._open_login_modal()
             return
-        self.switch_to_tab("pos")
-        if self.active_view_key == "pos" and "pos" in self.views:
-            self.views["pos"].focus_scanner()
+        self.switch_to_tab("pos", on_ready=lambda v: v.focus_scanner() if hasattr(v, "focus_scanner") else None)
 
     def _shortcut_pay(self):
         # Guard: Saat tab POS aktif, biarkan pos_view yang menangani [F4] (Pilih Metode Tunai / CASH)
@@ -1521,7 +1747,13 @@ class MainWindow(tk.Tk):
 
         def _warm_step():
             nonlocal idx
-            if not getattr(self, "current_user", None) or idx >= len(priority_views):
+            if not getattr(self, "current_user", None) or not is_widget_alive(self) or idx >= len(priority_views):
+                return
+            # Jangan ganggu user jika sedang membuka modal atau transisi loading aktif
+            overlay = getattr(self, "_loading_overlay", None)
+            has_open_modal = any(is_widget_alive(m) for m in getattr(self, "_open_modals", {}).values())
+            if has_open_modal or (isinstance(overlay, LoadingOverlay) and getattr(overlay, "_visible", False)):
+                self.after(600, _warm_step)
                 return
             key = priority_views[idx]
             idx += 1
@@ -1538,11 +1770,11 @@ class MainWindow(tk.Tk):
         self.after_idle(_warm_step)
 
     def _trigger_background_sync(self):
-        """Memicu siklus sinkronisasi dua arah otomatis di background thread non-blocking."""
+        """Memicu siklus sinkronisasi dua arah otomatis di pool maintenance terpisah agar tidak menghalangi UI."""
         try:
             from desktop.sync_worker import run_sync_cycle
             from desktop.api_client import run_in_background
-            run_in_background(run_sync_cycle, root=self)
+            run_in_background(run_sync_cycle, root=self, channel="bg:sync_cycle", pool="maintenance")
         except Exception as e:
             logger.debug(f"[MAIN] Trigger background sync failed: {e}")
 
@@ -1628,7 +1860,10 @@ class MainWindow(tk.Tk):
             # 5. Tutup view aktif (karena current_user sudah None, UI langsung kembali ke lock screen tanpa fetch data)
             self.close_active_view()
 
-            # 6. Tutup seluruh jendela laporan standalone yang masih aktif demi keamanan data
+            # 6. Tutup seluruh jendela laporan standalone & modal terbuka demi keamanan data
+            if hasattr(self, "_loading_overlay") and isinstance(self._loading_overlay, LoadingOverlay):
+                self._loading_overlay.hide()
+            self._set_busy_cursor(False)
             if hasattr(self, "_open_report_windows"):
                 for win in list(self._open_report_windows.values()):
                     if is_widget_alive(win):
@@ -1637,6 +1872,14 @@ class MainWindow(tk.Tk):
                         except Exception:
                             pass
                 self._open_report_windows.clear()
+            if hasattr(self, "_open_modals") and isinstance(self._open_modals, dict):
+                for m_key, dlg in list(self._open_modals.items()):
+                    if m_key != "login" and is_widget_alive(dlg):
+                        try:
+                            dlg.destroy()
+                        except Exception:
+                            pass
+                self._open_modals.clear()
 
             self._update_auth_ui_state()
             self.after(200, self._open_login_modal)
@@ -1761,15 +2004,20 @@ class MainWindow(tk.Tk):
             if not self.current_user:
                 self._open_login_modal()
 
-        ActivationDialog(self, is_mandatory=is_mandatory, on_success_callback=_on_activated)
+        self._open_singleton_modal(
+            "activation",
+            lambda: ActivationDialog(self, is_mandatory=is_mandatory, on_success_callback=_on_activated)
+        )
 
     def _open_database_config_dialog(self):
         # Jalur pemulihan darurat: Jika belum ada pengguna login (misalnya database mati atau URL salah),
         # izinkan membuka dialog konfigurasi agar pengguna dapat memperbaiki koneksi tanpa terjebak.
         if self.current_user and not self._guard(feature_key="settings_db", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Database MySQL!"):
             return
-        from desktop.views.database_config_dialog import DatabaseConfigDialog
-        DatabaseConfigDialog(self)
+        def _factory():
+            from desktop.views.database_config_dialog import DatabaseConfigDialog
+            return DatabaseConfigDialog(self)
+        self._open_singleton_modal("settings_db", _factory)
 
     def _open_database_reset_dialog(self):
         if not self._guard(
@@ -1779,14 +2027,18 @@ class MainWindow(tk.Tk):
         ):
             return
 
-        from desktop.views.database_reset_dialog import DatabaseResetDialog
-        DatabaseResetDialog(self, main_app=self)
+        def _factory():
+            from desktop.views.database_reset_dialog import DatabaseResetDialog
+            return DatabaseResetDialog(self, main_app=self)
+        self._open_singleton_modal("settings_database_reset", _factory)
 
     def _open_rbac_dialog(self):
         if not self._guard(feature_key="settings_rbac", deny_msg="Role akun Anda tidak memiliki hak akses ke Manajemen Pengguna & Hak Akses (RBAC)!"):
             return
-        from desktop.views.rbac_dialog import RBACDialog
-        RBACDialog(self)
+        def _factory():
+            from desktop.views.rbac_dialog import RBACDialog
+            return RBACDialog(self)
+        self._open_singleton_modal("settings_rbac", _factory)
 
     def _open_store_profile_dialog(self):
         if not self._guard(feature_key="settings_profile", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Profil Toko!"):
@@ -1804,8 +2056,10 @@ class MainWindow(tk.Tk):
                     self._update_store_logo(updated_data.get("logo"))
             self._load_stores()
 
-        from desktop.views.store_profile_dialog import StoreProfileDialog
-        StoreProfileDialog(self, current_user=self.current_user, on_saved=_on_profile_saved)
+        def _factory():
+            from desktop.views.store_profile_dialog import StoreProfileDialog
+            return StoreProfileDialog(self, current_user=self.current_user, on_saved=_on_profile_saved)
+        self._open_singleton_modal("settings_profile", _factory)
 
     def _open_receipt_template_dialog(self):
         if not self._guard(feature_key="settings_receipt", deny_msg="Role akun Anda tidak memiliki hak akses ke Pengaturan Nota Struk!"):
@@ -1818,8 +2072,10 @@ class MainWindow(tk.Tk):
             if hasattr(self, "lbl_store_phone") and saved_data.get("header_phone"):
                 self.lbl_store_phone.configure(text=f"Telp: {saved_data['header_phone']}")
 
-        from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
-        ReceiptTemplateDialog(self, on_saved=_on_receipt_template_saved)
+        def _factory():
+            from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
+            return ReceiptTemplateDialog(self, on_saved=_on_receipt_template_saved)
+        self._open_singleton_modal("settings_receipt", _factory)
 
     def _open_station_config_dialog(self):
         if not self._guard(feature_key="settings_station", deny_msg="Role akun Anda tidak memiliki hak akses ke Konfigurasi Station POS!"):
@@ -1830,14 +2086,18 @@ class MainWindow(tk.Tk):
                 st_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
                 self.lbl_status_station.configure(text=f"Station: {st_id} | Server: Online")
 
-        from desktop.views.station_config_dialog import StationConfigDialog
-        StationConfigDialog(self, on_saved=_on_station_saved)
+        def _factory():
+            from desktop.views.station_config_dialog import StationConfigDialog
+            return StationConfigDialog(self, on_saved=_on_station_saved)
+        self._open_singleton_modal("settings_station", _factory)
 
     def _open_telegram_config_dialog(self):
         if not self._guard(feature_key="settings_telegram", deny_msg="Role akun Anda tidak memiliki hak akses ke Konfigurasi Bot Telegram!"):
             return
-        from desktop.views.telegram_config_dialog import TelegramConfigDialog
-        TelegramConfigDialog(self)
+        def _factory():
+            from desktop.views.telegram_config_dialog import TelegramConfigDialog
+            return TelegramConfigDialog(self)
+        self._open_singleton_modal("settings_telegram", _factory)
 
     def _open_shift_modal(self):
         if not self._guard(feature_key="shift_open", deny_msg="Role akun Anda tidak memiliki hak akses ke Manajemen Shift Kasir!"):
@@ -1853,10 +2113,10 @@ class MainWindow(tk.Tk):
                 parent=self
             )
             return
-        self.switch_to_tab("shift")
-        shift_v = self.views.get("shift")
-        if shift_v and hasattr(shift_v, "open_shift_dialog"):
-            self.after(200, shift_v.open_shift_dialog)
+        self.switch_to_tab(
+            "shift",
+            on_ready=lambda sv: self.after(120, sv.open_shift_dialog) if hasattr(sv, "open_shift_dialog") else None
+        )
 
     def _open_close_shift_modal(self):
         if not self._guard(feature_key="shift_close", deny_msg="Role akun Anda tidak memiliki hak akses ke Tutup Sesi Shift Kasir!"):
@@ -1878,15 +2138,17 @@ class MainWindow(tk.Tk):
                 parent=self
             )
             return
-        self.switch_to_tab("shift")
-        shift_v = self.views.get("shift")
-        if shift_v and hasattr(shift_v, "open_close_shift_dialog"):
-            self.after(200, shift_v.open_close_shift_dialog)
+        self.switch_to_tab(
+            "shift",
+            on_ready=lambda sv: self.after(120, sv.open_close_shift_dialog) if hasattr(sv, "open_close_shift_dialog") else None
+        )
 
 
     def _show_shortcuts_dialog(self):
-        from desktop.views.shortcuts_dialog import ShortcutsDialog
-        ShortcutsDialog(self)
+        def _factory():
+            from desktop.views.shortcuts_dialog import ShortcutsDialog
+            return ShortcutsDialog(self)
+        self._open_singleton_modal("shortcuts", _factory)
 
     def _load_stores(self):
         def _fetch():
@@ -1941,7 +2203,7 @@ class MainWindow(tk.Tk):
                     self.lbl_store_phone.configure(text=selected_store["phone"])
                 self._update_store_logo(selected_store.get("logo"))
 
-        run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: None, root=self)
+        run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: None, root=self, channel="main:load_stores")
 
     def _on_store_change(self, event):
         selected_txt = self.cb_store.get()
@@ -2045,7 +2307,7 @@ class MainWindow(tk.Tk):
                 except Exception:
                     pass
 
-        run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: _update_ui(None), root=self)
+        run_in_background(_fetch, on_done=_update_ui, on_error=lambda e: _update_ui(None), root=self, channel="main:active_shift")
 
     def check_pending_eod_notification(self):
         """Memeriksa apakah ada hari operasional lampau yang belum Tutup Hari (EOD) dan menampilkan notifikasi."""
@@ -2102,7 +2364,7 @@ class MainWindow(tk.Tk):
             else:
                 messagebox.showwarning("Pemberitahuan Tutup Harian", "\n".join(msg_lines), parent=self)
 
-        run_in_background(_fetch, on_done=_on_done, on_error=lambda e: None, root=self)
+        run_in_background(_fetch, on_done=_on_done, on_error=lambda e: None, root=self, channel="main:pending_eod")
 
     def _open_period_closing_tab(self, sub_tab="eod"):
         if not self._guard():
@@ -2156,8 +2418,9 @@ class MainWindow(tk.Tk):
                     logger.error(f"Error on_open_callback pada {report_key}: {e}")
             return existing_win
 
-        # Buat jendela standalone Toplevel baru
+        # Buat jendela standalone Toplevel baru & daftarkan ke singleton SEBELUM instansiasi view (tutup celah double-open race)
         win = tk.Toplevel(self)
+        self._open_report_windows[report_key] = win
         win.title(title)
         try:
             win.state("zoomed")
@@ -2185,7 +2448,8 @@ class MainWindow(tk.Tk):
         lbl_badge.pack(side="left")
 
         def _close_window(event=None):
-            self._open_report_windows.pop(report_key, None)
+            if self._open_report_windows.get(report_key) is win:
+                self._open_report_windows.pop(report_key, None)
             try:
                 win.destroy()
             except Exception:
@@ -2233,11 +2497,21 @@ class MainWindow(tk.Tk):
         win.bind("<Escape>", _close_window)
         win.bind("<F5>", _refresh_report)
 
-        # Container view laporan
+        # Container view laporan + loading overlay instan selama konstruksi
         content_frame = tk.Frame(win, bg=BG_MAIN)
         content_frame.pack(fill="both", expand=True)
 
+        rep_overlay = None
+        if not os.environ.get("PYTEST_CURRENT_TEST"):
+            rep_overlay = LoadingOverlay(content_frame, bg=BG_MAIN)
+            rep_overlay.show(f"Membuka {title.title()}")
+            try:
+                win.update_idletasks()
+            except Exception:
+                pass
+
         kwargs = dict(init_kwargs or {})
+        self._set_busy_cursor(True)
         try:
             import inspect
             sig = inspect.signature(view_class.__init__)
@@ -2252,22 +2526,30 @@ class MainWindow(tk.Tk):
             if "current_user" in params and "current_user" not in kwargs:
                 kwargs["current_user"] = self.current_user
 
+            seq_before_report = get_bg_submit_seq()
             view = view_class(content_frame, **kwargs)
+            report_fetched_in_init = (get_bg_submit_seq() != seq_before_report)
         except Exception as e:
+            self._set_busy_cursor(False)
             logger.error(f"Gagal menginstansiasi view {view_class} untuk {report_key}: {e}", exc_info=True)
             _close_window()
             messagebox.showerror("Gagal Membuka Laporan", f"Terjadi kesalahan saat memuat tampilan laporan:\n{e}", parent=self)
             return None
+        finally:
+            self._set_busy_cursor(False)
+            if rep_overlay is not None:
+                try:
+                    rep_overlay.hide()
+                    rep_overlay.destroy()
+                except Exception:
+                    pass
 
         view.pack(fill="both", expand=True)
         win._report_view = view
 
-        # Simpan ke registry singleton
-        self._open_report_windows[report_key] = win
-
-        # Panggil loader data jika ada
-        if hasattr(view, "load_data"):
-            self.after(50, view.load_data)
+        # Panggil loader data HANYA jika __init__ view belum memicu fetch awal (hindari double-fetch 2x HTTP)
+        if hasattr(view, "load_data") and not report_fetched_in_init:
+            self.after(50, lambda v=view: v.load_data() if is_widget_alive(v) else None)
 
         if on_open_callback:
             try:
@@ -2280,15 +2562,19 @@ class MainWindow(tk.Tk):
     def _run_inventory_recalculation(self):
         if not self._guard(feature_key="inventory_recalculation", deny_msg="Role akun Anda tidak memiliki hak akses ke Rekalkulasi & Sinkronisasi Saldo Persediaan!"):
             return
-        from desktop.views.recalculation_dialog import InventoryRecalculationDialog
-        store_id = client_config.get("store_id", 1)
-        InventoryRecalculationDialog(self, store_id=store_id)
+        def _factory():
+            from desktop.views.recalculation_dialog import InventoryRecalculationDialog
+            store_id = client_config.get("store_id", 1)
+            return InventoryRecalculationDialog(self, store_id=store_id)
+        self._open_singleton_modal("inventory_recalculation", _factory)
 
     def _open_backup_restore_dialog(self):
         if not self._guard(feature_key="settings_backup_restore", deny_msg="Role akun Anda tidak memiliki hak akses ke Backup & Restore Database!"):
             return
-        from desktop.views.backup_restore_dialog import BackupRestoreDialog
-        BackupRestoreDialog(self, main_app=self)
+        def _factory():
+            from desktop.views.backup_restore_dialog import BackupRestoreDialog
+            return BackupRestoreDialog(self, main_app=self)
+        self._open_singleton_modal("settings_backup_restore", _factory)
 
     def _open_kkso_report_dialog(self):
         if not self._guard(feature_key="report_kkso", deny_msg="Role akun Anda tidak memiliki hak akses ke Laporan Hasil Stock Opname (KKSO)!"):

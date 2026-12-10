@@ -1,10 +1,6 @@
 import math
 import tkinter as tk
 from tkinter import messagebox
-try:
-    import qrcode
-except ImportError:
-    qrcode = None
 from PIL import Image, ImageTk
 from app.services.payment_gateway_adapter import build_qris_payload
 from desktop.config import client_config
@@ -56,7 +52,9 @@ def make_qris_qr_image(amount: float, ref_code: str = "POS-QRIS", size: int = 15
             city="SEMARANG",
             order_id=clean_ref,
         )
-        if qrcode is None:
+        try:
+            import qrcode
+        except ImportError:
             return None
         qr = qrcode.QRCode(
             version=1,

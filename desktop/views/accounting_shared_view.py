@@ -3,12 +3,8 @@ from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from datetime import datetime
 
-try:
-    import openpyxl
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+from desktop.export_helper import has_openpyxl, load_openpyxl
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_MAIN,
@@ -538,6 +534,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
                 return 0
 
             if file_path.endswith(".xlsx") and HAS_OPENPYXL:
+                openpyxl, *_ = load_openpyxl()
                 wb = openpyxl.Workbook()
                 ws = wb.active
                 ws.title = cfg["export_sheet"]

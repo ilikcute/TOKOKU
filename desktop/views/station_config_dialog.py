@@ -27,7 +27,7 @@ from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_L
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.config import client_config, save_client_config
 from desktop.api_client import api_client, run_in_background
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, bind_local_mousewheel
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_outline,
@@ -177,19 +177,7 @@ class StationConfigDialog(StandardModal):
         self.hardware_info = get_hardware_info()
 
         self._build_ui()
-        self.bind("<Destroy>", self._on_destroy_cleanup)
         self._load_initial_data()
-
-    def _on_destroy_cleanup(self, event=None):
-        if event is None or event.widget == self:
-            try:
-                self.canvas_left.unbind_all("<MouseWheel>")
-            except Exception:
-                pass
-
-    def destroy(self):
-        self._on_destroy_cleanup()
-        super().destroy()
 
     def _build_ui(self):
         self.btn_save = create_btn_save(
@@ -401,23 +389,8 @@ class StationConfigDialog(StandardModal):
 
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selected)
 
-        # Scroll mouse di panel kiri (canvas) — pola sama dengan dialog scrollable lain
-        def _on_left_wheel(e):
-            try:
-                if e.delta:
-                    self.canvas_left.yview_scroll(int(-1 * (e.delta / 120)), "units")
-                else:
-                    self.canvas_left.yview_scroll(-1 if e.num == 4 else 1, "units")
-            except Exception:
-                pass
-
-        def _bind_wheel_recursive(w):
-            w.bind("<Enter>", lambda e: self.canvas_left.bind_all("<MouseWheel>", _on_left_wheel))
-            w.bind("<Leave>", lambda e: self.canvas_left.unbind_all("<MouseWheel>"))
-            for c in w.winfo_children():
-                _bind_wheel_recursive(c)
-
-        _bind_wheel_recursive(left_inner)
+        # Scroll mouse lokal di panel kiri (canvas) tanpa bind_all global
+        bind_local_mousewheel(left_inner, self.canvas_left)
 
     def _redetect_hardware(self):
         self.hardware_info = get_hardware_info()

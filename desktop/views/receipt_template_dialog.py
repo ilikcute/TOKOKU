@@ -29,7 +29,6 @@ from desktop.config import client_config, save_client_config
 from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
 from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_save, create_btn_outline
 from desktop.locale_id import get_now_wib, format_date_id, format_rupiah
-from desktop.utils.barcode_generator import Code128Generator
 from desktop.thermal_printer import get_installed_windows_printers, get_default_windows_printer, print_receipt_silent
 
 # Default Template Settings
@@ -484,6 +483,7 @@ class ReceiptTemplateDialog(StandardModal):
         # Render Barcode Asli Code-128 (Scannable 1D Barcode Rata Tengah)
         if self.var_barcode.get():
             try:
+                from desktop.utils.barcode_generator import Code128Generator
                 barcode_pil = Code128Generator.generate_image(
                     "TRX-TEST-001",
                     module_width=1,

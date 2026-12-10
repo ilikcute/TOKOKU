@@ -44,14 +44,8 @@ from desktop.design_system import ds_search_entry
 
 logger = get_logger("tokoku.gui.employee_schedule")
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+from desktop.export_helper import has_openpyxl, load_openpyxl
+HAS_OPENPYXL = has_openpyxl()
 
 INDONESIAN_DAY_NAMES = [
     "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"
@@ -1406,6 +1400,7 @@ class EmployeeScheduleView(tk.Frame):
             return
 
         try:
+            openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Jadwal Shift Karyawan"

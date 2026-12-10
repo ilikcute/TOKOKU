@@ -349,6 +349,8 @@ class EODView(tk.Frame):
 
     def load_data(self):
         """Memuat riwayat Z-Report harian dan daftar hari operasional belum tutup hari dari API"""
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
         store_id = client_config.get("store_id", 1)
 
         def _task():
@@ -357,7 +359,7 @@ class EODView(tk.Frame):
             return {"history": hist, "pending": pending}
 
         def _on_done(res):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             self.daily_history = res.get("history") or []
             pending_res = res.get("pending") or {}
@@ -372,7 +374,7 @@ class EODView(tk.Frame):
             self.btn_tab_hist.configure(text=f"RIWAYAT Z-REPORT TOKO ({h_count})")
 
         def _on_err(err):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             messagebox.showerror("Error Data EOD", str(err), parent=self)
 

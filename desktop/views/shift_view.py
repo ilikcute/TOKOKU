@@ -303,6 +303,8 @@ class ShiftView(tk.Frame):
             self.load_history()
 
     def load_history(self):
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
         self._last_hist_load_ts = time.monotonic()
         store_id = client_config.get("store_id", 1)
 
@@ -335,13 +337,13 @@ class ShiftView(tk.Frame):
             )
 
         def _update_ui(shifts):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             self.shift_history = shifts or []
             self._render_history()
 
         def _on_error(err):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             messagebox.showerror("Gagal Memuat Riwayat", f"Gagal memuat riwayat shift kasir:\n{err}", parent=self)
 

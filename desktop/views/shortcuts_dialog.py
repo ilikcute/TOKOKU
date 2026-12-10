@@ -16,7 +16,7 @@ from desktop.styles import (
 )
 from desktop.design_system import FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, auto_wrap_label
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, bind_local_mousewheel
 
 
 class ShortcutsDialog(StandardModal):
@@ -60,20 +60,6 @@ class ShortcutsDialog(StandardModal):
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
-        # Mouse wheel support (Scoping lokal dengan proteksi lifecycle widget)
-        def _on_mousewheel(event):
-            try:
-                if canvas.winfo_exists():
-                    canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-            except Exception:
-                pass
-
-        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
-        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
-        scroll_frame.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
-        scroll_frame.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
-        self.bind("<Destroy>", self._on_destroy_cleanup)
-
         # 1. SECTION: FUNGSI UTAMA KASIR POS (F1 - F12)
         self._create_section_header(scroll_frame, "1. TOMBOL FUNGSI KASIR PENJUALAN (POS)")
 
@@ -109,17 +95,7 @@ class ShortcutsDialog(StandardModal):
         ]
 
         self._render_shortcut_grid(scroll_frame, cart_shortcuts)
-
-    def _on_destroy_cleanup(self, event=None):
-        if event is None or event.widget == self:
-            try:
-                self.unbind_all("<MouseWheel>")
-            except Exception:
-                pass
-
-    def destroy(self):
-        self._on_destroy_cleanup()
-        super().destroy()
+        bind_local_mousewheel(scroll_frame, canvas)
 
     def _create_section_header(self, parent, title):
         header_frame = tk.Frame(parent, bg=BG_TEAL_TINT, padx=SP_10, pady=SP_6, highlightbackground=BORDER_TEAL_ACCENT, highlightthickness=1)

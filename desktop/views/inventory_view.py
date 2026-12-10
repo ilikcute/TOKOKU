@@ -5,7 +5,6 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from datetime import datetime
-import qrcode
 from PIL import ImageTk
 
 from desktop.styles import (
@@ -952,6 +951,7 @@ class KKSOQRCodeDialog(StandardModal):
 
             # Generate QR Code image
             try:
+                import qrcode
                 qr = qrcode.QRCode(
                     version=1,
                     error_correction=qrcode.constants.ERROR_CORRECT_M,

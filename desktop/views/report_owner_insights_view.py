@@ -9,11 +9,10 @@ Pusat Keputusan Owner — 4 Tab Analitik Strategis dalam Satu Layar:
 from datetime import timedelta
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-import customtkinter as ctk
 
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
-from desktop.design_system import ds_filter_combobox, ds_filter_label, ds_search_entry
+from desktop.design_system import FlatCardFrame, ds_filter_combobox, ds_filter_label, ds_search_entry
 from desktop.export_helper import export_records_to_csv
 from desktop.locale_id import get_today_wib, parse_date_input, parse_rupiah_input
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
@@ -78,7 +77,7 @@ class ReportOwnerInsightsView(tk.Frame):
         return client_config.get("store_id") or None
 
     def _build_kpi_row(self, parent, defs):
-        card = ctk.CTkFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="x", pady=(SP_0, SP_8))
         grid = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8)
         grid.pack(fill="x")
@@ -116,7 +115,7 @@ class ReportOwnerInsightsView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # Header + Filter Global
-        top_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        top_card = FlatCardFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         top_card.pack(fill="x", pady=(SP_0, SP_10))
         top_inner = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         top_inner.pack(fill="x")
@@ -190,7 +189,7 @@ class ReportOwnerInsightsView(tk.Frame):
     # -------------------------------------------------------------------------
     def _build_tab_target(self):
         # Bar input Target Bulanan
-        bar = ctk.CTkFrame(self.tab_target, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        bar = FlatCardFrame(self.tab_target, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         bar.pack(fill="x", pady=(SP_0, SP_8))
         bi = tk.Frame(bar, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         bi.pack(fill="x")
@@ -220,7 +219,7 @@ class ReportOwnerInsightsView(tk.Frame):
         ])
 
         # Rekomendasi Event
-        rec_card = ctk.CTkFrame(self.tab_target, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        rec_card = FlatCardFrame(self.tab_target, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         rec_card.pack(fill="x", pady=(SP_0, SP_8))
         rec_in = tk.Frame(rec_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
         rec_in.pack(fill="x")
@@ -234,7 +233,7 @@ class ReportOwnerInsightsView(tk.Frame):
         ], height=4)
 
         # Daftar Member Pasif / VIP Target Broadcast WA
-        mem_card = ctk.CTkFrame(self.tab_target, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        mem_card = FlatCardFrame(self.tab_target, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         mem_card.pack(fill="both", expand=True)
         mem_in = tk.Frame(mem_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
         mem_in.pack(fill="both", expand=True)
@@ -271,7 +270,7 @@ class ReportOwnerInsightsView(tk.Frame):
         self.cb_promo_mode.current(0)
         self.cb_promo_mode.pack(side="left")
 
-        tbl_card = ctk.CTkFrame(self.tab_promo, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        tbl_card = FlatCardFrame(self.tab_promo, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True)
         tbl_in = tk.Frame(tbl_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8)
         tbl_in.pack(fill="both", expand=True)
@@ -299,7 +298,7 @@ class ReportOwnerInsightsView(tk.Frame):
             ("LEMBUR DISETUJUI", "ot", "0 Jam", COLOR_PRIMARY),
         ])
 
-        tbl_card = ctk.CTkFrame(self.tab_staff, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        tbl_card = FlatCardFrame(self.tab_staff, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True)
         tbl_in = tk.Frame(tbl_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8)
         tbl_in.pack(fill="both", expand=True)
@@ -331,7 +330,7 @@ class ReportOwnerInsightsView(tk.Frame):
             ("DEAD STOCK & LEMBUR", "cap", "Rp 0", COLOR_BLUE),
         ])
 
-        top_card = ctk.CTkFrame(self.tab_cost, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        top_card = FlatCardFrame(self.tab_cost, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         top_card.pack(fill="both", expand=True, pady=(SP_0, SP_8))
         top_in = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
         top_in.pack(fill="both", expand=True)
@@ -347,7 +346,7 @@ class ReportOwnerInsightsView(tk.Frame):
             ("alert", "Status", 120, "center"),
         ], height=8)
 
-        tip_card = ctk.CTkFrame(self.tab_cost, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        tip_card = FlatCardFrame(self.tab_cost, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tip_card.pack(fill="x")
         tip_in = tk.Frame(tip_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
         tip_in.pack(fill="x")

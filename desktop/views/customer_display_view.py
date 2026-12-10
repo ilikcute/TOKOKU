@@ -8,7 +8,6 @@ import logging
 import tkinter as tk
 from tkinter import ttk
 from typing import Callable, Optional
-import qrcode
 from PIL import ImageTk
 
 from desktop.config import client_config
@@ -439,6 +438,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.lbl_qris_amount.configure(text=f"Total Bayar: {format_rupiah(amount)}")
 
         try:
+            import qrcode
             qr = qrcode.QRCode(
                 version=1,
                 error_correction=qrcode.constants.ERROR_CORRECT_M,

@@ -1,18 +1,11 @@
 import csv
-from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel, has_openpyxl
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_ERROR_CONTAINER,
@@ -83,10 +76,23 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         self.raw_products = []
         self.filtered_products = []
         self.categories = []
+        self._cat_name_to_id = {}
+        self._server_mode = False
+        self._stock_summary = None
+        self._search_job = None
         self.is_loading = False
 
         self._build_ui()
         self._init_defaults()
+
+    def destroy(self):
+        if self._search_job:
+            try:
+                self.after_cancel(self._search_job)
+            except Exception:
+                pass
+            self._search_job = None
+        super().destroy()
 
     def _build_ui(self):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_12, pady=SP_4)
@@ -224,7 +230,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         # 5. Paginator
         self.paginator = TablePaginator(
             main_card,
-            on_page_changed_callback=self._render_table,
+            on_page_changed_callback=self._on_page_changed,
             page_size=25,
             bg=BG_SURFACE_CARD,
             fg=TEXT_PRIMARY,
@@ -246,44 +252,105 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         if hasattr(self, "btn_open_card") and self.btn_open_card.winfo_exists():
             self.btn_open_card.configure(state=st)
 
+    def _on_page_changed(self):
+        if self._server_mode:
+            self.load_data(reset_page=False)
+        else:
+            self._render_table()
+
+    def _resolve_stock_status_code(self):
+        sel_stat = self.cb_status.get().strip()
+        if sel_stat == "Stok Habis (0)":
+            return "empty"
+        if sel_stat == "Stok Menipis / Reorder":
+            return "low"
+        if sel_stat == "Stok Aman":
+            return "safe"
+        return None
+
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
         self.cb_category.current(0)
         self.cb_status.current(0)
-        self._filter_products()
+        if self._server_mode:
+            self.load_data(reset_page=True)
+        else:
+            self._filter_products()
 
-    def load_data(self):
-        """Memuat daftar seluruh produk & kategori dari backend."""
-        if self.is_loading:
-            return
+    def load_data(self, reset_page: bool = False):
+        """Memuat posisi stok dengan server-side pagination + agregat KPI SQL (1 request, bukan 37x full catalog)."""
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
+        self._server_mode = True
+        if reset_page and hasattr(self, "paginator"):
+            self.paginator.current_page = 1
         self.is_loading = True
         store_id = client_config.get("store_id", 1)
+        kw = self.ent_search.get().strip() if hasattr(self, "ent_search") else ""
+        sel_cat = self.cb_category.get().strip() if hasattr(self, "cb_category") else "Semua Kategori"
+        cat_id = self._cat_name_to_id.get(sel_cat) if sel_cat != "Semua Kategori" else None
+        stat_code = self._resolve_stock_status_code() if hasattr(self, "cb_status") else None
+        cur_page = max(1, int(getattr(self.paginator, "current_page", 1) or 1)) if hasattr(self, "paginator") else 1
+        raw_limit = getattr(self.paginator, "page_size", 25) if hasattr(self, "paginator") else 25
+        # Batasi maksimal 500 per request server-side (jika user pilih 'Semua', tampilkan hingga 500 di layar)
+        eff_limit = 500 if (not raw_limit or int(raw_limit) <= 0) else min(500, int(raw_limit))
+        need_cats = not bool(self.categories)
 
         def _task():
-            prods = api_client.get_all_products(store_id=store_id)
-            cats = api_client.get_categories()
-            return prods, cats
+            res = api_client.get_products(
+                store_id=store_id,
+                query=kw or None,
+                category_id=cat_id,
+                stock_status=stat_code,
+                page=cur_page,
+                limit=eff_limit,
+                include_forecasting=False,
+                include_stock_summary=True,
+            )
+            cats = api_client.get_categories() if need_cats else None
+            return res, cats
 
         def _on_done(result):
+            if getattr(self, "_load_seq", 0) != req_seq:
+                return
             self.is_loading = False
             if not self.winfo_exists():
                 return
-            prods, cats = result
-            self.raw_products = prods or []
-            self.categories = cats or []
+            res, cats = result
+            if cats is not None:
+                self.categories = cats or []
+                self._cat_name_to_id = {
+                    c.get("name", ""): c.get("id")
+                    for c in self.categories
+                    if isinstance(c, dict) and c.get("name") and c.get("id") is not None
+                }
+                cat_names = ["Semua Kategori"] + list(self._cat_name_to_id.keys())
+                curr_cat = self.cb_category.get()
+                self.cb_category.configure(values=cat_names)
+                if curr_cat in cat_names:
+                    self.cb_category.set(curr_cat)
+                else:
+                    self.cb_category.current(0)
 
-            # Populate category combobox
-            cat_names = ["Semua Kategori"] + [c.get("name", "") for c in self.categories if c.get("name")]
-            curr_cat = self.cb_category.get()
-            self.cb_category.configure(values=cat_names)
-            if curr_cat in cat_names:
-                self.cb_category.set(curr_cat)
+            if isinstance(res, dict) and "items" in res:
+                items = res.get("items") or []
+                total_count = int(res.get("total_count", len(items)) or 0)
+                self._stock_summary = res.get("summary")
+                self.raw_products = items
+                self.filtered_products = items
+                if hasattr(self, "paginator"):
+                    self.paginator.update_pagination(total_count)
+                self._render_table()
             else:
-                self.cb_category.current(0)
-
-            self._filter_products()
+                # Fallback jika mock/legacy endpoint mengembalikan list datar
+                self._server_mode = False
+                self._stock_summary = None
+                self.raw_products = res if isinstance(res, list) else []
+                self._filter_products()
 
         def _on_err(err):
+            if getattr(self, "_load_seq", 0) != req_seq:
+                return
             self.is_loading = False
             if not self.winfo_exists():
                 return
@@ -292,6 +359,16 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _filter_products(self):
+        if self._server_mode:
+            if self._search_job:
+                try:
+                    self.after_cancel(self._search_job)
+                except Exception:
+                    pass
+                self._search_job = None
+            self._search_job = self.after(220, lambda: self.load_data(reset_page=True))
+            return
+
         kw = self.ent_search.get().strip().lower()
         sel_cat = self.cb_category.get().strip()
         sel_stat = self.cb_status.get().strip()
@@ -308,7 +385,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
                 continue
 
             tot_stock = float(p.get("total_stock") or 0)
-            min_stock = float(p.get("min_stock") or 0)
+            min_stock = float(p.get("min_stock") if p.get("min_stock") is not None else (p.get("min_warehouse_stock") or 0))
 
             if sel_stat == "Stok Habis (0)" and tot_stock > 0:
                 continue
@@ -327,28 +404,39 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
     def _render_table(self):
         self.tree.delete(*self.tree.get_children())
 
-        tot_sku = len(self.filtered_products)
-        tot_qty = 0
-        tot_asset = 0.0
-        tot_alert = 0
+        if self._server_mode and isinstance(self._stock_summary, dict):
+            tot_sku = int(self._stock_summary.get("total_sku", 0) or 0)
+            tot_qty = float(self._stock_summary.get("total_qty", 0) or 0)
+            tot_asset = float(self._stock_summary.get("total_asset", 0.0) or 0.0)
+            tot_alert = int(self._stock_summary.get("low_stock_count", 0) or 0)
+        else:
+            tot_sku = len(self.filtered_products)
+            tot_qty = 0
+            tot_asset = 0.0
+            tot_alert = 0
 
-        for p in self.filtered_products:
-            stock = float(p.get("total_stock") or 0)
-            min_s = float(p.get("min_stock") or 0)
-            bp = float(p.get("buy_price") or 0.0)
-            val = stock * bp if stock > 0 else 0.0
+            for p in self.filtered_products:
+                stock = float(p.get("total_stock") or 0)
+                min_s = float(p.get("min_stock") if p.get("min_stock") is not None else (p.get("min_warehouse_stock") or 0))
+                bp = float(p.get("buy_price") or 0.0)
+                val = stock * bp if stock > 0 else 0.0
 
-            tot_qty += stock
-            tot_asset += val
-            if stock <= min_s:
-                tot_alert += 1
+                tot_qty += stock
+                tot_asset += val
+                if stock <= min_s:
+                    tot_alert += 1
 
         self.kpi_sku.configure(text=f"{tot_sku:,} SKU".replace(",", "."))
         self.kpi_qty.configure(text=f"{int(tot_qty):,} Unit".replace(",", "."))
         self.kpi_asset.configure(text=format_rupiah(tot_asset))
         self.kpi_alert.configure(text=f"{tot_alert:,} SKU".replace(",", "."))
 
-        if hasattr(self, "paginator"):
+        if self._server_mode:
+            sliced_data = self.filtered_products
+            cur_p = max(1, int(getattr(self.paginator, "current_page", 1) or 1)) if hasattr(self, "paginator") else 1
+            p_sz = int(getattr(self.paginator, "page_size", 25) or 25) if hasattr(self, "paginator") else 25
+            start_idx = (cur_p - 1) * (p_sz if p_sz > 0 else len(sliced_data))
+        elif hasattr(self, "paginator"):
             sliced_data, start_idx = self.paginator.get_slice(self.filtered_products)
         else:
             sliced_data, start_idx = self.filtered_products, 0
@@ -361,10 +449,10 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             cat_name = p.get("category_name") or (p.get("category") or {}).get("name") or "-"
             unit = p.get("unit") or "PCS"
 
-            wh_s = p.get("stock_warehouse") or 0
-            disp_s = p.get("stock_display") or 0
+            wh_s = p.get("stock_warehouse") if p.get("stock_warehouse") is not None else (p.get("total_warehouse_stock") or 0)
+            disp_s = p.get("stock_display") if p.get("stock_display") is not None else (p.get("total_display_stock") or 0)
             tot_s = p.get("total_stock") or 0
-            min_s = p.get("min_stock") or 0
+            min_s = p.get("min_stock") if p.get("min_stock") is not None else (p.get("min_warehouse_stock") or 0)
             bp = float(p.get("buy_price") or 0.0)
             asset_v = float(tot_s) * bp if float(tot_s) > 0 else 0.0
 
@@ -452,10 +540,10 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             ]
             rows = []
             for idx, p in enumerate(prods_to_export, start=1):
-                wh_s = p.get("stock_warehouse") or 0
-                disp_s = p.get("stock_display") or 0
+                wh_s = p.get("stock_warehouse") if p.get("stock_warehouse") is not None else (p.get("total_warehouse_stock") or 0)
+                disp_s = p.get("stock_display") if p.get("stock_display") is not None else (p.get("total_display_stock") or 0)
                 tot_s = p.get("total_stock") or 0
-                min_s = p.get("min_stock") or 0
+                min_s = p.get("min_stock") if p.get("min_stock") is not None else (p.get("min_warehouse_stock") or 0)
                 bp = float(p.get("buy_price") or 0.0)
                 asset_v = float(tot_s) * bp if float(tot_s) > 0 else 0.0
                 status_txt = "Aman" if float(tot_s) > float(min_s) else ("Habis (0)" if float(tot_s) <= 0 else "Menipis")
@@ -516,10 +604,10 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             ]
             rows = []
             for idx, p in enumerate(self.filtered_products, start=1):
-                wh_s = p.get("stock_warehouse") or 0
-                disp_s = p.get("stock_display") or 0
+                wh_s = p.get("stock_warehouse") if p.get("stock_warehouse") is not None else (p.get("total_warehouse_stock") or 0)
+                disp_s = p.get("stock_display") if p.get("stock_display") is not None else (p.get("total_display_stock") or 0)
                 tot_s = p.get("total_stock") or 0
-                min_s = p.get("min_stock") or 0
+                min_s = p.get("min_stock") if p.get("min_stock") is not None else (p.get("min_warehouse_stock") or 0)
                 bp = float(p.get("buy_price") or 0.0)
                 asset_v = float(tot_s) * bp if float(tot_s) > 0 else 0.0
                 status_txt = "Aman" if float(tot_s) > float(min_s) else ("Habis (0)" if float(tot_s) <= 0 else "Menipis")

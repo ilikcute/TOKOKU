@@ -1,19 +1,11 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
-import customtkinter as ctk
 from datetime import timedelta
 
 from desktop.locale_id import get_today_wib, get_now_wib
-from desktop.export_helper import sanitize_excel_row
+from desktop.export_helper import sanitize_excel_row, has_openpyxl, load_openpyxl
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_INPUT_FIELD,
@@ -57,6 +49,7 @@ from desktop.design_system import (
     FONT_MICRO,
     FONT_SECTION,
     FONT_SUB_SECTION,
+    FlatCardFrame,
     ds_search_entry,
 )
 from desktop.api_client import api_client, run_in_background
@@ -247,7 +240,7 @@ class ReportTaxRecapView(tk.Frame):
 
     def _build_ui(self):
         # 1. Filter & Action Toolbar Card (Compact 2-row layout like AP/AR)
-        filter_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        filter_card = FlatCardFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         filter_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_4))
 
         tb = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
@@ -344,7 +337,7 @@ class ReportTaxRecapView(tk.Frame):
         self._build_kpi_cards()
 
         # 4. Main Notebook Tabs
-        main_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = FlatCardFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True, padx=SP_16, pady=(0, SP_8))
 
         self.notebook = ttk.Notebook(main_card)
@@ -381,7 +374,7 @@ class ReportTaxRecapView(tk.Frame):
         self.kpi_banner.columnconfigure(4, weight=1)
 
         # 1. PPN Keluaran Bruto
-        c1 = ctk.CTkFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        c1 = FlatCardFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         c1.grid(row=0, column=0, sticky="nsew", padx=(0, SP_4), pady=0)
         p1 = tk.Frame(c1, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p1.pack(fill="both", expand=True)
@@ -392,7 +385,7 @@ class ReportTaxRecapView(tk.Frame):
         self.lbl_sub_keluaran.pack(anchor="w")
 
         # 2. Retur Penjualan
-        c2 = ctk.CTkFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        c2 = FlatCardFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         c2.grid(row=0, column=1, sticky="nsew", padx=SP_4, pady=0)
         p2 = tk.Frame(c2, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p2.pack(fill="both", expand=True)
@@ -403,7 +396,7 @@ class ReportTaxRecapView(tk.Frame):
         self.lbl_sub_retur_jual.pack(anchor="w")
 
         # 3. PPN Masukan Bruto
-        c3 = ctk.CTkFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        c3 = FlatCardFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         c3.grid(row=0, column=2, sticky="nsew", padx=SP_4, pady=0)
         p3 = tk.Frame(c3, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p3.pack(fill="both", expand=True)
@@ -414,7 +407,7 @@ class ReportTaxRecapView(tk.Frame):
         self.lbl_sub_masukan.pack(anchor="w")
 
         # 4. Retur Pembelian
-        c4 = ctk.CTkFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        c4 = FlatCardFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         c4.grid(row=0, column=3, sticky="nsew", padx=SP_4, pady=0)
         p4 = tk.Frame(c4, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p4.pack(fill="both", expand=True)
@@ -425,7 +418,7 @@ class ReportTaxRecapView(tk.Frame):
         self.lbl_sub_retur_beli.pack(anchor="w")
 
         # 5. Status Kurang / Lebih Bayar
-        c5 = ctk.CTkFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        c5 = FlatCardFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         c5.grid(row=0, column=4, sticky="nsew", padx=(SP_4, 0), pady=0)
         p5 = tk.Frame(c5, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         p5.pack(fill="both", expand=True)
@@ -447,7 +440,7 @@ class ReportTaxRecapView(tk.Frame):
         info_header.pack(anchor="w", pady=(0, SP_8))
 
         # Tabel SPT Table Frame
-        tbl_frame = ctk.CTkFrame(container, fg_color=BG_INPUT_FIELD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        tbl_frame = FlatCardFrame(container, fg_color=BG_INPUT_FIELD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
         tbl_frame.pack(fill="both", expand=True)
 
         cols = ("bagian", "uraian", "dpp", "ppn", "keterangan")
@@ -657,6 +650,8 @@ class ReportTaxRecapView(tk.Frame):
     # Pemuatan Data (API Call)
     # -------------------------------------------------------------------------
     def load_data(self):
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
         self.lbl_status_sync.config(text="Memuat data pajak...", fg=COLOR_YELLOW)
         start_date = self.ent_start_date.get().strip()
         end_date = self.ent_end_date.get().strip()
@@ -693,7 +688,7 @@ class ReportTaxRecapView(tk.Frame):
                 return {"success": False, "error": str(e)}
 
         def _callback(res):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             if not res.get("success"):
                 self.lbl_status_sync.config(text="Gagal memuat", fg=COLOR_RED)
@@ -712,7 +707,7 @@ class ReportTaxRecapView(tk.Frame):
             self.lbl_status_sync.config(text=f"● Terekonsiliasi ({get_now_wib().strftime('%H:%M:%S')})", fg=COLOR_GREEN)
 
         def _on_error(err):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             self.lbl_status_sync.config(text="Gagal memuat", fg=COLOR_RED)
             messagebox.showerror("Kesalahan", f"Gagal memuat rincian rekapitulasi PPN:\n{err}", parent=self)
@@ -1073,6 +1068,7 @@ class ReportTaxRecapView(tk.Frame):
         retur_rows = [self.tree_retur.item(child)["values"] for child in self.tree_retur.get_children()]
 
         def _bg_task():
+            openpyxl, *_ = load_openpyxl()
             wb = openpyxl.Workbook()
             # Sheet 1: SPT Masa Induk
             ws1 = wb.active

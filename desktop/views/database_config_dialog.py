@@ -2,7 +2,6 @@ import os
 import re
 import tkinter as tk
 from tkinter import messagebox
-import pymysql
 from urllib.parse import quote, unquote
 
 from desktop.styles import (
@@ -214,6 +213,7 @@ def write_database_config(host=None, database=None, user=None, password=None, po
 def test_mysql_connection(host, database, user, password, port):
     """Menguji koneksi langsung ke MySQL Server via PyMySQL"""
     try:
+        import pymysql
         conn = pymysql.connect(
             host=host,
             user=user,

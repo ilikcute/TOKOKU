@@ -175,11 +175,64 @@ def build_page_container(root_frame, padding=PAGE_PADDING, bg=BG_MAIN):
     return container
 
 
+class FlatCardFrame(tk.Frame):
+    """
+    Kartu permukaan datar berbasis tk.Frame murni (border 1px solid, kompatibel API CTkFrame).
+    Menghindari overhead rendering CustomTkinter circle_shapes (~28x lebih cepat saat membangun view).
+    """
+
+    def __init__(
+        self,
+        parent,
+        fg_color=BG_SURFACE_CARD,
+        corner_radius=0,
+        border_width=1,
+        border_color=BORDER_DEFAULT,
+        **kwargs,
+    ):
+        bg = fg_color if fg_color and fg_color != "transparent" else resolve_widget_bg(parent, BG_SURFACE_CARD)
+        bw = max(0, int(border_width or 0))
+        kwargs.setdefault("bg", bg)
+        kwargs.setdefault("relief", "flat")
+        kwargs.setdefault("bd", 0)
+        kwargs.setdefault("highlightthickness", bw)
+        if bw > 0 and border_color:
+            kwargs.setdefault("highlightbackground", border_color)
+            kwargs.setdefault("highlightcolor", border_color)
+        super().__init__(parent, **kwargs)
+
+    def configure(self, cnf=None, **kw):
+        if "fg_color" in kw:
+            fg = kw.pop("fg_color")
+            if fg and fg != "transparent":
+                kw["bg"] = fg
+        if "border_color" in kw:
+            bc = kw.pop("border_color")
+            if bc:
+                kw["highlightbackground"] = bc
+                kw["highlightcolor"] = bc
+        if "border_width" in kw:
+            kw["highlightthickness"] = max(0, int(kw.pop("border_width") or 0))
+        kw.pop("corner_radius", None)
+        return super().configure(cnf, **kw)
+
+    config = configure
+
+    def cget(self, key):
+        if key == "fg_color":
+            return super().cget("bg")
+        if key == "border_color":
+            return super().cget("highlightbackground")
+        if key == "border_width":
+            return super().cget("highlightthickness")
+        return super().cget(key)
+
+
 def build_card(parent, *, expand=False, pady=SECTION_GAP_Y, fg_color=BG_SURFACE_CARD,
                corner_radius=8, border_width=1, border_color=BORDER_DEFAULT):
-    """Kartu putih standar (ctk) untuk toolbar / tabel / info."""
-    card = ctk.CTkFrame(parent, fg_color=fg_color, corner_radius=corner_radius,
-                        border_width=border_width, border_color=border_color)
+    """Kartu putih standar ringan (FlatCardFrame) untuk toolbar / tabel / info."""
+    card = FlatCardFrame(parent, fg_color=fg_color, corner_radius=corner_radius,
+                         border_width=border_width, border_color=border_color)
     if expand:
         card.pack(fill="both", expand=True, pady=pady)
     else:

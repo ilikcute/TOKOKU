@@ -40,20 +40,31 @@ def _dispatch_cli_flags():
         sys.exit(int(run_integrity_check(notify=("--notify" in argv), print_table=("--table" in argv))))
     if "--server-only" in argv:
         from app.logger import setup_logging
-        setup_logging("tokoku.server")
-        from app.config import settings
-        import uvicorn
-        from main import app as fastapi_app
-        uvicorn.Server(
-            uvicorn.Config(
-                fastapi_app,
-                host=settings.HOST,
-                port=int(os.environ.get("PORT", settings.PORT)),
-                log_level="info",
-                log_config=None,
-            )
-        ).run()
-        sys.exit(0)
+        srv_logger = setup_logging("tokoku.server")
+        err_file = os.environ.get("TOKOKU_STARTUP_ERR_FILE")
+        try:
+            from app.config import settings
+            import uvicorn
+            from main import app as fastapi_app
+            uvicorn.Server(
+                uvicorn.Config(
+                    fastapi_app,
+                    host=settings.HOST,
+                    port=int(os.environ.get("PORT", settings.PORT)),
+                    log_level="warning",
+                    log_config=None,
+                )
+            ).run()
+            sys.exit(0)
+        except Exception as exc:
+            srv_logger.error("Server subprocess gagal startup: %s", exc)
+            if err_file:
+                try:
+                    with open(err_file, "w", encoding="utf-8") as ef:
+                        ef.write(str(exc))
+                except Exception:
+                    pass
+            sys.exit(1)
 
 
 if __name__ == "__main__":
@@ -97,6 +108,9 @@ except ModuleNotFoundError as err:
 from desktop.local_server import (
     is_port_in_use,
     is_server_online,
+    probe_local_port_status,
+    record_port_conflict,
+    clear_last_port_conflict,
     stop_background_server,
     ensure_local_online_server,
     get_last_server_error,
@@ -115,6 +129,9 @@ def main():
     is_client_workstation = bool(client_config.get("is_client_workstation", False) or client_config.get("client_mode", False))
     logger.info(f"Target Server URL: {server_url} | Mode Client Workstation: {is_client_workstation}")
 
+    startup_port_conflict = None
+    clear_last_port_conflict()
+
     # Hanya komputer Server yang menjalankan background server lokal jika offline
     # Komputer Client Workstation tidak menjalankan server lokal dan langsung menghubungkan ke server IP jaringan
     if not is_client_workstation and ("localhost" in server_url or "127.0.0.1" in server_url):
@@ -127,14 +144,27 @@ def main():
         if is_server_online(server_url):
             logger.info("Backend server terdeteksi sudah aktif dan responsif.")
         elif is_port_in_use(target_port):
-            logger.info(f"Port {target_port} terdeteksi listening. Menunggu server menyelesaikan startup...")
-            for attempt in range(30):
-                if is_server_online(server_url):
-                    logger.info(f"Backend Server Siap ({attempt * 0.2:.1f}s).")
+            logger.info(f"Port {target_port} terdeteksi listening. Memeriksa apakah server TOKOKU sedang startup...")
+            deadline = time.monotonic() + 6.0
+            status = "unreachable"
+            while time.monotonic() < deadline:
+                status = probe_local_port_status(server_url, timeout=1.0)
+                if status == "tokoku_ok":
+                    logger.info("Backend Server TOKOKU siap.")
                     break
-                time.sleep(0.2)
-            else:
-                logger.warning("Server terdeteksi di port tetapi belum merespons /api/health dalam 6 detik.")
+                if status == "foreign_http":
+                    # Port langsung membalas HTTP 404/non-TOKOKU -> terbukti aplikasi lain, hentikan tunggu seketika
+                    break
+                time.sleep(0.25)
+
+            if status != "tokoku_ok":
+                startup_port_conflict = record_port_conflict(target_port, server_url)
+                owner = startup_port_conflict.get("owner") or {}
+                owner_desc = owner.get("name") or (f"PID {owner.get('pid')}" if owner.get("pid") else "proses lain")
+                logger.warning(
+                    f"Port {target_port} dipakai aplikasi lain ({owner_desc}, PID={owner.get('pid')}, "
+                    f"path={owner.get('path') or '-'}). Backend TOKOKU tidak dapat dijalankan."
+                )
         else:
             logger.info(f"Menyalakan backend server TOKOKU di {server_url} (Port {target_port})...")
             print(f"[*] Menyalakan backend server TOKOKU di {server_url}...")
@@ -153,6 +183,14 @@ def main():
     print("[*] Membuka Antarmuka Kasir Desktop Tkinter TOKOKU...")
     app = MainWindow()
     install_tkinter_excepthook(app, logger)
+    if startup_port_conflict:
+        from tkinter import messagebox as _mb
+        _conflict_msg = startup_port_conflict["message"]
+        app.after(
+            350,
+            lambda m=_conflict_msg: _mb.showerror("Port Server Bentrok", m, parent=app)
+            if app.winfo_exists() else None,
+        )
 
     try:
         app.mainloop()

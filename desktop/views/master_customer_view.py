@@ -5,15 +5,9 @@ import csv
 import re
 from datetime import datetime
 from desktop.locale_id import get_today_wib
-from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel, has_openpyxl
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_INPUT_FIELD,

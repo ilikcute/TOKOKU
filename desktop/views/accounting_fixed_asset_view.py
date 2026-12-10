@@ -15,7 +15,6 @@ import tkinter as tk
 from tkinter import messagebox
 from datetime import datetime, date
 import customtkinter as ctk
-import qrcode
 from PIL import Image, ImageTk
 
 from desktop.styles import (
@@ -1484,6 +1483,7 @@ class AssetOpnameDialog(StandardModal):
             full_url = f"{base_url}?session_id={sid}&token={tok}"
             qr_win = tk.Toplevel(self)
             setup_modal_window(qr_win, parent=self, width=420, height=500, title=f"QR Opname Aset: {self.session_data.get('opname_no')}")
+            import qrcode
             img = qrcode.make(full_url).resize((260, 260), Image.Resampling.LANCZOS)
             self._qr_img_ref = ImageTk.PhotoImage(img)
             tk.Label(qr_win, text="Scan QR Code dari HP (Wi-Fi LAN Toko):", font=FONT_BOLD, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY, pady=8).pack(fill="x", padx=SP_12, pady=(SP_10, 4))

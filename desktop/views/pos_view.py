@@ -70,6 +70,7 @@ from desktop.design_system import (
     FONT_PAGE_TITLE,
     FONT_SECTION,
     FONT_SUB_SECTION,
+    FlatCardFrame,
     ds_search_entry,
 )
 from desktop.spacing import SP_16
@@ -758,6 +759,7 @@ class POSView(tk.Frame):
         is_unauth_main = is_main_window and getattr(main_app, "current_user", None) is None
         is_pos_active = (getattr(main_app, "active_view_key", None) == "pos") if is_main_window else True
         if not is_unauth_main and is_pos_active:
+            self._init_pos_loaded = True
             self.load_catalog()
             self.load_active_promotions()
             self._load_pending()
@@ -1161,7 +1163,7 @@ class POSView(tk.Frame):
 
     def _build_ui(self):
         # 1. TOP HEADER BANNER: INFORMASI KASIR & DIGITAL CLOCK (POS.NET NAVY THEME)
-        header_frame = ctk.CTkFrame(self, fg_color=POSNET_NAVY, corner_radius=6, border_width=1, border_color=POSNET_NAVY_DARK)
+        header_frame = FlatCardFrame(self, fg_color=POSNET_NAVY, corner_radius=6, border_width=1, border_color=POSNET_NAVY_DARK)
         header_frame.pack(fill="x", padx=10, pady=(4, 4))
 
         h_left = tk.Frame(header_frame, bg=POSNET_NAVY)
@@ -1200,11 +1202,11 @@ class POSView(tk.Frame):
         # =========================================================================
         # --- LEFT PANEL: HERO KERANJANG BELANJA, PROMOSI, & TRANSAKSI PENJUALAN ---
         # =========================================================================
-        left_frame = ctk.CTkFrame(paned, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        left_frame = FlatCardFrame(paned, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         paned.add(left_frame, minsize=scale_dpi(580), stretch="always")
 
         # C. PANEL BAWAH: TRANSAKSI PENJUALAN (BARANG, QTY, & SHORTCUT) - DIPACK DULU DI DASAR AGAR TIDAK TERPOTONG
-        scan_box = ctk.CTkFrame(left_frame, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        scan_box = FlatCardFrame(left_frame, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         scan_box.pack(side="bottom", fill="x", padx=8, pady=(2, 6))
 
         # TOP SUB-SPLIT: PROMOSI (Kiri) & DAFTAR TRANSAKSI (Tengah/Kanan) - MENGISI SISA RUANG ATAS
@@ -1373,7 +1375,7 @@ class POSView(tk.Frame):
         # =========================================================================
         # --- RIGHT PANEL: IDENTITAS TRANSAKSI & MODAL ALAT PEMBAYARAN ---
         # =========================================================================
-        right_frame = ctk.CTkFrame(paned, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        right_frame = FlatCardFrame(paned, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
         paned.add(right_frame, minsize=scale_dpi(380), width=scale_dpi(430), stretch="never")
 
         # 5. TOMBOL EKSEKUSI BAYAR & BATAL - DIPACK PERTAMA DI DASAR PANEL KANAN AGAR SELALU TERLIHAT
@@ -1399,7 +1401,7 @@ class POSView(tk.Frame):
         right_scroll_container.pack(side="top", fill="both", expand=True, padx=10, pady=(2, 2))
 
         # 1. IDENTITAS PELANGGAN [F9]
-        card_cust = ctk.CTkFrame(right_scroll_container, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_cust = FlatCardFrame(right_scroll_container, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         card_cust.pack(fill="x", pady=(0, 2))
 
         c_head = tk.Frame(card_cust, bg=BG_INPUT_MUTED)
@@ -1424,7 +1426,7 @@ class POSView(tk.Frame):
         btn_pick_cust.pack(side="right")
 
         # 2. PILIH ALAT BAYAR (TUNAI, QRIS, DEBIT, TRANSFER)
-        card_method = ctk.CTkFrame(right_scroll_container, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_method = FlatCardFrame(right_scroll_container, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         card_method.pack(fill="x", pady=(0, 2))
 
         m_head = tk.Frame(card_method, bg=BG_INPUT_MUTED)
@@ -1455,7 +1457,7 @@ class POSView(tk.Frame):
             self.btn_pay_methods[m_code] = b
 
         # 3. RINCIAN FINANSIAL & TOTAL TAGIHAN
-        card_totals = ctk.CTkFrame(right_scroll_container, fg_color=BG_INPUT_FIELD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_totals = FlatCardFrame(right_scroll_container, fg_color=BG_INPUT_FIELD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         card_totals.pack(fill="x", pady=(0, 2))
 
         t_head = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
@@ -1500,7 +1502,7 @@ class POSView(tk.Frame):
         self.lbl_grand_total.pack(side="right", padx=10, pady=2)
 
         # 4. FORM PEMBAYARAN TERPADU (IN-PLACE SETTLEMENT)
-        card_settle = ctk.CTkFrame(right_scroll_container, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        card_settle = FlatCardFrame(right_scroll_container, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         card_settle.pack(fill="x", pady=(0, 2))
 
         s_head = tk.Frame(card_settle, bg=BG_INPUT_MUTED)

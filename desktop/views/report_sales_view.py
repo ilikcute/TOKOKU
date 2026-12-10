@@ -5,14 +5,8 @@ import customtkinter as ctk
 from datetime import datetime
 from desktop.locale_id import get_today_wib, get_now_wib
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+from desktop.export_helper import has_openpyxl, load_openpyxl
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_ERROR,
@@ -1550,6 +1544,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
     def _build_and_save_sales_excel(self, export_data, filepath, cur_mode, sheet_title, sd, ed, sel_cat, now_dt_str):
         try:
+            openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = sheet_title

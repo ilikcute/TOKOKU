@@ -2,17 +2,10 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 import csv
-from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel, has_openpyxl
 from datetime import date, datetime, timedelta
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_ERROR_CONTAINER,

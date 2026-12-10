@@ -122,6 +122,66 @@ class ScrollableCardFrame(tk.Frame):
             pass
 
 
+_SELF_SCROLL_WIDGETS = (ttk.Treeview, tk.Text, tk.Listbox, ttk.Combobox)
+
+
+def bind_local_mousewheel(container, canvas, *, shift_x: bool = False):
+    """
+    Pasang binding <MouseWheel> lokal hanya pada `canvas`, `container`, dan child non-scrollable-nya.
+    Tidak pernah memanggil bind_all/unbind_all global sehingga tidak saling menimpa antar-view/dialog
+    dan aman saat widget di-destroy. Otomatis merambat ke child dinamis via <Configure>/<Map>.
+    """
+    if canvas is None or container is None:
+        return
+
+    bound_ids = getattr(canvas, "_local_wheel_ids", None)
+    if bound_ids is None:
+        bound_ids = set()
+        canvas._local_wheel_ids = bound_ids
+
+    handler = getattr(canvas, "_local_wheel_handler", None)
+    if handler is None:
+        def _on_wheel(event):
+            try:
+                if not canvas.winfo_exists():
+                    return
+                if getattr(event, "delta", 0):
+                    units = int(-1 * (event.delta / 120)) or (-1 if event.delta > 0 else 1)
+                elif getattr(event, "num", None) in (4, 5):
+                    units = -1 if event.num == 4 else 1
+                else:
+                    return
+                if shift_x and (getattr(event, "state", 0) & 0x1):
+                    canvas.xview_scroll(units, "units")
+                else:
+                    canvas.yview_scroll(units, "units")
+            except Exception:
+                pass
+
+        handler = _on_wheel
+        canvas._local_wheel_handler = handler
+
+    def _attach(widget):
+        try:
+            wid = str(widget)
+            if wid not in bound_ids:
+                widget.bind("<MouseWheel>", handler, add="+")
+                bound_ids.add(wid)
+            for child in widget.winfo_children():
+                if not isinstance(child, _SELF_SCROLL_WIDGETS):
+                    _attach(child)
+        except Exception:
+            pass
+
+    _attach(canvas)
+    _attach(container)
+
+    if not getattr(container, "_local_wheel_hooked", False):
+        container._local_wheel_hooked = True
+        container.bind("<Configure>", lambda _e: _attach(container), add="+")
+        container.bind("<Map>", lambda _e: _attach(container), add="+")
+
+
 class StandardModal(tk.Toplevel):
     """
     ⚡ PHASE UI-1: Komponen Modal Standar Terpadu TOKOKU POS & Inventory.

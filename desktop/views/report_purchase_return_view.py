@@ -3,17 +3,10 @@ from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from datetime import datetime, timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
-from desktop.export_helper import export_records_to_csv, export_treeview_to_excel
+from desktop.export_helper import export_records_to_csv, export_treeview_to_excel, has_openpyxl
 from concurrent.futures import ThreadPoolExecutor
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_DARK_BLUE,

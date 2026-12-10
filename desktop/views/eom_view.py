@@ -197,19 +197,21 @@ class EOMView(tk.Frame):
 
     def load_data(self):
         """Memuat riwayat EOM bulanan dari API"""
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
         store_id = client_config.get("store_id", 1)
 
         def _task():
             return api_client.get_monthly_closings(store_id=store_id, limit=60)
 
         def _on_done(res):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             self.monthly_history = res or []
             self._render_history()
 
         def _on_err(err):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             messagebox.showerror("Error Riwayat EOM", str(err), parent=self)
 

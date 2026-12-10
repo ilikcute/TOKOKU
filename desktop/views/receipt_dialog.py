@@ -11,7 +11,6 @@ from desktop.styles import (
 )
 from desktop.spacing import SP_0, SP_4, SP_8, SP_10, SP_12
 from desktop.config import client_config
-from desktop.utils.barcode_generator import Code128Generator
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_primary
 
@@ -116,6 +115,7 @@ class ReceiptDialog(StandardModal):
 
         if trx_code and len(trx_code) >= 4:
             try:
+                from desktop.utils.barcode_generator import Code128Generator
                 barcode_pil = Code128Generator.generate_image(
                     trx_code, module_width=1, height=42, show_text=True, bg_color=BG_MODAL_CARD
                 )

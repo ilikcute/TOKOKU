@@ -56,6 +56,7 @@ from desktop.api_client import api_client, run_in_background
 from desktop.navigation_registry import get_feature_permissions
 from desktop.config import client_config
 from desktop.views.button_helper import UIButton
+from desktop.views.modal_helper import bind_local_mousewheel
 
 class DashboardView(tk.Frame):
     """
@@ -100,10 +101,7 @@ class DashboardView(tk.Frame):
         self.canvas_bg.pack(side="left", fill="both", expand=True)
         self.v_scrollbar.pack(side="right", fill="y")
 
-        # Pulihkan binding MouseWheel saat pointer masuk kanvas jika dialog lain sempat memanggil unbind_all
-        self.bind_all("<MouseWheel>", self._on_mousewheel)
-        for _w in (self.canvas_bg, self.scroll_content):
-            _w.bind("<Enter>", lambda _e: self.bind_all("<MouseWheel>", self._on_mousewheel), add="+")
+        bind_local_mousewheel(self.scroll_content, self.canvas_bg)
 
         self._render_dashboard_content()
 
@@ -125,6 +123,7 @@ class DashboardView(tk.Frame):
 
         # --- 4. OPERATIONAL REPORTING TABLES ---
         self._build_reporting_tables(self.scroll_content)
+        bind_local_mousewheel(self.scroll_content, self.canvas_bg)
 
     def _on_canvas_resize(self, event):
         """Sesuaikan lebar kanvas secara instan saat dibuka, dan debounce saat drag resize."""
@@ -159,17 +158,6 @@ class DashboardView(tk.Frame):
                 self.canvas_bg.configure(scrollregion=(0, 0, w, h))
 
         self._scroll_job = self.after_idle(_do_update_sr)
-
-    def _on_mousewheel(self, event):
-        if self.winfo_exists() and hasattr(self, "canvas_bg") and self.canvas_bg.winfo_exists():
-            # Scroll hanya jika kursor mouse berada di dalam area Dashboard
-            try:
-                x, y = self.winfo_pointerxy()
-                widget = self.winfo_containing(x, y)
-                if widget and (widget == self or str(widget).startswith(str(self))):
-                    self.canvas_bg.yview_scroll(int(-1 * (event.delta / 120)), "units")
-            except Exception:
-                pass
 
     def destroy(self):
         if getattr(self, "_resize_job", None) is not None:
@@ -903,6 +891,8 @@ class DashboardView(tk.Frame):
         if not force and getattr(self, "_last_fetch_time", 0) and (now - self._last_fetch_time < 30):
             return
 
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
         store_id = client_config.get("store_id", 1)
         period = getattr(self, "current_period", "today")
 
@@ -910,7 +900,7 @@ class DashboardView(tk.Frame):
             return api_client.get_dashboard_summary(store_id=store_id, period=period)
 
         def _update_ui(data):
-            if not data or not self.winfo_exists():
+            if not data or not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
 
             # Cek apakah layout role perlu di-rebuild (misal pergantian user kasir <-> admin)
@@ -1167,7 +1157,7 @@ class DashboardView(tk.Frame):
                         ))
 
         def _on_error(err):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             if hasattr(self, "lbl_last_sync") and self.lbl_last_sync and self.lbl_last_sync.winfo_exists():
                 self.lbl_last_sync.configure(text="Gagal memuat data")

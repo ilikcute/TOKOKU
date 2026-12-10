@@ -331,18 +331,21 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         self._apply_filters(reset_page=True)
 
     def load_data(self):
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
+
         def _fetch():
             return api_client.get_coa() or []
 
         def _on_done(res):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             self.raw_accounts = res or []
             self._update_kpi(self.raw_accounts)
             self._apply_filters(reset_page=True)
 
         def _on_error(err):
-            if self.winfo_exists():
+            if self.winfo_exists() and getattr(self, "_load_seq", 0) == req_seq:
                 messagebox.showerror("Error", f"Gagal memuat Bagan Akun:\n{err}", parent=self)
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)

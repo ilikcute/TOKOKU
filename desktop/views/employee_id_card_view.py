@@ -25,7 +25,6 @@ from tkinter import ttk, messagebox, filedialog
 from typing import List, Optional, Dict, Any, Tuple
 import customtkinter as ctk
 from PIL import Image, ImageTk, ImageOps
-import qrcode
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE_CARD,
@@ -673,6 +672,7 @@ class EmployeeIdCardView(tk.Frame):
         self.lbl_card_role.configure(text=f"Bagian: {role}")
 
         # QR Code Generator
+        import qrcode
         qr = qrcode.QRCode(
             version=1,
             error_correction=qrcode.constants.ERROR_CORRECT_M,
@@ -748,6 +748,7 @@ class EmployeeIdCardView(tk.Frame):
         run_in_background(_work, on_done=_on_done, on_error=_on_err, root=self)
 
     def _generate_qr_base64(self, user_id: int) -> str:
+        import qrcode
         qr = qrcode.QRCode(
             version=1,
             error_correction=qrcode.constants.ERROR_CORRECT_M,

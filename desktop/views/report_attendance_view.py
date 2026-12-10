@@ -60,14 +60,8 @@ from desktop.views.modal_helper import StandardModal
 
 logger = get_logger("tokoku.gui.report_attendance")
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+from desktop.export_helper import has_openpyxl, load_openpyxl
+HAS_OPENPYXL = has_openpyxl()
 
 
 class AttendanceDetailModal(StandardModal):
@@ -530,6 +524,7 @@ class ReportAttendanceView(tk.Frame):
 
             try:
                 if HAS_OPENPYXL:
+                    openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
                     wb = openpyxl.Workbook()
                     ws = wb.active
                     ws.title = "Rekap Absensi"

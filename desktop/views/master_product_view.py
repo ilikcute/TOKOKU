@@ -5,13 +5,8 @@ from tkinter import ttk, messagebox, filedialog, simpledialog
 import customtkinter as ctk
 import csv
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+from desktop.export_helper import has_openpyxl, load_openpyxl
+HAS_OPENPYXL = has_openpyxl()
 from desktop.styles import (
     BG_ERROR,
     BG_INPUT_FIELD,
@@ -332,6 +327,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         # Snapshot filter & pagination on main thread so _fetch never touches Tk from worker thread
         if reset_page:
             self.paginator.current_page = 1
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
         page = self.paginator.current_page
         limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
         q = self.ent_search.get().strip() or None
@@ -392,7 +389,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             }
 
         def _update_ui(payload):
-            if not is_widget_alive(self):
+            if not is_widget_alive(self) or getattr(self, "_load_seq", 0) != req_seq:
                 return
             if isinstance(payload, dict) and "prods" in payload:
                 prods = payload["prods"]
@@ -466,7 +463,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             self._render_table()
 
         def _on_error(err):
-            if not is_widget_alive(self):
+            if not is_widget_alive(self) or getattr(self, "_load_seq", 0) != req_seq:
                 return
             messagebox.showerror("Gagal Memuat Produk", f"Gagal memuat master produk:\n{err}", parent=self)
 
@@ -2124,6 +2121,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             ]
 
             if filepath.lower().endswith(".xlsx") and HAS_OPENPYXL:
+                openpyxl, Font, PatternFill, Alignment, _Border, _Side, _get_col = load_openpyxl()
                 wb = openpyxl.Workbook()
                 ws = wb.active
                 ws.title = "Master Produk"
@@ -2355,6 +2353,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         try:
             if filepath.lower().endswith(".xlsx") and HAS_OPENPYXL:
+                openpyxl, Font, PatternFill, Alignment, _Border, _Side, get_column_letter = load_openpyxl()
                 wb = openpyxl.Workbook()
                 ws = wb.active
                 ws.title = "Template Import"
@@ -2529,6 +2528,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 if fp.lower().endswith(".xlsx"):
                     if not HAS_OPENPYXL:
                         raise Exception("Modul 'openpyxl' belum terpasang di environment Python untuk membaca file .xlsx.\n\nSilakan pilih file dengan format .CSV (dapat disimpan dari Excel: Save As -> CSV UTF-8) atau jalankan 'pip install openpyxl' di terminal.")
+                    openpyxl, *_ = load_openpyxl()
                     wb = openpyxl.load_workbook(fp, data_only=True)
                     ws = wb.active
                     all_rows = list(ws.iter_rows(values_only=True))

@@ -17,7 +17,7 @@ from desktop.styles import (
 )
 from desktop.design_system import FONT_LABEL, FONT_MICRO, FONT_SECTION, auto_wrap_label
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, bind_local_mousewheel
 from desktop.views.button_helper import create_btn_dark, create_btn_secondary, create_btn_primary
 from desktop.config import client_config
 from desktop.views.activation_dialog import check_license_status, DEVELOPER_PHONE
@@ -65,19 +65,6 @@ class AboutDialog(StandardModal):
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
-
-        # Mousewheel scroll support
-        def _on_wheel(e):
-            if canvas.winfo_exists():
-                try:
-                    canvas.yview_scroll(int(-1 * (e.delta / 120)), "units")
-                except Exception:
-                    pass
-
-        for w in (canvas, scroll_frame):
-            w.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_wheel))
-            w.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
-        self.bind("<Destroy>", self._on_destroy_cleanup)
 
         # 1. HERO BRAND BANNER
         hero = tk.Frame(scroll_frame, bg=BG_TEAL_TINT, padx=SP_16, pady=SP_12, highlightbackground=BORDER_TEAL_ACCENT, highlightthickness=1)
@@ -131,17 +118,7 @@ class AboutDialog(StandardModal):
         dev_box.pack(fill="x", pady=(SP_0, SP_4))
         tk.Label(dev_box, text="Dikembangkan oleh: EMS SOFT (Semarang - Indonesia)", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         tk.Label(dev_box, text=f"Layanan Bantuan & Dukungan Teknis: {DEVELOPER_PHONE}", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_2, SP_0))
-
-    def _on_destroy_cleanup(self, event=None):
-        if event is None or event.widget == self:
-            try:
-                self.unbind_all("<MouseWheel>")
-            except Exception:
-                pass
-
-    def destroy(self):
-        self._on_destroy_cleanup()
-        super().destroy()
+        bind_local_mousewheel(scroll_frame, canvas)
 
     def _open_shortcuts_dialog(self):
         from desktop.views.shortcuts_dialog import ShortcutsDialog

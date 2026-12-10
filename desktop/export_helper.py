@@ -1,10 +1,61 @@
 import csv
+import importlib.util
 import os
 import re
 import sys
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, date
 from typing import List, Any
+
+_openpyxl_guard_installed = False
+
+
+def has_openpyxl() -> bool:
+    """Cek ketersediaan openpyxl tanpa mengimpornya (0ms cold-import overhead)."""
+    return importlib.util.find_spec("openpyxl") is not None
+
+
+def _install_openpyxl_save_guard(openpyxl_mod=None) -> None:
+    global _openpyxl_guard_installed
+    if _openpyxl_guard_installed:
+        return
+    try:
+        mod = openpyxl_mod if openpyxl_mod is not None else sys.modules.get("openpyxl")
+        if mod is None:
+            return
+        _orig_wb_save = mod.Workbook.save
+
+        def _safe_wb_save(self, filename):
+            if isinstance(filename, (str, bytes, os.PathLike)):
+                pdir = os.path.dirname(filename)
+                if pdir and not os.path.exists(pdir):
+                    try:
+                        os.makedirs(pdir, exist_ok=True)
+                    except Exception:
+                        pass
+            try:
+                return _orig_wb_save(self, filename)
+            except PermissionError as pe:
+                fname = os.path.basename(filename) if isinstance(filename, (str, bytes, os.PathLike)) else "file"
+                raise PermissionError(
+                    f"Akses ditolak saat menyimpan file '{fname}'. "
+                    f"Pastikan file tersebut tidak sedang dibuka di Microsoft Excel atau program lain, "
+                    f"dan pastikan folder tujuan dapat ditulisi (seperti Documents atau Desktop)."
+                ) from pe
+
+        mod.Workbook.save = _safe_wb_save
+        _openpyxl_guard_installed = True
+    except Exception:
+        pass
+
+
+def load_openpyxl():
+    """Lazy-import openpyxl & styles hanya saat user benar-benar mengekspor/mengimpor Excel."""
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+    _install_openpyxl_save_guard(openpyxl)
+    return openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter
 
 def get_safe_export_dir() -> str:
     """
@@ -100,6 +151,10 @@ def install_safe_file_export_guards() -> None:
     2. openpyxl.Workbook.save: auto-create parent folder & pesan ramah saat file terkunci oleh Excel.
     """
     global _guards_installed
+    # Guard openpyxl.Workbook.save dipasang segera jika openpyxl sudah dimuat di memori;
+    # jika belum, tidak dipaksa import saat startup (hemat ~570ms) dan otomatis dipasang oleh load_openpyxl().
+    if "openpyxl" in sys.modules:
+        _install_openpyxl_save_guard(sys.modules["openpyxl"])
     if _guards_installed:
         return
     _guards_installed = True
@@ -119,33 +174,6 @@ def install_safe_file_export_guards() -> None:
 
         fd.asksaveasfilename = _safe_asksaveasfilename
         filedialog.asksaveasfilename = _safe_asksaveasfilename
-    except Exception:
-        pass
-
-    # 2. Guard openpyxl.Workbook.save
-    try:
-        import openpyxl
-        _orig_wb_save = openpyxl.Workbook.save
-
-        def _safe_wb_save(self, filename):
-            if isinstance(filename, (str, bytes, os.PathLike)):
-                pdir = os.path.dirname(filename)
-                if pdir and not os.path.exists(pdir):
-                    try:
-                        os.makedirs(pdir, exist_ok=True)
-                    except Exception:
-                        pass
-            try:
-                return _orig_wb_save(self, filename)
-            except PermissionError as pe:
-                fname = os.path.basename(filename) if isinstance(filename, (str, bytes, os.PathLike)) else "file"
-                raise PermissionError(
-                    f"Akses ditolak saat menyimpan file '{fname}'. "
-                    f"Pastikan file tersebut tidak sedang dibuka di Microsoft Excel atau program lain, "
-                    f"dan pastikan folder tujuan dapat ditulisi (seperti Documents atau Desktop)."
-                ) from pe
-
-        openpyxl.Workbook.save = _safe_wb_save
     except Exception:
         pass
 
@@ -285,9 +313,7 @@ def export_treeview_to_excel(
     - Kolom otomatis disesuaikan lebarnya (auto-width).
     - Ditulis dengan proteksi aman folder Dokumen & penanganan izin.
     """
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
+    openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
 
     wb = openpyxl.Workbook()
     ws = wb.active

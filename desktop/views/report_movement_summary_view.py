@@ -4,14 +4,8 @@ import customtkinter as ctk
 from datetime import datetime, timedelta
 from desktop.locale_id import get_today_wib, get_now_wib
 
-try:
-    import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-    HAS_OPENPYXL = True
-except ImportError:
-    openpyxl = None
-    HAS_OPENPYXL = False
+from desktop.export_helper import has_openpyxl, load_openpyxl
+HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
     BG_INPUT_FIELD,
@@ -627,6 +621,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         print_time_str = get_now_wib().strftime('%d/%m/%Y %H:%M:%S')
 
         def _bg_task():
+            openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
             wb = openpyxl.Workbook()
             ws = wb.active
             ws.title = "Rekap Mutasi Stok"

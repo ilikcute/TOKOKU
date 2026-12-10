@@ -28,7 +28,7 @@ from desktop.design_system import (
 )
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_24, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, bind_local_mousewheel
 from desktop.views.button_helper import (
     create_btn_secondary, create_btn_outline, create_btn_warning,
     create_btn_save, create_btn_add, create_btn_delete, create_btn_edit, create_btn_refresh
@@ -166,19 +166,6 @@ class RolePermissionDialog(StandardModal):
         canvas.bind("<Configure>", _on_c_config)
         canvas.configure(yscrollcommand=scrollbar.set)
 
-        # Mousewheel
-        def _on_mousewheel(event):
-            try:
-                if canvas.winfo_exists():
-                    canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-            except Exception:
-                pass
-
-        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
-        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
-        scroll_content.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _on_mousewheel))
-        scroll_content.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
-
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
@@ -211,6 +198,8 @@ class RolePermissionDialog(StandardModal):
                     anchor="w"
                 )
                 cb.pack(fill="x", pady=SP_2)
+
+        bind_local_mousewheel(scroll_content, canvas)
 
     def _check_all(self):
         for v in self.check_vars.values():
@@ -287,13 +276,6 @@ class RolePermissionDialog(StandardModal):
                 messagebox.showerror("Error", f"Gagal membuat role baru: {e}", parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
-
-    def destroy(self):
-        try:
-            self.unbind_all("<MouseWheel>")
-        except Exception:
-            pass
-        super().destroy()
 
 
 # =============================================================================

@@ -7,6 +7,48 @@ import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
 _BG_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="tokoku-bg")
+_MAINT_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="tokoku-maint")
+_CHANNEL_LOCK = threading.Lock()
+_CHANNEL_SEQ = {}
+_BUSY_LOCK = threading.Lock()
+_ACTIVE_UI_TASKS = 0
+_BG_SUBMIT_SEQ = 0
+_UI_BUSY_HANDLER = None
+
+
+def get_bg_submit_seq() -> int:
+    """Counter monotonik jumlah submit task UI — dipakai mendeteksi fetch di __init__ untuk mencegah double-fetch."""
+    with _BUSY_LOCK:
+        return _BG_SUBMIT_SEQ
+
+
+def set_ui_busy_handler(handler):
+    """Daftarkan callback(is_busy: bool) di UI thread untuk indikator loading global saat task UI berjalan."""
+    global _UI_BUSY_HANDLER
+    with _BUSY_LOCK:
+        _UI_BUSY_HANDLER = handler
+
+
+def get_active_ui_task_count() -> int:
+    """Mengembalikan jumlah task background interaktif ('ui') yang sedang berjalan."""
+    with _BUSY_LOCK:
+        return _ACTIVE_UI_TASKS
+
+
+def _adjust_ui_busy(delta: int):
+    global _ACTIVE_UI_TASKS
+    notify_state = None
+    handler = None
+    with _BUSY_LOCK:
+        prev = _ACTIVE_UI_TASKS
+        _ACTIVE_UI_TASKS = max(0, prev + delta)
+        handler = _UI_BUSY_HANDLER
+        if prev == 0 and _ACTIVE_UI_TASKS > 0:
+            notify_state = True
+        elif prev > 0 and _ACTIVE_UI_TASKS == 0:
+            notify_state = False
+    if notify_state is not None and handler is not None:
+        _UI_QUEUE.put((handler, (notify_state,)))
 from desktop.cache import TTLCache, MISS
 from desktop.config import client_config
 from desktop.logger import get_logger
@@ -111,8 +153,22 @@ def start_ui_pump(root, interval_ms=30):
             except queue.Empty:
                 break
             processed += 1
+            release_busy = False
             try:
-                cb, args = task
+                if len(task) == 5:
+                    cb, args, ch, seq, release_busy = task
+                    if ch:
+                        with _CHANNEL_LOCK:
+                            if _CHANNEL_SEQ.get(ch) != seq:
+                                continue
+                elif len(task) == 4:
+                    cb, args, ch, seq = task
+                    if ch:
+                        with _CHANNEL_LOCK:
+                            if _CHANNEL_SEQ.get(ch) != seq:
+                                continue
+                else:
+                    cb, args = task
                 if cb:
                     try:
                         cb(*args)
@@ -143,6 +199,9 @@ def start_ui_pump(root, interval_ms=30):
                     logger.error(f"[UI Callback Error]: {err}", exc_info=True)
                     logger.warning(f"[UI Callback Error]: {err}")
                     traceback.print_exc()
+            finally:
+                if release_busy:
+                    _adjust_ui_busy(-1)
         else:
             has_more = not _UI_QUEUE.empty()
 
@@ -173,11 +232,24 @@ def post_to_ui(callback, *args):
     if callback:
         _UI_QUEUE.put((callback, args))
 
-def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_complete=None):
+def run_in_background(
+    task_fn,
+    on_done=None,
+    on_error=None,
+    root=None,
+    on_complete=None,
+    channel=None,
+    pool="ui",
+):
     """
     Menjalankan proses I/O network di background thread.
     Callback dikirimkan ke UI thread melalui thread-safe Queue tanpa memanggil Tkinter dari worker thread.
     Mendukung signature callback on_done(res) maupun on_done(res, exc).
+
+    Parameter opsional:
+    - channel: nama kanal request (mis. "nav:eod"); jika request baru masuk di kanal sama,
+      request lama otomatis dianggap usang sehingga tidak menimpa UI (anti race-condition).
+    - pool: "ui" (default, _BG_EXECUTOR) atau "maintenance" (_MAINT_EXECUTOR terpisah untuk sync/ekspor berat).
     """
     if on_done is None and on_complete is not None:
         on_done = on_complete
@@ -188,53 +260,100 @@ def run_in_background(task_fn, on_done=None, on_error=None, root=None, on_comple
         except Exception:
             pass
 
-    def _worker():
-        task_name = getattr(task_fn, "__name__", str(task_fn))
+    req_seq = None
+    if channel:
+        with _CHANNEL_LOCK:
+            req_seq = _CHANNEL_SEQ.get(channel, 0) + 1
+            _CHANNEL_SEQ[channel] = req_seq
 
-        def _dispatch_error(err):
-            if on_error:
-                _UI_QUEUE.put((on_error, (err,)))
-            elif on_done:
-                try:
-                    import inspect
-                    sig = inspect.signature(on_done)
-                    has_var = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
-                    pos_params = [p for p in sig.parameters.values() if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
-                    if has_var or len(pos_params) >= 2:
-                        _UI_QUEUE.put((on_done, (None, err)))
-                    else:
-                        _UI_QUEUE.put((on_done, (None,)))
-                except Exception:
-                    _UI_QUEUE.put((on_done, (None,)))
+    track_busy = (pool != "maintenance")
+    if track_busy:
+        global _BG_SUBMIT_SEQ
+        with _BUSY_LOCK:
+            _BG_SUBMIT_SEQ += 1
+        _adjust_ui_busy(1)
+
+    def _is_stale():
+        if not channel:
+            return False
+        with _CHANNEL_LOCK:
+            return _CHANNEL_SEQ.get(channel) != req_seq
+
+    def _worker():
+        handed_off = False
+
+        def _enqueue(cb, args):
+            nonlocal handed_off
+            release_flag = track_busy and not handed_off
+            if release_flag:
+                handed_off = True
+            if channel or release_flag:
+                _UI_QUEUE.put((cb, args, channel, req_seq, release_flag))
             else:
-                logger.warning(f"[Background Task Error]: {err}")
+                _UI_QUEUE.put((cb, args))
 
         try:
-            res = task_fn()
-            if on_done:
-                _UI_QUEUE.put((on_done, (res,)))
-        except UnauthenticatedError as e:
-            logger.warning(f"[Background Task Auth Warning] task={task_name}: {e}")
-            _dispatch_error(e)
-        except APIError as e:
-            # Expected API response (404 Not Found, 400, timeout, connection issue)
-            # Ditangani resmi oleh on_error callback di UI, tidak perlu dump traceback internal
-            status_code = getattr(e, "status_code", None)
-            err_lower = str(e).lower()
-            if status_code == 404 or "not found" in err_lower or "tidak ditemukan" in err_lower:
-                logger.info(f"[Background Task Info] task={task_name}: {e}")
-            elif status_code in (400, 403, 409, 422):
-                logger.warning(f"[Background Task Warning] task={task_name}: {e}")
-            elif status_code in (502, 503, 504) or "timeout" in err_lower or "koneksi" in err_lower:
-                logger.warning(f"[Background Task Network Notice] task={task_name}: {e}")
-            else:
-                logger.error(f"[Background Task Error] task={task_name}: {e}")
-            _dispatch_error(e)
-        except Exception as e:
-            logger.error(f"[Background Task Error] task={task_name}: {e}", exc_info=True)
-            _dispatch_error(e)
+            if _is_stale():
+                return
+            task_name = getattr(task_fn, "__name__", str(task_fn))
 
-    _BG_EXECUTOR.submit(_worker)
+            def _dispatch_error(err):
+                if _is_stale():
+                    return
+                if on_error:
+                    _enqueue(on_error, (err,))
+                elif on_done:
+                    try:
+                        import inspect
+                        sig = inspect.signature(on_done)
+                        has_var = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
+                        pos_params = [p for p in sig.parameters.values() if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
+                        if has_var or len(pos_params) >= 2:
+                            _enqueue(on_done, (None, err))
+                        else:
+                            _enqueue(on_done, (None,))
+                    except Exception:
+                        _enqueue(on_done, (None,))
+                else:
+                    logger.warning(f"[Background Task Error]: {err}")
+
+            try:
+                res = task_fn()
+                if _is_stale():
+                    return
+                if on_done:
+                    _enqueue(on_done, (res,))
+            except UnauthenticatedError as e:
+                logger.warning(f"[Background Task Auth Warning] task={task_name}: {e}")
+                _dispatch_error(e)
+            except APIError as e:
+                # Expected API response (404 Not Found, 400, timeout, connection issue)
+                # Ditangani resmi oleh on_error callback di UI, tidak perlu dump traceback internal
+                status_code = getattr(e, "status_code", None)
+                err_lower = str(e).lower()
+                if status_code == 404 or "not found" in err_lower or "tidak ditemukan" in err_lower:
+                    logger.info(f"[Background Task Info] task={task_name}: {e}")
+                elif status_code in (400, 403, 409, 422):
+                    logger.warning(f"[Background Task Warning] task={task_name}: {e}")
+                elif status_code in (502, 503, 504) or "timeout" in err_lower or "koneksi" in err_lower:
+                    logger.warning(f"[Background Task Network Notice] task={task_name}: {e}")
+                else:
+                    logger.error(f"[Background Task Error] task={task_name}: {e}")
+                _dispatch_error(e)
+            except Exception as e:
+                logger.error(f"[Background Task Error] task={task_name}: {e}", exc_info=True)
+                _dispatch_error(e)
+        finally:
+            if track_busy and not handed_off:
+                _adjust_ui_busy(-1)
+
+    executor = _MAINT_EXECUTOR if pool == "maintenance" else _BG_EXECUTOR
+    try:
+        executor.submit(_worker)
+    except Exception:
+        if track_busy:
+            _adjust_ui_busy(-1)
+        raise
 
 class APIClient:
     # Timeout per metode HTTP (detik). Pemanggil bisa menimpa lewat argumen ``timeout``.
@@ -703,7 +822,11 @@ class APIClient:
         self.invalidate_cache_prefix("units:")
         return res
 
-    def get_products(self, store_id=None, query=None, category_id=None, rack_id=None, supplier_id=None, unit_id=None, limit=None, offset=None, page=None, include_forecasting=None):
+    def get_products(
+        self, store_id=None, query=None, category_id=None, rack_id=None,
+        supplier_id=None, unit_id=None, limit=None, offset=None, page=None,
+        include_forecasting=None, stock_status=None, include_stock_summary=None
+    ):
         params = {}
         if store_id is not None: params["store_id"] = store_id
         if query: params["q"] = query
@@ -715,6 +838,8 @@ class APIClient:
         if offset is not None: params["offset"] = offset
         if page is not None: params["page"] = page
         if include_forecasting is not None: params["include_forecasting"] = include_forecasting
+        if stock_status is not None: params["stock_status"] = stock_status
+        if include_stock_summary is not None: params["include_stock_summary"] = include_stock_summary
         return self.request("GET", "/api/products", params=params)
 
     def search_products_light(self, query=None, limit=50):
