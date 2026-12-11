@@ -80,9 +80,9 @@ def get_or_create_avg_cost(db: Session, store_id: int, product_id: int, for_upda
         total_value=tot_val,
         updated_at=get_now_wib_naive()
     )
-    db.add(pac)
     try:
         with db.begin_nested():
+            db.add(pac)
             db.flush()
     except Exception:
         # Jika baris sudah dibuat oleh transaksi konkuren lain, ambil baris tersebut dengan row lock

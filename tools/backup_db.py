@@ -21,7 +21,7 @@ if PROJECT_ROOT not in sys.path:
 from app.config import settings
 from app.utils.timezone import get_now_wib_naive, WIB_TZ
 
-_DANGEROUS_CLI_PATTERN = re.compile(r"(?i)^\s*(?:\\!|system\b|source\b|\\.\s)")
+_DANGEROUS_CLI_PATTERN = re.compile(r"(?i)(?:^|;)\s*(?:\\!|system\b|source\b|\\\.\s)")
 
 _DANGEROUS_SQL_PATTERNS = (
     (
@@ -49,8 +49,12 @@ _DANGEROUS_SQL_PATTERNS = (
         "LOAD_FILE()",
     ),
     (
-        re.compile(r"(?is)(?:^|;)\s*install\s+plugin\b"),
-        "INSTALL PLUGIN",
+        re.compile(r"(?is)(?:^|;)\s*install\s+(?:plugin|component)\b"),
+        "INSTALL PLUGIN/COMPONENT",
+    ),
+    (
+        re.compile(r"(?is)(?:^|;)\s*create\s+(?:aggregate\s+)?function\b[^;]*\bsoname\b"),
+        "CREATE FUNCTION SONAME (UDF)",
     ),
     (
         re.compile(r"(?is)(?:^|;)\s*(?:create|alter)\s+user\b"),
@@ -70,7 +74,7 @@ _DANGEROUS_SQL_PATTERNS = (
     ),
 )
 
-_RE_MYSQL_CONDITIONAL_COMMENT = re.compile(r"/\*!\d+\s*(.*?)\*/", re.DOTALL)
+_RE_MYSQL_CONDITIONAL_COMMENT = re.compile(r"/\*!\d*\s*(.*?)\*/", re.DOTALL)
 _RE_C_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 
 
@@ -104,8 +108,10 @@ def _scan_sql_dump_safety(sql_filepath: str) -> None:
     with open(sql_filepath, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
             stripped = line.lstrip()
-            if _DANGEROUS_CLI_PATTERN.match(stripped):
-                snippet = stripped.split()[0] if stripped.split() else stripped.strip()
+            cli_scan = _strip_sql_literals(stripped)
+            cli_m = _DANGEROUS_CLI_PATTERN.search(cli_scan)
+            if cli_m:
+                snippet = cli_m.group(0).lstrip(";").strip()
                 raise ValueError(f"RESTORE DITOLAK: File backup memuat perintah CLI berbahaya: '{snippet}'!")
             if stripped.startswith("--") and ";" not in stripped:
                 continue
@@ -1120,6 +1126,8 @@ def restore_mysql_database(
         mysql_cmd = [
             mysql_bin,
             f"--defaults-extra-file={cnf_path}",
+            "--binary-mode=1",
+            "--local-infile=0",
             "--",
             target_db
         ]

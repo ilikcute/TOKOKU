@@ -313,7 +313,7 @@ def test_close_other_cashier_shift_requires_supervisor_password(setup_shift_test
     }
     res2 = client.post("/api/shifts/close", json=payload_fake_sup, headers=c2_headers)
     assert res2.status_code == 403
-    assert "bukan Administrator atau Supervisor" in get_err_msg(res2)
+    assert "bukan Supervisor/Admin" in get_err_msg(res2)
 
     # 3. Kasir 2 tutup dengan username & password Supervisor yang sah -> 200
     payload_valid = {

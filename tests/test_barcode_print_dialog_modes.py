@@ -106,7 +106,8 @@ def test_barcode_paper_formats_options(tk_root):
 
 
 def test_barcode_tspl_multiline_generation(monkeypatch):
-    """Uji perintah TSPL multi-line (3-Line roll 106mm & 2-Line roll 73mm)."""
+    """Uji perintah TSPL multi-line (header sekali, reset origin, center-aligned, 3-Line 103mm & 2-Line 68mm)."""
+    import re
     import desktop.thermal_printer as tp
 
     captured_payloads = []
@@ -116,6 +117,7 @@ def test_barcode_tspl_multiline_generation(monkeypatch):
         return True, "OK"
 
     monkeypatch.setattr(tp, "send_raw_to_printer", mock_send_raw)
+    monkeypatch.setitem(tp.client_config, "barcode_label_calibration", dict(tp.DEFAULT_BARCODE_LABEL_CALIBRATION))
 
     prods = [
         {"id": 1, "name": "Item A", "barcode": "8990001", "sell_price": 2500, "unit": "PCS"},
@@ -124,7 +126,7 @@ def test_barcode_tspl_multiline_generation(monkeypatch):
         {"id": 4, "name": "Item D", "barcode": "8990004", "sell_price": 10000, "unit": "PCS"},
     ]
 
-    # 1. Test 3-Line (roll 106 mm)
+    # 1. Test 3-Line (3x33 + 2x2 = 103 mm), 4 produk = 2 baris cetak
     captured_payloads.clear()
     ok, msg = tp.print_barcode_labels_to_printer(
         expanded_products=prods,
@@ -134,14 +136,29 @@ def test_barcode_tspl_multiline_generation(monkeypatch):
     assert ok is True
     assert len(captured_payloads) == 1
     content_3line = captured_payloads[0][1]
-    assert "SIZE 106 mm, 15 mm" in content_3line
-    assert "GAP 2 mm, 0 mm" in content_3line
-    # Baris 1 memuat 3 label (X: 18, 298, 578), baris 2 memuat 1 label (X: 18)
-    assert "BARCODE 18" in content_3line
-    assert "BARCODE 298" in content_3line
-    assert "BARCODE 578" in content_3line
+    assert content_3line.count("SIZE 103 mm, 15 mm") == 1
+    assert content_3line.count("GAP 2 mm, 0 mm") == 1
+    assert content_3line.count("DIRECTION 1") == 1
+    assert "REFERENCE 0,0" in content_3line
+    assert "SHIFT 0" in content_3line
+    assert "OFFSET 0 mm" in content_3line
+    assert content_3line.count("CLS") == 2
+    assert content_3line.count("PRINT 1, 1") == 2
 
-    # 2. Test 2-Line (roll 73 mm)
+    bc_xs = [int(x) for x in re.findall(r'BARCODE (\d+),', content_3line)]
+    assert len(bc_xs) == 4
+    # Baris 1: 3 kolom berjarak tepat 280 dots (35 mm), terpusat di dalam stiker 264 dots
+    assert bc_xs[1] - bc_xs[0] == 280
+    assert bc_xs[2] - bc_xs[1] == 280
+    assert bc_xs[3] == bc_xs[0]
+    assert 40 <= bc_xs[0] <= 120  # quiet zone kiri aman
+
+    # Margin atas tidak lagi mepet 4 dots (terpusat vertikal di dalam 120 dots)
+    text_ys = [int(y) for y in re.findall(r'TEXT \d+, (\d+),', content_3line)]
+    assert min(text_ys) >= 10
+    assert max(text_ys) <= 96
+
+    # 2. Test 2-Line (2x33 + 2 = 68 mm)
     captured_payloads.clear()
     ok, msg = tp.print_barcode_labels_to_printer(
         expanded_products=prods,
@@ -151,10 +168,118 @@ def test_barcode_tspl_multiline_generation(monkeypatch):
     assert ok is True
     assert len(captured_payloads) == 1
     content_2line = captured_payloads[0][1]
-    assert "SIZE 73 mm, 15 mm" in content_2line
-    assert "GAP 2 mm, 0 mm" in content_2line
-    assert "BARCODE 26" in content_2line
-    assert "BARCODE 306" in content_2line
+    assert content_2line.count("SIZE 68 mm, 15 mm") == 1
+    assert content_2line.count("GAP 2 mm, 0 mm") == 1
+    assert content_2line.count("CLS") == 2
+    bc_xs_2 = [int(x) for x in re.findall(r'BARCODE (\d+),', content_2line)]
+    assert len(bc_xs_2) == 4
+    assert bc_xs_2[1] - bc_xs_2[0] == 280
+    assert bc_xs_2[2] == bc_xs_2[0]
+
+
+def test_barcode_tspl_calibration_offsets_and_long_product_name(monkeypatch):
+    """Kalibrasi gap kolom/baris & geser X/Y mengatur pitch, ukuran roll, serta aman dari koordinat negatif."""
+    import re
+    import desktop.thermal_printer as tp
+
+    captured = []
+    monkeypatch.setattr(tp, "send_raw_to_printer", lambda p, d, doc_name="": (captured.append(d.decode("ascii")), (True, "OK"))[1])
+
+    prods = [
+        {"id": 1, "name": "SAMPOERNA MILD 16", "barcode": "8999909096004", "sell_price": 38500},
+        {"id": 2, "name": "SAMPOERNA AVOLUTION", "barcode": "8999909000377", "sell_price": 44500},
+        {"id": 3, "name": "SAMPOERNA MENTOL 16", "barcode": "8999909000650", "sell_price": 36000},
+    ]
+
+    # Pitch 36 mm (33 + 3 mm gap kolom) + gap baris 3 mm + geser X +1.5 mm (+12 dots)
+    ok, _ = tp.print_barcode_labels_to_printer(
+        expanded_products=prods,
+        printer_name="TSC Label Printer",
+        mode="Label Roll 33x15 mm (3 Line / Kolom)",
+        calibration={"col_gap_mm": 3.0, "row_gap_mm": 3.0, "offset_x_mm": 1.5, "offset_y_mm": 0.5},
+    )
+    assert ok is True
+    tspl = captured[-1]
+    assert "SIZE 105 mm, 15 mm" in tspl
+    assert "GAP 3 mm, 0 mm" in tspl
+    assert '"SAMPOERNA AVOLUTION"' in tspl
+    assert '"SAMPOERNA MENTOL 16"' in tspl
+
+    bc_xs = [int(x) for x in re.findall(r'BARCODE (\d+),', tspl)]
+    assert len(bc_xs) == 3
+    assert bc_xs[1] - bc_xs[0] == 288  # 36 mm * 8 dots/mm
+    assert bc_xs[2] - bc_xs[1] == 288
+
+    # Uji geser negatif ekstrem tetap ter-clamp >= 0 (tidak ada koordinat negatif di TSPL)
+    ok2, _ = tp.print_barcode_labels_to_printer(
+        expanded_products=prods[:1],
+        printer_name="TSC Label Printer",
+        mode="Label Roll 33x15 mm (3 Line / Kolom)",
+        calibration={"col_gap_mm": 2.0, "row_gap_mm": 2.0, "offset_x_mm": -15.0, "offset_y_mm": -10.0},
+    )
+    assert ok2 is True
+    assert not re.search(r'(?:TEXT|BARCODE)\s+-\d+|(?:TEXT|BARCODE)\s+\d+,\s*-\d+', captured[-1])
+
+
+def test_barcode_preview_dialog_calibration_controls_and_test_row(monkeypatch, tk_root):
+    """Dialog preview menampilkan kalibrasi khusus mode Label, menyimpan config, dan Tes 1 Baris mencetak 1 baris penuh."""
+    from desktop.views.barcode_print_view import BarcodePrintPreviewDialog
+
+    saved_updates = []
+    printed_calls = []
+
+    monkeypatch.setattr(bpv, "update_client_config", lambda upd, save=True: saved_updates.append(upd) or True)
+    monkeypatch.setattr(
+        bpv,
+        "print_barcode_labels_to_printer",
+        lambda **kw: (printed_calls.append(kw), (True, "OK"))[1],
+    )
+    monkeypatch.setattr(bpv.messagebox, "showinfo", lambda *a, **kw: None)
+
+    view = BarcodePrintView(tk_root)
+    dummy_items = [
+        {"product": {"id": 1, "name": "SAMPOERNA AVOLUTION", "barcode": "8999909000377", "sell_price": 44500, "unit": "PCS"}, "qty": 1}
+    ]
+    dlg = BarcodePrintPreviewDialog(view, dummy_items, mode="Label Roll 33x15 mm (3 Line / Kolom)")
+    dlg.update_idletasks()
+
+    # Tampil di mode Label, sembunyi saat pindah ke A4
+    assert dlg.cal_frame.grid_info() != {}
+    dlg.cb_paper_format.set("Handbook Kasir A4 (Grid 4 Kolom)")
+    dlg._on_paper_format_changed()
+    assert dlg.cal_frame.grid_info() == {}
+
+    # Kembali ke 3-Line, isi koma desimal Indonesia, lalu Tes 1 Baris
+    dlg.cb_paper_format.set("Label Roll 33x15 mm (3 Line / Kolom)")
+    dlg._on_paper_format_changed()
+    assert dlg.cal_frame.grid_info() != {}
+
+    dlg.ent_cal_col_gap.delete(0, "end")
+    dlg.ent_cal_col_gap.insert(0, "3")
+    dlg.ent_cal_row_gap.delete(0, "end")
+    dlg.ent_cal_row_gap.insert(0, "2,5")
+    dlg.ent_cal_offset_x.delete(0, "end")
+    dlg.ent_cal_offset_x.insert(0, "1,5")
+    dlg.ent_cal_offset_y.delete(0, "end")
+    dlg.ent_cal_offset_y.insert(0, "-0,5")
+
+    dlg._test_print_one_row()
+    assert len(printed_calls) == 1
+    assert len(printed_calls[0]["expanded_products"]) == 3  # 1 baris penuh 3 kolom walau antrean 1 item
+    cal_sent = printed_calls[0]["calibration"]
+    assert cal_sent["col_gap_mm"] == 3.0
+    assert cal_sent["row_gap_mm"] == 2.5
+    assert cal_sent["offset_x_mm"] == 1.5
+    assert cal_sent["offset_y_mm"] == -0.5
+    assert saved_updates[-1]["barcode_label_calibration"] == cal_sent
+
+    # Reset mengembalikan nilai default
+    dlg._reset_calibration()
+    assert dlg.ent_cal_col_gap.get() == "2"
+    assert dlg.ent_cal_offset_x.get() == "0"
+
+    dlg.destroy()
+    view.destroy()
 
 
 def test_barcode_preview_horizontal_scrollbar_spans_below_canvas(tk_root):

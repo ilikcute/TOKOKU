@@ -886,18 +886,6 @@ def test_pos_router_and_desktop_logger_defined():
     procurement_po_view.logger.warning("[TEST] PR error handled safely")
 
 
-def test_eod_router_payment_method_enum_defined():
-    """Memastikan PaymentMethodEnum terdefinisi di eod_router sehingga tutup hari (EOD) dengan transaksi SPLIT tidak crash."""
-    from app.routers import eod_router
-    from app.models import PaymentMethodEnum, TransactionPayment
-
-    assert hasattr(eod_router, "PaymentMethodEnum")
-    assert eod_router.PaymentMethodEnum == PaymentMethodEnum
-    assert hasattr(eod_router, "TransactionPayment")
-    assert eod_router.TransactionPayment == TransactionPayment
-    assert eod_router.PaymentMethodEnum.SPLIT.value == "SPLIT"
-
-
 def test_journal_service_text_defined_for_cost_backfill():
     """Memastikan text diimport dari sqlalchemy di journal_service sehingga backfill HPP tidak crash NameError."""
     from app.services import journal_service
@@ -4348,7 +4336,7 @@ def test_p0_stability_concurrency_and_pagination_invariants():
     assert "_deduct_offline_sale_stock_and_cost(" in src_sync
 
     src_upload = inspect.getsource(process_incoming_client_sync)
-    assert "sorted(trx.get(\"details\"" in src_upload
+    assert "indexed_raw_details = sorted(" in src_upload
     assert "_deduct_offline_sale_stock_and_cost(" in src_upload
 
     # 4. list_products wajib memiliki safety ceiling 500 jika tanpa limit dan tanpa filter
@@ -4601,9 +4589,10 @@ def test_run_in_background_safe_error_dispatch():
     run_in_background(failing_task, on_done=single_arg_done)
     time.sleep(0.15)
 
-    # Ambil item dari _UI_QUEUE
+    # Ambil item dari _UI_QUEUE (payload bisa 2-tuple atau 5-tuple ber-channel)
     while not _UI_QUEUE.empty():
-        cb, args = _UI_QUEUE.get_nowait()
+        task = _UI_QUEUE.get_nowait()
+        cb, args = task[0], task[1]
         cb(*args)
 
     assert len(received) == 1

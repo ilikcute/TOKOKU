@@ -810,7 +810,7 @@ class StockOpnameRevision(Base):
     revised_variance_amount = Column(Numeric(15, 2), default=0.00, nullable=False)
     
     revision_reason = Column(String(255), nullable=False)
-    revised_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    revised_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=get_now_wib_naive)
 
     session = relationship("StockOpnameSession", back_populates="revisions")
@@ -927,6 +927,7 @@ class Transaction(Base):
         Index("idx_trx_store_created", "store_id", "created_at"),
         Index("idx_trx_created_id", desc("created_at"), desc("id")),
         Index("idx_trx_store_pay_created", "store_id", "payment_method", "created_at"),
+        Index("idx_trx_store_eod_created", "store_id", "daily_closing_id", "created_at"),
         Index("idx_trx_shift_id", "shift_id"),
     )
 
@@ -1856,10 +1857,25 @@ class TelegramAuditLog(Base):
 
     id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, index=True)
     chat_id = Column(BigInteger, nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     command = Column(String(64), nullable=False)
     params = Column(String(255), nullable=True)
     status = Column(String(20), nullable=False)
     duration_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=get_now_wib_naive, index=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    username = Column(String(64), nullable=True)
+    store_id = Column(Integer, ForeignKey("warehouses_stores.id", ondelete="SET NULL"), nullable=True, index=True)
+    action = Column(String(64), nullable=False, index=True)
+    entity_type = Column(String(64), nullable=False)
+    entity_id = Column(String(64), nullable=True)
+    detail = Column(Text, nullable=True)
     created_at = Column(DateTime, default=get_now_wib_naive, index=True)
 
 

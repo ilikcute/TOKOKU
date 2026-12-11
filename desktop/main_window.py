@@ -419,7 +419,7 @@ class MainWindow(tk.Tk):
             self.enter_kiosk_mode()
 
     # =========================================================================
-    # 1. TOP MENU BAR / TOOLBAR (Aplikasi | Pengaturan | Master Data | Pembelian | Penjualan | Transaksi Lain-lain | Laporan-laporan | About)
+    # 1. TOP MENU BAR / TOOLBAR (Aplikasi | Pengaturan | Master Data | Pembelian | Penjualan | Transaksi Lain-lain | Operasional | Keuangan | Tutup Periode | Laporan-laporan | About)
     # =========================================================================
     def _build_menu_bar(self):
         self.menubar = AutoNumberedMenuBar(self, bg=BG_HEADER_WHITE, fg=TEXT_PRIMARY, activebackground=BG_SIDEBAR_TEAL, activeforeground=TEXT_ON_DARK)

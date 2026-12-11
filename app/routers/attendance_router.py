@@ -36,7 +36,7 @@ from app.schemas import (
     OvertimeCreateSchema, OvertimeOut, PaginatedOvertimeOut,
 )
 from app.auth import (
-    get_current_user, require_permission, get_user_permissions,
+    get_current_user, require_permission, get_user_permissions, has_permission,
     enforce_store_access, resolve_scoped_store_id, validate_raster_image_data_uri,
     _is_global_store_actor,
 )
@@ -274,6 +274,8 @@ def get_hr_staff_options(
     if scoped_store_id is not None:
         stores_q = stores_q.filter(WarehouseStore.id == scoped_store_id)
         users_q = users_q.filter(User.warehouse_store_id == scoped_store_id)
+    if not _is_hr_viewer(current_user):
+        users_q = users_q.filter(User.id == current_user.id)
     stores = stores_q.all()
     roles = db.query(Role).order_by(Role.id.asc()).all()
     users = users_q.all()
@@ -1432,7 +1434,11 @@ def update_user_leave_quota(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan.")
-    if current_user.id != user.id:
+    if current_user.id == user.id:
+        role_l = (getattr(getattr(current_user, "role", None), "name", None) or "").strip().lower()
+        if role_l != "admin" and not has_permission(current_user, "*"):
+            raise HTTPException(status_code=403, detail="Tidak diizinkan mengubah kuota cuti milik sendiri.")
+    else:
         _enforce_target_user_store_access(current_user, user)
     user.annual_leave_quota = payload.annual_leave_quota
     db.commit()
@@ -1531,6 +1537,11 @@ def approve_leave_request(
     if not leave:
         raise HTTPException(status_code=404, detail="Pengajuan cuti/izin tidak ditemukan.")
     enforce_store_access(current_user, leave.store_id)
+    if leave.user_id == current_user.id:
+        role_l = (getattr(getattr(current_user, "role", None), "name", None) or "").strip().lower()
+        if role_l != "admin" and not has_permission(current_user, "*"):
+            db.rollback()
+            raise HTTPException(status_code=403, detail="Tidak diizinkan menyetujui pengajuan cuti milik sendiri.")
     if leave.status != RequestStatusEnum.PENDING:
         db.rollback()
         raise HTTPException(status_code=400, detail=f"Hanya pengajuan berstatus PENDING yang dapat disetujui (saat ini: {leave.status.value}).")
@@ -1731,6 +1742,10 @@ def approve_overtime_request(
     if not ot:
         raise HTTPException(status_code=404, detail="Pengajuan lembur tidak ditemukan.")
     enforce_store_access(current_user, ot.store_id)
+    if ot.user_id == current_user.id:
+        role_l = (getattr(getattr(current_user, "role", None), "name", None) or "").strip().lower()
+        if role_l != "admin" and not has_permission(current_user, "*"):
+            raise HTTPException(status_code=403, detail="Tidak diizinkan menyetujui pengajuan lembur milik sendiri.")
     if ot.status != RequestStatusEnum.PENDING:
         raise HTTPException(status_code=400, detail="Hanya pengajuan lembur PENDING yang dapat disetujui.")
     ot.status = RequestStatusEnum.APPROVED

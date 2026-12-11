@@ -16,7 +16,7 @@ logger = logging.getLogger("tokoku.telegram.router")
 
 
 def redact_telegram_token(text: Any) -> str:
-    return re.sub(r"bot\d+:[A-Za-z0-9_-]+", "bot***", str(text or ""))
+    return re.sub(r"(?:bot)?\d{5,15}:[A-Za-z0-9_-]{9,}", "bot***", str(text or ""))
 
 HandlerFunc = Callable[[TelegramUserContext, list[str], "TelegramBotClient"], Awaitable[None]]
 CallbackFunc = Callable[[TelegramUserContext, str, dict[str, Any], "TelegramBotClient"], Awaitable[None]]

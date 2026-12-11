@@ -67,7 +67,7 @@ def test_menu_cascades_reference_valid_features():
     from app.permissions_registry import APP_MODULE_PERMISSIONS
 
     valid_perms = {p["key"] for p in APP_MODULE_PERMISSIONS}
-    assert len(MENU_CASCADES) == 10
+    assert len(MENU_CASCADES) == 11
 
     for cascade in MENU_CASCADES:
         assert "attr" in cascade

@@ -50,9 +50,14 @@ from desktop.design_system import (
 )
 from desktop.spacing import SP_4, SP_6, SP_8, SP_12, SP_16, SP_24, SP_32
 from desktop.api_client import api_client, run_in_background
-from desktop.config import client_config
+from desktop.config import client_config, update_client_config
 from desktop.thermal_printer import (
-    print_barcode_labels_to_printer, is_thermal_printer, get_default_windows_printer, get_receipts_dir
+    DEFAULT_BARCODE_LABEL_CALIBRATION,
+    resolve_barcode_label_calibration,
+    print_barcode_labels_to_printer,
+    is_thermal_printer,
+    get_default_windows_printer,
+    get_receipts_dir,
 )
 from desktop.views.modal_helper import StandardModal, bind_local_mousewheel
 from desktop.views.pagination_helper import TablePaginator
@@ -2160,6 +2165,41 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         )
         self.lbl_printer_paper_hint.grid(row=2, column=0, sticky="e", pady=(2, 0))
 
+        # Baris kalibrasi stiker TSPL (tampil khusus saat format Label Roll dipilih)
+        cal = resolve_barcode_label_calibration()
+        self.cal_frame = tk.Frame(ctrl_bar, bg=BG_MODAL_HEADER)
+        self.cal_frame.grid(row=3, column=0, sticky="e", pady=(4, 0))
+
+        tk.Label(
+            self.cal_frame, text="Kalibrasi Stiker (mm):",
+            font=(FONT_NAME, 8, "bold"), fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
+        ).pack(side="left", padx=(0, 6))
+
+        def _make_cal_field(label_txt: str, key: str, width: int = 5):
+            tk.Label(
+                self.cal_frame, text=label_txt, font=(FONT_NAME, 8),
+                fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
+            ).pack(side="left", padx=(0, 2))
+            ent = tk.Entry(
+                self.cal_frame, font=FONT_MICRO, width=width, justify="center",
+                bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1
+            )
+            ent.insert(0, f"{cal[key]:g}")
+            ent.pack(side="left", padx=(0, 6), ipady=1)
+            return ent
+
+        self.ent_cal_col_gap = _make_cal_field("Gap Kolom:", "col_gap_mm", width=4)
+        self.ent_cal_row_gap = _make_cal_field("Gap Baris:", "row_gap_mm", width=4)
+        self.ent_cal_offset_x = _make_cal_field("Geser X:", "offset_x_mm", width=5)
+        self.ent_cal_offset_y = _make_cal_field("Geser Y:", "offset_y_mm", width=5)
+
+        create_btn_outline(
+            self.cal_frame, text="Tes 1 Baris", size="sm", command=self._test_print_one_row
+        ).pack(side="left", padx=(2, 4))
+        create_btn_dark(
+            self.cal_frame, text="Reset", size="sm", command=self._reset_calibration
+        ).pack(side="left")
+
         self._update_printer_paper_hint()
 
         # 3. MAIN PAPER CONTAINER (CANVAS WITH SCROLLBARS & AUTO-CENTERING)
@@ -2267,12 +2307,17 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         is_thermal_p = is_thermal_printer(actual)
         is_label_p = self._is_label_printer(prn or actual)
 
-        # Tombol PDF Preview hanya untuk kertas A4 (printer inkjet / kantor)
+        # Tombol PDF Preview hanya untuk kertas A4; bar Kalibrasi khusus Label Roll TSPL
         if hasattr(self, "btn_pdf_preview"):
             if kind == "a4":
                 self.btn_pdf_preview.pack(side="left", padx=(0, 8))
             else:
                 self.btn_pdf_preview.pack_forget()
+        if hasattr(self, "cal_frame"):
+            if kind == "label":
+                self.cal_frame.grid()
+            else:
+                self.cal_frame.grid_remove()
 
         if kind == "a4" and is_thermal_p:
             self.lbl_printer_paper_hint.configure(
@@ -2387,6 +2432,89 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         except Exception as e:
             messagebox.showerror("Gagal Membuat PDF", f"Preview PDF tidak dapat dibuat:\n\n{e}", parent=self)
 
+    def _read_and_save_calibration(self):
+        """Membaca nilai kalibrasi stiker dari input toolbar, validasi, dan simpan ke station_config."""
+        base = resolve_barcode_label_calibration()
+        fields = [
+            ("Gap Kolom", self.ent_cal_col_gap, "col_gap_mm", 0.0, 10.0),
+            ("Gap Baris", self.ent_cal_row_gap, "row_gap_mm", 0.5, 10.0),
+            ("Geser X", self.ent_cal_offset_x, "offset_x_mm", -15.0, 15.0),
+            ("Geser Y", self.ent_cal_offset_y, "offset_y_mm", -10.0, 10.0),
+        ]
+        cal = dict(base)
+        for label_txt, widget, key, lo, hi in fields:
+            raw = widget.get().strip().replace(",", ".")
+            try:
+                val = float(raw)
+            except ValueError:
+                messagebox.showerror(
+                    "Kalibrasi Tidak Valid",
+                    f"Nilai '{label_txt}' harus berupa angka (mm), contoh: 2, 3, -1.5, atau 1.5.",
+                    parent=self,
+                )
+                widget.focus_set()
+                return None
+            if not (lo <= val <= hi):
+                messagebox.showerror(
+                    "Kalibrasi Di Luar Batas",
+                    f"Nilai '{label_txt}' harus berada di antara {lo:g} sampai {hi:g} mm.",
+                    parent=self,
+                )
+                widget.focus_set()
+                return None
+            cal[key] = round(val, 2)
+
+        update_client_config({"barcode_label_calibration": cal})
+        return cal
+
+    def _reset_calibration(self):
+        defaults = dict(DEFAULT_BARCODE_LABEL_CALIBRATION)
+        for widget, key in (
+            (self.ent_cal_col_gap, "col_gap_mm"),
+            (self.ent_cal_row_gap, "row_gap_mm"),
+            (self.ent_cal_offset_x, "offset_x_mm"),
+            (self.ent_cal_offset_y, "offset_y_mm"),
+        ):
+            widget.delete(0, "end")
+            widget.insert(0, f"{defaults[key]:g}")
+        update_client_config({"barcode_label_calibration": defaults})
+
+    def _test_print_one_row(self):
+        """Mencetak tepat 1 baris penuh (2 atau 3 kolom) untuk mengecek presisi stiker tanpa boros roll."""
+        if not self.all_expanded_products:
+            return
+        cal = self._read_and_save_calibration()
+        if cal is None:
+            return
+        prn = self.cb_printer.get()
+        actual = self._resolve_printer()
+        format_name = self.cb_paper_format.get()
+        cols = 2 if "2 Line" in format_name else 3
+        sample_row = [self.all_expanded_products[i % len(self.all_expanded_products)] for i in range(cols)]
+        try:
+            success, msg = print_barcode_labels_to_printer(
+                expanded_products=sample_row,
+                printer_name=actual or prn,
+                mode=format_name,
+                show_price=self.show_price,
+                show_store=self.show_store,
+                calibration=cal,
+            )
+            if success:
+                messagebox.showinfo(
+                    "Tes Kalibrasi 1 Baris",
+                    f"1 baris uji ({cols} stiker) dikirim ke '{actual or prn}'.\n\n"
+                    f"• Gap Kolom: {cal['col_gap_mm']:g} mm | Gap Baris: {cal['row_gap_mm']:g} mm\n"
+                    f"• Geser X: {cal['offset_x_mm']:g} mm | Geser Y: {cal['offset_y_mm']:g} mm\n\n"
+                    f"Jika kolom 2-3 masih bergeser kiri/kanan, ubah Gap Kolom; "
+                    f"jika semua kolom geser seragam, ubah Geser X/Y.",
+                    parent=self,
+                )
+            else:
+                messagebox.showerror("Gagal Tes Cetak", msg, parent=self)
+        except Exception as e:
+            messagebox.showerror("Gagal Tes Cetak", f"Tes cetak tidak berhasil:\n\n{e}", parent=self)
+
     def _execute_print(self):
         prn = self.cb_printer.get()
         format_name = self.cb_paper_format.get()
@@ -2408,6 +2536,8 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             if resp is True:
                 self.cb_paper_format.set("Label Roll 33x15 mm (3 Line / Kolom)")
                 self._on_paper_format_changed()
+                format_name = self.cb_paper_format.get()
+                kind = self._paper_kind(format_name)
             else:
                 return
         elif kind == "label" and not is_thermal_p and not is_label_p and actual not in ("", "Default"):
@@ -2420,13 +2550,20 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             if not messagebox.askyesno("Konfirmasi Printer", msg, icon="question", parent=self):
                 return
 
+        cal = None
+        if kind == "label":
+            cal = self._read_and_save_calibration()
+            if cal is None:
+                return
+
         try:
             success, msg = print_barcode_labels_to_printer(
                 expanded_products=self.all_expanded_products,
                 printer_name=actual or prn,
                 mode=format_name,
                 show_price=self.show_price,
-                show_store=self.show_store
+                show_store=self.show_store,
+                calibration=cal,
             )
             if success:
                 messagebox.showinfo(

@@ -1680,8 +1680,10 @@ def create_goods_receipt(
             if not po:
                 for pid_chk in product_ids:
                     p_chk = products_map.get(pid_chk)
-                    if not p_chk or not p_chk.is_active:
-                        raise HTTPException(status_code=400, detail=f"Produk ID #{pid_chk} tidak ditemukan atau berstatus nonaktif!")
+                    if not p_chk:
+                        raise HTTPException(status_code=404, detail=f"Produk ID #{pid_chk} tidak ditemukan!")
+                    if not p_chk.is_active:
+                        raise HTTPException(status_code=400, detail=f"Produk ID #{pid_chk} berstatus nonaktif!")
             store_rack_ids = {
                 r[0] for r in db.query(RackShelf.id).filter(RackShelf.warehouse_store_id == payload.store_id).all()
             }
@@ -1873,6 +1875,8 @@ def create_goods_receipt(
                         updated_at=get_now_wib_naive()
                     )
                     db.add(stock_rec)
+                    # Flush immediately so multi-batch rows for the same new SKU in 1 BPB see this row under autoflush=False
+                    db.flush()
 
                 # 3. Catat Stock Movement (PURCHASE_RECEIPT) - Audit Ledger Invariant
                 mov_no = f"MOV-BPB-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
@@ -2425,37 +2429,20 @@ def create_purchase_return(
                 )
                 db.add(ret_detail)
 
-                # 1. Kurangi stok di ProductStock dengan Pessimistic Lock
-                stock_q = db.query(ProductStock).filter(
+                # 1. Kunci seluruh ProductStock produk di cabang ini berurutan (id ASC -> kanonik, anti-deadlock) & dukung potong lintas rak
+                all_stocks = db.query(ProductStock).filter(
                     ProductStock.product_id == itm.product_id,
-                    ProductStock.warehouse_store_id == payload.store_id
-                )
-                if target_rack_id is not None:
-                    stock_q = stock_q.filter(ProductStock.rack_shelf_id == target_rack_id)
-                else:
-                    stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
-
-                stock_rec = stock_q.with_for_update().first()
+                    ProductStock.warehouse_store_id == payload.store_id,
+                ).order_by(ProductStock.id.asc()).with_for_update().all()
 
                 ret_qty_dec = Decimal(str(itm.return_qty))
-                # Fallback: jika stok di rak target kurang, cari di rak umum / rak lain yang mencukupi
-                if not stock_rec or stock_rec.stock_qty < ret_qty_dec:
-                    alt_stock = db.query(ProductStock).filter(
-                        ProductStock.product_id == itm.product_id,
-                        ProductStock.warehouse_store_id == payload.store_id,
-                        ProductStock.stock_qty >= ret_qty_dec
-                    ).with_for_update().first()
-                    if alt_stock:
-                        stock_rec = alt_stock
-                        target_rack_id = stock_rec.rack_shelf_id
-
-                current_avail = stock_rec.stock_qty if stock_rec else Decimal("0.000")
-                if current_avail < ret_qty_dec:
+                total_avail = sum((to_decimal(s.stock_qty or 0) for s in all_stocks), Decimal("0.000"))
+                if total_avail < ret_qty_dec:
                     db.rollback()
                     raise HTTPException(
                         status_code=400,
                         detail=f"Stok tidak mencukupi untuk retur '{prod.name}' ({prod.barcode})! "
-                               f"Tersedia: {current_avail} {prod.unit}, diminta retur: {itm.return_qty} {prod.unit}."
+                               f"Tersedia: {total_avail} {prod.unit}, diminta retur: {itm.return_qty} {prod.unit}."
                     )
 
                 # 1.5 Kurangi kuantitas persediaan moving average sebelum mutasi ProductStock
@@ -2466,23 +2453,37 @@ def create_purchase_return(
                     qty=ret_qty_dec
                 )
 
-                stock_rec.stock_qty -= ret_qty_dec
-                stock_rec.updated_at = get_now_wib_naive()
+                # Prioritaskan rak target (jika ada), lalu potong sisanya dari rak lain yang masih berstok
+                ordered_alloc = sorted(
+                    all_stocks,
+                    key=lambda s: (0 if s.rack_shelf_id == target_rack_id else 1, s.id),
+                )
+                rem_ret = ret_qty_dec
+                for s_row in ordered_alloc:
+                    if rem_ret <= Decimal("0.000"):
+                        break
+                    avail_here = to_decimal(s_row.stock_qty or 0)
+                    if avail_here <= Decimal("0.000"):
+                        continue
+                    take_qty = min(avail_here, rem_ret)
+                    s_row.stock_qty = avail_here - take_qty
+                    s_row.updated_at = get_now_wib_naive()
+                    rem_ret -= take_qty
 
-                # 2. Catat Stock Movement (SUPPLIER_RETURN) - Audit Ledger Invariant
-                mov_no = f"MOV-RET-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
-                db.add(StockMovement(
-                    movement_no=mov_no,
-                    product_id=itm.product_id,
-                    from_store_id=payload.store_id,
-                    from_rack_id=target_rack_id,
-                    qty=-ret_qty_dec,
-                    unit_cost=relieved_cost,
-                    movement_type=MovementTypeEnum.SUPPLIER_RETURN,
-                    reference_no=return_no,
-                    notes=f"Retur Pembelian #{return_no} ke Supplier ID {supplier_id}. Alasan: {payload.reason or '-'}",
-                    created_by=current_user.id
-                ))
+                    # 2. Catat Stock Movement (SUPPLIER_RETURN) per rak terpotong - Audit Ledger Invariant
+                    mov_no = f"MOV-RET-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
+                    db.add(StockMovement(
+                        movement_no=mov_no,
+                        product_id=itm.product_id,
+                        from_store_id=payload.store_id,
+                        from_rack_id=s_row.rack_shelf_id,
+                        qty=-take_qty,
+                        unit_cost=relieved_cost,
+                        movement_type=MovementTypeEnum.SUPPLIER_RETURN,
+                        reference_no=return_no,
+                        notes=f"Retur Pembelian #{return_no} ke Supplier ID {supplier_id}. Alasan: {payload.reason or '-'}",
+                        created_by=current_user.id
+                    ))
 
                 # 2.5 Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur pembelian (-)
                 try:
@@ -2541,6 +2542,7 @@ def create_purchase_return(
                     logger.warning(f"[RETUR-LEDGER] Gagal update snapshot DailyStockBalance: {dsb_err}")
 
             # 3. Potong sisa Utang Usaha (Accounts Payable) jika BPB asal memiliki tagihan tempo
+            ap_deduction_val = None
             if new_ret.receipt_id:
                 ap_rec = db.query(AccountsPayable).filter(
                     AccountsPayable.goods_receipt_id == new_ret.receipt_id,
@@ -2555,12 +2557,21 @@ def create_purchase_return(
                     ap_ret_curr = quantize_money(to_decimal(ap_rec.return_deduction_amount or 0))
                     ap_rem_curr = quantize_money(to_decimal(ap_rec.remaining_amount or 0))
                     deduction = quantize_money(min(ap_rem_curr, ret_grand_total))
+                    ap_deduction_val = deduction
                     ap_rec.return_deduction_amount = quantize_money(ap_ret_curr + deduction)
                     ap_rec.notes = (ap_rec.notes or "") + f" | Retur #{return_no} potong Rp {float(deduction):,.2f}"
                     ap_rec.recalculate_status()
+                else:
+                    # Cek apakah AP asal sudah lunas (PAID) -> kelebihan/seluruh retur adalah pengembalian kas supplier, bukan utang negatif
+                    paid_ap = db.query(AccountsPayable).filter(
+                        AccountsPayable.goods_receipt_id == new_ret.receipt_id,
+                        AccountsPayable.status == DebtStatusEnum.PAID,
+                    ).first()
+                    if paid_ap:
+                        ap_deduction_val = Decimal("0.00")
 
-            # 4. Auto-Journaling GL Hook (Double-Entry Engine: Utang D, Persediaan K, PPN Masukan K)
-            post_from_purchase_return(db=db, ret=new_ret, user_id=current_user.id)
+            # 4. Auto-Journaling GL Hook (Double-Entry Engine: Utang D / Kas D, Persediaan K, PPN Masukan K)
+            post_from_purchase_return(db=db, ret=new_ret, user_id=current_user.id, ap_deduction=ap_deduction_val)
 
             db.commit()
             db.refresh(new_ret)

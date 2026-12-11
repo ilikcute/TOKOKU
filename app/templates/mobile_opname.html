@@ -1941,7 +1941,7 @@
             const label = isWh ? 'Gudang' : 'Display / Toko';
             const uncnt = items.filter(it => !isItemDoneInPhase(it)).length;
             const msg = uncnt > 0
-                ? `Masih ada ${uncnt} produk belum dihitung di lokasi ${label}.\n\nProduk yang belum dihitung dianggap 0 di ${label}.\nLanjutkan selesaikan tahap ${label}?`
+                ? `Masih ada ${uncnt} produk belum dihitung di lokasi ${label}.\n\nProduk tersebut dibiarkan BELUM dihitung (tidak dinolkan) dan harus diselesaikan oleh petugas backoffice.\nLanjutkan selesaikan tahap ${label}?`
                 : `Semua produk lokasi ${label} sudah dihitung.\n\nYakin selesaikan tahap ${label}?`;
             if (!confirm(msg)) return;
 
@@ -1951,7 +1951,7 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        uncounted_mode: uncnt > 0 ? 'zero' : 'reject',
+                        uncounted_mode: uncnt > 0 ? 'leave_uncounted' : 'reject',
                         counted_by: opnameOperator || undefined,
                         counted_device: 'HP'
                     })

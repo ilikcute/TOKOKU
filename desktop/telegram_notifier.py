@@ -1,9 +1,12 @@
+import logging
 import os
 import re
 import html
 import threading
 from typing import Any
 import requests
+
+logger = logging.getLogger("tokoku.telegram.notifier")
 from desktop.config import CONFIG_LOCK, client_config, save_client_config
 from desktop.locale_id import format_datetime_id, format_rupiah
 
@@ -22,11 +25,10 @@ def is_configured_bot_token(token: Any) -> bool:
     return bool(clean and clean != _PLACEHOLDER_BOT_TOKEN)
 
 def redact_telegram_token(text: Any) -> str:
-    """Menyensor pola token bot Telegram (bot<digits>:<secret>) dari teks/URL agar tidak bocor di UI atau log."""
+    """Menyensor pola token bot Telegram (dengan/tanpa prefiks 'bot') agar tidak bocor di UI atau log."""
     if not text:
         return ""
-    # Masking bot123456:ABC-DEF... -> bot***
-    return re.sub(r'bot\d+:[A-Za-z0-9_-]+', 'bot***', str(text))
+    return re.sub(r'(?:bot)?\d{6,15}:[A-Za-z0-9_-]{20,}', 'bot***', str(text))
 
 def esc(val: Any) -> str:
     """Escape teks pengguna/sistem agar aman diinterpolasi ke format HTML Telegram."""
@@ -58,7 +60,8 @@ DEFAULT_RECIPIENTS = [
 
 def get_active_bot_token() -> str:
     """Mengembalikan Bot Token aktif dari konfigurasi lokal atau environment."""
-    return client_config.get("telegram_bot_token") or DEFAULT_BOT_TOKEN
+    with CONFIG_LOCK:
+        return client_config.get("telegram_bot_token") or DEFAULT_BOT_TOKEN
 
 def get_telegram_recipients() -> list:
     """Mengembalikan daftar penerima notifikasi Telegram."""
@@ -106,7 +109,11 @@ def parse_telegram_error(error_obj, default_msg="Gagal terhubung ke Telegram") -
         )
     elif "timed out" in err_lower or "timeout" in err_lower:
         return "Koneksi ke server Telegram timeout (terlalu lambat). Periksa kestabilan jaringan internet Anda."
-    elif "chat not found" in err_lower or "not found" in err_lower or "400" in err_str or "404" in err_str:
+    elif "message is too long" in err_lower:
+        return "Pesan Telegram terlalu panjang (> 4096 karakter) sehingga ditolak server Telegram."
+    elif "can't parse entities" in err_lower:
+        return "Format HTML pesan Telegram tidak valid (karakter khusus belum di-escape)."
+    elif "chat not found" in err_lower or "user not found" in err_lower:
         return (
             "Chat ID tidak dapat ditemukan oleh Bot Telegram.\n\n"
             "Penyebab paling umum:\n"
@@ -117,7 +124,7 @@ def parse_telegram_error(error_obj, default_msg="Gagal terhubung ke Telegram") -
         )
     elif "bot was blocked by the user" in err_lower:
         return "Bot telah diblokir oleh user di Telegram. Silakan buka chat bot dan klik 'Unblock' untuk menerima notifikasi kembali."
-    elif "unauthorized" in err_lower or "401" in err_str:
+    elif "unauthorized" in err_lower:
         return (
             "Token Bot Telegram tidak valid atau sudah dicabut.\n\n"
             "Solusi: Buka @BotFather di Telegram → pilih bot → klik 'API Token' → salin token baru ke field di atas."
@@ -200,9 +207,11 @@ def send_telegram_broadcast(message: str, filter_category: str = "notify_activat
 
         def _send(cid):
             try:
-                send_telegram_msg(message, chat_id=cid, token=bot_token)
-            except Exception:
-                pass
+                ok, err_msg = send_telegram_msg(message, chat_id=cid, token=bot_token)
+                if not ok:
+                    logger.warning("Broadcast Telegram (%s) gagal ke chat_id=%s: %s", filter_category, cid, redact_telegram_token(err_msg))
+            except Exception as exc:
+                logger.warning("Broadcast Telegram (%s) error ke chat_id=%s: %s", filter_category, cid, redact_telegram_token(exc))
 
         with ThreadPoolExecutor(max_workers=min(len(target_chats), 5)) as executor:
             list(executor.map(_send, target_chats))
@@ -232,8 +241,10 @@ def _format_item_summary_lines(items: list, max_items: int = 6) -> str:
 # SPECIFIC EVENT NOTIFICATION HELPERS
 # -----------------------------------------------------------------------------
 def send_activation_notification(store_name: str, hardware_id: str, hostname: str, license_key: str):
-    """1. Notifikasi instan saat aplikasi berhasil diaktivasi."""
+    """1. Notifikasi instan saat aplikasi berhasil diaktivasi (serial lisensi di-masking)."""
     time_str = format_datetime_id()
+    raw_key = str(license_key or "").strip()
+    license_key = f"****-{raw_key[-4:]}" if len(raw_key) > 4 else "****"
     msg = (
         "🔐 <b>NOTIFIKASI AKTIVASI APLIKASI POS (TOKOKU)</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
@@ -499,12 +510,12 @@ def send_backup_notification(backup_result: dict, wait: bool = False):
     msg = (
         f"{icon} <b>LAPORAN BACKUP DATABASE OTOMATIS</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"📊 <b>Status Keseluruhan</b> : <b>{status}</b>\n"
+        f"📊 <b>Status Keseluruhan</b> : <b>{esc(status)}</b>\n"
         f"⏱️ <b>Waktu Eksekusi</b>     : {time_str}\n"
         "━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🐬 <b>MySQL Backup</b>      : <b>{my_status}</b>\n"
+        f"🐬 <b>MySQL Backup</b>      : <b>{esc(my_status)}</b>\n"
         f"📁 <i>File</i> : <code>{esc(my_file)}</code>\n\n"
-        f"📦 <b>SQLite Backup</b>     : <b>{sq_status}</b>\n"
+        f"📦 <b>SQLite Backup</b>     : <b>{esc(sq_status)}</b>\n"
         f"📁 <i>File</i> : <code>{esc(sq_file)}</code>\n"
         "━━━━━━━━━━━━━━━━━━━━━━━"
         f"{extra_warnings}\n\n"
@@ -567,7 +578,7 @@ def send_restore_notification(
     is_success = (str(status).upper() == "SUCCESS")
     icon = "✅" if is_success else "🚨"
     title = "RESTORE DATABASE BERHASIL LENGKAP" if is_success else "RESTORE DATABASE GAGAL / PERINGATAN"
-    status_str = "100% SUKSES DITERAPKAN" if is_success else f"GAGAL / MASALAH ({status})"
+    status_str = "100% SUKSES DITERAPKAN" if is_success else f"GAGAL / MASALAH ({esc(status)})"
 
     safety_str = f"<code>{esc(os.path.basename(safety_backup_file))}</code>" if safety_backup_file and safety_backup_file != "-" else "<i>(Dilewati / Tidak Ada)</i>"
     err_section = f"\n\n🚨 <b>DETAIL MASALAH:</b>\n<i>{esc(redact_telegram_token(error_message))}</i>" if error_message else ""
@@ -576,9 +587,9 @@ def send_restore_notification(
     if is_success:
         stat_section = (
             f"📋 <b>Statistik Hasil Restore:</b>\n"
-            f"• Tabel Terbentuk : <b>{tables_count}</b> tabel\n"
-            f"• Total Produk    : <b>{products_count}</b> SKU\n"
-            f"• Total Akun User : <b>{users_count}</b> akun\n"
+            f"• Tabel Terbentuk : <b>{esc(tables_count)}</b> tabel\n"
+            f"• Total Produk    : <b>{esc(products_count)}</b> SKU\n"
+            f"• Total Akun User : <b>{esc(users_count)}</b> akun\n"
             f"• Safety Net File : {safety_str}\n"
             "━━━━━━━━━━━━━━━━━━━━━━━\n"
         )

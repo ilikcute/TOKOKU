@@ -89,6 +89,7 @@ def _get_shift_cash_aggregates(db: Session, shift_id: int):
     # ⚡ PERF-004: Konsolidasi 4 query SUM -> 1 query conditional aggregation.
     # Keempat SUM(CashMovement.amount) memindai baris yang sama (per shift_id),
     # jadi dipecah berdasarkan movement_type dengan CASE WHEN dalam satu read pas.
+    from app.services.journal_service import AP_AR_CASH_CATEGORIES
     row = db.query(
         func.coalesce(func.sum(case(
             (CashMovement.movement_type == CashMovementEnum.CASH_DROP, CashMovement.amount), else_=0
@@ -103,13 +104,27 @@ def _get_shift_cash_aggregates(db: Session, shift_id: int):
         func.coalesce(func.sum(case(
             (CashMovement.movement_type == CashMovementEnum.OTHER_INCOME, CashMovement.amount), else_=0
         )), 0).label("other_incomes"),
+        func.coalesce(func.sum(case(
+            (and_(
+                CashMovement.movement_type.in_([CashMovementEnum.PAID_OUT, CashMovementEnum.EXPENSE]),
+                or_(CashMovement.category.is_(None), CashMovement.category.notin_(AP_AR_CASH_CATEGORIES)),
+            ), CashMovement.amount), else_=0
+        )), 0).label("operating_expenses"),
+        func.coalesce(func.sum(case(
+            (and_(
+                CashMovement.movement_type == CashMovementEnum.OTHER_INCOME,
+                or_(CashMovement.category.is_(None), CashMovement.category.notin_(AP_AR_CASH_CATEGORIES)),
+            ), CashMovement.amount), else_=0
+        )), 0).label("operating_incomes"),
     ).filter(CashMovement.shift_id == shift_id).first()
 
     return {
         "cash_drops": Decimal(str(row.cash_drops if row else 0)),
         "expenses": Decimal(str(row.expenses if row else 0)),
         "float_adds": Decimal(str(row.float_adds if row else 0)),
-        "other_incomes": Decimal(str(row.other_incomes if row else 0))
+        "other_incomes": Decimal(str(row.other_incomes if row else 0)),
+        "operating_expenses": Decimal(str(row.operating_expenses if row else 0)),
+        "operating_incomes": Decimal(str(row.operating_incomes if row else 0)),
     }
 
 def recalculate_shift_sales(db: Session, shift: ShiftLog, persist: bool = True) -> dict:
@@ -791,10 +806,15 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog, live_sales: Optio
         Transaction.status != "VOID"
     ).scalar() or 0
 
+    from app.services.journal_service import ex_tax_line_revenue_expr
     agg = db.query(
         func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0).label("gross_items"),
         func.coalesce(func.sum(TransactionDetail.discount_amount), 0).label("line_discounts"),
-        func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("tot_cogs"),
+        func.coalesce(func.sum(ex_tax_line_revenue_expr(TransactionDetail)), 0).label("net_ex_tax"),
+        func.coalesce(func.sum(case(
+            (and_(TransactionDetail.line_cost.isnot(None), TransactionDetail.line_cost > 0), TransactionDetail.line_cost),
+            else_=(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)),
+        )), 0).label("tot_cogs"),
     ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
      .outerjoin(Product, Product.id == TransactionDetail.product_id)\
      .filter(Transaction.shift_id == shift.id, Transaction.status != "VOID").first()
@@ -857,28 +877,32 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog, live_sales: Optio
             to_decimal(getattr(shift, "total_point_sales", 0) or 0)
         )
 
+    tax_aggs = _get_shift_tax_aggregates(db, shift)
+    return_tax_dec = to_decimal(tax_aggs.get("total_return_tax", 0))
     if gross_items == ZERO_MONEY and shift_grand_sales > ZERO_MONEY:
         gross_sales = shift_grand_sales
         net_sales = shift_grand_sales
+        margin_revenue_basis = max(ZERO_MONEY, shift_grand_sales - to_decimal(tax_aggs.get("total_tax", 0)))
         total_discount = ZERO_MONEY
     else:
         gross_sales = gross_items
         net_sales = max(ZERO_MONEY, gross_sales - total_discount - return_amount)
+        line_ex_tax = to_decimal(getattr(agg, "net_ex_tax", 0) if agg else 0)
+        net_return_ex_tax = max(ZERO_MONEY, return_amount - return_tax_dec)
+        margin_revenue_basis = max(ZERO_MONEY, line_ex_tax - net_return_ex_tax) if line_ex_tax > ZERO_MONEY else net_sales
 
-    gross_margin = net_sales - net_cogs
-    gross_margin_pct = round(float((gross_margin / net_sales) * Decimal("100.0")), 2) if net_sales > ZERO_MONEY else 0.0
+    gross_margin = margin_revenue_basis - net_cogs
+    gross_margin_pct = round(float((gross_margin / margin_revenue_basis) * Decimal("100.0")), 2) if margin_revenue_basis > ZERO_MONEY else 0.0
 
     cash_aggs = _get_shift_cash_aggregates(db, shift.id)
-    expenses = to_decimal(cash_aggs["expenses"])
-    other_incomes = to_decimal(cash_aggs["other_incomes"])
+    expenses = to_decimal(cash_aggs.get("operating_expenses", cash_aggs["expenses"]))
+    other_incomes = to_decimal(cash_aggs.get("operating_incomes", cash_aggs["other_incomes"]))
 
     net_margin = gross_margin - expenses + other_incomes
-    net_margin_pct = round(float((net_margin / net_sales) * Decimal("100.0")), 2) if net_sales > ZERO_MONEY else 0.0
+    net_margin_pct = round(float((net_margin / margin_revenue_basis) * Decimal("100.0")), 2) if margin_revenue_basis > ZERO_MONEY else 0.0
 
     effective_apc_sales = shift_grand_sales if shift_grand_sales > ZERO_MONEY else net_sales
     apc = quantize_money(effective_apc_sales / Decimal(str(total_trx))) if total_trx > 0 else ZERO_MONEY
-
-    tax_aggs = _get_shift_tax_aggregates(db, shift)
 
     return {
         "total_transactions": total_trx,
@@ -1070,6 +1094,12 @@ def reconcile_shift(
     ⚡ SHIFT-RECON: Rekonsiliasi fisik kas untuk shift yang ditutup otomatis oleh sistem
     (Auto-Closed) atau yang memerlukan intervensi evaluasi fisik kas oleh Supervisor / Admin.
     """
+    # Kunci L0 WarehouseStore terlebih dahulu agar konsisten dengan EOD (cegah race vs close-day)
+    shift_store_row = db.query(ShiftLog.store_id).filter(ShiftLog.id == shift_id).first()
+    if not shift_store_row:
+        raise HTTPException(status_code=404, detail="Data shift kasir tidak ditemukan!")
+    db.query(WarehouseStore).filter(WarehouseStore.id == shift_store_row[0]).with_for_update().first()
+
     shift = db.query(ShiftLog).filter(
         ShiftLog.id == shift_id
     ).with_for_update().first()
@@ -1086,8 +1116,15 @@ def reconcile_shift(
             detail="Hanya shift berstatus CLOSED yang dapat direkonsiliasi. Shift yang masih OPEN harus ditutup terlebih dahulu."
         )
 
-    # Periksa apakah tanggal operasional shift ini sudah dikunci permanen oleh Tutup Hari (EOD)
+    # Periksa apakah tanggal operasional shift ini sudah dikunci oleh EOD atau EOM
     shift_date = shift.start_time.date() if shift.start_time else get_today_wib()
+    from app.services.journal_service import is_period_locked
+    if is_period_locked(db, shift.store_id, shift_date.year, shift_date.month):
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Periode bulan {shift_date.month:02d}/{shift_date.year} sudah Tutup Buku Bulanan (EOM). Rekonsiliasi shift tidak dapat diubah."
+        )
     locked_eod = db.query(DailyClosing).filter(
         DailyClosing.store_id == shift.store_id,
         DailyClosing.closing_date == shift_date,
@@ -1695,11 +1732,15 @@ def list_shifts(
                 m_key = str(r.refund_method or "CASH").upper()
                 tot_ret = to_decimal(r.total_amount or 0)
                 pt_ret = to_decimal(r.point_refund_amount or 0)
+                ar_ret = to_decimal(getattr(r, "ar_refund_amount", 0) or 0)
                 if m_key == "POINT" and pt_ret == Decimal("0.00"):
                     pt_ret = tot_ret
                 t_map["POINT"] -= pt_ret
-                if m_key in ("CASH", "QRIS", "DEBIT", "CREDIT"):
-                    t_map[m_key] -= max(Decimal("0.00"), tot_ret - pt_ret)
+                if ar_ret > Decimal("0.00"):
+                    t_map["CREDIT"] -= ar_ret
+                rem_ret = max(Decimal("0.00"), tot_ret - pt_ret - ar_ret)
+                if rem_ret > Decimal("0.00") and m_key in ("CASH", "QRIS", "DEBIT", "CREDIT"):
+                    t_map[m_key] -= rem_ret
             if s.id not in has_trx_sids and s.id not in has_ret_sids:
                 live_totals_by_shift.pop(s.id, None)
 

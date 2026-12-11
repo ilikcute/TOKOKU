@@ -16,6 +16,7 @@ Menyediakan fitur pencetakan ID Card Karyawan standar industri ISO/IEC 7810 ID-1
 
 import os
 import io
+import re
 import html
 import base64
 import tempfile
@@ -102,9 +103,14 @@ def _user_initials(name: str) -> str:
     return (parts[0][0] + parts[-1][0]).upper()
 
 
+_SAFE_IMG_DATA_URI_RE = re.compile(r"^data:image/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$", re.IGNORECASE)
+
+
 def _safe_data_uri(uri: Optional[str]) -> str:
-    if isinstance(uri, str) and uri.strip().startswith("data:image/"):
-        return html.escape(uri.strip(), quote=True)
+    if isinstance(uri, str):
+        raw = uri.strip()
+        if _SAFE_IMG_DATA_URI_RE.match(raw):
+            return html.escape(raw, quote=True)
     return ""
 
 

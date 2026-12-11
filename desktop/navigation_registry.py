@@ -165,7 +165,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "title": "Stock Opname Fisik (KKSO / Koreksi Stok)",
         "icon": "",
         "perm": ["inventory_opname"],
-        "category": "Operasional",
+        "category": "Transaksi Lain-lain",
         "tab": "inventory",
         "view": {
             "header_title": "MANAJEMEN INVENTORI & STOK OPNAME TOKO",
@@ -589,7 +589,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "title": "Riwayat & Monitoring Sesi Shift (X-Report)",
         "icon": "",
         "perm": ["shift_open", "shift_close"],
-        "category": "Penjualan",
+        "category": "Tutup Periode",
         "tab": "shift",
         "view": {
             "header_title": "MANAJEMEN SESI SHIFT KASIR (X-REPORT)",
@@ -609,15 +609,14 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "title": "Buka Shift Kasir Baru",
         "icon": "",
         "perm": ["shift_open", "shift_close"],
-        "category": "Penjualan",
-        "separator_before": True,
+        "category": "Tutup Periode",
         "action": "_open_shift_modal"
     },
     "shift_close": {
         "title": "Tutup Sesi Shift Kasir",
         "icon": "",
         "perm": ["shift_close"],
-        "category": "Penjualan",
+        "category": "Tutup Periode",
         "action": "_open_close_shift_modal"
     },
     "eod": {
@@ -625,6 +624,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "icon": "",
         "perm": ["eod_z_report"],
         "category": "Tutup Periode",
+        "separator_before": True,
         "tab": "eod",
         "view": {
             "header_title": "PENUTUPAN HARI TOKO (END OF DAY / Z-REPORT)",
@@ -677,7 +677,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
         "title": "Kas Masuk & Kas Keluar Laci (Non-POS)",
         "icon": "",
         "perm": ["shift_cash_move"],
-        "category": "Penjualan",
+        "category": "Transaksi Lain-lain",
         "action": "_open_cash_movement_modal"
     },
 
@@ -943,7 +943,7 @@ FEATURE_REGISTRY: Dict[str, Dict[str, Any]] = {
 
 
 # =============================================================================
-# STRUKTUR MENU CASCADES (TOP-LEVEL MENUBAR A - J, URUTAN OPERASIONAL HARIAN)
+# STRUKTUR MENU CASCADES (TOP-LEVEL MENUBAR A - K: URUTAN MY TOKO + MENU BARU)
 # =============================================================================
 MENU_CASCADES: List[Dict[str, Any]] = [
     {
@@ -952,17 +952,20 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "items": ["dashboard", "logout", "activation", "exit"]
     },
     {
-        "attr": "menu_pos",
-        "label": "Penjualan",
-        "items": ["pos", "sales_return", "shift_open", "shift_close", "shift", "cash_movement"]
+        "attr": "menu_setting",
+        "label": "Pengaturan",
+        "items": [
+            "settings_profile", "settings_receipt", "settings_station",
+            "settings_rbac", "settings_telegram",
+            "settings_db", "settings_backup_restore", "settings_database_reset"
+        ]
     },
     {
-        "attr": "menu_ops",
-        "label": "Operasional",
+        "attr": "menu_master",
+        "label": "Master Data",
         "items": [
-            "inventory", "inventory_recalculation",
-            "pricetag", "barcode_print",
-            "employee_schedule", "employee_leave", "employee_id_card", "attendance"
+            "master_products", "master_categories", "master_units", "master_racks",
+            "master_promos", "master_customers", "master_suppliers"
         ]
     },
     {
@@ -971,11 +974,22 @@ MENU_CASCADES: List[Dict[str, Any]] = [
         "items": ["procurement", "procurement_pr", "procurement_po", "procurement_gr", "procurement_return"]
     },
     {
-        "attr": "menu_master",
-        "label": "Master Data",
+        "attr": "menu_pos",
+        "label": "Penjualan",
+        "items": ["pos", "sales_return"]
+    },
+    {
+        "attr": "menu_trx_lain",
+        "label": "Transaksi Lain-lain",
+        "items": ["cash_movement", "inventory"]
+    },
+    {
+        "attr": "menu_ops",
+        "label": "Operasional",
         "items": [
-            "master_products", "master_categories", "master_units", "master_racks",
-            "master_promos", "master_customers", "master_suppliers"
+            "inventory_recalculation",
+            "pricetag", "barcode_print",
+            "employee_schedule", "employee_leave", "employee_id_card", "attendance"
         ]
     },
     {
@@ -989,7 +1003,7 @@ MENU_CASCADES: List[Dict[str, Any]] = [
     {
         "attr": "menu_period",
         "label": "Tutup Periode",
-        "items": ["eod", "eom", "closing_archive"]
+        "items": ["shift_open", "shift_close", "shift", "eod", "eom", "closing_archive"]
     },
     {
         "attr": "menu_reports",
@@ -1003,15 +1017,6 @@ MENU_CASCADES: List[Dict[str, Any]] = [
             "report_product_abc", "report_dead_stock", "report_cashier_audit",
             "report_attendance",
             "report_owner_insights"
-        ]
-    },
-    {
-        "attr": "menu_setting",
-        "label": "Pengaturan",
-        "items": [
-            "settings_profile", "settings_receipt", "settings_station",
-            "settings_rbac", "settings_telegram",
-            "settings_db", "settings_backup_restore", "settings_database_reset"
         ]
     },
     {

@@ -1048,7 +1048,7 @@ def recalculate_and_heal_inventory_ledger(
         if pac:
             if pac.qty_on_hand != target_total:
                 pac.qty_on_hand = target_total
-                pac.total_value = (target_total * to_decimal(pac.avg_cost or 0)).quantize(Decimal("0.01"))
+                pac.total_value = quantize_money(max(Decimal("0.00"), target_total) * to_decimal(pac.avg_cost or 0))
                 pac.updated_at = now
 
     # Commit penyembuhan stok/snapshot lebih dahulu karena helper GL melakukan commit internal per tahap

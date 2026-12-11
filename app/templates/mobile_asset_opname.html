@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light">
     <title>TOKOKU - Mobile Opname Aktiva Tetap</title>
-    <script src="/static/vendor/html5-qrcode.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';s.async=true;document.head.appendChild(s);"></script>
+    <script src="/static/vendor/html5-qrcode.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';s.integrity='sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+';s.crossOrigin='anonymous';s.async=true;document.head.appendChild(s);"></script>
     <style>
         :root {
             --primary: #0f766e;
             --primary-dark: #115e59;
             --accent: #0369a1;
             --success: #15803d;
-            --warning: #d97706;
+            --warning: #b45309;
             --danger: #dc2626;
             --bg-page: #f1f5f9;
             --bg-card: #ffffff;
@@ -25,7 +25,7 @@
         .header { background: var(--primary-dark); color: #fff; padding: 14px 16px; position: sticky; top: 0; z-index: 40; box-shadow: 0 2px 10px rgba(0,0,0,0.12); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
         .header h1 { margin: 0; font-size: 16px; font-weight: 700; }
         .header small { display: block; color: #ccfbf1; font-size: 12px; margin-top: 2px; }
-        .pill-btn { background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.3); color: #fff; border-radius: 999px; padding: 6px 10px; font-size: 12px; cursor: pointer; font-weight: 600; }
+        .pill-btn { background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.3); color: #fff; border-radius: 999px; padding: 6px 12px; min-height: 44px; min-width: 44px; font-size: 12px; cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
         .wrap { max-width: 680px; margin: 0 auto; padding: 12px; }
         .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(15,23,42,0.04); }
         .progress-track { height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 8px 0; }
@@ -33,22 +33,23 @@
         .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
         .stat-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 6px; text-align: center; font-size: 11px; }
         .stat-box strong { display: block; font-size: 14px; margin-top: 2px; }
-        .btn { border: none; border-radius: 8px; padding: 10px 12px; font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+        .btn { border: none; border-radius: 8px; padding: 10px 12px; min-height: 44px; min-width: 44px; font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
         .btn-primary { background: var(--accent); color: #fff; width: 100%; }
         .btn-save { background: var(--primary); color: #fff; width: 100%; margin-top: 10px; }
-        .btn-outline { background: #fff; border: 1px solid var(--border); color: var(--text-main); }
-        input[type="text"] { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; outline: none; }
-        input[type="text"]:focus { border-color: var(--accent); }
+        .btn-outline { background: #fff; border: 1px solid #64748b; color: var(--text-main); }
+        input[type="text"] { width: 100%; padding: 10px 12px; min-height: 44px; border: 1px solid #64748b; border-radius: 8px; font-size: 14px; }
+        input[type="text"]:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 1px; }
         .cond-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
-        .cond-btn { border: 2px solid var(--border); background: #fff; border-radius: 10px; padding: 10px 6px; font-weight: 700; font-size: 13px; cursor: pointer; text-align: center; }
+        .cond-btn { border: 2px solid #64748b; background: #fff; border-radius: 10px; padding: 10px 6px; min-height: 44px; font-weight: 700; font-size: 13px; cursor: pointer; text-align: center; }
         .cond-btn.sel-good { border-color: var(--success); background: #dcfce7; color: #166534; }
         .cond-btn.sel-damaged { border-color: var(--warning); background: #fef3c7; color: #92400e; }
         .cond-btn.sel-missing { border-color: var(--danger); background: #fee2e2; color: #991b1b; }
         .tabs { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; }
-        .tab-btn { flex: 1; white-space: nowrap; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .tab-btn { flex: 1; white-space: nowrap; padding: 8px 10px; min-height: 44px; border-radius: 8px; border: 1px solid #64748b; background: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
         .tab-btn.active { background: var(--primary-dark); color: #fff; border-color: var(--primary-dark); }
         .asset-item { width: 100%; text-align: left; font: inherit; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; }
         .asset-item:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .header button:focus-visible { outline-color: #ffffff; }
         .asset-item.checked { border-left: 4px solid var(--success); }
         .asset-item.damaged { border-left: 4px solid var(--warning); }
         .asset-item.missing { border-left: 4px solid var(--danger); }
@@ -58,13 +59,13 @@
         .b-dmg { background: #fef3c7; color: #92400e; }
         .b-miss { background: #fee2e2; color: #991b1b; }
         #reader { width: 100%; margin-top: 8px; display: none; border-radius: 10px; overflow: hidden; }
-        .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 90; max-width: 90%; text-align: center; }
-        .toast.show { opacity: 1; }
+        .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 600; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .2s; z-index: 90; max-width: 90%; text-align: center; }
+        .toast.show { opacity: 1; visibility: visible; }
         .toast.err { background: #b91c1c; }
     </style>
 </head>
 <body>
-    <div class="header">
+    <header class="header">
         <div>
             <h1 id="lblOpnameNo">Memuat Opname Aset...</h1>
             <small id="lblStoreName">TOKOKU Mobile Aset</small>
@@ -73,20 +74,20 @@
             <button type="button" class="pill-btn" onclick="promptOperator()">👤 <span id="lblOperator">Petugas</span></button>
             <button type="button" class="pill-btn" onclick="syncSession(true)" aria-label="Segarkan data opname aset" title="Segarkan data">🔄</button>
         </div>
-    </div>
+    </header>
 
-    <div class="wrap">
+    <main class="wrap">
         <div id="unauthorizedBox" class="card" style="display:none; text-align:center;">
-            <h3>🔒 Akses Opname Aset Terkunci</h3>
+            <h2 style="font-size:16px; margin:0 0 8px;">🔒 Akses Opname Aset Terkunci</h2>
             <p style="color:var(--text-muted); font-size:13px;">Scan QR Code dari tombol <b>Opname Aset</b> pada Desktop TOKOKU atau masukkan token sesi.</p>
             <input type="text" id="manualTokenInput" aria-label="Token sesi opname aset" placeholder="Masukkan Token Sesi Opname Aset..." style="margin-bottom:8px;">
-            <button class="btn btn-primary" onclick="applyManualToken()">Buka Sesi</button>
+            <button type="button" class="btn btn-primary" onclick="applyManualToken()">Buka Sesi</button>
         </div>
 
         <div id="inactiveBox" class="card" style="display:none; text-align:center;">
-            <h3 id="inactiveTitle">Tidak Ada Sesi Opname Aset Aktif</h3>
+            <h2 id="inactiveTitle" style="font-size:16px; margin:0 0 8px;">Tidak Ada Sesi Opname Aset Aktif</h2>
             <p id="inactiveDesc" style="color:var(--text-muted); font-size:13px;">Silakan mulai sesi Opname Aktiva Tetap dari menu Akuntansi -> Aktiva Tetap di Desktop.</p>
-            <button class="btn btn-outline" onclick="syncSession(true)">Cek Ulang</button>
+            <button type="button" class="btn btn-outline" onclick="syncSession(true)">Cek Ulang</button>
         </div>
 
         <div id="mainBox" style="display:none;">
@@ -147,9 +148,9 @@
             </div>
             <div id="listContainer"></div>
         </div>
-    </div>
+    </main>
 
-    <div id="toast" class="toast" role="status" aria-live="polite">OK</div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script>
         const urlParams = new URLSearchParams(window.location.search);
@@ -210,7 +211,7 @@
 
         function escapeHtml(val) {
             return String(val == null ? '' : val)
-                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
         }
 
         function formatRp(n) {
@@ -532,6 +533,10 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ image_base64: dataUrl }),
                     });
+                    if (dRes.status === 401 || dRes.status === 403) {
+                        showUnauthorized();
+                        return showToast('Sesi/token opname tidak valid. Scan ulang QR.', true);
+                    }
                     if (dRes.ok) {
                         const dJson = await dRes.json();
                         if (dJson && dJson.code) code = dJson.code;
@@ -540,6 +545,8 @@
                 if (!code) return showToast('QR/Barcode label aset tidak terbaca.', true);
                 document.getElementById('searchInput').value = code.trim();
                 handleSearchKey({ key: 'Enter' });
+            } catch (err) {
+                showToast('Gagal memproses foto QR/Barcode. Coba lagi.', true);
             } finally {
                 input.value = '';
             }

@@ -14,9 +14,11 @@ datas += collect_data_files('customtkinter')
 datas += collect_data_files('ttkbootstrap')
 # Desktop assets (icons, images)
 datas += [('desktop/assets', 'desktop/assets')]
-# App templates if any
+# App templates & static vendor assets
 if os.path.exists(os.path.join(PROJECT_ROOT, 'app', 'templates')):
     datas += [('app/templates', 'app/templates')]
+if os.path.exists(os.path.join(PROJECT_ROOT, 'app', 'static')):
+    datas += [('app/static', 'app/static')]
 # Station config example
 if os.path.exists(os.path.join(PROJECT_ROOT, 'station_config.example.json')):
     datas += [('station_config.example.json', '.')]

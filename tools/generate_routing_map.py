@@ -717,7 +717,7 @@ th{color:var(--muted);font-weight:600;font-size:11.5px;white-space:nowrap}
 </header>
 <main>
   <div class="tabs" id="tabs"></div>
-  <input class="search" id="q" type="search" placeholder="Cari menu, form, file, endpoint, tabel…" autocomplete="off">
+  <input class="search" id="q" type="search" aria-label="Cari menu, form, file, endpoint, atau tabel" placeholder="Cari menu, form, file, endpoint, tabel…" autocomplete="off">
   <div id="view"></div>
 </main>
 <script>
@@ -751,7 +751,7 @@ function epTable(ids, pairs){
   return `<div class="scroll"><table><thead><tr><th></th><th>Endpoint</th><th>api_client</th><th>Fungsi router</th><th>Role</th><th>Tabel</th></tr></thead><tbody>` +
    ids.map(id => { const e = E[id]; return `<tr><td>${meth(e.method)}</td><td><code>${esc(e.path)}</code></td><td>${(via[id]||[]).map(a=>`<code>${esc(a)}()</code>`).join(" ")}</td><td class="mono">${esc(e.file.split("/").pop())}:${e.line} ${esc(e.func)}()</td><td>${esc(e.roles.join(", "))}</td><td>${esc(e.tables.join(", "))||"—"}</td></tr>`; }).join("") + `</tbody></table></div>`;
 }
-function classLink(k){ const c = C[k]; return `<span class="link" data-goto="${esc(k)}">${esc(c.name)}</span>`; }
+function classLink(k){ const c = C[k]; return `<button type="button" class="link" style="background:none;border:0;padding:0;font:inherit;" data-goto="${esc(k)}">${esc(c.name)}</button>`; }
 function match(text){ return !q || text.toLowerCase().includes(q); }
 
 function renderMenu(){

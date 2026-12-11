@@ -604,6 +604,7 @@ def test_desktop_security_export_telegram_xss_member_and_landing(tmp_path):
     seen_warmup = []
     warm_mw = SimpleNamespace(
         current_user={"username": "u", "role": "Warehouse", "permissions": ["inventory_opname"]},
+        winfo_exists=lambda: True,
         views=MagicMock(is_instantiated=lambda k: False, __getitem__=lambda _, k: seen_warmup.append(k)),
         has_permission=lambda keys: MainWindow.has_permission(warm_mw, keys),
         after=lambda _ms, fn: fn(),

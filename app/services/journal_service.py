@@ -421,25 +421,30 @@ def post_eod_batch(
     tot_cogs = Decimal("0.00")
     if trx_ids:
         from app.models import Product
-        cogs_sum = db.query(
-            func.coalesce(
-                func.sum(
-                    case(
-                        (
-                            and_(TransactionDetail.line_cost != None, TransactionDetail.line_cost > Decimal("0.00")),
-                            TransactionDetail.line_cost
-                        ),
-                        else_=(TransactionDetail.qty * func.coalesce(Product.buy_price, Decimal("0.00")))
-                    )
-                ),
-                Decimal("0.00")
-            )
-        ).outerjoin(
-            Product, Product.id == TransactionDetail.product_id
-        ).filter(
-            TransactionDetail.transaction_id.in_(trx_ids)
-        ).scalar()
-        tot_cogs = quantize_money(to_decimal(cogs_sum or 0.0))
+        # Chunk .in_() by 500 IDs to stay under SQLite's 999 SQL variable limit
+        cogs_total = Decimal("0.00")
+        for chunk_i in range(0, len(trx_ids), 500):
+            chunk_ids = trx_ids[chunk_i:chunk_i + 500]
+            cogs_part = db.query(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                and_(TransactionDetail.line_cost != None, TransactionDetail.line_cost > Decimal("0.00")),
+                                TransactionDetail.line_cost
+                            ),
+                            else_=(TransactionDetail.qty * func.coalesce(Product.buy_price, Decimal("0.00")))
+                        )
+                    ),
+                    Decimal("0.00")
+                )
+            ).outerjoin(
+                Product, Product.id == TransactionDetail.product_id
+            ).filter(
+                TransactionDetail.transaction_id.in_(chunk_ids)
+            ).scalar()
+            cogs_total += to_decimal(cogs_part or 0.0)
+        tot_cogs = quantize_money(cogs_total)
 
     # 3. Data shift log / cash movement dari DailyClosing (atau fallback langsung ke ShiftLog/CashMovement jika tanggal terlewat belum di-EOD)
     dc = None
@@ -772,7 +777,8 @@ def post_from_purchase_return(
     db: Session,
     ret: PurchaseReturn,
     user_id: int,
-    allow_locked_period: bool = False
+    allow_locked_period: bool = False,
+    ap_deduction: Optional[Decimal] = None,
 ) -> Optional[JournalEntry]:
     """
     Jurnal Retur Pembelian ke Supplier:
@@ -795,27 +801,45 @@ def post_from_purchase_return(
         gr_ref = db.query(GoodsReceipt).filter(GoodsReceipt.id == ret.receipt_id).first()
 
     is_cash_ret = _is_cash_goods_receipt(db, gr_ref)
-    debit_acc = "1101" if is_cash_ret else "2101"
-    debit_desc = (
-        f"Pengembalian Kas Retur Pembelian #{ret.return_no}"
-        if is_cash_ret
-        else f"Pengurangan Utang Retur Pembelian #{ret.return_no}"
-    )
-
-    lines = [
-        {
-            "account_code": debit_acc,
+    lines = []
+    if is_cash_ret:
+        lines.append({
+            "account_code": "1101",
             "debit": grand_val,
             "credit": Decimal("0.00"),
-            "description": debit_desc
-        },
-        {
-            "account_code": "1301",
-            "debit": Decimal("0.00"),
-            "credit": dpp_val,
-            "description": f"Pengurangan Persediaan Retur Beli #{ret.return_no}"
-        }
-    ]
+            "description": f"Pengembalian Kas Retur Pembelian #{ret.return_no}"
+        })
+    elif ap_deduction is not None:
+        ap_cut = quantize_money(min(max(Decimal("0.00"), to_decimal(ap_deduction)), grand_val))
+        cash_back = quantize_money(grand_val - ap_cut)
+        if ap_cut > Decimal("0.00"):
+            lines.append({
+                "account_code": "2101",
+                "debit": ap_cut,
+                "credit": Decimal("0.00"),
+                "description": f"Pengurangan Utang Retur Pembelian #{ret.return_no}"
+            })
+        if cash_back > Decimal("0.00"):
+            lines.append({
+                "account_code": "1101",
+                "debit": cash_back,
+                "credit": Decimal("0.00"),
+                "description": f"Pengembalian Kas Kelebihan Retur Beli #{ret.return_no}"
+            })
+    else:
+        lines.append({
+            "account_code": "2101",
+            "debit": grand_val,
+            "credit": Decimal("0.00"),
+            "description": f"Pengurangan Utang Retur Pembelian #{ret.return_no}"
+        })
+
+    lines.append({
+        "account_code": "1301",
+        "debit": Decimal("0.00"),
+        "credit": dpp_val,
+        "description": f"Pengurangan Persediaan Retur Beli #{ret.return_no}"
+    })
     if tax_val > Decimal("0.00"):
         lines.append({
             "account_code": "1401",
@@ -1509,7 +1533,7 @@ def _unlock_eom_if_needed(db: Session, store_id: int, year: int, month: int, tou
         ).all()
         for oe in orphan_eoms:
             oe.status = JournalEntryStatusEnum.REVERSED
-            oe.source_ref = f"{oe.source_ref}-REV-{oe.id}"
+            oe.source_ref = f"{(oe.source_ref or '')[:45]}-REV-{oe.id}"[:60]
             oe.description = (oe.description or "") + " [ORPHAN-REVERSED-NO-MONTHLY-CLOSING]"
         if orphan_eoms:
             db.flush()
@@ -1525,7 +1549,7 @@ def _unlock_eom_if_needed(db: Session, store_id: int, year: int, month: int, tou
     if old_eoms:
         for oe in old_eoms:
             oe.status = JournalEntryStatusEnum.REVERSED
-            oe.source_ref = f"{oe.source_ref}-REV-{oe.id}"
+            oe.source_ref = f"{(oe.source_ref or '')[:45]}-REV-{oe.id}"[:60]
             oe.description = (oe.description or "") + f" [UNLOCKED-REVERSED-FOR-RECALC]"
         db.flush()
     touched_months.add(pair)
@@ -2102,11 +2126,12 @@ def export_eod_journal_archive(
             total_debit += deb_val
             total_credit += cred_val
 
+            from app.utils.spreadsheet import sanitize_spreadsheet_cell
             ws.append([
                 idx,
-                code_str,
-                name_str,
-                getattr(line, "description", "-") or "-",
+                sanitize_spreadsheet_cell(code_str),
+                sanitize_spreadsheet_cell(name_str),
+                sanitize_spreadsheet_cell(getattr(line, "description", "-") or "-"),
                 float(deb_val),
                 float(cred_val)
             ])

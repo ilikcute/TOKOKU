@@ -62,8 +62,10 @@ def _get_fernet() -> Fernet:
     if env_key:
         try:
             return Fernet(env_key.encode("utf-8"))
-        except Exception:
-            pass
+        except Exception as exc:
+            raise ValueError(
+                "TELEGRAM_ENCRYPTION_KEY tidak valid (harus kunci Fernet 32-byte URL-safe base64)."
+            ) from exc
     digest = hashlib.sha256(f"tokoku-tg:{settings.SECRET_KEY}".encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
 
@@ -360,8 +362,14 @@ class TelegramAuditRepository:
     ) -> None:
         db = self._session_factory()
         try:
+            binding = (
+                db.query(TelegramBinding.user_id)
+                .filter(TelegramBinding.chat_id == int(chat_id), TelegramBinding.is_active == True)
+                .first()
+            )
             entry = TelegramAuditLog(
                 chat_id=int(chat_id),
+                user_id=(binding[0] if binding else None),
                 command=(command or "")[:64],
                 params=(params or None)[:255] if params else None,
                 status=(status or "OK")[:20],

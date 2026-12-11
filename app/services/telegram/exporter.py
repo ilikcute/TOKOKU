@@ -7,15 +7,12 @@ from typing import Iterable
 
 from openpyxl import Workbook
 
+from app.utils.spreadsheet import sanitize_spreadsheet_cell
 from app.utils.timezone import get_today_wib
-
-_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
 def _safe_excel_cell(val):
-    if isinstance(val, str) and val.startswith(_FORMULA_PREFIXES):
-        return f"'{val}"
-    return val
+    return sanitize_spreadsheet_cell(val)
 
 
 def build_excel_bytes(

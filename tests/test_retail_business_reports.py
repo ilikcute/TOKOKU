@@ -22,7 +22,7 @@ def test_managerial_reports_registered_in_navigation_registry():
     assert "report_cashier_audit" in reports_cascade["items"]
 
     # Invarian jumlah cascade
-    assert len(MENU_CASCADES) == 10
+    assert len(MENU_CASCADES) == 11
 
 
 def test_api_client_managerial_reports_methods():

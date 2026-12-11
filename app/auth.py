@@ -128,6 +128,8 @@ def get_current_user_optional(token: Optional[str] = Depends(oauth2_scheme), db:
         user = db.query(User).options(joinedload(User.role)).filter(User.username == username, User.is_active == True).first()
         if not user or not _is_token_version_valid(user, payload):
             return None
+        if getattr(user, "must_change_password", False):
+            return None
         return user
     except Exception:
         return None
@@ -201,7 +203,6 @@ _COST_VIEW_PERMISSIONS = {
     "master_products",
     "master_products_price",
     "report_financial",
-    "accounting_avg_cost",
     "purchase_order",
     "purchase_receipt",
     "purchase_return",
@@ -272,7 +273,10 @@ def resolve_scoped_store_id(
     """Kunci filter store_id ke cabang user non-Admin (atau tolak 403 bila meminta cabang lain)."""
     if _is_global_store_actor(current_user):
         return requested_store_id
-    u_store = int(current_user.warehouse_store_id)
+    raw_store = getattr(current_user, "warehouse_store_id", None)
+    if raw_store is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+    u_store = int(raw_store)
     if requested_store_id is not None and int(requested_store_id) != u_store:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
     return u_store

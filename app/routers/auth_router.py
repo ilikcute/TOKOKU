@@ -19,6 +19,7 @@ from app.auth import (
     DUMMY_BCRYPT_HASH
 )
 from app.utils.timezone import get_now_wib_naive
+from app.utils.audit import record_audit_log
 from app.permissions_registry import (
     APP_MODULE_PERMISSIONS,
     get_all_registered_permissions,
@@ -227,6 +228,68 @@ def get_me(current_user: User = Depends(get_current_user)):
     return _serialize_auth_user(current_user, role_name, user_perms)
 
 
+def verify_user_password_with_lockout(
+    db: Session,
+    current_user: User,
+    password: str,
+    context_label: str,
+    invalid_prefix: str = "Kata sandi salah!",
+) -> None:
+    """Shared password re-verification with 5-attempt / 15-minute account lockout."""
+    now = get_now_wib_naive()
+    if current_user.locked_until:
+        if current_user.locked_until > now:
+            remaining_seconds = int((current_user.locked_until - now).total_seconds())
+            remaining_minutes = max(1, (remaining_seconds + 59) // 60)
+            logger.warning(
+                f"[SECURITY] Percobaan {context_label} ke akun terkunci '{current_user.username}' "
+                f"(sisa ~{remaining_minutes} menit)."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail=f"Akun terkunci sementara. Silakan coba lagi dalam {remaining_minutes} menit."
+            )
+        current_user.locked_until = None
+        current_user.failed_login_attempts = 0
+        db.commit()
+
+    if not current_user.is_active:
+        raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
+
+    if not verify_password(password, current_user.password_hash):
+        current_user.failed_login_attempts = (current_user.failed_login_attempts or 0) + 1
+        max_attempts = 5
+        lockout_minutes = 15
+        if current_user.failed_login_attempts >= max_attempts:
+            current_user.locked_until = now + timedelta(minutes=lockout_minutes)
+            db.commit()
+            logger.warning(
+                f"[SECURITY] Akun '{current_user.username}' DIKUNCI sementara {lockout_minutes} menit "
+                f"setelah {current_user.failed_login_attempts}x kegagalan {context_label}."
+            )
+            raise HTTPException(
+                status_code=status.HTTP_423_LOCKED,
+                detail=f"Akun dikunci sementara selama {lockout_minutes} menit karena {max_attempts}x "
+                       f"kesalahan verifikasi berurutan."
+            )
+        db.commit()
+        remaining_attempts = max_attempts - current_user.failed_login_attempts
+        logger.warning(
+            f"[SECURITY] {context_label} gagal untuk '{current_user.username}' "
+            f"({current_user.failed_login_attempts}/{max_attempts}). Sisa: {remaining_attempts}."
+        )
+        # 400 (bukan 401) agar sesi JWT aktif tidak dianggap expired oleh klien
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{invalid_prefix} Sisa percobaan: {remaining_attempts} kali sebelum akun dikunci."
+        )
+
+    if (current_user.failed_login_attempts or 0) > 0 or current_user.locked_until is not None:
+        current_user.failed_login_attempts = 0
+        current_user.locked_until = None
+        db.commit()
+
+
 @router.post("/change-password")
 def change_own_password(
     payload: ChangePasswordSchema,
@@ -234,14 +297,18 @@ def change_own_password(
     db: Session = Depends(get_db)
 ):
     """Mengubah kata sandi akun sendiri (termasuk rotasi sandi bawaan saat login pertama)."""
-    if not verify_password(payload.current_password, current_user.password_hash):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Kata sandi saat ini tidak cocok!")
+    verify_user_password_with_lockout(
+        db, current_user, payload.current_password,
+        context_label="change-password",
+        invalid_prefix="Kata sandi saat ini tidak cocok!",
+    )
     new_pw = payload.new_password.strip()
     if new_pw == payload.current_password.strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Kata sandi baru tidak boleh sama dengan kata sandi lama!")
     current_user.password_hash = get_password_hash(new_pw)
     current_user.must_change_password = False
     current_user.token_version = (current_user.token_version or 1) + 1
+    record_audit_log(db, current_user, "CHANGE_PASSWORD", "user", current_user.id, "Rotasi kata sandi akun sendiri")
     db.commit()
     db.refresh(current_user)
     token, user_out = _issue_user_token(current_user)
@@ -256,74 +323,21 @@ def change_own_password(
 @router.post("/verify-admin")
 def verify_admin(
     payload: VerifyAdminSchema,
-    current_user: User = Depends(require_permission(["settings_database_reset", "settings_db"])),
+    current_user: User = Depends(require_permission("settings_database_reset")),
     db: Session = Depends(get_db)
 ):
     """Re-autentikasi Admin untuk operasi sensitif (mis. restore database).
 
     Wajib dipanggil dengan token JWT aktif milik akun ber-role 'Admin':
-    - Role non-Admin -> 403 (via require_permission, exact match).
+    - Role non-Admin -> 403 (via require_permission + _require_admin_actor).
     - Password salah -> 400 + penghitungan lockout (konsisten dengan /login).
     """
-    now = get_now_wib_naive()
-
-    # Cek apakah akun sedang dalam periode penguncian (lockout)
-    if current_user.locked_until:
-        if current_user.locked_until > now:
-            remaining_seconds = int((current_user.locked_until - now).total_seconds())
-            remaining_minutes = max(1, (remaining_seconds + 59) // 60)
-            logger.warning(
-                f"[SECURITY] Percobaan verify-admin ke akun terkunci '{current_user.username}'. "
-                f"Terkunci hingga {current_user.locked_until} (sisa ~{remaining_minutes} menit)."
-            )
-            raise HTTPException(
-                status_code=status.HTTP_423_LOCKED,
-                detail=f"Akun terkunci sementara. Silakan coba lagi dalam {remaining_minutes} menit."
-            )
-        else:
-            current_user.locked_until = None
-            current_user.failed_login_attempts = 0
-            db.commit()
-
-    if not current_user.is_active:
-        raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
-
-    if not verify_password(payload.password, current_user.password_hash):
-        current_user.failed_login_attempts = (current_user.failed_login_attempts or 0) + 1
-        max_attempts = 5
-        lockout_minutes = 15
-
-        if current_user.failed_login_attempts >= max_attempts:
-            current_user.locked_until = now + timedelta(minutes=lockout_minutes)
-            db.commit()
-            logger.warning(
-                f"[SECURITY] Akun '{current_user.username}' DIKUNCI sementara selama {lockout_minutes} menit "
-                f"setelah {current_user.failed_login_attempts}x kegagalan verify-admin berturut-turut."
-            )
-            raise HTTPException(
-                status_code=status.HTTP_423_LOCKED,
-                detail=f"Akun dikunci sementara selama {lockout_minutes} menit karena {max_attempts}x "
-                       f"kesalahan verifikasi berurutan."
-            )
-        else:
-            db.commit()
-            remaining_attempts = max_attempts - current_user.failed_login_attempts
-            logger.warning(
-                f"[SECURITY] Verify-admin gagal untuk '{current_user.username}' "
-                f"({current_user.failed_login_attempts}/{max_attempts}). Sisa kesempatan: {remaining_attempts} kali."
-            )
-            # Gunakan 400 (bukan 401) agar sesi JWT yang masih valid tidak dianggap "expired" oleh klien
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Password Administrator tidak cocok! Sisa percobaan: {remaining_attempts} kali sebelum akun dikunci."
-            )
-
-    # Verifikasi berhasil: reset counter kegagalan dan status penguncian
-    if (current_user.failed_login_attempts or 0) > 0 or current_user.locked_until is not None:
-        current_user.failed_login_attempts = 0
-        current_user.locked_until = None
-        db.commit()
-
+    _require_admin_actor(current_user, "Akses Ditolak: Hanya Administrator yang berhak memverifikasi aksi sensitif ini.")
+    verify_user_password_with_lockout(
+        db, current_user, payload.password,
+        context_label="verify-admin",
+        invalid_prefix="Password Administrator tidak cocok!",
+    )
     logger.info(f"[SECURITY] Verify-admin sukses untuk '{current_user.username}'.")
     return {
         "ok": True,
@@ -342,50 +356,11 @@ def verify_self(
     Berbeda dengan /verify-supervisor, endpoint ini menerima kata sandi akun sendiri
     tanpa syarat role Supervisor/Admin.
     """
-    now = get_now_wib_naive()
-
-    if current_user.locked_until and current_user.locked_until > now:
-        remaining_seconds = int((current_user.locked_until - now).total_seconds())
-        remaining_minutes = max(1, (remaining_seconds + 59) // 60)
-        raise HTTPException(
-            status_code=status.HTTP_423_LOCKED,
-            detail=f"Akun terkunci sementara. Silakan coba lagi dalam {remaining_minutes} menit."
-        )
-
-    if not current_user.is_active:
-        raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
-
-    if not verify_password(payload.password, current_user.password_hash):
-        current_user.failed_login_attempts = (current_user.failed_login_attempts or 0) + 1
-        max_attempts = 5
-        lockout_minutes = 15
-
-        if current_user.failed_login_attempts >= max_attempts:
-            current_user.locked_until = now + timedelta(minutes=lockout_minutes)
-            db.commit()
-            logger.warning(
-                f"[SECURITY] Akun '{current_user.username}' DIKUNCI sementara selama {lockout_minutes} menit "
-                f"setelah {current_user.failed_login_attempts}x kegagalan verify-self berturut-turut."
-            )
-            raise HTTPException(
-                status_code=status.HTTP_423_LOCKED,
-                detail=f"Akun dikunci sementara selama {lockout_minutes} menit karena {max_attempts}x "
-                       f"kesalahan verifikasi berurutan."
-            )
-
-        db.commit()
-        remaining_attempts = max_attempts - current_user.failed_login_attempts
-        # 400 (bukan 401) agar sesi JWT yang masih valid tidak dianggap "expired" oleh klien
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Kata sandi salah! Sisa percobaan: {remaining_attempts} kali sebelum akun dikunci."
-        )
-
-    if (current_user.failed_login_attempts or 0) > 0 or current_user.locked_until is not None:
-        current_user.failed_login_attempts = 0
-        current_user.locked_until = None
-        db.commit()
-
+    verify_user_password_with_lockout(
+        db, current_user, payload.password,
+        context_label="verify-self",
+        invalid_prefix="Kata sandi salah!",
+    )
     logger.info(f"[SECURITY] Verify-self sukses untuk '{current_user.username}'.")
     return {
         "ok": True,
@@ -431,30 +406,7 @@ def authenticate_supervisor_user(
             detail="Username atau kata sandi tidak valid / tidak cocok!"
         )
 
-    if not user.is_active:
-        raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
-
-    role_name, user_perms = _extract_user_perms(user)
-    role_l = role_name.strip().lower()
-    allowed_roles = ("admin", "administrator", "supervisor", "supervisor toko", "superadmin", "owner", "manager") if allow_manager_role else ("admin", "supervisor")
-    is_admin_or_spv = role_l in allowed_roles or (allow_manager_role and bool(getattr(user.role, "is_manager", False)))
-    req_perm = required_permission.strip() if required_permission else None
-    has_req_perm = (req_perm in user_perms) if req_perm else False
-    if allow_manager_role and ("*" in user_perms or "settings_rbac" in user_perms):
-        is_admin_or_spv = True
-
-    if not is_admin_or_spv and not has_req_perm:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Pengguna '{user.username}' bukan Supervisor/Admin atau tidak memiliki izin otorisasi yang dibutuhkan."
-        )
-
-    if target_store_id is not None:
-        enforce_store_access(
-            user, target_store_id,
-            "Akses ditolak: Supervisor/Admin cabang lain tidak dapat mengotorisasi cabang ini!"
-        )
-
+    # Verify lockout & password BEFORE role/status/store to prevent account/role enumeration
     if user.locked_until and user.locked_until > now:
         remaining_seconds = int((user.locked_until - now).total_seconds())
         remaining_minutes = max(1, (remaining_seconds + 59) // 60)
@@ -489,6 +441,30 @@ def authenticate_supervisor_user(
     with _SPV_VERIFY_LOCK:
         _supervisor_verify_attempts.pop(spv_key, None)
 
+    if not user.is_active:
+        raise HTTPException(status_code=400, detail="Akun pengguna ini nonaktif!")
+
+    role_name, user_perms = _extract_user_perms(user)
+    role_l = role_name.strip().lower()
+    allowed_roles = ("admin", "administrator", "supervisor", "supervisor toko", "superadmin", "owner", "manager") if allow_manager_role else ("admin", "supervisor")
+    is_admin_or_spv = role_l in allowed_roles or (allow_manager_role and bool(getattr(user.role, "is_manager", False)))
+    req_perm = required_permission.strip() if required_permission else None
+    has_req_perm = (req_perm in user_perms) if req_perm else False
+    if allow_manager_role and ("*" in user_perms or "settings_rbac" in user_perms):
+        is_admin_or_spv = True
+
+    if not is_admin_or_spv and not has_req_perm:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Pengguna '{user.username}' bukan Supervisor/Admin atau tidak memiliki izin otorisasi yang dibutuhkan."
+        )
+
+    if target_store_id is not None:
+        enforce_store_access(
+            user, target_store_id,
+            "Akses ditolak: Supervisor/Admin cabang lain tidak dapat mengotorisasi cabang ini!"
+        )
+
     return user
 
 
@@ -503,7 +479,11 @@ def verify_supervisor(
     Tidak mengubah sesi login kasir yang sedang aktif dan tidak mengunci login akun secara global.
     """
     user = authenticate_supervisor_user(
-        db, payload.username, payload.password, required_permission=payload.required_permission
+        db,
+        payload.username,
+        payload.password,
+        required_permission=payload.required_permission,
+        target_store_id=current_user.warehouse_store_id,
     )
     role_name = user.role.name if user.role else "Cashier"
 
@@ -605,6 +585,8 @@ def create_role(
         hourly_cost_rate=float(payload.hourly_cost_rate or 0.0),
     )
     db.add(new_role)
+    db.flush()
+    record_audit_log(db, current_user, "ROLE_CREATE", "role", new_role.id, f"Role '{new_role.name}' dibuat")
     db.commit()
     db.refresh(new_role)
     return {"message": "Role berhasil ditambahkan", "role_id": new_role.id}
@@ -660,7 +642,7 @@ def update_role(
         {User.token_version: User.token_version + 1},
         synchronize_session=False
     )
-
+    record_audit_log(db, current_user, "ROLE_UPDATE", "role", role.id, f"Role '{role.name}' diperbarui")
     db.commit()
     return {"message": "Hak akses role berhasil disimpan", "role_id": role.id}
 
@@ -683,7 +665,9 @@ def delete_role(
     if users_with_role > 0:
         raise HTTPException(status_code=400, detail=f"Tidak dapat menghapus role ini karena masih digunakan oleh {users_with_role} pengguna!")
 
+    role_name_del = role.name
     db.delete(role)
+    record_audit_log(db, current_user, "ROLE_DELETE", "role", role_id, f"Role '{role_name_del}' dihapus")
     db.commit()
     return {"message": "Role berhasil dihapus"}
 
@@ -977,6 +961,7 @@ def update_user(
     if token_needs_bump:
         user.token_version = (user.token_version or 1) + 1
 
+    record_audit_log(db, current_user, "USER_UPDATE", "user", user.id, f"User '{user.username}' diperbarui (active={user.is_active}, role_id={user.role_id})")
     db.commit()
 
     resp = {"message": "Data pengguna berhasil diperbarui", "user_id": user.id}
@@ -1024,6 +1009,7 @@ def unlock_user(
 
     user.failed_login_attempts = 0
     user.locked_until = None
+    record_audit_log(db, current_user, "USER_UNLOCK", "user", user.id, f"Akun '{user.username}' dibuka kuncinya")
     db.commit()
     logger.info(f"[SECURITY] Akun '{user.username}' berhasil dibuka kuncinya oleh {current_user.username}.")
     return {"message": f"Kunci akun untuk user '{user.username}' berhasil dibuka.", "user_id": user.id}
@@ -1067,7 +1053,9 @@ def delete_user(
             )
 
     try:
+        del_uname = user.username
         db.delete(user)
+        record_audit_log(db, current_user, "USER_DELETE", "user", user_id, f"User '{del_uname}' dihapus")
         db.commit()
     except Exception as exc:
         db.rollback()

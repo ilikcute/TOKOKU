@@ -367,6 +367,9 @@ def list_stores(
     db: Session = Depends(get_db)
 ):
     query = db.query(WarehouseStore)
+    scoped_store_id = resolve_scoped_store_id(current_user, None)
+    if scoped_store_id is not None:
+        query = query.filter(WarehouseStore.id == scoped_store_id)
     if not include_inactive:
         query = query.filter(WarehouseStore.is_active == True)
     if type:

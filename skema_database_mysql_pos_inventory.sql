@@ -2,7 +2,7 @@
 -- SKEMA DATABASE MYSQL POS & INVENTORY (RETAIL STANDARD - MULTI SHIFT & EOD)
 -- ============================================================================
 -- Target Engine : MySQL 8.0+ (InnoDB)
--- Total Tabel   : 60 Tabel (Disinkronkan otomatis dari runtime app/models.py)
+-- Total Tabel   : 62 Tabel (Disinkronkan otomatis dari runtime app/models.py)
 -- Fitur Utama   : Multi-Store, Planogram Rak, Shift Kasir (X-Report),
 --                 Tutup Buku Harian & Bulanan (Z-Report), Pengadaan PO & BPB,
 --                 Retur Pembelian & Penjualan, Akuntansi GL/AP/AR, Aset Tetap,
@@ -119,6 +119,7 @@ DROP TABLE IF EXISTS `telegram_audit_logs`;
 CREATE TABLE telegram_audit_logs (
 	id BIGINT NOT NULL AUTO_INCREMENT, 
 	chat_id BIGINT NOT NULL, 
+	user_id INTEGER, 
 	command VARCHAR(64) NOT NULL, 
 	params VARCHAR(255), 
 	status VARCHAR(20) NOT NULL, 
@@ -128,6 +129,7 @@ CREATE TABLE telegram_audit_logs (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE INDEX ix_telegram_audit_logs_chat_id ON telegram_audit_logs (chat_id);
 CREATE INDEX ix_telegram_audit_logs_created_at ON telegram_audit_logs (created_at);
+CREATE INDEX ix_telegram_audit_logs_user_id ON telegram_audit_logs (user_id);
 
 DROP TABLE IF EXISTS `telegram_bot_config`;
 CREATE TABLE telegram_bot_config (
@@ -230,6 +232,26 @@ CREATE TABLE users (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE UNIQUE INDEX ix_users_nik ON users (nik);
 CREATE UNIQUE INDEX ix_users_username ON users (username);
+
+DROP TABLE IF EXISTS `audit_logs`;
+CREATE TABLE audit_logs (
+	id BIGINT NOT NULL AUTO_INCREMENT, 
+	user_id INTEGER, 
+	username VARCHAR(64), 
+	store_id INTEGER, 
+	action VARCHAR(64) NOT NULL, 
+	entity_type VARCHAR(64) NOT NULL, 
+	entity_id VARCHAR(64), 
+	detail TEXT, 
+	created_at DATETIME, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE SET NULL, 
+	FOREIGN KEY(store_id) REFERENCES warehouses_stores (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE INDEX ix_audit_logs_action ON audit_logs (action);
+CREATE INDEX ix_audit_logs_created_at ON audit_logs (created_at);
+CREATE INDEX ix_audit_logs_store_id ON audit_logs (store_id);
+CREATE INDEX ix_audit_logs_user_id ON audit_logs (user_id);
 
 DROP TABLE IF EXISTS `category_audit_logs`;
 CREATE TABLE category_audit_logs (
@@ -1132,7 +1154,7 @@ CREATE TABLE stock_opname_revisions (
 	revised_variance_qty NUMERIC(12, 3) NOT NULL, 
 	revised_variance_amount NUMERIC(15, 2) NOT NULL, 
 	revision_reason VARCHAR(255) NOT NULL, 
-	revised_by INTEGER NOT NULL, 
+	revised_by INTEGER, 
 	created_at DATETIME, 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(session_id) REFERENCES stock_opname_sessions (id), 
@@ -1179,6 +1201,7 @@ CREATE TABLE transactions (
 CREATE INDEX idx_trx_created_id ON transactions (created_at DESC, id DESC);
 CREATE INDEX idx_trx_shift_id ON transactions (shift_id);
 CREATE INDEX idx_trx_store_created ON transactions (store_id, created_at);
+CREATE INDEX idx_trx_store_eod_created ON transactions (store_id, daily_closing_id, created_at);
 CREATE INDEX idx_trx_store_pay_created ON transactions (store_id, payment_method, created_at);
 CREATE INDEX ix_transactions_created_at ON transactions (created_at);
 CREATE INDEX ix_transactions_customer_id ON transactions (customer_id);
@@ -1355,6 +1378,7 @@ CREATE TABLE sales_returns (
 	total_amount NUMERIC(15, 2), 
 	tax_amount NUMERIC(15, 2) NOT NULL DEFAULT '0.00', 
 	point_refund_amount NUMERIC(15, 2) NOT NULL DEFAULT '0.00', 
+	ar_refund_amount NUMERIC(15, 2) NOT NULL DEFAULT '0.00', 
 	refund_method VARCHAR(20) NOT NULL DEFAULT 'CASH', 
 	reason VARCHAR(255), 
 	notes TEXT, 

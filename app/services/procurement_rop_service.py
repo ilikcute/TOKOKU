@@ -36,15 +36,13 @@ from app.services.document_number_service import generate_procurement_number
 from app.utils.money import quantize_money
 from app.utils.timezone import get_now_wib_naive, get_today_wib
 
+from app.utils.spreadsheet import sanitize_spreadsheet_cell
+
 logger = logging.getLogger(__name__)
 
 
 def _sanitize_excel_cell(val: Any) -> Any:
-    if isinstance(val, str):
-        stripped = val.lstrip("\r\n\t ")
-        if stripped and stripped[0] in ("=", "+", "-", "@"):
-            return f"'{val}"
-    return val
+    return sanitize_spreadsheet_cell(val)
 
 
 def normalize_rop_window_days(days: Optional[int]) -> int:
@@ -372,7 +370,7 @@ def generate_auto_draft_pos_for_store(
     """
     from app.routers.procurement_router import calculate_procurement_tax
 
-    store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).with_for_update().first()
     if not store:
         raise ValueError(f"Toko/Cabang ID #{store_id} tidak ditemukan")
 

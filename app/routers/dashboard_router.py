@@ -84,7 +84,7 @@ def compute_period_financial_totals(
         else:
             last_m_start = period_start.replace(year=period_start.year - 1, month=12)
         prior_start = last_m_start
-        prior_end = prior_start + timedelta(days=days_so_far)
+        prior_end = min(period_start, prior_start + timedelta(days=days_so_far))
         prior_label = "Bulan Lalu"
     else:
         period = "today"
@@ -269,8 +269,15 @@ def compute_period_financial_totals(
 
     ret_detail_q = db.query(
         func.coalesce(func.sum(ex_tax_line_revenue_expr(SalesReturnDetail)), 0),
-        func.coalesce(func.sum(SalesReturnDetail.line_cost), 0)
-    ).join(SalesReturn, SalesReturnDetail.return_id == SalesReturn.id).filter(*ret_base)
+        func.coalesce(func.sum(
+            case(
+                (SalesReturnDetail.line_cost > 0, SalesReturnDetail.line_cost),
+                else_=SalesReturnDetail.return_qty * func.coalesce(Product.buy_price, 0.0)
+            )
+        ), 0)
+    ).join(SalesReturn, SalesReturnDetail.return_id == SalesReturn.id)\
+     .outerjoin(Product, Product.id == SalesReturnDetail.product_id)\
+     .filter(*ret_base)
     returned_net, returned_cogs = ret_detail_q.first()
     returned_net = float(returned_net or 0.0)
     returned_cogs = float(returned_cogs or 0.0)
@@ -651,7 +658,18 @@ def get_dashboard_summary(
         ), 0).label("tot_count"),
     ).filter(*prior_filter).first()
 
-    prior_sales = float(prior_stats.tot_sales) if prior_stats else 0.0
+    prior_ret_filter = [
+        SalesReturn.created_at >= prior_start,
+        SalesReturn.created_at < prior_end,
+        or_(SalesReturn.status.is_(None), SalesReturn.status != "CANCELLED"),
+    ]
+    if store_id:
+        prior_ret_filter.append(SalesReturn.store_id == store_id)
+    if not is_manager:
+        prior_ret_filter.append(SalesReturn.user_id == current_user.id)
+    prior_ret_total = float(db.query(func.coalesce(func.sum(SalesReturn.total_amount), 0)).filter(*prior_ret_filter).scalar() or 0.0)
+
+    prior_sales = max(0.0, (float(prior_stats.tot_sales) if prior_stats else 0.0) - prior_ret_total)
     prior_count = int(prior_stats.tot_count) if prior_stats else 0
 
     if is_manager:
@@ -941,11 +959,14 @@ def get_product_abc_analysis(
         Category.name.label("category_name"),
         Unit.name.label("unit_name"),
         func.coalesce(func.sum(TransactionDetail.qty), 0).label("qty_sold"),
-        func.coalesce(func.sum(TransactionDetail.subtotal), 0).label("gross_sales"),
+        func.coalesce(func.sum(ex_tax_line_revenue_expr(TransactionDetail)), 0).label("gross_sales"),
         func.coalesce(func.sum(TransactionDetail.tax_amount), 0).label("total_tax"),
         func.coalesce(func.sum(TransactionDetail.tax_base), 0).label("total_dpp"),
         func.coalesce(func.sum(inclusive_aware_line_gross_expr(TransactionDetail)), 0).label("total_with_tax"),
-        func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("total_cogs")
+        func.coalesce(func.sum(case(
+            (and_(TransactionDetail.line_cost.isnot(None), TransactionDetail.line_cost > 0), TransactionDetail.line_cost),
+            else_=(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)),
+        )), 0).label("total_cogs")
     ).select_from(TransactionDetail)\
      .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
      .join(Product, TransactionDetail.product_id == Product.id)\
@@ -1067,16 +1088,18 @@ def get_dead_stock_analysis(
     """
     today = get_today_wib()
     store_id = resolve_scoped_store_id(current_user, store_id)
-    last_sale_sub = db.query(
-        TransactionDetail.product_id,
-        func.max(Transaction.created_at).label("last_sold_at")
+    cutoff_dt = datetime.combine(today - timedelta(days=days_threshold - 1), datetime.min.time())
+    # Scan hanya transaksi >= cutoff_dt (bukan seluruh sejarah) untuk menyaring produk yang bergerak baru-baru ini
+    recent_sale_sub = db.query(
+        TransactionDetail.product_id.label("product_id"),
     ).join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
-     .filter(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]))
-    
+     .filter(
+         Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+         Transaction.created_at >= cutoff_dt,
+     )
     if store_id:
-        last_sale_sub = last_sale_sub.filter(Transaction.store_id == store_id)
-        
-    last_sale_sub = last_sale_sub.group_by(TransactionDetail.product_id).subquery()
+        recent_sale_sub = recent_sale_sub.filter(Transaction.store_id == store_id)
+    recent_sale_sub = recent_sale_sub.distinct().subquery()
 
     stock_sub = db.query(
         ProductStock.product_id,
@@ -1104,32 +1127,41 @@ def get_dead_stock_analysis(
         RackShelf.code.label("rack_code"),
         func.coalesce(stock_sub.c.total_stock_qty, 0).label("stock_qty"),
         func.coalesce(cost_sub.c.avg_cost, Product.buy_price, 0.0).label("unit_cost"),
-        last_sale_sub.c.last_sold_at
     ).select_from(Product)\
      .join(stock_sub, Product.id == stock_sub.c.product_id)\
      .outerjoin(Category, Product.category_id == Category.id)\
      .outerjoin(Unit, Product.unit_id == Unit.id)\
      .outerjoin(RackShelf, Product.rack_id == RackShelf.id)\
      .outerjoin(cost_sub, Product.id == cost_sub.c.product_id)\
-     .outerjoin(last_sale_sub, Product.id == last_sale_sub.c.product_id)\
+     .outerjoin(recent_sale_sub, Product.id == recent_sale_sub.c.product_id)\
      .filter(
-         Product.is_active == True
+         Product.is_active == True,
+         recent_sale_sub.c.product_id.is_(None),
+         func.coalesce(Product.created_at, cutoff_dt) <= cutoff_dt,
      )
 
     if category_id:
         query = query.filter(Product.category_id == category_id)
 
-    cutoff_dt = datetime.combine(today - timedelta(days=days_threshold - 1), datetime.min.time())
-    query = query.filter(
-        or_(
-            last_sale_sub.c.last_sold_at < cutoff_dt,
-            and_(last_sale_sub.c.last_sold_at.is_(None), func.coalesce(Product.created_at, cutoff_dt) <= cutoff_dt)
-        )
-    )
-    rows = query.order_by(
+    cand_rows = query.order_by(
         (stock_sub.c.total_stock_qty * func.coalesce(cost_sub.c.avg_cost, Product.buy_price, 0.0)).desc(),
         stock_sub.c.total_stock_qty.desc(),
     ).limit(limit).all()
+
+    # Ambil tanggal jual terakhir hanya untuk <= limit produk pemenang (terindeks lewat idx_td_prod_trx)
+    last_sold_map = {}
+    if cand_rows:
+        cand_pids = [r.product_id for r in cand_rows]
+        ls_q = db.query(
+            TransactionDetail.product_id,
+            func.max(Transaction.created_at).label("last_sold_at"),
+        ).join(Transaction, TransactionDetail.transaction_id == Transaction.id).filter(
+            TransactionDetail.product_id.in_(cand_pids),
+            Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+        )
+        if store_id:
+            ls_q = ls_q.filter(Transaction.store_id == store_id)
+        last_sold_map = {pid: dt for pid, dt in ls_q.group_by(TransactionDetail.product_id).all()}
 
     show_cost = can_view_cost(current_user)
     items = []
@@ -1138,8 +1170,8 @@ def get_dead_stock_analysis(
     category_trapped = {}
     tier_counts = {"30_days": 0, "60_days": 0, "90_days": 0, "never_sold": 0}
 
-    for r in rows:
-        last_dt = r.last_sold_at
+    for r in cand_rows:
+        last_dt = last_sold_map.get(r.product_id)
         if last_dt is not None:
             last_date = last_dt.date() if isinstance(last_dt, datetime) else last_dt
             days_inactive = (today - last_date).days
@@ -1421,7 +1453,7 @@ def get_sales_targets(
 @router.put("/analytics/sales-targets")
 def upsert_sales_target(
     payload: SalesTargetUpsertSchema,
-    current_user: User = Depends(require_permission(["report_financial", "settings_store_profile"])),
+    current_user: User = Depends(require_permission(["report_financial", "settings_profile"])),
     db: Session = Depends(get_db),
 ):
     from app.models import SalesTarget, WarehouseStore

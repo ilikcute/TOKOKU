@@ -659,13 +659,17 @@ def test_menu_order_dashboard_quick_actions_and_shortcuts():
     from desktop.views.dashboard_view import DashboardView
     from desktop.views.shortcuts_dialog import ShortcutsDialog
 
-    # 1. Urutan cascade: Penjualan langsung setelah Aplikasi; Pengaturan di akhir sebelum About
+    # 1. Urutan cascade mengikuti menu lama My Toko (A-F) diikuti menu baru (G-I), Laporan (J), About (K)
     labels = [c["label"] for c in MENU_CASCADES]
     assert labels == [
-        "Aplikasi", "Penjualan", "Operasional", "Pembelian", "Master Data",
-        "Keuangan", "Tutup Periode", "Laporan-laporan", "Pengaturan", "About"
+        "Aplikasi", "Pengaturan", "Master Data", "Pembelian", "Penjualan",
+        "Transaksi Lain-lain", "Operasional", "Keuangan", "Tutup Periode",
+        "Laporan-laporan", "About"
     ]
     assert FEATURE_REGISTRY["inventory_recalculation"]["category"] == "Operasional"
+    assert FEATURE_REGISTRY["cash_movement"]["category"] == "Transaksi Lain-lain"
+    assert FEATURE_REGISTRY["inventory"]["category"] == "Transaksi Lain-lain"
+    assert FEATURE_REGISTRY["shift_open"]["category"] == "Tutup Periode"
     assert "settings_rbac" in (get_feature_permissions("employee_schedule") or [])
 
     # 2. Dashboard Quick Actions Manager & Kasir: target tab, tab BPB index=2, & label shortcut valid

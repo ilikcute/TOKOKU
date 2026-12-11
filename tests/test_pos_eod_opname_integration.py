@@ -1122,9 +1122,16 @@ def test_mobile_opname_unauthenticated_flow(client_and_token):
     assert valid_count.json()["updated_items"] == 1
     assert "Budi Handphone" in valid_count.json()["counted_by"]
 
+    # Mode 'zero' menolkan produk yang belum dihitung -> wajib akun login berizin, token HP saja DITOLAK (403)
     assert client.post(
         f"/api/inventory/opname/{session_id}/complete-warehouse",
         json={"uncounted_mode": "zero"},
+        headers={"X-Opname-Token": session_token},
+    ).status_code == 403
+
+    assert client.post(
+        f"/api/inventory/opname/{session_id}/complete-warehouse",
+        json={"uncounted_mode": "leave_uncounted"},
         headers={"X-Opname-Token": session_token},
     ).status_code == 200
 

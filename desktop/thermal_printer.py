@@ -1608,12 +1608,75 @@ window.onload = function() {{ window.print(); }};
     return True, f"Dokumen Price Tag A4 berhasil disimpan di '{file_path}'"
 
 
+DEFAULT_BARCODE_LABEL_CALIBRATION = {
+    "label_width_mm": 33.0,
+    "label_height_mm": 15.0,
+    "col_gap_mm": 2.0,
+    "row_gap_mm": 2.0,
+    "offset_x_mm": 0.0,
+    "offset_y_mm": 0.0,
+}
+
+
+def _fmt_tspl_mm(val: float) -> str:
+    return f"{round(float(val), 2):g}"
+
+
+def _estimate_code128_modules(data: str) -> int:
+    """Estimasi jumlah modul Code-128 (auto-switch Subset C untuk deret >=4 digit, sesuai TSPL '128')."""
+    modules = 11  # Start
+    i, n, in_c = 0, len(data), False
+    while i < n:
+        j = i
+        while j < n and data[j].isdigit():
+            j += 1
+        run = j - i
+        if (not in_c and run >= 4) or (in_c and run >= 2):
+            pairs = run // 2
+            if not in_c and i > 0:
+                modules += 11  # Switch B -> C
+            in_c = True
+            modules += pairs * 11
+            i += pairs * 2
+        else:
+            if in_c:
+                modules += 11  # Switch C -> B
+                in_c = False
+            modules += 11
+            i += 1
+    return modules + 11 + 13  # Checksum + Stop
+
+
+def resolve_barcode_label_calibration(calibration: Optional[dict] = None) -> dict:
+    """Menggabungkan kalibrasi label dari argumen / client_config dengan batas aman."""
+    raw = calibration if calibration is not None else (client_config.get("barcode_label_calibration") or {})
+    if not isinstance(raw, dict):
+        raw = {}
+
+    def _num(key: str, lo: float, hi: float) -> float:
+        try:
+            v = float(raw.get(key, DEFAULT_BARCODE_LABEL_CALIBRATION[key]))
+        except (TypeError, ValueError):
+            v = DEFAULT_BARCODE_LABEL_CALIBRATION[key]
+        return max(lo, min(hi, v))
+
+    return {
+        "label_width_mm": _num("label_width_mm", 15.0, 100.0),
+        "label_height_mm": _num("label_height_mm", 10.0, 100.0),
+        "col_gap_mm": _num("col_gap_mm", 0.0, 10.0),
+        "row_gap_mm": _num("row_gap_mm", 0.5, 10.0),
+        "offset_x_mm": _num("offset_x_mm", -15.0, 15.0),
+        "offset_y_mm": _num("offset_y_mm", -10.0, 10.0),
+    }
+
+
 def print_barcode_labels_to_printer(
     expanded_products: List[dict],
     printer_name: Optional[str] = None,
     mode: str = "Thermal Roll",
     show_price: bool = True,
-    show_store: bool = True
+    show_store: bool = True,
+    calibration: Optional[dict] = None,
 ) -> Tuple[bool, str]:
     """
     Mencetak barcode produk ke printer fisik (Thermal Roll ESC/POS, Label TSPL, atau Lembar A4).
@@ -1631,66 +1694,103 @@ def print_barcode_labels_to_printer(
     store_name = client_config.get("store_name", "TOKOKU MART").upper()
 
     if "Line" in mode or "Label" in mode or "TSPL" in mode or "Sticker" in mode:
-        payload = bytearray()
         store_title = clean_tspl_text(store_name)
+        cal = resolve_barcode_label_calibration(calibration)
 
         # Cek tipe Roll Label (3 Line vs 2 Line 33x15 mm)
         is_2_line = "2 Line" in mode
         cols_per_line = 2 if is_2_line else 3
 
-        # Ukuran roll label 33x15 mm:
-        # 3 Line: roll ~106 mm (3 x 33mm + 2 x 2mm gap + margin), gap 2 mm
-        # 2 Line: roll 73 mm (2 x 33mm + 2mm gap + margin), gap 2 mm
-        roll_width_mm = 73 if is_2_line else 106
-        gap_mm = 2
+        # 203 DPI = 8 dots/mm. SIZE = rentang stiker (tanpa liner kiri/kanan) agar
+        # printer center-aligned menyelaraskan x=0 tepat di tepi kiri kolom 1.
+        dots_per_mm = 8.0
+        label_w_mm = cal["label_width_mm"]
+        label_h_mm = cal["label_height_mm"]
+        col_gap_mm = cal["col_gap_mm"]
+        row_gap_mm = cal["row_gap_mm"]
+        roll_width_mm = cols_per_line * label_w_mm + (cols_per_line - 1) * col_gap_mm
 
-        # Dot offset horizontal pada 203 DPI (8 dots/mm, pitch kolom 35mm = 280 dots):
-        x_offsets = [20, 300] if is_2_line else [12, 292, 572]
+        col_w_dots = round(label_w_mm * dots_per_mm)
+        col_h_dots = round(label_h_mm * dots_per_mm)
+        pitch_dots = round((label_w_mm + col_gap_mm) * dots_per_mm)
+        offset_x_dots = round(cal["offset_x_mm"] * dots_per_mm)
+        offset_y_dots = round(cal["offset_y_mm"] * dots_per_mm)
+
+        # Header media & reset origin dikirim SEKALI di awal job agar sensor gap stabil antar-baris.
+        tspl_lines = [
+            f"SIZE {_fmt_tspl_mm(roll_width_mm)} mm, {_fmt_tspl_mm(label_h_mm)} mm",
+            f"GAP {_fmt_tspl_mm(row_gap_mm)} mm, 0 mm",
+            "DIRECTION 1",
+            "REFERENCE 0,0",
+            "SHIFT 0",
+            "OFFSET 0 mm",
+        ]
+
+        def _center_x(col_left: int, elem_w: int, min_pad: int = 8) -> int:
+            return max(0, max(col_left + min_pad, col_left + (col_w_dots - elem_w) // 2))
+
+        max_chars_f1 = max(12, (col_w_dots - 24) // 9)
+        store_disp = store_title[:max_chars_f1]
 
         for i in range(0, len(expanded_products), cols_per_line):
             chunk = expanded_products[i : i + cols_per_line]
-
-            tspl_lines = [
-                f"SIZE {roll_width_mm} mm, 15 mm",
-                f"GAP {gap_mm} mm, 0 mm",
-                "DIRECTION 1",
-                "CLS",
-            ]
+            tspl_lines.append("CLS")
 
             for k, prod in enumerate(chunk):
-                ox = x_offsets[k]
-                p_name = clean_tspl_text(str(prod.get("name", "PRODUK")).upper())[:18]
+                col_left = (k * pitch_dots) + offset_x_dots
+                p_name = clean_tspl_text(str(prod.get("name", "PRODUK")).upper())[:max_chars_f1]
                 p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get('id') else "")
                 raw_bc = prod.get("barcode")
                 barcode_str = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
                 barcode = clean_tspl_text(barcode_str)
+                has_barcode = bool(barcode and barcode != "0000000")
                 price = float(prod.get("sell_price", 0) or 0)
+                has_price = bool(show_price and price > 0)
                 price_str = f"Rp {int(price):,}".replace(",", ".")
 
-                # Header nama toko (font 1 kecil)
-                if show_store:
-                    tspl_lines.append(f'TEXT {ox + 6}, 4, "1", 0, 1, 1, "{store_title[:18]}"')
+                # Hitung tinggi total blok agar seimbang atas-bawah di dalam stiker 15 mm (120 dots)
+                bc_h = 34
+                block_h = 12  # nama produk (Font 1: 8x12)
+                if show_store and store_disp:
+                    block_h += 14  # 12 + 2 spasi
+                if has_barcode:
+                    block_h += 3 + bc_h + 3 + 12  # gap + barcode + gap + HRI Font 1
+                if has_price:
+                    block_h += (2 if has_barcode else 6) + 20  # gap + harga Font 2 (12x20)
 
-                # Nama produk
-                y_name = 16 if show_store else 6
-                tspl_lines.append(f'TEXT {ox + 6}, {y_name}, "1", 0, 1, 1, "{p_name}"')
+                y_cur = max(4, (col_h_dots - block_h) // 2) + offset_y_dots
 
-                # Barcode 1D (Code 128) tinggi 34 dots
-                y_bc = y_name + 14
-                if barcode and barcode != "0000000":
-                    tspl_lines.append(f'BARCODE {ox + 6}, {y_bc}, "128", 34, 0, 0, 1, 2, "{barcode}"')
-                    tspl_lines.append(f'TEXT {ox + 6}, {y_bc + 38}, "1", 0, 1, 1, "*{barcode}*"')
+                if show_store and store_disp:
+                    sx = _center_x(col_left, len(store_disp) * 9)
+                    tspl_lines.append(f'TEXT {sx}, {max(0, y_cur)}, "1", 0, 1, 1, "{store_disp}"')
+                    y_cur += 14
 
-                # Harga jual (font 2)
-                if show_price and price > 0:
-                    y_price = y_bc + 52 if (barcode and barcode != "0000000") else y_name + 20
-                    tspl_lines.append(f'TEXT {ox + 6}, {y_price}, "2", 0, 1, 1, "{price_str}"')
+                nx = _center_x(col_left, len(p_name) * 9)
+                tspl_lines.append(f'TEXT {nx}, {max(0, y_cur)}, "1", 0, 1, 1, "{p_name}"')
+                y_cur += 12
 
-            tspl_lines.append("PRINT 1, 1\r\n")
-            payload.extend("\r\n".join(tspl_lines).encode("ascii", errors="replace"))
+                if has_barcode:
+                    y_cur += 3
+                    bc_w = _estimate_code128_modules(barcode)
+                    bx = _center_x(col_left, bc_w, min_pad=12)
+                    tspl_lines.append(f'BARCODE {bx}, {max(0, y_cur)}, "128", {bc_h}, 0, 0, 1, 2, "{barcode}"')
+                    y_cur += bc_h + 3
+                    hri = f"*{barcode}*"
+                    hx = _center_x(col_left, len(hri) * 9)
+                    tspl_lines.append(f'TEXT {hx}, {max(0, y_cur)}, "1", 0, 1, 1, "{hri}"')
+                    y_cur += 12
+
+                if has_price:
+                    y_cur += 2 if has_barcode else 6
+                    px = _center_x(col_left, len(price_str) * 13)
+                    tspl_lines.append(f'TEXT {px}, {max(0, y_cur)}, "2", 0, 1, 1, "{price_str}"')
+
+            tspl_lines.append("PRINT 1, 1")
+
+        payload = ("\r\n".join(tspl_lines) + "\r\n").encode("ascii", errors="replace")
 
         if target_printer:
-            success, msg = send_raw_to_printer(target_printer, bytes(payload), doc_name="Barcode Label TSPL")
+            success, msg = send_raw_to_printer(target_printer, payload, doc_name="Barcode Label TSPL")
             if success:
                 return True, f"Berhasil mengirim {len(expanded_products)} label barcode TSPL ke '{target_printer}'"
             return False, f"Gagal kirim ke printer '{target_printer}': {msg}"

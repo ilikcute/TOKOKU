@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, joinedload, selectinload
-from sqlalchemy import or_, func, desc, case
+from sqlalchemy import or_, func, desc, case, and_
 from sqlalchemy.exc import IntegrityError, OperationalError
 from typing import List, Optional, Any, Dict
 from datetime import datetime, timedelta
@@ -1120,6 +1120,11 @@ def pos_checkout(
             sp_meth = sp.payment_method
             if sp_meth == PaymentMethodEnum.SPLIT:
                 raise HTTPException(status_code=400, detail="Item di dalam split_payments tidak boleh bertipe SPLIT!")
+            if sp_meth == PaymentMethodEnum.TRANSFER:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Metode TRANSFER tidak diizinkan pada Split Bill kasir POS; gunakan CASH, QRIS, DEBIT, CREDIT, atau POINT."
+                )
             sp_amt = quantize_money(to_decimal(sp.amount))
             if sp_amt <= ZERO_MONEY:
                 continue
@@ -2124,7 +2129,10 @@ def get_transactions_summary(
         func.coalesce(func.sum(TransactionDetail.subtotal), 0).label("tot_sales"),
         func.coalesce(func.sum(ex_tax_line_revenue_expr(TransactionDetail)), 0).label("tot_net_ex_tax"),
         func.coalesce(func.sum(TransactionDetail.discount_amount), 0).label("tot_discount"),
-        func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("tot_cogs"),
+        func.coalesce(func.sum(case(
+            (and_(TransactionDetail.line_cost.isnot(None), TransactionDetail.line_cost > 0), TransactionDetail.line_cost),
+            else_=(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)),
+        )), 0).label("tot_cogs"),
         func.coalesce(func.sum(TransactionDetail.qty), 0).label("tot_qty"),
         func.count(func.distinct(Transaction.id)).label("tot_trxs"),
         func.count(func.distinct(func.coalesce(Customer.name, Transaction.customer_name, "Umum"))).label("unique_cust"),
@@ -2152,7 +2160,7 @@ def get_transactions_summary(
     tot_gross_sales = round(tot_sales + tot_discount, 2)
     can_view_cost = any(
         has_permission(current_user, k)
-        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
+        for k in ("report_sales", "report_financial", "master_products_price")
     )
     tot_cogs = round(float(agg.tot_cogs or 0.0), 2) if can_view_cost else 0.0
     tot_margin = round(tot_net_ex_tax - tot_cogs, 2) if can_view_cost else 0.0
@@ -2386,7 +2394,7 @@ def get_sales_by_items_summary(
     store_id = resolve_scoped_store_id(current_user, store_id)
     can_view_cost = any(
         has_permission(current_user, k)
-        for k in ("report_sales", "report_financial", "master_products_price", "accounting_avg_cost")
+        for k in ("report_sales", "report_financial", "master_products_price")
     )
     # TAHAP 1: Subquery agregasi transaksi per product_id (GROUP BY hanya pada kolom integer product_id)
     sub_query = db.query(
@@ -2762,8 +2770,8 @@ def get_sales_by_items_summary(
             "grand_total_tax": grand_tax_float,
             "total_dpp": grand_dpp_float,
             "grand_total_dpp": grand_dpp_float,
-            "net_sales": grand_dpp_float if grand_dpp_float > 0 else (round(grand_sales_float - grand_tax_float, 2) if grand_tax_float > 0 else grand_sales_float),
-            "grand_total_net_sales": grand_dpp_float if grand_dpp_float > 0 else (round(grand_sales_float - grand_tax_float, 2) if grand_tax_float > 0 else grand_sales_float),
+            "net_sales": round(grand_net_ex_tax_float, 2),
+            "grand_total_net_sales": round(grand_net_ex_tax_float, 2),
             "total_with_tax": round(grand_with_tax_float, 2),
             "grand_total_with_tax": round(grand_with_tax_float, 2),
             "items": results_all
@@ -3167,6 +3175,11 @@ def pos_sales_return(
                     remaining_by_detail[id(d)] = d_qty - take_skip
                     skip_qty -= take_skip
 
+            # Kunci Customer lebih dulu sebelum ProductStock agar selaras dengan urutan lock pos_checkout (cegah AB-BA deadlock)
+            locked_cust = None
+            if trx.customer_id:
+                locked_cust = db.query(Customer).filter(Customer.id == trx.customer_id).with_for_update().first()
+
             for ret_idx, itm in enumerate(sorted_items, 1):
                 # Kunci baris stok toko
                 stock_q = db.query(ProductStock).filter(
@@ -3387,6 +3400,12 @@ def pos_sales_return(
                 refund_method = payload.refund_method or (
                     PaymentMethodEnum.CASH if trx.payment_method in (PaymentMethodEnum.POINT, PaymentMethodEnum.SPLIT) else trx.payment_method
                 ) or PaymentMethodEnum.CASH
+                if refund_method == PaymentMethodEnum.TRANSFER:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Metode TRANSFER tidak didukung untuk retur kasir POS; pilih CASH, QRIS, DEBIT, atau CREDIT."
+                    )
                 if refund_method == PaymentMethodEnum.POINT and orig_point_paid <= ZERO_MONEY:
                     db.rollback()
                     raise HTTPException(
@@ -3427,12 +3446,18 @@ def pos_sales_return(
                         new_sr.refund_method = "CREDIT"
             new_sr.ar_refund_amount = ar_deduct
 
+            # Jika piutang asal sudah dicicil sebagian sehingga sisa AR < nominal retur dan refund_method masih CREDIT,
+            # alihkan kelebihan di atas sisa AR ke CASH agar saldo GL 1201 Piutang & ShiftLog tidak menjadi negatif.
+            excess_refund_dec = max(ZERO_MONEY, cash_refund_dec - ar_deduct)
+            if excess_refund_dec > ZERO_MONEY and refund_method == PaymentMethodEnum.CREDIT:
+                refund_method = PaymentMethodEnum.CASH
+                new_sr.refund_method = "CASH"
+
             # Sesuaikan akumulasi omset di Shift Log (pisahkan porsi poin, potongan piutang AR, & sisa refund tunai/non-tunai)
             if point_refund_dec > ZERO_MONEY:
                 shift.total_point_sales = to_decimal(getattr(shift, "total_point_sales", 0)) - point_refund_dec
             if ar_deduct > ZERO_MONEY:
                 shift.total_credit_sales = to_decimal(shift.total_credit_sales) - ar_deduct
-            excess_refund_dec = max(ZERO_MONEY, cash_refund_dec - ar_deduct)
             if excess_refund_dec > ZERO_MONEY:
                 if refund_method == PaymentMethodEnum.CASH:
                     shift.total_cash_sales = to_decimal(shift.total_cash_sales) - excess_refund_dec
@@ -3446,7 +3471,7 @@ def pos_sales_return(
             # Penyesuaian poin loyalitas: pulihkan poin terpakai + clawback poin reward porsi tunai/non-poin
             if trx.customer_id:
                 from app.models import CustomerPointMutation
-                cust = db.query(Customer).filter(Customer.id == trx.customer_id).with_for_update().first()
+                cust = locked_cust or db.query(Customer).filter(Customer.id == trx.customer_id).with_for_update().first()
                 if cust:
                     if point_refund_pts > 0:
                         cust.points_balance = int(cust.points_balance or 0) + point_refund_pts

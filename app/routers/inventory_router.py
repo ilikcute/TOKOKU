@@ -31,7 +31,7 @@ from app.schemas import (
 )
 from app.auth import (
     get_current_user, get_current_user_optional, require_permission, has_permission,
-    enforce_store_access, resolve_scoped_store_id
+    enforce_store_access, resolve_scoped_store_id, can_view_cost
 )
 from decimal import Decimal
 from pydantic import BaseModel
@@ -186,7 +186,7 @@ def _session_phase_fields(session: StockOpnameSession) -> dict:
     }
 
 
-def _opname_item_dict(it: StockOpnameItem) -> dict:
+def _opname_item_dict(it: StockOpnameItem, show_cost: bool = True, hide_system_stock: bool = False) -> dict:
     p = it.product
     return {
         "id": it.id,
@@ -197,16 +197,16 @@ def _opname_item_dict(it: StockOpnameItem) -> dict:
         "product_barcode": p.barcode if p else "-",
         "category_name": p.category.name if p and p.category else "-",
         "unit": p.unit or "PCS" if p else "PCS",
-        "captured_system_stock": it.captured_system_stock,
+        "captured_system_stock": None if hide_system_stock else it.captured_system_stock,
         "physical_qty_display": it.physical_qty_display,
         "physical_qty_warehouse": it.physical_qty_warehouse,
         "total_physical_qty": it.total_physical_qty,
         "sales_out_qty": it.sales_out_qty,
         "received_in_qty": it.received_in_qty,
-        "adjusted_system_stock": it.adjusted_system_stock,
-        "difference_qty": it.difference_qty,
-        "buy_price": float(it.buy_price or 0.0),
-        "difference_amount": float(it.difference_amount or 0.0),
+        "adjusted_system_stock": None if hide_system_stock else it.adjusted_system_stock,
+        "difference_qty": None if hide_system_stock else it.difference_qty,
+        "buy_price": float(it.buy_price or 0.0) if show_cost else 0.0,
+        "difference_amount": float(it.difference_amount or 0.0) if show_cost else 0.0,
         "is_counted": it.is_counted,
         "is_warehouse_counted": bool(getattr(it, "is_warehouse_counted", False)),
         "is_display_counted": bool(getattr(it, "is_display_counted", False)),
@@ -818,7 +818,9 @@ def get_stock_opname_detail(
         items_query = items_query.offset((page_num - 1) * limit).limit(limit)
 
     items = items_query.all()
-    item_list = [_opname_item_dict(it) for it in items]
+    show_cost_item = can_view_cost(current_user) if current_user is not None else False
+    hide_sys_stock = (current_user is None)
+    item_list = [_opname_item_dict(it, show_cost=show_cost_item, hide_system_stock=hide_sys_stock) for it in items]
 
     return {
         "session": {
@@ -858,7 +860,8 @@ def submit_stock_opname_counts(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
-    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
+    # Shared lock (FOR SHARE) mengizinkan scan HP paralel sambil tetap memblokir complete-*/lock-draft/finalize eksklusif
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update(read=True).first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
     authenticate_opname_session_access(session, current_user, None, x_opname_token)
@@ -953,7 +956,7 @@ def submit_stock_opname_counts(
                     revised_variance_qty=new_tot - adj_sys_cur,
                     revised_variance_amount=float(new_tot - adj_sys_cur) * buy_p,
                     revision_reason=f"Koreksi hitungan fisik Gudang oleh {actor_name}" + (f": {item_input.notes}" if item_input.notes else ""),
-                    revised_by=current_user.id if current_user else (session.created_by or 1),
+                    revised_by=current_user.id if current_user else None,
                     created_at=now_time
                 ))
                 op_item.is_revised = True
@@ -984,7 +987,7 @@ def submit_stock_opname_counts(
                     revised_variance_qty=new_tot - adj_sys_cur,
                     revised_variance_amount=float(new_tot - adj_sys_cur) * buy_p,
                     revision_reason=f"Koreksi hitungan fisik Display oleh {actor_name}" + (f": {item_input.notes}" if item_input.notes else ""),
-                    revised_by=current_user.id if current_user else (session.created_by or 1),
+                    revised_by=current_user.id if current_user else None,
                     created_at=now_time
                 ))
                 op_item.is_revised = True
@@ -997,7 +1000,7 @@ def submit_stock_opname_counts(
         diff_q_cur = new_tot - adj_sys_cur
         op_item.difference_qty = diff_q_cur
         op_item.difference_amount = float(diff_q_cur) * buy_p
-        op_item.is_counted = bool((op_item.is_warehouse_counted or wh_done) and op_item.is_display_counted)
+        op_item.is_counted = bool(op_item.is_warehouse_counted and op_item.is_display_counted)
         op_item.counted_at = now_time
         op_item.counted_device = device_label
         op_item.counted_by = counter_label
@@ -1029,20 +1032,21 @@ def add_product_to_stock_opname(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
-    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
-    if not session:
+    session_meta = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
+    if not session_meta:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
-    authenticate_opname_session_access(session, current_user, None, x_opname_token)
-    if session.status != OpnameStatusEnum.IN_PROGRESS:
+    authenticate_opname_session_access(session_meta, current_user, None, x_opname_token)
+    if session_meta.status != OpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menambahkan item.")
 
     raw = (barcode_or_sku or "").strip()
     if not raw:
         raise HTTPException(status_code=400, detail="Barcode atau kata kunci pencarian produk tidak boleh kosong.")
 
+    # Cari produk di luar row lock sesi agar tidak memblokir scan HP paralel
     scope_filters = [Product.is_active == True]  # noqa: E712
-    if session.opname_type == OpnameTypeEnum.BY_CATEGORY and session.target_category_id:
-        scope_filters.append(Product.category_id == session.target_category_id)
+    if session_meta.opname_type == OpnameTypeEnum.BY_CATEGORY and session_meta.target_category_id:
+        scope_filters.append(Product.category_id == session_meta.target_category_id)
 
     product = db.query(Product).filter(
         *scope_filters,
@@ -1056,6 +1060,10 @@ def add_product_to_stock_opname(
 
     if not product:
         raise HTTPException(status_code=404, detail=f"Produk aktif dengan barcode/kode '{raw}' tidak ditemukan atau di luar cakupan KKSO.")
+
+    session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update(read=True).first()
+    if not session or session.status != OpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menambahkan item.")
 
     op_item = db.query(StockOpnameItem).filter(
         StockOpnameItem.session_id == session.id,
@@ -1136,6 +1144,11 @@ def _complete_opname_phase(
     mode = (payload.uncounted_mode or "reject").strip().lower()
     if mode not in ("reject", "zero", "leave_uncounted"):
         raise HTTPException(status_code=400, detail="Mode penyelesaian tidak valid (gunakan reject, zero, atau leave_uncounted).")
+    if mode == "zero" and (current_user is None or not has_permission(current_user, "inventory_opname_count")):
+        raise HTTPException(
+            status_code=403,
+            detail="Mode 'zero' (menolkan sisa produk yang belum dihitung) hanya boleh dijalankan oleh pengguna terautentikasi dengan izin Stock Opname."
+        )
 
     now_time = get_now_wib_naive()
     device_label = _resolve_opname_device(payload.counted_device, x_opname_device, user_agent, current_user)
@@ -1197,9 +1210,9 @@ def _complete_opname_phase(
                 diff_q = wh_q - adj_sys_cur
                 it.difference_qty = diff_q
                 it.difference_amount = float(diff_q) * buy_p
-                it.is_warehouse_counted = True
+                # Jangan timpa is_warehouse_counted=True bila item dibiarkan uncounted di tahap Gudang
                 it.is_display_counted = True
-                it.is_counted = True
+                it.is_counted = bool(it.is_warehouse_counted and it.is_display_counted)
                 it.disp_counted_device = device_label
                 it.disp_counted_by = counter_label
                 it.counted_device = device_label
@@ -2285,7 +2298,10 @@ def get_mobile_opname_page():
     template_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "templates", "mobile_opname.html")
     if os.path.exists(template_path):
         with open(template_path, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read())
+            return HTMLResponse(
+                content=f.read(),
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+            )
     return HTMLResponse(content="<h1>Template Mobile KKSO tidak ditemukan</h1>", status_code=404)
 
 @router.get("/server-info")
@@ -2419,7 +2435,10 @@ def _fallback_sparse_stock_rows(
             out.append(row)
         return out
 
-    # Fallback terakhir: baca saldo live ProductStock (atau produk aktif) tanpa menulis baris snapshot baru
+    # Fallback terakhir: hanya baca saldo live ProductStock untuk tanggal hari ini / masa depan
+    # (untuk tanggal masa lalu tanpa snapshot/mutasi, kembalikan kosong agar tidak menayangkan stok hari ini).
+    if as_of_date < get_today_wib():
+        return []
     stk_q = db.query(
         Product.id, Product.name, Product.barcode, Product.unit, Product.buy_price,
         func.coalesce(func.sum(ProductStock.stock_qty), 0).label("qty"),

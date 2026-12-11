@@ -25,6 +25,37 @@ _INSECURE_SECRET_KEYS = {
     "tokoku_retail_super_secret_jwt_key_2026_tokoku_retail",
 }
 
+def _restrict_secret_file_acl(path: str) -> None:
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    if os.name == "nt":
+        try:
+            import subprocess
+            user = os.getenv("USERNAME")
+            if user:
+                subprocess.run(
+                    ["icacls", path, "/inheritance:r", "/grant:r", f"{user}:(R,W)"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=5,
+                )
+        except Exception:
+            pass
+
+
+def _read_secret_from_env_file(path: str) -> str:
+    if not os.path.exists(path):
+        return ""
+    with open(path, "r", encoding="utf-8") as rf:
+        for line in rf.read().splitlines():
+            s = line.strip()
+            if s.startswith("SECRET_KEY="):
+                val = s.split("=", 1)[1].strip().strip('"').strip("'")
+                if val and val not in _INSECURE_SECRET_KEYS:
+                    return val
+    return ""
+
+
 def _load_secret_key() -> str:
     secret = os.getenv("SECRET_KEY", "").strip()
     if secret in _INSECURE_SECRET_KEYS:
@@ -47,23 +78,17 @@ def _load_secret_key() -> str:
         write_error = None
         try:
             target_env = _env_path
-            existing_env = ""
-            if os.path.exists(target_env):
-                with open(target_env, "r", encoding="utf-8") as rf:
-                    existing_env = rf.read()
-            for line in existing_env.splitlines():
-                s = line.strip()
-                if s.startswith("SECRET_KEY="):
-                    existing_val = s.split("=", 1)[1].strip().strip('"').strip("'")
-                    if existing_val and existing_val not in _INSECURE_SECRET_KEYS:
-                        os.environ["SECRET_KEY"] = existing_val
-                        return existing_val
+            existing_val = _read_secret_from_env_file(target_env)
+            if existing_val:
+                os.environ["SECRET_KEY"] = existing_val
+                return existing_val
             lock_path = f"{target_env}.lock"
             fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             try:
                 mode = "a" if os.path.exists(target_env) else "w"
                 with open(target_env, mode, encoding="utf-8") as f:
                     f.write(f"\n# Auto-generated Production Secret Key\nSECRET_KEY={generated}\n")
+                _restrict_secret_file_acl(target_env)
                 saved = True
             finally:
                 os.close(fd)
@@ -72,6 +97,14 @@ def _load_secret_key() -> str:
                 except OSError:
                     pass
         except FileExistsError:
+            # Concurrent startup: wait briefly for peer process to finish writing .env
+            import time
+            for _ in range(10):
+                time.sleep(0.1)
+                existing_val = _read_secret_from_env_file(target_env)
+                if existing_val:
+                    os.environ["SECRET_KEY"] = existing_val
+                    return existing_val
             saved = False
             write_error = "lock file exists (concurrent startup)"
         except Exception as exc:
@@ -85,10 +118,7 @@ def _load_secret_key() -> str:
                 os.makedirs(user_fallback_dir, exist_ok=True)
                 with open(user_fallback_file, "w", encoding="utf-8") as f:
                     f.write(generated)
-                try:
-                    os.chmod(user_fallback_file, 0o600)
-                except OSError:
-                    pass
+                _restrict_secret_file_acl(user_fallback_file)
                 print(
                     f"[SECURITY] Peringatan: Berkas .env tidak dapat ditulis ({write_error}). "
                     f"SECRET_KEY berhasil dipersistenkan di '{user_fallback_file}' agar sesi login tidak invalid saat restart."

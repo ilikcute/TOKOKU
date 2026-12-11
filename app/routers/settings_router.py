@@ -19,6 +19,8 @@ from app.models import (
 )
 
 from app.auth import _is_global_store_actor, enforce_store_access, get_current_user, has_permission, require_permission, verify_password
+from app.routers.auth_router import verify_user_password_with_lockout
+from app.utils.audit import append_security_audit_file, record_audit_log
 from app.seed_data import seed_initial_data
 from app.services.account_seed import seed_default_chart_of_accounts
 from app.services.telegram.adapter import (
@@ -90,13 +92,12 @@ def execute_database_factory_reset(
             detail="Akses Ditolak: Hanya pengguna dengan Role Administrator yang memiliki wewenang untuk melakukan Factory Reset Database!"
         )
 
-    # 2. Verifikasi Password Administrator yang Sedang Login
-    if not verify_password(payload.admin_password, current_user.password_hash):
-        logger.warning(f"Percobaan Factory Reset ditolak: Password admin salah untuk user '{current_user.username}'.")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Password konfirmasi Administrator salah! Tindakan reset database dibatalkan demi keamanan."
-        )
+    # 2. Verifikasi Password Administrator dengan lockout (konsisten dengan /verify-admin)
+    verify_user_password_with_lockout(
+        db, current_user, payload.admin_password,
+        context_label="factory-reset",
+        invalid_prefix="Password konfirmasi Administrator salah! Tindakan reset database dibatalkan demi keamanan.",
+    )
 
     # 3. Blokir jika masih ada sesi shift kasir aktif
     open_shifts = db.query(ShiftLog).filter(ShiftLog.status == ShiftStatusEnum.OPEN).all()
@@ -109,6 +110,11 @@ def execute_database_factory_reset(
         )
 
     logger.warning(f"Memulai Database Factory Reset oleh Admin '{current_user.username}'...")
+    append_security_audit_file(
+        "FACTORY_RESET_START",
+        current_user.username,
+        f"reset_store_profile={payload.reset_store_profile} include_sample_products={payload.include_sample_products}",
+    )
 
     bind_engine = db.get_bind()
     is_mysql = bind_engine.dialect.name == "mysql" if bind_engine else ("mysql" in str(engine.url))

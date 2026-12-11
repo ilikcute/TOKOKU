@@ -9,7 +9,7 @@ Service analitik pengambilan keputusan Owner (Pusat Keputusan Owner):
 import calendar
 from collections import defaultdict
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import and_, case, desc, extract, func, or_
 from sqlalchemy.orm import Session, aliased
@@ -33,6 +33,7 @@ from app.models import (
     RequestStatusEnum,
     Role,
     SalesReturn,
+    SalesReturnDetail,
     SalesTarget,
     ShiftLog,
     StockMovement,
@@ -109,7 +110,10 @@ def _period_sales_and_cogs(
     if include_cogs:
         cogs_q = db.query(
             func.coalesce(
-                func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))),
+                func.sum(case(
+                    (and_(TransactionDetail.line_cost.isnot(None), TransactionDetail.line_cost > 0), TransactionDetail.line_cost),
+                    else_=(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)),
+                )),
                 0,
             )
         ).select_from(TransactionDetail).join(
@@ -117,7 +121,20 @@ def _period_sales_and_cogs(
         ).join(
             Product, TransactionDetail.product_id == Product.id
         ).filter(*trx_filters)
-        total_cogs = float(cogs_q.scalar() or 0)
+        ret_cogs_q = db.query(
+            func.coalesce(
+                func.sum(case(
+                    (and_(SalesReturnDetail.line_cost.isnot(None), SalesReturnDetail.line_cost > 0), SalesReturnDetail.line_cost),
+                    else_=(SalesReturnDetail.return_qty * func.coalesce(Product.buy_price, 0.0)),
+                )),
+                0,
+            )
+        ).select_from(SalesReturnDetail).join(
+            SalesReturn, SalesReturnDetail.return_id == SalesReturn.id
+        ).join(
+            Product, SalesReturnDetail.product_id == Product.id
+        ).filter(*ret_filters)
+        total_cogs = max(0.0, float(cogs_q.scalar() or 0) - float(ret_cogs_q.scalar() or 0))
 
     gross_profit = (net_revenue - total_cogs) if include_cogs else 0.0
     gross_margin_pct = round((gross_profit / net_revenue * 100.0), 2) if (include_cogs and net_revenue > 0) else 0.0
@@ -147,24 +164,38 @@ def compute_fifo_expiring_batches(
     max_expiry = today + timedelta(days=days_threshold)
 
     stock_q = db.query(
+        ProductStock.warehouse_store_id.label("store_id"),
         ProductStock.product_id.label("product_id"),
         func.coalesce(func.sum(ProductStock.stock_qty), 0).label("current_stock"),
     )
     if store_id:
         stock_q = stock_q.filter(ProductStock.warehouse_store_id == store_id)
-    stock_sub = stock_q.group_by(ProductStock.product_id).having(func.coalesce(func.sum(ProductStock.stock_qty), 0) > 0).subquery()
+    stock_sub = stock_q.group_by(
+        ProductStock.warehouse_store_id, ProductStock.product_id
+    ).having(func.coalesce(func.sum(ProductStock.stock_qty), 0) > 0).subquery()
 
-    cand_q = db.query(GoodsReceiptDetail.product_id).distinct().join(
+    # Urutkan berdasarkan expiry_date terbaru agar batch historis lama tidak menggeser batch aktif di atas limit 1000
+    cand_q = db.query(
+        GoodsReceiptDetail.product_id,
+        func.max(GoodsReceiptDetail.expiry_date).label("latest_exp"),
+    ).join(
         GoodsReceipt, GoodsReceiptDetail.receipt_id == GoodsReceipt.id
     ).join(
-        stock_sub, GoodsReceiptDetail.product_id == stock_sub.c.product_id
+        stock_sub,
+        and_(
+            GoodsReceiptDetail.product_id == stock_sub.c.product_id,
+            GoodsReceipt.store_id == stock_sub.c.store_id,
+        ),
     ).filter(
         GoodsReceiptDetail.expiry_date.isnot(None),
         GoodsReceiptDetail.expiry_date <= max_expiry,
     )
     if store_id:
         cand_q = cand_q.filter(GoodsReceipt.store_id == store_id)
-    cand_pids = [r[0] for r in cand_q.limit(1000).all()]
+    cand_pids = [
+        r[0] for r in cand_q.group_by(GoodsReceiptDetail.product_id)
+        .order_by(desc("latest_exp")).limit(1000).all()
+    ]
 
     if not cand_pids:
         return {
@@ -175,6 +206,7 @@ def compute_fifo_expiring_batches(
         }
 
     batch_q = db.query(
+        GoodsReceipt.store_id.label("store_id"),
         Product.id.label("product_id"),
         Product.barcode.label("barcode"),
         Product.name.label("name"),
@@ -193,7 +225,11 @@ def compute_fifo_expiring_batches(
     ).join(
         Product, GoodsReceiptDetail.product_id == Product.id
     ).join(
-        stock_sub, GoodsReceiptDetail.product_id == stock_sub.c.product_id
+        stock_sub,
+        and_(
+            GoodsReceiptDetail.product_id == stock_sub.c.product_id,
+            GoodsReceipt.store_id == stock_sub.c.store_id,
+        ),
     ).outerjoin(
         Category, Product.category_id == Category.id
     ).outerjoin(
@@ -205,17 +241,18 @@ def compute_fifo_expiring_batches(
         batch_q = batch_q.filter(GoodsReceipt.store_id == store_id)
 
     all_batches = batch_q.order_by(
+        GoodsReceipt.store_id.asc(),
         GoodsReceiptDetail.product_id.asc(),
         GoodsReceipt.receipt_date.desc(),
         GoodsReceiptDetail.id.desc(),
     ).all()
 
-    by_prod: Dict[int, List[Any]] = defaultdict(list)
+    by_prod: Dict[Tuple[int, int], List[Any]] = defaultdict(list)
     for row in all_batches:
-        by_prod[row.product_id].append(row)
+        by_prod[(row.store_id, row.product_id)].append(row)
 
     items: List[Dict[str, Any]] = []
-    for pid, rows in by_prod.items():
+    for (_sid, pid), rows in by_prod.items():
         remaining = float(rows[0].current_stock or 0.0)
         for r in rows:
             if remaining <= 0:
@@ -712,7 +749,10 @@ def compute_promo_advisor(
         func.coalesce(func.sum(TransactionDetail.discount_amount), 0).label("total_discount"),
         func.coalesce(func.sum(ex_tax_line_revenue_expr(TransactionDetail)), 0).label("net_revenue"),
         func.coalesce(
-            func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))),
+            func.sum(case(
+                (TransactionDetail.line_cost > 0, TransactionDetail.line_cost),
+                else_=TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0),
+            )),
             0,
         ).label("total_cogs"),
     ).select_from(TransactionDetail).join(
@@ -1080,13 +1120,17 @@ def compute_cost_efficiency(
     opex_ratio_pct = round((effective_opex / net_rev * 100.0), 2) if net_rev > 0 else 0.0
 
     # 3. Empat sumber kebocoran laba (Cost Leakage)
-    # 3a. Stock Shrinkage (DAMAGE_WRITE_OFF + STOCK_OPNAME defisit)
+    # 3a. Stock Shrinkage (DAMAGE_WRITE_OFF + STOCK_OPNAME defisit qty < 0)
+    unit_cost_expr = case(
+        (and_(StockMovement.unit_cost.isnot(None), StockMovement.unit_cost > 0), StockMovement.unit_cost),
+        else_=func.coalesce(Product.buy_price, 0),
+    )
     shrink_q = db.query(
         func.coalesce(
             func.sum(
                 case(
-                    (StockMovement.movement_type == MovementTypeEnum.DAMAGE_WRITE_OFF, func.abs(StockMovement.qty) * func.coalesce(StockMovement.unit_cost, Product.buy_price, 0)),
-                    (and_(StockMovement.movement_type == MovementTypeEnum.STOCK_OPNAME, StockMovement.from_store_id.isnot(None)), func.abs(StockMovement.qty) * func.coalesce(StockMovement.unit_cost, Product.buy_price, 0)),
+                    (StockMovement.movement_type == MovementTypeEnum.DAMAGE_WRITE_OFF, func.abs(StockMovement.qty) * unit_cost_expr),
+                    (and_(StockMovement.movement_type == MovementTypeEnum.STOCK_OPNAME, StockMovement.qty < 0), func.abs(StockMovement.qty) * unit_cost_expr),
                     else_=0,
                 )
             ),
@@ -1122,17 +1166,17 @@ def compute_cost_efficiency(
     void_count, void_amount = void_q.first() or (0, 0)
     void_count, void_amount = int(void_count or 0), round(float(void_amount or 0), 2)
 
-    # 3c. Modal tertahan di Dead Stock (60+ hari tanpa penjualan)
+    # 3c. Modal tertahan di Dead Stock (60+ hari tanpa penjualan — cukup scan transaksi >= dead_cutoff!)
     dead_cutoff = datetime.combine(d_end - timedelta(days=59), datetime.min.time())
-    last_sale_q = db.query(
-        TransactionDetail.product_id,
-        func.max(Transaction.created_at).label("last_sold"),
+    recent_sale_q = db.query(
+        TransactionDetail.product_id.label("product_id"),
     ).join(Transaction, TransactionDetail.transaction_id == Transaction.id).filter(
-        Transaction.status.notin_(_EXCLUDED_TRX_STATUSES)
+        Transaction.status.notin_(_EXCLUDED_TRX_STATUSES),
+        Transaction.created_at >= dead_cutoff,
     )
     if store_id:
-        last_sale_q = last_sale_q.filter(Transaction.store_id == store_id)
-    last_sale_sub = last_sale_q.group_by(TransactionDetail.product_id).subquery()
+        recent_sale_q = recent_sale_q.filter(Transaction.store_id == store_id)
+    recent_sale_sub = recent_sale_q.distinct().subquery()
 
     stk_q = db.query(ProductStock.product_id, func.sum(ProductStock.stock_qty).label("qty")).filter(ProductStock.stock_qty > 0)
     if store_id:
@@ -1149,13 +1193,11 @@ def compute_cost_efficiency(
     ).select_from(Product).join(stk_sub, Product.id == stk_sub.c.product_id).outerjoin(
         cst_sub, Product.id == cst_sub.c.product_id
     ).outerjoin(
-        last_sale_sub, Product.id == last_sale_sub.c.product_id
+        recent_sale_sub, Product.id == recent_sale_sub.c.product_id
     ).filter(
         Product.is_active == True,
-        or_(
-            last_sale_sub.c.last_sold < dead_cutoff,
-            and_(last_sale_sub.c.last_sold.is_(None), func.coalesce(Product.created_at, dead_cutoff) <= dead_cutoff),
-        ),
+        recent_sale_sub.c.product_id.is_(None),
+        func.coalesce(Product.created_at, dead_cutoff) <= dead_cutoff,
     )
     dead_stock_capital = round(float(dead_cap_q.scalar() or 0), 2) if show_cost else 0.0
 

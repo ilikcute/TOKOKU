@@ -416,8 +416,10 @@ def test_shortcut_scanner_does_not_assume_pos_ready():
         current_user = {"username": "kasir"}
         views = {}
 
-        def switch_to_tab(self, key):
+        def switch_to_tab(self, key, on_ready=None):
             called.append(key)
+            if on_ready:
+                on_ready(None)
 
     DummyWin._shortcut_scanner = MainWindow._shortcut_scanner
     w = DummyWin()

@@ -1,7 +1,7 @@
 import logging
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
-from sqlalchemy import func, case
+from sqlalchemy import func, case, and_
 from typing import List, Optional
 from datetime import datetime, date, time, timedelta
 
@@ -56,7 +56,10 @@ def _get_eod_financial_metrics(
         func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0).label("gross_items"),
         func.coalesce(func.sum(TransactionDetail.discount_amount), 0).label("line_discounts"),
         func.coalesce(func.sum(TransactionDetail.subtotal - ex_tax_line_revenue_expr(TransactionDetail)), 0).label("incl_tax"),
-        func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0).label("tot_cogs"),
+        func.coalesce(func.sum(case(
+            (and_(TransactionDetail.line_cost.isnot(None), TransactionDetail.line_cost > 0), TransactionDetail.line_cost),
+            else_=(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)),
+        )), 0).label("tot_cogs"),
     ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
      .outerjoin(Product, Product.id == TransactionDetail.product_id)\
      .filter(Transaction.shift_id.in_(shift_ids), Transaction.status != "VOID").first() if shift_ids else None
@@ -177,7 +180,10 @@ def _get_eod_financial_metrics(
             Transaction.shift_id,
             func.coalesce(func.sum(TransactionDetail.qty * TransactionDetail.sell_price), 0),
             func.coalesce(func.sum(ex_tax_line_revenue_expr(TransactionDetail)), 0),
-            func.coalesce(func.sum(func.coalesce(TransactionDetail.line_cost, TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0))), 0),
+            func.coalesce(func.sum(case(
+                (and_(TransactionDetail.line_cost.isnot(None), TransactionDetail.line_cost > 0), TransactionDetail.line_cost),
+                else_=(TransactionDetail.qty * func.coalesce(Product.buy_price, 0.0)),
+            )), 0),
         ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
          .outerjoin(Product, Product.id == TransactionDetail.product_id)\
          .filter(Transaction.shift_id.in_(all_closed_sids), Transaction.status != "VOID")\
@@ -554,15 +560,14 @@ def close_the_day(
             detail=f"Tutup Hari (Close The Day) untuk tanggal {payload.closing_date} di toko ini sudah pernah diproses oleh pengguna lain!"
         )
 
-    # ⚡ CONC-004: STOCK SNAPSHOT (best-effort, di luar transaksi utama)
-    # Snapshot dijalankan SETELAH commit utama agar response ke client tidak tertunda.
-    # Jika snapshot gagal, closing tetap valid — snapshot bisa di-retry nanti.
+    # ⚡ CONC-004: STOCK SNAPSHOT HARIAN (best-effort, di luar transaksi utama).
+    # Jangan memanggil generate_monthly_stock_snapshot dengan user_id di EOD harian karena akan mengunci
+    # MonthlyStockBalance.is_locked=True di tengah bulan sehingga laporan saldo bulanan menjadi stale.
     try:
-        from app.services.inventory_ledger_service import generate_daily_stock_snapshot, generate_monthly_stock_snapshot
+        from app.services.inventory_ledger_service import generate_daily_stock_snapshot
         generate_daily_stock_snapshot(db, payload.store_id, target_date)
-        generate_monthly_stock_snapshot(db, payload.store_id, target_date.year, target_date.month, current_user.id)
         db.commit()
-        logger.info(f"[EOD] Stock snapshot untuk {closing_no} pada toko #{payload.store_id} berhasil.")
+        logger.info(f"[EOD] Stock snapshot harian untuk {closing_no} pada toko #{payload.store_id} berhasil.")
     except Exception as snap_err:
         db.rollback()
         logger.error(
@@ -732,6 +737,12 @@ def reopen_the_day(
             "[EOD REOPEN AUDIT] closing_no=%s store_id=%s date=%s net_sales=%s unlinked_trxs=%s deleted_jes=%s user=%s reason=%s",
             closing_no_saved, payload.store_id, target_date, float(getattr(d_closing, "grand_total_sales", 0.0) or 0.0),
             unlinked_trxs, [je.entry_no for je in eod_jes], current_user.username, payload.reason or "-"
+        )
+        from app.utils.audit import record_audit_log
+        record_audit_log(
+            db, current_user, "EOD_REOPEN", "daily_closing", closing_no_saved,
+            detail=f"date={target_date} unlinked_trxs={unlinked_trxs} reason={payload.reason or '-'}",
+            store_id=payload.store_id,
         )
         db.delete(d_closing)
 
@@ -1547,6 +1558,12 @@ def reopen_the_month(
             closing_no_saved, payload.store_id, payload.period_year, payload.period_month,
             float(getattr(m_closing, "grand_total_sales", 0.0) or 0.0), unlinked_days, [je.entry_no for je in eom_jes],
             current_user.username, payload.reason or "-"
+        )
+        from app.utils.audit import record_audit_log
+        record_audit_log(
+            db, current_user, "EOM_REOPEN", "monthly_closing", closing_no_saved,
+            detail=f"period={payload.period_year}-{payload.period_month:02d} unlinked_days={unlinked_days} reason={payload.reason or '-'}",
+            store_id=payload.store_id,
         )
         db.delete(m_closing)
 

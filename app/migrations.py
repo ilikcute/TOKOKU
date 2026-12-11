@@ -1493,6 +1493,11 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Add sales_targets table, transaction_details.promotion_id, and hourly_cost_rate on roles/users",
             lambda conn, dialect: _ensure_owner_decision_insights_schema(conn, dialect)
         ),
+        MigrationStep(
+            "MIG-251-AUDIT-LOG-AND-PERF-INDEXES",
+            "Add audit_logs table, telegram_audit_logs.user_id, nullable stock_opname_revisions.revised_by, and idx_trx_store_eod_created",
+            lambda conn, dialect: _ensure_audit_log_and_perf_indexes(conn, dialect)
+        ),
     ]
     return steps
 
@@ -1542,12 +1547,15 @@ def _ensure_owner_decision_insights_schema(conn: Connection, dialect: str) -> No
         if insp.has_table(tbl) and not _mig_col_exists(conn, dl, tbl, "hourly_cost_rate"):
             conn.execute(text(f"ALTER TABLE {tbl} ADD COLUMN hourly_cost_rate {dec_type} NOT NULL DEFAULT 0.00;"))
 
-    if insp.has_table("transaction_details") and not _mig_col_exists(conn, dl, "transaction_details", "promotion_id"):
-        conn.execute(text("ALTER TABLE transaction_details ADD COLUMN promotion_id INTEGER NULL;"))
-        try:
-            conn.execute(text("CREATE INDEX ix_transaction_details_promotion_id ON transaction_details (promotion_id);"))
-        except Exception:
-            pass
+    if insp.has_table("transaction_details"):
+        if not _mig_col_exists(conn, dl, "transaction_details", "promotion_id"):
+            conn.execute(text("ALTER TABLE transaction_details ADD COLUMN promotion_id INTEGER NULL;"))
+        existing_td_idx = {ix.get("name") for ix in insp.get_indexes("transaction_details")}
+        if "ix_transaction_details_promotion_id" not in existing_td_idx:
+            try:
+                conn.execute(text("CREATE INDEX ix_transaction_details_promotion_id ON transaction_details (promotion_id);"))
+            except Exception:
+                pass
 
     if not insp.has_table("sales_targets"):
         if dl.startswith("mysql"):
@@ -1584,6 +1592,74 @@ def _ensure_owner_decision_insights_schema(conn: Connection, dialect: str) -> No
                 "CONSTRAINT uq_sales_target_store_period UNIQUE (store_id, period_year, period_month)"
                 ");"
             ))
+    conn.commit()
+
+
+def _ensure_audit_log_and_perf_indexes(conn: Connection, dialect: str) -> None:
+    from sqlalchemy import inspect as sa_inspect
+    dl = (dialect or conn.dialect.name or "").lower()
+    insp = sa_inspect(conn)
+
+    if not insp.has_table("audit_logs"):
+        if dl.startswith("mysql"):
+            conn.execute(text(
+                "CREATE TABLE IF NOT EXISTS audit_logs ("
+                "id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, "
+                "user_id INTEGER NULL, "
+                "username VARCHAR(64) NULL, "
+                "store_id INTEGER NULL, "
+                "action VARCHAR(64) NOT NULL, "
+                "entity_type VARCHAR(64) NOT NULL, "
+                "entity_id VARCHAR(64) NULL, "
+                "detail TEXT NULL, "
+                "created_at DATETIME NULL, "
+                "INDEX ix_audit_logs_user_id (user_id), "
+                "INDEX ix_audit_logs_store_id (store_id), "
+                "INDEX ix_audit_logs_action (action), "
+                "INDEX ix_audit_logs_created_at (created_at)"
+                ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
+            ))
+        else:
+            conn.execute(text(
+                "CREATE TABLE IF NOT EXISTS audit_logs ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "user_id INTEGER, username VARCHAR(64), store_id INTEGER, "
+                "action VARCHAR(64) NOT NULL, entity_type VARCHAR(64) NOT NULL, "
+                "entity_id VARCHAR(64), detail TEXT, created_at DATETIME"
+                ");"
+            ))
+
+    if insp.has_table("telegram_audit_logs") and not _mig_col_exists(conn, dl, "telegram_audit_logs", "user_id"):
+        conn.execute(text("ALTER TABLE telegram_audit_logs ADD COLUMN user_id INTEGER NULL;"))
+        try:
+            conn.execute(text("CREATE INDEX ix_telegram_audit_logs_user_id ON telegram_audit_logs (user_id);"))
+        except Exception:
+            pass
+
+    if insp.has_table("stock_opname_revisions") and dl.startswith("mysql"):
+        try:
+            conn.execute(text("ALTER TABLE stock_opname_revisions MODIFY COLUMN revised_by INTEGER NULL;"))
+        except Exception:
+            pass
+
+    if insp.has_table("transactions"):
+        existing_trx_idx = {ix.get("name") for ix in insp.get_indexes("transactions")}
+        if "idx_trx_store_eod_created" not in existing_trx_idx:
+            try:
+                conn.execute(text(
+                    "CREATE INDEX idx_trx_store_eod_created ON transactions (store_id, daily_closing_id, created_at);"
+                ))
+            except Exception:
+                pass
+
+    if insp.has_table("transaction_details"):
+        existing_td_idx = {ix.get("name") for ix in insp.get_indexes("transaction_details")}
+        if "ix_transaction_details_promotion_id" not in existing_td_idx and _mig_col_exists(conn, dl, "transaction_details", "promotion_id"):
+            try:
+                conn.execute(text("CREATE INDEX ix_transaction_details_promotion_id ON transaction_details (promotion_id);"))
+            except Exception:
+                pass
+
     conn.commit()
 
 
@@ -1963,20 +2039,21 @@ def _ensure_opname_phase_flags(conn: Connection, dialect: str = "") -> None:
             conn.execute(text(f"ALTER TABLE stock_opname_items ADD COLUMN {col} {ddl};"))
             added_items = True
 
-    # Sesi lama yang sudah DRAFT_RECONCILED / FINALIZED / CANCELLED dianggap telah melewati fase Gudang & Display
-    if added_sess or added_items:
-        conn.execute(text("""
-            UPDATE stock_opname_sessions
-            SET warehouse_count_status = 'COMPLETED',
-                display_count_status = 'COMPLETED'
-            WHERE status IN ('DRAFT_RECONCILED', 'FINALIZED', 'CANCELLED');
-        """))
-        conn.execute(text("""
-            UPDATE stock_opname_items
-            SET is_warehouse_counted = is_counted,
-                is_display_counted = is_counted
-            WHERE is_counted = 1;
-        """))
+    # Idempotent backfill: selalu pastikan sesi lama selesai memiliki fase COMPLETED walau kolom dibuat ensure_orm_columns_exist
+    conn.execute(text("""
+        UPDATE stock_opname_sessions
+        SET warehouse_count_status = 'COMPLETED',
+            display_count_status = 'COMPLETED'
+        WHERE status IN ('DRAFT_RECONCILED', 'FINALIZED', 'CANCELLED')
+          AND (warehouse_count_status != 'COMPLETED' OR display_count_status != 'COMPLETED');
+    """))
+    conn.execute(text("""
+        UPDATE stock_opname_items
+        SET is_warehouse_counted = 1,
+            is_display_counted = 1
+        WHERE is_counted = 1
+          AND (is_warehouse_counted = 0 OR is_display_counted = 0);
+    """))
     conn.commit()
 
 
@@ -2237,13 +2314,13 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True, force_rechec
         # S4: Cegah migrasi berjalan bersamaan (concurrent) di MySQL dengan advisory lock
         has_lock = False
         if dialect.startswith("mysql"):
-            try:
-                lock_res = conn.execute(text("SELECT GET_LOCK('tokoku_schema_migrations_lock', 30);")).scalar()
-                has_lock = (lock_res == 1)
-                if not has_lock:
-                    logger.warning("Timeout menunggu advisory lock 'tokoku_schema_migrations_lock' (30 detik). Melanjutkan eksekusi dengan hati-hati.")
-            except Exception as lock_err:
-                logger.warning(f"Advisory lock check dilewati/gagal: {lock_err}")
+            lock_res = conn.execute(text("SELECT GET_LOCK('tokoku_schema_migrations_lock', 120);")).scalar()
+            has_lock = (lock_res == 1)
+            if not has_lock:
+                raise RuntimeError(
+                    "Timeout menunggu advisory lock 'tokoku_schema_migrations_lock' (120 detik). "
+                    "Migrasi dibatalkan untuk mencegah eksekusi DDL bersamaan."
+                )
 
         try:
             # Buat tabel riwayat migrasi jika belum ada

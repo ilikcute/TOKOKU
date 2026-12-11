@@ -2021,7 +2021,7 @@ def list_asset_opname_sessions(
         _serialize_asset_opname_session(
             db,
             s,
-            include_token=True,
+            include_token=(s.status == AssetOpnameStatusEnum.IN_PROGRESS),
             store_name=store_map.get(s.store_id, f"Toko #{s.store_id}"),
             counts=counts_map.get(s.id, (0, 0, 0, 0, 0)),
         )
@@ -2138,7 +2138,7 @@ def start_asset_opname_session(
         opname_no=opname_no,
         store_id=target_store_id,
         status=AssetOpnameStatusEnum.IN_PROGRESS,
-        session_token=secrets.token_hex(6).upper(),
+        session_token=secrets.token_hex(16),
         start_time=now_wib,
         notes=combined_notes,
         created_by=current_user.id,

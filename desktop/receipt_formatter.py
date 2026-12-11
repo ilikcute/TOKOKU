@@ -464,18 +464,11 @@ class ReceiptFormatter:
             logo_uri = receipt_data.get("store_logo") or client_config.get("store_logo")
             if logo_uri:
                 raw_logo = str(logo_uri).strip()
-                low_logo = raw_logo.lower()
-                is_safe_logo = (
-                    bool(re.match(r"^data:image/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$", raw_logo, re.IGNORECASE))
-                    or (
-                        not low_logo.startswith(("data:", "javascript:", "vbscript:"))
-                        and not any(ch in raw_logo for ch in ("'", '"', "<", ">"))
-                    )
-                )
+                is_safe_logo = bool(re.match(r"^data:image/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$", raw_logo, re.IGNORECASE))
                 if is_safe_logo:
                     logo_html = f"<div class='receipt-logo'><img src='{html.escape(raw_logo, quote=True)}' alt='Logo Toko'/></div>"
         return (
-            "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+            "<!DOCTYPE html><html lang='id'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Struk Penjualan</title>"
             "<style>"
             "body { margin: 0; padding: 20px; background: #f1f5f9; display: flex; justify-content: center; font-family: monospace; font-size: 12px; }"
             ".receipt-container { width: fit-content; max-width: 100%; background: #fff; padding: 16px 20px; border: 1px solid #cbd5e1; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin: 0 auto; }"
