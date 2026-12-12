@@ -2,9 +2,10 @@ import bcrypt
 import jwt
 from jwt import InvalidTokenError as JWTError
 from datetime import datetime, timedelta, timezone
-from typing import Optional, List, Union
+from typing import Dict, Optional, List, Union
 import json
 import re
+import threading
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session, joinedload
@@ -280,4 +281,63 @@ def resolve_scoped_store_id(
     if requested_store_id is not None and int(requested_store_id) != u_store:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
     return u_store
+
+
+# Shared rate-limiter untuk token mobile opname (KKSO & Aktiva Tetap):
+# Dikunci per (client_ip, scope_key) agar 1 perangkat salah tidak memblokir HP petugas lain di LAN.
+_OPNAME_TOKEN_FAIL_LOCK = threading.Lock()
+_opname_token_fails: Dict[str, tuple[int, Optional[datetime]]] = {}
+_OPNAME_TOKEN_MAX_FAILS = 10
+_OPNAME_TOKEN_LOCK_MINUTES = 5
+
+
+def resolve_request_ip(request: Optional[Request]) -> str:
+    if request is not None and getattr(request, "client", None) and request.client.host:
+        return str(request.client.host)[:64]
+    return "unknown"
+
+
+def _opname_rate_key(client_ip: str, scope_key: str) -> str:
+    return f"{client_ip or 'unknown'}|{scope_key}"
+
+
+def check_opname_token_rate_limit(scope_key: str, client_ip: str = "unknown", label: str = "opname") -> None:
+    now = datetime.now(timezone.utc)
+    rkey = _opname_rate_key(client_ip, scope_key)
+    with _OPNAME_TOKEN_FAIL_LOCK:
+        _, locked_until = _opname_token_fails.get(rkey, (0, None))
+        if locked_until and locked_until > now:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Terlalu banyak percobaan token {label} yang gagal dari perangkat ini. Coba lagi dalam beberapa menit.",
+            )
+        if locked_until and locked_until <= now:
+            _opname_token_fails.pop(rkey, None)
+
+
+def record_opname_token_failure(scope_key: str, client_ip: str = "unknown") -> None:
+    now = datetime.now(timezone.utc)
+    rkey = _opname_rate_key(client_ip, scope_key)
+    with _OPNAME_TOKEN_FAIL_LOCK:
+        if len(_opname_token_fails) > 2000:
+            expired = [k for k, (_, lu) in _opname_token_fails.items() if lu and lu <= now]
+            for k in expired:
+                _opname_token_fails.pop(k, None)
+            while len(_opname_token_fails) > 2000:
+                _opname_token_fails.pop(next(iter(_opname_token_fails)), None)
+        count, _ = _opname_token_fails.get(rkey, (0, None))
+        count += 1
+        locked_until = (now + timedelta(minutes=_OPNAME_TOKEN_LOCK_MINUTES)) if count >= _OPNAME_TOKEN_MAX_FAILS else None
+        _opname_token_fails[rkey] = (count, locked_until)
+
+
+def clear_opname_token_failures(scope_key: str, client_ip: Optional[str] = None) -> None:
+    with _OPNAME_TOKEN_FAIL_LOCK:
+        if client_ip is not None:
+            _opname_token_fails.pop(_opname_rate_key(client_ip, scope_key), None)
+        else:
+            suffix = f"|{scope_key}"
+            for k in [key for key in _opname_token_fails if key == scope_key or key.endswith(suffix)]:
+                _opname_token_fails.pop(k, None)
+
 

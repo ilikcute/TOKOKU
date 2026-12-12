@@ -169,6 +169,11 @@ class ManualQueuePickerMixin:
         promo_items = []
         seen_pids = set()
         cat_cache = {}
+        # Bangun lookup lokal dari cache katalog yang sudah ada agar tidak menembak N HTTP get_product()
+        local_catalog = getattr(self, "catalog_cache", None) or getattr(self, "master_products", None) or []
+        local_prod_map = {
+            p.get("id"): p for p in local_catalog if isinstance(p, dict) and p.get("id") is not None
+        }
 
         for pr in target_promos:
             p_id = pr.get("product_id")
@@ -181,20 +186,34 @@ class ManualQueuePickerMixin:
 
             prods_to_process = []
             if p_id:
-                p = api_client.get_product(p_id) if hasattr(api_client, "get_product") else None
-                if p:
-                    prods_to_process.append(p)
-                elif pr.get("product_name"):
+                p = local_prod_map.get(p_id)
+                if not p and pr.get("product_name"):
                     fallback_price = pr.get("product_sell_price") or pr.get("sell_price")
                     if fallback_price is None and not pr.get("reward_product_id"):
                         fallback_price = pr.get("reward_product_sell_price")
+                    if fallback_price is not None:
+                        p = {
+                            "id": p_id,
+                            "name": pr.get("product_name"),
+                            "code": pr.get("product_sku"),
+                            "barcode": pr.get("product_barcode"),
+                            "unit": pr.get("reward_product_unit") or "PCS",
+                            "sell_price": float(fallback_price or 0),
+                        }
+                if not p and hasattr(api_client, "get_product"):
+                    p = api_client.get_product(p_id)
+                    if p:
+                        local_prod_map[p_id] = p
+                if p:
+                    prods_to_process.append(p)
+                elif pr.get("product_name"):
                     prods_to_process.append({
                         "id": p_id,
                         "name": pr.get("product_name"),
                         "code": pr.get("product_sku"),
                         "barcode": pr.get("product_barcode"),
                         "unit": pr.get("reward_product_unit") or "PCS",
-                        "sell_price": float(fallback_price or 0),
+                        "sell_price": 0.0,
                     })
             elif c_id:
                 if c_id not in cat_cache:

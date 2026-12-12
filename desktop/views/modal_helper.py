@@ -372,6 +372,75 @@ class StandardModal(tk.Toplevel):
         return self
 
 
+def attach_toplevel_close_restore(
+    window: tk.Toplevel,
+    parent=None,
+    *,
+    grab: bool = True,
+    can_close=None,
+    on_close=None,
+):
+    """Pasang WM_DELETE_WINDOW, <Escape>, transient/grab aman, dan pemulihan grab/fokus sebelumnya."""
+    prev_grab = None
+    prev_focus = None
+    try:
+        prev_grab = window.grab_current()
+        prev_focus = window.focus_get()
+    except Exception:
+        pass
+    window._prev_grab = prev_grab
+    window._prev_focus = prev_focus
+
+    # `wm transient` hanya menerima toplevel: parent berupa frame/objek/destroyed
+    # harus dinaikkan ke root window-nya, jika tidak Tk melempar TclError.
+    if parent is not None:
+        try:
+            top = parent.winfo_toplevel()
+            if isinstance(top, (tk.Tk, tk.Toplevel)) and top is not window:
+                window.transient(top)
+        except Exception:
+            pass
+    if grab:
+        try:
+            window.grab_set()
+        except Exception:
+            pass
+
+    def _close(_event=None):
+        if can_close is not None and not can_close():
+            return
+        try:
+            window.grab_release()
+        except Exception:
+            pass
+        try:
+            if window.winfo_exists():
+                window.destroy()
+        except Exception:
+            pass
+        if prev_grab is not None and prev_grab is not window:
+            try:
+                if prev_grab.winfo_exists():
+                    prev_grab.grab_set()
+            except Exception:
+                pass
+        if prev_focus is not None and prev_focus is not window:
+            try:
+                if prev_focus.winfo_exists():
+                    prev_focus.focus_set()
+            except Exception:
+                pass
+        if on_close is not None:
+            try:
+                on_close()
+            except Exception:
+                pass
+
+    window.protocol("WM_DELETE_WINDOW", _close)
+    window.bind("<Escape>", _close)
+    return _close
+
+
 def setup_modal_window(
     window: tk.Toplevel,
     parent=None,
@@ -402,8 +471,6 @@ def setup_modal_window(
     window.geometry(f"{width}x{height}")
     window.resizable(resizable, resizable)
     window.configure(bg=BG_MODAL_CANVAS)
-    # `wm transient` hanya menerima toplevel: parent berupa frame/objek/destroyed
-    # harus dinaikkan ke root window-nya, jika tidak Tk melempar TclError.
     if parent is not None:
         try:
             parent = parent.winfo_toplevel()
@@ -411,52 +478,9 @@ def setup_modal_window(
             parent = None
         if not isinstance(parent, (tk.Tk, tk.Toplevel)):
             parent = None
-    prev_grab = None
-    prev_focus = None
-    try:
-        prev_grab = window.grab_current()
-        prev_focus = window.focus_get()
-    except Exception:
-        pass
-    if parent:
-        window.transient(parent)
-    try:
-        window.grab_set()
-    except Exception:
-        pass
+    attach_toplevel_close_restore(window, parent, grab=True, on_close=on_close)
     set_window_icon(window)
     center_window(window, width, height, parent)
-
-    def _on_escape(e=None):
-        try:
-            window.grab_release()
-        except Exception:
-            pass
-        try:
-            if window.winfo_exists():
-                window.destroy()
-        except Exception:
-            pass
-        if prev_grab is not None and prev_grab is not window:
-            try:
-                if prev_grab.winfo_exists():
-                    prev_grab.grab_set()
-            except Exception:
-                pass
-        if prev_focus is not None and prev_focus is not window:
-            try:
-                if prev_focus.winfo_exists():
-                    prev_focus.focus_set()
-            except Exception:
-                pass
-        if on_close:
-            try:
-                on_close()
-            except Exception:
-                pass
-
-    window.protocol("WM_DELETE_WINDOW", _on_escape)
-    window.bind("<Escape>", _on_escape)
     try:
         window.after_idle(lambda: window.focus_set() if window.winfo_exists() and (window.focus_get() is None or window.focus_get().winfo_toplevel() is not window) else None)
     except Exception:

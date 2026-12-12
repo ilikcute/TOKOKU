@@ -134,8 +134,14 @@ def is_period_locked(db: Session, store_id: int, year: int, month: int) -> bool:
         ).first()
         return closed_mc is not None
     except Exception as ex_mc:
-        logger.warning(f"[is_period_locked] Gagal memeriksa MonthlyClosing toko #{store_id} ({year}-{month:02d}): {ex_mc}")
-        return False
+        err_l = str(ex_mc).lower()
+        # Hanya fail-open jika tabel monthly_closings memang belum terbentuk (bootstrap awal);
+        # error operasional DB (timeout/deadlock/lost connection) wajib naik agar mutasi tidak menembus EOM LOCKED.
+        if "1146" in err_l or "doesn't exist" in err_l or "no such table" in err_l:
+            logger.warning(f"[is_period_locked] Tabel monthly_closings belum ada ({ex_mc}); dianggap belum terkunci.")
+            return False
+        logger.error(f"[is_period_locked] Gagal memeriksa MonthlyClosing toko #{store_id} ({year}-{month:02d}): {ex_mc}")
+        raise
 
 
 def post_entry(
@@ -171,7 +177,7 @@ def post_entry(
         # Audit Trail: Jangan hapus fisik jurnal POSTED, tandai sebagai REVERSED
         # dan ubah source_ref agar tidak bentrok dengan UniqueConstraint
         existing.status = JournalEntryStatusEnum.REVERSED
-        existing.source_ref = f"{source_ref}-REV-{existing.id}"
+        existing.source_ref = f"{(source_ref or '')[:45]}-REV-{existing.id}"[:60]
         existing.description = f"[REVERSED/DIGANTIKAN] {existing.description}"
         db.flush()
 
@@ -801,6 +807,7 @@ def post_from_purchase_return(
         gr_ref = db.query(GoodsReceipt).filter(GoodsReceipt.id == ret.receipt_id).first()
 
     is_cash_ret = _is_cash_goods_receipt(db, gr_ref)
+    eff_ap_ded = ap_deduction if ap_deduction is not None else getattr(ret, "ap_deduction_amount", None)
     lines = []
     if is_cash_ret:
         lines.append({
@@ -809,8 +816,8 @@ def post_from_purchase_return(
             "credit": Decimal("0.00"),
             "description": f"Pengembalian Kas Retur Pembelian #{ret.return_no}"
         })
-    elif ap_deduction is not None:
-        ap_cut = quantize_money(min(max(Decimal("0.00"), to_decimal(ap_deduction)), grand_val))
+    elif eff_ap_ded is not None:
+        ap_cut = quantize_money(min(max(Decimal("0.00"), to_decimal(eff_ap_ded)), grand_val))
         cash_back = quantize_money(grand_val - ap_cut)
         if ap_cut > Decimal("0.00"):
             lines.append({
@@ -1623,7 +1630,7 @@ def recalculate_and_heal_financial_journals(
                         f"periode={pe.period_year}-{pe.period_month:02d}) tanpa MonthlyClosing. Melakukan auto-reversal!"
                     )
                     pe.status = JournalEntryStatusEnum.REVERSED
-                    pe.source_ref = f"{pe.source_ref}-REV-{pe.id}"
+                    pe.source_ref = f"{(pe.source_ref or '')[:45]}-REV-{pe.id}"[:60]
                     pe.description = (pe.description or "") + " [ORPHAN-REVERSED-NO-MONTHLY-CLOSING]"
             db.flush()
         except Exception as ex_orph:

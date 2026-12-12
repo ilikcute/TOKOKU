@@ -1207,6 +1207,12 @@ def batch_delete_schedules(
     if scoped_store is not None:
         del_q = del_q.filter(EmployeeSchedule.store_id == scoped_store)
     deleted = del_q.delete(synchronize_session=False)
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "SCHEDULE_BATCH_DELETE", "employee_schedule", None,
+        f"Menghapus {deleted} jadwal kerja (diminta {len(ids)} ID)",
+        store_id=scoped_store,
+    )
     db.commit()
     return {"success": True, "message": f"Berhasil menghapus {deleted} jadwal kerja.", "count": deleted}
 
@@ -1441,6 +1447,12 @@ def update_user_leave_quota(
     else:
         _enforce_target_user_store_access(current_user, user)
     user.annual_leave_quota = payload.annual_leave_quota
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "LEAVE_QUOTA_UPDATE", "user", user.id,
+        f"Kuota cuti tahunan '{user.username}' diubah menjadi {payload.annual_leave_quota} hari",
+        store_id=user.warehouse_store_id,
+    )
     db.commit()
     return {"message": f"Kuota cuti tahunan {user.full_name} diperbarui menjadi {payload.annual_leave_quota} hari.", "annual_leave_quota": user.annual_leave_quota}
 
@@ -1613,6 +1625,12 @@ def cancel_leave_request(
         raise HTTPException(status_code=400, detail="Pengajuan dengan status ini tidak dapat dibatalkan.")
 
     leave.status = RequestStatusEnum.CANCELLED
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "LEAVE_CANCEL", "employee_leave", leave.id,
+        f"Pengajuan cuti/izin #{leave.id} (user_id={leave.user_id}) dibatalkan",
+        store_id=leave.store_id,
+    )
     db.commit()
     db.refresh(leave)
     return _format_leave_out(leave)

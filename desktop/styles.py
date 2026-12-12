@@ -8,10 +8,6 @@ except Exception:
     ttk = None
     font = None
     _HAS_TKINTER = False
-try:
-    import ttkbootstrap as tb  # type: ignore
-except ImportError:
-    tb = None
 
 try:
     from PIL import Image, ImageTk
@@ -434,7 +430,7 @@ TEXT_TEAL_ACCENT = "#5eead4"    # Teal-300: High-contrast teal accent on dark
 TEXT_SKY_ACCENT = "#38bdf8"     # Sky-400: Accent for modal titles / dark headers
 BG_TEAL_TINT = "#f0fdfa"        # Teal-50: Soft teal surface / KPI cards
 BG_DARK_TEAL = "#064e3b"        # Teal-900: Dark teal banner
-TEXT_EMERALD_LIGHT = "#6ee7b7"  # Emerald-300: Light text on dark teal
+TEXT_EMERALD_LIGHT = "#d1fae5"  # Emerald-100: 4.83:1 on BG_MODAL_HEADER (#0f766e), WCAG AA
 BG_DARK_RED = "#7f1d1d"         # Red-900: Dark red banner
 TEXT_RED_LIGHT = "#fecaca"      # Red-200: Light text on dark red
 BG_DARK_AMBER = "#78350f"       # Amber-900: Dark amber banner
@@ -458,7 +454,7 @@ BG_INDIGO_TINT = "#eef2ff"       # Indigo-50: KPI indigo surface
 COLOR_INDIGO = "#4338ca"         # Indigo-700: KPI indigo text
 BG_PURPLE_TINT = "#f5f3ff"       # Purple-50: KPI purple surface
 COLOR_PURPLE_VIBRANT = "#8b5cf6" # Violet-500: Vibrant purple accent
-COLOR_AMBER = "#d97706"          # Amber-600: Gold tier / warning accent
+COLOR_AMBER = "#b45309"          # Amber-700: 5.02:1 on #fff / 4.80:1 on #f8fafc, WCAG AA
 COLOR_AMBER_LIGHT = "#fbbf24"    # Amber-400: Warning text / highlight
 COLOR_EMERALD = "#047857"        # Emerald-700: High-contrast emerald button
 COLOR_EMERALD_DARK = "#065f46"   # Emerald-800: Emerald hover
@@ -659,39 +655,23 @@ def calculate_contrast_ratio(hex1, hex2):
     return (lighter + 0.05) / (darker + 0.05)
 
 # -----------------------------------------------------------------------------
-# 3. TTKBOOTSTRAP THEME CONFIGURATION (flatly / darkly / litera)
+# 3. TTK THEME CONFIGURATION (clam + CustomTkinter light/dark)
 # -----------------------------------------------------------------------------
-_CURRENT_TB_STYLE = None
-
 def apply_ttk_theme(root, theme_name="flatly"):
     """
-    Menerapkan tema ttkbootstrap (flatly / darkly / litera) pada root Tk/Toplevel,
+    Menerapkan tema ttk standar (clam) & mode tampilan CustomTkinter pada root Tk/Toplevel,
     serta menerapkan icon keranjang belanjaan.
     """
-    global _CURRENT_TB_STYLE, FONT_NAME
+    global FONT_NAME
     FONT_NAME = get_best_font_family()
 
     set_window_icon(root)
 
+    style = ttk.Style(root)
     try:
-        if tb is not None:
-            if _CURRENT_TB_STYLE is None:
-                _CURRENT_TB_STYLE = tb.Style(theme=theme_name)
-            else:
-                _CURRENT_TB_STYLE.theme_use(theme_name)
-            style = _CURRENT_TB_STYLE
-        else:
-            style = ttk.Style(root)
-            try:
-                style.theme_use("clam")
-            except Exception:
-                pass
+        style.theme_use("clam")
     except Exception:
-        style = ttk.Style(root)
-        try:
-            style.theme_use("clam")
-        except Exception:
-            pass
+        pass
 
     # Root Canvas
     is_dark = "dark" in theme_name.lower()

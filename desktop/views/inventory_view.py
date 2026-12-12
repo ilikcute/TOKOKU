@@ -86,7 +86,7 @@ from desktop.views.button_helper import (
     create_btn_save,
     create_btn_cancel,
 )
-from desktop.views.modal_helper import StandardModal, show_error
+from desktop.views.modal_helper import StandardModal, attach_toplevel_close_restore, show_error
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import SearchDebounceMixin
 
@@ -1009,7 +1009,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.minsize(min(900, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
-        self.bind("<Escape>", lambda e: self.destroy())
+        self._close_modal = attach_toplevel_close_restore(self, parent=None, grab=False)
 
         self._build_ui()
         self._maximize_window()
@@ -2060,8 +2060,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         self.minsize(860, 480)
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        self.bind("<Escape>", lambda e: self.destroy())
+        self._close_modal = attach_toplevel_close_restore(self, parent, grab=True)
 
         self._build_ui()
         center_window(self, 960, 560, parent)
@@ -2086,7 +2085,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="Tutup", size="md", command=self.destroy
+            bottom_bar, text="Tutup", size="md", command=self._close_modal
         )
         btn_close.pack(side="right")
 
@@ -2190,8 +2189,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.minsize(min(960, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        self.bind("<Escape>", lambda e: self.destroy())
+        self._close_modal = attach_toplevel_close_restore(self, parent, grab=True)
 
         self._build_ui()
         center_window(self, dlg_w, dlg_h, parent)
@@ -2757,8 +2755,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         self.minsize(min(880, sw - 40), min(480, sh - 80))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
-        self.transient(parent)
-        self.bind("<Escape>", lambda e: self.destroy())
+        self._close_modal = attach_toplevel_close_restore(self, parent, grab=True)
 
         self._build_ui()
         center_window(self, dlg_w, dlg_h, parent)
@@ -2793,7 +2790,7 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_close = create_btn_secondary(
-            bottom_bar, text="Tutup", size="md", command=self.destroy
+            bottom_bar, text="Tutup", size="md", command=self._close_modal
         )
         btn_close.pack(side="right")
 

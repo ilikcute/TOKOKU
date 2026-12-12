@@ -115,6 +115,12 @@ def activate_license(
             detail="Server lisensi belum dikonfigurasi untuk menandatangani aktivasi. Hubungi Developer."
         )
 
+    from app.utils.audit import append_security_audit_file
+    append_security_audit_file(
+        "LICENSE_ACTIVATE",
+        getattr(current_user, "username", "admin"),
+        f"app_code={req.app_code} hwid={clean_hwid} user_name={req.user_name}",
+    )
     logger.info(f"[LicenseServer] Lisensi berhasil diaktivasi untuk '{req.user_name}' (HWID: {clean_hwid})")
 
     return {

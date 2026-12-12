@@ -184,7 +184,11 @@ class UIButton(tk.Button):
 
         self._normal_bg = custom_bg if custom_bg is not None else var_spec["bg"]
         self._normal_fg = custom_fg if custom_fg is not None else var_spec["fg"]
-        self._hover_bg = custom_hover if custom_hover is not None else var_spec["hover"]
+        self._hover_bg = (
+            custom_hover
+            if custom_hover is not None
+            else ((custom_active_bg or custom_bg) if custom_bg is not None else var_spec["hover"])
+        )
         self._active_bg = custom_active_bg if custom_active_bg is not None else var_spec["active_bg"]
         self._active_fg = custom_active_fg if custom_active_fg is not None else var_spec["active_fg"]
 

@@ -1350,6 +1350,7 @@ CREATE TABLE purchase_returns (
 	total_amount NUMERIC(15, 2), 
 	tax_percent NUMERIC(5, 2) NOT NULL DEFAULT '0.00', 
 	tax_amount NUMERIC(15, 2) NOT NULL DEFAULT '0.00', 
+	ap_deduction_amount NUMERIC(15, 2), 
 	reason VARCHAR(255), 
 	notes TEXT, 
 	status VARCHAR(30), 

@@ -25,6 +25,7 @@ from desktop.styles import (
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION
 from desktop.spacing import SP_0, SP_12, SP_16, SP_20, SP_24, SP_4, SP_6, SP_8
 from desktop.views.button_helper import create_btn_primary, create_btn_outline
+from desktop.views.modal_helper import attach_toplevel_close_restore
 from desktop.api_client import api_client, run_in_background, APIError
 
 class LoginDialog(tk.Toplevel):
@@ -38,18 +39,15 @@ class LoginDialog(tk.Toplevel):
         self.geometry("500x540")
         self.resizable(False, False)
         self.configure(bg=BG_MODAL_CANVAS)
-        self.transient(parent)
-        try:
-            self.grab_set()
-        except Exception:
-            pass
-
-        set_window_icon(self)
-
         self.on_success = on_success_callback
         self.is_logging_in = False
         self._anim_timer = None
         self._anim_step = 0
+        self._close_modal = attach_toplevel_close_restore(
+            self, parent, grab=True, can_close=lambda: not self.is_logging_in
+        )
+
+        set_window_icon(self)
 
         self._build_ui()
         center_window(self, 500, 580, parent)
@@ -191,12 +189,10 @@ class LoginDialog(tk.Toplevel):
 
         # Keyboard Bindings
         self.bind("<Return>", lambda e: self._do_login())
-        self.bind("<Escape>", lambda e: self._do_cancel())
         self.after(50, lambda: self.ent_username.focus_set() if self.winfo_exists() else None)
 
     def _do_cancel(self):
-        if not self.is_logging_in and self.winfo_exists():
-            self.destroy()
+        self._close_modal()
 
     def _toggle_password_visibility(self):
         if self.var_show_pwd.get():

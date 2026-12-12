@@ -15,7 +15,8 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-DefaultDirName=C:\TOKOKU_POS
+DefaultDirName={code:GetDefaultInstallDir}
+UsePreviousAppDir=no
 DirExistsWarning=no
 DisableDirPage=no
 DefaultGroupName=TOKOKU POS
@@ -26,7 +27,8 @@ SetupIconFile=desktop\assets\app_icon.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
+PrivilegesRequiredOverridesAllowed=dialog
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -42,3 +44,40 @@ Name: "{autodesktop}\TOKOKU POS"; Filename: "{app}\{#MyAppExeName}"; IconFilenam
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+function ProbeUninstallDir(RootKey: Integer; const AppIdKey: String; var OutDir: String): Boolean;
+var
+  RegPath, Candidate: String;
+begin
+  Result := False;
+  RegPath := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + AppIdKey + '_is1';
+  if RegQueryStringValue(RootKey, RegPath, 'InstallLocation', Candidate) then
+  begin
+    Candidate := RemoveBackslashUnlessRoot(Trim(Candidate));
+    if (Candidate <> '') and FileExists(Candidate + '\{#MyAppExeName}') then
+    begin
+      OutDir := Candidate;
+      Result := True;
+    end;
+  end;
+end;
+
+function GetDefaultInstallDir(Param: String): String;
+var
+  Detected: String;
+begin
+  if ProbeUninstallDir(HKLM, '{E48F959B-13E2-4D39-9A8B-9B0DE5D7F1E2}', Detected) or
+     ProbeUninstallDir(HKCU, '{E48F959B-13E2-4D39-9A8B-9B0DE5D7F1E2}', Detected) or
+     ProbeUninstallDir(HKCU, '{D37E848A-02F1-4F29-8C79-8F9CD5C6F9D1}', Detected) or
+     ProbeUninstallDir(HKLM, '{D37E848A-02F1-4F29-8C79-8F9CD5C6F9D1}', Detected) then
+  begin
+    Result := Detected;
+    Exit;
+  end;
+
+  if FileExists('C:\TOKOKU_SERVER\{#MyAppExeName}') then
+    Result := 'C:\TOKOKU_SERVER'
+  else
+    Result := 'C:\TOKOKU_POS';
+end;

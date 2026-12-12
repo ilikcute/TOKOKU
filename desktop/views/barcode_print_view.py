@@ -59,7 +59,7 @@ from desktop.thermal_printer import (
     get_default_windows_printer,
     get_receipts_dir,
 )
-from desktop.views.modal_helper import StandardModal, bind_local_mousewheel
+from desktop.views.modal_helper import StandardModal, attach_toplevel_close_restore, bind_local_mousewheel
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.views.button_helper import (
@@ -2079,9 +2079,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.minsize(860, 580)
         self.resizable(True, True)
         self.configure(bg=BG_MODAL_HEADER)
-        self.transient(parent)
-        self.grab_set()
-        self.bind("<Escape>", lambda e: self.destroy())
+        self._close_modal = attach_toplevel_close_restore(self, parent, grab=True)
 
         # Build expanded items
         self.all_expanded_products = []

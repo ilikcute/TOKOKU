@@ -787,6 +787,16 @@ def create_user(
         token_version=1
     )
     db.add(new_user)
+    db.flush()
+    record_audit_log(
+        db,
+        current_user,
+        "USER_CREATE",
+        "user",
+        new_user.id,
+        f"User '{new_user.username}' didaftarkan (role_id={new_user.role_id}, store_id={target_store_id})",
+        store_id=target_store_id,
+    )
     db.commit()
     db.refresh(new_user)
 

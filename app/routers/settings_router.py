@@ -109,10 +109,11 @@ def execute_database_factory_reset(
             detail=f"Factory Reset tidak dapat dijalankan saat masih ada sesi shift kasir aktif ({shift_details}). Tutup seluruh shift kasir terlebih dahulu!"
         )
 
-    logger.warning(f"Memulai Database Factory Reset oleh Admin '{current_user.username}'...")
+    actor_username = current_user.username
+    logger.warning(f"Memulai Database Factory Reset oleh Admin '{actor_username}'...")
     append_security_audit_file(
         "FACTORY_RESET_START",
-        current_user.username,
+        actor_username,
         f"reset_store_profile={payload.reset_store_profile} include_sample_products={payload.include_sample_products}",
     )
 
@@ -166,6 +167,14 @@ def execute_database_factory_reset(
         # 8. Restore User, Role, Store, Racks, Units, Categories, Sample Products, & Chart of Accounts
         seed_initial_data(db, include_sample_products=payload.include_sample_products)
         seed_default_chart_of_accounts(db)
+        record_audit_log(
+            db,
+            type("_Actor", (), {"id": None, "username": actor_username, "warehouse_store_id": None})(),
+            "FACTORY_RESET_COMPLETE",
+            "database",
+            None,
+            f"Factory reset oleh '{actor_username}' (sample={payload.include_sample_products}, reset_profile={payload.reset_store_profile})",
+        )
         db.commit()
         db.expunge_all()
 
@@ -323,6 +332,15 @@ async def save_telegram_bot_config(
 
     cfg.is_enabled = bool(payload.is_enabled)
     cfg.updated_at = get_now_wib_naive()
+    token_changed = bool(payload.clear_token or (payload.bot_token is not None and payload.bot_token.strip()))
+    record_audit_log(
+        db,
+        current_user,
+        "TELEGRAM_CONFIG_UPDATE",
+        "telegram_bot",
+        1,
+        f"is_enabled={cfg.is_enabled}, clear_token={bool(payload.clear_token)}, token_changed={token_changed}",
+    )
     db.commit()
 
     await reload_telegram_bot()
@@ -387,6 +405,16 @@ def create_telegram_pair_code(
         )
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    record_audit_log(
+        db,
+        current_user,
+        "TELEGRAM_PAIR_CODE",
+        "telegram_binding",
+        target_user.id,
+        f"Kode pairing Telegram dibuat untuk '{target_user.username}' (can_view_hpp={bool(payload.can_view_hpp)})",
+        store_id=target_user.warehouse_store_id,
+    )
+    db.commit()
     return {
         "code": code,
         "expires_at": expires_at.strftime("%Y-%m-%d %H:%M:%S"),
@@ -410,5 +438,14 @@ def toggle_telegram_binding(
         _check_store_admin_scope(current_user, target_user)
 
     binding.is_active = not bool(binding.is_active)
+    record_audit_log(
+        db,
+        current_user,
+        "TELEGRAM_BINDING_TOGGLE",
+        "telegram_binding",
+        binding.id,
+        f"Binding Telegram #{binding.id} (user_id={binding.user_id}) diubah is_active={binding.is_active}",
+        store_id=(target_user.warehouse_store_id if target_user else None),
+    )
     db.commit()
     return {"id": binding.id, "is_active": bool(binding.is_active)}

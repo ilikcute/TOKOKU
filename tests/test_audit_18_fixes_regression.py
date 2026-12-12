@@ -664,7 +664,7 @@ def test_product_bulk_import_rejects_nan_inf_and_handles_float_int():
     try:
         admin = db.query(User).filter(User.username == "admin").first()
         assert admin is not None
-        tok = create_access_token(data={"sub": admin.username, "user_id": admin.id, "role": "Admin", "permissions": ["*"]})
+        tok = create_access_token(data={"sub": admin.username, "user_id": admin.id, "role": "Admin", "permissions": ["*"], "v": admin.token_version or 1})
         headers = {"Authorization": f"Bearer {tok}"}
 
         res = TestClient(app).post(

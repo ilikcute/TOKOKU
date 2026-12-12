@@ -1498,8 +1498,24 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Add audit_logs table, telegram_audit_logs.user_id, nullable stock_opname_revisions.revised_by, and idx_trx_store_eod_created",
             lambda conn, dialect: _ensure_audit_log_and_perf_indexes(conn, dialect)
         ),
+        MigrationStep(
+            "MIG-252-PURCHASE-RETURN-AP-DEDUCTION",
+            "Add ap_deduction_amount column to purchase_returns for accurate GL recalculation on partially paid AP",
+            lambda conn, dialect: _ensure_purchase_return_ap_deduction_col(conn, dialect)
+        ),
     ]
     return steps
+
+
+def _ensure_purchase_return_ap_deduction_col(conn: Connection, dialect: str) -> None:
+    dl = (dialect or conn.dialect.name or "").lower()
+    if _mig_col_exists(conn, dl, "purchase_returns", "ap_deduction_amount"):
+        return
+    if dl.startswith("mysql"):
+        conn.execute(text("ALTER TABLE purchase_returns ADD COLUMN ap_deduction_amount DECIMAL(15, 2) NULL AFTER tax_amount;"))
+    else:
+        conn.execute(text("ALTER TABLE purchase_returns ADD COLUMN ap_deduction_amount NUMERIC(15, 2) NULL;"))
+    conn.commit()
 
 
 def _ensure_sales_return_ar_refund_col(conn: Connection, dialect: str) -> None:

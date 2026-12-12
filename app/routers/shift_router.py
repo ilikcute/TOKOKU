@@ -1294,6 +1294,12 @@ def reopen_shift(
     tag = f"[Buka Ulang Shift oleh {user_lbl}: {reason_txt} (tutup sebelumnya: {prev_end_time})]"
     shift.discrepancy_note = f"{shift.discrepancy_note or ''} {tag}".strip()
 
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "SHIFT_REOPEN", "shift", shift.id,
+        f"Shift #{shift.shift_number} ({shift.register_no}) dibuka kembali: {reason_txt}",
+        store_id=shift.store_id,
+    )
     db.commit()
     db.refresh(shift)
     logger.info(f"[SHIFT REOPEN] Shift #{shift.shift_number} ({shift.register_no}) dibuka kembali oleh {current_user.username}. Reason: {reason_txt}")
@@ -1392,6 +1398,12 @@ def adjust_shift_cash_count(
     tag = f"[Koreksi Kas oleh {user_lbl}: Fisik Lama Rp {old_actual:,.2f} -> Fisik Baru Rp {new_actual:,.2f}, Alasan: {reason_txt}]"
     shift.discrepancy_note = f"{shift.discrepancy_note or ''} {tag}".strip()
 
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "SHIFT_ADJUST_CASH", "shift", shift.id,
+        f"Kas fisik Shift #{shift.shift_number} dikoreksi {old_actual} -> {new_actual} ({reason_txt})",
+        store_id=shift.store_id,
+    )
     db.commit()
     db.refresh(shift)
     logger.info(f"[SHIFT ADJUST CASH] Shift #{shift.shift_number} kas fisik dikoreksi: {old_actual} -> {new_actual} oleh {current_user.username}")

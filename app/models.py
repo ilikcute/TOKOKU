@@ -1302,6 +1302,8 @@ class PurchaseReturn(Base):
     # ⚡ PPN-001 (FASE 5): Nilai PPN masukan yang dikurangkan/dibatalkan lewat retur pembelian (Nota Retur Pajak).
     tax_percent = Column(Numeric(5, 2), default=0.00, server_default="0.00", nullable=False)
     tax_amount = Column(Numeric(15, 2), default=0.00, server_default="0.00", nullable=False)
+    # Porsi retur yang memotong saldo AP (2101); sisanya dikembalikan tunai/klaim (1101) agar GL tidak negatif saat rekalkulasi.
+    ap_deduction_amount = Column(Numeric(15, 2), nullable=True)
     reason = Column(String(255), nullable=True) # Rusak / Expired / Salah Kirim
     notes = Column(Text, nullable=True)
     status = Column(String(30), default="COMPLETED") # COMPLETED, PENDING_SUPPLIER_REPLACEMENT

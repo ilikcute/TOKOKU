@@ -1058,14 +1058,27 @@ def sync_offline_trxs_to_mysql(current_user=None):
                 }
         affected_days = set()
         affected_shifts = set(shift_id_map.values())
+        # Pre-fetch transaction_no yang sudah ada sekali di luar loop (anti N+1)
+        off_trx_nos = [t.transaction_no for t in offline_trxs if getattr(t, "transaction_no", None)]
+        existing_trx_nos = set()
+        for i in range(0, len(off_trx_nos), 500):
+            existing_trx_nos.update(
+                r[0] for r in mysql_db.query(Transaction.transaction_no).filter(
+                    Transaction.transaction_no.in_(off_trx_nos[i:i + 500])
+                ).all()
+            )
         for trx in offline_trxs:
-            exist = mysql_db.query(Transaction).filter(Transaction.transaction_no == trx.transaction_no).first()
+            exist = trx.transaction_no in existing_trx_nos
             if not exist:
+                raw_pm_hdr = getattr(trx, "payment_method", None)
+                pm_hdr = (raw_pm_hdr.value if hasattr(raw_pm_hdr, "value") else str(raw_pm_hdr or "")).upper()
+                if pm_hdr == "TRANSFER":
+                    raise ValueError(f"Transaksi offline {trx.transaction_no} ditolak: metode pembayaran TRANSFER tidak didukung di kasir POS.")
                 if forced_store_id is not None and int(trx.store_id or 0) != int(forced_store_id):
                     raise ValueError(
                         f"Transaksi offline {trx.transaction_no} ditolak: bukan milik cabang toko akun Anda."
                     )
-                _reject_offline_point_payment(trx.transaction_no, trx.payment_method, getattr(trx, "payments", []))
+                _reject_offline_point_payment(trx.transaction_no, raw_pm_hdr, getattr(trx, "payments", []))
                 trx_date = (trx.created_at or get_now_wib_naive()).date()
                 if is_period_locked(mysql_db, trx.store_id, trx_date.year, trx_date.month):
                     raise ValueError(
@@ -1147,11 +1160,19 @@ def sync_offline_trxs_to_mysql(current_user=None):
                         d_dict["line_cost"] = line_cost
                     mysql_db.add(TransactionDetail(**d_dict))
 
-                # Sync multi-payment methods (split bill) ke MySQL
+                # Sync multi-payment methods (split bill) ke MySQL dengan validasi nominal & metode
                 for p in getattr(trx, "payments", []):
                     p_dict = {col.name: getattr(p, col.name) for col in TransactionPayment.__table__.columns if col.name != "id"}
+                    pm_p = (p_dict.get("payment_method").value if hasattr(p_dict.get("payment_method"), "value") else str(p_dict.get("payment_method") or "")).upper()
+                    if pm_p == "TRANSFER":
+                        raise ValueError(f"Pembayaran transaksi offline {trx.transaction_no} ditolak: metode TRANSFER tidak didukung di kasir POS.")
+                    for money_field in ("amount", "pay_amount"):
+                        if money_field in p_dict and p_dict[money_field] is not None and _parse_sync_dec(p_dict[money_field]) < 0:
+                            raise ValueError(f"{money_field} pembayaran transaksi {trx.transaction_no} tidak boleh negatif.")
                     p_dict["transaction_id"] = new_trx.id
                     mysql_db.add(TransactionPayment(**p_dict))
+                if trx.transaction_no:
+                    existing_trx_nos.add(trx.transaction_no)
 
                 # Pastikan piutang tempo (CREDIT / SPLIT) tercipta di server
                 _sync_ar_and_customer_stats(mysql_db, new_trx, getattr(trx, "payments", []))
@@ -1441,15 +1462,33 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
         } if all_cust_ids else {}
         has_line_cost_col = "line_cost" in TransactionDetail.__table__.columns
 
+        # Batch pre-fetch idempotency/transaction_no & valid rack_ids sekali di luar loop (anti N+1)
+        inc_trx_nos = [t.get("transaction_no") for t in all_trxs if t.get("transaction_no")]
+        inc_idem_keys = [t.get("idempotency_key") for t in all_trxs if t.get("idempotency_key")]
+        existing_inc_nos = set()
+        for i in range(0, len(inc_trx_nos), 500):
+            existing_inc_nos.update(
+                r[0] for r in mysql_db.query(Transaction.transaction_no).filter(
+                    Transaction.transaction_no.in_(inc_trx_nos[i:i + 500])
+                ).all()
+            )
+        existing_inc_idems = set()
+        for i in range(0, len(inc_idem_keys), 500):
+            existing_inc_idems.update(
+                r[0] for r in mysql_db.query(Transaction.idempotency_key).filter(
+                    Transaction.idempotency_key.in_(inc_idem_keys[i:i + 500])
+                ).all()
+            )
+        valid_forced_rack_ids = (
+            {r[0] for r in mysql_db.query(RackShelf.id).filter(RackShelf.warehouse_store_id == forced_store_id).all()}
+            if forced_store_id else None
+        )
+
         affected_days = set()
         for trx in all_trxs:
             trx_no = trx.get("transaction_no")
             idem_key = trx.get("idempotency_key")
-            exist = None
-            if idem_key:
-                exist = mysql_db.query(Transaction).filter(Transaction.idempotency_key == idem_key).first()
-            if not exist and trx_no:
-                exist = mysql_db.query(Transaction).filter(Transaction.transaction_no == trx_no).first()
+            exist = (bool(idem_key) and idem_key in existing_inc_idems) or (bool(trx_no) and trx_no in existing_inc_nos)
 
             if exist:
                 if trx_no:
@@ -1689,12 +1728,8 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                 for money_field in ("sell_price", "discount_amount", "subtotal", "unit_cost", "tax_rate", "tax_base", "tax_amount"):
                     if money_field in d_dict and d_dict[money_field] < 0:
                         raise ValueError(f"{money_field} detail transaksi {trx_no} tidak boleh negatif.")
-                if d_dict.get("rack_shelf_id") and forced_store_id:
-                    rack_ok = mysql_db.query(RackShelf.id).filter(
-                        RackShelf.id == d_dict["rack_shelf_id"],
-                        RackShelf.warehouse_store_id == forced_store_id
-                    ).first()
-                    if not rack_ok:
+                if d_dict.get("rack_shelf_id") and valid_forced_rack_ids is not None:
+                    if d_dict["rack_shelf_id"] not in valid_forced_rack_ids:
                         d_dict["rack_shelf_id"] = None
                 d_dict["transaction_id"] = new_trx.id
 
@@ -1733,6 +1768,9 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                             p_dict[col.name] = _parse_sync_dt(val) or now_wib
                         else:
                             p_dict[col.name] = val
+                pm_p = (p_dict.get("payment_method").value if hasattr(p_dict.get("payment_method"), "value") else str(p_dict.get("payment_method") or "")).upper()
+                if pm_p == "TRANSFER":
+                    raise ValueError(f"Pembayaran transaksi offline {trx_no} ditolak: metode TRANSFER tidak didukung di kasir POS.")
                 for money_field in ("amount", "pay_amount"):
                     if money_field in p_dict and p_dict[money_field] < 0:
                         raise ValueError(f"{money_field} pembayaran transaksi {trx_no} tidak boleh negatif.")
@@ -1742,7 +1780,10 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
             _sync_ar_and_customer_stats(mysql_db, new_trx, raw_payments)
 
             if trx_no:
+                existing_inc_nos.add(trx_no)
                 synced_trx_nos.append(trx_no)
+            if idem_key:
+                existing_inc_idems.add(idem_key)
 
         _finalize_synced_shifts_and_eod(mysql_db, affected_shifts, affected_days, post_eod_batch)
 

@@ -5,7 +5,7 @@ import logging
 import secrets
 import hmac
 import hashlib
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Header
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Header, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, and_, func, case
@@ -31,7 +31,8 @@ from app.schemas import (
 )
 from app.auth import (
     get_current_user, get_current_user_optional, require_permission, has_permission,
-    enforce_store_access, resolve_scoped_store_id, can_view_cost
+    enforce_store_access, resolve_scoped_store_id, can_view_cost,
+    resolve_request_ip, check_opname_token_rate_limit, record_opname_token_failure, clear_opname_token_failures,
 )
 from decimal import Decimal
 from pydantic import BaseModel
@@ -75,7 +76,8 @@ def authenticate_opname_session_access(
     session: StockOpnameSession,
     current_user: Optional[User],
     token_param: Optional[str],
-    token_header: Optional[str]
+    token_header: Optional[str],
+    client_ip: str = "unknown",
 ):
     """
     Memvalidasi akses ke sesi KKSO:
@@ -101,6 +103,9 @@ def authenticate_opname_session_access(
         return
 
     # 2. Jalur Anonim (Mobile Web LAN via Token QR Code):
+    scope_key = f"kkso:sess:{session.id}"
+    check_opname_token_rate_limit(scope_key, client_ip=client_ip, label="sesi KKSO")
+
     # Cek masa berlaku sesi (maksimal 24 jam sejak sesi dibuat)
     if session.created_at:
         created_naive = session.created_at.replace(tzinfo=None) if getattr(session.created_at, "tzinfo", None) else session.created_at
@@ -118,10 +123,12 @@ def authenticate_opname_session_access(
             detail="Autentikasi diperlukan. Akses sesi KKSO memerlukan login akun atau token sesi dari QR Code yang sah."
         )
     if not verify_session_token_for_opname(session, token_candidate):
+        record_opname_token_failure(scope_key, client_ip=client_ip)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Token sesi KKSO tidak valid atau sesi telah berakhir."
         )
+    clear_opname_token_failures(scope_key, client_ip=client_ip)
 
 def _session_scope_fields(session: StockOpnameSession) -> dict:
     return {
@@ -571,6 +578,7 @@ def get_active_stock_opname_session(
     store_id: Optional[int] = Query(None, description="ID Toko yang diaudit (opsional)"),
     session_id: Optional[int] = Query(None, description="ID Sesi KKSO spesifik (opsional)"),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
@@ -602,11 +610,12 @@ def get_active_stock_opname_session(
         return {"active_session": None}
 
     if current_user is None:
+        req_ip = resolve_request_ip(request)
         session = next((s for s in candidates if verify_session_token_for_opname(s, x_opname_token)), None)
         if not session:
-            authenticate_opname_session_access(candidates[0], None, None, x_opname_token)
+            authenticate_opname_session_access(candidates[0], None, None, x_opname_token, client_ip=req_ip)
         else:
-            authenticate_opname_session_access(session, None, None, x_opname_token)
+            authenticate_opname_session_access(session, None, None, x_opname_token, client_ip=req_ip)
     else:
         session = candidates[0]
         authenticate_opname_session_access(session, current_user, None, x_opname_token)
@@ -757,6 +766,7 @@ def get_stock_opname_detail(
     page: Optional[int] = Query(None, ge=1, description="Nomor halaman opsional untuk katalog besar"),
     limit: Optional[int] = Query(None, ge=1, le=5000, description="Jumlah item per halaman opsional"),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
@@ -770,7 +780,7 @@ def get_stock_opname_detail(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
 
-    authenticate_opname_session_access(session, current_user, None, x_opname_token)
+    authenticate_opname_session_access(session, current_user, None, x_opname_token, client_ip=resolve_request_ip(request))
     now_sync = get_now_wib_naive()
 
     item_stats = db.query(
@@ -857,6 +867,7 @@ def submit_stock_opname_counts(
     x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
     x_opname_device: Optional[str] = Header(None, alias="X-Opname-Device"),
     user_agent: Optional[str] = Header(None, alias="User-Agent"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
@@ -864,7 +875,7 @@ def submit_stock_opname_counts(
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update(read=True).first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
-    authenticate_opname_session_access(session, current_user, None, x_opname_token)
+    authenticate_opname_session_access(session, current_user, None, x_opname_token, client_ip=resolve_request_ip(request))
     if session.status != OpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menerima input hitungan fisik.")
 
@@ -1029,13 +1040,14 @@ def add_product_to_stock_opname(
     barcode_or_sku: str = Query(..., description="Barcode, SKU, atau Nama Produk"),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
     session_meta = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
     if not session_meta:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
-    authenticate_opname_session_access(session_meta, current_user, None, x_opname_token)
+    authenticate_opname_session_access(session_meta, current_user, None, x_opname_token, client_ip=resolve_request_ip(request))
     if session_meta.status != OpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menambahkan item.")
 
@@ -1117,9 +1129,11 @@ def add_product_to_stock_opname(
     actor_name = f"{current_user.full_name} ({current_user.username})" if current_user else f"[LAN] {decoded_op.strip()[:30]}"
     logger.info(f"[STOCK_OPNAME] Menambahkan produk '{p.name if p else raw}' ke KKSO {session.opname_no} (Aktor: {actor_name})")
 
+    show_cost_item = can_view_cost(current_user) if current_user is not None else False
+    hide_sys_stock = current_user is None
     return {
         "message": f"Produk '{p.name}' berhasil ditambahkan ke lembar KKSO.",
-        "item": _opname_item_dict(op_item)
+        "item": _opname_item_dict(op_item, show_cost=show_cost_item, hide_system_stock=hide_sys_stock)
     }
 
 
@@ -1133,11 +1147,12 @@ def _complete_opname_phase(
     user_agent: Optional[str],
     current_user: Optional[User],
     db: Session,
+    client_ip: str = "unknown",
 ) -> dict:
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).with_for_update().first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
-    authenticate_opname_session_access(session, current_user, None, x_opname_token)
+    authenticate_opname_session_access(session, current_user, None, x_opname_token, client_ip=client_ip)
     if session.status != OpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat menyelesaikan tahap hitung.")
 
@@ -1241,11 +1256,13 @@ def complete_warehouse_opname_phase(
     x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
     x_opname_device: Optional[str] = Header(None, alias="X-Opname-Device"),
     user_agent: Optional[str] = Header(None, alias="User-Agent"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
     return _complete_opname_phase(
-        session_id, "WAREHOUSE", payload, x_opname_token, x_opname_operator, x_opname_device, user_agent, current_user, db
+        session_id, "WAREHOUSE", payload, x_opname_token, x_opname_operator, x_opname_device, user_agent, current_user, db,
+        client_ip=resolve_request_ip(request),
     )
 
 
@@ -1257,11 +1274,13 @@ def complete_display_opname_phase(
     x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
     x_opname_device: Optional[str] = Header(None, alias="X-Opname-Device"),
     user_agent: Optional[str] = Header(None, alias="User-Agent"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
     return _complete_opname_phase(
-        session_id, "DISPLAY", payload, x_opname_token, x_opname_operator, x_opname_device, user_agent, current_user, db
+        session_id, "DISPLAY", payload, x_opname_token, x_opname_operator, x_opname_device, user_agent, current_user, db,
+        client_ip=resolve_request_ip(request),
     )
 
 
@@ -1874,6 +1893,12 @@ def finalize_stock_opname_session(
             db.rollback()
             raise HTTPException(status_code=400, detail=str(ve))
 
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "STOCK_OPNAME_FINALIZE", "stock_opname", session.id,
+        f"Finalisasi KKSO {session.opname_no}: {adjusted_count} item disesuaikan (surplus={total_surplus_amt}, deficit={total_deficit_amt})",
+        store_id=session.store_id,
+    )
     db.commit()
 
     return {
@@ -1897,6 +1922,12 @@ def cancel_stock_opname_session(
 
     session.status = OpnameStatusEnum.CANCELLED
     session.end_time = get_now_wib_naive()
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "STOCK_OPNAME_CANCEL", "stock_opname", session.id,
+        f"Sesi KKSO {session.opname_no} dibatalkan",
+        store_id=session.store_id,
+    )
     db.commit()
 
     return {"message": f"Sesi Stock Opname {session.opname_no} telah dibatalkan."}
@@ -2279,13 +2310,14 @@ def decode_opname_barcode_image(
     session_id: int,
     payload: ImageDecodePayload,
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db)
 ):
     session = db.query(StockOpnameSession).filter(StockOpnameSession.id == session_id).first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
-    authenticate_opname_session_access(session, current_user, None, x_opname_token)
+    authenticate_opname_session_access(session, current_user, None, x_opname_token, client_ip=resolve_request_ip(request))
     if len((payload.image_base64 or "").strip()) > MAX_DECODE_IMAGE_BASE64_CHARS:
         raise HTTPException(status_code=413, detail="Ukuran gambar terlalu besar (maksimal ~3.5 MB).")
     code = decode_code_from_base64_image(payload.image_base64)

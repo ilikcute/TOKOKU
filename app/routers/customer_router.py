@@ -622,6 +622,11 @@ def adjust_customer_points(
         created_at=get_now_wib_naive()
     ))
 
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "CUSTOMER_POINTS_ADJUST", "customer", cust.id,
+        f"Penyesuaian poin pelanggan '{cust.name}' delta={delta:+} -> saldo={new_balance} ({reason_clean})",
+    )
     db.commit()
     db.refresh(cust)
     return sanitize_customer_out(cust, current_user)

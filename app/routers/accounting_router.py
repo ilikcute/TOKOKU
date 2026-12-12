@@ -4,7 +4,7 @@ import secrets
 import calendar
 import logging
 from pathlib import Path
-from fastapi import APIRouter, Depends, HTTPException, Query, Header
+from fastapi import APIRouter, Depends, HTTPException, Query, Header, Request
 from fastapi.responses import PlainTextResponse, HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -15,7 +15,15 @@ from datetime import datetime, date, timedelta
 from decimal import Decimal
 from urllib.parse import unquote
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY, money_to_float
-from app.auth import enforce_store_access, resolve_scoped_store_id
+from app.utils.spreadsheet import sanitize_spreadsheet_cell
+from app.auth import (
+    enforce_store_access,
+    resolve_scoped_store_id,
+    resolve_request_ip,
+    check_opname_token_rate_limit,
+    record_opname_token_failure,
+    clear_opname_token_failures,
+)
 
 from app.database import get_db
 from app.models import (
@@ -1057,20 +1065,6 @@ def export_efaktur_csv(
     output = io.StringIO()
     writer = csv.writer(output, lineterminator="\r\n")
 
-    def _clean_efaktur_val(val: Any) -> Any:
-        if val is None:
-            return ""
-        s = str(val)
-        if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
-            if s[0] in ("+", "-"):
-                try:
-                    float(s)
-                    return s
-                except ValueError:
-                    pass
-            return f"'{s}"
-        return s
-
     total_records = 0
     total_dpp = Decimal("0")
     total_ppn = Decimal("0")
@@ -1097,70 +1091,70 @@ def export_efaktur_csv(
             trx_id_q = trx_id_q.filter(Transaction.created_at <= datetime.combine(t_end.date(), datetime.max.time()))
         trx_ids = [r[0] for r in trx_id_q.order_by(Transaction.created_at).all()]
 
-        trx_rows = []
+        # Tulis langsung per chunk 500 ID & lepas objek ORM agar RAM konstan pada toko 100k+ transaksi
         for i in range(0, len(trx_ids), 500):
             chunk_ids = trx_ids[i:i + 500]
-            trx_rows.extend(
+            trx_chunk = (
                 db.query(Transaction).options(
                     joinedload(Transaction.customer),
                     selectinload(Transaction.details).joinedload(TransactionDetail.product)
                 ).filter(Transaction.id.in_(chunk_ids)).order_by(Transaction.created_at).all()
             )
+            for trx in trx_chunk:
+                t_dt = trx.created_at or get_now_wib_naive()
+                t_masa = t_dt.month
+                t_tahun = t_dt.year
+                tgl_str = t_dt.strftime("%d/%m/%Y")
 
-        for idx, trx in enumerate(trx_rows, 1):
-            t_dt = trx.created_at or get_now_wib_naive()
-            t_masa = t_dt.month
-            t_tahun = t_dt.year
-            tgl_str = t_dt.strftime("%d/%m/%Y")
+                npwp_nik = "000000000000000"
+                nama_cust = "Konsumen Akhir"
+                alamat_cust = "Jl. Transaksi Ritel No. 1"
+                if trx.customer:
+                    nama_cust = trx.customer.name or "Konsumen Akhir"
+                    if trx.customer.id_card_number:
+                        npwp_nik = trx.customer.id_card_number.strip().replace("-", "").replace(".", "")
+                    if trx.customer.address:
+                        alamat_cust = trx.customer.address.strip()
+                elif trx.customer_name:
+                    nama_cust = trx.customer_name
 
-            npwp_nik = "000000000000000"
-            nama_cust = "Konsumen Akhir"
-            alamat_cust = "Jl. Transaksi Ritel No. 1"
-            if trx.customer:
-                nama_cust = trx.customer.name or "Konsumen Akhir"
-                if trx.customer.id_card_number:
-                    npwp_nik = trx.customer.id_card_number.strip().replace("-", "").replace(".", "")
-                if trx.customer.address:
-                    alamat_cust = trx.customer.address.strip()
-            elif trx.customer_name:
-                nama_cust = trx.customer_name
+                dpp_round = int(round(float(trx.dpp or 0.0)))
+                ppn_round = int(round(float(trx.tax or 0.0)))
+                total_dpp += Decimal(str(dpp_round))
+                total_ppn += Decimal(str(ppn_round))
+                total_records += 1
 
-            dpp_round = int(round(float(trx.dpp or 0.0)))
-            ppn_round = int(round(float(trx.tax or 0.0)))
-            total_dpp += Decimal(str(dpp_round))
-            total_ppn += Decimal(str(ppn_round))
-            total_records += 1
+                # Nomor Faktur: 16 digit sesuai nomor transaksi atau urutan
+                no_faktur = f"010{t_tahun % 100:02d}{t_masa:02d}{trx.id:09d}"
 
-            # Nomor Faktur: 16 digit sesuai nomor transaksi atau urutan
-            no_faktur = f"010{t_tahun % 100:02d}{t_masa:02d}{trx.id:09d}"
+                # Baris FK
+                writer.writerow([sanitize_spreadsheet_cell(x) for x in [
+                    "FK", "01", "0", no_faktur, t_masa, t_tahun, tgl_str,
+                    npwp_nik, nama_cust, alamat_cust, dpp_round, ppn_round,
+                    0, "", 0, 0, 0, 0, trx.transaction_no
+                ]])
 
-            # Baris FK
-            writer.writerow([_clean_efaktur_val(x) for x in [
-                "FK", "01", "0", no_faktur, t_masa, t_tahun, tgl_str,
-                npwp_nik, nama_cust, alamat_cust, dpp_round, ppn_round,
-                0, "", 0, 0, 0, 0, trx.transaction_no
-            ]])
+                # Baris OF
+                if trx.details:
+                    for d in trx.details:
+                        if not bool(getattr(d, "is_taxable", True)):
+                            continue
+                        item_dpp = int(round(float(d.tax_base if hasattr(d, "tax_base") and d.tax_base is not None else d.subtotal)))
+                        if item_dpp <= 0:
+                            continue
+                        item_ppn = int(round(float(d.tax_amount if hasattr(d, "tax_amount") and d.tax_amount is not None else 0.0)))
+                        p_code = d.product.barcode or d.product.code if d.product else f"PRD{d.product_id}"
+                        p_name = d.product.name if d.product else f"Item #{d.product_id}"
+                        qty = float(d.qty)
+                        sell_pr = int(round(float(d.sell_price)))
+                        tot_pr = int(round(sell_pr * qty))
+                        disc = int(round(float(d.discount_amount or 0.0)))
 
-            # Baris OF
-            if trx.details:
-                for d in trx.details:
-                    if not bool(getattr(d, "is_taxable", True)):
-                        continue
-                    item_dpp = int(round(float(d.tax_base if hasattr(d, "tax_base") and d.tax_base is not None else d.subtotal)))
-                    if item_dpp <= 0:
-                        continue
-                    item_ppn = int(round(float(d.tax_amount if hasattr(d, "tax_amount") and d.tax_amount is not None else 0.0)))
-                    p_code = d.product.barcode or d.product.code if d.product else f"PRD{d.product_id}"
-                    p_name = d.product.name if d.product else f"Item #{d.product_id}"
-                    qty = float(d.qty)
-                    sell_pr = int(round(float(d.sell_price)))
-                    tot_pr = int(round(sell_pr * qty))
-                    disc = int(round(float(d.discount_amount or 0.0)))
-
-                    writer.writerow([_clean_efaktur_val(x) for x in [
-                        "OF", p_code, p_name, sell_pr, qty,
-                        tot_pr, disc, item_dpp, item_ppn, 0, 0
-                    ]])
+                        writer.writerow([sanitize_spreadsheet_cell(x) for x in [
+                            "OF", p_code, p_name, sell_pr, qty,
+                            tot_pr, disc, item_dpp, item_ppn, 0, 0
+                        ]])
+            db.expire_all()
 
     if doc_type in ("masukan", "semua"):
         # Header e-Faktur Pajak Masukan (FM)
@@ -1179,42 +1173,41 @@ def export_efaktur_csv(
             gr_id_q = gr_id_q.filter(GoodsReceipt.receipt_date <= t_end.date())
         gr_ids = [r[0] for r in gr_id_q.order_by(GoodsReceipt.receipt_date).all()]
 
-        gr_rows = []
         for i in range(0, len(gr_ids), 500):
             chunk_ids = gr_ids[i:i + 500]
-            gr_rows.extend(
+            gr_chunk = (
                 db.query(GoodsReceipt).options(joinedload(GoodsReceipt.supplier))
                 .filter(GoodsReceipt.id.in_(chunk_ids)).order_by(GoodsReceipt.receipt_date).all()
             )
+            for gr in gr_chunk:
+                g_dt = gr.receipt_date or get_today_wib()
+                g_masa = g_dt.month
+                g_tahun = g_dt.year
+                tgl_str = g_dt.strftime("%d/%m/%Y")
 
-        for gr in gr_rows:
-            g_dt = gr.receipt_date or get_today_wib()
-            g_masa = g_dt.month
-            g_tahun = g_dt.year
-            tgl_str = g_dt.strftime("%d/%m/%Y")
+                supp_npwp = "000000000000000"
+                supp_name = "Supplier Umum"
+                supp_address = "Alamat Supplier"
+                if gr.supplier:
+                    supp_name = gr.supplier.name or "Supplier Umum"
+                    if gr.supplier.npwp:
+                        supp_npwp = gr.supplier.npwp.strip().replace("-", "").replace(".", "")
+                    if gr.supplier.address:
+                        supp_address = gr.supplier.address.strip()
 
-            supp_npwp = "000000000000000"
-            supp_name = "Supplier Umum"
-            supp_address = "Alamat Supplier"
-            if gr.supplier:
-                supp_name = gr.supplier.name or "Supplier Umum"
-                if gr.supplier.npwp:
-                    supp_npwp = gr.supplier.npwp.strip().replace("-", "").replace(".", "")
-                if gr.supplier.address:
-                    supp_address = gr.supplier.address.strip()
+                dpp_round = int(round(float(gr.dpp if gr.dpp and gr.dpp > 0 else (gr.total_amount or 0.0))))
+                ppn_round = int(round(float(gr.tax_amount or 0.0)))
+                total_dpp += Decimal(str(dpp_round))
+                total_ppn += Decimal(str(ppn_round))
+                total_records += 1
 
-            dpp_round = int(round(float(gr.dpp if gr.dpp and gr.dpp > 0 else (gr.total_amount or 0.0))))
-            ppn_round = int(round(float(gr.tax_amount or 0.0)))
-            total_dpp += Decimal(str(dpp_round))
-            total_ppn += Decimal(str(ppn_round))
-            total_records += 1
+                nomor_faktur = gr.delivery_note_no or gr.receipt_no
 
-            nomor_faktur = gr.delivery_note_no or gr.receipt_no
-
-            writer.writerow([_clean_efaktur_val(x) for x in [
-                "FM", "01", "0", nomor_faktur, g_masa, g_tahun, tgl_str,
-                supp_npwp, supp_name, supp_address, dpp_round, ppn_round, 0, 1
-            ]])
+                writer.writerow([sanitize_spreadsheet_cell(x) for x in [
+                    "FM", "01", "0", nomor_faktur, g_masa, g_tahun, tgl_str,
+                    supp_npwp, supp_name, supp_address, dpp_round, ppn_round, 0, 1
+                ]])
+            db.expire_all()
 
     if doc_type in ("retur", "semua"):
         writer.writerow([
@@ -1235,44 +1228,44 @@ def export_efaktur_csv(
         sr_ids = [r[0] for r in sr_id_q.order_by(SalesReturn.return_date).all()]
         pr_ret_ids = [r[0] for r in pr_ret_id_q.order_by(PurchaseReturn.return_date).all()]
 
-        sr_rows = []
         for i in range(0, len(sr_ids), 500):
-            sr_rows.extend(
+            sr_chunk = (
                 db.query(SalesReturn).options(joinedload(SalesReturn.customer))
                 .filter(SalesReturn.id.in_(sr_ids[i:i + 500])).order_by(SalesReturn.return_date).all()
             )
-        for sr in sr_rows:
-            r_dt = sr.return_date or get_today_wib()
-            ppn_r = int(round(float(sr.tax_amount or 0.0)))
-            dpp_r = int(round(max(0.0, float(sr.total_amount or 0.0) - float(sr.tax_amount or 0.0))))
-            cust_npwp = (sr.customer.id_card_number.strip().replace("-", "").replace(".", "") if (sr.customer and sr.customer.id_card_number) else "000000000000000")
-            cust_nm = (sr.customer.name if sr.customer else "Pelanggan Umum") or "Pelanggan Umum"
-            total_dpp -= Decimal(str(dpp_r))
-            total_ppn -= Decimal(str(ppn_r))
-            total_records += 1
-            writer.writerow([_clean_efaktur_val(x) for x in [
-                "NR", "RETUR_KELUARAN", sr.return_no, r_dt.strftime("%d/%m/%Y"),
-                r_dt.month, r_dt.year, cust_npwp, cust_nm, dpp_r, ppn_r
-            ]])
-        pr_ret_rows = []
+            for sr in sr_chunk:
+                r_dt = sr.return_date or get_today_wib()
+                ppn_r = int(round(float(sr.tax_amount or 0.0)))
+                dpp_r = int(round(max(0.0, float(sr.total_amount or 0.0) - float(sr.tax_amount or 0.0))))
+                cust_npwp = (sr.customer.id_card_number.strip().replace("-", "").replace(".", "") if (sr.customer and sr.customer.id_card_number) else "000000000000000")
+                cust_nm = (sr.customer.name if sr.customer else "Pelanggan Umum") or "Pelanggan Umum"
+                total_dpp -= Decimal(str(dpp_r))
+                total_ppn -= Decimal(str(ppn_r))
+                total_records += 1
+                writer.writerow([sanitize_spreadsheet_cell(x) for x in [
+                    "NR", "RETUR_KELUARAN", sr.return_no, r_dt.strftime("%d/%m/%Y"),
+                    r_dt.month, r_dt.year, cust_npwp, cust_nm, dpp_r, ppn_r
+                ]])
+            db.expire_all()
         for i in range(0, len(pr_ret_ids), 500):
-            pr_ret_rows.extend(
+            pr_chunk = (
                 db.query(PurchaseReturn).options(joinedload(PurchaseReturn.supplier))
                 .filter(PurchaseReturn.id.in_(pr_ret_ids[i:i + 500])).order_by(PurchaseReturn.return_date).all()
             )
-        for pr_r in pr_ret_rows:
-            r_dt = pr_r.return_date or get_today_wib()
-            ppn_r = int(round(float(pr_r.tax_amount or 0.0)))
-            dpp_r = int(round(float(pr_r.total_amount or 0.0)))
-            s_npwp = (pr_r.supplier.npwp.strip().replace("-", "").replace(".", "") if (pr_r.supplier and pr_r.supplier.npwp) else "000000000000000")
-            s_nm = (pr_r.supplier.name if pr_r.supplier else "Supplier Umum") or "Supplier Umum"
-            total_dpp += Decimal(str(dpp_r))
-            total_ppn += Decimal(str(ppn_r))
-            total_records += 1
-            writer.writerow([_clean_efaktur_val(x) for x in [
-                "NR", "RETUR_MASUKAN", pr_r.return_no, r_dt.strftime("%d/%m/%Y"),
-                r_dt.month, r_dt.year, s_npwp, s_nm, dpp_r, ppn_r
-            ]])
+            for pr_r in pr_chunk:
+                r_dt = pr_r.return_date or get_today_wib()
+                ppn_r = int(round(float(pr_r.tax_amount or 0.0)))
+                dpp_r = int(round(float(pr_r.total_amount or 0.0)))
+                s_npwp = (pr_r.supplier.npwp.strip().replace("-", "").replace(".", "") if (pr_r.supplier and pr_r.supplier.npwp) else "000000000000000")
+                s_nm = (pr_r.supplier.name if pr_r.supplier else "Supplier Umum") or "Supplier Umum"
+                total_dpp += Decimal(str(dpp_r))
+                total_ppn += Decimal(str(ppn_r))
+                total_records += 1
+                writer.writerow([sanitize_spreadsheet_cell(x) for x in [
+                    "NR", "RETUR_MASUKAN", pr_r.return_no, r_dt.strftime("%d/%m/%Y"),
+                    r_dt.month, r_dt.year, s_npwp, s_nm, dpp_r, ppn_r
+                ]])
+            db.expire_all()
 
     csv_content = output.getvalue()
     filename = f"efaktur_{doc_type}_{tahun_pajak}_{masa_pajak:02d}.csv"
@@ -1869,10 +1862,15 @@ def _execute_asset_disposal(
     return je, diff
 
 
+def _clear_asset_token_failures(scope_key: str) -> None:
+    clear_opname_token_failures(f"asset:{scope_key}")
+
+
 def _authenticate_asset_opname_access(
     session: FixedAssetOpnameSession,
     current_user: Optional[User],
     x_opname_token: Optional[str],
+    client_ip: str = "unknown",
 ):
     """Autentikasi akses opname aset via Desktop JWT (RBAC + store) atau Header X-Opname-Token Mobile LAN."""
     if current_user is not None:
@@ -1881,6 +1879,9 @@ def _authenticate_asset_opname_access(
         enforce_store_access(current_user, session.store_id)
         return
 
+    scope_key = f"asset:sess:{session.id}"
+    check_opname_token_rate_limit(scope_key, client_ip=client_ip, label="opname aset")
+
     effective_token = (x_opname_token or "").strip()
     if not effective_token:
         raise HTTPException(
@@ -1888,9 +1889,11 @@ def _authenticate_asset_opname_access(
             detail="Akses ditolak: Silakan scan QR Code resmi dari komputer kasir untuk membuka opname aset."
         )
     if not session.session_token or not secrets.compare_digest(session.session_token, effective_token):
+        record_opname_token_failure(scope_key, client_ip=client_ip)
         raise HTTPException(status_code=403, detail="Token sesi opname aset tidak sah atau sudah kedaluwarsa.")
     if session.created_at and (get_now_wib_naive() - session.created_at) > timedelta(hours=24):
         raise HTTPException(status_code=403, detail="Token sesi opname aset telah kedaluwarsa (melebihi 24 jam).")
+    clear_opname_token_failures(scope_key, client_ip=client_ip)
 
 
 def _serialize_asset_opname_item(item: FixedAssetOpnameItem) -> Dict[str, Any]:
@@ -2034,6 +2037,7 @@ def get_active_asset_opname_session(
     store_id: Optional[int] = Query(None),
     session_id: Optional[int] = Query(None),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
@@ -2043,6 +2047,9 @@ def get_active_asset_opname_session(
             raise HTTPException(status_code=401, detail="Sesi mobile memerlukan token QR opname aset.")
         if session_id is None and store_id is None:
             raise HTTPException(status_code=400, detail="Parameter session_id atau store_id wajib disertakan.")
+        client_ip = resolve_request_ip(request)
+        scope_key = f"asset:active:{session_id or 0}:{store_id or 0}"
+        check_opname_token_rate_limit(scope_key, client_ip=client_ip, label="opname aset")
         q = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.status == AssetOpnameStatusEnum.IN_PROGRESS)
         if session_id is not None:
             q = q.filter(FixedAssetOpnameSession.id == session_id)
@@ -2059,10 +2066,13 @@ def get_active_asset_opname_session(
                 ended_q = ended_q.filter(FixedAssetOpnameSession.store_id == store_id)
             for ended in ended_q.order_by(desc(FixedAssetOpnameSession.id)).limit(20).all():
                 if ended.session_token and secrets.compare_digest(ended.session_token, eff_token):
+                    clear_opname_token_failures(scope_key, client_ip=client_ip)
                     return {"active_session": None}
+            record_opname_token_failure(scope_key, client_ip=client_ip)
             raise HTTPException(status_code=403, detail="Token sesi opname aset tidak valid.")
         if matched.created_at and (get_now_wib_naive() - matched.created_at) > timedelta(hours=24):
             raise HTTPException(status_code=403, detail="Token sesi opname aset telah kedaluwarsa (melebihi 24 jam).")
+        clear_opname_token_failures(scope_key, client_ip=client_ip)
         return {"active_session": _serialize_asset_opname_session(db, matched, include_token=False)}
 
     if not any(has_permission(current_user, p) for p in _FIXED_ASSET_PERMS):
@@ -2173,6 +2183,7 @@ def get_asset_opname_detail(
     session_id: int,
     updated_after: Optional[datetime] = Query(None),
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
@@ -2180,7 +2191,7 @@ def get_asset_opname_detail(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 
-    _authenticate_asset_opname_access(session, current_user, x_opname_token)
+    _authenticate_asset_opname_access(session, current_user, x_opname_token, client_ip=resolve_request_ip(request))
     now_sync = get_now_wib_naive()
 
     item_q = db.query(FixedAssetOpnameItem).options(joinedload(FixedAssetOpnameItem.asset)).filter(
@@ -2195,7 +2206,11 @@ def get_asset_opname_detail(
 
     rows = item_q.order_by(FixedAssetOpnameItem.id.asc()).all()
     return {
-        "session": _serialize_asset_opname_session(db, session, include_token=bool(current_user)),
+        "session": _serialize_asset_opname_session(
+            db,
+            session,
+            include_token=bool(current_user and session.status == AssetOpnameStatusEnum.IN_PROGRESS),
+        ),
         "items": [_serialize_asset_opname_item(r) for r in rows],
         "server_time": now_sync.isoformat(),
         "is_delta": updated_after is not None,
@@ -2208,6 +2223,7 @@ def scan_asset_opname_item(
     payload: FixedAssetOpnameScanRequest,
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
     x_opname_operator: Optional[str] = Header(None, alias="X-Opname-Operator"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
@@ -2215,7 +2231,7 @@ def scan_asset_opname_item(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 
-    _authenticate_asset_opname_access(session, current_user, x_opname_token)
+    _authenticate_asset_opname_access(session, current_user, x_opname_token, client_ip=resolve_request_ip(request))
     if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail=f"Sesi Opname Aset berstatus {session.status.value} dan tidak dapat diubah.")
 
@@ -2277,6 +2293,7 @@ def decode_asset_opname_image(
     session_id: int,
     payload: _AssetImageDecodePayload,
     x_opname_token: Optional[str] = Header(None, alias="X-Opname-Token"),
+    request: Request = None,
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
@@ -2284,7 +2301,7 @@ def decode_asset_opname_image(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 
-    _authenticate_asset_opname_access(session, current_user, x_opname_token)
+    _authenticate_asset_opname_access(session, current_user, x_opname_token, client_ip=resolve_request_ip(request))
     if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Sesi opname aset sudah selesai/dibatalkan.")
 
@@ -2376,6 +2393,12 @@ def finalize_asset_opname_session(
     if payload.notes is not None and payload.notes.strip():
         session.notes = payload.notes.strip()
 
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "ASSET_OPNAME_FINALIZE", "asset_opname", session.id,
+        f"Finalisasi Opname Aset {session.opname_no}: pindah={relocated_count}, disposal={disposed_count}",
+        store_id=session.store_id,
+    )
     db.commit()
     return {
         "status": "success",
@@ -2407,6 +2430,12 @@ def cancel_asset_opname_session(
     now_wib = get_now_wib_naive()
     session.status = AssetOpnameStatusEnum.CANCELLED
     session.end_time = now_wib
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "ASSET_OPNAME_CANCEL", "asset_opname", session.id,
+        f"Opname Aset {session.opname_no} dibatalkan",
+        store_id=session.store_id,
+    )
     db.commit()
     return {
         "status": "success",

@@ -581,7 +581,12 @@ def test_mobile_opname_multi_hp_decimals_sum_delta_decode_and_store_isolation(se
 
     r_add = client.post(f"/api/inventory/opname/{sid}/add-item?barcode_or_sku={bc2}", headers=tok_hdr)
     assert r_add.status_code == 200, r_add.text
-    assert float(r_add.json()["item"]["captured_system_stock"]) == pytest.approx(8.0)
+    # Blind count: petugas HP anonim tidak menerima stok sistem/HPP pada respons /add-item
+    assert r_add.json()["item"]["captured_system_stock"] is None
+    with TestingSessionLocal() as db:
+        added_row = db.query(StockOpnameItem).filter_by(session_id=sid, product_id=p2_id).first()
+        assert added_row is not None
+        assert float(added_row.captured_system_stock) == pytest.approx(8.0)
 
     # Input bertahap 2-fase: Tahap 1 Gudang dulu, Display dikunci (409); setelah Gudang selesai baru buka Display (tanpa revisi palsu!)
     r_block_disp = client.post(

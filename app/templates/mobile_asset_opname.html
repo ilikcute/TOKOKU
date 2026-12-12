@@ -107,7 +107,7 @@
 
             <div class="card">
                 <div style="display:flex; gap:8px; margin-bottom:8px;">
-                    <input type="text" id="searchInput" aria-label="Cari kode aset, nomor seri, atau nama aset" placeholder="Scan QR / Kode Aset (FA-...) / No Seri / Nama..." oninput="renderList()" onkeydown="handleSearchKey(event)">
+                    <input type="text" id="searchInput" aria-label="Cari kode aset, nomor seri, atau nama aset" placeholder="Scan QR / Kode Aset (FA-...) / No Seri / Nama..." oninput="onSearchInput()" onkeydown="handleSearchKey(event)">
                     <button type="button" class="btn btn-outline" onclick="triggerPhotoScan()" title="Foto QR / Barcode" aria-label="Foto QR atau barcode aset">📷</button>
                 </div>
                 <button id="btnToggleCam" class="btn btn-primary" onclick="toggleCameraScanner()">📷 Scan QR Label Aset</button>
@@ -189,6 +189,8 @@
         let activeItem = null;
         let selectedCondition = 'FOUND_GOOD';
         let activeTab = 'unchecked';
+        const PAGE_SIZE = 80;
+        let visibleCount = PAGE_SIZE;
         let html5QrCode = null;
         let isScanning = false;
 
@@ -338,8 +340,19 @@
 
         function setTab(tab, el) {
             activeTab = tab;
+            visibleCount = PAGE_SIZE;
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             el.classList.add('active');
+            renderList();
+        }
+
+        function onSearchInput() {
+            visibleCount = PAGE_SIZE;
+            renderList();
+        }
+
+        function loadMoreItems() {
+            visibleCount += PAGE_SIZE;
             renderList();
         }
 
@@ -364,7 +377,7 @@
                 return;
             }
 
-            filtered.slice(0, 80).forEach(it => {
+            filtered.slice(0, visibleCount).forEach(it => {
                 const div = document.createElement('button');
                 div.type = 'button';
                 let cls = 'asset-item';
@@ -385,6 +398,17 @@
                 `;
                 container.appendChild(div);
             });
+
+            if (filtered.length > visibleCount) {
+                const rem = filtered.length - visibleCount;
+                const btnMore = document.createElement('button');
+                btnMore.type = 'button';
+                btnMore.className = 'btn btn-outline';
+                btnMore.style.marginTop = '8px';
+                btnMore.textContent = `Muat Lebih Banyak (${rem} tersisa)`;
+                btnMore.onclick = loadMoreItems;
+                container.appendChild(btnMore);
+            }
         }
 
         function handleSearchKey(e) {

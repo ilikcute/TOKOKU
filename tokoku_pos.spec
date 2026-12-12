@@ -10,8 +10,6 @@ ICON_PATH = os.path.join(PROJECT_ROOT, "desktop", "assets", "app_icon.ico")
 datas = []
 # CustomTkinter themes and assets
 datas += collect_data_files('customtkinter')
-# ttkbootstrap themes and assets
-datas += collect_data_files('ttkbootstrap')
 # Desktop assets (icons, images)
 datas += [('desktop/assets', 'desktop/assets')]
 # App templates & static vendor assets
@@ -54,7 +52,6 @@ hiddenimports = [
     'bcrypt',
     'jwt',
     'customtkinter',
-    'ttkbootstrap',
     'PIL',
     'PIL.Image',
     'PIL.ImageTk',

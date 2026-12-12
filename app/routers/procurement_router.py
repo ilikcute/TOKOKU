@@ -1160,6 +1160,12 @@ def cancel_purchase_order(
         if ref_pr:
             ref_pr.status = PRStatusEnum.APPROVED
 
+    from app.utils.audit import record_audit_log
+    record_audit_log(
+        db, current_user, "PO_CANCEL", "purchase_order", po.id,
+        f"PO '{po.po_no}' dibatalkan" + (f": {cancel_reason}" if cancel_reason else ""),
+        store_id=po.store_id,
+    )
     db.commit()
     return {"message": f"Purchase Order '{po.po_no}' berhasil dibatalkan."}
 
@@ -2567,8 +2573,16 @@ def create_purchase_return(
                         AccountsPayable.goods_receipt_id == new_ret.receipt_id,
                         AccountsPayable.status == DebtStatusEnum.PAID,
                     ).first()
+                    if not paid_ap and new_ret.po_id:
+                        paid_ap = db.query(AccountsPayable).filter(
+                            AccountsPayable.purchase_order_id == new_ret.po_id,
+                            AccountsPayable.status == DebtStatusEnum.PAID,
+                        ).first()
                     if paid_ap:
                         ap_deduction_val = Decimal("0.00")
+
+            new_ret.ap_deduction_amount = ap_deduction_val
+            db.flush()
 
             # 4. Auto-Journaling GL Hook (Double-Entry Engine: Utang D / Kas D, Persediaan K, PPN Masukan K)
             post_from_purchase_return(db=db, ret=new_ret, user_id=current_user.id, ap_deduction=ap_deduction_val)

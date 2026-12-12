@@ -37,6 +37,7 @@ from app.schemas import (
     CashFlowStatementOut, NotesToFinancialStatementsOut
 )
 from app.auth import get_current_user, require_permission, enforce_store_access, resolve_scoped_store_id
+from app.utils.audit import record_audit_log
 from app.utils.timezone import get_now_wib_naive
 from app.services.journal_service import (
     post_entry, post_opening_balance, recalculate_and_heal_financial_journals
@@ -369,6 +370,15 @@ def create_manual_journal(
             created_by=current_user.id,
             is_adjustment=True
         )
+        record_audit_log(
+            db,
+            current_user,
+            "MANUAL_JOURNAL_CREATE",
+            "journal_entry",
+            entry.id,
+            f"Jurnal manual {entry.entry_no} ({payload.entry_date}): {payload.description}",
+            store_id=payload.store_id,
+        )
         db.commit()
         db.refresh(entry)
         return _serialize_journal(entry)
@@ -466,6 +476,15 @@ def set_opening_balance(
             year=payload.year,
             lines=lines_raw,
             user_id=current_user.id
+        )
+        record_audit_log(
+            db,
+            current_user,
+            "OPENING_BALANCE_SET",
+            "journal_entry",
+            entry.id,
+            f"Saldo awal {entry.entry_no} (tahun {payload.year})",
+            store_id=payload.store_id,
         )
         db.commit()
         db.refresh(entry)
