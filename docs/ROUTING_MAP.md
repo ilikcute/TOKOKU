@@ -2,7 +2,7 @@
 
 > **Dibuat otomatis** oleh `tools/generate_routing_map.py` langsung dari kode. Jangan edit manual — jalankan ulang skripnya setelah mengubah form/endpoint.
 
-**Ringkasan:** 71 fitur menu · 126 kelas form/view · 243 method `api_client` · 252 endpoint di 17 router · 61 model tabel.
+**Ringkasan:** 71 fitur menu · 126 kelas form/view · 243 method `api_client` · 252 endpoint di 17 router · 62 model tabel.
 
 ## 0. Alur satu klik
 
@@ -53,7 +53,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Hak Akses & Pengguna <br>`settings_rbac` | `settings_rbac` | `views/rbac_dialog.py:753` **RBACDialog** | RolePermissionDialog, UserFormDialog | 11 |  |
 |  Konfigurasi Bot Telegram <br>`settings_telegram` | `settings_telegram` | `views/telegram_config_dialog.py:60` **TelegramConfigDialog** | — | 5 |  |
 |  Koneksi Database MySQL <br>`settings_db` | `settings_db` | `views/database_config_dialog.py:236` **DatabaseConfigDialog** | — | 1 |  |
-|  Backup & Restore Database <br>`settings_backup_restore` | `settings_db` | `views/backup_restore_dialog.py:249` **BackupRestoreDialog** | OperationLoadingModal | 2 |  |
+|  Backup & Restore Database <br>`settings_backup_restore` | `settings_db` | `views/backup_restore_dialog.py:245` **BackupRestoreDialog** | OperationLoadingModal | 2 |  |
 |  Reset & Restore Database Toko Baru (Khusus Admin) <br>`settings_database_reset` | `settings_database_reset` | `views/database_reset_dialog.py:31` **DatabaseResetDialog** | — | 1 | Khusus Admin. |
 
 ### Master Data
@@ -82,7 +82,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 
 | Menu | Izin (perm) | Form utama | Form anak | Endpoint | Catatan |
 |---|---|---|---|---|---|
-|  Layar Transaksi Kasir POS [F1] <br>`pos` | `pos` | `views/pos_view.py:710` **POSView** | CustomerDisplayWindow, POSSalesReturnModal, POSSalesReturnView, _ReturnStateDict, ChangeReturnModal, ProductSearchModal, PromoDetailModal, SupervisorOverrideDialog | 13 |  |
+|  Layar Transaksi Kasir POS [F1] <br>`pos` | `pos` | `views/pos_view.py:718` **POSView** | CustomerDisplayWindow, POSSalesReturnModal, POSSalesReturnView, _ReturnStateDict, ChangeReturnModal, ProductSearchModal, PromoDetailModal, SupervisorOverrideDialog | 13 |  |
 |  Retur Penjualan Kasir [F6] <br>`sales_return` | `pos_return` | `views/pos_sales_return_view.py:67` **POSSalesReturnView** | _ReturnStateDict | 2 |  |
 
 ### Transaksi Lain-lain
@@ -101,7 +101,7 @@ Kolom **Form utama** = kelas yang dibuka; **Form anak** = dialog/modal yang dibu
 |  Cetak Barcode Produk & Handbook Kasir <br>`barcode_print` | `barcode_print` | `views/barcode_print_view.py:110` **BarcodePrintView** | AddManualBarcodeDialog, BarcodePrintPreviewDialog | 5 |  |
 |  Jadwal Kerja Karyawan [Shift Roster] <br>`employee_schedule` | `attendance_manage`, `settings_rbac` | `views/employee_schedule_view.py:847` **EmployeeScheduleView** | BatchScheduleModal, CopyWeekModal, EditScheduleModal | 5 |  |
 |  Pengajuan Cuti, Izin & Lembur Karyawan <br>`employee_leave` | `hr_leave_request`, `hr_leave_approve`, `attendance_manage`, `settings_rbac` | `views/employee_leave_view.py:391` **EmployeeLeaveView** | LeaveRequestModal, OvertimeRequestModal | 11 |  |
-|  Cetak ID Card Karyawan [QR Code] <br>`employee_id_card` | `attendance_manage`, `settings_rbac` | `views/employee_id_card_view.py:111` **EmployeeIdCardView** | — | 4 |  |
+|  Cetak ID Card Karyawan [QR Code] <br>`employee_id_card` | `attendance_manage`, `settings_rbac` | `views/employee_id_card_view.py:117` **EmployeeIdCardView** | — | 4 |  |
 |  Absensi Karyawan [Scan QR] <br>`attendance` | `attendance_manage`, `pos`, `settings_rbac` | `views/attendance_view.py:225` **AttendanceView** | ManualAttendanceModal | 7 |  |
 
 ### Keuangan
@@ -184,9 +184,9 @@ Setiap form: lokasi file, siapa yang membuka, form anak yang dibuka, dan endpoin
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `change_password()` | `POST /api/auth/change-password` | `auth_router.py:231` change_own_password() | (semua login) | — |
-| `get_active_shift()` | `GET /api/shifts/active` | `shift_router.py:251` get_active_shift() | (semua login) | ShiftStatusEnum, shift_logs |
-| `get_pending_eod_status()` | `GET /api/eod/pending-status` | `eod_router.py:760` get_pending_eod_status() | (semua login) | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, transactions |
+| `change_password()` | `POST /api/auth/change-password` | `auth_router.py:294` change_own_password() | (semua login) | — |
+| `get_active_shift()` | `GET /api/shifts/active` | `shift_router.py:266` get_active_shift() | (semua login) | ShiftStatusEnum, shift_logs |
+| `get_pending_eod_status()` | `GET /api/eod/pending-status` | `eod_router.py:771` get_pending_eod_status() | (semua login) | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, transactions |
 | `get_stores()` | `GET /api/stores` | `store_router.py:363` list_stores() | (semua login) | warehouses_stores |
 
 ### `desktop/views/about_dialog.py`
@@ -295,7 +295,7 @@ _Dialog Opname Aktiva Tetap (Desktop & QR Scanner HP) dengan opsi hapus buku & j
 | `finalize_asset_opname()` | `POST /api/accounting/fixed-assets/opname/{session_id}/finalize` | `accounting_router.py:2297` finalize_asset_opname_session() | (publik) | AssetConditionEnum, AssetOpnameStatusEnum, fixed_asset_opname_items, fixed_asset_opname_sessions, fixed_assets |
 | `get_active_asset_opname()` | `GET /api/accounting/fixed-assets/opname/active` | `accounting_router.py:2033` get_active_asset_opname_session() | (opsional) | AssetOpnameStatusEnum, fixed_asset_opname_sessions |
 | `get_asset_opname_detail()` | `GET /api/accounting/fixed-assets/opname/{session_id}` | `accounting_router.py:2172` get_asset_opname_detail() | (opsional) | fixed_asset_opname_items, fixed_asset_opname_sessions |
-| `get_server_network_info()` | `GET /api/inventory/server-info` | `inventory_router.py:2292` get_server_network_info() | (semua login) | — |
+| `get_server_network_info()` | `GET /api/inventory/server-info` | `inventory_router.py:2308` get_server_network_info() | (semua login) | — |
 | `scan_asset_opname_item()` | `POST /api/accounting/fixed-assets/opname/{session_id}/scan` | `accounting_router.py:2206` scan_asset_opname_item() | (opsional) | AssetConditionEnum, AssetOpnameStatusEnum, fixed_asset_opname_items, fixed_asset_opname_sessions, fixed_assets |
 | `start_asset_opname()` | `POST /api/accounting/fixed-assets/opname/start` | `accounting_router.py:2088` start_asset_opname_session() | (publik) | AssetConditionEnum, AssetOpnameStatusEnum, fixed_asset_opname_items, fixed_asset_opname_sessions, fixed_assets |
 
@@ -396,7 +396,7 @@ _Modal Input / Koreksi Absensi Manual oleh Supervisor & Admin._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `record_manual_attendance()` | `POST /api/attendance/manual` | `attendance_router.py:547` upsert_manual_attendance() | attendance_manage, hr_leave_approve, settings_rbac | AttendanceStatusEnum, employee_attendances, users |
+| `record_manual_attendance()` | `POST /api/attendance/manual` | `attendance_router.py:549` upsert_manual_attendance() | attendance_manage, hr_leave_approve, settings_rbac | AttendanceStatusEnum, employee_attendances, users |
 
 **AttendanceView** — View (halaman) · baris 225 · turunan dari `tk.Frame`
 _Tampilan Layar Utama Absensi Karyawan & Scan ID Card QR Code._
@@ -404,20 +404,20 @@ _Tampilan Layar Utama Absensi Karyawan & Scan ID Card QR Code._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_attendance_history()` | `GET /api/attendance/history` | `attendance_router.py:631` get_attendance_history() | (semua login) | AttendanceStatusEnum, employee_attendances, users |
+| `get_attendance_history()` | `GET /api/attendance/history` | `attendance_router.py:633` get_attendance_history() | (semua login) | AttendanceStatusEnum, employee_attendances, users |
 | `get_attendance_staff_options()` | `GET /api/attendance/staff-options` | `attendance_router.py:259` get_hr_staff_options() | attendance_manage, hr_leave_request, hr_leave_approve, settings_rbac | roles, users, warehouses_stores |
-| `get_attendance_today_summary()` | `GET /api/attendance/today-summary` | `attendance_router.py:725` get_today_attendance_summary() | (semua login) | AttendanceStatusEnum, employee_attendances, users |
+| `get_attendance_today_summary()` | `GET /api/attendance/today-summary` | `attendance_router.py:727` get_today_attendance_summary() | (semua login) | AttendanceStatusEnum, employee_attendances, users |
 | `get_stores()` | `GET /api/stores` | `store_router.py:363` list_stores() | (semua login) | warehouses_stores |
-| `get_users()` | `GET /api/auth/users` | `auth_router.py:691` list_users() | settings_rbac | users |
-| `scan_attendance()` | `POST /api/attendance/scan` | `attendance_router.py:378` scan_employee_attendance() | (semua login) | AttendanceStatusEnum, employee_attendances, employee_schedules |
+| `get_users()` | `GET /api/auth/users` | `auth_router.py:675` list_users() | settings_rbac | users |
+| `scan_attendance()` | `POST /api/attendance/scan` | `attendance_router.py:380` scan_employee_attendance() | (semua login) | AttendanceStatusEnum, employee_attendances, employee_schedules |
 
 ### `desktop/views/backup_restore_dialog.py`
 
-**OperationLoadingModal** — Dialog / Modal · baris 61 · turunan dari `tk.Toplevel`
+**OperationLoadingModal** — Dialog / Modal · baris 62 · turunan dari `tk.Toplevel`
 _Modal Dialog Animasi & Proteksi Multi-Klik:_
 - Dibuka dari: `BackupRestoreDialog`
 
-**BackupRestoreDialog** — Dialog / Modal · baris 249 · turunan dari `StandardModal`
+**BackupRestoreDialog** — Dialog / Modal · baris 245 · turunan dari `StandardModal`
 _MODAL TERPADU TOKOKU:_
 - Dibuka dari: `MainWindow`
 - Membuka: `OperationLoadingModal`
@@ -425,7 +425,7 @@ _MODAL TERPADU TOKOKU:_
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_sync_status()` | `GET /api/sync/status` | `sync_router.py:20` api_get_sync_status() | (semua login) | — |
-| `verify_admin()` | `POST /api/auth/verify-admin` | `auth_router.py:257` verify_admin() | settings_database_reset, settings_db | — |
+| `verify_admin()` | `POST /api/auth/verify-admin` | `auth_router.py:324` verify_admin() | settings_database_reset | — |
 
 ### `desktop/views/barcode_print_view.py`
 
@@ -433,7 +433,7 @@ _MODAL TERPADU TOKOKU:_
 _Modul Cetak Barcode Produk & Handbook Kasir POS_
 - Membuka: `AddManualBarcodeDialog`, `BarcodePrintPreviewDialog`
 
-**AddManualBarcodeDialog** — Dialog / Modal · baris 856 · turunan dari `ManualQueuePickerMixin, StandardModal`
+**AddManualBarcodeDialog** — Dialog / Modal · baris 888 · turunan dari `ManualQueuePickerMixin, StandardModal`
 _⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Barcode._
 - Dibuka dari: `BarcodePrintView`
 
@@ -445,7 +445,7 @@ _⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Barcode._
 | `get_racks()` | `GET /api/stores/racks` | `store_router.py:24` list_racks() | (semua login) | product_stocks, products, racks_shelves |
 | `search_products_light()` | `GET /api/products/search` | `product_router.py:1268` search_products_light() | (semua login) | products |
 
-**BarcodePrintPreviewDialog** — Dialog / Modal · baris 2009 · turunan dari `tk.Toplevel`
+**BarcodePrintPreviewDialog** — Dialog / Modal · baris 2041 · turunan dari `tk.Toplevel`
 _Dialog Preview & Eksekusi Cetak Barcode Produk / Handbook Kasir A4_
 - Dibuka dari: `BarcodePrintView`
 
@@ -462,12 +462,12 @@ _Halaman Khusus Arsip Laporan & Riwayat Penutupan Periode_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_eod_history()` | `GET /api/eod/history` | `eod_router.py:936` list_daily_closings() | eod_z_report, period_archive | daily_closings |
-| `get_monthly_closings()` | `GET /api/eod/monthly/history` | `eod_router.py:1576` list_monthly_closings() | eom_closing, period_archive | monthly_closings |
-| `get_monthly_report()` | `GET /api/eod/monthly-report/{closing_no}` | `eod_router.py:1622` get_monthly_report() | eom_closing, period_archive | monthly_closings |
-| `get_shift_history()` | `GET /api/shifts` | `shift_router.py:1571` list_shifts() | shift_open, shift_close, eod_z_report, period_archive | PaymentMethodEnum, ShiftStatusEnum, sales_returns, shift_logs, transaction_payments, transactions |
-| `get_x_report()` | `GET /api/shifts/{shift_id}/x-report` | `shift_router.py:1374` get_x_report() | (semua login) | ShiftStatusEnum, shift_logs |
-| `get_z_report()` | `GET /api/eod/{closing_no}` | `eod_router.py:974` get_z_report() | eod_z_report, period_archive | daily_closings, shift_logs, transactions |
+| `get_eod_history()` | `GET /api/eod/history` | `eod_router.py:947` list_daily_closings() | eod_z_report, period_archive | daily_closings |
+| `get_monthly_closings()` | `GET /api/eod/monthly/history` | `eod_router.py:1593` list_monthly_closings() | eom_closing, period_archive | monthly_closings |
+| `get_monthly_report()` | `GET /api/eod/monthly-report/{closing_no}` | `eod_router.py:1639` get_monthly_report() | eom_closing, period_archive | monthly_closings |
+| `get_shift_history()` | `GET /api/shifts` | `shift_router.py:1608` list_shifts() | shift_open, shift_close, eod_z_report, period_archive | PaymentMethodEnum, ShiftStatusEnum, sales_returns, shift_logs, transaction_payments, transactions |
+| `get_x_report()` | `GET /api/shifts/{shift_id}/x-report` | `shift_router.py:1411` get_x_report() | (semua login) | ShiftStatusEnum, shift_logs |
+| `get_z_report()` | `GET /api/eod/{closing_no}` | `eod_router.py:985` get_z_report() | eod_z_report, period_archive | daily_closings, shift_logs, transactions |
 
 ### `desktop/views/customer_display_view.py`
 
@@ -482,7 +482,7 @@ _Halaman Dashboard Utama - Executive Analytics & Live Operational Reporting_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_dashboard_summary()` | `GET /api/dashboard/summary` | `dashboard_router.py:370` get_dashboard_summary() | dashboard_analytics | CashMovementEnum, DebtStatusEnum, PriceTagStatusEnum, ShiftStatusEnum, accounts_payable, accounts_receivable, cash_movements, categories, goods_receipt_details, goods_receipts, price_tag_queues, product_stocks, products, roles, shift_logs, transaction_details, transactions |
+| `get_dashboard_summary()` | `GET /api/dashboard/summary` | `dashboard_router.py:377` get_dashboard_summary() | dashboard_analytics | CashMovementEnum, DebtStatusEnum, PriceTagStatusEnum, ShiftStatusEnum, accounts_payable, accounts_receivable, cash_movements, categories, goods_receipt_details, goods_receipts, price_tag_queues, product_stocks, products, roles, sales_returns, shift_logs, transaction_details, transactions |
 
 ### `desktop/views/database_config_dialog.py`
 
@@ -502,7 +502,7 @@ _⚡ ADMIN-ONLY MODAL: Reset Database Toko & Restore Default Roles/Users._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `factory_reset_database()` | `POST /api/settings/factory-reset` | `settings_router.py:73` execute_database_factory_reset() | settings_database_reset | ShiftStatusEnum, shift_logs |
+| `factory_reset_database()` | `POST /api/settings/factory-reset` | `settings_router.py:75` execute_database_factory_reset() | settings_database_reset | ShiftStatusEnum, shift_logs |
 
 ### `desktop/views/datepicker_modal.py`
 
@@ -512,15 +512,15 @@ _Modern, lightweight Tkinter calendar date picker modal._
 
 ### `desktop/views/employee_id_card_view.py`
 
-**EmployeeIdCardView** — View (halaman) · baris 111 · turunan dari `tk.Frame`
+**EmployeeIdCardView** — View (halaman) · baris 117 · turunan dari `tk.Frame`
 _Tampilan Layar Utama Cetak ID Card Karyawan ISO/KTP ber-QR Code & Foto 6x8._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_attendance_staff_options()` | `GET /api/attendance/staff-options` | `attendance_router.py:259` get_hr_staff_options() | attendance_manage, hr_leave_request, hr_leave_approve, settings_rbac | roles, users, warehouses_stores |
 | `get_stores()` | `GET /api/stores` | `store_router.py:363` list_stores() | (semua login) | warehouses_stores |
-| `get_users()` | `GET /api/auth/users` | `auth_router.py:691` list_users() | settings_rbac | users |
-| `update_user_photo()` | `PUT /api/auth/users/{user_id}/photo` | `auth_router.py:992` update_user_photo() | attendance_manage, settings_rbac | users |
+| `get_users()` | `GET /api/auth/users` | `auth_router.py:675` list_users() | settings_rbac | users |
+| `update_user_photo()` | `PUT /api/auth/users/{user_id}/photo` | `auth_router.py:977` update_user_photo() | attendance_manage, settings_rbac | users |
 
 ### `desktop/views/employee_leave_view.py`
 
@@ -530,8 +530,8 @@ _Modal Pengajuan Cuti, Izin, & Sakit Karyawan._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_leave()` | `POST /api/attendance/leaves` | `attendance_router.py:1443` create_leave_request() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves, users |
-| `get_leave_quota()` | `GET /api/attendance/leaves/quota/{user_id}` | `attendance_router.py:1397` get_user_leave_quota() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | users |
+| `create_leave()` | `POST /api/attendance/leaves` | `attendance_router.py:1449` create_leave_request() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves, users |
+| `get_leave_quota()` | `GET /api/attendance/leaves/quota/{user_id}` | `attendance_router.py:1399` get_user_leave_quota() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | users |
 
 **OvertimeRequestModal** — Dialog / Modal · baris 279 · turunan dari `StandardModal`
 _Modal Pengajuan Lembur Terencana (SPKL)._
@@ -539,7 +539,7 @@ _Modal Pengajuan Lembur Terencana (SPKL)._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_overtime()` | `POST /api/attendance/overtimes` | `attendance_router.py:1672` create_overtime_request() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_overtimes, users |
+| `create_overtime()` | `POST /api/attendance/overtimes` | `attendance_router.py:1683` create_overtime_request() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_overtimes, users |
 
 **EmployeeLeaveView** — View (halaman) · baris 391 · turunan dari `tk.Frame`
 _Halaman Terpadu Manajemen Cuti, Izin, Sakit & Lembur Karyawan (Menu C Operasional)._
@@ -547,15 +547,15 @@ _Halaman Terpadu Manajemen Cuti, Izin, Sakit & Lembur Karyawan (Menu C Operasion
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `approve_leave()` | `POST /api/attendance/leaves/{leave_id}/approve` | `attendance_router.py:1525` approve_leave_request() | hr_leave_approve, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves, users |
-| `approve_overtime()` | `POST /api/attendance/overtimes/{ot_id}/approve` | `attendance_router.py:1725` approve_overtime_request() | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes |
-| `cancel_leave()` | `POST /api/attendance/leaves/{leave_id}/cancel` | `attendance_router.py:1582` cancel_leave_request() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_leaves |
-| `get_leave_quota()` | `GET /api/attendance/leaves/quota/{user_id}` | `attendance_router.py:1397` get_user_leave_quota() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | users |
-| `get_leaves()` | `GET /api/attendance/leaves` | `attendance_router.py:1337` get_leaves() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_leaves, users |
-| `get_overtimes()` | `GET /api/attendance/overtimes` | `attendance_router.py:1615` get_overtimes() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_overtimes, users |
-| `reject_leave()` | `POST /api/attendance/leaves/{leave_id}/reject` | `attendance_router.py:1559` reject_leave_request() | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_leaves |
-| `reject_overtime()` | `POST /api/attendance/overtimes/{ot_id}/reject` | `attendance_router.py:1745` reject_overtime_request() | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes |
-| `update_leave_quota()` | `PUT /api/attendance/leaves/quota/{user_id}` | `attendance_router.py:1426` update_user_leave_quota() | hr_leave_approve, settings_rbac | users |
+| `approve_leave()` | `POST /api/attendance/leaves/{leave_id}/approve` | `attendance_router.py:1531` approve_leave_request() | hr_leave_approve, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves, users |
+| `approve_overtime()` | `POST /api/attendance/overtimes/{ot_id}/approve` | `attendance_router.py:1736` approve_overtime_request() | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes |
+| `cancel_leave()` | `POST /api/attendance/leaves/{leave_id}/cancel` | `attendance_router.py:1593` cancel_leave_request() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_leaves |
+| `get_leave_quota()` | `GET /api/attendance/leaves/quota/{user_id}` | `attendance_router.py:1399` get_user_leave_quota() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | users |
+| `get_leaves()` | `GET /api/attendance/leaves` | `attendance_router.py:1339` get_leaves() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_leaves, users |
+| `get_overtimes()` | `GET /api/attendance/overtimes` | `attendance_router.py:1626` get_overtimes() | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_overtimes, users |
+| `reject_leave()` | `POST /api/attendance/leaves/{leave_id}/reject` | `attendance_router.py:1570` reject_leave_request() | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_leaves |
+| `reject_overtime()` | `POST /api/attendance/overtimes/{ot_id}/reject` | `attendance_router.py:1760` reject_overtime_request() | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes |
+| `update_leave_quota()` | `PUT /api/attendance/leaves/quota/{user_id}` | `attendance_router.py:1428` update_user_leave_quota() | hr_leave_approve, settings_rbac | users |
 
 ### `desktop/views/employee_schedule_view.py`
 
@@ -565,8 +565,8 @@ _Dialog Modal untuk Pembuatan Jadwal Kerja Shift secara Massal._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_batch_schedules()` | `POST /api/attendance/schedules` | `attendance_router.py:982` create_batch_schedules() | attendance_manage, settings_rbac | employee_schedules, users |
-| `get_schedules()` | `GET /api/attendance/schedules` | `attendance_router.py:866` get_schedules() | (semua login) | employee_schedules, users |
+| `create_batch_schedules()` | `POST /api/attendance/schedules` | `attendance_router.py:984` create_batch_schedules() | attendance_manage, settings_rbac | employee_schedules, users |
+| `get_schedules()` | `GET /api/attendance/schedules` | `attendance_router.py:868` get_schedules() | (semua login) | employee_schedules, users |
 
 **CopyWeekModal** — Dialog / Modal · baris 606 · turunan dari `StandardModal`
 _Dialog Modal untuk Menyalin Jadwal Roster 1 Minggu Penuh._
@@ -574,7 +574,7 @@ _Dialog Modal untuk Menyalin Jadwal Roster 1 Minggu Penuh._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `copy_schedules_week()` | `POST /api/attendance/schedules/copy-week` | `attendance_router.py:1066` copy_week_schedules() | attendance_manage, settings_rbac | employee_schedules |
+| `copy_schedules_week()` | `POST /api/attendance/schedules/copy-week` | `attendance_router.py:1068` copy_week_schedules() | attendance_manage, settings_rbac | employee_schedules |
 
 **EditScheduleModal** — Dialog / Modal · baris 706 · turunan dari `StandardModal`
 _Dialog Modal untuk Mengedit 1 Jadwal Shift yang Sudah Tersetting (Karyawan & Tanggal Tetap)._
@@ -582,7 +582,7 @@ _Dialog Modal untuk Mengedit 1 Jadwal Shift yang Sudah Tersetting (Karyawan & Ta
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `update_schedule()` | `PUT /api/attendance/schedules/{schedule_id}` | `attendance_router.py:1132` update_schedule() | attendance_manage, settings_rbac | employee_schedules |
+| `update_schedule()` | `PUT /api/attendance/schedules/{schedule_id}` | `attendance_router.py:1134` update_schedule() | attendance_manage, settings_rbac | employee_schedules |
 
 **EmployeeScheduleView** — View (halaman) · baris 847 · turunan dari `tk.Frame`
 _Halaman Utama Pengelolaan Jadwal Kerja & Shift Roster Karyawan._
@@ -590,8 +590,8 @@ _Halaman Utama Pengelolaan Jadwal Kerja & Shift Roster Karyawan._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `batch_delete_schedules()` | `POST /api/attendance/schedules/batch-delete` | `attendance_router.py:1193` batch_delete_schedules() | attendance_manage, settings_rbac | employee_schedules |
-| `get_schedules()` | `GET /api/attendance/schedules` | `attendance_router.py:866` get_schedules() | (semua login) | employee_schedules, users |
+| `batch_delete_schedules()` | `POST /api/attendance/schedules/batch-delete` | `attendance_router.py:1195` batch_delete_schedules() | attendance_manage, settings_rbac | employee_schedules |
+| `get_schedules()` | `GET /api/attendance/schedules` | `attendance_router.py:868` get_schedules() | (semua login) | employee_schedules, users |
 
 ### `desktop/views/eod_view.py`
 
@@ -601,11 +601,11 @@ _Halaman Khusus Penutupan Hari Toko (End of Day / EOD / Z-Report)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `close_the_day()` | `POST /api/eod/close-day` | `eod_router.py:271` close_the_day() | eod_z_report | CashMovementEnum, ClosingStatusEnum, ShiftStatusEnum, cash_movements, daily_closings, sales_returns, shift_logs, transaction_details, transactions, warehouses_stores |
-| `get_eod_history()` | `GET /api/eod/history` | `eod_router.py:936` list_daily_closings() | eod_z_report, period_archive | daily_closings |
-| `get_pending_eod_status()` | `GET /api/eod/pending-status` | `eod_router.py:760` get_pending_eod_status() | (semua login) | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, transactions |
-| `get_z_report()` | `GET /api/eod/{closing_no}` | `eod_router.py:974` get_z_report() | eod_z_report, period_archive | daily_closings, shift_logs, transactions |
-| `reopen_day()` | `POST /api/eod/reopen-day` | `eod_router.py:656` reopen_the_day() | eod_z_report | JournalSourceTypeEnum, daily_closings, daily_stock_balances, journal_entries, transactions, warehouses_stores |
+| `close_the_day()` | `POST /api/eod/close-day` | `eod_router.py:277` close_the_day() | eod_z_report | CashMovementEnum, ClosingStatusEnum, ShiftStatusEnum, cash_movements, daily_closings, sales_returns, shift_logs, transaction_details, transactions, warehouses_stores |
+| `get_eod_history()` | `GET /api/eod/history` | `eod_router.py:947` list_daily_closings() | eod_z_report, period_archive | daily_closings |
+| `get_pending_eod_status()` | `GET /api/eod/pending-status` | `eod_router.py:771` get_pending_eod_status() | (semua login) | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, transactions |
+| `get_z_report()` | `GET /api/eod/{closing_no}` | `eod_router.py:985` get_z_report() | eod_z_report, period_archive | daily_closings, shift_logs, transactions |
+| `reopen_day()` | `POST /api/eod/reopen-day` | `eod_router.py:661` reopen_the_day() | eod_z_report | JournalSourceTypeEnum, daily_closings, daily_stock_balances, journal_entries, transactions, warehouses_stores |
 
 ### `desktop/views/eom_view.py`
 
@@ -615,11 +615,11 @@ _Halaman Khusus Penutupan Bulan Toko (Month End / EOM / Tutup Buku Bulanan)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `close_month()` | `POST /api/eod/close-month` | `eod_router.py:1162` close_the_month() | eom_closing | ClosingStatusEnum, daily_closings, monthly_closings, monthly_stock_balances, shift_logs, transactions, warehouses_stores |
-| `get_monthly_closings()` | `GET /api/eod/monthly/history` | `eod_router.py:1576` list_monthly_closings() | eom_closing, period_archive | monthly_closings |
-| `get_monthly_report()` | `GET /api/eod/monthly-report/{closing_no}` | `eod_router.py:1622` get_monthly_report() | eom_closing, period_archive | monthly_closings |
-| `preview_monthly_closing()` | `GET /api/eod/monthly/preview` | `eod_router.py:1048` preview_monthly_closing() | eom_closing, period_archive | daily_closings, monthly_closings, shift_logs, transactions, warehouses_stores |
-| `reopen_month()` | `POST /api/eod/reopen-month` | `eod_router.py:1452` reopen_the_month() | eom_closing | JournalSourceTypeEnum, daily_closings, journal_entries, monthly_closings, monthly_stock_balances, warehouses_stores |
+| `close_month()` | `POST /api/eod/close-month` | `eod_router.py:1173` close_the_month() | eom_closing | ClosingStatusEnum, daily_closings, monthly_closings, monthly_stock_balances, shift_logs, transactions, warehouses_stores |
+| `get_monthly_closings()` | `GET /api/eod/monthly/history` | `eod_router.py:1593` list_monthly_closings() | eom_closing, period_archive | monthly_closings |
+| `get_monthly_report()` | `GET /api/eod/monthly-report/{closing_no}` | `eod_router.py:1639` get_monthly_report() | eom_closing, period_archive | monthly_closings |
+| `preview_monthly_closing()` | `GET /api/eod/monthly/preview` | `eod_router.py:1059` preview_monthly_closing() | eom_closing, period_archive | daily_closings, monthly_closings, shift_logs, transactions, warehouses_stores |
+| `reopen_month()` | `POST /api/eod/reopen-month` | `eod_router.py:1463` reopen_the_month() | eom_closing | JournalSourceTypeEnum, daily_closings, journal_entries, monthly_closings, monthly_stock_balances, warehouses_stores |
 
 ### `desktop/views/inventory_view.py`
 
@@ -628,65 +628,65 @@ _Halaman Khusus Penutupan Bulan Toko (Month End / EOM / Tutup Buku Bulanan)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `cancel_stock_opname()` | `POST /api/inventory/opname/{session_id}/cancel` | `inventory_router.py:1873` cancel_stock_opname_session() | inventory_opname_cancel | OpnameStatusEnum, stock_opname_sessions |
+| `cancel_stock_opname()` | `POST /api/inventory/opname/{session_id}/cancel` | `inventory_router.py:1886` cancel_stock_opname_session() | inventory_opname_cancel | OpnameStatusEnum, stock_opname_sessions |
 | `get_active_stock_opname()` | `GET /api/inventory/opname/active` | `inventory_router.py:570` get_active_stock_opname_session() | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
 | `get_categories()` | `GET /api/products/categories` | `product_router.py:40` list_categories() | (semua login) | categories |
-| `get_low_stock_alerts()` | `GET /api/inventory/low-stock-alerts` | `inventory_router.py:2125` get_low_stock_alerts() | (semua login) | product_stocks, products |
+| `get_low_stock_alerts()` | `GET /api/inventory/low-stock-alerts` | `inventory_router.py:2138` get_low_stock_alerts() | (semua login) | product_stocks, products |
 | `get_products()` | `GET /api/products` | `product_router.py:1330` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, units, warehouses_stores |
 | `get_racks()` | `GET /api/stores/racks` | `store_router.py:24` list_racks() | (semua login) | product_stocks, products, racks_shelves |
-| `stock_opname()` | `POST /api/inventory/stock-opname` | `inventory_router.py:1893` stock_opname() | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, products, racks_shelves, stock_movements, stock_opname_sessions, warehouses_stores |
+| `stock_opname()` | `POST /api/inventory/stock-opname` | `inventory_router.py:1906` stock_opname() | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, products, racks_shelves, stock_movements, stock_opname_sessions, warehouses_stores |
 
-**StartKKSODialog** — Dialog / Modal · baris 723 · turunan dari `StandardModal`
+**StartKKSODialog** — Dialog / Modal · baris 724 · turunan dari `StandardModal`
 - Dibuka dari: `InventoryView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `start_stock_opname()` | `POST /api/inventory/opname/start` | `inventory_router.py:384` start_stock_opname_session() | inventory_opname_start | OpnameStatusEnum, OpnameTypeEnum, categories, product_stocks, products, racks_shelves, stock_opname_items, stock_opname_sessions, warehouses_stores |
 
-**KKSOQRCodeDialog** — Dialog / Modal · baris 874 · turunan dari `StandardModal`
+**KKSOQRCodeDialog** — Dialog / Modal · baris 875 · turunan dari `StandardModal`
 - Dibuka dari: `KKSOPhysicalCountDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_server_network_info()` | `GET /api/inventory/server-info` | `inventory_router.py:2292` get_server_network_info() | (semua login) | — |
+| `get_server_network_info()` | `GET /api/inventory/server-info` | `inventory_router.py:2308` get_server_network_info() | (semua login) | — |
 
-**KKSOPhysicalCountDialog** — Dialog / Modal · baris 987 · turunan dari `tk.Toplevel`
+**KKSOPhysicalCountDialog** — Dialog / Modal · baris 988 · turunan dari `tk.Toplevel`
 - Dibuka dari: `InventoryView`
 - Membuka: `KKSOQRCodeDialog`, `KKSOReconciliationDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `add_stock_opname_item()` | `POST /api/inventory/opname/{session_id}/add-item` | `inventory_router.py:1024` add_product_to_stock_opname() | (opsional) | OpnameStatusEnum, OpnameTypeEnum, product_stocks, products, stock_opname_items, stock_opname_sessions |
-| `complete_stock_opname_display()` | `POST /api/inventory/opname/{session_id}/complete-display` | `inventory_router.py:1240` complete_display_opname_phase() | (opsional) | — |
-| `complete_stock_opname_warehouse()` | `POST /api/inventory/opname/{session_id}/complete-warehouse` | `inventory_router.py:1224` complete_warehouse_opname_phase() | (opsional) | — |
+| `add_stock_opname_item()` | `POST /api/inventory/opname/{session_id}/add-item` | `inventory_router.py:1027` add_product_to_stock_opname() | (opsional) | OpnameStatusEnum, OpnameTypeEnum, product_stocks, products, stock_opname_items, stock_opname_sessions |
+| `complete_stock_opname_display()` | `POST /api/inventory/opname/{session_id}/complete-display` | `inventory_router.py:1253` complete_display_opname_phase() | (opsional) | — |
+| `complete_stock_opname_warehouse()` | `POST /api/inventory/opname/{session_id}/complete-warehouse` | `inventory_router.py:1237` complete_warehouse_opname_phase() | (opsional) | — |
 | `get_stock_opname_detail()` | `GET /api/inventory/opname/{session_id}` | `inventory_router.py:752` get_stock_opname_detail() | (opsional) | categories, products, stock_opname_items, stock_opname_sessions |
-| `lock_stock_opname_draft()` | `POST /api/inventory/opname/{session_id}/lock-draft` | `inventory_router.py:1256` lock_stock_opname_to_draft() | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
-| `submit_stock_opname_counts()` | `POST /api/inventory/opname/{session_id}/count` | `inventory_router.py:851` submit_stock_opname_counts() | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
+| `lock_stock_opname_draft()` | `POST /api/inventory/opname/{session_id}/lock-draft` | `inventory_router.py:1269` lock_stock_opname_to_draft() | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
+| `submit_stock_opname_counts()` | `POST /api/inventory/opname/{session_id}/count` | `inventory_router.py:853` submit_stock_opname_counts() | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
 
-**KKSORevisionDialog** — Dialog / Modal · baris 1859 · turunan dari `StandardModal`
+**KKSORevisionDialog** — Dialog / Modal · baris 1867 · turunan dari `StandardModal`
 - Dibuka dari: `KKSOReconciliationDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `submit_stock_opname_revision()` | `POST /api/inventory/opname/{session_id}/revisions` | `inventory_router.py:1294` submit_stock_opname_revision() | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
+| `submit_stock_opname_revision()` | `POST /api/inventory/opname/{session_id}/revisions` | `inventory_router.py:1307` submit_stock_opname_revision() | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
 
-**KKSORevisionHistoryDialog** — Dialog / Modal · baris 2044 · turunan dari `tk.Toplevel`
+**KKSORevisionHistoryDialog** — Dialog / Modal · baris 2052 · turunan dari `tk.Toplevel`
 - Dibuka dari: `KKSOReconciliationDialog`, `ReportKKSOView`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_stock_opname_revisions()` | `GET /api/inventory/opname/{session_id}/revisions` | `inventory_router.py:1421` get_stock_opname_revisions() | inventory_opname, inventory_kkso_report | stock_opname_revisions, stock_opname_sessions |
+| `get_stock_opname_revisions()` | `GET /api/inventory/opname/{session_id}/revisions` | `inventory_router.py:1434` get_stock_opname_revisions() | inventory_opname, inventory_kkso_report | stock_opname_revisions, stock_opname_sessions |
 
-**KKSOReconciliationDialog** — Dialog / Modal · baris 2169 · turunan dari `tk.Toplevel`
+**KKSOReconciliationDialog** — Dialog / Modal · baris 2177 · turunan dari `tk.Toplevel`
 - Dibuka dari: `InventoryView`, `KKSOPhysicalCountDialog`, `ReportKKSOView`
 - Membuka: `KKSODocumentPreviewDialog`, `KKSORevisionDialog`, `KKSORevisionHistoryDialog`, `SupervisorOverrideDialog`
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `finalize_stock_opname()` | `POST /api/inventory/opname/{session_id}/finalize` | `inventory_router.py:1672` finalize_stock_opname_session() | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, stock_movements, stock_opname_items, stock_opname_sessions |
-| `get_stock_opname_reconciliation()` | `GET /api/inventory/opname/{session_id}/reconciliation` | `inventory_router.py:1467` get_stock_opname_reconciliation() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
+| `finalize_stock_opname()` | `POST /api/inventory/opname/{session_id}/finalize` | `inventory_router.py:1685` finalize_stock_opname_session() | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, stock_movements, stock_opname_items, stock_opname_sessions |
+| `get_stock_opname_reconciliation()` | `GET /api/inventory/opname/{session_id}/reconciliation` | `inventory_router.py:1480` get_stock_opname_reconciliation() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
 
-**KKSODocumentPreviewDialog** — Dialog / Modal · baris 2736 · turunan dari `tk.Toplevel`
+**KKSODocumentPreviewDialog** — Dialog / Modal · baris 2745 · turunan dari `tk.Toplevel`
 - Dibuka dari: `KKSOReconciliationDialog`, `ReportKKSOView`
 
 ### `desktop/views/log_viewer_dialog.py`
@@ -704,7 +704,7 @@ _Dialog Login Kasir / Staff Toko_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `login()` | `POST /api/auth/login` | `auth_router.py:124` login() | (publik) | users |
+| `login()` | `POST /api/auth/login` | `auth_router.py:125` login() | (publik) | users |
 
 ### `desktop/views/master_category_view.py`
 
@@ -747,7 +747,7 @@ _⚡ Modul Master Data Kategori Barang Toko:_
 | `get_all_products()` | `GET /api/products` | `product_router.py:1330` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, units, warehouses_stores |
 | `get_categories()` | `GET /api/products/categories` | `product_router.py:40` list_categories() | (semua login) | categories |
 | `get_next_product_code()` | `GET /api/products/next-code` | `product_router.py:1252` get_next_product_code() | (semua login) | products |
-| `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:54` get_ppn_config() | (semua login) | — |
+| `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:56` get_ppn_config() | (semua login) | — |
 | `get_products()` | `GET /api/products` | `product_router.py:1330` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, units, warehouses_stores |
 | `get_racks()` | `GET /api/stores/racks` | `store_router.py:24` list_racks() | (semua login) | product_stocks, products, racks_shelves |
 | `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:98` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
@@ -782,7 +782,7 @@ _⚡ Modul Master Data Rak & Planogram Toko/Gudang:_
 | `delete_rack()` | `DELETE /api/stores/racks/{rack_id}` | `store_router.py:300` delete_rack() | master_racks | goods_receipt_details, product_stocks, products, purchase_return_details, racks_shelves, sales_return_details, stock_movements, transaction_details |
 | `get_rack_planogram()` | `GET /api/stores/racks/{rack_id}/planogram` | `store_router.py:99` get_rack_planogram() | (semua login) | product_stocks, products, racks_shelves |
 | `get_racks()` | `GET /api/stores/racks` | `store_router.py:24` list_racks() | (semua login) | product_stocks, products, racks_shelves |
-| `get_store_profile()` | `GET /api/stores/{store_id}` | `store_router.py:420` get_store() | (semua login) | warehouses_stores |
+| `get_store_profile()` | `GET /api/stores/{store_id}` | `store_router.py:423` get_store() | (semua login) | warehouses_stores |
 | `update_rack()` | `PUT /api/stores/racks/{rack_id}` | `store_router.py:246` update_rack() | master_racks | racks_shelves, warehouses_stores |
 
 ### `desktop/views/master_supplier_view.py`
@@ -816,7 +816,7 @@ _Kartu kontainer modal kotak tegas 1px solid (seragam dengan DSFilterEntry & UIB
 **ScrollableCardFrame** — View (halaman) · baris 42 · turunan dari `tk.Frame`
 _Kontainer scroll modal terpadu (tk.Canvas + ttk.Scrollbar) dengan bingkai kotak tegas 1px._
 
-**StandardModal** — Dialog / Modal · baris 185 · turunan dari `tk.Toplevel`
+**StandardModal** — Dialog / Modal · baris 186 · turunan dari `tk.Toplevel`
 _⚡ PHASE UI-1: Komponen Modal Standar Terpadu TOKOKU POS & Inventory._
 
 ### `desktop/views/pagination_helper.py`
@@ -848,12 +848,12 @@ _⚡ Halaman Terbuka (Embedded View): Retur Penjualan Konsumen (Sales Return)._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_pos_transaction()` | `GET /api/pos/transactions/{transaction_no}` | `pos_router.py:2776` get_transaction_receipt() | pos, pos_history, report_sales | PaymentMethodEnum, sales_return_details, sales_returns, transaction_details, transactions |
-| `pos_sales_return()` | `POST /api/pos/return` | `pos_router.py:2906` pos_sales_return() | pos_return | DebtStatusEnum, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, customer_point_mutations, customers, daily_stock_balances, product_stocks, sales_return_details, sales_returns, shift_logs, stock_movements, transaction_details, transactions |
+| `get_pos_transaction()` | `GET /api/pos/transactions/{transaction_no}` | `pos_router.py:2784` get_transaction_receipt() | pos, pos_history, report_sales | PaymentMethodEnum, sales_return_details, sales_returns, transaction_details, transactions |
+| `pos_sales_return()` | `POST /api/pos/return` | `pos_router.py:2914` pos_sales_return() | pos_return | DebtStatusEnum, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, customer_point_mutations, customers, daily_stock_balances, product_stocks, sales_return_details, sales_returns, shift_logs, stock_movements, transaction_details, transactions |
 
 ### `desktop/views/pos_view.py`
 
-**ProductSearchModal** — Dialog / Modal · baris 93 · turunan dari `StandardModal`
+**ProductSearchModal** — Dialog / Modal · baris 95 · turunan dari `StandardModal`
 _Modal Dialog Pencarian Produk & Katalog Luas & Lebar (Tombol Cepat [F1])._
 - Dibuka dari: `POSView`
 
@@ -861,11 +861,11 @@ _Modal Dialog Pencarian Produk & Katalog Luas & Lebar (Tombol Cepat [F1])._
 |---|---|---|---|---|
 | `get_products()` | `GET /api/products` | `product_router.py:1330` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, units, warehouses_stores |
 
-**ChangeReturnModal** — Dialog / Modal · baris 318 · turunan dari `StandardModal`
+**ChangeReturnModal** — Dialog / Modal · baris 321 · turunan dari `StandardModal`
 _Modal Khusus Uang Kembalian Kasir (Font Besar & Tebal Hitam)._
 - Dibuka dari: `POSView`
 
-**PromoDetailModal** — Dialog / Modal · baris 438 · turunan dari `StandardModal`
+**PromoDetailModal** — Dialog / Modal · baris 441 · turunan dari `StandardModal`
 _Modal Dialog Detail & Mekanisme Promosi (StandardModal scrollable dengan ttk.Scrollbar terpadu)._
 - Dibuka dari: `POSView`
 
@@ -873,7 +873,7 @@ _Modal Dialog Detail & Mekanisme Promosi (StandardModal scrollable dengan ttk.Sc
 |---|---|---|---|---|
 | `scan_product()` | `GET /api/pos/scan` | `pos_router.py:112` scan_product() | pos | goods_receipt_details, goods_receipts, product_stocks, products |
 
-**POSView** — View (halaman) · baris 710 · turunan dari `tk.Frame`
+**POSView** — View (halaman) · baris 718 · turunan dari `tk.Frame`
 _Tampilan Layar POS Utama Terpadu (Inspirasi Standar Ritel Nasional / Indomaret):_
 - Membuka: `CustomerDisplayWindow`, `POSSalesReturnModal`, `ChangeReturnModal`, `ProductSearchModal`, `PromoDetailModal`, `SupervisorOverrideDialog`
 
@@ -883,7 +883,7 @@ _Tampilan Layar POS Utama Terpadu (Inspirasi Standar Ritel Nasional / Indomaret)
 | `checkout()` | `POST /api/pos/checkout` | `pos_router.py:924` pos_checkout() | pos | DebtStatusEnum, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, customer_point_mutations, customers, daily_stock_balances, product_stocks, shift_logs, stock_movements, transaction_details, transaction_payments, transactions |
 | `generate_pos_qris()` | `POST /api/pos/qris/generate` | `pos_router.py:862` generate_pos_qris() | pos | warehouses_stores |
 | `get_customers()` | `GET /api/customers` | `customer_router.py:75` list_customers() | (semua login) | CustomerTierEnum, customers |
-| `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:54` get_ppn_config() | (semua login) | — |
+| `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:56` get_ppn_config() | (semua login) | — |
 | `get_products()` | `GET /api/products` | `product_router.py:1330` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, units, warehouses_stores |
 | `get_promotions()` | `GET /api/products/promotions/list` | `product_router.py:700` list_promotions() | (semua login) | products, promotions |
 | `lookup_customer()` | `GET /api/customers/lookup/search` | `customer_router.py:155` lookup_customer() | (semua login) | customers |
@@ -905,7 +905,7 @@ _Modul Cetak Price Tag (Label Harga Rak Barang Minimarket & Supermarket)_
 | `clear_completed_price_tags()` | `DELETE /api/products/price-tags/clear-completed` | `product_router.py:663` clear_completed_price_tags() | pricetag_manage | PriceTagStatusEnum, price_tag_queues |
 | `delete_price_tag_queue()` | `DELETE /api/products/price-tags/queue/{queue_id}` | `product_router.py:650` delete_price_tag_queue() | pricetag_manage | price_tag_queues |
 | `get_customer_tiers_summary()` | `GET /api/customers/tiers/summary` | `customer_router.py:61` get_customer_tiers_summary() | (semua login) | customers |
-| `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:54` get_ppn_config() | (semua login) | — |
+| `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:56` get_ppn_config() | (semua login) | — |
 | `get_price_tag_queue()` | `GET /api/products/price-tags/queue` | `product_router.py:445` get_price_tag_queue() | pricetag_manage | price_tag_queues, products |
 | `get_promotions()` | `GET /api/products/promotions/list` | `product_router.py:700` list_promotions() | (semua login) | products, promotions |
 | `mark_price_tags_printed()` | `POST /api/products/price-tags/mark-printed` | `product_router.py:618` mark_price_tags_printed() | pricetag_manage | PriceTagStatusEnum, price_tag_queues |
@@ -917,7 +917,7 @@ _⚡ Modern StandardModal: Dialog Preview Cetak Price Tag._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:54` get_ppn_config() | (semua login) | — |
+| `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:56` get_ppn_config() | (semua login) | — |
 
 **AddPriceTagQueueDialog** — Dialog / Modal · baris 2145 · turunan dari `ManualQueuePickerMixin, StandardModal`
 _⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Price Tag (Scan Satuan, Kategori, Rak, & Promosi Aktif)._
@@ -928,7 +928,7 @@ _⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Price Tag (Scan
 | `add_batch_to_price_tag_queue()` | `POST /api/products/price-tags/queue-batch` | `product_router.py:546` add_batch_to_price_tag_queue() | pricetag_manage | PriceTagStatusEnum, price_tag_queues, products |
 | `add_to_price_tag_queue()` | `POST /api/products/price-tags/queue` | `product_router.py:515` add_to_price_tag_queue() | pricetag_manage | PriceTagStatusEnum, price_tag_queues, products |
 | `get_categories()` | `GET /api/products/categories` | `product_router.py:40` list_categories() | (semua login) | categories |
-| `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:54` get_ppn_config() | (semua login) | — |
+| `get_ppn_config()` | `GET /api/settings/ppn` | `settings_router.py:56` get_ppn_config() | (semua login) | — |
 | `get_products()` | `GET /api/products` | `product_router.py:1330` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, units, warehouses_stores |
 | `get_promotions()` | `GET /api/products/promotions/list` | `product_router.py:700` list_promotions() | (semua login) | products, promotions |
 | `get_racks()` | `GET /api/stores/racks` | `store_router.py:24` list_racks() | (semua login) | product_stocks, products, racks_shelves |
@@ -992,10 +992,10 @@ _Halaman Terpisah: Retur Pembelian ke Supplier (Purchase Return)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_purchase_return()` | `POST /api/procurement/returns` | `procurement_router.py:2227` create_purchase_return() | purchase_return | DebtStatusEnum, MovementTypeEnum, accounts_payable, daily_stock_balances, goods_receipt_details, goods_receipts, product_stocks, products, purchase_return_details, purchase_returns, racks_shelves, stock_movements |
+| `create_purchase_return()` | `POST /api/procurement/returns` | `procurement_router.py:2231` create_purchase_return() | purchase_return | DebtStatusEnum, MovementTypeEnum, accounts_payable, daily_stock_balances, goods_receipt_details, goods_receipts, product_stocks, products, purchase_return_details, purchase_returns, racks_shelves, stock_movements |
 | `get_goods_receipts()` | `GET /api/procurement/receipts` | `procurement_router.py:1492` list_goods_receipts() | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts, purchase_orders, suppliers |
-| `get_purchase_return()` | `GET /api/procurement/returns/{return_id}` | `procurement_router.py:2209` get_purchase_return_detail() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns |
-| `get_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:2111` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
+| `get_purchase_return()` | `GET /api/procurement/returns/{return_id}` | `procurement_router.py:2213` get_purchase_return_detail() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns |
+| `get_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:2115` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
 | `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:98` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
 
 ### `desktop/views/procurement_view.py`
@@ -1012,8 +1012,8 @@ _⚡ Modern StandardModal: Dialog Atur Hak Akses Role & Otoritas Form._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_role()` | `POST /api/auth/roles` | `auth_router.py:578` create_role() | settings_rbac | roles |
-| `update_role()` | `PUT /api/auth/roles/{role_id}` | `auth_router.py:613` update_role() | settings_rbac | roles, users |
+| `create_role()` | `POST /api/auth/roles` | `auth_router.py:558` create_role() | settings_rbac | roles |
+| `update_role()` | `PUT /api/auth/roles/{role_id}` | `auth_router.py:595` update_role() | settings_rbac | roles, users |
 
 **UserFormDialog** — Dialog / Modal · baris 284 · turunan dari `StandardModal`
 _⚡ Modern StandardModal: Dialog Form Tambah / Edit Pengguna._
@@ -1021,9 +1021,9 @@ _⚡ Modern StandardModal: Dialog Form Tambah / Edit Pengguna._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_user()` | `POST /api/auth/users` | `auth_router.py:730` create_user() | settings_rbac | roles, users, warehouses_stores |
-| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:529` list_roles() | settings_rbac | roles |
-| `update_user()` | `PUT /api/auth/users/{user_id}` | `auth_router.py:825` update_user() | settings_rbac | roles, users, warehouses_stores |
+| `create_user()` | `POST /api/auth/users` | `auth_router.py:714` create_user() | settings_rbac | roles, users, warehouses_stores |
+| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:509` list_roles() | settings_rbac | roles |
+| `update_user()` | `PUT /api/auth/users/{user_id}` | `auth_router.py:809` update_user() | settings_rbac | roles, users, warehouses_stores |
 
 **RBACDialog** — Dialog / Modal · baris 753 · turunan dari `StandardModal`
 _⚡ Modern StandardModal: Dialog Manajemen Hak Akses & Pengguna (RBAC)._
@@ -1032,13 +1032,13 @@ _⚡ Modern StandardModal: Dialog Manajemen Hak Akses & Pengguna (RBAC)._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `delete_role()` | `DELETE /api/auth/roles/{role_id}` | `auth_router.py:668` delete_role() | settings_rbac | roles, users |
-| `delete_user()` | `DELETE /api/auth/users/{user_id}` | `auth_router.py:1032` delete_user() | settings_rbac | roles, users |
-| `get_available_permissions()` | `GET /api/auth/permissions/list` | `auth_router.py:524` list_available_permissions() | (semua login) | — |
-| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:529` list_roles() | settings_rbac | roles |
+| `delete_role()` | `DELETE /api/auth/roles/{role_id}` | `auth_router.py:650` delete_role() | settings_rbac | roles, users |
+| `delete_user()` | `DELETE /api/auth/users/{user_id}` | `auth_router.py:1018` delete_user() | settings_rbac | roles, users |
+| `get_available_permissions()` | `GET /api/auth/permissions/list` | `auth_router.py:504` list_available_permissions() | (semua login) | — |
+| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:509` list_roles() | settings_rbac | roles |
 | `get_stores()` | `GET /api/stores` | `store_router.py:363` list_stores() | (semua login) | warehouses_stores |
-| `get_users()` | `GET /api/auth/users` | `auth_router.py:691` list_users() | settings_rbac | users |
-| `unlock_user()` | `POST /api/auth/users/{user_id}/unlock` | `auth_router.py:1015` unlock_user() | settings_rbac | users |
+| `get_users()` | `GET /api/auth/users` | `auth_router.py:675` list_users() | settings_rbac | users |
+| `unlock_user()` | `POST /api/auth/users/{user_id}/unlock` | `auth_router.py:1000` unlock_user() | settings_rbac | users |
 
 ### `desktop/views/recalculation_dialog.py`
 
@@ -1049,7 +1049,7 @@ _⚡ Modern StandardModal: Dialog UI Engine Rekalkulasi & Sinkronisasi Saldo Per
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_stores()` | `GET /api/stores` | `store_router.py:363` list_stores() | (semua login) | warehouses_stores |
-| `recalculate_inventory()` | `POST /api/inventory/recalculate` | `inventory_router.py:2939` recalculate_inventory() | inventory_recalculation | ShiftStatusEnum, shift_logs, warehouses_stores |
+| `recalculate_inventory()` | `POST /api/inventory/recalculate` | `inventory_router.py:2958` recalculate_inventory() | inventory_recalculation | ShiftStatusEnum, shift_logs, warehouses_stores |
 
 ### `desktop/views/receipt_dialog.py`
 
@@ -1074,9 +1074,9 @@ _Halaman Laporan Rekapitulasi Absensi & Kehadiran Karyawan Retail._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_attendance_history()` | `GET /api/attendance/history` | `attendance_router.py:631` get_attendance_history() | (semua login) | AttendanceStatusEnum, employee_attendances, users |
+| `get_attendance_history()` | `GET /api/attendance/history` | `attendance_router.py:633` get_attendance_history() | (semua login) | AttendanceStatusEnum, employee_attendances, users |
 | `get_attendance_staff_options()` | `GET /api/attendance/staff-options` | `attendance_router.py:259` get_hr_staff_options() | attendance_manage, hr_leave_request, hr_leave_approve, settings_rbac | roles, users, warehouses_stores |
-| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:529` list_roles() | settings_rbac | roles |
+| `get_roles()` | `GET /api/auth/roles` | `auth_router.py:509` list_roles() | settings_rbac | roles |
 | `get_stores()` | `GET /api/stores` | `store_router.py:363` list_stores() | (semua login) | warehouses_stores |
 
 ### `desktop/views/report_cashier_audit_view.py`
@@ -1087,7 +1087,7 @@ _🔍 View Laporan Audit Kinerja Kasir & Deteksi Anomali Transaksi (Loss Prevent
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_cashier_audit()` | `GET /api/dashboard/analytics/cashier-audit` | `dashboard_router.py:1215` get_cashier_audit_analysis() | eod_z_report, report_sales, report_financial, settings_rbac | shift_logs, transactions, users |
+| `get_cashier_audit()` | `GET /api/dashboard/analytics/cashier-audit` | `dashboard_router.py:1247` get_cashier_audit_analysis() | eod_z_report, report_sales, report_financial, settings_rbac | shift_logs, transactions, users |
 
 ### `desktop/views/report_dead_stock_view.py`
 
@@ -1096,7 +1096,7 @@ _📦 View Laporan Barang Mati & Slow-Moving Inventory (Modal Tertahan)._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_dead_stock()` | `GET /api/dashboard/analytics/dead-stock` | `dashboard_router.py:1055` get_dead_stock_analysis() | report_stock_card, inventory_opname, report_financial | categories, product_avg_costs, product_stocks, products, racks_shelves, transaction_details, transactions, units |
+| `get_dead_stock()` | `GET /api/dashboard/analytics/dead-stock` | `dashboard_router.py:1076` get_dead_stock_analysis() | report_stock_card, inventory_opname, report_financial | categories, product_avg_costs, product_stocks, products, racks_shelves, transaction_details, transactions, units |
 
 ### `desktop/views/report_financial_view.py`
 
@@ -1123,7 +1123,7 @@ _📑 View Laporan Hasil Stock Opname (KKSO)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_stock_opname_reconciliation()` | `GET /api/inventory/opname/{session_id}/reconciliation` | `inventory_router.py:1467` get_stock_opname_reconciliation() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
+| `get_stock_opname_reconciliation()` | `GET /api/inventory/opname/{session_id}/reconciliation` | `inventory_router.py:1480` get_stock_opname_reconciliation() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions |
 | `get_stock_opname_sessions()` | `GET /api/inventory/opname/sessions` | `inventory_router.py:648` list_stock_opname_sessions() | inventory_opname, inventory_kkso_report | OpnameStatusEnum, stock_opname_items, stock_opname_sessions |
 
 ### `desktop/views/report_movement_summary_view.py`
@@ -1135,8 +1135,8 @@ _📊 View Laporan Rekapitulasi Mutasi Stok Barang (Stock Movement Summary Repor
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_daily_stock_balances()` | `GET /api/inventory/daily-balances` | `inventory_router.py:2460` get_daily_stock_balances_api() | report_stock_card, report_movement_summary, inventory_recalculation | daily_stock_balances, product_stocks, products |
-| `get_monthly_stock_balances()` | `GET /api/inventory/monthly-balances` | `inventory_router.py:2756` get_monthly_stock_balances_api() | report_movement_summary, report_stock_card, inventory_recalculation | daily_stock_balances, monthly_stock_balances, products |
+| `get_daily_stock_balances()` | `GET /api/inventory/daily-balances` | `inventory_router.py:2479` get_daily_stock_balances_api() | report_stock_card, report_movement_summary, inventory_recalculation | daily_stock_balances, product_stocks, products |
+| `get_monthly_stock_balances()` | `GET /api/inventory/monthly-balances` | `inventory_router.py:2775` get_monthly_stock_balances_api() | report_movement_summary, report_stock_card, inventory_recalculation | daily_stock_balances, monthly_stock_balances, products |
 
 ### `desktop/views/report_owner_insights_view.py`
 
@@ -1146,11 +1146,11 @@ _Pusat Keputusan Owner: Target & Event, Promo & Bundling, Jam Sibuk Staf, dan Ef
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_owner_cost_efficiency()` | `GET /api/dashboard/analytics/cost-efficiency` | `dashboard_router.py:1548` get_owner_cost_efficiency() | report_financial | — |
-| `get_owner_promo_advisor()` | `GET /api/dashboard/analytics/promo-advisor` | `dashboard_router.py:1500` get_owner_promo_advisor() | report_sales, report_financial, master_promos | — |
-| `get_owner_staffing_heatmap()` | `GET /api/dashboard/analytics/staffing-heatmap` | `dashboard_router.py:1525` get_owner_staffing_heatmap() | report_sales, report_financial, attendance_manage | — |
-| `get_owner_target_planner()` | `GET /api/dashboard/analytics/target-planner` | `dashboard_router.py:1478` get_owner_target_planner() | report_sales, report_financial | — |
-| `save_sales_target()` | `PUT /api/dashboard/analytics/sales-targets` | `dashboard_router.py:1422` upsert_sales_target() | report_financial, settings_store_profile | sales_targets, warehouses_stores |
+| `get_owner_cost_efficiency()` | `GET /api/dashboard/analytics/cost-efficiency` | `dashboard_router.py:1580` get_owner_cost_efficiency() | report_financial | — |
+| `get_owner_promo_advisor()` | `GET /api/dashboard/analytics/promo-advisor` | `dashboard_router.py:1532` get_owner_promo_advisor() | report_sales, report_financial, master_promos | — |
+| `get_owner_staffing_heatmap()` | `GET /api/dashboard/analytics/staffing-heatmap` | `dashboard_router.py:1557` get_owner_staffing_heatmap() | report_sales, report_financial, attendance_manage | — |
+| `get_owner_target_planner()` | `GET /api/dashboard/analytics/target-planner` | `dashboard_router.py:1510` get_owner_target_planner() | report_sales, report_financial | — |
+| `save_sales_target()` | `PUT /api/dashboard/analytics/sales-targets` | `dashboard_router.py:1454` upsert_sales_target() | report_financial, settings_profile | sales_targets, warehouses_stores |
 
 ### `desktop/views/report_product_abc_view.py`
 
@@ -1160,7 +1160,7 @@ _📊 View Laporan Analisis Pareto ABC & Kontribusi Margin Produk._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_abc_analysis()` | `GET /api/dashboard/analytics/abc-analysis` | `dashboard_router.py:910` get_product_abc_analysis() | report_sales, report_financial | categories, products, transaction_details, transactions, units |
+| `get_abc_analysis()` | `GET /api/dashboard/analytics/abc-analysis` | `dashboard_router.py:928` get_product_abc_analysis() | report_sales, report_financial | categories, products, transaction_details, transactions, units |
 
 ### `desktop/views/report_purchase_bpb_view.py`
 
@@ -1189,8 +1189,8 @@ _📊 View Laporan Retur Pembelian ke Supplier (Purchase Return Report)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_all_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:2111` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
-| `get_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:2111` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
+| `get_all_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:2115` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
+| `get_purchase_returns()` | `GET /api/procurement/returns` | `procurement_router.py:2115` list_purchase_returns() | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users |
 | `get_suppliers()` | `GET /api/procurement/suppliers` | `procurement_router.py:98` list_suppliers() | (semua login) | POStatusEnum, products, purchase_orders, suppliers |
 
 ### `desktop/views/report_sales_return_view.py`
@@ -1205,8 +1205,8 @@ _📊 View Laporan Retur Penjualan Konsumen (Sales Return Report)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_all_sales_returns()` | `GET /api/pos/returns` | `pos_router.py:3551` list_sales_returns() | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users |
-| `get_sales_returns()` | `GET /api/pos/returns` | `pos_router.py:3551` list_sales_returns() | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users |
+| `get_all_sales_returns()` | `GET /api/pos/returns` | `pos_router.py:3576` list_sales_returns() | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users |
+| `get_sales_returns()` | `GET /api/pos/returns` | `pos_router.py:3576` list_sales_returns() | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users |
 
 ### `desktop/views/report_sales_view.py`
 
@@ -1216,7 +1216,7 @@ _Modal Dialog Rincian Dokumen Struk Transaksi Penjualan (Read-Only)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_pos_transaction()` | `GET /api/pos/transactions/{transaction_no}` | `pos_router.py:2776` get_transaction_receipt() | pos, pos_history, report_sales | PaymentMethodEnum, sales_return_details, sales_returns, transaction_details, transactions |
+| `get_pos_transaction()` | `GET /api/pos/transactions/{transaction_no}` | `pos_router.py:2784` get_transaction_receipt() | pos, pos_history, report_sales | PaymentMethodEnum, sales_return_details, sales_returns, transaction_details, transactions |
 
 **ReportSalesView** — View (halaman) · baris 502 · turunan dari `KPICardMixin, ctk.CTkFrame`
 _Halaman Laporan Penjualan & Transaksi Kasir Toko_
@@ -1224,17 +1224,17 @@ _Halaman Laporan Penjualan & Transaksi Kasir Toko_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `get_all_pos_sales_by_items()` | `GET /api/pos/transactions/items-summary` | `pos_router.py:2362` get_sales_by_items_summary() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
-| `get_all_pos_transactions()` | `GET /api/pos/transactions` | `pos_router.py:1863` list_transactions() | pos_history, report_sales, pos | categories, customers, products, shift_logs, transaction_details, transactions, users |
-| `get_all_pos_transactions_details()` | `GET /api/pos/transactions/details` | `pos_router.py:2210` list_transaction_details() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
+| `get_all_pos_sales_by_items()` | `GET /api/pos/transactions/items-summary` | `pos_router.py:2370` get_sales_by_items_summary() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
+| `get_all_pos_transactions()` | `GET /api/pos/transactions` | `pos_router.py:1868` list_transactions() | pos_history, report_sales, pos | categories, customers, products, shift_logs, transaction_details, transactions, users |
+| `get_all_pos_transactions_details()` | `GET /api/pos/transactions/details` | `pos_router.py:2218` list_transaction_details() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
 | `get_categories()` | `GET /api/products/categories` | `product_router.py:40` list_categories() | (semua login) | categories |
 | `get_customers()` | `GET /api/customers` | `customer_router.py:75` list_customers() | (semua login) | CustomerTierEnum, customers |
-| `get_pos_sales_by_items()` | `GET /api/pos/transactions/items-summary` | `pos_router.py:2362` get_sales_by_items_summary() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
-| `get_pos_transaction()` | `GET /api/pos/transactions/{transaction_no}` | `pos_router.py:2776` get_transaction_receipt() | pos, pos_history, report_sales | PaymentMethodEnum, sales_return_details, sales_returns, transaction_details, transactions |
-| `get_pos_transactions()` | `GET /api/pos/transactions` | `pos_router.py:1863` list_transactions() | pos_history, report_sales, pos | categories, customers, products, shift_logs, transaction_details, transactions, users |
-| `get_pos_transactions_details()` | `GET /api/pos/transactions/details` | `pos_router.py:2210` list_transaction_details() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
-| `get_pos_transactions_summary()` | `GET /api/pos/transactions/summary` | `pos_router.py:2030` get_transactions_summary() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
-| `get_shift_history()` | `GET /api/shifts` | `shift_router.py:1571` list_shifts() | shift_open, shift_close, eod_z_report, period_archive | PaymentMethodEnum, ShiftStatusEnum, sales_returns, shift_logs, transaction_payments, transactions |
+| `get_pos_sales_by_items()` | `GET /api/pos/transactions/items-summary` | `pos_router.py:2370` get_sales_by_items_summary() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
+| `get_pos_transaction()` | `GET /api/pos/transactions/{transaction_no}` | `pos_router.py:2784` get_transaction_receipt() | pos, pos_history, report_sales | PaymentMethodEnum, sales_return_details, sales_returns, transaction_details, transactions |
+| `get_pos_transactions()` | `GET /api/pos/transactions` | `pos_router.py:1868` list_transactions() | pos_history, report_sales, pos | categories, customers, products, shift_logs, transaction_details, transactions, users |
+| `get_pos_transactions_details()` | `GET /api/pos/transactions/details` | `pos_router.py:2218` list_transaction_details() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
+| `get_pos_transactions_summary()` | `GET /api/pos/transactions/summary` | `pos_router.py:2035` get_transactions_summary() | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users |
+| `get_shift_history()` | `GET /api/shifts` | `shift_router.py:1608` list_shifts() | shift_open, shift_close, eod_z_report, period_archive | PaymentMethodEnum, ShiftStatusEnum, sales_returns, shift_logs, transaction_payments, transactions |
 
 ### `desktop/views/report_stock_card_view.py`
 
@@ -1246,7 +1246,7 @@ _📋 View Laporan Kartu Stok Persediaan Barang (Inventory Stock Card Report)_
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
 | `get_products()` | `GET /api/products` | `product_router.py:1330` list_products() | (semua login) | categories, product_stocks, products, racks_shelves, suppliers, units, warehouses_stores |
-| `get_stock_card()` | `GET /api/inventory/stock-card` | `inventory_router.py:2323` get_stock_card() | report_stock_card, inventory_opname | — |
+| `get_stock_card()` | `GET /api/inventory/stock-card` | `inventory_router.py:2339` get_stock_card() | report_stock_card, inventory_opname | — |
 | `search_products_light()` | `GET /api/products/search` | `product_router.py:1268` search_products_light() | (semua login) | products |
 
 ### `desktop/views/report_stock_overview_view.py`
@@ -1293,15 +1293,15 @@ _Searchable dropdown component with live filtering and debounce._
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `close_shift()` | `POST /api/shifts/close` | `shift_router.py:898` close_shift() | shift_close | ShiftStatusEnum, shift_logs |
-| `get_shift_cash_movements()` | `GET /api/shifts/{shift_id}/cash-movements` | `shift_router.py:629` get_shift_cash_movements() | (semua login) | cash_movements, shift_logs |
-| `get_shift_detail()` | `GET /api/shifts/{shift_id}` | `shift_router.py:1466` get_shift_detail() | (semua login) | ShiftStatusEnum, shift_logs, transactions |
-| `get_shift_history()` | `GET /api/shifts` | `shift_router.py:1571` list_shifts() | shift_open, shift_close, eod_z_report, period_archive | PaymentMethodEnum, ShiftStatusEnum, sales_returns, shift_logs, transaction_payments, transactions |
-| `get_x_report()` | `GET /api/shifts/{shift_id}/x-report` | `shift_router.py:1374` get_x_report() | (semua login) | ShiftStatusEnum, shift_logs |
-| `open_shift()` | `POST /api/shifts/open` | `shift_router.py:341` open_shift() | shift_open, shift_close | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, warehouses_stores |
-| `reconcile_shift()` | `POST /api/shifts/{shift_id}/reconcile` | `shift_router.py:1063` reconcile_shift() | shift_close, eod_z_report | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs |
-| `record_cash_movement()` | `POST /api/shifts/cash-movement` | `shift_router.py:524` record_cash_movement() | shift_cash_move, shift_open, shift_close | CashMovementEnum, ShiftStatusEnum, cash_movements, shift_logs |
-| `reopen_shift()` | `POST /api/shifts/{shift_id}/reopen` | `shift_router.py:1156` reopen_shift() | shift_close, eod_z_report | ShiftStatusEnum, daily_closings, shift_logs, transactions, warehouses_stores |
+| `close_shift()` | `POST /api/shifts/close` | `shift_router.py:922` close_shift() | shift_close | ShiftStatusEnum, shift_logs |
+| `get_shift_cash_movements()` | `GET /api/shifts/{shift_id}/cash-movements` | `shift_router.py:644` get_shift_cash_movements() | (semua login) | cash_movements, shift_logs |
+| `get_shift_detail()` | `GET /api/shifts/{shift_id}` | `shift_router.py:1503` get_shift_detail() | (semua login) | ShiftStatusEnum, shift_logs, transactions |
+| `get_shift_history()` | `GET /api/shifts` | `shift_router.py:1608` list_shifts() | shift_open, shift_close, eod_z_report, period_archive | PaymentMethodEnum, ShiftStatusEnum, sales_returns, shift_logs, transaction_payments, transactions |
+| `get_x_report()` | `GET /api/shifts/{shift_id}/x-report` | `shift_router.py:1411` get_x_report() | (semua login) | ShiftStatusEnum, shift_logs |
+| `open_shift()` | `POST /api/shifts/open` | `shift_router.py:356` open_shift() | shift_open, shift_close | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, warehouses_stores |
+| `reconcile_shift()` | `POST /api/shifts/{shift_id}/reconcile` | `shift_router.py:1087` reconcile_shift() | shift_close, eod_z_report | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, warehouses_stores |
+| `record_cash_movement()` | `POST /api/shifts/cash-movement` | `shift_router.py:539` record_cash_movement() | shift_cash_move, shift_open, shift_close | CashMovementEnum, ShiftStatusEnum, cash_movements, shift_logs |
+| `reopen_shift()` | `POST /api/shifts/{shift_id}/reopen` | `shift_router.py:1193` reopen_shift() | shift_close, eod_z_report | ShiftStatusEnum, daily_closings, shift_logs, transactions, warehouses_stores |
 
 ### `desktop/views/shortcuts_dialog.py`
 
@@ -1317,8 +1317,8 @@ _Dialog Mode Siaga / Idle Terminal Lock Screen_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `verify_self()` | `POST /api/auth/verify-self` | `auth_router.py:335` verify_self() | (semua login) | — |
-| `verify_supervisor()` | `POST /api/auth/verify-supervisor` | `auth_router.py:496` verify_supervisor() | (semua login) | — |
+| `verify_self()` | `POST /api/auth/verify-self` | `auth_router.py:349` verify_self() | (semua login) | — |
+| `verify_supervisor()` | `POST /api/auth/verify-supervisor` | `auth_router.py:472` verify_supervisor() | (semua login) | — |
 
 ### `desktop/views/station_config_dialog.py`
 
@@ -1347,9 +1347,9 @@ _⚡ Modern StandardModal: Dialog Profil Toko & Cabang (Khusus Role Admin)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `create_store()` | `POST /api/stores` | `store_router.py:383` create_store() | settings_profile | warehouses_stores |
+| `create_store()` | `POST /api/stores` | `store_router.py:386` create_store() | settings_profile | warehouses_stores |
 | `get_stores()` | `GET /api/stores` | `store_router.py:363` list_stores() | (semua login) | warehouses_stores |
-| `update_store()` | `PUT /api/stores/{store_id}` | `store_router.py:432` update_store() | settings_profile | warehouses_stores |
+| `update_store()` | `PUT /api/stores/{store_id}` | `store_router.py:435` update_store() | settings_profile | warehouses_stores |
 
 ### `desktop/views/supervisor_override_dialog.py`
 
@@ -1359,7 +1359,7 @@ _Dialog Otorisasi Cepat Supervisor / Asisten Toko (Quick Supervisor Override)_
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `verify_supervisor()` | `POST /api/auth/verify-supervisor` | `auth_router.py:496` verify_supervisor() | (semua login) | — |
+| `verify_supervisor()` | `POST /api/auth/verify-supervisor` | `auth_router.py:472` verify_supervisor() | (semua login) | — |
 
 ### `desktop/views/telegram_config_dialog.py`
 
@@ -1369,11 +1369,11 @@ _⚡ Modern StandardModal: Dialog Konfigurasi API Telegram & Penerima Notifikasi
 
 | api_client | Endpoint | Fungsi router | Role | Tabel |
 |---|---|---|---|---|
-| `generate_telegram_pair_code()` | `POST /api/settings/telegram/pair-code` | `settings_router.py:362` create_telegram_pair_code() | settings_telegram | users |
-| `get_telegram_bindings()` | `GET /api/settings/telegram/bindings` | `settings_router.py:327` list_telegram_bindings() | settings_telegram | roles, telegram_bindings, users, warehouses_stores |
-| `get_telegram_bot_config()` | `GET /api/settings/telegram/config` | `settings_router.py:265` get_telegram_bot_config() | settings_telegram | roles, users, warehouses_stores |
-| `save_telegram_bot_config()` | `PUT /api/settings/telegram/config` | `settings_router.py:298` save_telegram_bot_config() | settings_telegram | telegram_bot_config |
-| `toggle_telegram_binding()` | `POST /api/settings/telegram/bindings/{binding_id}/toggle` | `settings_router.py:394` toggle_telegram_binding() | settings_telegram | telegram_bindings, users |
+| `generate_telegram_pair_code()` | `POST /api/settings/telegram/pair-code` | `settings_router.py:368` create_telegram_pair_code() | settings_telegram | users |
+| `get_telegram_bindings()` | `GET /api/settings/telegram/bindings` | `settings_router.py:333` list_telegram_bindings() | settings_telegram | roles, telegram_bindings, users, warehouses_stores |
+| `get_telegram_bot_config()` | `GET /api/settings/telegram/config` | `settings_router.py:271` get_telegram_bot_config() | settings_telegram | roles, users, warehouses_stores |
+| `save_telegram_bot_config()` | `PUT /api/settings/telegram/config` | `settings_router.py:304` save_telegram_bot_config() | settings_telegram | telegram_bot_config |
+| `toggle_telegram_binding()` | `POST /api/settings/telegram/bindings/{binding_id}/toggle` | `settings_router.py:400` toggle_telegram_binding() | settings_telegram | telegram_bindings, users |
 
 ### `desktop/views/view_mixins.py`
 
@@ -1435,54 +1435,54 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
 | `GET /api/attendance/staff-options` | `get_hr_staff_options()` :259 | attendance_manage, hr_leave_request, hr_leave_approve, settings_rbac | roles, users, warehouses_stores | AttendanceView, EmployeeIdCardView, ReportAttendanceView |
-| `POST /api/attendance/scan` | `scan_employee_attendance()` :378 | (semua login) | AttendanceStatusEnum, employee_attendances, employee_schedules | AttendanceView |
-| `POST /api/attendance/manual` | `upsert_manual_attendance()` :547 | attendance_manage, hr_leave_approve, settings_rbac | AttendanceStatusEnum, employee_attendances, users | ManualAttendanceModal |
-| `GET /api/attendance/history` | `get_attendance_history()` :631 | (semua login) | AttendanceStatusEnum, employee_attendances, users | AttendanceView, ReportAttendanceView |
-| `GET /api/attendance/today-summary` | `get_today_attendance_summary()` :725 | (semua login) | AttendanceStatusEnum, employee_attendances, users | AttendanceView |
-| `GET /api/attendance/qr-code/{user_id}` | `generate_user_qr_code()` :775 | (semua login) | users | — (tidak dipanggil desktop) |
-| `GET /api/attendance/shifts/presets` | `get_shift_presets()` :811 | (semua login) | — | — (tidak dipanggil desktop) |
-| `GET /api/attendance/schedules/conflicts` | `get_schedule_conflicts()` :817 | attendance_manage, hr_leave_approve, settings_rbac | RequestStatusEnum, employee_leaves, employee_schedules | — (tidak dipanggil desktop) |
-| `GET /api/attendance/schedules` | `get_schedules()` :866 | (semua login) | employee_schedules, users | BatchScheduleModal, EmployeeScheduleView |
-| `POST /api/attendance/schedules` | `create_batch_schedules()` :982 | attendance_manage, settings_rbac | employee_schedules, users | BatchScheduleModal |
-| `POST /api/attendance/schedules/copy-week` | `copy_week_schedules()` :1066 | attendance_manage, settings_rbac | employee_schedules | CopyWeekModal |
-| `PUT /api/attendance/schedules/{schedule_id}` | `update_schedule()` :1132 | attendance_manage, settings_rbac | employee_schedules | EditScheduleModal |
-| `DELETE /api/attendance/schedules/{schedule_id}` | `delete_schedule()` :1176 | attendance_manage, settings_rbac | employee_schedules | — (tidak dipanggil desktop) |
-| `POST /api/attendance/schedules/batch-delete` | `batch_delete_schedules()` :1193 | attendance_manage, settings_rbac | employee_schedules | EmployeeScheduleView |
-| `GET /api/attendance/leaves` | `get_leaves()` :1337 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_leaves, users | EmployeeLeaveView |
-| `GET /api/attendance/leaves/quota/{user_id}` | `get_user_leave_quota()` :1397 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | users | EmployeeLeaveView, LeaveRequestModal |
-| `PUT /api/attendance/leaves/quota/{user_id}` | `update_user_leave_quota()` :1426 | hr_leave_approve, settings_rbac | users | EmployeeLeaveView |
-| `POST /api/attendance/leaves` | `create_leave_request()` :1443 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves, users | LeaveRequestModal |
-| `POST /api/attendance/leaves/{leave_id}/approve` | `approve_leave_request()` :1525 | hr_leave_approve, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves, users | EmployeeLeaveView |
-| `POST /api/attendance/leaves/{leave_id}/reject` | `reject_leave_request()` :1559 | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_leaves | EmployeeLeaveView |
-| `POST /api/attendance/leaves/{leave_id}/cancel` | `cancel_leave_request()` :1582 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_leaves | EmployeeLeaveView |
-| `GET /api/attendance/overtimes` | `get_overtimes()` :1615 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_overtimes, users | EmployeeLeaveView |
-| `POST /api/attendance/overtimes` | `create_overtime_request()` :1672 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_overtimes, users | OvertimeRequestModal |
-| `POST /api/attendance/overtimes/{ot_id}/approve` | `approve_overtime_request()` :1725 | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes | EmployeeLeaveView |
-| `POST /api/attendance/overtimes/{ot_id}/reject` | `reject_overtime_request()` :1745 | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes | EmployeeLeaveView |
+| `POST /api/attendance/scan` | `scan_employee_attendance()` :380 | (semua login) | AttendanceStatusEnum, employee_attendances, employee_schedules | AttendanceView |
+| `POST /api/attendance/manual` | `upsert_manual_attendance()` :549 | attendance_manage, hr_leave_approve, settings_rbac | AttendanceStatusEnum, employee_attendances, users | ManualAttendanceModal |
+| `GET /api/attendance/history` | `get_attendance_history()` :633 | (semua login) | AttendanceStatusEnum, employee_attendances, users | AttendanceView, ReportAttendanceView |
+| `GET /api/attendance/today-summary` | `get_today_attendance_summary()` :727 | (semua login) | AttendanceStatusEnum, employee_attendances, users | AttendanceView |
+| `GET /api/attendance/qr-code/{user_id}` | `generate_user_qr_code()` :777 | (semua login) | users | — (tidak dipanggil desktop) |
+| `GET /api/attendance/shifts/presets` | `get_shift_presets()` :813 | (semua login) | — | — (tidak dipanggil desktop) |
+| `GET /api/attendance/schedules/conflicts` | `get_schedule_conflicts()` :819 | attendance_manage, hr_leave_approve, settings_rbac | RequestStatusEnum, employee_leaves, employee_schedules | — (tidak dipanggil desktop) |
+| `GET /api/attendance/schedules` | `get_schedules()` :868 | (semua login) | employee_schedules, users | BatchScheduleModal, EmployeeScheduleView |
+| `POST /api/attendance/schedules` | `create_batch_schedules()` :984 | attendance_manage, settings_rbac | employee_schedules, users | BatchScheduleModal |
+| `POST /api/attendance/schedules/copy-week` | `copy_week_schedules()` :1068 | attendance_manage, settings_rbac | employee_schedules | CopyWeekModal |
+| `PUT /api/attendance/schedules/{schedule_id}` | `update_schedule()` :1134 | attendance_manage, settings_rbac | employee_schedules | EditScheduleModal |
+| `DELETE /api/attendance/schedules/{schedule_id}` | `delete_schedule()` :1178 | attendance_manage, settings_rbac | employee_schedules | — (tidak dipanggil desktop) |
+| `POST /api/attendance/schedules/batch-delete` | `batch_delete_schedules()` :1195 | attendance_manage, settings_rbac | employee_schedules | EmployeeScheduleView |
+| `GET /api/attendance/leaves` | `get_leaves()` :1339 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_leaves, users | EmployeeLeaveView |
+| `GET /api/attendance/leaves/quota/{user_id}` | `get_user_leave_quota()` :1399 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | users | EmployeeLeaveView, LeaveRequestModal |
+| `PUT /api/attendance/leaves/quota/{user_id}` | `update_user_leave_quota()` :1428 | hr_leave_approve, settings_rbac | users | EmployeeLeaveView |
+| `POST /api/attendance/leaves` | `create_leave_request()` :1449 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves, users | LeaveRequestModal |
+| `POST /api/attendance/leaves/{leave_id}/approve` | `approve_leave_request()` :1531 | hr_leave_approve, settings_rbac | LeaveTypeEnum, RequestStatusEnum, employee_leaves, users | EmployeeLeaveView |
+| `POST /api/attendance/leaves/{leave_id}/reject` | `reject_leave_request()` :1570 | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_leaves | EmployeeLeaveView |
+| `POST /api/attendance/leaves/{leave_id}/cancel` | `cancel_leave_request()` :1593 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_leaves | EmployeeLeaveView |
+| `GET /api/attendance/overtimes` | `get_overtimes()` :1626 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | employee_overtimes, users | EmployeeLeaveView |
+| `POST /api/attendance/overtimes` | `create_overtime_request()` :1683 | hr_leave_request, hr_leave_approve, attendance_manage, settings_rbac | RequestStatusEnum, employee_overtimes, users | OvertimeRequestModal |
+| `POST /api/attendance/overtimes/{ot_id}/approve` | `approve_overtime_request()` :1736 | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes | EmployeeLeaveView |
+| `POST /api/attendance/overtimes/{ot_id}/reject` | `reject_overtime_request()` :1760 | hr_leave_approve, settings_rbac | RequestStatusEnum, employee_overtimes | EmployeeLeaveView |
 
 ### `app/routers/auth_router.py`
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `POST /api/auth/login` | `login()` :124 | (publik) | users | LoginDialog |
-| `POST /api/auth/token` | `login_form()` :210 | (publik) | — | — (tidak dipanggil desktop) |
-| `POST /api/auth/logout` | `logout()` :214 | (semua login) | — | — (tidak dipanggil desktop) |
-| `GET /api/auth/me` | `get_me()` :225 | (semua login) | — | — (tidak dipanggil desktop) |
-| `POST /api/auth/change-password` | `change_own_password()` :231 | (semua login) | — | MainWindow |
-| `POST /api/auth/verify-admin` | `verify_admin()` :257 | settings_database_reset, settings_db | — | BackupRestoreDialog |
-| `POST /api/auth/verify-self` | `verify_self()` :335 | (semua login) | — | StandbyDialog |
-| `POST /api/auth/verify-supervisor` | `verify_supervisor()` :496 | (semua login) | — | StandbyDialog, SupervisorOverrideDialog |
-| `GET /api/auth/permissions/list` | `list_available_permissions()` :524 | (semua login) | — | RBACDialog |
-| `GET /api/auth/roles` | `list_roles()` :529 | settings_rbac | roles | RBACDialog, ReportAttendanceView, UserFormDialog |
-| `POST /api/auth/roles` | `create_role()` :578 | settings_rbac | roles | RolePermissionDialog |
-| `PUT /api/auth/roles/{role_id}` | `update_role()` :613 | settings_rbac | roles, users | RolePermissionDialog |
-| `DELETE /api/auth/roles/{role_id}` | `delete_role()` :668 | settings_rbac | roles, users | RBACDialog |
-| `GET /api/auth/users` | `list_users()` :691 | settings_rbac | users | AttendanceView, EmployeeIdCardView, RBACDialog |
-| `POST /api/auth/users` | `create_user()` :730 | settings_rbac | roles, users, warehouses_stores | UserFormDialog |
-| `PUT /api/auth/users/{user_id}` | `update_user()` :825 | settings_rbac | roles, users, warehouses_stores | UserFormDialog |
-| `PUT /api/auth/users/{user_id}/photo` | `update_user_photo()` :992 | attendance_manage, settings_rbac | users | EmployeeIdCardView |
-| `POST /api/auth/users/{user_id}/unlock` | `unlock_user()` :1015 | settings_rbac | users | RBACDialog |
-| `DELETE /api/auth/users/{user_id}` | `delete_user()` :1032 | settings_rbac | roles, users | RBACDialog |
+| `POST /api/auth/login` | `login()` :125 | (publik) | users | LoginDialog |
+| `POST /api/auth/token` | `login_form()` :211 | (publik) | — | — (tidak dipanggil desktop) |
+| `POST /api/auth/logout` | `logout()` :215 | (semua login) | — | — (tidak dipanggil desktop) |
+| `GET /api/auth/me` | `get_me()` :226 | (semua login) | — | — (tidak dipanggil desktop) |
+| `POST /api/auth/change-password` | `change_own_password()` :294 | (semua login) | — | MainWindow |
+| `POST /api/auth/verify-admin` | `verify_admin()` :324 | settings_database_reset | — | BackupRestoreDialog |
+| `POST /api/auth/verify-self` | `verify_self()` :349 | (semua login) | — | StandbyDialog |
+| `POST /api/auth/verify-supervisor` | `verify_supervisor()` :472 | (semua login) | — | StandbyDialog, SupervisorOverrideDialog |
+| `GET /api/auth/permissions/list` | `list_available_permissions()` :504 | (semua login) | — | RBACDialog |
+| `GET /api/auth/roles` | `list_roles()` :509 | settings_rbac | roles | RBACDialog, ReportAttendanceView, UserFormDialog |
+| `POST /api/auth/roles` | `create_role()` :558 | settings_rbac | roles | RolePermissionDialog |
+| `PUT /api/auth/roles/{role_id}` | `update_role()` :595 | settings_rbac | roles, users | RolePermissionDialog |
+| `DELETE /api/auth/roles/{role_id}` | `delete_role()` :650 | settings_rbac | roles, users | RBACDialog |
+| `GET /api/auth/users` | `list_users()` :675 | settings_rbac | users | AttendanceView, EmployeeIdCardView, RBACDialog |
+| `POST /api/auth/users` | `create_user()` :714 | settings_rbac | roles, users, warehouses_stores | UserFormDialog |
+| `PUT /api/auth/users/{user_id}` | `update_user()` :809 | settings_rbac | roles, users, warehouses_stores | UserFormDialog |
+| `PUT /api/auth/users/{user_id}/photo` | `update_user_photo()` :977 | attendance_manage, settings_rbac | users | EmployeeIdCardView |
+| `POST /api/auth/users/{user_id}/unlock` | `unlock_user()` :1000 | settings_rbac | users | RBACDialog |
+| `DELETE /api/auth/users/{user_id}` | `delete_user()` :1018 | settings_rbac | roles, users | RBACDialog |
 
 ### `app/routers/customer_router.py`
 
@@ -1505,33 +1505,33 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/dashboard/summary` | `get_dashboard_summary()` :370 | dashboard_analytics | CashMovementEnum, DebtStatusEnum, PriceTagStatusEnum, ShiftStatusEnum, accounts_payable, accounts_receivable, cash_movements, categories, goods_receipt_details, goods_receipts, price_tag_queues, product_stocks, products, roles, shift_logs, transaction_details, transactions | DashboardView |
-| `GET /api/dashboard/analytics/abc-analysis` | `get_product_abc_analysis()` :910 | report_sales, report_financial | categories, products, transaction_details, transactions, units | ReportProductABCView |
-| `GET /api/dashboard/analytics/dead-stock` | `get_dead_stock_analysis()` :1055 | report_stock_card, inventory_opname, report_financial | categories, product_avg_costs, product_stocks, products, racks_shelves, transaction_details, transactions, units | ReportDeadStockView |
-| `GET /api/dashboard/analytics/cashier-audit` | `get_cashier_audit_analysis()` :1215 | eod_z_report, report_sales, report_financial, settings_rbac | shift_logs, transactions, users | ReportCashierAuditView |
-| `GET /api/dashboard/analytics/expiring-batches` | `get_expiring_batches_report()` :1367 | report_stock_card, inventory_opname, report_financial | — | — (tidak dipanggil desktop) |
-| `GET /api/dashboard/analytics/sales-targets` | `get_sales_targets()` :1388 | dashboard_analytics, report_sales, report_financial | sales_targets | — (tidak dipanggil desktop) |
-| `PUT /api/dashboard/analytics/sales-targets` | `upsert_sales_target()` :1422 | report_financial, settings_store_profile | sales_targets, warehouses_stores | ReportOwnerInsightsView |
-| `GET /api/dashboard/analytics/target-planner` | `get_owner_target_planner()` :1478 | report_sales, report_financial | — | ReportOwnerInsightsView |
-| `GET /api/dashboard/analytics/promo-advisor` | `get_owner_promo_advisor()` :1500 | report_sales, report_financial, master_promos | — | ReportOwnerInsightsView |
-| `GET /api/dashboard/analytics/staffing-heatmap` | `get_owner_staffing_heatmap()` :1525 | report_sales, report_financial, attendance_manage | — | ReportOwnerInsightsView |
-| `GET /api/dashboard/analytics/cost-efficiency` | `get_owner_cost_efficiency()` :1548 | report_financial | — | ReportOwnerInsightsView |
+| `GET /api/dashboard/summary` | `get_dashboard_summary()` :377 | dashboard_analytics | CashMovementEnum, DebtStatusEnum, PriceTagStatusEnum, ShiftStatusEnum, accounts_payable, accounts_receivable, cash_movements, categories, goods_receipt_details, goods_receipts, price_tag_queues, product_stocks, products, roles, sales_returns, shift_logs, transaction_details, transactions | DashboardView |
+| `GET /api/dashboard/analytics/abc-analysis` | `get_product_abc_analysis()` :928 | report_sales, report_financial | categories, products, transaction_details, transactions, units | ReportProductABCView |
+| `GET /api/dashboard/analytics/dead-stock` | `get_dead_stock_analysis()` :1076 | report_stock_card, inventory_opname, report_financial | categories, product_avg_costs, product_stocks, products, racks_shelves, transaction_details, transactions, units | ReportDeadStockView |
+| `GET /api/dashboard/analytics/cashier-audit` | `get_cashier_audit_analysis()` :1247 | eod_z_report, report_sales, report_financial, settings_rbac | shift_logs, transactions, users | ReportCashierAuditView |
+| `GET /api/dashboard/analytics/expiring-batches` | `get_expiring_batches_report()` :1399 | report_stock_card, inventory_opname, report_financial | — | — (tidak dipanggil desktop) |
+| `GET /api/dashboard/analytics/sales-targets` | `get_sales_targets()` :1420 | dashboard_analytics, report_sales, report_financial | sales_targets | — (tidak dipanggil desktop) |
+| `PUT /api/dashboard/analytics/sales-targets` | `upsert_sales_target()` :1454 | report_financial, settings_profile | sales_targets, warehouses_stores | ReportOwnerInsightsView |
+| `GET /api/dashboard/analytics/target-planner` | `get_owner_target_planner()` :1510 | report_sales, report_financial | — | ReportOwnerInsightsView |
+| `GET /api/dashboard/analytics/promo-advisor` | `get_owner_promo_advisor()` :1532 | report_sales, report_financial, master_promos | — | ReportOwnerInsightsView |
+| `GET /api/dashboard/analytics/staffing-heatmap` | `get_owner_staffing_heatmap()` :1557 | report_sales, report_financial, attendance_manage | — | ReportOwnerInsightsView |
+| `GET /api/dashboard/analytics/cost-efficiency` | `get_owner_cost_efficiency()` :1580 | report_financial | — | ReportOwnerInsightsView |
 
 ### `app/routers/eod_router.py`
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `POST /api/eod/close-day` | `close_the_day()` :271 | eod_z_report | CashMovementEnum, ClosingStatusEnum, ShiftStatusEnum, cash_movements, daily_closings, sales_returns, shift_logs, transaction_details, transactions, warehouses_stores | EODView |
-| `POST /api/eod/reopen-day` | `reopen_the_day()` :656 | eod_z_report | JournalSourceTypeEnum, daily_closings, daily_stock_balances, journal_entries, transactions, warehouses_stores | EODView |
-| `GET /api/eod/pending-status` | `get_pending_eod_status()` :760 | (semua login) | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, transactions | EODView, MainWindow |
-| `GET /api/eod/pending-dates` | `get_pending_eod_dates()` :924 | (semua login) | — | — (tidak dipanggil desktop) |
-| `GET /api/eod/history` | `list_daily_closings()` :936 | eod_z_report, period_archive | daily_closings | ClosingArchiveView, EODView |
-| `GET /api/eod/{closing_no}` | `get_z_report()` :974 | eod_z_report, period_archive | daily_closings, shift_logs, transactions | ClosingArchiveView, EODView |
-| `GET /api/eod/monthly/preview` | `preview_monthly_closing()` :1048 | eom_closing, period_archive | daily_closings, monthly_closings, shift_logs, transactions, warehouses_stores | EOMView |
-| `POST /api/eod/close-month` | `close_the_month()` :1162 | eom_closing | ClosingStatusEnum, daily_closings, monthly_closings, monthly_stock_balances, shift_logs, transactions, warehouses_stores | EOMView |
-| `POST /api/eod/reopen-month` | `reopen_the_month()` :1452 | eom_closing | JournalSourceTypeEnum, daily_closings, journal_entries, monthly_closings, monthly_stock_balances, warehouses_stores | EOMView |
-| `GET /api/eod/monthly/history` | `list_monthly_closings()` :1576 | eom_closing, period_archive | monthly_closings | ClosingArchiveView, EOMView |
-| `GET /api/eod/monthly-report/{closing_no}` | `get_monthly_report()` :1622 | eom_closing, period_archive | monthly_closings | ClosingArchiveView, EOMView |
+| `POST /api/eod/close-day` | `close_the_day()` :277 | eod_z_report | CashMovementEnum, ClosingStatusEnum, ShiftStatusEnum, cash_movements, daily_closings, sales_returns, shift_logs, transaction_details, transactions, warehouses_stores | EODView |
+| `POST /api/eod/reopen-day` | `reopen_the_day()` :661 | eod_z_report | JournalSourceTypeEnum, daily_closings, daily_stock_balances, journal_entries, transactions, warehouses_stores | EODView |
+| `GET /api/eod/pending-status` | `get_pending_eod_status()` :771 | (semua login) | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, transactions | EODView, MainWindow |
+| `GET /api/eod/pending-dates` | `get_pending_eod_dates()` :935 | (semua login) | — | — (tidak dipanggil desktop) |
+| `GET /api/eod/history` | `list_daily_closings()` :947 | eod_z_report, period_archive | daily_closings | ClosingArchiveView, EODView |
+| `GET /api/eod/{closing_no}` | `get_z_report()` :985 | eod_z_report, period_archive | daily_closings, shift_logs, transactions | ClosingArchiveView, EODView |
+| `GET /api/eod/monthly/preview` | `preview_monthly_closing()` :1059 | eom_closing, period_archive | daily_closings, monthly_closings, shift_logs, transactions, warehouses_stores | EOMView |
+| `POST /api/eod/close-month` | `close_the_month()` :1173 | eom_closing | ClosingStatusEnum, daily_closings, monthly_closings, monthly_stock_balances, shift_logs, transactions, warehouses_stores | EOMView |
+| `POST /api/eod/reopen-month` | `reopen_the_month()` :1463 | eom_closing | JournalSourceTypeEnum, daily_closings, journal_entries, monthly_closings, monthly_stock_balances, warehouses_stores | EOMView |
+| `GET /api/eod/monthly/history` | `list_monthly_closings()` :1593 | eom_closing, period_archive | monthly_closings | ClosingArchiveView, EOMView |
+| `GET /api/eod/monthly-report/{closing_no}` | `get_monthly_report()` :1639 | eom_closing, period_archive | monthly_closings | ClosingArchiveView, EOMView |
 
 ### `app/routers/financial_router.py`
 
@@ -1562,26 +1562,26 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 | `GET /api/inventory/opname/active` | `get_active_stock_opname_session()` :570 | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_sessions | InventoryView |
 | `GET /api/inventory/opname/sessions` | `list_stock_opname_sessions()` :648 | inventory_opname, inventory_kkso_report | OpnameStatusEnum, stock_opname_items, stock_opname_sessions | ReportKKSOView |
 | `GET /api/inventory/opname/{session_id}` | `get_stock_opname_detail()` :752 | (opsional) | categories, products, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
-| `POST /api/inventory/opname/{session_id}/count` | `submit_stock_opname_counts()` :851 | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSOPhysicalCountDialog |
-| `POST /api/inventory/opname/{session_id}/add-item` | `add_product_to_stock_opname()` :1024 | (opsional) | OpnameStatusEnum, OpnameTypeEnum, product_stocks, products, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
-| `POST /api/inventory/opname/{session_id}/complete-warehouse` | `complete_warehouse_opname_phase()` :1224 | (opsional) | — | KKSOPhysicalCountDialog |
-| `POST /api/inventory/opname/{session_id}/complete-display` | `complete_display_opname_phase()` :1240 | (opsional) | — | KKSOPhysicalCountDialog |
-| `POST /api/inventory/opname/{session_id}/lock-draft` | `lock_stock_opname_to_draft()` :1256 | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
-| `POST /api/inventory/opname/{session_id}/revisions` | `submit_stock_opname_revision()` :1294 | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSORevisionDialog |
-| `GET /api/inventory/opname/{session_id}/revisions` | `get_stock_opname_revisions()` :1421 | inventory_opname, inventory_kkso_report | stock_opname_revisions, stock_opname_sessions | KKSORevisionHistoryDialog |
-| `GET /api/inventory/opname/{session_id}/reconciliation` | `get_stock_opname_reconciliation()` :1467 | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSOReconciliationDialog, ReportKKSOView |
-| `POST /api/inventory/opname/{session_id}/finalize` | `finalize_stock_opname_session()` :1672 | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, stock_movements, stock_opname_items, stock_opname_sessions | KKSOReconciliationDialog |
-| `POST /api/inventory/opname/{session_id}/cancel` | `cancel_stock_opname_session()` :1873 | inventory_opname_cancel | OpnameStatusEnum, stock_opname_sessions | InventoryView |
-| `POST /api/inventory/stock-opname` | `stock_opname()` :1893 | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, products, racks_shelves, stock_movements, stock_opname_sessions, warehouses_stores | InventoryView |
-| `GET /api/inventory/movements` | `list_stock_movements()` :2005 | report_stock_card, report_movement_summary, inventory_opname, inventory_recalculation | MovementTypeEnum, stock_movements | — (tidak dipanggil desktop) |
-| `GET /api/inventory/low-stock-alerts` | `get_low_stock_alerts()` :2125 | (semua login) | product_stocks, products | InventoryView |
-| `POST /api/inventory/opname/{session_id}/decode-image` | `decode_opname_barcode_image()` :2265 | (opsional) | stock_opname_sessions | — (tidak dipanggil desktop) |
-| `GET /api/inventory/mobile/opname` | `get_mobile_opname_page()` :2284 | (publik) | — | — (tidak dipanggil desktop) |
-| `GET /api/inventory/server-info` | `get_server_network_info()` :2292 | (semua login) | — | AssetOpnameDialog, KKSOQRCodeDialog |
-| `GET /api/inventory/stock-card` | `get_stock_card()` :2323 | report_stock_card, inventory_opname | — | ReportStockCardView |
-| `GET /api/inventory/daily-balances` | `get_daily_stock_balances_api()` :2460 | report_stock_card, report_movement_summary, inventory_recalculation | daily_stock_balances, product_stocks, products | ReportMovementSummaryView |
-| `GET /api/inventory/monthly-balances` | `get_monthly_stock_balances_api()` :2756 | report_movement_summary, report_stock_card, inventory_recalculation | daily_stock_balances, monthly_stock_balances, products | ReportMovementSummaryView |
-| `POST /api/inventory/recalculate` | `recalculate_inventory()` :2939 | inventory_recalculation | ShiftStatusEnum, shift_logs, warehouses_stores | InventoryRecalculationDialog |
+| `POST /api/inventory/opname/{session_id}/count` | `submit_stock_opname_counts()` :853 | (opsional) | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/add-item` | `add_product_to_stock_opname()` :1027 | (opsional) | OpnameStatusEnum, OpnameTypeEnum, product_stocks, products, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/complete-warehouse` | `complete_warehouse_opname_phase()` :1237 | (opsional) | — | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/complete-display` | `complete_display_opname_phase()` :1253 | (opsional) | — | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/lock-draft` | `lock_stock_opname_to_draft()` :1269 | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_sessions | KKSOPhysicalCountDialog |
+| `POST /api/inventory/opname/{session_id}/revisions` | `submit_stock_opname_revision()` :1307 | inventory_opname_count | OpnameStatusEnum, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSORevisionDialog |
+| `GET /api/inventory/opname/{session_id}/revisions` | `get_stock_opname_revisions()` :1434 | inventory_opname, inventory_kkso_report | stock_opname_revisions, stock_opname_sessions | KKSORevisionHistoryDialog |
+| `GET /api/inventory/opname/{session_id}/reconciliation` | `get_stock_opname_reconciliation()` :1480 | inventory_opname, inventory_kkso_report | OpnameStatusEnum, products, stock_opname_items, stock_opname_revisions, stock_opname_sessions | KKSOReconciliationDialog, ReportKKSOView |
+| `POST /api/inventory/opname/{session_id}/finalize` | `finalize_stock_opname_session()` :1685 | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, stock_movements, stock_opname_items, stock_opname_sessions | KKSOReconciliationDialog |
+| `POST /api/inventory/opname/{session_id}/cancel` | `cancel_stock_opname_session()` :1886 | inventory_opname_cancel | OpnameStatusEnum, stock_opname_sessions | InventoryView |
+| `POST /api/inventory/stock-opname` | `stock_opname()` :1906 | inventory_opname_finalize | MovementTypeEnum, OpnameStatusEnum, product_stocks, products, racks_shelves, stock_movements, stock_opname_sessions, warehouses_stores | InventoryView |
+| `GET /api/inventory/movements` | `list_stock_movements()` :2018 | report_stock_card, report_movement_summary, inventory_opname, inventory_recalculation | MovementTypeEnum, stock_movements | — (tidak dipanggil desktop) |
+| `GET /api/inventory/low-stock-alerts` | `get_low_stock_alerts()` :2138 | (semua login) | product_stocks, products | InventoryView |
+| `POST /api/inventory/opname/{session_id}/decode-image` | `decode_opname_barcode_image()` :2278 | (opsional) | stock_opname_sessions | — (tidak dipanggil desktop) |
+| `GET /api/inventory/mobile/opname` | `get_mobile_opname_page()` :2297 | (publik) | — | — (tidak dipanggil desktop) |
+| `GET /api/inventory/server-info` | `get_server_network_info()` :2308 | (semua login) | — | AssetOpnameDialog, KKSOQRCodeDialog |
+| `GET /api/inventory/stock-card` | `get_stock_card()` :2339 | report_stock_card, inventory_opname | — | ReportStockCardView |
+| `GET /api/inventory/daily-balances` | `get_daily_stock_balances_api()` :2479 | report_stock_card, report_movement_summary, inventory_recalculation | daily_stock_balances, product_stocks, products | ReportMovementSummaryView |
+| `GET /api/inventory/monthly-balances` | `get_monthly_stock_balances_api()` :2775 | report_movement_summary, report_stock_card, inventory_recalculation | daily_stock_balances, monthly_stock_balances, products | ReportMovementSummaryView |
+| `POST /api/inventory/recalculate` | `recalculate_inventory()` :2958 | inventory_recalculation | ShiftStatusEnum, shift_logs, warehouses_stores | InventoryRecalculationDialog |
 
 ### `app/routers/license_router.py`
 
@@ -1600,13 +1600,13 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 | `GET /api/pos/qris/status/{order_id}` | `check_pos_qris_status()` :894 | pos | — | POSView |
 | `POST /api/pos/qris/simulate/{order_id}` | `simulate_pos_qris_pay()` :905 | pos | — | — (tidak dipanggil desktop) |
 | `POST /api/pos/checkout` | `pos_checkout()` :924 | pos | DebtStatusEnum, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, customer_point_mutations, customers, daily_stock_balances, product_stocks, shift_logs, stock_movements, transaction_details, transaction_payments, transactions | POSView |
-| `GET /api/pos/transactions` | `list_transactions()` :1863 | pos_history, report_sales, pos | categories, customers, products, shift_logs, transaction_details, transactions, users | ReportSalesView |
-| `GET /api/pos/transactions/summary` | `get_transactions_summary()` :2030 | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users | ReportSalesView |
-| `GET /api/pos/transactions/details` | `list_transaction_details()` :2210 | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users | ReportSalesView |
-| `GET /api/pos/transactions/items-summary` | `get_sales_by_items_summary()` :2362 | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users | ReportSalesView |
-| `GET /api/pos/transactions/{transaction_no}` | `get_transaction_receipt()` :2776 | pos, pos_history, report_sales | PaymentMethodEnum, sales_return_details, sales_returns, transaction_details, transactions | POSSalesReturnView, ReportSalesView, SalesDetailModal |
-| `POST /api/pos/return` | `pos_sales_return()` :2906 | pos_return | DebtStatusEnum, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, customer_point_mutations, customers, daily_stock_balances, product_stocks, sales_return_details, sales_returns, shift_logs, stock_movements, transaction_details, transactions | POSSalesReturnView |
-| `GET /api/pos/returns` | `list_sales_returns()` :3551 | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users | ReportSalesReturnView |
+| `GET /api/pos/transactions` | `list_transactions()` :1868 | pos_history, report_sales, pos | categories, customers, products, shift_logs, transaction_details, transactions, users | ReportSalesView |
+| `GET /api/pos/transactions/summary` | `get_transactions_summary()` :2035 | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users | ReportSalesView |
+| `GET /api/pos/transactions/details` | `list_transaction_details()` :2218 | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users | ReportSalesView |
+| `GET /api/pos/transactions/items-summary` | `get_sales_by_items_summary()` :2370 | report_sales, pos_history | categories, customers, products, shift_logs, transaction_details, transactions, users | ReportSalesView |
+| `GET /api/pos/transactions/{transaction_no}` | `get_transaction_receipt()` :2784 | pos, pos_history, report_sales | PaymentMethodEnum, sales_return_details, sales_returns, transaction_details, transactions | POSSalesReturnView, ReportSalesView, SalesDetailModal |
+| `POST /api/pos/return` | `pos_sales_return()` :2914 | pos_return | DebtStatusEnum, MovementTypeEnum, PaymentMethodEnum, ShiftStatusEnum, accounts_receivable, customer_point_mutations, customers, daily_stock_balances, product_stocks, sales_return_details, sales_returns, shift_logs, stock_movements, transaction_details, transactions | POSSalesReturnView |
+| `GET /api/pos/returns` | `list_sales_returns()` :3576 | pos_return, report_sales_return | products, sales_return_details, sales_returns, transactions, users | ReportSalesReturnView |
 
 ### `app/routers/procurement_router.py`
 
@@ -1630,9 +1630,9 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 | `GET /api/procurement/receipts` | `list_goods_receipts()` :1492 | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts, purchase_orders, suppliers | ProcurementGRView, ProcurementReturnView, ReportPurchaseBPBView |
 | `GET /api/procurement/receipts/{receipt_id}` | `get_goods_receipt_detail()` :1566 | purchase_receipt, report_purchase_bpb | goods_receipt_details, goods_receipts | ProcurementGRView |
 | `POST /api/procurement/receipts` | `create_goods_receipt()` :1586 | purchase_receipt | DebtStatusEnum, MovementTypeEnum, POStatusEnum, PaymentTermEnum, accounts_payable, daily_stock_balances, goods_receipt_details, goods_receipts, product_stocks, products, purchase_order_details, purchase_orders, racks_shelves, stock_movements, suppliers, warehouses_stores | ProcurementGRView |
-| `GET /api/procurement/returns` | `list_purchase_returns()` :2111 | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users | ProcurementReturnView, ReportPurchaseReturnView |
-| `GET /api/procurement/returns/{return_id}` | `get_purchase_return_detail()` :2209 | purchase_return, report_purchase_return | purchase_return_details, purchase_returns | ProcurementReturnView |
-| `POST /api/procurement/returns` | `create_purchase_return()` :2227 | purchase_return | DebtStatusEnum, MovementTypeEnum, accounts_payable, daily_stock_balances, goods_receipt_details, goods_receipts, product_stocks, products, purchase_return_details, purchase_returns, racks_shelves, stock_movements | ProcurementReturnView |
+| `GET /api/procurement/returns` | `list_purchase_returns()` :2115 | purchase_return, report_purchase_return | purchase_return_details, purchase_returns, suppliers, users | ProcurementReturnView, ReportPurchaseReturnView |
+| `GET /api/procurement/returns/{return_id}` | `get_purchase_return_detail()` :2213 | purchase_return, report_purchase_return | purchase_return_details, purchase_returns | ProcurementReturnView |
+| `POST /api/procurement/returns` | `create_purchase_return()` :2231 | purchase_return | DebtStatusEnum, MovementTypeEnum, accounts_payable, daily_stock_balances, goods_receipt_details, goods_receipts, product_stocks, products, purchase_return_details, purchase_returns, racks_shelves, stock_movements | ProcurementReturnView |
 
 ### `app/routers/product_router.py`
 
@@ -1672,31 +1672,31 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/settings/ppn` | `get_ppn_config()` :54 | (semua login) | — | AddPriceTagQueueDialog, MasterProductView, POSView, PriceTagPrintPreviewDialog, PriceTagView |
-| `POST /api/settings/factory-reset` | `execute_database_factory_reset()` :73 | settings_database_reset | ShiftStatusEnum, shift_logs | DatabaseResetDialog |
-| `GET /api/settings/telegram/config` | `get_telegram_bot_config()` :265 | settings_telegram | roles, users, warehouses_stores | TelegramConfigDialog |
-| `PUT /api/settings/telegram/config` | `save_telegram_bot_config()` :298 | settings_telegram | telegram_bot_config | TelegramConfigDialog |
-| `GET /api/settings/telegram/bindings` | `list_telegram_bindings()` :327 | settings_telegram | roles, telegram_bindings, users, warehouses_stores | TelegramConfigDialog |
-| `POST /api/settings/telegram/pair-code` | `create_telegram_pair_code()` :362 | settings_telegram | users | TelegramConfigDialog |
-| `POST /api/settings/telegram/bindings/{binding_id}/toggle` | `toggle_telegram_binding()` :394 | settings_telegram | telegram_bindings, users | TelegramConfigDialog |
+| `GET /api/settings/ppn` | `get_ppn_config()` :56 | (semua login) | — | AddPriceTagQueueDialog, MasterProductView, POSView, PriceTagPrintPreviewDialog, PriceTagView |
+| `POST /api/settings/factory-reset` | `execute_database_factory_reset()` :75 | settings_database_reset | ShiftStatusEnum, shift_logs | DatabaseResetDialog |
+| `GET /api/settings/telegram/config` | `get_telegram_bot_config()` :271 | settings_telegram | roles, users, warehouses_stores | TelegramConfigDialog |
+| `PUT /api/settings/telegram/config` | `save_telegram_bot_config()` :304 | settings_telegram | telegram_bot_config | TelegramConfigDialog |
+| `GET /api/settings/telegram/bindings` | `list_telegram_bindings()` :333 | settings_telegram | roles, telegram_bindings, users, warehouses_stores | TelegramConfigDialog |
+| `POST /api/settings/telegram/pair-code` | `create_telegram_pair_code()` :368 | settings_telegram | users | TelegramConfigDialog |
+| `POST /api/settings/telegram/bindings/{binding_id}/toggle` | `toggle_telegram_binding()` :400 | settings_telegram | telegram_bindings, users | TelegramConfigDialog |
 
 ### `app/routers/shift_router.py`
 
 | Endpoint | Fungsi | Role | Tabel | Dipakai oleh |
 |---|---|---|---|---|
-| `GET /api/shifts/active` | `get_active_shift()` :251 | (semua login) | ShiftStatusEnum, shift_logs | MainWindow |
-| `POST /api/shifts/open` | `open_shift()` :341 | shift_open, shift_close | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, warehouses_stores | ShiftView |
-| `GET /api/shifts/cash-movements/categories` | `get_cash_movement_categories()` :500 | (semua login) | — | — (tidak dipanggil desktop) |
-| `POST /api/shifts/cash-movement` | `record_cash_movement()` :524 | shift_cash_move, shift_open, shift_close | CashMovementEnum, ShiftStatusEnum, cash_movements, shift_logs | ShiftView |
-| `GET /api/shifts/{shift_id}/cash-movements` | `get_shift_cash_movements()` :629 | (semua login) | cash_movements, shift_logs | ShiftView |
-| `GET /api/shifts/cash-movements/history` | `list_cash_movements_history()` :669 | shift_cash_move, shift_open, shift_close | CashMovementEnum, cash_movements, shift_logs | — (tidak dipanggil desktop) |
-| `POST /api/shifts/close` | `close_shift()` :898 | shift_close | ShiftStatusEnum, shift_logs | ShiftView |
-| `POST /api/shifts/{shift_id}/reconcile` | `reconcile_shift()` :1063 | shift_close, eod_z_report | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs | ShiftView |
-| `POST /api/shifts/{shift_id}/reopen` | `reopen_shift()` :1156 | shift_close, eod_z_report | ShiftStatusEnum, daily_closings, shift_logs, transactions, warehouses_stores | ShiftView |
-| `POST /api/shifts/{shift_id}/adjust-cash-count` | `adjust_shift_cash_count()` :1275 | shift_close, eod_z_report | ShiftStatusEnum, daily_closings, shift_logs, transactions, warehouses_stores | — (tidak dipanggil desktop) |
-| `GET /api/shifts/{shift_id}/x-report` | `get_x_report()` :1374 | (semua login) | ShiftStatusEnum, shift_logs | ClosingArchiveView, ShiftView |
-| `GET /api/shifts/{shift_id}` | `get_shift_detail()` :1466 | (semua login) | ShiftStatusEnum, shift_logs, transactions | ShiftView |
-| `GET /api/shifts` | `list_shifts()` :1571 | shift_open, shift_close, eod_z_report, period_archive | PaymentMethodEnum, ShiftStatusEnum, sales_returns, shift_logs, transaction_payments, transactions | ClosingArchiveView, ReportSalesView, ShiftView |
+| `GET /api/shifts/active` | `get_active_shift()` :266 | (semua login) | ShiftStatusEnum, shift_logs | MainWindow |
+| `POST /api/shifts/open` | `open_shift()` :356 | shift_open, shift_close | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, warehouses_stores | ShiftView |
+| `GET /api/shifts/cash-movements/categories` | `get_cash_movement_categories()` :515 | (semua login) | — | — (tidak dipanggil desktop) |
+| `POST /api/shifts/cash-movement` | `record_cash_movement()` :539 | shift_cash_move, shift_open, shift_close | CashMovementEnum, ShiftStatusEnum, cash_movements, shift_logs | ShiftView |
+| `GET /api/shifts/{shift_id}/cash-movements` | `get_shift_cash_movements()` :644 | (semua login) | cash_movements, shift_logs | ShiftView |
+| `GET /api/shifts/cash-movements/history` | `list_cash_movements_history()` :684 | shift_cash_move, shift_open, shift_close | CashMovementEnum, cash_movements, shift_logs | — (tidak dipanggil desktop) |
+| `POST /api/shifts/close` | `close_shift()` :922 | shift_close | ShiftStatusEnum, shift_logs | ShiftView |
+| `POST /api/shifts/{shift_id}/reconcile` | `reconcile_shift()` :1087 | shift_close, eod_z_report | ClosingStatusEnum, ShiftStatusEnum, daily_closings, shift_logs, warehouses_stores | ShiftView |
+| `POST /api/shifts/{shift_id}/reopen` | `reopen_shift()` :1193 | shift_close, eod_z_report | ShiftStatusEnum, daily_closings, shift_logs, transactions, warehouses_stores | ShiftView |
+| `POST /api/shifts/{shift_id}/adjust-cash-count` | `adjust_shift_cash_count()` :1312 | shift_close, eod_z_report | ShiftStatusEnum, daily_closings, shift_logs, transactions, warehouses_stores | — (tidak dipanggil desktop) |
+| `GET /api/shifts/{shift_id}/x-report` | `get_x_report()` :1411 | (semua login) | ShiftStatusEnum, shift_logs | ClosingArchiveView, ShiftView |
+| `GET /api/shifts/{shift_id}` | `get_shift_detail()` :1503 | (semua login) | ShiftStatusEnum, shift_logs, transactions | ShiftView |
+| `GET /api/shifts` | `list_shifts()` :1608 | shift_open, shift_close, eod_z_report, period_archive | PaymentMethodEnum, ShiftStatusEnum, sales_returns, shift_logs, transaction_payments, transactions | ClosingArchiveView, ReportSalesView, ShiftView |
 
 ### `app/routers/store_router.py`
 
@@ -1708,10 +1708,10 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
 | `PUT /api/stores/racks/{rack_id}` | `update_rack()` :246 | master_racks | racks_shelves, warehouses_stores | MasterRackView |
 | `DELETE /api/stores/racks/{rack_id}` | `delete_rack()` :300 | master_racks | goods_receipt_details, product_stocks, products, purchase_return_details, racks_shelves, sales_return_details, stock_movements, transaction_details | MasterRackView |
 | `GET /api/stores` | `list_stores()` :363 | (semua login) | warehouses_stores | AccountingOpeningBalanceModal, AccountingOpeningBalanceView, AttendanceView, EmployeeIdCardView, InventoryRecalculationDialog, MainWindow, OpeningBalanceLogicMixin, RBACDialog, ReportAttendanceView, ReportFinancialView, ReportTaxRecapView, StationConfigDialog, StoreProfileDialog |
-| `POST /api/stores` | `create_store()` :383 | settings_profile | warehouses_stores | StoreProfileDialog |
-| `GET /api/stores/{store_id}` | `get_store()` :420 | (semua login) | warehouses_stores | MasterRackView |
-| `PUT /api/stores/{store_id}` | `update_store()` :432 | settings_profile | warehouses_stores | StoreProfileDialog |
-| `DELETE /api/stores/{store_id}` | `delete_store()` :497 | settings_profile | warehouses_stores | — (tidak dipanggil desktop) |
+| `POST /api/stores` | `create_store()` :386 | settings_profile | warehouses_stores | StoreProfileDialog |
+| `GET /api/stores/{store_id}` | `get_store()` :423 | (semua login) | warehouses_stores | MasterRackView |
+| `PUT /api/stores/{store_id}` | `update_store()` :435 | settings_profile | warehouses_stores | StoreProfileDialog |
+| `DELETE /api/stores/{store_id}` | `delete_store()` :500 | settings_profile | warehouses_stores | — (tidak dipanggil desktop) |
 
 ### `app/routers/sync_router.py`
 
@@ -1744,14 +1744,14 @@ Gunakan ini sebelum mengubah endpoint: kolom **Dipakai oleh** menunjukkan form y
     - POST /api/accounting/journals/opening-balance → accounting_router.py:1327 create_opening_balance_journal()
     - GET /api/accounting/fixed-assets/opname/mobile → accounting_router.py:1968 mobile_asset_opname_page()
     - POST /api/accounting/fixed-assets/opname/{session_id}/decode-image → accounting_router.py:2276 decode_asset_opname_image()
-    - GET /api/attendance/qr-code/{user_id} → attendance_router.py:775 generate_user_qr_code()
-    - POST /api/auth/token → auth_router.py:210 login_form()
-    - POST /api/auth/logout → auth_router.py:214 logout()
-    - GET /api/auth/me → auth_router.py:225 get_me()
-    - GET /api/dashboard/analytics/sales-targets → dashboard_router.py:1388 get_sales_targets()
-    - GET /api/inventory/movements → inventory_router.py:2005 list_stock_movements()
-    - POST /api/inventory/opname/{session_id}/decode-image → inventory_router.py:2265 decode_opname_barcode_image()
-    - GET /api/inventory/mobile/opname → inventory_router.py:2284 get_mobile_opname_page()
+    - GET /api/attendance/qr-code/{user_id} → attendance_router.py:777 generate_user_qr_code()
+    - POST /api/auth/token → auth_router.py:211 login_form()
+    - POST /api/auth/logout → auth_router.py:215 logout()
+    - GET /api/auth/me → auth_router.py:226 get_me()
+    - GET /api/dashboard/analytics/sales-targets → dashboard_router.py:1420 get_sales_targets()
+    - GET /api/inventory/movements → inventory_router.py:2018 list_stock_movements()
+    - POST /api/inventory/opname/{session_id}/decode-image → inventory_router.py:2278 decode_opname_barcode_image()
+    - GET /api/inventory/mobile/opname → inventory_router.py:2297 get_mobile_opname_page()
     - GET /api/procurement/suppliers/{supplier_id} → procurement_router.py:197 get_supplier()
     - GET /api/products/units/list → product_router.py:690 list_standard_units()
     - GET /api/products/{product_id} → product_router.py:1750 get_product()

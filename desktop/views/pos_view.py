@@ -39,6 +39,7 @@ from desktop.styles import (
     POSNET_NAVY_DARK,
     POSNET_RED,
     POSNET_YELLOW,
+    TEXT_ERROR,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
@@ -47,6 +48,7 @@ from desktop.styles import (
     TEXT_SLATE_200,
     TEXT_SLATE_400,
     TEXT_SUCCESS,
+    TEXT_WARNING,
     attach_focus_lifecycle,
     center_window,
     format_date_id,
@@ -175,8 +177,9 @@ class ProductSearchModal(StandardModal):
         self.tree.configure(yscrollcommand=scr_y.set, xscrollcommand=scr_x.set)
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=4)
         scr_y.pack(side="right", fill="y", pady=4, padx=(0, 4))
+        scr_x.pack(side="bottom", fill="x", padx=4, pady=(0, 4))
+        self.tree.pack(side="left", fill="both", expand=True, padx=(4, 0), pady=4)
 
         self.tree.bind("<Double-1>", lambda e: self._choose_selected())
         self.tree.bind("<Return>", lambda e: self._choose_selected())
@@ -544,7 +547,12 @@ class PromoDetailModal(StandardModal):
         card_guide = tk.Frame(body_scroll, bg=BG_SUCCESS, relief="solid", bd=1, highlightbackground=BORDER_SUCCESS_LIGHT)
         card_guide.pack(fill="x", pady=(0, 8))
 
-        tk.Label(card_guide, text="PANDUAN CARA KERJA & MEKANISME KASIR", font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS).pack(anchor="w", padx=12, pady=(10, 4))
+        lbl_guide_title = tk.Label(
+            card_guide, text="PANDUAN CARA KERJA & MEKANISME KASIR", font=FONT_LABEL,
+            fg=TEXT_SUCCESS, bg=BG_SUCCESS, anchor="w", justify="left", wraplength=body_wrap,
+        )
+        lbl_guide_title.pack(anchor="w", padx=12, pady=(10, 4))
+        self._wrap_body_labels.append(lbl_guide_title)
 
         if ptype == "BUY_X_GET_Y":
             prod_n = p.get("product_name") or "Produk Target"
@@ -1671,7 +1679,6 @@ class POSView(tk.Frame):
         self.bind("<F8>", _wrap(lambda e: self.set_payment_method("QRIS")))
         self.bind("<F9>", _wrap(lambda e: self.ent_customer.focus_set()))
         self.bind("<F10>", _wrap(lambda e: self.reprint_last_receipt()))
-        self.bind("<F11>", _wrap(lambda e: self.toggle_customer_display()))
         self.bind("<Control-d>", _wrap(lambda e: self.toggle_customer_display()))
         self.bind("<Control-D>", _wrap(lambda e: self.toggle_customer_display()))
         def _on_delete_key(e):
@@ -1705,8 +1712,24 @@ class POSView(tk.Frame):
         self.bind("<Alt-P>", _wrap(lambda e: self.set_payment_method("POINT")))
         self.bind("<Alt-s>", _wrap(lambda e: self.set_payment_method("SPLIT")))
         self.bind("<Alt-S>", _wrap(lambda e: self.set_payment_method("SPLIT")))
-        self.bind("<Control-z>", _wrap(lambda e: self._undo_remove_cart()))
-        self.bind("<Control-Z>", _wrap(lambda e: self._undo_remove_cart()))
+        def _on_ctrl_z(e):
+            w = e.widget if e is not None else self.focus_get()
+            try:
+                w_cls = w.winfo_class() if w is not None else ""
+            except Exception:
+                w_cls = ""
+            if w_cls in ("Entry", "TEntry", "Text", "Spinbox", "TCombobox") or isinstance(
+                w, (tk.Entry, tk.Text, tk.Spinbox)
+            ):
+                return None
+            try:
+                self._undo_remove_cart()
+            except Exception:
+                pass
+            return "break"
+
+        self.bind("<Control-z>", _on_ctrl_z)
+        self.bind("<Control-Z>", _on_ctrl_z)
         self.bind("<Escape>", _wrap(lambda e: self._on_escape_pressed()))
         self.bind("<Control-p>", _wrap(lambda e: self.open_promo_detail_modal()))
         self.bind("<Control-P>", _wrap(lambda e: self.open_promo_detail_modal()))
@@ -1721,13 +1744,13 @@ class POSView(tk.Frame):
         """⚡ UI-003: Menampilkan banner notifikasi pemindaian barcode non-intrusif."""
         if is_warning:
             bg_col = BG_WARNING
-            fg_col = COLOR_YELLOW_HOVER
+            fg_col = TEXT_WARNING
         elif is_error:
             bg_col = BG_ERROR
-            fg_col = COLOR_RED
+            fg_col = TEXT_ERROR
         else:
             bg_col = BG_SUCCESS
-            fg_col = COLOR_GREEN
+            fg_col = TEXT_SUCCESS
         self.scan_alert_banner.configure(bg=bg_col, highlightbackground=fg_col)
         self.lbl_scan_alert.configure(text=message, bg=bg_col, fg=fg_col)
         self.btn_close_alert.configure(bg=bg_col, fg=fg_col)
@@ -1869,6 +1892,9 @@ class POSView(tk.Frame):
 
     def _on_scan_keyrelease(self, event=None):
         if event and event.keysym in ("Return", "Up", "Down", "Left", "Right", "Escape", "Tab", "Shift_L", "Shift_R", "Control_L", "Control_R"):
+            return
+        cat_tree = getattr(self, "catalog_tree", None)
+        if not cat_tree or not cat_tree.winfo_ismapped():
             return
 
         # Debounce dipusatkan di load_catalog(debounce=True) saat mengetik agar tidak ada request tumpang tindih.
@@ -2140,7 +2166,7 @@ class POSView(tk.Frame):
                         is_error=True
                     )
                     return
-            current_item["qty"] += delta
+            current_item["qty"] = round(current_item["qty"] + delta, 3)
             if current_item["qty"] <= 0:
                 self.cart.pop(idx)
             self._invalidate_checkout_key()
@@ -3779,7 +3805,7 @@ class POSView(tk.Frame):
                     f"PEMBAYARAN DITOLAK!\n\n"
                     f"Sesi shift kasir ini dibuka pada tanggal {start_d} ({days} hari yang lalu) dan telah melewati pergantian hari operasional.\n\n"
                     f"Shift lintas tanggal tidak dapat digunakan untuk transaksi baru demi menjaga akurasi rekonsiliasi kas laci dan Tutup Hari (EOD).\n\n"
-                    f"Silakan tutup shift ini terlebih dahulu [F7], lalu buka shift baru hari ini.",
+                    f"Silakan tutup shift ini terlebih dahulu di menu Sesi Shift, lalu buka shift baru hari ini.",
                     parent=self
                 )
                 self.main_app.switch_to_tab("shift")
@@ -4085,7 +4111,7 @@ class POSView(tk.Frame):
                     )
                 else:
                     self.lbl_catalog_status.configure(
-                        text=f"Transaksi {trx_no} SELESAI • Cetak otomatis nonaktif (F8 untuk cetak ulang)"
+                        text=f"Transaksi {trx_no} SELESAI • Cetak otomatis nonaktif (F10 untuk cetak ulang)"
                     )
 
                 # Kirim Notifikasi Telegram Otomatis ke Owner / Kasir

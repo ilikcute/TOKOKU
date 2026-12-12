@@ -42,6 +42,18 @@ def _open_pr_dialog(pr_view, root):
     return dialogs[-1]
 
 
+def _wait_for(predicate, timeout=60.0):
+    """Aksi simpan berjalan di background thread pool; antreannya bisa lama karena
+    test lain meninggalkan request jaringan yang masih retry, jadi tunggu cukup lama."""
+    import time
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return False
+
+
 def _pr_supplier_combobox(dlg):
     combos = []
     def _walk(w):
@@ -818,7 +830,7 @@ def test_open_add_ret_dialog_requires_bpb_and_auto_items(monkeypatch):
     btn_save = next(b for b in btns if "Proses Retur" in b.cget("text"))
     btn_save.invoke()
 
-    assert len(submitted_payloads) == 1
+    assert _wait_for(lambda: len(submitted_payloads) == 1), submitted_payloads
     sp = submitted_payloads[0]
     assert sp["receipt_id"] == 55
     assert sp["po_id"] == 12
@@ -1042,6 +1054,11 @@ def test_edit_gr_item_qty_and_invoice_buy_price(monkeypatch):
         }
     ]
     gr_view.suppliers = [{"id": 10, "name": "CV Sumber Makmur", "is_pkp": False}]
+    # Cegah request jaringan nyata: worker simpan bisa tertahan di antrean executor
+    # sampai monkeypatch dilepas, sehingga yang terpanggil malah fungsi asli.
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_purchase_orders", lambda **kw: gr_view.po_list)
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_suppliers", lambda **kw: gr_view.suppliers)
+    monkeypatch.setattr("desktop.views.procurement_gr_view.api_client.get_all_products", lambda **kw: [])
 
     gr_view.open_add_gr_dialog()
     dialogs = [w for w in gr_view.winfo_children() if isinstance(w, tk.Toplevel)]
@@ -1113,7 +1130,7 @@ def test_edit_gr_item_qty_and_invoice_buy_price(monkeypatch):
     btn_save_gr = next(b for b in btns if "Simpan Penerimaan" in b.cget("text"))
     btn_save_gr.invoke()
 
-    assert len(submitted) == 1
+    assert _wait_for(lambda: len(submitted) == 1), submitted
     sp = submitted[0]
     assert sp["items"][0]["received_qty"] == 8.0
     assert sp["items"][0]["buy_price"] == 34500.0

@@ -235,6 +235,11 @@ def test_barcode_preview_dialog_calibration_controls_and_test_row(monkeypatch, t
         lambda **kw: (printed_calls.append(kw), (True, "OK"))[1],
     )
     monkeypatch.setattr(bpv.messagebox, "showinfo", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        bpv,
+        "run_in_background",
+        lambda fn, on_done=None, on_error=None, **kw: on_done(fn()) if on_done else fn(),
+    )
 
     view = BarcodePrintView(tk_root)
     dummy_items = [

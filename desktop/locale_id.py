@@ -102,14 +102,6 @@ def format_date_id(dt: Optional[Union[datetime.date, datetime.datetime]] = None)
     year = dt.year
     return f"{day} {month_str} {year}"
 
-def format_tanggal_pendek(dt: Optional[Union[datetime.date, datetime.datetime]] = None) -> str:
-    """
-    Format tanggal pendek: '23/08/2026'
-    """
-    if dt is None:
-        dt = get_now_wib()
-    return dt.strftime("%d/%m/%Y")
-
 def format_datetime_id(dt: Optional[Union[datetime.date, datetime.datetime]] = None, with_seconds: bool = True) -> str:
     """
     Format tanggal & jam standar Indonesia: 'Minggu, 23 Agustus 2026 11:20:30 WIB'

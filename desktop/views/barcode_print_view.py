@@ -138,6 +138,8 @@ class BarcodePrintView(tk.Frame):
             except Exception:
                 pass
             self._mockup_job = None
+        if hasattr(self, "barcode_img_cache"):
+            self.barcode_img_cache.clear()
         super().destroy()
 
     def _load_queue_from_disk(self) -> dict:
@@ -344,6 +346,8 @@ class BarcodePrintView(tk.Frame):
 
         self.tree.bind("<ButtonRelease-1>", self._on_tree_click)
         self.tree.bind("<Double-1>", self._on_tree_double_click)
+        self.tree.bind("<space>", self._on_tree_space_toggle)
+        self.tree.bind("<Return>", self._on_tree_return_edit)
 
     def _build_right_pane(self, parent):
         inner = tk.Frame(parent, bg=BG_SURFACE_CARD, padx=10, pady=8)
@@ -481,19 +485,42 @@ class BarcodePrintView(tk.Frame):
 
         p_id = self._find_queue_key(item_id)
         if col == "#1" and p_id is not None:
-            self.queue_data[p_id]["selected"] = not self.queue_data[p_id]["selected"]
-            chk_icon = "☑" if self.queue_data[p_id]["selected"] else "☐"
-            vals = list(self.tree.item(item_id, "values"))
-            vals[0] = chk_icon
-            self.tree.item(item_id, values=vals)
-            self._save_queue_to_disk()
-            self._update_selected_summary()
-            self._render_live_mockup()
+            self._toggle_queue_selection(item_id, p_id)
+
+    def _toggle_queue_selection(self, item_id, p_id):
+        self.queue_data[p_id]["selected"] = not self.queue_data[p_id]["selected"]
+        chk_icon = "☑" if self.queue_data[p_id]["selected"] else "☐"
+        vals = list(self.tree.item(item_id, "values"))
+        vals[0] = chk_icon
+        self.tree.item(item_id, values=vals)
+        self._save_queue_to_disk()
+        self._update_selected_summary()
+        self._render_live_mockup()
+
+    def _on_tree_space_toggle(self, event=None):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        item_id = sel[0]
+        p_id = self._find_queue_key(item_id)
+        if p_id is not None:
+            self._toggle_queue_selection(item_id, p_id)
+        return "break"
+
+    def _on_tree_return_edit(self, event=None):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        self._open_qty_edit_dialog(sel[0])
+        return "break"
 
     def _on_tree_double_click(self, event):
         item_id = self.tree.identify_row(event.y)
         if not item_id:
             return
+        self._open_qty_edit_dialog(item_id)
+
+    def _open_qty_edit_dialog(self, item_id):
         p_id = self._find_queue_key(item_id)
         if p_id is None:
             return
@@ -544,6 +571,8 @@ class BarcodePrintView(tk.Frame):
 
         create_btn_cancel(btn_f, text="Batal", size="sm", command=dlg.destroy).pack(side="right", padx=(4, 0))
         create_btn_save(btn_f, text="Simpan", size="sm", command=_save).pack(side="right")
+        ent_qty.bind("<Return>", lambda e: _save())
+        dlg.bind("<Escape>", lambda e: dlg.destroy())
         center_window(dlg, 360, 180, self.winfo_toplevel())
 
     def _select_all_visible(self):
@@ -680,6 +709,9 @@ class BarcodePrintView(tk.Frame):
             from desktop.utils.barcode_generator import Code128Generator
             pil_img = Code128Generator.generate_image(clean_bc, module_width=module_width, height=height, show_text=False)
             photo = ImageTk.PhotoImage(pil_img, master=self)
+            # Batasi cache PhotoImage agar memori Tk tidak tumbuh tak terbatas
+            while len(self.barcode_img_cache) >= 128:
+                self.barcode_img_cache.pop(next(iter(self.barcode_img_cache)))
             self.barcode_img_cache[key] = photo
             return photo
         except Exception:
@@ -804,7 +836,7 @@ class BarcodePrintView(tk.Frame):
             lbl_bc_img = tk.Label(card, image=photo, bg=PRINT_PAPER_WHITE)
             lbl_bc_img.pack(anchor="center", pady=(1, 1))
         else:
-            tk.Label(card, text="|||||||||||||||||||||||||||||", font=(FONT_MONO, 7 if is_mini_sticker else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE).pack()
+            tk.Label(card, text="|||||||||||||||||||||||||||||", font=(FONT_MONO_NAME, 7 if is_mini_sticker else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE).pack()
 
         # 4. Barcode String Human-Readable Text
         tk.Label(
@@ -2152,10 +2184,10 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         )
         self.btn_pdf_preview.pack(side="left", padx=(0, 8))
 
-        btn_do_print = create_btn_success(
+        self.btn_do_print = create_btn_success(
             prn_frame, text="Cetak", size="sm", command=self._execute_print
         )
-        btn_do_print.pack(side="left")
+        self.btn_do_print.pack(side="left")
 
         # Hint kecocokan kertas & printer di baris terpisah agar tidak
         # mendorong tombol Cetak keluar dari toolbar (baris penuh di bawah)
@@ -2193,9 +2225,10 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.ent_cal_offset_x = _make_cal_field("Geser X:", "offset_x_mm", width=5)
         self.ent_cal_offset_y = _make_cal_field("Geser Y:", "offset_y_mm", width=5)
 
-        create_btn_outline(
+        self.btn_test_print = create_btn_outline(
             self.cal_frame, text="Tes 1 Baris", size="sm", command=self._test_print_one_row
-        ).pack(side="left", padx=(2, 4))
+        )
+        self.btn_test_print.pack(side="left", padx=(2, 4))
         create_btn_dark(
             self.cal_frame, text="Reset", size="sm", command=self._reset_calibration
         ).pack(side="left")
@@ -2408,17 +2441,32 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self._update_printer_paper_hint()
         self._render_current_page()
 
+    def _set_print_actions_state(self, state: str):
+        for attr in ("btn_pdf_preview", "btn_do_print", "btn_test_print"):
+            btn = getattr(self, attr, None)
+            if btn is not None and btn.winfo_exists():
+                try:
+                    btn.configure(state=state)
+                except Exception:
+                    pass
+
     def _open_pdf_preview(self):
         kind = self._paper_kind()
         if kind != "a4":
             messagebox.showinfo("Info", "Preview PDF tersedia untuk kertas A4 (printer inkjet/kantor).", parent=self)
             return
-        try:
+        products_snap = list(self.all_expanded_products)
+        show_price = self.show_price
+        show_store = self.show_store
+        num_cols = self.num_cols
+        self._set_print_actions_state("disabled")
+
+        def _task():
             pages = generate_barcode_pdf_pages(
-                self.all_expanded_products,
-                show_price=self.show_price,
-                show_store=self.show_store,
-                num_cols=self.num_cols
+                products_snap,
+                show_price=show_price,
+                show_store=show_store,
+                num_cols=num_cols,
             )
             now_str = datetime.now().strftime("%Y%m%d_%H%M%S")
             pdf_path = os.path.abspath(os.path.join(get_receipts_dir(), f"barcode_handbook_{now_str}.pdf"))
@@ -2428,9 +2476,21 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             else:
                 import webbrowser
                 webbrowser.open(f"file:///{pdf_path}")
+            return pdf_path
+
+        def _on_done(pdf_path):
+            if not self.winfo_exists():
+                return
+            self._set_print_actions_state("normal")
             messagebox.showinfo("Preview PDF", f"PDF handbook barcode dibuka:\n{pdf_path}", parent=self)
-        except Exception as e:
+
+        def _on_err(e):
+            if not self.winfo_exists():
+                return
+            self._set_print_actions_state("normal")
             messagebox.showerror("Gagal Membuat PDF", f"Preview PDF tidak dapat dibuat:\n\n{e}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _read_and_save_calibration(self):
         """Membaca nilai kalibrasi stiker dari input toolbar, validasi, dan simpan ke station_config."""
@@ -2488,22 +2548,33 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             return
         prn = self.cb_printer.get()
         actual = self._resolve_printer()
+        target_prn = actual or prn
         format_name = self.cb_paper_format.get()
         cols = 2 if "2 Line" in format_name else 3
         sample_row = [self.all_expanded_products[i % len(self.all_expanded_products)] for i in range(cols)]
-        try:
-            success, msg = print_barcode_labels_to_printer(
+        show_price = self.show_price
+        show_store = self.show_store
+        self._set_print_actions_state("disabled")
+
+        def _task():
+            return print_barcode_labels_to_printer(
                 expanded_products=sample_row,
-                printer_name=actual or prn,
+                printer_name=target_prn,
                 mode=format_name,
-                show_price=self.show_price,
-                show_store=self.show_store,
+                show_price=show_price,
+                show_store=show_store,
                 calibration=cal,
             )
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            self._set_print_actions_state("normal")
+            success, msg = res
             if success:
                 messagebox.showinfo(
                     "Tes Kalibrasi 1 Baris",
-                    f"1 baris uji ({cols} stiker) dikirim ke '{actual or prn}'.\n\n"
+                    f"1 baris uji ({cols} stiker) dikirim ke '{target_prn}'.\n\n"
                     f"• Gap Kolom: {cal['col_gap_mm']:g} mm | Gap Baris: {cal['row_gap_mm']:g} mm\n"
                     f"• Geser X: {cal['offset_x_mm']:g} mm | Geser Y: {cal['offset_y_mm']:g} mm\n\n"
                     f"Jika kolom 2-3 masih bergeser kiri/kanan, ubah Gap Kolom; "
@@ -2512,8 +2583,14 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
                 )
             else:
                 messagebox.showerror("Gagal Tes Cetak", msg, parent=self)
-        except Exception as e:
+
+        def _on_err(e):
+            if not self.winfo_exists():
+                return
+            self._set_print_actions_state("normal")
             messagebox.showerror("Gagal Tes Cetak", f"Tes cetak tidak berhasil:\n\n{e}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _execute_print(self):
         prn = self.cb_printer.get()
@@ -2556,25 +2633,43 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             if cal is None:
                 return
 
-        try:
-            success, msg = print_barcode_labels_to_printer(
-                expanded_products=self.all_expanded_products,
-                printer_name=actual or prn,
+        target_prn = actual or prn
+        products_snap = list(self.all_expanded_products)
+        show_price = self.show_price
+        show_store = self.show_store
+        self._set_print_actions_state("disabled")
+
+        def _task():
+            return print_barcode_labels_to_printer(
+                expanded_products=products_snap,
+                printer_name=target_prn,
                 mode=format_name,
-                show_price=self.show_price,
-                show_store=self.show_store,
+                show_price=show_price,
+                show_store=show_store,
                 calibration=cal,
             )
+
+        def _on_done(res):
+            if not self.winfo_exists():
+                return
+            self._set_print_actions_state("normal")
+            success, msg = res
             if success:
                 messagebox.showinfo(
                     "Cetak Barcode",
                     f"{msg}\n\n"
-                    f"• Printer: {actual or prn}\n"
+                    f"• Printer: {target_prn}\n"
                     f"• Mode: {format_name}\n\n"
                     f"Silakan periksa printer fisik Anda.",
                     parent=self
                 )
             else:
                 messagebox.showerror("Gagal Mencetak", msg, parent=self)
-        except Exception as e:
+
+        def _on_err(e):
+            if not self.winfo_exists():
+                return
+            self._set_print_actions_state("normal")
             messagebox.showerror("Gagal Mencetak", f"Pencetakan tidak berhasil:\n\n{e}", parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

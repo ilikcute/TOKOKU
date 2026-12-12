@@ -647,13 +647,13 @@ class PriceTagView(tk.Frame):
 
         # Smart switch printer otomatis jika format bertentangan dengan tipe printer
         if is_a4 and is_thermal_printer(curr_printer):
-            installed = detect_installed_printers() or []
-            office_prt = next((p for p in installed if not is_thermal_printer(p) and p not in ["Default Printer", "Default Windows Printer"]), None)
+            installed, _ = detect_installed_printers()
+            office_prt = next((p for p in (installed or []) if not is_thermal_printer(p) and p not in ["Default Printer", "Default Windows Printer"]), None)
             if office_prt:
                 self.cb_target_printer.set(office_prt)
         elif ("Thermal" in fmt or "Roll" in fmt) and not is_thermal_printer(curr_printer):
-            installed = detect_installed_printers() or []
-            thermal_prt = next((p for p in installed if is_thermal_printer(p)), None)
+            installed, _ = detect_installed_printers()
+            thermal_prt = next((p for p in (installed or []) if is_thermal_printer(p)), None)
             if thermal_prt:
                 self.cb_target_printer.set(thermal_prt)
 

@@ -166,6 +166,7 @@ def bind_local_mousewheel(container, canvas, *, shift_x: bool = False):
             wid = str(widget)
             if wid not in bound_ids:
                 widget.bind("<MouseWheel>", handler, add="+")
+                widget.bind("<Destroy>", lambda _e, w=wid: bound_ids.discard(w), add="+")
                 bound_ids.add(wid)
             for child in widget.winfo_children():
                 if not isinstance(child, _SELF_SCROLL_WIDGETS):
@@ -237,11 +238,19 @@ class StandardModal(tk.Toplevel):
         self.resizable(resizable, resizable)
         self.configure(bg=BG_MODAL_CANVAS)
 
+        self._prev_grab = None
+        self._prev_focus = None
+        try:
+            self._prev_grab = self.grab_current()
+            self._prev_focus = self.focus_get()
+        except Exception:
+            pass
         self.transient(parent)
         try:
             self.grab_set()
         except Exception:
             pass
+        self.protocol("WM_DELETE_WINDOW", self.close_modal)
 
         set_window_icon(self)
 
@@ -307,16 +316,46 @@ class StandardModal(tk.Toplevel):
         # Keyboard Shortcut: Escape untuk menutup modal
         self.bind("<Escape>", lambda e: self.close_modal())
 
-        # Posisikan di tengah parent
+        # Posisikan di tengah parent, lalu perbaiki Tab order (form sebelum tombol bawah) & fokus keyboard
         center_window(self, width, height, parent)
+        self.after_idle(self._finalize_modal_a11y)
+
+    def _finalize_modal_a11y(self):
+        try:
+            if not self.winfo_exists():
+                return
+            self.bottom_bar.lift()
+            cur = self.focus_get()
+            if cur is None or cur.winfo_toplevel() is not self:
+                self.focus_set()
+        except Exception:
+            pass
 
     def close_modal(self):
-        """Menutup modal dialog dan memanggil callback penutupan jika ada."""
+        """Menutup modal dialog, memulihkan grab/fokus parent bila nested, dan memanggil callback penutupan."""
+        prev_grab = getattr(self, "_prev_grab", None)
+        prev_focus = getattr(self, "_prev_focus", None)
         try:
             self.grab_release()
         except Exception:
             pass
-        self.destroy()
+        try:
+            if self.winfo_exists():
+                self.destroy()
+        except Exception:
+            pass
+        if prev_grab is not None and prev_grab is not self:
+            try:
+                if prev_grab.winfo_exists():
+                    prev_grab.grab_set()
+            except Exception:
+                pass
+        if prev_focus is not None and prev_focus is not self:
+            try:
+                if prev_focus.winfo_exists():
+                    prev_focus.focus_set()
+            except Exception:
+                pass
         if self.on_close_callback:
             try:
                 self.on_close_callback()
@@ -363,6 +402,22 @@ def setup_modal_window(
     window.geometry(f"{width}x{height}")
     window.resizable(resizable, resizable)
     window.configure(bg=BG_MODAL_CANVAS)
+    # `wm transient` hanya menerima toplevel: parent berupa frame/objek/destroyed
+    # harus dinaikkan ke root window-nya, jika tidak Tk melempar TclError.
+    if parent is not None:
+        try:
+            parent = parent.winfo_toplevel()
+        except Exception:
+            parent = None
+        if not isinstance(parent, (tk.Tk, tk.Toplevel)):
+            parent = None
+    prev_grab = None
+    prev_focus = None
+    try:
+        prev_grab = window.grab_current()
+        prev_focus = window.focus_get()
+    except Exception:
+        pass
     if parent:
         window.transient(parent)
     try:
@@ -377,14 +432,35 @@ def setup_modal_window(
             window.grab_release()
         except Exception:
             pass
-        window.destroy()
+        try:
+            if window.winfo_exists():
+                window.destroy()
+        except Exception:
+            pass
+        if prev_grab is not None and prev_grab is not window:
+            try:
+                if prev_grab.winfo_exists():
+                    prev_grab.grab_set()
+            except Exception:
+                pass
+        if prev_focus is not None and prev_focus is not window:
+            try:
+                if prev_focus.winfo_exists():
+                    prev_focus.focus_set()
+            except Exception:
+                pass
         if on_close:
             try:
                 on_close()
             except Exception:
                 pass
 
+    window.protocol("WM_DELETE_WINDOW", _on_escape)
     window.bind("<Escape>", _on_escape)
+    try:
+        window.after_idle(lambda: window.focus_set() if window.winfo_exists() and (window.focus_get() is None or window.focus_get().winfo_toplevel() is not window) else None)
+    except Exception:
+        pass
 
 
 
@@ -433,13 +509,4 @@ def show_error(title: str, exc: Union[Exception, str], parent=None):
     msg = map_user_friendly_error(exc)
     messagebox.showerror(title, msg, parent=parent)
 
-
-def show_warning(title: str, message: str, parent=None):
-    """Tampilkan dialog peringatan operasional (validasi form/pilihan) seragam."""
-    messagebox.showwarning(title, message, parent=parent)
-
-
-def show_info(title: str, message: str, parent=None):
-    """Tampilkan dialog informasi konfirmasi/keberhasilan seragam."""
-    messagebox.showinfo(title, message, parent=parent)
 

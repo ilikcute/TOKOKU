@@ -98,14 +98,17 @@ class ReportOwnerInsightsView(tk.Frame):
     def _build_tree(self, parent, cols, height=11):
         wrap = tk.Frame(parent, bg=BG_SURFACE_CARD)
         wrap.pack(fill="both", expand=True)
-        tree = ttk.Treeview(wrap, columns=[c[0] for c in cols], show="headings", height=height)
+        vsb = ttk.Scrollbar(wrap, orient="vertical")
+        hsb = ttk.Scrollbar(wrap, orient="horizontal")
+        tree = ttk.Treeview(wrap, columns=[c[0] for c in cols], show="headings", height=height, yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+        vsb.configure(command=tree.yview)
+        hsb.configure(command=tree.xview)
         for cid, heading, width, anchor in cols:
             tree.heading(cid, text=heading)
             tree.column(cid, width=width, anchor=anchor)
-        vsb = ttk.Scrollbar(wrap, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=vsb.set)
-        tree.pack(side="left", fill="both", expand=True)
         vsb.pack(side="right", fill="y")
+        hsb.pack(side="bottom", fill="x")
+        tree.pack(side="left", fill="both", expand=True)
         setup_treeview_zebra_striping(tree)
         return tree
 
@@ -151,13 +154,13 @@ class ReportOwnerInsightsView(tk.Frame):
         self.ent_start = ds_search_entry(r2, placeholder="", width=11, font=(FONT_NAME, 9))
         self.ent_start.insert(0, (today - timedelta(days=29)).strftime("%Y-%m-%d"))
         self.ent_start.pack(side="left", padx=(SP_0, SP_2))
-        create_btn_datepicker(r2, size="filter", command=lambda: DatePickerModal(self, target_entry=self.ent_start, companion_entry=self.ent_end)).pack(side="left", padx=(SP_0, SP_4))
+        create_btn_datepicker(r2, size="filter", command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_start, companion_entry=self.ent_end, max_range_days=90)).pack(side="left", padx=(SP_0, SP_4))
 
         tk.Label(r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
         self.ent_end = ds_search_entry(r2, placeholder="", width=11, font=(FONT_NAME, 9))
         self.ent_end.insert(0, today.strftime("%Y-%m-%d"))
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
-        create_btn_datepicker(r2, size="filter", command=lambda: DatePickerModal(self, target_entry=self.ent_end, companion_entry=self.ent_start)).pack(side="left", padx=(SP_0, SP_8))
+        create_btn_datepicker(r2, size="filter", command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_end, companion_entry=self.ent_start, max_range_days=90)).pack(side="left", padx=(SP_0, SP_8))
 
         create_btn_primary(r2, text="Terapkan", size="filter", command=lambda: self.load_active_tab(force=True)).pack(side="left")
 
@@ -394,6 +397,7 @@ class ReportOwnerInsightsView(tk.Frame):
                 on_done=lambda res: self._on_loaded(0, res),
                 on_error=self._on_err,
                 root=self,
+                channel="owner_insights:tab0",
             )
         elif tab_idx == 1:
             d1, d2 = self._selected_dates()
@@ -402,6 +406,7 @@ class ReportOwnerInsightsView(tk.Frame):
                 on_done=lambda res: self._on_loaded(1, res),
                 on_error=self._on_err,
                 root=self,
+                channel="owner_insights:tab1",
             )
         elif tab_idx == 2:
             d1, d2 = self._selected_dates()
@@ -410,6 +415,7 @@ class ReportOwnerInsightsView(tk.Frame):
                 on_done=lambda res: self._on_loaded(2, res),
                 on_error=self._on_err,
                 root=self,
+                channel="owner_insights:tab2",
             )
         else:
             d1, d2 = self._selected_dates()
@@ -418,6 +424,7 @@ class ReportOwnerInsightsView(tk.Frame):
                 on_done=lambda res: self._on_loaded(3, res),
                 on_error=self._on_err,
                 root=self,
+                channel="owner_insights:tab3",
             )
 
     def _on_err(self, err):
@@ -479,8 +486,13 @@ class ReportOwnerInsightsView(tk.Frame):
         run_in_background(lambda: api_client.save_sales_target(payload), on_done=_done, on_error=_err, root=self)
 
     def _open_promo_module(self):
-        if self.main_app and hasattr(self.main_app, "show_tab"):
-            self.main_app.show_tab("master_promos")
+        if self.main_app and hasattr(self.main_app, "switch_to_tab"):
+            self.main_app.switch_to_tab("master_promos")
+            try:
+                self.main_app.deiconify()
+                self.main_app.lift()
+            except Exception:
+                pass
 
     # -------------------------------------------------------------------------
     # RENDERERS

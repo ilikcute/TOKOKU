@@ -125,9 +125,15 @@ _UI_QUEUE = queue.Queue()
 _ACTIVE_PUMP_ROOTS = set()
 
 def start_ui_pump(root, interval_ms=30):
-    """Memulai polling queue UI di main thread Tkinter secara 100% thread-safe tanpa menyentuh Tk dari worker thread."""
+    """Memulai polling queue UI di main thread Tkinter (1 pump tunggal per interpreter Tk)."""
     if not root:
         return
+    # Normalisasi ke root Tk utama agar modal dialog tidak menggandakan timer polling 30ms
+    try:
+        if hasattr(root, "_root"):
+            root = root._root()
+    except Exception:
+        pass
     root_id = id(root)
     if root_id in _ACTIVE_PUMP_ROOTS:
         return
@@ -195,10 +201,7 @@ def start_ui_pump(root, interval_ms=30):
                 ):
                     logger.debug(f"[UI Callback Discarded - Window Destroyed]: {err}")
                 else:
-                    import traceback
                     logger.error(f"[UI Callback Error]: {err}", exc_info=True)
-                    logger.warning(f"[UI Callback Error]: {err}")
-                    traceback.print_exc()
             finally:
                 if release_busy:
                     _adjust_ui_busy(-1)
@@ -493,7 +496,10 @@ class APIClient:
         return headers
 
     def request(self, method, path, data=None, params=None, timeout=None, use_cache=False, cache_key=None):
-        url = f"{self.base_url}{path}"
+        with self._state_lock:
+            base_url_snap = self.base_url
+            tok_snap = self.token
+        url = f"{base_url_snap}{path}"
         method_upper = method.upper()
 
         if timeout is None:
@@ -536,7 +542,7 @@ class APIClient:
                     )
 
                     if resp.status_code == 401:
-                        if self._on_session_expired and path not in ("/api/auth/login", "/api/auth/logout", "/api/auth/verify-supervisor") and self.token:
+                        if self._on_session_expired and path not in ("/api/auth/login", "/api/auth/logout", "/api/auth/verify-supervisor") and tok_snap:
                             try:
                                 self._on_session_expired()
                             except Exception as cb_err:

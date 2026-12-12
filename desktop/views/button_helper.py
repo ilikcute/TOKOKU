@@ -245,7 +245,7 @@ class UIButton(tk.Button):
             cfg = {"bg": self._hover_bg}
             if self._hover_border:
                 cfg["highlightbackground"] = self._hover_border
-            self.configure(**cfg)
+            super().configure(**cfg)
 
     def _on_leave(self, event=None):
         if self.cget("state") == "normal":
@@ -253,12 +253,12 @@ class UIButton(tk.Button):
             cfg = {"bg": self._hover_bg if self._is_focused else self._normal_bg}
             if self._highlightbackground and not self._is_focused:
                 cfg["highlightbackground"] = self._highlightbackground
-            self.configure(**cfg)
+            super().configure(**cfg)
 
     def _on_focus_in(self, event=None):
         if self.cget("state") == "normal":
             self._is_focused = True
-            ring_color = BORDER_FOCUS if self.variant_name.startswith("outline") else POSNET_YELLOW
+            ring_color = BORDER_FOCUS if self.variant_name.startswith("outline") else TEXT_PRIMARY
             super().configure(
                 bg=self._hover_bg,
                 highlightthickness=2,
@@ -268,16 +268,14 @@ class UIButton(tk.Button):
 
     def _on_focus_out(self, event=None):
         self._is_focused = False
+        cfg = {"highlightthickness": self._base_highlightthickness}
         if self.cget("state") == "normal":
-            cfg = {
-                "bg": self._hover_bg if self._is_hovered else self._normal_bg,
-                "highlightthickness": self._base_highlightthickness,
-            }
-            if self._highlightbackground:
-                cfg["highlightbackground"] = self._hover_border if (self._is_hovered and self._hover_border) else self._highlightbackground
-            if self._highlightcolor:
-                cfg["highlightcolor"] = self._highlightcolor
-            super().configure(**cfg)
+            cfg["bg"] = self._hover_bg if self._is_hovered else self._normal_bg
+        if self._highlightbackground:
+            cfg["highlightbackground"] = self._hover_border if (self._is_hovered and self._hover_border) else self._highlightbackground
+        if self._highlightcolor:
+            cfg["highlightcolor"] = self._highlightcolor
+        super().configure(**cfg)
 
     def set_variant(self, variant):
         """Ubah styling variant secara dinamis (primary, success, danger, secondary, dll)"""
@@ -310,14 +308,20 @@ class UIButton(tk.Button):
     def configure(self, **kwargs):
         if not kwargs:
             return super().configure()
+        hover_bg_override = kwargs.pop("hover_bg", None)
+        if hover_bg_override is not None:
+            self._hover_bg = hover_bg_override
         if "text" in kwargs and kwargs["text"]:
             kwargs["text"] = sanitize_emoji(kwargs["text"])
         if "state" in kwargs:
             new_state = kwargs["state"]
             if new_state == "disabled":
+                self._is_focused = False
+                self._is_hovered = False
                 kwargs.setdefault("cursor", "arrow")
                 kwargs.setdefault("bg", self._disabled_bg)
                 kwargs.setdefault("disabledforeground", self._disabled_fg)
+                kwargs.setdefault("highlightthickness", self._base_highlightthickness)
             elif new_state == "normal":
                 kwargs.setdefault("cursor", "hand2")
                 kwargs.setdefault("bg", self._normal_bg)
@@ -325,6 +329,8 @@ class UIButton(tk.Button):
         elif self.cget("state") == "normal":
             if "bg" in kwargs and kwargs["bg"] is not None:
                 self._normal_bg = kwargs["bg"]
+                if hover_bg_override is None:
+                    self._hover_bg = kwargs.get("activebackground") or kwargs["bg"]
             if "fg" in kwargs and kwargs["fg"] is not None:
                 self._normal_fg = kwargs["fg"]
         return super().configure(**kwargs)
@@ -572,16 +578,6 @@ def create_btn_filter(parent, text="Filter", command=None, variant="secondary", 
     actual_variant = style or variant
     return UIButton(parent, text=text, command=command, variant=actual_variant, size=size, **kwargs)
 
-def create_btn_reset(parent, text="↺ Reset", command=None, variant="secondary", size="filter", **kwargs):
-    """
-    Tombol Reset Filter Standar Resmi TOKOKU:
-    - Ukuran presisi 'filter' (tinggi rendered 28px) sejajar dengan form pencarian
-    - Default teks '↺ Reset'
-    """
-    style = kwargs.pop("style", None)
-    actual_variant = style or variant
-    return UIButton(parent, text=text, command=command, variant=actual_variant, size=size, **kwargs)
-
 def create_btn_datepicker(parent, text=LABEL_PICK_DATE, command=None, size="filter", **kwargs):
     """
     Tombol Pemilih Tanggal (Kalender) Standar Resmi TOKOKU:
@@ -621,6 +617,7 @@ def set_tab_button_state(button, is_active: bool):
         button.configure(
             bg=TAB_ACTIVE_BG,
             fg=TAB_ACTIVE_FG,
+            hover_bg=TAB_ACTIVE_BG,
             activebackground=TAB_ACTIVE_BG,
             activeforeground=TAB_ACTIVE_FG,
             font=(FONT_NAME, 10, "bold"),
@@ -632,6 +629,7 @@ def set_tab_button_state(button, is_active: bool):
         button.configure(
             bg=TAB_INACTIVE_BG,
             fg=TAB_INACTIVE_FG,
+            hover_bg=BORDER_DEFAULT,
             activebackground=BORDER_DEFAULT,
             activeforeground=TEXT_PRIMARY,
             font=(FONT_NAME, 10, "normal"),

@@ -301,6 +301,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
         self.tree.bind("<Double-1>", lambda e: self._open_stock_card_dialog(product_id=int(sel[0]) if (sel := self.tree.selection()) else None))
+        self.tree.bind("<Return>", lambda e: self._open_stock_card_dialog(product_id=int(sel[0]) if (sel := self.tree.selection()) else None))
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
         self._apply_button_permissions()
 
@@ -1033,6 +1034,12 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             pass
 
     def destroy(self):
+        if getattr(self, "_dirty_parent", False) and self.on_updated:
+            self._dirty_parent = False
+            try:
+                self.on_updated()
+            except Exception:
+                pass
         if self.sync_timer:
             try:
                 self.after_cancel(self.sync_timer)
@@ -1082,7 +1089,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         def _on_done(res):
             self._is_syncing = False
-            if not self.winfo_exists():
+            if self._is_saving or not self.winfo_exists():
                 return
             if res.get("session"):
                 self.session_data.update(res["session"])
@@ -1131,7 +1138,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         def _on_err(err):
             self._is_syncing = False
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="kkso:sync")
 
     def _build_ui(self):
         # 1. Header
@@ -1491,8 +1498,10 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             active_cnt = wh_cnt if phase == "WAREHOUSE" else (disp_cnt if phase == "DISPLAY" else counted_cnt)
             phase_lbl = "Gudang" if phase == "WAREHOUSE" else ("Display" if phase == "DISPLAY" else "Total")
             pct = (active_cnt / tot * 100) if tot > 0 else 0
+            matched_cnt = idx - 1
+            trunc_note = f" — menampilkan {len(new_iids)} dari {matched_cnt}, gunakan Filter untuk mencari" if matched_cnt > max_display else ""
             filter_note = f" (Filter: '{q}', {len(new_iids)} produk)" if q else ""
-            self.lbl_progress.configure(text=f"Progress {phase_lbl}: {active_cnt} / {tot} Produk ({pct:.1f}%){filter_note}")
+            self.lbl_progress.configure(text=f"Progress {phase_lbl}: {active_cnt} / {tot} Produk ({pct:.1f}%){filter_note}{trunc_note}")
         finally:
             self._suppress_selection_event = False
 
@@ -1739,9 +1748,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
             self._render_worksheet()
             self._reset_input_form()
-
-            if self.on_updated:
-                self.on_updated()
+            self._dirty_parent = True
 
         def _on_err(err):
             self._is_saving = False
@@ -1801,6 +1808,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                         self.session_data[k] = res[k]
             messagebox.showinfo("Tahap Selesai", res.get("message", f"Tahap {label_loc} selesai."), parent=self)
             self.load_items()
+            self._dirty_parent = False
             if self.on_updated:
                 self.on_updated()
 
@@ -2355,6 +2363,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<Double-1>", lambda e: self._open_revision_dialog())
+        self.tree.bind("<Return>", lambda e: self._open_revision_dialog())
 
     def _create_kpi_card(self, parent, col, title, initial_val, text_color, bg_color):
         f = tk.Frame(parent, bg=bg_color, padx=10, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)

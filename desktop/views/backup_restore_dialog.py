@@ -17,6 +17,7 @@ from desktop.styles import (
     COLOR_GREEN,
     COLOR_RED,
     COLOR_YELLOW,
+    FONT_MONO_NAME,
     FONT_NAME,
     TEXT_MUTED,
     TEXT_ON_DARK,
@@ -117,11 +118,6 @@ class OperationLoadingModal(tk.Toplevel):
         header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
         header.pack(fill="x", side="top")
 
-        tk.Label(
-            header, text="", font=("Segoe UI Emoji", 14),
-            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_8, pady=SP_4, relief="flat"
-        ).pack(side="left", padx=(0, SP_12))
-
         header_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         header_box.pack(side="left", fill="both", expand=True)
         tk.Label(header_box, text=header_title, font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w")
@@ -134,7 +130,7 @@ class OperationLoadingModal(tk.Toplevel):
         status_box = tk.Frame(body, bg=BG_MODAL_CARD)
         status_box.pack(fill="x", pady=(SP_2, SP_6))
 
-        self.lbl_anim_icon = tk.Label(status_box, text="Segarkan", font=("Segoe UI Emoji", 18), fg=COLOR_BLUE, bg=BG_MODAL_CARD)
+        self.lbl_anim_icon = tk.Label(status_box, text="|", width=3, font=(FONT_MONO_NAME, 14, "bold"), fg=COLOR_BLUE, bg=BG_MODAL_CARD)
         self.lbl_anim_icon.pack(side="left", padx=(0, SP_10))
 
         text_sub_box = tk.Frame(status_box, bg=BG_MODAL_CARD)
@@ -206,7 +202,7 @@ class OperationLoadingModal(tk.Toplevel):
         elapsed = int((datetime.now() - self._start_time).total_seconds())
         time_str = f"{elapsed // 60:02d}:{elapsed % 60:02d}"
 
-        icons = ["Segarkan", "", "", "", "Barang", "Simpan"]
+        icons = ["|", "/", "-", "\\"]
         try:
             self.lbl_anim_icon.configure(text=icons[self._frame_idx % len(icons)])
             dots = "." * ((self._frame_idx % 4) + 1)
@@ -501,6 +497,8 @@ class BackupRestoreDialog(StandardModal):
 
         def _on_done(res):
             loading_modal.stop_and_close()
+            if not self.winfo_exists():
+                return
             self._set_processing_state(False, self.btn_run_backup, "Jalankan Backup Sekarang", self.lbl_backup_status, "", COLOR_BLUE)
 
             st = res.get("status") if isinstance(res, dict) else None
@@ -516,10 +514,10 @@ class BackupRestoreDialog(StandardModal):
                     logger.warning(f"[Telegram Notice] Gagal kirim notifikasi backup: {ex}")
                 messagebox.showinfo("Backup Sukses", "Pencadangan database berhasil diselesaikan secara utuh!", parent=self)
             elif st == "CANCELLED":
-                self.lbl_backup_status.config(text="Backup dibatalkan oleh pengguna.", fg=COLOR_AMBER)
+                self.lbl_backup_status.config(text="Backup dibatalkan oleh pengguna.", fg=TEXT_WARNING)
                 messagebox.showinfo("Backup Dibatalkan", "Proses pencadangan telah dibatalkan dan file sementara dibersihkan.", parent=self)
             else:
-                self.lbl_backup_status.config(text=f"Status Backup: {st}", fg=COLOR_YELLOW)
+                self.lbl_backup_status.config(text=f"Status Backup: {st}", fg=TEXT_WARNING)
                 messagebox.showwarning("Status Backup", f"Hasil Backup: {st}\nDetail: {res}", parent=self)
 
             self._load_history_list()
@@ -527,10 +525,12 @@ class BackupRestoreDialog(StandardModal):
         def _on_error(err):
             api_client.is_maintenance_busy = False
             loading_modal.stop_and_close()
+            if not self.winfo_exists():
+                return
             self._set_processing_state(False, self.btn_run_backup, "Jalankan Backup Sekarang", self.lbl_backup_status, f"Gagal: {err}", COLOR_RED)
             messagebox.showerror("Backup Gagal", f"Terjadi kesalahan saat mem-backup:\n{err}", parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self, pool="maintenance")
 
     # =========================================================================
     # TAB 2: RESTORE DATABASE (RBAC PROTECTED)
@@ -866,6 +866,8 @@ class BackupRestoreDialog(StandardModal):
         def _on_done(res):
             api_client.is_maintenance_busy = False
             loading_modal.stop_and_close()
+            if not self.winfo_exists():
+                return
             self._set_processing_state(False, self.btn_run_restore, "Mulai Restore Database...", self.lbl_restore_status, "", COLOR_BLUE)
 
             st = res.get("status") if isinstance(res, dict) else None
@@ -915,11 +917,14 @@ class BackupRestoreDialog(StandardModal):
                 if self.main_app and hasattr(self.main_app, "_do_logout"):
                     self.main_app._do_logout(force=True)
             else:
-                self.lbl_restore_status.config(text=f"Status Restore: {st}", fg=COLOR_YELLOW)
+                self.lbl_restore_status.config(text=f"Status Restore: {st}", fg=TEXT_WARNING)
                 messagebox.showwarning("Status Restore", f"Hasil: {st}\nDetail: {res}", parent=self)
 
         def _on_error(err):
+            api_client.is_maintenance_busy = False
             loading_modal.stop_and_close()
+            if not self.winfo_exists():
+                return
             self._set_processing_state(False, self.btn_run_restore, "Mulai Restore Database...", self.lbl_restore_status, f"Gagal: {err}", COLOR_RED)
             try:
                 from desktop.telegram_notifier import send_restore_notification
@@ -940,7 +945,7 @@ class BackupRestoreDialog(StandardModal):
                 parent=self
             )
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self, pool="maintenance")
 
     # =========================================================================
     # TAB 3: PENJADWALAN OTOMATIS (TASK SCHEDULER)

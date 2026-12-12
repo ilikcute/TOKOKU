@@ -23,7 +23,7 @@ A. GRID SPASI (Spacing Scale, basis 8px + nilai pragmatis 2/4/6/10)
 
 B. HIERARKI FONT (Typography Scale)
    - Judul halaman  : (FONT_NAME, 16, bold)  -> FONT_PAGE_TITLE
-   - Judul seksi    : (FONT_NAME, 12, bold)  -> FONT_SECTION
+   - Judul seksi    : (FONT_NAME, 13, bold)  -> FONT_SECTION
    - Sub judul      : (FONT_NAME, 11, bold)  -> FONT_SUB_SECTION
    - Label field    : (FONT_NAME,  9, bold)  -> FONT_LABEL
    - Body / nilai   : (FONT_NAME, 10)        -> FONT_BODY
@@ -49,7 +49,7 @@ from tkinter import ttk
 import customtkinter as ctk
 
 from desktop.styles import (
-    FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
+    FONT_NAME, FONT_TITLE, FONT_SECTION as _STYLES_FONT_SECTION, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
     BG_MAIN, BG_SURFACE_CARD, BG_MODAL_CARD, BG_INPUT_FIELD, BG_INPUT_DISABLED, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
     BORDER_DEFAULT, BORDER_FOCUS,
@@ -67,24 +67,13 @@ from desktop.spacing import (
 # B. TYPOGRAPHY SCALE
 # -----------------------------------------------------------------------------
 FONT_PAGE_TITLE = FONT_TITLE
-FONT_SECTION = (FONT_NAME, 12, "bold")
+FONT_SECTION = _STYLES_FONT_SECTION
 FONT_SUB_SECTION = FONT_SUBTITLE
 FONT_LABEL = (FONT_NAME, 10, "bold")
 FONT_BODY = FONT_REGULAR
 FONT_CAPTION = FONT_SMALL
 FONT_MICRO = (FONT_NAME, 9)
 FONT_EMPHASIS = FONT_BOLD
-
-TYPOGRAPHIC_STYLES = {
-    "page_title":  {"font": FONT_PAGE_TITLE,  "fg": TEXT_PRIMARY},
-    "section":     {"font": FONT_SECTION,     "fg": TEXT_PRIMARY},
-    "sub_section": {"font": FONT_SUB_SECTION, "fg": TEXT_PRIMARY},
-    "label":       {"font": FONT_LABEL,       "fg": TEXT_SECONDARY},
-    "body":        {"font": FONT_BODY,        "fg": TEXT_SECONDARY},
-    "emphasis":    {"font": FONT_EMPHASIS,    "fg": TEXT_PRIMARY},
-    "caption":     {"font": FONT_CAPTION,     "fg": TEXT_MUTED},
-    "micro":       {"font": FONT_MICRO,       "fg": TEXT_MUTED},
-}
 
 
 def auto_wrap_label(label, margin=8, min_width=120):

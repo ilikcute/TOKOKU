@@ -1456,28 +1456,16 @@ def print_pricetag_a4_sheet(
                 </div>
                 """
         else:
-            if is_6_col:
-                card_code = f"""
-                <div class="card-std">
-                    <div class="p-title-std">{esc_pname}</div>
-                    <div class="p-price-huge">{reg_str}</div>
-                    <div class="p-meta-std">
-                        <span>{esc_code}</span>
-                        <span style="float:right;">Upd: {esc_date}</span>
-                    </div>
+            card_code = f"""
+            <div class="card-std">
+                <div class="p-title-std">{esc_pname}</div>
+                <div class="p-price-huge">{reg_str}</div>
+                <div class="p-meta-std">
+                    <span>{esc_code}</span>
+                    <span style="float:right;">Upd: {esc_date}</span>
                 </div>
-                """
-            else:
-                card_code = f"""
-                <div class="card-std">
-                    <div class="p-title-std">{esc_pname}</div>
-                    <div class="p-price-huge">{reg_str}</div>
-                    <div class="p-meta-std">
-                        <span>{esc_code}</span>
-                        <span style="float:right;">Upd: {esc_date}</span>
-                    </div>
-                </div>
-                """
+            </div>
+            """
         card_wrapped = f'<div class="grid-cell">{card_code}</div>'
         cards_html.append(card_wrapped)
 
@@ -1726,8 +1714,12 @@ def print_barcode_labels_to_printer(
             "OFFSET 0 mm",
         ]
 
+        def _offset_in_col(elem_w: int, min_pad: int = 8) -> int:
+            half_slack = (col_w_dots - elem_w) // 2
+            return max(min_pad, half_slack) if half_slack >= min_pad else max(0, half_slack)
+
         def _center_x(col_left: int, elem_w: int, min_pad: int = 8) -> int:
-            return max(0, max(col_left + min_pad, col_left + (col_w_dots - elem_w) // 2))
+            return max(0, col_left + _offset_in_col(elem_w, min_pad))
 
         max_chars_f1 = max(12, (col_w_dots - 24) // 9)
         store_disp = store_title[:max_chars_f1]
@@ -1736,8 +1728,27 @@ def print_barcode_labels_to_printer(
             chunk = expanded_products[i : i + cols_per_line]
             tspl_lines.append("CLS")
 
+            # Clamp offset_x negatif terhadap slack terkecil kolom 0 agar pitch antar kolom tetap seragam
+            row_offset_x = offset_x_dots
+            if row_offset_x < 0 and chunk:
+                first_prod = chunk[0]
+                f_name = clean_tspl_text(str(first_prod.get("name", "PRODUK")).upper())[:max_chars_f1]
+                f_code = first_prod.get("code") or first_prod.get("sku") or (f"{first_prod['id']:08d}" if first_prod.get("id") else "")
+                f_raw_bc = first_prod.get("barcode")
+                f_bc = clean_tspl_text(str(f_raw_bc if (f_raw_bc is not None and str(f_raw_bc).strip() and str(f_raw_bc).strip().lower() != "none") else f_code).strip())
+                f_price = float(first_prod.get("sell_price", 0) or 0)
+                col0_slacks = [_offset_in_col(len(f_name) * 9)]
+                if show_store and store_disp:
+                    col0_slacks.append(_offset_in_col(len(store_disp) * 9))
+                if f_bc and f_bc != "0000000":
+                    col0_slacks.append(_offset_in_col(_estimate_code128_modules(f_bc), min_pad=12))
+                    col0_slacks.append(_offset_in_col(len(f"*{f_bc}*") * 9))
+                if show_price and f_price > 0:
+                    col0_slacks.append(_offset_in_col(len(f"Rp {int(f_price):,}".replace(",", ".")) * 13))
+                row_offset_x = max(offset_x_dots, -min(col0_slacks))
+
             for k, prod in enumerate(chunk):
-                col_left = (k * pitch_dots) + offset_x_dots
+                col_left = (k * pitch_dots) + row_offset_x
                 p_name = clean_tspl_text(str(prod.get("name", "PRODUK")).upper())[:max_chars_f1]
                 p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get('id') else "")
                 raw_bc = prod.get("barcode")
@@ -1808,7 +1819,7 @@ def print_barcode_labels_to_printer(
             p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get("id") else "")
             raw_bc = prod.get("barcode")
             barcode = clean_escpos_text(str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code))
-            price = float(prod.get("sell_price", 0))
+            price = float(prod.get("sell_price", 0) or 0)
             price_str = f"Rp {int(price):,}".replace(",", ".")
 
             payload.extend(b"\x1b\x61\x01")  # Center
@@ -1860,7 +1871,7 @@ def print_barcode_labels_to_printer(
             barcode_clean = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
             esc_pname = html.escape(str(prod.get("name", "PRODUK")).upper())
             esc_barcode = html.escape(barcode_clean)
-            price = float(prod.get("sell_price", 0))
+            price = float(prod.get("sell_price", 0) or 0)
             price_str = f"Rp {int(price):,}".replace(",", ".")
 
             card = f"""

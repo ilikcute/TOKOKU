@@ -229,8 +229,9 @@ def sanitize_csv_cell(cell: Any) -> str:
         # Jika string diawali tanda + atau - namun sebenarnya angka valid (misal "-1500" atau "+25.5")
         if s[0] in ("+", "-") and not s[0].isspace():
             try:
-                float(s)
-                return s
+                import math
+                if math.isfinite(float(s)):
+                    return s
             except ValueError:
                 pass
         return f"'{s}"
@@ -279,24 +280,6 @@ def export_records_to_csv(filepath: str, headers: List[str], rows: List[List[Any
         ) from pe
 
     return filepath
-
-
-def export_treeview_to_csv(
-    tree: Any = None,
-    filepath: str = "",
-    headers: Any = None,
-    rows: Any = None
-) -> str:
-    """
-    Ekspor data Treeview (atau headers & rows kustom) ke CSV ber-BOM UTF-8 (utf-8-sig)
-    dan sanitasi formula injection (CWE-1236).
-    """
-    if headers is None and tree is not None:
-        cols = tree["columns"]
-        headers = [tree.heading(c)["text"] for c in cols]
-    if rows is None and tree is not None:
-        rows = [tree.item(item_id)["values"] for item_id in tree.get_children()]
-    return export_records_to_csv(filepath, headers or [], rows or [])
 
 
 def export_treeview_to_excel(
@@ -355,7 +338,7 @@ def export_treeview_to_excel(
     regular_font = Font(name="Segoe UI", size=9)
 
     for r_idx, row_vals in enumerate(rows, start=start_row + 1):
-        safe_row = [sanitize_csv_cell(v) if isinstance(v, str) else v for v in row_vals]
+        safe_row = sanitize_excel_row(row_vals)
         ws.append(safe_row)
         is_alt = (r_idx % 2 == 0)
         for c_idx in range(1, len(row_vals) + 1):

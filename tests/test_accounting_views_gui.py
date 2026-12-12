@@ -179,7 +179,8 @@ def test_manual_journal_modal_gui():
     except tk.TclError:
         pytest.skip("Tkinter display not available")
 
-    with patch("desktop.views.accounting_journal_view.api_client") as mock_api:
+    with patch("desktop.views.accounting_journal_view.api_client") as mock_api, \
+         patch("desktop.views.accounting_journal_view.run_in_background", side_effect=_run_now):
         mock_api.get_coa.return_value = [
             {"id": 1, "code": "1101", "name": "Kas Toko"},
             {"id": 4, "code": "4101", "name": "Penjualan"}

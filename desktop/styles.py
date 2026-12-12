@@ -516,6 +516,40 @@ PRINT_IDCARD_FRAME = "#0f4c46"  # Bingkai foto kartu ID karyawan fisik
 def _apply_widget_style(w, bg=None, fg=None, border_color=None, border_width=1, state=None):
     if not w or not hasattr(w, "configure"):
         return
+    # CustomTkinter widgets (CTkEntry.keys() returns tk.Frame keys without 'border_color')
+    is_ctk = hasattr(w, "_border_color") or type(w).__module__.startswith("customtkinter")
+    if is_ctk:
+        opts = {}
+        if state is not None:
+            opts["state"] = state
+        if border_color is not None:
+            opts["border_color"] = border_color
+        if border_width is not None:
+            opts["border_width"] = border_width
+        if bg is not None:
+            opts["fg_color"] = bg
+        if fg is not None:
+            opts["text_color"] = fg
+        if opts:
+            try:
+                w.configure(**opts)
+            except Exception:
+                pass
+        return
+
+    # ttk.Entry / DSFilterEntry support (cannot use bg/fg/highlightbackground directly)
+    if isinstance(w, ttk.Entry):
+        try:
+            if state is not None:
+                w.configure(state=state)
+            if border_color == BORDER_ERROR:
+                w.configure(style="Error.TEntry")
+            elif border_color is not None:
+                w.configure(style="TEntry")
+        except Exception:
+            pass
+        return
+
     try:
         supported_keys = set(w.keys())
     except Exception:
@@ -525,29 +559,18 @@ def _apply_widget_style(w, bg=None, fg=None, border_color=None, border_width=1, 
     if state is not None and "state" in supported_keys:
         opts["state"] = state
 
-    # CustomTkinter widgets support
-    if "border_color" in supported_keys:
-        if border_color is not None:
-            opts["border_color"] = border_color
-        if border_width is not None and "border_width" in supported_keys:
-            opts["border_width"] = border_width
-        if bg is not None and "fg_color" in supported_keys:
-            opts["fg_color"] = bg
-        if fg is not None and "text_color" in supported_keys:
-            opts["text_color"] = fg
-    else:
-        # Standard Tkinter widgets (tk.Entry, tk.Text, tk.Spinbox, etc.)
-        if border_color is not None:
-            if "highlightbackground" in supported_keys:
-                opts["highlightbackground"] = border_color
-            if "highlightcolor" in supported_keys:
-                opts["highlightcolor"] = border_color
-        if border_width is not None and "highlightthickness" in supported_keys:
-            opts["highlightthickness"] = border_width
-        if bg is not None and "bg" in supported_keys:
-            opts["bg"] = bg
-        if fg is not None and "fg" in supported_keys:
-            opts["fg"] = fg
+    # Standard Tkinter widgets (tk.Entry, tk.Text, tk.Spinbox, etc.)
+    if border_color is not None:
+        if "highlightbackground" in supported_keys:
+            opts["highlightbackground"] = border_color
+        if "highlightcolor" in supported_keys:
+            opts["highlightcolor"] = border_color
+    if border_width is not None and "highlightthickness" in supported_keys:
+        opts["highlightthickness"] = border_width
+    if bg is not None and "bg" in supported_keys:
+        opts["bg"] = bg
+    if fg is not None and "fg" in supported_keys:
+        opts["fg"] = fg
 
     if opts:
         try:
@@ -558,7 +581,7 @@ def _apply_widget_style(w, bg=None, fg=None, border_color=None, border_width=1, 
 def attach_focus_lifecycle(entry_widget):
     """
     Menghubungkan event listener FocusIn dan FocusOut yang mempertahankan status
-    error jika field sedang mengalami validasi gagal. Kompatibel dengan tk.Entry dan CTkEntry.
+    error jika field sedang mengalami validasi gagal. Kompatibel dengan tk.Entry, ttk.Entry, dan CTkEntry.
     """
     if not entry_widget or not hasattr(entry_widget, "bind"):
         return
@@ -575,8 +598,8 @@ def attach_focus_lifecycle(entry_widget):
         else:
             _apply_widget_style(entry_widget, border_color=BORDER_DEFAULT, border_width=1)
 
-    entry_widget.bind("<FocusIn>", _on_focus_in)
-    entry_widget.bind("<FocusOut>", _on_focus_out)
+    entry_widget.bind("<FocusIn>", _on_focus_in, add="+")
+    entry_widget.bind("<FocusOut>", _on_focus_out, add="+")
 
 def set_entry_state(entry_widget, state_type="normal", error_msg=None, helper_label=None):
     """
@@ -715,11 +738,13 @@ def apply_ttk_theme(root, theme_name="flatly"):
     )
     style.map("Treeview",
         background=[("selected", BG_SIDEBAR_TEAL)],
-        foreground=[("selected", "#ffffff")]
+        foreground=[("selected", "#ffffff")],
+        bordercolor=[("focus", BORDER_FOCUS)],
     )
 
-    # Scrollbars
-    style.configure("Vertical.TScrollbar", background="#cbd5e1", troughcolor="#f1f5f9", borderwidth=0, arrowsize=max(14, scale_dpi(14)))
+    # Scrollbars (Slate-500 #64748b on #f1f5f9 = 4.34:1, lolos WCAG 1.4.11 >= 3.0:1)
+    style.configure("Vertical.TScrollbar", background="#64748b", troughcolor="#f1f5f9", borderwidth=0, arrowsize=max(14, scale_dpi(14)))
+    style.configure("Error.TEntry", fieldbackground=BG_ERROR, bordercolor=BORDER_ERROR, lightcolor=BORDER_ERROR, darkcolor=BORDER_ERROR, relief="solid", borderwidth=2)
 
     # Comboboxes & Entries (Selaras persis: border kotak solid, font, background, dan padding)
     style.configure(
