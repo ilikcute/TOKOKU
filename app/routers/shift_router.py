@@ -427,6 +427,7 @@ def open_shift(
                 detail=f"Kasir masih memiliki shift aktif ({active_shift.shift_number} - {active_shift.register_no}) yang belum ditutup!"
             )
 
+        live_stale_sales = recalculate_shift_sales(db, active_shift, persist=True)
         aggs = _get_shift_cash_aggregates(db, active_shift.id)
         cash_drops = aggs["cash_drops"]
         expenses = aggs["expenses"]
@@ -437,7 +438,7 @@ def open_shift(
         stale_end = datetime.combine(stale_date, time(23, 59, 59))
         expected_cash = (
             Decimal(str(active_shift.initial_cash_float or 0))
-            + Decimal(str(active_shift.total_cash_sales or 0))
+            + Decimal(str(live_stale_sales.get("cash", active_shift.total_cash_sales) or 0))
             + float_adds
             + other_incomes
             - cash_drops
@@ -564,10 +565,11 @@ def record_cash_movement(
 
     # Validasi saldo kas laci untuk kas keluar / setoran brankas
     if payload.movement_type in (CashMovementEnum.EXPENSE, CashMovementEnum.PAID_OUT, CashMovementEnum.CASH_DROP):
+        live_sales = recalculate_shift_sales(db, shift, persist=False)
         aggs = _get_shift_cash_aggregates(db, shift.id)
         current_drawer = (
             Decimal(str(shift.initial_cash_float or 0))
-            + Decimal(str(shift.total_cash_sales or 0))
+            + Decimal(str(live_sales.get("cash", shift.total_cash_sales) or 0))
             + aggs["float_adds"]
             + aggs["other_incomes"]
             - aggs["cash_drops"]

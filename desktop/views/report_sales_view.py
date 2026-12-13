@@ -1204,7 +1204,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                             "category_name": cat,
                             "unit": unit,
                             "buy_price": buy_price,
-                            "total_qty": 0,
+                            "total_qty": 0.0,
                             "total_trxs": 0,
                             "total_discount": 0.0,
                             "total_sales": 0.0,
@@ -1214,7 +1214,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                             "seen_trxs": set()
                         }
                     rec = prod_agg[key]
-                    it_qty = int(it.get("qty", 0))
+                    it_qty = float(it.get("qty", 0) or 0)
                     rec["total_qty"] += it_qty
                     rec["total_discount"] += float(it.get("discount", 0.0))
                     sub_val = float(it.get("subtotal", 0.0))
@@ -1278,6 +1278,9 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         else:
             self.sort_column = col
             self.sort_reverse = False
+        if self.report_mode == "items":
+            self.load_data(reset_page=True)
+            return
         self._sort_data()
         self._render_rows(self.filtered_data)
 
@@ -1329,7 +1332,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                     row_data.get("barcode", "-"),
                     row_data.get("product_name") or row_data.get("name", "Produk"),
                     row_data.get("category_name") or row_data.get("category", "-"),
-                    f"{int(row_data.get('qty', 0)):,}".replace(",", "."),
+                    f"{float(row_data.get('qty', 0) or 0):g}",
                     row_data.get("unit", "PCS"),
                     format_rupiah(row_data.get("sell_price", 0)),
                     format_rupiah(row_data.get("discount", 0)),
@@ -1350,7 +1353,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                     row_data.get("category_name") or row_data.get("category", "-"),
                     row_data.get("unit", "PCS"),
                     f"{int(row_data.get('total_trxs', 0)):,}".replace(",", "."),
-                    f"{int(row_data.get('total_qty', 0)):,}".replace(",", "."),
+                    f"{float(row_data.get('total_qty', 0) or 0):g}",
                     format_rupiah(gross_val),
                     format_rupiah(row_data.get("total_cogs", 0)),
                     format_rupiah(net_val),
@@ -1371,7 +1374,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                     row_data.get("shift_number", "-"),
                     row_data.get("customer_name", "Umum"),
                     row_data.get("item_count", 0),
-                    f"{int(row_data.get('total_qty', 0)):,}".replace(",", "."),
+                    f"{float(row_data.get('total_qty', 0) or 0):g}",
                     format_rupiah(row_data.get("dpp", 0)),
                     format_rupiah(row_data.get("tax", 0)),
                     format_rupiah(row_data.get("grand_total", 0)),
@@ -1490,14 +1493,14 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                 if cur_mode == "details":
                     all_data = api_client.get_all_pos_transactions_details(
                         store_id=store_id, start_date=sd or None, end_date=ed or None,
-                        customer_name=cust_name_param, shift_number=shift_num_param,
+                        customer_name=cust_name_param, shift_id=sel_shift_id_exp, shift_number=shift_num_param,
                         category_name=cat_name_param,
                         q=q or None
                     )
                 elif cur_mode == "items":
                     all_data = api_client.get_all_pos_sales_by_items(
                         store_id=store_id, start_date=sd or None, end_date=ed or None,
-                        customer_name=cust_name_param, shift_number=shift_num_param,
+                        customer_name=cust_name_param, shift_id=sel_shift_id_exp, shift_number=shift_num_param,
                         category_name=cat_name_param,
                         sort_by=sort_col,
                         sort_dir="desc" if sort_rev else "asc",
@@ -1594,7 +1597,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                 tot_tax_sum = 0
 
                 for idx, d in enumerate(export_data, 1):
-                    q = int(d.get("qty", 0))
+                    q = float(d.get("qty", 0) or 0)
                     sp = float(d.get("sell_price", 0))
                     disc = float(d.get("discount", 0))
                     tax_val = float(d.get("tax_amount", 0))
@@ -1710,7 +1713,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
                 for idx, it in enumerate(export_data, 1):
                     trxs = int(it.get("total_trxs", 0))
-                    q = int(it.get("total_qty", 0))
+                    q = float(it.get("total_qty", 0) or 0)
                     gross_val = float(it.get("gross_sales") or it.get("total_sales", 0))
                     cogs = float(it.get("total_cogs", 0))
                     tax_val = float(it.get("total_tax", 0))
@@ -1866,7 +1869,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
                 for idx, t in enumerate(export_data, 1):
                     gt = float(t.get("grand_total", 0))
-                    q = int(t.get("total_qty", 0))
+                    q = float(t.get("total_qty", 0) or 0)
                     dpp_val = float(t.get("dpp", 0) or 0)
                     tax_val = float(t.get("tax", 0) or 0)
                     tot_sales_sum += gt

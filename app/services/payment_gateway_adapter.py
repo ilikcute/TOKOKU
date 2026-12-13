@@ -367,6 +367,8 @@ class SimulatedQRISAdapter(BasePaymentGatewayAdapter):
             now = now_wib()
             if record["status"] == "PENDING":
                 exp = datetime.fromisoformat(record["expires_at"])
+                if exp.tzinfo is None:
+                    exp = exp.replace(tzinfo=now.tzinfo)
                 if now > exp:
                     record["status"] = "EXPIRED"
                     self._save_cache()

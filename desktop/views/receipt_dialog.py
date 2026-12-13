@@ -44,14 +44,14 @@ class ReceiptDialog(StandardModal):
 
     def _build_ui(self, text_content):
         # 1. ACTION BUTTON IN BOTTOM BAR
-        btn_print = create_btn_primary(
+        self.btn_print = create_btn_primary(
             self.bottom_bar, text="Cetak ke Printer", size="sm", command=self._do_print
         )
-        btn_print.pack(side="right", padx=(SP_0, SP_8))
+        self.btn_print.pack(side="right", padx=(SP_0, SP_8))
 
         # Detect transaction number for barcode generation & clean duplicate text
         display_content = text_content
-        trx_match = re.search(r"(?:No\.?\s*(?:Trx|Nota|Struk)\s*[:=]\s*|\*)([A-Za-z0-9\-]+)(?:\*|$)", text_content, re.IGNORECASE)
+        trx_match = re.search(r"(?:No\.?\s*(?:Trx|Nota|Struk)\s*[:=]\s*|\*)([A-Za-z0-9\-_]+)(?:\*|$)", text_content, re.IGNORECASE)
         trx_code = None
         if trx_match:
             trx_code = trx_match.group(1).strip()
@@ -131,6 +131,11 @@ class ReceiptDialog(StandardModal):
         text_widget.configure(state="disabled")
 
     def _do_print(self):
+        if getattr(self, "_is_printing", False):
+            return
+        self._is_printing = True
+        if getattr(self, "btn_print", None) and self.btn_print.winfo_exists():
+            self.btn_print.configure(state="disabled", text="Mencetak...")
         from desktop.thermal_printer import print_receipt_silent
         from desktop.api_client import run_in_background
         target_p = client_config.get("printer_name")
@@ -144,7 +149,13 @@ class ReceiptDialog(StandardModal):
                 transaction_no=self.transaction_no
             )
 
+        def _reset_btn():
+            self._is_printing = False
+            if self.winfo_exists() and getattr(self, "btn_print", None) and self.btn_print.winfo_exists():
+                self.btn_print.configure(state="normal", text="Cetak ke Printer")
+
         def _on_error(err):
+            _reset_btn()
             if self.winfo_exists():
                 messagebox.showerror(
                     "Gagal Cetak",
@@ -167,7 +178,8 @@ class ReceiptDialog(StandardModal):
                     f"• Printer Tujuan: {target_p or 'Default Windows Printer'}",
                     parent=self
                 )
-                self.destroy()
+                self._is_printing = False
+                self.close_modal()
             else:
                 _on_error(msg)
 
@@ -225,13 +237,15 @@ def format_cash_voucher_text(v):
 
 def format_z_report_text(z):
     tmpl = _get_active_template()
-    col_w = tmpl.get("col_width", ReceiptWidth.CHARS_58)
+    default_w = ReceiptWidth.CHARS_80 if tmpl.get("paper_size") == "80mm" else ReceiptWidth.CHARS_58
+    col_w = tmpl.get("col_width") or default_w
     return ReceiptFormatter.format_z_report(z, width=col_w)
 
 def format_eom_report_text(eom):
     from desktop.styles import format_rupiah
     tmpl = _get_active_template()
-    col_w = tmpl.get("col_width", ReceiptWidth.CHARS_58)
+    default_w = ReceiptWidth.CHARS_80 if tmpl.get("paper_size") == "80mm" else ReceiptWidth.CHARS_58
+    col_w = tmpl.get("col_width") or default_w
     sep = "=" * col_w
     sep_sub = "-" * col_w
     lines = []

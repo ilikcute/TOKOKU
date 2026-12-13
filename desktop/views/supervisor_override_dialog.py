@@ -91,7 +91,8 @@ class SupervisorOverrideDialog(StandardModal):
         self.btn_submit.pack(side="right", padx=(SP_6, SP_0))
 
         # Bindings
-        self.bind("<Return>", lambda e: self._do_verify())
+        self.ent_username.bind("<Return>", lambda e: self._do_verify())
+        self.ent_password.bind("<Return>", lambda e: self._do_verify())
         self.bind("<Escape>", lambda e: self._do_cancel())
         self.after(60, lambda: self.ent_username.focus_set() if self.winfo_exists() else None)
 
@@ -129,7 +130,7 @@ class SupervisorOverrideDialog(StandardModal):
             if not self.winfo_exists():
                 return
             self.prog_bar.stop()
-            self.destroy()
+            self.close_modal()
             if callable(self.on_authorized):
                 if self.include_credentials and isinstance(res, dict):
                     res = {**res, "_supervisor_username": username, "_supervisor_password": password}

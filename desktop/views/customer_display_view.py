@@ -81,7 +81,8 @@ class CustomerDisplayWindow(tk.Toplevel):
 
             # Cek jika layar kasir sudah menempati layar primer, coba taruh di monitor kedua (x >= screen_w)
             # Jika hanya 1 monitor, buat jendela floating di kanan
-            x_pos = screen_w if screen_w > 1366 else max(50, screen_w - win_w - 30)
+            vroot_w = self.winfo_vrootwidth()
+            x_pos = screen_w if vroot_w > screen_w + 100 else max(0, screen_w - win_w - 30)
             y_pos = 50
             self.geometry(f"{win_w}x{win_h}+{x_pos}+{y_pos}")
             self.minsize(scale_dpi(640), scale_dpi(480))
@@ -419,7 +420,10 @@ class CustomerDisplayWindow(tk.Toplevel):
         # Update Baris Ringkasan
         self.lbl_subtotal_info.configure(text=f"Subtotal: {format_rupiah(subtotal)}")
         self.lbl_discount_info.configure(text=f"Diskon/Hemat: -{format_rupiah(total_discount)}")
-        self.lbl_tax_info.configure(text=f"PPN (12% Inklusif): {format_rupiah(tax_amount)}")
+        if float(tax_amount or 0) > 0:
+            self.lbl_tax_info.configure(text=f"PPN: {format_rupiah(tax_amount)}")
+        else:
+            self.lbl_tax_info.configure(text="")
         self.lbl_grand_total.configure(text=format_rupiah(grand_total))
 
         self._switch_view(self.view_cart)

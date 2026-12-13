@@ -569,7 +569,7 @@ class ActivationDialog(StandardModal):
                         pass
                     return None
 
-                run_in_background(_fetch_sig, on_done=_complete_activation, on_error=lambda _e: _complete_activation(None))
+                run_in_background(_fetch_sig, on_done=lambda sig: self.winfo_exists() and _complete_activation(sig), on_error=lambda _e: self.winfo_exists() and _complete_activation(None), root=self)
                 return
 
             _complete_activation(server_sig)

@@ -99,7 +99,7 @@ class PaymentDialog(StandardModal):
         self.bind("<Alt-K>", lambda e: (self._select_method("CREDIT"), "break"))
         self.bind("<F12>", lambda e: (self._do_submit(), "break"))
         self.bind("<Return>", lambda e: (self._do_submit(), "break"))
-        self.bind("<Escape>", lambda e: (self.destroy(), "break"))
+        self.bind("<Escape>", lambda e: (self.close_modal(), "break"))
 
     def _build_ui(self):
         # Grand Total Badge on modal header (POS.NET Navy + Yellow)

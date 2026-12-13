@@ -543,8 +543,6 @@ class ReceiptFormatter:
             lines.append(align_line("Penjualan HPP", format_rupiah_decimal(tot_cogs), width))
             gm_label = f"{format_rupiah_decimal(gross_margin)} ({gross_margin_pct}%)"
             lines.append(align_line("Gross Margin", gm_label, width))
-        if x_tax > 0:
-            lines.append(align_line("PPN Keluaran", format_rupiah_decimal(x_tax), width))
         if show_margin:
             nm_label = f"{format_rupiah_decimal(net_margin)} ({net_margin_pct}%)"
             lines.append(align_line("Net Margin", nm_label, width))
@@ -577,8 +575,6 @@ class ReceiptFormatter:
         if point_sales > 0:
             lines.append(align_line(" + Poin Member", format_rupiah_decimal(point_sales), width))
         # ⚡ PPN-001 (FASE 4): pemisahan pajak — hanya tampil bila PPN aktif
-        x_dpp = _dec(x_data, "total_dpp", 0)
-        x_tax = _dec(x_data, "total_tax", 0)
         if x_tax > 0:
             lines.append(align_line(" - DPP (Dasar Pajak)", format_rupiah_decimal(x_dpp), width))
             lines.append(align_line(" - PPN Keluaran", format_rupiah_decimal(x_tax), width))

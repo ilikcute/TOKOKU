@@ -427,7 +427,8 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
                     tot_alert += 1
 
         self.kpi_sku.configure(text=f"{tot_sku:,} SKU".replace(",", "."))
-        self.kpi_qty.configure(text=f"{int(tot_qty):,} Unit".replace(",", "."))
+        qty_str = f"{int(tot_qty):,}".replace(",", ".") if float(tot_qty).is_integer() else f"{tot_qty:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+        self.kpi_qty.configure(text=f"{qty_str} Unit")
         self.kpi_asset.configure(text=format_rupiah(tot_asset))
         self.kpi_alert.configure(text=f"{tot_alert:,} SKU".replace(",", "."))
 

@@ -421,9 +421,11 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             self._dropdown_products = results or []
             self._populate_dropdown()
         def _on_err(err):
+            if not self.winfo_exists():
+                return
             self._dropdown_products = []
             self._populate_dropdown()
-        run_in_background(_task, on_done=_on_done, on_error=_on_err)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _populate_dropdown(self):
         self._hide_dropdown()
@@ -492,15 +494,19 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             return api_client.get_stock_card(product_id=p_id, store_id=store_id, start_date=s_date, end_date=e_date)
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             self.card_data = res
             if hasattr(self, "paginator"):
                 self.paginator.current_page = 1
             self._render_card()
 
         def _on_err(err):
+            if not self.winfo_exists():
+                return
             messagebox.showerror("Gagal Memuat Kartu Stok", str(err), parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _render_card(self):
         if not self.card_data:

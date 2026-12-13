@@ -210,7 +210,7 @@ class ManualAttendanceModal(StandardModal):
             if not self.winfo_exists():
                 return
             messagebox.showinfo("Berhasil", "Data absensi manual berhasil disimpan.", parent=self)
-            self.destroy()
+            self.close_modal()
             if self.on_success:
                 self.on_success()
 

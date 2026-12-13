@@ -945,7 +945,9 @@ class TelegramConfigDialog(StandardModal):
                 )
 
             def _on_sync_done(cfg_res):
-                if isinstance(cfg_res, dict) and self.winfo_exists():
+                if not self.winfo_exists():
+                    return
+                if isinstance(cfg_res, dict):
                     self._apply_poller_status(cfg_res)
                 if self._server_poller_running:
                     note = "\nWorker Telegram Bot Interaktif sedang berjalan di server."
@@ -956,9 +958,11 @@ class TelegramConfigDialog(StandardModal):
                 _finish_save(True, note)
 
             def _on_sync_err(api_err):
+                if not self.winfo_exists():
+                    return
                 _finish_save(False, f"\nCatatan sinkronisasi server: {api_err}")
 
-            run_in_background(_sync_worker, on_done=_on_sync_done, on_error=_on_sync_err)
+            run_in_background(_sync_worker, on_done=_on_sync_done, on_error=_on_sync_err, root=self)
             return
 
         _finish_save(False, "")

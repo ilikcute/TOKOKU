@@ -1833,7 +1833,7 @@ class ShiftView(tk.Frame):
             def _on_success(res):
                 if not dlg.winfo_exists():
                     return
-                dlg.destroy()
+                dlg.close_modal()
                 messagebox.showinfo(
                     "Sukses",
                     f"Rekonsiliasi shift #{shift_num} berhasil disimpan!\n"

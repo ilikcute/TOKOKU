@@ -277,6 +277,7 @@ class POSSalesReturnView(tk.Frame):
         self.lbl_total_refund.configure(text="Rp 0")
         for r in self.tree.get_children():
             self.tree.delete(r)
+        self.btn_submit_return.configure(state="normal", text="Proses Retur & Pengembalian Dana")
         self.ent_trx_no.focus_set()
 
     def _do_search_transaction(self):
@@ -346,8 +347,12 @@ class POSSalesReturnView(tk.Frame):
             else:
                 q_orig = round(float(item.get("qty", 0)), 3)
 
-            u_price = item.get("net_unit_price") if item.get("net_unit_price") is not None else (
-                item.get("price") if item.get("price") is not None else item.get("sell_price", 0.0)
+            u_price = (
+                item.get("refundable_unit_price") if item.get("refundable_unit_price") is not None else (
+                    item.get("net_unit_price") if item.get("net_unit_price") is not None else (
+                        item.get("price") if item.get("price") is not None else item.get("sell_price", 0.0)
+                    )
+                )
             )
             p_name = item.get("product_name") or item.get("name") or "-" 
             bcode = item.get("barcode", "-")
@@ -545,7 +550,7 @@ class POSSalesReturnView(tk.Frame):
                         "unit": s.get("unit", "PCS"),
                         "subtotal": float(s.get("qty_ret", 0)) * float(s.get("unit_price", 0)),
                     } for s in selected_items],
-                    total_refund=float(total_refund)
+                    total_refund=float(ret_sum.get("total_refund_amount") if ret_sum.get("total_refund_amount") is not None else (cash_ret + pts_restored))
                 )
             except Exception as tg_err:
                 logger.warning(f"[Telegram Sales Return Error]: {tg_err}")

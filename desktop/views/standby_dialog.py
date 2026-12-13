@@ -192,7 +192,8 @@ class StandbyDialog(tk.Toplevel):
         self.btn_unlock.pack(side="right", fill="x", expand=True, padx=(SP_6, SP_0))
 
         # Bindings
-        self.bind("<Return>", lambda e: self._do_unlock())
+        if getattr(self, "ent_password", None):
+            self.ent_password.bind("<Return>", lambda e: self._do_unlock())
         self.after(60, lambda: self.ent_password.focus_set() if self.winfo_exists() and self.ent_password else None)
 
     def _do_logout_click(self):

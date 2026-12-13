@@ -108,6 +108,7 @@ class ManualJournalModal(StandardModal):
                 lambda: api_client.get_coa(is_active=True) or [],
                 on_done=_on_coa_loaded,
                 on_error=lambda _e: None,
+                root=self,
             )
 
     def _build_ui(self):
@@ -365,7 +366,7 @@ class ManualJournalModal(StandardModal):
             messagebox.showinfo("Berhasil", "Jurnal manual penyesuaian berhasil diposting ke Buku Besar!", parent=self)
             if self.on_saved:
                 self.on_saved()
-            self.destroy()
+            self.close_modal()
 
         def _on_error(err):
             self.btn_save.configure(state="normal", text="Posting Jurnal")

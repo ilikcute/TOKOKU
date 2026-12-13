@@ -855,7 +855,7 @@ class StartKKSODialog(StandardModal):
             if not self.winfo_exists():
                 return
             messagebox.showinfo("Sukses", f"Sesi Stock Opname '{res.get('opname_no')}' berhasil dibuat!\n\nSaldo baseline {res.get('total_items', 0)} produk telah dicapture.", parent=self)
-            self.destroy()
+            self.close_modal()
             if self.on_started:
                 self.on_started()
 
@@ -2033,7 +2033,7 @@ class KKSORevisionDialog(StandardModal):
             if not self.winfo_exists():
                 return
             messagebox.showinfo("Koreksi Tersimpan", f"Koreksi hitung ulang produk '{self.item_data.get('product_name')}' berhasil dicatat ke riwayat audit revisi!", parent=self)
-            self.destroy()
+            self.close_modal()
             if self.on_revised:
                 self.on_revised()
 

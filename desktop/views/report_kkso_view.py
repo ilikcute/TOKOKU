@@ -222,6 +222,8 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
             return api_client.get_stock_opname_sessions(store_id=store_id, limit=200)
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             self.is_loading = False
             self.sessions = res or []
             if hasattr(self, "lbl_cutoff_notice"):
@@ -236,10 +238,12 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
             self._render_table()
 
         def _on_err(err):
+            if not self.winfo_exists():
+                return
             self.is_loading = False
             messagebox.showerror("Gagal Memuat Laporan KKSO", str(err), parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _on_filter_changed(self):
         if hasattr(self, "paginator"):
@@ -393,15 +397,19 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
             return api_client.get_stock_opname_reconciliation(session["id"])
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             is_final = (session.get("status") == "FINALIZED")
             doc_text = generate_berita_acara_text(res, is_final=is_final)
             dlg = KKSODocumentPreviewDialog(self, doc_text=doc_text, opname_no=session.get("opname_no", "KKSO"))
             center_window(dlg, 1080, 740, self.winfo_toplevel())
 
         def _on_err(err):
+            if not self.winfo_exists():
+                return
             messagebox.showerror("Gagal Memuat Detail", str(err), parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _open_selected_recon(self):
         session = self._get_selected_session()

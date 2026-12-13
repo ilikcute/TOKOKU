@@ -286,7 +286,7 @@ def test_pos_pricing_resolution_wholesale_vs_regular(setup_wholesale_test_data):
     assert res_umum.status_code == 200
     p_umum = res_umum.json()
     assert p_umum["items"][0]["sell_price"] == 8000.0
-    assert p_umum["items"][0]["promo_tag"] == "🏷️ Grosir (Platinum)"
+    assert p_umum["items"][0]["promo_tag"] == "Grosir (Platinum)"
     assert p_umum["items"][0]["is_wholesale"] is True
     assert p_umum["subtotal"] == 240000.0
     assert p_umum["total_discount"] == 0.0

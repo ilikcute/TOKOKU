@@ -500,7 +500,7 @@ def calculate_cart_pricing_and_stock(
             line_discount = line_gross
             matching_prm = next((p for p in active_promos if p["id"] == reward_prm_id), None)
             prm_title = matching_prm.get("name") if matching_prm else "Hadiah Promo"
-            promo_tag = f"🎁 Gratis ({prm_title})"
+            promo_tag = f"Gratis ({prm_title})"
             applied_promo_id = reward_prm_id
             is_wholesale_item = False
         else:
@@ -544,24 +544,24 @@ def calculate_cart_pricing_and_stock(
                 )
                 if top_prm["is_stackable"]:
                     promo_line_disc = quantize_money(top_p_disc + member_discount)
-                    promo_tag = f"🏷️ {prm_name} + Member" if member_discount > ZERO_MONEY else f"🏷️ {prm_name}"
+                    promo_tag = f"{prm_name} + Member" if member_discount > ZERO_MONEY else f"{prm_name}"
                     if top_p_disc > ZERO_MONEY or has_bogo_reward:
                         applied_promo_id = top_prm["id"]
                 else:
                     if top_p_disc >= member_discount and top_p_disc > ZERO_MONEY:
                         promo_line_disc = top_p_disc
-                        promo_tag = f"🏷️ {prm_name}"
+                        promo_tag = f"{prm_name}"
                         applied_promo_id = top_prm["id"]
                     elif has_bogo_reward:
                         promo_line_disc = member_discount
-                        promo_tag = f"🎁 {prm_name} + Member ({customer_tier})" if member_discount > ZERO_MONEY else f"🎁 {prm_name}"
+                        promo_tag = f"{prm_name} + Member ({customer_tier})" if member_discount > ZERO_MONEY else f"{prm_name}"
                         applied_promo_id = top_prm["id"]
                     elif member_discount > ZERO_MONEY:
                         promo_line_disc = member_discount
-                        promo_tag = f"⭐ Member ({customer_tier})"
+                        promo_tag = f"Member ({customer_tier})"
                     else:
                         promo_line_disc = ZERO_MONEY
-                        promo_tag = f"🎁 {prm_name}" if top_prm.get("promo_type") == "BUY_X_GET_Y" else f"🏷️ {prm_name}"
+                        promo_tag = f"{prm_name}"
 
                 if top_prm["floor_price_protection"] and promo_line_disc > ZERO_MONEY:
                     min_floor_total = quantize_money(qty_dec * buy_price)
@@ -569,15 +569,15 @@ def calculate_cart_pricing_and_stock(
                     promo_line_disc = min(promo_line_disc, max_allowable_discount)
             elif member_discount > ZERO_MONEY:
                 promo_line_disc = member_discount
-                promo_tag = f"⭐ Member ({customer_tier})"
+                promo_tag = f"Member ({customer_tier})"
 
             promo_line_disc = min(promo_line_disc, line_gross)
 
             line_discount = promo_line_disc
             if is_wholesale_item:
                 # Harga grosir sudah menjadi harga dasar; diskon promo/member tetap dihitung di atasnya.
-                suffix = promo_tag.replace("🏷️ ", "").replace("⭐ ", "").replace("🎁 ", "")
-                promo_tag = f"🏷️ Grosir ({wholesale_tier_label})" + (f" + {suffix}" if suffix else "")
+                suffix = promo_tag.strip()
+                promo_tag = f"Grosir ({wholesale_tier_label})" + (f" + {suffix}" if suffix else "")
 
         # 🛡️ Global Floor Price Guard: Total diskon item tidak boleh membuat harga jual di bawah modal HPP (kecuali hadiah promo)
         if buy_price > ZERO_MONEY and not is_reward_item:
@@ -722,7 +722,7 @@ def calculate_cart_pricing_and_stock(
                 tax_amt = quantize_money(base * ppn_rate / Decimal("100.0"))
             tax_on_rewards += tax_amt
         else:
-            gross_val = to_decimal(it["line_gross"])
+            gross_val = to_decimal(it["subtotal"])
             if price_includes_tax:
                 # Mode Ritel Modern (Harga Inklusif PPN):
                 # Harga katalog/rak sudah mencakup PPN. Basis pengenaan pajak (DPP)
@@ -1201,19 +1201,6 @@ def pos_checkout(
         change_amount = ZERO_MONEY
 
     has_point_component = (payload.payment_method == PaymentMethodEnum.POINT) or (point_paid_dec > ZERO_MONEY)
-    if has_point_component:
-        is_sqlite_precheck = (db.bind.dialect.name == "sqlite") if db.bind else False
-        if is_sqlite_precheck:
-            raise HTTPException(
-                status_code=400,
-                detail="Pembayaran menggunakan Poin Member hanya dapat dilakukan saat mode ONLINE (terhubung ke server pusat) untuk mencegah selisih saldo poin!"
-            )
-        cust_name_pre = (payload.customer_name or "").strip().lower()
-        if not getattr(payload, "customer_id", None) and cust_name_pre in ("", "umum", "-"):
-            raise HTTPException(
-                status_code=400,
-                detail="Pembayaran menggunakan Poin Member wajib memilih pelanggan / member terdaftar terlebih dahulu!"
-            )
 
     # ⚡ UNIT-OF-WORK WITH BOUNDED RETRY FOR TRANSIENT DEADLOCK (1213) & LOCK TIMEOUT (1205)
     max_retries = 3
@@ -2317,12 +2304,7 @@ def list_transaction_details(
     else:
         query = query.limit(500)
 
-    details = query.options(
-        joinedload(TransactionDetail.transaction).joinedload(Transaction.user),
-        joinedload(TransactionDetail.transaction).joinedload(Transaction.shift),
-        joinedload(TransactionDetail.transaction).joinedload(Transaction.customer),
-        joinedload(TransactionDetail.product).joinedload(Product.category),
-    ).all()
+    details = query.all()
     results = []
     for d in details:
         t = d.transaction
@@ -2815,6 +2797,23 @@ def get_transaction_receipt(
     )
     ret_map = {r.product_id: to_decimal(r.returned_qty) for r in ret_rows}
 
+    sum_line_disc = sum(to_decimal(getattr(d, "discount_amount", 0.0) or 0.0) for d in t.details)
+    header_disc = to_decimal(getattr(t, "discount_promo", 0.0) or 0.0)
+    unallocated_cart_disc = max(ZERO_MONEY, header_disc - sum_line_disc)
+    sum_line_after_item_disc = sum(
+        max(ZERO_MONEY, (to_decimal(d.qty) * to_decimal(d.sell_price or 0.0)) - to_decimal(getattr(d, "discount_amount", 0.0) or 0.0))
+        for d in t.details
+    )
+    trx_net_items = max(ZERO_MONEY, to_decimal(t.subtotal or 0.0) - header_disc)
+    reward_tax_sum = sum(
+        (to_decimal(getattr(d, "tax_amount", 0.0) or 0.0) for d in t.details if getattr(d, "is_reward", False)),
+        ZERO_MONEY
+    )
+    is_exclusive_tax_trx = (
+        to_decimal(t.tax or 0.0) > ZERO_MONEY
+        and to_decimal(t.grand_total or 0.0) > (trx_net_items + reward_tax_sum + Decimal("1.00"))
+    )
+
     items = []
     for d in t.details:
         d_qty = to_decimal(d.qty) if (d.qty and d.qty > 0) else Decimal("1.000")
@@ -2822,6 +2821,16 @@ def get_transaction_receipt(
         d_disc = to_decimal(d.discount_amount or 0.0)
         d_net_sub = max(ZERO_MONEY, (d_qty * d_sell) - d_disc)
         d_net_unit = quantize_money(d_net_sub / d_qty)
+        alloc_cart_disc = (
+            quantize_money(unallocated_cart_disc * (d_net_sub / sum_line_after_item_disc))
+            if (unallocated_cart_disc > ZERO_MONEY and sum_line_after_item_disc > ZERO_MONEY)
+            else ZERO_MONEY
+        )
+        d_ref_sub = max(ZERO_MONEY, d_net_sub - alloc_cart_disc)
+        d_tax_amt = to_decimal(getattr(d, "tax_amount", 0.0) or 0.0)
+        if is_exclusive_tax_trx and not getattr(d, "is_reward", False) and d_tax_amt > ZERO_MONEY:
+            d_ref_sub = quantize_money(d_ref_sub + d_tax_amt)
+        d_ref_unit = quantize_money(d_ref_sub / d_qty)
         p_name = d.product.name if d.product else "Produk"
         item_ret = ret_map.get(d.product_id, Decimal("0.000"))
         d_orig_qty = to_decimal(d.qty) if (d.qty and d.qty > 0) else Decimal("0.000")
@@ -2840,12 +2849,13 @@ def get_transaction_receipt(
             "sell_price": float(d.sell_price),
             "price": float(d_net_unit),
             "net_unit_price": float(d_net_unit),
+            "refundable_unit_price": float(d_ref_unit),
             "discount": float(d.discount_amount or 0.0),
             "subtotal": float(d.subtotal),
             "tax_rate": float(getattr(d, "tax_rate", 0.0) or 0.0),
             "tax_base": float(getattr(d, "tax_base", 0.0) or 0.0),
             "tax_amount": float(getattr(d, "tax_amount", 0.0) or 0.0),
-            "promo_tag": f"🏷️ Grosir ({getattr(getattr(t, 'customer', None), 'tier', None).value if getattr(getattr(t, 'customer', None), 'tier', None) else 'Member'})" if (d.product and d.sell_price and float(d.sell_price) < float(d.product.sell_price)) else "",
+            "promo_tag": f"Grosir ({getattr(getattr(t, 'customer', None), 'tier', None).value if getattr(getattr(t, 'customer', None), 'tier', None) else 'Member'})" if (d.product and d.sell_price and float(d.sell_price) < float(d.product.sell_price)) else "",
             "is_wholesale": bool(d.product and d.sell_price and float(d.sell_price) < float(d.product.sell_price)),
             "normal_price": float(d.product.sell_price) if d.product and d.product.sell_price else float(d.sell_price),
         })

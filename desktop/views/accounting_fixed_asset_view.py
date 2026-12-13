@@ -553,7 +553,7 @@ class DepreciationPostingModal(StandardModal):
             messagebox.showinfo("Posting Berhasil", msg, parent=self)
             if self.on_posted:
                 self.on_posted()
-            self.destroy()
+            self.close_modal()
 
         def _on_error(err):
             self.btn_post.configure(state="normal", text="⚡ Posting Jurnal")

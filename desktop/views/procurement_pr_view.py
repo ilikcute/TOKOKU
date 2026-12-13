@@ -483,7 +483,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 return suggested
             moq = int(prod.get("min_order_qty", 1) or 1)
             frac = int(prod.get("order_fraction", 1) or 1)
-            soh = int(prod.get("total_stock", 0) or 0)
+            soh = float(prod.get("total_stock", 0) or 0)
             dyn_min = int(prod.get("dynamic_min_stock", prod.get("min_warehouse_stock", 10)) or 10)
             max_wh = int(prod.get("max_warehouse_stock", 0) or 0)
             max_disp = int(prod.get("max_display_stock", 0) or 0)
@@ -538,7 +538,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
                 skipped_safe = 0
                 for prod in prods:
-                    soh = int(prod.get("total_stock", 0))
+                    soh = float(prod.get("total_stock", 0) or 0)
                     max_wh = int(prod.get("max_warehouse_stock", 0) or 0)
                     max_disp = int(prod.get("max_display_stock", 0) or 0)
                     dyn_max = int(prod.get("dynamic_max_stock", (max_wh + max_disp) or prod.get("max_stock", 150)) or 150)

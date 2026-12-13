@@ -2305,7 +2305,9 @@ def decode_asset_opname_image(
     if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
         raise HTTPException(status_code=400, detail="Sesi opname aset sudah selesai/dibatalkan.")
 
-    from app.routers.inventory_router import decode_code_from_base64_image
+    from app.routers.inventory_router import decode_code_from_base64_image, MAX_DECODE_IMAGE_BASE64_CHARS
+    if len((payload.image_base64 or "").strip()) > MAX_DECODE_IMAGE_BASE64_CHARS:
+        raise HTTPException(status_code=413, detail="Ukuran gambar terlalu besar (maksimal ~3.5 MB).")
     code = decode_code_from_base64_image(payload.image_base64)
     return {"status": "ok" if code else "not_found", "code": code}
 

@@ -264,7 +264,7 @@ class LeaveRequestModal(StandardModal):
             if not self.winfo_exists():
                 return
             messagebox.showinfo("Berhasil", "Pengajuan cuti/izin berhasil dikirim dan menunggu persetujuan.", parent=self)
-            self.destroy()
+            self.close_modal()
             if self.on_success:
                 self.on_success()
 
@@ -376,7 +376,7 @@ class OvertimeRequestModal(StandardModal):
             if not self.winfo_exists():
                 return
             messagebox.showinfo("Berhasil", "Pengajuan lembur (SPKL) berhasil dikirim.", parent=self)
-            self.destroy()
+            self.close_modal()
             if self.on_success:
                 self.on_success()
 

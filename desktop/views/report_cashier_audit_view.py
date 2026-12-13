@@ -260,13 +260,15 @@ class ReportCashierAuditView(tk.Frame):
             )
 
         def on_success(res):
+            if not self.winfo_exists():
+                return
             self.is_loading = False
             self.btn_refresh.configure(state="normal", text="Segarkan")
             if not res or not isinstance(res, dict):
                 self._update_kpis({})
                 self.raw_items = []
                 self.filtered_items = []
-                self.paginator.set_total_records(0)
+                self.paginator.update_pagination(0)
                 return
 
             self.summary_data = res.get("summary", {})
@@ -276,11 +278,13 @@ class ReportCashierAuditView(tk.Frame):
             self._apply_client_filter()
 
         def on_error(err):
+            if not self.winfo_exists():
+                return
             self.is_loading = False
             self.btn_refresh.configure(state="normal", text="Segarkan")
             messagebox.showerror("Error", f"Gagal memuat data audit kasir: {err}", parent=self)
 
-        run_in_background(do_fetch, on_success, on_error)
+        run_in_background(do_fetch, on_success, on_error, root=self)
 
     def _update_kpis(self, summary):
         total_cashiers = summary.get("total_cashiers_audited", 0)

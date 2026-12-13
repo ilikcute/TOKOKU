@@ -59,7 +59,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "name": "Template Standar 80mm",
         "paper_size": "80mm",
         "col_width": 48,
-        "store_name": "EMS SOFT",
+        "store_name": "TOKOKU SUPERMARKET",
         "header_address": "Jl. Pemuda No. 88, Semarang - Jawa Tengah",
         "header_phone": "Customer Care / WA: 0822-4331-1441",
         "header_npwp": "",
@@ -121,10 +121,10 @@ class ReceiptTemplateDialog(StandardModal):
         )
         btn_save.pack(side="right", padx=(SP_0, SP_8))
 
-        btn_test_print = create_btn_primary(
+        self.btn_test_print = create_btn_primary(
             self.bottom_bar, text="Tes Cetak ke Printer", size="sm", command=self._do_test_print
         )
-        btn_test_print.pack(side="right", padx=(SP_0, SP_8))
+        self.btn_test_print.pack(side="right", padx=(SP_0, SP_8))
 
         # 2. MAIN SPLIT BODY (FILLS CARD CONTAINER)
         body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_8, pady=SP_8)
@@ -626,6 +626,11 @@ class ReceiptTemplateDialog(StandardModal):
         self.close_modal()
 
     def _do_test_print(self):
+        if getattr(self, "_is_test_printing", False):
+            return
+        self._is_test_printing = True
+        if getattr(self, "btn_test_print", None) and self.btn_test_print.winfo_exists():
+            self.btn_test_print.configure(state="disabled", text="Mencetak...")
         form_data = self._get_current_form_data()
         receipt_text = self._generate_receipt_text_from_form()
 
@@ -646,7 +651,13 @@ class ReceiptTemplateDialog(StandardModal):
                 paper_size=form_data.get("paper_size", "80mm")
             )
 
+        def _reset_test_btn():
+            self._is_test_printing = False
+            if self.winfo_exists() and getattr(self, "btn_test_print", None) and self.btn_test_print.winfo_exists():
+                self.btn_test_print.configure(state="normal", text="Tes Cetak ke Printer")
+
         def _on_done(res):
+            _reset_test_btn()
             if not self.winfo_exists():
                 return
             success, msg = res
@@ -668,6 +679,7 @@ class ReceiptTemplateDialog(StandardModal):
                 )
 
         def _on_err(err):
+            _reset_test_btn()
             if self.winfo_exists():
                 messagebox.showerror("Gagal Tes Cetak", f"Pengecualian saat mencetak:\n{err}", parent=self)
 

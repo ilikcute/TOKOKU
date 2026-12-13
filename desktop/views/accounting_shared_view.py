@@ -180,7 +180,7 @@ class AccountingLedgerDetailModal(StandardModal):
 
     def _open_pay_modal(self):
         def _on_success(res):
-            self.destroy()
+            self.close_modal()
             if self.on_refresh_callback:
                 self.on_refresh_callback()
 

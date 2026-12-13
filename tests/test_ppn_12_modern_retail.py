@@ -101,13 +101,13 @@ def test_perhitungan_pricing_tax_inclusive_12_persen(monkeypatch):
     # 1. Grand total harus bulat 19.000 (tidak ada tambahan PPN di atas harga rak)
     assert float(res["grand_total"]) == 19000.0
 
-    # 2. DPP murni 12% = 23.500 / 1.12 = 20.982,14
-    assert float(res["dpp"]) == 20982.14
-    assert round(float(res["dpp"])) == 20982
+    # 2. DPP murni 12% dari Net setelah diskon = 19.000 / 1.12 = 16.964,29
+    assert float(res["dpp"]) == 16964.29
+    assert round(float(res["dpp"])) == 16964
 
-    # 3. PPN murni 12% = 23.500 - 20.982,14 = 2.517,86
-    assert float(res["tax"]) == 2517.86
-    assert round(float(res["tax"])) == 2518
+    # 3. PPN murni 12% = 19.000 - 16.964,29 = 2.035,71
+    assert float(res["tax"]) == 2035.71
+    assert round(float(res["tax"])) == 2036
 
     # 4. Gross DPP = 23.500 / 1.12 = 20.982,14
     assert float(res["gross_dpp"]) == 20982.14

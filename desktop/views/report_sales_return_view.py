@@ -351,6 +351,7 @@ class ReportSalesReturnView(tk.Frame):
         h_scroll = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=v_scroll.set, xscrollcommand=h_scroll.set)
 
+        h_scroll.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
         v_scroll.pack(side="right", fill="y")
         self.tree.bind("<Double-1>", lambda e: self._on_row_double_click())
@@ -402,6 +403,8 @@ class ReportSalesReturnView(tk.Frame):
             return page_resp, summary
 
         def _on_success(data):
+            if not self.winfo_exists():
+                return
             self.is_loading = False
             page_resp, summary = data
             if isinstance(page_resp, dict):
@@ -424,7 +427,7 @@ class ReportSalesReturnView(tk.Frame):
                 self.paginator.set_loading(False)
                 messagebox.showerror("Error", f"Gagal memuat data retur penjualan: {err}", parent=self)
 
-        run_in_background(_task, on_done=_on_success, on_error=_on_error)
+        run_in_background(_task, on_done=_on_success, on_error=_on_error, root=self)
 
     def apply_filter(self):
         self.load_data(reset_page=True)
@@ -435,7 +438,7 @@ class ReportSalesReturnView(tk.Frame):
         tot_refund = float(summary.get("total_amount", 0.0) or 0.0)
 
         self.kpi_cards["total_count"].configure(text=f"{tot_count:,} Transaksi".replace(",", "."))
-        self.kpi_cards["total_qty"].configure(text=f"{tot_qty:,.0f} Unit / PCS".replace(",", "."))
+        self.kpi_cards["total_qty"].configure(text=f"{tot_qty:g} Unit / PCS")
         self.kpi_cards["total_refund"].configure(text=format_rupiah(tot_refund))
 
     def _render_table_page(self):
@@ -454,7 +457,7 @@ class ReportSalesReturnView(tk.Frame):
                 ret.get("created_at", "-"),
                 ret.get("product_name", "-"),
                 ret.get("barcode", "-"),
-                f"{ret.get('return_qty', 0):,.0f}".replace(",", "."),
+                f"{float(ret.get('return_qty', 0) or 0):g}",
                 ret.get("unit", "PCS"),
                 format_rupiah(ret.get("unit_price", 0.0)),
                 format_rupiah(ret.get("refund_subtotal", 0.0)),
@@ -574,12 +577,17 @@ class ReportSalesReturnView(tk.Frame):
         if not filename:
             return
 
-        full = self._fetch_full_snapshot()
-        if not full:
-            messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
-            return
+        store_id = client_config.get("store_id", 1)
+        start_d = self.ent_start_date.get().strip() or None
+        end_d = self.ent_end_date.get().strip() or None
+        q = self.ent_search.get().strip() or None
 
-        try:
+        def _bg_export_csv():
+            full = api_client.get_all_sales_returns(
+                store_id=store_id, start_date=start_d, end_date=end_d, q=q
+            )
+            if not full:
+                return {"empty": True}
             headers = [
                 "No", "No. Struk Asal", "Waktu Retur", "Deskripsi Barang", "Barcode/SKU",
                 "Qty", "Satuan", "Harga Satuan (Rp)", "Nilai Refund (Rp)", "Metode Bayar", "Kasir", "Alasan Retur"
@@ -602,6 +610,19 @@ class ReportSalesReturnView(tk.Frame):
                 for idx, r in enumerate(full, start=1)
             ]
             export_records_to_csv(filename, headers, rows)
-            messagebox.showinfo("Export Sukses", f"Laporan CSV berhasil disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {e}", parent=self)
+            return {"empty": False, "filename": filename}
+
+        def _on_csv_done(res):
+            if not self.winfo_exists():
+                return
+            if res and res.get("empty"):
+                messagebox.showinfo("Export", "Tidak ada data retur untuk diekspor!", parent=self)
+            else:
+                messagebox.showinfo("Export Sukses", f"Laporan CSV berhasil disimpan ke:\n{filename}", parent=self)
+
+        def _on_csv_err(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
+
+        run_in_background(_bg_export_csv, on_done=_on_csv_done, on_error=_on_csv_err, root=self)

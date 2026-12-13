@@ -159,7 +159,7 @@ class PurchaseReturnDetailModal(StandardModal):
                 idx,
                 item.get("product_name", "-"),
                 item.get("barcode", "-"),
-                f"{item.get('return_qty', 0):,.0f}".replace(",", "."),
+                (f"{int(float(item.get('return_qty', 0) or 0)):,}".replace(",", ".") if float(item.get('return_qty', 0) or 0).is_integer() else f"{float(item.get('return_qty', 0) or 0):g}"),
                 item.get("unit", "PCS"),
                 format_rupiah(item.get("buy_price", 0.0)),
                 format_rupiah(item.get("subtotal", 0.0)),
@@ -426,6 +426,7 @@ class ReportPurchaseReturnView(tk.Frame):
         h_scroll = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=v_scroll.set, xscrollcommand=h_scroll.set)
 
+        h_scroll.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
         v_scroll.pack(side="right", fill="y")
         self.tree.bind("<Double-1>", lambda e: self._on_row_double_click())
@@ -493,6 +494,8 @@ class ReportPurchaseReturnView(tk.Frame):
                 return f_supps.result() or [], f_page.result() or {}, f_summary.result() or {}
 
         def _on_success(res):
+            if not self.winfo_exists():
+                return
             self.is_loading = False
             supps, page_resp, summary = res
             self.suppliers = supps or []
@@ -526,7 +529,7 @@ class ReportPurchaseReturnView(tk.Frame):
                 self.paginator.set_loading(False)
                 messagebox.showerror("Error", f"Gagal memuat data retur pembelian: {err}", parent=self)
 
-        run_in_background(_task, on_done=_on_success, on_error=_on_error)
+        run_in_background(_task, on_done=_on_success, on_error=_on_error, root=self)
 
     def apply_filter(self):
         self.load_data(reset_page=True)
@@ -538,7 +541,8 @@ class ReportPurchaseReturnView(tk.Frame):
         tot_tax = float(summary.get("total_tax_amount", 0.0) or 0.0)
 
         self.kpi_cards["total_count"].configure(text=f"{tot_count:,} Dokumen".replace(",", "."))
-        self.kpi_cards["total_qty"].configure(text=f"{tot_qty:,.0f} Unit / PCS".replace(",", "."))
+        tot_qty_str = f"{int(tot_qty):,}".replace(",", ".") if float(tot_qty).is_integer() else f"{tot_qty:g}"
+        self.kpi_cards["total_qty"].configure(text=f"{tot_qty_str} Unit / PCS")
         self.kpi_cards["total_amount"].configure(text=format_rupiah(tot_amount))
         self.kpi_cards["total_tax"].configure(text=format_rupiah(tot_tax))
 
@@ -564,7 +568,7 @@ class ReportPurchaseReturnView(tk.Frame):
                 ret.get("return_date", "-"),
                 ret.get("receipt_no", "-"),
                 ret.get("supplier_name", "-"),
-                f"{total_qty:,.0f}".replace(",", "."),
+                (f"{int(total_qty):,}".replace(",", ".") if float(total_qty).is_integer() else f"{total_qty:g}"),
                 format_rupiah(tot_amt),
                 format_rupiah(tax_amt) if tax_amt > 0 else "-",
                 format_rupiah(g_tot),
@@ -695,12 +699,10 @@ class ReportPurchaseReturnView(tk.Frame):
         if not filename:
             return
 
-        full = self._fetch_full_snapshot()
-        if not full:
-            messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
-            return
-
-        try:
+        def _bg_task():
+            full = self._fetch_full_snapshot()
+            if not full:
+                return False
             headers = [
                 "No", "No. Retur", "Tanggal Retur", "Ref. BPB / LPB", "Nama Supplier",
                 "Total Qty", "DPP (Rp)", "PPN Retur (Rp)", "Grand Total (Rp)", "Alasan Retur", "Petugas"
@@ -726,6 +728,19 @@ class ReportPurchaseReturnView(tk.Frame):
                     r.get("processed_by", "-")
                 ])
             export_records_to_csv(filename, headers, rows)
+            return True
+
+        def _on_done(ok):
+            if not self.winfo_exists():
+                return
+            if not ok:
+                messagebox.showinfo("Export", "Tidak ada data retur untuk diekspor!", parent=self)
+                return
             messagebox.showinfo("Export Sukses", f"Laporan CSV berhasil disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {e}", parent=self)
+
+        def _on_error(err):
+            if not self.winfo_exists():
+                return
+            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)

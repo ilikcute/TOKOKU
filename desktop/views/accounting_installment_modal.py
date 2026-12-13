@@ -215,7 +215,7 @@ class InstallmentPaymentModal(StandardModal):
                     self.on_success_callback(res)
                 except Exception:
                     pass
-            self.destroy()
+            self.close_modal()
 
         def _on_err(err):
             if not self.winfo_exists():

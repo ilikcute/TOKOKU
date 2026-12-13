@@ -194,7 +194,7 @@ class AccountFormModal(StandardModal):
             messagebox.showinfo("Berhasil", f"Akun {code} - {name} berhasil disimpan!", parent=self)
             if self.on_saved:
                 self.on_saved()
-            self.destroy()
+            self.close_modal()
 
         def _on_error(err):
             self.btn_save.configure(state="normal", text="Simpan Akun")

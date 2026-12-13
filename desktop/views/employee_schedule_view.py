@@ -592,7 +592,7 @@ class BatchScheduleModal(StandardModal):
                 return
             msg = res.get("message", "Jadwal berhasil disimpan.")
             messagebox.showinfo("Jadwal Berhasil Dibuat", msg, parent=self)
-            self.destroy()
+            self.close_modal()
             _notify_schedule_saved(self.on_success_callback, start_date, end_date)
 
         run_in_background(
@@ -692,7 +692,7 @@ class CopyWeekModal(StandardModal):
                 return
             msg = res.get("message", "Jadwal berhasil disalin.")
             messagebox.showinfo("Roster Berhasil Disalin", msg, parent=self)
-            self.destroy()
+            self.close_modal()
             _notify_schedule_saved(self.on_success_callback, tgt_date, tgt_date + datetime.timedelta(days=6))
 
         run_in_background(
@@ -832,7 +832,7 @@ class EditScheduleModal(StandardModal):
                 return
             msg = res.get("message", "Jadwal kerja berhasil diperbarui.")
             messagebox.showinfo("Jadwal Diperbarui", msg, parent=self)
-            self.destroy()
+            self.close_modal()
             if self.on_success_callback:
                 self.on_success_callback()
 

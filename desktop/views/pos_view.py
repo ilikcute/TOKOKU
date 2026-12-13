@@ -314,7 +314,7 @@ class ProductSearchModal(StandardModal):
                 text=f"Masuk keranjang ({qty_val}x): {prod.get('name', '')[:25]}"
             )
 
-        self.destroy()
+        self.close_modal()
         self.parent_pos.focus_scanner()
 
 
@@ -674,7 +674,7 @@ class PromoDetailModal(StandardModal):
             qty = self.promo.get("min_purchase_qty", 1) or 1
             if self.parent_pos.add_to_cart(p, qty=qty):
                 self.parent_pos.show_scan_alert(f"{qty}x '{p.get('name')}' berhasil dimasukkan ke keranjang!", is_error=False)
-                self.destroy()
+                self.close_modal()
 
         self._resolve_product_async(pid, _after_resolve)
 
@@ -694,14 +694,14 @@ class PromoDetailModal(StandardModal):
                 total_q = min_q + rew_q
                 if self.parent_pos.add_to_cart(target_p, qty=total_q):
                     self.parent_pos.show_scan_alert(f"Paket Promo: {total_q}x '{target_p.get('name')}' (termasuk {rew_q}x gratis) dimasukkan!", is_error=False)
-                    self.destroy()
+                    self.close_modal()
             else:
                 s1 = self.parent_pos.add_to_cart(target_p, qty=min_q)
                 if rew_p:
                     self.parent_pos.add_to_cart(rew_p, qty=rew_q)
                 if s1:
                     self.parent_pos.show_scan_alert(f"Paket BOGO: {min_q}x '{target_p.get('name')}' + {rew_q}x Hadiah '{rew_p.get('name') if rew_p else ''}' dimasukkan!", is_error=False)
-                    self.destroy()
+                    self.close_modal()
 
         def _after_target(target_p):
             if not target_p:
@@ -799,7 +799,7 @@ class POSView(tk.Frame):
             self.pending_sales = data
             count = len(self.pending_sales)
             if count and hasattr(self, "btn_pending"):
-                self.btn_pending.configure(text=f"\U0001f4e6 Recall Pending ({count})")
+                self.btn_pending.configure(text=f"Recall Pending ({count})")
         except Exception:
             self.pending_sales = []
 
@@ -1704,8 +1704,6 @@ class POSView(tk.Frame):
         self.bind("<Control-KP_Add>", _wrap(lambda e: self._change_cart_qty(1)))
         self.bind("<Control-minus>", _wrap(lambda e: self._change_cart_qty(-1)))
         self.bind("<Control-KP_Subtract>", _wrap(lambda e: self._change_cart_qty(-1)))
-        self.bind("<Alt-t>", _wrap(lambda e: self.set_payment_method("TRANSFER")))
-        self.bind("<Alt-T>", _wrap(lambda e: self.set_payment_method("TRANSFER")))
         self.bind("<Alt-k>", _wrap(lambda e: self.set_payment_method("CREDIT")))
         self.bind("<Alt-K>", _wrap(lambda e: self.set_payment_method("CREDIT")))
         self.bind("<Alt-p>", _wrap(lambda e: self.set_payment_method("POINT")))
@@ -2611,8 +2609,7 @@ class POSView(tk.Frame):
                 "QRIS": "PEMBAYARAN QRIS (SCAN QR CODE)",
                 "DEBIT": "PEMBAYARAN KARTU DEBIT (EDC)",
                 "CREDIT": "PEMBAYARAN KREDIT / PIUTANG KONSUMEN",
-                "POINT": "PEMBAYARAN POIN MEMBER (1 POIN = Rp 1)",
-                "TRANSFER": "TRANSFER BANK"
+                "POINT": "PEMBAYARAN POIN MEMBER (1 POIN = Rp 1)"
             }
             self.lbl_settle_title.configure(text=lbl_titles.get(method, "PEMBAYARAN NON-TUNAI"))
             grand_total = self._get_grand_total()
@@ -2861,7 +2858,15 @@ class POSView(tk.Frame):
             self._qris_poll_errors = 0
             st = res.get("status", "")
             if st == "PAID":
+                completed_order_id = order_id
                 self._stop_qris_polling()
+                if completed_order_id and hasattr(self, "ent_ref_code") and self.ent_ref_code:
+                    try:
+                        if not self.ent_ref_code.get().strip():
+                            self.ent_ref_code.delete(0, "end")
+                            self.ent_ref_code.insert(0, str(completed_order_id))
+                    except Exception:
+                        pass
                 self.show_scan_alert(
                     f"✅ QRIS #{order_id} LUNAS — Memproses transaksi...",
                     is_error=False
@@ -3492,7 +3497,7 @@ class POSView(tk.Frame):
             item["normal_price"] = base_p
             if wholesale_tier_price > 0:
                 # Harga grosir sudah menjadi harga dasar; diskon promo/member tetap dihitung di atasnya.
-                item["promo_tag"] = f"🏷️ Grosir ({wholesale_tier_label})" + (f" + {promo_tag}" if promo_tag else "")
+                item["promo_tag"] = f"Grosir ({wholesale_tier_label})" + (f" + {promo_tag}" if promo_tag else "")
             else:
                 item["promo_tag"] = promo_tag
 
