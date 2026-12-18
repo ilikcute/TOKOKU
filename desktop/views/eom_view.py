@@ -111,7 +111,7 @@ class EOMView(tk.Frame):
         )
         self.btn_eom_preview.pack(side="right", padx=(SP_0, SP_8))
 
-        self.lbl_eom_info = tk.Label(exec_inner, text="", font=(FONT_NAME, 8, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        self.lbl_eom_info = tk.Label(exec_inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.progress_eom = ttk.Progressbar(exec_inner, mode="indeterminate")
 
         # Petunjuk Singkat EOM
@@ -122,7 +122,7 @@ class EOMView(tk.Frame):
             "• Pastikan seluruh tanggal aktif dalam bulan tersebut telah diselesaikan proses TUTUP HARI (EOD / Z-Report).\n"
             "• Sistem mengunci saldo persediaan bulanan untuk kebutuhan audit akuntansi & pajak, serta menerbitkan Laporan Resmi EOM."
         )
-        lbl_eom_guide = tk.Label(eom_guide, text=txt, font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left")
+        lbl_eom_guide = tk.Label(eom_guide, text=txt, font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left")
         lbl_eom_guide.pack(anchor="w")
         auto_wrap_label(lbl_eom_guide)
 
@@ -138,15 +138,15 @@ class EOMView(tk.Frame):
             font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
-        btn_reopen_eom = create_btn_danger(
+        self.btn_reopen_eom = create_btn_danger(
             hist_head, text="Buka Tutup Bulan (Reopen)", command=self._reopen_selected_eom
         )
-        btn_reopen_eom.pack(side="right", padx=(SP_4, SP_0))
+        self.btn_reopen_eom.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_reprint_eom = create_btn_primary(
+        self.btn_reprint_eom = create_btn_primary(
             hist_head, text="Cetak Ulang Laporan EOM", command=self._view_selected_eom_report
         )
-        btn_reprint_eom.pack(side="right", padx=(SP_4, SP_0))
+        self.btn_reprint_eom.pack(side="right", padx=(SP_4, SP_0))
 
         btn_refresh_hist = create_btn_secondary(
             hist_head, text="Segarkan Riwayat", command=self.load_data
@@ -193,13 +193,16 @@ class EOMView(tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
-        self.tree.bind("<Double-1>", lambda e: self._view_selected_eom_report())
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self._view_selected_eom_report() if self.tree.identify_region(e.x, e.y) == "cell" and self.tree.selection() else None,
+        )
 
     def load_data(self):
         """Memuat riwayat EOM bulanan dari API"""
         self._load_seq = getattr(self, "_load_seq", 0) + 1
         req_seq = self._load_seq
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
 
         def _task():
             return api_client.get_monthly_closings(store_id=store_id, limit=60)
@@ -253,7 +256,8 @@ class EOMView(tk.Frame):
             messagebox.showerror("Tahun Tidak Valid", "Tahun harus berupa 4 digit yang valid (contoh: 2026)!", parent=self)
             return
 
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
+        self.btn_eom_preview.configure(state="disabled")
         self.lbl_eom_info.configure(text=f"Memeriksa status operasional periode {yr}-{mo:02d}...")
         self.lbl_eom_info.pack(fill="x", pady=(SP_4, SP_2))
 
@@ -263,6 +267,7 @@ class EOMView(tk.Frame):
         def _on_done(res):
             if not self.winfo_exists():
                 return
+            self.btn_eom_preview.configure(state="normal")
             self.lbl_eom_info.pack_forget()
             if not res:
                 messagebox.showinfo("Pratinjau EOM", "Tidak ada data untuk periode ini.", parent=self)
@@ -308,6 +313,7 @@ class EOMView(tk.Frame):
         def _on_err(err):
             if not self.winfo_exists():
                 return
+            self.btn_eom_preview.configure(state="normal")
             self.lbl_eom_info.pack_forget()
             messagebox.showerror("Error Pratinjau", str(err), parent=self)
 
@@ -329,7 +335,7 @@ class EOMView(tk.Frame):
             return
 
         notes = self.ent_eom_notes.get().strip()
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
 
         if not messagebox.askyesno(
             "Konfirmasi Tutup Buku Bulanan (EOM)",
@@ -350,9 +356,12 @@ class EOMView(tk.Frame):
             try:
                 return api_client.close_month(store_id=store_id, year=yr, month=mo, notes=notes)
             except Exception as initial_err:
-                err_str = str(initial_err)
-                # Jika kesalahan validasi klien (400/403/404/409), jangan probe dan langsung re-raise
-                is_client_error = any(code in err_str for code in ["400", "403", "404", "409", "ditolak", "tidak ditemukan"])
+                status_code = getattr(initial_err, "status_code", None)
+                if status_code in (400, 401, 403, 404, 409, 422):
+                    raise initial_err
+
+                err_str = str(initial_err).lower()
+                is_client_error = any(kw in err_str for kw in ("400", "401", "403", "404", "409", "422", "ditolak", "tidak ditemukan", "sudah pernah", "sudah ditutup"))
                 if is_client_error:
                     raise initial_err
 
@@ -418,11 +427,11 @@ class EOMView(tk.Frame):
                     closing_no=str(eom_data.get("closing_no", "-")),
                     period=f"{yr}-{mo:02d}",
                     processed_by=proc_by,
-                    grand_total_sales=float(eom_data.get("grand_total_sales", 0.0)),
-                    total_transactions=int(eom_data.get("total_transactions", 0)),
-                    total_inventory_cost=float(eom_data.get("total_inventory_cost_value", 0.0)),
-                    total_days=int(eom_data.get("total_days_operated", 0)),
-                    total_shifts=int(eom_data.get("total_shifts", 0))
+                    grand_total_sales=float(eom_data.get("grand_total_sales") or 0.0),
+                    total_transactions=int(eom_data.get("total_transactions") or 0),
+                    total_inventory_cost=float(eom_data.get("total_inventory_cost_value") or 0.0),
+                    total_days=int(eom_data.get("total_days_operated") or 0),
+                    total_shifts=int(eom_data.get("total_shifts_processed") or eom_data.get("total_shifts") or 0)
                 )
             except Exception as tg_err:
                 logger.warning(f"[Telegram EOM Error]: {tg_err}")
@@ -449,6 +458,8 @@ class EOMView(tk.Frame):
             return
 
         closing_no = str(selected[0])
+        if hasattr(self, "btn_reprint_eom"):
+            self.btn_reprint_eom.configure(state="disabled")
 
         def _task():
             return api_client.get_monthly_report(closing_no)
@@ -456,12 +467,16 @@ class EOMView(tk.Frame):
         def _on_done(res):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_reprint_eom"):
+                self.btn_reprint_eom.configure(state="normal")
             txt = format_eom_report_text(res)
             ReceiptDialog(self, f"EOM Report #{closing_no}", txt, open_drawer=False)
 
         def _on_err(err):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_reprint_eom"):
+                self.btn_reprint_eom.configure(state="normal")
             messagebox.showerror("Error EOM Report", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
@@ -497,7 +512,9 @@ class EOMView(tk.Frame):
         ):
             return
 
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
+        if hasattr(self, "btn_reopen_eom"):
+            self.btn_reopen_eom.configure(state="disabled")
 
         def _task():
             return api_client.reopen_month(
@@ -510,6 +527,8 @@ class EOMView(tk.Frame):
         def _on_done(res):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_reopen_eom"):
+                self.btn_reopen_eom.configure(state="normal")
             messagebox.showinfo(
                 "Berhasil",
                 f"Tutup Bulan (EOM {period_str}) berhasil dibuka kembali!\n"
@@ -521,6 +540,8 @@ class EOMView(tk.Frame):
         def _on_err(err):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_reopen_eom"):
+                self.btn_reopen_eom.configure(state="normal")
             messagebox.showerror("Gagal Buka Tutup Bulan", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

@@ -94,6 +94,12 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
 
         self._build_ui()
 
+    def _can_manage_customers(self):
+        return not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["master_customers"])
+
+    def _can_adjust_points(self):
+        return not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["customer_points_adjust"])
+
     def _build_ui(self):
         container = build_page_container(self)
 
@@ -112,8 +118,10 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         btn_refresh = create_btn_refresh(r1, command=self.load_data)
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        btn_sync = create_btn_outline(r1, text="Sinkron Belanja & Poin", command=self._recalculate_all_stats)
-        btn_sync.pack(side="right", padx=2)
+        self.btn_sync = create_btn_outline(r1, text="Sinkron Belanja & Poin", command=self._recalculate_all_stats)
+        self.btn_sync.pack(side="right", padx=2)
+        if not self._can_adjust_points():
+            self.btn_sync.configure(state="disabled")
 
         btn_export = create_btn_export(r1, command=self.export_customers)
         btn_export.pack(side="right", padx=2)
@@ -134,8 +142,10 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_add(r1, text="Tambah Pelanggan", command=self.open_add_customer_dialog)
-        btn_add.pack(side="right", padx=2)
+        self.btn_add = create_btn_add(r1, text="Tambah Pelanggan", command=self.open_add_customer_dialog)
+        self.btn_add.pack(side="right", padx=2)
+        if not self._can_manage_customers():
+            self.btn_add.configure(state="disabled")
 
         # Row 2: Search, Tier Filter, Status Filter, Reset, and Live Count
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
@@ -221,20 +231,29 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
-        self.tree.bind("<Double-1>", lambda e: self.open_edit_customer_dialog())
+        self.tree.bind("<Double-1>", self._on_tree_double_click)
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
+
+    def _on_tree_double_click(self, event=None):
+        if event and hasattr(self.tree, "identify_region"):
+            if self.tree.identify_region(event.x, event.y) not in ("tree", "cell"):
+                return
+        if self.tree.selection() and self._can_manage_customers():
+            self.open_edit_customer_dialog()
 
     def _on_tree_selection_changed(self, event=None):
         has_sel = bool(self.tree.selection())
-        st = "normal" if has_sel else "disabled"
+        st_crud = "normal" if (has_sel and self._can_manage_customers()) else "disabled"
+        st_pts = "normal" if (has_sel and self._can_adjust_points()) else "disabled"
+        st_hist = "normal" if has_sel else "disabled"
         if hasattr(self, "btn_edit"):
-            self.btn_edit.configure(state=st)
+            self.btn_edit.configure(state=st_crud)
         if hasattr(self, "btn_del"):
-            self.btn_del.configure(state=st)
+            self.btn_del.configure(state=st_crud)
         if hasattr(self, "btn_points"):
-            self.btn_points.configure(state=st)
+            self.btn_points.configure(state=st_pts)
         if hasattr(self, "btn_point_history"):
-            self.btn_point_history.configure(state=st)
+            self.btn_point_history.configure(state=st_hist)
 
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
@@ -261,8 +280,10 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
 
     def load_data(self, reset_page=True):
         if getattr(self, "_cust_loading", False):
+            self._needs_reload = True
             return
         self._cust_loading = True
+        self._needs_reload = False
         self.paginator.set_loading(True)
         if reset_page:
             self.paginator.current_page = 1
@@ -306,6 +327,9 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 self.total_count = 0
             self.paginator.set_loading(False)
             self._render_table()
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         def _on_err(err):
             self._cust_loading = False
@@ -316,6 +340,9 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             except Exception:
                 pass
             messagebox.showerror("Error", f"Gagal memuat data pelanggan: {err}", parent=self)
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         # Indikator urutan disegarkan saat ini juga
         sort_dir_lbl = "Z-A (Menurun)" if self.sort_reverse else "A-Z (Menaik)"
@@ -509,16 +536,10 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         f_join = tk.Frame(sub_card, bg=BG_INPUT_MUTED)
         f_join.grid(row=0, column=3, sticky="ew", pady=SP_4)
 
-        ent_join = tk.Entry(f_join, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_join.insert(0, get_today_wib().strftime("%Y-%m-%d"))
+        ent_join = tk.Entry(f_join, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_MUTED, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        ent_join.insert(0, f"{get_today_wib().strftime('%Y-%m-%d')} (Otomatis)")
+        ent_join.configure(state="readonly")
         ent_join.pack(side="left", fill="x", expand=True, ipady=3)
-        attach_focus_lifecycle(ent_join)
-
-        btn_pick_join = create_btn_datepicker(
-            f_join, size="sm",
-            command=lambda: DatePickerModal(dlg, ent_join, ent_join.get(), title="Pilih Tgl Pendaftaran")
-        )
-        btn_pick_join.pack(side="left", padx=(4, 0))
 
         # Sub Row 1: Tier Member & Diskon + Poin
         tk.Label(sub_card, text="Tier Member *", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_4)
@@ -544,14 +565,15 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         f_spend_pt.grid(row=2, column=1, columnspan=3, sticky="ew", pady=SP_4)
 
         tk.Label(f_spend_pt, text="Belanja per Rp", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_0, SP_4))
+        from desktop.config import DEFAULT_TIER_SPEND_PER_POINT
+
         ent_spend_ratio = tk.Entry(f_spend_pt, font=FONT_LABEL, width=9, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_spend_ratio.insert(0, "10000")
+        ent_spend_ratio.insert(0, str(int(DEFAULT_TIER_SPEND_PER_POINT.get("REGULAR", 1000.0))))
         ent_spend_ratio.pack(side="left", ipady=2)
         attach_focus_lifecycle(ent_spend_ratio)
 
         tk.Label(f_spend_pt, text="= 1 Poin (Otomatis dari Tier)", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_8, 0))
 
-        from desktop.config import DEFAULT_TIER_SPEND_PER_POINT
         def _on_tier_changed(e=None):
             t = cb_tier.get()
             default_val = int(DEFAULT_TIER_SPEND_PER_POINT.get(t, 1000.0))
@@ -664,12 +686,13 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 "birth_date": b_date,
                 "address": ent_addr.get().strip() or None,
                 "city": ent_city.get().strip() or None,
-                "tier": cb_tier.get(),
-                "discount_percent": discount_val,
-                "spend_per_point": spend_ratio_val,
                 "points_balance": pts,
                 "notes": ent_notes.get().strip() or None
             }
+            if can_manage_pricing:
+                payload["tier"] = cb_tier.get()
+                payload["discount_percent"] = discount_val
+                payload["spend_per_point"] = spend_ratio_val
 
             btn_save.configure(state="disabled", text="Menyimpan...")
             lbl_loading.configure(text="Sedang mendaftarkan data pelanggan...")
@@ -946,11 +969,12 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 "birth_date": b_date,
                 "address": ent_addr.get().strip() or None,
                 "city": ent_city.get().strip() or None,
-                "tier": cb_tier.get(),
-                "spend_per_point": spend_ratio_val,
                 "notes": ent_notes.get().strip() or None,
                 "is_active": is_active_val
             }
+            if can_manage_pricing:
+                payload["tier"] = cb_tier.get()
+                payload["spend_per_point"] = spend_ratio_val
             if ent_discount is not None and discount_val is not None:
                 payload["discount_percent"] = discount_val
 
@@ -1011,6 +1035,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         ent_qty = tk.Entry(r2, font=FONT_SUB_SECTION, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=12)
         ent_qty.insert(0, "100")
         ent_qty.pack(side="left", padx=(8, 0), ipady=3)
+        attach_focus_lifecycle(ent_qty)
 
         r3 = tk.Frame(card, bg=BG_MODAL_CARD)
         r3.pack(fill="x", pady=(0, 8))
@@ -1018,6 +1043,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         ent_reason = tk.Entry(r3, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_reason.insert(0, "Reward Program Promosi Toko")
         ent_reason.pack(side="left", fill="x", expand=True, padx=(8, 0), ipady=3)
+        attach_focus_lifecycle(ent_reason)
 
         lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.pack(anchor="w")
@@ -1214,10 +1240,14 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 return api_client.delete_customer(cust["id"])
 
             def _on_done(res):
+                if not self.winfo_exists():
+                    return
                 messagebox.showinfo("Sukses", res["message"], parent=self)
                 self.load_data()
 
             def _on_err(err):
+                if not self.winfo_exists():
+                    return
                 err_msg = str(err)
                 if ("poin loyalty" in err_msg.lower() or "piutang" in err_msg.lower()) and "force=true" in err_msg.lower():
                     if messagebox.askyesno(
@@ -1227,7 +1257,12 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                     ):
                         def _force_task():
                             return api_client.delete_customer(cust["id"], force=True)
-                        run_in_background(_force_task, on_done=_on_done, on_error=lambda e: messagebox.showerror("Gagal", str(e), parent=self), root=self)
+                        run_in_background(
+                            _force_task,
+                            on_done=_on_done,
+                            on_error=lambda e: self.winfo_exists() and messagebox.showerror("Gagal", str(e), parent=self),
+                            root=self
+                        )
                         return
                 messagebox.showerror("Gagal", err_msg, parent=self)
 
@@ -1243,11 +1278,15 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             return api_client.recalculate_all_customers()
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             msg = res.get("message") if isinstance(res, dict) else "Statistik belanja & poin pelanggan berhasil disinkronkan!"
             messagebox.showinfo("Sinkronisasi Selesai", msg, parent=self)
             self.load_data()
 
         def _on_err(err):
+            if not self.winfo_exists():
+                return
             messagebox.showerror("Gagal Sinkronisasi", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
@@ -1336,7 +1375,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                 for idx, c in enumerate(full)
             ]
 
-            if file_path.endswith(".xlsx") and HAS_OPENPYXL:
+            if file_path.lower().endswith(".xlsx") and HAS_OPENPYXL:
                 export_treeview_to_excel(
                     filepath=file_path,
                     title="Master Pelanggan",

@@ -332,7 +332,9 @@
             color: #475569;
             font-size: 11px;
             font-weight: 700;
-            padding: 2px 8px;
+            padding: 8px 12px;
+            min-height: 44px;
+            min-width: 44px;
             border-radius: 6px;
             cursor: pointer;
         }
@@ -549,7 +551,9 @@
             color: #0f766e;
             font-size: 11px;
             font-weight: 700;
-            padding: 3px 8px;
+            padding: 8px 12px;
+            min-height: 44px;
+            min-width: 44px;
             border-radius: 6px;
             cursor: pointer;
         }
@@ -1300,10 +1304,19 @@
             return fetch(url, { ...options, headers });
         }
 
-        // Audio Beep Generator (Web Audio API)
+        // Audio Beep Generator (Web Audio API singleton)
+        let _beepAudioCtx = null;
         function playBeep(freq = 880, type = 'sine', duration = 0.12) {
             try {
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                if (!_beepAudioCtx || _beepAudioCtx.state === 'closed') {
+                    _beepAudioCtx = new AudioCtx();
+                }
+                if (_beepAudioCtx.state === 'suspended') {
+                    _beepAudioCtx.resume().catch(() => {});
+                }
+                const ctx = _beepAudioCtx;
                 const osc = ctx.createOscillator();
                 const gain = ctx.createGain();
                 osc.type = type;
@@ -1312,7 +1325,7 @@
                 gain.connect(ctx.destination);
                 osc.start();
                 gain.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + duration);
-                setTimeout(() => { ctx.close(); }, duration * 1000 + 50);
+                osc.stop(ctx.currentTime + duration + 0.02);
             } catch (e) {}
         }
 
@@ -1333,7 +1346,7 @@
                 toastTimer = null;
             }
             toast.textContent = msg;
-            toast.style.background = isError ? '#dc2626' : '#059669';
+            toast.style.background = isError ? '#dc2626' : '#047857';
             toast.classList.add('show');
             toastTimer = setTimeout(() => {
                 toast.classList.remove('show');
@@ -1929,7 +1942,7 @@
                     activeItem.is_display_counted = true;
                     activeItem.disp_counted_device = devVal;
                     activeItem.disp_counted_by = byVal;
-                    activeItem.is_counted = true;
+                    activeItem.is_counted = Boolean(activeItem.is_warehouse_counted);
                 }
                 activeItem.total_physical_qty = Math.round((Number(activeItem.physical_qty_display || 0) + Number(activeItem.physical_qty_warehouse || 0)) * 1000) / 1000;
                 activeItem.counted_device = devVal;
@@ -2280,7 +2293,7 @@
             stopCameraScanner();
 
             const total = items.length;
-            const counted = items.filter(it => it.is_counted).length;
+            const counted = items.filter(it => isItemDoneInPhase(it)).length;
             const uncounted = total - counted;
             const pct = total > 0 ? (counted / total * 100).toFixed(0) : 0;
 

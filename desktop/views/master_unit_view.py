@@ -14,6 +14,7 @@ from desktop.styles import (
     COLOR_YELLOW,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    attach_focus_lifecycle,
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
@@ -81,8 +82,10 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_add(r1, text="Tambah Satuan", command=self.open_add_unit_dialog)
-        btn_add.pack(side="right", padx=2)
+        self.btn_add = create_btn_add(r1, text="Tambah Satuan", command=self.open_add_unit_dialog)
+        self.btn_add.pack(side="right", padx=2)
+        if not self._can_manage_units():
+            self.btn_add.configure(state="disabled")
 
         # Row 2: Search, Status Filter, Reset, and Live Count Info
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
@@ -148,12 +151,19 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
-        self.tree.bind("<Double-1>", lambda e: self.open_edit_unit_dialog())
+        self.tree.bind("<Double-1>", lambda e: (
+            self.open_edit_unit_dialog()
+            if self.tree.identify_region(e.x, e.y) in ("cell", "tree") and self._can_manage_units()
+            else None
+        ))
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
+
+    def _can_manage_units(self):
+        return not hasattr(self.main_app, "has_permission") or bool(self.main_app.has_permission(["master_units"]))
 
     def _on_tree_selection_changed(self, event=None):
         has_sel = bool(self.tree.selection())
-        st = "normal" if has_sel else "disabled"
+        st = "normal" if (has_sel and self._can_manage_units()) else "disabled"
         if hasattr(self, "btn_del"):
             self.btn_del.configure(state=st)
         if hasattr(self, "btn_edit"):
@@ -171,8 +181,10 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
 
     def load_data(self, reset_page=True):
         if getattr(self, "_unit_loading", False):
+            self._needs_reload = True
             return
         self._unit_loading = True
+        self._needs_reload = False
         self.paginator.set_loading(True)
         if reset_page:
             self.paginator.current_page = 1
@@ -206,6 +218,9 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
                 self.total_count = 0
             self.paginator.set_loading(False)
             self._render_table()
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.after(50, lambda: self.load_data(reset_page=True))
 
         def _on_err(err):
             self._unit_loading = False
@@ -216,6 +231,9 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
             except Exception:
                 pass
             messagebox.showerror("Error", f"Gagal memuat data satuan: {err}", parent=self)
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.after(50, lambda: self.load_data(reset_page=True))
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
 
@@ -266,21 +284,25 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
         tk.Label(inner, text="Kode Satuan (Unik) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
         ent_code = tk.Entry(inner, font=FONT_EMPHASIS, bg=BG_INPUT_MUTED, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_code)
 
         # Row 1: Nama Satuan
         tk.Label(inner, text="Nama Lengkap Satuan *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
         ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_name)
 
         # Row 2: Simbol Singkat
         tk.Label(inner, text="Simbol Singkat", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
         ent_symbol = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_symbol.grid(row=2, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_symbol)
 
         # Row 3: Keterangan
         tk.Label(inner, text="Keterangan / Catatan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
         ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_desc)
 
         # Row 4: Status Aktif
         var_active = tk.BooleanVar(value=True)
@@ -381,24 +403,28 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
         ent_code = tk.Entry(inner, font=FONT_EMPHASIS, bg=BG_INPUT_MUTED, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_code.insert(0, unit.get("code", ""))
         ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_code)
 
         # Row 1: Nama Satuan
         tk.Label(inner, text="Nama Lengkap Satuan *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
         ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_name.insert(0, unit.get("name", ""))
         ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_name)
 
         # Row 2: Simbol Singkat
         tk.Label(inner, text="Simbol Singkat", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
         ent_symbol = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_symbol.insert(0, unit.get("symbol", "") or "")
         ent_symbol.grid(row=2, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_symbol)
 
         # Row 3: Keterangan
         tk.Label(inner, text="Keterangan / Catatan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
         ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.insert(0, unit.get("description", "") or "")
         ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_desc)
 
         # Row 4: Status Aktif
         var_active = tk.BooleanVar(value=unit.get("is_active", True))
@@ -495,10 +521,14 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
                 return api_client.delete_unit(unit_id, force=force)
 
             def _on_done(res):
+                if not self.winfo_exists():
+                    return
                 messagebox.showinfo("Sukses", f"Satuan '{unit_name}' berhasil dihapus / dinonaktifkan.", parent=self)
                 self.load_data()
 
             def _on_err(err):
+                if not self.winfo_exists():
+                    return
                 err_str = str(err)
                 if "force=true" in err_str.lower():
                     if messagebox.askyesno("Konfirmasi Paksa", f"{err_str}\n\nApakah Anda yakin ingin memaksakan tindakan ini?", parent=self):

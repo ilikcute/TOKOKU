@@ -80,7 +80,7 @@
         <div id="unauthorizedBox" class="card" style="display:none; text-align:center;">
             <h2 style="font-size:16px; margin:0 0 8px;">🔒 Akses Opname Aset Terkunci</h2>
             <p style="color:var(--text-muted); font-size:13px;">Scan QR Code dari tombol <b>Opname Aset</b> pada Desktop TOKOKU atau masukkan token sesi.</p>
-            <input type="text" id="manualTokenInput" aria-label="Token sesi opname aset" placeholder="Masukkan Token Sesi Opname Aset..." style="margin-bottom:8px;">
+            <input type="text" id="manualTokenInput" aria-label="Token sesi opname aset" placeholder="Masukkan Token Sesi Opname Aset..." style="margin-bottom:8px;" onkeydown="if(event.key==='Enter') applyManualToken()">
             <button type="button" class="btn btn-primary" onclick="applyManualToken()">Buka Sesi</button>
         </div>
 
@@ -96,7 +96,7 @@
                     <span>Progres Audit Aset</span>
                     <span id="lblProgress">0 / 0 (0%)</span>
                 </div>
-                <div class="progress-track"><div id="progressBar" class="progress-fill"></div></div>
+                <div class="progress-track" role="progressbar" aria-label="Progres audit aktiva tetap" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progressBar" class="progress-fill"></div></div>
                 <div class="stats-row">
                     <div class="stat-box">Belum<strong id="stWait">0</strong></div>
                     <div class="stat-box" style="color:var(--success)">Baik<strong id="stGood">0</strong></div>
@@ -126,9 +126,9 @@
                 </div>
 
                 <div class="cond-grid">
-                    <button type="button" class="cond-btn" id="btnCondGOOD" onclick="pickCondition('FOUND_GOOD')">✅ Baik / Ada</button>
-                    <button type="button" class="cond-btn" id="btnCondDAMAGED" onclick="pickCondition('FOUND_DAMAGED')">⚠️ Rusak</button>
-                    <button type="button" class="cond-btn" id="btnCondMISSING" onclick="pickCondition('MISSING')">❌ Hilang</button>
+                    <button type="button" class="cond-btn" id="btnCondGOOD" aria-pressed="false" onclick="pickCondition('FOUND_GOOD')">✅ Baik / Ada</button>
+                    <button type="button" class="cond-btn" id="btnCondDAMAGED" aria-pressed="false" onclick="pickCondition('FOUND_DAMAGED')">⚠️ Rusak</button>
+                    <button type="button" class="cond-btn" id="btnCondMISSING" aria-pressed="false" onclick="pickCondition('MISSING')">❌ Hilang</button>
                 </div>
 
                 <label for="actLocation" style="font-size:12px; font-weight:600; color:var(--text-muted);">Lokasi Aktual Aset</label>
@@ -140,11 +140,11 @@
                 <button class="btn btn-save" onclick="saveAssetScan()">💾 Simpan & Lanjut Aset Berikutnya ➡️</button>
             </div>
 
-            <div class="tabs">
-                <button class="tab-btn active" id="tabUnchecked" onclick="setTab('unchecked', this)">Belum</button>
-                <button class="tab-btn" id="tabAll" onclick="setTab('all', this)">Semua</button>
-                <button class="tab-btn" id="tabIssues" onclick="setTab('issues', this)">Rusak / Hilang</button>
-                <button class="tab-btn" id="tabGood" onclick="setTab('good', this)">Baik</button>
+            <div class="tabs" role="tablist" aria-label="Filter status audit aset">
+                <button type="button" role="tab" aria-selected="true" class="tab-btn active" id="tabUnchecked" onclick="setTab('unchecked', this)">Belum</button>
+                <button type="button" role="tab" aria-selected="false" class="tab-btn" id="tabAll" onclick="setTab('all', this)">Semua</button>
+                <button type="button" role="tab" aria-selected="false" class="tab-btn" id="tabIssues" onclick="setTab('issues', this)">Rusak / Hilang</button>
+                <button type="button" role="tab" aria-selected="false" class="tab-btn" id="tabGood" onclick="setTab('good', this)">Baik</button>
             </div>
             <div id="listContainer"></div>
         </div>
@@ -193,6 +193,16 @@
         let visibleCount = PAGE_SIZE;
         let html5QrCode = null;
         let isScanning = false;
+        let isCameraBusy = false;
+        let isSyncing = false;
+
+        function showUnauthorized() {
+            stopScanner();
+            document.getElementById('lblOpnameNo').textContent = 'Akses Terkunci';
+            document.getElementById('mainBox').style.display = 'none';
+            document.getElementById('inactiveBox').style.display = 'none';
+            document.getElementById('unauthorizedBox').style.display = 'block';
+        }
 
         let assetToastTimer = null;
 
@@ -249,16 +259,14 @@
         }
 
         async function syncSession(isManual = false) {
+            if (isSyncing && !isManual) return;
+            isSyncing = true;
             updateOperatorUi();
             try {
                 const qs = sessionId ? `?session_id=${sessionId}` : `?store_id=${storeId}`;
                 const aRes = await assetFetch(`/api/accounting/fixed-assets/opname/active${qs}`);
                 if (aRes.status === 401 || aRes.status === 403) {
-                    stopScanner();
-                    document.getElementById('lblOpnameNo').textContent = 'Akses Terkunci';
-                    document.getElementById('mainBox').style.display = 'none';
-                    document.getElementById('inactiveBox').style.display = 'none';
-                    document.getElementById('unauthorizedBox').style.display = 'block';
+                    showUnauthorized();
                     return;
                 }
                 if (!aRes.ok) {
@@ -270,7 +278,7 @@
                 const aJson = await aRes.json();
                 document.getElementById('unauthorizedBox').style.display = 'none';
                 if (!aJson || !aJson.active_session) {
-                    stopScanner();
+                    await stopScanner();
                     document.getElementById('mainBox').style.display = 'none';
                     document.getElementById('inactiveBox').style.display = 'block';
                     if (items.length > 0 && sessionData) {
@@ -292,16 +300,25 @@
                     : `/api/accounting/fixed-assets/opname/${sessionId}`;
 
                 const dRes = await assetFetch(detailUrl);
+                if (dRes.status === 401 || dRes.status === 403) {
+                    showUnauthorized();
+                    return;
+                }
                 if (!dRes.ok) return;
                 const data = await dRes.json();
                 sessionData = data.session || {};
                 const incoming = data.items || [];
+                let listChanged = true;
                 if (data.is_delta && loadedSessionId === sessionId && items.length > 0) {
-                    const idxById = new Map(items.map((it, idx) => [it.id, idx]));
-                    for (const upd of incoming) {
-                        const idx = idxById.get(upd.id);
-                        if (idx !== undefined) items[idx] = upd;
-                        else items.push(upd);
+                    if (incoming.length === 0) {
+                        listChanged = false;
+                    } else {
+                        const idxById = new Map(items.map((it, idx) => [it.id, idx]));
+                        for (const upd of incoming) {
+                            const idx = idxById.get(upd.id);
+                            if (idx !== undefined) items[idx] = upd;
+                            else items.push(upd);
+                        }
                     }
                 } else {
                     items = incoming;
@@ -314,11 +331,15 @@
                 document.getElementById('inactiveBox').style.display = 'none';
                 document.getElementById('mainBox').style.display = 'block';
 
-                updateStats();
-                renderList();
+                if (listChanged || isManual) {
+                    updateStats();
+                    renderList();
+                }
                 if (isManual) showToast('✅ Data opname aset disegarkan');
             } catch (e) {
                 if (isManual) showToast('Kesalahan jaringan', true);
+            } finally {
+                isSyncing = false;
             }
         }
 
@@ -332,6 +353,8 @@
 
             document.getElementById('lblProgress').textContent = `${checked} / ${total} (${pct}%)`;
             document.getElementById('progressBar').style.width = `${pct}%`;
+            const track = document.querySelector('.progress-track');
+            if (track) track.setAttribute('aria-valuenow', String(pct));
             document.getElementById('stWait').textContent = total - checked;
             document.getElementById('stGood').textContent = good;
             document.getElementById('stDamaged').textContent = dmg;
@@ -341,8 +364,12 @@
         function setTab(tab, el) {
             activeTab = tab;
             visibleCount = PAGE_SIZE;
-            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(b => {
+                b.classList.remove('active');
+                b.setAttribute('aria-selected', 'false');
+            });
             el.classList.add('active');
+            el.setAttribute('aria-selected', 'true');
             renderList();
         }
 
@@ -366,7 +393,7 @@
                 if (activeTab === 'issues' && !['FOUND_DAMAGED', 'MISSING'].includes(it.condition)) return false;
                 if (activeTab === 'good' && it.condition !== 'FOUND_GOOD') return false;
                 if (q) {
-                    const hay = `${it.asset_code} ${it.asset_name} ${it.serial_no || ''} ${it.expected_location || ''}`.toLowerCase();
+                    const hay = `${it.asset_code} ${it.asset_name} ${it.serial_no || ''} ${it.expected_location || ''} ${it.actual_location || ''}`.toLowerCase();
                     if (!hay.includes(q)) return false;
                 }
                 return true;
@@ -386,13 +413,14 @@
                 else if (it.condition === 'FOUND_DAMAGED') { cls += ' damaged'; badge = '<span class="badge b-dmg">Rusak</span>'; }
                 else if (it.condition === 'MISSING') { cls += ' missing'; badge = '<span class="badge b-miss">Hilang</span>'; }
 
+                const bookPart = it.book_value_snapshot != null ? ` | Buku: ${escapeHtml(formatRp(it.book_value_snapshot))}` : '';
                 div.className = cls;
                 div.onclick = () => selectItem(it);
                 div.innerHTML = `
                     <div>
                         <div style="font-size:12px;font-weight:700;color:var(--accent);">${escapeHtml(it.asset_code)}</div>
                         <div style="font-weight:700;font-size:14px;">${escapeHtml(it.asset_name)}</div>
-                        <div style="font-size:12px;color:var(--text-muted);">Lokasi: ${escapeHtml(it.actual_location || it.expected_location || '-')} | Buku: ${escapeHtml(formatRp(it.book_value_snapshot))}</div>
+                        <div style="font-size:12px;color:var(--text-muted);">Lokasi: ${escapeHtml(it.actual_location || it.expected_location || '-')}${bookPart}</div>
                     </div>
                     ${badge}
                 `;
@@ -431,9 +459,15 @@
 
         function pickCondition(cond) {
             selectedCondition = cond;
-            document.getElementById('btnCondGOOD').className = 'cond-btn' + (cond === 'FOUND_GOOD' ? ' sel-good' : '');
-            document.getElementById('btnCondDAMAGED').className = 'cond-btn' + (cond === 'FOUND_DAMAGED' ? ' sel-damaged' : '');
-            document.getElementById('btnCondMISSING').className = 'cond-btn' + (cond === 'MISSING' ? ' sel-missing' : '');
+            const bGood = document.getElementById('btnCondGOOD');
+            const bDmg = document.getElementById('btnCondDAMAGED');
+            const bMiss = document.getElementById('btnCondMISSING');
+            bGood.className = 'cond-btn' + (cond === 'FOUND_GOOD' ? ' sel-good' : '');
+            bGood.setAttribute('aria-pressed', String(cond === 'FOUND_GOOD'));
+            bDmg.className = 'cond-btn' + (cond === 'FOUND_DAMAGED' ? ' sel-damaged' : '');
+            bDmg.setAttribute('aria-pressed', String(cond === 'FOUND_DAMAGED'));
+            bMiss.className = 'cond-btn' + (cond === 'MISSING' ? ' sel-missing' : '');
+            bMiss.setAttribute('aria-pressed', String(cond === 'MISSING'));
         }
 
         function selectItem(it) {
@@ -441,7 +475,8 @@
             document.getElementById('activeFormCard').style.display = 'block';
             document.getElementById('actCode').textContent = it.asset_code;
             document.getElementById('actName').textContent = it.asset_name;
-            document.getElementById('actMeta').textContent = `${it.category || '-'} | Nilai Buku: ${formatRp(it.book_value_snapshot)}`;
+            const valMeta = it.book_value_snapshot != null ? ` | Nilai Buku: ${formatRp(it.book_value_snapshot)}` : '';
+            document.getElementById('actMeta').textContent = `${it.category || '-'}${valMeta}`;
             document.getElementById('actLocation').value = it.actual_location || it.expected_location || '';
             document.getElementById('actNotes').value = it.notes || '';
             pickCondition(it.condition && it.condition !== 'UNCHECKED' ? it.condition : 'FOUND_GOOD');
@@ -495,6 +530,8 @@
                 const next = items.find(it => !it.is_checked && it.id !== activeItem.id);
                 if (next) selectItem(next);
                 else closeForm();
+            } catch (err) {
+                showToast('Gagal terhubung ke server (periksa koneksi Wi-Fi).', true);
             } finally {
                 isSavingAssetScan = false;
                 if (saveBtn) {
@@ -576,40 +613,58 @@
             }
         }
 
-        function stopScanner() {
-            if (isScanning && html5QrCode) {
-                html5QrCode.stop().catch(() => {});
+        async function stopScanner() {
+            if (!isScanning || !html5QrCode || isCameraBusy) return;
+            isCameraBusy = true;
+            try {
+                await html5QrCode.stop().catch(() => {});
+            } finally {
                 isScanning = false;
+                isCameraBusy = false;
                 document.getElementById('reader').style.display = 'none';
                 document.getElementById('btnToggleCam').textContent = '📷 Scan QR Label Aset';
             }
         }
 
-        function toggleCameraScanner() {
+        async function toggleCameraScanner() {
+            if (isCameraBusy) return;
             const hasCam = navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function';
             if (!hasCam || typeof Html5Qrcode === 'undefined') {
                 return triggerPhotoScan();
             }
-            if (isScanning) return stopScanner();
+            if (isScanning) return await stopScanner();
 
+            isCameraBusy = true;
             document.getElementById('reader').style.display = 'block';
             document.getElementById('btnToggleCam').textContent = 'Tutup Scanner';
             isScanning = true;
             if (!html5QrCode) html5QrCode = new Html5Qrcode('reader');
-            html5QrCode.start(
-                { facingMode: 'environment' },
-                { fps: 12, qrbox: { width: 250, height: 250 } },
-                (decoded) => {
-                    stopScanner();
-                    document.getElementById('searchInput').value = String(decoded || '').trim();
-                    handleSearchKey({ key: 'Enter' });
-                },
-                () => {}
-            ).catch(() => {
-                stopScanner();
+            try {
+                await html5QrCode.start(
+                    { facingMode: 'environment' },
+                    { fps: 12, qrbox: { width: 250, height: 250 } },
+                    (decoded) => {
+                        stopScanner();
+                        document.getElementById('searchInput').value = String(decoded || '').trim();
+                        handleSearchKey({ key: 'Enter' });
+                    },
+                    () => {}
+                );
+            } catch (e) {
+                isCameraBusy = false;
+                await stopScanner();
                 triggerPhotoScan();
-            });
+                return;
+            }
+            isCameraBusy = false;
         }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (activeItem) closeForm();
+                else if (isScanning) stopScanner();
+            }
+        });
 
         window.addEventListener('DOMContentLoaded', () => {
             syncSession();

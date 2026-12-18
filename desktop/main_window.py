@@ -518,14 +518,14 @@ class MainWindow(tk.Tk):
 
         # Shortcut Siaga [Ctrl+L] di Header Atas
         self.btn_ticker_standby = UIButton(
-            store_box, text="Siaga [Ctrl+L]", font=(FONT_NAME, 7, "bold"),
+            store_box, text="Siaga [Ctrl+L]", font=(FONT_NAME, 9, "bold"),
             bg=BG_WARNING_CONTAINER, fg=COLOR_WARNING, activebackground=BG_WARNING_LIGHT, activeforeground=COLOR_WARNING,
             relief="flat", cursor="hand2", padx=6, pady=1,
             command=self.enter_standby_mode
         )
         self.btn_ticker_standby.pack(side="left", padx=(0, 6))
 
-        tk.Label(store_box, text="Cabang Toko:", font=(FONT_NAME, 8, "bold"), fg=TEXT_DARK, bg=BG_HEADER_WHITE).pack(side="left", padx=(0, 4))
+        tk.Label(store_box, text="Cabang Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_DARK, bg=BG_HEADER_WHITE).pack(side="left", padx=(0, 4))
         self.cb_store = ttk.Combobox(store_box, state="readonly", width=22)
         self.cb_store.pack(side="left", ipady=1)
         self.cb_store.bind("<<ComboboxSelected>>", self._on_store_change)
@@ -539,21 +539,21 @@ class MainWindow(tk.Tk):
 
         # Row 0, Col 0: License Badge
         self.lbl_license_badge = tk.Label(
-            badge_grid, text="Cek Lisensi...", font=(FONT_NAME, 7, "bold"),
+            badge_grid, text="Cek Lisensi...", font=(FONT_NAME, 9, "bold"),
             fg=COLOR_WARNING, bg=BG_WARNING_CONTAINER, padx=6, pady=1, relief="flat"
         )
         self.lbl_license_badge.grid(row=0, column=0, padx=1, pady=1, sticky="nsew")
 
         # Row 0, Col 1: Shift Badge
         self.lbl_shift_badge = tk.Label(
-            badge_grid, text="Shift Ditutup", font=(FONT_NAME, 7, "bold"),
+            badge_grid, text="Shift Ditutup", font=(FONT_NAME, 9, "bold"),
             fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, padx=6, pady=1, relief="flat"
         )
         self.lbl_shift_badge.grid(row=0, column=1, padx=1, pady=1, sticky="nsew")
 
         # Row 1, Col 0: User Aktif
         self.lbl_status_user = tk.Label(
-            badge_grid, text="USER : <NONE>", font=(FONT_NAME, 7, "bold"),
+            badge_grid, text="USER : <NONE>", font=(FONT_NAME, 9, "bold"),
             fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS, padx=6, pady=1, relief="flat"
         )
         self.lbl_status_user.grid(row=1, column=0, padx=1, pady=1, sticky="nsew")
@@ -561,7 +561,7 @@ class MainWindow(tk.Tk):
         # Row 1, Col 1: Station POS / Server
         station_name = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
         self.lbl_status_station = tk.Label(
-            badge_grid, text=f"{station_name} (Online)", font=(FONT_NAME, 7, "bold"),
+            badge_grid, text=f"{station_name} (Online)", font=(FONT_NAME, 9, "bold"),
             fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, padx=6, pady=1, relief="flat"
         )
         self.lbl_status_station.grid(row=1, column=1, padx=1, pady=1, sticky="nsew")
@@ -2209,6 +2209,22 @@ class MainWindow(tk.Tk):
         selected_txt = self.cb_store.get()
         if selected_txt:
             new_store_id = int(selected_txt.split()[0])
+            old_store_id = client_config.get("store_id")
+            if old_store_id and int(old_store_id) == new_store_id:
+                return
+            pos_view = self.views.get("pos")
+            if pos_view and hasattr(pos_view, "has_active_cart") and pos_view.has_active_cart():
+                messagebox.showwarning(
+                    "Keranjang Belanja Aktif",
+                    f"Masih ada {len(pos_view.cart)} item di keranjang kasir POS.\n"
+                    "Selesaikan pembayaran atau kosongkan keranjang sebelum mengganti cabang toko!",
+                    parent=self,
+                )
+                for idx, s in enumerate(self.stores):
+                    if int(s["id"]) == int(old_store_id):
+                        self.cb_store.current(idx)
+                        break
+                return
             selected_store = next((s for s in self.stores if s["id"] == new_store_id), None)
             updates = {"store_id": new_store_id}
             if selected_store:

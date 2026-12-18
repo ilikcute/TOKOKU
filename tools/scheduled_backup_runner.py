@@ -100,10 +100,12 @@ def run_scheduled_backup():
         logging.info("Penjadwalan backup berstatus NON-AKTIF (enabled=False). Eksekusi dilewati.")
         return 0
 
+    from tools.backup_db import run_full_backup, ensure_writable_output_dir
+
     dest_dir = cfg.get("destination_dir", "backups")
     if not os.path.isabs(dest_dir):
         dest_dir = os.path.join(PROJECT_ROOT, dest_dir)
-    os.makedirs(dest_dir, exist_ok=True)
+    dest_dir = ensure_writable_output_dir(dest_dir)
 
     ret_days = cfg.get("retention_days", 30) if cfg.get("retention_enabled", True) else None
     ret_files = cfg.get("retention_max_files", 14) if cfg.get("retention_enabled", True) else None
@@ -121,8 +123,6 @@ def run_scheduled_backup():
             logging.error(f"[PRE-FLIGHT ERROR] {mysql_preflight_error}")
             # Nonaktifkan eksekusi MySQL dump agar tidak error fatal / hanging
             should_backup_mysql = False
-
-    from tools.backup_db import run_full_backup
 
     try:
         res = run_full_backup(

@@ -146,6 +146,9 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
 
         run_in_background(_fetch, on_done=_done, on_error=_on_err, root=self)
 
+    def _can_manage_promos(self):
+        return not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["master_promos"])
+
     def _build_ui(self):
         container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
         container.pack(fill="both", expand=True)
@@ -177,8 +180,10 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_add(r1, text="Tambah Promosi", command=self.open_add_promo_dialog)
-        btn_add.pack(side="right", padx=2)
+        self.btn_add = create_btn_add(r1, text="Tambah Promosi", command=self.open_add_promo_dialog)
+        self.btn_add.pack(side="right", padx=2)
+        if not self._can_manage_promos():
+            self.btn_add.configure(state="disabled")
 
         # Row 2: Search, Filter Type, Status Filter, Reset, and Live Count Info
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
@@ -259,12 +264,19 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
-        self.tree.bind("<Double-1>", lambda e: self._edit_selected_promo())
+        self.tree.bind("<Double-1>", self._on_tree_double_click)
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
+
+    def _on_tree_double_click(self, event=None):
+        if event and hasattr(self.tree, "identify_region"):
+            if self.tree.identify_region(event.x, event.y) not in ("tree", "cell"):
+                return
+        if self.tree.selection() and self._can_manage_promos():
+            self._edit_selected_promo()
 
     def _on_tree_selection_changed(self, event=None):
         has_sel = bool(self.tree.selection())
-        st = "normal" if has_sel else "disabled"
+        st = "normal" if (has_sel and self._can_manage_promos()) else "disabled"
         if hasattr(self, "btn_del"):
             self.btn_del.configure(state=st)
         if hasattr(self, "btn_edit"):
@@ -285,8 +297,10 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         if not api_client.token:
             return
         if getattr(self, "_promo_loading", False):
+            self._needs_reload = True
             return
         self._promo_loading = True
+        self._needs_reload = False
         self.paginator.set_loading(True)
         if reset_page:
             self.paginator.current_page = 1
@@ -325,6 +339,9 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 self.total_count = 0
             self.paginator.set_loading(False)
             self._render_table()
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         def _on_err(err):
             self._promo_loading = False
@@ -335,6 +352,9 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
             except Exception:
                 pass
             messagebox.showerror("Error", f"Gagal memuat data promosi: {err}", parent=self)
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
         self._load_metadata()
@@ -399,6 +419,8 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                 return api_client.delete_promotion(promo_id)
 
             def _on_done(res):
+                if not self.winfo_exists():
+                    return
                 messagebox.showinfo("Sukses", f"Promosi '{promo_name}' berhasil dinonaktifkan.", parent=self)
                 self.load_data()
                 # Sinkronkan update promosi ke POSView jika sedang berjalan
@@ -407,6 +429,8 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     pos_v.load_active_promotions()
 
             def _on_err(e):
+                if not self.winfo_exists():
+                    return
                 show_error("Gagal Menonaktifkan Promosi", e, parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
@@ -457,7 +481,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         card1.columnconfigure(3, weight=1)
 
         # Row 0: Kode & Nama
-        tk.Label(card1, text="Kode Promo *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
+        tk.Label(card1, text="Kode Promo (Opsional)" if not is_edit else "Kode Promo *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
         ent_code = tk.Entry(card1, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 10), pady=SP_4, ipady=3)
         attach_focus_lifecycle(ent_code)
@@ -465,9 +489,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
             ent_code.insert(0, promo.get("code", ""))
             ent_code.configure(state="disabled")
         else:
-            # Auto-suggest
-            next_num = getattr(self, "total_count", len(self.promotions)) + 1
-            ent_code.insert(0, f"PRM-{next_num:04d}")
+            ent_code.insert(0, "")
 
         tk.Label(card1, text="Nama Promosi *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_4)
         ent_name = tk.Entry(card1, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
@@ -499,16 +521,42 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         btn_clear_prod = UIButton(f_search_prod, text="Batal", variant="outline", size="filter", padx=6, pady=1, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_FIELD, hover_bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
         btn_clear_prod.pack(side="right", padx=(2, 4))
 
-        has_prods = bool(self.products)
+        def _ensure_promo_products(prods_list):
+            """Ensure Edit-mode target/reward SKUs outside initial 200 items stay selectable."""
+            out = list(prods_list or [])
+            if not is_edit:
+                return out
+            pid = promo.get("product_id")
+            if pid and not any(p.get("id") == pid for p in out):
+                out.append({
+                    "id": pid,
+                    "name": promo.get("product_name") or f"Produk #{pid}",
+                    "barcode": promo.get("product_barcode") or promo.get("product_sku") or "-",
+                    "sku": promo.get("product_sku") or "",
+                    "sell_price": promo.get("product_sell_price") or 0,
+                })
+            rid = promo.get("reward_product_id")
+            if rid and not any(p.get("id") == rid for p in out):
+                out.append({
+                    "id": rid,
+                    "name": promo.get("reward_product_name") or f"Produk #{rid}",
+                    "barcode": promo.get("reward_product_barcode") or "-",
+                    "sku": "",
+                    "sell_price": promo.get("reward_product_sell_price") or 0,
+                })
+            return out
+
+        init_prods = _ensure_promo_products(self.products)
+        has_prods = bool(init_prods)
         prod_placeholder = ["-- Pilih Produk --"] if has_prods else ["-- Memuat produk dari server... --"]
-        prod_items = ["-- Pilih Produk --"] + [f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}" for p in self.products] if has_prods else prod_placeholder
+        prod_items = ["-- Pilih Produk --"] + [f"{p['id']} | {p.get('barcode','-')} | {p['name']} | Rp {p.get('sell_price',0):,.0f}" for p in init_prods] if has_prods else prod_placeholder
         cb_product = ttk.Combobox(card1, values=prod_items, state="readonly", font=FONT_MICRO)
         cb_product.grid(row=2, column=2, columnspan=2, sticky="ew", pady=SP_4, ipady=3)
         cb_product.current(0)
 
         if is_edit and promo.get("product_id") and has_prods:
             target_pid = promo["product_id"]
-            for idx, p in enumerate(self.products):
+            for idx, p in enumerate(init_prods):
                 if p["id"] == target_pid:
                     cb_product.current(idx + 1)
                     break
@@ -534,7 +582,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         cb_reward_prod.current(0)
         if is_edit and promo.get("reward_product_id") and has_prods:
             target_rid = promo["reward_product_id"]
-            for idx, p in enumerate(self.products):
+            for idx, p in enumerate(init_prods):
                 if p["id"] == target_rid:
                     cb_reward_prod.current(idx + 1)
                     break
@@ -758,7 +806,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
             """Memfilter opsi produk pada cb_product secara instan berdasarkan pencarian."""
             if not is_widget_alive(dlg):
                 return
-            prods = list(prods_list if prods_list is not None else getattr(self, "products", []) or [])
+            prods = _ensure_promo_products(prods_list if prods_list is not None else getattr(self, "products", []) or [])
             q = _get_prod_search_query()
             current_pid = preserve_id or _get_combo_id(cb_product)
 
@@ -837,7 +885,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
             """Memfilter item hadiah di cb_reward_prod langsung berdasarkan kata kunci cari produk."""
             if not is_widget_alive(dlg):
                 return
-            candidates = list(getattr(self, "products", []) or [])
+            candidates = _ensure_promo_products(getattr(self, "products", []) or [])
             q = _get_rew_search_query()
             current_chosen = preserve_product_id or _get_combo_id(cb_reward_prod)
 
@@ -1043,7 +1091,9 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     "promo_type": clean_type,
                     "discount_percent": float(ent_disc_pct.get().strip().replace(",", ".") or "0"),
                     "discount_amount": float(ent_disc_amt.get().strip().replace(",", ".") or "0"),
-                    "min_purchase_qty": float(ent_min_qty.get().strip().replace(",", ".") or "1")
+                    "min_purchase_qty": float(ent_min_qty.get().strip().replace(",", ".") or "1"),
+                    "customer_tier": (cb_tier.get() if cb_tier.get() != "ALL" else "REGULAR"),
+                    "reward_qty": float(promo.get("reward_qty", 1.0) or 1.0) if is_edit else 1.0,
                 }
 
                 def _sim_task():
@@ -1171,8 +1221,8 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                         ent_min_qty.delete(0, "end")
                         ent_min_qty.insert(0, "1")
 
-            # Kebijakan promo: proteksi HPP & price tag aktif, target semua tier
-            if not is_edit:
+            # Kebijakan promo: proteksi HPP & price tag aktif, target semua tier (hanya inisialisasi)
+            if is_initial and not is_edit:
                 var_floor.set(True)
                 var_auto_pt.set(True)
                 cb_tier.set("ALL")
@@ -1191,10 +1241,19 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         if not self.products:
             self._load_metadata(callback=lambda p, c: dlg.after(0, lambda: _populate_dropdown_items(p, c)))
 
-        # Bind live change events
-        ent_disc_pct.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
-        ent_disc_amt.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
-        ent_min_qty.bind("<KeyRelease>", lambda e: dlg.after(300, _run_live_simulation))
+        # Bind live change events (debounced agar tidak banjir request API)
+        _sim_job = [None]
+        def _schedule_live_sim(e=None):
+            if _sim_job[0]:
+                try:
+                    dlg.after_cancel(_sim_job[0])
+                except Exception:
+                    pass
+            _sim_job[0] = dlg.after(300, _run_live_simulation)
+
+        ent_disc_pct.bind("<KeyRelease>", _schedule_live_sim)
+        ent_disc_amt.bind("<KeyRelease>", _schedule_live_sim)
+        ent_min_qty.bind("<KeyRelease>", _schedule_live_sim)
 
         cb_type.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("type"))
         cb_product.bind("<<ComboboxSelected>>", lambda e: _sync_form_state("product"))
@@ -1231,7 +1290,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     final_rid = None
 
                 payload = {
-                    "code": code,
+                    "code": code or None,
                     "name": name,
                     "promo_type": clean_type,
                     "product_id": final_pid,
@@ -1246,7 +1305,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     "floor_price_protection": var_floor.get(),
                     "target_tier": cb_tier.get(),
                     "auto_price_tag": var_auto_pt.get(),
-                    "is_active": True
+                    "is_active": bool(promo.get("is_active", True)) if is_edit else True
                 }
             except Exception as e:
                 show_error("Validasi Input", e, parent=dlg)

@@ -239,6 +239,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree_po.xview)
         self.tree_po.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree_po)
+        sb_x.pack(side="bottom", fill="x")
         self.tree_po.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
 
@@ -309,10 +310,16 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                 return api_client.cancel_purchase_order(po_id, reason="Dibatalkan oleh operator via aplikasi")
 
             def _on_done(res):
+                if not self.winfo_exists():
+                    return
                 messagebox.showinfo("Sukses", res["message"], parent=self)
                 self.load_data()
 
-            run_in_background(_task, on_done=_on_done, on_error=lambda err: show_error("Gagal Membatalkan PO", err, parent=self), root=self)
+            def _on_err(err):
+                if self.winfo_exists():
+                    show_error("Gagal Membatalkan PO", err, parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def submit_selected_draft_po(self):
         if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_order"]):
@@ -344,7 +351,11 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
             messagebox.showinfo("Draft PO Disahkan", (res or {}).get("message", "Draft PO disahkan."), parent=self)
             self.load_data(reset_page=False)
 
-        run_in_background(_task, on_done=_on_done, on_error=lambda err: show_error("Gagal Mengesahkan Draft PO", err, parent=self), root=self)
+        def _on_err(err):
+            if self.winfo_exists():
+                show_error("Gagal Mengesahkan Draft PO", err, parent=self)
+
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def generate_draft_pos(self):
         if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_order"]):
@@ -1006,7 +1017,8 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
                 prod = next((p for p in self.products if p["id"] == p_id), None) if p_id else None
                 if prod:
                     ent_price.delete(0, "end")
-                    ent_price.insert(0, str(int(prod.get("buy_price", 0))))
+                    bp = float(prod.get("buy_price", 0) or 0)
+                    ent_price.insert(0, f"{int(bp) if bp == int(bp) else bp:g}")
                     lbl_unit.configure(text=prod.get("unit", "PCS"))
                     lt = prod.get("lead_time_days", 3)
                     moq = int(prod.get("min_order_qty", 1) or 1)
@@ -1514,6 +1526,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
             "ORDERED": (BG_INFO_CONTAINER, TEXT_INFO),
             "RECEIVED": (BG_SUCCESS, COLOR_GREEN_HOVER),
             "PARTIAL": (BG_WARNING, COLOR_YELLOW_HOVER),
+            "PARTIAL_RECEIVED": (BG_WARNING, COLOR_YELLOW_HOVER),
             "CANCELLED": (BG_ERROR, COLOR_RED_HOVER)
         }
         st_bg, st_fg = status_colors.get(po.get("status"), (BG_MODAL_CANVAS, TEXT_MUTED))

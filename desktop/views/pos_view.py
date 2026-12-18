@@ -1,5 +1,6 @@
 # shortcut: fat view file with embedded sub-dialogs, extract to dedicated sub-modules when new features are added
 import logging
+import re
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
@@ -91,6 +92,22 @@ from desktop.views.button_helper import (
 
 # --- M4: Persist pending sales ke disk ---
 _PENDING_FILE = Path(os.getenv("APPDATA", Path.home() / "AppData" / "Roaming")) / "TOKOKU" / "pending_sales.json"
+_SCAN_LAST_QTY_RE = re.compile(r"^\*\s*([^\*]+)$")
+_SCAN_MULT_RE = re.compile(r"^([0-9]+(?:[.,][0-9]+)?)\*(.+)$")
+
+
+def _parse_pos_scan_input(raw_val: str):
+    """Urai input kolom scan: '*5' -> ubah qty item terakhir, '5*barcode' -> scan qty 5, lainnya -> scan normal."""
+    text = (raw_val or "").strip()
+    m_last = _SCAN_LAST_QTY_RE.match(text)
+    if m_last:
+        return ("set_last_qty", m_last.group(1).strip())
+    m_mult = _SCAN_MULT_RE.match(text)
+    if m_mult:
+        code_part = m_mult.group(2).strip()
+        if code_part:
+            return ("scan", (code_part, m_mult.group(1).strip()))
+    return ("scan", (text, None))
 
 class ProductSearchModal(StandardModal):
     """
@@ -98,8 +115,9 @@ class ProductSearchModal(StandardModal):
     Membuka jendela StandardModal berukuran 980x620 pixel agar kasir leluasa
     mencari ribuan produk berdasarkan nama, barcode, atau kategori.
     """
-    def __init__(self, parent_pos, initial_query=""):
+    def __init__(self, parent_pos, initial_query="", initial_qty=None):
         self.parent_pos = parent_pos
+        self._initial_qty = initial_qty
         super().__init__(
             parent_pos,
             title="Pencarian Produk & Katalog Barang [F1]",
@@ -141,8 +159,8 @@ class ProductSearchModal(StandardModal):
 
         tk.Label(search_row, text="Qty:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
 
-        init_qty = "1"
-        if hasattr(self.parent_pos, "ent_qty"):
+        init_qty = str(self._initial_qty).strip() if self._initial_qty else "1"
+        if not self._initial_qty and hasattr(self.parent_pos, "ent_qty"):
             init_qty = self.parent_pos.ent_qty.get().strip() or "1"
 
         self.ent_qty = ds_search_entry(search_row, placeholder="", font=FONT_SECTION, width=6)
@@ -923,6 +941,7 @@ class POSView(tk.Frame):
 
     def close_pos(self):
         """Menutup layar kasir POS dan kembali ke Dashboard / Menu Utama tanpa perlu logout."""
+        self._close_qty_editor(commit=False, refocus_scanner=False)
         if self.cart:
             if not messagebox.askyesno(
                 "Konfirmasi Tutup Layar Kasir",
@@ -1271,7 +1290,7 @@ class POSView(tk.Frame):
         self.cart_tree.heading("no", text="No")
         self.cart_tree.heading("barcode", text="PLU / Barcode")
         self.cart_tree.heading("name", text="Deskripsi Barang")
-        self.cart_tree.heading("qty", text="Qty")
+        self.cart_tree.heading("qty", text="Qty (Edit)")
         self.cart_tree.heading("unit", text="Satuan")
         self.cart_tree.heading("price", text="Harga Satuan")
         self.cart_tree.heading("discount", text="Diskon")
@@ -1280,8 +1299,8 @@ class POSView(tk.Frame):
         # Lebar Kolom Dioptimasi secara DPI agar muat nyaman di resolusi laptop/desktop tanpa memotong Total Nilai
         self.cart_tree.column("no", width=scale_dpi(28), anchor="center")
         self.cart_tree.column("barcode", width=scale_dpi(95), anchor="center")
-        self.cart_tree.column("name", width=scale_dpi(180), anchor="w")
-        self.cart_tree.column("qty", width=scale_dpi(40), anchor="center")
+        self.cart_tree.column("name", width=scale_dpi(165), anchor="w")
+        self.cart_tree.column("qty", width=scale_dpi(58), anchor="center")
         self.cart_tree.column("unit", width=scale_dpi(42), anchor="center")
         self.cart_tree.column("price", width=scale_dpi(75), anchor="e")
         self.cart_tree.column("discount", width=scale_dpi(65), anchor="e")
@@ -1296,11 +1315,17 @@ class POSView(tk.Frame):
         self.cart_tree.pack(side="left", fill="both", expand=True)
         scroll_cart.pack(side="right", fill="y")
 
-        # Pintasan langsung saat fokus pada tabel keranjang belanja
-        self.cart_tree.bind("<plus>", lambda e: self._change_cart_qty(1))
-        self.cart_tree.bind("<KP_Add>", lambda e: self._change_cart_qty(1))
-        self.cart_tree.bind("<minus>", lambda e: self._change_cart_qty(-1))
-        self.cart_tree.bind("<KP_Subtract>", lambda e: self._change_cart_qty(-1))
+        # Inline Edit Qty & pintasan langsung saat fokus pada tabel keranjang belanja
+        self._qty_editor = None
+        self._qty_editor_idx = None
+        self._qty_editor_closing = False
+        self._pending_cart_render = False
+        self.cart_tree.bind("<ButtonRelease-1>", self._on_cart_tree_click)
+        self.cart_tree.bind("<Double-1>", self._on_cart_tree_double_click)
+        self.cart_tree.bind("<Return>", lambda e: (self._start_inline_qty_edit(), "break")[1])
+        self.cart_tree.bind("<KP_Enter>", lambda e: (self._start_inline_qty_edit(), "break")[1])
+        self.cart_tree.bind("<MouseWheel>", lambda e: self._close_qty_editor(commit=True, refocus_scanner=False))
+        self.cart_tree.bind("<Configure>", lambda e: self._close_qty_editor(commit=False, refocus_scanner=False))
         self.cart_tree.bind("<Delete>", lambda e: self._remove_selected_cart())
 
         # Inline Non-blocking Scan Alert Banner (Merah Halus + Auto Hide)
@@ -1332,7 +1357,7 @@ class POSView(tk.Frame):
 
         tk.Label(row_input, text="Barang [F2]:", font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left")
         self.ent_scan = ctk.CTkEntry(
-            row_input, placeholder_text="Scan barcode di sini atau ketik nama/PLU barang lalu tekan ENTER...",
+            row_input, placeholder_text="Scan barcode, ketik 5*barcode, atau *5 (ubah Qty terakhir) lalu ENTER...",
             font=FONT_SECTION, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
             placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=6, height=scale_dpi(40)
         )
@@ -1344,7 +1369,7 @@ class POSView(tk.Frame):
         # Alias for backward compatibility
         self.ent_search = self.ent_scan
 
-        # Row 2: Action Buttons (F1 Cari Produk Luas [Modal], F3 Pending, Del Hapus, +, -)
+        # Row 2: Action Buttons (F1 Cari Produk Luas [Modal], F6 Retur, Del Hapus, F3 Pending, F5 Kosongkan)
         row_actions = tk.Frame(scan_box, bg=BG_INPUT_MUTED)
         row_actions.pack(fill="x", padx=8, pady=(0, 6))
 
@@ -1355,12 +1380,6 @@ class POSView(tk.Frame):
         # Tombol Akses Retur Penjualan Konsumen [F6]
         btn_retur = create_btn_warning(row_actions, text="[F6] Retur", size="sm", command=self.open_sales_return_modal)
         btn_retur.pack(side="left", padx=2, ipady=scale_dpi(2))
-
-        btn_plus = create_btn_outline(row_actions, text="[+] Qty", size="sm", command=lambda: self._change_cart_qty(1))
-        btn_plus.pack(side="left", padx=2, ipady=scale_dpi(2))
-
-        btn_minus = create_btn_outline(row_actions, text="[-] Qty", size="sm", command=lambda: self._change_cart_qty(-1))
-        btn_minus.pack(side="left", padx=2, ipady=scale_dpi(2))
 
         btn_del = create_btn_danger(row_actions, text="[Del] Hapus", size="sm", command=self._remove_selected_cart)
         btn_del.pack(side="left", padx=2, ipady=scale_dpi(2))
@@ -1699,11 +1718,6 @@ class POSView(tk.Frame):
 
         self.bind("<F12>", _wrap(lambda e: self._do_execute_checkout()))
         self.bind("<Delete>", _on_delete_key)
-        self.bind("<Control-plus>", _wrap(lambda e: self._change_cart_qty(1)))
-        self.bind("<Control-equal>", _wrap(lambda e: self._change_cart_qty(1)))
-        self.bind("<Control-KP_Add>", _wrap(lambda e: self._change_cart_qty(1)))
-        self.bind("<Control-minus>", _wrap(lambda e: self._change_cart_qty(-1)))
-        self.bind("<Control-KP_Subtract>", _wrap(lambda e: self._change_cart_qty(-1)))
         self.bind("<Alt-k>", _wrap(lambda e: self.set_payment_method("CREDIT")))
         self.bind("<Alt-K>", _wrap(lambda e: self.set_payment_method("CREDIT")))
         self.bind("<Alt-p>", _wrap(lambda e: self.set_payment_method("POINT")))
@@ -1733,6 +1747,9 @@ class POSView(tk.Frame):
         self.bind("<Control-P>", _wrap(lambda e: self.open_promo_detail_modal()))
 
     def _on_escape_pressed(self):
+        if getattr(self, "_qty_editor", None) is not None:
+            self._close_qty_editor(commit=False, refocus_scanner=True)
+            return
         if self.cart:
             self._clear_cart()
         else:
@@ -1856,9 +1873,9 @@ class POSView(tk.Frame):
             on_close=self.focus_scanner
         )
 
-    def open_product_search_modal(self, initial_query=""):
+    def open_product_search_modal(self, initial_query="", initial_qty=None):
         """Membuka Modal Dialog Baru yang Luas & Lebar untuk Pencarian Produk [F1]."""
-        ProductSearchModal(self, initial_query=initial_query)
+        ProductSearchModal(self, initial_query=initial_query, initial_qty=initial_qty)
 
     def _toggle_catalog_drawer(self):
         """Routing pemanggilan pencarian katalog ke modal dialog baru."""
@@ -1928,7 +1945,15 @@ class POSView(tk.Frame):
         if not getattr(self, "_scan_queue", None):
             return
 
-        val = self._scan_queue.pop(0)
+        raw_val = self._scan_queue.pop(0)
+        mode, payload = _parse_pos_scan_input(raw_val)
+        if mode == "set_last_qty":
+            self._apply_last_item_qty_shortcut(payload)
+            self.focus_scanner()
+            self._process_scan_queue()
+            return
+
+        val, pending_qty_raw = payload
         store_id = client_config.get("store_id", 1)
         self._scan_inflight = True
 
@@ -1944,7 +1969,12 @@ class POSView(tk.Frame):
                 return
             if item and item.get("id"):
                 scale_info = item.get("scale_info")
-                add_qty = float(scale_info["qty"]) if (scale_info and scale_info.get("type") == "weight" and scale_info.get("qty")) else 1.0
+                if pending_qty_raw is not None:
+                    add_qty = pending_qty_raw
+                elif scale_info and scale_info.get("type") == "weight" and scale_info.get("qty"):
+                    add_qty = float(scale_info["qty"])
+                else:
+                    add_qty = 1.0
                 added = self.add_to_cart(item, qty=add_qty)
                 if added is not False:
                     self._flash_scan_success()
@@ -1956,13 +1986,15 @@ class POSView(tk.Frame):
                         self.lbl_catalog_status.configure(text=warn_msg)
                     else:
                         self._hide_scan_alert()
-                        if scale_info and scale_info.get("type") == "weight":
+                        if scale_info and scale_info.get("type") == "weight" and pending_qty_raw is None:
                             self.lbl_catalog_status.configure(text=f"⚖️ Timbangan: {item.get('name', '')[:20]} ({add_qty:g} KG)")
+                        elif pending_qty_raw is not None:
+                            self.lbl_catalog_status.configure(text=f"Ditambahkan ({pending_qty_raw}x): {item.get('name', '')[:25]}")
                         else:
                             self.lbl_catalog_status.configure(text=f"Ditambahkan: {item.get('name', '')[:25]}")
                 self.focus_scanner()
             else:
-                self._handle_scan_not_found(val)
+                self._handle_scan_not_found(val, initial_qty=pending_qty_raw)
             # Lanjutkan antrean scan berikutnya
             self._process_scan_queue()
 
@@ -1991,7 +2023,7 @@ class POSView(tk.Frame):
                 )
                 self.lbl_catalog_status.configure(text=f"Server tidak terjangkau saat scan '{val}'")
                 self.ent_scan.delete(0, "end")
-                self.ent_scan.insert(0, val)
+                self.ent_scan.insert(0, raw_val)
                 self.focus_scanner()
                 if hasattr(self, "_scan_queue"):
                     self._scan_queue.clear()
@@ -2005,13 +2037,13 @@ class POSView(tk.Frame):
             )
             if is_not_found:
                 # Produk memang tidak ditemukan di database toko
-                self._handle_scan_not_found(val)
+                self._handle_scan_not_found(val, initial_qty=pending_qty_raw)
             else:
                 # Error server lainnya
                 self.show_scan_alert(f"Gagal memproses barcode '{val}': {err}", is_error=True)
                 self.lbl_catalog_status.configure(text=f"Error scan: {err}")
                 self.ent_scan.delete(0, "end")
-                self.ent_scan.insert(0, val)
+                self.ent_scan.insert(0, raw_val)
                 self.focus_scanner()
                 if hasattr(self, "_scan_queue"):
                     self._scan_queue.clear()
@@ -2021,7 +2053,7 @@ class POSView(tk.Frame):
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
-    def _handle_scan_not_found(self, val):
+    def _handle_scan_not_found(self, val, initial_qty=None):
         clean_num = val.replace(" ", "").replace("-", "")
         if clean_num.isdigit() and len(clean_num) >= 5:
             # Barcode fisik tidak ditemukan: Jangan hapus input, biarkan kasir melihat nomor barcode yang di-scan
@@ -2035,7 +2067,7 @@ class POSView(tk.Frame):
             return
 
         # Jika bukan barcode fisik angka (misal nama produk 'indomie' / 'aqua'), buka Modal Pencarian Luas [F1]
-        self.open_product_search_modal(initial_query=val)
+        self.open_product_search_modal(initial_query=val, initial_qty=initial_qty)
 
     def _do_scan(self):
         """Routing legacy scanner ke handler terpadu."""
@@ -2145,34 +2177,185 @@ class POSView(tk.Frame):
         self.render_cart()
         return True
 
-    def _change_cart_qty(self, delta):
-        selected = self.cart_tree.selection()
-        if not selected:
-            return
-        idx = int(self.cart_tree.item(selected[0])["values"][0]) - 1
-        if 0 <= idx < len(self.cart):
-            current_item = self.cart[idx]
-            if current_item.get("is_reward"):
-                self.show_scan_alert("Kuantitas item hadiah diatur otomatis berdasarkan jumlah produk belanja utama.", is_error=False)
-                return
-            if delta > 0:
-                avail = current_item.get("available_stock")
-                if avail is not None and (current_item["qty"] + delta) > avail:
-                    avail_str = f"{float(avail):g}"
-                    self.show_scan_alert(
-                        f"Stok tidak mencukupi untuk '{current_item['name']}'! Maksimal tersedia: {avail_str} {current_item.get('unit', 'PCS')}.",
-                        is_error=True
-                    )
-                    return
-            current_item["qty"] = round(current_item["qty"] + delta, 3)
-            if current_item["qty"] <= 0:
-                self.cart.pop(idx)
+    def _set_cart_qty(self, idx, raw_qty) -> bool:
+        """Atur Qty absolut item keranjang secara terpusat (validasi satuan, stok, BOGO, dan hapus bila 0)."""
+        if not (0 <= idx < len(self.cart)):
+            return False
+        current_item = self.cart[idx]
+        if current_item.get("is_reward"):
+            self.show_scan_alert("Kuantitas item hadiah diatur otomatis berdasarkan jumlah produk belanja utama.", is_error=False)
+            return False
+
+        unit_str = current_item.get("unit") or "PCS"
+        try:
+            parsed = parse_qty_input(raw_qty, unit=unit_str, min_value=0.0)
+        except ValueError as e:
+            self.show_scan_alert(str(e), is_error=True)
+            return False
+
+        new_qty = round(float(parsed), 3)
+        if new_qty <= 0:
+            removed_item = self.cart.pop(idx)
+            self.last_removed_cart_item = (idx, removed_item)
+            self.show_undo_cart_banner(removed_item.get("name", "Barang"))
             self._invalidate_checkout_key()
             self._sync_bogo_rewards()
             self._recalculate_promos()
             self.render_cart()
+            return True
+
+        avail = current_item.get("available_stock")
+        if avail is not None and new_qty > float(avail):
+            avail_str = f"{float(avail):g}"
+            self.show_scan_alert(
+                f"Stok tidak mencukupi untuk '{current_item['name']}'! Maksimal tersedia: {avail_str} {unit_str}.",
+                is_error=True,
+            )
+            return False
+
+        if abs(float(current_item["qty"]) - new_qty) < 1e-6:
+            return True
+
+        current_item["qty"] = new_qty
+        self._invalidate_checkout_key()
+        self._sync_bogo_rewards()
+        self._recalculate_promos()
+        self.render_cart()
+        if hasattr(self, "lbl_catalog_status"):
+            qty_disp = f"{new_qty:g}".replace(".", ",")
+            self.lbl_catalog_status.configure(text=f"Qty diperbarui: {current_item['name'][:22]} ({qty_disp} {unit_str})")
+        return True
+
+    def _apply_last_item_qty_shortcut(self, raw_qty) -> bool:
+        """Ubah Qty item belanja utama terakhir di keranjang lewat pintasan '*5' di kolom scan."""
+        last_idx = next((i for i in range(len(self.cart) - 1, -1, -1) if not self.cart[i].get("is_reward")), None)
+        if last_idx is None:
+            self.show_scan_alert("Keranjang masih kosong. Scan barang dahulu sebelum mengetik *Qty.", is_error=True)
+            return False
+        return self._set_cart_qty(last_idx, raw_qty)
+
+    def _row_idx_from_iid(self, iid):
+        if not iid:
+            return None
+        try:
+            vals = self.cart_tree.item(iid).get("values") or []
+            return int(vals[0]) - 1 if vals else None
+        except Exception:
+            return None
+
+    def _on_cart_tree_click(self, event):
+        if self.cart_tree.identify_region(event.x, event.y) != "cell":
+            return
+        if self.cart_tree.identify_column(event.x) != "#4":  # kolom ke-4 = 'qty'
+            return
+        iid = self.cart_tree.identify_row(event.y)
+        idx = self._row_idx_from_iid(iid)
+        if idx is not None:
+            self._start_inline_qty_edit(idx=idx, iid=iid)
+
+    def _on_cart_tree_double_click(self, event):
+        if self.cart_tree.identify_region(event.x, event.y) != "cell":
+            return
+        iid = self.cart_tree.identify_row(event.y)
+        idx = self._row_idx_from_iid(iid)
+        if idx is not None:
+            self._start_inline_qty_edit(idx=idx, iid=iid)
+
+    def _start_inline_qty_edit(self, idx=None, iid=None):
+        """Buka input tk.Entry tepat di atas sel Qty pada cart_tree."""
+        self._close_qty_editor(commit=False, refocus_scanner=False)
+        if idx is None:
+            sel = self.cart_tree.selection()
+            if not sel:
+                return False
+            iid = sel[0]
+            idx = self._row_idx_from_iid(iid)
+        if idx is None or not (0 <= idx < len(self.cart)):
+            return False
+
+        item = self.cart[idx]
+        if item.get("is_reward"):
+            self.show_scan_alert("Kuantitas item hadiah diatur otomatis berdasarkan jumlah produk belanja utama.", is_error=False)
+            return False
+
+        if not iid:
+            children = self.cart_tree.get_children()
+            if idx >= len(children):
+                return False
+            iid = children[idx]
+
+        self.cart_tree.selection_set(iid)
+        self.cart_tree.see(iid)
+        bbox = self.cart_tree.bbox(iid, "qty")
+        if not bbox:
+            return False
+        x, y, w, h = bbox
+
+        editor = tk.Entry(
+            self.cart_tree,
+            font=FONT_EMPHASIS,
+            justify="center",
+            bg=BG_INPUT_FIELD,
+            fg=TEXT_PRIMARY,
+            relief="solid",
+            bd=1,
+            highlightthickness=2,
+            highlightcolor=BORDER_FOCUS,
+            highlightbackground=BORDER_FOCUS,
+        )
+        editor.insert(0, f"{item['qty']:g}".replace(".", ","))
+        editor.place(x=x, y=y, width=max(w, scale_dpi(48)), height=max(h, scale_dpi(22)))
+        editor.focus_set()
+        editor.select_range(0, "end")
+
+        self._qty_editor = editor
+        self._qty_editor_idx = idx
+        editor.bind("<Return>", lambda e: (self._close_qty_editor(commit=True, refocus_scanner=True), "break")[1])
+        editor.bind("<KP_Enter>", lambda e: (self._close_qty_editor(commit=True, refocus_scanner=True), "break")[1])
+        editor.bind("<Tab>", lambda e: (self._close_qty_editor(commit=True, refocus_scanner=True), "break")[1])
+        editor.bind("<Escape>", lambda e: (self._close_qty_editor(commit=False, refocus_scanner=True), "break")[1])
+        editor.bind("<FocusOut>", lambda e: self._close_qty_editor(commit=True, refocus_scanner=False))
+        return True
+
+    def _close_qty_editor(self, commit=True, refocus_scanner=False) -> bool:
+        """Tutup inline Qty editor secara idempoten (cegah double-commit Return+FocusOut)."""
+        editor = getattr(self, "_qty_editor", None)
+        if editor is None or getattr(self, "_qty_editor_closing", False):
+            return True
+
+        self._qty_editor_closing = True
+        idx = self._qty_editor_idx
+        raw_val = ""
+        try:
+            if is_widget_alive(editor):
+                raw_val = editor.get().strip()
+        except Exception:
+            pass
+
+        self._qty_editor = None
+        self._qty_editor_idx = None
+        try:
+            if is_widget_alive(editor):
+                editor.destroy()
+        except Exception:
+            pass
+
+        ok = True
+        try:
+            if commit and idx is not None and 0 <= idx < len(self.cart):
+                ok = self._set_cart_qty(idx, raw_val)
+            if getattr(self, "_pending_cart_render", False):
+                self._pending_cart_render = False
+                self.render_cart()
+        finally:
+            self._qty_editor_closing = False
+
+        if refocus_scanner:
+            self.focus_scanner()
+        return ok
 
     def _remove_selected_cart(self):
+        self._close_qty_editor(commit=False, refocus_scanner=False)
         selected = self.cart_tree.selection()
         if not selected:
             return
@@ -2201,6 +2384,7 @@ class POSView(tk.Frame):
         return str(self.main_app.current_user.get("role") or "").strip().lower() == "admin"
 
     def _clear_cart(self):
+        self._close_qty_editor(commit=False, refocus_scanner=False)
         if hasattr(self, "dismissed_reward_promo_ids"):
             self.dismissed_reward_promo_ids.clear()
         if self.cart:
@@ -2306,6 +2490,9 @@ class POSView(tk.Frame):
 
     def _toggle_pending_sales(self):
         """M4: Push cart ke pending (jika ada isi), atau recall pending via dialog pilih."""
+        if getattr(self, "_qty_editor", None) is not None:
+            if not self._close_qty_editor(commit=True, refocus_scanner=False):
+                return
         if self.cart:
             self._push_pending()
         elif self.pending_sales:
@@ -3615,7 +3802,10 @@ class POSView(tk.Frame):
                 )
 
             if has_change:
-                self.render_cart()
+                if getattr(self, "_qty_editor", None) is not None:
+                    self._pending_cart_render = True
+                else:
+                    self.render_cart()
 
         def _on_error(err):
             logger.warning(f"[POS Pricing Recalc] Gagal hitung pricing di server: {err}")
@@ -3627,6 +3817,9 @@ class POSView(tk.Frame):
         self._active_checkout_key = None
 
     def render_cart(self):
+        if getattr(self, "_qty_editor", None) is not None and not getattr(self, "_qty_editor_closing", False):
+            self._close_qty_editor(commit=False, refocus_scanner=False)
+        self._pending_cart_render = False
         self.cart_tree.delete(*self.cart_tree.get_children())
 
         subtotal = 0.0
@@ -3789,6 +3982,9 @@ class POSView(tk.Frame):
     def _do_execute_checkout(self):
         if getattr(self, "is_checking_out", False):
             return
+        if getattr(self, "_qty_editor", None) is not None:
+            if not self._close_qty_editor(commit=True, refocus_scanner=False):
+                return
 
         if not self.cart:
             messagebox.showinfo("Keranjang Kosong", "Masukkan barang ke keranjang belanja terlebih dahulu!", parent=self)

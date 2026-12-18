@@ -19,7 +19,7 @@ logger = logging.getLogger("tokoku.inventory")
 from app.config import settings
 from app.database import get_db
 from app.models import (
-    Product, ProductStock, WarehouseStore, RackShelf, StockMovement, MovementTypeEnum,
+    Product, ProductStock, ProductAvgCost, WarehouseStore, RackShelf, StockMovement, MovementTypeEnum,
     Category, DailyStockBalance,
     User, StockOpnameSession, StockOpnameItem, StockOpnameRevision, OpnameTypeEnum, OpnameStatusEnum
 )
@@ -38,7 +38,7 @@ from decimal import Decimal
 from pydantic import BaseModel
 from app.utils.money import to_decimal, format_qty, DECIMAL_UNITS
 from app.utils.timezone import get_now_wib_naive, get_today_wib
-from app.services.moving_average_service import receive_cost, relieve_cost, get_avg_cost
+from app.services.moving_average_service import receive_cost, relieve_cost, get_avg_cost, prefetch_avg_costs, quantize_cost
 from app.services.journal_service import post_from_stock_opname, post_from_single_stock_opname, quantize_money
 
 router = APIRouter(prefix="/api/inventory", tags=["Inventory & Stock Opname"])
@@ -239,7 +239,7 @@ def _summarize_opname_sources(pairs) -> tuple[str, str]:
     return (", ".join(devs) if devs else "-"), (", ".join(ops) if ops else "-")
 
 
-def _collect_opname_movements(db: Session, session: StockOpnameSession):
+def _collect_opname_movements(db: Session, session: StockOpnameSession, product_id: Optional[int] = None):
     """Hitung mutasi keluar & masuk stok di toko selama sesi KKSO berjalan."""
     out_filters = [
         StockMovement.from_store_id == session.store_id,
@@ -262,6 +262,9 @@ def _collect_opname_movements(db: Session, session: StockOpnameSession):
         ]),
         StockMovement.created_at >= session.start_time,
     ]
+    if product_id is not None:
+        out_filters.append(StockMovement.product_id == product_id)
+        in_filters.append(StockMovement.product_id == product_id)
     if session.end_time is not None:
         out_filters.append(StockMovement.created_at <= session.end_time)
         in_filters.append(StockMovement.created_at <= session.end_time)
@@ -360,15 +363,19 @@ def _sync_daily_stock_balance_after_opname(
     actual_diff: Decimal,
     unit_cost: Decimal,
     action_dt: datetime,
+    dsb_cache: Optional[dict] = None,
 ) -> None:
     """Sinkronkan snapshot DailyStockBalance hari berjalan bila barisnya sudah ada."""
     if actual_diff == Decimal("0.000"):
         return
-    dsb = db.query(DailyStockBalance).filter(
-        DailyStockBalance.store_id == store_id,
-        DailyStockBalance.product_id == product_id,
-        DailyStockBalance.balance_date == action_dt.date(),
-    ).first()
+    if dsb_cache is not None:
+        dsb = dsb_cache.get(product_id)
+    else:
+        dsb = db.query(DailyStockBalance).filter(
+            DailyStockBalance.store_id == store_id,
+            DailyStockBalance.product_id == product_id,
+            DailyStockBalance.balance_date == action_dt.date(),
+        ).first()
     if not dsb:
         return
     if actual_diff > Decimal("0.000"):
@@ -680,7 +687,11 @@ def list_stock_opname_sessions(
     if store_id:
         query = query.filter(StockOpnameSession.store_id == store_id)
     if status_filter and status_filter != "ALL":
-        query = query.filter(StockOpnameSession.status == status_filter)
+        try:
+            st_enum = OpnameStatusEnum(status_filter.strip().upper())
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Status filter KKSO '{status_filter}' tidak valid!")
+        query = query.filter(StockOpnameSession.status == st_enum)
 
     sessions = query.order_by(StockOpnameSession.created_at.desc()).limit(limit).all()
     session_ids = [s.id for s in sessions]
@@ -691,8 +702,8 @@ def list_stock_opname_sessions(
             StockOpnameItem.session_id,
             func.count(StockOpnameItem.id).label("tot"),
             func.sum(case((StockOpnameItem.is_counted == True, 1), else_=0)).label("cnt"),
-            func.coalesce(func.sum(StockOpnameItem.difference_qty), 0).label("tot_diff_qty"),
-            func.coalesce(func.sum(StockOpnameItem.difference_amount), 0.0).label("tot_diff_amt"),
+            func.coalesce(func.sum(case((StockOpnameItem.is_counted == True, StockOpnameItem.difference_qty), else_=0)), 0).label("tot_diff_qty"),
+            func.coalesce(func.sum(case((StockOpnameItem.is_counted == True, StockOpnameItem.difference_amount), else_=0.0)), 0.0).label("tot_diff_amt"),
         ).filter(StockOpnameItem.session_id.in_(session_ids)).group_by(StockOpnameItem.session_id).all()
         stats_map = {r.session_id: r for r in stats_rows}
 
@@ -1088,7 +1099,7 @@ def add_product_to_stock_opname(
             ProductStock.warehouse_store_id == session.store_id
         ).scalar()
         live_qty = to_decimal(live_raw or 0)
-        sales_map, receipts_map = _collect_opname_movements(db, session)
+        sales_map, receipts_map = _collect_opname_movements(db, session, product_id=product.id)
         sales_out = sales_map.get(product.id, Decimal("0.000"))
         received_in = receipts_map.get(product.id, Decimal("0.000"))
         cap_qty = max(Decimal("0.000"), live_qty + sales_out - received_in)
@@ -1352,7 +1363,7 @@ def submit_stock_opname_revision(
     buy_price = float(p.buy_price or op_item.buy_price or 0.0) if p else float(op_item.buy_price or 0.0)
 
     # Sinkronkan saldo buku berjalan sebelum menghitung selisih revisi
-    sales_map, receipts_map = _collect_opname_movements(db, session)
+    sales_map, receipts_map = _collect_opname_movements(db, session, product_id=op_item.product_id)
     sales_out = sales_map.get(op_item.product_id, Decimal("0.000"))
     received_in = receipts_map.get(op_item.product_id, Decimal("0.000"))
     adj_sys = to_decimal(op_item.captured_system_stock) - sales_out + received_in
@@ -1467,6 +1478,7 @@ def get_stock_opname_revisions(
         StockOpnameRevision.session_id == session_id
     ).order_by(StockOpnameRevision.created_at.desc()).all()
 
+    show_cost = can_view_cost(current_user)
     res = []
     for r in revisions:
         p = r.product
@@ -1482,12 +1494,12 @@ def get_stock_opname_revisions(
             initial_warehouse_qty=r.initial_warehouse_qty,
             initial_total_qty=r.initial_total_qty,
             initial_variance_qty=r.initial_variance_qty,
-            initial_variance_amount=float(r.initial_variance_amount),
+            initial_variance_amount=float(r.initial_variance_amount) if show_cost else 0.0,
             revised_display_qty=r.revised_display_qty,
             revised_warehouse_qty=r.revised_warehouse_qty,
             revised_total_qty=r.revised_total_qty,
             revised_variance_qty=r.revised_variance_qty,
-            revised_variance_amount=float(r.revised_variance_amount),
+            revised_variance_amount=float(r.revised_variance_amount) if show_cost else 0.0,
             revision_reason=r.revision_reason,
             revised_by_name=u.full_name if u else "-",
             created_at=r.created_at
@@ -1520,6 +1532,7 @@ def get_stock_opname_reconciliation(
         joinedload(StockOpnameRevision.reviser),
     ).filter(StockOpnameRevision.session_id == session.id).order_by(StockOpnameRevision.created_at.desc()).all()
 
+    show_cost = can_view_cost(current_user)
     is_closed = session.status in (OpnameStatusEnum.FINALIZED, OpnameStatusEnum.CANCELLED)
     # Jangan menimpa snapshot audit historis pada sesi yang sudah FINALIZED / CANCELLED
     sales_map, receipts_map = ({}, {}) if is_closed else _collect_opname_movements(db, session)
@@ -1596,8 +1609,8 @@ def get_stock_opname_reconciliation(
             received_in_qty=received_in,
             adjusted_system_stock=adjusted_system_stock,
             difference_qty=diff_qty,
-            buy_price=buy_price,
-            difference_amount=diff_amount,
+            buy_price=buy_price if show_cost else 0.0,
+            difference_amount=diff_amount if show_cost else 0.0,
             is_counted=it.is_counted,
             is_warehouse_counted=bool(getattr(it, "is_warehouse_counted", False)),
             is_display_counted=bool(getattr(it, "is_display_counted", False)),
@@ -1623,7 +1636,7 @@ def get_stock_opname_reconciliation(
         "surplus_items": surplus_count,
         "deficit_items": deficit_count,
         "net_difference_qty": total_diff_qty,
-        "net_difference_amount": total_diff_amount
+        "net_difference_amount": total_diff_amount if show_cost else 0.0
     }
 
     accuracy_analysis = {
@@ -1648,12 +1661,12 @@ def get_stock_opname_reconciliation(
             initial_warehouse_qty=r.initial_warehouse_qty,
             initial_total_qty=r.initial_total_qty,
             initial_variance_qty=r.initial_variance_qty,
-            initial_variance_amount=float(r.initial_variance_amount),
+            initial_variance_amount=float(r.initial_variance_amount) if show_cost else 0.0,
             revised_display_qty=r.revised_display_qty,
             revised_warehouse_qty=r.revised_warehouse_qty,
             revised_total_qty=r.revised_total_qty,
             revised_variance_qty=r.revised_variance_qty,
-            revised_variance_amount=float(r.revised_variance_amount),
+            revised_variance_amount=float(r.revised_variance_amount) if show_cost else 0.0,
             revision_reason=r.revision_reason,
             revised_by_name=ru.full_name if ru else "-",
             created_at=r.created_at
@@ -1688,7 +1701,7 @@ def get_stock_opname_reconciliation(
         total_items=len(items),
         counted_items=counted_count,
         total_diff_qty=total_diff_qty,
-        total_diff_amount=total_diff_amount,
+        total_diff_amount=total_diff_amount if show_cost else 0.0,
         created_at=session.created_at
     )
 
@@ -1741,6 +1754,15 @@ def finalize_stock_opname_session(
 
     # Hitung mutasi keluar & masuk stok yang relevan selama KKSO berjalan
     sales_map, receipts_map = _collect_opname_movements(db, session)
+    item_pids = sorted({it.product_id for it in items})
+    avg_cost_map = {}
+    for i in range(0, len(item_pids), 500):
+        for r in db.query(ProductAvgCost.product_id, ProductAvgCost.avg_cost).filter(
+            ProductAvgCost.store_id == session.store_id,
+            ProductAvgCost.product_id.in_(item_pids[i:i + 500]),
+        ).all():
+            if r[1] and float(r[1]) > 0:
+                avg_cost_map[r[0]] = float(r[1])
 
     adjusted_count = 0
     now_time = get_now_wib_naive()
@@ -1766,7 +1788,8 @@ def finalize_stock_opname_session(
 
         tot_phys = to_decimal(it.total_physical_qty)
         diff_qty = tot_phys - adjusted_system
-        item_buy_price = float(it.product.buy_price or it.buy_price or 0.0) if it.product else float(it.buy_price or 0.0)
+        fallback_bp = float(it.product.buy_price or it.buy_price or 0.0) if it.product else float(it.buy_price or 0.0)
+        item_buy_price = avg_cost_map.get(p_id) or fallback_bp
         diff_amount = float(diff_qty) * item_buy_price
 
         it.difference_qty = diff_qty
@@ -1788,14 +1811,16 @@ def finalize_stock_opname_session(
             )
         from app.routers.auth_router import authenticate_supervisor_user
         sup_user = authenticate_supervisor_user(
-            db, sup_u, sup_p, required_permission="inventory_opname", target_store_id=session.store_id
+            db, sup_u, sup_p, required_permission="inventory_opname_finalize", target_store_id=session.store_id
         )
         sup_tag = f"[ApprovedHighVar:{sup_user.username}]"
         session.notes = f"{session.notes or ''} {sup_tag}".strip()
 
-    # Pre-fetch & lock ProductStock rows in deterministic canonical order (di-chunk per 500 ID untuk batas SQLite 999 params)
+    # Pre-fetch & lock ProductStock -> ProductAvgCost -> DailyStockBalance in deterministic canonical order (INV-004)
     diff_pids = sorted({p_id for it, diff_qty, p_id, _bp in reconciled_items if diff_qty != 0})
     stock_rows_by_pid = {}
+    pac_cache = {}
+    dsb_by_pid = {}
     if diff_pids:
         for i in range(0, len(diff_pids), 500):
             batch_pids = diff_pids[i:i + 500]
@@ -1805,6 +1830,27 @@ def finalize_stock_opname_session(
             ).order_by(ProductStock.product_id.asc(), ProductStock.id.asc()).with_for_update().all()
             for s in all_diff_stocks:
                 stock_rows_by_pid.setdefault(s.product_id, []).append(s)
+
+        pac_cache = prefetch_avg_costs(
+            db=db,
+            store_id=session.store_id,
+            product_ids=diff_pids,
+            for_update=True,
+            products_map={it.product_id: it.product for it, dq, _pid, _bp in reconciled_items if dq != 0 and it.product},
+            stock_totals={
+                pid: sum((to_decimal(r.stock_qty or 0) for r in stock_rows_by_pid.get(pid, [])), Decimal("0.000"))
+                for pid in diff_pids
+            },
+        )
+
+        opname_date = now_time.date()
+        for i in range(0, len(diff_pids), 500):
+            for row in db.query(DailyStockBalance).filter(
+                DailyStockBalance.store_id == session.store_id,
+                DailyStockBalance.product_id.in_(diff_pids[i:i + 500]),
+                DailyStockBalance.balance_date == opname_date,
+            ).order_by(DailyStockBalance.product_id.asc()).with_for_update().all():
+                dsb_by_pid[row.product_id] = row
 
     for it, diff_qty, p_id, item_buy_price in reconciled_items:
         # Jika ada selisih, posting penyesuaian stok toko
@@ -1819,14 +1865,17 @@ def finalize_stock_opname_session(
                 it.notes = f"{it.notes or ''} [Peringatan: Selisih kekurangan fisik melebihi saldo sistem sebesar {unadjusted_shortage} unit]".strip()
             new_total = old_total + actual_diff
 
-            # Update moving average costing persediaan sebelum mutasi ProductStock
+            # Update moving average costing persediaan dari cache terkunci sebelum mutasi ProductStock
             if actual_diff > 0:
-                opname_cost = get_avg_cost(db, session.store_id, p_id)
-                if opname_cost <= Decimal("0"):
-                    opname_cost = Decimal(str(item_buy_price))
-                receive_cost(db, session.store_id, p_id, actual_diff, opname_cost)
+                pac_obj = pac_cache.get(p_id)
+                opname_cost = (
+                    quantize_cost(pac_obj.avg_cost)
+                    if (pac_obj and pac_obj.avg_cost and pac_obj.avg_cost > Decimal("0"))
+                    else Decimal(str(item_buy_price))
+                )
+                receive_cost(db, session.store_id, p_id, actual_diff, opname_cost, pac_cache=pac_cache)
             elif actual_diff < 0:
-                opname_cost = relieve_cost(db, session.store_id, p_id, abs(actual_diff))
+                opname_cost = relieve_cost(db, session.store_id, p_id, abs(actual_diff), pac_cache=pac_cache)
                 if opname_cost <= Decimal("0"):
                     opname_cost = Decimal(str(item_buy_price))
             else:
@@ -1860,7 +1909,9 @@ def finalize_stock_opname_session(
                 created_at=now_time
             )
             db.add(movement)
-            _sync_daily_stock_balance_after_opname(db, session.store_id, p_id, actual_diff, opname_cost, now_time)
+            _sync_daily_stock_balance_after_opname(
+                db, session.store_id, p_id, actual_diff, opname_cost, now_time, dsb_cache=dsb_by_pid
+            )
             adjusted_count += 1
 
     session.status = OpnameStatusEnum.FINALIZED
@@ -1917,8 +1968,8 @@ def cancel_stock_opname_session(
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Stock Opname tidak ditemukan.")
     _check_store_access(current_user, session.store_id)
-    if session.status != OpnameStatusEnum.IN_PROGRESS:
-        raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS yang dapat dibatalkan.")
+    if session.status not in (OpnameStatusEnum.IN_PROGRESS, OpnameStatusEnum.DRAFT_RECONCILED):
+        raise HTTPException(status_code=400, detail="Hanya sesi berstatus IN_PROGRESS atau DRAFT_RECONCILED yang dapat dibatalkan.")
 
     session.status = OpnameStatusEnum.CANCELLED
     session.end_time = get_now_wib_naive()
@@ -2386,6 +2437,7 @@ def get_stock_card(
         "Akses ditolak: Anda hanya dapat melihat kartu stok cabang Anda sendiri.",
     ) or 1
     today = get_today_wib()
+    show_cost = can_view_cost(current_user)
     try:
         s_date = datetime.strptime(start_date, "%Y-%m-%d").date() if start_date else (today - timedelta(days=30))
     except ValueError:
@@ -2397,12 +2449,25 @@ def get_stock_card(
         e_date = today
 
     try:
-        return get_stock_card_report(db, store_id=store_id, product_id=product_id, start_date=s_date, end_date=e_date)
+        res = get_stock_card_report(db, store_id=store_id, product_id=product_id, start_date=s_date, end_date=e_date)
+        if not can_view_cost(current_user):
+            if isinstance(res.get("product"), dict):
+                res["product"]["buy_price"] = 0.0
+            res["total_cost_value"] = 0.0
+        return res
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         logger.exception(f"[STOCK-CARD] Gagal mengambil kartu stok prod #{product_id} toko #{store_id}: {e}")
         raise HTTPException(status_code=500, detail="Gagal mengambil kartu stok. Silakan periksa log server.")
+
+
+def _mask_balance_cost_rows(rows: list, show_cost: bool) -> list:
+    if not show_cost:
+        for row in rows:
+            row["buy_price"] = 0.0
+            row["total_cost_value"] = 0.0
+    return rows
 
 
 def _fallback_sparse_stock_rows(
@@ -2412,6 +2477,7 @@ def _fallback_sparse_stock_rows(
     product_id: Optional[int] = None,
     limit: Optional[int] = None,
     monthly_period: Optional[tuple] = None,
+    show_cost: bool = True,
 ):
     """Fallback read-only saat periode tidak punya mutasi di `daily_stock_balances` (mode sparse)."""
     from app.models import DailyStockBalance, Product
@@ -2465,7 +2531,7 @@ def _fallback_sparse_stock_rows(
             else:
                 row["balance_date"] = str(as_of_date)
             out.append(row)
-        return out
+        return _mask_balance_cost_rows(out, show_cost)
 
     # Fallback terakhir: hanya baca saldo live ProductStock untuk tanggal hari ini / masa depan
     # (untuk tanggal masa lalu tanpa snapshot/mutasi, kembalikan kosong agar tidak menayangkan stok hari ini).
@@ -2504,7 +2570,7 @@ def _fallback_sparse_stock_rows(
         else:
             row["balance_date"] = str(as_of_date)
         out.append(row)
-    return out
+    return _mask_balance_cost_rows(out, show_cost)
 
 
 @router.get("/daily-balances")
@@ -2535,6 +2601,7 @@ def get_daily_stock_balances_api(
         "Akses ditolak: Anda hanya dapat melihat saldo stok harian cabang Anda sendiri.",
     ) or 1
     today = get_today_wib()
+    show_cost = can_view_cost(current_user)
     try:
         d_from = datetime.strptime(date_from.strip(), "%Y-%m-%d").date() if date_from else (today - timedelta(days=7))
         d_to = datetime.strptime(date_to.strip(), "%Y-%m-%d").date() if date_to else today
@@ -2601,11 +2668,11 @@ def get_daily_stock_balances_api(
                     "other_out_qty": r.other_out_qty,
                     "total_out_qty": r.total_out_qty,
                     "closing_qty": r.closing_qty,
-                    "buy_price": float(r.buy_price or 0.0),
-                    "total_cost_value": float(r.total_cost_value or 0.0),
+                    "buy_price": float(r.buy_price or 0.0) if show_cost else 0.0,
+                    "total_cost_value": float(r.total_cost_value or 0.0) if show_cost else 0.0,
                 })
             if not results:
-                results = _fallback_sparse_stock_rows(db, store_id, d_to, product_id=product_id, limit=limit)
+                results = _fallback_sparse_stock_rows(db, store_id, d_to, product_id=product_id, limit=limit, show_cost=show_cost)
         else:
             # Rentang multi-hari: Agregasi per produk
             agg_query = db.query(
@@ -2742,13 +2809,13 @@ def get_daily_stock_balances_api(
                     "total_cost_value": cost_val
                 })
             if not results:
-                results = _fallback_sparse_stock_rows(db, store_id, d_to, product_id=product_id, limit=limit)
+                results = _fallback_sparse_stock_rows(db, store_id, d_to, product_id=product_id, limit=limit, show_cost=show_cost)
 
         # Urutkan: Produk yang bergerak (sales/purchase/return/opname) berada paling atas!
         results.sort(key=lambda x: (-(x["total_in_qty"] + x["total_out_qty"]), -x["closing_qty"], x["product_name"]))
         if limit:
             results = results[:limit]
-        return results
+        return _mask_balance_cost_rows(results, show_cost)
 
     # Unaggregated detailed daily rows mode
     query = db.query(DailyStockBalance).options(
@@ -2796,8 +2863,8 @@ def get_daily_stock_balances_api(
             "other_out_qty": r.other_out_qty,
             "total_out_qty": r.total_out_qty,
             "closing_qty": r.closing_qty,
-            "buy_price": float(r.buy_price),
-            "total_cost_value": float(r.total_cost_value),
+            "buy_price": float(r.buy_price) if show_cost else 0.0,
+            "total_cost_value": float(r.total_cost_value) if show_cost else 0.0,
             "created_at": r.created_at
         })
     return results
@@ -2823,8 +2890,11 @@ def get_monthly_stock_balances_api(
         "Akses ditolak: Anda hanya dapat melihat saldo stok bulanan cabang Anda sendiri.",
     ) or 1
     today = get_today_wib()
+    show_cost = can_view_cost(current_user)
     target_year = year or today.year
     target_month = month or today.month
+    if not (1 <= target_month <= 12):
+        raise HTTPException(status_code=400, detail=f"Bulan harus bernilai 1 sampai 12 (diterima: {target_month}).")
 
     import calendar
     last_day = calendar.monthrange(target_year, target_month)[1]
@@ -2944,9 +3014,9 @@ def get_monthly_stock_balances_api(
                     "closed_at": None
                 })
             results.sort(key=lambda x: (-(x["total_in_qty"] + x["total_out_qty"]), -x["closing_qty"], x["product_name"]))
-            return results
+            return _mask_balance_cost_rows(results, show_cost)
         if not records:
-            return _fallback_sparse_stock_rows(db, store_id, min(d_to, today), monthly_period=(target_year, target_month))
+            return _fallback_sparse_stock_rows(db, store_id, min(d_to, today), monthly_period=(target_year, target_month), show_cost=show_cost)
 
     results = []
     for r in records:
@@ -2977,8 +3047,8 @@ def get_monthly_stock_balances_api(
             "total_out_qty": r.total_out_qty,
             # Saldo Akhir
             "closing_qty": r.closing_qty,
-            "buy_price": float(r.buy_price),
-            "total_cost_value": float(r.total_cost_value),
+            "buy_price": float(r.buy_price) if show_cost else 0.0,
+            "total_cost_value": float(r.total_cost_value) if show_cost else 0.0,
             "is_locked": r.is_locked,
             "closed_at": r.closed_at
         })

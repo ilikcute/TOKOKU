@@ -144,7 +144,7 @@ class LeaveRequestModal(StandardModal):
         # Badge Saldo Kuota
         self.lbl_quota = tk.Label(
             in_f, text="Memuat saldo kuota cuti tahunan...",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD, anchor="w"
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD, anchor="w"
         )
         self.lbl_quota.pack(fill="x", pady=(0, SP_8))
 
@@ -190,7 +190,7 @@ class LeaveRequestModal(StandardModal):
         r6.pack(fill="x")
         tk.Label(r6, text="Lampiran (Opsional):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         create_btn_secondary(r6, text="📎 Pilih Foto Surat Dokter/Bukti", command=self._pick_attachment, size="sm").pack(side="left", padx=(0, SP_8))
-        self.lbl_att = tk.Label(r6, text="Belum ada file", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_att = tk.Label(r6, text="Belum ada file", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_att.pack(side="left")
 
     def _selected_user_id(self) -> Optional[int]:
@@ -453,7 +453,7 @@ class EmployeeLeaveView(tk.Frame):
             c.grid(row=0, column=idx, sticky="ew", padx=(SP_4 if idx > 0 else 0, SP_4 if idx < 3 else 0))
             in_c = tk.Frame(c, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
             in_c.pack(fill="both", expand=True)
-            tk.Label(in_c, text=lbl, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+            tk.Label(in_c, text=lbl, font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
             v = tk.Label(in_c, text=init_v, font=(FONT_NAME, 14, "bold"), fg=fg_c, bg=BG_SURFACE_CARD)
             v.pack(anchor="w", pady=(SP_2, 0))
             self.kpi_vals[k] = v

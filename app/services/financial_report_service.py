@@ -15,12 +15,13 @@ Prinsip: Laporan Keuangan hanya membaca GL (journal_entries & journal_lines).
 """
 
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from itertools import groupby
 from typing import Dict, List, Any, Optional
 
-from sqlalchemy.orm import Session, selectinload
-from sqlalchemy import func, or_, text
+from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, or_, text
 
 from app.models import (
     Account,
@@ -33,6 +34,10 @@ from app.models import (
     AccountsPayable,
     AccountsReceivable,
     DebtStatusEnum,
+    PayableInstallment,
+    PurchaseReturn,
+    ReceivableInstallment,
+    SalesReturn,
     Transaction,
 )
 from app.utils.money import to_decimal, quantize_money, ZERO_MONEY
@@ -53,8 +58,7 @@ def get_costing_cutover_date(db: Session) -> date:
 
     Prioritas pencarian:
     1. schema_migrations WHERE version = 'MIG-127' -> applied_at.date()
-    2. product_avg_costs -> MIN(updated_at).date()
-    3. Fallback: date(2026, 10, 12) (tanggal rilis Milestone 1 Costing Engine)
+    2. Fallback: date(2026, 10, 12) (tanggal rilis Milestone 1 Costing Engine)
     """
     # 1. Cek dari schema_migrations
     try:
@@ -68,20 +72,19 @@ def get_costing_cutover_date(db: Session) -> date:
     except Exception:
         pass
 
-    # 2. Cek dari product_avg_costs
-    try:
-        row = db.execute(text("SELECT MIN(updated_at) FROM product_avg_costs")).fetchone()
-        if row and row[0]:
-            val = row[0]
-            if isinstance(val, (datetime, date)):
-                return val.date() if isinstance(val, datetime) else val
-            if isinstance(val, str):
-                return datetime.fromisoformat(val.replace("Z", "")).date()
-    except Exception:
-        pass
-
-    # 3. Fallback default deployment
+    # 2. Fallback default deployment (hindari MIN(updated_at) yang terus bergeser)
     return date(2026, 10, 12)
+
+
+def _net_nominal_earnings(nom_map: Dict[str, Dict[str, Any]]) -> Decimal:
+    total = ZERO_MONEY
+    for d_nom in nom_map.values():
+        val_nom = d_nom["normal_balance_amount"]
+        if d_nom["account_type"] == AccountTypeEnum.PENDAPATAN:
+            total += (-val_nom if d_nom["normal_balance"] == NormalBalanceEnum.DEBIT else val_nom)
+        elif d_nom["account_type"] == AccountTypeEnum.BEBAN:
+            total -= (-val_nom if d_nom["normal_balance"] == NormalBalanceEnum.KREDIT else val_nom)
+    return quantize_money(total)
 
 
 # =============================================================================
@@ -199,8 +202,9 @@ def get_trial_balance(
         tot_debit_mut += deb_mut
         tot_credit_mut += cred_mut
 
-        ending_debit = norm_amt if data["normal_balance"] == NormalBalanceEnum.DEBIT else ZERO_MONEY
-        ending_credit = norm_amt if data["normal_balance"] == NormalBalanceEnum.KREDIT else ZERO_MONEY
+        net_dc = quantize_money(deb_mut - cred_mut)
+        ending_debit = net_dc if net_dc > ZERO_MONEY else ZERO_MONEY
+        ending_credit = -net_dc if net_dc < ZERO_MONEY else ZERO_MONEY
 
         tot_ending_debit += ending_debit
         tot_ending_credit += ending_credit
@@ -240,7 +244,8 @@ def get_income_statement(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     store_id: Optional[int] = None,
-    consolidated: bool = False
+    consolidated: bool = False,
+    cutover_date: Optional[date] = None,
 ) -> Dict[str, Any]:
     """
     Menyusun Laporan Laba Rugi untuk rentang periode tertentu:
@@ -336,7 +341,7 @@ def get_income_statement(
     net_income = quantize_money(operating_income + tot_other_income - tot_other_expenses)
 
     # 5. Pengecekan Periode Transisi Costing (Temuan #2)
-    cutover_date = get_costing_cutover_date(db)
+    cutover_date = cutover_date or get_costing_cutover_date(db)
     is_costing_estimated = bool(s_date < cutover_date)
     costing_disclaimer = (
         f"Catatan: Periode laporan mencakup transaksi sebelum implementasi Moving Average Costing ({cutover_date.strftime('%d/%m/%Y')}). "
@@ -351,7 +356,7 @@ def get_income_statement(
         Transaction.daily_closing_id.is_(None),
         or_(Transaction.status.is_(None), Transaction.status != "VOID"),
         Transaction.created_at >= datetime.combine(s_date, datetime.min.time()),
-        Transaction.created_at <= datetime.combine(e_date, datetime.max.time()),
+        Transaction.created_at < datetime.combine(e_date + timedelta(days=1), datetime.min.time()),
     )
     if effective_store_id:
         pending_q = pending_q.filter(Transaction.store_id == effective_store_id)
@@ -404,7 +409,9 @@ def get_balance_sheet(
     as_of_date: Optional[date] = None,
     store_id: Optional[int] = None,
     consolidated: bool = False,
-    income_statement: Optional[Dict[str, Any]] = None
+    income_statement: Optional[Dict[str, Any]] = None,
+    balances: Optional[Dict[str, Dict[str, Any]]] = None,
+    prior_balances: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Menyusun Laporan Posisi Keuangan (Neraca) per tanggal tertentu:
@@ -428,12 +435,16 @@ def get_balance_sheet(
     as_of = as_of_date or get_today_wib()
 
     # 1. Ambil saldo akun Neraca (ASET, KEWAJIBAN, EKUITAS) per as_of
-    acc_map = get_account_balances(
-        db=db,
-        as_of_date=as_of,
-        store_id=effective_store_id,
-        account_types=[AccountTypeEnum.ASET, AccountTypeEnum.KEWAJIBAN, AccountTypeEnum.EKUITAS]
-    )
+    bs_types = (AccountTypeEnum.ASET, AccountTypeEnum.KEWAJIBAN, AccountTypeEnum.EKUITAS)
+    if balances is not None:
+        acc_map = {c: d for c, d in balances.items() if d["account_type"] in bs_types}
+    else:
+        acc_map = get_account_balances(
+            db=db,
+            as_of_date=as_of,
+            store_id=effective_store_id,
+            account_types=list(bs_types),
+        )
 
     # 2. Pengelompokan ASET
     current_assets = []
@@ -483,18 +494,22 @@ def get_balance_sheet(
     for code, data in acc_map.items():
         if data["account_type"] == AccountTypeEnum.KEWAJIBAN:
             norm_val = data["normal_balance_amount"]
+            is_contra = data["normal_balance"] == NormalBalanceEnum.DEBIT
+            effective_val = -norm_val if is_contra else norm_val
             item_dict = {
                 "code": code,
                 "name": data["name"],
                 "report_group": data["report_group"],
-                "amount": norm_val
+                "is_contra": is_contra,
+                "amount": norm_val,
+                "net_amount": effective_val
             }
             if "Jangka Panjang" in data["report_group"] or code.startswith("22"):
                 long_term_liabilities.append(item_dict)
-                tot_long_term_liabilities += norm_val
+                tot_long_term_liabilities += effective_val
             else:
                 current_liabilities.append(item_dict)
-                tot_current_liabilities += norm_val
+                tot_current_liabilities += effective_val
 
     total_liabilities = quantize_money(tot_current_liabilities + tot_long_term_liabilities)
 
@@ -519,61 +534,20 @@ def get_balance_sheet(
             })
             tot_equity += effective_val
 
-    # 5. Hitung Laba/Rugi Berjalan (Unclosed Net Income)
-    # Karena get_income_statement mengecualikan EOM_CLOSING (agar laporan LR historis tetap utuh),
-    # sedangkan akun 3301 (Laba Ditahan) di acc_map sudah menampung laba yang ditutup via EOM_CLOSING,
-    # maka laba tahun berjalan yang BELUM ditutup (unclosed_earnings) adalah:
-    # total laba bersih tahun berjalan dikurangi laba yang sudah dipindahkan ke 3301 via EOM_CLOSING.
+    # 5. Hitung Laba/Rugi Berjalan (Unclosed Net Income) langsung dari akun nominal (termasuk EOM_CLOSING)
     year_start = date(as_of.year, 1, 1)
-    if (
-        income_statement is not None
-        and income_statement.get("start_date") == year_start
-        and income_statement.get("end_date") == as_of
-    ):
-        income_stmt = income_statement
-    else:
-        income_stmt = get_income_statement(
-            db=db,
-            start_date=year_start,
-            end_date=as_of,
-            store_id=effective_store_id,
-            consolidated=consolidated
-        )
-    current_year_earnings = income_stmt["net_income"]
-
-    closed_eom_in_year_q = db.query(
-        func.coalesce(func.sum(JournalLine.credit - JournalLine.debit), Decimal("0.00"))
-    ).join(
-        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
-    ).join(
-        Account, Account.id == JournalLine.account_id
-    ).filter(
-        Account.code == "3301",
-        JournalEntry.status == JournalEntryStatusEnum.POSTED,
-        JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
-        JournalEntry.entry_date >= year_start,
-        JournalEntry.entry_date <= as_of
-    )
-    if effective_store_id:
-        closed_eom_in_year_q = closed_eom_in_year_q.filter(JournalEntry.store_id == effective_store_id)
-    closed_eom_in_year = quantize_money(to_decimal(closed_eom_in_year_q.scalar() or 0.0))
-
-    # Perhitungkan juga akumulasi laba/rugi tahun-tahun sebelumnya yang belum pernah ditutup EOM (jika ada)
     prior_year_end = date(as_of.year - 1, 12, 31)
-    prior_nom_map = get_account_balances(
-        db=db,
-        as_of_date=prior_year_end,
-        store_id=effective_store_id,
-        account_types=[AccountTypeEnum.PENDAPATAN, AccountTypeEnum.BEBAN]
-    )
-    prior_unclosed_earnings = ZERO_MONEY
-    for d_nom in prior_nom_map.values():
-        val_nom = d_nom["normal_balance_amount"]
-        if d_nom["account_type"] == AccountTypeEnum.PENDAPATAN:
-            prior_unclosed_earnings += (-val_nom if d_nom["normal_balance"] == NormalBalanceEnum.DEBIT else val_nom)
-        elif d_nom["account_type"] == AccountTypeEnum.BEBAN:
-            prior_unclosed_earnings -= (-val_nom if d_nom["normal_balance"] == NormalBalanceEnum.KREDIT else val_nom)
-    prior_unclosed_earnings = quantize_money(prior_unclosed_earnings)
+    nom_types = (AccountTypeEnum.PENDAPATAN, AccountTypeEnum.BEBAN)
+    if prior_balances is not None:
+        prior_nom_map = {c: d for c, d in prior_balances.items() if d["account_type"] in nom_types}
+    else:
+        prior_nom_map = get_account_balances(
+            db=db,
+            as_of_date=prior_year_end,
+            store_id=effective_store_id,
+            account_types=list(nom_types),
+        )
+    prior_unclosed_earnings = _net_nominal_earnings(prior_nom_map)
 
     if prior_unclosed_earnings != ZERO_MONEY:
         equity_items.append({
@@ -586,9 +560,20 @@ def get_balance_sheet(
         })
         tot_equity += prior_unclosed_earnings
 
-    # Cek apakah akun 3201 Ikhtisar Laba Rugi sudah menampung sebagian
-    ikhtisar_balance = acc_map.get("3201", {}).get("normal_balance_amount", ZERO_MONEY)
-    unclosed_earnings = quantize_money(current_year_earnings - closed_eom_in_year - ikhtisar_balance)
+    if balances is not None and prior_balances is not None and any(
+        d["account_type"] in nom_types for d in balances.values()
+    ):
+        cum_nom_map = {c: d for c, d in balances.items() if d["account_type"] in nom_types}
+        unclosed_earnings = quantize_money(_net_nominal_earnings(cum_nom_map) - prior_unclosed_earnings)
+    else:
+        cur_nom_map = get_account_balances(
+            db=db,
+            start_date=year_start,
+            end_date=as_of,
+            store_id=effective_store_id,
+            account_types=list(nom_types),
+        )
+        unclosed_earnings = _net_nominal_earnings(cur_nom_map)
 
     if unclosed_earnings != ZERO_MONEY:
         equity_items.append({
@@ -643,7 +628,8 @@ def get_equity_statement(
     store_id: Optional[int] = None,
     consolidated: bool = False,
     income_statement: Optional[Dict[str, Any]] = None,
-    as_of_date: Optional[date] = None
+    as_of_date: Optional[date] = None,
+    prior_balances_all: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Menyusun Laporan Perubahan Ekuitas untuk tahun buku tertentu:
@@ -660,12 +646,16 @@ def get_equity_statement(
     current_year_end = as_of_date or date(year, 12, 31)
 
     # 1. Saldo Ekuitas Awal Tahun (as of prior_year_end + laba tahun lalu yang belum di-EOM + OPENING_BALANCE di tahun berjalan)
-    prior_balances = get_account_balances(
-        db=db,
-        as_of_date=prior_year_end,
-        store_id=effective_store_id,
-        account_types=[AccountTypeEnum.EKUITAS, AccountTypeEnum.PENDAPATAN, AccountTypeEnum.BEBAN]
-    )
+    eq_prior_types = (AccountTypeEnum.EKUITAS, AccountTypeEnum.PENDAPATAN, AccountTypeEnum.BEBAN)
+    if prior_balances_all is not None:
+        prior_balances = {c: d for c, d in prior_balances_all.items() if d["account_type"] in eq_prior_types}
+    else:
+        prior_balances = get_account_balances(
+            db=db,
+            as_of_date=prior_year_end,
+            store_id=effective_store_id,
+            account_types=list(eq_prior_types),
+        )
     initial_equity = ZERO_MONEY
     for d in prior_balances.values():
         val = d["normal_balance_amount"]
@@ -677,7 +667,7 @@ def get_equity_statement(
         elif d["account_type"] == AccountTypeEnum.BEBAN:
             initial_equity -= (-val if d["normal_balance"] == NormalBalanceEnum.KREDIT else val)
 
-    # Tambahkan ekuitas dari jurnal OPENING_BALANCE pada awal tahun berjalan jika ada
+    # Tambahkan ekuitas dari jurnal OPENING_BALANCE pada tahun berjalan (termasuk tengah tahun)
     opening_equity_q = db.query(
         Account.normal_balance,
         func.coalesce(func.sum(JournalLine.credit - JournalLine.debit), Decimal("0.00")).label("net_credit")
@@ -689,7 +679,8 @@ def get_equity_statement(
         Account.account_type == AccountTypeEnum.EKUITAS,
         JournalEntry.status == JournalEntryStatusEnum.POSTED,
         JournalEntry.source_type == JournalSourceTypeEnum.OPENING_BALANCE,
-        JournalEntry.entry_date == current_year_start
+        JournalEntry.entry_date >= current_year_start,
+        JournalEntry.entry_date <= current_year_end,
     )
     if effective_store_id:
         opening_equity_q = opening_equity_q.filter(JournalEntry.store_id == effective_store_id)
@@ -699,23 +690,33 @@ def get_equity_statement(
         initial_equity += to_decimal(r.net_credit)
     initial_equity = quantize_money(initial_equity)
 
-    # 2. Mutasi Tambahan Modal Pemilik (Akun 3101) selama tahun Y (di luar Saldo Awal)
-    additional_capital_q = db.query(
-        func.coalesce(func.sum(JournalLine.credit - JournalLine.debit), Decimal("0.00"))
+    # 2. Mutasi Tambahan Modal & Penarikan Ekuitas (seluruh akun EKUITAS non-EOM & non-OPENING_BALANCE)
+    eq_mut_q = db.query(
+        Account.normal_balance,
+        func.coalesce(func.sum(JournalLine.credit - JournalLine.debit), Decimal("0.00")).label("net_credit"),
     ).join(
         JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
     ).join(
         Account, Account.id == JournalLine.account_id
     ).filter(
-        Account.code == "3101",
+        Account.account_type == AccountTypeEnum.EKUITAS,
         JournalEntry.status == JournalEntryStatusEnum.POSTED,
-        JournalEntry.source_type != JournalSourceTypeEnum.OPENING_BALANCE,
+        ~JournalEntry.source_type.in_([JournalSourceTypeEnum.OPENING_BALANCE, JournalSourceTypeEnum.EOM_CLOSING]),
         JournalEntry.entry_date >= current_year_start,
-        JournalEntry.entry_date <= current_year_end
+        JournalEntry.entry_date <= current_year_end,
     )
     if effective_store_id:
-        additional_capital_q = additional_capital_q.filter(JournalEntry.store_id == effective_store_id)
-    additional_capital = quantize_money(to_decimal(additional_capital_q.scalar() or 0.0))
+        eq_mut_q = eq_mut_q.filter(JournalEntry.store_id == effective_store_id)
+    additional_capital = ZERO_MONEY
+    withdrawals = ZERO_MONEY
+    for r_eq in eq_mut_q.group_by(Account.normal_balance).all():
+        nc = to_decimal(r_eq.net_credit or 0)
+        if r_eq.normal_balance == NormalBalanceEnum.DEBIT:
+            withdrawals += (-nc)
+        else:
+            additional_capital += nc
+    additional_capital = quantize_money(additional_capital)
+    withdrawals = quantize_money(withdrawals)
 
     # 3. Laba/Rugi Bersih Tahun Berjalan
     # ⚡ AUDIT-M5 (T1 Fix):
@@ -757,25 +758,7 @@ def get_equity_statement(
     unclosed_earnings = quantize_money(total_year_net_income - closed_eom_earnings)
     net_income = quantize_money(closed_eom_earnings + unclosed_earnings)
 
-    # 4. Prive / Dividen Pemilik (3401 & 3402) selama tahun Y
-    prive_q = db.query(
-        func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), Decimal("0.00"))
-    ).join(
-        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
-    ).join(
-        Account, Account.id == JournalLine.account_id
-    ).filter(
-        Account.code.in_(["3401", "3402"]),
-        JournalEntry.status == JournalEntryStatusEnum.POSTED,
-        JournalEntry.source_type != JournalSourceTypeEnum.OPENING_BALANCE,
-        JournalEntry.entry_date >= current_year_start,
-        JournalEntry.entry_date <= current_year_end
-    )
-    if effective_store_id:
-        prive_q = prive_q.filter(JournalEntry.store_id == effective_store_id)
-    withdrawals = quantize_money(to_decimal(prive_q.scalar() or 0.0))
-
-    # 5. Modal Akhir
+    # 5. Modal Akhir (4. withdrawals sudah dihitung dari seluruh akun kontra-ekuitas di atas)
     ending_equity = quantize_money(initial_equity + additional_capital + net_income - withdrawals)
 
     return {
@@ -800,7 +783,8 @@ def get_cash_flow_statement(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     store_id: Optional[int] = None,
-    consolidated: bool = False
+    consolidated: bool = False,
+    cash_account_ids_override: Optional[set] = None,
 ) -> Dict[str, Any]:
     """
     Menyusun Laporan Arus Kas dengan Metode Langsung (Direct Method):
@@ -817,56 +801,82 @@ def get_cash_flow_statement(
     e_date = end_date or today
 
     # 1. Hitung Saldo Kas Awal:
-    # Mutasi sebelum start_date + transaksi OPENING_BALANCE tepat pada start_date
-    cash_accounts = db.query(Account).filter(Account.is_cash == True).all()
-    cash_account_ids = {a.id for a in cash_accounts}
+    # Mutasi sebelum start_date + transaksi OPENING_BALANCE tepat pada start_date (dalam 1 query agregasi)
+    if cash_account_ids_override is not None:
+        cash_account_ids = set(cash_account_ids_override)
+    else:
+        cash_accounts = db.query(Account.id).filter(Account.is_cash == True).all()
+        cash_account_ids = {r[0] for r in cash_accounts}
 
-    beg_cash_prior_q = db.query(
+    if not cash_account_ids:
+        return {
+            "start_date": s_date,
+            "end_date": e_date,
+            "store_id": effective_store_id,
+            "consolidated": consolidated,
+            "beginning_cash": ZERO_MONEY,
+            "operating_activities": {
+                "cash_from_sales": ZERO_MONEY,
+                "cash_for_suppliers": ZERO_MONEY,
+                "cash_for_refunds": ZERO_MONEY,
+                "cash_for_operations": ZERO_MONEY,
+                "net_cash": ZERO_MONEY,
+            },
+            "investing_activities": {"equipment_purchase": ZERO_MONEY, "net_cash": ZERO_MONEY},
+            "financing_activities": {"net_cash": ZERO_MONEY},
+            "net_change_in_cash": ZERO_MONEY,
+            "ending_cash": ZERO_MONEY,
+        }
+
+    beg_cash_q = db.query(
         func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), Decimal("0.00"))
     ).join(
         JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
     ).filter(
         JournalLine.account_id.in_(list(cash_account_ids)),
         JournalEntry.status == JournalEntryStatusEnum.POSTED,
-        JournalEntry.entry_date < s_date
+        or_(
+            JournalEntry.entry_date < s_date,
+            and_(
+                JournalEntry.entry_date >= s_date,
+                JournalEntry.entry_date <= e_date,
+                JournalEntry.source_type == JournalSourceTypeEnum.OPENING_BALANCE,
+            ),
+        ),
     )
     if effective_store_id:
-        beg_cash_prior_q = beg_cash_prior_q.filter(JournalEntry.store_id == effective_store_id)
+        beg_cash_q = beg_cash_q.filter(JournalEntry.store_id == effective_store_id)
 
-    beg_cash_opening_q = db.query(
-        func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), Decimal("0.00"))
-    ).join(
-        JournalEntry, JournalEntry.id == JournalLine.journal_entry_id
-    ).filter(
-        JournalLine.account_id.in_(list(cash_account_ids)),
-        JournalEntry.status == JournalEntryStatusEnum.POSTED,
-        JournalEntry.source_type == JournalSourceTypeEnum.OPENING_BALANCE,
-        JournalEntry.entry_date == s_date
-    )
-    if effective_store_id:
-        beg_cash_opening_q = beg_cash_opening_q.filter(JournalEntry.store_id == effective_store_id)
+    beginning_cash = quantize_money(to_decimal(beg_cash_q.scalar() or 0.0))
 
-    beginning_cash = quantize_money(
-        to_decimal(beg_cash_prior_q.scalar() or 0.0) + to_decimal(beg_cash_opening_q.scalar() or 0.0)
-    )
-
-    # 2. Query transaksi kas periode berjalan (di luar OPENING_BALANCE)
+    # 2. Query transaksi kas periode berjalan (1 flat JOIN query menggantikan selectinload chunked IN)
     cash_entry_ids_subq = db.query(JournalLine.journal_entry_id).filter(
         JournalLine.account_id.in_(list(cash_account_ids))
     ).distinct()
 
-    cash_entries_q = db.query(JournalEntry).options(
-        selectinload(JournalEntry.lines).joinedload(JournalLine.account)
-    ).filter(
-        JournalEntry.id.in_(cash_entry_ids_subq),
-        JournalEntry.status == JournalEntryStatusEnum.POSTED,
-        JournalEntry.source_type != JournalSourceTypeEnum.OPENING_BALANCE,
-        JournalEntry.entry_date >= s_date,
-        JournalEntry.entry_date <= e_date
+    cf_rows_q = (
+        db.query(
+            JournalEntry.id,
+            JournalEntry.source_type,
+            JournalLine.account_id,
+            JournalLine.debit,
+            JournalLine.credit,
+            Account.code,
+            Account.account_type,
+        )
+        .join(JournalLine, JournalLine.journal_entry_id == JournalEntry.id)
+        .join(Account, Account.id == JournalLine.account_id)
+        .filter(
+            JournalEntry.id.in_(cash_entry_ids_subq),
+            JournalEntry.status == JournalEntryStatusEnum.POSTED,
+            JournalEntry.source_type != JournalSourceTypeEnum.OPENING_BALANCE,
+            JournalEntry.entry_date >= s_date,
+            JournalEntry.entry_date <= e_date,
+        )
     )
     if effective_store_id:
-        cash_entries_q = cash_entries_q.filter(JournalEntry.store_id == effective_store_id)
-    cash_entries = cash_entries_q.all()
+        cf_rows_q = cf_rows_q.filter(JournalEntry.store_id == effective_store_id)
+    cf_rows = cf_rows_q.order_by(JournalEntry.id.asc()).all()
 
     # Inisialisasi ember aktivitas
     cash_from_sales = ZERO_MONEY
@@ -877,19 +887,24 @@ def get_cash_flow_statement(
     net_investing_cash = ZERO_MONEY
     net_financing_cash = ZERO_MONEY
 
-    for je in cash_entries:
-        cash_lines = [l for l in je.lines if l.account_id in cash_account_ids]
-        non_cash_lines = [l for l in je.lines if l.account_id not in cash_account_ids]
+    for _je_id, grp in groupby(cf_rows, key=lambda r: r[0]):
+        c_in = ZERO_MONEY
+        c_out = ZERO_MONEY
+        je_source = None
+        non_cash_codes = []
+        non_cash_types = []
+        for _eid, src_type, acc_id, deb, cred, acc_code, acc_type in grp:
+            je_source = src_type
+            if acc_id in cash_account_ids:
+                c_in += deb
+                c_out += cred
+            else:
+                non_cash_codes.append(acc_code)
+                non_cash_types.append(acc_type)
 
-        c_in = sum((l.debit for l in cash_lines), ZERO_MONEY)
-        c_out = sum((l.credit for l in cash_lines), ZERO_MONEY)
         entry_net_cash = c_in - c_out
-
         if entry_net_cash == ZERO_MONEY:
             continue  # Transfer antar kas internal (misal Kas ke Bank)
-
-        non_cash_codes = [l.account.code for l in non_cash_lines if l.account]
-        non_cash_types = [l.account.account_type for l in non_cash_lines if l.account]
 
         # A. Aktivitas Investasi: Berhubungan dengan Aset Tetap (15xx)
         if any(c.startswith("15") for c in non_cash_codes):
@@ -903,21 +918,36 @@ def get_cash_flow_statement(
         elif any(t == AccountTypeEnum.EKUITAS for t in non_cash_types) or any(c.startswith("22") for c in non_cash_codes):
             net_financing_cash += entry_net_cash
 
-        # C. Aktivitas Operasi: Transaksi Ritel, Supplier, Beban Usaha
+        # C. Aktivitas Operasi: prioritaskan source_type eksplisit sebelum heuristik kode akun
         else:
-            if je.source_type in (JournalSourceTypeEnum.EOD_SALES, JournalSourceTypeEnum.AR_PAYMENT) or any(c.startswith("4") or c.startswith("12") for c in non_cash_codes):
-                if entry_net_cash > ZERO_MONEY:
-                    cash_from_sales += entry_net_cash
-                else:
-                    cash_for_refunds += abs(entry_net_cash)
-            elif je.source_type == JournalSourceTypeEnum.SALES_RETURN:
-                cash_for_refunds += abs(entry_net_cash)
-            elif je.source_type in (JournalSourceTypeEnum.PURCHASE_RECEIPT, JournalSourceTypeEnum.PURCHASE_RETURN, JournalSourceTypeEnum.AP_PAYMENT) or any(c.startswith("2101") or c.startswith("13") for c in non_cash_codes):
+            if je_source == JournalSourceTypeEnum.SALES_RETURN:
+                cash_for_refunds += abs(entry_net_cash) if entry_net_cash < ZERO_MONEY else -entry_net_cash
+            elif je_source in (JournalSourceTypeEnum.PURCHASE_RECEIPT, JournalSourceTypeEnum.PURCHASE_RETURN, JournalSourceTypeEnum.AP_PAYMENT):
                 if entry_net_cash < ZERO_MONEY:
                     cash_for_suppliers += abs(entry_net_cash)
                 else:
                     cash_for_suppliers -= entry_net_cash
-            elif any(c.startswith("6") for c in non_cash_codes) or je.source_type == JournalSourceTypeEnum.CASH_MOVEMENT:
+            elif je_source in (JournalSourceTypeEnum.EOD_SALES, JournalSourceTypeEnum.AR_PAYMENT):
+                if entry_net_cash > ZERO_MONEY:
+                    cash_from_sales += entry_net_cash
+                else:
+                    cash_for_refunds += abs(entry_net_cash)
+            elif je_source == JournalSourceTypeEnum.CASH_MOVEMENT:
+                if entry_net_cash < ZERO_MONEY:
+                    cash_for_operations += abs(entry_net_cash)
+                else:
+                    cash_for_operations -= entry_net_cash
+            elif any(c.startswith("2101") or c.startswith("13") for c in non_cash_codes):
+                if entry_net_cash < ZERO_MONEY:
+                    cash_for_suppliers += abs(entry_net_cash)
+                else:
+                    cash_for_suppliers -= entry_net_cash
+            elif any(c.startswith("4") or c.startswith("12") for c in non_cash_codes):
+                if entry_net_cash > ZERO_MONEY:
+                    cash_from_sales += entry_net_cash
+                else:
+                    cash_for_refunds += abs(entry_net_cash)
+            elif any(c.startswith("6") for c in non_cash_codes):
                 if entry_net_cash < ZERO_MONEY:
                     cash_for_operations += abs(entry_net_cash)
                 else:
@@ -1003,43 +1033,178 @@ def get_notes_to_financial_statements(
         "costing_bootstrap_note": costing_bootstrap_note
     }
 
-    # 2. Rincian Kas & Setara Kas
-    cash_accounts = db.query(Account).filter(Account.is_cash == True).all()
+    # 2. Rincian Kas & Setara Kas (hitung saldo & prior_bals sekali untuk dibagikan ke Neraca, Arus Kas, & Ekuitas)
     cash_details = []
     tot_cash = ZERO_MONEY
     bals = get_account_balances(db, as_of_date=as_of, store_id=effective_store_id)
-    for ca in cash_accounts:
-        if ca.code not in bals:
+    cash_account_ids = set()
+    for code, acc_data in bals.items():
+        if not acc_data.get("is_cash"):
             continue
-        c_amt = bals.get(ca.code, {}).get("normal_balance_amount", ZERO_MONEY)
+        cash_account_ids.add(acc_data["account_id"])
+        c_amt = acc_data.get("normal_balance_amount", ZERO_MONEY)
         tot_cash += c_amt
         cash_details.append({
-            "code": ca.code,
-            "name": ca.name,
+            "code": code,
+            "name": acc_data["name"],
             "balance": c_amt
         })
+    # Tambahkan ID akun kas non-aktif/nol saldo bila ada hanya untuk cash_account_ids filter (opsional, tidak muncul di cash_details)
+    if not cash_account_ids:
+        cash_account_ids = {r[0] for r in db.query(Account.id).filter(Account.is_cash == True).all()}
+    else:
+        for r in db.query(Account.id).filter(Account.is_cash == True).all():
+            cash_account_ids.add(r[0])
 
-    # 3. Rincian Utang Usaha (Accounts Payable)
-    ap_q = db.query(
-        func.coalesce(func.sum(AccountsPayable.remaining_amount), Decimal("0.00")).label("total_ap"),
-        func.count(AccountsPayable.id).label("total_invoices")
-    ).filter(
-        AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
-    )
-    if effective_store_id:
-        ap_q = ap_q.filter(AccountsPayable.store_id == effective_store_id)
-    ap_stat = ap_q.first()
+    # 3 & 4. Rincian Utang & Piutang Usaha as_of tanggal laporan (rekonstruksi historis bila as_of < today)
+    as_of_next_dt = datetime.combine(as_of + timedelta(days=1), datetime.min.time())
+    if as_of < get_today_wib():
+        ap_rows_q = db.query(
+            AccountsPayable.id,
+            AccountsPayable.total_amount,
+            AccountsPayable.goods_receipt_id,
+            AccountsPayable.purchase_order_id,
+        ).filter(AccountsPayable.invoice_date <= as_of)
+        if effective_store_id:
+            ap_rows_q = ap_rows_q.filter(AccountsPayable.store_id == effective_store_id)
+        ap_rows = ap_rows_q.all()
 
-    # 4. Rincian Piutang Usaha (Accounts Receivable)
-    ar_q = db.query(
-        func.coalesce(func.sum(AccountsReceivable.remaining_amount), Decimal("0.00")).label("total_ar"),
-        func.count(AccountsReceivable.id).label("total_invoices")
-    ).filter(
-        AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL])
-    )
-    if effective_store_id:
-        ar_q = ar_q.filter(AccountsReceivable.store_id == effective_store_id)
-    ar_stat = ar_q.first()
+        ap_paid_map: Dict[int, Decimal] = {}
+        ap_pr_gr_map: Dict[int, Decimal] = {}
+        ap_pr_po_map: Dict[int, Decimal] = {}
+        if ap_rows:
+            ap_ids = [r.id for r in ap_rows]
+            for i in range(0, len(ap_ids), 500):
+                for pid, p_sum in (
+                    db.query(
+                        PayableInstallment.payable_id,
+                        func.coalesce(func.sum(PayableInstallment.amount + func.coalesce(PayableInstallment.discount_amount, 0)), 0),
+                    )
+                    .filter(
+                        PayableInstallment.payable_id.in_(ap_ids[i:i + 500]),
+                        PayableInstallment.payment_date < as_of_next_dt,
+                    )
+                    .group_by(PayableInstallment.payable_id)
+                    .all()
+                ):
+                    ap_paid_map[pid] = to_decimal(p_sum or 0)
+            pr_q = db.query(
+                PurchaseReturn.receipt_id,
+                PurchaseReturn.po_id,
+                func.coalesce(PurchaseReturn.ap_deduction_amount, 0),
+            ).filter(
+                PurchaseReturn.return_date <= as_of,
+                or_(PurchaseReturn.status.is_(None), PurchaseReturn.status != "CANCELLED"),
+            )
+            if effective_store_id:
+                pr_q = pr_q.filter(PurchaseReturn.store_id == effective_store_id)
+            for rid, poid, ded in pr_q.all():
+                d_dec = to_decimal(ded or 0)
+                if d_dec <= ZERO_MONEY:
+                    continue
+                if rid:
+                    ap_pr_gr_map[rid] = ap_pr_gr_map.get(rid, ZERO_MONEY) + d_dec
+                elif poid:
+                    ap_pr_po_map[poid] = ap_pr_po_map.get(poid, ZERO_MONEY) + d_dec
+
+        ap_total_amt = ZERO_MONEY
+        ap_open_cnt = 0
+        for r in ap_rows:
+            ret_ded = (
+                ap_pr_gr_map.get(r.goods_receipt_id, ZERO_MONEY)
+                if r.goods_receipt_id and r.goods_receipt_id in ap_pr_gr_map
+                else (ap_pr_po_map.get(r.purchase_order_id, ZERO_MONEY) if r.purchase_order_id else ZERO_MONEY)
+            )
+            rem = quantize_money(to_decimal(r.total_amount or 0) - ap_paid_map.get(r.id, ZERO_MONEY) - ret_ded)
+            if rem > Decimal("0.01"):
+                ap_total_amt += rem
+                ap_open_cnt += 1
+
+        ar_rows_q = db.query(
+            AccountsReceivable.id,
+            AccountsReceivable.total_amount,
+            AccountsReceivable.transaction_id,
+        ).filter(AccountsReceivable.transaction_date <= as_of)
+        if effective_store_id:
+            ar_rows_q = ar_rows_q.filter(AccountsReceivable.store_id == effective_store_id)
+        ar_rows = ar_rows_q.all()
+
+        ar_paid_map: Dict[int, Decimal] = {}
+        ar_pen_map: Dict[int, Decimal] = {}
+        ar_ret_map: Dict[int, Decimal] = {}
+        if ar_rows:
+            ar_ids = [r.id for r in ar_rows]
+            for i in range(0, len(ar_ids), 500):
+                for rid, p_sum, pen_sum in (
+                    db.query(
+                        ReceivableInstallment.receivable_id,
+                        func.coalesce(func.sum(ReceivableInstallment.amount + func.coalesce(ReceivableInstallment.discount_amount, 0)), 0),
+                        func.coalesce(func.sum(func.coalesce(ReceivableInstallment.penalty_amount, 0)), 0),
+                    )
+                    .filter(
+                        ReceivableInstallment.receivable_id.in_(ar_ids[i:i + 500]),
+                        ReceivableInstallment.payment_date < as_of_next_dt,
+                    )
+                    .group_by(ReceivableInstallment.receivable_id)
+                    .all()
+                ):
+                    ar_paid_map[rid] = to_decimal(p_sum or 0)
+                    ar_pen_map[rid] = to_decimal(pen_sum or 0)
+            trx_ids_ar = [r.transaction_id for r in ar_rows if r.transaction_id]
+            for i in range(0, len(trx_ids_ar), 500):
+                for tid, r_sum in (
+                    db.query(
+                        SalesReturn.transaction_id,
+                        func.coalesce(func.sum(func.coalesce(SalesReturn.ar_refund_amount, 0)), 0),
+                    )
+                    .filter(
+                        SalesReturn.transaction_id.in_(trx_ids_ar[i:i + 500]),
+                        SalesReturn.return_date <= as_of,
+                        or_(SalesReturn.status.is_(None), SalesReturn.status != "CANCELLED"),
+                    )
+                    .group_by(SalesReturn.transaction_id)
+                    .all()
+                ):
+                    ar_ret_map[tid] = to_decimal(r_sum or 0)
+
+        ar_total_amt = ZERO_MONEY
+        ar_open_cnt = 0
+        for r in ar_rows:
+            rem = quantize_money(
+                to_decimal(r.total_amount or 0)
+                + ar_pen_map.get(r.id, ZERO_MONEY)
+                - ar_paid_map.get(r.id, ZERO_MONEY)
+                - (ar_ret_map.get(r.transaction_id, ZERO_MONEY) if r.transaction_id else ZERO_MONEY)
+            )
+            if rem > Decimal("0.01"):
+                ar_total_amt += rem
+                ar_open_cnt += 1
+    else:
+        ap_q = db.query(
+            func.coalesce(func.sum(AccountsPayable.remaining_amount), Decimal("0.00")).label("total_ap"),
+            func.count(AccountsPayable.id).label("total_invoices")
+        ).filter(
+            AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
+            AccountsPayable.invoice_date <= as_of,
+        )
+        if effective_store_id:
+            ap_q = ap_q.filter(AccountsPayable.store_id == effective_store_id)
+        ap_stat = ap_q.first()
+        ap_total_amt = quantize_money(to_decimal(ap_stat.total_ap if ap_stat else 0.0))
+        ap_open_cnt = ap_stat.total_invoices if ap_stat else 0
+
+        ar_q = db.query(
+            func.coalesce(func.sum(AccountsReceivable.remaining_amount), Decimal("0.00")).label("total_ar"),
+            func.count(AccountsReceivable.id).label("total_invoices")
+        ).filter(
+            AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
+            AccountsReceivable.transaction_date <= as_of,
+        )
+        if effective_store_id:
+            ar_q = ar_q.filter(AccountsReceivable.store_id == effective_store_id)
+        ar_stat = ar_q.first()
+        ar_total_amt = quantize_money(to_decimal(ar_stat.total_ar if ar_stat else 0.0))
+        ar_open_cnt = ar_stat.total_invoices if ar_stat else 0
 
     # 5. Daftar Jurnal Penyesuaian / Koreksi (MANUAL_ADJUSTMENT)
     adj_entries_q = db.query(JournalEntry).filter(
@@ -1062,27 +1227,37 @@ def get_notes_to_financial_statements(
     ]
 
     # 6. Uji Integritas Keuangan
-    # Optimasi: Hitung Laba Rugi 1x untuk dibagikan ke Neraca dan Perubahan Ekuitas (mencegah evaluasi ganda yang redundan)
+    # Optimasi: Bagikan bals, prior_bals, cutover_date, & cash_account_ids antar laporan (eliminasi scan ganda)
+    prior_bals = get_account_balances(
+        db=db,
+        as_of_date=date(year - 1, 12, 31),
+        store_id=effective_store_id,
+        account_types=[AccountTypeEnum.EKUITAS, AccountTypeEnum.PENDAPATAN, AccountTypeEnum.BEBAN],
+    )
     shared_income_stmt = get_income_statement(
         db=db,
         start_date=date(year, 1, 1),
         end_date=as_of,
         store_id=effective_store_id,
-        consolidated=consolidated
+        consolidated=consolidated,
+        cutover_date=cutover_date,
     )
     bs = get_balance_sheet(
         db,
         as_of_date=as_of,
         store_id=effective_store_id,
         consolidated=consolidated,
-        income_statement=shared_income_stmt
+        income_statement=shared_income_stmt,
+        balances=bals,
+        prior_balances=prior_bals,
     )
     cf = get_cash_flow_statement(
         db,
         start_date=date(year, 1, 1),
         end_date=as_of,
         store_id=effective_store_id,
-        consolidated=consolidated
+        consolidated=consolidated,
+        cash_account_ids_override=cash_account_ids,
     )
     eq = get_equity_statement(
         db,
@@ -1090,7 +1265,8 @@ def get_notes_to_financial_statements(
         store_id=effective_store_id,
         consolidated=consolidated,
         income_statement=shared_income_stmt,
-        as_of_date=as_of
+        as_of_date=as_of,
+        prior_balances_all=prior_bals,
     )
 
     integrity_checks = {
@@ -1111,12 +1287,12 @@ def get_notes_to_financial_statements(
             "total": quantize_money(tot_cash)
         },
         "accounts_payable": {
-            "total_amount": quantize_money(to_decimal(ap_stat.total_ap if ap_stat else 0.0)),
-            "open_invoices_count": ap_stat.total_invoices if ap_stat else 0
+            "total_amount": quantize_money(ap_total_amt),
+            "open_invoices_count": ap_open_cnt
         },
         "accounts_receivable": {
-            "total_amount": quantize_money(to_decimal(ar_stat.total_ar if ar_stat else 0.0)),
-            "open_invoices_count": ar_stat.total_invoices if ar_stat else 0
+            "total_amount": quantize_money(ar_total_amt),
+            "open_invoices_count": ar_open_cnt
         },
         "inventory_valuation": {
             "method": "Perpetual Moving Average",

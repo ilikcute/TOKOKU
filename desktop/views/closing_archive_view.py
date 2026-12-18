@@ -147,7 +147,10 @@ class ClosingArchiveView(tk.Frame):
         scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
 
-        self.tree.bind("<Double-1>", lambda e: self._view_selected_report())
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self._view_selected_report() if self.tree.identify_region(e.x, e.y) == "cell" and self.tree.selection() else None,
+        )
 
     def _configure_tree_headings_daily(self):
         cols = ("no", "closing_no", "date", "shifts", "trxs", "grand_total", "discrepancy", "closed_by", "status")
@@ -241,7 +244,9 @@ class ClosingArchiveView(tk.Frame):
 
     def load_data(self):
         """Memuat arsip data penutupan periode sesuai mode aktif"""
-        store_id = client_config.get("store_id", 1)
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
+        store_id = client_config.get("store_id") or 1
         mode = self.arch_mode_var.get()
 
         if hasattr(self, "btn_view_report"):
@@ -262,7 +267,7 @@ class ClosingArchiveView(tk.Frame):
                 return api_client.get_monthly_closings(store_id=store_id, limit=60)
 
         def _on_done(res):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq or self.arch_mode_var.get() != mode:
                 return
             if hasattr(self, "btn_view_report"):
                 self.btn_view_report.configure(state="normal")
@@ -283,7 +288,7 @@ class ClosingArchiveView(tk.Frame):
             self._render_table()
 
         def _on_err(err):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             if hasattr(self, "btn_view_report"):
                 self.btn_view_report.configure(state="normal")
@@ -291,6 +296,8 @@ class ClosingArchiveView(tk.Frame):
                 self.btn_refresh.configure(state="normal")
             if hasattr(self, "lbl_loading"):
                 self.lbl_loading.configure(text="")
+            if hasattr(self, "paginator"):
+                self.paginator.set_loading(False)
             messagebox.showerror("Error Arsip", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

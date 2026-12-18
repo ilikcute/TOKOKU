@@ -20,9 +20,10 @@ This is a report the user asked for, so give it in full.
   if there are none.
 - Read the diff, then the code it touches: callers of every changed function,
   the functions it calls, the tests, the README.
+- **If you have codebase search tools, use them to check callers. If you only have the provided diff, review only what is visible and explicitly state 'Callers not checked' in the 'Not checked' section. Do not hallucinate surrounding code.**
 - Trace the real flow: where data comes in, what is stored, what goes out.
 - A change can break code it does not touch. When a signature, return value
-  or behavior changes, grep every caller.
+  or behavior changes, check every caller.
 - Find the expected load in the repo (README, deploy config): one person
   running a script, or many users and processes at once. Judge scale against
   that, and say which load you assumed.
@@ -64,7 +65,7 @@ This is a report the user asked for, so give it in full.
   decision, not a finding, unless the expected load already crosses it.
 - Propose the smallest fix that works. Prefer fixes that delete code. Never
   add layers, frameworks or config the problem does not need.
-- No style taste, no "consider", no vague worries.
+- **Do not comment on formatting, linter rules, or variable naming unless it directly causes a bug or severe readability issue. No style taste, no "consider", no vague worries.**
 
 ## 4. Output
 
@@ -80,9 +81,11 @@ Then the findings in three groups, skip empty groups:
 - **Nice to have:** small speed-ups, shorter forms.
 
 Number findings across all groups, so the user can say "fix 2 and 5".
+**If findings exceed 7-8 items, group minor 'Nice to have' items into a single bullet point to ensure the Verdict is always printed.**
+
 Every finding has all four parts, each one or two short sentences:
 
-2. **Orders land on the wrong day** (`billing/close_day.py:L40-52`)
+2. **Orders land on the wrong day** (`billing/close_day.py` **in function `close_daily_billing`**)
    - **What this is:** At midnight this job closes the day and bills all orders of that day.
    - **Problem:** It takes "today" from the server clock, which runs in UTC. An order placed
      at 00:30 in Berlin is billed on the day before.
@@ -93,7 +96,7 @@ Every finding has all four parts, each one or two short sentences:
 End with:
 - `Verdict: Ship.` or `Verdict: fix 1 and 3 first.`
 - `Lean: -<N> lines possible.` when lean findings exist.
-- `Not checked:` one line, if something mattered and you could not check it.
+- `Not checked:` one line, if something mattered (like callers or tests) and you could not check it due to missing context.
 
 Nothing found: `What this change does:`, then `Looks good. Ship.` and one line
 on what you checked.

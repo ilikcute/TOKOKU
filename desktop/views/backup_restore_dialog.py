@@ -121,7 +121,7 @@ class OperationLoadingModal(tk.Toplevel):
         header_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         header_box.pack(side="left", fill="both", expand=True)
         tk.Label(header_box, text=header_title, font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w")
-        tk.Label(header_box, text=header_subtitle, font=(FONT_NAME, 8), fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w", pady=(1, 0))
+        tk.Label(header_box, text=header_subtitle, font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w", pady=(1, 0))
 
         # 2. Main Body Container
         body = tk.Frame(self, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_12)
@@ -148,7 +148,7 @@ class OperationLoadingModal(tk.Toplevel):
         except Exception:
             pass
 
-        self.lbl_timer = tk.Label(body, text="Waktu berjalan: 00:00 detik (sedang bekerja...)", font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w")
+        self.lbl_timer = tk.Label(body, text="Waktu berjalan: 00:00 detik (sedang bekerja...)", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w")
         self.lbl_timer.pack(fill="x", pady=(0, SP_8))
 
         # 4. Multi-Click Protection Warning Box
@@ -671,7 +671,7 @@ class BackupRestoreDialog(StandardModal):
         role_name = (cur_user.get("role") or cur_user.get("role_name") or "").strip().upper()
         user_perms = cur_user.get("permissions") if isinstance(cur_user, dict) else None
         if isinstance(user_perms, list):
-            has_access = (role_name == "ADMIN") or ("*" in user_perms) or ("settings_db" in user_perms)
+            has_access = (role_name == "ADMIN") or ("*" in user_perms)
         else:
             has_access = (role_name == "ADMIN")
         if not has_access:

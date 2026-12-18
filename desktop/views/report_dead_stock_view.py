@@ -227,9 +227,9 @@ class ReportDeadStockView(tk.Frame):
 
         def _on_done(res):
             self.is_loading = False
-            self.btn_refresh.configure(state="normal")
             if not self.winfo_exists():
                 return
+            self.btn_refresh.configure(state="normal")
             if not res or not isinstance(res, dict):
                 messagebox.showerror("Gagal", "Gagal mengambil data Analisis Barang Mati dari server.", parent=self)
                 return
@@ -241,9 +241,10 @@ class ReportDeadStockView(tk.Frame):
 
         def _on_err(err):
             self.is_loading = False
+            if not self.winfo_exists():
+                return
             self.btn_refresh.configure(state="normal")
-            if self.winfo_exists():
-                messagebox.showerror("Error", f"Terjadi kesalahan saat memuat laporan:\n{err}", parent=self)
+            messagebox.showerror("Error", f"Terjadi kesalahan saat memuat laporan:\n{err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -327,7 +328,9 @@ class ReportDeadStockView(tk.Frame):
         if not filepath:
             return
 
-        try:
+        items_snap = list(self.filtered_items)
+
+        def _bg_task():
             headers = [
                 "No", "Barcode", "Nama Produk", "Kategori", "Rak", "Stok Fisik",
                 "Harga Pokok (HPP)", "Modal Tertahan", "Terakhir Terjual", "Hari Diam", "Rekomendasi Tindakan"
@@ -346,9 +349,17 @@ class ReportDeadStockView(tk.Frame):
                     it.get("days_inactive", 0),
                     it.get("recommendation", "")
                 ]
-                for idx, it in enumerate(self.filtered_items, start=1)
+                for idx, it in enumerate(items_snap, start=1)
             ]
             export_records_to_csv(filepath, headers, rows)
-            messagebox.showinfo("Sukses", f"Data berhasil diekspor ke:\n{filepath}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Error", f"Gagal mengekspor data: {e}", parent=self)
+            return filepath
+
+        def _on_done(res):
+            if self.winfo_exists() and res:
+                messagebox.showinfo("Sukses", f"Data berhasil diekspor ke:\n{res}", parent=self)
+
+        def _on_err(err):
+            if self.winfo_exists():
+                messagebox.showerror("Error", f"Gagal mengekspor data: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_err, root=self)

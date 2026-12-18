@@ -26,7 +26,7 @@ from app.utils.money import (
     to_decimal, quantize_money, ZERO_MONEY, format_qty,
     calculate_loyalty_points, extract_transaction_point_paid
 )
-from app.services.moving_average_service import relieve_cost, receive_cost, get_avg_cost
+from app.services.moving_average_service import relieve_cost, receive_cost, get_avg_cost, prefetch_avg_costs
 from app.services.journal_service import post_from_sales_return, inclusive_aware_line_gross_expr
 from app.utils.timezone import today_wib, now_wib, get_now_wib_naive
 
@@ -35,7 +35,7 @@ logger = logging.getLogger("tokoku.pos")
 
 
 # In-memory thread-safe cache for active promotions snapshot (POS-004)
-_ACTIVE_PROMO_CACHE = {"data": None, "timestamp": 0.0}
+_ACTIVE_PROMO_CACHE = {"data": None, "index": None, "timestamp": 0.0}
 _ACTIVE_PROMO_LOCK = threading.Lock()
 _ACTIVE_PROMO_TTL = 30.0  # seconds
 
@@ -63,7 +63,36 @@ def resolve_wholesale_tier_price(prod, qty_dec: Decimal):
 def invalidate_promo_cache():
     with _ACTIVE_PROMO_LOCK:
         _ACTIVE_PROMO_CACHE["data"] = None
+        _ACTIVE_PROMO_CACHE["index"] = None
         _ACTIVE_PROMO_CACHE["timestamp"] = 0.0
+
+
+def _build_promo_index(snapshot: List[dict]):
+    by_id: Dict[int, dict] = {}
+    by_product: Dict[int, List[dict]] = {}
+    cart_promos: List[dict] = []
+    for p in snapshot:
+        by_id[p["id"]] = p
+        pid = p["product_id"]
+        if pid is not None:
+            by_product.setdefault(pid, []).append(p)
+        elif p["category_id"] is None:
+            cart_promos.append(p)
+    return by_id, by_product, cart_promos
+
+
+def _get_active_promotions_index(db: Session):
+    now_ts = time.time()
+    with _ACTIVE_PROMO_LOCK:
+        idx = _ACTIVE_PROMO_CACHE["index"]
+        if idx is not None and (now_ts - _ACTIVE_PROMO_CACHE["timestamp"]) < _ACTIVE_PROMO_TTL:
+            return idx
+    snapshot = _get_active_promotions_snapshot(db)
+    idx = _build_promo_index(snapshot)
+    with _ACTIVE_PROMO_LOCK:
+        if _ACTIVE_PROMO_CACHE["data"] is snapshot:
+            _ACTIVE_PROMO_CACHE["index"] = idx
+    return idx
 
 def _get_active_promotions_snapshot(db: Session) -> List[dict]:
     now_ts = time.time()
@@ -104,6 +133,7 @@ def _get_active_promotions_snapshot(db: Session) -> List[dict]:
 
     with _ACTIVE_PROMO_LOCK:
         _ACTIVE_PROMO_CACHE["data"] = snapshot
+        _ACTIVE_PROMO_CACHE["index"] = _build_promo_index(snapshot)
         _ACTIVE_PROMO_CACHE["timestamp"] = now_ts
     return snapshot
 
@@ -330,7 +360,7 @@ def calculate_cart_pricing_and_stock(
     if not items:
         raise HTTPException(status_code=400, detail="Keranjang belanja kosong!")
 
-    active_promos = _get_active_promotions_snapshot(db)
+    promos_by_id, promos_by_product, cart_promos = _get_active_promotions_index(db)
 
     # Evaluasi Customer & Tier Member Discount
     customer_rec = None
@@ -382,6 +412,7 @@ def calculate_cart_pricing_and_stock(
     # ⚡ AUDIT-M3 / K2: Validasi Ketat Keabsahan (Eligibility) Barang Hadiah (is_reward=True)
     # Server TIDAK BOLEH memercayai flag boolean dari klien tanpa verifikasi syarat promo BUY_X_GET_Y.
     reward_items = [it for it in items if getattr(it, "is_reward", False)]
+    claimed_reward_promo_ids = set()
     if reward_items:
         # 1. Kumpulkan kuantitas item pemicu non-reward per produk dan per kategori
         trigger_qty_by_prod: Dict[int, Decimal] = {}
@@ -394,8 +425,9 @@ def calculate_cart_pricing_and_stock(
                     if p_obj.category_id:
                         trigger_qty_by_cat[p_obj.category_id] = trigger_qty_by_cat.get(p_obj.category_id, Decimal("0.000")) + to_decimal(it.qty)
 
-        # 2. Kelompokkan kuantitas hadiah yang diklaim per promo_id
+        # 2. Kelompokkan kuantitas & baris hadiah yang diklaim per promo_id
         claimed_reward_qty_by_promo: Dict[int, Decimal] = {}
+        reward_items_by_promo: Dict[int, List[Any]] = {}
         for r_item in reward_items:
             prm_id = getattr(r_item, "reward_promo_id", None)
             if not prm_id:
@@ -404,10 +436,12 @@ def calculate_cart_pricing_and_stock(
                     detail=f"Baris hadiah untuk produk ID #{r_item.product_id} wajib mencantumkan 'reward_promo_id' yang valid!"
                 )
             claimed_reward_qty_by_promo[prm_id] = claimed_reward_qty_by_promo.get(prm_id, Decimal("0.000")) + to_decimal(r_item.qty)
+            reward_items_by_promo.setdefault(prm_id, []).append(r_item)
+        claimed_reward_promo_ids = set(claimed_reward_qty_by_promo.keys())
 
         # 3. Validasi setiap promo hadiah yang diklaim
         for prm_id, claimed_qty in claimed_reward_qty_by_promo.items():
-            matching_prm = next((p for p in active_promos if p["id"] == prm_id), None)
+            matching_prm = promos_by_id.get(prm_id)
             if not matching_prm:
                 raise HTTPException(
                     status_code=400,
@@ -429,7 +463,7 @@ def calculate_cart_pricing_and_stock(
 
             # Validasi kecocokan produk hadiah
             expected_reward_pid = matching_prm.get("reward_product_id") or matching_prm.get("product_id")
-            for r_item in [it for it in reward_items if getattr(it, "reward_promo_id", None) == prm_id]:
+            for r_item in reward_items_by_promo[prm_id]:
                 if r_item.product_id != expected_reward_pid:
                     raise HTTPException(
                         status_code=400,
@@ -498,26 +532,25 @@ def calculate_cart_pricing_and_stock(
         if is_reward_item:
             # 🎁 Item Hadiah Promosi (BUY_X_GET_Y): 100% Gratis
             line_discount = line_gross
-            matching_prm = next((p for p in active_promos if p["id"] == reward_prm_id), None)
+            matching_prm = promos_by_id.get(reward_prm_id)
             prm_title = matching_prm.get("name") if matching_prm else "Hadiah Promo"
             promo_tag = f"Gratis ({prm_title})"
             applied_promo_id = reward_prm_id
             is_wholesale_item = False
         else:
-            # Evaluasi Diskon Promosi per Produk (Direct SKU Promo atau Category Promo)
+            # Evaluasi Diskon Promosi per Produk via index O(1) (urutan snapshot tetap terjaga)
             applicable_promos = []
 
-            for prm in active_promos:
+            for prm in promos_by_product.get(prod.id, ()):
                 # Cek kecocokan target tier (ALL atau sama dengan tier customer)
                 if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
                     continue
 
-                matches_product = (prm["product_id"] == prod.id)
-                min_qty = to_decimal(prm["min_purchase_qty"])
-                if matches_product and qty_dec >= min_qty:
+                min_qty = prm["min_purchase_qty"]
+                if qty_dec >= min_qty:
                     p_disc = ZERO_MONEY
-                    p_disc_amount = to_decimal(prm["discount_amount"])
-                    p_disc_pct = to_decimal(prm["discount_percent"])
+                    p_disc_amount = prm["discount_amount"]
+                    p_disc_pct = prm["discount_percent"]
 
                     if prm["promo_type"] == "BUY_X_GET_Y":
                         # BOGO memberikan hadiah barang gratis (100% discount pada baris hadiah is_reward=True),
@@ -538,10 +571,7 @@ def calculate_cart_pricing_and_stock(
             if applicable_promos:
                 top_prm, top_p_disc = max(applicable_promos, key=lambda x: x[1])
                 prm_name = top_prm.get("name") or "Promo"
-                has_bogo_reward = any(
-                    bool(getattr(it, "is_reward", False)) and getattr(it, "reward_promo_id", None) == top_prm["id"]
-                    for it in items
-                )
+                has_bogo_reward = top_prm["id"] in claimed_reward_promo_ids
                 if top_prm["is_stackable"]:
                     promo_line_disc = quantize_money(top_p_disc + member_discount)
                     promo_tag = f"{prm_name} + Member" if member_discount > ZERO_MONEY else f"{prm_name}"
@@ -638,27 +668,27 @@ def calculate_cart_pricing_and_stock(
     )
     cart_discount = ZERO_MONEY
     best_cart_promo_id = None
-    if retail_canonical_subtotal > ZERO_MONEY:
-        for prm in active_promos:
-            min_purch_amt = to_decimal(prm["min_purchase_amount"])
-            if prm["product_id"] is None and prm["category_id"] is None and retail_canonical_subtotal >= min_purch_amt:
+    if retail_canonical_subtotal > ZERO_MONEY and cart_promos:
+        # 🛡️ Floor Price Guard untuk diskon nota: hitung total modal sekali di luar loop promo nota
+        retail_total_cost = sum(
+            (quantize_money(to_decimal(it["qty"]) * to_decimal(it["product"].buy_price or 0.0))
+             for it in validated_items if not it.get("is_wholesale") and not it.get("is_reward")),
+            ZERO_MONEY
+        )
+        max_cart_allowable = max(ZERO_MONEY, retail_canonical_subtotal - retail_total_cost)
+        for prm in cart_promos:
+            min_purch_amt = prm["min_purchase_amount"]
+            if retail_canonical_subtotal >= min_purch_amt:
                 if prm["target_tier"] and prm["target_tier"] != "ALL" and prm["target_tier"].upper() != customer_tier:
                     continue
-                p_disc_pct = to_decimal(prm["discount_percent"])
-                p_disc_amt = to_decimal(prm["discount_amount"])
+                p_disc_pct = prm["discount_percent"]
+                p_disc_amt = prm["discount_amount"]
                 curr_disc = ZERO_MONEY
                 if p_disc_pct > ZERO_MONEY:
                     curr_disc = quantize_money((p_disc_pct / Decimal("100.0")) * retail_canonical_subtotal)
                 elif p_disc_amt > ZERO_MONEY:
                     curr_disc = p_disc_amt
 
-                # 🛡️ Floor Price Guard untuk diskon nota: harga akhir tidak boleh di bawah HPP modal.
-                retail_total_cost = sum(
-                    (quantize_money(to_decimal(it["qty"]) * to_decimal(it["product"].buy_price or 0.0))
-                     for it in validated_items if not it.get("is_wholesale") and not it.get("is_reward")),
-                    ZERO_MONEY
-                )
-                max_cart_allowable = max(ZERO_MONEY, retail_canonical_subtotal - retail_total_cost)
                 curr_disc = min(curr_disc, max_cart_allowable)
 
                 if curr_disc > cart_discount:
@@ -1357,16 +1387,33 @@ def pos_checkout(
                 key=lambda x: (canonical_store_id, x["product_id"], bool(x.get("is_reward", False)))
             )
 
+            # ⚡ CONC-LOCK-ORDER + RACK-001: Batch-lock ProductStock SEBELUM ProductAvgCost
+            # dalam urutan kanonik product_id ASC agar identik di POS, BPB, dan Retur (anti AB-BA deadlock).
+            sorted_pids = sorted({it["product_id"] for it in sorted_items})
+            stocks_by_pid: Dict[int, List[ProductStock]] = {}
+            for i in range(0, len(sorted_pids), 500):
+                for s in db.query(ProductStock).filter(
+                    ProductStock.warehouse_store_id == canonical_store_id,
+                    ProductStock.product_id.in_(sorted_pids[i:i + 500]),
+                ).order_by(ProductStock.product_id.asc(), ProductStock.id.asc()).with_for_update().all():
+                    stocks_by_pid.setdefault(s.product_id, []).append(s)
+
+            pac_cache = prefetch_avg_costs(
+                db=db,
+                store_id=canonical_store_id,
+                product_ids=sorted_pids,
+                for_update=True,
+                products_map={it["product_id"]: it["product"] for it in sorted_items},
+                stock_totals={
+                    pid: sum((to_decimal(s.stock_qty) for s in rows), Decimal("0.000"))
+                    for pid, rows in stocks_by_pid.items()
+                },
+            )
+
             detail_records = []
             for item_idx, item in enumerate(sorted_items, 1):
                 prod = item["product"]
-
-                # ⚡ CONC-LOCK-ORDER + RACK-001: Selalu kunci ProductStock SEBELUM ProductAvgCost (relieve_cost)
-                # agar canonical lock order identik di POS, BPB, dan Retur (anti AB-BA deadlock).
-                store_stocks = db.query(ProductStock).filter(
-                    ProductStock.product_id == item["product_id"],
-                    ProductStock.warehouse_store_id == canonical_store_id
-                ).order_by(ProductStock.id.asc()).with_for_update().all()
+                store_stocks = stocks_by_pid.get(item["product_id"], [])
 
                 total_store_avail = sum(s.stock_qty for s in store_stocks) if store_stocks else Decimal("0.000")
                 item_qty_dec = to_decimal(item["qty"])
@@ -1383,7 +1430,8 @@ def pos_checkout(
                     db=db,
                     store_id=canonical_store_id,
                     product_id=item["product_id"],
-                    qty=item["qty"]
+                    qty=item["qty"],
+                    pac_cache=pac_cache,
                 )
                 item_line_cost = quantize_money(to_decimal(item["qty"]) * item_unit_cost)
 
@@ -3190,22 +3238,35 @@ def pos_sales_return(
             if trx.customer_id:
                 locked_cust = db.query(Customer).filter(Customer.id == trx.customer_id).with_for_update().first()
 
-            for ret_idx, itm in enumerate(sorted_items, 1):
-                # Kunci baris stok toko
-                stock_q = db.query(ProductStock).filter(
-                    ProductStock.product_id == itm.product_id,
-                    ProductStock.warehouse_store_id == canonical_store_id
-                )
-                if itm.rack_shelf_id is not None:
-                    stock_q = stock_q.filter(ProductStock.rack_shelf_id == itm.rack_shelf_id)
-                else:
-                    stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
+            # Batch-lock ProductStock -> ProductAvgCost dalam urutan kanonik product_id ASC (INV-004)
+            ret_pids = sorted({itm.product_id for itm in sorted_items})
+            ret_stocks_by_key: Dict[tuple, ProductStock] = {}
+            ret_stock_totals: Dict[int, Decimal] = {}
+            for i in range(0, len(ret_pids), 500):
+                for s in db.query(ProductStock).filter(
+                    ProductStock.warehouse_store_id == canonical_store_id,
+                    ProductStock.product_id.in_(ret_pids[i:i + 500]),
+                ).order_by(ProductStock.product_id.asc(), ProductStock.id.asc()).with_for_update().all():
+                    ret_stocks_by_key.setdefault((s.product_id, s.rack_shelf_id), s)
+                    ret_stock_totals[s.product_id] = ret_stock_totals.get(s.product_id, Decimal("0.000")) + to_decimal(s.stock_qty)
 
-                stock_rec = stock_q.with_for_update().first()
+            pac_cache = prefetch_avg_costs(
+                db=db,
+                store_id=canonical_store_id,
+                product_ids=ret_pids,
+                for_update=True,
+                stock_totals=ret_stock_totals,
+            )
+            now_ret = get_now_wib_naive()
+            ret_dsb_qty_by_pid: Dict[int, Decimal] = {}
+
+            for ret_idx, itm in enumerate(sorted_items, 1):
+                stock_key = (itm.product_id, itm.rack_shelf_id)
+                stock_rec = ret_stocks_by_key.get(stock_key)
                 itm_qty_dec = to_decimal(itm.qty)
                 if stock_rec:
                     stock_rec.stock_qty += itm_qty_dec
-                    stock_rec.updated_at = get_now_wib_naive()
+                    stock_rec.updated_at = now_ret
                 else:
                     stock_rec = ProductStock(
                         product_id=itm.product_id,
@@ -3214,6 +3275,7 @@ def pos_sales_return(
                         stock_qty=itm_qty_dec
                     )
                     db.add(stock_rec)
+                    ret_stocks_by_key[stock_key] = stock_rec
 
                 # Alokasi proporsional lintas baris detail untuk SKU yg sama (baris berbayar dulu, lalu reward/hadiah)
                 cand_rows = list(details_by_prod[itm.product_id])
@@ -3264,11 +3326,15 @@ def pos_sales_return(
                         line_tax_base += quantize_money(orig_tax_base * take_qty / orig_qty_dec)
                         line_tax_amt += quantize_money(orig_tax_amt * take_qty / orig_qty_dec)
 
-                    d_ucost = (
-                        detail_rec.unit_cost
-                        if (detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0"))
-                        else get_avg_cost(db, canonical_store_id, itm.product_id)
-                    )
+                    if detail_rec.unit_cost is not None and detail_rec.unit_cost > Decimal("0"):
+                        d_ucost = detail_rec.unit_cost
+                    else:
+                        pac_fb = pac_cache.get(itm.product_id)
+                        d_ucost = (
+                            pac_fb.avg_cost
+                            if (pac_fb and pac_fb.avg_cost and pac_fb.avg_cost > Decimal("0"))
+                            else get_avg_cost(db, canonical_store_id, itm.product_id)
+                        )
                     ret_line_cost += quantize_money(take_qty * to_decimal(d_ucost))
 
                 unit_price = quantize_money(line_net_subtotal / itm_qty_dec) if itm_qty_dec > Decimal("0") else ZERO_MONEY
@@ -3304,7 +3370,8 @@ def pos_sales_return(
                     store_id=canonical_store_id,
                     product_id=itm.product_id,
                     qty=itm_qty_dec,
-                    unit_price=ret_unit_cost
+                    unit_price=ret_unit_cost,
+                    pac_cache=pac_cache,
                 )
 
                 mov_no = f"RET-POS-{now_wib().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{new_sr.id}-{ret_idx}"
@@ -3321,29 +3388,7 @@ def pos_sales_return(
                     created_by=current_user.id
                 )
                 db.add(movement)
-
-                # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur jual (+)
-                try:
-                    with db.begin_nested():
-                        ret_dsb_q = db.query(DailyStockBalance).filter(
-                            DailyStockBalance.store_id == canonical_store_id,
-                            DailyStockBalance.product_id == itm.product_id,
-                            DailyStockBalance.balance_date == today_wib()
-                        )
-                        updated_ret_dsb = ret_dsb_q.update({
-                            DailyStockBalance.sales_return_qty: DailyStockBalance.sales_return_qty + itm_qty_dec,
-                            DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + itm_qty_dec,
-                            DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + itm_qty_dec,
-                            DailyStockBalance.updated_at: get_now_wib_naive()
-                        }, synchronize_session=False)
-                        if updated_ret_dsb:
-                            ret_dsb_q.update({
-                                DailyStockBalance.total_cost_value: DailyStockBalance.closing_qty * DailyStockBalance.buy_price
-                            }, synchronize_session=False)
-                except OperationalError:
-                    raise
-                except Exception as sync_err:
-                    logger.exception(f"[POS SYNC] Incremental return snapshot error: {sync_err}")
+                ret_dsb_qty_by_pid[itm.product_id] = ret_dsb_qty_by_pid.get(itm.product_id, Decimal("0.000")) + itm_qty_dec
 
                 returned_records.append({
                     "product_id": itm.product_id,
@@ -3353,6 +3398,29 @@ def pos_sales_return(
                     "tax_amount": line_tax_amt,
                     "refund_subtotal": line_refund
                 })
+
+            # ⚡ Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur jual (+) (batched)
+            if ret_dsb_qty_by_pid:
+                try:
+                    dsb_pids = sorted(ret_dsb_qty_by_pid.keys())
+                    ret_today = today_wib()
+                    with db.begin_nested():
+                        for i in range(0, len(dsb_pids), 500):
+                            for dsb_row in db.query(DailyStockBalance).filter(
+                                DailyStockBalance.store_id == canonical_store_id,
+                                DailyStockBalance.product_id.in_(dsb_pids[i:i + 500]),
+                                DailyStockBalance.balance_date == ret_today,
+                            ).order_by(DailyStockBalance.product_id.asc()).with_for_update().all():
+                                add_q = ret_dsb_qty_by_pid[dsb_row.product_id]
+                                dsb_row.sales_return_qty = to_decimal(dsb_row.sales_return_qty or 0) + add_q
+                                dsb_row.total_in_qty = to_decimal(dsb_row.total_in_qty or 0) + add_q
+                                dsb_row.closing_qty = to_decimal(dsb_row.closing_qty or 0) + add_q
+                                dsb_row.total_cost_value = dsb_row.closing_qty * to_decimal(dsb_row.buy_price or 0)
+                                dsb_row.updated_at = now_ret
+                except OperationalError:
+                    raise
+                except Exception as sync_err:
+                    logger.exception(f"[POS SYNC] Incremental return snapshot error: {sync_err}")
 
             new_sr.total_amount = total_refund_amount
             new_sr.tax_amount = total_return_tax_amount

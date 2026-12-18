@@ -43,7 +43,7 @@ from desktop.spacing import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
-from desktop.locale_id import get_now_wib
+from desktop.locale_id import get_now_wib, format_qty_display
 from desktop.export_helper import format_export_error
 from desktop.views.button_helper import (
     create_btn_primary,
@@ -476,10 +476,10 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
                     name,
                     cat_name,
                     unit,
-                    f"{wh_s:,}".replace(",", "."),
-                    f"{disp_s:,}".replace(",", "."),
-                    f"{tot_s:,}".replace(",", "."),
-                    f"{min_s:,}".replace(",", "."),
+                    format_qty_display(wh_s),
+                    format_qty_display(disp_s),
+                    format_qty_display(tot_s),
+                    format_qty_display(min_s),
                     format_rupiah(bp),
                     format_rupiah(asset_v),
                     status_text,
@@ -511,6 +511,48 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         elif hasattr(self.main_app, "switch_to_tab"):
             self.main_app.switch_to_tab("report_stock_card")
 
+    def _snapshot_export_filters(self):
+        sel_cat = self.cb_category.get().strip() if hasattr(self, "cb_category") else "Semua Kategori"
+        return {
+            "store_id": client_config.get("store_id", 1),
+            "kw": self.ent_search.get().strip() if hasattr(self, "ent_search") else "",
+            "cat_id": self._cat_name_to_id.get(sel_cat) if sel_cat != "Semua Kategori" else None,
+            "stat_code": self._resolve_stock_status_code() if hasattr(self, "cb_status") else None,
+            "server_mode": bool(getattr(self, "_server_mode", False)),
+            "fallback_items": list(self.filtered_products),
+        }
+
+    @staticmethod
+    def _fetch_all_products_for_export(snap):
+        if not snap["server_mode"]:
+            return snap["fallback_items"]
+        all_rows = []
+        page = 1
+        while True:
+            res = api_client.get_products(
+                store_id=snap["store_id"],
+                query=snap["kw"] or None,
+                category_id=snap["cat_id"],
+                stock_status=snap["stat_code"],
+                page=page,
+                limit=500,
+                include_forecasting=False,
+                include_stock_summary=False,
+            )
+            if isinstance(res, dict) and "items" in res:
+                batch = res.get("items") or []
+                all_rows.extend(batch)
+                total_count = int(res.get("total_count") or len(all_rows))
+                if not batch or len(all_rows) >= total_count or len(batch) < 500:
+                    break
+                page += 1
+            elif isinstance(res, list):
+                all_rows.extend(res)
+                break
+            else:
+                break
+        return all_rows
+
     def _export_excel(self):
         if not self.filtered_products:
             messagebox.showinfo("Export", "Tidak ada data produk untuk diekspor!", parent=self)
@@ -531,9 +573,10 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         if not filename:
             return
 
-        prods_to_export = list(self.filtered_products)
+        snap = self._snapshot_export_filters()
 
         def _bg_task():
+            prods_to_export = self._fetch_all_products_for_export(snap)
             headers = [
                 "No", "Barcode / SKU", "Nama Produk", "Kategori", "Satuan",
                 "Stok Gudang", "Stok Display", "Total Stok", "Stok Min",
@@ -574,11 +617,12 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             return filename
 
         def _on_done(res):
-            if res:
+            if self.winfo_exists() and res:
                 messagebox.showinfo("Export Sukses", f"Laporan Posisi Stok disimpan ke:\n{res}", parent=self)
 
         def _on_error(err):
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor:\n{format_export_error(err, filename)}", parent=self)
+            if self.winfo_exists():
+                messagebox.showerror("Export Gagal", f"Gagal mengekspor:\n{format_export_error(err, filename)}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
@@ -597,14 +641,17 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         if not filename:
             return
 
-        try:
+        snap = self._snapshot_export_filters()
+
+        def _bg_task():
+            prods_to_export = self._fetch_all_products_for_export(snap)
             headers = [
                 "No", "Barcode / SKU", "Nama Produk", "Kategori", "Satuan",
                 "Stok Gudang", "Stok Display", "Total Stok", "Stok Min",
                 "Harga Beli / HPP", "Nilai Aset Persediaan", "Status"
             ]
             rows = []
-            for idx, p in enumerate(self.filtered_products, start=1):
+            for idx, p in enumerate(prods_to_export, start=1):
                 wh_s = p.get("stock_warehouse") if p.get("stock_warehouse") is not None else (p.get("total_warehouse_stock") or 0)
                 disp_s = p.get("stock_display") if p.get("stock_display") is not None else (p.get("total_display_stock") or 0)
                 tot_s = p.get("total_stock") or 0
@@ -629,9 +676,17 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
                     status_txt,
                 ])
             export_records_to_csv(filename, headers, rows)
-            messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV:\n{format_export_error(e, filename)}", parent=self)
+            return filename
+
+        def _on_done(res):
+            if self.winfo_exists() and res:
+                messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{res}", parent=self)
+
+        def _on_error(err):
+            if self.winfo_exists():
+                messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV:\n{format_export_error(err, filename)}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
 
 class ReportStockOverviewView(KPICardMixin, tk.Frame):

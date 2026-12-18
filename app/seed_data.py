@@ -19,7 +19,7 @@ from app.auth import get_password_hash
 
 logger = logging.getLogger(__name__)
 
-def seed_initial_data(db: Session, include_sample_products: bool = False):
+def seed_initial_data(db: Session, include_sample_products: bool = False, admin_password: str | None = None):
     logger.info("Memulai pengecekan & seeding data awal ritel...")
 
     # 1. ROLES (Master data yang selalu dibutuhkan sistem)
@@ -115,16 +115,29 @@ def seed_initial_data(db: Session, include_sample_products: bool = False):
             or os.getenv("TOKOKU_SEED_DEMO_USERS", "").lower() in ("true", "1", "yes")
         )
         seed_admin_pw = os.getenv("TOKOKU_SEED_ADMIN_PASSWORD", "").strip()
+        passed_admin_pw = (admin_password or "").strip()
         if len(seed_admin_pw) >= 8:
             admin_pw = seed_admin_pw
+            admin_must_change = False
+        elif len(passed_admin_pw) >= 8:
+            admin_pw = passed_admin_pw
+            admin_must_change = False
         elif is_dev_or_test:
             admin_pw = "admin123"
+            admin_must_change = not is_pytest
         else:
             admin_pw = _secrets.token_urlsafe(12)
-            print(f"[SECURITY] Password awal admin acak dibuat (wajib diganti saat login): {admin_pw}")
+            admin_must_change = True
+            logger.warning("[SECURITY] Password awal admin acak dibuat otomatis (wajib diganti saat login pertama / atur via TOKOKU_SEED_ADMIN_PASSWORD).")
 
+        role_label_map = {
+            (admin_role.id if admin_role else 1): "Admin",
+            (cashier_role.id if cashier_role else 1): "Cashier",
+            (spv_role.id if spv_role else 1): "Supervisor",
+            (wh_role.id if wh_role else 1): "Warehouse",
+        }
         users_data = [
-            {"username": "admin", "password": admin_pw, "name": "Super Administrator", "role_id": admin_role.id if admin_role else 1, "store_id": main_store.id, "email": "admin@tokoku.local", "must_change": (not is_pytest) and (not (len(seed_admin_pw) >= 8))},
+            {"username": "admin", "password": admin_pw, "name": "Super Administrator", "role_id": admin_role.id if admin_role else 1, "store_id": main_store.id, "email": "admin@tokoku.local", "must_change": admin_must_change},
         ]
         if is_dev_or_test:
             users_data.extend([
@@ -132,6 +145,7 @@ def seed_initial_data(db: Session, include_sample_products: bool = False):
                 {"username": "spv1", "password": "spv12345", "name": "Budi Santoso (Supervisor)", "role_id": spv_role.id if spv_role else 1, "store_id": main_store.id, "email": "spv1@tokoku.local", "must_change": not is_pytest},
                 {"username": "gudang1", "password": "gudang123", "name": "Joko Widodo (Staff Gudang)", "role_id": wh_role.id if wh_role else 1, "store_id": main_store.id, "email": "gudang@tokoku.local", "must_change": not is_pytest},
             ])
+        seeded_accounts = []
         for u in users_data:
             if not db.query(User).filter(User.username == u["username"]).first():
                 db.add(User(
@@ -144,6 +158,8 @@ def seed_initial_data(db: Session, include_sample_products: bool = False):
                     is_active=True,
                     must_change_password=u["must_change"]
                 ))
+                seeded_accounts.append({"username": u["username"], "role": role_label_map.get(u["role_id"], "Staff")})
+        db.info["_seeded_accounts"] = seeded_accounts
         db.commit()
 
     # 4.5. UNITS (SATUAN PRODUK STANDAR RETAIL - Reference Data)

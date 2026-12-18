@@ -10,10 +10,8 @@ Menyediakan pengelolaan buku pembantu aktiva tetap toko:
 =============================================================================
 """
 
-import os
 import tkinter as tk
-from tkinter import messagebox
-from datetime import datetime, date
+from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from PIL import Image, ImageTk
 
@@ -48,7 +46,7 @@ from desktop.spacing import (
 from desktop.config import client_config
 from desktop.api_client import api_client, run_in_background
 from desktop.export_helper import export_treeview_to_excel
-from desktop.locale_id import format_rupiah, parse_rupiah_input, parse_date_input
+from desktop.locale_id import format_rupiah, parse_rupiah_input, parse_date_input, today_wib, now_wib
 from desktop.thermal_printer import get_installed_windows_printers, print_fixed_asset_labels
 from desktop.views.button_helper import (
     create_btn_success, create_btn_secondary, create_btn_save, create_btn_cancel, create_btn_primary,
@@ -56,7 +54,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.table_helper import create_scrolled_treeview
-from desktop.views.view_mixins import KPICardMixin
+from desktop.views.view_mixins import SearchDebounceMixin
 from desktop.views.modal_helper import setup_modal_window, StandardModal, show_error
 from desktop.design_system import (
     ds_filter_button,
@@ -207,7 +205,7 @@ class FixedAssetFormModal(StandardModal):
         self.ent_acq_date = ds_search_entry(
             r4, placeholder="", font=(FONT_NAME, 10), width=14
         )
-        self.ent_acq_date.insert(0, date.today().strftime("%Y-%m-%d"))
+        self.ent_acq_date.insert(0, today_wib().strftime("%Y-%m-%d"))
         self.ent_acq_date.pack(side="left", padx=(0, SP_6))
 
         create_btn_datepicker(r4, target_entry=self.ent_acq_date, parent_modal=self, size="sm").pack(side="left", padx=(0, SP_10))
@@ -234,13 +232,13 @@ class FixedAssetFormModal(StandardModal):
         self.ent_due_date = ds_search_entry(
             self.frm_ap_row, placeholder="", font=(FONT_NAME, 10), width=12
         )
-        self.ent_due_date.insert(0, date.today().strftime("%Y-%m-%d"))
+        self.ent_due_date.insert(0, today_wib().strftime("%Y-%m-%d"))
 
-        tk.Label(self.frm_acq_extra, text="No. Faktur / Ref Beli:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w")
+        tk.Label(self.frm_acq_extra, text="No. Faktur / Ref Beli:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w")
         self.ent_purchase_ref.pack(fill="x", pady=(0, SP_4))
-        tk.Label(self.frm_ap_row, text="Supplier (AP):", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_4))
+        tk.Label(self.frm_ap_row, text="Supplier (AP):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_4))
         self.cb_supplier.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
-        tk.Label(self.frm_ap_row, text="Jatuh Tempo:", font=(FONT_NAME, 8, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_4))
+        tk.Label(self.frm_ap_row, text="Jatuh Tempo:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_4))
         self.ent_due_date.pack(side="left", padx=(0, SP_4))
         create_btn_datepicker(self.frm_ap_row, target_entry=self.ent_due_date, parent_modal=self, size="sm").pack(side="left")
 
@@ -321,8 +319,11 @@ class FixedAssetFormModal(StandardModal):
             self.ent_code.insert(0, d["asset_code"])
             self.ent_code.configure(state="disabled")
 
-        if d.get("category") in ASSET_CATEGORIES:
-            self.cb_category.set(d["category"])
+        cat = d.get("category")
+        if cat:
+            if cat not in ASSET_CATEGORIES:
+                self.cb_category.configure(values=ASSET_CATEGORIES + [cat])
+            self.cb_category.set(cat)
 
         for attr, key in (("ent_name", "name"), ("ent_brand", "brand"), ("ent_model", "model_type"), ("ent_serial", "serial_no"), ("ent_location", "location"), ("ent_purchase_ref", "purchase_ref"), ("ent_notes", "notes")):
             if d.get(key):
@@ -341,9 +342,13 @@ class FixedAssetFormModal(StandardModal):
             self.ent_acq_date.insert(0, str(d["acquisition_date"]))
             self.ent_acq_date.configure(state="disabled")
 
-        if d.get("acquisition_cost"):
+        def _fmt_num(val) -> str:
+            fval = float(val)
+            return str(int(fval)) if fval.is_integer() else f"{fval:.2f}".rstrip("0").rstrip(".")
+
+        if d.get("acquisition_cost") is not None:
             self.ent_cost.delete(0, "end")
-            self.ent_cost.insert(0, str(int(float(d["acquisition_cost"]))))
+            self.ent_cost.insert(0, _fmt_num(d["acquisition_cost"]))
             self.ent_cost.configure(state="disabled")
 
         if d.get("useful_life_months"):
@@ -352,7 +357,7 @@ class FixedAssetFormModal(StandardModal):
 
         if d.get("salvage_value") is not None:
             self.ent_salvage.delete(0, "end")
-            self.ent_salvage.insert(0, str(int(float(d["salvage_value"]))))
+            self.ent_salvage.insert(0, _fmt_num(d["salvage_value"]))
 
     def _save(self):
         name = self.ent_name.get().strip()
@@ -376,10 +381,15 @@ class FixedAssetFormModal(StandardModal):
             messagebox.showwarning("Perhatian", "Masa manfaat harus berupa angka bulan > 0!", parent=self)
             return
 
+        raw_salvage = self.ent_salvage.get().strip()
         try:
-            salvage_val = float(parse_rupiah_input(self.ent_salvage.get().strip() or "0"))
-        except Exception:
-            salvage_val = 0.0
+            salvage_val = float(parse_rupiah_input(raw_salvage or "0"))
+        except Exception as exc:
+            messagebox.showwarning("Perhatian", f"Nilai residu tidak valid:\n{exc}", parent=self)
+            return
+        if salvage_val < 0:
+            messagebox.showwarning("Perhatian", "Nilai residu tidak boleh bernilai negatif!", parent=self)
+            return
 
         notes = self.ent_notes.get().strip() or None
 
@@ -409,7 +419,10 @@ class FixedAssetFormModal(StandardModal):
                 messagebox.showwarning("Perhatian", "Nilai residu tidak boleh melebihi nilai perolehan!", parent=self)
                 return
 
-            acq_dt = parse_date_input(self.ent_acq_date.get().strip())
+            try:
+                acq_dt = parse_date_input(self.ent_acq_date.get().strip())
+            except ValueError:
+                acq_dt = None
             if not acq_dt:
                 messagebox.showwarning("Perhatian", "Format tanggal perolehan harus YYYY-MM-DD atau DD/MM/YYYY!", parent=self)
                 return
@@ -422,14 +435,17 @@ class FixedAssetFormModal(StandardModal):
                 if not supplier_id:
                     messagebox.showwarning("Perhatian", "Pembelian kredit (Utang Supplier) wajib memilih Supplier!", parent=self)
                     return
-                due_dt = parse_date_input(self.ent_due_date.get().strip())
+                try:
+                    due_dt = parse_date_input(self.ent_due_date.get().strip())
+                except ValueError:
+                    due_dt = None
                 if not due_dt:
                     messagebox.showwarning("Perhatian", "Format tanggal jatuh tempo tidak valid!", parent=self)
                     return
                 due_date_str = due_dt.strftime("%Y-%m-%d")
 
             payload = {
-                "store_id": client_config.get("store_id", 1),
+                "store_id": client_config.get("store_id") or 1,
                 "asset_code": code,
                 "name": name,
                 "brand": brand,
@@ -456,12 +472,17 @@ class FixedAssetFormModal(StandardModal):
             return api_client.create_fixed_asset(payload)
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             messagebox.showinfo("Berhasil", f"Aktiva '{name}' berhasil disimpan!", parent=self)
-            if self.on_saved:
-                self.on_saved()
+            cb = self.on_saved
             self.close_modal()
+            if cb:
+                cb()
 
         def _on_error(err):
+            if not self.winfo_exists():
+                return
             self.btn_save.configure(state="normal", text="Simpan Aktiva")
             messagebox.showerror("Gagal Simpan", f"Gagal menyimpan aktiva tetap:\n{err}", parent=self)
 
@@ -487,7 +508,7 @@ class DepreciationPostingModal(StandardModal):
         f_inner = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16)
         f_inner.pack(fill="both", expand=True)
 
-        now = date.today()
+        now = today_wib()
         # Periode Tahun
         tk.Label(f_inner, text="Tahun Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
         years = [str(y) for y in range(now.year - 3, now.year + 2)]
@@ -515,7 +536,7 @@ class DepreciationPostingModal(StandardModal):
                  "• Debit  : 6105 - Beban Penyusutan\n"
                  "• Kredit : 1502 - Akumulasi Penyusutan Peralatan\n"
                  "(Otomatis meng-update Neraca & Laba Rugi)",
-            font=(FONT_NAME, 8), fg=TEXT_PRIMARY, bg=BG_MAIN, justify="left"
+            font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_MAIN, justify="left"
         ).pack(anchor="w")
 
         # 3. Action Buttons pada bottom_bar StandardModal
@@ -535,10 +556,12 @@ class DepreciationPostingModal(StandardModal):
 
         def _call_api():
             return api_client.post_fixed_assets_depreciation(
-                year=year, month=month, store_id=client_config.get("store_id", 1), create_journal=True
+                year=year, month=month, store_id=client_config.get("store_id") or 1, create_journal=True
             )
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             total_assets = res.get("total_assets_processed", 0)
             total_depr = res.get("total_depreciation_amount", 0.0)
             je_no = res.get("journal_entry_no") or "-"
@@ -551,12 +574,15 @@ class DepreciationPostingModal(StandardModal):
                 f"Neraca dan Laporan Laba Rugi telah ter-update otomatis."
             )
             messagebox.showinfo("Posting Berhasil", msg, parent=self)
-            if self.on_posted:
-                self.on_posted()
+            cb = self.on_posted
             self.close_modal()
+            if cb:
+                cb()
 
         def _on_error(err):
-            self.btn_post.configure(state="normal", text="⚡ Posting Jurnal")
+            if not self.winfo_exists():
+                return
+            self.btn_post.configure(state="normal", text="Posting Jurnal")
             messagebox.showerror("Gagal Posting", f"Penyusutan tidak dapat diposting:\n{err}", parent=self)
 
         run_in_background(_call_api, on_done=_on_done, on_error=_on_error, root=self)
@@ -609,7 +635,7 @@ class AssetDisposalModal(StandardModal):
         d_row = tk.Frame(f, bg=bg)
         d_row.pack(fill="x", pady=(0, SP_8))
         self.ent_date = ds_search_entry(d_row, placeholder="", font=(FONT_NAME, 10), width=16)
-        self.ent_date.insert(0, date.today().strftime("%Y-%m-%d"))
+        self.ent_date.insert(0, today_wib().strftime("%Y-%m-%d"))
         self.ent_date.pack(side="left", padx=(0, SP_6))
         create_btn_datepicker(d_row, target_entry=self.ent_date, parent_modal=self, size="sm").pack(side="left")
 
@@ -631,7 +657,7 @@ class AssetDisposalModal(StandardModal):
 
         self.lbl_journal_info = tk.Label(
             f, text="Jurnal otomatis menutup akun 1501 & 1502 serta membukukan Laba/Rugi ke Buku Besar.",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=bg, anchor="w", wraplength=490, justify="left"
+            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=bg, anchor="w", wraplength=490, justify="left"
         )
         self.lbl_journal_info.pack(fill="x")
 
@@ -648,17 +674,25 @@ class AssetDisposalModal(StandardModal):
 
     def _submit(self):
         dtype = (self.cb_type.get() or "DAMAGED").split(" — ")[0].strip()
-        dt = parse_date_input(self.ent_date.get().strip())
+        try:
+            dt = parse_date_input(self.ent_date.get().strip())
+        except ValueError:
+            dt = None
         if not dt:
             messagebox.showwarning("Perhatian", "Format tanggal kejadian tidak valid!", parent=self)
             return
-        try:
-            proceeds = float(parse_rupiah_input(self.ent_proceeds.get().strip() or "0")) if dtype == "SOLD" else 0.0
-        except Exception:
+        if dtype == "SOLD":
+            raw_proceeds = self.ent_proceeds.get().strip()
+            try:
+                proceeds = float(parse_rupiah_input(raw_proceeds or "0"))
+            except Exception as exc:
+                messagebox.showwarning("Perhatian", f"Nominal hasil jual tidak valid:\n{exc}", parent=self)
+                return
+            if proceeds < 0:
+                messagebox.showwarning("Perhatian", "Nominal hasil jual tidak boleh negatif!", parent=self)
+                return
+        else:
             proceeds = 0.0
-        if proceeds < 0:
-            messagebox.showwarning("Perhatian", "Nominal hasil jual tidak boleh negatif!", parent=self)
-            return
 
         payload = {
             "disposal_type": dtype,
@@ -673,13 +707,18 @@ class AssetDisposalModal(StandardModal):
             return api_client.dispose_fixed_asset(self.asset_data["id"], payload)
 
         def _done(res):
+            if not self.winfo_exists():
+                return
             msg = res.get("message", "Aktiva berhasil dilepas.") if isinstance(res, dict) else "Aktiva berhasil dilepas."
             messagebox.showinfo("Berhasil", msg, parent=self)
-            if self.on_disposed:
-                self.on_disposed()
+            cb = self.on_disposed
             self.close_modal()
+            if cb:
+                cb()
 
         def _err(err):
+            if not self.winfo_exists():
+                return
             self.btn_confirm.configure(state="normal", text="Proses Pelepasan & Jurnal")
             messagebox.showerror("Gagal", f"Gagal memproses pelepasan aktiva:\n{err}", parent=self)
 
@@ -744,8 +783,10 @@ class AssetLabelPrintModal(StandardModal):
             return print_fixed_asset_labels(self.assets, mode="TSPL" if is_tspl else "A4_HTML", target_printer=printer)
 
         def _done(res):
+            if not self.winfo_exists():
+                return
             ok, msg = res
-            self.btn_print.configure(state="normal", text="🖨️ Cetak Label")
+            self.btn_print.configure(state="normal", text="Cetak Label")
             if ok:
                 messagebox.showinfo("Selesai", msg, parent=self)
                 self.close_modal()
@@ -753,13 +794,15 @@ class AssetLabelPrintModal(StandardModal):
                 messagebox.showerror("Gagal Cetak", msg, parent=self)
 
         def _err(err):
-            self.btn_print.configure(state="normal", text="🖨️ Cetak Label")
+            if not self.winfo_exists():
+                return
+            self.btn_print.configure(state="normal", text="Cetak Label")
             messagebox.showerror("Error Cetak", str(err), parent=self)
 
         run_in_background(_work, on_done=_done, on_error=_err, root=self)
 
 
-class AccountingFixedAssetView(KPICardMixin, tk.Frame):
+class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
     """Tampilan Layar Utama Aktiva Tetap (Fixed Asset Register)."""
 
     def __init__(self, parent, main_window):
@@ -768,6 +811,7 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
 
         self.raw_assets = []
         self.summary_data = {}
+        self._load_seq = 0
         self._build_ui()
 
     def _build_ui(self):
@@ -820,7 +864,7 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(0, SP_4))
         self.ent_search = ds_search_entry(
             tb_r2, placeholder_text="Kode / Nama / Merk / Tipe / SN / Lokasi...", width=230,
-            command=lambda: self._apply_filters(reset_page=True)
+            on_change=lambda: self._debounce_search(lambda: self._apply_filters(reset_page=True), delay_ms=300)
         )
         self.ent_search.pack(side="left", padx=(0, SP_8))
 
@@ -863,7 +907,10 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
             flex_cols=("name", "brand", "model", "location"),
             fixed_cols=("no", "code", "category", "acq_date", "cost", "useful_life", "depr", "book_val", "status"),
         )
-        self.tree.bind("<Double-1>", lambda _: self._on_edit() if self.tree.selection() else None)
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self._on_edit() if self.tree.identify_region(e.x, e.y) == "cell" and self.tree.selection() else None,
+        )
 
         # 3. Paginator
         self.paginator = TablePaginator(
@@ -888,7 +935,7 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         if reset_page:
             self.paginator.current_page = 1
         page = self.paginator.current_page
-        limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+        limit = 200 if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
 
         cat = self.cb_filter_category.get()
         category = cat if cat != "Semua Kategori" else None
@@ -897,8 +944,10 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
         status = st if st != "Semua Status" else None
 
         search = self.ent_search.get().strip() or None
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
 
+        self._load_seq += 1
+        req_seq = self._load_seq
         self.paginator.set_loading(True)
 
         def _fetch():
@@ -907,7 +956,7 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
             )
 
         def _on_done(res):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or req_seq != self._load_seq:
                 return
             if not res or not isinstance(res, dict):
                 self._render_table([], 0)
@@ -921,8 +970,10 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
             self._render_table(self.raw_assets, total_count)
 
         def _on_error(err):
-            if self.winfo_exists():
-                messagebox.showerror("Error", f"Gagal memuat data Aktiva Tetap:\n{err}", parent=self)
+            if not self.winfo_exists() or req_seq != self._load_seq:
+                return
+            self.paginator.set_loading(False)
+            messagebox.showerror("Error", f"Gagal memuat data Aktiva Tetap:\n{err}", parent=self)
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
@@ -1030,11 +1081,15 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
             return api_client.delete_fixed_asset(asset["id"])
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             msg = res.get("message") if isinstance(res, dict) else "Aktiva berhasil dihapus."
             messagebox.showinfo("Selesai", msg, parent=self)
             self.load_data()
 
         def _on_error(err):
+            if not self.winfo_exists():
+                return
             messagebox.showerror("Gagal Hapus", f"Gagal menghapus aktiva tetap:\n{err}", parent=self)
 
         run_in_background(_do_delete, on_done=_on_done, on_error=_on_error, root=self)
@@ -1047,32 +1102,60 @@ class AccountingFixedAssetView(KPICardMixin, tk.Frame):
             messagebox.showinfo("Info", "Tidak ada data aktiva tetap untuk diekspor.", parent=self)
             return
 
-        os.makedirs("reports", exist_ok=True)
-        filename = f"reports/daftar_aktiva_tetap_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+        filename = filedialog.asksaveasfilename(
+            parent=self,
+            title="Simpan Daftar Aktiva Tetap ke Excel",
+            defaultextension=".xlsx",
+            filetypes=[("Excel Workbook", "*.xlsx")],
+            initialfile=f"daftar_aktiva_tetap_{now_wib().strftime('%Y%m%d_%H%M%S')}.xlsx",
+        )
+        if not filename:
+            return
+
+        cat = self.cb_filter_category.get()
+        category = cat if cat != "Semua Kategori" else None
+        st = self.cb_filter_status.get()
+        status = st if st != "Semua Status" else None
+        search = self.ent_search.get().strip() or None
+        store_id = client_config.get("store_id") or 1
+
         headers = [
             "No", "Kode Aset", "Nama Aset", "Merk", "Tipe/Model", "No Seri", "Lokasi",
             "Kategori", "Sumber Beli", "Tgl Perolehan", "Nilai Perolehan",
             "Masa Manfaat (Bln)", "Akumulasi Penyusutan", "Nilai Buku", "Status", "Catatan"
         ]
-        rows = [
-            [
-                idx, a.get("asset_code", ""), a.get("name", ""), a.get("brand") or "",
-                a.get("model_type") or "", a.get("serial_no") or "", a.get("location") or "",
-                a.get("category", ""), a.get("acquisition_source") or "SALDO_AWAL",
-                str(a.get("acquisition_date", "")), float(a.get("acquisition_cost", 0) or 0),
-                a.get("useful_life_months", 48), float(a.get("accumulated_depreciation", 0) or 0),
-                float(a.get("book_value", 0) or 0), a.get("status", ""), a.get("notes") or ""
-            ]
-            for idx, a in enumerate(self.raw_assets, 1)
-        ]
 
         def _export():
+            all_assets = []
+            page = 1
+            while True:
+                res = api_client.get_fixed_assets(
+                    page=page, limit=200, category=category, status=status, search=search, store_id=store_id
+                ) or {}
+                chunk = res.get("items", []) if isinstance(res, dict) else (res if isinstance(res, list) else [])
+                total_count = res.get("total_count", len(chunk)) if isinstance(res, dict) else len(chunk)
+                all_assets.extend(chunk)
+                if not chunk or len(all_assets) >= total_count:
+                    break
+                page += 1
+
+            rows = [
+                [
+                    idx, a.get("asset_code", ""), a.get("name", ""), a.get("brand") or "",
+                    a.get("model_type") or "", a.get("serial_no") or "", a.get("location") or "",
+                    a.get("category", ""), a.get("acquisition_source") or "SALDO_AWAL",
+                    str(a.get("acquisition_date", "")), float(a.get("acquisition_cost") or 0),
+                    a.get("useful_life_months", 48), float(a.get("accumulated_depreciation") or 0),
+                    float(a.get("book_value") or 0), a.get("status", ""), a.get("notes") or ""
+                ]
+                for idx, a in enumerate(all_assets, 1)
+            ]
             return export_treeview_to_excel(None, filepath=filename, title="DAFTAR AKTIVA TETAP (FIXED ASSET REGISTER)", headers=headers, rows=rows)
 
         run_in_background(
             _export,
-            on_done=lambda p: messagebox.showinfo("Ekspor Berhasil", f"Daftar Aktiva Tetap berhasil diekspor ke:\n{p}", parent=self),
-            on_error=lambda err: messagebox.showerror("Gagal Ekspor", str(err), parent=self),
+            on_done=lambda p: self.winfo_exists() and messagebox.showinfo("Ekspor Berhasil", f"Daftar Aktiva Tetap berhasil diekspor ke:\n{p}", parent=self),
+            on_error=lambda err: self.winfo_exists() and messagebox.showerror("Gagal Ekspor", str(err), parent=self),
             root=self,
         )
 
@@ -1238,7 +1321,7 @@ class AssetOpnameDialog(StandardModal):
         run_in_background(
             lambda: api_client.get_active_asset_opname(store_id=self._store_id),
             on_done=self._on_active_checked,
-            on_error=lambda err: show_error("Gagal Memuat Sesi", err, parent=self),
+            on_error=lambda err: self.winfo_exists() and show_error("Gagal Memuat Sesi", err, parent=self),
             root=self,
         )
 
@@ -1290,7 +1373,7 @@ class AssetOpnameDialog(StandardModal):
         run_in_background(
             lambda: api_client.get_asset_opname_detail(session_id),
             on_done=self._on_detail_loaded,
-            on_error=lambda err: show_error("Gagal Memuat Detail Opname", err, parent=self),
+            on_error=lambda err: self.winfo_exists() and show_error("Gagal Memuat Detail Opname", err, parent=self),
             root=self,
         )
 
@@ -1325,8 +1408,10 @@ class AssetOpnameDialog(StandardModal):
 
             def _done(res):
                 self._is_syncing = False
-                if not self.winfo_exists():
+                if not self.winfo_exists() or not res:
                     return
+                if res.get("session"):
+                    self.session_data = res["session"]
                 if res.get("server_time"):
                     self._last_sync_time = res["server_time"]
                 incoming = res.get("items", [])
@@ -1341,7 +1426,7 @@ class AssetOpnameDialog(StandardModal):
                             else:
                                 self.items.append(upd)
                         changed = True
-                elif len(incoming) != len(self.items):
+                elif incoming != self.items:
                     self.items = incoming
                     changed = True
                 if changed:
@@ -1429,6 +1514,8 @@ class AssetOpnameDialog(StandardModal):
                 self.tree.see(iid)
             self.ent_actual_loc.delete(0, "end")
             self.ent_actual_loc.insert(0, match.get("actual_location") or match.get("expected_location") or "")
+            self.ent_notes.delete(0, "end")
+            self.ent_notes.insert(0, match.get("notes") or "")
             self.ent_actual_loc.focus_set()
         else:
             messagebox.showwarning("Tidak Ditemukan", f"Aset '{q}' tidak ada pada sesi opname ini.", parent=self)
@@ -1466,7 +1553,7 @@ class AssetOpnameDialog(StandardModal):
         run_in_background(
             lambda: api_client.scan_asset_opname_item(sid, payload),
             on_done=_done,
-            on_error=lambda err: show_error("Gagal Simpan Kondisi", err, parent=self),
+            on_error=lambda err: self.winfo_exists() and show_error("Gagal Simpan Kondisi", err, parent=self),
             root=self,
         )
 
@@ -1475,16 +1562,25 @@ class AssetOpnameDialog(StandardModal):
             return
         sid = self.session_data["id"]
         tok = self.session_data.get("session_token") or ""
+        opname_no = self.session_data.get("opname_no")
 
-        def _done(net):
-            if not self.winfo_exists():
-                return
+        def _task():
+            net = api_client.get_server_network_info()
             base_url = (net or {}).get("mobile_asset_opname_url") or f"http://{(net or {}).get('server_ip', '127.0.0.1')}:8000/api/accounting/fixed-assets/opname/mobile"
             full_url = f"{base_url}?session_id={sid}&token={tok}"
-            qr_win = tk.Toplevel(self)
-            setup_modal_window(qr_win, parent=self, width=420, height=500, title=f"QR Opname Aset: {self.session_data.get('opname_no')}")
-            import qrcode
+            try:
+                import qrcode
+            except ImportError as exc:
+                raise RuntimeError("Pustaka 'qrcode' belum terpasang di Python lokal.") from exc
             img = qrcode.make(full_url).resize((260, 260), Image.Resampling.LANCZOS)
+            return full_url, img
+
+        def _done(result):
+            if not self.winfo_exists():
+                return
+            full_url, img = result
+            qr_win = tk.Toplevel(self)
+            setup_modal_window(qr_win, parent=self, width=420, height=500, title=f"QR Opname Aset: {opname_no}")
             self._qr_img_ref = ImageTk.PhotoImage(img)
             tk.Label(qr_win, text="Scan QR Code dari HP (Wi-Fi LAN Toko):", font=FONT_BOLD, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY, pady=8).pack(fill="x", padx=SP_12, pady=(SP_10, 4))
             tk.Label(qr_win, image=self._qr_img_ref, bg=BG_MODAL_CARD, pady=8).pack(pady=SP_8)
@@ -1495,9 +1591,9 @@ class AssetOpnameDialog(StandardModal):
             ent_url.pack(fill="x", padx=SP_12, pady=SP_8)
 
         run_in_background(
-            api_client.get_server_network_info,
+            _task,
             on_done=_done,
-            on_error=lambda err: show_error("Gagal Memuat Info Jaringan", err, parent=self),
+            on_error=lambda err: self.winfo_exists() and show_error("Gagal Membuat QR Opname", err, parent=self),
             root=self,
         )
 
@@ -1554,7 +1650,7 @@ class AssetOpnameDialog(StandardModal):
         run_in_background(
             lambda: api_client.cancel_asset_opname(sid),
             on_done=_done,
-            on_error=lambda err: show_error("Gagal Membatalkan", err, parent=self),
+            on_error=lambda err: self.winfo_exists() and show_error("Gagal Membatalkan", err, parent=self),
             root=self,
         )
 

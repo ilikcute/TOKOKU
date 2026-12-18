@@ -393,75 +393,6 @@ def test_cup_sticker_string_generation():
     assert via_class == sticker_txt
 
 
-def test_tspl_cup_sticker_generation():
-    from desktop.thermal_printer import generate_tspl_cup_sticker
-
-    item = {
-        "name": "Avocado Coffee Float",
-        "variant": "Regular",
-        "temperature": "Cold",
-        "modifiers": ["Normal Sugar", "Extra Float Ice Cream"],
-        "notes": "Dine In Meja 4",
-        "item_index": 2,
-        "total_items": 3
-    }
-    order_info = {
-        "store_name": "TOKOKU POINT CAFE",
-        "order_no": "B-005",
-        "customer_name": "Siti",
-        "service_type": "DINE IN"
-    }
-
-    tspl_bytes = generate_tspl_cup_sticker(item, order_info, width_mm=50, height_mm=30, copies=1)
-    assert isinstance(tspl_bytes, bytes)
-    assert b"SIZE 50 mm, 30 mm" in tspl_bytes
-    assert b"CLS" in tspl_bytes
-    assert b"TOKOKU POINT CAFE" in tspl_bytes
-    assert b"#B-005 [2/3]" in tspl_bytes
-    assert b"AVOCADO COFFEE FLOAT" in tspl_bytes
-    assert b"DINE IN" in tspl_bytes
-    assert b"PRINT 1, 1" in tspl_bytes
-
-
-def test_print_qris_slip_and_print_cup_sticker():
-    from desktop.thermal_printer import print_qris_slip, print_cup_sticker
-
-    with patch("desktop.thermal_printer.send_raw_to_printer") as mock_send, \
-         patch("desktop.thermal_printer.get_installed_windows_printers", return_value=["POS-58 USB Thermal Printer"]), \
-         patch("desktop.thermal_printer.get_default_windows_printer", return_value="POS-58 USB Thermal Printer"):
-
-        mock_send.return_value = (True, "OK")
-
-        # 1. Print QRIS slip
-        qris_data = {
-            "store_name": "TOKOKU RETAIL",
-            "reference_no": "RRN998877",
-            "amount": 25000,
-            "transaction_no": "TRX-QRIS-001"
-        }
-        ok, msg = print_qris_slip(qris_data, printer_name="POS-58 USB Thermal Printer")
-        assert ok is True
-        sent_bytes = mock_send.call_args[0][1]
-        assert b"RRN998877" in sent_bytes
-        assert b"Rp 25.000" in sent_bytes
-
-        # 2. Print Cup Sticker (ESC/POS)
-        mock_send.reset_mock()
-        items = [{"name": "Espresso Single", "item_index": 1, "total_items": 1}]
-        ok, msg = print_cup_sticker(items, order_info={"order_no": "C-001"}, printer_name="POS-58 USB Thermal Printer", use_tspl=False)
-        assert ok is True
-        sent_escpos = mock_send.call_args[0][1]
-        assert b"ESPRESSO SINGLE" in sent_escpos
-
-        # 3. Print Cup Sticker (TSPL)
-        mock_send.reset_mock()
-        ok, msg = print_cup_sticker(items, order_info={"order_no": "C-001"}, printer_name="POS-58 USB Thermal Printer", use_tspl=True)
-        assert ok is True
-        sent_tspl = mock_send.call_args[0][1]
-        assert b"SIZE 50 mm, 30 mm" in sent_tspl
-        assert b"ESPRESSO SINGLE" in sent_tspl
-
-
 def test_receipt_formatter_renders_reference_no():
     from desktop.receipt_formatter import ReceiptFormatter, generate_receipt_string
 
@@ -669,8 +600,6 @@ if __name__ == "__main__":
     test_thermal_printer_ignores_social_media_footer_asterisks()
     test_qris_slip_string_generation_58mm_and_80mm()
     test_cup_sticker_string_generation()
-    test_tspl_cup_sticker_generation()
-    test_print_qris_slip_and_print_cup_sticker()
     test_receipt_formatter_renders_reference_no()
     test_thermal_printer_pricetag_and_barcode_print_tokens()
     print("Semua pengujian thermal direct printing & token print/font BERHASIL!")

@@ -170,11 +170,13 @@ except ImportError:
             return val.strip().lower() not in ("0", "false", "no", "tidak", "")
         return bool(val)
 
-    def hitung_harga_bayar(price, product=None, ppn_rate=0.0) -> float:
+    def hitung_harga_bayar(price, product=None, ppn_rate=0.0, price_includes_tax: bool = False) -> float:
         try:
             nilai = float(price or 0.0)
         except (TypeError, ValueError):
             return 0.0
+        if price_includes_tax:
+            return nilai
         try:
             rate = float(ppn_rate or 0.0)
         except (TypeError, ValueError):

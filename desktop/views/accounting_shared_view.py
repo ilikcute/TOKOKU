@@ -1,10 +1,10 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
-from datetime import datetime
 
 from desktop.export_helper import has_openpyxl, load_openpyxl
 HAS_OPENPYXL = has_openpyxl()
+from desktop.locale_id import now_wib, parse_date_input
 
 from desktop.styles import (
     BG_MAIN,
@@ -46,7 +46,7 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
     create_btn_datepicker
 )
-from desktop.views.view_mixins import KPICardMixin
+from desktop.views.view_mixins import SearchDebounceMixin
 from desktop.views.modal_helper import StandardModal
 from desktop.views.accounting_installment_modal import InstallmentPaymentModal
 
@@ -89,9 +89,9 @@ class AccountingLedgerDetailModal(StandardModal):
         grid.columnconfigure(1, weight=1)
         grid.columnconfigure(3, weight=1)
 
-        tot_amt = float(self.data.get("total_amount", 0))
-        paid_amt = float(self.data.get("paid_amount", 0))
-        rem_amt = float(self.data.get("remaining_amount", 0))
+        tot_amt = float(self.data.get("total_amount") or 0)
+        paid_amt = float(self.data.get("paid_amount") or 0)
+        rem_amt = float(self.data.get("remaining_amount") or 0)
         sts_val = self.data.get("status", "-")
         sts_color = COLOR_GREEN if sts_val == "PAID" else (COLOR_YELLOW if sts_val == "PARTIAL" else COLOR_RED)
 
@@ -114,9 +114,9 @@ class AccountingLedgerDetailModal(StandardModal):
         tk.Label(grid, text=format_rupiah(paid_amt), font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
         # Row 3: Retur, Denda, Diskon, & Sisa
-        ret_amt = float(self.data.get("return_deduction_amount", 0))
-        pen_amt = float(self.data.get("penalty_amount", 0))
-        disc_amt = float(self.data.get("discount_amount", 0))
+        ret_amt = float(self.data.get("return_deduction_amount") or 0)
+        pen_amt = float(self.data.get("penalty_amount") or 0)
+        disc_amt = float(self.data.get("discount_amount") or 0)
         row_idx = 3
         if ret_amt > 0:
             tk.Label(grid, text="Potongan Retur:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=0, sticky="w", pady=SP_2)
@@ -137,7 +137,7 @@ class AccountingLedgerDetailModal(StandardModal):
         tk.Label(grid, text="Sisa Tagihan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=0, sticky="w", pady=SP_2)
         tk.Label(grid, text=format_rupiah(rem_amt), font=FONT_SUB_SECTION, fg=COLOR_RED if rem_amt > 0 else COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=row_idx, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
         tk.Label(grid, text="Catatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=2, sticky="w", pady=SP_2)
-        tk.Label(grid, text=self.data.get("notes", "-"), font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=row_idx, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(grid, text=self.data.get("notes") or "-", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=row_idx, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
         tk.Label(main_frame, text=cfg["hist_label"], font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(SP_4, SP_4))
 
@@ -187,7 +187,7 @@ class AccountingLedgerDetailModal(StandardModal):
         InstallmentPaymentModal(self, self.data, mode=self.CONFIG["mode"], on_success_callback=_on_success)
 
 
-class AccountingLedgerView(KPICardMixin, tk.Frame):
+class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
     """Base tampilan Buku Utang/Piutang. Selisih AP-AR ditentukan subclass via CONFIG."""
     CONFIG = {}
     EXPORT_CHUNK_SIZE = 500
@@ -199,6 +199,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         setattr(self, cfg["list_attr"], [])
         self.party_list = []
         self.summary_data = {}
+        self._load_seq = 0
 
         self._build_ui()
 
@@ -273,7 +274,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
         self.ent_search = ds_search_entry(
             tb_r2, placeholder_text="No. Bukti / Keterangan...", width=160,
-            command=self.load_data
+            on_change=lambda: self._debounce_search(self.load_data, delay_ms=300)
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
 
@@ -307,8 +308,6 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
             fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
         )
         self.card_count.pack(side="right", padx=(SP_0, SP_4))
-        self.card_overdue = tk.Label(self)
-        self.card_unpaid = tk.Label(self)
 
         # Table Card & Paginator (Treeview mengisi penuh area vertikal)
         self.paginator = TablePaginator(main_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
@@ -331,7 +330,10 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
         sb_x.pack(fill="x", side="bottom")
         self.tree.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
-        self.tree.bind("<Double-1>", lambda e: self._view_selected_detail())
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self._view_selected_detail() if self.tree.identify_region(e.x, e.y) == "cell" else None,
+        )
 
     def _reset_filters(self):
         cfg = self.CONFIG
@@ -344,9 +346,11 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
 
     def _get_active_filters(self):
         cfg = self.CONFIG
-        store_id = client_config.get("store_id", 1)
-        st_date = self.ent_start_date.get().strip() or None
-        end_dt = self.ent_end_date.get().strip() or None
+        store_id = client_config.get("store_id") or 1
+        st_parsed = parse_date_input(self.ent_start_date.get().strip())
+        end_parsed = parse_date_input(self.ent_end_date.get().strip())
+        st_date = st_parsed.strftime("%Y-%m-%d") if st_parsed else None
+        end_dt = end_parsed.strftime("%Y-%m-%d") if end_parsed else None
         q = self.ent_search.get().strip() or None
 
         status_map = {
@@ -381,14 +385,21 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
 
     def load_data(self, reset_page=True):
         cfg = self.CONFIG
+        try:
+            filters = self._get_active_filters()
+        except ValueError as exc:
+            messagebox.showwarning("Format Tanggal", str(exc), parent=self)
+            return
+
         if reset_page:
             self.paginator.current_page = 1
 
+        self._load_seq += 1
+        req_seq = self._load_seq
         self.paginator.set_loading(True)
 
-        filters = self._get_active_filters()
         page = self.paginator.current_page
-        limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+        limit = 500 if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
 
         def _task():
             data = cfg["fetch_list"](**filters, page=page, limit=limit) or {}
@@ -397,7 +408,7 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
             return data, party_data, summary
 
         def _on_done(result):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or req_seq != self._load_seq:
                 return
             data, party_data, summary = result
 
@@ -417,17 +428,16 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
             self.summary_data = summary
 
             summary_key = summary.get(cfg["summary_key"], {})
-            self.card_overdue.configure(text=format_rupiah(summary_key.get("overdue_remaining", 0)))
-            self.card_unpaid.configure(text=format_rupiah(summary_key.get("total_remaining", 0)))
             self.card_count.configure(text=cfg["kpi_count_fmt"].format(n=summary_key.get("unpaid_count", 0)))
 
             self.paginator.update_pagination(total_count)
             self._render_table()
 
         def _on_err(err):
-            if self.winfo_exists():
-                self.paginator.set_loading(False)
-                messagebox.showerror("Error", f"{cfg['load_error_msg']}: {err}", parent=self)
+            if not self.winfo_exists() or req_seq != self._load_seq:
+                return
+            self.paginator.set_loading(False)
+            messagebox.showerror("Error", f"{cfg['load_error_msg']}: {err}", parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -517,16 +527,19 @@ class AccountingLedgerView(KPICardMixin, tk.Frame):
 
     def _export_to_excel(self):
         cfg = self.CONFIG
+        try:
+            filters = self._get_active_filters()
+        except ValueError as exc:
+            messagebox.showwarning("Format Tanggal", str(exc), parent=self)
+            return
 
         file_path = filedialog.asksaveasfilename(
             defaultextension=".xlsx" if HAS_OPENPYXL else ".csv",
             filetypes=[("Excel File", "*.xlsx"), ("CSV File", "*.csv")] if HAS_OPENPYXL else [("CSV File", "*.csv")],
-            initialfile=f"{cfg['export_filename']}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+            initialfile=f"{cfg['export_filename']}_{now_wib().strftime('%Y%m%d_%H%M%S')}"
         )
         if not file_path:
             return
-
-        filters = self._get_active_filters()
 
         def _task():
             records = self._fetch_all_for_export(cfg, filters)

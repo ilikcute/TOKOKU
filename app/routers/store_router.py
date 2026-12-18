@@ -1,18 +1,23 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional
 
 from app.database import get_db
 from app.models import (
-    WarehouseStore, RackShelf, Product, ProductStock, User,
+    WarehouseStore, StoreTypeEnum, RackShelf, Product, ProductStock, User,
     StockMovement, TransactionDetail, GoodsReceiptDetail, SalesReturnDetail, PurchaseReturnDetail
 )
 from app.schemas import (
     StoreCreate, StoreUpdate, StoreOut,
     RackCreate, RackUpdate, RackOut, RackPlanogramOut, RackPlanogramItem
 )
-from app.auth import get_current_user, require_permission, get_user_permissions, enforce_store_access, resolve_scoped_store_id, has_permission
+from app.auth import (
+    get_current_user, require_permission, get_user_permissions,
+    enforce_store_access, resolve_scoped_store_id, has_permission, can_view_cost,
+    validate_raster_image_data_uri,
+)
+from app.utils.audit import record_audit_log
 from sqlalchemy import func, or_
 
 router = APIRouter(prefix="/api/stores", tags=["Stores & Racks Management"])
@@ -66,9 +71,12 @@ def list_racks(
             rack_products_map[rid].add(pid)
 
         # physical stock on rack
-        stock_rows = db.query(ProductStock.rack_shelf_id, ProductStock.product_id).filter(
+        stock_rows = db.query(ProductStock.rack_shelf_id, ProductStock.product_id).join(
+            Product, ProductStock.product_id == Product.id
+        ).filter(
             ProductStock.rack_shelf_id.in_(rack_ids),
-            ProductStock.stock_qty > 0
+            ProductStock.stock_qty > 0,
+            Product.is_active == True,
         ).all()
         for rid, pid in stock_rows:
             rack_products_map[rid].add(pid)
@@ -118,7 +126,10 @@ def get_rack_planogram(
     if stocked_pids:
         p_conds.append(Product.id.in_(stocked_pids))
 
-    products = db.query(Product).filter(
+    products = db.query(Product).options(
+        joinedload(Product.category),
+        joinedload(Product.unit_rel),
+    ).filter(
         or_(*p_conds),
         Product.is_active == True
     ).order_by(Product.name.asc()).all()
@@ -151,13 +162,8 @@ def get_rack_planogram(
         ).group_by(ProductStock.product_id).all()
         wh_stock_map = {r.product_id: float(r.qty) for r in wh_rows}
 
-    # Proteksi HPP: gunakan parser JSON izin resmi + permission key kanonik dari permissions_registry
-    user_perms = set(get_user_permissions(current_user))
-    is_admin = bool(current_user.role and current_user.role.name == "Admin")
-    can_see_cost = is_admin or "*" in user_perms or bool(user_perms.intersection({
-        "master_products", "master_products_price", "report_financial",
-        "purchase_order", "purchase_receipt", "purchase_return",
-    }))
+    # Proteksi HPP terpusat melalui app.auth.can_view_cost()
+    can_see_cost = can_view_cost(current_user)
 
     items = []
     for p in products:
@@ -171,6 +177,7 @@ def get_rack_planogram(
             sku=p.sku or p_code,
             barcode=p.barcode,
             name=p.name,
+            category_name=(p.category.name if p.category else None),
             unit=p.unit_rel.name if p.unit_rel else p.unit,
             buy_price=float(p.buy_price or 0.0) if can_see_cost else 0.0,
             sell_price=float(p.sell_price or 0.0),
@@ -252,7 +259,7 @@ def update_rack(
     rack = db.query(RackShelf).filter(RackShelf.id == rack_id).first()
     if not rack:
         raise HTTPException(status_code=404, detail="Rak tidak ditemukan")
-    enforce_store_access(current_user, rack.warehouse_store_id, "Akses ditolak: Anda tidak berhak melihat planogram rak cabang lain.")
+    enforce_store_access(current_user, rack.warehouse_store_id, "Akses ditolak: Anda tidak berhak mengubah rak cabang lain.")
 
     store = rack.store or db.query(WarehouseStore).filter(WarehouseStore.id == rack.warehouse_store_id).first()
     store_type_val = store.type.value if (store and hasattr(store.type, "value")) else (str(store.type) if store else "STORE")
@@ -282,6 +289,16 @@ def update_rack(
                 status_code=400,
                 detail="Lokasi bertipe GUDANG tidak dapat memiliki rak Display Toko. Gunakan tipe Rak Gudang Cadangan (is_display_rack=False)."
             )
+        if bool(payload.is_display_rack) != bool(rack.is_display_rack):
+            stock_on_rack = db.query(ProductStock).filter(
+                ProductStock.rack_shelf_id == rack_id,
+                ProductStock.stock_qty > 0
+            ).count()
+            if stock_on_rack > 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Tipe rak '{rack.name}' tidak dapat diubah karena masih menampung {stock_on_rack} item berstok! Kosongkan stok rak terlebih dahulu."
+                )
         rack.is_display_rack = payload.is_display_rack
 
     if payload.description is not None:
@@ -305,7 +322,7 @@ def delete_rack(
     rack = db.query(RackShelf).filter(RackShelf.id == rack_id).first()
     if not rack:
         raise HTTPException(status_code=404, detail="Rak tidak ditemukan")
-    enforce_store_access(current_user, rack.warehouse_store_id, "Akses ditolak: Anda tidak berhak melihat planogram rak cabang lain.")
+    enforce_store_access(current_user, rack.warehouse_store_id, "Akses ditolak: Anda tidak berhak menghapus rak cabang lain.")
 
     # 1. Tolak jika masih ada stok fisik > 0 di rak ini
     stock_count = db.query(ProductStock).filter(
@@ -373,7 +390,14 @@ def list_stores(
     if not include_inactive:
         query = query.filter(WarehouseStore.is_active == True)
     if type:
-        query = query.filter(WarehouseStore.type == type.upper())
+        try:
+            st_enum = StoreTypeEnum(type.strip().upper())
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tipe lokasi '{type}' tidak valid! Pilihan resmi: {[e.value for e in StoreTypeEnum]}"
+            )
+        query = query.filter(WarehouseStore.type == st_enum)
     return query.all()
 
 def _validate_rop_window(days: int) -> int:
@@ -402,20 +426,30 @@ def create_store(
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=f"Format QRIS statis toko tidak valid: {ve}")
 
+    logo_clean = validate_raster_image_data_uri(payload.logo, max_chars=700_000, label="logo toko")
     new_store = WarehouseStore(
         code=code_clean,
         name=payload.name.strip(),
         type=st_type.upper(),
         address=payload.address.strip() if payload.address else None,
         phone=payload.phone.strip() if payload.phone else None,
-        logo=payload.logo.strip() if payload.logo else None,
+        logo=logo_clean,
         qris_static_payload=qris_clean,
         auto_draft_po_on_eod=bool(payload.auto_draft_po_on_eod),
         rop_window_days=_validate_rop_window(int(payload.rop_window_days or 30)),
         is_active=payload.is_active if payload.is_active is not None else True
     )
     db.add(new_store)
-    db.commit()
+    try:
+        db.flush()
+        record_audit_log(
+            db, current_user, "STORE_CREATE", "warehouse_store", new_store.id,
+            f"Cabang '{new_store.code}' ({new_store.name}) didaftarkan", store_id=new_store.id,
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Kode toko/gudang '{code_clean}' sudah terdaftar atau bentrok dengan data yang ada.")
     db.refresh(new_store)
     return new_store
 
@@ -475,7 +509,7 @@ def update_store(
     if payload.phone is not None:
         store.phone = payload.phone.strip()
     if payload.logo is not None:
-        store.logo = payload.logo.strip() if payload.logo else None
+        store.logo = validate_raster_image_data_uri(payload.logo, max_chars=700_000, label="logo toko")
     if payload.qris_static_payload is not None:
         qris_clean = payload.qris_static_payload.strip() or None
         if qris_clean:
@@ -492,7 +526,15 @@ def update_store(
     if payload.is_active is not None:
         store.is_active = payload.is_active
 
-    db.commit()
+    try:
+        record_audit_log(
+            db, current_user, "STORE_UPDATE", "warehouse_store", store.id,
+            f"Profil cabang '{store.code}' ({store.name}) diperbarui", store_id=store.id,
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Gagal memperbarui data toko/gudang karena kode sudah digunakan atau bentrok data.")
     db.refresh(store)
     return store
 
@@ -522,5 +564,9 @@ def delete_store(
             )
 
     store.is_active = False
+    record_audit_log(
+        db, current_user, "STORE_DEACTIVATE", "warehouse_store", store.id,
+        f"Cabang '{store.code}' ({store.name}) dinonaktifkan", store_id=store.id,
+    )
     db.commit()
     return {"message": "Cabang toko berhasil dinonaktifkan"}

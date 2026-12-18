@@ -34,7 +34,7 @@ from app.schemas import (
 )
 from app.auth import get_current_user, require_permission, has_permission
 from app.utils.db_retry import retry_on_db_deadlock
-from app.services.moving_average_service import receive_cost, relieve_cost
+from app.services.moving_average_service import receive_cost, relieve_cost, prefetch_avg_costs
 from app.services.journal_service import post_from_goods_receipt, post_from_purchase_return
 
 router = APIRouter(prefix="/api/procurement", tags=["Procurement & Supply Chain Management"])
@@ -374,6 +374,13 @@ def delete_supplier(
     supp = db.query(Supplier).filter(Supplier.id == supplier_id).first()
     if not supp:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
+    if force:
+        role_name = (getattr(getattr(current_user, "role", None), "name", "") or "").strip().lower()
+        if role_name != "admin" and not has_permission(current_user, "*"):
+            raise HTTPException(
+                status_code=403,
+                detail="Hanya Admin yang berwenang menonaktifkan paksa supplier yang masih memiliki PO atau utang aktif!"
+            )
     
     # 1. Periksa PO aktif (DRAFT, ORDERED, PARTIAL_RECEIVED)
     active_pos = db.query(PurchaseOrder).filter(
@@ -420,6 +427,8 @@ def get_supplier_audit_logs(
     if not supp:
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
     
+    can_bank = can_access_supplier_bank(current_user)
+    sensitive_fields = {"bank_name", "bank_account_no", "bank_account_name", "bank_account", "npwp"}
     logs = (
         db.query(SupplierAuditLog)
         .filter(SupplierAuditLog.supplier_id == supplier_id)
@@ -433,8 +442,8 @@ def get_supplier_audit_logs(
             supplier_id=l.supplier_id,
             action=l.action,
             field_name=l.field_name,
-            old_value=l.old_value,
-            new_value=l.new_value,
+            old_value="***" if (not can_bank and (l.field_name or "") in sensitive_fields and l.old_value) else l.old_value,
+            new_value="***" if (not can_bank and (l.field_name or "") in sensitive_fields and l.new_value) else l.new_value,
             user_id=l.user_id,
             username=l.user.username if l.user else None,
             created_at=l.created_at
@@ -585,7 +594,11 @@ def list_purchase_requests(
     if supplier_id:
         query = query.filter(PurchaseRequest.supplier_id == supplier_id)
     if status_filter and status_filter != "ALL":
-        query = query.filter(PurchaseRequest.status == status_filter)
+        try:
+            pr_st = PRStatusEnum(status_filter.strip().upper())
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Status filter PR '{status_filter}' tidak valid!")
+        query = query.filter(PurchaseRequest.status == pr_st)
 
     if q and q.strip():
         search_kw = f"%{q.strip()}%"
@@ -605,6 +618,8 @@ def list_purchase_requests(
         total_count = query.count()
         eff_limit = limit or 50
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    else:
+        query = query.limit(limit if isinstance(limit, int) and limit > 0 else 1000)
 
     reqs = query.all()
     results = []
@@ -706,6 +721,9 @@ def create_purchase_request(
 
     if not payload.items:
         raise HTTPException(status_code=400, detail="Daftar item pengajuan tidak boleh kosong!")
+    req_pids = [it.product_id for it in payload.items]
+    if len(req_pids) != len(set(req_pids)):
+        raise HTTPException(status_code=400, detail="Produk duplikat dalam satu pengajuan (PR) tidak diperbolehkan. Gabungkan jumlah pada satu baris.")
 
     # Auto-infer supplier if not given
     supp_id = payload.supplier_id
@@ -886,8 +904,10 @@ def approve_purchase_request(
             for item in payload.approved_items:
                 pid = item.get("product_id") if isinstance(item, dict) else getattr(item, "product_id", None)
                 aq = item.get("approved_qty", 0) if isinstance(item, dict) else getattr(item, "approved_qty", 0)
+                if float(aq or 0) < 0:
+                    raise HTTPException(status_code=400, detail="Jumlah disetujui (approved_qty) tidak boleh bernilai negatif!")
                 if pid:
-                    appr_map[pid] = aq
+                    appr_map[pid] = float(aq or 0)
             for det in pr.details:
                 if det.product_id in appr_map:
                     det.approved_qty = appr_map[det.product_id]
@@ -1043,7 +1063,11 @@ def list_purchase_orders(
         elif status_filter in ("NOT_FINISHED", "BELUM_SELESAI"):
             query = query.filter(PurchaseOrder.status.in_([POStatusEnum.ORDERED, POStatusEnum.PARTIAL_RECEIVED]))
         else:
-            query = query.filter(PurchaseOrder.status == status_filter)
+            try:
+                po_st = POStatusEnum(status_filter.strip().upper())
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"Status filter PO '{status_filter}' tidak valid!")
+            query = query.filter(PurchaseOrder.status == po_st)
     if q and q.strip():
         search_fmt = f"%{q.strip()}%"
         query = query.filter(or_(
@@ -1062,6 +1086,8 @@ def list_purchase_orders(
     if is_paged:
         total_count = query.count()
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
+    else:
+        query = query.limit(limit if isinstance(limit, int) and limit > 0 else 1000)
 
     pos = query.all()
     results = [_format_po_dict(po) for po in pos]
@@ -1238,8 +1264,10 @@ def create_purchase_order(
     if not supp or not supp.is_active:
         raise HTTPException(status_code=404 if not supp else 400, detail="Supplier tidak ditemukan atau nonaktif!")
 
-    # Validasi bahwa produk aktif, terdaftar, dan dipasok oleh supplier terkait
+    # Validasi bahwa produk aktif, terdaftar, tidak duplikat, dan dipasok oleh supplier terkait
     p_ids = [itm.product_id for itm in payload.items]
+    if len(p_ids) != len(set(p_ids)):
+        raise HTTPException(status_code=400, detail="Produk duplikat dalam satu Purchase Order tidak diperbolehkan. Gabungkan jumlah pada satu baris.")
     existing_prods = db.query(Product).filter(Product.id.in_(p_ids)).all()
     if len(existing_prods) != len(set(p_ids)):
         raise HTTPException(status_code=400, detail="Sebagian produk dalam pesanan tidak ditemukan di database!")
@@ -1307,7 +1335,8 @@ def create_purchase_order(
             )
 
     # Hitung Jatuh Tempo jika tempo
-    p_term = PaymentTermEnum.TEMPO if payload.payment_term == "TEMPO" else PaymentTermEnum.CASH
+    term_norm = (getattr(payload, "payment_term", None) or "CASH").strip().upper()
+    p_term = PaymentTermEnum.TEMPO if term_norm == "TEMPO" else PaymentTermEnum.CASH
     due_date = None
     if p_term == PaymentTermEnum.TEMPO:
         if payload.payment_due_date:
@@ -1423,9 +1452,10 @@ def create_purchase_order(
                     }
             if attempt < max_retries - 1 and ("po_no" in str(ie).lower() or "unique" in str(ie).lower()):
                 continue
+            logger.error(f"[PO] IntegrityError saat membuat PO: {ie}", exc_info=True)
             raise HTTPException(
                 status_code=409,
-                detail=f"Terjadi benturan data / nomor PO pada database: {str(ie)}"
+                detail="Terjadi benturan data / nomor Purchase Order pada database. Silakan coba kembali."
             )
 
 
@@ -1553,6 +1583,8 @@ def list_goods_receipts(
         query = query.offset((page - 1) * eff_limit).limit(eff_limit)
     elif limit is not None and limit > 0:
         query = query.limit(limit)
+    else:
+        query = query.limit(1000)
 
     receipts = query.all()
     results = [_format_gr_dict(gr) for gr in receipts]
@@ -1721,21 +1753,23 @@ def create_goods_receipt(
 
             # Validasi Barang & Sisa PO (jika ada PO)
             if po:
-                po_items_map = {det.product_id: det for det in po.details}
+                po_items_by_pid: Dict[int, List[PurchaseOrderDetail]] = {}
+                for det in po.details:
+                    po_items_by_pid.setdefault(det.product_id, []).append(det)
                 requested_totals: Dict[int, Decimal] = {}
                 for itm in payload.items:
                     requested_totals[itm.product_id] = requested_totals.get(itm.product_id, Decimal("0.000")) + Decimal(str(itm.received_qty))
 
                 for p_id, total_rec_qty in requested_totals.items():
-                    po_det = po_items_map.get(p_id)
+                    po_dets = po_items_by_pid.get(p_id, [])
                     prod = products_map.get(p_id)
                     prod_label = prod.name if prod else f"ID {p_id}"
-                    if not po_det:
+                    if not po_dets:
                         raise HTTPException(
                             status_code=400,
                             detail=f"Barang '{prod_label}' tidak terdaftar dalam Purchase Order #{po.po_no}!"
                         )
-                    rem_qty = max(Decimal("0.000"), po_det.ordered_qty - po_det.received_qty)
+                    rem_qty = sum((max(Decimal("0.000"), to_decimal(d.ordered_qty) - to_decimal(d.received_qty)) for d in po_dets), Decimal("0.000"))
                     if total_rec_qty > rem_qty:
                         raise HTTPException(
                             status_code=400,
@@ -1778,11 +1812,7 @@ def create_goods_receipt(
             gr_tax_amount = calc["tax_amount"]
             gr_grand_total = calc["grand_total"]
 
-            po_ref_no = None
-            if payload.po_id:
-                po_obj = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).first()
-                if po_obj:
-                    po_ref_no = po_obj.po_no
+            po_ref_no = po.po_no if po else None
 
             new_gr = GoodsReceipt(
                 receipt_no=receipt_no,
@@ -1809,6 +1839,41 @@ def create_goods_receipt(
                 zip(payload.items, calc["items"]),
                 key=lambda pair: (payload.store_id, pair[0].product_id, pair[0].rack_shelf_id or 0)
             )
+
+            # Batch-lock ProductStock -> ProductAvgCost -> PurchaseOrderDetail in canonical product_id ASC order (INV-004)
+            sorted_pids = sorted({itm.product_id for itm, _ in paired_items if itm.product_id in products_map})
+            stocks_by_key: Dict[tuple, ProductStock] = {}
+            stock_totals_by_pid: Dict[int, Decimal] = {}
+            for i in range(0, len(sorted_pids), 500):
+                st_rows = db.query(ProductStock).filter(
+                    ProductStock.warehouse_store_id == payload.store_id,
+                    ProductStock.product_id.in_(sorted_pids[i:i + 500]),
+                ).order_by(ProductStock.product_id.asc(), ProductStock.id.asc()).with_for_update().all()
+                for s in st_rows:
+                    stocks_by_key.setdefault((s.product_id, s.rack_shelf_id), s)
+                    stock_totals_by_pid[s.product_id] = stock_totals_by_pid.get(s.product_id, Decimal("0.000")) + to_decimal(s.stock_qty)
+
+            pac_cache = prefetch_avg_costs(
+                db=db,
+                store_id=payload.store_id,
+                product_ids=sorted_pids,
+                for_update=True,
+                products_map=products_map,
+                stock_totals=stock_totals_by_pid,
+            )
+
+            po_dets_all: List[PurchaseOrderDetail] = []
+            po_dets_by_pid: Dict[int, List[PurchaseOrderDetail]] = {}
+            if payload.po_id:
+                po_dets_all = db.query(PurchaseOrderDetail).filter(
+                    PurchaseOrderDetail.po_id == payload.po_id
+                ).order_by(PurchaseOrderDetail.product_id.asc(), PurchaseOrderDetail.id.asc()).with_for_update().all()
+                for d in po_dets_all:
+                    po_dets_by_pid.setdefault(d.product_id, []).append(d)
+
+            now_gr = get_now_wib_naive()
+            dsb_qty_by_pid: Dict[int, Decimal] = {}
+            dsb_price_by_pid: Dict[int, Decimal] = {}
 
             for itm, ci in paired_items:
                 prod = products_map.get(itm.product_id)
@@ -1849,43 +1914,34 @@ def create_goods_receipt(
                 )
                 db.add(gr_detail)
 
-                # 1. Kunci baris ProductStock & perbarui rata-rata bergerak sebelum mutasi stok
-                stock_q = db.query(ProductStock).filter(
-                    ProductStock.product_id == itm.product_id,
-                    ProductStock.warehouse_store_id == payload.store_id
-                )
-                if target_rack_id is not None:
-                    stock_q = stock_q.filter(ProductStock.rack_shelf_id == target_rack_id)
-                else:
-                    stock_q = stock_q.filter(ProductStock.rack_shelf_id.is_(None))
-
-                stock_rec = stock_q.with_for_update().first()
-
+                # 1. Perbarui rata-rata bergerak & stok dari cache terkunci
                 rec_qty_dec = Decimal(str(itm.received_qty))
                 receive_cost(
                     db=db,
                     store_id=payload.store_id,
                     product_id=itm.product_id,
                     qty=rec_qty_dec,
-                    unit_price=b_price
+                    unit_price=b_price,
+                    pac_cache=pac_cache,
                 )
+                stock_key = (itm.product_id, target_rack_id)
+                stock_rec = stocks_by_key.get(stock_key)
                 if stock_rec:
                     stock_rec.stock_qty += rec_qty_dec
-                    stock_rec.updated_at = get_now_wib_naive()
+                    stock_rec.updated_at = now_gr
                 else:
                     stock_rec = ProductStock(
                         product_id=itm.product_id,
                         warehouse_store_id=payload.store_id,
                         rack_shelf_id=target_rack_id,
                         stock_qty=rec_qty_dec,
-                        updated_at=get_now_wib_naive()
+                        updated_at=now_gr
                     )
                     db.add(stock_rec)
-                    # Flush immediately so multi-batch rows for the same new SKU in 1 BPB see this row under autoflush=False
-                    db.flush()
+                    stocks_by_key[stock_key] = stock_rec
 
                 # 3. Catat Stock Movement (PURCHASE_RECEIPT) - Audit Ledger Invariant
-                mov_no = f"MOV-BPB-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
+                mov_no = f"MOV-BPB-{now_gr.strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
                 db.add(StockMovement(
                     movement_no=mov_no,
                     product_id=itm.product_id,
@@ -1899,89 +1955,124 @@ def create_goods_receipt(
                     created_by=current_user.id
                 ))
 
-                # 3.5 Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk penerimaan barang (+)
-                try:
-                    with db.begin_nested():
-                        gr_dsb_q = db.query(DailyStockBalance).filter(
-                            DailyStockBalance.store_id == payload.store_id,
-                            DailyStockBalance.product_id == itm.product_id,
-                            DailyStockBalance.balance_date == rec_date
-                        )
-                        updated_dsb = gr_dsb_q.update({
-                            DailyStockBalance.purchase_qty: DailyStockBalance.purchase_qty + rec_qty_dec,
-                            DailyStockBalance.total_in_qty: DailyStockBalance.total_in_qty + rec_qty_dec,
-                            DailyStockBalance.closing_qty: DailyStockBalance.closing_qty + rec_qty_dec,
-                            DailyStockBalance.updated_at: get_now_wib_naive()
-                        }, synchronize_session=False)
-                        if updated_dsb:
-                            gr_dsb_q.update({
-                                DailyStockBalance.total_cost_value: DailyStockBalance.closing_qty * DailyStockBalance.buy_price
-                            }, synchronize_session=False)
+                dsb_qty_by_pid[itm.product_id] = dsb_qty_by_pid.get(itm.product_id, Decimal("0.000")) + rec_qty_dec
+                dsb_price_by_pid[itm.product_id] = Decimal(str(b_price or prod.buy_price or 0.0))
 
-                        if updated_dsb == 0:
-                            prev_b = db.query(DailyStockBalance.closing_qty).filter(
+                # 3. Update Qty Received pada PO Detail jika ada (alokasi berurutan agar aman untuk PO dengan baris duplikat)
+                if payload.po_id:
+                    po_dets = po_dets_by_pid.get(itm.product_id, [])
+                    rem_alloc = rec_qty_dec
+                    for idx_d, po_det in enumerate(po_dets):
+                        if rem_alloc <= Decimal("0.000"):
+                            break
+                        if idx_d == len(po_dets) - 1:
+                            po_det.received_qty += rem_alloc
+                            rem_alloc = Decimal("0.000")
+                        else:
+                            cap = max(Decimal("0.000"), to_decimal(po_det.ordered_qty) - to_decimal(po_det.received_qty))
+                            take = min(rem_alloc, cap)
+                            if take > Decimal("0.000"):
+                                po_det.received_qty += take
+                                rem_alloc -= take
+
+            # 3.5 Real-time sinkronisasi snapshot DailyStockBalance hari berjalan (batched)
+            if dsb_qty_by_pid:
+                try:
+                    dsb_pids = sorted(dsb_qty_by_pid.keys())
+                    with db.begin_nested():
+                        existing_dsb: Dict[int, DailyStockBalance] = {}
+                        for i in range(0, len(dsb_pids), 500):
+                            for row in db.query(DailyStockBalance).filter(
                                 DailyStockBalance.store_id == payload.store_id,
-                                DailyStockBalance.product_id == itm.product_id,
-                                DailyStockBalance.balance_date < rec_date
-                            ).order_by(DailyStockBalance.balance_date.desc()).first()
-                            op_qty = prev_b[0] if prev_b else Decimal("0.000")
-                            cl_qty = op_qty + rec_qty_dec
-                            b_p = Decimal(str(b_price or prod.buy_price or 0.0))
-                            db.add(DailyStockBalance(
-                                store_id=payload.store_id,
-                                product_id=itm.product_id,
-                                balance_date=rec_date,
-                                opening_qty=op_qty,
-                                purchase_qty=rec_qty_dec,
-                                sales_return_qty=0,
-                                opname_surplus_qty=0,
-                                transfer_in_qty=0,
-                                other_in_qty=0,
-                                total_in_qty=rec_qty_dec,
-                                sales_qty=0,
-                                purchase_return_qty=0,
-                                damage_loss_qty=0,
-                                opname_deficit_qty=0,
-                                transfer_out_qty=0,
-                                other_out_qty=0,
-                                total_out_qty=0,
-                                closing_qty=cl_qty,
-                                buy_price=b_p,
-                                total_cost_value=cl_qty * b_p
-                            ))
+                                DailyStockBalance.product_id.in_(dsb_pids[i:i + 500]),
+                                DailyStockBalance.balance_date == rec_date,
+                            ).order_by(DailyStockBalance.product_id.asc()).with_for_update().all():
+                                existing_dsb[row.product_id] = row
+
+                        for pid, dsb_row in existing_dsb.items():
+                            add_q = dsb_qty_by_pid[pid]
+                            dsb_row.purchase_qty = to_decimal(dsb_row.purchase_qty or 0) + add_q
+                            dsb_row.total_in_qty = to_decimal(dsb_row.total_in_qty or 0) + add_q
+                            dsb_row.closing_qty = to_decimal(dsb_row.closing_qty or 0) + add_q
+                            dsb_row.total_cost_value = dsb_row.closing_qty * to_decimal(dsb_row.buy_price or 0)
+                            dsb_row.updated_at = now_gr
+
+                        missing_dsb_pids = [pid for pid in dsb_pids if pid not in existing_dsb]
+                        if missing_dsb_pids:
+                            prev_closing: Dict[int, Decimal] = {}
+                            for i in range(0, len(missing_dsb_pids), 500):
+                                chunk = missing_dsb_pids[i:i + 500]
+                                prev_subq = (
+                                    db.query(
+                                        DailyStockBalance.product_id.label("pid"),
+                                        func.max(DailyStockBalance.balance_date).label("max_dt"),
+                                    )
+                                    .filter(
+                                        DailyStockBalance.store_id == payload.store_id,
+                                        DailyStockBalance.product_id.in_(chunk),
+                                        DailyStockBalance.balance_date < rec_date,
+                                    )
+                                    .group_by(DailyStockBalance.product_id)
+                                    .subquery()
+                                )
+                                for p_id, cl_val in (
+                                    db.query(DailyStockBalance.product_id, DailyStockBalance.closing_qty)
+                                    .join(
+                                        prev_subq,
+                                        (DailyStockBalance.product_id == prev_subq.c.pid)
+                                        & (DailyStockBalance.balance_date == prev_subq.c.max_dt),
+                                    )
+                                    .filter(DailyStockBalance.store_id == payload.store_id)
+                                    .all()
+                                ):
+                                    prev_closing[p_id] = to_decimal(cl_val or 0)
+
+                            db.add_all([
+                                DailyStockBalance(
+                                    store_id=payload.store_id,
+                                    product_id=pid,
+                                    balance_date=rec_date,
+                                    opening_qty=prev_closing.get(pid, Decimal("0.000")),
+                                    purchase_qty=dsb_qty_by_pid[pid],
+                                    sales_return_qty=0,
+                                    opname_surplus_qty=0,
+                                    transfer_in_qty=0,
+                                    other_in_qty=0,
+                                    total_in_qty=dsb_qty_by_pid[pid],
+                                    sales_qty=0,
+                                    purchase_return_qty=0,
+                                    damage_loss_qty=0,
+                                    opname_deficit_qty=0,
+                                    transfer_out_qty=0,
+                                    other_out_qty=0,
+                                    total_out_qty=0,
+                                    closing_qty=prev_closing.get(pid, Decimal("0.000")) + dsb_qty_by_pid[pid],
+                                    buy_price=dsb_price_by_pid[pid],
+                                    total_cost_value=(prev_closing.get(pid, Decimal("0.000")) + dsb_qty_by_pid[pid]) * dsb_price_by_pid[pid],
+                                )
+                                for pid in missing_dsb_pids
+                            ])
                             db.flush()
                 except OperationalError:
                     raise
                 except Exception as dsb_err:
                     logger.warning(f"[BPB-LEDGER] Gagal update snapshot DailyStockBalance: {dsb_err}")
 
-                # 3. Update Qty Received pada PO Detail jika ada
-                if payload.po_id:
-                    po_det = db.query(PurchaseOrderDetail).filter(
-                        PurchaseOrderDetail.po_id == payload.po_id,
-                        PurchaseOrderDetail.product_id == itm.product_id
-                    ).with_for_update().first()
-                    if po_det:
-                        po_det.received_qty += rec_qty_dec
+            # 4. Update status PO jika seluruh item telah diterima (po & po_dets_all sudah dikunci FOR UPDATE)
+            po_lock = po
+            if po_lock:
+                all_received = True
+                has_received = False
+                for d in po_dets_all:
+                    if d.received_qty > 0:
+                        has_received = True
+                    if d.received_qty < d.ordered_qty:
+                        all_received = False
 
-            # 4. Update status PO jika seluruh item telah diterima dengan Pessimistic Lock
-            po_lock = None
-            if payload.po_id:
-                po_lock = db.query(PurchaseOrder).filter(PurchaseOrder.id == payload.po_id).with_for_update().first()
-
-                if po_lock:
-                    all_received = True
-                    has_received = False
-                    for d in po_lock.details:
-                        if d.received_qty > 0:
-                            has_received = True
-                        if d.received_qty < d.ordered_qty:
-                            all_received = False
-
-                    if all_received:
-                        po_lock.status = POStatusEnum.RECEIVED
-                    elif has_received:
-                        po_lock.status = POStatusEnum.PARTIAL_RECEIVED
+                if all_received:
+                    po_lock.status = POStatusEnum.RECEIVED
+                elif has_received:
+                    po_lock.status = POStatusEnum.PARTIAL_RECEIVED
 
             # 5. Hook Atomik: Catat Utang Usaha (Accounts Payable) jika termin adalah TEMPO
             is_tempo = False
@@ -2069,7 +2160,8 @@ def create_goods_receipt(
             if attempt < max_retries - 1 and any(k in ie_lower for k in ("receipt_no", "payable_no", "movement_no", "unique", "duplicate entry")):
                 time.sleep(0.05 * (attempt + 1))
                 continue
-            raise HTTPException(status_code=409, detail=f"Terjadi benturan data / nomor BPB pada database: {str(ie)}")
+            logger.error(f"[BPB] IntegrityError saat membuat BPB: {ie}", exc_info=True)
+            raise HTTPException(status_code=409, detail="Terjadi benturan data / nomor Penerimaan Barang (BPB) pada database. Silakan coba kembali.")
         except ValueError as ve:
             db.rollback()
             raise HTTPException(status_code=400, detail=str(ve))
@@ -2170,20 +2262,24 @@ def list_purchase_returns(
         )
 
     if summary:
-        base_ids = [rid for (rid,) in query.with_entities(PurchaseReturn.id).all()]
-        tot_qty = db.query(func.coalesce(func.sum(PurchaseReturnDetail.return_qty), 0)).filter(
-            PurchaseReturnDetail.return_id.in_(base_ids)
-        ).scalar() if base_ids else 0
-        tot_amt = db.query(func.coalesce(func.sum(PurchaseReturn.total_amount), 0)).filter(
-            PurchaseReturn.id.in_(base_ids)
-        ).scalar() if base_ids else 0
-        tot_tax = db.query(func.coalesce(func.sum(PurchaseReturn.tax_amount), 0)).filter(
-            PurchaseReturn.id.in_(base_ids)
-        ).scalar() if base_ids else 0
-        tot_amt_flt = float(tot_amt or 0)
-        tot_tax_flt = float(tot_tax or 0)
+        base_subq = query.with_entities(
+            PurchaseReturn.id.label("id"),
+            PurchaseReturn.total_amount.label("total_amount"),
+            PurchaseReturn.tax_amount.label("tax_amount"),
+        ).subquery()
+        agg_hdr = db.query(
+            func.count(base_subq.c.id).label("cnt"),
+            func.coalesce(func.sum(base_subq.c.total_amount), 0).label("amt"),
+            func.coalesce(func.sum(base_subq.c.tax_amount), 0).label("tax"),
+        ).first()
+        tot_qty = db.query(func.coalesce(func.sum(PurchaseReturnDetail.return_qty), 0)).join(
+            base_subq, PurchaseReturnDetail.return_id == base_subq.c.id
+        ).scalar() or 0
+        tot_cnt = int(agg_hdr.cnt or 0) if agg_hdr else 0
+        tot_amt_flt = float(agg_hdr.amt or 0) if agg_hdr else 0.0
+        tot_tax_flt = float(agg_hdr.tax or 0) if agg_hdr else 0.0
         return {
-            "total_count": len(base_ids),
+            "total_count": tot_cnt,
             "total_qty": float(tot_qty or 0),
             "total_amount": tot_amt_flt,
             "total_tax_amount": tot_tax_flt,
@@ -2200,6 +2296,8 @@ def list_purchase_returns(
         query = query.offset((page_val - 1) * eff_limit).limit(eff_limit)
     elif limit_val is not None and limit_val > 0:
         query = query.limit(limit_val)
+    else:
+        query = query.limit(1000)
 
     returns = query.all()
     results = [_format_return_dict(ret) for ret in returns]
@@ -2373,8 +2471,14 @@ def create_purchase_return(
             )
 
             # ⚡ PPN-001 (FASE 5): PPN MASUKAN yang dibatalkan lewat retur pembelian (Nota Retur).
-            # Warisi tarif PPN dari dokumen BPB terkait, tetapi hanya kenakan PPN pada item kena pajak (is_taxable=True).
-            ret_tax_percent = to_decimal(payload.tax_percent if payload.tax_percent is not None else (gr.tax_percent or 0.0))
+            # Warisi tarif PPN dari dokumen BPB terkait, namun paksa 0% bila supplier Non-PKP atau BPB asal bebas PPN.
+            supp_obj = getattr(gr, "supplier", None) or db.query(Supplier).filter(Supplier.id == supplier_id).first()
+            is_pkp_supp = bool(getattr(supp_obj, "is_pkp", False))
+            gr_tax_pct = float(getattr(gr, "tax_percent", 0.0) or 0.0)
+            if not is_pkp_supp or gr_tax_pct <= 0.0:
+                ret_tax_percent = ZERO_MONEY
+            else:
+                ret_tax_percent = to_decimal(payload.tax_percent if payload.tax_percent is not None else gr_tax_pct)
 
             # ⚡ LOAD-001: DETERMINISTIC CANONICAL LOCK ORDERING & STRICT INVENTORY VALIDATION (NO SILENT CLIPPING)
             sorted_items = sorted(payload.items, key=lambda x: (payload.store_id, x.product_id, x.rack_shelf_id or 0))
@@ -2415,6 +2519,30 @@ def create_purchase_return(
             db.add(new_ret)
             db.flush()
 
+            # Batch-lock ProductStock -> ProductAvgCost dalam urutan kanonik product_id ASC (INV-004)
+            ret_pids = sorted({itm.product_id for itm, *_ in line_calcs})
+            stocks_by_pid: Dict[int, List[ProductStock]] = {}
+            stock_totals_by_pid: Dict[int, Decimal] = {}
+            for i in range(0, len(ret_pids), 500):
+                for s in db.query(ProductStock).filter(
+                    ProductStock.warehouse_store_id == payload.store_id,
+                    ProductStock.product_id.in_(ret_pids[i:i + 500]),
+                ).order_by(ProductStock.product_id.asc(), ProductStock.id.asc()).with_for_update().all():
+                    stocks_by_pid.setdefault(s.product_id, []).append(s)
+                    stock_totals_by_pid[s.product_id] = stock_totals_by_pid.get(s.product_id, Decimal("0.000")) + to_decimal(s.stock_qty or 0)
+
+            pac_cache = prefetch_avg_costs(
+                db=db,
+                store_id=payload.store_id,
+                product_ids=ret_pids,
+                for_update=True,
+                products_map=ret_products_map,
+                stock_totals=stock_totals_by_pid,
+            )
+            now_ret = get_now_wib_naive()
+            ret_dsb_qty_by_pid: Dict[int, Decimal] = {}
+            ret_dsb_price_by_pid: Dict[int, Decimal] = {}
+
             for itm, prod, line_sub, line_tax in line_calcs:
 
                 raw_prod_rack = getattr(prod, "rack_id", None)
@@ -2435,11 +2563,8 @@ def create_purchase_return(
                 )
                 db.add(ret_detail)
 
-                # 1. Kunci seluruh ProductStock produk di cabang ini berurutan (id ASC -> kanonik, anti-deadlock) & dukung potong lintas rak
-                all_stocks = db.query(ProductStock).filter(
-                    ProductStock.product_id == itm.product_id,
-                    ProductStock.warehouse_store_id == payload.store_id,
-                ).order_by(ProductStock.id.asc()).with_for_update().all()
+                # 1. Gunakan baris ProductStock terkunci & dukung potong lintas rak
+                all_stocks = stocks_by_pid.get(itm.product_id, [])
 
                 ret_qty_dec = Decimal(str(itm.return_qty))
                 total_avail = sum((to_decimal(s.stock_qty or 0) for s in all_stocks), Decimal("0.000"))
@@ -2451,12 +2576,13 @@ def create_purchase_return(
                                f"Tersedia: {total_avail} {prod.unit}, diminta retur: {itm.return_qty} {prod.unit}."
                     )
 
-                # 1.5 Kurangi kuantitas persediaan moving average sebelum mutasi ProductStock
+                # 1.5 Kurangi kuantitas persediaan moving average dari cache terkunci sebelum mutasi ProductStock
                 relieved_cost = relieve_cost(
                     db=db,
                     store_id=payload.store_id,
                     product_id=itm.product_id,
-                    qty=ret_qty_dec
+                    qty=ret_qty_dec,
+                    pac_cache=pac_cache,
                 )
 
                 # Prioritaskan rak target (jika ada), lalu potong sisanya dari rak lain yang masih berstok
@@ -2473,11 +2599,11 @@ def create_purchase_return(
                         continue
                     take_qty = min(avail_here, rem_ret)
                     s_row.stock_qty = avail_here - take_qty
-                    s_row.updated_at = get_now_wib_naive()
+                    s_row.updated_at = now_ret
                     rem_ret -= take_qty
 
                     # 2. Catat Stock Movement (SUPPLIER_RETURN) per rak terpotong - Audit Ledger Invariant
-                    mov_no = f"MOV-RET-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
+                    mov_no = f"MOV-RET-{now_ret.strftime('%Y%m%d%H%M%S%f')[:17]}-{itm.product_id}-{uuid.uuid4().hex[:6].upper()}"
                     db.add(StockMovement(
                         movement_no=mov_no,
                         product_id=itm.product_id,
@@ -2491,56 +2617,86 @@ def create_purchase_return(
                         created_by=current_user.id
                     ))
 
-                # 2.5 Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur pembelian (-)
-                try:
-                    with db.begin_nested():
-                        pr_dsb_q = db.query(DailyStockBalance).filter(
-                            DailyStockBalance.store_id == payload.store_id,
-                            DailyStockBalance.product_id == itm.product_id,
-                            DailyStockBalance.balance_date == ret_dt
-                        )
-                        updated_ret_dsb = pr_dsb_q.update({
-                            DailyStockBalance.purchase_return_qty: DailyStockBalance.purchase_return_qty + ret_qty_dec,
-                            DailyStockBalance.total_out_qty: DailyStockBalance.total_out_qty + ret_qty_dec,
-                            DailyStockBalance.closing_qty: DailyStockBalance.closing_qty - ret_qty_dec,
-                            DailyStockBalance.updated_at: get_now_wib_naive()
-                        }, synchronize_session=False)
-                        if updated_ret_dsb:
-                            pr_dsb_q.update({
-                                DailyStockBalance.total_cost_value: DailyStockBalance.closing_qty * DailyStockBalance.buy_price
-                            }, synchronize_session=False)
+                ret_dsb_qty_by_pid[itm.product_id] = ret_dsb_qty_by_pid.get(itm.product_id, Decimal("0.000")) + ret_qty_dec
+                ret_dsb_price_by_pid[itm.product_id] = Decimal(str(itm.buy_price or prod.buy_price or 0.0))
 
-                        if updated_ret_dsb == 0:
-                            prev_b = db.query(DailyStockBalance.closing_qty).filter(
+            # 2.5 Real-time sinkronisasi snapshot DailyStockBalance hari berjalan untuk retur pembelian (-) (batched)
+            if ret_dsb_qty_by_pid:
+                try:
+                    dsb_pids = sorted(ret_dsb_qty_by_pid.keys())
+                    with db.begin_nested():
+                        existing_dsb: Dict[int, DailyStockBalance] = {}
+                        for i in range(0, len(dsb_pids), 500):
+                            for row in db.query(DailyStockBalance).filter(
                                 DailyStockBalance.store_id == payload.store_id,
-                                DailyStockBalance.product_id == itm.product_id,
-                                DailyStockBalance.balance_date < ret_dt
-                            ).order_by(DailyStockBalance.balance_date.desc()).first()
-                            op_qty = prev_b[0] if prev_b else Decimal("0.000")
-                            cl_qty = op_qty - ret_qty_dec
-                            b_p = Decimal(str(itm.buy_price or prod.buy_price or 0.0))
-                            db.add(DailyStockBalance(
-                                store_id=payload.store_id,
-                                product_id=itm.product_id,
-                                balance_date=ret_dt,
-                                opening_qty=op_qty,
-                                purchase_qty=0,
-                                sales_return_qty=0,
-                                opname_surplus_qty=0,
-                                transfer_in_qty=0,
-                                other_in_qty=0,
-                                total_in_qty=0,
-                                sales_qty=0,
-                                purchase_return_qty=ret_qty_dec,
-                                damage_loss_qty=0,
-                                opname_deficit_qty=0,
-                                transfer_out_qty=0,
-                                other_out_qty=0,
-                                total_out_qty=ret_qty_dec,
-                                closing_qty=cl_qty,
-                                buy_price=b_p,
-                                total_cost_value=cl_qty * b_p
-                            ))
+                                DailyStockBalance.product_id.in_(dsb_pids[i:i + 500]),
+                                DailyStockBalance.balance_date == ret_dt,
+                            ).order_by(DailyStockBalance.product_id.asc()).with_for_update().all():
+                                existing_dsb[row.product_id] = row
+
+                        for pid, dsb_row in existing_dsb.items():
+                            sub_q = ret_dsb_qty_by_pid[pid]
+                            dsb_row.purchase_return_qty = to_decimal(dsb_row.purchase_return_qty or 0) + sub_q
+                            dsb_row.total_out_qty = to_decimal(dsb_row.total_out_qty or 0) + sub_q
+                            dsb_row.closing_qty = to_decimal(dsb_row.closing_qty or 0) - sub_q
+                            dsb_row.total_cost_value = dsb_row.closing_qty * to_decimal(dsb_row.buy_price or 0)
+                            dsb_row.updated_at = now_ret
+
+                        missing_dsb_pids = [pid for pid in dsb_pids if pid not in existing_dsb]
+                        if missing_dsb_pids:
+                            prev_closing: Dict[int, Decimal] = {}
+                            for i in range(0, len(missing_dsb_pids), 500):
+                                chunk = missing_dsb_pids[i:i + 500]
+                                prev_subq = (
+                                    db.query(
+                                        DailyStockBalance.product_id.label("pid"),
+                                        func.max(DailyStockBalance.balance_date).label("max_dt"),
+                                    )
+                                    .filter(
+                                        DailyStockBalance.store_id == payload.store_id,
+                                        DailyStockBalance.product_id.in_(chunk),
+                                        DailyStockBalance.balance_date < ret_dt,
+                                    )
+                                    .group_by(DailyStockBalance.product_id)
+                                    .subquery()
+                                )
+                                for p_id, cl_val in (
+                                    db.query(DailyStockBalance.product_id, DailyStockBalance.closing_qty)
+                                    .join(
+                                        prev_subq,
+                                        (DailyStockBalance.product_id == prev_subq.c.pid)
+                                        & (DailyStockBalance.balance_date == prev_subq.c.max_dt),
+                                    )
+                                    .filter(DailyStockBalance.store_id == payload.store_id)
+                                    .all()
+                                ):
+                                    prev_closing[p_id] = to_decimal(cl_val or 0)
+
+                            db.add_all([
+                                DailyStockBalance(
+                                    store_id=payload.store_id,
+                                    product_id=pid,
+                                    balance_date=ret_dt,
+                                    opening_qty=prev_closing.get(pid, Decimal("0.000")),
+                                    purchase_qty=0,
+                                    sales_return_qty=0,
+                                    opname_surplus_qty=0,
+                                    transfer_in_qty=0,
+                                    other_in_qty=0,
+                                    total_in_qty=0,
+                                    sales_qty=0,
+                                    purchase_return_qty=ret_dsb_qty_by_pid[pid],
+                                    damage_loss_qty=0,
+                                    opname_deficit_qty=0,
+                                    transfer_out_qty=0,
+                                    other_out_qty=0,
+                                    total_out_qty=ret_dsb_qty_by_pid[pid],
+                                    closing_qty=prev_closing.get(pid, Decimal("0.000")) - ret_dsb_qty_by_pid[pid],
+                                    buy_price=ret_dsb_price_by_pid[pid],
+                                    total_cost_value=(prev_closing.get(pid, Decimal("0.000")) - ret_dsb_qty_by_pid[pid]) * ret_dsb_price_by_pid[pid],
+                                )
+                                for pid in missing_dsb_pids
+                            ])
                             db.flush()
                 except OperationalError:
                     raise
@@ -2548,7 +2704,7 @@ def create_purchase_return(
                     logger.warning(f"[RETUR-LEDGER] Gagal update snapshot DailyStockBalance: {dsb_err}")
 
             # 3. Potong sisa Utang Usaha (Accounts Payable) jika BPB asal memiliki tagihan tempo
-            ap_deduction_val = None
+            ap_deduction_val = Decimal("0.00")
             if new_ret.receipt_id:
                 ap_rec = db.query(AccountsPayable).filter(
                     AccountsPayable.goods_receipt_id == new_ret.receipt_id,
@@ -2617,7 +2773,8 @@ def create_purchase_return(
             if attempt < max_retries - 1 and ("return_no" in str(ie).lower() or "unique" in str(ie).lower()):
                 time.sleep(0.05 * (attempt + 1))
                 continue
-            raise HTTPException(status_code=409, detail=f"Terjadi benturan data / nomor Retur pada database: {str(ie)}")
+            logger.error(f"[RETUR BELI] IntegrityError saat membuat retur pembelian: {ie}", exc_info=True)
+            raise HTTPException(status_code=409, detail="Terjadi benturan data / nomor Retur Pembelian pada database. Silakan coba kembali.")
         except ValueError as ve:
             db.rollback()
             raise HTTPException(status_code=400, detail=str(ve))

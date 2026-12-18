@@ -44,7 +44,7 @@ from desktop.spacing import (
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
-from desktop.locale_id import get_today_wib, get_now_wib
+from desktop.locale_id import get_today_wib, get_now_wib, format_qty_display
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
     create_btn_datepicker
@@ -444,7 +444,6 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.prod_listbox.bind("<Return>", self._on_dropdown_select)
         self.prod_listbox.bind("<Down>", lambda e: self.prod_listbox.focus_set())
         self.prod_listbox.bind("<Escape>", lambda e: self._hide_dropdown())
-        self.prod_listbox.focus_set()
 
     def _hide_dropdown(self):
         if self.prod_listbox:
@@ -536,10 +535,10 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.lbl_prod_info.configure(text=info_txt)
 
         # Update KPI Badges
-        self.kpi_opening.configure(text=f"{op_bal:,} {unit}".replace(",", "."))
-        self.kpi_in.configure(text=f"+{tot_in:,} {unit}".replace(",", "."))
-        self.kpi_out.configure(text=f"-{tot_out:,} {unit}".replace(",", "."))
-        self.kpi_closing.configure(text=f"{cl_bal:,} {unit}".replace(",", "."))
+        self.kpi_opening.configure(text=format_qty_display(op_bal, unit=unit))
+        self.kpi_in.configure(text=f"+{format_qty_display(tot_in, unit=unit)}")
+        self.kpi_out.configure(text=f"-{format_qty_display(tot_out, unit=unit)}")
+        self.kpi_closing.configure(text=format_qty_display(cl_bal, unit=unit))
 
         # Clear Tree
         for row in self.tree.get_children():
@@ -579,37 +578,51 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
                 movement_type_disp,
                 qty_in_str,
                 qty_out_str,
-                f"{running_balance:,}".replace(",", "."),
+                format_qty_display(running_balance),
                 m.get("processed_by", "-"),
                 m.get("notes", "-")
             ), tags=(tag,))
 
     def _matches_movement_type(self, sel_type, display, m):
-        disp_low = display.lower()
         key = m.get("movement_type", "").upper()
+        qty_in = float(m.get("qty_in") or 0)
+        qty_out = float(m.get("qty_out") or 0)
         if sel_type == "Pembelian (BPB)":
-            return "PURCHASE" in key or "COGS" in key and "IN" in key
+            return "PURCHASE" in key or ("COGS" in key and "IN" in key)
         if sel_type == "Penjualan":
             return "SALE" in key and "RETURN" not in key
         if sel_type == "Retur Pembelian":
-            return "PURCHASE_RETURN" in key or ("RETURN" in key and "PURCHASE" in key)
+            return "SUPPLIER_RETURN" in key or "PURCHASE_RETURN" in key or ("RETURN" in key and ("PURCHASE" in key or "SUPPLIER" in key))
         if sel_type == "Retur Penjualan":
             return "SALES_RETURN" in key or ("RETURN" in key and "SALE" in key)
         if sel_type == "Stok Opname (+)":
-            return "OPNAME" in key and ("SURPLUS" in key or "+" in display)
+            return "OPNAME" in key and (qty_in > 0 or "SURPLUS" in key)
         if sel_type == "Stok Opname (-)":
-            return "OPNAME" in key and ("DEFICIT" in key or "-" in display)
+            return "OPNAME" in key and (qty_out > 0 or "DEFICIT" in key)
         if sel_type == "Transfer Masuk":
-            return "TRANSFER" in key and ("IN" in key or "+" in display)
+            return "TRANSFER" in key and (qty_in > 0 or "IN" in key)
         if sel_type == "Transfer Keluar":
-            return "TRANSFER" in key and ("OUT" in key or "-" in display)
+            return "TRANSFER" in key and (qty_out > 0 or "OUT" in key)
         if sel_type == "Lainnya":
             known = ("PURCHASE", "SALE", "RETURN", "OPNAME", "TRANSFER")
             return not any(k in key for k in known)
         return True
 
+    def _get_filtered_export_movements(self):
+        all_mov = (self.card_data or {}).get("movements", [])
+        sel_type = self.cb_movement_type.get()
+        if sel_type == "Semua Mutasi":
+            return list(all_mov)
+        return [
+            m for m in all_mov
+            if self._matches_movement_type(
+                sel_type, m.get("movement_type_display", m.get("movement_type", "-")), m
+            )
+        ]
+
     def _export_excel(self):
-        if not self.card_data or not self.card_data.get("movements"):
+        movements = self._get_filtered_export_movements()
+        if not self.card_data or not movements:
             messagebox.showinfo("Export", "Tidak ada data kartu stok untuk diekspor!", parent=self)
             return
 
@@ -619,9 +632,6 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             return
 
         prod = dict(self.card_data.get("product", {}))
-        card_data = dict(self.card_data)
-        s_date = self.ent_start.get().strip()
-        e_date = self.ent_end.get().strip()
         filename = filedialog.asksaveasfilename(
             parent=self,
             title="Simpan Laporan Kartu Stok",
@@ -634,7 +644,6 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
 
         def _bg_task():
             headers = ["No", "Waktu & Tanggal", "No. Dokumen", "Jenis Mutasi", "Masuk (+)", "Keluar (-)", "Saldo Berjalan", "Petugas", "Catatan"]
-            movements = card_data.get("movements", [])
             rows = [
                 [
                     idx,
@@ -658,20 +667,22 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             return filename
 
         def _on_done(res):
-            if res:
+            if self.winfo_exists() and res:
                 messagebox.showinfo("Export Sukses", f"Laporan Kartu Stok disimpan ke:\n{res}", parent=self)
 
         def _on_error(err):
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor: {err}", parent=self)
+            if self.winfo_exists():
+                messagebox.showerror("Export Gagal", f"Gagal mengekspor: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
     def _export_csv(self):
-        if not self.card_data or not self.card_data.get("movements"):
+        movements = self._get_filtered_export_movements()
+        if not self.card_data or not movements:
             messagebox.showinfo("Export", "Tidak ada data kartu stok untuk diekspor!", parent=self)
             return
 
-        prod = self.card_data.get("product", {})
+        prod = dict(self.card_data.get("product", {}))
         filename = filedialog.asksaveasfilename(
             parent=self,
             title="Simpan Laporan Kartu Stok (CSV)",
@@ -682,9 +693,8 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         if not filename:
             return
 
-        try:
+        def _bg_task():
             headers = ["No", "Waktu & Tanggal", "No. Dokumen", "Jenis Mutasi", "Masuk (+)", "Keluar (-)", "Saldo Berjalan", "Petugas", "Catatan"]
-            movements = self.card_data.get("movements", [])
             rows = [
                 [
                     idx,
@@ -700,6 +710,14 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
                 for idx, m in enumerate(movements, start=1)
             ]
             export_records_to_csv(filename, headers, rows)
-            messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {e}", parent=self)
+            return filename
+
+        def _on_done(res):
+            if self.winfo_exists() and res:
+                messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{res}", parent=self)
+
+        def _on_error(err):
+            if self.winfo_exists():
+                messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)

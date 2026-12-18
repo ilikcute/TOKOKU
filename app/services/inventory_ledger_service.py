@@ -340,9 +340,11 @@ def generate_daily_stock_snapshot(
             sales_ret_map[p_id] = sales_ret_map.get(p_id, 0) + qty_val
         elif m.movement_type == MovementTypeEnum.STOCK_OPNAME and qty_val > 0:
             op_surplus_map[p_id] = op_surplus_map.get(p_id, 0) + qty_val
-        elif m.movement_type in (MovementTypeEnum.INTER_STORE_TRANSFER, MovementTypeEnum.DISPLAY_LOAD) and m.to_store_id == store_id:
+        elif m.movement_type == MovementTypeEnum.INTER_STORE_TRANSFER and m.to_store_id == store_id:
             tf_in_map[p_id] = tf_in_map.get(p_id, 0) + qty_val
-        elif m.to_store_id == store_id and m.movement_type != MovementTypeEnum.STOCK_OPNAME and qty_val > 0:
+        elif m.movement_type == MovementTypeEnum.DISPLAY_LOAD and m.to_store_id == store_id and m.from_store_id != store_id:
+            tf_in_map[p_id] = tf_in_map.get(p_id, 0) + qty_val
+        elif m.to_store_id == store_id and m.movement_type not in (MovementTypeEnum.STOCK_OPNAME, MovementTypeEnum.DISPLAY_LOAD) and qty_val > 0:
             other_in_map[p_id] = other_in_map.get(p_id, 0) + qty_val
 
         # Kelompok Keluar (-)
@@ -355,9 +357,11 @@ def generate_daily_stock_snapshot(
             damage_map[p_id] = damage_map.get(p_id, 0) + abs(qty_val)
         elif m.movement_type == MovementTypeEnum.STOCK_OPNAME and qty_val < 0:
             op_deficit_map[p_id] = op_deficit_map.get(p_id, 0) + abs(qty_val)
-        elif m.movement_type in (MovementTypeEnum.INTER_STORE_TRANSFER, MovementTypeEnum.DISPLAY_LOAD) and m.from_store_id == store_id:
+        elif m.movement_type == MovementTypeEnum.INTER_STORE_TRANSFER and m.from_store_id == store_id:
             tf_out_map[p_id] = tf_out_map.get(p_id, 0) + abs(qty_val)
-        elif m.from_store_id == store_id and m.movement_type != MovementTypeEnum.STOCK_OPNAME and qty_val != 0:
+        elif m.movement_type == MovementTypeEnum.DISPLAY_LOAD and m.from_store_id == store_id and m.to_store_id != store_id:
+            tf_out_map[p_id] = tf_out_map.get(p_id, 0) + abs(qty_val)
+        elif m.from_store_id == store_id and m.movement_type not in (MovementTypeEnum.STOCK_OPNAME, MovementTypeEnum.DISPLAY_LOAD) and qty_val != 0:
             other_out_map[p_id] = other_out_map.get(p_id, 0) + abs(qty_val)
 
     moved_pids = (
@@ -566,9 +570,11 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
             d["s_ret"] += qty_val
         elif m.movement_type == MovementTypeEnum.STOCK_OPNAME and qty_val > 0:
             d["op_surp"] += qty_val
-        elif m.movement_type in (MovementTypeEnum.INTER_STORE_TRANSFER, MovementTypeEnum.DISPLAY_LOAD) and m.to_store_id == store_id:
+        elif m.movement_type == MovementTypeEnum.INTER_STORE_TRANSFER and m.to_store_id == store_id:
             d["tf_in"] += qty_val
-        elif m.to_store_id == store_id and m.movement_type != MovementTypeEnum.STOCK_OPNAME and qty_val > 0:
+        elif m.movement_type == MovementTypeEnum.DISPLAY_LOAD and m.to_store_id == store_id and m.from_store_id != store_id:
+            d["tf_in"] += qty_val
+        elif m.to_store_id == store_id and m.movement_type not in (MovementTypeEnum.STOCK_OPNAME, MovementTypeEnum.DISPLAY_LOAD) and qty_val > 0:
             d["oth_in"] += qty_val
 
         # Kelompok Keluar (-)
@@ -580,9 +586,11 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
             d["dmg"] += abs(qty_val)
         elif m.movement_type == MovementTypeEnum.STOCK_OPNAME and qty_val < 0:
             d["op_def"] += abs(qty_val)
-        elif m.movement_type in (MovementTypeEnum.INTER_STORE_TRANSFER, MovementTypeEnum.DISPLAY_LOAD) and m.from_store_id == store_id:
+        elif m.movement_type == MovementTypeEnum.INTER_STORE_TRANSFER and m.from_store_id == store_id:
             d["tf_out"] += abs(qty_val)
-        elif m.from_store_id == store_id and m.movement_type != MovementTypeEnum.STOCK_OPNAME and qty_val != 0:
+        elif m.movement_type == MovementTypeEnum.DISPLAY_LOAD and m.from_store_id == store_id and m.to_store_id != store_id:
+            d["tf_out"] += abs(qty_val)
+        elif m.from_store_id == store_id and m.movement_type not in (MovementTypeEnum.STOCK_OPNAME, MovementTypeEnum.DISPLAY_LOAD) and qty_val != 0:
             d["oth_out"] += abs(qty_val)
 
     # Ambil record DailyStockBalance hari ini untuk produk yang bergerak
@@ -844,10 +852,10 @@ def generate_monthly_stock_snapshot(
                 m_rec.closing_qty = closing_qty
                 m_rec.buy_price = buy_p
                 m_rec.total_cost_value = cost_val
-                if user_id is not None:
-                    m_rec.is_locked = True
-                    m_rec.closed_at = now
-                    m_rec.closed_by = user_id
+            if user_id is not None and not m_rec.is_locked:
+                m_rec.is_locked = True
+                m_rec.closed_at = now
+                m_rec.closed_by = user_id
         else:
             new_monthly_records.append({
                 "store_id": store_id,
@@ -1169,6 +1177,7 @@ def get_stock_card_report(
         MovementTypeEnum.STOCK_OPNAME: "Koreksi Stock Opname (KKSO)",
         MovementTypeEnum.DAMAGE_WRITE_OFF: "Pemusnahan Rusak/Expired",
         MovementTypeEnum.INTER_STORE_TRANSFER: "Transfer Antar Cabang/Rak",
+        MovementTypeEnum.DISPLAY_LOAD: "Pindah Gudang -> Display",
         MovementTypeEnum.INITIAL_BALANCE: "Saldo Awal Sistem"
     }
 
@@ -1306,21 +1315,21 @@ def ensure_daily_snapshots_exist(db: Session, store_id: int, d_from: date, d_to:
     generated = []
     for dt in missing_dates:
         try:
-            generate_daily_stock_snapshot(
-                db,
-                store_id,
-                dt,
-                _preloaded_products=preloaded_products,
-                _preloaded_avg_cost_map=preloaded_avg_map
-            )
-            db.flush()
+            with db.begin_nested():
+                generate_daily_stock_snapshot(
+                    db,
+                    store_id,
+                    dt,
+                    _preloaded_products=preloaded_products,
+                    _preloaded_avg_cost_map=preloaded_avg_map
+                )
+                db.flush()
             generated.append(dt)
             logger.info(f"[LEDGER AUTO-HEAL] Berhasil backfill snapshot harian store #{store_id} tgl {dt}")
         except IntegrityError:
-            db.rollback()
+            pass
         except Exception as e:
             logger.warning(f"[LEDGER AUTO-HEAL] Gagal generate snapshot tgl {dt}: {e}")
-            db.rollback()
 
     return generated
 

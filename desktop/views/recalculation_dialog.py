@@ -1,8 +1,8 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
-from datetime import datetime, timedelta
-from desktop.locale_id import get_today_wib
+from datetime import timedelta
+from desktop.locale_id import get_today_wib, now_wib, parse_date_input
 import time
 
 from desktop.styles import (
@@ -32,6 +32,7 @@ from desktop.styles import (
     TEXT_RED_LIGHT,
     TEXT_SECONDARY,
     TEXT_SKY_ACCENT,
+    attach_focus_lifecycle,
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION
 from desktop.spacing import (
@@ -59,7 +60,7 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
     """
     def __init__(self, parent, store_id=None):
         self.parent = parent
-        self.store_id = store_id or client_config.get("store_id", 1)
+        self.store_id = store_id or (client_config.get("store_id") or 1)
         self.is_running = False
         self.stores_list = []
 
@@ -77,6 +78,7 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
         self._load_stores()
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.bind("<Escape>", lambda _e: (self._on_close(), "break")[1])
 
     def _build_ui(self):
         # 1. ACTION BUTTONS IN BOTTOM BAR
@@ -160,6 +162,7 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
             font=FONT_LABEL, bg=BG_INPUT_MUTED, fg=COLOR_WARNING, command=self._on_scope_change
         )
         rb_custom.pack(side="left", padx=(SP_0, SP_10))
+        self._scope_radios = (rb_30, rb_90, rb_full, rb_custom)
 
         self.lbl_custom_date = tk.Label(r3, text="Tanggal Mulai (YYYY-MM-DD):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         self.lbl_custom_date.pack(side="left", padx=(SP_0, SP_6))
@@ -170,6 +173,7 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
         )
         self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
         self.ent_start_date.pack(side="left")
+        attach_focus_lifecycle(self.ent_start_date)
         self.ent_start_date.configure(state="disabled", bg=BG_STATUS_BAR)
 
         # --- C. PROGRESS BAR & STATUS ---
@@ -203,6 +207,10 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
             log_box, bg=TEXT_PRIMARY, fg=TEXT_SKY_ACCENT, font=(FONT_MONO_NAME, 9),
             wrap="word", relief="flat", padx=SP_12, pady=SP_10
         )
+        self.txt_log.tag_config("info", foreground=TEXT_SKY_ACCENT)
+        self.txt_log.tag_config("success", foreground=COLOR_GREEN_HOVER)
+        self.txt_log.tag_config("warn", foreground=COLOR_YELLOW)
+        self.txt_log.tag_config("error", foreground=TEXT_RED_LIGHT)
         scroll_log = ttk.Scrollbar(log_box, orient="vertical", command=self.txt_log.yview)
         self.txt_log.configure(yscrollcommand=scroll_log.set)
 
@@ -248,14 +256,12 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
         run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
 
     def _log(self, message, level="INFO"):
-        ts = datetime.now().strftime("%H:%M:%S")
+        if not self.winfo_exists() or not self.txt_log.winfo_exists():
+            return
+        ts = now_wib().strftime("%H:%M:%S")
         prefix = f"[{ts}]"
         self.txt_log.configure(state="normal")
         self.txt_log.insert("end", f"{prefix} {message}\n", level.lower())
-        self.txt_log.tag_config("info", foreground=TEXT_SKY_ACCENT)
-        self.txt_log.tag_config("success", foreground=COLOR_GREEN_HOVER)
-        self.txt_log.tag_config("warn", foreground=COLOR_YELLOW)
-        self.txt_log.tag_config("error", foreground=TEXT_RED_LIGHT)
         self.txt_log.see("end")
         self.txt_log.configure(state="disabled")
 
@@ -286,8 +292,10 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
         elif scope == "CUSTOM":
             val = self.ent_start_date.get().strip()
             try:
-                start_date = datetime.strptime(val, "%Y-%m-%d").date()
+                start_date = parse_date_input(val)
             except ValueError:
+                start_date = None
+            if not start_date:
                 messagebox.showerror("Format Salah", "Format Tanggal Mulai harus YYYY-MM-DD!", parent=self)
                 return
 
@@ -315,6 +323,9 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
         self.btn_start.configure(state="disabled", text="Memproses...")
         self.btn_close.configure(state="disabled")
         self.cb_store.configure(state="disabled")
+        for rb in getattr(self, "_scope_radios", ()):
+            rb.configure(state="disabled")
+        self.ent_start_date.configure(state="disabled")
 
         self.progressbar.configure(mode="indeterminate")
         self.progressbar.start(12)
@@ -353,38 +364,58 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
         self.btn_start.configure(state="normal", text="▶ Jalankan Ulang")
         self.btn_close.configure(state="normal")
         self.cb_store.configure(state="readonly")
+        for rb in getattr(self, "_scope_radios", ()):
+            rb.configure(state="normal")
+        self._on_scope_change()
 
         days = res.get("days_rebuilt", 0)
         healed = res.get("discrepancies_healed", 0)
         prods = res.get("total_products", 0)
         journals_healed = res.get("journals_healed", 0)
+        gl_status = str(res.get("gl_sync_status") or "ok").lower()
+        gl_error = res.get("gl_error")
 
         self._log(f"Langkah 3: Rekonstruksi snapshot harian selesai ({days} hari diproses).", level="SUCCESS")
         self._log("Langkah 4: Snapshot bulanan (MonthlyStockBalance) diperbarui.", level="SUCCESS")
         self._log(f"Langkah 5: Sinkronisasi fisik real-time selesai ({healed} selisih stok dipulihkan).", level="SUCCESS")
         self._log(f"Langkah 6: Sinkronisasi Buku Besar Laporan Keuangan (GL) selesai ({journals_healed} jurnal bulan terlewat dipulihkan).", level="SUCCESS")
-        self._log(f"Langkah 7: Total {prods} produk toko telah terverifikasi dan 100% klop dengan audit trail.", level="SUCCESS")
-        self._log("PROSES REKALKULASI & SINKRONISASI SELESAI DENGAN SUKSES!", level="SUCCESS")
+        self._log(f"Langkah 7: Total {prods} produk toko telah terverifikasi.", level="SUCCESS")
 
         # Update KPI Badges
         self.kpi_box_days.configure(text=f"{days} Hari")
         self.kpi_box_healed.configure(text=f"{healed} Item Dipulihkan")
         self.kpi_box_prods.configure(text=f"{prods} Produk")
-        self.kpi_box_status.configure(text="100% SINKRON", fg=COLOR_GREEN)
 
-        messagebox.showinfo(
-            "Rekalkulasi Berhasil",
-            f"Rekalkulasi & Sinkronisasi Persediaan Selesai!\n\n"
-            f"• Hari Direkonstruksi  : {days} Hari\n"
-            f"• Selisih Dipulihkan   : {healed} Item\n"
-            f"• Total Produk Toko    : {prods} Produk\n\n"
-            f"Integritas database persediaan telah 100% dipulihkan dan disinkronkan.",
-            parent=self
-        )
+        if gl_status == "warning" or gl_error:
+            warn_detail = str(gl_error or "Sebagian sinkronisasi jurnal GL memerlukan pemeriksaan manual.")
+            self._log(f"PERINGATAN SINKRONISASI GL: {warn_detail}", level="WARN")
+            self.lbl_status.configure(text="Status: Stok Selesai, Sinkronisasi GL Ada Peringatan!", fg=COLOR_WARNING)
+            self.kpi_box_status.configure(text="PERINGATAN GL", fg=COLOR_WARNING)
+            messagebox.showwarning(
+                "Rekalkulasi Selesai dengan Peringatan GL",
+                f"Rekalkulasi saldo persediaan selesai ({days} hari, {healed} item dipulihkan), "
+                f"tetapi sinkronisasi Buku Besar (GL) melaporkan peringatan:\n\n{warn_detail}",
+                parent=self,
+            )
+        else:
+            self._log("PROSES REKALKULASI & SINKRONISASI SELESAI DENGAN SUKSES!", level="SUCCESS")
+            self.kpi_box_status.configure(text="100% SINKRON", fg=COLOR_GREEN)
+            messagebox.showinfo(
+                "Rekalkulasi Berhasil",
+                f"Rekalkulasi & Sinkronisasi Persediaan Selesai!\n\n"
+                f"• Hari Direkonstruksi  : {days} Hari\n"
+                f"• Selisih Dipulihkan   : {healed} Item\n"
+                f"• Total Produk Toko    : {prods} Produk\n\n"
+                f"Integritas database persediaan telah 100% dipulihkan dan disinkronkan.",
+                parent=self
+            )
 
-        # Refresh inventory view if open
-        if hasattr(self.parent, "views") and "inventory" in self.parent.views:
-            self.parent.views["inventory"].load_data()
+        # Refresh inventory view hanya jika tab inventory sudah pernah diinstansiasi
+        views = getattr(self.parent, "views", None)
+        if views is not None and (not hasattr(views, "is_instantiated") or views.is_instantiated("inventory")):
+            inv_view = views.get("inventory")
+            if inv_view is not None and hasattr(inv_view, "load_data"):
+                inv_view.load_data()
 
     def _on_error(self, err_msg):
         if not self.winfo_exists():
@@ -398,6 +429,9 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
         self.btn_start.configure(state="normal", text="▶ Coba Lagi")
         self.btn_close.configure(state="normal")
         self.cb_store.configure(state="readonly")
+        for rb in getattr(self, "_scope_radios", ()):
+            rb.configure(state="normal")
+        self._on_scope_change()
 
         self._log(f"ERROR: {err_msg}", level="ERROR")
         self.kpi_box_status.configure(text="GAGAL", fg=COLOR_RED)

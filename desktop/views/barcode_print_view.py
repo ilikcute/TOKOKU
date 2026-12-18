@@ -38,6 +38,7 @@ from desktop.styles import (
     TEXT_RED_LIGHT,
     TEXT_SECONDARY,
     TEXT_TEAL_LIGHT,
+    attach_focus_lifecycle,
     center_window,
     format_rupiah,
     get_zebra_tag,
@@ -52,6 +53,7 @@ from desktop.spacing import SP_4, SP_6, SP_8, SP_12, SP_16, SP_24, SP_32
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config, update_client_config
 from desktop.thermal_printer import (
+    _format_safe_prod_id,
     DEFAULT_BARCODE_LABEL_CALIBRATION,
     resolve_barcode_label_calibration,
     print_barcode_labels_to_printer,
@@ -79,7 +81,7 @@ def _resolve_barcode_str(prod: dict) -> str:
     s_bc = str(raw_bc).strip() if raw_bc is not None else ""
     if s_bc and s_bc.lower() != "none":
         return s_bc
-    p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get("id") else "")
+    p_code = prod.get("code") or prod.get("sku") or _format_safe_prod_id(prod.get("id"), 8)
     return str(p_code).strip()
 
 
@@ -294,6 +296,7 @@ class BarcodePrintView(tk.Frame):
         self.ent_batch_qty = tk.Entry(b_row2, font=(FONT_NAME, 8, "bold"), width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
         self.ent_batch_qty.insert(0, "1")
         self.ent_batch_qty.pack(side="left", padx=(0, 6), ipady=1)
+        attach_focus_lifecycle(self.ent_batch_qty)
 
         btn_apply_qty = create_btn_success(
             b_row2, text="Terapkan", size="sm", command=self._apply_batch_qty
@@ -515,6 +518,9 @@ class BarcodePrintView(tk.Frame):
         return "break"
 
     def _on_tree_double_click(self, event):
+        if event and hasattr(self.tree, "identify_region"):
+            if self.tree.identify_region(event.x, event.y) not in ("tree", "cell"):
+                return
         item_id = self.tree.identify_row(event.y)
         if not item_id:
             return
@@ -534,8 +540,7 @@ class BarcodePrintView(tk.Frame):
         dlg.geometry("360x180")
         dlg.resizable(False, False)
         dlg.configure(bg=BG_MODAL_HEADER)
-        dlg.transient(self)
-        dlg.grab_set()
+        _close_qty_dlg = attach_toplevel_close_restore(dlg, self, grab=True)
 
         card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=16, pady=SP_16)
         card.pack(fill="both", expand=True, padx=10, pady=10)
@@ -543,9 +548,10 @@ class BarcodePrintView(tk.Frame):
         tk.Label(card, text=f"Jumlah Stiker Barcode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w")
         tk.Label(card, text=prod_name, font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 8))
 
-        ent_qty = tk.Entry(card, font=FONT_SECTION, width=8, justify="center", bg=BG_INPUT_MUTED, relief="solid", bd=1)
+        ent_qty = tk.Entry(card, font=FONT_SECTION, width=8, justify="center", bg=BG_INPUT_MUTED, relief="solid", bd=1, highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS)
         ent_qty.insert(0, str(curr_qty))
         ent_qty.pack(pady=4)
+        attach_focus_lifecycle(ent_qty)
         ent_qty.focus()
 
         def _save():
@@ -562,17 +568,17 @@ class BarcodePrintView(tk.Frame):
                 self._save_queue_to_disk()
                 self._update_selected_summary()
                 self._render_live_mockup()
-                dlg.destroy()
+                _close_qty_dlg()
             except Exception:
                 messagebox.showerror("Invalid", "Masukkan angka kuantitas yang valid!", parent=dlg)
 
         btn_f = tk.Frame(card, bg=BG_SURFACE_CARD)
         btn_f.pack(fill="x", pady=(10, 0))
 
-        create_btn_cancel(btn_f, text="Batal", size="sm", command=dlg.destroy).pack(side="right", padx=(4, 0))
+        create_btn_cancel(btn_f, text="Batal", size="sm", command=_close_qty_dlg).pack(side="right", padx=(4, 0))
         create_btn_save(btn_f, text="Simpan", size="sm", command=_save).pack(side="right")
         ent_qty.bind("<Return>", lambda e: _save())
-        dlg.bind("<Escape>", lambda e: dlg.destroy())
+        dlg.bind("<Escape>", lambda e: _close_qty_dlg())
         center_window(dlg, 360, 180, self.winfo_toplevel())
 
     def _select_all_visible(self):
@@ -805,7 +811,7 @@ class BarcodePrintView(tk.Frame):
         card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, padx=pad_x, pady=pad_y, relief="solid", bd=1)
 
         p_name = str(prod.get("name", "NAMA PRODUK")).upper()
-        p_code = prod.get("code") or prod.get("sku") or (f"{prod.get('id', 1):08d}" if prod.get('id') else "")
+        p_code = prod.get("code") or prod.get("sku") or _format_safe_prod_id(prod.get("id", 1), 8)
         barcode_str = _resolve_barcode_str(prod)
         sell_p = float(prod.get("sell_price", 0) or 0)
         unit = str(prod.get("unit", "PCS")).upper()
@@ -943,7 +949,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         """Memuat master kategori, rak, dan promosi aktif secara asinkron."""
         def _fetch():
             cats = api_client.get_categories() or []
-            racks = api_client.get_racks() or []
+            racks = api_client.get_racks(store_id=client_config.get("store_id")) or []
             promos = api_client.get_promotions(is_active=True) or []
             return (
                 cats.get("items", cats) if isinstance(cats, dict) else cats,
@@ -1099,10 +1105,12 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         tk.Label(q_row, text="Jumlah Stiker Barcode (Qty) * :", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 8))
         self.ent_single_qty = tk.Entry(
             q_row, font=FONT_EMPHASIS, width=6, justify="center",
-            bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1
+            bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS,
         )
         self.ent_single_qty.insert(0, "1")
         self.ent_single_qty.pack(side="left", ipady=3)
+        attach_focus_lifecycle(self.ent_single_qty)
         self.ent_single_qty.bind("<Return>", lambda e: self._submit_single())
 
         self.lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_MODAL_CARD)
@@ -1926,6 +1934,19 @@ def _wrap_text(draw, text, font, max_w):
     lines = []
     cur = ""
     for w in words:
+        if draw.textlength(w, font=font) > max_w:
+            if cur:
+                lines.append(cur)
+                cur = ""
+            chunk = ""
+            for ch in w:
+                if chunk and draw.textlength(chunk + ch, font=font) > max_w:
+                    lines.append(chunk)
+                    chunk = ch
+                else:
+                    chunk += ch
+            cur = chunk
+            continue
         trial = (cur + " " + w).strip()
         if draw.textlength(trial, font=font) <= max_w:
             cur = trial
@@ -1954,7 +1975,7 @@ def generate_barcode_pdf_pages(items, show_price=True, show_store=True, num_cols
     avail_h = page_h - margin - banner_h - int(0.5 * dpi)
 
     card_w = (avail_w - (num_cols - 1) * gap) // num_cols
-    card_h = int(0.9 * dpi) if num_cols >= 3 else int(1.3 * dpi)
+    card_h = int(1.05 * dpi) if num_cols >= 3 else int(1.3 * dpi)
     rows = max(1, avail_h // card_h)
     per_page = rows * num_cols
 
@@ -2001,37 +2022,37 @@ def generate_barcode_pdf_pages(items, show_price=True, show_store=True, num_cols
             draw.rectangle([x0, y0, x1, y1], outline=BORDER_DEFAULT, width=1)
 
             inner_w = card_w - 2 * pad
-            cy = y0 + 8
+            cy = y0 + 6
 
             if show_store:
                 draw.text((x0 + pad, cy), store_name, font=f_store, fill=text_gray)
-                cy += 18
+                cy += 16
 
             name_lines = _wrap_text(draw, str(prod.get("name", "PRODUK")).upper(), f_name, inner_w)
             for line in name_lines[:2]:
                 draw.text((x0 + pad, cy), line, font=f_name, fill=text_black)
-                cy += 20
+                cy += 18
 
             barcode = _resolve_barcode_str(prod)
             if barcode:
                 try:
-                    height = int(0.42 * dpi)
+                    height = int(0.32 * dpi)
                     bc = _fit_barcode_image(barcode, inner_w, height=height)
                     bx = x0 + pad + (inner_w - bc.width) // 2
                     img.paste(bc, (int(bx), int(cy)), bc.convert("RGBA"))
-                    cy += bc.height + 6
+                    cy += bc.height + 4
                 except ValueError:
                     pass
                 code_text = f"*{barcode}*"
                 draw.text((x0 + pad, cy), code_text, font=f_code, fill=text_black)
-                cy += 20
+                cy += 16
 
             if show_price:
                 price = float(prod.get("sell_price", 0) or 0)
                 if price > 0:
                     price_str = f"Rp {int(price):,}".replace(",", ".")
                     draw.text((x0 + pad, cy), price_str, font=f_price, fill=text_green)
-                    cy += 22
+                    cy += 20
 
         pages.append(img)
 
@@ -2190,7 +2211,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         # Hint kecocokan kertas & printer di baris terpisah agar tidak
         # mendorong tombol Cetak keluar dari toolbar (baris penuh di bawah)
         self.lbl_printer_paper_hint = tk.Label(
-            ctrl_bar, text="", font=(FONT_NAME, 7, "bold"), fg=TEXT_ON_DARK,
+            ctrl_bar, text="", font=(FONT_NAME, 9, "bold"), fg=TEXT_ON_DARK,
             bg=BG_MODAL_HEADER, anchor="e"
         )
         self.lbl_printer_paper_hint.grid(row=2, column=0, sticky="e", pady=(2, 0))
@@ -2212,10 +2233,12 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             ).pack(side="left", padx=(0, 2))
             ent = tk.Entry(
                 self.cal_frame, font=FONT_MICRO, width=width, justify="center",
-                bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1
+                bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+                highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS,
             )
             ent.insert(0, f"{cal[key]:g}")
             ent.pack(side="left", padx=(0, 6), ipady=1)
+            attach_focus_lifecycle(ent)
             return ent
 
         self.ent_cal_col_gap = _make_cal_field("Gap Kolom:", "col_gap_mm", width=4)
@@ -2249,7 +2272,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
         create_btn_secondary(
             bot_bar, text="Tutup", size="sm",
-            command=self.destroy
+            command=self._close_modal
         ).pack(side="right")
 
     def _on_canvas_resize(self, event):
@@ -2320,7 +2343,11 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         if not name:
             return False
         n = name.lower()
-        return any(k in n for k in ("label", "tspl", "tsc", "zebra", "godex", "dymo", "labelwriter", "brother"))
+        return any(k in n for k in (
+            "label", "tspl", "tsc", "zebra", "godex", "dymo", "labelwriter", "brother",
+            "xprinter", "blueprint", "kassen", "gprinter", "rongta", "argox", "honeywell",
+            "sato", "panda", "barcode", "sticker",
+        ))
 
     def _resolve_printer(self):
         prn = (self.cb_printer.get() or "").strip()

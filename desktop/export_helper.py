@@ -90,10 +90,12 @@ def is_safe_export_dir(path: str) -> bool:
         return False
     # Folder Program Files diproteksi Administrator / UAC
     prog_files = [os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", "")]
-    abs_path = os.path.abspath(path).lower()
+    abs_path = os.path.normcase(os.path.abspath(path))
     for pf in prog_files:
-        if pf and abs_path.startswith(os.path.abspath(pf).lower()):
-            return False
+        if pf:
+            pf_norm = os.path.normcase(os.path.abspath(pf))
+            if abs_path == pf_norm or abs_path.startswith(pf_norm.rstrip(os.sep) + os.sep):
+                return False
     return os.path.exists(path) and os.access(path, os.W_OK)
 
 def format_export_error(err: Exception, filepath: str = "") -> str:

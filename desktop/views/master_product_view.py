@@ -69,6 +69,17 @@ from desktop.locale_id import parse_rupiah_input, parse_qty_input
 from desktop.views.searchable_select import SearchableSelect
 from desktop.views.view_mixins import SearchDebounceMixin
 
+
+def _fmt_price_input(val):
+    """Format nominal harga/HPP untuk Entry form tanpa memangkas desimal."""
+    num = float(val or 0)
+    if num <= 0:
+        return "0"
+    if num.is_integer():
+        return f"{int(num):,}".replace(",", ".")
+    return f"{num:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".").rstrip("0").rstrip(",")
+
+
 class MasterProductView(SearchDebounceMixin, tk.Frame):
     def __init__(self, parent, main_app):
         super().__init__(parent, bg=BG_MAIN)
@@ -104,6 +115,9 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         self._build_ui()
 
+    def _can_manage_products(self):
+        return not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["master_products"])
+
     def _build_ui(self):
         container = build_page_container(self)
 
@@ -119,8 +133,10 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         btn_refresh = create_btn_refresh(r1, command=lambda: self.load_data(reload_metadata=True))
         btn_refresh.pack(side="right", padx=(2, 0))
 
-        btn_import = create_btn_warning(r1, text="Import", command=self.open_import_dialog)
-        btn_import.pack(side="right", padx=2)
+        self.btn_import = create_btn_warning(r1, text="Import", command=self.open_import_dialog)
+        self.btn_import.pack(side="right", padx=2)
+        if not self._can_manage_products():
+            self.btn_import.configure(state="disabled")
 
         self.btn_export = create_btn_export(r1, command=self.export_products)
         self.btn_export.pack(side="right", padx=2)
@@ -133,8 +149,10 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_add(r1, text="Tambah Produk", command=self.open_add_product_dialog)
-        btn_add.pack(side="right", padx=2)
+        self.btn_add = create_btn_add(r1, text="Tambah Produk", command=self.open_add_product_dialog)
+        self.btn_add.pack(side="right", padx=2)
+        if not self._can_manage_products():
+            self.btn_add.configure(state="disabled")
 
         # Row 2: Search, Category Filter, Rack Filter, Supplier Filter, Unit Filter, Reset, and Live Count
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
@@ -242,12 +260,12 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             region = self.tree.identify_region(event.x, event.y)
             if region not in ("tree", "cell"):
                 return
-        if self.tree.selection():
+        if self.tree.selection() and self._can_manage_products():
             self.open_edit_product_dialog()
 
     def _on_tree_selection_changed(self, event=None):
         has_sel = bool(self.tree.selection())
-        st = "normal" if has_sel else "disabled"
+        st = "normal" if (has_sel and self._can_manage_products()) else "disabled"
         if hasattr(self, "btn_edit"):
             self.btn_edit.configure(state=st)
         if hasattr(self, "btn_del"):
@@ -408,6 +426,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     self.ppn_rate = float(ppn_cfg.get("ppn_rate") or 0.0)
                 if "price_includes_tax" in ppn_cfg:
                     self.price_includes_tax = bool(ppn_cfg.get("price_includes_tax", False))
+                    self.cols_title["sell_price"] = "Harga Jual" if self.price_includes_tax else "DPP (Harga Dasar)"
+                    self._update_tree_headings()
                 self._last_meta_errors = payload.get("meta_errors") or []
             else:
                 self._last_meta_errors = []
@@ -767,7 +787,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     try:
                         num = parse_rupiah_input(val)
                         ent.delete(0, "end")
-                        ent.insert(0, f"{int(num):,}".replace(",", "."))
+                        ent.insert(0, _fmt_price_input(num))
                     except Exception:
                         pass
             def _on_focus_in(e):
@@ -1169,6 +1189,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     raise Exception("Batas Minimal Stok tidak boleh lebih besar dari Batas Maksimal Stok!")
 
                 # Margin protection check
+                allow_neg = False
                 if sell_p < buy_p:
                     sell_type_name = "Harga Jual (Konsumen)" if price_inc else "DPP (Sebelum PPN)"
                     warn_msg = (
@@ -1180,6 +1201,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     )
                     if not messagebox.askyesno("Peringatan Margin Minus", warn_msg, parent=dlg):
                         return
+                    allow_neg = True
 
                 for t_name, t_min, t_prc in [("Silver", s_qty, s_price), ("Gold", g_qty, g_price), ("Platinum", p_qty, p_price)]:
                     if t_min > 0 and t_prc > 0 and t_prc < buy_p:
@@ -1193,6 +1215,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                         )
                         if not messagebox.askyesno("Peringatan Margin Minus Grosir", warn_msg, parent=dlg):
                             return
+                        allow_neg = True
 
                 payload = {
                     "code": code if code else None,
@@ -1222,7 +1245,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     "initial_warehouse_stock": 0,
                     "initial_display_stock": 0,
                     "initial_display_rack_id": rack_id,
-                    "store_id": client_config.get("store_id", 1)
+                    "store_id": client_config.get("store_id", 1),
+                    "allow_negative_margin": allow_neg,
                 }
             except Exception as e:
                 show_error("Gagal", e, parent=dlg)
@@ -1262,6 +1286,12 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 ent_name.configure(state="normal")
                 ent_buy.configure(state="normal")
                 ent_sell.configure(state="normal")
+                ent_silver_qty.configure(state="normal")
+                ent_silver_price.configure(state="normal")
+                ent_gold_qty.configure(state="normal")
+                ent_gold_price.configure(state="normal")
+                ent_plat_qty.configure(state="normal")
+                ent_plat_price.configure(state="normal")
                 show_error("Gagal", err, parent=dlg)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=dlg)
@@ -1426,7 +1456,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         tk.Label(card, text="Harga Beli (HPP/Modal)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=0, sticky="w", pady=4)
         ent_buy = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         init_buy_val = float(prod.get("buy_price", 0) or 0)
-        ent_buy.insert(0, f"{int(init_buy_val):,}".replace(",", ".") if init_buy_val > 0 else "0")
+        ent_buy.insert(0, _fmt_price_input(init_buy_val))
         ent_buy.grid(row=5, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=3)
         attach_focus_lifecycle(ent_buy)
 
@@ -1434,7 +1464,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         tk.Label(card, text=sell_lbl_text, font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
         ent_sell = tk.Entry(card, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_GREEN, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         init_sell_val = float(prod.get("sell_price", 0) or 0)
-        ent_sell.insert(0, f"{int(init_sell_val):,}".replace(",", ".") if init_sell_val > 0 else "0")
+        ent_sell.insert(0, _fmt_price_input(init_sell_val))
         ent_sell.grid(row=5, column=3, sticky="ew", pady=4, ipady=3)
         attach_focus_lifecycle(ent_sell)
 
@@ -1445,7 +1475,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     try:
                         num = parse_rupiah_input(val)
                         ent.delete(0, "end")
-                        ent.insert(0, f"{int(num):,}".replace(",", "."))
+                        ent.insert(0, _fmt_price_input(num))
                     except Exception:
                         pass
             def _on_focus_in(e):
@@ -1727,8 +1757,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(wholesale_card, text="Harga Silver (Rp)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=3)
         ent_silver_price = tk.Entry(wholesale_card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        s_p_val = int(prod.get("tier_silver_price", 0) or 0)
-        ent_silver_price.insert(0, f"{s_p_val:,}".replace(",", ".") if s_p_val > 0 else "0")
+        s_p_val = float(prod.get("tier_silver_price", 0) or 0)
+        ent_silver_price.insert(0, _fmt_price_input(s_p_val))
         ent_silver_price.grid(row=1, column=3, sticky="ew", pady=3, ipady=2)
         attach_focus_lifecycle(ent_silver_price)
         _bind_currency_autoformat_edit(ent_silver_price)
@@ -1746,8 +1776,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(wholesale_card, text="Harga Gold (Rp)", font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_INPUT_MUTED).grid(row=2, column=2, sticky="w", pady=3)
         ent_gold_price = tk.Entry(wholesale_card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        g_p_val = int(prod.get("tier_gold_price", 0) or 0)
-        ent_gold_price.insert(0, f"{g_p_val:,}".replace(",", ".") if g_p_val > 0 else "0")
+        g_p_val = float(prod.get("tier_gold_price", 0) or 0)
+        ent_gold_price.insert(0, _fmt_price_input(g_p_val))
         ent_gold_price.grid(row=2, column=3, sticky="ew", pady=3, ipady=2)
         attach_focus_lifecycle(ent_gold_price)
         _bind_currency_autoformat_edit(ent_gold_price)
@@ -1765,8 +1795,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(wholesale_card, text="Harga Plat (Rp)", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_INPUT_MUTED).grid(row=3, column=2, sticky="w", pady=3)
         ent_plat_price = tk.Entry(wholesale_card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        p_p_val = int(prod.get("tier_platinum_price", 0) or 0)
-        ent_plat_price.insert(0, f"{p_p_val:,}".replace(",", ".") if p_p_val > 0 else "0")
+        p_p_val = float(prod.get("tier_platinum_price", 0) or 0)
+        ent_plat_price.insert(0, _fmt_price_input(p_p_val))
         ent_plat_price.grid(row=3, column=3, sticky="ew", pady=3, ipady=2)
         attach_focus_lifecycle(ent_plat_price)
         _bind_currency_autoformat_edit(ent_plat_price)
@@ -1837,6 +1867,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 if min_val > max_val:
                     raise Exception("Batas Minimal Stok tidak boleh lebih besar dari Batas Maksimal Stok!")
 
+                allow_neg = False
                 if sell_p < buy_p:
                     sell_type_name = "Harga Jual (Konsumen)" if price_inc else "DPP (Sebelum PPN)"
                     warn_msg = (
@@ -1848,6 +1879,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     )
                     if not messagebox.askyesno("Peringatan Margin Minus", warn_msg, parent=dlg):
                         return
+                    allow_neg = True
 
                 # Wholesale tiers
                 s_qty = int(parse_qty_input(ent_silver_qty.get(), unit="PCS", default=0))
@@ -1869,6 +1901,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                         )
                         if not messagebox.askyesno("Peringatan Margin Minus Grosir", warn_msg, parent=dlg):
                             return
+                        allow_neg = True
 
                 payload = {
                     "code": sku if sku else None,
@@ -1888,12 +1921,13 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     "tier_gold_price": g_price,
                     "tier_platinum_min_qty": p_qty,
                     "tier_platinum_price": p_price,
-                    "min_display_stock": min_val,
+                    "min_display_stock": prod.get("min_display_stock") if prod.get("min_display_stock") is not None else min_val,
                     "min_warehouse_stock": min_val,
-                    "max_display_stock": max_val // 2,
+                    "max_display_stock": prod.get("max_display_stock") if prod.get("max_display_stock") is not None else (max_val // 2),
                     "max_warehouse_stock": max_val,
                     "order_fraction": frac_val,
-                    "min_order_qty": moq_val
+                    "min_order_qty": moq_val,
+                    "allow_negative_margin": allow_neg,
                 }
             except Exception as e:
                 show_error("Validasi Input", e, parent=dlg)
@@ -1974,7 +2008,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     if hasattr(self, "main_app") and self.main_app and getattr(self.main_app, "current_user", None):
                         user_role = str(self.main_app.current_user.get("role") or "").strip().lower()
 
-                    if user_role in ("admin", "administrator", "supervisor", "supervisor toko", "superadmin", "owner", "manager"):
+                    if user_role in ("admin", "supervisor"):
                         if messagebox.askyesno(
                             "Konfirmasi Nonaktifkan Paksa (Supervisor)",
                             f"{err_msg}\n\nSebagai Supervisor/Admin, apakah Anda yakin ingin menonaktifkan produk ini secara paksa?",
@@ -2071,7 +2105,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                 if unit_filter and unit_filter != "Semua Satuan":
                     p_unit = str(p.get("unit", "")).strip().upper()
                     u_target = unit_filter.strip().upper()
-                    if p_unit != u_target and u_target not in p_unit:
+                    if p_unit != u_target:
                         continue
                 items.append(p)
 
@@ -2147,13 +2181,13 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     margin_amt = float(p.get("margin_amount", 0) or (sell_p - buy_p))
                     margin_ratio = ((sell_p - buy_p) / buy_p) if buy_p > 0 else 0.0
 
-                    min_disp = int(p.get("min_display_stock", 0) or 0)
-                    max_disp = int(p.get("max_display_stock", 0) or 0)
-                    min_wh = int(p.get("min_warehouse_stock", 0) or 0)
-                    max_wh = int(p.get("max_warehouse_stock", 0) or 0)
-                    disp_stk = int(p.get("total_display_stock", 0) or 0)
-                    wh_stk = int(p.get("total_warehouse_stock", 0) or 0)
-                    tot_stk = int(p.get("total_stock", 0) or (disp_stk + wh_stk))
+                    min_disp = float(p.get("min_display_stock", 0) or 0)
+                    max_disp = float(p.get("max_display_stock", 0) or 0)
+                    min_wh = float(p.get("min_warehouse_stock", 0) or 0)
+                    max_wh = float(p.get("max_warehouse_stock", 0) or 0)
+                    disp_stk = float(p.get("total_display_stock", 0) or 0)
+                    wh_stk = float(p.get("total_warehouse_stock", 0) or 0)
+                    tot_stk = float(p.get("total_stock", 0) or (disp_stk + wh_stk))
 
                     frac = int(p.get("order_fraction", 1) or 1)
                     moq = int(p.get("min_order_qty", 1) or 1)
@@ -2237,13 +2271,13 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     margin_amt = float(p.get("margin_amount", 0) or (sell_p - buy_p))
                     margin_pct = ((sell_p - buy_p) / buy_p * 100.0) if buy_p > 0 else 0.0
 
-                    min_disp = int(p.get("min_display_stock", 0) or 0)
-                    max_disp = int(p.get("max_display_stock", 0) or 0)
-                    min_wh = int(p.get("min_warehouse_stock", 0) or 0)
-                    max_wh = int(p.get("max_warehouse_stock", 0) or 0)
-                    disp_stk = int(p.get("total_display_stock", 0) or 0)
-                    wh_stk = int(p.get("total_warehouse_stock", 0) or 0)
-                    tot_stk = int(p.get("total_stock", 0) or (disp_stk + wh_stk))
+                    min_disp = float(p.get("min_display_stock", 0) or 0)
+                    max_disp = float(p.get("max_display_stock", 0) or 0)
+                    min_wh = float(p.get("min_warehouse_stock", 0) or 0)
+                    max_wh = float(p.get("max_warehouse_stock", 0) or 0)
+                    disp_stk = float(p.get("total_display_stock", 0) or 0)
+                    wh_stk = float(p.get("total_warehouse_stock", 0) or 0)
+                    tot_stk = float(p.get("total_stock", 0) or (disp_stk + wh_stk))
 
                     frac = int(p.get("order_fraction", 1) or 1)
                     moq = int(p.get("min_order_qty", 1) or 1)
@@ -2289,6 +2323,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             return len(items), filepath
 
         def _on_done(result):
+            if not is_widget_alive(self):
+                return
             try:
                 self.configure(cursor="")
             except Exception:
@@ -2306,6 +2342,8 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             )
 
         def _on_error(err):
+            if not is_widget_alive(self):
+                return
             try:
                 self.configure(cursor="")
             except Exception:
@@ -2523,7 +2561,11 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             if not fp:
                 return
 
-            try:
+            btn_pick.configure(state="disabled")
+            btn_exec.configure(state="disabled")
+            lbl_loading.configure(text="Membaca dan memvalidasi file...", fg=COLOR_YELLOW)
+
+            def _parse_worker():
                 raw_rows = []
                 if fp.lower().endswith(".xlsx"):
                     if not HAS_OPENPYXL:
@@ -2534,7 +2576,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     all_rows = list(ws.iter_rows(values_only=True))
                     if not all_rows or len(all_rows) < 2:
                         raise Exception("File Excel kosong atau tidak memiliki baris data!")
-                    
+
                     headers = [str(h or "").strip().lower() for h in all_rows[0]]
                     for r in all_rows[1:]:
                         if not any(r):
@@ -2558,13 +2600,14 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                             raw_rows.append(clean_r)
 
                 def _parse_num(v, default=0.0):
-                    if v is None or v == "": return default
+                    if v is None or v == "":
+                        return default
                     try:
                         return parse_rupiah_input(v)
                     except Exception:
                         return default
 
-                parsed_data = []
+                items_parsed = []
                 for r in raw_rows:
                     bc = r.get("barcode") or r.get("kode barcode") or r.get("kode_barcode") or ""
                     bc = str(bc).strip().lstrip("'")
@@ -2615,10 +2658,10 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                         default=100
                     ))
 
-                    init_stk = int(_parse_num(
+                    init_stk = round(float(_parse_num(
                         r.get("stok awal") or r.get("stok_awal") or r.get("total stok fisik") or r.get("total stok") or r.get("initial stock") or r.get("stok") or 0,
                         default=0
-                    ))
+                    )), 3)
 
                     order_frac = max(1, int(_parse_num(
                         r.get("kelipatan order") or r.get("order fraction") or r.get("order_fraction") or r.get("fraction") or 1,
@@ -2695,9 +2738,17 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                         if any(k in r for k in ["deskripsi", "description", "keterangan"]):
                             item_dict["description"] = desc
 
-                        parsed_data.append(item_dict)
+                        items_parsed.append(item_dict)
+                return items_parsed
 
-                # Populate Preview
+            def _on_parse_done(items_parsed):
+                nonlocal parsed_data
+                if not is_widget_alive(dlg):
+                    return
+                btn_pick.configure(state="normal")
+                lbl_loading.configure(text="")
+                parsed_data = items_parsed or []
+
                 for row in tree_prev.get_children():
                     tree_prev.delete(row)
 
@@ -2725,12 +2776,22 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     text=f"Siap mengimport {len(parsed_data)} produk. Produk baru akan didaftarkan, produk lama hanya diperbarui kolom yang ada.",
                     fg=COLOR_GREEN
                 )
-                btn_exec.configure(state="normal", text=f"Eksekusi Import ({len(parsed_data)} Produk)")
+                btn_exec.configure(
+                    state="normal" if parsed_data else "disabled",
+                    text=f"Eksekusi Import ({len(parsed_data)} Produk)" if parsed_data else "Eksekusi Import Produk",
+                )
 
-            except Exception as e:
+            def _on_parse_err(e):
+                nonlocal parsed_data
+                if not is_widget_alive(dlg):
+                    return
+                btn_pick.configure(state="normal")
+                lbl_loading.configure(text="")
                 parsed_data = []
                 btn_exec.configure(state="disabled")
                 messagebox.showerror("Gagal Membaca File", f"Gagal memproses file:\n{e}", parent=dlg)
+
+            run_in_background(_parse_worker, on_done=_on_parse_done, on_error=_on_parse_err, root=dlg)
 
         btn_pick.configure(command=_pick_file)
 

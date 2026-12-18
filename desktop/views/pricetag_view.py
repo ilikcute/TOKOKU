@@ -58,10 +58,13 @@ from desktop.config import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.thermal_printer import (
-    clean_escpos_text,
-    is_thermal_printer, get_default_windows_printer,
-    print_pricetag_a4_sheet, print_pricetag_tspl,
-    send_raw_to_printer, ESC_INIT, ESC_EMPHASIZE_ON, ESC_EMPHASIZE_OFF, GS_CUT_FULL
+    _format_safe_prod_id,
+    _is_promo_active_today,
+    is_thermal_printer,
+    get_default_windows_printer,
+    print_pricetag_a4_sheet,
+    print_pricetag_thermal_pos,
+    print_pricetag_tspl,
 )
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
@@ -86,6 +89,320 @@ from desktop.views.view_mixins import ManualQueuePickerMixin
 # layar kasir, struk, preview label, serta SEMUA jalur cetak label (thermal
 # ESC/POS di berkas ini, TSPL, dan lembar A4 di desktop/thermal_printer.py),
 # supaya tidak ada dua perhitungan harga yang saling menyimpang.
+
+
+def _fmt_tag_price(val) -> str:
+    """Format nominal label harga tanpa titik ganda pada angka desimal."""
+    try:
+        num = float(val or 0.0)
+    except (TypeError, ValueError):
+        return "0"
+    if num.is_integer():
+        return f"{int(num):,}".replace(",", ".")
+    return f"{num:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".").rstrip("0").rstrip(",")
+
+
+def _lookup_pricetag_product(products, item: dict) -> dict:
+    barcode = str(item.get("barcode") or "").strip()
+    prod_id = item.get("product_id")
+    found = next(
+        (p for p in (products or []) if (
+            (barcode and p.get("barcode") == barcode) or
+            (prod_id is not None and p.get("id") == prod_id)
+        )),
+        None
+    )
+    if found:
+        return found
+    fallback = {
+        "id": prod_id,
+        "barcode": barcode,
+        "name": item.get("product_name"),
+        "code": item.get("code"),
+        "sku": item.get("sku"),
+        "unit": item.get("unit", "PCS"),
+        "rack_name": item.get("rack_name"),
+        "sell_price": float(item.get("sell_price") or item.get("new_price") or item.get("old_price") or 0),
+    }
+    if "is_taxable" in item:
+        fallback["is_taxable"] = bool(item.get("is_taxable"))
+    return fallback
+
+
+def _resolve_pricetag_promo_info(item: dict, products, promotions, customers, prod=None) -> dict:
+    p_name = str(item.get("product_name", "NAMA PRODUK")).upper()
+    barcode = str(item.get("barcode", "0000000")).strip()
+    if prod is None:
+        prod = _lookup_pricetag_product(products, item)
+
+    sku = (prod.get("sku") or prod.get("code") or "-") if prod else "-"
+    rack_loc = (prod.get("rack_name") or prod.get("rack_id") or item.get("rack_name") or "-") if prod else "-"
+    prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
+    prod_code = prod.get("code") if prod else None
+    code_display = str(prod_code).strip() if (prod_code and str(prod_code).strip()) else (_format_safe_prod_id(prod_id, 8) or str(prod_id))
+
+    active_promo = next(
+        (pr for pr in (promotions or []) if _is_promo_active_today(pr) and (
+            pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id"))
+        )),
+        None
+    )
+
+    raw_new = float(item.get("new_price") or 0)
+    raw_old = float(item.get("old_price") or 0)
+    prod_sell = float((prod.get("sell_price") if prod else None) or item.get("sell_price") or 0)
+    if active_promo:
+        # Cegah double-discount bila new_price antrean sudah berupa harga promo
+        if prod_sell > 0 and raw_new > 0 and raw_new < prod_sell:
+            reg_price = prod_sell
+        elif raw_old > raw_new > 0:
+            reg_price = raw_old
+        else:
+            reg_price = raw_new or raw_old or prod_sell
+    else:
+        reg_price = raw_new or raw_old or prod_sell
+
+    if active_promo:
+        disc_amt = float(active_promo.get("discount_amount") or 0)
+        disc_pct = float(active_promo.get("discount_percent") or 0)
+        if disc_amt > 0:
+            member_price = max(0.0, reg_price - disc_amt)
+        elif disc_pct > 0:
+            member_price = max(0.0, reg_price * (1.0 - disc_pct / 100.0))
+        else:
+            member_price = reg_price
+
+        start_d = active_promo.get("start_date")
+        end_d = active_promo.get("end_date")
+        if start_d and end_d:
+            try:
+                s_str = datetime.strptime(str(start_d)[:10], "%Y-%m-%d").strftime("%d-%m-%y")
+                e_str = datetime.strptime(str(end_d)[:10], "%Y-%m-%d").strftime("%d-%m-%y")
+                period_str = f"{s_str} s.d {e_str}"
+            except Exception:
+                period_str = f"{start_d} s.d {end_d}"
+        else:
+            period_str = "PROMO TERBATAS"
+        badge_text = "KHUSUS MEMBER" if member_price < reg_price else "REGULER"
+    else:
+        member_disc_pct = get_pricetag_member_discount_pct(customers)
+        if member_disc_pct > 0:
+            member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
+            now_dt = get_now_wib()
+            period_str = f"01-{now_dt.strftime('%m-%y')} s.d 31-{now_dt.strftime('%m-%y')}"
+            badge_text = "KHUSUS MEMBER"
+        else:
+            member_price = reg_price
+            period_str = "HARGA REGULER"
+            badge_text = "REGULER"
+
+    return {
+        "p_name": p_name,
+        "sku": sku,
+        "code_display": code_display,
+        "rack_loc": rack_loc,
+        "barcode": barcode,
+        "product": prod,
+        "reg_price": reg_price,
+        "member_price": member_price,
+        "has_discount": member_price < reg_price,
+        "period_str": period_str,
+        "badge_text": badge_text,
+        "now_date_str": get_now_wib().strftime("%d-%m-%y"),
+    }
+
+
+def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn, find_prod_fn, is_compact=True, is_6_col=False, is_dialog=False):
+    """Builder kartu Price Tag bersama untuk panel preview utama & dialog preview cetak."""
+    is_promo = "PROMOSI" in (style or "PROMO").upper() or "KUNING" in (style or "PROMO").upper()
+
+    if is_promo:
+        reg_bayar = harga_bayar_fn(info["reg_price"], info.get("product"))
+        mbr_bayar = harga_bayar_fn(info["member_price"], info.get("product"))
+        reg_str = _fmt_tag_price(reg_bayar)
+        mbr_str = _fmt_tag_price(mbr_bayar)
+
+        if is_compact:
+            card = DashedGridCell(
+                parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_YELLOW,
+                width=95 if is_6_col else 180,
+                height=94 if is_6_col else 135,
+                cell_pad=2 if is_6_col else 4,
+                outline=PRINT_LABEL_OUTLINE, dash=(4, 3)
+            )
+            content_parent = card.body
+        else:
+            card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
+            content_parent = card
+
+        body = tk.Frame(
+            content_parent, bg=PRINT_PAPER_YELLOW,
+            padx=2 if is_6_col else ((6 if is_dialog else 4) if is_compact else (10 if is_dialog else 6)),
+            pady=1 if is_6_col else ((4 if is_dialog else 2) if is_compact else (8 if is_dialog else 4))
+        )
+        body.pack(fill="both", expand=True)
+
+        lbl_name = tk.Label(
+            body, text=info["p_name"],
+            font=(FONT_NAME, 6 if is_6_col else ((8 if is_dialog else 7) if is_compact else (11 if is_dialog else 8)), "bold"),
+            fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW,
+            wraplength=82 if is_6_col else ((180 if is_dialog else 115) if is_compact else (450 if is_dialog else 340)),
+            justify="left", anchor="w"
+        )
+        lbl_name.pack(fill="x", anchor="w")
+
+        r2 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
+        r2.pack(fill="x", pady=(1 if not is_6_col else 0, 0))
+        meta_pt = 5 if is_6_col else ((7 if is_dialog else 6) if is_compact else (9 if is_dialog else 7))
+        tk.Label(r2, text=info["sku"], font=(FONT_NAME, meta_pt, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+        r2_right = tk.Frame(r2, bg=PRINT_PAPER_YELLOW)
+        r2_right.pack(side="right")
+        tk.Label(r2_right, text=info["code_display"], font=(FONT_MONO_NAME, meta_pt, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
+        if not is_6_col:
+            tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, (6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
+
+        has_discount = mbr_bayar < reg_bayar
+        if has_discount:
+            r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
+            r3.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 2, 0 if (not is_dialog or is_6_col) else 2))
+            tk.Label(
+                r3, text=f"Rp. {reg_str}",
+                font=(FONT_NAME, 5 if is_6_col else ((8 if is_dialog else 7) if is_compact else (11 if is_dialog else 8)), "bold overstrike"),
+                fg=TEXT_SECONDARY, bg=PRINT_PAPER_YELLOW
+            ).pack(side="left")
+            tk.Label(
+                r3, text="MEMBER" if is_6_col else info["badge_text"],
+                font=(FONT_NAME, 4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+            ).pack(side="right")
+
+            if not is_6_col:
+                r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
+                r4.pack(fill="x", pady=(1 if is_dialog else 0, 0))
+                tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, (6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+                tk.Label(r4, text=f"{reg_str}", font=(FONT_NAME, (10 if is_dialog else 7) if is_compact else (15 if is_dialog else 10), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+
+            r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
+            r5.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 1, 0 if (not is_dialog or is_6_col) else 2))
+            tk.Label(
+                r5, text="Mbr Rp" if is_6_col else "Member           Rp",
+                font=(FONT_NAME, 5 if is_6_col else ((7 if is_dialog else 6) if is_compact else (10 if is_dialog else 7)), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+            ).pack(side="left", anchor="s")
+            tk.Label(
+                r5, text=f"{mbr_str}",
+                font=(FONT_NAME, 9 if is_6_col else ((14 if is_dialog else 10) if is_compact else (22 if is_dialog else 15)), "bold"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+            ).pack(side="right")
+
+            r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
+            r6.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 2, 1 if not is_dialog else (0 if is_6_col else 2)))
+            if not is_6_col:
+                tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, (6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(
+                r6, text=info["period_str"],
+                font=(FONT_NAME, 4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)), "bold" if is_compact else "normal"),
+                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
+            ).pack(side="right" if not is_6_col else "left")
+
+            banner = tk.Frame(content_parent, bg=PRINT_BANNER_RED, height=12 if is_6_col else (16 if (is_compact or not is_dialog) else 22))
+            banner.pack(fill="x", side="bottom")
+            tk.Label(
+                banner, text="PROMOSI" if is_6_col else "P R O M O S I",
+                font=(FONT_NAME, 5 if is_6_col else ((8 if is_dialog else 6) if is_compact else (12 if is_dialog else 9)), "bold"),
+                fg=PRINT_PAPER_YELLOW, bg=PRINT_BANNER_RED, pady=1 if (is_6_col or not is_dialog) else 2
+            ).pack(fill="x")
+        else:
+            r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
+            r3.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 2, 0 if (not is_dialog or is_6_col) else 2))
+            tk.Label(r3, text="HARGA PAS", font=(FONT_NAME, meta_pt, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(r3, text="REGULER", font=(FONT_NAME, 4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+
+            r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
+            r5.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 1, 0 if (not is_dialog or is_6_col) else 2))
+            tk.Label(r5, text="Rp", font=(FONT_NAME, 5 if is_6_col else ((7 if is_dialog else 6) if is_compact else (10 if is_dialog else 7)), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left", anchor="s")
+            tk.Label(r5, text=f"{reg_str}", font=(FONT_NAME, 9 if is_6_col else ((14 if is_dialog else 10) if is_compact else (22 if is_dialog else 15)), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+
+            r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
+            r6.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 2, 1 if not is_dialog else (0 if is_6_col else 2)))
+            tk.Label(r6, text=f"Update: {info['now_date_str']}", font=(FONT_NAME, 4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6))), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+
+            banner = tk.Frame(content_parent, bg=BG_DARK_TEAL, height=12 if is_6_col else (16 if (is_compact or not is_dialog) else 22))
+            banner.pack(fill="x", side="bottom")
+            tk.Label(
+                banner, text="HARGA PAS" if is_6_col else "H A R G A   P A S",
+                font=(FONT_NAME, 5 if is_6_col else ((8 if is_dialog else 6) if is_compact else (12 if is_dialog else 9)), "bold"),
+                fg=TEXT_ON_DARK, bg=BG_DARK_TEAL, pady=1 if (is_6_col or not is_dialog) else 2
+            ).pack(fill="x")
+        return card
+
+    # Standar Putih
+    p_name = str(item.get("product_name", "NAMA PRODUK" if not is_dialog else "PRODUK")).upper()
+    barcode = str(item.get("barcode", "0000000")).strip()
+    price = harga_bayar_fn(item.get("new_price", 0), find_prod_fn(item))
+    prod_id = item.get("product_id") or item.get("id") or 1
+    code_display = _format_safe_prod_id(prod_id, 7) or barcode or str(prod_id)
+    price_str = _fmt_tag_price(price)
+
+    if is_compact:
+        card = DashedGridCell(
+            parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_WHITE,
+            width=95 if is_6_col else 180,
+            height=94 if is_6_col else 135,
+            cell_pad=2 if is_6_col else 4,
+            outline=PRINT_LABEL_OUTLINE, dash=(4, 3)
+        )
+        content_parent = card.body
+    else:
+        card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1)
+        content_parent = card
+
+    inner_frame = tk.Frame(
+        content_parent, bg=PRINT_PAPER_WHITE,
+        padx=2 if is_6_col else (4 if is_compact else (8 if is_dialog else 6)),
+        pady=2 if is_6_col else ((4 if is_dialog else 3) if is_compact else (8 if is_dialog else 4))
+    )
+    inner_frame.pack(fill="both", expand=True)
+
+    tk.Label(
+        inner_frame, text=p_name,
+        font=(FONT_NAME, 6 if is_6_col else ((9 if is_dialog else 7) if is_compact else (11 if is_dialog else 9)), "bold"),
+        fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE,
+        wraplength=82 if is_6_col else ((180 if is_dialog else 120) if is_compact else (450 if is_dialog else 340)),
+        justify="left", anchor="w"
+    ).pack(fill="x", anchor="w", pady=(0, 1 if is_6_col else 2))
+
+    p_row = tk.Frame(inner_frame, bg=PRINT_PAPER_WHITE)
+    p_row.pack(fill="both", expand=True, anchor="w", pady=(1 if is_6_col else 2, 1 if is_6_col else (4 if is_dialog else 3)))
+
+    tk.Label(
+        p_row, text="Rp.",
+        font=(FONT_NAME, 6 if is_6_col else ((11 if is_dialog else 8) if is_compact else (15 if is_dialog else 11)), "bold"),
+        fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+    ).pack(side="left", anchor="s", pady=(0, 1 if is_6_col else (3 if is_dialog else 2)))
+
+    tk.Label(
+        p_row, text=f"{price_str}",
+        font=(FONT_NAME, 10 if is_6_col else ((16 if is_dialog else 14) if is_compact else (30 if is_dialog else 22)), "bold"),
+        fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+    ).pack(side="left", anchor="w", padx=(1 if is_6_col else (3 if is_dialog else 2), 0))
+
+    f_row = tk.Frame(inner_frame, bg=PRINT_PAPER_WHITE)
+    f_row.pack(fill="x", side="bottom", pady=(1 if is_6_col else 2, 0))
+
+    tk.Label(
+        f_row, text=code_display,
+        font=(FONT_MONO_NAME, 5 if is_6_col else ((8 if is_dialog else 6) if is_compact else (10 if is_dialog else 8)), "bold"),
+        fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+    ).pack(side="left")
+
+    tk.Label(
+        f_row, text=f"Upd:{now_date_str}" if is_6_col else f"Update :  {now_date_str}",
+        font=(FONT_NAME, 4 if is_6_col else ((7 if is_dialog else 5) if is_compact else (9 if is_dialog else 7))),
+        fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
+    ).pack(side="right")
+
+    return card
 
 
 class DashedGridCell(tk.Canvas):
@@ -138,6 +455,7 @@ class PriceTagView(tk.Frame):
         # ⚡ PPN-001 (FASE 3): tarif PPN efektif dari server untuk label rak.
         # Default 0.0 = PPN tidak aktif -> seluruh tampilan tidak berubah sama sekali.
         self.ppn_rate = 0.0
+        self.price_includes_tax = False
 
         self._build_ui()
         # Ambil tarif PPN sekali secara asinkron (harga jual produk eksklusif PPN)
@@ -369,26 +687,14 @@ class PriceTagView(tk.Frame):
         self.paper_workspace = tk.Frame(right_content, bg=BORDER_DEFAULT, relief="solid", bd=1, padx=6, pady=6)
         self.paper_workspace.pack(side="top", fill="both", expand=True, pady=(0, 4))
 
-        # Sheet Pagination Toolbar (Pages: |< < [ 1 ] > >|) at bottom of workspace
+        # Sheet Info Bar at bottom of workspace
         self.sheet_footer = tk.Frame(self.paper_workspace, bg=BG_STATUS_BAR, relief="solid", bd=1, padx=4, pady=2)
         self.sheet_footer.pack(side="bottom", fill="x", pady=(3, 0))
 
         tk.Label(
-            self.sheet_footer, text="Pages: ", font=FONT_MICRO,
+            self.sheet_footer, text="Preview Sampel Kertas (Scroll)", font=FONT_MICRO,
             fg=TEXT_MUTED, bg=BG_STATUS_BAR
         ).pack(side="left")
-
-        for icon in ["|◀", "◀"]:
-            tk.Label(self.sheet_footer, text=icon, font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=SP_4).pack(side="left", padx=SP_2)
-
-        self.lbl_page_indicator = tk.Label(
-            self.sheet_footer, text=" 1 / 1 ", font=FONT_MICRO,
-            fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=6
-        )
-        self.lbl_page_indicator.pack(side="left", padx=2)
-
-        for icon in ["▶", "▶|"]:
-            tk.Label(self.sheet_footer, text=icon, font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=SP_4).pack(side="left", padx=SP_2)
 
         self.lbl_paper_summary = tk.Label(
             self.sheet_footer, text="24 Label/Lembar", font=FONT_MICRO,
@@ -463,8 +769,10 @@ class PriceTagView(tk.Frame):
 
     def load_data(self, reset_page=True):
         if getattr(self, "_tag_loading", False):
+            self._needs_reload = True
             return
         self._tag_loading = True
+        self._needs_reload = False
         self.paginator.set_loading(True)
         if reset_page:
             self.paginator.current_page = 1
@@ -485,7 +793,7 @@ class PriceTagView(tk.Frame):
             page_dict = api_client.get_price_tag_queue(
                 status=status, q=q, page=page, limit=eff_limit, store_id=st_id
             ) or {}
-            promos = api_client.get_promotions() or []
+            promos = api_client.get_promotions(is_active=True) or []
             # ⚡ Ringkasan tier tanpa membocorkan NIK / PII pelanggan
             tier_info = api_client.get_customer_tiers_summary() or {}
             has_members = bool(tier_info.get("has_active_members", True))
@@ -515,6 +823,9 @@ class PriceTagView(tk.Frame):
                 self._update_mockup(self.queues[0])
             else:
                 self._render_paper_preview()
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         def _on_error(err):
             self._tag_loading = False
@@ -525,6 +836,9 @@ class PriceTagView(tk.Frame):
             except Exception:
                 pass
             messagebox.showerror("Error", f"Gagal memuat antrean price tag: {err}", parent=self)
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
@@ -804,6 +1118,7 @@ class PriceTagView(tk.Frame):
                 self.ppn_rate = float((res or {}).get("ppn_rate") or 0.0)
             except (TypeError, ValueError):
                 self.ppn_rate = 0.0
+            self.price_includes_tax = bool((res or {}).get("price_includes_tax", False))
             # Render ulang preview label rak dengan tarif yang baru diketahui
             try:
                 self._render_paper_preview()
@@ -821,388 +1136,31 @@ class PriceTagView(tk.Frame):
         label rak) dari harga jual eksklusif PPN. Lihat _hitung_harga_bayar():
         PPN ditambahkan SETELAH diskon member dan hanya untuk produk kena PPN.
         """
-        return _hitung_harga_bayar(price, product, getattr(self, "ppn_rate", 0.0))
+        return _hitung_harga_bayar(
+            price, product,
+            getattr(self, "ppn_rate", 0.0),
+            price_includes_tax=getattr(self, "price_includes_tax", False),
+        )
 
     def _cari_produk_item(self, item):
         """Cari data produk (termasuk penanda is_taxable) untuk sebuah item antrean."""
-        barcode = str(item.get("barcode") or "").strip()
-        prod_id = item.get("product_id")
-        found = next(
-            (p for p in (self.products or []) if (
-                (barcode and p.get("barcode") == barcode) or
-                (prod_id is not None and p.get("id") == prod_id)
-            )),
-            None
-        )
-        if found:
-            return found
-        # Fallback langsung dari field item yang dikembalikan PriceTagQueueOut
-        return {
-            "id": prod_id,
-            "barcode": barcode,
-            "name": item.get("product_name"),
-            "code": item.get("code"),
-            "sku": item.get("sku"),
-            "unit": item.get("unit", "PCS"),
-            "is_taxable": bool(item.get("is_taxable", False)),
-            "rack_name": item.get("rack_name"),
-            "sell_price": float(item.get("new_price") or item.get("old_price") or 0)
-        }
+        return _lookup_pricetag_product(getattr(self, "products", []) or [], item)
 
     def _get_promo_info_for_item(self, item):
-        """
-        Mengkalkulasi detail promosi & harga member dari database (promotions & customers):
-        - Mencari apakah produk memiliki promo aktif di tabel promotions
-        - Menghitung diskon member dari tabel customers (Customer Tier / Diskon)
-        - Menghitung harga coret (Non-Member) vs harga promo (Member)
-        - Mengembalikan periode aktif promo
-        """
-        p_name = str(item.get("product_name", "NAMA PRODUK")).upper()
-        barcode = str(item.get("barcode", "0000000")).strip()
-        reg_price = float(item.get("new_price") or item.get("old_price") or 0)
-
-        if hasattr(self, "_cari_produk_item"):
-            prod = self._cari_produk_item(item)
-        else:
-            prod = next((p for p in (getattr(self, "products", []) or []) if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
-        if prod and reg_price <= 0:
-            reg_price = float(prod.get("sell_price", 0))
-
-        sku = (prod.get("sku") or prod.get("code") or "-") if prod else "-"
-        rack_loc = (prod.get("rack_name") or prod.get("rack_id")) if prod else "RT,(E-4B)"
-        prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
-        prod_code = prod.get("code") if prod else None
-
-        if prod_code and str(prod_code).strip():
-            code_display = str(prod_code).strip()
-        else:
-            try:
-                code_display = f"{int(prod_id):08d}"
-            except (ValueError, TypeError):
-                code_display = str(prod_id)
-
-        # 1. Cek tabel promotions untuk produk ini (hanya promo potongan langsung;
-        #    BOGO bukan potongan harga sehingga tidak boleh dicetak sebagai harga promo)
-        active_promo = next(
-            (pr for pr in (self.promotions or []) if pr.get("is_active") and pr.get("promo_type", "DIRECT_DISCOUNT") == "DIRECT_DISCOUNT" and (
-                pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id"))
-            )),
-            None
-        )
-
-        if active_promo:
-            disc_amt = float(active_promo.get("discount_amount") or 0)
-            disc_pct = float(active_promo.get("discount_percent") or 0)
-            if disc_amt > 0:
-                member_price = max(0.0, reg_price - disc_amt)
-            elif disc_pct > 0:
-                member_price = max(0.0, reg_price * (1.0 - disc_pct / 100.0))
-            else:
-                member_price = reg_price
-
-            start_d = active_promo.get("start_date")
-            end_d = active_promo.get("end_date")
-            if start_d and end_d:
-                try:
-                    s_str = datetime.strptime(str(start_d)[:10], "%Y-%m-%d").strftime("%d-%m-%y")
-                    e_str = datetime.strptime(str(end_d)[:10], "%Y-%m-%d").strftime("%d-%m-%y")
-                    period_str = f"{s_str} s.d {e_str}"
-                except Exception:
-                    period_str = f"{start_d} s.d {end_d}"
-            else:
-                period_str = "PROMO TERBATAS"
-
-            badge_text = "KHUSUS MEMBER" if member_price < reg_price else "REGULER"
-        else:
-            # 2. Cek diskon dari customer member table
-            member_disc_pct = get_pricetag_member_discount_pct(self.customers)
-            if member_disc_pct > 0:
-                member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
-                now_dt = get_now_wib()
-                period_str = f"01-{now_dt.strftime('%m-%y')} s.d 31-{now_dt.strftime('%m-%y')}"
-                badge_text = "KHUSUS MEMBER"
-            else:
-                member_price = reg_price
-                period_str = "HARGA REGULER"
-                badge_text = "REGULER"
-
-        now_date_str = get_now_wib().strftime("%d-%m-%y")
-
-        return {
-            "p_name": p_name,
-            "sku": sku,
-            "code_display": code_display,
-            "rack_loc": rack_loc,
-            "barcode": barcode,
-            # ⚡ PPN-001 (FASE 3): produk yang dipakai menghitung harga di atas,
-            # sehingga penanda is_taxable-nya pasti konsisten dengan harganya.
-            "product": prod,
-            "reg_price": reg_price,
-            "member_price": member_price,
-            "has_discount": member_price < reg_price,
-            "period_str": period_str,
-            "badge_text": badge_text,
-            "now_date_str": now_date_str
-        }
+        prod = self._cari_produk_item(item) if hasattr(self, "_cari_produk_item") else None
+        return _resolve_pricetag_promo_info(item, self.products, self.promotions, self.customers, prod=prod)
 
     def _build_single_price_tag_card(self, parent, item, now_date_str, is_compact=True, is_6_col=False):
-        """
-        Membangun kartu Price Tag ritel:
-        - Jika mode PROMOSI KUNING: Tampilan Kuning Merah (Harga Coret, Member vs Non-Member, Periode Promo)
-        - Jika mode STANDAR PUTIH: Tampilan Putih Reguler dengan Font Harga Ekstra Besar
-        - Jika mode A4 (is_compact): Menggunakan DashedCard dengan garis batas putus-putus untuk acuan potong gunting
-        """
         style = self.cb_tag_style.get() if hasattr(self, "cb_tag_style") else "PROMO"
-        is_promo = "PROMOSI" in style.upper() or "KUNING" in style.upper()
-
-        if is_promo:
-            info = self._get_promo_info_for_item(item)
-            # ⚡ PPN-001 (FASE 3): harga di info masih EKSKLUSIF PPN. Konversi ke harga
-            # yang benar-benar dibayar konsumen TEPAT sebelum ditampilkan/dicetak.
-            # Diskon member tetap dihitung dari harga eksklusif, PPN ditambahkan setelahnya.
-            reg_bayar = self._harga_bayar(info["reg_price"], info.get("product"))
-            mbr_bayar = self._harga_bayar(info["member_price"], info.get("product"))
-            reg_val = int(reg_bayar) if reg_bayar == int(reg_bayar) else reg_bayar
-            reg_str = f"{reg_val:,}".replace(",", ".")
-            mbr_val = int(mbr_bayar) if mbr_bayar == int(mbr_bayar) else mbr_bayar
-            mbr_str = f"{mbr_val:,}".replace(",", ".")
-
-            if is_compact:
-                card = DashedGridCell(
-                    parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_YELLOW,
-                    width=95 if is_6_col else 180,
-                    height=94 if is_6_col else 135,
-                    cell_pad=2 if is_6_col else 4,
-                    outline=PRINT_LABEL_OUTLINE, dash=(4, 3)
-                )
-                content_parent = card.body
-            else:
-                card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
-                content_parent = card
-
-            # Inner Yellow Content
-            body = tk.Frame(
-                content_parent, bg=PRINT_PAPER_YELLOW,
-                padx=2 if is_6_col else (4 if is_compact else 6),
-                pady=1 if is_6_col else (2 if is_compact else 4)
-            )
-            body.pack(fill="both", expand=True)
-
-            # 1. Product Name (Top)
-            lbl_name = tk.Label(
-                body, text=info["p_name"],
-                font=(FONT_NAME, 6 if is_6_col else (7 if is_compact else 8), "bold"),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW,
-                wraplength=82 if is_6_col else (115 if is_compact else 340),
-                justify="left", anchor="w"
-            )
-            lbl_name.pack(fill="x", anchor="w")
-
-            # 2. Row 2: SKU (left) & PLU Code / Shelf Location (right)
-            r2 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-            r2.pack(fill="x", pady=(1 if not is_6_col else 0, 0))
-
-            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 7), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-            r2_right = tk.Frame(r2, bg=PRINT_PAPER_YELLOW)
-            r2_right.pack(side="right")
-            tk.Label(r2_right, text=info["code_display"], font=(FONT_MONO_NAME, 5 if is_6_col else (6 if is_compact else 7), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
-            if not is_6_col:
-                tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 5 if is_compact else 6, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
-
-            has_discount = mbr_val < reg_val
-            if has_discount:
-                # 3. Row 3: Strikethrough Regular Price (left) & Badge (right)
-                r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r3.pack(fill="x", pady=(0, 0))
-
-                lbl_strike = tk.Label(
-                    r3, text=f"Rp. {reg_str}",
-                    font=(FONT_NAME, 5 if is_6_col else (7 if is_compact else 8), "bold overstrike"),
-                    fg=TEXT_SECONDARY, bg=PRINT_PAPER_YELLOW
-                )
-                lbl_strike.pack(side="left")
-
-                tk.Label(
-                    r3, text="MEMBER" if is_6_col else info["badge_text"],
-                    font=(FONT_NAME, 4 if is_6_col else (5 if is_compact else 6), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="right")
-
-                # 4. Row 4: Non-Member Price Row (only in wider modes)
-                if not is_6_col:
-                    r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                    r4.pack(fill="x", pady=(0, 0))
-                    tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 5 if is_compact else 6), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-                    tk.Label(r4, text=f"{reg_str}", font=(FONT_NAME, 7 if is_compact else 10, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
-
-                # 5. Row 5: Member Price Row (HUGE BOLD PROMO PRICE!)
-                r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r5.pack(fill="x", pady=(0, 0))
-                tk.Label(
-                    r5, text="Mbr Rp" if is_6_col else "Member           Rp",
-                    font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 7), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="left", anchor="s")
-                tk.Label(
-                    r5, text=f"{mbr_str}",
-                    font=(FONT_NAME, 9 if is_6_col else (10 if is_compact else 15), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="right")
-
-                # 6. Row 6: Update Date (left) & Promo Period (right)
-                r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r6.pack(fill="x", pady=(0, 1))
-                if not is_6_col:
-                    tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 5 if is_compact else 6), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-                tk.Label(
-                    r6, text=info["period_str"],
-                    font=(FONT_NAME, 4 if is_6_col else (5 if is_compact else 6), "bold" if is_compact else "normal"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="right" if not is_6_col else "left")
-
-                # 7. BOTTOM BANNER: Solid Red Banner with Yellow PROMOSI Text
-                banner = tk.Frame(content_parent, bg=PRINT_BANNER_RED, height=12 if is_6_col else 16)
-                banner.pack(fill="x", side="bottom")
-                lbl_promo_txt = tk.Label(
-                    banner, text="PROMOSI" if is_6_col else "P R O M O S I",
-                    font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 9), "bold"),
-                    fg=PRINT_PAPER_YELLOW, bg=PRINT_BANNER_RED, pady=1
-                )
-                lbl_promo_txt.pack(fill="x")
-            else:
-                # Format Reguler: Tidak ada coret harga dan tidak ada diskon fiktif
-                r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r3.pack(fill="x", pady=(0, 0))
-                tk.Label(
-                    r3, text="HARGA PAS",
-                    font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 7), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="left")
-                tk.Label(
-                    r3, text="REGULER",
-                    font=(FONT_NAME, 4 if is_6_col else (5 if is_compact else 6), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="right")
-
-                # Row 5: Harga Utama Ekstra Besar
-                r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r5.pack(fill="x", pady=(0, 0))
-                tk.Label(
-                    r5, text="Rp",
-                    font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 7), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="left", anchor="s")
-                tk.Label(
-                    r5, text=f"{reg_str}",
-                    font=(FONT_NAME, 9 if is_6_col else (10 if is_compact else 15), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="right")
-
-                # Row 6: Update Date
-                r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r6.pack(fill="x", pady=(0, 1))
-                tk.Label(
-                    r6, text=f"Update: {info['now_date_str']}",
-                    font=(FONT_NAME, 4 if is_6_col else (5 if is_compact else 6)),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="left")
-
-                # BOTTOM BANNER: Neutral / Best Price Banner
-                banner = tk.Frame(content_parent, bg=BG_DARK_TEAL, height=12 if is_6_col else 16)
-                banner.pack(fill="x", side="bottom")
-                lbl_promo_txt = tk.Label(
-                    banner, text="HARGA PAS" if is_6_col else "H A R G A   P A S",
-                    font=(FONT_NAME, 5 if is_6_col else (6 if is_compact else 9), "bold"),
-                    fg=TEXT_ON_DARK, bg=BG_DARK_TEAL, pady=1
-                )
-                lbl_promo_txt.pack(fill="x")
-
-            return card
-
-        else:
-            # Standar Putih
-            p_name = str(item.get("product_name", "NAMA PRODUK")).upper()
-            barcode = str(item.get("barcode", "0000000")).strip()
-            price = item.get("new_price", 0)
-            # ⚡ PPN-001 (FASE 3): new_price pada antrean EKSKLUSIF PPN -> tampilkan
-            # harga yang benar-benar dibayar konsumen (produk tak dikenal = kena PPN).
-            price = self._harga_bayar(price, self._cari_produk_item(item))
-            prod_id = item.get("product_id") or item.get("id") or 1
-            try:
-                code_display = f"{int(prod_id):07d}"
-            except (ValueError, TypeError):
-                code_display = barcode or str(prod_id)
-
-            price_val = int(price) if price == int(price) else price
-            price_str = f"{price_val:,}".replace(",", ".")
-
-            if is_compact:
-                card = DashedGridCell(
-                    parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_WHITE,
-                    width=95 if is_6_col else 180,
-                    height=94 if is_6_col else 135,
-                    cell_pad=2 if is_6_col else 4,
-                    outline=PRINT_LABEL_OUTLINE, dash=(4, 3)
-                )
-                content_parent = card.body
-            else:
-                card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1)
-                content_parent = card
-
-            inner_frame = tk.Frame(
-                content_parent, bg=PRINT_PAPER_WHITE,
-                padx=2 if is_6_col else (4 if is_compact else 6),
-                pady=2 if is_6_col else (3 if is_compact else 4)
-            )
-            inner_frame.pack(fill="both", expand=True)
-
-            # 1. Product Name (Top)
-            lbl_name = tk.Label(
-                inner_frame, text=p_name,
-                font=(FONT_NAME, 6 if is_6_col else (7 if is_compact else 9), "bold"),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE,
-                wraplength=82 if is_6_col else (120 if is_compact else 340),
-                justify="left", anchor="w"
-            )
-            lbl_name.pack(fill="x", anchor="w", pady=(0, 1 if is_6_col else 2))
-
-            # 2. Giant Price Row (Rp. + Extra Large Bold Price)
-            p_row = tk.Frame(inner_frame, bg=PRINT_PAPER_WHITE)
-            p_row.pack(fill="both", expand=True, anchor="w", pady=(1 if is_6_col else 2, 1 if is_6_col else 3))
-
-            lbl_rp = tk.Label(
-                p_row, text="Rp.",
-                font=(FONT_NAME, 6 if is_6_col else (8 if is_compact else 11), "bold"),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
-            )
-            lbl_rp.pack(side="left", anchor="s", pady=(0, 1 if is_6_col else 2))
-
-            lbl_val = tk.Label(
-                p_row, text=f"{price_str}",
-                font=(FONT_NAME, 10 if is_6_col else (14 if is_compact else 22), "bold"),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
-            )
-            lbl_val.pack(side="left", anchor="w", padx=(1 if is_6_col else 2, 0))
-
-            # 3. Bottom Row: PLU Code on Left, Update Date on Right
-            f_row = tk.Frame(inner_frame, bg=PRINT_PAPER_WHITE)
-            f_row.pack(fill="x", side="bottom", pady=(1 if is_6_col else 2, 0))
-
-            lbl_code = tk.Label(
-                f_row, text=code_display,
-                font=(FONT_MONO_NAME, 5 if is_6_col else (6 if is_compact else 8), "bold"),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
-            )
-            lbl_code.pack(side="left")
-
-            lbl_date = tk.Label(
-                f_row, text=f"Upd:{now_date_str}" if is_6_col else f"Update :  {now_date_str}",
-                font=(FONT_NAME, 4 if is_6_col else (5 if is_compact else 7)),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
-            )
-            lbl_date.pack(side="right")
-
-            return card
+        info = self._get_promo_info_for_item(item)
+        return _build_pricetag_card(
+            parent, item, now_date_str, style, info,
+            harga_bayar_fn=lambda p, pr=None: self._harga_bayar(p, pr),
+            find_prod_fn=self._cari_produk_item,
+            is_compact=is_compact,
+            is_6_col=is_6_col,
+            is_dialog=False,
+        )
 
     def _select_all(self):
         self.tree.selection_set(self.tree.get_children())
@@ -1285,132 +1243,23 @@ class PriceTagView(tk.Frame):
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def _print_pricetags_to_thermal(self, items, printer_name, copies=1, tag_style="PROMO"):
-        """Mencetak label harga rak langsung ke printer thermal POS dengan ESC/POS & Barcode fisik."""
+        """Mencetak label harga rak langsung ke printer thermal POS via desktop/thermal_printer.py."""
         try:
-            from desktop.thermal_printer import send_raw_to_printer, ESC_INIT, ESC_EMPHASIZE_ON, ESC_EMPHASIZE_OFF, GS_CUT_FULL, get_default_windows_printer
-            from desktop.utils.barcode_generator import Code128Generator
-            from desktop.config import client_config
-
-            store_name = client_config.get("store_name", "TOKOKU MINIMARKET").upper()
-            is_promo = "PROMOSI" in tag_style.upper() or "KUNING" in tag_style.upper()
-
-            payload = bytearray()
-            payload.extend(ESC_INIT)
-
-            for item in items:
-                p_name = str(item.get("product_name", "PRODUK")).upper()
-                barcode = str(item.get("barcode", "0000000")).strip()
-                reg_price = float(item.get("new_price") or item.get("old_price") or 0)
-
-                prod = self._cari_produk_item(item)
-                if prod and reg_price <= 0:
-                    reg_price = float(prod.get("sell_price", 0))
-
-                sku = (prod.get("sku") or prod.get("code") or "-") if prod else "-"
-                rack_loc = (prod.get("rack_name") or prod.get("rack_id")) if prod else "RT,(E-4B)"
-                prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
-                prod_code = prod.get("code") if prod else None
-                code_display = str(prod_code).strip() if (prod_code and str(prod_code).strip()) else (f"{int(prod_id):07d}" if str(prod_id).isdigit() else str(prod_id))
-
-                now_date_str = get_now_wib().strftime("%d-%b-%Y")
-
-                active_promo = next(
-                    (pr for pr in (self.promotions or []) if pr.get("is_active") and pr.get("promo_type", "DIRECT_DISCOUNT") == "DIRECT_DISCOUNT" and (
-                        pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id"))
-                    )),
-                    None
-                )
-                if active_promo:
-                    disc_amt = float(active_promo.get("discount_amount") or 0)
-                    disc_pct = float(active_promo.get("discount_percent") or 0)
-                    if disc_amt > 0:
-                        member_price = max(0.0, reg_price - disc_amt)
-                    elif disc_pct > 0:
-                        member_price = max(0.0, reg_price * (1.0 - disc_pct / 100.0))
-                    else:
-                        member_price = reg_price
-                    start_d = active_promo.get("start_date")
-                    end_d = active_promo.get("end_date")
-                    period_str = f"{str(start_d)[:10]} s.d {str(end_d)[:10]}" if start_d and end_d else "PROMO TERBATAS"
-                else:
-                    member_disc_pct = get_pricetag_member_discount_pct(self.customers)
-                    if member_disc_pct > 0:
-                        member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
-                        period_str = f"BULAN {get_now_wib().strftime('%b %Y').upper()}"
-                    else:
-                        member_price = reg_price
-                        period_str = "HARGA REGULER"
-
-                # ⚡ PPN-001 (FASE 3): reg_price/member_price masih EKSKLUSIF PPN.
-                # Konversi keduanya ke harga bayar konsumen TEPAT sebelum dicetak
-                # (diskon member dihitung dari harga eksklusif, PPN menyusul).
-                # Nilai new_price/old_price pada antrean TIDAK diubah.
-                reg_price = self._harga_bayar(reg_price, prod)
-                member_price = self._harga_bayar(member_price, prod)
-                has_discount = member_price < reg_price
-                safe_store = clean_escpos_text(store_name)
-                safe_pname = clean_escpos_text(p_name)
-                safe_sku = clean_escpos_text(sku)
-                safe_code = clean_escpos_text(code_display)
-                safe_rack = clean_escpos_text(rack_loc)
-                safe_period = clean_escpos_text(period_str)
-                safe_date = clean_escpos_text(now_date_str)
-                safe_barcode = clean_escpos_text(barcode)
-                for _ in range(copies):
-                    payload.extend(b"\x1b\x61\x01")  # Center
-                    payload.extend(ESC_EMPHASIZE_ON)
-                    payload.extend(f"  {safe_store}  \r\n".encode("ascii", errors="replace"))
-                    payload.extend(ESC_EMPHASIZE_OFF)
-                    payload.extend(b"==========================================\r\n")
-
-                    payload.extend(ESC_EMPHASIZE_ON)
-                    payload.extend(f"{safe_pname}\r\n".encode("ascii", errors="replace"))
-                    payload.extend(ESC_EMPHASIZE_OFF)
-
-                    payload.extend(b"\x1b\x61\x00")  # Left align
-                    payload.extend(f"SKU: {safe_sku:<15} PLU: {safe_code}\r\n".encode("ascii", errors="replace"))
-                    payload.extend(f"Lokasi Rak: {safe_rack}\r\n".encode("ascii", errors="replace"))
-                    payload.extend(b"------------------------------------------\r\n")
-
-                    if is_promo and has_discount:
-                        reg_fmt = f"Rp {int(reg_price):,}".replace(",", ".")
-                        mbr_fmt = f"Rp {int(member_price):,}".replace(",", ".")
-                        payload.extend(f"HARGA NON-MEMBER : {reg_fmt}\r\n".encode("ascii", errors="replace"))
-                        payload.extend(ESC_EMPHASIZE_ON)
-                        payload.extend(f"HARGA MEMBER     : {mbr_fmt}\r\n".encode("ascii", errors="replace"))
-                        payload.extend(ESC_EMPHASIZE_OFF)
-                        payload.extend(f"Periode Promo    : {safe_period}\r\n".encode("ascii", errors="replace"))
-                    else:
-                        price_fmt = f"Rp {int(reg_price):,}".replace(",", ".")
-                        payload.extend(b"HARGA : ")
-                        payload.extend(ESC_EMPHASIZE_ON)
-                        payload.extend(f"{price_fmt}\r\n".encode("ascii", errors="replace"))
-                        payload.extend(ESC_EMPHASIZE_OFF)
-
-                    payload.extend(b"------------------------------------------\r\n")
-                    payload.extend(b"\x1b\x61\x01")  # Center
-                    if safe_barcode and safe_barcode != "0000000":
-                        try:
-                            bc_bytes = Code128Generator.generate_escpos_bytes(safe_barcode, height=40)
-                            payload.extend(bc_bytes)
-                            payload.extend(b"\r\n")
-                            payload.extend(f"*{safe_barcode}*\r\n".encode("ascii", errors="replace"))
-                        except Exception:
-                            payload.extend(f"*{safe_barcode}*\r\n".encode("ascii", errors="replace"))
-
-                    payload.extend(f"Update: {safe_date}\r\n".encode("ascii", errors="replace"))
-                    payload.extend(b"==========================================\r\n")
-                    # Feed 7 baris sebelum cut agar teks dan pemisah aman melewati pisau cutter
-                    payload.extend(b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n")
-                    payload.extend(GS_CUT_FULL)
-
-            target = printer_name if (printer_name and printer_name != "Default Printer") else get_default_windows_printer()
-            if not target:
-                raise RuntimeError("Tidak ada printer yang terdeteksi atau dipilih di Windows!")
-
-            success, err_msg = send_raw_to_printer(target, bytes(payload), doc_name="Label Rak Tokoku")
-            if not success:
-                raise RuntimeError(f"Gagal mengirim cetakan thermal ke '{target}':\n{err_msg}")
+            ok, msg = print_pricetag_thermal_pos(
+                items,
+                printer_name=printer_name,
+                paper_size=client_config.get("paper_size", "80mm"),
+                tag_style=tag_style,
+                copies=copies,
+                products=self.products,
+                promotions=self.promotions,
+                customers=self.customers,
+                ppn_rate=getattr(self, "ppn_rate", 0.0),
+                price_includes_tax=getattr(self, "price_includes_tax", False),
+                harga_bayar_fn=lambda p, pr=None: self._harga_bayar(p, pr),
+            )
+            if not ok:
+                raise RuntimeError(msg)
         except Exception as e:
             logger.warning(f"[PriceTag] Gagal direct thermal print: {e}")
             raise
@@ -1499,7 +1348,8 @@ class PriceTagView(tk.Frame):
                         copies=copies, products=self.products,
                         promotions=self.promotions, customers=self.customers,
                         # ⚡ PPN-001 (FASE 3): lembar A4 juga harus memakai harga bayar
-                        ppn_rate=getattr(self, "ppn_rate", 0.0)
+                        ppn_rate=getattr(self, "ppn_rate", 0.0),
+                        price_includes_tax=getattr(self, "price_includes_tax", False),
                     )
                     if not ok:
                         raise RuntimeError(msg)
@@ -1510,7 +1360,8 @@ class PriceTagView(tk.Frame):
                         copies=copies, products=self.products,
                         promotions=self.promotions, customers=self.customers,
                         # ⚡ PPN-001 (FASE 3): stiker TSPL juga harus memakai harga bayar
-                        ppn_rate=getattr(self, "ppn_rate", 0.0)
+                        ppn_rate=getattr(self, "ppn_rate", 0.0),
+                        price_includes_tax=getattr(self, "price_includes_tax", False),
                     )
                     if not ok:
                         raise RuntimeError(msg)
@@ -1520,6 +1371,8 @@ class PriceTagView(tk.Frame):
                 return target_p
 
             def _on_print_success(printed_printer):
+                if not self.winfo_exists():
+                    return
                 messagebox.showinfo(
                     "Cetak Berhasil",
                     f"Sebanyak {len(selected_ids)} label harga rak berhasil dikirim ke printer '{printed_printer}'!\n\n"
@@ -1529,6 +1382,8 @@ class PriceTagView(tk.Frame):
                 self.load_data()
 
             def _on_print_error(err):
+                if not self.winfo_exists():
+                    return
                 messagebox.showerror(
                     "Gagal Mencetak",
                     f"Pencetakan tidak berhasil:\n\n{err}\n\nAntrean cetak tetap dipertahankan.",
@@ -1569,14 +1424,11 @@ class PriceTagPrintPreviewDialog(StandardModal):
         self.on_print = on_print
         self._barcode_photos = []
         # ⚡ PPN-001 (FASE 3): tarif PPN untuk harga rak pada preview cetak.
-        # Diutamakan dari atribut view induk (PriceTagView sudah mengambilnya
-        # sekali dari server); bila induk tidak menyediakannya, dialog mengambil
-        # sendiri lewat api_client.get_ppn_config() (lihat _load_ppn_config).
-        # Default 0.0 = PPN tidak aktif -> preview tidak berubah sama sekali.
         try:
             self.ppn_rate = float(getattr(parent, "ppn_rate", 0.0) or 0.0)
         except (TypeError, ValueError):
             self.ppn_rate = 0.0
+        self.price_includes_tax = bool(getattr(parent, "price_includes_tax", False))
 
         is_thermal_p = is_thermal_printer(printer_name)
         prt_type_badge = "Thermal Roll 58/80mm" if is_thermal_p else "Standar/A4"
@@ -1592,9 +1444,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
         )
 
         self._build_ui()
-        # Fallback: hanya bila tarif belum tersedia dari view induk (mis. dialog
-        # dibuka dari konteks lain) supaya tidak ada tambahan panggilan server.
-        if self.ppn_rate <= 0.0:
+        if self.ppn_rate <= 0.0 and not self.price_includes_tax:
             self._load_ppn_config()
 
     def _load_ppn_config(self):
@@ -1616,10 +1466,11 @@ class PriceTagPrintPreviewDialog(StandardModal):
                 rate = float((res or {}).get("ppn_rate") or 0.0)
             except (TypeError, ValueError):
                 rate = 0.0
-            if rate <= 0.0 or rate == self.ppn_rate:
+            inc = bool((res or {}).get("price_includes_tax", False))
+            if rate == self.ppn_rate and inc == self.price_includes_tax:
                 return
             self.ppn_rate = rate
-            # Render ulang isi simulasi kertas dengan harga rak yang benar
+            self.price_includes_tax = inc
             try:
                 self._render_paper_content()
             except Exception:
@@ -1635,7 +1486,11 @@ class PriceTagPrintPreviewDialog(StandardModal):
         Harga yang benar-benar dibayar konsumen untuk preview label rak.
         Lihat _hitung_harga_bayar(): PPN ditambahkan setelah diskon member.
         """
-        return _hitung_harga_bayar(price, product, getattr(self, "ppn_rate", 0.0))
+        return _hitung_harga_bayar(
+            price, product,
+            getattr(self, "ppn_rate", 0.0),
+            price_includes_tax=getattr(self, "price_includes_tax", False),
+        )
 
     def _build_ui(self):
         # 1. Action Button in Bottom Bar
@@ -1761,362 +1616,22 @@ class PriceTagPrintPreviewDialog(StandardModal):
                     card.pack(fill="x", pady=6)
 
     def _cari_produk_item(self, item):
-        barcode = str(item.get("barcode") or "").strip()
-        prod_id = item.get("product_id")
-        found = next(
-            (p for p in (getattr(self, "products", []) or []) if (
-                (barcode and p.get("barcode") == barcode) or
-                (prod_id is not None and p.get("id") == prod_id)
-            )),
-            None
-        )
-        if found:
-            return found
-        return {
-            "id": prod_id,
-            "barcode": barcode,
-            "name": item.get("product_name"),
-            "code": item.get("code"),
-            "sku": item.get("sku"),
-            "unit": item.get("unit", "PCS"),
-            "is_taxable": bool(item.get("is_taxable", False)),
-            "rack_name": item.get("rack_name"),
-            "sell_price": float(item.get("new_price") or item.get("old_price") or 0)
-        }
+        return _lookup_pricetag_product(getattr(self, "products", []) or [], item)
 
     def _get_promo_info(self, item):
-        p_name = str(item.get("product_name", "PRODUK")).upper()
-        barcode = str(item.get("barcode", "0000000")).strip()
-        reg_price = float(item.get("new_price") or item.get("old_price") or 0)
-
-        if hasattr(self, "_cari_produk_item"):
-            prod = self._cari_produk_item(item)
-        else:
-            prod = next((p for p in (getattr(self, "products", []) or []) if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
-        if prod and reg_price <= 0:
-            reg_price = float(prod.get("sell_price", 0))
-
-        sku = (prod.get("sku") or prod.get("code") or "-") if prod else "-"
-        rack_loc = (prod.get("rack_name") or prod.get("rack_id")) if prod else "RT,(E-4B)"
-        prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
-        prod_code = prod.get("code") if prod else None
-
-        if prod_code and str(prod_code).strip():
-            code_display = str(prod_code).strip()
-        else:
-            try:
-                code_display = f"{int(prod_id):08d}"
-            except (ValueError, TypeError):
-                code_display = str(prod_id)
-
-        active_promo = next(
-            (pr for pr in (self.promotions or []) if pr.get("is_active") and pr.get("promo_type", "DIRECT_DISCOUNT") == "DIRECT_DISCOUNT" and (
-                pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id"))
-            )),
-            None
-        )
-
-        if active_promo:
-            disc_amt = float(active_promo.get("discount_amount") or 0)
-            disc_pct = float(active_promo.get("discount_percent") or 0)
-            if disc_amt > 0:
-                member_price = max(0.0, reg_price - disc_amt)
-            elif disc_pct > 0:
-                member_price = max(0.0, reg_price * (1.0 - disc_pct / 100.0))
-            else:
-                member_price = reg_price
-
-            start_d = active_promo.get("start_date")
-            end_d = active_promo.get("end_date")
-            if start_d and end_d:
-                try:
-                    s_str = datetime.strptime(str(start_d)[:10], "%Y-%m-%d").strftime("%d-%m-%y")
-                    e_str = datetime.strptime(str(end_d)[:10], "%Y-%m-%d").strftime("%d-%m-%y")
-                    period_str = f"{s_str} s.d {e_str}"
-                except Exception:
-                    period_str = f"{start_d} s.d {end_d}"
-            else:
-                period_str = "PROMO TERBATAS"
-
-            badge_text = "KHUSUS MEMBER" if member_price < reg_price else "REGULER"
-        else:
-            member_disc_pct = get_pricetag_member_discount_pct(self.customers)
-            if member_disc_pct > 0:
-                member_price = max(0.0, reg_price * (1.0 - member_disc_pct / 100.0))
-                now_dt = get_now_wib()
-                period_str = f"01-{now_dt.strftime('%m-%y')} s.d 31-{now_dt.strftime('%m-%y')}"
-                badge_text = "KHUSUS MEMBER"
-            else:
-                member_price = reg_price
-                period_str = "HARGA REGULER"
-                badge_text = "REGULER"
-
-        now_date_str = get_now_wib().strftime("%d-%m-%y")
-
-        return {
-            "p_name": p_name,
-            "sku": sku,
-            "code_display": code_display,
-            "rack_loc": rack_loc,
-            "barcode": barcode,
-            # ⚡ PPN-001 (FASE 3): produk yang dipakai menghitung harga di atas,
-            # sehingga penanda is_taxable-nya pasti konsisten dengan harganya.
-            "product": prod,
-            "reg_price": reg_price,
-            "member_price": member_price,
-            "has_discount": member_price < reg_price,
-            "period_str": period_str,
-            "badge_text": badge_text,
-            "now_date_str": now_date_str
-        }
+        prod = self._cari_produk_item(item) if hasattr(self, "_cari_produk_item") else None
+        return _resolve_pricetag_promo_info(item, self.products, self.promotions, self.customers, prod=prod)
 
     def _create_label_card(self, parent, item, store_name, now_date, is_compact=False, is_6_col=False):
-        is_promo = "PROMOSI" in self.tag_style.upper() or "KUNING" in self.tag_style.upper()
-
-        if is_promo:
-            info = self._get_promo_info(item)
-            # ⚡ PPN-001 (FASE 3): harga di info masih EKSKLUSIF PPN -> konversi ke
-            # harga bayar konsumen tepat sebelum digambar pada preview kertas.
-            # Diskon member dihitung dari harga eksklusif, PPN ditambahkan setelahnya.
-            reg_bayar = self._harga_bayar(info["reg_price"], info.get("product"))
-            mbr_bayar = self._harga_bayar(info["member_price"], info.get("product"))
-            reg_val = int(reg_bayar) if reg_bayar == int(reg_bayar) else reg_bayar
-            reg_str = f"{reg_val:,}".replace(",", ".")
-            mbr_val = int(mbr_bayar) if mbr_bayar == int(mbr_bayar) else mbr_bayar
-            mbr_str = f"{mbr_val:,}".replace(",", ".")
-
-            if is_compact:
-                card = DashedGridCell(
-                    parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_YELLOW,
-                    width=95 if is_6_col else 180,
-                    height=94 if is_6_col else 135,
-                    cell_pad=2 if is_6_col else 4,
-                    outline=PRINT_LABEL_OUTLINE, dash=(4, 3)
-                )
-                content_parent = card.body
-            else:
-                card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
-                content_parent = card
-
-            body = tk.Frame(
-                content_parent, bg=PRINT_PAPER_YELLOW,
-                padx=2 if is_6_col else (6 if is_compact else 10),
-                pady=1 if is_6_col else (4 if is_compact else 8)
-            )
-            body.pack(fill="both", expand=True)
-
-            # 1. Product Name (Top)
-            lbl_name = tk.Label(
-                body, text=info["p_name"],
-                font=(FONT_NAME, 6 if is_6_col else (8 if is_compact else 11), "bold"),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW,
-                wraplength=82 if is_6_col else (180 if is_compact else 450),
-                justify="left", anchor="w"
-            )
-            lbl_name.pack(fill="x", anchor="w")
-
-            # 2. Row 2: SKU (left) & PLU Code / Shelf Location (right)
-            r2 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-            r2.pack(fill="x", pady=(1 if not is_6_col else 0, 0))
-
-            tk.Label(r2, text=info["sku"], font=(FONT_NAME, 5 if is_6_col else (7 if is_compact else 9), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-            r2_right = tk.Frame(r2, bg=PRINT_PAPER_YELLOW)
-            r2_right.pack(side="right")
-            tk.Label(r2_right, text=info["code_display"], font=(FONT_MONO_NAME, 5 if is_6_col else (7 if is_compact else 9), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
-            if not is_6_col:
-                tk.Label(r2_right, text=info["rack_loc"], font=(FONT_NAME, 6 if is_compact else 8, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(anchor="e")
-
-            has_discount = mbr_val < reg_val
-            if has_discount:
-                # 3. Row 3: Strikethrough Regular Price (left) & Badge (right)
-                r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r3.pack(fill="x", pady=(0 if is_6_col else 2, 0 if is_6_col else 2))
-
-                lbl_strike = tk.Label(
-                    r3, text=f"Rp. {reg_str}",
-                    font=(FONT_NAME, 5 if is_6_col else (8 if is_compact else 11), "bold overstrike"),
-                    fg=TEXT_SECONDARY, bg=PRINT_PAPER_YELLOW
-                )
-                lbl_strike.pack(side="left")
-
-                tk.Label(
-                    r3, text="MEMBER" if is_6_col else info["badge_text"],
-                    font=(FONT_NAME, 4 if is_6_col else (6 if is_compact else 8), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="right")
-
-                # 4. Row 4: Non-Member Price Row
-                if not is_6_col:
-                    r4 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                    r4.pack(fill="x", pady=(1, 0))
-                    tk.Label(r4, text="Non-Member    Rp", font=(FONT_NAME, 6 if is_compact else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-                    tk.Label(r4, text=f"{reg_str}", font=(FONT_NAME, 10 if is_compact else 15, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
-
-                # 5. Row 5: Member Price Row (HUGE BOLD PROMO PRICE!)
-                r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r5.pack(fill="x", pady=(0 if is_6_col else 1, 0 if is_6_col else 2))
-                tk.Label(
-                    r5, text="Mbr Rp" if is_6_col else "Member           Rp",
-                    font=(FONT_NAME, 5 if is_6_col else (7 if is_compact else 10), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="left", anchor="s")
-                tk.Label(
-                    r5, text=f"{mbr_str}",
-                    font=(FONT_NAME, 9 if is_6_col else (14 if is_compact else 22), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="right")
-
-                # 6. Row 6: Update Date (left) & Promo Period (right)
-                r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r6.pack(fill="x", pady=(0 if is_6_col else 2, 0 if is_6_col else 2))
-                if not is_6_col:
-                    tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, 6 if is_compact else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-                tk.Label(
-                    r6, text=info["period_str"],
-                    font=(FONT_NAME, 4 if is_6_col else (6 if is_compact else 8), "bold" if is_compact else "normal"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="right" if not is_6_col else "left")
-
-                # 7. BOTTOM BANNER: Solid Red Banner with Large Yellow PROMOSI Text
-                banner = tk.Frame(content_parent, bg=PRINT_BANNER_RED, height=12 if is_6_col else (16 if is_compact else 22))
-                banner.pack(fill="x", side="bottom")
-                lbl_promo_txt = tk.Label(
-                    banner, text="PROMOSI" if is_6_col else "P R O M O S I",
-                    font=(FONT_NAME, 5 if is_6_col else (8 if is_compact else 12), "bold"),
-                    fg=PRINT_PAPER_YELLOW, bg=PRINT_BANNER_RED, pady=1 if is_6_col else 2
-                )
-                lbl_promo_txt.pack(fill="x")
-            else:
-                # Format Reguler: Tidak ada coret harga dan tidak ada harga diskon fiktif
-                r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r3.pack(fill="x", pady=(0 if is_6_col else 2, 0 if is_6_col else 2))
-                tk.Label(
-                    r3, text="HARGA PAS",
-                    font=(FONT_NAME, 5 if is_6_col else (7 if is_compact else 9), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="left")
-                tk.Label(
-                    r3, text="REGULER",
-                    font=(FONT_NAME, 4 if is_6_col else (6 if is_compact else 8), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="right")
-
-                r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r5.pack(fill="x", pady=(0 if is_6_col else 1, 0 if is_6_col else 2))
-                tk.Label(
-                    r5, text="Rp",
-                    font=(FONT_NAME, 5 if is_6_col else (7 if is_compact else 10), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="left", anchor="s")
-                tk.Label(
-                    r5, text=f"{reg_str}",
-                    font=(FONT_NAME, 9 if is_6_col else (14 if is_compact else 22), "bold"),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="right")
-
-                r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
-                r6.pack(fill="x", pady=(0 if is_6_col else 2, 0 if is_6_col else 2))
-                tk.Label(
-                    r6, text=f"Update: {info['now_date_str']}",
-                    font=(FONT_NAME, 4 if is_6_col else (6 if is_compact else 8)),
-                    fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
-                ).pack(side="left")
-
-                banner = tk.Frame(content_parent, bg=BG_DARK_TEAL, height=12 if is_6_col else (16 if is_compact else 22))
-                banner.pack(fill="x", side="bottom")
-                lbl_promo_txt = tk.Label(
-                    banner, text="HARGA PAS" if is_6_col else "H A R G A   P A S",
-                    font=(FONT_NAME, 5 if is_6_col else (8 if is_compact else 12), "bold"),
-                    fg=TEXT_ON_DARK, bg=BG_DARK_TEAL, pady=1 if is_6_col else 2
-                )
-                lbl_promo_txt.pack(fill="x")
-
-            return card
-
-        else:
-            # Standar Putih
-            p_name = str(item.get("product_name", "PRODUK")).upper()
-            barcode = str(item.get("barcode", "0000000000000")).strip()
-            price = item.get("new_price", 0)
-            # ⚡ PPN-001 (FASE 3): new_price eksklusif PPN -> gambar harga bayar konsumen
-            price = self._harga_bayar(price, self._cari_produk_item(item))
-            prod_id = item.get("product_id") or item.get("id") or 1
-            try:
-                code_display = f"{int(prod_id):07d}"
-            except (ValueError, TypeError):
-                code_display = barcode or str(prod_id)
-
-            price_val = int(price) if price == int(price) else price
-            price_str = f"{price_val:,}".replace(",", ".")
-            now_date_str = get_now_wib().strftime("%d-%b-%Y")
-
-            if is_compact:
-                card = DashedGridCell(
-                    parent, bg=PRINT_PAPER_WHITE, card_bg=PRINT_PAPER_WHITE,
-                    width=95 if is_6_col else 180,
-                    height=94 if is_6_col else 135,
-                    cell_pad=2 if is_6_col else 4,
-                    outline=PRINT_LABEL_OUTLINE, dash=(4, 3)
-                )
-                content_parent = card.body
-            else:
-                card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1)
-                content_parent = card
-
-            inner_frame = tk.Frame(
-                content_parent, bg=PRINT_PAPER_WHITE,
-                padx=2 if is_6_col else (4 if is_compact else 8),
-                pady=2 if is_6_col else (4 if is_compact else 8)
-            )
-            inner_frame.pack(fill="both", expand=True)
-
-            # 1. Product Name (Top)
-            lbl_name = tk.Label(
-                inner_frame, text=p_name,
-                font=(FONT_NAME, 6 if is_6_col else (9 if is_compact else 11), "bold"),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE,
-                wraplength=82 if is_6_col else (180 if is_compact else 450),
-                justify="left", anchor="w"
-            )
-            lbl_name.pack(fill="x", anchor="w", pady=(0, 1 if is_6_col else 2))
-
-            # 2. Giant Price Row (Rp. + Extra Large Bold Price Number)
-            p_row = tk.Frame(inner_frame, bg=PRINT_PAPER_WHITE)
-            p_row.pack(fill="both", expand=True, anchor="w", pady=(1 if is_6_col else 2, 1 if is_6_col else 4))
-
-            lbl_rp = tk.Label(
-                p_row, text="Rp.",
-                font=(FONT_NAME, 6 if is_6_col else (11 if is_compact else 15), "bold"),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
-            )
-            lbl_rp.pack(side="left", anchor="s", pady=(0, 1 if is_6_col else 3))
-
-            lbl_val = tk.Label(
-                p_row, text=f"{price_str}",
-                font=(FONT_NAME, 10 if is_6_col else (16 if is_compact else 30), "bold"),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
-            )
-            lbl_val.pack(side="left", anchor="w", padx=(1 if is_6_col else 3, 0))
-
-            # 3. Bottom Row: PLU Code on Left, Update Date on Right
-            f_row = tk.Frame(inner_frame, bg=PRINT_PAPER_WHITE)
-            f_row.pack(fill="x", side="bottom", pady=(1 if is_6_col else 2, 0))
-
-            lbl_code = tk.Label(
-                f_row, text=code_display,
-                font=(FONT_MONO_NAME, 5 if is_6_col else (8 if is_compact else 10), "bold"),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
-            )
-            lbl_code.pack(side="left")
-
-            lbl_date = tk.Label(
-                f_row, text=f"Upd:{now_date_str}" if is_6_col else f"Update :  {now_date_str}",
-                font=(FONT_NAME, 4 if is_6_col else (7 if is_compact else 9)),
-                fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
-            )
-            lbl_date.pack(side="right")
-
-            return card
+        info = self._get_promo_info(item)
+        return _build_pricetag_card(
+            parent, item, now_date, self.tag_style, info,
+            harga_bayar_fn=lambda p, pr=None: self._harga_bayar(p, pr),
+            find_prod_fn=self._cari_produk_item,
+            is_compact=is_compact,
+            is_6_col=is_6_col,
+            is_dialog=True,
+        )
 
     def _confirm(self):
         is_thermal_p = is_thermal_printer(self.printer_name)
@@ -2170,6 +1685,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
             self.ppn_rate = float(getattr(parent, "ppn_rate", 0.0) or 0.0)
         except (TypeError, ValueError):
             self.ppn_rate = 0.0
+        self.price_includes_tax = bool(getattr(parent, "price_includes_tax", False))
 
         screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
         screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
@@ -2189,7 +1705,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         )
 
         self._build_ui()
-        if self.ppn_rate <= 0.0:
+        if self.ppn_rate <= 0.0 and not self.price_includes_tax:
             self._load_ppn_config()
         self._load_master_lookups()
 
@@ -2208,6 +1724,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
                 self.ppn_rate = float((res or {}).get("ppn_rate") or 0.0)
             except (TypeError, ValueError):
                 self.ppn_rate = 0.0
+            self.price_includes_tax = bool((res or {}).get("price_includes_tax", False))
             self._update_ppn_info_label()
 
         def _on_error(err):
@@ -2219,7 +1736,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         """Memuat daftar kategori, rak, dan promosi aktif secara asinkron."""
         def _fetch():
             cats = api_client.get_categories() or []
-            racks = api_client.get_racks() or []
+            racks = api_client.get_racks(store_id=client_config.get("store_id")) or []
             promos = api_client.get_promotions(is_active=True) or []
             return (
                 cats.get("items", cats) if isinstance(cats, dict) else cats,
@@ -2238,13 +1755,18 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
 
     def _harga_bayar(self, price, product=None):
-        return _hitung_harga_bayar(price, product, getattr(self, "ppn_rate", 0.0))
+        return _hitung_harga_bayar(
+            price, product,
+            getattr(self, "ppn_rate", 0.0),
+            price_includes_tax=getattr(self, "price_includes_tax", False),
+        )
 
     def _update_ppn_info_label(self):
         if not hasattr(self, "lbl_ppn_info"):
             return
         rate = float(getattr(self, "ppn_rate", 0.0) or 0.0)
-        if rate <= 0.0:
+        inc = bool(getattr(self, "price_includes_tax", False))
+        if rate <= 0.0 and not inc:
             self.lbl_ppn_info.configure(text="")
             self.lbl_ppn_info.pack_forget()
             return
@@ -2256,7 +1778,8 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
             self.lbl_ppn_info.pack_forget()
             return
         bayar = self._harga_bayar(harga, self._selected_prod)
-        self.lbl_ppn_info.configure(text=f"Harga rak termasuk PPN: {format_rupiah(bayar)}")
+        lbl_txt = f"Harga rak (sudah termasuk PPN): {format_rupiah(bayar)}" if inc else f"Harga rak termasuk PPN: {format_rupiah(bayar)}"
+        self.lbl_ppn_info.configure(text=lbl_txt)
         if not self.lbl_ppn_info.winfo_manager():
             self.lbl_ppn_info.pack(anchor="w", pady=(0, 8), after=self.ent_price)
 

@@ -36,7 +36,6 @@ from desktop.views.button_helper import (
     create_btn_success, create_btn_secondary, create_btn_save, create_btn_cancel
 )
 from desktop.views.pagination_helper import TablePaginator
-from desktop.views.view_mixins import KPICardMixin
 from desktop.views.modal_helper import StandardModal
 from desktop.design_system import (
     FONT_LABEL,
@@ -191,19 +190,24 @@ class AccountFormModal(StandardModal):
             return api_client.create_account(payload)
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             messagebox.showinfo("Berhasil", f"Akun {code} - {name} berhasil disimpan!", parent=self)
-            if self.on_saved:
-                self.on_saved()
+            cb = self.on_saved
             self.close_modal()
+            if cb:
+                cb()
 
         def _on_error(err):
+            if not self.winfo_exists():
+                return
             self.btn_save.configure(state="normal", text="Simpan Akun")
             messagebox.showerror("Gagal Simpan", f"Gagal menyimpan akun:\n{err}", parent=self)
 
         run_in_background(_do_save, on_done=_on_done, on_error=_on_error, root=self)
 
 
-class AccountingCoAView(KPICardMixin, tk.Frame):
+class AccountingCoAView(tk.Frame):
     """Tampilan Layar Utama Bagan Akun (Chart of Accounts)."""
 
     def __init__(self, parent, main_window):
@@ -320,7 +324,10 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
-        self.tree.bind("<Double-1>", lambda _: self._on_edit() if self.tree.selection() else None)
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self._on_edit() if self.tree.identify_region(e.x, e.y) == "cell" and self.tree.selection() else None,
+        )
 
 
 
@@ -449,10 +456,14 @@ class AccountingCoAView(KPICardMixin, tk.Frame):
             return api_client.delete_account(acc["id"])
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             messagebox.showinfo("Berhasil", f"Akun '{acc.get('code')} - {acc.get('name')}' berhasil dihapus.", parent=self)
             self.load_data()
 
         def _on_error(err):
+            if not self.winfo_exists():
+                return
             messagebox.showerror("Gagal Hapus", f"Gagal menghapus akun:\n{err}", parent=self)
 
         run_in_background(_do_del, on_done=_on_done, on_error=_on_error, root=self)

@@ -890,8 +890,7 @@ def run_full_backup(
     """
     Menjalankan proses backup MySQL dan/atau SQLite sekaligus dan menerapkan retensi.
     """
-    if not os.path.exists(output_dir):
-        os.makedirs(output_dir, exist_ok=True)
+    output_dir = ensure_writable_output_dir(output_dir)
 
     results = {
         "status": "SUCCESS",
@@ -1098,7 +1097,9 @@ def restore_mysql_database(
                     stderr=subprocess.PIPE,
                     encoding="utf-8",
                     errors="replace",
-                    shell=False
+                    shell=False,
+                    timeout=1800,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
             if rb_proc.returncode == 0:
                 return f"\n\n[ROLLBACK SUKSES] Database `{target_db}` berhasil dipulihkan kembali secara otomatis ke kondisi semula dari Safety Net:\n{safety_file}"
@@ -1142,10 +1143,14 @@ def restore_mysql_database(
                     stderr=subprocess.PIPE,
                     encoding="utf-8",
                     errors="replace",
-                    shell=False
+                    shell=False,
+                    timeout=1800,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
             if proc.returncode != 0:
                 err_msg = f"Eksekusi mysql restore gagal (exit code {proc.returncode}): {proc.stderr.strip()}"
+        except subprocess.TimeoutExpired:
+            err_msg = "Eksekusi mysql restore melebihi batas waktu (1800 detik)."
         except Exception as run_ex:
             err_msg = f"Eksekusi mysql restore gagal ({run_ex})"
 
@@ -1246,23 +1251,16 @@ def restore_sqlite_database(
     if target_sqlite_path is None:
         target_sqlite_path = os.path.join(PROJECT_ROOT, "tokoku.db")
 
-    # 3. Safety Net: Backup SQLite eksisting
-    safety_backup = None
-    if os.path.exists(target_sqlite_path):
-        os.makedirs(safety_backup_dir, exist_ok=True)
-        try:
-            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SAFETY] Menjalankan Safety Net: Backup SQLite `{target_sqlite_path}` saat ini...")
-            safety_backup = run_sqlite_backup(sqlite_source_path=target_sqlite_path, output_dir=safety_backup_dir)
-            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SAFETY] Safety Net tersimpan di: {safety_backup['backup_file']}")
-        except Exception as e:
-            raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup SQLite sebelum restore ({e})!")
-
-    restore_lock_path = os.path.join(PROJECT_ROOT, ".restore_in_progress.lock")
+    from contextlib import nullcontext
     try:
-        with open(restore_lock_path, "w", encoding="utf-8") as lf:
-            lf.write(get_now_wib_naive().isoformat())
+        from desktop.sync_worker import _SQLITE_SYNC_LOCK
+        sync_lock_ctx = _SQLITE_SYNC_LOCK
     except Exception:
-        pass
+        sync_lock_ctx = nullcontext()
+
+    # 3. Safety Net + Restore di bawah koordinasi lock sinkronisasi SQLite
+    safety_backup = None
+    restore_lock_path = os.path.join(PROJECT_ROOT, ".restore_in_progress.lock")
 
     def _restore_sqlite_safety():
         if not (safety_backup and os.path.exists(safety_backup.get("backup_file", ""))):
@@ -1276,17 +1274,25 @@ def restore_sqlite_database(
             d_out.close()
             s_in.close()
 
-    from contextlib import nullcontext
-    try:
-        from desktop.sync_worker import _SQLITE_SYNC_LOCK
-        sync_lock_ctx = _SQLITE_SYNC_LOCK
-    except Exception:
-        sync_lock_ctx = nullcontext()
+    with sync_lock_ctx:
+        if os.path.exists(target_sqlite_path):
+            safety_backup_dir = ensure_writable_output_dir(safety_backup_dir)
+            try:
+                print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SAFETY] Menjalankan Safety Net: Backup SQLite `{target_sqlite_path}` saat ini...")
+                safety_backup = run_sqlite_backup(sqlite_source_path=target_sqlite_path, output_dir=safety_backup_dir)
+                print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SAFETY] Safety Net tersimpan di: {safety_backup['backup_file']}")
+            except Exception as e:
+                raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membuat safety backup SQLite sebelum restore ({e})!")
 
-    try:
-        # 4. Restore via Backup API (koordinasikan lock sinkronisasi SQLite + timeout 30s)
-        print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Restore SQLite ke `{target_sqlite_path}` dari `{os.path.basename(backup_db_filepath)}`...")
-        with sync_lock_ctx:
+        try:
+            with open(restore_lock_path, "w", encoding="utf-8") as lf:
+                lf.write(get_now_wib_naive().isoformat())
+        except Exception:
+            pass
+
+        try:
+            # 4. Restore via Backup API (timeout 30s)
+            print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Restore SQLite ke `{target_sqlite_path}` dari `{os.path.basename(backup_db_filepath)}`...")
             src_conn = sqlite3.connect(backup_db_filepath, timeout=30.0)
             dst_conn = sqlite3.connect(target_sqlite_path, timeout=30.0)
             try:
@@ -1306,35 +1312,35 @@ def restore_sqlite_database(
                 except Exception:
                     pass
 
-        # 5. Pasca-Restore Verification & Schema Sync
-        chk_conn = sqlite3.connect(target_sqlite_path)
-        tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
-        chk_conn.close()
+            # 5. Pasca-Restore Verification & Schema Sync
+            chk_conn = sqlite3.connect(target_sqlite_path)
+            tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+            chk_conn.close()
 
-        if "users" in tables and "products" in tables:
-            from sqlalchemy.pool import NullPool
-            from app.migrations import run_all_migrations, ensure_orm_columns_exist
-            sq_engine = create_engine(f"sqlite:///{os.path.abspath(target_sqlite_path)}", connect_args={"check_same_thread": False}, poolclass=NullPool)
-            try:
-                run_all_migrations(sq_engine, raise_on_error=True, force_recheck=True)
-                ensure_orm_columns_exist(sq_engine)
-            except Exception as mig_err:
-                _restore_sqlite_safety()
-                raise RuntimeError(f"Sinkronisasi skema SQLite pasca-restore gagal ({mig_err}); dipulihkan dari Safety Net.") from mig_err
-            finally:
-                sq_engine.dispose()
+            if "users" in tables and "products" in tables:
+                from sqlalchemy.pool import NullPool
+                from app.migrations import run_all_migrations, ensure_orm_columns_exist
+                sq_engine = create_engine(f"sqlite:///{os.path.abspath(target_sqlite_path)}", connect_args={"check_same_thread": False}, poolclass=NullPool)
+                try:
+                    run_all_migrations(sq_engine, raise_on_error=True, force_recheck=True)
+                    ensure_orm_columns_exist(sq_engine)
+                except Exception as mig_err:
+                    _restore_sqlite_safety()
+                    raise RuntimeError(f"Sinkronisasi skema SQLite pasca-restore gagal ({mig_err}); dipulihkan dari Safety Net.") from mig_err
+                finally:
+                    sq_engine.dispose()
 
-        chk_conn = sqlite3.connect(target_sqlite_path)
-        tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
-        prod_cnt = chk_conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] if "products" in tables else 0
-        user_cnt = chk_conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] if "users" in tables else 0
-        chk_conn.close()
-    finally:
-        if os.path.exists(restore_lock_path):
-            try:
-                os.remove(restore_lock_path)
-            except Exception:
-                pass
+            chk_conn = sqlite3.connect(target_sqlite_path)
+            tables = [r[0] for r in chk_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+            prod_cnt = chk_conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] if "products" in tables else 0
+            user_cnt = chk_conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] if "users" in tables else 0
+            chk_conn.close()
+        finally:
+            if os.path.exists(restore_lock_path):
+                try:
+                    os.remove(restore_lock_path)
+                except Exception:
+                    pass
 
     print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SUCCESS] Restore SQLite berhasil diselesaikan: {len(tables)} tabel, {prod_cnt} produk, {user_cnt} user.")
 

@@ -359,7 +359,7 @@ class AttendanceView(tk.Frame):
 
         self.lbl_feedback_msg = tk.Label(
             self.feedback_frame, text="Arahkan ID Card Karyawan ke scanner untuk mencatat absensi masuk atau pulang.",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, anchor="w", justify="left",
+            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, anchor="w", justify="left",
             wraplength=scale_dpi(340)
         )
         self.lbl_feedback_msg.pack(fill="x", pady=(2, 0))
@@ -412,7 +412,10 @@ class AttendanceView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
         self.tree.pack(side="left", fill="both", expand=True)
-        self.tree.bind("<Double-1>", lambda e: self._open_manual_dialog(prefill_selected=True))
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self._open_manual_dialog(prefill_selected=True) if self.tree.identify_region(e.x, e.y) == "cell" else None,
+        )
 
     def _load_metadata(self):
         def _fetch():

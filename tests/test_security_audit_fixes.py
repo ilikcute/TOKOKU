@@ -597,6 +597,7 @@ def test_sync_pull_delta_scoping_and_nik_masking_and_upload_boundary(tmp_path):
             details=[],
             payments=[],
         )
+        mock_sqlite.query.return_value.options.return_value = mock_sqlite.query.return_value
         mock_sqlite.query.return_value.filter.return_value.all.side_effect = [
             [],  # customers
             [],  # shifts

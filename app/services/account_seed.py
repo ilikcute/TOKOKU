@@ -9,6 +9,7 @@ Akun-akun ini berstatus `is_system=True` sehingga aman dari penghapusan tidak se
 
 import logging
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from app.models import Account, AccountTypeEnum, NormalBalanceEnum
 
 logger = logging.getLogger("tokoku.accounting.seed")
@@ -332,25 +333,31 @@ def seed_default_chart_of_accounts(db: Session) -> int:
     Menyemai Chart of Accounts bawaan sistem jika belum ada di database.
     Mengembalikan jumlah akun baru yang berhasil ditambahkan.
     """
+    existing_codes = {r[0] for r in db.query(Account.code).all()}
     inserted = 0
     for acc_data in DEFAULT_ACCOUNTS:
-        existing = db.query(Account).filter(Account.code == acc_data["code"]).first()
-        if not existing:
-            acc = Account(
-                code=acc_data["code"],
-                name=acc_data["name"],
-                account_type=acc_data["account_type"],
-                normal_balance=acc_data["normal_balance"],
-                report_group=acc_data["report_group"],
-                is_cash=acc_data["is_cash"],
-                is_active=True,
-                is_system=True,
-                parent_code=acc_data["parent_code"]
-            )
-            db.add(acc)
+        if acc_data["code"] in existing_codes:
+            continue
+        acc = Account(
+            code=acc_data["code"],
+            name=acc_data["name"],
+            account_type=acc_data["account_type"],
+            normal_balance=acc_data["normal_balance"],
+            report_group=acc_data["report_group"],
+            is_cash=acc_data["is_cash"],
+            is_active=True,
+            is_system=True,
+            parent_code=acc_data["parent_code"]
+        )
+        try:
+            with db.begin_nested():
+                db.add(acc)
+                db.flush()
+            existing_codes.add(acc_data["code"])
             inserted += 1
+        except IntegrityError:
+            existing_codes.add(acc_data["code"])
     if inserted > 0:
-        db.flush()
         logger.info(f"Berhasil menyemai {inserted} akun Chart of Accounts standar.")
     return inserted
 

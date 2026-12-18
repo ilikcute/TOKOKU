@@ -10,6 +10,7 @@ import json
 import uuid
 import socket
 import hashlib
+import hmac
 import platform
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -51,7 +52,7 @@ def _evaluate_trial_window(trial_start_str: str, current_hwid: str, now_dt: date
         }
     days_used = (now_dt - trial_start_dt).days
     days_remaining = max(0, TRIAL_DAYS_LIMIT - days_used)
-    if days_used > TRIAL_DAYS_LIMIT:
+    if days_used >= TRIAL_DAYS_LIMIT:
         return {
             "status": "EXPIRED",
             "days_remaining": 0,
@@ -110,7 +111,13 @@ def get_all_mac_addresses():
         pass
 
     try:
-        out = subprocess.check_output(["getmac", "/fo", "csv", "/nh"], text=True, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(
+            ["getmac", "/fo", "csv", "/nh"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
         for line in out.splitlines():
             m = re.search(r"([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})", line)
             if m:
@@ -119,7 +126,13 @@ def get_all_mac_addresses():
         pass
 
     try:
-        out = subprocess.check_output(["ipconfig", "/all"], text=True, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(
+            ["ipconfig", "/all"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
         for line in out.splitlines():
             if "Physical Address" in line or "Alamat Fisik" in line:
                 m = re.search(r"([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})", line)
@@ -306,6 +319,11 @@ def get_hidden_token_paths():
     return paths
 
 
+def _compute_hidden_trial_mac(hwid: str, trial_start: str, last_run: str | None) -> str:
+    msg = f"{hwid.strip().upper()}|{trial_start}|{last_run or ''}".encode("utf-8")
+    return hmac.new(b"EMSSoft-TOKOKU-TRIAL-V1", msg, hashlib.sha256).hexdigest()
+
+
 def read_hidden_trial_state() -> tuple[str | None, str | None]:
     for path in get_hidden_token_paths():
         try:
@@ -313,8 +331,14 @@ def read_hidden_trial_state() -> tuple[str | None, str | None]:
                 with open(path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     t_start = data.get("trial_start")
-                    if t_start:
-                        return t_start, data.get("last_run")
+                    t_last = data.get("last_run")
+                    t_hwid = data.get("hwid") or ""
+                    t_mac = data.get("mac") or ""
+                    if not (t_start and t_mac and is_hardware_id_matched(t_hwid)):
+                        continue
+                    expected = _compute_hidden_trial_mac(t_hwid, t_start, t_last)
+                    if hmac.compare_digest(str(t_mac), expected):
+                        return t_start, t_last
         except Exception:
             pass
     return None, None
@@ -328,7 +352,12 @@ def save_hidden_trial_start(trial_start_str, last_run_str=None):
     for path in get_hidden_token_paths():
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            payload = {"trial_start": trial_start_str, "hwid": get_machine_hardware_id()}
+            hwid = get_machine_hardware_id()
+            payload = {
+                "trial_start": trial_start_str,
+                "hwid": hwid,
+                "mac": _compute_hidden_trial_mac(hwid, trial_start_str, last_run_str),
+            }
             if last_run_str:
                 payload["last_run"] = last_run_str
             with open(path, "w", encoding="utf-8") as f:
@@ -446,6 +475,8 @@ def check_license_status():
                     }
 
         hidden_start, hidden_last = read_hidden_trial_state()
+        if hidden_start is None:
+            hidden_start = read_hidden_trial_start()
         now_dt = _now_wib_naive()
         today_str = now_dt.strftime("%Y-%m-%d")
         trial_start_str = hidden_start or today_str
@@ -541,6 +572,8 @@ def check_license_status():
         now_dt = _now_wib_naive()
         today_str = now_dt.strftime("%Y-%m-%d")
         hidden_start, hidden_last = read_hidden_trial_state()
+        if hidden_start is None:
+            hidden_start = read_hidden_trial_start()
 
         try:
             trial_start_str, _ = winreg.QueryValueEx(key, "TrialStartDate")

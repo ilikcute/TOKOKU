@@ -257,19 +257,10 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         q = self.ent_search.get().strip().lower()
         st_filter = self.cb_status.get()
 
-        total_sessions = len(self.sessions)
-        finalized_cnt = 0
-        total_items_audited = 0
-        total_net_var = 0.0
         filtered_sessions = []
 
         for s in self.sessions:
             st = s.get("status", "")
-            if st == "FINALIZED":
-                finalized_cnt += 1
-
-            total_items_audited += s.get("total_items", 0)
-            total_net_var += s.get("total_diff_amount", 0.0)
 
             # Filtering
             if "FINALIZED" in st_filter and st != "FINALIZED":
@@ -296,6 +287,12 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
                 continue
 
             filtered_sessions.append(s)
+
+        active_kpi_sessions = [s for s in filtered_sessions if s.get("status") != "CANCELLED"]
+        total_sessions = len(active_kpi_sessions)
+        finalized_cnt = sum(1 for s in active_kpi_sessions if s.get("status") == "FINALIZED")
+        total_items_audited = sum(s.get("total_items", 0) for s in active_kpi_sessions)
+        total_net_var = sum(s.get("total_diff_amount", 0.0) for s in active_kpi_sessions)
 
         if hasattr(self, "paginator"):
             sliced_sessions, start_idx = self.paginator.get_slice(filtered_sessions)

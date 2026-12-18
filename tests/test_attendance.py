@@ -795,11 +795,18 @@ def test_user_photo_endpoint_persistence_and_rbac(db_session):
         assert r_ok.status_code == 200, r_ok.text
         assert r_ok.json()["photo"] == data_uri
 
-        # 5. GET /api/auth/users mengembalikan kolom photo karyawan tersebut
-        r_list = client.get("/api/auth/users", headers=_hdr(u_admin))
+        # 5. GET /api/auth/users?include_photo=true mengembalikan kolom photo karyawan tersebut
+        r_list = client.get("/api/auth/users?include_photo=true", headers=_hdr(u_admin))
         assert r_list.status_code == 200
         emp_row = next(item for item in r_list.json() if item["id"] == u_emp.id)
         assert emp_row["photo"] == data_uri
+        assert emp_row["has_photo"] is True
+
+        r_slim = client.get("/api/auth/users", headers=_hdr(u_admin))
+        assert r_slim.status_code == 200
+        slim_row = next(item for item in r_slim.json() if item["id"] == u_emp.id)
+        assert slim_row["photo"] is None
+        assert slim_row["has_photo"] is True
 
         # 6. Hapus foto (None)
         r_clr = client.put(f"/api/auth/users/{u_emp.id}/photo", json={"photo": None}, headers=_hdr(u_hr))
@@ -851,7 +858,7 @@ def test_employee_id_card_iso_ktp_vertical_photo_and_print_layout(monkeypatch, a
     saved_calls = []
 
     monkeypatch.setattr(eicv.api_client, "get_stores", lambda: list(sample_stores))
-    monkeypatch.setattr(eicv.api_client, "get_users", lambda: [dict(u) for u in sample_users])
+    monkeypatch.setattr(eicv.api_client, "get_users", lambda *a, **kw: [dict(u) for u in sample_users])
     monkeypatch.setattr(
         eicv.api_client,
         "update_user_photo",

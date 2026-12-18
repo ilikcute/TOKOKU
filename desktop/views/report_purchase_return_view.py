@@ -587,8 +587,8 @@ class ReportPurchaseReturnView(tk.Frame):
         if ret_obj:
             PurchaseReturnDetailModal(self, ret_obj)
 
-    def _fetch_full_snapshot(self):
-        store_id = client_config.get("store_id", 1)
+    def _get_filter_params(self):
+        store_id = client_config.get("store_id") or 1
         start_d = self.ent_start_date.get().strip() or None
         end_d = self.ent_end_date.get().strip() or None
         q = self.ent_search.get().strip() or None
@@ -599,9 +599,7 @@ class ReportPurchaseReturnView(tk.Frame):
                 supp_id = int(sel_supp.split("-")[0].strip())
             except Exception:
                 supp_id = None
-        return api_client.get_all_purchase_returns(
-            store_id=store_id, supplier_id=supp_id, start_date=start_d, end_date=end_d, q=q
-        )
+        return {"store_id": store_id, "supplier_id": supp_id, "start_date": start_d, "end_date": end_d, "q": q}
 
     def _export_excel(self):
         if not self.filtered_data:
@@ -625,17 +623,10 @@ class ReportPurchaseReturnView(tk.Frame):
         if not filename:
             return
 
-        store_id = client_config.get("store_id", 1)
-        start_d = self.ent_start_date.get().strip() or None
-        end_d = self.ent_end_date.get().strip() or None
-        supp_id = self.selected_supplier_id
-        q = self.ent_search.get().strip() or None
+        filter_params = self._get_filter_params()
 
         def _bg_task():
-            full = api_client.get_all_purchase_returns(
-                store_id=store_id, start_date=start_d, end_date=end_d,
-                supplier_id=supp_id, q=q
-            )
+            full = api_client.get_all_purchase_returns(**filter_params)
             if not full:
                 return {"empty": True}
 
@@ -672,7 +663,7 @@ class ReportPurchaseReturnView(tk.Frame):
             return {"empty": False, "filename": filename}
 
         def _on_done(res):
-            if not res:
+            if not self.winfo_exists() or not res:
                 return
             if res.get("empty"):
                 messagebox.showinfo("Export", "Tidak ada data retur untuk dieskpor!", parent=self)
@@ -680,6 +671,8 @@ class ReportPurchaseReturnView(tk.Frame):
                 messagebox.showinfo("Export Sukses", f"Laporan berhasil disimpan ke:\n{res.get('filename')}", parent=self)
 
         def _on_error(err):
+            if not self.winfo_exists():
+                return
             messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
@@ -699,8 +692,10 @@ class ReportPurchaseReturnView(tk.Frame):
         if not filename:
             return
 
+        filter_params = self._get_filter_params()
+
         def _bg_task():
-            full = self._fetch_full_snapshot()
+            full = api_client.get_all_purchase_returns(**filter_params)
             if not full:
                 return False
             headers = [

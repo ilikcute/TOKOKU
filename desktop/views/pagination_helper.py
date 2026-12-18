@@ -222,9 +222,13 @@ class TablePaginator:
 
     def set_loading(self, is_loading=True):
         """Menampilkan status loading dan menonaktifkan tombol navigasi sementara"""
+        if not self.frame.winfo_exists():
+            return
         if is_loading:
             self.lbl_info.configure(text="Memuat data dari server...")
             self.btn_first.configure(state="disabled")
             self.btn_prev.configure(state="disabled")
             self.btn_next.configure(state="disabled")
             self.btn_last.configure(state="disabled")
+        else:
+            self.update_pagination(self.total_items)

@@ -5,7 +5,8 @@ from typing import List, Optional
 from app.database import get_db
 from app.models import POSTerminal, WarehouseStore, User, ShiftLog, ShiftStatusEnum
 from app.schemas import TerminalCreateSchema, TerminalUpdateSchema, TerminalOut
-from app.auth import get_current_user, require_permission, enforce_store_access, resolve_scoped_store_id
+from app.auth import get_current_user, require_permission, enforce_store_access, resolve_scoped_store_id, has_permission
+from app.utils.audit import record_audit_log
 from app.logger import get_logger
 
 logger = get_logger("tokoku.server.terminal")
@@ -109,6 +110,11 @@ def create_terminal(
         notes=payload.notes
     )
     db.add(terminal)
+    db.flush()
+    record_audit_log(
+        db, current_user, "TERMINAL_CREATE", "pos_terminal", terminal.id,
+        f"Station POS '{clean_code}' ({terminal.name}) dibuat", store_id=terminal.store_id,
+    )
     db.commit()
     db.refresh(terminal)
 
@@ -184,6 +190,10 @@ def update_terminal(
     if payload.is_active is not None: terminal.is_active = payload.is_active
     if payload.notes is not None: terminal.notes = payload.notes
 
+    record_audit_log(
+        db, current_user, "TERMINAL_UPDATE", "pos_terminal", terminal.id,
+        f"Station POS '{terminal.code}' ({terminal.name}) diperbarui", store_id=terminal.store_id,
+    )
     db.commit()
     db.refresh(terminal)
 
@@ -217,7 +227,7 @@ def delete_terminal(
 ):
     """Menghapus data station POS (Hanya Administrator)."""
     # 🛡️ Temuan 7: Pembatasan hak akses hapus hanya untuk Administrator
-    is_admin = bool(current_user.role and current_user.role.name == "Admin")
+    is_admin = bool(current_user.role and current_user.role.name.strip().lower() == "admin") or has_permission(current_user, "*")
     if not is_admin:
         raise HTTPException(
             status_code=403,
@@ -238,7 +248,12 @@ def delete_terminal(
         )
 
     code = terminal.code
+    term_store_id = terminal.store_id
     db.delete(terminal)
+    record_audit_log(
+        db, current_user, "TERMINAL_DELETE", "pos_terminal", id,
+        f"Station POS '{code}' dihapus", store_id=term_store_id,
+    )
     db.commit()
 
     logger.info(f"[DELETE TERMINAL] Station ID {id} ('{code}') deleted by user '{current_user.username}'")

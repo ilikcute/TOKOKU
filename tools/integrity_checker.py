@@ -35,13 +35,12 @@ else:
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 from app.utils.timezone import get_now_wib_naive
+from app.logger import get_log_dir
+from tools.backup_db import ensure_writable_output_dir
 
-LOG_DIR = os.path.join(PROJECT_ROOT, "logs")
-REPORT_DIR = os.path.join(PROJECT_ROOT, "integrity_reports")
+LOG_DIR = str(get_log_dir())
+REPORT_DIR = ensure_writable_output_dir(os.path.join(PROJECT_ROOT, "integrity_reports"))
 STATE_FILE = os.path.join(REPORT_DIR, "integrity_state.json")
-
-os.makedirs(LOG_DIR, exist_ok=True)
-os.makedirs(REPORT_DIR, exist_ok=True)
 
 LOG_FILE = os.path.join(LOG_DIR, "integrity_check.log")
 

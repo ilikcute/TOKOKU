@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from datetime import datetime, timedelta
-from desktop.locale_id import get_today_wib, get_now_wib
+from desktop.locale_id import get_today_wib, get_now_wib, format_qty_display
 
 from desktop.export_helper import has_openpyxl, load_openpyxl
 HAS_OPENPYXL = has_openpyxl()
@@ -274,6 +274,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
 
         self.tree.bind("<Double-1>", lambda e: self._open_selected_stock_card())
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._update_open_card_btn())
+        self._toggle_mode_inputs()
 
     def _update_open_card_btn(self):
         has_sel = bool(self.tree.selection())
@@ -493,10 +494,10 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
             self.kpi_out.configure(text=f"-{format_rupiah(tot_out_rp)}")
             self.kpi_closing.configure(text=format_rupiah(tot_cl_rp))
         else:
-            self.kpi_opening.configure(text=f"{tot_op:,}".replace(",", "."))
-            self.kpi_in.configure(text=f"+{tot_in:,}".replace(",", "."))
-            self.kpi_out.configure(text=f"-{tot_out:,}".replace(",", "."))
-            self.kpi_closing.configure(text=f"{tot_cl:,}".replace(",", "."))
+            self.kpi_opening.configure(text=format_qty_display(tot_op))
+            self.kpi_in.configure(text=f"+{format_qty_display(tot_in)}")
+            self.kpi_out.configure(text=f"-{format_qty_display(tot_out)}")
+            self.kpi_closing.configure(text=format_qty_display(tot_cl))
         self.kpi_cost.configure(text=format_rupiah(tot_val))
 
         if hasattr(self, "paginator"):
@@ -740,11 +741,12 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
             return filename
 
         def _on_done(res):
-            if res:
+            if self.winfo_exists() and res:
                 messagebox.showinfo("Export Sukses", f"Laporan Rekap Mutasi disimpan ke:\n{res}", parent=self)
 
         def _on_error(err):
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel:\n{format_export_error(err, filename)}", parent=self)
+            if self.winfo_exists():
+                messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel:\n{format_export_error(err, filename)}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 
@@ -764,7 +766,9 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
             return
 
         show_rp = bool(getattr(self, "show_rp_var", None) and self.show_rp_var.get())
-        try:
+        data_snap = list(self.filtered_data)
+
+        def _bg_task():
             if show_rp:
                 headers = [
                     "No", "Barcode", "Nama Produk", "HPP (Rp)",
@@ -781,7 +785,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
                     "Akhir (Qty)", "Akhir (Rp)", "Satuan"
                 ]
                 rows = []
-                for idx, r in enumerate(self.filtered_data, start=1):
+                for idx, r in enumerate(data_snap, start=1):
                     op = r.get("opening_qty", 0)
                     p_q = r.get("purchase_qty", 0)
                     s_ret = r.get("sales_return_qty", 0)
@@ -819,7 +823,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
                     "Tot.In", "Jual (-)", "Ret.Beli (-)", "Rusak (-)", "Opn (-)", "Tot.Out", "Saldo Akhir", "Satuan", "Nilai Aset (Rp)"
                 ]
                 rows = []
-                for idx, r in enumerate(self.filtered_data, start=1):
+                for idx, r in enumerate(data_snap, start=1):
                     op = r.get("opening_qty", 0)
                     p_q = r.get("purchase_qty", 0)
                     s_ret = r.get("sales_return_qty", 0)
@@ -838,6 +842,14 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
                         op, p_q, s_ret, op_surp, t_in, s_q, p_ret, dmg, op_def, t_out, cl, r.get("unit", "PCS"), c_val
                     ])
             export_records_to_csv(filename, headers, rows)
-            messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV:\n{format_export_error(e, filename)}", parent=self)
+            return filename
+
+        def _on_done_csv(res):
+            if self.winfo_exists() and res:
+                messagebox.showinfo("Export Sukses", f"File CSV disimpan ke:\n{res}", parent=self)
+
+        def _on_error_csv(err):
+            if self.winfo_exists():
+                messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV:\n{format_export_error(err, filename)}", parent=self)
+
+        run_in_background(_bg_task, on_done=_on_done_csv, on_error=_on_error_csv, root=self)

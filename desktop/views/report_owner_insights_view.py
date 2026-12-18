@@ -66,15 +66,91 @@ class ReportOwnerInsightsView(tk.Frame):
         self.main_app = main_app
         self._data_cache = {}
         self._loaded_tabs = set()
+        self._stores_data = []
+        self._stores_ready = False
         self._promo_rows = []
         self._member_rows = []
         self._staff_rows = []
         self._cost_rows = []
         self._build_ui()
-        self.load_active_tab(force=True)
+        self._load_stores_and_init()
+
+    def _has_perm(self, perm_keys) -> bool:
+        app = getattr(self, "main_app", None)
+        if app and hasattr(app, "has_permission"):
+            return bool(app.has_permission(perm_keys))
+        return True
+
+    def _is_admin_or_all_stores(self) -> bool:
+        app = getattr(self, "main_app", None)
+        user = (getattr(app, "current_user", None) or getattr(app, "active_user", None)) if app else None
+        if not user or not isinstance(user, dict):
+            return True
+        role_str = str(user.get("role") or user.get("role_name") or "").strip().lower()
+        perms = user.get("permissions") or []
+        if role_str == "admin" or (isinstance(perms, list) and "*" in perms):
+            return True
+        return user.get("warehouse_store_id") is None
+
+    def _load_stores_and_init(self):
+        def _fetch():
+            return api_client.get_stores() or []
+
+        def _done(stores):
+            if not self.winfo_exists():
+                return
+            self._stores_data = stores if isinstance(stores, list) else []
+            allow_all = self._is_admin_or_all_stores()
+            cur_id = client_config.get("store_id")
+            if allow_all:
+                opts = ["Semua Cabang (Konsolidasi)"] + [f"{s.get('id')} - {s.get('name')}" for s in self._stores_data if s.get("id")]
+            else:
+                app = getattr(self, "main_app", None)
+                user = (getattr(app, "current_user", None) or getattr(app, "active_user", None)) if app else {}
+                scoped_id = (user.get("warehouse_store_id") if isinstance(user, dict) else None) or cur_id or 1
+                matched = [f"{s.get('id')} - {s.get('name')}" for s in self._stores_data if s.get("id") == scoped_id]
+                opts = matched or [f"{scoped_id} - Cabang #{scoped_id}"]
+                cur_id = scoped_id
+
+            self.cb_store.configure(values=opts)
+            selected = opts[0]
+            if cur_id:
+                for opt in opts:
+                    if opt.startswith(f"{cur_id} -"):
+                        selected = opt
+                        break
+            self.cb_store.set(selected)
+            self._stores_ready = True
+            self.load_active_tab(force=True)
+
+        def _err(_err):
+            if not self.winfo_exists():
+                return
+            if not self._is_admin_or_all_stores():
+                sid = client_config.get("store_id") or 1
+                opts = [f"{sid} - Cabang #{sid}"]
+                self.cb_store.configure(values=opts)
+                self.cb_store.set(opts[0])
+            self._stores_ready = True
+            self.load_active_tab(force=True)
+
+        run_in_background(_fetch, on_done=_done, on_error=_err, root=self)
 
     def _store_id(self):
+        if hasattr(self, "cb_store"):
+            val = (self.cb_store.get() or "").strip()
+            if val and "Semua Cabang" not in val and " - " in val:
+                head = val.split(" - ", 1)[0].strip()
+                if head.isdigit():
+                    return int(head)
+            if "Semua Cabang" in val and self._is_admin_or_all_stores():
+                return None
         return client_config.get("store_id") or None
+
+    def _on_filter_changed(self):
+        self._loaded_tabs.clear()
+        self._data_cache.clear()
+        self.load_active_tab(force=True)
 
     def _build_kpi_row(self, parent, defs):
         card = FlatCardFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
@@ -87,10 +163,10 @@ class ReportOwnerInsightsView(tk.Frame):
         for col, (title, key, default_val, color) in enumerate(defs):
             box = tk.Frame(grid, bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_10, pady=SP_6)
             box.grid(row=0, column=col, padx=SP_4, sticky="nsew")
-            tk.Label(box, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+            tk.Label(box, text=title, font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
             val_lbl = tk.Label(box, text=default_val, font=(FONT_NAME, 12, "bold"), fg=color, bg=BG_INPUT_MUTED)
             val_lbl.pack(anchor="w", pady=(SP_2, SP_0))
-            sub_lbl = tk.Label(box, text="-", font=(FONT_NAME, 8), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED)
+            sub_lbl = tk.Label(box, text="-", font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED)
             sub_lbl.pack(anchor="w")
             labels[key] = (val_lbl, sub_lbl)
         return labels
@@ -133,20 +209,34 @@ class ReportOwnerInsightsView(tk.Frame):
             bg=BG_SURFACE_CARD,
         ).pack(side="left")
 
-        create_btn_secondary(r1, text="Segarkan", size="sm", command=lambda: self.load_active_tab(force=True)).pack(side="right")
+        create_btn_secondary(r1, text="Segarkan", size="sm", command=self._on_filter_changed).pack(side="right")
         create_btn_outline(r1, text="Ekspor CSV Tab Ini", size="sm", command=self._export_active_tab_csv).pack(side="right", padx=(SP_0, SP_4))
         create_btn_outline(r1, text="Kelola Promo", size="sm", command=self._open_promo_module).pack(side="right", padx=(SP_0, SP_4))
 
         r2 = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
 
+        ds_filter_label(r2, text="Cabang:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_store = ds_filter_combobox(
+            r2, values=["Semua Cabang (Konsolidasi)"], width=22,
+            command=lambda _e: self._stores_ready and self._on_filter_changed(),
+        )
+        self.cb_store.current(0)
+        self.cb_store.pack(side="left", padx=(SP_0, SP_8))
+
         ds_filter_label(r2, text="Bulan Target:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_month = ds_filter_combobox(r2, values=self._MONTH_NAMES, width=15)
+        self.cb_month = ds_filter_combobox(
+            r2, values=self._MONTH_NAMES, width=15,
+            command=lambda _e: self._stores_ready and self._on_filter_changed(),
+        )
         self.cb_month.current(today.month - 1)
         self.cb_month.pack(side="left", padx=(SP_0, SP_4))
 
         years = [str(y) for y in range(today.year - 2, today.year + 2)]
-        self.cb_year = ds_filter_combobox(r2, values=years, width=7)
+        self.cb_year = ds_filter_combobox(
+            r2, values=years, width=7,
+            command=lambda _e: self._stores_ready and self._on_filter_changed(),
+        )
         self.cb_year.set(str(today.year))
         self.cb_year.pack(side="left", padx=(SP_0, SP_12))
 
@@ -162,15 +252,15 @@ class ReportOwnerInsightsView(tk.Frame):
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
         create_btn_datepicker(r2, size="filter", command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_end, companion_entry=self.ent_start, max_range_days=90)).pack(side="left", padx=(SP_0, SP_8))
 
-        create_btn_primary(r2, text="Terapkan", size="filter", command=lambda: self.load_active_tab(force=True)).pack(side="left")
+        create_btn_primary(r2, text="Terapkan", size="filter", command=self._on_filter_changed).pack(side="left")
 
-        self.lbl_status = tk.Label(r2, text="", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_status = tk.Label(r2, text="", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_status.pack(side="right")
 
         # Notebook 4 Tab
         self.notebook = ttk.Notebook(container)
         self.notebook.pack(fill="both", expand=True)
-        self.notebook.bind("<<NotebookTabChanged>>", lambda e: self.load_active_tab(force=False))
+        self.notebook.bind("<<NotebookTabChanged>>", lambda e: self._stores_ready and self.load_active_tab(force=False))
 
         self.tab_target = tk.Frame(self.notebook, bg=BG_MAIN, padx=SP_4, pady=SP_8)
         self.tab_promo = tk.Frame(self.notebook, bg=BG_MAIN, padx=SP_4, pady=SP_8)
@@ -186,6 +276,8 @@ class ReportOwnerInsightsView(tk.Frame):
         self._build_tab_promo()
         self._build_tab_staff()
         self._build_tab_cost()
+        if not self._has_perm("report_financial"):
+            self.notebook.hide(self.tab_cost)
 
     # -------------------------------------------------------------------------
     # TAB 1: TARGET & EVENT + SEGMENTASI MEMBER
@@ -213,6 +305,8 @@ class ReportOwnerInsightsView(tk.Frame):
 
         self.btn_save_target = create_btn_success(bi, text="Simpan Target", size="filter", command=self._save_target)
         self.btn_save_target.pack(side="left")
+        if not self._has_perm(["report_financial", "settings_profile"]):
+            self.btn_save_target.configure(state="disabled")
 
         self.kpi_target = self._build_kpi_row(self.tab_target, [
             ("REALISASI BULAN INI", "mtd", "Rp 0", COLOR_PRIMARY),
@@ -385,8 +479,17 @@ class ReportOwnerInsightsView(tk.Frame):
 
     def load_active_tab(self, force=False):
         tab_idx = self.notebook.index(self.notebook.select())
+        if tab_idx == 3 and not self._has_perm("report_financial"):
+            self.lbl_status.configure(text="Akses Tab 4 terbatas")
+            return
         if not force and tab_idx in self._loaded_tabs:
             return
+        if tab_idx in (1, 2, 3):
+            try:
+                d1, d2 = self._selected_dates()
+            except ValueError as exc:
+                messagebox.showwarning("Format Tanggal", str(exc), parent=self)
+                return
         self.lbl_status.configure(text="Memuat data...")
         sid = self._store_id()
 
@@ -400,7 +503,6 @@ class ReportOwnerInsightsView(tk.Frame):
                 channel="owner_insights:tab0",
             )
         elif tab_idx == 1:
-            d1, d2 = self._selected_dates()
             run_in_background(
                 lambda: api_client.get_owner_promo_advisor(store_id=sid, start_date=d1, end_date=d2),
                 on_done=lambda res: self._on_loaded(1, res),
@@ -409,7 +511,6 @@ class ReportOwnerInsightsView(tk.Frame):
                 channel="owner_insights:tab1",
             )
         elif tab_idx == 2:
-            d1, d2 = self._selected_dates()
             run_in_background(
                 lambda: api_client.get_owner_staffing_heatmap(store_id=sid, start_date=d1, end_date=d2),
                 on_done=lambda res: self._on_loaded(2, res),
@@ -418,7 +519,6 @@ class ReportOwnerInsightsView(tk.Frame):
                 channel="owner_insights:tab2",
             )
         else:
-            d1, d2 = self._selected_dates()
             run_in_background(
                 lambda: api_client.get_owner_cost_efficiency(store_id=sid, start_date=d1, end_date=d2),
                 on_done=lambda res: self._on_loaded(3, res),
@@ -449,6 +549,9 @@ class ReportOwnerInsightsView(tk.Frame):
             self._render_cost_tab(res or {})
 
     def _save_target(self):
+        if not self._has_perm(["report_financial", "settings_profile"]):
+            messagebox.showwarning("Akses Ditolak", "Akun Anda tidak memiliki izin menyimpan target omset.", parent=self)
+            return
         year, month = self._selected_period()
         try:
             rev = float(parse_rupiah_input(self.ent_target_rev.get().strip()))
@@ -640,8 +743,12 @@ class ReportOwnerInsightsView(tk.Frame):
         self.kpi_cost["opex"][1].configure(text=f"Sumber: {data.get('opex_source', '-')} | Batas: {s.get('max_opex_budget_pct', 15)}%")
 
         net_p = s.get("net_profit_est")
+        net_m = s.get("net_margin_pct")
+        gross_m = s.get("gross_margin_pct")
+        nm_str = f"{net_m}%" if net_m is not None else "-"
+        gm_str = f"{gross_m}%" if gross_m is not None else "-"
         self.kpi_cost["net"][0].configure(text=format_rupiah(net_p) if net_p is not None else "-")
-        self.kpi_cost["net"][1].configure(text=f"Net Margin: {s.get('net_margin_pct', 0)}% | Gross: {s.get('gross_margin_pct', 0)}%")
+        self.kpi_cost["net"][1].configure(text=f"Net Margin: {nm_str} | Gross: {gm_str}")
 
         shk = s.get("shrinkage_value") or 0
         shrt = s.get("cash_shortage") or 0
@@ -696,8 +803,16 @@ class ReportOwnerInsightsView(tk.Frame):
         path = filedialog.asksaveasfilename(defaultextension=".csv", initialfile=default_name, filetypes=[("CSV Files", "*.csv")], parent=self)
         if not path:
             return
-        try:
-            export_records_to_csv(path, cols, recs)
-            messagebox.showinfo("Ekspor Berhasil", f"Laporan berhasil disimpan ke:\n{path}", parent=self)
-        except Exception as exc:
-            messagebox.showerror("Gagal Ekspor CSV", str(exc), parent=self)
+        cols_snap = list(cols)
+        recs_snap = [list(r) for r in recs]
+
+        def _bg_csv():
+            export_records_to_csv(path, cols_snap, recs_snap)
+            return path
+
+        run_in_background(
+            _bg_csv,
+            on_done=lambda p: self.winfo_exists() and messagebox.showinfo("Ekspor Berhasil", f"Laporan berhasil disimpan ke:\n{p}", parent=self),
+            on_error=lambda exc: self.winfo_exists() and messagebox.showerror("Gagal Ekspor CSV", str(exc), parent=self),
+            root=self,
+        )

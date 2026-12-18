@@ -207,6 +207,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree_ret.xview)
         self.tree_ret.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree_ret)
+        sb_x.pack(side="bottom", fill="x")
         self.tree_ret.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
 
@@ -529,11 +530,12 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
 
             curr_gr = _get_current_gr()
             tax_pct = float(curr_gr.get("tax_percent", 0.0) or 0.0) if curr_gr else 0.0
-            tax_amt = round(tot * tax_pct / 100.0, 2)
+            dpp = sum(float(it.get("subtotal", 0.0) or 0.0) for it in ret_items_data if it.get("is_taxable", True))
+            tax_amt = round(dpp * tax_pct / 100.0, 2) if tax_pct > 0 else 0.0
             g_tot = round(tot + tax_amt, 2)
             if tax_pct > 0:
                 lbl_total.configure(
-                    text=f"DPP: {format_rupiah(tot)}  |  PPN Masukan ({tax_pct:g}%): {format_rupiah(tax_amt)}  |  Grand Total: {format_rupiah(g_tot)}"
+                    text=f"DPP (BKP): {format_rupiah(dpp)}  |  PPN Masukan ({tax_pct:g}%): {format_rupiah(tax_amt)}  |  Grand Total: {format_rupiah(g_tot)}"
                 )
             else:
                 lbl_total.configure(text=f"Total Nilai Retur: {format_rupiah(tot)}")
@@ -589,6 +591,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
                     "return_qty": recv_q,
                     "buy_price": b_price,
                     "subtotal": recv_q * b_price,
+                    "is_taxable": bool(it.get("is_taxable", True)),
                     "reason": default_reason
                 })
             _refresh_ret_table()
@@ -800,7 +803,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
                         processed_by=proc_by,
                         reason=str(main_reason),
                         items_summary=[{
-                            "name": it.get("product_name") or f"Produk #{it['product_id']}",
+                            "name": it.get("name") or it.get("product_name") or f"Produk #{it['product_id']}",
                             "qty": it.get("return_qty", 0),
                             "unit": it.get("unit", "PCS"),
                             "subtotal": float(it.get("return_qty", 0)) * float(it.get("buy_price", 0))
@@ -813,7 +816,8 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
                 messagebox.showinfo("Sukses", res.get("message", "Retur pembelian berhasil diproses!"), parent=dlg)
                 dlg.destroy()
                 self.gr_list = None
-                self.load_data()
+                if self.winfo_exists():
+                    self.load_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists(): return
@@ -881,8 +885,14 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
             def _task():
                 return api_client.get_purchase_return(ret["id"])
             def _done(full_ret):
+                if not self.winfo_exists():
+                    return
                 self.open_view_ret_detail_dialog(full_ret or ret)
-            run_in_background(_task, on_done=_done, on_error=lambda e: self.open_view_ret_detail_dialog(ret), root=self)
+            def _err(_e):
+                if not self.winfo_exists():
+                    return
+                self.open_view_ret_detail_dialog(ret)
+            run_in_background(_task, on_done=_done, on_error=_err, root=self)
         else:
             self.open_view_ret_detail_dialog(ret)
 

@@ -751,3 +751,35 @@ def test_poller_continues_batch_on_dispatch_error_and_stops_fast():
         assert saved_offsets == [102]
 
     asyncio.run(_run())
+
+
+def test_startup_import_does_not_eagerly_load_openpyxl_or_telegram_poller():
+    """Regresi performa startup: import main/settings_router harus lazy terhadap openpyxl & telegram."""
+    import os
+    import subprocess
+    import sys
+
+    env = os.environ.copy()
+    env.update({
+        "DATABASE_URL": "sqlite:///:memory:",
+        "ALLOW_SQLITE_FALLBACK": "true",
+        "AUTO_CREATE_DB": "false",
+        "TOKOKU_TESTING": "1",
+        "DEBUG": "true",
+        "SECRET_KEY": "lazy-import-test-secret-key-0123456789abcdef0123456789",
+    })
+    code = (
+        "import sys, main; "
+        "assert 'openpyxl' not in sys.modules, 'openpyxl eagerly loaded'; "
+        "assert 'app.services.telegram' not in sys.modules, 'telegram package eagerly loaded'; "
+        "assert 'app.services.telegram.poller' not in sys.modules, 'telegram poller eagerly loaded'; "
+        "from app.services.telegram import get_bot_runtime_status; "
+        "assert isinstance(get_bot_runtime_status(), dict); "
+        "from app.services.telegram.exporter import parse_export_date_range, build_excel_bytes; "
+        "parse_export_date_range('today'); "
+        "assert 'openpyxl' not in sys.modules, 'parse_export_date_range loaded openpyxl'; "
+        "assert build_excel_bytes(['K'], [[1]]).getbuffer().nbytes > 0; "
+        "assert 'openpyxl' in sys.modules"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"

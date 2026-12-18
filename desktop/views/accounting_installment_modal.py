@@ -72,10 +72,10 @@ class InstallmentPaymentModal(StandardModal):
         sm_grid.columnconfigure(1, weight=1)
         sm_grid.columnconfigure(3, weight=1)
 
-        tot_val = float(self.target_data.get("total_amount", 0))
-        paid_val = float(self.target_data.get("paid_amount", 0))
-        ret_val = float(self.target_data.get("return_deduction_amount", 0))
-        rem_val = float(self.target_data.get("remaining_amount", 0))
+        tot_val = float(self.target_data.get("total_amount") or 0)
+        paid_val = float(self.target_data.get("paid_amount") or 0)
+        ret_val = float(self.target_data.get("return_deduction_amount") or 0)
+        rem_val = float(self.target_data.get("remaining_amount") or 0)
 
         # Info Ringkas
         tk.Label(sm_grid, text="Supplier:" if is_ap else "Pelanggan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
@@ -112,13 +112,17 @@ class InstallmentPaymentModal(StandardModal):
         self.ent_amount.pack(side="left", padx=(SP_0, SP_8), ipady=2)
         create_btn_outline(r1, text="Bayar Lunas Penuh", size="sm", command=lambda: self._set_full_amount(rem_val)).pack(side="left")
 
-        # Row 2: Potongan / Diskon Bayar
+        # Row 2: Potongan / Diskon Bayar & Denda Keterlambatan
         r2 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
         r2.pack(fill="x", pady=SP_4)
         tk.Label(r2, text="Potongan / Diskon (Rp):", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
         self.ent_discount = ds_search_entry(r2, placeholder="", font=FONT_BODY, width=16)
         self.ent_discount.insert(0, "0")
-        self.ent_discount.pack(side="left", ipady=1)
+        self.ent_discount.pack(side="left", padx=(SP_0, SP_10), ipady=1)
+        tk.Label(r2, text="Denda (Rp):", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        self.ent_penalty = ds_search_entry(r2, placeholder="", font=FONT_BODY, width=12)
+        self.ent_penalty.insert(0, "0")
+        self.ent_penalty.pack(side="left", ipady=1)
 
         # Row 3: Metode Pembayaran & Nama Bank
         r3 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
@@ -155,6 +159,8 @@ class InstallmentPaymentModal(StandardModal):
         self.ent_amount.insert(0, amt_str)
         self.ent_discount.delete(0, "end")
         self.ent_discount.insert(0, "0")
+        self.ent_penalty.delete(0, "end")
+        self.ent_penalty.insert(0, "0")
 
     def _submit_installment(self):
         try:
@@ -168,16 +174,33 @@ class InstallmentPaymentModal(StandardModal):
             messagebox.showerror("Validasi", "Nominal pembayaran harus lebih besar dari Rp 0!", parent=self)
             return
 
+        raw_disc = self.ent_discount.get().strip()
         try:
-            disc = parse_rupiah_input(self.ent_discount.get() or "0")
-        except ValueError:
-            disc = 0.0
+            disc = parse_rupiah_input(raw_disc or "0")
+        except ValueError as e:
+            messagebox.showerror("Validasi", f"Nominal potongan / diskon tidak valid!\n\n{e}", parent=self)
+            self.ent_discount.focus_set()
+            return
 
         if disc < 0:
             messagebox.showerror("Validasi", "Potongan / diskon tidak boleh bernilai negatif!", parent=self)
+            self.ent_discount.focus_set()
             return
 
-        rem_val = float(self.target_data.get("remaining_amount", 0))
+        raw_penalty = self.ent_penalty.get().strip()
+        try:
+            penalty = parse_rupiah_input(raw_penalty or "0")
+        except ValueError as e:
+            messagebox.showerror("Validasi", f"Nominal denda tidak valid!\n\n{e}", parent=self)
+            self.ent_penalty.focus_set()
+            return
+
+        if penalty < 0:
+            messagebox.showerror("Validasi", "Nominal denda tidak boleh bernilai negatif!", parent=self)
+            self.ent_penalty.focus_set()
+            return
+
+        rem_val = float(self.target_data.get("remaining_amount") or 0)
         if amt + disc > rem_val + 0.01:
             messagebox.showerror(
                 "Validasi",
@@ -189,6 +212,7 @@ class InstallmentPaymentModal(StandardModal):
         payload = {
             "amount": amt,
             "discount_amount": disc,
+            "penalty_amount": penalty,
             "payment_method": self.cb_method.get(),
             "bank_name": self.ent_bank.get().strip() or None,
             "reference_no": self.ent_ref.get().strip() or None,
@@ -210,12 +234,13 @@ class InstallmentPaymentModal(StandardModal):
                 return
             inst_no = res.get("installment_no", "-")
             messagebox.showinfo("Sukses", f"Pembayaran berhasil dicatat dengan No. Bukti: {inst_no}", parent=self)
-            if self.on_success_callback:
+            cb = self.on_success_callback
+            self.close_modal()
+            if cb:
                 try:
-                    self.on_success_callback(res)
+                    cb(res)
                 except Exception:
                     pass
-            self.close_modal()
 
         def _on_err(err):
             if not self.winfo_exists():

@@ -545,7 +545,7 @@ class UserFormDialog(StandardModal):
 
         tk.Label(
             photo_ctrl, text="Otomatis dipotong rasio 6:8 & disinkronkan ke Cetak ID Card",
-            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+            font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
         ).pack(anchor="w")
 
         self._update_photo_preview()
@@ -568,6 +568,10 @@ class UserFormDialog(StandardModal):
             thumb = ImageOps.fit(img.convert("RGB"), (60, 80), Image.Resampling.LANCZOS)
             self._photo_img_tk = ImageTk.PhotoImage(thumb, master=self)
             self.lbl_photo_preview.configure(image=self._photo_img_tk, text="")
+            self.btn_remove_photo.configure(state="normal")
+        elif self.user and self.user.get("has_photo") and not self._photo_dirty:
+            self._photo_img_tk = None
+            self.lbl_photo_preview.configure(image="", text="Tersimpan")
             self.btn_remove_photo.configure(state="normal")
         else:
             self._photo_img_tk = None
@@ -877,7 +881,10 @@ class RBACDialog(StandardModal):
         scroll_u_x.pack(side="bottom", fill="x")
         self.tree_users.pack(side="left", fill="both", expand=True)
         scroll_u_y.pack(side="right", fill="y")
-        self.tree_users.bind("<Double-1>", lambda e: self._open_edit_user_dialog())
+        self.tree_users.bind(
+            "<Double-1>",
+            lambda e: self._open_edit_user_dialog() if self.tree_users.identify_region(e.x, e.y) == "cell" else None,
+        )
 
         # --- TAB 2: PENGATURAN ROLE & HAK AKSES ---
         tab_roles = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
@@ -938,7 +945,10 @@ class RBACDialog(StandardModal):
         scroll_r_x.pack(side="bottom", fill="x")
         self.tree_roles.pack(side="left", fill="both", expand=True)
         scroll_r_y.pack(side="right", fill="y")
-        self.tree_roles.bind("<Double-1>", lambda e: self._open_edit_role_dialog())
+        self.tree_roles.bind(
+            "<Double-1>",
+            lambda e: self._open_edit_role_dialog() if self.tree_roles.identify_region(e.x, e.y) == "cell" else None,
+        )
 
     # =========================================================================
     # DATA LOADER & USER ACTIONS
@@ -1008,7 +1018,7 @@ class RBACDialog(StandardModal):
             if col in ("no", "id"):
                 return u.get("id") or 0
             if col == "photo":
-                return "1" if u.get("photo") else "0"
+                return "1" if (u.get("has_photo") or u.get("photo")) else "0"
             val = u.get(col, "")
             return "" if val is None else str(val).lower()
 
@@ -1102,7 +1112,7 @@ class RBACDialog(StandardModal):
                 role_txt,
                 u.get("store_name", "Semua Cabang"),
                 u.get("email") or "-",
-                "Ada" if u.get("photo") else "-",
+                "Ada" if (u.get("has_photo") or u.get("photo")) else "-",
                 status_txt
             ), tags=(get_zebra_tag(idx),))
 

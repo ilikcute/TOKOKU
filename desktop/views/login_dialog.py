@@ -245,7 +245,18 @@ class LoginDialog(tk.Toplevel):
                 )
                 self.mode_var.set("online")
 
-        run_in_background(_bg, on_done=_done, on_error=lambda e: self._stop_loading_animation(), root=self)
+        def _on_error(exc):
+            if not self.winfo_exists():
+                return
+            self._stop_loading_animation()
+            self.mode_var.set("online")
+            messagebox.showerror(
+                "Gagal Mode Offline",
+                f"Terjadi kesalahan saat menginisialisasi server lokal SQLite:\n{exc}",
+                parent=self,
+            )
+
+        run_in_background(_bg, on_done=_done, on_error=_on_error, root=self)
 
     def _start_loading_animation(self, custom_msg=None):
         self._custom_loading_msg = custom_msg

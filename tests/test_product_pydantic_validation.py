@@ -182,3 +182,45 @@ def test_auto_generate_promo_code_concurrency(client, auth_headers, sample_produ
     for c in codes:
         assert c.startswith("PRM-")
 
+
+def test_create_product_skips_sales_history_and_matches_get_product(client, auth_headers):
+    """POST /api/products tidak boleh meng-query histori penjualan/retur dan outputnya harus identik dengan GET."""
+    import uuid
+    from sqlalchemy import event
+    from app.database import engine
+
+    tag = uuid.uuid4().hex[:8].upper()
+    seen_tables = []
+
+    def _spy(conn, cursor, stmt, params, ctx, execmany):
+        low = stmt.lower()
+        for tbl in ("transaction_details", "sales_return_details", "product_stocks"):
+            if tbl in low:
+                seen_tables.append(tbl)
+
+    event.listen(engine, "before_cursor_execute", _spy)
+    try:
+        res_create = client.post(
+            "/api/products",
+            json={
+                "code": f"P{tag}",
+                "sku": f"S{tag}",
+                "barcode": f"899{tag}",
+                "name": f"Produk Fast Create {tag}",
+                "buy_price": 7500.0,
+                "sell_price": 12000.0,
+            },
+            headers=auth_headers,
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", _spy)
+
+    assert res_create.status_code == 200, res_create.text
+    assert seen_tables == [], f"Query tak perlu saat create_product: {seen_tables}"
+
+    created = res_create.json()
+    res_get = client.get(f"/api/products/{created['id']}", headers=auth_headers)
+    assert res_get.status_code == 200, res_get.text
+    assert created == res_get.json()
+
+

@@ -95,18 +95,23 @@ def test_pricetag_no_promo_price_integrity():
     assert "HARGA PAS" in html_content, "Label harus menampilkan HARGA PAS saat tidak ada promosi"
 
     # 3. Test dengan Promosi Aktif (misal 15% promo resmi di database)
+    from datetime import timedelta
+    from desktop.locale_id import get_today_wib
+    _today = get_today_wib()
+    _start_d = (_today - timedelta(days=5)).strftime("%Y-%m-%d")
+    _end_d = (_today + timedelta(days=20)).strftime("%Y-%m-%d")
     promo_db = [{
         "id": 10,
         "product_id": 65,
         "is_active": 1,
         "discount_percent": 15.0,
-        "start_date": "2026-09-01",
-        "end_date": "2026-09-30"
+        "start_date": _start_d,
+        "end_date": _end_d,
     }]
     data_promo = _extract_pricetag_item_data(rexona_item, products=[rexona_item], promotions=promo_db, customers=[])
     assert data_promo["reg_price"] == 20000.0
     assert data_promo["member_price"] == 17000.0
-    assert "09-01" in data_promo["period_str"]
+    assert _start_d in data_promo["period_str"]
 
 def test_pricetag_member_tier_discount_not_hijacked_by_outlier_vip():
     """

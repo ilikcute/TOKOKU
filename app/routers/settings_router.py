@@ -23,15 +23,12 @@ from app.routers.auth_router import verify_user_password_with_lockout
 from app.utils.audit import append_security_audit_file, record_audit_log
 from app.seed_data import seed_initial_data
 from app.services.account_seed import seed_default_chart_of_accounts
-from app.services.telegram.adapter import (
-    TelegramPairingService,
-    _resolve_role_and_stores,
-    decrypt_bot_token,
-    encrypt_bot_token,
-    mask_bot_token,
-)
-from app.services.telegram.manager import get_bot_runtime_status, reload_telegram_bot
 from app.utils.timezone import get_now_wib_naive
+
+
+async def reload_telegram_bot():
+    from app.services.telegram.manager import reload_telegram_bot as _reload_telegram_bot
+    return await _reload_telegram_bot()
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/settings", tags=["Settings & Maintenance"])
@@ -122,9 +119,9 @@ def execute_database_factory_reset(
 
     # 4. Automatic Safety Net Backup sebelum penghapusan data (WAJIB berhasil sebelum wipe)
     try:
-        from tools.backup_db import run_mysql_backup, run_sqlite_backup
-        safety_dir = os.path.join("backups", "safety_net")
-        os.makedirs(safety_dir, exist_ok=True)
+        from tools.backup_db import run_mysql_backup, run_sqlite_backup, ensure_writable_output_dir
+        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        safety_dir = ensure_writable_output_dir(os.path.join(project_root, "backups", "safety_net"))
         if is_mysql:
             safety_res = run_mysql_backup(output_dir=safety_dir, verify_restore=False)
         else:
@@ -149,7 +146,7 @@ def execute_database_factory_reset(
         # 6. Hapus seluruh record dari semua tabel operasional, akuntansi, HR, audit, transaksi, dan master data
         # Menggunakan Base.metadata.sorted_tables secara terbalik agar tabel baru ikut ter-reset otomatis.
         for tbl in reversed(Base.metadata.sorted_tables):
-            if tbl.name == "warehouses_stores" and not payload.reset_store_profile:
+            if tbl.name in ("warehouses_stores", "rack_shelves") and not payload.reset_store_profile:
                 continue
             db.execute(tbl.delete())
 
@@ -165,7 +162,12 @@ def execute_database_factory_reset(
         logger.info("Pembersihan tabel database selesai. Memulai restore data default...")
 
         # 8. Restore User, Role, Store, Racks, Units, Categories, Sample Products, & Chart of Accounts
-        seed_initial_data(db, include_sample_products=payload.include_sample_products)
+        seed_initial_data(
+            db,
+            include_sample_products=payload.include_sample_products,
+            admin_password=payload.admin_password,
+        )
+        seeded_accounts = db.info.pop("_seeded_accounts", None) or [{"username": "admin", "role": "Admin"}]
         seed_default_chart_of_accounts(db)
         record_audit_log(
             db,
@@ -191,12 +193,7 @@ def execute_database_factory_reset(
             "status": "success",
             "message": "Database berhasil direset ke kondisi toko baru dan seluruh Role & User default telah direstore.",
             "sample_products_included": payload.include_sample_products,
-            "default_accounts": [
-                {"username": "admin", "role": "Admin"},
-                {"username": "kasir1", "role": "Cashier"},
-                {"username": "spv1", "role": "Supervisor"},
-                {"username": "gudang1", "role": "Warehouse"}
-            ]
+            "default_accounts": seeded_accounts,
         }
 
     except Exception as e:
@@ -261,6 +258,9 @@ def _check_store_admin_scope(current_user: User, target_user: User) -> None:
 
 
 def _build_telegram_config_payload(db: Session) -> dict:
+    from app.services.telegram.adapter import decrypt_bot_token, mask_bot_token
+    from app.services.telegram.manager import get_bot_runtime_status
+
     cfg = db.query(TelegramBotConfig).order_by(TelegramBotConfig.id.asc()).first()
     env_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     stored_token = decrypt_bot_token(cfg.bot_token_enc) if cfg else ""
@@ -328,6 +328,8 @@ async def save_telegram_bot_config(
     if payload.clear_token:
         cfg.bot_token_enc = ""
     elif payload.bot_token is not None and payload.bot_token.strip():
+        from app.services.telegram.adapter import encrypt_bot_token
+
         cfg.bot_token_enc = encrypt_bot_token(payload.bot_token.strip())
 
     cfg.is_enabled = bool(payload.is_enabled)
@@ -360,6 +362,8 @@ def list_telegram_bindings(
         q = q.filter(User.warehouse_store_id == current_user.warehouse_store_id)
 
     rows = q.order_by(TelegramBinding.id.desc()).all()
+    if rows:
+        from app.services.telegram.adapter import _resolve_role_and_stores
     results = []
     for binding, usr, role_obj, store_obj in rows:
         tg_role, _ = _resolve_role_and_stores(db, usr, bool(binding.can_view_hpp))
@@ -397,6 +401,8 @@ def create_telegram_pair_code(
     _check_store_admin_scope(current_user, target_user)
 
     try:
+        from app.services.telegram.adapter import TelegramPairingService
+
         code, expires_at = TelegramPairingService.generate_pairing_code(
             db,
             user_id=target_user.id,

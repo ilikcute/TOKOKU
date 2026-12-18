@@ -273,7 +273,7 @@ class BatchScheduleModal(StandardModal):
             cb = tk.Checkbutton(
                 row_days, text=d_lbl, variable=v, command=self._refresh_user_conflicts,
                 bg=BG_MAIN, fg=TEXT_PRIMARY, selectcolor=BG_SURFACE_CARD, activebackground=BG_MAIN,
-                font=(FONT_NAME, 8, "bold")
+                font=(FONT_NAME, 9, "bold")
             )
             cb.pack(side="left", padx=(0, SP_6))
 
@@ -336,7 +336,7 @@ class BatchScheduleModal(StandardModal):
         if not active_users:
             msg = empty_msg or self._load_error or "Belum ada data karyawan aktif yang ditemukan."
             tk.Label(
-                self.user_inner, text=msg, font=(FONT_NAME, 8, "italic"),
+                self.user_inner, text=msg, font=(FONT_NAME, 9, "italic"),
                 fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w", justify="left", wraplength=540
             ).pack(fill="x", pady=SP_8)
         else:
@@ -356,7 +356,7 @@ class BatchScheduleModal(StandardModal):
                     self.user_inner, text=line_text, variable=var, bg=BG_SURFACE_CARD,
                     fg=TEXT_PRIMARY, disabledforeground=TEXT_MUTED,
                     selectcolor=BG_MAIN, activebackground=BG_SURFACE_CARD,
-                    anchor="w", font=(FONT_NAME, 8)
+                    anchor="w", font=(FONT_NAME, 9)
                 )
                 cb.pack(fill="x", pady=1)
                 self._user_checkbuttons[u_id] = cb
@@ -622,7 +622,7 @@ class CopyWeekModal(StandardModal):
         inner = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16)
         inner.pack(fill="both", expand=True)
 
-        tk.Label(inner, text="Fitur ini akan menyalin seluruh jadwal 7 hari dari minggu sumber ke minggu tujuan secara otomatis.", font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, wraplength=440, justify="left").pack(anchor="w", pady=(0, SP_12))
+        tk.Label(inner, text="Fitur ini akan menyalin seluruh jadwal 7 hari dari minggu sumber ke minggu tujuan secara otomatis.", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, wraplength=440, justify="left").pack(anchor="w", pady=(0, SP_12))
 
         # Toko
         r_store = tk.Frame(inner, bg=BG_SURFACE_CARD)
@@ -889,7 +889,7 @@ class EmployeeScheduleView(tk.Frame):
             inner = tk.Frame(c, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
             inner.pack(fill="both", expand=True)
 
-            tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+            tk.Label(inner, text=title, font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
             lbl_v = tk.Label(inner, text=def_val, font=(FONT_NAME, 14, "bold"), fg=text_color, bg=BG_SURFACE_CARD)
             lbl_v.pack(anchor="w", pady=(SP_2, 0))
             self.kpi_labels[key] = lbl_v
@@ -1035,7 +1035,10 @@ class EmployeeScheduleView(tk.Frame):
         self.tree.tag_configure("shift_malam", foreground=COLOR_PURPLE)
         self.tree.tag_configure("shift_office", foreground=COLOR_GREEN)
         self.tree.tag_configure("shift_off", foreground=COLOR_RED)
-        self.tree.bind("<Double-1>", lambda e: self._open_edit_modal())
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self._open_edit_modal() if self.tree.identify_region(e.x, e.y) == "cell" else None,
+        )
 
         # 5. Paginator Footer
         self.paginator = TablePaginator(main_card, page_size=self.page_size, on_page_changed_callback=self._on_page_changed)

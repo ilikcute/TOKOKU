@@ -44,7 +44,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import auto_wrap_label, ds_search_entry
-from desktop.locale_id import get_today_wib
+from desktop.locale_id import get_today_wib, parse_date_input
 from desktop.views.datepicker_modal import DatePickerModal
 
 logger = get_logger("tokoku.eod")
@@ -141,7 +141,7 @@ class EODView(tk.Frame):
             pending_inner,
             text="Daftar di bawah menampilkan seluruh tanggal di mana shift kasir pernah dibuka (ShiftLog) tetapi belum ditutup harian. "
                  "Klik / dobel-klik salah satu baris tanggal untuk mengisi form Tutup Hari di bawah secara otomatis.",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, justify="left"
+            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, justify="left"
         )
         lbl_p_tip.pack(anchor="w", pady=(SP_0, SP_6))
         auto_wrap_label(lbl_p_tip)
@@ -182,7 +182,10 @@ class EODView(tk.Frame):
         p_scroll_y.pack(side="right", fill="y")
 
         self.tree_pending.bind("<ButtonRelease-1>", self._on_pending_date_selected)
-        self.tree_pending.bind("<Double-1>", self._on_pending_date_selected)
+        self.tree_pending.bind(
+            "<Double-1>",
+            lambda e: self._on_pending_date_selected(e) if self.tree_pending.identify_region(e.x, e.y) == "cell" else None,
+        )
 
         # Card 2: Form Eksekusi Tutup Hari
         exec_card = ctk.CTkFrame(self.tab_frame_exec, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -200,7 +203,7 @@ class EODView(tk.Frame):
         info_row.pack(fill="x", pady=(SP_0, SP_6))
 
         self.lbl_selected_eod_info = tk.Label(
-            info_row, text="", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            info_row, text="", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         )
         self.lbl_selected_eod_info.pack(side="left", anchor="w")
 
@@ -240,7 +243,7 @@ class EODView(tk.Frame):
         )
         self.btn_eod_exec.pack(side="right")
 
-        self.lbl_eod_info = tk.Label(exec_inner, text="", font=(FONT_NAME, 8, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        self.lbl_eod_info = tk.Label(exec_inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.progress_eod = ttk.Progressbar(exec_inner, mode="indeterminate")
 
         # Petunjuk Singkat
@@ -251,7 +254,7 @@ class EODView(tk.Frame):
             text="Petunjuk Operasional: Seluruh sesi shift kasir pada hari terkait WAJIB ditutup terlebih dahulu (X-Report) "
                  "beserta penghitungan fisik uang laci kasir. Sistem akan MENOLAK Tutup Hari jika masih ada shift berstatus OPEN "
                  "demi mencegah celah kecurangan. Setelah Tutup Hari berhasil, seluruh transaksi dikunci permanen dan Laporan Resmi Z-Report diterbitkan.",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left"
+            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left"
         )
         lbl_eod_guide.pack(anchor="w")
         auto_wrap_label(lbl_eod_guide)
@@ -270,15 +273,15 @@ class EODView(tk.Frame):
             font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
-        btn_reopen_z = create_btn_danger(
+        self.btn_reopen_z = create_btn_danger(
             hist_head, text="Buka Tutup Hari (Reopen)", command=self._reopen_selected_z_report
         )
-        btn_reopen_z.pack(side="right", padx=(SP_4, SP_0))
+        self.btn_reopen_z.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_reprint_z = create_btn_primary(
+        self.btn_reprint_z = create_btn_primary(
             hist_head, text="Cetak Ulang Z-Report Terpilih", command=self._view_selected_z_report
         )
-        btn_reprint_z.pack(side="right", padx=(SP_4, SP_0))
+        self.btn_reprint_z.pack(side="right", padx=(SP_4, SP_0))
 
         btn_refresh_hist = create_btn_secondary(
             hist_head, text="Segarkan Riwayat", command=self.load_data
@@ -329,7 +332,10 @@ class EODView(tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
-        self.tree.bind("<Double-1>", lambda e: self._view_selected_z_report())
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self._view_selected_z_report() if self.tree.identify_region(e.x, e.y) == "cell" and self.tree.selection() else None,
+        )
 
         # Inisialisasi awal pada Tab Eksekusi
         self._switch_tab("exec")
@@ -351,7 +357,7 @@ class EODView(tk.Frame):
         """Memuat riwayat Z-Report harian dan daftar hari operasional belum tutup hari dari API"""
         self._load_seq = getattr(self, "_load_seq", 0) + 1
         req_seq = self._load_seq
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
 
         def _task():
             hist = api_client.get_eod_history(store_id=store_id, limit=365)
@@ -472,10 +478,16 @@ class EODView(tk.Frame):
 
     def _redirect_to_close_shift(self, target_date: str):
         if hasattr(self, "main_app") and hasattr(self.main_app, "switch_to_tab"):
-            self.main_app.switch_to_tab("shift")
-            shift_view = getattr(self.main_app, "views", {}).get("shift")
-            if shift_view and hasattr(shift_view, "filter_open_shifts_by_date"):
-                shift_view.filter_open_shifts_by_date(target_date)
+            def _apply_filter(shift_view=None):
+                view = shift_view or getattr(self.main_app, "views", {}).get("shift")
+                if view and hasattr(view, "filter_open_shifts_by_date"):
+                    view.filter_open_shifts_by_date(target_date)
+
+            try:
+                self.main_app.switch_to_tab("shift", on_ready=_apply_filter)
+            except TypeError:
+                self.main_app.switch_to_tab("shift")
+                _apply_filter()
 
     def _render_history(self):
         for row in self.tree.get_children():
@@ -500,7 +512,15 @@ class EODView(tk.Frame):
             ), tags=(get_zebra_tag(idx),))
 
     def _do_close_the_day(self):
-        target_date = self.ent_eod_date.get().strip()
+        try:
+            parsed_dt = parse_date_input(self.ent_eod_date.get().strip())
+        except ValueError as exc:
+            messagebox.showerror("Format Tanggal", str(exc), parent=self)
+            return
+        if not parsed_dt:
+            messagebox.showerror("Validasi", "Tanggal Tutup Hari wajib diisi!", parent=self)
+            return
+        target_date = parsed_dt.strftime("%Y-%m-%d")
         notes = self.ent_eod_notes.get().strip()
 
         # 1. Validasi proaktif: Cek apakah pada tanggal target terdapat shift yang masih berstatus OPEN
@@ -531,7 +551,7 @@ class EODView(tk.Frame):
         ):
             return
 
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
         self.btn_eod_exec.configure(state="disabled", text="Memproses Tutup Hari...")
         self.lbl_eod_info.configure(text="Sedang merekonsiliasi seluruh shift, mengunci transaksi, dan menyusun snapshot stok...")
         self.lbl_eod_info.pack(fill="x", pady=(SP_4, SP_2))
@@ -700,6 +720,8 @@ class EODView(tk.Frame):
             return
 
         closing_no = str(selected[0])
+        if hasattr(self, "btn_reprint_z"):
+            self.btn_reprint_z.configure(state="disabled")
 
         def _task():
             return api_client.get_z_report(closing_no)
@@ -707,12 +729,16 @@ class EODView(tk.Frame):
         def _on_done(res):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_reprint_z"):
+                self.btn_reprint_z.configure(state="normal")
             txt = format_z_report_text(res)
             ReceiptDialog(self, f"Z-Report #{closing_no}", txt, open_drawer=False)
 
         def _on_err(err):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_reprint_z"):
+                self.btn_reprint_z.configure(state="normal")
             messagebox.showerror("Error Z-Report", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
@@ -743,7 +769,9 @@ class EODView(tk.Frame):
         ):
             return
 
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
+        if hasattr(self, "btn_reopen_z"):
+            self.btn_reopen_z.configure(state="disabled")
 
         def _task():
             return api_client.reopen_day(store_id=store_id, closing_date=closing_date, reason="Buka Tutup Hari dari Desktop UI")
@@ -751,6 +779,8 @@ class EODView(tk.Frame):
         def _on_done(res):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_reopen_z"):
+                self.btn_reopen_z.configure(state="normal")
             msg = res.get("message", "Tutup Hari berhasil dibuka kembali!")
             messagebox.showinfo("Sukses Buka Tutup Hari", msg, parent=self)
             self.load_data()
@@ -758,6 +788,8 @@ class EODView(tk.Frame):
         def _on_err(err):
             if not self.winfo_exists():
                 return
+            if hasattr(self, "btn_reopen_z"):
+                self.btn_reopen_z.configure(state="normal")
             messagebox.showerror("Gagal Buka Tutup Hari", str(err), parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

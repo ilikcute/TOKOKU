@@ -108,7 +108,13 @@ if db_url.startswith("mysql") and getattr(settings, "AUTO_CREATE_DB", True):
             f"karena ALLOW_SQLITE_FALLBACK=true. PERHATIAN: data yang ditulis di "
             f"tokoku.db tidak ter-sinkron ke database pusat secara otomatis."
         )
-        db_url = "sqlite:///./tokoku.db"
+        import sys
+        _root_dir = (
+            os.path.dirname(os.path.abspath(sys.executable))
+            if getattr(sys, "frozen", False)
+            else os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        )
+        db_url = f"sqlite:///{os.path.join(_root_dir, 'tokoku.db')}"
         engine = _create_sqlite_engine(db_url)
 else:
     if db_url.startswith("sqlite"):

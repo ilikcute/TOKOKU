@@ -72,6 +72,8 @@ class OpeningBalanceLogicMixin:
         self.existing_entry = None
         self.entries_map = {}
         self.stores_data = []
+        self._stores_loaded = False
+        self._load_seq = 0
 
     def _load_stores_and_init(self):
         def _fetch():
@@ -87,33 +89,52 @@ class OpeningBalanceLogicMixin:
             store_names = [f"{s.get('id')} - {s.get('name')}" for s in stores]
             if store_names:
                 self.cb_store.configure(values=store_names)
-                cur_id = client_config.get("store_id", 1)
+                cur_id = client_config.get("store_id") or 1
                 idx = next((i for i, s in enumerate(stores) if s.get("id") == cur_id), 0)
                 self.cb_store.set(store_names[idx])
 
+            self._stores_loaded = True
             self._fetch_opening_data()
 
         def _on_error(err):
             if self.winfo_exists():
+                self._set_save_buttons_state("disabled", "Gagal Memuat Data")
                 messagebox.showerror("Error", f"Gagal memuat master toko & akun:\n{err}", parent=self)
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
+    def _set_save_buttons_state(self, state: str, text: str = None):
+        if hasattr(self, "btn_save") and self.btn_save.winfo_exists():
+            kw = {"state": state}
+            if text is not None:
+                kw["text"] = text
+            self.btn_save.configure(**kw)
+        if hasattr(self, "btn_save_top") and self.btn_save_top.winfo_exists():
+            kw = {"state": state}
+            if text is not None:
+                kw["text"] = text
+            self.btn_save_top.configure(**kw)
+
     def _get_selected_store_id(self):
-        val = self.cb_store.get()
-        if not val or " - " not in val:
-            return 1
-        return int(val.split(" - ")[0])
+        val = self.cb_store.get().strip()
+        if val and " - " in val:
+            try:
+                return int(val.split(" - ", 1)[0].strip())
+            except ValueError:
+                pass
+        return int(client_config.get("store_id") or 1)
 
     def _fetch_opening_data(self):
         store_id = self._get_selected_store_id()
         year = int(self.sp_year.get() or today_wib().year)
+        self._load_seq += 1
+        req_seq = self._load_seq
 
         def _fetch():
             return api_client.get_opening_balance(store_id=store_id, year=year), api_client.get_coa(is_active=True) or []
 
         def _on_done(result):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or req_seq != self._load_seq:
                 return
             existing, coa = result
             self.existing_entry = existing
@@ -121,13 +142,95 @@ class OpeningBalanceLogicMixin:
             self._render_accounts_grid()
 
         def _on_error(err):
-            if not self.winfo_exists():
+            if not self.winfo_exists() or req_seq != self._load_seq:
                 return
             logger.warning(f"Info saldo awal: {err}")
-            self.existing_entry = None
-            self._render_accounts_grid()
+            for widget in self.scroll_frame.winfo_children():
+                widget.destroy()
+            self.entries_map.clear()
+            tk.Label(
+                self.scroll_frame,
+                text=f"Gagal memuat data saldo awal dari server:\n{err}\n\nKlik 'Periksa Saldo Awal' atau 'Segarkan' untuk mencoba lagi.",
+                font=(FONT_NAME, 10, "bold"),
+                fg=COLOR_PRIMARY,
+                bg=BG_SURFACE_CARD,
+                pady=SP_16,
+            ).pack(fill="x", padx=SP_12)
+            self.lbl_banner.configure(
+                text=f"⚠️ GAGAL MEMUAT SALDO AWAL: {err}",
+                fg=COLOR_PRIMARY,
+            )
+            self._set_save_buttons_state("disabled", "Gagal Memuat")
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
+
+    def _build_common_opening_ui(
+        self,
+        banner_parent,
+        grid_parent,
+        banner_padx=0,
+        grid_padx=SP_10,
+        inner_padx=SP_12,
+        scroll_pady=(2, SP_6),
+        use_ctk_summary=True,
+    ):
+        self.banner_frame = tk.Frame(banner_parent, bg=BG_SURFACE, padx=SP_12, pady=SP_6, relief="solid", bd=1)
+        self.banner_frame.pack(fill="x", padx=banner_padx, pady=(0, SP_4))
+
+        self.lbl_banner = tk.Label(
+            self.banner_frame,
+            text="ℹ️ INISIALISASI PEMBUKAAN TOKO: Formulir ini hanya dijalankan SATU KALI saat pertama kali toko beroperasi. Nilai akun neraca wajib seimbang.",
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE, anchor="w", justify="left"
+        )
+        self.lbl_banner.pack(fill="x")
+
+        if use_ctk_summary:
+            self.summary_box = ctk.CTkFrame(grid_parent, fg_color=BG_SURFACE, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+            self.summary_box.pack(fill="x", padx=grid_padx, pady=(SP_8, SP_4))
+        else:
+            self.summary_box = tk.Frame(grid_parent, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+            self.summary_box.pack(fill="x", padx=grid_padx, pady=(0, SP_4))
+
+        sb_inner = tk.Frame(self.summary_box, bg=BG_SURFACE, padx=inner_padx, pady=SP_6)
+        sb_inner.pack(fill="x")
+
+        self.lbl_tot_debit = tk.Label(sb_inner, text="Total Debit: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE)
+        self.lbl_tot_debit.pack(side="left", padx=(0, SP_12))
+
+        self.lbl_tot_credit = tk.Label(sb_inner, text="Total Kredit: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE)
+        self.lbl_tot_credit.pack(side="left", padx=(0, SP_12))
+
+        self.lbl_diff = tk.Label(sb_inner, text="Selisih: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE)
+        self.lbl_diff.pack(side="left", padx=(0, SP_12))
+
+        self.lbl_balance_badge = tk.Label(
+            sb_inner, text="⚪ BELUM ADA DATA", font=(FONT_NAME, 9, "bold"),
+            fg=TEXT_MUTED, bg=BG_SURFACE, padx=SP_8, pady=2
+        )
+        self.lbl_balance_badge.pack(side="right")
+        self.lbl_status = self.lbl_balance_badge
+
+        self.table_hdr = tk.Frame(grid_parent, bg=BG_STATUS_BAR, relief="flat")
+        self.table_hdr.pack(fill="x", padx=grid_padx, pady=(SP_2, 0))
+
+        col_defs = (
+            ("No.", 6, "center"),
+            ("Kode Akun", 12, "center"),
+            ("Nama Akun Rekening", 44, "w"),
+            ("Saldo Normal", 15, "center"),
+            ("Debit (Rp)", 22, "e"),
+            ("Kredit (Rp)", 22, "e"),
+        )
+        for text, width, anchor in col_defs:
+            col_cell = tk.Frame(self.table_hdr, bg=BG_STATUS_BAR, relief="flat")
+            col_cell.pack(side="left", padx=2, pady=SP_4)
+            tk.Label(
+                col_cell, text=text, width=width, anchor=anchor,
+                font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
+            ).pack(fill="both")
+
+        self.scroll_frame = ScrollableCardFrame(grid_parent, bg=BG_SURFACE_CARD, border_color=BORDER_DEFAULT)
+        self.scroll_frame.outer_frame.pack(fill="both", expand=True, padx=grid_padx, pady=scroll_pady)
 
     def _render_accounts_grid(self):
         for widget in self.scroll_frame.winfo_children():
@@ -297,8 +400,11 @@ class OpeningBalanceLogicMixin:
     def _parse_val(self, text: str) -> float:
         if not text:
             return 0.0
-        val = parse_rupiah_input(text)
-        return max(0.0, val)
+        try:
+            val = parse_rupiah_input(text)
+            return max(0.0, val)
+        except ValueError:
+            return 0.0
 
     def _recalculate(self):
         tot_deb = 0.0
@@ -345,8 +451,18 @@ class OpeningBalanceLogicMixin:
         lines = []
 
         for code, item in self.entries_map.items():
-            deb = self._parse_val(item["debit_var"].get())
-            cred = self._parse_val(item["credit_var"].get())
+            raw_deb = item["debit_var"].get().strip()
+            raw_cred = item["credit_var"].get().strip()
+            try:
+                deb = float(parse_rupiah_input(raw_deb)) if raw_deb else 0.0
+                cred = float(parse_rupiah_input(raw_cred)) if raw_cred else 0.0
+            except ValueError as exc:
+                messagebox.showerror("Validasi Nominal", f"Format nominal pada akun {code} tidak valid:\n{exc}", parent=self)
+                return
+
+            if deb < 0 or cred < 0:
+                messagebox.showerror("Validasi Nominal", f"Nominal saldo awal akun {code} tidak boleh bernilai negatif!", parent=self)
+                return
 
             if deb > 0 and cred > 0:
                 messagebox.showerror("Validasi", f"Akun {code} tidak boleh memiliki nilai Debit dan Kredit sekaligus!", parent=self)
@@ -359,7 +475,7 @@ class OpeningBalanceLogicMixin:
                     "account_code": code,
                     "debit": deb,
                     "credit": cred,
-                    "notes": "Saldo Awal Pembukaan Toko"
+                    "description": "Saldo Awal Pembukaan Toko"
                 })
 
         if not lines:
@@ -406,19 +522,27 @@ class OpeningBalanceLogicMixin:
             return api_client.post_opening_balance(payload)
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             messagebox.showinfo(
                 "Berhasil",
                 "Saldo awal pembukaan toko berhasil diposting dan dikunci secara permanen di Buku Besar!",
                 parent=self
             )
-            if getattr(self, "on_saved_callback", None):
-                self.on_saved_callback()
-            self._fetch_opening_data()
+            cb = getattr(self, "on_saved_callback", None)
+            if hasattr(self, "close_modal"):
+                self.close_modal()
+                if cb:
+                    cb()
+            else:
+                if cb:
+                    cb()
+                self._fetch_opening_data()
 
         def _on_error(err):
-            self.btn_save.configure(state="normal", text="Simpan & Kunci Saldo Awal")
-            if hasattr(self, "btn_save_top"):
-                self.btn_save_top.configure(state="normal", text="Simpan & Kunci Saldo Awal")
+            if not self.winfo_exists():
+                return
+            self._set_save_buttons_state("normal", "Simpan & Kunci Saldo Awal")
             messagebox.showerror("Gagal", f"Gagal memposting saldo awal:\n{err}", parent=self)
 
         run_in_background(_do_post, on_done=_on_done, on_error=_on_error, root=self)
@@ -444,6 +568,8 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
 
     def load_data(self):
         """Loader standar yang dipanggil saat beralih ke tab ini."""
+        if not self._stores_loaded:
+            return
         self._fetch_opening_data()
 
     def _build_ui(self):
@@ -499,66 +625,20 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
         )
         self.lbl_count.pack(side="right", padx=2)
 
-        # 3. Status Banner Notice
-        self.banner_frame = tk.Frame(container, bg=BG_SURFACE, padx=SP_12, pady=SP_6, relief="solid", bd=1)
-        self.banner_frame.pack(fill="x", pady=(0, SP_4))
-
-        self.lbl_banner = tk.Label(
-            self.banner_frame,
-            text="ℹ️ INISIALISASI PEMBUKAAN TOKO: Formulir ini hanya dijalankan SATU KALI saat pertama kali toko beroperasi. Nilai akun neraca wajib seimbang.",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE, anchor="w", justify="left"
-        )
-        self.lbl_banner.pack(fill="x")
-
-        # 4. Main Table Card (Bungkus putih ber-corner radius & border seragam dengan Treeview Card)
+        # 3 & 4. Status Banner, Summary Box, Header Bar, Scrollable Table Container
         table_card = build_card(container, expand=True, pady=(0, SP_8))
-
-        # 4a. Pinned Balance Summary Box (Di bagian atas tabel)
-        self.summary_box = ctk.CTkFrame(table_card, fg_color=BG_SURFACE, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        self.summary_box.pack(fill="x", padx=SP_10, pady=(SP_8, SP_4))
-
-        sb_inner = tk.Frame(self.summary_box, bg=BG_SURFACE, padx=SP_12, pady=SP_6)
-        sb_inner.pack(fill="x")
-
-        self.lbl_tot_debit = tk.Label(sb_inner, text="Total Debit: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE)
-        self.lbl_tot_debit.pack(side="left", padx=(0, SP_16))
-
-        self.lbl_tot_credit = tk.Label(sb_inner, text="Total Kredit: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE)
-        self.lbl_tot_credit.pack(side="left", padx=(0, SP_16))
-
-        self.lbl_diff = tk.Label(sb_inner, text="Selisih: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE)
-        self.lbl_diff.pack(side="left", padx=(0, SP_16))
-
-        self.lbl_balance_badge = tk.Label(
-            sb_inner, text="⚪ BELUM ADA DATA", font=(FONT_NAME, 9, "bold"),
-            fg=TEXT_MUTED, bg=BG_SURFACE, padx=SP_8, pady=2
+        self._build_common_opening_ui(
+            banner_parent=container,
+            grid_parent=table_card,
+            banner_padx=0,
+            grid_padx=SP_10,
+            inner_padx=SP_12,
+            scroll_pady=(2, SP_6),
+            use_ctk_summary=True,
         )
-        self.lbl_balance_badge.pack(side="right")
-        self.lbl_status = self.lbl_balance_badge
-
-        # 4b. Table Header Bar (Disinkronkan dengan Treeview Heading: Background BG_STATUS_BAR, Teks Gelap Bold)
-        self.table_hdr = tk.Frame(table_card, bg=BG_STATUS_BAR, relief="flat")
-        self.table_hdr.pack(fill="x", padx=SP_10, pady=(SP_2, 0))
-
-        col_defs = (
-            ("No.", 6, "center"),
-            ("Kode Akun", 12, "center"),
-            ("Nama Akun Rekening", 44, "w"),
-            ("Saldo Normal", 15, "center"),
-            ("Debit (Rp)", 22, "e"),
-            ("Kredit (Rp)", 22, "e"),
-        )
-        for text, width, anchor in col_defs:
-            col_cell = tk.Frame(self.table_hdr, bg=BG_STATUS_BAR, relief="flat")
-            col_cell.pack(side="left", padx=2, pady=SP_4)
-            tk.Label(
-                col_cell, text=text, width=width, anchor=anchor,
-                font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
-            ).pack(fill="both")
-
-        # 4c. Scrollable Table Container (tk.Canvas + ttk.Scrollbar terpadu)
-        self.scroll_frame = ScrollableCardFrame(table_card, bg=BG_SURFACE_CARD, border_color=BORDER_DEFAULT)
-        self.scroll_frame.outer_frame.pack(fill="both", expand=True, padx=SP_10, pady=(2, SP_6))
+        # Re-pack banner above table_card properly
+        self.banner_frame.pack_forget()
+        self.banner_frame.pack(fill="x", pady=(0, SP_4), before=table_card)
 
         # 4d. Bottom Action Bar di Bawah Tabel
         bottom_bar = tk.Frame(table_card, bg=BG_SURFACE_CARD)
@@ -620,74 +700,29 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
 
         tk.Label(tb, text="Toko / Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
         self.cb_store = ttk.Combobox(tb, values=["Memuat toko..."], width=26, state="readonly", font=(FONT_NAME, 9))
+        self.cb_store.bind("<<ComboboxSelected>>", lambda _e: self._fetch_opening_data())
         self.cb_store.pack(side="left", padx=(0, SP_10), ipady=2)
 
         tk.Label(tb, text="Tahun Pembukaan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
         current_year = today_wib().year
         self.sp_year = ttk.Combobox(tb, values=[str(y) for y in range(current_year - 5, current_year + 5)], width=8, state="readonly", font=(FONT_NAME, 9))
         self.sp_year.set(str(current_year))
+        self.sp_year.bind("<<ComboboxSelected>>", lambda _e: self._fetch_opening_data())
         self.sp_year.pack(side="left", padx=(0, SP_10), ipady=2)
 
         self.btn_load = create_btn_secondary(tb, text="↺ Periksa Saldo Awal", command=self._fetch_opening_data, size="sm")
         self.btn_load.pack(side="left")
 
-        # 2. Status Banner
-        self.banner_frame = tk.Frame(f_card, bg=BG_SURFACE, padx=SP_10, pady=SP_6, relief="solid", bd=1)
-        self.banner_frame.pack(fill="x", padx=SP_12, pady=(0, SP_4))
-
-        self.lbl_banner = tk.Label(
-            self.banner_frame,
-            text="ℹ️ INISIALISASI PEMBUKAAN TOKO: Formulir ini hanya dijalankan SATU KALI saat pertama kali toko beroperasi. Nilai akun neraca wajib seimbang.",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE, anchor="w", justify="left"
+        # 2-5. Status Banner, Summary Card, Table Header, Scrollable Container
+        self._build_common_opening_ui(
+            banner_parent=f_card,
+            grid_parent=f_card,
+            banner_padx=SP_12,
+            grid_padx=SP_12,
+            inner_padx=SP_10,
+            scroll_pady=(0, SP_6),
+            use_ctk_summary=False,
         )
-        self.lbl_banner.pack(fill="x")
-
-        # 3. Pinned Balance Summary Card
-        self.summary_box = tk.Frame(f_card, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        self.summary_box.pack(fill="x", padx=SP_12, pady=(0, SP_4))
-
-        sb_inner = tk.Frame(self.summary_box, bg=BG_SURFACE, padx=SP_10, pady=SP_6)
-        sb_inner.pack(fill="x")
-
-        self.lbl_tot_debit = tk.Label(sb_inner, text="Total Debit: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE)
-        self.lbl_tot_debit.pack(side="left", padx=(0, SP_12))
-
-        self.lbl_tot_credit = tk.Label(sb_inner, text="Total Kredit: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE)
-        self.lbl_tot_credit.pack(side="left", padx=(0, SP_12))
-
-        self.lbl_diff = tk.Label(sb_inner, text="Selisih: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE)
-        self.lbl_diff.pack(side="left", padx=(0, SP_12))
-
-        self.lbl_balance_badge = tk.Label(
-            sb_inner, text="⚪ BELUM ADA DATA", font=(FONT_NAME, 9, "bold"),
-            fg=TEXT_MUTED, bg=BG_SURFACE, padx=SP_8, pady=2
-        )
-        self.lbl_balance_badge.pack(side="right")
-        self.lbl_status = self.lbl_balance_badge
-
-        # 4. Table Header Bar (Heading Slate-200)
-        self.table_hdr = tk.Frame(f_card, bg=BG_STATUS_BAR, relief="flat")
-        self.table_hdr.pack(fill="x", padx=SP_12, pady=(0, 2))
-
-        col_defs = (
-            ("No.", 6, "center"),
-            ("Kode Akun", 12, "center"),
-            ("Nama Akun Rekening", 44, "w"),
-            ("Saldo Normal", 15, "center"),
-            ("Debit (Rp)", 22, "e"),
-            ("Kredit (Rp)", 22, "e"),
-        )
-        for text, width, anchor in col_defs:
-            col_cell = tk.Frame(self.table_hdr, bg=BG_STATUS_BAR, relief="flat")
-            col_cell.pack(side="left", padx=2, pady=SP_4)
-            tk.Label(
-                col_cell, text=text, width=width, anchor=anchor,
-                font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
-            ).pack(fill="both")
-
-        # 5. Scrollable Table Container (tk.Canvas + ttk.Scrollbar terpadu)
-        self.scroll_frame = ScrollableCardFrame(f_card, bg=BG_SURFACE_CARD, border_color=BORDER_DEFAULT)
-        self.scroll_frame.outer_frame.pack(fill="both", expand=True, padx=SP_12, pady=(0, SP_6))
 
         # 6. Tombol Simpan di Bottom Bar Standar (StandardModal)
         self.btn_save = create_btn_save(

@@ -370,9 +370,10 @@ def generate_auto_draft_pos_for_store(
     """
     from app.routers.procurement_router import calculate_procurement_tax
 
-    store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).with_for_update().first()
+    store = db.query(WarehouseStore).filter(WarehouseStore.id == store_id).first()
     if not store:
         raise ValueError(f"Toko/Cabang ID #{store_id} tidak ditemukan")
+    store_code_val = store.code
 
     eff_window = normalize_rop_window_days(
         window_days if window_days is not None else getattr(store, "rop_window_days", 30)
@@ -492,6 +493,9 @@ def generate_auto_draft_pos_for_store(
 
     created_pos_summary: List[Dict[str, Any]] = []
     source_tag = "AUTO-EOD" if is_eod else "AUTO-ROP"
+    if grouped_items:
+        # Kunci WarehouseStore hanya saat menulis Draft PO agar scan 100k SKU read-only tidak menahan kasir
+        db.query(WarehouseStore.id).filter(WarehouseStore.id == store_id).with_for_update().first()
 
     for supp_id in sorted(grouped_items.keys()):
         items_for_supp = grouped_items[supp_id]
@@ -593,20 +597,22 @@ def generate_auto_draft_pos_for_store(
 
     if created_pos_summary:
         db.commit()
+    elif grouped_items:
+        db.rollback()
 
     xlsx_path = None
     if export_xlsx and (created_pos_summary or skipped_no_supplier):
         xlsx_path = export_draft_po_workbook(
             draft_pos=created_pos_summary,
             skipped_no_supplier=skipped_no_supplier,
-            store_code=store.code,
+            store_code=store_code_val,
             target_date=op_date,
             window_days=eff_window,
         )
 
     return {
         "store_id": store_id,
-        "store_code": store.code,
+        "store_code": store_code_val,
         "window_days": eff_window,
         "created_count": len(created_pos_summary),
         "draft_pos": created_pos_summary,

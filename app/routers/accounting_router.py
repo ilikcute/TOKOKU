@@ -725,13 +725,13 @@ def get_tax_summary(
         func.coalesce(func.sum(Transaction.tax), 0).label("tax"),
         func.coalesce(func.sum(Transaction.dpp), 0).label("dpp"),
         func.count(Transaction.id).label("jml"),
-    ).filter(Transaction.status != "VOID")
+    ).filter(or_(Transaction.status.is_(None), Transaction.status != "VOID"))
     if store_id:
         trx_q = trx_q.filter(Transaction.store_id == store_id)
     if t_start is not None:
         trx_q = trx_q.filter(Transaction.created_at >= t_start)
     if t_end is not None:
-        trx_q = trx_q.filter(Transaction.created_at <= datetime.combine(t_end.date(), datetime.max.time()))
+        trx_q = trx_q.filter(Transaction.created_at < datetime.combine(t_end.date() + timedelta(days=1), datetime.min.time()))
     trx_agg = trx_q.first()
 
     keluar_gross = to_decimal(trx_agg.tax if trx_agg else 0)
@@ -743,7 +743,7 @@ def get_tax_summary(
         func.coalesce(func.sum(SalesReturn.tax_amount), 0).label("tax"),
         func.coalesce(func.sum(SalesReturn.total_amount - SalesReturn.tax_amount), 0).label("dpp"),
         func.count(SalesReturn.id).label("jml")
-    ).filter(SalesReturn.status != "CANCELLED")
+    ).filter(or_(SalesReturn.status.is_(None), SalesReturn.status != "CANCELLED"))
     if store_id:
         ret_q = ret_q.filter(SalesReturn.store_id == store_id)
     if t_start is not None:
@@ -782,7 +782,7 @@ def get_tax_summary(
         func.coalesce(func.sum(PurchaseReturn.tax_amount), 0).label("tax"),
         func.coalesce(func.sum(PurchaseReturn.total_amount), 0).label("dpp"),
         func.count(PurchaseReturn.id).label("jml"),
-    ).filter(PurchaseReturn.status != "CANCELLED")
+    ).filter(or_(PurchaseReturn.status.is_(None), PurchaseReturn.status != "CANCELLED"))
     if store_id:
         pret_q = pret_q.filter(PurchaseReturn.store_id == store_id)
     if t_start is not None:
@@ -867,13 +867,13 @@ def get_tax_details(
     trx_q = db.query(Transaction).options(
         joinedload(Transaction.customer),
         selectinload(Transaction.details).joinedload(TransactionDetail.product)
-    ).filter(Transaction.status != "VOID")
+    ).filter(or_(Transaction.status.is_(None), Transaction.status != "VOID"))
     if store_id:
         trx_q = trx_q.filter(Transaction.store_id == store_id)
     if t_start is not None:
         trx_q = trx_q.filter(Transaction.created_at >= t_start)
     if t_end is not None:
-        trx_q = trx_q.filter(Transaction.created_at <= datetime.combine(t_end.date(), datetime.max.time()))
+        trx_q = trx_q.filter(Transaction.created_at < datetime.combine(t_end.date() + timedelta(days=1), datetime.min.time()))
     if taxable_only:
         trx_q = trx_q.filter(Transaction.tax > 0)
     trx_rows = trx_q.order_by(desc(Transaction.created_at)).limit(1000).all()
@@ -960,7 +960,7 @@ def get_tax_details(
 
     # 4. Rincian Retur Penjualan (SalesReturn)
     sr_q = db.query(SalesReturn).options(joinedload(SalesReturn.transaction)).filter(
-        SalesReturn.status != "CANCELLED"
+        or_(SalesReturn.status.is_(None), SalesReturn.status != "CANCELLED")
     )
     if store_id:
         sr_q = sr_q.filter(SalesReturn.store_id == store_id)
@@ -990,7 +990,7 @@ def get_tax_details(
     pr_q = db.query(PurchaseReturn).options(
         joinedload(PurchaseReturn.supplier),
         joinedload(PurchaseReturn.goods_receipt)
-    ).filter(PurchaseReturn.status != "CANCELLED")
+    ).filter(or_(PurchaseReturn.status.is_(None), PurchaseReturn.status != "CANCELLED"))
     if store_id:
         pr_q = pr_q.filter(PurchaseReturn.store_id == store_id)
     if t_start is not None:
@@ -1068,6 +1068,14 @@ def export_efaktur_csv(
     total_records = 0
     total_dpp = Decimal("0")
     total_ppn = Decimal("0")
+    keluaran_dpp = Decimal("0")
+    keluaran_ppn = Decimal("0")
+    masukan_dpp = Decimal("0")
+    masukan_ppn = Decimal("0")
+    retur_keluaran_dpp = Decimal("0")
+    retur_keluaran_ppn = Decimal("0")
+    retur_masukan_dpp = Decimal("0")
+    retur_masukan_ppn = Decimal("0")
 
     if doc_type in ("keluaran", "semua"):
         # Header e-Faktur Pajak Keluaran (FK) & Objek Faktur (OF)
@@ -1082,13 +1090,16 @@ def export_efaktur_csv(
             "HARGA_TOTAL", "DISKON", "DPP", "PPN", "TARIF_PPNBM", "PPNBM"
         ])
 
-        trx_id_q = db.query(Transaction.id).filter(Transaction.tax > 0, Transaction.status != "VOID")
+        trx_id_q = db.query(Transaction.id).filter(
+            Transaction.tax > 0,
+            or_(Transaction.status.is_(None), Transaction.status != "VOID"),
+        )
         if store_id:
             trx_id_q = trx_id_q.filter(Transaction.store_id == store_id)
         if t_start is not None:
             trx_id_q = trx_id_q.filter(Transaction.created_at >= t_start)
         if t_end is not None:
-            trx_id_q = trx_id_q.filter(Transaction.created_at <= datetime.combine(t_end.date(), datetime.max.time()))
+            trx_id_q = trx_id_q.filter(Transaction.created_at < datetime.combine(t_end.date() + timedelta(days=1), datetime.min.time()))
         trx_ids = [r[0] for r in trx_id_q.order_by(Transaction.created_at).all()]
 
         # Tulis langsung per chunk 500 ID & lepas objek ORM agar RAM konstan pada toko 100k+ transaksi
@@ -1120,6 +1131,8 @@ def export_efaktur_csv(
 
                 dpp_round = int(round(float(trx.dpp or 0.0)))
                 ppn_round = int(round(float(trx.tax or 0.0)))
+                keluaran_dpp += Decimal(str(dpp_round))
+                keluaran_ppn += Decimal(str(ppn_round))
                 total_dpp += Decimal(str(dpp_round))
                 total_ppn += Decimal(str(ppn_round))
                 total_records += 1
@@ -1134,21 +1147,33 @@ def export_efaktur_csv(
                     0, "", 0, 0, 0, 0, trx.transaction_no
                 ]])
 
-                # Baris OF
+                # Baris OF (pastikan HARGA_TOTAL - DISKON == DPP bahkan untuk mode inklusif PPN)
                 if trx.details:
                     for d in trx.details:
                         if not bool(getattr(d, "is_taxable", True)):
                             continue
-                        item_dpp = int(round(float(d.tax_base if hasattr(d, "tax_base") and d.tax_base is not None else d.subtotal)))
+                        item_dpp_dec = to_decimal(d.tax_base if hasattr(d, "tax_base") and d.tax_base is not None else d.subtotal)
+                        item_dpp = int(round(float(item_dpp_dec)))
                         if item_dpp <= 0:
                             continue
-                        item_ppn = int(round(float(d.tax_amount if hasattr(d, "tax_amount") and d.tax_amount is not None else 0.0)))
+                        item_ppn_dec = to_decimal(d.tax_amount if hasattr(d, "tax_amount") and d.tax_amount is not None else 0.0)
+                        item_ppn = int(round(float(item_ppn_dec)))
+                        sub_dec = to_decimal(d.subtotal or 0)
+                        is_incl = (
+                            item_ppn_dec > ZERO_MONEY
+                            and item_dpp_dec > ZERO_MONEY
+                            and abs(item_dpp_dec - sub_dec) > Decimal("0.05")
+                        )
+                        raw_disc = to_decimal(d.discount_amount or 0.0)
+                        if is_incl and (item_dpp_dec + item_ppn_dec) > ZERO_MONEY:
+                            disc = int(round(float(raw_disc * item_dpp_dec / (item_dpp_dec + item_ppn_dec))))
+                        else:
+                            disc = int(round(float(raw_disc)))
                         p_code = d.product.barcode or d.product.code if d.product else f"PRD{d.product_id}"
                         p_name = d.product.name if d.product else f"Item #{d.product_id}"
                         qty = float(d.qty)
-                        sell_pr = int(round(float(d.sell_price)))
-                        tot_pr = int(round(sell_pr * qty))
-                        disc = int(round(float(d.discount_amount or 0.0)))
+                        tot_pr = item_dpp + disc
+                        sell_pr = int(round(tot_pr / qty)) if qty > 0 else tot_pr
 
                         writer.writerow([sanitize_spreadsheet_cell(x) for x in [
                             "OF", p_code, p_name, sell_pr, qty,
@@ -1197,6 +1222,8 @@ def export_efaktur_csv(
 
                 dpp_round = int(round(float(gr.dpp if gr.dpp and gr.dpp > 0 else (gr.total_amount or 0.0))))
                 ppn_round = int(round(float(gr.tax_amount or 0.0)))
+                masukan_dpp += Decimal(str(dpp_round))
+                masukan_ppn += Decimal(str(ppn_round))
                 total_dpp += Decimal(str(dpp_round))
                 total_ppn += Decimal(str(ppn_round))
                 total_records += 1
@@ -1214,8 +1241,14 @@ def export_efaktur_csv(
             "NR", "JENIS_RETUR", "NOMOR_RETUR", "TANGGAL_RETUR", "MASA_PAJAK",
             "TAHUN_PAJAK", "NPWP", "NAMA", "JUMLAH_DPP_RETUR", "JUMLAH_PPN_RETUR"
         ])
-        sr_id_q = db.query(SalesReturn.id).filter(SalesReturn.tax_amount > 0, SalesReturn.status != "CANCELLED")
-        pr_ret_id_q = db.query(PurchaseReturn.id).filter(PurchaseReturn.tax_amount > 0, PurchaseReturn.status != "CANCELLED")
+        sr_id_q = db.query(SalesReturn.id).filter(
+            SalesReturn.tax_amount > 0,
+            or_(SalesReturn.status.is_(None), SalesReturn.status != "CANCELLED"),
+        )
+        pr_ret_id_q = db.query(PurchaseReturn.id).filter(
+            PurchaseReturn.tax_amount > 0,
+            or_(PurchaseReturn.status.is_(None), PurchaseReturn.status != "CANCELLED"),
+        )
         if store_id:
             sr_id_q = sr_id_q.filter(SalesReturn.store_id == store_id)
             pr_ret_id_q = pr_ret_id_q.filter(PurchaseReturn.store_id == store_id)
@@ -1239,6 +1272,8 @@ def export_efaktur_csv(
                 dpp_r = int(round(max(0.0, float(sr.total_amount or 0.0) - float(sr.tax_amount or 0.0))))
                 cust_npwp = (sr.customer.id_card_number.strip().replace("-", "").replace(".", "") if (sr.customer and sr.customer.id_card_number) else "000000000000000")
                 cust_nm = (sr.customer.name if sr.customer else "Pelanggan Umum") or "Pelanggan Umum"
+                retur_keluaran_dpp += Decimal(str(dpp_r))
+                retur_keluaran_ppn += Decimal(str(ppn_r))
                 total_dpp -= Decimal(str(dpp_r))
                 total_ppn -= Decimal(str(ppn_r))
                 total_records += 1
@@ -1258,6 +1293,8 @@ def export_efaktur_csv(
                 dpp_r = int(round(float(pr_r.total_amount or 0.0)))
                 s_npwp = (pr_r.supplier.npwp.strip().replace("-", "").replace(".", "") if (pr_r.supplier and pr_r.supplier.npwp) else "000000000000000")
                 s_nm = (pr_r.supplier.name if pr_r.supplier else "Supplier Umum") or "Supplier Umum"
+                retur_masukan_dpp += Decimal(str(dpp_r))
+                retur_masukan_ppn += Decimal(str(ppn_r))
                 total_dpp += Decimal(str(dpp_r))
                 total_ppn += Decimal(str(ppn_r))
                 total_records += 1
@@ -1266,6 +1303,12 @@ def export_efaktur_csv(
                     r_dt.month, r_dt.year, s_npwp, s_nm, dpp_r, ppn_r
                 ]])
             db.expire_all()
+
+    if doc_type == "semua":
+        net_keluaran_dpp = keluaran_dpp - retur_keluaran_dpp
+        net_ppn = (keluaran_ppn - retur_keluaran_ppn) - (masukan_ppn - retur_masukan_ppn)
+        total_dpp = net_keluaran_dpp
+        total_ppn = net_ppn
 
     csv_content = output.getvalue()
     filename = f"efaktur_{doc_type}_{tahun_pajak}_{masa_pajak:02d}.csv"
@@ -1285,6 +1328,13 @@ def export_efaktur_csv(
         "total_records": total_records,
         "total_dpp": float(total_dpp),
         "total_ppn": float(total_ppn),
+        "summary_breakdown": {
+            "keluaran": {"dpp": float(keluaran_dpp), "ppn": float(keluaran_ppn)},
+            "masukan": {"dpp": float(masukan_dpp), "ppn": float(masukan_ppn)},
+            "retur_keluaran": {"dpp": float(retur_keluaran_dpp), "ppn": float(retur_keluaran_ppn)},
+            "retur_masukan": {"dpp": float(retur_masukan_dpp), "ppn": float(retur_masukan_ppn)},
+            "net_ppn": float((keluaran_ppn - retur_keluaran_ppn) - (masukan_ppn - retur_masukan_ppn)),
+        },
         "csv_content": csv_content,
     }
 
@@ -1596,6 +1646,11 @@ def post_fixed_assets_depreciation(
         payload.store_id,
         "Akses ditolak: Anda hanya dapat memposting penyusutan aktiva tetap cabang Anda sendiri.",
     ) or getattr(current_user, "warehouse_store_id", None) or 1
+    if not payload.create_journal:
+        raise HTTPException(
+            status_code=400,
+            detail="Penyusutan aktiva tetap wajib diposting ke General Ledger (create_journal=True) agar register aset selalu sinkron dengan GL.",
+        )
     result = execute_fixed_assets_depreciation(
         db=db,
         store_id=target_store,
@@ -1633,7 +1688,15 @@ def list_fixed_assets(
         query = query.filter(FixedAsset.category == category)
 
     if isinstance(status, str) and status and status != "Semua Status":
-        query = query.filter(FixedAsset.status == status)
+        st_raw = status.strip()
+        st_enum = None
+        for member in FixedAssetStatusEnum:
+            if st_raw.upper() in (member.name.upper(), str(member.value).upper()):
+                st_enum = member
+                break
+        if st_enum is None:
+            raise HTTPException(status_code=400, detail=f"Status aktiva tetap '{status}' tidak valid!")
+        query = query.filter(FixedAsset.status == st_enum)
 
     if isinstance(search, str) and search.strip():
         s = f"%{search.strip()}%"
@@ -1735,47 +1798,51 @@ def create_fixed_asset(
         notes=payload.notes,
         created_by=current_user.id
     )
-    db.add(asset)
-    db.flush()
+    try:
+        db.add(asset)
+        db.flush()
 
-    if acq_source != "SALDO_AWAL":
-        credit_code = {"CASH": "1101", "BANK": "1102", "CREDIT_AP": "2101"}[acq_source]
-        try:
-            post_entry(
-                db=db,
-                store_id=target_store,
-                entry_date=acq_date,
-                source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
-                source_ref=f"FA-ACQ-{asset.id}",
-                description=f"Perolehan Aktiva Tetap [{asset.asset_code}] {asset.name} ({acq_source})",
-                lines=[
-                    {"account_code": "1501", "debit": cost, "credit": ZERO_MONEY, "description": f"Kapitalisasi {asset.name}"},
-                    {"account_code": credit_code, "debit": ZERO_MONEY, "credit": cost, "description": f"Sumber dana/utang {asset.asset_code}"},
-                ],
-                created_by=current_user.id,
-                is_adjustment=True,
-            )
-        except ValueError as err:
-            raise HTTPException(status_code=400, detail=str(err))
+        if acq_source != "SALDO_AWAL":
+            credit_code = {"CASH": "1101", "BANK": "1102", "CREDIT_AP": "2101"}[acq_source]
+            try:
+                post_entry(
+                    db=db,
+                    store_id=target_store,
+                    entry_date=acq_date,
+                    source_type=JournalSourceTypeEnum.MANUAL_ADJUSTMENT,
+                    source_ref=f"FA-ACQ-{asset.id}",
+                    description=f"Perolehan Aktiva Tetap [{asset.asset_code}] {asset.name} ({acq_source})",
+                    lines=[
+                        {"account_code": "1501", "debit": cost, "credit": ZERO_MONEY, "description": f"Kapitalisasi {asset.name}"},
+                        {"account_code": credit_code, "debit": ZERO_MONEY, "credit": cost, "description": f"Sumber dana/utang {asset.asset_code}"},
+                    ],
+                    created_by=current_user.id,
+                    is_adjustment=True,
+                )
+            except ValueError as err:
+                raise HTTPException(status_code=400, detail=str(err))
 
-        if acq_source == "CREDIT_AP":
-            ref_info = f" (Ref: {asset.purchase_ref})" if asset.purchase_ref else ""
-            db.add(AccountsPayable(
-                payable_no=f"AP-{asset.asset_code}",
-                store_id=target_store,
-                supplier_id=supplier.id,
-                invoice_date=acq_date,
-                due_date=payload.due_date or acq_date,
-                total_amount=cost,
-                paid_amount=ZERO_MONEY,
-                discount_amount=ZERO_MONEY,
-                remaining_amount=cost,
-                status=DebtStatusEnum.UNPAID,
-                notes=f"Pembelian Aktiva Tetap [{asset.asset_code}] {asset.name}{ref_info}",
-                created_by=current_user.id,
-            ))
+            if acq_source == "CREDIT_AP":
+                ref_info = f" (Ref: {asset.purchase_ref})" if asset.purchase_ref else ""
+                db.add(AccountsPayable(
+                    payable_no=f"AP-{asset.asset_code}",
+                    store_id=target_store,
+                    supplier_id=supplier.id,
+                    invoice_date=acq_date,
+                    due_date=payload.due_date or acq_date,
+                    total_amount=cost,
+                    paid_amount=ZERO_MONEY,
+                    discount_amount=ZERO_MONEY,
+                    remaining_amount=cost,
+                    status=DebtStatusEnum.UNPAID,
+                    notes=f"Pembelian Aktiva Tetap [{asset.asset_code}] {asset.name}{ref_info}",
+                    created_by=current_user.id,
+                ))
 
-    db.commit()
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Kode aset '{code}' sudah terdaftar")
     db.refresh(asset)
     return asset
 
@@ -1893,10 +1960,12 @@ def _authenticate_asset_opname_access(
         raise HTTPException(status_code=403, detail="Token sesi opname aset tidak sah atau sudah kedaluwarsa.")
     if session.created_at and (get_now_wib_naive() - session.created_at) > timedelta(hours=24):
         raise HTTPException(status_code=403, detail="Token sesi opname aset telah kedaluwarsa (melebihi 24 jam).")
+    if session.status != AssetOpnameStatusEnum.IN_PROGRESS:
+        raise HTTPException(status_code=403, detail="Sesi opname aset sudah ditutup atau dibatalkan.")
     clear_opname_token_failures(scope_key, client_ip=client_ip)
 
 
-def _serialize_asset_opname_item(item: FixedAssetOpnameItem) -> Dict[str, Any]:
+def _serialize_asset_opname_item(item: FixedAssetOpnameItem, include_book_value: bool = True) -> Dict[str, Any]:
     asset = item.asset
     cond_val = item.physical_status.value if hasattr(item.physical_status, "value") else str(item.physical_status)
     return {
@@ -1917,7 +1986,7 @@ def _serialize_asset_opname_item(item: FixedAssetOpnameItem) -> Dict[str, Any]:
         "physical_status": cond_val,
         "is_checked": bool(item.is_checked),
         "disposal_applied": bool(item.disposal_applied),
-        "book_value_snapshot": float(asset.book_value or 0) if asset else 0.0,
+        "book_value_snapshot": (float(asset.book_value or 0) if asset else 0.0) if include_book_value else None,
         "checked_by": item.checked_by_name,
         "checked_at": item.checked_at.isoformat() if item.checked_at else None,
         "notes": item.notes,
@@ -2102,6 +2171,7 @@ def start_asset_opname_session(
 ):
     target_store_id = payload.store_id or getattr(current_user, "warehouse_store_id", None) or 1
     enforce_store_access(current_user, target_store_id)
+    db.query(WarehouseStore.id).filter(WarehouseStore.id == target_store_id).with_for_update().first()
 
     active_exists = db.query(FixedAssetOpnameSession).filter(
         FixedAssetOpnameSession.store_id == target_store_id,
@@ -2187,7 +2257,7 @@ def get_asset_opname_detail(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).first()
+    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).with_for_update(read=True).first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 
@@ -2211,7 +2281,7 @@ def get_asset_opname_detail(
             session,
             include_token=bool(current_user and session.status == AssetOpnameStatusEnum.IN_PROGRESS),
         ),
-        "items": [_serialize_asset_opname_item(r) for r in rows],
+        "items": [_serialize_asset_opname_item(r, include_book_value=(current_user is not None)) for r in rows],
         "server_time": now_sync.isoformat(),
         "is_delta": updated_after is not None,
     }
@@ -2227,7 +2297,7 @@ def scan_asset_opname_item(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).first()
+    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).with_for_update(read=True).first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 
@@ -2284,7 +2354,7 @@ def scan_asset_opname_item(
     return {
         "status": "success",
         "message": f"Kondisi '{item.asset.asset_code}' disimpan: {cond.value}",
-        "item": _serialize_asset_opname_item(item),
+        "item": _serialize_asset_opname_item(item, include_book_value=(current_user is not None)),
     }
 
 
@@ -2297,7 +2367,7 @@ def decode_asset_opname_image(
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
-    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).first()
+    session = db.query(FixedAssetOpnameSession).filter(FixedAssetOpnameSession.id == session_id).with_for_update(read=True).first()
     if not session:
         raise HTTPException(status_code=404, detail="Sesi Opname Aset tidak ditemukan")
 

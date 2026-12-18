@@ -628,3 +628,20 @@ def test_bogo_no_phantom_cash_discount_and_free_reward(setup_promo_data):
     assert p2["total_discount"] == 3000.0, "Diskon 100% hanya pada barang hadiah"
     assert p2["grand_total"] == 15000.0
 
+
+def test_build_promo_index_preserves_order_and_splits_cart_promos():
+    """Index promo harus menjaga urutan snapshot (tie-break konsisten) dan memisahkan promo nota."""
+    from app.routers.pos_router import _build_promo_index
+
+    snap = [
+        {"id": 10, "product_id": 5, "category_id": None, "name": "First"},
+        {"id": 11, "product_id": 5, "category_id": None, "name": "Second"},
+        {"id": 12, "product_id": None, "category_id": 3, "name": "CatOnly"},
+        {"id": 13, "product_id": None, "category_id": None, "name": "CartPromo"},
+    ]
+    by_id, by_product, cart_promos = _build_promo_index(snap)
+    assert set(by_id.keys()) == {10, 11, 12, 13}
+    assert [p["id"] for p in by_product[5]] == [10, 11]
+    assert [p["id"] for p in cart_promos] == [13]
+
+

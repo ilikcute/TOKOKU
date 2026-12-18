@@ -9,7 +9,7 @@ from sqlalchemy import or_, and_, desc, func
 from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
-from app.models import Customer, CustomerTierEnum, Transaction, User, CustomerAuditLog
+from app.models import Customer, CustomerTierEnum, Transaction, User, CustomerAuditLog, CustomerPointMutation
 from app.schemas import (
     CustomerCreate, CustomerUpdate, CustomerAdjustPoints, CustomerOut,
     CustomerTierSummaryOut
@@ -39,12 +39,14 @@ def mask_nik(nik: Optional[str]) -> Optional[str]:
         return nik
     return nik[:4] + ("*" * (len(nik) - 8)) + nik[-4:]
 
+def _can_view_customer_pii(user: Optional[User]) -> bool:
+    role_name = (getattr(getattr(user, "role", None), "name", "") or "").strip().lower()
+    return role_name == "admin" or (bool(getattr(user, "role", None)) and has_permission(user, "customer_pricing_manage"))
+
 def sanitize_customer_out(cust: Customer, current_user: User) -> CustomerOut:
     """Serialize Customer ke CustomerOut dengan masking NIK bagi user non-admin / non-pricing."""
     out = CustomerOut.model_validate(cust)
-    role_name = getattr(getattr(current_user, "role", None), "name", "")
-    can_view_pii = (role_name == "Admin") or (bool(getattr(current_user, "role", None)) and has_permission(current_user, "customer_pricing_manage"))
-    if not can_view_pii and out.id_card_number:
+    if not _can_view_customer_pii(current_user) and out.id_card_number:
         out.id_card_number = mask_nik(out.id_card_number)
     return out
 
@@ -100,17 +102,17 @@ def list_customers(
         search_fmt = f"%{q.strip()}%"
         phone_clean = normalize_phone(q.strip())
         phone_search = f"%{phone_clean}%" if phone_clean else search_fmt
-        query = query.filter(
-            or_(
-                Customer.code.ilike(search_fmt),
-                Customer.name.ilike(search_fmt),
-                Customer.phone.ilike(phone_search),
-                Customer.email.ilike(search_fmt),
-                Customer.id_card_number.ilike(search_fmt),
-                Customer.city.ilike(search_fmt),
-                Customer.address.ilike(search_fmt)
-            )
-        )
+        search_conds = [
+            Customer.code.ilike(search_fmt),
+            Customer.name.ilike(search_fmt),
+            Customer.phone.ilike(phone_search),
+            Customer.email.ilike(search_fmt),
+            Customer.city.ilike(search_fmt),
+            Customer.address.ilike(search_fmt),
+        ]
+        if _can_view_customer_pii(current_user):
+            search_conds.append(Customer.id_card_number.ilike(search_fmt))
+        query = query.filter(or_(*search_conds))
 
     _SORT_COLUMNS = {
         "code": Customer.code,
@@ -160,16 +162,18 @@ def lookup_customer(
     """Fast lookup for POS Cashier by phone number, member code, or NIK."""
     clean_q = query_str.strip()
     norm_phone = normalize_phone(clean_q)
+    lookup_conds = [
+        Customer.code == clean_q,
+        Customer.phone == clean_q,
+        Customer.id_card_number == clean_q,
+    ]
+    if norm_phone:
+        lookup_conds.append(Customer.phone == norm_phone)
 
     cust = db.query(Customer).filter(
         and_(
             Customer.is_active == True,
-            or_(
-                Customer.code == clean_q,
-                Customer.phone == norm_phone,
-                Customer.phone == clean_q,
-                Customer.id_card_number == clean_q
-            )
+            or_(*lookup_conds)
         )
     ).first()
 
@@ -367,7 +371,7 @@ def update_customer(
     db: Session = Depends(get_db)
 ):
     """Update customer profile with uniqueness checking."""
-    cust = db.query(Customer).filter(Customer.id == customer_id).first()
+    cust = db.query(Customer).filter(Customer.id == customer_id).with_for_update().first()
     if not cust:
         raise HTTPException(status_code=404, detail="Data pelanggan tidak ditemukan")
 
@@ -416,7 +420,7 @@ def update_customer(
                     existing_nik = db.query(Customer).filter(Customer.id_card_number == nik_clean, Customer.id != customer_id).first()
                     if existing_nik:
                         raise HTTPException(status_code=400, detail=f"Nomor NIK '{nik_clean}' sudah terdaftar atas nama '{existing_nik.name}'!")
-                audit_entries.append(("UPDATE_PROFILE", "id_card_number", cust.id_card_number, nik_clean))
+                audit_entries.append(("UPDATE_PROFILE", "id_card_number", mask_nik(cust.id_card_number), mask_nik(nik_clean)))
                 cust.id_card_number = nik_clean
 
     if payload.email is not None:
@@ -475,24 +479,56 @@ def update_customer(
             audit_entries.append(("CHANGE_SPEND_PER_POINT", "spend_per_point", str(old_spend), str(new_spend)))
             cust.spend_per_point = new_spend
 
+    valid_uid = current_user.id if getattr(current_user, "id", None) else None
+
     if payload.points_balance is not None and payload.points_balance != cust.points_balance:
         if not has_permission(current_user, "customer_points_adjust"):
             raise HTTPException(
                 status_code=403,
                 detail="Perubahan saldo poin manual hanya dapat dilakukan oleh Admin/Supervisor melalui fitur Penyesuaian Poin!"
             )
-        cust.points_balance = int(payload.points_balance)
+        old_pts = int(cust.points_balance or 0)
+        new_pts = int(payload.points_balance)
+        cust.points_balance = new_pts
+        audit_entries.append(("ADJUST_POINTS", "points_balance", str(old_pts), str(new_pts)))
+        db.add(CustomerPointMutation(
+            customer_id=cust.id,
+            mutation_type="ADJUST",
+            points_delta=new_pts - old_pts,
+            balance_after=new_pts,
+            reason="Penyesuaian poin via Edit Pelanggan",
+            user_id=valid_uid,
+        ))
 
     if payload.notes is not None:
         cust.notes = payload.notes.strip() if payload.notes and payload.notes.strip() else None
 
     if payload.is_active is not None and payload.is_active != cust.is_active:
+        if not payload.is_active and cust.is_active:
+            role_name = (getattr(getattr(current_user, "role", None), "name", "") or "").strip().lower()
+            is_priv = role_name == "admin" or has_permission(current_user, "*")
+            if not is_priv:
+                if (cust.points_balance or 0) > 0:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Tidak dapat menonaktifkan '{cust.name}'! Pelanggan masih memiliki saldo {cust.points_balance} poin loyalty."
+                    )
+                from app.models import AccountsReceivable, DebtStatusEnum
+                open_ar = db.query(AccountsReceivable).filter(
+                    AccountsReceivable.customer_id == customer_id,
+                    AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
+                    AccountsReceivable.remaining_amount > 0
+                ).first()
+                if open_ar:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Tidak dapat menonaktifkan '{cust.name}'! Masih terdapat piutang terbuka senilai Rp {float(open_ar.remaining_amount):,.0f} (No: {open_ar.receivable_no})."
+                    )
         action_name = "DEACTIVATE" if not payload.is_active else "ACTIVATE"
         audit_entries.append((action_name, "is_active", str(cust.is_active), str(payload.is_active)))
         cust.is_active = payload.is_active
 
     cust.updated_at = get_now_wib_naive()
-    valid_uid = current_user.id if getattr(current_user, "id", None) else None
     username = getattr(current_user, "username", "user")
     for action, f_name, o_val, n_val in audit_entries:
         db.add(CustomerAuditLog(
@@ -503,8 +539,9 @@ def update_customer(
             new_value=str(n_val) if n_val is not None else None,
             user_id=valid_uid
         ))
-        log_line = f"\n[{get_now_wib_naive().strftime('%Y-%m-%d %H:%M')}] {action}: {f_name} diubah dari '{o_val}' ke '{n_val}' oleh {username}"
-        cust.notes = (cust.notes or "") + log_line
+        if f_name != "id_card_number":
+            log_line = f"\n[{get_now_wib_naive().strftime('%Y-%m-%d %H:%M')}] {action}: {f_name} diubah dari '{o_val}' ke '{n_val}' oleh {username}"
+            cust.notes = (cust.notes or "") + log_line
 
     try:
         db.commit()
@@ -533,6 +570,13 @@ def delete_customer(
     cust = db.query(Customer).filter(Customer.id == customer_id).first()
     if not cust:
         raise HTTPException(status_code=404, detail="Data pelanggan tidak ditemukan")
+    if force:
+        role_name = (getattr(getattr(current_user, "role", None), "name", "") or "").strip().lower()
+        if role_name not in ("admin", "supervisor") and not has_permission(current_user, "*"):
+            raise HTTPException(
+                status_code=403,
+                detail="Hanya Admin atau Supervisor yang berwenang menonaktifkan paksa pelanggan yang masih memiliki poin atau piutang terbuka!"
+            )
 
     # 🛡️ Temuan 8: Cek saldo poin aktif
     if (cust.points_balance or 0) > 0 and not force:
@@ -710,7 +754,7 @@ def get_customer_point_mutations(
 def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
     """Sinkronisasi total belanja, frekuensi transaksi, tanggal terakhir, dan saldo poin loyalty dari riwayat transaksi."""
     from sqlalchemy.orm import selectinload
-    from app.models import Transaction
+    from app.models import Transaction, SalesReturn
     from app.utils.money import to_decimal, ZERO_MONEY, calculate_loyalty_points, extract_transaction_point_paid
 
     trxs = db.query(Transaction).options(
@@ -741,6 +785,19 @@ def sync_single_customer_stats(db: Session, cust: Customer) -> Customer:
             trx_points += calculate_loyalty_points(eligible, spend_ratio)
         else:
             trx_points += calculate_loyalty_points(eligible, spend_ratio)
+
+    ret_sum_raw = db.query(func.coalesce(func.sum(SalesReturn.total_amount), 0)).filter(
+        SalesReturn.customer_id == cust.id,
+        SalesReturn.status == "COMPLETED",
+    ).scalar()
+    total_spent = max(ZERO_MONEY, total_spent - to_decimal(ret_sum_raw or 0))
+
+    clawback_pts_raw = db.query(func.coalesce(func.sum(CustomerPointMutation.points_delta), 0)).filter(
+        CustomerPointMutation.customer_id == cust.id,
+        CustomerPointMutation.mutation_type == "EARN_CLAWBACK",
+        CustomerPointMutation.points_delta < 0,
+    ).scalar()
+    trx_points = max(0, trx_points + int(clawback_pts_raw or 0))
 
     cust.total_spent = total_spent
     cust.total_transactions = total_count
@@ -778,8 +835,17 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
     Eksekusi batch rekalkulasi statistik belanja dan poin seluruh member terdaftar.
     Menggunakan Single SQL Batch Aggregate & Chunked Processing (Mencegah N+1 Query).
     """
-    from app.models import Transaction, TransactionPayment, PaymentMethodEnum
+    from app.models import Transaction, TransactionPayment, PaymentMethodEnum, SalesReturn
     from app.utils.money import to_decimal, ZERO_MONEY, calculate_loyalty_points
+
+    ret_rows = db.query(
+        SalesReturn.customer_id,
+        func.coalesce(func.sum(SalesReturn.total_amount), 0)
+    ).filter(
+        SalesReturn.status == "COMPLETED",
+        SalesReturn.customer_id.isnot(None)
+    ).group_by(SalesReturn.customer_id).all()
+    ret_spent_map = {r[0]: to_decimal(r[1]) for r in ret_rows if r[0] is not None}
 
     # 1. Single SQL Aggregate untuk ringkasan belanja seluruh transaksi COMPLETED
     agg_rows = db.query(
@@ -794,7 +860,7 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
 
     agg_map = {
         row[0]: {
-            "total_spent": to_decimal(row[1]),
+            "total_spent": max(ZERO_MONEY, to_decimal(row[1]) - ret_spent_map.get(row[0], ZERO_MONEY)),
             "total_transactions": int(row[2]),
             "last_transaction_date": row[3]
         }
@@ -844,7 +910,21 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
                         pt_paid = point_split_map.get(tid, ZERO_MONEY)
                 cust_trxs_info[c_id].append((to_decimal(g_total), pt_paid, pts_earn))
 
-        customers = db.query(Customer).filter(Customer.id.in_(id_chunk)).all()
+        clawback_map = {
+            cid: int(delta_sum or 0)
+            for cid, delta_sum in db.query(
+                CustomerPointMutation.customer_id,
+                func.coalesce(func.sum(CustomerPointMutation.points_delta), 0)
+            ).filter(
+                CustomerPointMutation.customer_id.in_(id_chunk),
+                CustomerPointMutation.mutation_type == "EARN_CLAWBACK",
+                CustomerPointMutation.points_delta < 0,
+            ).group_by(CustomerPointMutation.customer_id).all()
+        }
+
+        customers = db.query(Customer).filter(
+            Customer.id.in_(sorted(id_chunk))
+        ).order_by(Customer.id.asc()).with_for_update().all()
         for cust in customers:
             stats = agg_map.get(cust.id)
             if stats:
@@ -864,6 +944,7 @@ def recalculate_customers_batch_optimized(db: Session, chunk_size: int = 200) ->
                 else:
                     eligible = max(ZERO_MONEY, g_tot - pt_paid)
                     trx_points += calculate_loyalty_points(eligible, spend_ratio)
+            trx_points = max(0, trx_points + clawback_map.get(cust.id, 0))
 
             if (cust.lifetime_points or 0) == 0 and (cust.points_balance or 0) == 0 and trx_points > 0:
                 cust.points_balance = trx_points

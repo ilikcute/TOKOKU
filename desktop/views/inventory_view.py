@@ -574,7 +574,8 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
             self.load_data()
 
         def _on_err(err):
-            show_error("Gagal Membatalkan Sesi", err, parent=self)
+            if self.winfo_exists():
+                show_error("Gagal Membatalkan Sesi", err, parent=self)
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
@@ -595,8 +596,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         dlg.geometry("580x460")
         dlg.resizable(False, False)
         dlg.configure(bg=BG_MAIN)
-        dlg.transient(self)
-        dlg.grab_set()
+        attach_toplevel_close_restore(dlg, getattr(self, "main_app", None) or self.winfo_toplevel(), grab=True)
 
         # 1. HEADER
         header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=65, padx=20, pady=10)
@@ -1740,7 +1740,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                         it["is_display_counted"] = True
                         it["disp_counted_device"] = dev_val
                         it["disp_counted_by"] = by_val
-                        it["is_counted"] = True
+                        it["is_counted"] = bool(it.get("is_warehouse_counted", False))
                     it["counted_at"] = datetime.now().isoformat()
                     it["counted_device"] = dev_val
                     it["counted_by"] = by_val
@@ -2225,7 +2225,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         bottom_bar.pack(fill="x", side="bottom")
 
         btn_cancel = create_btn_secondary(
-            bottom_bar, text="Tutup Draft", size="md", command=self.destroy
+            bottom_bar, text="Tutup Draft", size="md", command=self._close_modal
         )
         btn_cancel.pack(side="right")
 
@@ -2526,6 +2526,12 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
         net_amt = summary.get("net_difference_amount", 0.0)
         net_qty = summary.get("net_difference_qty", 0)
+        recon_items = self.recon_data.get("items") or []
+        relevant_items = [it for it in recon_items if (not partial_only or it.get("is_counted"))]
+        abs_total_diff = (
+            sum(abs(float(it.get("difference_amount") or 0.0)) for it in relevant_items)
+            if relevant_items else abs(float(net_amt or 0.0))
+        )
 
         confirm_msg = (
             f"Anda akan memposting dan memfinalisasi Sesi KKSO '{self.session_data.get('opname_no')}'.\n\n"
@@ -2547,7 +2553,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
                 res = api_client.finalize_stock_opname(
                     self.session_data["id"],
                     notes="Finalisasi KKSO Parsial" if partial_only else "Finalisasi KKSO Terverifikasi",
-                    force_finalize_high_variance=bool(abs(net_amt) > 10_000_000),
+                    force_finalize_high_variance=bool(abs_total_diff > 10_000_000),
                     partial_counted_only=partial_only,
                     supervisor_username=sup_username,
                     supervisor_password=sup_password,
@@ -2576,7 +2582,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
                 doc_dlg = KKSODocumentPreviewDialog(self.master, doc_text=final_doc, opname_no=self.session_data.get("opname_no", "KKSO"))
                 center_window(doc_dlg, 1080, 740, self.winfo_toplevel())
 
-                self.destroy()
+                self._close_modal()
                 if self.on_finalized:
                     self.on_finalized()
 
@@ -2588,7 +2594,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
-        if abs(net_amt) > 10_000_000:
+        if abs_total_diff > 10_000_000:
             main_app = getattr(self.master, "main_app", None)
             cur_u = getattr(main_app, "current_user", None) or {}
             cur_role = str(cur_u.get("role") or "").strip().lower()
@@ -2596,7 +2602,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
             if is_mgr:
                 if not messagebox.askyesno(
                     "Persetujuan Varian Selisih Tinggi",
-                    f"PERINGATAN: Total nilai varian selisih ({format_rupiah(abs(net_amt))}) melebihi ambang batas pengendalian internal (Rp 10.000.000).\n\nApakah Anda menyetujui penyesuaian nilai tinggi ini?",
+                    f"PERINGATAN: Total nilai varian absolut ({format_rupiah(abs_total_diff)}) melebihi ambang batas pengendalian internal (Rp 10.000.000).\n\nApakah Anda menyetujui penyesuaian nilai tinggi ini?",
                     parent=self
                 ):
                     return
@@ -2605,8 +2611,8 @@ class KKSOReconciliationDialog(tk.Toplevel):
                 from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
                 SupervisorOverrideDialog(
                     self,
-                    action_name=f"Finalisasi KKSO Varian Tinggi ({format_rupiah(abs(net_amt))})",
-                    required_permission="inventory_opname",
+                    action_name=f"Finalisasi KKSO Varian Tinggi ({format_rupiah(abs_total_diff)})",
+                    required_permission="inventory_opname_finalize",
                     include_credentials=True,
                     on_authorized=lambda res: _execute_finalize(
                         sup_username=res.get("_supervisor_username"),
@@ -2858,46 +2864,38 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
                 messagebox.showerror("Gagal Simpan", f"Gagal menyimpan file: {e}", parent=self)
 
     def _do_print(self):
-        from desktop.thermal_printer import print_receipt_silent, get_default_windows_printer
-        from desktop.api_client import run_in_background
-        target_p = client_config.get("printer_name") or get_default_windows_printer()
+        import html
+        import tempfile
+        import webbrowser
+
+        doc_snapshot = str(self.doc_text or "")
+        op_no = str(getattr(self, "opname_no", "KKSO") or "KKSO")
 
         def _task():
-            return print_receipt_silent(
-                self.doc_text,
-                printer_name=target_p,
-                open_drawer=False,
-                auto_cut=True,
-                print_barcode=False
+            html_content = (
+                "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+                f"<title>Berita Acara KKSO - {html.escape(op_no)}</title>"
+                "<style>"
+                "@page { size: A4 landscape; margin: 10mm; }"
+                "body { margin: 0; font-family: Consolas, 'Courier New', monospace; color: #0f172a; }"
+                "pre { font-family: Consolas, 'Courier New', monospace; font-size: 9pt; line-height: 1.35; margin: 0; white-space: pre; }"
+                "</style></head>"
+                "<body>"
+                f"<pre>{html.escape(doc_snapshot)}</pre>"
+                "<script>window.onload=function(){window.print();};</script>"
+                "</body></html>"
             )
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".html", delete=False, encoding="utf-8") as tf:
+                tf.write(html_content)
+                return tf.name
 
-        def _on_done(res):
+        def _on_done(tmp_path):
             if not self.winfo_exists():
                 return
-            success, msg = res
-            if success:
-                messagebox.showinfo(
-                    "Cetak Berhasil",
-                    f"Perintah cetak dokumen Berita Acara KKSO telah berhasil dikirim ke printer!\n\n"
-                    f"• Target Printer: {target_p or 'Default Windows Printer'}\n"
-                    f"• Status: {msg}",
-                    parent=self
-                )
-            else:
-                if messagebox.askyesno(
-                    "Gagal Cetak Langsung",
-                    f"Tidak dapat mengirim data langsung ke printer thermal: {msg}\n\n"
-                    f"Apakah Anda ingin membuka dokumen ini via Print Spooler sistem Windows?",
-                    parent=self
-                ):
-                    import tempfile
-                    try:
-                        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as tf:
-                            tf.write(self.doc_text)
-                            temp_name = tf.name
-                        os.startfile(temp_name, "print")
-                    except Exception as ex:
-                        messagebox.showerror("Gagal Cetak", f"Gagal mencetak dokumen: {ex}", parent=self)
+            try:
+                webbrowser.open(f"file:///{os.path.abspath(tmp_path).replace(os.sep, '/')}")
+            except Exception as ex:
+                messagebox.showerror("Gagal Cetak", f"Gagal membuka jendela cetak A4: {ex}", parent=self)
 
         def _on_err(err):
             if self.winfo_exists():

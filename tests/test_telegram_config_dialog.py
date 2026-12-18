@@ -82,8 +82,19 @@ def test_telegram_config_dialog_instantiation():
         mock_api = MagicMock()
         mock_api.token = "tok-jwt"
         mock_api.save_telegram_bot_config.return_value = {"poller_running": False, "has_token": True}
-        with patch("desktop.views.telegram_config_dialog.api_client", mock_api), \
-             patch("desktop.views.telegram_config_dialog.save_client_config", return_value=True):
+        def _sync_bg(fn, on_done=None, on_error=None, **kw):
+            try:
+                res = fn()
+                if on_done:
+                    on_done(res)
+            except Exception as exc:
+                if on_error:
+                    on_error(exc)
+
+        with patch("desktop.views.telegram_config_dialog.run_in_background", side_effect=_sync_bg), \
+             patch("desktop.views.telegram_config_dialog.api_client", mock_api), \
+             patch("desktop.views.telegram_config_dialog.save_client_config", return_value=True), \
+             patch("tkinter.messagebox.showinfo"):
             dlg._do_save_all()
         assert mock_api.save_telegram_bot_config.called
         assert mock_api.save_telegram_bot_config.call_args[1]["bot_token"] is None

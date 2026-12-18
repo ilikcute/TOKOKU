@@ -18,10 +18,11 @@ Modul ini mengimplementasikan metode akuntansi persediaan Rata-Rata Bergerak
 import logging
 from app.utils.timezone import get_now_wib_naive
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Optional, Tuple
+from typing import Dict, Iterable, Optional, Tuple
 
 from sqlalchemy.orm import Session
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 
 from app.models import ProductAvgCost, Product, ProductStock, WarehouseStore
 from app.utils.money import to_decimal, quantize_money
@@ -84,7 +85,7 @@ def get_or_create_avg_cost(db: Session, store_id: int, product_id: int, for_upda
         with db.begin_nested():
             db.add(pac)
             db.flush()
-    except Exception:
+    except IntegrityError:
         # Jika baris sudah dibuat oleh transaksi konkuren lain, ambil baris tersebut dengan row lock
         query = db.query(ProductAvgCost).filter(
             ProductAvgCost.store_id == store_id,
@@ -97,6 +98,89 @@ def get_or_create_avg_cost(db: Session, store_id: int, product_id: int, for_upda
             return pac
         raise
     return pac
+
+
+def prefetch_avg_costs(
+    db: Session,
+    store_id: int,
+    product_ids: Iterable[int],
+    for_update: bool = True,
+    products_map: Optional[Dict[int, Product]] = None,
+    stock_totals: Optional[Dict[int, Decimal]] = None,
+) -> Dict[int, ProductAvgCost]:
+    """Batch-load & lock ProductAvgCost in canonical product_id ASC order; bootstrap missing rows in bulk."""
+    sorted_pids = sorted({int(pid) for pid in product_ids if pid is not None})
+    if not sorted_pids:
+        return {}
+
+    pac_map: Dict[int, ProductAvgCost] = {}
+    for i in range(0, len(sorted_pids), 500):
+        chunk = sorted_pids[i:i + 500]
+        q = db.query(ProductAvgCost).filter(
+            ProductAvgCost.store_id == store_id,
+            ProductAvgCost.product_id.in_(chunk),
+        ).order_by(ProductAvgCost.product_id.asc())
+        if for_update:
+            q = q.with_for_update()
+        for pac in q.all():
+            pac_map[pac.product_id] = pac
+
+    missing = [pid for pid in sorted_pids if pid not in pac_map]
+    if not missing:
+        return pac_map
+
+    buy_prices: Dict[int, Decimal] = {}
+    if products_map is not None:
+        for pid in missing:
+            p = products_map.get(pid)
+            buy_prices[pid] = to_decimal(p.buy_price if p and p.buy_price is not None else 0.0)
+    else:
+        for i in range(0, len(missing), 500):
+            for pid, bp in db.query(Product.id, Product.buy_price).filter(Product.id.in_(missing[i:i + 500])).all():
+                buy_prices[pid] = to_decimal(bp if bp is not None else 0.0)
+
+    qty_by_pid: Dict[int, Decimal] = {}
+    if stock_totals is not None:
+        for pid in missing:
+            qty_by_pid[pid] = to_decimal(stock_totals.get(pid, Decimal("0")))
+    else:
+        for i in range(0, len(missing), 500):
+            rows = (
+                db.query(ProductStock.product_id, func.coalesce(func.sum(ProductStock.stock_qty), 0))
+                .filter(
+                    ProductStock.warehouse_store_id == store_id,
+                    ProductStock.product_id.in_(missing[i:i + 500]),
+                )
+                .group_by(ProductStock.product_id)
+                .all()
+            )
+            for pid, qty_sum in rows:
+                qty_by_pid[pid] = to_decimal(qty_sum or 0)
+
+    now_ts = get_now_wib_naive()
+    new_pacs = []
+    for pid in missing:
+        bp = buy_prices.get(pid, Decimal("0"))
+        qty_val = qty_by_pid.get(pid, Decimal("0"))
+        new_pacs.append(ProductAvgCost(
+            store_id=store_id,
+            product_id=pid,
+            qty_on_hand=qty_val,
+            avg_cost=quantize_cost(bp),
+            total_value=quantize_money(max(Decimal("0"), qty_val) * bp),
+            updated_at=now_ts,
+        ))
+    try:
+        with db.begin_nested():
+            db.add_all(new_pacs)
+            db.flush()
+        for pac in new_pacs:
+            pac_map[pac.product_id] = pac
+    except IntegrityError:
+        # Concurrent insert raced on at least one SKU: fall back to per-SKU safe loader in canonical order
+        for pid in missing:
+            pac_map[pid] = get_or_create_avg_cost(db, store_id, pid, for_update=for_update)
+    return pac_map
 
 
 def get_avg_cost(db: Session, store_id: int, product_id: int) -> Decimal:
@@ -124,7 +208,8 @@ def receive_cost(
     store_id: int,
     product_id: int,
     qty: float,
-    unit_price: float
+    unit_price: float,
+    pac_cache: Optional[Dict[int, ProductAvgCost]] = None,
 ) -> Tuple[Decimal, Decimal]:
     """
     Memperbarui rata-rata bergerak saat ada barang MASUK:
@@ -137,20 +222,31 @@ def receive_cost(
     """
     in_qty = to_decimal(qty)
     in_price = to_decimal(unit_price)
+    if in_price < Decimal("0"):
+        raise ValueError("Harga satuan masuk (unit_price) tidak boleh negatif!")
 
+    pac = pac_cache.get(product_id) if pac_cache is not None else None
     if in_qty <= Decimal("0"):
-        pac = get_or_create_avg_cost(db, store_id, product_id)
+        if pac is None:
+            pac = get_or_create_avg_cost(db, store_id, product_id, for_update=False)
+            if pac_cache is not None:
+                pac_cache[product_id] = pac
         return (pac.avg_cost, pac.total_value)
 
-    pac = get_or_create_avg_cost(db, store_id, product_id, for_update=True)
+    if pac is None:
+        pac = get_or_create_avg_cost(db, store_id, product_id, for_update=True)
+        if pac_cache is not None:
+            pac_cache[product_id] = pac
 
     raw_curr_qty = to_decimal(pac.qty_on_hand)
     curr_value = to_decimal(pac.total_value)
     actual_new_qty = raw_curr_qty + in_qty
 
-    # Bila stok awal <= 0 (mis. oversell offline), HPP baru mengikuti harga masuk tanpa menggembungkan qty_on_hand
+    # Bila stok awal <= 0 (mis. oversell offline), HPP baru mengikuti harga masuk;
+    # namun untuk barang bonus (harga 0), pertahankan avg_cost historis bila sudah > 0.
     if raw_curr_qty <= Decimal("0") or curr_value < Decimal("0"):
-        new_avg = in_price
+        prev_avg = to_decimal(pac.avg_cost)
+        new_avg = prev_avg if (in_price == Decimal("0") and prev_avg > Decimal("0")) else in_price
         new_value = max(Decimal("0"), actual_new_qty) * new_avg
     else:
         inbound_value = in_qty * in_price
@@ -173,7 +269,8 @@ def relieve_cost(
     db: Session,
     store_id: int,
     product_id: int,
-    qty: float
+    qty: float,
+    pac_cache: Optional[Dict[int, ProductAvgCost]] = None,
 ) -> Decimal:
     """
     Mencatat konsumsi stok saat barang KELUAR:
@@ -188,7 +285,17 @@ def relieve_cost(
     Return: unit_cost yang disnapshot
     """
     out_qty = to_decimal(qty)
-    pac = get_or_create_avg_cost(db, store_id, product_id, for_update=True)
+    if out_qty < Decimal("0"):
+        raise ValueError("Kuantitas keluar (qty) tidak boleh negatif!")
+    pac = pac_cache.get(product_id) if pac_cache is not None else None
+    if out_qty == Decimal("0"):
+        if pac is not None:
+            return quantize_cost(pac.avg_cost)
+        return get_avg_cost(db, store_id, product_id)
+    if pac is None:
+        pac = get_or_create_avg_cost(db, store_id, product_id, for_update=True)
+        if pac_cache is not None:
+            pac_cache[product_id] = pac
 
     applied_cost = to_decimal(pac.avg_cost)
     if applied_cost <= Decimal("0"):
@@ -199,11 +306,17 @@ def relieve_cost(
             pac.avg_cost = quantize_cost(applied_cost)
 
     curr_qty = to_decimal(pac.qty_on_hand)
+    curr_total = to_decimal(pac.total_value)
     new_qty = curr_qty - out_qty
     new_qty_clamped = max(Decimal("0"), new_qty)
 
     pac.qty_on_hand = new_qty
-    pac.total_value = quantize_money(new_qty_clamped * applied_cost)
+    if new_qty <= Decimal("0"):
+        pac.total_value = Decimal("0.00")
+    elif curr_qty > Decimal("0") and curr_total > Decimal("0"):
+        pac.total_value = max(Decimal("0.00"), quantize_money(curr_total - quantize_money(out_qty * applied_cost)))
+    else:
+        pac.total_value = quantize_money(new_qty_clamped * applied_cost)
     pac.updated_at = get_now_wib_naive()
 
     logger.debug(
@@ -213,10 +326,15 @@ def relieve_cost(
     return quantize_cost(applied_cost)
 
 
-def bootstrap_all_costs(db: Session, store_id: Optional[int] = None) -> int:
+def bootstrap_all_costs(
+    db: Session,
+    store_id: Optional[int] = None,
+    commit: bool = True,
+    batch_size: int = 1000,
+) -> int:
     """
-    Mengisi data awal tabel `product_avg_costs` dari seluruh kombinasi
-    store dan produk yang ada di sistem jika belum terdaftar secara batch.
+    Mengisi data awal tabel `product_avg_costs` secara chunked & race-safe
+    (INSERT IGNORE / OR IGNORE) dari seluruh kombinasi store dan produk aktif.
     """
     stores_q = db.query(WarehouseStore.id)
     if store_id:
@@ -225,53 +343,68 @@ def bootstrap_all_costs(db: Session, store_id: Optional[int] = None) -> int:
     if not store_ids:
         return 0
 
-    products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
-    if not products:
-        return 0
+    bind_engine = db.get_bind()
+    is_mysql = (bind_engine.dialect.name == "mysql") if bind_engine else False
+    ignore_kw = "IGNORE" if is_mysql else "OR IGNORE"
 
-    # 1. Ambil seluruh pasangan (store_id, product_id) yang sudah ada dalam 1 query batch
-    existing_pairs = set(
-        db.query(ProductAvgCost.store_id, ProductAvgCost.product_id)
-        .filter(ProductAvgCost.store_id.in_(store_ids))
-        .all()
-    )
-
-    # 2. Ambil seluruh total stok per (store_id, product_id) dalam 1 query teragregasi
-    stock_rows = (
-        db.query(
-            ProductStock.warehouse_store_id,
-            ProductStock.product_id,
-            func.coalesce(func.sum(ProductStock.stock_qty), 0)
-        )
-        .filter(ProductStock.warehouse_store_id.in_(store_ids))
-        .group_by(ProductStock.warehouse_store_id, ProductStock.product_id)
-        .all()
-    )
-    stock_map = {(r[0], r[1]): max(Decimal("0.000"), to_decimal(r[2] or 0)) for r in stock_rows}
-
-    # 3. Rakit record baru di memori
     now = get_now_wib_naive()
-    new_records = []
-    for s_id in store_ids:
-        for p_id, b_price in products:
-            if (s_id, p_id) in existing_pairs:
-                continue
-            qty_val = stock_map.get((s_id, p_id), Decimal("0.000"))
-            bp = to_decimal(b_price or 0.0)
-            tot_val = quantize_money(to_decimal(qty_val) * bp)
-            pac = ProductAvgCost(
-                store_id=s_id,
-                product_id=p_id,
-                qty_on_hand=qty_val,
-                avg_cost=quantize_cost(bp),
-                total_value=tot_val,
-                updated_at=now
-            )
-            new_records.append(pac)
+    count = 0
+    last_pid = 0
+    eff_batch = max(1, int(batch_size or 1000))
 
-    count = len(new_records)
+    while True:
+        prod_chunk = (
+            db.query(Product.id, Product.buy_price)
+            .filter(Product.is_active == True, Product.id > last_pid)
+            .order_by(Product.id.asc())
+            .limit(eff_batch)
+            .all()
+        )
+        if not prod_chunk:
+            break
+
+        last_pid = prod_chunk[-1][0]
+        chunk_pids = [p[0] for p in prod_chunk]
+
+        stock_rows = (
+            db.query(
+                ProductStock.warehouse_store_id,
+                ProductStock.product_id,
+                func.coalesce(func.sum(ProductStock.stock_qty), 0),
+            )
+            .filter(
+                ProductStock.warehouse_store_id.in_(store_ids),
+                ProductStock.product_id.in_(chunk_pids),
+            )
+            .group_by(ProductStock.warehouse_store_id, ProductStock.product_id)
+            .all()
+        )
+        stock_map = {(r[0], r[1]): max(Decimal("0.000"), to_decimal(r[2] or 0)) for r in stock_rows}
+
+        rows_payload = []
+        for s_id in store_ids:
+            for p_id, b_price in prod_chunk:
+                qty_val = stock_map.get((s_id, p_id), Decimal("0.000"))
+                bp = to_decimal(b_price or 0.0)
+                rows_payload.append({
+                    "store_id": s_id,
+                    "product_id": p_id,
+                    "qty_on_hand": qty_val,
+                    "avg_cost": quantize_cost(bp),
+                    "total_value": quantize_money(to_decimal(qty_val) * bp),
+                    "updated_at": now,
+                })
+
+        if rows_payload:
+            stmt = ProductAvgCost.__table__.insert().prefix_with(ignore_kw)
+            res = db.execute(stmt, rows_payload)
+            count += int(getattr(res, "rowcount", 0) or 0)
+
+    if count > 0 or commit:
+        if commit:
+            db.commit()
+        else:
+            db.flush()
     if count > 0:
-        db.add_all(new_records)
-        db.commit()
         logger.info(f"Bootstrap moving average costing selesai: {count} baris product_avg_costs dibuat secara batch.")
     return count

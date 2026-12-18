@@ -15,7 +15,7 @@ import os
 import logging
 import time
 import uuid
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from decimal import Decimal
 from typing import List, Dict, Any, Optional
 
@@ -54,21 +54,13 @@ AP_AR_CASH_CATEGORIES = ("Pembayaran Utang Supplier", "Penerimaan Piutang Pelang
 
 def ex_tax_line_revenue_expr(model):
     """Ekspresi SQL pendapatan baris ex-PPN untuk mode inklusif, eksklusif, maupun non-PPN."""
-    disc_cond = []
-    if hasattr(model, "discount_amount") and hasattr(model, "qty"):
-        disc_cond.append(
-            and_(
-                model.discount_amount > Decimal("0.05"),
-                func.abs((model.tax_base + model.tax_amount) - (model.qty * model.sell_price)) <= Decimal("0.05"),
-            )
-        )
     return case(
         (
             and_(
                 model.tax_amount > 0,
                 model.tax_base > 0,
                 model.subtotal > 0,
-                or_(func.abs(model.tax_base - model.subtotal) > Decimal("0.05"), *disc_cond),
+                func.abs(model.tax_base - model.subtotal) > Decimal("0.05"),
             ),
             case(
                 (model.subtotal > model.tax_amount, model.subtotal - model.tax_amount),
@@ -93,7 +85,10 @@ def inclusive_aware_line_gross_expr(detail_cls):
                 detail_cls.tax_amount > 0,
                 or_(
                     func.abs(detail_cls.subtotal - tax_sum) <= Decimal("0.05"),
-                    func.abs(line_gross - tax_sum) <= Decimal("0.05"),
+                    and_(
+                        func.abs(detail_cls.tax_base - detail_cls.subtotal) > Decimal("0.05"),
+                        func.abs(line_gross - tax_sum) <= Decimal("0.05"),
+                    ),
                 ),
             ),
             detail_cls.subtotal,
@@ -102,7 +97,7 @@ def inclusive_aware_line_gross_expr(detail_cls):
     )
 
 
-def get_account_by_code(db: Session, code: str) -> Account:
+def get_account_by_code(db: Session, code: str, allow_inactive: bool = False) -> Account:
     """Mengambil record akun berdasarkan kode atau menyemai akun standar jika belum terdaftar."""
     acc = db.query(Account).filter(Account.code == code).first()
     if not acc:
@@ -112,7 +107,7 @@ def get_account_by_code(db: Session, code: str) -> Account:
 
     if not acc:
         raise ValueError(f"Akun CoA dengan kode '{code}' tidak ditemukan di sistem!")
-    if not acc.is_active:
+    if not allow_inactive and not acc.is_active:
         raise ValueError(f"Akun CoA '{code} - {acc.name}' sedang non-aktif!")
     return acc
 
@@ -156,7 +151,8 @@ def post_entry(
     daily_closing_id: Optional[int] = None,
     is_adjustment: bool = False,
     allow_locked_period: bool = False,
-    rebuild_if_exists: bool = False
+    rebuild_if_exists: bool = False,
+    allow_inactive_accounts: bool = False,
 ) -> JournalEntry:
     """
     Engine inti pembukuan ganda (Double-Entry Booking):
@@ -164,22 +160,15 @@ def post_entry(
     - Memeriksa batas periode penutupan buku (Locked Period).
     - Idempoten: Jika transaksi asal sudah memiliki jurnal, return entry yang ada.
     """
-    # 1. Cek Idempotensi
+    # 1. Cek Idempotensi (jangan reverse existing sebelum validasi lolos)
     existing = db.query(JournalEntry).filter(
         JournalEntry.store_id == store_id,
         JournalEntry.source_type == source_type,
         JournalEntry.source_ref == source_ref
     ).first()
-    if existing:
-        if not rebuild_if_exists:
-            logger.info(f"Journal entry untuk ({store_id}, {source_type.value}, {source_ref}) sudah ada: {existing.entry_no}. Idempotent pass.")
-            return existing
-        # Audit Trail: Jangan hapus fisik jurnal POSTED, tandai sebagai REVERSED
-        # dan ubah source_ref agar tidak bentrok dengan UniqueConstraint
-        existing.status = JournalEntryStatusEnum.REVERSED
-        existing.source_ref = f"{(source_ref or '')[:45]}-REV-{existing.id}"[:60]
-        existing.description = f"[REVERSED/DIGANTIKAN] {existing.description}"
-        db.flush()
+    if existing and not rebuild_if_exists:
+        logger.info(f"Journal entry untuk ({store_id}, {source_type.value}, {source_ref}) sudah ada: {existing.entry_no}. Idempotent pass.")
+        return existing
 
     # 2. Cek Kunci Periode
     p_year = entry_date.year
@@ -229,10 +218,10 @@ def post_entry(
         acc = acc_map.get(acc_code)
         if not acc:
             # Fallback jika ada akun yang belum terpetakan
-            acc = get_account_by_code(db, acc_code)
+            acc = get_account_by_code(db, acc_code, allow_inactive=allow_inactive_accounts)
             acc_map[acc_code] = acc
 
-        if not acc.is_active:
+        if not allow_inactive_accounts and not acc.is_active:
             raise ValueError(f"Akun CoA '{acc_code} - {acc.name}' sedang non-aktif!")
 
         tot_debit += d_val
@@ -254,19 +243,14 @@ def post_entry(
             f"Total Kredit (Rp {tot_credit:,.2f}). Selisih: Rp {diff:,.2f}"
         )
 
-    # 4. Generate Nomor Dokumen Jurnal Bebas Benturan (Collision-Free)
+    # 4. Generate Nomor Dokumen Jurnal Bebas Benturan (Collision-Free, tanpa COUNT(*))
     today_str = entry_date.strftime("%Y%m%d")
-    seq_count = db.query(JournalEntry).filter(
-        JournalEntry.store_id == store_id,
-        JournalEntry.entry_date == entry_date
-    ).count() + 1
-
     s_code = source_type.value[:3]
     time_ms = int(time.time() * 1000) % 1000
-    salt = uuid.uuid4().hex[:4].upper()
-    entry_no = f"JE-{store_id}-{today_str}-{s_code}-{seq_count:04d}-{time_ms:03d}-{salt}"
+    salt = uuid.uuid4().hex[:6].upper()
+    entry_no = f"JE-{store_id}-{today_str}-{s_code}-{time_ms:03d}-{salt}"
 
-    # 5. Persistensi Header & Lines
+    # 5. Persistensi Header & Lines secara atomik dalam savepoint
     new_entry = JournalEntry(
         entry_no=entry_no,
         store_id=store_id,
@@ -286,6 +270,14 @@ def post_entry(
     )
     savepoint = db.begin_nested()
     try:
+        if existing and rebuild_if_exists:
+            # Audit Trail: Jangan hapus fisik jurnal POSTED, tandai sebagai REVERSED
+            # dan ubah source_ref agar tidak bentrok dengan UniqueConstraint
+            existing.status = JournalEntryStatusEnum.REVERSED
+            existing.source_ref = f"{(source_ref or '')[:45]}-REV-{existing.id}"[:60]
+            existing.description = f"[REVERSED/DIGANTIKAN] {existing.description}"
+            db.flush()
+
         db.add(new_entry)
         db.flush()
 
@@ -356,7 +348,7 @@ def post_eod_batch(
 
     # 1. Query Agregat Transaksi Hari Ini (prioritaskan transaksi yang terikat pada closing ini)
     start_dt = datetime.combine(closing_date, datetime.min.time())
-    end_dt = datetime.combine(closing_date, datetime.max.time())
+    next_day_dt = datetime.combine(closing_date + timedelta(days=1), datetime.min.time())
 
     from sqlalchemy.orm import selectinload
     trxs = []
@@ -367,13 +359,13 @@ def post_eod_batch(
         ).all()
 
     if not trxs:
-        trxs_query = db.query(Transaction).options(selectinload(Transaction.payments)).filter(
+        trxs = db.query(Transaction).options(selectinload(Transaction.payments)).filter(
             Transaction.store_id == store_id,
+            Transaction.daily_closing_id.is_(None),
             Transaction.created_at >= start_dt,
-            Transaction.created_at <= end_dt,
+            Transaction.created_at < next_day_dt,
             or_(Transaction.status.is_(None), Transaction.status != "VOID")
-        )
-        trxs = trxs_query.all()
+        ).all()
 
     trx_ids = [t.id for t in trxs]
 
@@ -465,22 +457,27 @@ def post_eod_batch(
             daily_closing_id = dc.id
 
     from app.models import ShiftLog, CashMovement, CashMovementTypeEnum, ShiftStatusEnum
+    closed_statuses = [ShiftStatusEnum.CLOSED, ShiftStatusEnum.VERIFIED]
     day_shifts = db.query(ShiftLog).filter(
         ShiftLog.store_id == store_id,
+        ShiftLog.status.in_(closed_statuses),
         ShiftLog.start_time >= start_dt,
-        ShiftLog.start_time <= end_dt
+        ShiftLog.start_time < next_day_dt,
     ).all()
     shift_ids = [s.id for s in day_shifts]
     if shift_ids:
         cm_rows = db.query(CashMovement).filter(CashMovement.shift_id.in_(shift_ids)).all()
-    else:
+    elif not dc:
         cm_rows = db.query(CashMovement).join(
             ShiftLog, ShiftLog.id == CashMovement.shift_id
         ).filter(
             ShiftLog.store_id == store_id,
+            ShiftLog.status.in_(closed_statuses),
             CashMovement.created_at >= start_dt,
-            CashMovement.created_at <= end_dt
+            CashMovement.created_at < next_day_dt,
         ).all()
+    else:
+        cm_rows = []
 
     ap_ar_exp = Decimal("0.00")
     ap_ar_inc = Decimal("0.00")
@@ -509,67 +506,31 @@ def post_eod_batch(
         shift_expenses = raw_exp
         shift_other_income = raw_inc
         shift_discrepancy = quantize_money(
-            sum((to_decimal(s.discrepancy_amount or 0.0) for s in day_shifts if s.status == ShiftStatusEnum.CLOSED), Decimal("0.00"))
+            sum((to_decimal(s.discrepancy_amount or 0.0) for s in day_shifts if s.status in closed_statuses), Decimal("0.00"))
         )
 
     # 4. Susun Baris Jurnal
     lines = []
 
-    # A. Kas & Penerimaan Penjualan (DEBIT)
-    if sales_by_method[PaymentMethodEnum.CASH] > Decimal("0.00"):
-        lines.append({
-            "account_code": "1101",
-            "debit": sales_by_method[PaymentMethodEnum.CASH],
-            "credit": Decimal("0.00"),
-            "description": f"Penerimaan Kas Penjualan {closing_date}"
-        })
-    if sales_by_method[PaymentMethodEnum.QRIS] > Decimal("0.00"):
-        lines.append({
-            "account_code": "1103",
-            "debit": sales_by_method[PaymentMethodEnum.QRIS],
-            "credit": Decimal("0.00"),
-            "description": f"Penerimaan Settlement QRIS {closing_date}"
-        })
-    if sales_by_method[PaymentMethodEnum.DEBIT] > Decimal("0.00"):
-        lines.append({
-            "account_code": "1104",
-            "debit": sales_by_method[PaymentMethodEnum.DEBIT],
-            "credit": Decimal("0.00"),
-            "description": f"Kliring Kartu Debit/Kredit {closing_date}"
-        })
-    if sales_by_method[PaymentMethodEnum.CREDIT] > Decimal("0.00"):
-        lines.append({
-            "account_code": "1201",
-            "debit": sales_by_method[PaymentMethodEnum.CREDIT],
-            "credit": Decimal("0.00"),
-            "description": f"Piutang Usaha Penjualan Tempo {closing_date}"
-        })
-    if sales_by_method[PaymentMethodEnum.POINT] > Decimal("0.00"):
-        lines.append({
-            "account_code": "6106",
-            "debit": sales_by_method[PaymentMethodEnum.POINT],
-            "credit": Decimal("0.00"),
-            "description": f"Beban Penukaran Poin Member Penjualan {closing_date}"
-        })
+    def _append_signed_line(code: str, signed_debit: Decimal, desc: str) -> None:
+        if signed_debit > Decimal("0.00"):
+            lines.append({"account_code": code, "debit": signed_debit, "credit": Decimal("0.00"), "description": desc})
+        elif signed_debit < Decimal("0.00"):
+            lines.append({"account_code": code, "debit": Decimal("0.00"), "credit": abs(signed_debit), "description": f"Koreksi {desc}"})
+
+    # A. Kas & Penerimaan Penjualan (DEBIT, atau KREDIT bila negatif karena pembulatan/koreksi)
+    _append_signed_line("1101", sales_by_method[PaymentMethodEnum.CASH], f"Penerimaan Kas Penjualan {closing_date}")
+    _append_signed_line("1103", sales_by_method[PaymentMethodEnum.QRIS], f"Penerimaan Settlement QRIS {closing_date}")
+    _append_signed_line("1104", sales_by_method[PaymentMethodEnum.DEBIT], f"Kliring Kartu Debit/Kredit {closing_date}")
+    _append_signed_line("1201", sales_by_method[PaymentMethodEnum.CREDIT], f"Piutang Usaha Penjualan Tempo {closing_date}")
+    _append_signed_line("6106", sales_by_method[PaymentMethodEnum.POINT], f"Beban Penukaran Poin Member Penjualan {closing_date}")
 
     # B. Diskon Penjualan (DEBIT - Pendapatan Kontra)
-    if tot_discount > Decimal("0.00"):
-        lines.append({
-            "account_code": "4103",
-            "debit": tot_discount,
-            "credit": Decimal("0.00"),
-            "description": f"Diskon & Promosi Penjualan {closing_date}"
-        })
+    _append_signed_line("4103", tot_discount, f"Diskon & Promosi Penjualan {closing_date}")
 
     # C. Penjualan Bruto (KREDIT - Akun 4101) & D. Utang PPN (KREDIT - Akun 2103)
     tot_sales_credit = quantize_money((tot_grand_total + tot_discount) - tot_tax)
-    if tot_sales_credit > Decimal("0.00"):
-        lines.append({
-            "account_code": "4101",
-            "debit": Decimal("0.00"),
-            "credit": tot_sales_credit,
-            "description": f"Pendapatan Penjualan Barang Bruto {closing_date}"
-        })
+    _append_signed_line("4101", -tot_sales_credit, f"Pendapatan Penjualan Barang Bruto {closing_date}")
 
     # D. Pajak Transaksi PPN (KREDIT)
     if tot_tax > Decimal("0.00"):
@@ -868,6 +829,24 @@ def post_from_purchase_return(
     )
 
 
+def _resolve_payment_account(payment_method) -> tuple[str, str]:
+    m_str = (payment_method.value if hasattr(payment_method, "value") else str(payment_method or "TRANSFER")).strip().upper()
+    return {
+        "CASH": ("1101", "Kas Tunai"),
+        "TRANSFER": ("1102", "Bank"),
+        "QRIS": ("1103", "Settlement QRIS"),
+        "DEBIT": ("1104", "Kliring Kartu Debit/Kredit"),
+    }.get(m_str, ("1102", "Bank"))
+
+
+def _resolve_entry_date(raw_dt) -> date:
+    if isinstance(raw_dt, datetime):
+        return raw_dt.date()
+    if isinstance(raw_dt, date):
+        return raw_dt
+    return get_today_wib()
+
+
 def post_from_ap_payment(
     db: Session,
     installment: PayableInstallment,
@@ -878,7 +857,7 @@ def post_from_ap_payment(
     Jurnal Pembayaran Utang Usaha (Accounts Payable Payment):
     D: 2101 Utang Usaha (Supplier) (sebesar pokok cicilan + diskon pelunasan)
     D: 6104 Beban Lain-lain (jika ada denda keterlambatan > 0)
-    K: 1101 Kas Tunai / 1102 Bank (sebesar kas keluar aktual + denda)
+    K: 1101/1102/1103/1104 sesuai metode bayar (sebesar kas keluar aktual + denda)
     K: 4201 Pendapatan Lain-lain (jika ada potongan/diskon pelunasan dari supplier > 0)
     """
     pay_amount = quantize_money(to_decimal(installment.amount or 0.0))
@@ -891,17 +870,16 @@ def post_from_ap_payment(
     if ap_reduction <= Decimal("0.00") and cash_outflow <= Decimal("0.00"):
         return None
 
-    # Tentukan akun kredit (Kas / Bank)
-    is_cash = installment.payment_method == PaymentMethodEnum.CASH
-    credit_acc = "1101" if is_cash else "1102"
-    credit_name = "Kas Tunai" if is_cash else "Bank"
+    credit_acc, credit_name = _resolve_payment_account(installment.payment_method)
 
     ap_rec = installment.payable
     if not ap_rec and installment.payable_id:
         ap_rec = db.query(AccountsPayable).filter(AccountsPayable.id == installment.payable_id).first()
-    store_id = ap_rec.store_id if ap_rec else 1
+    if not ap_rec or not ap_rec.store_id:
+        raise ValueError(f"Record AccountsPayable/store_id untuk cicilan AP '{installment.installment_no}' tidak ditemukan!")
+    store_id = ap_rec.store_id
 
-    entry_dt = installment.payment_date.date() if isinstance(installment.payment_date, datetime) else get_today_wib()
+    entry_dt = _resolve_entry_date(installment.payment_date)
     ref_key = installment.installment_no
 
     lines = []
@@ -970,17 +948,16 @@ def post_from_ar_payment(
     if ar_reduction <= Decimal("0.00") and penalty_amount <= Decimal("0.00"):
         return None
 
-    is_cash = installment.payment_method == PaymentMethodEnum.CASH
-    debit_acc = "1101" if is_cash else "1102"
-    debit_name = "Kas Tunai" if is_cash else "Bank"
+    debit_acc, debit_name = _resolve_payment_account(installment.payment_method)
 
     ar_rec = installment.receivable
     if not ar_rec and installment.receivable_id:
-        from app.models import AccountsReceivable
         ar_rec = db.query(AccountsReceivable).filter(AccountsReceivable.id == installment.receivable_id).first()
-    store_id = ar_rec.store_id if ar_rec else 1
+    if not ar_rec or not ar_rec.store_id:
+        raise ValueError(f"Record AccountsReceivable/store_id untuk cicilan AR '{installment.installment_no}' tidak ditemukan!")
+    store_id = ar_rec.store_id
 
-    entry_dt = installment.payment_date.date() if isinstance(installment.payment_date, datetime) else get_today_wib()
+    entry_dt = _resolve_entry_date(installment.payment_date)
     ref_key = installment.installment_no
 
     lines = []
@@ -1048,9 +1025,6 @@ def post_from_sales_return(
     K: 1101/1103/1104/1201 (sebesar pengembalian dana tunai/QRIS/EDC/piutang)
     Serta pemulihan persediaan: D 1301 Persediaan, K 5101 HPP
     """
-    from app.utils.money import to_decimal, quantize_money
-    from app.models import TransactionDetail, SalesReturnDetail
-
     refund_total = quantize_money(to_decimal(sr.total_amount))
     if refund_total <= Decimal("0.00"):
         return None
@@ -1069,12 +1043,40 @@ def post_from_sales_return(
         tax_return = refund_total
     net_revenue_return = max(Decimal("0.00"), quantize_money(refund_total - tax_return))
 
-    # Hitung HPP barang yang kembali dari rincian retur (atau fallback ke transaksi asal, batch 1 query)
+    # Hitung HPP barang yang kembali dari rincian retur (fallback TransactionDetail -> AvgCost -> Product.buy_price)
     cogs_recovery = Decimal("0.00")
     t_dets = db.query(TransactionDetail.product_id, TransactionDetail.unit_cost).filter(
         TransactionDetail.transaction_id == sr.transaction_id
     ).all() if sr.transaction_id else []
     cost_map = {td.product_id: to_decimal(td.unit_cost) for td in t_dets if td.unit_cost is not None}
+
+    missing_cost_pids = []
+    for d in sr.details:
+        d_line_cost = getattr(d, "line_cost", None)
+        d_u_cost = to_decimal(getattr(d, "unit_cost", 0) or 0)
+        td_u_cost = cost_map.get(d.product_id, Decimal("0.00"))
+        if (d_line_cost is None or to_decimal(d_line_cost) <= Decimal("0")) and d_u_cost <= Decimal("0") and td_u_cost <= Decimal("0"):
+            missing_cost_pids.append(d.product_id)
+
+    fallback_cost_map: Dict[int, Decimal] = {}
+    if missing_cost_pids:
+        from app.models import Product, ProductAvgCost
+        uniq_pids = sorted(set(missing_cost_pids))
+        for i in range(0, len(uniq_pids), 500):
+            chunk = uniq_pids[i:i + 500]
+            fb_rows = (
+                db.query(Product.id, Product.buy_price, ProductAvgCost.avg_cost)
+                .outerjoin(
+                    ProductAvgCost,
+                    and_(ProductAvgCost.product_id == Product.id, ProductAvgCost.store_id == sr.store_id),
+                )
+                .filter(Product.id.in_(chunk))
+                .all()
+            )
+            for pid, bp, avg_c in fb_rows:
+                avg_dec = to_decimal(avg_c or 0)
+                fallback_cost_map[pid] = avg_dec if avg_dec > Decimal("0") else to_decimal(bp or 0)
+
     for d in sr.details:
         d_line_cost = getattr(d, "line_cost", None)
         if d_line_cost is not None and to_decimal(d_line_cost) > Decimal("0"):
@@ -1085,6 +1087,8 @@ def post_from_sales_return(
             cogs_recovery += quantize_money(to_decimal(d.return_qty) * d_u_cost)
             continue
         u_cost = cost_map.get(d.product_id, Decimal("0.00"))
+        if u_cost <= Decimal("0"):
+            u_cost = fallback_cost_map.get(d.product_id, Decimal("0.00"))
         if u_cost > Decimal("0"):
             cogs_recovery += quantize_money(to_decimal(d.return_qty) * u_cost)
 
@@ -1094,19 +1098,18 @@ def post_from_sales_return(
     refund_meth = getattr(sr, "refund_method", None)
     if refund_meth is None and getattr(sr, "transaction", None) is not None:
         refund_meth = sr.transaction.payment_method
-    refund_meth = refund_meth or PaymentMethodEnum.CASH
+    meth_str = (refund_meth.value if hasattr(refund_meth, "value") else str(refund_meth or "CASH")).strip().upper()
 
-    if refund_meth == PaymentMethodEnum.POINT and pt_refund == Decimal("0.00"):
+    if meth_str == "POINT" and pt_refund == Decimal("0.00"):
         pt_refund = refund_total
 
-    if refund_meth == PaymentMethodEnum.CASH:
-        credit_acc = "1101"
-    elif refund_meth == PaymentMethodEnum.QRIS:
-        credit_acc = "1103"
-    elif refund_meth == PaymentMethodEnum.CREDIT:
-        credit_acc = "1201"
-    else:
-        credit_acc = "1104"
+    credit_acc = {
+        "CASH": "1101",
+        "TRANSFER": "1102",
+        "QRIS": "1103",
+        "CREDIT": "1201",
+        "DEBIT": "1104",
+    }.get(meth_str, "1104")
 
     lines = []
     if net_revenue_return > Decimal("0.00"):
@@ -1208,7 +1211,7 @@ def post_from_stock_opname(
         val = abs(quantize_money(to_decimal(diff_amount)))
         if val <= Decimal("0.00"):
             return None
-        if diff_amount < Decimal("0.00"):
+        if to_decimal(diff_amount) < Decimal("0.00"):
             def_val = val
         else:
             surp_val = val
@@ -1286,7 +1289,7 @@ def post_from_single_stock_opname(
     ref_key = reference_no
     prod_label = f" ({product_name})" if product_name else ""
 
-    if diff_amount < Decimal("0.00"):
+    if to_decimal(diff_amount) < Decimal("0.00"):
         lines = [
             {
                 "account_code": "6201",
@@ -1365,7 +1368,8 @@ def post_eom_closing(
     year: int,
     month: int,
     user_id: int,
-    lock_store: bool = True
+    lock_store: bool = True,
+    rebuild_if_exists: bool = False,
 ) -> Optional[JournalEntry]:
     """
     Eksekusi Jurnal Penutupan Bulanan (Closing Entries / EOM_CLOSING):
@@ -1403,7 +1407,7 @@ def post_eom_closing(
         JournalEntry.source_type == JournalSourceTypeEnum.EOM_CLOSING,
         JournalEntry.source_ref == ref_key
     ).first()
-    if existing:
+    if existing and not rebuild_if_exists:
         return existing
 
     # Hitung saldo kumulatif pendapatan dan beban bulan ini
@@ -1498,23 +1502,24 @@ def post_eom_closing(
         source_ref=ref_key,
         description=f"Jurnal Penutupan Buku Periode {year}-{month:02d}",
         lines=lines,
-        created_by=user_id
+        created_by=user_id,
+        rebuild_if_exists=rebuild_if_exists,
+        allow_inactive_accounts=True,
     )
 
 
 # =============================================================================
 # D. ENGINE REKALKULASI & PEMULIHAN JURNAL BUKU BESAR (GL SELF-HEALING)
 # =============================================================================
-def _unlock_eom_if_needed(db: Session, store_id: int, year: int, month: int, touched_months: set) -> None:
+def _unlock_eom_if_needed(db: Session, store_id: int, year: int, month: int, touched_months: set) -> bool:
     """
     Jika periode (year, month) terdaftar di MonthlyClosing (LOCKED/CLOSED),
-    reverse sementara jurnal EOM agar backfill bisa masuk dan tandai untuk di-repost di akhir.
-    Jika periode BELUM di-EOM secara sah oleh user, JANGAN masukkan ke touched_months
-    dan bersihkan orphan jurnal EOM jika ada.
+    reverse sementara jurnal EOM agar backfill bisa masuk dan kembalikan True agar pemanggil
+    menandai (year, month) ke touched_months SETELAH savepoint berhasil di-commit.
     """
     pair = (int(year), int(month))
     if pair in touched_months:
-        return
+        return False
 
     from app.models import MonthlyClosing, ClosingStatusEnum
     has_closed_mc = False
@@ -1544,7 +1549,7 @@ def _unlock_eom_if_needed(db: Session, store_id: int, year: int, month: int, tou
             oe.description = (oe.description or "") + " [ORPHAN-REVERSED-NO-MONTHLY-CLOSING]"
         if orphan_eoms:
             db.flush()
-        return
+        return False
 
     old_eoms = db.query(JournalEntry).filter(
         JournalEntry.store_id == store_id,
@@ -1559,7 +1564,19 @@ def _unlock_eom_if_needed(db: Session, store_id: int, year: int, month: int, tou
             oe.source_ref = f"{(oe.source_ref or '')[:45]}-REV-{oe.id}"[:60]
             oe.description = (oe.description or "") + f" [UNLOCKED-REVERSED-FOR-RECALC]"
         db.flush()
-    touched_months.add(pair)
+    return True
+
+
+def _iter_by_id_chunks(query, id_col, chunk_size: int = 500):
+    """Iterasi keyset berbasis ID agar memori tetap O(chunk_size) dan aman di dalam savepoint."""
+    last_id = 0
+    while True:
+        batch = query.filter(id_col > last_id).order_by(id_col.asc()).limit(chunk_size).all()
+        if not batch:
+            break
+        last_id = batch[-1].id
+        for row in batch:
+            yield row
 
 
 def recalculate_and_heal_financial_journals(
@@ -1583,7 +1600,7 @@ def recalculate_and_heal_financial_journals(
        agar saldo Laba Ditahan (3301) selalu klop dengan seluruh jurnal pada periode tersebut.
     """
     from app.models import (
-        WarehouseStore, Product, ProductAvgCost, ShiftLog, ShiftStatusEnum,
+        WarehouseStore, ShiftLog, ShiftStatusEnum,
         CashMovement, StockOpnameItem, OpnameStatusEnum, MonthlyClosing, ClosingStatusEnum
     )
     from app.services.account_seed import seed_default_chart_of_accounts
@@ -1607,6 +1624,8 @@ def recalculate_and_heal_financial_journals(
     is_mysql = (bind_engine.dialect.name == "mysql") if bind_engine else False
 
     for sid in store_ids:
+        # Kunci WarehouseStore selama rekalkulasi berlangsung agar EOD/EOM/POST lain tidak melihat state EOM REVERSED sementara
+        db.query(WarehouseStore.id).filter(WarehouseStore.id == sid).with_for_update().first()
         touched_months = set()
 
         # Bersihkan seluruh JournalEntry EOM_CLOSING orphan (yang bulannya tidak memiliki MonthlyClosing LOCKED/CLOSED)
@@ -1669,30 +1688,33 @@ def recalculate_and_heal_financial_journals(
         except Exception as ex_bf:
             logger.exception(f"[GL RECALC] Set-based cost backfill fallback: {ex_bf}")
 
-        # Ambil set source_ref yang sudah ada per source_type di toko ini (1 query ringan)
+        # Ambil set source_ref POSTED yang sudah ada per source_type di toko ini (1 query ringan)
         existing_refs_rows = db.query(JournalEntry.source_type, JournalEntry.source_ref).filter(
-            JournalEntry.store_id == sid
+            JournalEntry.store_id == sid,
+            JournalEntry.status == JournalEntryStatusEnum.POSTED,
         ).all()
         existing_refs = {(r.source_type, r.source_ref) for r in existing_refs_rows}
 
-        # 2A. Backfill GoodsReceipt (BPB) — hanya muat record yang belum punya jurnal
+        # 2A. Backfill GoodsReceipt (BPB) — streaming keyset O(500) RAM
         existing_gr_refs = {ref for st, ref in existing_refs if st == JournalSourceTypeEnum.PURCHASE_RECEIPT}
         gr_q = db.query(GoodsReceipt).filter(GoodsReceipt.store_id == sid)
         if start_from_date:
             gr_q = gr_q.filter(GoodsReceipt.receipt_date >= start_from_date)
-        for gr in gr_q.order_by(GoodsReceipt.receipt_date.asc(), GoodsReceipt.id.asc()).all():
+        for gr in _iter_by_id_chunks(gr_q, GoodsReceipt.id):
             if gr.receipt_no not in existing_gr_refs:
                 try:
+                    unlocked_pair = None
                     with db.begin_nested():
-                        if gr.receipt_date:
-                            _unlock_eom_if_needed(db, sid, gr.receipt_date.year, gr.receipt_date.month, touched_months)
+                        if gr.receipt_date and _unlock_eom_if_needed(db, sid, gr.receipt_date.year, gr.receipt_date.month, touched_months):
+                            unlocked_pair = (gr.receipt_date.year, gr.receipt_date.month)
                         gr_user = getattr(gr, "user_id", None) or getattr(gr, "received_by", None) or user_id
                         je = post_from_goods_receipt(db=db, receipt=gr, user_id=gr_user, allow_locked_period=True)
+                    if unlocked_pair:
+                        touched_months.add(unlocked_pair)
                     if je:
                         existing_refs.add((JournalSourceTypeEnum.PURCHASE_RECEIPT, gr.receipt_no))
+                        existing_gr_refs.add(gr.receipt_no)
                         healed_doc_journals += 1
-                        if healed_doc_journals % 200 == 0:
-                            db.commit()
                 except Exception as ex_gr:
                     logger.exception(f"[GL RECALC] Skip BPB {gr.receipt_no}: {ex_gr}")
 
@@ -1700,14 +1722,17 @@ def recalculate_and_heal_financial_journals(
         pr_q = db.query(PurchaseReturn).filter(PurchaseReturn.store_id == sid)
         if start_from_date:
             pr_q = pr_q.filter(PurchaseReturn.return_date >= start_from_date)
-        for pr in pr_q.order_by(PurchaseReturn.return_date.asc(), PurchaseReturn.id.asc()).all():
+        for pr in _iter_by_id_chunks(pr_q, PurchaseReturn.id):
             if (JournalSourceTypeEnum.PURCHASE_RETURN, pr.return_no) not in existing_refs:
                 try:
+                    unlocked_pair = None
                     with db.begin_nested():
-                        if pr.return_date:
-                            _unlock_eom_if_needed(db, sid, pr.return_date.year, pr.return_date.month, touched_months)
+                        if pr.return_date and _unlock_eom_if_needed(db, sid, pr.return_date.year, pr.return_date.month, touched_months):
+                            unlocked_pair = (pr.return_date.year, pr.return_date.month)
                         pr_user = getattr(pr, "user_id", None) or getattr(pr, "created_by", None) or user_id
                         je = post_from_purchase_return(db=db, ret=pr, user_id=pr_user, allow_locked_period=True)
+                    if unlocked_pair:
+                        touched_months.add(unlocked_pair)
                     if je:
                         existing_refs.add((JournalSourceTypeEnum.PURCHASE_RETURN, pr.return_no))
                         healed_doc_journals += 1
@@ -1718,14 +1743,17 @@ def recalculate_and_heal_financial_journals(
         sr_q = db.query(SalesReturn).filter(SalesReturn.store_id == sid)
         if start_from_date:
             sr_q = sr_q.filter(SalesReturn.return_date >= start_from_date)
-        for sr in sr_q.order_by(SalesReturn.return_date.asc(), SalesReturn.id.asc()).all():
+        for sr in _iter_by_id_chunks(sr_q, SalesReturn.id):
             if (JournalSourceTypeEnum.SALES_RETURN, sr.return_no) not in existing_refs:
                 try:
+                    unlocked_pair = None
                     with db.begin_nested():
-                        if sr.return_date:
-                            _unlock_eom_if_needed(db, sid, sr.return_date.year, sr.return_date.month, touched_months)
+                        if sr.return_date and _unlock_eom_if_needed(db, sid, sr.return_date.year, sr.return_date.month, touched_months):
+                            unlocked_pair = (sr.return_date.year, sr.return_date.month)
                         sr_user = getattr(sr, "user_id", None) or getattr(sr, "processed_by", None) or user_id
                         je = post_from_sales_return(db=db, sr=sr, user_id=sr_user, allow_locked_period=True)
+                    if unlocked_pair:
+                        touched_months.add(unlocked_pair)
                     if je:
                         existing_refs.add((JournalSourceTypeEnum.SALES_RETURN, sr.return_no))
                         healed_doc_journals += 1
@@ -1740,14 +1768,17 @@ def recalculate_and_heal_financial_journals(
             ap_inst_q = ap_inst_q.filter(
                 PayableInstallment.payment_date >= datetime.combine(start_from_date, datetime.min.time())
             )
-        for inst in ap_inst_q.order_by(PayableInstallment.payment_date.asc(), PayableInstallment.id.asc()).all():
+        for inst in _iter_by_id_chunks(ap_inst_q, PayableInstallment.id):
             if (JournalSourceTypeEnum.AP_PAYMENT, inst.installment_no) not in existing_refs:
                 try:
+                    unlocked_pair = None
                     with db.begin_nested():
-                        if inst.payment_date:
-                            _unlock_eom_if_needed(db, sid, inst.payment_date.year, inst.payment_date.month, touched_months)
+                        if inst.payment_date and _unlock_eom_if_needed(db, sid, inst.payment_date.year, inst.payment_date.month, touched_months):
+                            unlocked_pair = (inst.payment_date.year, inst.payment_date.month)
                         inst_user = getattr(inst, "created_by", None) or user_id
                         je = post_from_ap_payment(db=db, installment=inst, user_id=inst_user, allow_locked_period=True)
+                    if unlocked_pair:
+                        touched_months.add(unlocked_pair)
                     if je:
                         existing_refs.add((JournalSourceTypeEnum.AP_PAYMENT, inst.installment_no))
                         healed_doc_journals += 1
@@ -1762,14 +1793,17 @@ def recalculate_and_heal_financial_journals(
             ar_inst_q = ar_inst_q.filter(
                 ReceivableInstallment.payment_date >= datetime.combine(start_from_date, datetime.min.time())
             )
-        for inst in ar_inst_q.order_by(ReceivableInstallment.payment_date.asc(), ReceivableInstallment.id.asc()).all():
+        for inst in _iter_by_id_chunks(ar_inst_q, ReceivableInstallment.id):
             if (JournalSourceTypeEnum.AR_PAYMENT, inst.installment_no) not in existing_refs:
                 try:
+                    unlocked_pair = None
                     with db.begin_nested():
-                        if inst.payment_date:
-                            _unlock_eom_if_needed(db, sid, inst.payment_date.year, inst.payment_date.month, touched_months)
+                        if inst.payment_date and _unlock_eom_if_needed(db, sid, inst.payment_date.year, inst.payment_date.month, touched_months):
+                            unlocked_pair = (inst.payment_date.year, inst.payment_date.month)
                         ar_user = getattr(inst, "created_by", None) or getattr(inst, "received_by", None) or user_id
                         je = post_from_ar_payment(db=db, installment=inst, user_id=ar_user, allow_locked_period=True)
+                    if unlocked_pair:
+                        touched_months.add(unlocked_pair)
                     if je:
                         existing_refs.add((JournalSourceTypeEnum.AR_PAYMENT, inst.installment_no))
                         healed_doc_journals += 1
@@ -1789,15 +1823,18 @@ def recalculate_and_heal_financial_journals(
         needed_op_ids = [s.id for s in op_sessions if (JournalSourceTypeEnum.STOCK_OPNAME, s.opname_no) not in existing_refs]
         diff_sums_map = {}
         if needed_op_ids:
-            diff_rows = db.query(
-                StockOpnameItem.session_id,
-                func.coalesce(func.sum(case((StockOpnameItem.difference_amount > 0, StockOpnameItem.difference_amount), else_=0.0)), 0.0),
-                func.coalesce(func.sum(case((StockOpnameItem.difference_amount < 0, func.abs(StockOpnameItem.difference_amount)), else_=0.0)), 0.0),
-            ).filter(
-                StockOpnameItem.session_id.in_(needed_op_ids),
-                StockOpnameItem.is_counted == True
-            ).group_by(StockOpnameItem.session_id).all()
-            diff_sums_map = {r[0]: (r[1], r[2]) for r in diff_rows}
+            for chunk_i in range(0, len(needed_op_ids), 500):
+                chunk_ops = needed_op_ids[chunk_i:chunk_i + 500]
+                diff_rows = db.query(
+                    StockOpnameItem.session_id,
+                    func.coalesce(func.sum(case((StockOpnameItem.difference_amount > 0, StockOpnameItem.difference_amount), else_=0.0)), 0.0),
+                    func.coalesce(func.sum(case((StockOpnameItem.difference_amount < 0, func.abs(StockOpnameItem.difference_amount)), else_=0.0)), 0.0),
+                ).filter(
+                    StockOpnameItem.session_id.in_(chunk_ops),
+                    StockOpnameItem.is_counted == True
+                ).group_by(StockOpnameItem.session_id).all()
+                for r in diff_rows:
+                    diff_sums_map[r[0]] = (r[1], r[2])
 
         for sess in op_sessions:
             if (JournalSourceTypeEnum.STOCK_OPNAME, sess.opname_no) not in existing_refs:
@@ -1807,8 +1844,10 @@ def recalculate_and_heal_financial_journals(
                     def_dec = quantize_money(to_decimal(def_raw))
                     if surp_dec > Decimal("0.00") or def_dec > Decimal("0.00"):
                         dt_op = sess.end_time.date() if sess.end_time else today
+                        unlocked_pair = None
                         with db.begin_nested():
-                            _unlock_eom_if_needed(db, sid, dt_op.year, dt_op.month, touched_months)
+                            if _unlock_eom_if_needed(db, sid, dt_op.year, dt_op.month, touched_months):
+                                unlocked_pair = (dt_op.year, dt_op.month)
                             je = post_from_stock_opname(
                                 db=db,
                                 session_opname=sess,
@@ -1818,13 +1857,13 @@ def recalculate_and_heal_financial_journals(
                                 deficit_amount=def_dec,
                                 surplus_amount=surp_dec,
                             )
+                        if unlocked_pair:
+                            touched_months.add(unlocked_pair)
                         if je:
                             existing_refs.add((JournalSourceTypeEnum.STOCK_OPNAME, sess.opname_no))
                             healed_doc_journals += 1
                 except Exception as ex_op:
                     logger.exception(f"[GL RECALC] Skip StockOpname {sess.opname_no}: {ex_op}")
-
-        db.commit()
 
         # 3. Kumpulkan seluruh tanggal operasional (dari DailyClosing, Transaction, dan CashMovement)
         candidate_dates = set()
@@ -1875,7 +1914,7 @@ def recalculate_and_heal_financial_journals(
             if s_open.start_time:
                 open_shift_dates.add(s_open.start_time.date())
 
-        # Batch query: daftar source_ref EOD_SALES yang sudah ada & yang sudah memiliki baris HPP (5101)
+        # Batch query: daftar source_ref EOD_SALES POSTED yang sudah ada & yang sudah memiliki baris HPP (5101)
         existing_eod_refs = {ref for st, ref in existing_refs if st == JournalSourceTypeEnum.EOD_SALES}
         eod_refs_with_cogs = {
             r.source_ref
@@ -1885,6 +1924,7 @@ def recalculate_and_heal_financial_journals(
             .filter(
                 JournalEntry.store_id == sid,
                 JournalEntry.source_type == JournalSourceTypeEnum.EOD_SALES,
+                JournalEntry.status == JournalEntryStatusEnum.POSTED,
                 Account.code == "5101",
                 JournalLine.debit > Decimal("0.00")
             ).all()
@@ -1892,7 +1932,7 @@ def recalculate_and_heal_financial_journals(
 
         # Batch query: tanggal yang memiliki transaksi dengan HPP > 0
         dates_with_cogs = set()
-        for r_c in db.query(
+        dates_with_cogs_q = db.query(
             func.date(Transaction.created_at).label("d"),
             func.coalesce(func.sum(TransactionDetail.line_cost), Decimal("0.00")).label("tot_c")
         ).join(
@@ -1900,7 +1940,12 @@ def recalculate_and_heal_financial_journals(
         ).filter(
             Transaction.store_id == sid,
             or_(Transaction.status.is_(None), Transaction.status != "VOID")
-        ).group_by(func.date(Transaction.created_at)).all():
+        )
+        if start_from_date:
+            dates_with_cogs_q = dates_with_cogs_q.filter(
+                Transaction.created_at >= datetime.combine(start_from_date, datetime.min.time())
+            )
+        for r_c in dates_with_cogs_q.group_by(func.date(Transaction.created_at)).all():
             if r_c.d and to_decimal(r_c.tot_c or 0) > Decimal("0.00"):
                 d_val = r_c.d if isinstance(r_c.d, date) else date.fromisoformat(str(r_c.d))
                 dates_with_cogs.add(d_val)
@@ -1915,8 +1960,10 @@ def recalculate_and_heal_financial_journals(
 
             if need_post:
                 try:
+                    unlocked_pair = None
                     with db.begin_nested():
-                        _unlock_eom_if_needed(db, sid, op_date.year, op_date.month, touched_months)
+                        if _unlock_eom_if_needed(db, sid, op_date.year, op_date.month, touched_months):
+                            unlocked_pair = (op_date.year, op_date.month)
                         je_eod = post_eod_batch(
                             db=db,
                             store_id=sid,
@@ -1926,15 +1973,13 @@ def recalculate_and_heal_financial_journals(
                             allow_locked_period=True,
                             rebuild_if_exists=True
                         )
+                    if unlocked_pair:
+                        touched_months.add(unlocked_pair)
                     if je_eod:
                         existing_eod_refs.add(ref_key)
                         healed_eod_journals += 1
-                        if healed_eod_journals % 30 == 0:
-                            db.commit()
                 except Exception as ex_eod:
                     logger.exception(f"[GL RECALC] Gagal post EOD batch {op_date} (store #{sid}): {ex_eod}")
-
-        db.commit()
 
         # Pastikan seluruh MonthlyClosing yang LOCKED/CLOSED juga memiliki EOM_CLOSING
         try:
@@ -1965,7 +2010,10 @@ def recalculate_and_heal_financial_journals(
         for yr, mo in sorted(touched_months & valid_closed_months):
             try:
                 with db.begin_nested():
-                    je_eom = post_eom_closing(db=db, store_id=sid, year=yr, month=mo, user_id=user_id, lock_store=False)
+                    je_eom = post_eom_closing(
+                        db=db, store_id=sid, year=yr, month=mo, user_id=user_id,
+                        lock_store=False, rebuild_if_exists=True
+                    )
                 if je_eom:
                     refreshed_eom_journals += 1
             except Exception as ex_eom:
@@ -2043,7 +2091,7 @@ def export_eod_journal_archive(
         target_dir = os.path.join(proj_root, "journals", year_str, month_str)
         try:
             os.makedirs(target_dir, exist_ok=True)
-            test_f = os.path.join(target_dir, ".perm_test")
+            test_f = os.path.join(target_dir, f".perm_test_{os.getpid()}_{uuid.uuid4().hex[:8]}")
             with open(test_f, "w") as tf:
                 tf.write("")
             os.remove(test_f)
@@ -2182,7 +2230,17 @@ def export_eod_journal_archive(
         for c_idx, width in col_widths.items():
             ws.column_dimensions[get_column_letter(c_idx)].width = width
 
-        wb.save(target_file)
+        tmp_file = f"{target_file}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+        try:
+            wb.save(tmp_file)
+            os.replace(tmp_file, target_file)
+        except Exception:
+            if os.path.exists(tmp_file):
+                try:
+                    os.remove(tmp_file)
+                except OSError:
+                    pass
+            raise
         logger.info(f"[EOD-ARCHIVE] Arsip jurnal harian berhasil disimpan: {target_file}")
         return target_file
     except Exception as ex:

@@ -40,10 +40,11 @@ def record_audit_log(
 def append_security_audit_file(action: str, actor: str, detail: str = "") -> None:
     """Append-only file log outside DB so factory-reset/restore leaves a durable trail."""
     try:
-        os.makedirs("logs", exist_ok=True)
+        from app.logger import get_log_dir
         ts = get_now_wib_naive().strftime("%Y-%m-%d %H:%M:%S WIB")
         clean_detail = " ".join((detail or "").splitlines())[:1000]
-        with open(os.path.join("logs", "security_audit.log"), "a", encoding="utf-8") as fh:
+        log_path = get_log_dir() / "security_audit.log"
+        with open(log_path, "a", encoding="utf-8") as fh:
             fh.write(f"[{ts}] action={action} actor={actor} detail={clean_detail}\n")
     except Exception as exc:
         logger.warning("Gagal menulis logs/security_audit.log: %s", exc)

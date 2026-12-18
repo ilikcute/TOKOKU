@@ -30,7 +30,7 @@ from app.models import (
     ProductAvgCost
 )
 from app.services.moving_average_service import (
-    receive_cost, relieve_cost, get_avg_cost, get_or_create_avg_cost, quantize_cost,
+    receive_cost, relieve_cost, get_avg_cost, get_or_create_avg_cost, prefetch_avg_costs, quantize_cost,
     bootstrap_all_costs
 )
 from app.utils.money import quantize_money, to_decimal
@@ -411,4 +411,40 @@ def test_bootstrap_all_costs_batch(setup_m1_data):
         assert count_second == 0
     finally:
         db.close()
+
+
+def test_prefetch_avg_costs_batches_queries_and_preserves_math(setup_m1_data):
+    """prefetch_avg_costs harus memuat batch dalam 1 SELECT dan hasil receive/relieve identik."""
+    from sqlalchemy import event
+
+    db = next(get_db())
+    store_id = setup_m1_data["store_id"]
+    product_id = setup_m1_data["product_id"]
+    try:
+        pac_before = get_or_create_avg_cost(db, store_id, product_id, for_update=False)
+        start_qty = pac_before.qty_on_hand
+        start_avg = pac_before.avg_cost
+        db.commit()
+
+        sql_selects = []
+        def _count(conn, cursor, stmt, params, ctx, execmany):
+            if stmt.lstrip().upper().startswith("SELECT") and "product_avg_costs" in stmt.lower():
+                sql_selects.append(stmt)
+
+        event.listen(db.get_bind(), "before_cursor_execute", _count)
+        try:
+            cache = prefetch_avg_costs(db, store_id, [product_id, product_id], for_update=True)
+            assert product_id in cache
+            receive_cost(db, store_id, product_id, qty=10, unit_price=float(start_avg), pac_cache=cache)
+            out_cost = relieve_cost(db, store_id, product_id, qty=10, pac_cache=cache)
+            db.commit()
+        finally:
+            event.remove(db.get_bind(), "before_cursor_execute", _count)
+
+        assert len(sql_selects) == 1, f"Expected 1 batch SELECT, got {len(sql_selects)}"
+        assert out_cost == start_avg
+        assert get_or_create_avg_cost(db, store_id, product_id, for_update=False).qty_on_hand == start_qty
+    finally:
+        db.close()
+
 

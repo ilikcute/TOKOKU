@@ -19,7 +19,7 @@ from tkinter import ttk, messagebox, filedialog
 import os
 import html
 import webbrowser
-from datetime import date, datetime
+from datetime import date
 from desktop.export_helper import sanitize_excel_row, has_openpyxl, load_openpyxl
 
 HAS_OPENPYXL = has_openpyxl()
@@ -71,7 +71,7 @@ from desktop.design_system import FlatCardFrame, ds_search_entry
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
-from desktop.locale_id import today_wib
+from desktop.locale_id import now_wib, parse_date_input, today_wib
 from desktop.thermal_printer import get_receipts_dir
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
@@ -91,6 +91,7 @@ class ReportFinancialView(tk.Frame):
 
         self.stores_data = []
         self._rendered_tabs = set()
+        self._recalculating = False
         self.report_data = {
             "balance_sheet": None,
             "income_statement": None,
@@ -126,9 +127,34 @@ class ReportFinancialView(tk.Frame):
             yscrollcommand=scroll_y.set
         )
         scroll_y.configure(command=txt.yview)
+        txt.configure(state="disabled")
         txt.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
         return txt
+
+    @staticmethod
+    def _set_text_readonly(widget, content: str):
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", content)
+        widget.configure(state="disabled")
+
+    def _can_recalc_gl(self) -> bool:
+        mw = getattr(self, "main_window", None)
+        if mw and hasattr(mw, "has_permission"):
+            return bool(mw.has_permission("accounting_journal"))
+        return True
+
+    def _is_admin_or_all_stores(self) -> bool:
+        mw = getattr(self, "main_window", None)
+        user = (getattr(mw, "current_user", None) or getattr(mw, "active_user", None)) if mw else None
+        if not user or not isinstance(user, dict):
+            return True
+        role_str = str(user.get("role") or user.get("role_name") or "").strip().lower()
+        perms = user.get("permissions") or []
+        if role_str == "admin" or (isinstance(perms, list) and "*" in perms):
+            return True
+        return user.get("warehouse_store_id") is None
 
     def _build_ui(self):
         # 1. Control Toolbar (Unified Single Card)
@@ -153,8 +179,9 @@ class ReportFinancialView(tk.Frame):
         btn_xlsx = create_btn_success(tb_r0, text="Ekspor XLSX", command=self._export_xlsx, size="sm")
         btn_xlsx.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_recalc = create_btn_outline(tb_r0, text="Rekalkulasi GL", command=self._run_financial_recalculation, size="sm")
-        btn_recalc.pack(side="right", padx=(SP_4, SP_0))
+        self.btn_recalc = create_btn_outline(tb_r0, text="Rekalkulasi GL", command=self._run_financial_recalculation, size="sm")
+        if self._can_recalc_gl():
+            self.btn_recalc.pack(side="right", padx=(SP_4, SP_0))
 
         btn_refresh = create_btn_secondary(tb_r0, text="Segarkan", command=self.load_data, size="sm")
         btn_refresh.pack(side="right", padx=(SP_4, SP_0))
@@ -375,11 +402,12 @@ class ReportFinancialView(tk.Frame):
             self.cb_month.set("Semua / Kustom")
         end_raw = str(end_dt) if end_dt else self.ent_end.get().strip()
         try:
-            parsed_end = datetime.strptime(end_raw, "%Y-%m-%d").date()
-            self.ent_as_of.delete(0, "end")
-            self.ent_as_of.insert(0, str(parsed_end))
-            if hasattr(self, "sp_year"):
-                self.sp_year.set(str(parsed_end.year))
+            parsed_end = parse_date_input(end_raw)
+            if parsed_end:
+                self.ent_as_of.delete(0, "end")
+                self.ent_as_of.insert(0, str(parsed_end))
+                if hasattr(self, "sp_year"):
+                    self.sp_year.set(str(parsed_end.year))
         except Exception:
             pass
         self.load_data()
@@ -438,9 +466,28 @@ class ReportFinancialView(tk.Frame):
 
     def _run_financial_recalculation(self):
         """Menjalankan rekalkulasi & backfill jurnal buku besar (GL) untuk memulihkan laporan bulan-bulan yang terlewat."""
-        store_id, consolidated, _, _, _, _ = self._get_filter_params()
+        if not self._can_recalc_gl():
+            messagebox.showwarning("Akses Ditolak", "Akun Anda tidak memiliki izin 'accounting_journal' untuk merekalkulasi Buku Besar.", parent=self)
+            return
+        if self._recalculating:
+            return
+        try:
+            store_id, consolidated, _, _, _, _ = self._get_filter_params()
+        except ValueError as exc:
+            messagebox.showwarning("Format Tanggal", str(exc), parent=self)
+            return
         target_store = None if consolidated else store_id
 
+        if not messagebox.askyesno(
+            "Konfirmasi Rekalkulasi GL",
+            "Proses rekalkulasi & backfill jurnal Buku Besar (GL) dapat memakan waktu beberapa menit pada data besar.\n\nLanjutkan sekarang?",
+            parent=self,
+        ):
+            return
+
+        self._recalculating = True
+        if hasattr(self, "btn_recalc"):
+            self.btn_recalc.configure(state="disabled")
         if hasattr(self, "lbl_status_sync"):
             self.lbl_status_sync.configure(text="Merekalkulasi GL...", fg=COLOR_WARNING)
 
@@ -450,6 +497,9 @@ class ReportFinancialView(tk.Frame):
         def _on_done(res):
             if not self.winfo_exists():
                 return
+            self._recalculating = False
+            if hasattr(self, "btn_recalc"):
+                self.btn_recalc.configure(state="normal")
             healed_eod = res.get("healed_eod_journals", 0) if isinstance(res, dict) else 0
             healed_doc = res.get("healed_document_journals", 0) if isinstance(res, dict) else 0
             refreshed_eom = res.get("refreshed_eom_journals", 0) if isinstance(res, dict) else 0
@@ -469,6 +519,9 @@ class ReportFinancialView(tk.Frame):
         def _on_err(exc):
             if not self.winfo_exists():
                 return
+            self._recalculating = False
+            if hasattr(self, "btn_recalc"):
+                self.btn_recalc.configure(state="normal")
             if hasattr(self, "lbl_status_sync"):
                 self.lbl_status_sync.configure(text="Gagal Rekalkulasi", fg=COLOR_RED)
             messagebox.showerror("Gagal Rekalkulasi GL", f"Gagal merekalkulasi jurnal laporan keuangan:\n{exc}", parent=self)
@@ -698,10 +751,19 @@ class ReportFinancialView(tk.Frame):
             if not self.winfo_exists():
                 return
             self.stores_data = stores or []
-            options = ["Konsolidasi (Semua Toko)"] + [f"{s.get('id')} - {s.get('name')}" for s in self.stores_data]
-            self.cb_store.configure(values=options)
+            allow_all = self._is_admin_or_all_stores()
+            cur_id = client_config.get("store_id") or 1
+            if allow_all:
+                options = ["Konsolidasi (Semua Toko)"] + [f"{s.get('id')} - {s.get('name')}" for s in self.stores_data]
+            else:
+                mw = getattr(self, "main_window", None)
+                user = (getattr(mw, "current_user", None) or getattr(mw, "active_user", None)) if mw else {}
+                scoped_id = (user.get("warehouse_store_id") if isinstance(user, dict) else None) or cur_id
+                matched = [f"{s.get('id')} - {s.get('name')}" for s in self.stores_data if s.get("id") == scoped_id]
+                options = matched or [f"{scoped_id} - Cabang #{scoped_id}"]
+                cur_id = scoped_id
 
-            cur_id = client_config.get("store_id", 1)
+            self.cb_store.configure(values=options)
             for opt in options:
                 if opt.startswith(f"{cur_id} -"):
                     self.cb_store.set(opt)
@@ -716,8 +778,13 @@ class ReportFinancialView(tk.Frame):
                 return
             logger.warning(f"Gagal memuat daftar toko: {exc}")
             self.stores_data = []
-            self.cb_store.configure(values=["Konsolidasi (Semua Toko)"])
-            self.cb_store.set("Konsolidasi (Semua Toko)")
+            if self._is_admin_or_all_stores():
+                fallback_opts = ["Konsolidasi (Semua Toko)"]
+            else:
+                scoped_id = client_config.get("store_id") or 1
+                fallback_opts = [f"{scoped_id} - Cabang #{scoped_id}"]
+            self.cb_store.configure(values=fallback_opts)
+            self.cb_store.set(fallback_opts[0])
             self.load_data()
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
@@ -728,15 +795,22 @@ class ReportFinancialView(tk.Frame):
         store_id = None
         if not is_consolidated:
             parts = store_val.split(" - ")
-            if parts and parts[0].isdigit():
-                store_id = int(parts[0])
-            else:
+            if parts and parts[0].strip().isdigit():
+                store_id = int(parts[0].strip())
+            elif self._is_admin_or_all_stores():
                 is_consolidated = True
+            else:
+                store_id = client_config.get("store_id") or 1
+                is_consolidated = False
 
         cur_today = today_wib()
-        as_of = self.ent_as_of.get().strip() or str(cur_today)
-        start_date = self.ent_start.get().strip() or str(date(cur_today.year, cur_today.month, 1))
-        end_date = self.ent_end.get().strip() or str(cur_today)
+        as_of_p = parse_date_input(self.ent_as_of.get().strip())
+        start_p = parse_date_input(self.ent_start.get().strip())
+        end_p = parse_date_input(self.ent_end.get().strip())
+
+        as_of = (as_of_p or cur_today).strftime("%Y-%m-%d")
+        start_date = (start_p or date(cur_today.year, cur_today.month, 1)).strftime("%Y-%m-%d")
+        end_date = (end_p or cur_today).strftime("%Y-%m-%d")
         year_val = self.sp_year.get().strip() if hasattr(self, "sp_year") and hasattr(self.sp_year, "get") else ""
         year = int(year_val) if year_val.isdigit() else cur_today.year
 
@@ -744,9 +818,14 @@ class ReportFinancialView(tk.Frame):
 
     def load_data(self):
         """Memuat seluruh data 5 laporan keuangan pokok + CALK secara asinkron."""
+        try:
+            store_id, consolidated, as_of, start_date, end_date, year = self._get_filter_params()
+        except ValueError as exc:
+            messagebox.showwarning("Format Tanggal", str(exc), parent=self)
+            return
+
         self._load_seq = getattr(self, "_load_seq", 0) + 1
         req_seq = self._load_seq
-        store_id, consolidated, as_of, start_date, end_date, year = self._get_filter_params()
 
         if hasattr(self, "lbl_status_sync"):
             self.lbl_status_sync.configure(text="Memuat data GL...", fg=COLOR_BLUE)
@@ -831,7 +910,6 @@ class ReportFinancialView(tk.Frame):
             )
 
         # 1. Render Kolom Aset
-        self.txt_bs_assets.delete("1.0", "end")
         assets = bs.get("assets", {})
         cur_assets = assets.get("current_assets", [])
         fix_assets = assets.get("fixed_assets", [])
@@ -840,27 +918,28 @@ class ReportFinancialView(tk.Frame):
         lines_a.append("ASET LANCAR:")
         lines_a.append("-" * 55)
         for item in cur_assets:
-            net_amt = float(item.get("net_amount", item.get("amount", 0.0)))
-            lines_a.append(f"  {item.get('code')} - {item.get('name'):<32} {format_rupiah(net_amt):>14}")
+            net_amt = float(item.get("net_amount") if item.get("net_amount") is not None else (item.get("amount") or 0.0))
+            name_s = str(item.get("name") or "-")
+            lines_a.append(f"  {item.get('code') or '-'} - {name_s:<32} {format_rupiah(net_amt):>14}")
         lines_a.append("." * 55)
-        lines_a.append(f"  Total Aset Lancar:{format_rupiah(float(assets.get('total_current_assets', 0.0))):>37}\n")
+        lines_a.append(f"  Total Aset Lancar:{format_rupiah(float(assets.get('total_current_assets') or 0.0)):>37}\n")
 
         lines_a.append("ASET TETAP (NETO):")
         lines_a.append("-" * 55)
         for item in fix_assets:
-            net_amt = float(item.get("net_amount", item.get("amount", 0.0)))
-            lines_a.append(f"  {item.get('code')} - {item.get('name'):<32} {format_rupiah(net_amt):>14}")
+            net_amt = float(item.get("net_amount") if item.get("net_amount") is not None else (item.get("amount") or 0.0))
+            name_s = str(item.get("name") or "-")
+            lines_a.append(f"  {item.get('code') or '-'} - {name_s:<32} {format_rupiah(net_amt):>14}")
         lines_a.append("." * 55)
-        lines_a.append(f"  Total Aset Tetap Neto:{format_rupiah(float(assets.get('total_fixed_assets', 0.0))):>33}\n")
+        lines_a.append(f"  Total Aset Tetap Neto:{format_rupiah(float(assets.get('total_fixed_assets') or 0.0)):>33}\n")
 
         lines_a.append("=" * 55)
-        lines_a.append(f"TOTAL ASET (AKTIVA):{format_rupiah(float(assets.get('total_assets', 0.0))):>35}")
+        lines_a.append(f"TOTAL ASET (AKTIVA):{format_rupiah(float(assets.get('total_assets') or 0.0)):>35}")
         lines_a.append("=" * 55)
 
-        self.txt_bs_assets.insert("1.0", "\n".join(lines_a))
+        self._set_text_readonly(self.txt_bs_assets, "\n".join(lines_a))
 
         # 2. Render Kolom Liabilitas & Ekuitas
-        self.txt_bs_liab_eq.delete("1.0", "end")
         liabs = bs.get("liabilities", {})
         equity = bs.get("equity", {})
 
@@ -872,33 +951,36 @@ class ReportFinancialView(tk.Frame):
         lines_l.append("KEWAJIBAN JANGKA PENDEK:")
         lines_l.append("-" * 55)
         for item in cur_liabs:
-            lines_l.append(f"  {item.get('code')} - {item.get('name'):<32} {format_rupiah(float(item.get('amount', 0.0))):>14}")
+            name_s = str(item.get("name") or "-")
+            lines_l.append(f"  {item.get('code') or '-'} - {name_s:<32} {format_rupiah(float(item.get('amount') or 0.0)):>14}")
         lines_l.append("." * 55)
-        lines_l.append(f"  Total Kewajiban Lancar:{format_rupiah(float(liabs.get('total_current_liabilities', 0.0))):>32}\n")
+        lines_l.append(f"  Total Kewajiban Lancar:{format_rupiah(float(liabs.get('total_current_liabilities') or 0.0)):>32}\n")
 
         if long_liabs:
             lines_l.append("KEWAJIBAN JANGKA PANJANG:")
             lines_l.append("-" * 55)
             for item in long_liabs:
-                lines_l.append(f"  {item.get('code')} - {item.get('name'):<32} {format_rupiah(float(item.get('amount', 0.0))):>14}")
+                name_s = str(item.get("name") or "-")
+                lines_l.append(f"  {item.get('code') or '-'} - {name_s:<32} {format_rupiah(float(item.get('amount') or 0.0)):>14}")
             lines_l.append("." * 55)
-            lines_l.append(f"  Total Kewajiban Jangka Panjang:{format_rupiah(float(liabs.get('total_long_term_liabilities', 0.0))):>24}\n")
+            lines_l.append(f"  Total Kewajiban Jangka Panjang:{format_rupiah(float(liabs.get('total_long_term_liabilities') or 0.0)):>24}\n")
 
-        lines_l.append(f"TOTAL KEWAJIBAN:{format_rupiah(float(liabs.get('total_liabilities', 0.0))):>39}\n")
+        lines_l.append(f"TOTAL KEWAJIBAN:{format_rupiah(float(liabs.get('total_liabilities') or 0.0)):>39}\n")
 
         lines_l.append("EKUITAS (MODAL PEMILIK):")
         lines_l.append("-" * 55)
         for item in eq_items:
-            net_amt = float(item.get("net_amount", item.get("amount", 0.0)))
-            lines_l.append(f"  {item.get('code'):<6} {item.get('name'):<32} {format_rupiah(net_amt):>14}")
+            net_amt = float(item.get("net_amount") if item.get("net_amount") is not None else (item.get("amount") or 0.0))
+            name_s = str(item.get("name") or "-")
+            lines_l.append(f"  {str(item.get('code') or '-'):<6} {name_s:<32} {format_rupiah(net_amt):>14}")
         lines_l.append("." * 55)
-        lines_l.append(f"TOTAL EKUITAS:{format_rupiah(float(equity.get('total_equity', 0.0))):>41}\n")
+        lines_l.append(f"TOTAL EKUITAS:{format_rupiah(float(equity.get('total_equity') or 0.0)):>41}\n")
 
         lines_l.append("=" * 55)
-        lines_l.append(f"TOTAL KEWAJIBAN & EKUITAS:{format_rupiah(float(bs.get('total_liabilities_and_equity', 0.0))):>28}")
+        lines_l.append(f"TOTAL KEWAJIBAN & EKUITAS:{format_rupiah(float(bs.get('total_liabilities_and_equity') or 0.0)):>28}")
         lines_l.append("=" * 55)
 
-        self.txt_bs_liab_eq.insert("1.0", "\n".join(lines_l))
+        self._set_text_readonly(self.txt_bs_liab_eq, "\n".join(lines_l))
 
     def _render_income_statement(self):
         pnl = self.report_data.get("income_statement")
@@ -940,24 +1022,24 @@ class ReportFinancialView(tk.Frame):
             lines.append("   menggunakan estimasi harga beli master produk saat migrasi sistem.")
             lines.append("=" * 65 + "\n")
 
-        gross_sales = float(pnl.get("gross_sales", 0.0))
-        deductions = pnl.get("sales_deductions", {})
-        net_sales = float(pnl.get("net_sales", 0.0))
-        cogs = float(pnl.get("cogs", 0.0))
-        gross_profit = float(pnl.get("gross_profit", 0.0))
-        op_expenses = pnl.get("operating_expenses", {})
-        op_income = float(pnl.get("operating_income", 0.0))
-        other_inc = pnl.get("other_income", {})
-        other_exp = pnl.get("other_expenses", {})
-        net_income = float(pnl.get("net_income", 0.0))
+        gross_sales = float(pnl.get("gross_sales") or 0.0)
+        deductions = pnl.get("sales_deductions") or {}
+        net_sales = float(pnl.get("net_sales") or 0.0)
+        cogs = float(pnl.get("cogs") or 0.0)
+        gross_profit = float(pnl.get("gross_profit") or 0.0)
+        op_expenses = pnl.get("operating_expenses") or {}
+        op_income = float(pnl.get("operating_income") or 0.0)
+        other_inc = pnl.get("other_income") or {}
+        other_exp = pnl.get("other_expenses") or {}
+        net_income = float(pnl.get("net_income") or 0.0)
 
         lines.append("I. PENDAPATAN USAHA")
         lines.append("-" * 65)
         lines.append(f"  Penjualan Bruto (4101):{format_rupiah(gross_sales):>40}")
         lines.append("  Dikurangi Potongan & Retur Penjualan:")
-        lines.append(f"    - Retur Penjualan (4102):{format_rupiah(float(deductions.get('sales_returns', 0.0))):>36}")
-        lines.append(f"    - Diskon Penjualan (4103):{format_rupiah(float(deductions.get('sales_discounts', 0.0))):>35}")
-        lines.append(f"    - Potongan Harga (4104):{format_rupiah(float(deductions.get('sales_allowance', 0.0))):>37}")
+        lines.append(f"    - Retur Penjualan (4102):{format_rupiah(float(deductions.get('sales_returns') or 0.0)):>36}")
+        lines.append(f"    - Diskon Penjualan (4103):{format_rupiah(float(deductions.get('sales_discounts') or 0.0)):>35}")
+        lines.append(f"    - Potongan Harga (4104):{format_rupiah(float(deductions.get('sales_allowance') or 0.0)):>37}")
         lines.append("." * 65)
         lines.append(f"  PENDAPATAN USAHA NETTO:{format_rupiah(net_sales):>39}\n")
 
@@ -975,17 +1057,18 @@ class ReportFinancialView(tk.Frame):
         lines.append("III. BEBAN OPERASIONAL USAHA")
         lines.append("-" * 65)
         for item in op_expenses.get("items", []):
-            lines.append(f"  {item.get('code')} - {item.get('name'):<32} {format_rupiah(float(item.get('amount', 0.0))):>20}")
+            name_s = str(item.get("name") or "-")
+            lines.append(f"  {item.get('code') or '-'} - {name_s:<32} {format_rupiah(float(item.get('amount') or 0.0)):>20}")
         lines.append("." * 65)
-        lines.append(f"  Total Beban Usaha:{format_rupiah(float(op_expenses.get('total', 0.0))):>44}\n")
+        lines.append(f"  Total Beban Usaha:{format_rupiah(float(op_expenses.get('total') or 0.0)):>44}\n")
 
         lines.append("=" * 65)
         lines.append(f"  LABA USAHA (OPERATING INCOME):{format_rupiah(op_income):>33}\n")
 
         lines.append("IV. PENDAPATAN & (BEBAN) LAIN-LAIN")
         lines.append("-" * 65)
-        lines.append(f"  Pendapatan Lain-lain (4201, 4202):{format_rupiah(float(other_inc.get('total', 0.0))):>30}")
-        lines.append(f"  Beban Lain-lain (6104, 6201):{format_rupiah(float(other_exp.get('total', 0.0))):>34}")
+        lines.append(f"  Pendapatan Lain-lain (4201, 4202):{format_rupiah(float(other_inc.get('total') or 0.0)):>30}")
+        lines.append(f"  Beban Lain-lain (6104, 6201):{format_rupiah(float(other_exp.get('total') or 0.0)):>34}")
         lines.append("=" * 65)
         lines.append(f"  LABA / (RUGI) BERSIH TAHUN BERJALAN:{format_rupiah(net_income):>27}")
         lines.append("=" * 65)
@@ -995,8 +1078,7 @@ class ReportFinancialView(tk.Frame):
             lines.append("  * Catatan: HPP dan Laba Kotor sebagian/seluruhnya mencakup transaksi historis")
             lines.append(f"    sebelum tanggal aktivasi costing ({cutover_str}) berbasis estimasi bootstrap.")
 
-        self.txt_is.delete("1.0", "end")
-        self.txt_is.insert("1.0", "\n".join(lines))
+        self._set_text_readonly(self.txt_is, "\n".join(lines))
 
     def _render_equity(self):
         eq = self.report_data.get("equity")
@@ -1006,11 +1088,11 @@ class ReportFinancialView(tk.Frame):
         year = eq.get("year", today_wib().year)
         self.lbl_eq_summary.configure(text=f"Laporan Perubahan Ekuitas Pemilik Tahun {year}")
 
-        beg_eq = float(eq.get("beginning_equity", 0.0))
-        add_cap = float(eq.get("additional_capital", 0.0))
-        net_inc = float(eq.get("net_income", 0.0))
-        draws = float(eq.get("withdrawals", 0.0))
-        end_eq = float(eq.get("ending_equity", 0.0))
+        beg_eq = float(eq.get("beginning_equity") or 0.0)
+        add_cap = float(eq.get("additional_capital") or 0.0)
+        net_inc = float(eq.get("net_income") or 0.0)
+        draws = float(eq.get("withdrawals") or 0.0)
+        end_eq = float(eq.get("ending_equity") or 0.0)
 
         lines = []
         lines.append(f"LAPORAN PERUBAHAN EKUITAS PEMILIK — TAHUN {year}")
@@ -1026,8 +1108,7 @@ class ReportFinancialView(tk.Frame):
         lines.append("• Modal Akhir WAJIB sama persis dengan Total Ekuitas pada Neraca per 31 Desember.")
         lines.append("• Akun Prive (3401) dan Pembagian Laba (3402) diperhitungkan sebagai pengurang modal.")
 
-        self.txt_eq.delete("1.0", "end")
-        self.txt_eq.insert("1.0", "\n".join(lines))
+        self._set_text_readonly(self.txt_eq, "\n".join(lines))
 
     def _render_cash_flow(self):
         cf = self.report_data.get("cash_flow")
@@ -1038,44 +1119,43 @@ class ReportFinancialView(tk.Frame):
         e_str = cf.get("end_date", "")
         self.lbl_cf_summary.configure(text=f"Laporan Arus Kas (Metode Langsung) Periode {s_str} s/d {e_str}")
 
-        beg_cash = float(cf.get("beginning_cash", 0.0))
-        op = cf.get("operating_activities", {})
-        inv = cf.get("investing_activities", {})
-        fin = cf.get("financing_activities", {})
-        net_change = float(cf.get("net_change_in_cash", 0.0))
-        end_cash = float(cf.get("ending_cash", 0.0))
+        beg_cash = float(cf.get("beginning_cash") or 0.0)
+        op = cf.get("operating_activities") or {}
+        inv = cf.get("investing_activities") or {}
+        fin = cf.get("financing_activities") or {}
+        net_change = float(cf.get("net_change_in_cash") or 0.0)
+        end_cash = float(cf.get("ending_cash") or 0.0)
 
         lines = []
         lines.append(f"SALDO KAS & SETARA KAS AWAL PERIODE:{format_rupiah(beg_cash):>28}\n")
 
         lines.append("I. ARUS KAS DARI AKTIVITAS OPERASI")
         lines.append("-" * 65)
-        lines.append(f"  Penerimaan Kas dari Pelanggan (Penjualan / AR):{format_rupiah(float(op.get('cash_from_sales', 0.0))):>17}")
-        lines.append(f"  Pembayaran Kas ke Pemasok & Persediaan (AP/PB):{format_rupiah(-float(op.get('cash_for_suppliers', 0.0))):>17}")
-        lines.append(f"  Pengembalian Kas Retur Penjualan:{format_rupiah(-float(op.get('cash_for_refunds', 0.0))):>30}")
-        lines.append(f"  Pengeluaran Kas Operasional & Beban Usaha:{format_rupiah(-float(op.get('cash_for_operations', 0.0))):>22}")
+        lines.append(f"  Penerimaan Kas dari Pelanggan (Penjualan / AR):{format_rupiah(float(op.get('cash_from_sales') or 0.0)):>17}")
+        lines.append(f"  Pembayaran Kas ke Pemasok & Persediaan (AP/PB):{format_rupiah(-float(op.get('cash_for_suppliers') or 0.0)):>17}")
+        lines.append(f"  Pengembalian Kas Retur Penjualan:{format_rupiah(-float(op.get('cash_for_refunds') or 0.0)):>30}")
+        lines.append(f"  Pengeluaran Kas Operasional & Beban Usaha:{format_rupiah(-float(op.get('cash_for_operations') or 0.0)):>22}")
         lines.append("." * 65)
-        lines.append(f"  Arus Kas Bersih dari Aktivitas Operasi:{format_rupiah(float(op.get('net_cash', 0.0))):>24}\n")
+        lines.append(f"  Arus Kas Bersih dari Aktivitas Operasi:{format_rupiah(float(op.get('net_cash') or 0.0)):>24}\n")
 
         lines.append("II. ARUS KAS DARI AKTIVITAS INVESTASI")
         lines.append("-" * 65)
-        lines.append(f"  Perolehan / Pembelian Peralatan & Aset Tetap:{format_rupiah(-float(inv.get('equipment_purchase', 0.0))):>18}")
+        lines.append(f"  Perolehan / Pembelian Peralatan & Aset Tetap:{format_rupiah(-float(inv.get('equipment_purchase') or 0.0)):>18}")
         lines.append("." * 65)
-        lines.append(f"  Arus Kas Bersih dari Aktivitas Investasi:{format_rupiah(float(inv.get('net_cash', 0.0))):>23}\n")
+        lines.append(f"  Arus Kas Bersih dari Aktivitas Investasi:{format_rupiah(float(inv.get('net_cash') or 0.0)):>23}\n")
 
         lines.append("III. ARUS KAS DARI AKTIVITAS PENDANAAN")
         lines.append("-" * 65)
-        lines.append(f"  Setoran Modal / Prive / Pinjaman Bank:{format_rupiah(float(fin.get('net_cash', 0.0))):>26}")
+        lines.append(f"  Setoran Modal / Prive / Pinjaman Bank:{format_rupiah(float(fin.get('net_cash') or 0.0)):>26}")
         lines.append("." * 65)
-        lines.append(f"  Arus Kas Bersih dari Aktivitas Pendanaan:{format_rupiah(float(fin.get('net_cash', 0.0))):>23}\n")
+        lines.append(f"  Arus Kas Bersih dari Aktivitas Pendanaan:{format_rupiah(float(fin.get('net_cash') or 0.0)):>23}\n")
 
         lines.append("=" * 65)
         lines.append(f"KENAIKAN / (PENURUNAN) BERSIH KAS:{format_rupiah(net_change):>30}")
         lines.append(f"SALDO KAS & SETARA KAS AKHIR PERIODE:{format_rupiah(end_cash):>27}")
         lines.append("=" * 65)
 
-        self.txt_cf.delete("1.0", "end")
-        self.txt_cf.insert("1.0", "\n".join(lines))
+        self._set_text_readonly(self.txt_cf, "\n".join(lines))
 
     def _render_trial_balance(self):
         tb = self.report_data.get("trial_balance")
@@ -1085,8 +1165,8 @@ class ReportFinancialView(tk.Frame):
         self.tree_tb.delete(*self.tree_tb.get_children())
 
         is_bal = tb.get("is_balanced", False)
-        tot_d_mut = float(tb.get("total_debit_mutation", 0.0))
-        tot_c_mut = float(tb.get("total_credit_mutation", 0.0))
+        tot_d_mut = float(tb.get("total_debit_mutation") or 0.0)
+        tot_c_mut = float(tb.get("total_credit_mutation") or 0.0)
         status_txt = "SEIMBANG" if is_bal else "TIDAK SEIMBANG"
         self.lbl_tb_summary.configure(
             text=f"Neraca Saldo per {tb.get('as_of_date')} — Status: {status_txt} (ΣD: {format_rupiah(tot_d_mut)} == ΣK: {format_rupiah(tot_c_mut)})"
@@ -1096,10 +1176,10 @@ class ReportFinancialView(tk.Frame):
         rows = tb.get("rows", [])
         for idx, r in enumerate(rows):
             tag = get_zebra_tag(idx)
-            deb_m = float(r.get("debit_mutation", 0.0))
-            cred_m = float(r.get("credit_mutation", 0.0))
-            end_d = float(r.get("ending_debit", 0.0))
-            end_c = float(r.get("ending_credit", 0.0))
+            deb_m = float(r.get("debit_mutation") or 0.0)
+            cred_m = float(r.get("credit_mutation") or 0.0)
+            end_d = float(r.get("ending_debit") or 0.0)
+            end_c = float(r.get("ending_credit") or 0.0)
 
             self.tree_tb.insert(
                 "", "end", iid=str(r.get("code")),
@@ -1108,10 +1188,10 @@ class ReportFinancialView(tk.Frame):
                     r.get("name"),
                     r.get("account_type"),
                     r.get("normal_balance"),
-                    format_rupiah(deb_m) if deb_m > 0 else "-",
-                    format_rupiah(cred_m) if cred_m > 0 else "-",
-                    format_rupiah(end_d) if end_d > 0 else "-",
-                    format_rupiah(end_c) if end_c > 0 else "-"
+                    format_rupiah(deb_m) if abs(deb_m) > 0.005 else "-",
+                    format_rupiah(cred_m) if abs(cred_m) > 0.005 else "-",
+                    format_rupiah(end_d) if abs(end_d) > 0.005 else "-",
+                    format_rupiah(end_c) if abs(end_c) > 0.005 else "-"
                 ),
                 tags=(tag,)
             )
@@ -1126,7 +1206,7 @@ class ReportFinancialView(tk.Frame):
         lines.append("=" * 65)
 
         # 1. Kebijakan
-        pol = nt.get("policies", {})
+        pol = nt.get("policies") or {}
         lines.append("1. KEBIJAKAN AKUNTANSI SIGNIFIKAN:")
         lines.append(f"   • Standar Penyusunan : {pol.get('accounting_standard', pol.get('standard', 'Standar Akuntansi Ritel'))}")
         lines.append(f"   • Metode Valuasi HPP : {pol.get('costing_method', 'Moving Average')}")
@@ -1136,41 +1216,51 @@ class ReportFinancialView(tk.Frame):
         lines.append(f"   • Sistem Inventaris  : {pol.get('inventory_system', 'Perpetual')}")
         lines.append(f"   • Pengakuan Omset    : {pol.get('revenue_recognition', 'Akrual Ritel')}\n")
 
-        # 2. Rincian Akun Material
+        # 2. Rincian Akun Material (sesuaikan dengan skema financial_report_service)
         lines.append("2. RINCIAN AKUN MATERIAL:")
-        cash = nt.get("cash_and_equivalents", {})
-        lines.append(f"   A. Kas & Setara Kas (Total: {format_rupiah(float(cash.get('total', 0.0)))})")
-        for item in cash.get("details", []):
-            lines.append(f"      - {item.get('code')} {item.get('name')}: {format_rupiah(float(item.get('balance', 0.0)))}")
+        cash = nt.get("cash_and_equivalents") or {}
+        cash_items = cash.get("items") if cash.get("items") is not None else (cash.get("details") or [])
+        lines.append(f"   A. Kas & Setara Kas (Total: {format_rupiah(float(cash.get('total') or 0.0))})")
+        for item in cash_items:
+            lines.append(f"      - {item.get('code') or '-'} {item.get('name') or '-'}: {format_rupiah(float(item.get('balance') or 0.0))}")
 
-        ap = nt.get("accounts_payable", {})
-        lines.append(f"\n   B. Utang Usaha (Total: {format_rupiah(float(ap.get('total_outstanding', 0.0)))})")
-        lines.append(f"      - Terbuka: {ap.get('count_open', 0)} dokumen | Jatuh Tempo: {ap.get('count_overdue', 0)} dokumen")
+        ap = nt.get("accounts_payable") or {}
+        ap_amt = float(ap.get("total_amount") if ap.get("total_amount") is not None else (ap.get("total_outstanding") or 0.0))
+        ap_open = int(ap.get("open_invoices_count") if ap.get("open_invoices_count") is not None else (ap.get("count_open") or 0))
+        lines.append(f"\n   B. Utang Usaha (Total: {format_rupiah(ap_amt)})")
+        lines.append(f"      - Faktur Belum Lunas: {ap_open} dokumen")
 
-        ar = nt.get("accounts_receivable", {})
-        lines.append(f"\n   C. Piutang Usaha (Total: {format_rupiah(float(ar.get('total_outstanding', 0.0)))})")
-        lines.append(f"      - Belum Lunas: {ar.get('count_open', 0)} dokumen | Jatuh Tempo: {ar.get('count_overdue', 0)} dokumen")
+        ar = nt.get("accounts_receivable") or {}
+        ar_amt = float(ar.get("total_amount") if ar.get("total_amount") is not None else (ar.get("total_outstanding") or 0.0))
+        ar_open = int(ar.get("open_invoices_count") if ar.get("open_invoices_count") is not None else (ar.get("count_open") or 0))
+        lines.append(f"\n   C. Piutang Usaha (Total: {format_rupiah(ar_amt)})")
+        lines.append(f"      - Faktur Belum Lunas: {ar_open} dokumen")
 
-        inv = nt.get("inventory_valuation", {})
-        lines.append(f"\n   D. Nilai Persediaan Akhir: {format_rupiah(float(inv.get('total_cost_value', 0.0)))}")
+        inv = nt.get("inventory_valuation") or {}
+        inv_amt = float(inv.get("gl_inventory_balance") if inv.get("gl_inventory_balance") is not None else (inv.get("total_cost_value") or 0.0))
+        lines.append(f"\n   D. Nilai Persediaan Akhir: {format_rupiah(inv_amt)}")
 
         # 3. Jurnal Koreksi
-        adjs = nt.get("adjustments_and_corrections", [])
+        adjs = nt.get("adjustments_and_corrections") or []
         lines.append(f"\n3. JURNAL KOREKSI & PENYESUAIAN ({len(adjs)} transaksi tercatat):")
         if adjs:
             for j in adjs[:10]:
-                lines.append(f"   • {j.get('entry_no')} ({j.get('entry_date')}): {j.get('description')} [D=K {format_rupiah(float(j.get('total_debit', 0.0)))}]")
+                adj_amt = float(j.get("amount") if j.get("amount") is not None else (j.get("total_debit") or 0.0))
+                lines.append(f"   • {j.get('entry_no')} ({j.get('entry_date')}): {j.get('description') or '-'} [D=K {format_rupiah(adj_amt)}]")
         else:
             lines.append("   - Tidak ada jurnal penyesuaian khusus pada periode ini.")
 
         # 4. Integritas
-        integ = nt.get("integrity_checks", {})
+        integ = nt.get("integrity_checks") or {}
         lines.append("\n4. HASIL UJI INTEGRITAS LAPORAN:")
-        lines.append(f"• Keseimbangan Neraca (A = L + E): {' Lolos (Seimbang)' if integ.get('balance_sheet_balanced') else ' Terdapat Selisih'}")
-        lines.append(f"   • Selisih Neraca: {format_rupiah(float(integ.get('balance_sheet_discrepancy', 0.0)))}")
+        lines.append(f"   • Keseimbangan Neraca (A = L + E)  : {'Lolos (Seimbang)' if integ.get('balance_sheet_balanced') else 'Terdapat Selisih'}")
+        lines.append(f"   • Selisih Neraca                   : {format_rupiah(float(integ.get('balance_sheet_discrepancy') or 0.0))}")
+        if "cash_flow_reconciled" in integ:
+            lines.append(f"   • Rekonsiliasi Arus Kas == Kas     : {'Lolos' if integ.get('cash_flow_reconciled') else 'Terdapat Selisih'}")
+        if "equity_reconciled" in integ:
+            lines.append(f"   • Rekonsiliasi Ekuitas == Neraca   : {'Lolos' if integ.get('equity_reconciled') else 'Terdapat Selisih'}")
 
-        self.txt_notes.delete("1.0", "end")
-        self.txt_notes.insert("1.0", "\n".join(lines))
+        self._set_text_readonly(self.txt_notes, "\n".join(lines))
 
     # -------------------------------------------------------------------------
     # EXPORT XLSX & PRINT HTML
@@ -1279,19 +1369,19 @@ class ReportFinancialView(tk.Frame):
     def _print_html(self):
         """Mencetak dokumen resmi laporan keuangan via HTML printer browser."""
         receipts_dir = get_receipts_dir()
-        filename = os.path.join(receipts_dir, f"laporan_keuangan_{datetime.now().strftime('%Y%m%d_%H%M%S')}.html")
+        filename = os.path.join(receipts_dir, "laporan_keuangan_preview.html")
 
         store_val = self.cb_store.get()
         bs = self.report_data.get("balance_sheet") or {}
         pnl = self.report_data.get("income_statement") or {}
         cf = self.report_data.get("cash_flow") or {}
-        eq = self.report_data.get("equity") or {}
 
         is_est = pnl.get("is_costing_estimated", False)
         c_date = pnl.get("costing_cutover_date", "")
         c_str = c_date.strftime("%d/%m/%Y") if hasattr(c_date, "strftime") else str(c_date or "")
         esc_c_str = html.escape(c_str)
         esc_store_val = html.escape(str(store_val))
+        printed_at = now_wib().strftime("%d-%m-%Y %H:%M WIB")
         est_banner_html = f"""
     <div style="background:{BG_WARNING}; border:1px solid {BORDER_WARNING_LIGHT}; border-left:4px solid {COLOR_WARNING}; padding:8px 12px; margin-bottom:12px; font-size:9.5pt; color:{TEXT_WARNING}; border-radius:4px;">
         <strong>⚠️ Catatan Transisi Costing (MIG-127):</strong> Periode laporan mencakup transaksi sebelum tanggal aktivasi costing ({esc_c_str}). Nilai HPP dan Laba Kotor untuk transaksi historis disajikan berdasarkan estimasi harga beli saat migrasi bootstrap.
@@ -1333,7 +1423,7 @@ class ReportFinancialView(tk.Frame):
     <h2>LAPORAN KEUANGAN & PEMBUKUAN RESMI</h2>
     <div class="meta">
         <div><strong>Unit Toko:</strong> {esc_store_val}</div>
-        <div><strong>Tanggal Cetak:</strong> {datetime.now().strftime('%d-%m-%Y %H:%M')}</div>
+        <div><strong>Tanggal Cetak:</strong> {printed_at}</div>
     </div>
 
     <!-- NERACA RINGKAS -->
@@ -1344,14 +1434,14 @@ class ReportFinancialView(tk.Frame):
         </thead>
         <tbody>
             <tr class="section-title"><td colspan="2">ASET</td></tr>
-            <tr><td>Total Aset Lancar</td><td class="amount">{format_rupiah(float(bs.get('assets', {}).get('total_current_assets', 0.0)))}</td></tr>
-            <tr><td>Total Aset Tetap Neto</td><td class="amount">{format_rupiah(float(bs.get('assets', {}).get('total_fixed_assets', 0.0)))}</td></tr>
-            <tr class="bold" style="background:{BG_ROW_EVEN};"><td>TOTAL ASET</td><td class="amount">{format_rupiah(float(bs.get('assets', {}).get('total_assets', 0.0)))}</td></tr>
+            <tr><td>Total Aset Lancar</td><td class="amount">{format_rupiah(float((bs.get('assets') or {}).get('total_current_assets') or 0.0))}</td></tr>
+            <tr><td>Total Aset Tetap Neto</td><td class="amount">{format_rupiah(float((bs.get('assets') or {}).get('total_fixed_assets') or 0.0))}</td></tr>
+            <tr class="bold" style="background:{BG_ROW_EVEN};"><td>TOTAL ASET</td><td class="amount">{format_rupiah(float((bs.get('assets') or {}).get('total_assets') or 0.0))}</td></tr>
             
             <tr class="section-title"><td colspan="2">LIABILITAS & EKUITAS</td></tr>
-            <tr><td>Total Kewajiban</td><td class="amount">{format_rupiah(float(bs.get('liabilities', {}).get('total_liabilities', 0.0)))}</td></tr>
-            <tr><td>Total Ekuitas Pemilik</td><td class="amount">{format_rupiah(float(bs.get('equity', {}).get('total_equity', 0.0)))}</td></tr>
-            <tr class="bold" style="background:{BG_ROW_EVEN};"><td>TOTAL KEWAJIBAN & EKUITAS</td><td class="amount">{format_rupiah(float(bs.get('total_liabilities_and_equity', 0.0)))}</td></tr>
+            <tr><td>Total Kewajiban</td><td class="amount">{format_rupiah(float((bs.get('liabilities') or {}).get('total_liabilities') or 0.0))}</td></tr>
+            <tr><td>Total Ekuitas Pemilik</td><td class="amount">{format_rupiah(float((bs.get('equity') or {}).get('total_equity') or 0.0))}</td></tr>
+            <tr class="bold" style="background:{BG_ROW_EVEN};"><td>TOTAL KEWAJIBAN & EKUITAS</td><td class="amount">{format_rupiah(float(bs.get('total_liabilities_and_equity') or 0.0))}</td></tr>
         </tbody>
     </table>
 
@@ -1364,15 +1454,15 @@ class ReportFinancialView(tk.Frame):
             <tr><th>Keterangan Komponen</th><th class="amount">Nilai (Rp)</th></tr>
         </thead>
         <tbody>
-            <tr><td>Pendapatan Usaha Bruto</td><td class="amount">{format_rupiah(float(pnl.get('gross_sales', 0.0)))}</td></tr>
-            <tr><td>Pendapatan Usaha Netto</td><td class="amount">{format_rupiah(float(pnl.get('net_sales', 0.0)))}</td></tr>
-            <tr><td>Harga Pokok Penjualan (HPP Moving Average){est_tag_html}</td><td class="amount">{format_rupiah(float(pnl.get('cogs', 0.0)))}</td></tr>
-            <tr class="bold"><td>Laba Kotor (Gross Profit)</td><td class="amount">{format_rupiah(float(pnl.get('gross_profit', 0.0)))}</td></tr>
-            <tr><td>Total Beban Operasional Usaha</td><td class="amount">{format_rupiah(float(pnl.get('operating_expenses', {}).get('total', 0.0)))}</td></tr>
-            <tr><td>Laba Usaha (Operasional)</td><td class="amount">{format_rupiah(float(pnl.get('operating_income', 0.0)))}</td></tr>
+            <tr><td>Pendapatan Usaha Bruto</td><td class="amount">{format_rupiah(float(pnl.get('gross_sales') or 0.0))}</td></tr>
+            <tr><td>Pendapatan Usaha Netto</td><td class="amount">{format_rupiah(float(pnl.get('net_sales') or 0.0))}</td></tr>
+            <tr><td>Harga Pokok Penjualan (HPP Moving Average){est_tag_html}</td><td class="amount">{format_rupiah(float(pnl.get('cogs') or 0.0))}</td></tr>
+            <tr class="bold"><td>Laba Kotor (Gross Profit)</td><td class="amount">{format_rupiah(float(pnl.get('gross_profit') or 0.0))}</td></tr>
+            <tr><td>Total Beban Operasional Usaha</td><td class="amount">{format_rupiah(float((pnl.get('operating_expenses') or {}).get('total') or 0.0))}</td></tr>
+            <tr><td>Laba Usaha (Operasional)</td><td class="amount">{format_rupiah(float(pnl.get('operating_income') or 0.0))}</td></tr>
             <tr class="bold" style="background:{BG_ROW_EVEN}; border-top:2px solid {TEXT_PRIMARY}; border-bottom:2px solid {TEXT_PRIMARY};">
                 <td>LABA / (RUGI) BERSIH</td>
-                <td class="amount">{format_rupiah(float(pnl.get('net_income', 0.0)))}</td>
+                <td class="amount">{format_rupiah(float(pnl.get('net_income') or 0.0))}</td>
             </tr>
         </tbody>
     </table>
@@ -1384,11 +1474,11 @@ class ReportFinancialView(tk.Frame):
             <tr><th>Aktivitas Kas</th><th class="amount">Nilai (Rp)</th></tr>
         </thead>
         <tbody>
-            <tr><td>Saldo Kas Awal</td><td class="amount">{format_rupiah(float(cf.get('beginning_cash', 0.0)))}</td></tr>
-            <tr><td>Arus Kas Aktivitas Operasi</td><td class="amount">{format_rupiah(float(cf.get('operating_activities', {}).get('net_cash', 0.0)))}</td></tr>
-            <tr><td>Arus Kas Aktivitas Investasi</td><td class="amount">{format_rupiah(float(cf.get('investing_activities', {}).get('net_cash', 0.0)))}</td></tr>
-            <tr><td>Arus Kas Aktivitas Pendanaan</td><td class="amount">{format_rupiah(float(cf.get('financing_activities', {}).get('net_cash', 0.0)))}</td></tr>
-            <tr class="bold" style="background:{BG_ROW_EVEN};"><td>SALDO KAS AKHIR</td><td class="amount">{format_rupiah(float(cf.get('ending_cash', 0.0)))}</td></tr>
+            <tr><td>Saldo Kas Awal</td><td class="amount">{format_rupiah(float(cf.get('beginning_cash') or 0.0))}</td></tr>
+            <tr><td>Arus Kas Aktivitas Operasi</td><td class="amount">{format_rupiah(float((cf.get('operating_activities') or {}).get('net_cash') or 0.0))}</td></tr>
+            <tr><td>Arus Kas Aktivitas Investasi</td><td class="amount">{format_rupiah(float((cf.get('investing_activities') or {}).get('net_cash') or 0.0))}</td></tr>
+            <tr><td>Arus Kas Aktivitas Pendanaan</td><td class="amount">{format_rupiah(float((cf.get('financing_activities') or {}).get('net_cash') or 0.0))}</td></tr>
+            <tr class="bold" style="background:{BG_ROW_EVEN};"><td>SALDO KAS AKHIR</td><td class="amount">{format_rupiah(float(cf.get('ending_cash') or 0.0))}</td></tr>
         </tbody>
     </table>
 
@@ -1405,10 +1495,14 @@ class ReportFinancialView(tk.Frame):
 </body>
 </html>"""
 
-        try:
+        def _bg_write():
             with open(filename, "w", encoding="utf-8") as f:
                 f.write(html_content)
             webbrowser.open(f"file:///{os.path.abspath(filename).replace(os.sep, '/')}")
-        except Exception as e:
+
+        def _on_err(e):
             logger.error(f"Gagal mencetak HTML laporan keuangan: {e}", exc_info=True)
-            messagebox.showerror("Gagal Cetak", f"Gagal membuka jendela cetak: {e}", parent=self)
+            if self.winfo_exists():
+                messagebox.showerror("Gagal Cetak", f"Gagal membuka jendela cetak: {e}", parent=self)
+
+        run_in_background(_bg_write, on_done=lambda _: None, on_error=_on_err, root=self)

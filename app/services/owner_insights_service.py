@@ -11,7 +11,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import and_, case, desc, extract, func, or_
+from sqlalchemy import and_, asc, case, desc, extract, func, or_
 from sqlalchemy.orm import Session, aliased
 
 from app.models import (
@@ -25,6 +25,7 @@ from app.models import (
     EmployeeSchedule,
     GoodsReceipt,
     GoodsReceiptDetail,
+    JournalSourceTypeEnum,
     MovementTypeEnum,
     Product,
     ProductAvgCost,
@@ -68,6 +69,103 @@ def _round_up_5000(val: float) -> float:
     return float(((int(val) + 4999) // 5000) * 5000)
 
 
+def _active_trx_status_filter():
+    return or_(Transaction.status.is_(None), Transaction.status.notin_(_EXCLUDED_TRX_STATUSES))
+
+
+def _mask_phone(phone: Optional[str]) -> Optional[str]:
+    if not phone:
+        return phone
+    s = str(phone).strip()
+    if len(s) <= 4:
+        return "*" * len(s)
+    if len(s) <= 8:
+        return s[:2] + ("*" * (len(s) - 4)) + s[-2:]
+    return s[:4] + ("*" * (len(s) - 8)) + s[-4:]
+
+
+def _build_stock_valuation_subquery(db: Session, store_id: Optional[int]):
+    """Subquery stok & nilai HPP tertimbang per cabang (menghindari inflasi MAX(avg_cost) lintas cabang)."""
+    per_store_q = db.query(
+        ProductStock.warehouse_store_id.label("store_id"),
+        ProductStock.product_id.label("product_id"),
+        func.coalesce(func.sum(ProductStock.stock_qty), 0).label("s_qty"),
+    )
+    if store_id:
+        per_store_q = per_store_q.filter(ProductStock.warehouse_store_id == store_id)
+    per_store_sub = (
+        per_store_q.group_by(ProductStock.warehouse_store_id, ProductStock.product_id)
+        .having(func.coalesce(func.sum(ProductStock.stock_qty), 0) > 0)
+        .subquery()
+    )
+    eff_unit_cost = func.coalesce(func.nullif(ProductAvgCost.avg_cost, 0), Product.buy_price, 0.0)
+    return (
+        db.query(
+            per_store_sub.c.product_id.label("product_id"),
+            func.coalesce(func.sum(per_store_sub.c.s_qty), 0).label("stock_qty"),
+            func.coalesce(func.sum(per_store_sub.c.s_qty * eff_unit_cost), 0).label("stock_value"),
+        )
+        .select_from(per_store_sub)
+        .join(Product, Product.id == per_store_sub.c.product_id)
+        .outerjoin(
+            ProductAvgCost,
+            and_(
+                ProductAvgCost.product_id == per_store_sub.c.product_id,
+                ProductAvgCost.store_id == per_store_sub.c.store_id,
+            ),
+        )
+        .group_by(per_store_sub.c.product_id)
+        .subquery()
+    )
+
+
+def _load_user_hourly_rates(db: Session) -> Dict[int, float]:
+    return {
+        uid: (float(ur or 0) if float(ur or 0) > 0 else float(rr or 0))
+        for uid, ur, rr in db.query(User.id, User.hourly_cost_rate, Role.hourly_cost_rate)
+        .outerjoin(Role, User.role_id == Role.id)
+        .all()
+    }
+
+
+def _compute_approved_overtime(
+    db: Session,
+    store_id: Optional[int],
+    d_start: date,
+    d_end: date,
+    show_cost: bool,
+    user_rates: Optional[Dict[int, float]] = None,
+) -> Tuple[float, Optional[float]]:
+    ot_q = db.query(EmployeeOvertime.user_id, EmployeeOvertime.planned_minutes).filter(
+        EmployeeOvertime.overtime_date >= d_start,
+        EmployeeOvertime.overtime_date <= d_end,
+        EmployeeOvertime.status == RequestStatusEnum.APPROVED,
+    )
+    if store_id:
+        ot_q = ot_q.filter(EmployeeOvertime.store_id == store_id)
+    ot_rows = ot_q.all()
+    ot_hours = round(sum(float(m or 0) / 60.0 for _, m in ot_rows), 2)
+    if not show_cost:
+        return ot_hours, None
+    rates = user_rates if user_rates is not None else (_load_user_hourly_rates(db) if ot_rows else {})
+    ot_cost = round(sum((float(m or 0) / 60.0) * rates.get(uid, 0.0) for uid, m in ot_rows), 2)
+    return ot_hours, ot_cost
+
+
+def _weighted_target_metrics(targets) -> Tuple[float, float]:
+    if not targets:
+        return 20.0, 15.0
+    weights = [max(0.0, float(t.target_revenue or 0.0)) for t in targets]
+    tot_w = sum(weights)
+    if tot_w > 0:
+        margin_pct = sum(float(t.target_gross_margin_pct or 20.0) * w for t, w in zip(targets, weights)) / tot_w
+        opex_pct = sum(float(t.max_opex_ratio_pct or 15.0) * w for t, w in zip(targets, weights)) / tot_w
+    else:
+        margin_pct = sum(float(t.target_gross_margin_pct or 20.0) for t in targets) / len(targets)
+        opex_pct = sum(float(t.max_opex_ratio_pct or 15.0) for t in targets) / len(targets)
+    return round(margin_pct, 2), round(opex_pct, 2)
+
+
 def _period_sales_and_cogs(
     db: Session,
     start_dt: datetime,
@@ -78,7 +176,7 @@ def _period_sales_and_cogs(
     trx_filters = [
         Transaction.created_at >= start_dt,
         Transaction.created_at < end_dt,
-        Transaction.status.notin_(_EXCLUDED_TRX_STATUSES),
+        _active_trx_status_filter(),
         Transaction.grand_total >= 0,
     ]
     if store_id:
@@ -174,10 +272,10 @@ def compute_fifo_expiring_batches(
         ProductStock.warehouse_store_id, ProductStock.product_id
     ).having(func.coalesce(func.sum(ProductStock.stock_qty), 0) > 0).subquery()
 
-    # Urutkan berdasarkan expiry_date terbaru agar batch historis lama tidak menggeser batch aktif di atas limit 1000
+    # Prioritaskan item dengan tanggal kadaluarsa terdekat (termasuk yang sudah lewat/kritis)
     cand_q = db.query(
         GoodsReceiptDetail.product_id,
-        func.max(GoodsReceiptDetail.expiry_date).label("latest_exp"),
+        func.min(GoodsReceiptDetail.expiry_date).label("earliest_exp"),
     ).join(
         GoodsReceipt, GoodsReceiptDetail.receipt_id == GoodsReceipt.id
     ).join(
@@ -194,7 +292,7 @@ def compute_fifo_expiring_batches(
         cand_q = cand_q.filter(GoodsReceipt.store_id == store_id)
     cand_pids = [
         r[0] for r in cand_q.group_by(GoodsReceiptDetail.product_id)
-        .order_by(desc("latest_exp")).limit(1000).all()
+        .order_by(asc("earliest_exp")).limit(1000).all()
     ]
 
     if not cand_pids:
@@ -289,13 +387,14 @@ def compute_fifo_expiring_batches(
             })
 
     items.sort(key=lambda x: (x["days_left"], -x["at_risk_value"]))
-    items = items[:limit]
+    total_batches = len(items)
     total_risk = round(sum(x["at_risk_value"] for x in items), 2)
+    items = items[:limit]
     return {
         "as_of_date": today.strftime("%Y-%m-%d"),
         "days_threshold": days_threshold,
         "summary": {
-            "total_expiring_batches": len(items),
+            "total_expiring_batches": total_batches,
             "total_at_risk_value": total_risk,
         },
         "items": items,
@@ -308,6 +407,7 @@ def compute_target_planner(
     year: int,
     month: int,
     show_cost: bool = True,
+    show_customer_phone: bool = True,
 ) -> Dict[str, Any]:
     today = get_today_wib()
     days_in_month = calendar.monthrange(year, month)[1]
@@ -332,12 +432,7 @@ def compute_target_planner(
         tq = tq.filter(SalesTarget.store_id == store_id)
     targets = tq.all()
     target_revenue = round(sum(float(t.target_revenue or 0) for t in targets), 2)
-    target_margin_pct = round(
-        sum(float(t.target_gross_margin_pct or 20.0) for t in targets) / len(targets), 2
-    ) if targets else 20.0
-    max_opex_pct = round(
-        sum(float(t.max_opex_ratio_pct or 15.0) for t in targets) / len(targets), 2
-    ) if targets else 15.0
+    target_margin_pct, max_opex_pct = _weighted_target_metrics(targets)
     target_notes = targets[0].notes if (len(targets) == 1 and targets[0].notes) else ""
 
     perf = _period_sales_and_cogs(db, start_dt, end_dt, store_id, include_cogs=show_cost)
@@ -369,7 +464,7 @@ def compute_target_planner(
     ).filter(
         Transaction.created_at >= datetime.combine(pat_start, datetime.min.time()),
         Transaction.created_at < datetime.combine(pat_end + timedelta(days=1), datetime.min.time()),
-        Transaction.status.notin_(_EXCLUDED_TRX_STATUSES),
+        _active_trx_status_filter(),
         Transaction.grand_total >= 0,
     )
     if store_id:
@@ -429,9 +524,26 @@ def compute_target_planner(
         "by_day_of_week": day_of_week_stats,
     }
 
-    # Segmentasi Member RFM-lite (untuk kampanye WA / re-aktivasi event)
-    customers = db.query(Customer).filter(Customer.is_active == True).order_by(desc(Customer.total_spent)).limit(500).all()
+    # Segmentasi Member RFM-lite (agregasi SQL penuh atas seluruh member aktif, lalu detail top 500 -> 150)
+    cutoff_30 = today - timedelta(days=30)
+    cutoff_60 = today - timedelta(days=60)
+    seg_expr = case(
+        (Customer.last_transaction_date.is_(None), "NEVER"),
+        (func.date(Customer.last_transaction_date) >= cutoff_30, "ACTIVE"),
+        (func.date(Customer.last_transaction_date) >= cutoff_60, "COOLING"),
+        else_="DORMANT",
+    )
     seg_counts = {"ACTIVE": 0, "COOLING": 0, "DORMANT": 0, "NEVER": 0}
+    for seg_val, cnt_val in (
+        db.query(seg_expr.label("seg"), func.count(Customer.id))
+        .filter(Customer.is_active == True)
+        .group_by(seg_expr)
+        .all()
+    ):
+        if seg_val in seg_counts:
+            seg_counts[seg_val] = int(cnt_val or 0)
+
+    customers = db.query(Customer).filter(Customer.is_active == True).order_by(desc(Customer.total_spent)).limit(500).all()
     target_members = []
     for c in customers:
         if c.last_transaction_date:
@@ -452,13 +564,12 @@ def compute_target_planner(
             last_str = "Belum Pernah"
             seg = "NEVER"
             act = "Promo Belanja Pertama Member Baru"
-        seg_counts[seg] += 1
         tier_str = c.tier.value if hasattr(c.tier, "value") else str(c.tier or "REGULAR")
         target_members.append({
             "customer_id": c.id,
             "code": c.code,
             "name": c.name,
-            "phone": c.phone,
+            "phone": c.phone if show_customer_phone else _mask_phone(c.phone),
             "tier": tier_str,
             "total_spent": float(c.total_spent or 0),
             "total_transactions": int(c.total_transactions or 0),
@@ -571,19 +682,8 @@ def compute_promo_advisor(
     # 1. Near-Expiry (FIFO-allocated)
     exp_res = compute_fifo_expiring_batches(db, store_id, days_threshold=45, show_cost=show_cost, limit=limit)
 
-    # 2 & 3. Overstock / Slow-Moving & High-Margin Low-Velocity dalam 1 query batch
-    stock_q = db.query(
-        ProductStock.product_id,
-        func.coalesce(func.sum(ProductStock.stock_qty), 0).label("stock_qty"),
-    )
-    if store_id:
-        stock_q = stock_q.filter(ProductStock.warehouse_store_id == store_id)
-    stock_sub = stock_q.group_by(ProductStock.product_id).having(func.coalesce(func.sum(ProductStock.stock_qty), 0) > 0).subquery()
-
-    cost_q = db.query(ProductAvgCost.product_id, func.max(ProductAvgCost.avg_cost).label("avg_cost"))
-    if store_id:
-        cost_q = cost_q.filter(ProductAvgCost.store_id == store_id)
-    cost_sub = cost_q.group_by(ProductAvgCost.product_id).subquery()
+    # 2 & 3. Overstock / Slow-Moving & High-Margin Low-Velocity (valuasi tertimbang per cabang)
+    val_sub = _build_stock_valuation_subquery(db, store_id)
 
     sales_q = db.query(
         TransactionDetail.product_id,
@@ -592,14 +692,14 @@ def compute_promo_advisor(
     ).join(Transaction, TransactionDetail.transaction_id == Transaction.id).filter(
         Transaction.created_at >= start_dt,
         Transaction.created_at < end_dt,
-        Transaction.status.notin_(_EXCLUDED_TRX_STATUSES),
+        _active_trx_status_filter(),
         TransactionDetail.is_reward == False,
     )
     if store_id:
         sales_q = sales_q.filter(Transaction.store_id == store_id)
     sales_sub = sales_q.group_by(TransactionDetail.product_id).subquery()
 
-    unit_cost_expr = func.coalesce(cost_sub.c.avg_cost, Product.buy_price, 0.0)
+    unit_cost_expr = func.coalesce(val_sub.c.stock_value / func.nullif(val_sub.c.stock_qty, 0), Product.buy_price, 0.0)
     rows = db.query(
         Product.id,
         Product.barcode,
@@ -610,14 +710,13 @@ def compute_promo_advisor(
         Product.target_coverage_days,
         Category.name.label("cat_name"),
         Unit.name.label("unit_name"),
-        stock_sub.c.stock_qty,
+        val_sub.c.stock_qty,
+        val_sub.c.stock_value,
         unit_cost_expr.label("unit_cost"),
         func.coalesce(sales_sub.c.sold_qty, 0).label("sold_qty"),
         func.coalesce(sales_sub.c.sold_rev, 0).label("sold_rev"),
     ).select_from(Product).join(
-        stock_sub, Product.id == stock_sub.c.product_id
-    ).outerjoin(
-        cost_sub, Product.id == cost_sub.c.product_id
+        val_sub, Product.id == val_sub.c.product_id
     ).outerjoin(
         sales_sub, Product.id == sales_sub.c.product_id
     ).outerjoin(
@@ -625,7 +724,7 @@ def compute_promo_advisor(
     ).outerjoin(
         Unit, Product.unit_id == Unit.id
     ).filter(Product.is_active == True).order_by(
-        (stock_sub.c.stock_qty * unit_cost_expr).desc()
+        val_sub.c.stock_value.desc()
     ).limit(1500).all()
 
     overstock_items = []
@@ -640,12 +739,15 @@ def compute_promo_advisor(
         max_cap = float((r.max_display_stock or 0) + (r.max_warehouse_stock or 0))
         cov_target = max(14, int(r.target_coverage_days or 14))
         margin_pct = round(((sell_p - cost_p) / sell_p * 100.0), 1) if (sell_p > 0 and cost_p > 0) else 0.0
-        trapped_val = round(stk * cost_p, 2) if show_cost else 0.0
+        trapped_val = round(float(r.stock_value or 0), 2) if show_cost else 0.0
 
         is_over_cap = max_cap > 0 and stk > max_cap
         is_slow_dos = dos > max(45.0, cov_target * 2.5)
         if is_over_cap or is_slow_dos:
-            rec = "Promo Bundling / Grosir Bertingkat" if margin_pct >= 20 else "Clearance Diskon 10-20% (Jaga Floor HPP)"
+            if not show_cost:
+                rec = "Promo Bundling / Clearance Bertahap"
+            else:
+                rec = "Promo Bundling / Grosir Bertingkat" if margin_pct >= 20 else "Clearance Diskon 10-20% (Jaga Floor HPP)"
             overstock_items.append({
                 "product_id": r.id,
                 "barcode": r.barcode,
@@ -684,7 +786,16 @@ def compute_promo_advisor(
     overstock_items = overstock_items[:limit]
     high_margin_items = high_margin_items[:limit]
 
-    # 4. Pasangan Bundling (Market Basket Analysis — bounded <= 90 hari, uses idx_td_trx_prod)
+    # 4. Pasangan Bundling (Market Basket Analysis — dibatasi maks 5.000 struk terbaru agar self-join tetap ringan)
+    cand_trx_q = db.query(Transaction.id.label("trx_id")).filter(
+        Transaction.created_at >= start_dt,
+        Transaction.created_at < end_dt,
+        _active_trx_status_filter(),
+    )
+    if store_id:
+        cand_trx_q = cand_trx_q.filter(Transaction.store_id == store_id)
+    cand_trx_sub = cand_trx_q.order_by(Transaction.id.desc()).limit(5000).subquery()
+
     d1 = aliased(TransactionDetail)
     d2 = aliased(TransactionDetail)
     p1 = aliased(Product)
@@ -701,6 +812,8 @@ def compute_promo_advisor(
         func.count(func.distinct(d1.transaction_id)).label("pair_count"),
         func.avg(Transaction.grand_total).label("avg_basket"),
     ).select_from(d1).join(
+        cand_trx_sub, d1.transaction_id == cand_trx_sub.c.trx_id
+    ).join(
         d2, and_(d1.transaction_id == d2.transaction_id, d1.product_id < d2.product_id)
     ).join(
         Transaction, d1.transaction_id == Transaction.id
@@ -709,14 +822,9 @@ def compute_promo_advisor(
     ).join(
         p2, d2.product_id == p2.id
     ).filter(
-        Transaction.created_at >= start_dt,
-        Transaction.created_at < end_dt,
-        Transaction.status.notin_(_EXCLUDED_TRX_STATUSES),
         d1.is_reward == False,
         d2.is_reward == False,
     )
-    if store_id:
-        pair_q = pair_q.filter(Transaction.store_id == store_id)
     pair_rows = pair_q.group_by(
         d1.product_id, p1.name, p1.barcode, p1.sell_price,
         d2.product_id, p2.name, p2.barcode, p2.sell_price,
@@ -764,7 +872,7 @@ def compute_promo_advisor(
     ).filter(
         Transaction.created_at >= start_dt,
         Transaction.created_at < end_dt,
-        Transaction.status.notin_(_EXCLUDED_TRX_STATUSES),
+        _active_trx_status_filter(),
         TransactionDetail.promotion_id.isnot(None),
     )
     if store_id:
@@ -802,7 +910,7 @@ def compute_promo_advisor(
     ).filter(
         Transaction.created_at >= start_dt,
         Transaction.created_at < end_dt,
-        Transaction.status.notin_(_EXCLUDED_TRX_STATUSES),
+        _active_trx_status_filter(),
         Transaction.discount_promo > 0,
     )
     if store_id:
@@ -831,7 +939,8 @@ def compute_promo_advisor(
     }
 
 
-def _parse_hh_range(start_str: Optional[str], end_str: Optional[str]) -> List[int]:
+def _parse_hh_range(start_str: Optional[str], end_str: Optional[str]) -> List[Tuple[int, int]]:
+    """Kembalikan list (day_offset, hour); jam setelah tengah malam pada shift overnight mendapat day_offset=1."""
     try:
         sh = int(str(start_str or "08:00").split(":")[0])
         eh = int(str(end_str or "16:00").split(":")[0])
@@ -840,9 +949,8 @@ def _parse_hh_range(start_str: Optional[str], end_str: Optional[str]) -> List[in
     sh = max(0, min(23, sh))
     eh = max(0, min(24, eh))
     if eh <= sh:
-        # Shift lintas tengah malam
-        return list(range(sh, 24)) + list(range(0, eh))
-    return list(range(sh, eh))
+        return [(0, h) for h in range(sh, 24)] + [(1, h) for h in range(0, eh)]
+    return [(0, h) for h in range(sh, eh)]
 
 
 def compute_staffing_heatmap(
@@ -872,7 +980,7 @@ def compute_staffing_heatmap(
     ).filter(
         Transaction.created_at >= start_dt,
         Transaction.created_at < end_dt,
-        Transaction.status.notin_(_EXCLUDED_TRX_STATUSES),
+        _active_trx_status_filter(),
         Transaction.grand_total >= 0,
     )
     if store_id:
@@ -890,10 +998,7 @@ def compute_staffing_heatmap(
         slot_sales[key] += float(r.sales or 0)
 
     # 2. Peta tarif biaya/jam karyawan (User.hourly_cost_rate fallback Role.hourly_cost_rate)
-    user_rates: Dict[int, float] = {}
-    for uid, u_rate, r_rate in db.query(User.id, User.hourly_cost_rate, Role.hourly_cost_rate).outerjoin(Role, User.role_id == Role.id).all():
-        eff = float(u_rate or 0) if float(u_rate or 0) > 0 else float(r_rate or 0)
-        user_rates[uid] = eff
+    user_rates = _load_user_hourly_rates(db)
 
     # 3. Kehadiran aktual (EmployeeAttendance), fallback EmployeeSchedule bila absensi kosong
     att_q = db.query(EmployeeAttendance).filter(
@@ -913,23 +1018,26 @@ def compute_staffing_heatmap(
     for att in att_rows:
         if not att.check_in_time:
             continue
-        covered_dates.add(att.attendance_date)
+        covered_dates.add((att.store_id, att.attendance_date))
         ci = att.check_in_time
         co = att.check_out_time or (ci + timedelta(hours=8))
         if co <= ci:
             co = ci + timedelta(hours=1)
         rate = user_rates.get(att.user_id, 0.0)
-        # Iterasi tiap jam yang disentuh shift (dibatasi max 24 jam per log untuk keamanan data kotor)
+        # Iterasi tiap jam dengan prorata durasi aktual (dibatasi max 24 slot per log)
         hr_cursor = ci.replace(minute=0, second=0, microsecond=0)
         steps = 0
         while hr_cursor < co and steps < 24:
-            key = (hr_cursor.weekday(), hr_cursor.hour)
-            slot_staff_hours[key] += 1.0
-            slot_labor_cost[key] += rate
-            hr_cursor += timedelta(hours=1)
+            slot_end = hr_cursor + timedelta(hours=1)
+            overlap_hrs = max(0.0, (min(co, slot_end) - max(ci, hr_cursor)).total_seconds() / 3600.0)
+            if overlap_hrs > 0:
+                key = (hr_cursor.weekday(), hr_cursor.hour)
+                slot_staff_hours[key] += overlap_hrs
+                slot_labor_cost[key] += rate * overlap_hrs
+            hr_cursor = slot_end
             steps += 1
 
-    # Fallback jadwal untuk tanggal yang belum ada scan absensi
+    # Fallback jadwal per (store_id, tanggal) yang belum ada scan absensi
     sch_q = db.query(EmployeeSchedule).filter(
         EmployeeSchedule.schedule_date >= d_start,
         EmployeeSchedule.schedule_date <= d_end,
@@ -943,25 +1051,17 @@ def compute_staffing_heatmap(
         coverage_source = "attendance+schedule"
 
     for sch in sch_rows:
-        if sch.schedule_date in covered_dates:
+        if (sch.store_id, sch.schedule_date) in covered_dates:
             continue
         wd = sch.schedule_date.weekday()
         rate = user_rates.get(sch.user_id, 0.0)
-        for h in _parse_hh_range(sch.start_time, sch.end_time):
-            slot_staff_hours[(wd, h)] += 1.0
-            slot_labor_cost[(wd, h)] += rate
+        for day_off, h in _parse_hh_range(sch.start_time, sch.end_time):
+            slot_key = ((wd + day_off) % 7, h)
+            slot_staff_hours[slot_key] += 1.0
+            slot_labor_cost[slot_key] += rate
 
     # 4. Lembur yang disetujui (EmployeeOvertime APPROVED)
-    ot_q = db.query(EmployeeOvertime).filter(
-        EmployeeOvertime.overtime_date >= d_start,
-        EmployeeOvertime.overtime_date <= d_end,
-        EmployeeOvertime.status == RequestStatusEnum.APPROVED,
-    )
-    if store_id:
-        ot_q = ot_q.filter(EmployeeOvertime.store_id == store_id)
-    ot_rows = ot_q.all()
-    total_ot_hours = round(sum(float(o.planned_minutes or 0) / 60.0 for o in ot_rows), 2)
-    est_ot_cost = round(sum((float(o.planned_minutes or 0) / 60.0) * user_rates.get(o.user_id, 0.0) for o in ot_rows), 2) if show_cost else None
+    total_ot_hours, est_ot_cost = _compute_approved_overtime(db, store_id, d_start, d_end, show_cost, user_rates=user_rates)
 
     # 5. Bangun slot aktif & klasifikasi rekomendasi
     all_keys = sorted(set(slot_trx.keys()) | set(slot_staff_hours.keys()))
@@ -1061,9 +1161,17 @@ def compute_cost_efficiency(
     prev_perf = _period_sales_and_cogs(db, prev_start_dt, prev_end_dt, store_id, include_cogs=show_cost)
     net_rev = cur_perf["net_revenue"]
 
-    # 1. Beban Operasional GL (6xxx / BEBAN selain 5101 HPP) memakai engine GL yang sudah ada
-    cur_gl = get_account_balances(db, start_date=d_start, end_date=d_end, store_id=store_id, account_types=[AccountTypeEnum.BEBAN])
-    prev_gl = get_account_balances(db, start_date=prev_start, end_date=prev_end, store_id=store_id, account_types=[AccountTypeEnum.BEBAN])
+    # 1. Beban Operasional GL (6xxx / BEBAN selain 5101 HPP; kecualikan EOM_CLOSING agar bulan tutup tetap akurat)
+    cur_gl = get_account_balances(
+        db, start_date=d_start, end_date=d_end, store_id=store_id,
+        account_types=[AccountTypeEnum.BEBAN],
+        exclude_source_types=[JournalSourceTypeEnum.EOM_CLOSING],
+    )
+    prev_gl = get_account_balances(
+        db, start_date=prev_start, end_date=prev_end, store_id=store_id,
+        account_types=[AccountTypeEnum.BEBAN],
+        exclude_source_types=[JournalSourceTypeEnum.EOM_CLOSING],
+    )
 
     gl_items = []
     total_gl_opex = 0.0
@@ -1166,33 +1274,23 @@ def compute_cost_efficiency(
     void_count, void_amount = void_q.first() or (0, 0)
     void_count, void_amount = int(void_count or 0), round(float(void_amount or 0), 2)
 
-    # 3c. Modal tertahan di Dead Stock (60+ hari tanpa penjualan — cukup scan transaksi >= dead_cutoff!)
+    # 3c. Modal tertahan di Dead Stock (60+ hari tanpa penjualan hingga akhir periode laporan)
     dead_cutoff = datetime.combine(d_end - timedelta(days=59), datetime.min.time())
     recent_sale_q = db.query(
         TransactionDetail.product_id.label("product_id"),
     ).join(Transaction, TransactionDetail.transaction_id == Transaction.id).filter(
-        Transaction.status.notin_(_EXCLUDED_TRX_STATUSES),
+        _active_trx_status_filter(),
         Transaction.created_at >= dead_cutoff,
+        Transaction.created_at < cur_end_dt,
     )
     if store_id:
         recent_sale_q = recent_sale_q.filter(Transaction.store_id == store_id)
     recent_sale_sub = recent_sale_q.distinct().subquery()
 
-    stk_q = db.query(ProductStock.product_id, func.sum(ProductStock.stock_qty).label("qty")).filter(ProductStock.stock_qty > 0)
-    if store_id:
-        stk_q = stk_q.filter(ProductStock.warehouse_store_id == store_id)
-    stk_sub = stk_q.group_by(ProductStock.product_id).subquery()
-
-    cst_q = db.query(ProductAvgCost.product_id, func.max(ProductAvgCost.avg_cost).label("avg_cost"))
-    if store_id:
-        cst_q = cst_q.filter(ProductAvgCost.store_id == store_id)
-    cst_sub = cst_q.group_by(ProductAvgCost.product_id).subquery()
-
+    dead_val_sub = _build_stock_valuation_subquery(db, store_id)
     dead_cap_q = db.query(
-        func.coalesce(func.sum(stk_sub.c.qty * func.coalesce(cst_sub.c.avg_cost, Product.buy_price, 0)), 0)
-    ).select_from(Product).join(stk_sub, Product.id == stk_sub.c.product_id).outerjoin(
-        cst_sub, Product.id == cst_sub.c.product_id
-    ).outerjoin(
+        func.coalesce(func.sum(dead_val_sub.c.stock_value), 0)
+    ).select_from(Product).join(dead_val_sub, Product.id == dead_val_sub.c.product_id).outerjoin(
         recent_sale_sub, Product.id == recent_sale_sub.c.product_id
     ).filter(
         Product.is_active == True,
@@ -1202,30 +1300,18 @@ def compute_cost_efficiency(
     dead_stock_capital = round(float(dead_cap_q.scalar() or 0), 2) if show_cost else 0.0
 
     # 3d. Lembur disetujui
-    ot_rows = db.query(EmployeeOvertime.user_id, EmployeeOvertime.planned_minutes).filter(
-        EmployeeOvertime.overtime_date >= d_start,
-        EmployeeOvertime.overtime_date <= d_end,
-        EmployeeOvertime.status == RequestStatusEnum.APPROVED,
-        *([EmployeeOvertime.store_id == store_id] if store_id else []),
-    ).all()
-    ot_hours = round(sum(float(m or 0) / 60.0 for _, m in ot_rows), 2)
-    ot_cost = 0.0
-    if ot_rows and show_cost:
-        u_rates = {
-            uid: (float(ur or 0) if float(ur or 0) > 0 else float(rr or 0))
-            for uid, ur, rr in db.query(User.id, User.hourly_cost_rate, Role.hourly_cost_rate).outerjoin(Role, User.role_id == Role.id).all()
-        }
-        ot_cost = round(sum((float(m or 0) / 60.0) * u_rates.get(uid, 0.0) for uid, m in ot_rows), 2)
+    ot_hours, ot_cost = _compute_approved_overtime(db, store_id, d_start, d_end, show_cost)
+    ot_cost_val = float(ot_cost or 0.0)
 
-    # Target batas rasio OPEX
-    tq = db.query(SalesTarget.max_opex_ratio_pct).filter(
+    # Target batas rasio OPEX (rata-rata tertimbang target omset)
+    tq = db.query(SalesTarget).filter(
         SalesTarget.period_year == d_end.year,
         SalesTarget.period_month == d_end.month,
         *([SalesTarget.store_id == store_id] if store_id else []),
     ).all()
-    max_opex_budget_pct = round(sum(float(x[0] or 15.0) for x in tq) / len(tq), 2) if tq else 15.0
+    _, max_opex_budget_pct = _weighted_target_metrics(tq)
 
-    total_direct_leakage = round(shrinkage_value + cash_shortage + ot_cost, 2)
+    total_direct_leakage = round(shrinkage_value + cash_shortage + ot_cost_val, 2)
     net_profit_est = round(cur_perf["gross_profit"] - effective_opex, 2) if show_cost else None
     net_margin_pct = round((net_profit_est / net_rev * 100.0), 2) if (show_cost and net_rev > 0 and net_profit_est is not None) else None
 
@@ -1269,10 +1355,15 @@ def compute_cost_efficiency(
             "action": "Cairkan modal dengan promo clearance / bundling dan hentikan pembelian ulang item terkait.",
         })
     if ot_hours > 0:
+        ot_finding = (
+            f"Total {ot_hours} jam lembur disetujui (estimasi biaya Rp {ot_cost_val:,.0f})."
+            if show_cost
+            else f"Total {ot_hours} jam lembur disetujui dalam periode ini."
+        )
         savings_tips.append({
-            "impact_amount": ot_cost,
+            "impact_amount": ot_cost_val if show_cost else ot_hours,
             "area": "Jam Lembur Karyawan",
-            "finding": f"Total {ot_hours} jam lembur disetujui (estimasi biaya Rp {ot_cost:,.0f}).",
+            "finding": ot_finding,
             "action": "Cocokkan jadwal lembur dengan Tab Jam Sibuk agar lembur hanya dipakai di slot 'TAMBAH STAF'.",
         })
     savings_tips.sort(key=lambda x: -x["impact_amount"])

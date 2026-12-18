@@ -91,17 +91,17 @@ class DatabaseResetDialog(StandardModal):
         acc_grid.columnconfigure(1, weight=1)
 
         accounts = [
-            ("• Administrator : admin (Password: admin123)", 0, 0),
-            ("• Kasir 1         : kasir1 (Password: kasir123)", 1, 0),
-            ("• Supervisor    : spv1 (Password: spv12345)", 0, 1),
-            ("• Staff Gudang  : gudang1 (Password: gudang123)", 1, 1),
+            ("• Administrator : admin (Mempertahankan password konfirmasi reset)", 0, 0),
+            ("• Role Standar  : Admin, Supervisor, Cashier, Warehouse", 1, 0),
+            ("• Profil & Master : Satuan, Kategori, Rak & Chart of Accounts", 0, 1),
+            ("• Akun Demo     : Hanya dibuat bila mode dev/test diaktifkan", 1, 1),
         ]
         for txt, r, c in accounts:
             tk.Label(acc_grid, text=txt, font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, anchor="w").grid(row=r, column=c, sticky="w", pady=(0, SP_2 if r == 0 else 0))
 
         tk.Label(
             info_box, text="* Tidak ada seeder data lain (produk sampel & katalog dikosongkan).",
-            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED
+            font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED
         ).pack(anchor="w", pady=(SP_4, 0))
 
         # 3. Confirmation Form Inputs (Grid Simetris Sejajar)
@@ -198,13 +198,15 @@ class DatabaseResetDialog(StandardModal):
             self.is_running = False
             if not self.winfo_exists():
                 return
+            acc_list = (res or {}).get("default_accounts") or [{"username": "admin", "role": "Admin"}]
+            acc_lines = "\n".join(f"• {a.get('role', '-')}: {a.get('username', '-')}" for a in acc_list)
             messagebox.showinfo(
                 "Reset Database Berhasil",
                 "Database berhasil direset ke kondisi toko baru!\n\n"
-                "Hanya Role & User default yang direstore:\n"
-                "• Admin: admin (Password: admin123)\n"
-                "• Kasir: kasir1 (Password: kasir123)\n\n"
-                "Aplikasi akan otomatis logout sekarang. Silakan login kembali menggunakan akun default.",
+                "Akun & Role yang dipulihkan:\n"
+                f"{acc_lines}\n\n"
+                "Gunakan password Administrator yang Anda konfirmasi untuk login kembali.\n"
+                "Aplikasi akan otomatis logout sekarang.",
                 parent=self
             )
             self.close_modal()

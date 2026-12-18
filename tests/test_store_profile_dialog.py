@@ -53,7 +53,17 @@ def test_store_profile_dialog_no_redundant_footer(tk_root):
         dlg.ent_phone.delete(0, "end")
         dlg.ent_phone.insert(0, "08123456789")
 
-        with patch("desktop.views.store_profile_dialog.api_client.create_store") as mock_create, \
+        def _sync_bg(func, on_done=None, on_error=None, **kwargs):
+            try:
+                res = func()
+                if on_done:
+                    on_done(res)
+            except Exception as exc:
+                if on_error:
+                    on_error(exc)
+
+        with patch("desktop.views.store_profile_dialog.run_in_background", side_effect=_sync_bg), \
+             patch("desktop.views.store_profile_dialog.api_client.create_store") as mock_create, \
              patch("tkinter.messagebox.showinfo"):
             mock_create.return_value = {"id": 1, "name": "EMS SOFT TEST"}
             dlg._do_save()
@@ -131,7 +141,17 @@ def test_store_profile_dialog_qris_static_validation_and_save(tk_root):
         dlg.ent_qris_static.delete(0, "end")
         dlg.ent_qris_static.insert(0, valid_qris)
         dlg._validate_qris_preview()
-        with patch("desktop.views.store_profile_dialog.api_client.create_store") as mock_create, \
+        def _sync_bg(func, on_done=None, on_error=None, **kwargs):
+            try:
+                res = func()
+                if on_done:
+                    on_done(res)
+            except Exception as exc:
+                if on_error:
+                    on_error(exc)
+
+        with patch("desktop.views.store_profile_dialog.run_in_background", side_effect=_sync_bg), \
+             patch("desktop.views.store_profile_dialog.api_client.create_store") as mock_create, \
              patch("tkinter.messagebox.showinfo"):
             mock_create.return_value = {"id": 9, "name": "Toko QRIS Valid"}
             dlg._do_save()

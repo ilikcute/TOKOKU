@@ -211,6 +211,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         sb_x = ttk.Scrollbar(tbl_box, orient="horizontal", command=self.tree_pr.xview)
         self.tree_pr.configure(yscrollcommand=sb.set, xscrollcommand=sb_x.set)
         setup_treeview_zebra_striping(self.tree_pr)
+        sb_x.pack(side="bottom", fill="x")
         self.tree_pr.pack(fill="both", expand=True, side="left")
         sb.pack(fill="y", side="right")
 
@@ -571,12 +572,14 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                     checked_states[pid] = True
 
                 for idx, it in enumerate(bulk_items):
+                    soh_v = float(it["soh"] or 0)
+                    soh_disp = int(soh_v) if soh_v.is_integer() else soh_v
                     tree_bulk.insert("", "end", iid=str(it["product_id"]), values=(
-                        "",
+                        "[V]",
                         idx + 1,
                         it["name"],
                         f"{it['ads']:.1f} {it['unit']}/hr",
-                        f"{it['soh']} {it['unit']}",
+                        f"{soh_disp} {it['unit']}",
                         f"{it['dyn_min']} - {it['dyn_max']}",
                         f"Klp {it['fraction']} | MOQ {it['moq']}",
                         it["qty"],
@@ -627,7 +630,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         def _refresh_bulk_row(pid):
             try:
                 vals = list(tree_bulk.item(str(pid), "values"))
-                vals[0] = "" if checked_states.get(pid, False) else ""
+                vals[0] = "[V]" if checked_states.get(pid, False) else "[ ]"
                 tree_bulk.item(str(pid), values=vals)
             except Exception:
                 pass
@@ -739,7 +742,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
         cols = ("check", "no", "name", "ads", "soh", "buffer", "fraction", "qty", "unit")
         tree_bulk = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=6)
-        tree_bulk.heading("check", text="")
+        tree_bulk.heading("check", text="Pilih")
         tree_bulk.heading("no", text="No.")
         tree_bulk.heading("name", text="Nama Produk")
         tree_bulk.heading("ads", text="Laju Sales (ADS)")
@@ -962,7 +965,8 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                     return
                 messagebox.showinfo("Sukses", res["message"], parent=dlg)
                 dlg.destroy()
-                self.load_data()
+                if self.winfo_exists():
+                    self.load_data()
 
             def _on_err(err):
                 if not dlg.winfo_exists():
@@ -1009,10 +1013,16 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 return api_client.approve_purchase_request(req_id, status="APPROVED")
 
             def _on_done(res):
+                if not self.winfo_exists():
+                    return
                 messagebox.showinfo("Sukses", res["message"], parent=self)
                 self.load_data()
 
-            run_in_background(_task, on_done=_on_done, on_error=lambda err: show_error("Gagal Menyetujui PR", err, parent=self), root=self)
+            def _on_err(err):
+                if self.winfo_exists():
+                    show_error("Gagal Menyetujui PR", err, parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def reject_selected_pr(self):
         if hasattr(self.main_app, "has_permission") and not self.main_app.has_permission(["purchase_request_approval"]):
@@ -1046,10 +1056,16 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 return api_client.approve_purchase_request(req_id, status="REJECTED")
 
             def _on_done(res):
+                if not self.winfo_exists():
+                    return
                 messagebox.showinfo("Sukses", res["message"], parent=self)
                 self.load_data()
 
-            run_in_background(_task, on_done=_on_done, on_error=lambda err: show_error("Gagal Menolak PR", err, parent=self), root=self)
+            def _on_err(err):
+                if self.winfo_exists():
+                    show_error("Gagal Menolak PR", err, parent=self)
+
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
     def view_selected_pr_details(self):
         sel = self.tree_pr.selection()

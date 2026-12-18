@@ -120,9 +120,10 @@ def produk_kena_ppn(product) -> bool:
     return bool(val)
 
 
-def hitung_harga_bayar(price, product=None, ppn_rate=0.0) -> float:
+def hitung_harga_bayar(price, product=None, ppn_rate=0.0, price_includes_tax: bool = False) -> float:
     """
     Konversi harga jual EKSKLUSIF PPN menjadi harga yang dibayar konsumen.
+    - price_includes_tax True -> harga sudah termasuk PPN, tidak ditambah lagi.
     - ppn_rate <= 0 (PPN nonaktif / tarif belum diketahui) -> harga apa adanya.
     - Produk diketahui & is_taxable False (bebas PPN) -> harga apa adanya.
     - Selain itu -> round(price * (1 + rate/100), 2).
@@ -131,6 +132,8 @@ def hitung_harga_bayar(price, product=None, ppn_rate=0.0) -> float:
         nilai = float(price or 0.0)
     except (TypeError, ValueError):
         return 0.0
+    if price_includes_tax:
+        return nilai
     try:
         rate = float(ppn_rate or 0.0)
     except (TypeError, ValueError):

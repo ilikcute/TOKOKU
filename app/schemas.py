@@ -213,6 +213,7 @@ class RackPlanogramItem(BaseModel):
     sku: str
     barcode: str
     name: str
+    category_name: Optional[str] = None
     unit: str
     buy_price: float = 0.0
     sell_price: float = 0.0
@@ -291,6 +292,7 @@ class UnitCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100, description="Nama lengkap satuan")
     symbol: Optional[str] = Field(None, max_length=20, description="Simbol satuan")
     description: Optional[str] = Field(None, max_length=255, description="Keterangan satuan")
+    is_active: bool = True
 
     @field_validator("code", "name")
     @classmethod
@@ -718,6 +720,7 @@ class PriceTagQueueOut(BaseModel):
     rack_name: Optional[str] = None
     old_price: float
     new_price: float
+    sell_price: Optional[float] = None
     status: str
     created_at: datetime
 
@@ -1634,6 +1637,7 @@ class AccountCreate(BaseModel):
     normal_balance: str
     report_group: str
     is_cash: bool = False
+    is_active: bool = True
     parent_code: Optional[str] = None
 
 

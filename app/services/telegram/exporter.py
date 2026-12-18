@@ -5,8 +5,6 @@ from datetime import date, datetime, timedelta
 from io import BytesIO
 from typing import Iterable
 
-from openpyxl import Workbook
-
 from app.utils.spreadsheet import sanitize_spreadsheet_cell
 from app.utils.timezone import get_today_wib
 
@@ -21,6 +19,8 @@ def build_excel_bytes(
     sheet_name: str = "Laporan",
 ) -> BytesIO:
     """Bangun workbook Excel in-memory secara streaming (write_only=True)."""
+    from openpyxl import Workbook
+
     wb = Workbook(write_only=True)
     ws = wb.create_sheet(title=(sheet_name or "Laporan")[:31])
     ws.append([_safe_excel_cell(h) for h in headers])

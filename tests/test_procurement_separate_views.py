@@ -713,7 +713,7 @@ def test_open_add_gr_dialog_requires_po_and_general_stock_and_auto_items(monkeyp
     btn_save = next(b for b in btns if "Simpan Penerimaan" in b.cget("text"))
     btn_save.invoke()
 
-    assert len(submitted_payloads) == 1
+    assert _wait_for(lambda: len(submitted_payloads) == 1), submitted_payloads
     sp = submitted_payloads[0]
     assert sp["po_id"] == 101
     assert sp["supplier_id"] == 5

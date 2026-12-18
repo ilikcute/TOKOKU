@@ -56,9 +56,10 @@ tested and fixed later. This is a report the user asked for, so give it in full.
 
 ## 3. Check before you report
 
+- **Only audit files provided in the context. If the repo is larger than your context window, state this in 'Not checked' and audit only what you can read. Never hallucinate file contents.**
 - Every finding needs a concrete case: "this input or situation leads to this
   wrong result". No case, no finding.
-- Before calling code unused, grep the whole tree for it, including tests,
+- Before calling code unused, **use your codebase search tools if available. If not, only flag it if you are 100% sure from the provided context**, including tests,
   fixtures, config, and string or dynamic references.
 - A shortcut marked with a `shortcut:` (or older `ponytail:`) comment that names its limit is a
   decision, not a finding, unless the expected load already crosses it.
@@ -80,11 +81,12 @@ Then the findings in three groups, most important first, skip empty groups:
   function that mixes jobs, code that should not exist.
 - **Nice to have:** small speed-ups, shorter forms.
 
-Number findings across all groups, so the user can say "fix 2 and 5". At
-most 20 findings; if you left smaller ones out, say how many.
+Number findings across all groups, so the user can say "fix 2 and 5".
+**Limit to the top 30 most critical findings across all groups to avoid output truncation. If there are more, summarize the rest in a single bullet point at the end.**
+
 Every finding has all four parts, each one or two short sentences:
 
-2. **Orders land on the wrong day** (`billing/close_day.py:L40-52`)
+2. **Orders land on the wrong day** (`billing/close_day.py` **in function `close_daily_billing`**)
    - **What this is:** At midnight this job closes the day and bills all orders of that day.
    - **Problem:** It takes "today" from the server clock, which runs in UTC. An order placed
      at 00:30 in Berlin is billed on the day before.

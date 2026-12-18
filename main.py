@@ -60,9 +60,8 @@ async def lifespan(app: FastAPI):
             "Sangat disarankan mengonfigurasi user database khusus dengan privilege minimum di file .env."
         )
 
-    # Startup: Pastikan Skema Tabel Terbentuk
+    # Startup: Pastikan Skema Tabel & Migrasi Terbentuk
     logger.info("Memeriksa skema tabel database...")
-    Base.metadata.create_all(bind=engine)
     ensure_schema_migrations()
 
     # Auto-seed akun default (admin/kasir/spv) jika database masih kosong

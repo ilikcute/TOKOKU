@@ -15,10 +15,12 @@ from desktop.styles import (
     COLOR_YELLOW,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    attach_focus_lifecycle,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
+from desktop.locale_id import format_qty_display
 from desktop.spacing import SP_8, SP_16
 from desktop.design_system import (
     FONT_BODY,
@@ -97,8 +99,10 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_add(act_box, text="Tambah Rak", size="sm", command=self.open_add_rack_dialog)
-        btn_add.pack(side="right", padx=2)
+        self.btn_add = create_btn_add(act_box, text="Tambah Rak", size="sm", command=self.open_add_rack_dialog)
+        self.btn_add.pack(side="right", padx=2)
+        if not self._can_manage_racks():
+            self.btn_add.configure(state="disabled")
 
         tk.Label(
             r1, text="MASTER RAK & PLANOGRAM",
@@ -169,20 +173,28 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
-        self.tree.bind("<Double-1>", lambda e: self.open_view_products_dialog())
+        self.tree.bind("<Double-1>", lambda e: (
+            self.open_view_products_dialog()
+            if self.tree.identify_region(e.x, e.y) in ("cell", "tree")
+            else None
+        ))
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
+
+    def _can_manage_racks(self):
+        return not hasattr(self.main_app, "has_permission") or bool(self.main_app.has_permission(["master_racks"]))
 
     def _on_tree_selection_changed(self, event=None):
         has_sel = bool(self.tree.selection())
-        st = "normal" if has_sel else "disabled"
+        st_all = "normal" if has_sel else "disabled"
+        st_crud = "normal" if (has_sel and self._can_manage_racks()) else "disabled"
         if hasattr(self, "btn_del"):
-            self.btn_del.configure(state=st)
+            self.btn_del.configure(state=st_crud)
         if hasattr(self, "btn_edit"):
-            self.btn_edit.configure(state=st)
+            self.btn_edit.configure(state=st_crud)
         if hasattr(self, "btn_print"):
-            self.btn_print.configure(state=st)
+            self.btn_print.configure(state=st_all)
         if hasattr(self, "btn_view_prods"):
-            self.btn_view_prods.configure(state=st)
+            self.btn_view_prods.configure(state=st_all)
 
     def _reset_filters(self):
         self.ent_search.delete(0, "end")
@@ -197,8 +209,10 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
     def load_data(self, reset_page=True):
         store_id = client_config.get("store_id", 1)
         if getattr(self, "_rack_loading", False):
+            self._needs_reload = True
             return
         self._rack_loading = True
+        self._needs_reload = False
         self.paginator.set_loading(True)
         if reset_page:
             self.paginator.current_page = 1
@@ -232,6 +246,9 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
                 self.total_count = 0
             self.paginator.set_loading(False)
             self._render_table()
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.after(50, lambda: self.load_data(reset_page=True))
 
         def _on_err(err):
             self._rack_loading = False
@@ -242,6 +259,9 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             except Exception:
                 pass
             messagebox.showerror("Error", f"Gagal memuat data rak: {err}", parent=self)
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.after(50, lambda: self.load_data(reset_page=True))
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
 
@@ -358,6 +378,9 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             lbl_count.configure(text=f"Total: {len(filtered)} Produk")
 
             for idx, p in enumerate(filtered):
+                qty_val = p.get("display_stock_qty") if rack.get("is_display_rack", True) else p.get("warehouse_stock_qty")
+                if qty_val is None:
+                    qty_val = p.get("stock_quantity", 0)
                 prod_tree.insert("", "end", values=(
                     idx + 1,
                     p.get("barcode") or "-",
@@ -365,7 +388,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
                     p.get("category_name") or "-",
                     p.get("unit") or "PCS",
                     format_rupiah(p.get("sell_price", 0)),
-                    f"{p.get('stock_quantity', 0):.0f}"
+                    format_qty_display(qty_val)
                 ), tags=(get_zebra_tag(idx),))
 
         ent_filter_prod.bind("<KeyRelease>", lambda e: _render_prod_list())
@@ -469,12 +492,16 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             if not prods:
                 lines.append(f"{'*** BELUM ADA PRODUK YANG DITEMPATKAN PADA RAK INI ***':^{w}}")
             else:
+                is_disp_rack = bool(plano.get("is_display_rack", rack.get("is_display_rack", True)))
                 for i, p in enumerate(prods, 1):
                     p_name = p.get("name", "")[:25]
                     b_code = (p.get("barcode") or "-")[:13]
                     unit = (p.get("unit") or "PCS")[:4]
                     price_str = f"{p.get('sell_price', 0):,.0f}".replace(",", ".")
-                    stock_str = f"{p.get('stock_quantity', 0):.0f}"
+                    qty_val = p.get("display_stock_qty") if is_disp_rack else p.get("warehouse_stock_qty")
+                    if qty_val is None:
+                        qty_val = p.get("stock_quantity", 0)
+                    stock_str = format_qty_display(qty_val)
                     lines.append(f"{i:<4} {b_code:<14} {p_name:<26} {unit:<5} {price_str:<10} {stock_str:<7}")
 
             lines.extend([
@@ -533,18 +560,32 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             txt_preview.configure(state="normal")
             content = txt_preview.get("1.0", "end-1c")
             txt_preview.configure(state="disabled")
+            rack_code_val = rack.get("code") or "RAK"
 
-            try:
+            def _bg_print():
                 import os
                 import re
+                import time
                 import tempfile
-                safe_code = re.sub(r"[^A-Za-z0-9_-]", "_", str(rack.get("code") or "RAK"))[:32]
+                safe_code = re.sub(r"[^A-Za-z0-9_-]", "_", str(rack_code_val))[:32]
                 base_dir = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
                 priv_tmp = os.path.join(base_dir, ".tokoku", "tmp")
                 try:
                     os.makedirs(priv_tmp, exist_ok=True, **({} if os.name == "nt" else {"mode": 0o700}))
                 except Exception:
                     priv_tmp = tempfile.mkdtemp(prefix="tokoku_plano_")
+
+                # Bersihkan file temp planogram lama (>1 jam)
+                try:
+                    cutoff = time.time() - 3600
+                    for fn in os.listdir(priv_tmp):
+                        if fn.startswith("plano_") and fn.endswith(".txt"):
+                            fp = os.path.join(priv_tmp, fn)
+                            if os.path.isfile(fp) and os.path.getmtime(fp) < cutoff:
+                                os.remove(fp)
+                except Exception:
+                    pass
+
                 with tempfile.NamedTemporaryFile(
                     mode="w",
                     prefix=f"plano_{safe_code}_",
@@ -558,12 +599,24 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
 
                 try:
                     os.startfile(temp_file, "print")
-                    messagebox.showinfo("Cetak", f"Dokumen telah dikirim ke antrean cetak printer default.", parent=dlg)
+                    return "sent"
                 except Exception:
                     os.startfile(temp_file)
-                    messagebox.showinfo("Cetak", f"Dokumen dibuka di teks editor untuk dicetak.", parent=dlg)
-            except Exception as ex:
-                messagebox.showerror("Gagal Mencetak", str(ex), parent=dlg)
+                    return "opened"
+
+            def _on_print_done(mode):
+                if not dlg.winfo_exists():
+                    return
+                if mode == "sent":
+                    messagebox.showinfo("Cetak", "Dokumen telah dikirim ke antrean cetak printer default.", parent=dlg)
+                else:
+                    messagebox.showinfo("Cetak", "Dokumen dibuka di teks editor untuk dicetak.", parent=dlg)
+
+            def _on_print_err(ex):
+                if dlg.winfo_exists():
+                    messagebox.showerror("Gagal Mencetak", str(ex), parent=dlg)
+
+            run_in_background(_bg_print, on_done=_on_print_done, on_error=_on_print_err, root=dlg)
 
         btn_print = create_btn_success(dlg.bottom_bar, text="Kirim ke Printer", size="sm", command=_print_to_printer)
         btn_print.pack(side="right", padx=(0, 8))
@@ -595,11 +648,13 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         suggest_code = f"RAK-{(getattr(self, 'total_count', len(self.racks)) + 1):02d}"
         ent_code.insert(0, suggest_code)
         ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_code)
 
         # Row 1: Nama Rak
         tk.Label(inner, text="Nama Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
         ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_name)
 
         # Row 2: Tipe Rak
         tk.Label(inner, text="Tipe Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
@@ -611,6 +666,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         tk.Label(inner, text="Lokasi / Lorong", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
         ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_desc)
 
         lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
@@ -689,12 +745,14 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         ent_code = tk.Entry(inner, font=FONT_EMPHASIS, bg=BG_INPUT_MUTED, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_code.insert(0, rack.get("code", ""))
         ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_code)
 
         # Row 1: Nama Rak
         tk.Label(inner, text="Nama Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
         ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_name.insert(0, rack.get("name", ""))
         ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_name)
 
         # Row 2: Tipe Rak
         tk.Label(inner, text="Tipe Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
@@ -707,6 +765,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.insert(0, rack.get("description", "") or "")
         ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_desc)
 
         lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
         lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
@@ -785,10 +844,14 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
                 return api_client.delete_rack(rack_id)
 
             def _on_done(res):
+                if not self.winfo_exists():
+                    return
                 messagebox.showinfo("Sukses", f"Rak '{rack_name}' berhasil dihapus.", parent=self)
                 self.load_data(reset_page=False)
 
             def _on_err(err):
+                if not self.winfo_exists():
+                    return
                 messagebox.showerror("Gagal Menghapus", str(err), parent=self)
 
             run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)

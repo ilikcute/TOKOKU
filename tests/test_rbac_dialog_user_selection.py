@@ -281,16 +281,16 @@ def test_rbac_api_create_and_update_user_photo_syncs_to_hr_lookup():
         created_uid = r_post.json()["user_id"]
 
         # 2. Muncul di /api/auth/users & /api/attendance/staff-options (ID Card)
-        users_res = client.get("/api/auth/users", headers=hdr).json()
+        users_res = client.get("/api/auth/users?include_photo=true", headers=hdr).json()
         assert next(u for u in users_res if u["id"] == created_uid)["photo"] == photo_uri
 
-        hr_users = client.get("/api/attendance/staff-options", headers=hdr).json()["users"]
+        hr_users = client.get("/api/attendance/staff-options?include_photo=true", headers=hdr).json()["users"]
         assert next(u for u in hr_users if u["id"] == created_uid)["photo"] == photo_uri
 
         # 3. Edit user RBAC menghapus foto (photo=None)
         r_put = client.put(f"/api/auth/users/{created_uid}", json={"photo": None}, headers=hdr)
         assert r_put.status_code == 200, r_put.text
-        hr_users2 = client.get("/api/attendance/staff-options", headers=hdr).json()["users"]
+        hr_users2 = client.get("/api/attendance/staff-options?include_photo=true", headers=hdr).json()["users"]
         assert next(u for u in hr_users2 if u["id"] == created_uid)["photo"] is None
     finally:
         db.commit()

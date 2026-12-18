@@ -243,7 +243,10 @@ class EmployeeIdCardView(tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
 
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
-        self.tree.bind("<Double-1>", self._on_tree_double_click)
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self._on_tree_double_click(e) if self.tree.identify_region(e.x, e.y) == "cell" else None,
+        )
 
         # --- KOLOM KANAN (Live ID Card Preview Interaktif) ---
         right_card = build_card(content_split, expand=False, pady=(0, 0))
@@ -468,9 +471,9 @@ class EmployeeIdCardView(tk.Frame):
     def _fetch_hr_stores_and_users(self, fallback_stores=None):
         stores = api_client.get_stores() or fallback_stores or []
         try:
-            users = api_client.get_users() or []
+            users = api_client.get_users(include_photo=True) or []
         except ForbiddenError:
-            opts = api_client.get_attendance_staff_options() or {}
+            opts = api_client.get_attendance_staff_options(include_photo=True) or {}
             users = opts.get("users", []) if isinstance(opts, dict) else []
             if not stores and isinstance(opts, dict):
                 stores = opts.get("stores", []) or []

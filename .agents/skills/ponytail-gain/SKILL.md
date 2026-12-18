@@ -11,21 +11,22 @@ description: >
 Display this scoreboard when invoked. One-shot: do NOT change mode, write flag
 files, or persist anything.
 
-The figures are the published agentic benchmark of Ponytail 5: headless Claude
-Code (Opus 5.5, default effort) on 39 tasks (feature tickets in a real FastAPI +
-React repo, bug fixes, security and privacy cases, small apps), 5 runs each,
-against the same agent without the skill. 18 of the tasks have hidden checks
-for correctness and safety. Each figure is the geometric mean of the per-task
+The figures below are from the latest published agentic benchmark of Ponytail 
+(headless Claude Code, default effort) on 39 tasks (feature tickets in a real 
+FastAPI + React repo, bug fixes, security/privacy cases, small apps), 5 runs each, 
+against the same agent without the skill. 18 of the tasks have hidden checks 
+for correctness and safety. Each figure is the geometric mean of the per-task 
 medians. They are measured, not computed from the current repo.
-Source: `benchmarks/results/2026-10-07-agentic.md` and the README.
+Source: `benchmarks/results/agentic.md` and the README.
 
 ## Scoreboard
 
-Render plain ASCII bars. The bar length shows ponytail as a share of the
-no-skill baseline; the label carries the exact figure:
+Render the scoreboard **inside a ```text code block** to guarantee monospaced alignment. 
+Render the numbers, percentages, and bar lengths *exactly* as provided below. 
+Do not recalculate, round, or hallucinate new benchmark figures.
 
-```
-  ponytail gain           benchmark · 39 tasks × 5 runs · Opus 5.5
+```text
+  ponytail gain           benchmark · 39 tasks × 5 runs · latest Opus model
 
   no-skill        ████████████████████  100%
   Lines of code   █████████···········   47%   ▼ 53%
@@ -33,20 +34,8 @@ no-skill baseline; the label carries the exact figure:
   Cost            ███████████████·····   74%   ▼ 26%
   Time            ████████████········   59%   ▼ 41%
   Hidden checks passed   97%  (no-skill 96%)
-  Tests where the logic needs one   98%  (no-skill 68%)
+  Tests where logic needs one  98%  (no-skill 68%)
 
-  This repo:  /ponytail-debt  (shortcuts you deferred)
-              /ponytail-audit (what's still cuttable)
-```
-
-## Honesty boundary
-
-These are benchmark averages, not this repo. NEVER print a per-repo savings
-number ("you saved X lines/tokens here"): the unbuilt version was never
-written, so there is no real baseline to subtract from in a live repo. The
-only real per-repo figures come from `/ponytail-debt` (a counted ledger), and
-this card points there instead of inventing one.
-
-## Boundaries
-
-One-shot display. Edits nothing, changes no mode.
+  Next steps for this repo:
+    /ponytail-debt   → see deferred shortcuts (real counted ledger)
+    /ponytail-audit  → see what is still cuttable or risky

@@ -14,6 +14,7 @@ from desktop.styles import (
     COLOR_YELLOW,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    attach_focus_lifecycle,
     get_zebra_tag,
     setup_treeview_zebra_striping,
 )
@@ -82,8 +83,10 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_add(r1, text="Tambah Kategori", command=self.open_add_category_dialog)
-        btn_add.pack(side="right", padx=2)
+        self.btn_add = create_btn_add(r1, text="Tambah Kategori", command=self.open_add_category_dialog)
+        self.btn_add.pack(side="right", padx=2)
+        if not self._can_manage_categories():
+            self.btn_add.configure(state="disabled")
 
         # Row 2: Search, Status Filter, Reset, and Live Count Info
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
@@ -148,12 +151,19 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         scroll_y.pack(side="right", fill="y")
 
         # ⚡ Double-click untuk langsung mengedit kategori terpilih
-        self.tree.bind("<Double-1>", lambda e: self.open_edit_category_dialog())
+        self.tree.bind("<Double-1>", lambda e: (
+            self.open_edit_category_dialog()
+            if self.tree.identify_region(e.x, e.y) in ("cell", "tree") and self._can_manage_categories()
+            else None
+        ))
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
+
+    def _can_manage_categories(self):
+        return not hasattr(self.main_app, "has_permission") or bool(self.main_app.has_permission(["master_categories"]))
 
     def _on_tree_selection_changed(self, event=None):
         has_sel = bool(self.tree.selection())
-        st = "normal" if has_sel else "disabled"
+        st = "normal" if (has_sel and self._can_manage_categories()) else "disabled"
         if hasattr(self, "btn_edit"):
             self.btn_edit.configure(state=st)
         if hasattr(self, "btn_del"):
@@ -273,11 +283,13 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         tk.Label(inner, text="Nama Kategori *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
         ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_name.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_name)
 
         # Row 1: Deskripsi
         tk.Label(inner, text="Deskripsi", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
         ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+        attach_focus_lifecycle(ent_desc)
 
         # Row 2: ⚡ Default PPN (FASE 1) — produk BARU di kategori ini mewarisi nilai ini.
         var_taxable = tk.BooleanVar(value=True)
@@ -372,12 +384,14 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_name.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
         ent_name.insert(0, cat.get("name", ""))
+        attach_focus_lifecycle(ent_name)
 
         # Row 1: Deskripsi
         tk.Label(inner, text="Deskripsi", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
         ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_desc.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
         ent_desc.insert(0, cat.get("description", "") or "")
+        attach_focus_lifecycle(ent_desc)
 
         # Row 2: Status Aktif Checkbutton
         var_active = tk.BooleanVar(value=cat.get("is_active", True))
@@ -507,10 +521,14 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
                 return api_client.delete_category(cat_id, force=force)
 
             def _on_done(res):
+                if not self.winfo_exists():
+                    return
                 messagebox.showinfo("Sukses", f"Kategori '{cat_name}' berhasil dihapus / dinonaktifkan.", parent=self)
                 self.load_data()
 
             def _on_err(err):
+                if not self.winfo_exists():
+                    return
                 err_str = str(err)
                 if "force=true" in err_str.lower():
                     if messagebox.askyesno("Konfirmasi Paksa", f"{err_str}\n\nApakah Anda yakin ingin memaksakan tindakan ini?", parent=self):

@@ -2,6 +2,7 @@ import tkinter as tk
 import customtkinter as ctk
 from typing import Optional, Union, List, Dict, Any
 
+from desktop.locale_id import get_today_wib
 from desktop.styles import (
     FONT_NAME,
     BG_SURFACE_CARD,
@@ -106,6 +107,9 @@ class SearchDebounceMixin:
     """
     def _debounce_search(self, callback, delay_ms: int = 300, job_attr: str = "_search_job"):
         self.cancel_debounce(job_attr)
+        if not hasattr(self, "_debounce_job_attrs") or self._debounce_job_attrs is None:
+            self._debounce_job_attrs = set()
+        self._debounce_job_attrs.add(job_attr)
         new_job = self.after(delay_ms, callback)
         setattr(self, job_attr, new_job)
 
@@ -119,7 +123,9 @@ class SearchDebounceMixin:
             setattr(self, job_attr, None)
 
     def destroy(self):
-        self.cancel_debounce()
+        attrs = set(getattr(self, "_debounce_job_attrs", None) or ()) | {"_search_job"}
+        for attr in attrs:
+            self.cancel_debounce(attr)
         try:
             super().destroy()
         except Exception:
@@ -170,12 +176,22 @@ class ManualQueuePickerMixin:
         seen_pids = set()
         cat_cache = {}
         # Bangun lookup lokal dari cache katalog yang sudah ada agar tidak menembak N HTTP get_product()
-        local_catalog = getattr(self, "catalog_cache", None) or getattr(self, "master_products", None) or []
+        local_catalog = (
+            getattr(self, "catalog_cache", None)
+            or getattr(self, "master_products", None)
+            or getattr(self, "products", None)
+            or []
+        )
         local_prod_map = {
             p.get("id"): p for p in local_catalog if isinstance(p, dict) and p.get("id") is not None
         }
+        today_str = get_today_wib().strftime("%Y-%m-%d")
 
         for pr in target_promos:
+            s_dt = str(pr.get("start_date") or "")[:10]
+            e_dt = str(pr.get("end_date") or "")[:10]
+            if (s_dt and s_dt > today_str) or (e_dt and e_dt < today_str):
+                continue
             p_id = pr.get("product_id")
             c_id = pr.get("category_id")
             disc_amt = float(pr.get("discount_amount") or 0)

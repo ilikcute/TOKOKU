@@ -1155,6 +1155,13 @@ class LicenseKeyGeneratorApp(tk.Tk):
         self.ent_v_hwid = tk.Entry(vg, font=("Consolas", 9), width=20, relief="solid", bd=1)
         self.ent_v_hwid.grid(row=2, column=3, sticky="w", pady=6, ipady=3)
 
+        tk.Label(vg, text="Kode App:", font=("Segoe UI", 9, "bold"), bg="#ffffff").grid(row=3, column=0, sticky="w", padx=(0, 8), pady=6)
+        cb_app_main = getattr(self, "cb_app_code", None)
+        app_vals = list(cb_app_main.cget("values")) if cb_app_main is not None else ["MT02", "TK01", "POS1"]
+        self.cb_v_app_code = ttk.Combobox(vg, values=app_vals, font=("Consolas", 9, "bold"), width=12)
+        self.cb_v_app_code.set((cb_app_main.get().strip() if cb_app_main is not None else "") or str(self.cfg.get("default_app_code", "MT02")) or "MT02")
+        self.cb_v_app_code.grid(row=3, column=1, sticky="w", padx=(0, 20), pady=6)
+
         # Verify Button
         btn_v_act = tk.Button(
             content, text="🔍 PERIKSA & AUDIT KEABSAHAN KEY INI",
@@ -1191,11 +1198,10 @@ class LicenseKeyGeneratorApp(tk.Tk):
             messagebox.showwarning("Form Belum Lengkap", "Lengkapi seluruh field untuk melakukan audit keabsahan key!", parent=self)
             return
 
-        # Calculate expected serial memakai app_code aktif dari konfigurasi (bukan hardcoded MT02)
-        cb_app = getattr(self, "cb_app_code", None)
+        # Calculate expected serial memakai app_code pada form Verifikasi Balik
         audit_app_code = (
-            cb_app.get().strip().upper()
-            if cb_app is not None
+            self.cb_v_app_code.get().strip().upper()
+            if hasattr(self, "cb_v_app_code")
             else ""
         ) or str(self.cfg.get("default_app_code", "MT02")).strip().upper() or "MT02"
         exp_serial, exp_blocks = calculate_activation_blocks(

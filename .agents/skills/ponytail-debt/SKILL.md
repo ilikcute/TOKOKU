@@ -12,33 +12,31 @@ can't quietly become permanent.
 
 ## Scan
 
-Grep the repo for comment markers, skipping `.git` and everything the
-`.gitignore` files ignore (dependencies, build output, caches, in any stack):
-
-`git grep --no-index --exclude-standard -nE '(#|//|/[*]) ?(shortcut|ponytail):'`  (add other comment prefixes if your stack uses them)
-
-If the user names their own marker word (`/ponytail-debt TODO`), grep for that word instead.
+If you have terminal or codebase search tools, run:
+`git grep --no-index --exclude-standard -nE '(#|//|/[*]|<!--) ?(shortcut|ponytail):'`
+If the user names a custom marker word (e.g., `/ponytail-debt TODO`), grep for that word instead.
+**If you only have the provided text context, scan the visible code thoroughly for these markers.**
 
 Each hit is one ledger row. The comment prefix keeps prose that merely mentions
-the convention out of the ledger. Skip hits that are not a deferral, like a note
-about a keyboard shortcut.
+the convention out of the ledger. Skip hits that are not a deferral (e.g., "keyboard shortcut").
 
 ## Output
 
-One row per marker, grouped by file:
+Present the findings as a **Markdown Table** grouped by file, for maximum readability. Use this exact column structure:
 
-`<file>:<line>, <what was simplified>. ceiling: <the limit named>. upgrade: <the trigger to revisit>.`
+| File (Line) | What was simplified | Ceiling (Limit) | Upgrade Path (Trigger) | Risk |
+|-------------|---------------------|-----------------|------------------------|------|
+| `auth.py:42` | Skipped rate limiting | 100 req/min | When user base > 1k | `no-trigger` |
 
-The convention is `shortcut: <ceiling>, <upgrade path>`, so pull the ceiling
-and the trigger straight from the comment. Want an owner per row too? add
-`git blame -L<line>,<line>`.
+**Rules for filling the table:**
+- Extract the ceiling and trigger straight from the comment.
+- If the comment lacks a clear 'what', 'ceiling', or 'upgrade', infer it briefly from the surrounding code, or mark it as `Unspecified`.
+- **Risk Column:** Add a `⚠️ no-trigger` tag if the marker names no upgrade path or trigger. These are the ones that silently rot. Add `👤 [author]` if you can successfully run `git blame` for that line; otherwise, omit the author.
 
-Flag the rot risk: any marker comment that names no upgrade path or
-trigger gets a `no-trigger` tag, those are the ones that silently rot.
-
-End with `<N> markers, <M> with no trigger.` Nothing found: `No shortcut debt. Clean ledger.`
+End the report with a summary:
+`Summary: <N> markers found, <M> with no-trigger risk.` 
+If nothing is found, output exactly: `No shortcut debt. Clean ledger.`
 
 ## Boundaries
 
-Reads and reports only, changes nothing. To persist it, ask and it writes the
-ledger to a file (e.g. `PONYTAIL-DEBT.md`). One-shot.
+Reads and reports only, changes nothing. To persist it, the user will ask, and you will write the ledger to a file (e.g., `PONYTAIL-DEBT.md`). One-shot report.

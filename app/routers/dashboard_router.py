@@ -31,7 +31,7 @@ from app.models import (
     AccountsReceivable,
     DebtStatusEnum,
 )
-from app.auth import require_permission, resolve_scoped_store_id, can_view_cost
+from app.auth import require_permission, resolve_scoped_store_id, can_view_cost, has_permission
 from app.schemas import SalesTargetUpsertSchema
 from app.services.journal_service import AP_AR_CASH_CATEGORIES, ex_tax_line_revenue_expr, inclusive_aware_line_gross_expr
 from app.utils.timezone import get_today_wib, get_now_wib_naive
@@ -533,34 +533,42 @@ def get_dashboard_summary(
             "revenue": float(row.revenue or 0)
         })
 
-    # 6. Active Shifts count
-    shift_query = db.query(ShiftLog).filter(ShiftLog.status == ShiftStatusEnum.OPEN)
-    if store_id:
-        shift_query = shift_query.filter(ShiftLog.store_id == store_id)
-    active_shifts_count = shift_query.count()
+    # 6. Active Shifts count (manager reuses open_shifts from block 15)
+    active_shifts_count = None
+    if not is_manager:
+        shift_q = db.query(func.count(ShiftLog.id)).filter(ShiftLog.status == ShiftStatusEnum.OPEN)
+        if store_id:
+            shift_q = shift_q.filter(ShiftLog.store_id == store_id)
+        active_shifts_count = int(shift_q.scalar() or 0)
 
     # 7. Total Products count
-    total_products = db.query(Product).filter(Product.is_active == True).count()
+    total_products = int(db.query(func.count(Product.id)).filter(Product.is_active == True).scalar() or 0)
 
-    # 8. Low Stock Items Count
-    join_cond = (ProductStock.product_id == Product.id)
+    # 8. Low Stock Items Count (pre-aggregated stock subquery avoids outer-join GROUP BY subquery scan)
+    stk_sub_q = db.query(
+        ProductStock.product_id.label("pid"),
+        func.sum(ProductStock.stock_qty).label("qty"),
+    )
     if store_id:
-        join_cond = and_(join_cond, ProductStock.warehouse_store_id == store_id)
+        stk_sub_q = stk_sub_q.filter(ProductStock.warehouse_store_id == store_id)
+    stk_sub = stk_sub_q.group_by(ProductStock.product_id).subquery()
 
-    tot_sum_expr = func.coalesce(func.sum(ProductStock.stock_qty), 0)
-
-    low_stock_count = db.query(Product.id)\
-        .outerjoin(ProductStock, join_cond)\
-        .filter(Product.is_active == True)\
-        .group_by(Product.id, Product.min_warehouse_stock)\
-        .having(tot_sum_expr <= Product.min_warehouse_stock)\
-        .count()
+    low_stock_count = int(
+        db.query(func.count(Product.id))
+        .outerjoin(stk_sub, stk_sub.c.pid == Product.id)
+        .filter(
+            Product.is_active == True,
+            func.coalesce(stk_sub.c.qty, 0) <= Product.min_warehouse_stock,
+        )
+        .scalar()
+        or 0
+    )
 
     # 9. Pending Price Tags count (filter cabang bila store_id aktif)
-    pt_q = db.query(PriceTagQueue).filter(PriceTagQueue.status == PriceTagStatusEnum.PENDING)
+    pt_q = db.query(func.count(PriceTagQueue.id)).filter(PriceTagQueue.status == PriceTagStatusEnum.PENDING)
     if store_id:
         pt_q = pt_q.filter(or_(PriceTagQueue.store_id == store_id, PriceTagQueue.store_id.is_(None)))
-    pending_price_tags = pt_q.count()
+    pending_price_tags = int(pt_q.scalar() or 0)
 
     # 10. Top 10 Produk Terlaris Hari Ini (Strictly Today)
     top_selling = db.query(
@@ -745,6 +753,7 @@ def get_dashboard_summary(
         if store_id:
             open_shifts_q = open_shifts_q.filter(ShiftLog.store_id == store_id)
         open_shifts = open_shifts_q.all()
+        active_shifts_count = len(open_shifts)
 
         total_initial_cash = sum(float(s.initial_cash_float or 0.0) for s in open_shifts)
         open_shift_ids = [s.id for s in open_shifts]
@@ -777,30 +786,38 @@ def get_dashboard_summary(
             "active_shifts_count": len(open_shifts)
         }
 
-        # 16. Peringatan Tagihan Supplier (AP) & Piutang Konsumen (AR) Jatuh Tempo
-        ap_base = db.query(AccountsPayable).filter(
+        # 16. Peringatan Tagihan Supplier (AP) & Piutang Konsumen (AR) Jatuh Tempo (1 query per tabel)
+        ap_q = db.query(
+            func.count(AccountsPayable.id),
+            func.coalesce(func.sum(AccountsPayable.remaining_amount), 0),
+            func.coalesce(func.sum(case((AccountsPayable.due_date == today, 1), else_=0)), 0),
+        ).filter(
             AccountsPayable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
             AccountsPayable.remaining_amount > 0,
-            AccountsPayable.due_date <= today
+            AccountsPayable.due_date <= today,
         )
         if store_id:
-            ap_base = ap_base.filter(AccountsPayable.store_id == store_id)
+            ap_q = ap_q.filter(AccountsPayable.store_id == store_id)
+        ap_row = ap_q.first()
+        ap_due_count = int(ap_row[0] or 0) if ap_row else 0
+        ap_due_amount = float(ap_row[1] or 0.0) if ap_row else 0.0
+        ap_today_count = int(ap_row[2] or 0) if ap_row else 0
 
-        ap_due_count = ap_base.count()
-        ap_due_amount = float(ap_base.with_entities(func.coalesce(func.sum(AccountsPayable.remaining_amount), 0)).scalar() or 0.0)
-        ap_today_count = ap_base.filter(AccountsPayable.due_date == today).count()
-
-        ar_base = db.query(AccountsReceivable).filter(
+        ar_q = db.query(
+            func.count(AccountsReceivable.id),
+            func.coalesce(func.sum(AccountsReceivable.remaining_amount), 0),
+            func.coalesce(func.sum(case((AccountsReceivable.due_date == today, 1), else_=0)), 0),
+        ).filter(
             AccountsReceivable.status.in_([DebtStatusEnum.UNPAID, DebtStatusEnum.PARTIAL]),
             AccountsReceivable.remaining_amount > 0,
-            AccountsReceivable.due_date <= today
+            AccountsReceivable.due_date <= today,
         )
         if store_id:
-            ar_base = ar_base.filter(AccountsReceivable.store_id == store_id)
-
-        ar_due_count = ar_base.count()
-        ar_due_amount = float(ar_base.with_entities(func.coalesce(func.sum(AccountsReceivable.remaining_amount), 0)).scalar() or 0.0)
-        ar_today_count = ar_base.filter(AccountsReceivable.due_date == today).count()
+            ar_q = ar_q.filter(AccountsReceivable.store_id == store_id)
+        ar_row = ar_q.first()
+        ar_due_count = int(ar_row[0] or 0) if ar_row else 0
+        ar_due_amount = float(ar_row[1] or 0.0) if ar_row else 0.0
+        ar_today_count = int(ar_row[2] or 0) if ar_row else 0
 
         due_alerts = {
             "ap_due_count": ap_due_count,
@@ -1525,6 +1542,7 @@ def get_owner_target_planner(
         year=year or today.year,
         month=month or today.month,
         show_cost=can_view_cost(current_user),
+        show_customer_phone=has_permission(current_user, "master_customers"),
     )
 
 

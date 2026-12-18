@@ -419,7 +419,7 @@ def test_post_from_ap_and_ar_payments(gl_db):
         installment_no="PAY-AR-001",
         receivable_id=ar.id,
         amount=Decimal("400000.00"),
-        payment_method=PaymentMethodEnum.DEBIT,  # Bank
+        payment_method=PaymentMethodEnum.TRANSFER,  # Bank
         payment_date=datetime.now(),
         created_by=1
     )

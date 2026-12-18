@@ -109,8 +109,10 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         self.btn_edit.pack(side="right", padx=2)
         self.btn_edit.configure(state="disabled")
 
-        btn_add = create_btn_add(r1, text="Tambah Supplier", command=self.open_add_supplier_dialog)
-        btn_add.pack(side="right", padx=2)
+        self.btn_add = create_btn_add(r1, text="Tambah Supplier", command=self.open_add_supplier_dialog)
+        self.btn_add.pack(side="right", padx=2)
+        if not self._can_manage_suppliers():
+            self.btn_add.configure(state="disabled")
 
         # Row 2: Search, PKP Filter, Payment Terms Filter, Reset, and Live Count
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
@@ -198,9 +200,15 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         self.tree.bind("<Double-1>", lambda e: self.open_edit_supplier_dialog())
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_selection_changed)
 
+    def _can_manage_suppliers(self):
+        return not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["master_suppliers"])
+
+    def _can_manage_bank(self):
+        return not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["supplier_bank_manage", "accounting_ap"])
+
     def _on_tree_selection_changed(self, event=None):
         has_sel = bool(self.tree.selection())
-        st = "normal" if has_sel else "disabled"
+        st = "normal" if (has_sel and self._can_manage_suppliers()) else "disabled"
         if hasattr(self, "btn_edit"):
             self.btn_edit.configure(state=st)
         if hasattr(self, "btn_del"):
@@ -496,7 +504,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         ent_bank_an.grid(row=1, column=1, columnspan=3, sticky="ew", pady=2)
         attach_focus_lifecycle(ent_bank_an)
 
-        can_manage_bank = not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["supplier_bank_manage"])
+        can_manage_bank = self._can_manage_bank()
         if not can_manage_bank:
             ent_npwp.configure(state="disabled")
             cb_bank_name.configure(state="disabled")
@@ -706,7 +714,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         curr_terms = supp.get("payment_terms_days", 0) or 0
         match_idx = 0
         for i, opt in enumerate(terms_options):
-            if opt.startswith(str(curr_terms)):
+            if opt.startswith(f"{curr_terms} - "):
                 match_idx = i
                 break
         cb_terms.current(match_idx)
@@ -737,7 +745,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         ent_bank_an.grid(row=1, column=1, columnspan=3, sticky="ew", pady=2)
         attach_focus_lifecycle(ent_bank_an)
 
-        can_manage_bank = not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["supplier_bank_manage"])
+        can_manage_bank = self._can_manage_bank()
         if not can_manage_bank:
             ent_npwp.configure(state="disabled")
             cb_bank_name.configure(state="disabled")
@@ -859,17 +867,25 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             return api_client.delete_supplier(supp_id)
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             messagebox.showinfo("Sukses", f"Supplier '{supp_name}' berhasil dinonaktifkan!", parent=self)
             self.load_data()
 
+        def _on_force_err(err):
+            if self.winfo_exists():
+                show_error("Gagal Paksa Nonaktifkan", err, parent=self)
+
         def _on_err(err):
+            if not self.winfo_exists():
+                return
             err_msg = str(err)
             curr_user = getattr(self.main_app, "current_user", None)
             role_val = (curr_user.get("role") or curr_user.get("role_name") or "") if isinstance(curr_user, dict) else (getattr(curr_user, "role", None) or getattr(curr_user, "role_name", "") or "")
             is_admin = str(role_val).strip().lower() == "admin"
             if is_admin and ("Purchase Order" in err_msg or "faktur AP" in err_msg or "utang belum lunas" in err_msg):
                 if messagebox.askyesno("Paksa Nonaktifkan?", f"{err_msg}\n\nSebagai Admin, apakah Anda ingin MEMAKSA menonaktifkan supplier ini?", parent=self):
-                    run_in_background(lambda: api_client.delete_supplier(supp_id, force=True), on_done=_on_done, on_error=lambda e: show_error("Gagal Paksa Nonaktifkan", e, parent=self), root=self)
+                    run_in_background(lambda: api_client.delete_supplier(supp_id, force=True), on_done=_on_done, on_error=_on_force_err, root=self)
                     return
             show_error("Gagal Nonaktifkan Supplier", err, parent=self)
 

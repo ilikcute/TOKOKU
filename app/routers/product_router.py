@@ -4,6 +4,7 @@ from sqlalchemy import or_, and_, func
 from sqlalchemy.exc import IntegrityError
 from typing import List, Optional, Union
 from app.utils.timezone import now_wib, get_now_wib_naive
+from app.utils.money import to_decimal, quantize_money
 import logging
 import math
 import uuid
@@ -333,10 +334,15 @@ def create_unit(
         code=code_clean,
         name=payload.name.strip(),
         symbol=payload.symbol.strip() if payload.symbol else code_clean.lower(),
-        description=payload.description
+        description=payload.description,
+        is_active=bool(payload.is_active) if payload.is_active is not None else True,
     )
     db.add(unit)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Kode satuan '{code_clean}' sudah digunakan atau bentrok data!")
     db.refresh(unit)
     return unit
 
@@ -405,7 +411,11 @@ def update_unit(
             or_(Product.unit_id == unit.id, Product.unit == old_code)
         ).update({Product.unit: unit.code, Product.unit_id: unit.id}, synchronize_session=False)
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Gagal memperbarui satuan karena kode bentrok dengan satuan lain!")
     db.refresh(unit)
     return unit
 
@@ -456,7 +466,14 @@ def get_price_tag_queue(
         joinedload(PriceTagQueue.product).joinedload(Product.rack)
     )
     if status and status != "ALL":
-        query = query.filter(PriceTagQueue.status == status)
+        try:
+            st_enum = PriceTagStatusEnum(status.strip().upper())
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Status price tag '{status}' tidak valid! Pilihan resmi: {[e.value for e in PriceTagStatusEnum]}"
+            )
+        query = query.filter(PriceTagQueue.status == st_enum)
 
     if store_id:
         query = query.filter(or_(PriceTagQueue.store_id == store_id, PriceTagQueue.store_id.is_(None)))
@@ -496,6 +513,7 @@ def get_price_tag_queue(
             rack_name=r_name,
             old_price=float(q_.old_price),
             new_price=float(q_.new_price),
+            sell_price=float(p.sell_price or 0.0) if p else None,
             status=q_.status.value,
             created_at=q_.created_at
         ))
@@ -717,7 +735,14 @@ def list_promotions(
         query = query.filter(Promotion.is_active == False)
 
     if promo_type:
-        query = query.filter(Promotion.promo_type == promo_type)
+        try:
+            pt_enum = PromotionTypeEnum(promo_type.strip().upper())
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tipe promosi '{promo_type}' tidak valid! Pilihan resmi: {[e.value for e in PromotionTypeEnum]}"
+            )
+        query = query.filter(Promotion.promo_type == pt_enum)
     if q:
         search_fmt = f"%{q.strip()}%"
         query = query.filter(
@@ -1155,10 +1180,14 @@ def update_promotion(
     if "product_id" in data:
         if not data["product_id"]:
             raise HTTPException(status_code=400, detail="Promosi wajib memilih produk target tertentu (product_id wajib diisi)!")
+        if not db.query(Product.id).filter(Product.id == data["product_id"]).first():
+            raise HTTPException(status_code=404, detail="Produk target promosi tidak ditemukan!")
         pr.product_id = data["product_id"]
     if "category_id" in data:
         pr.category_id = data["category_id"] or None
     if "reward_product_id" in data:
+        if data["reward_product_id"] and not db.query(Product.id).filter(Product.id == data["reward_product_id"]).first():
+            raise HTTPException(status_code=404, detail="Produk hadiah promosi tidak ditemukan!")
         pr.reward_product_id = data["reward_product_id"] or None
 
     effective_pid = pr.product_id
@@ -1277,10 +1306,11 @@ def search_products_light(
     Mengembalikan id, name, barcode, code, sku, unit, sell_price — tanpa join/forecasting.
     """
     if not q or len(q.strip()) < 1:
-        rows = db.query(Product).order_by(Product.name.asc()).limit(limit).all()
+        rows = db.query(Product).filter(Product.is_active == True).order_by(Product.name.asc()).limit(limit).all()
     else:
         pattern = f"%{q.strip()}%"
         rows = db.query(Product).filter(
+            Product.is_active == True,
             or_(
                 Product.name.ilike(pattern),
                 Product.barcode.ilike(pattern),
@@ -1746,35 +1776,50 @@ def list_products(
         return payload
     return results
 
-@router.get("/{product_id}", response_model=ProductOut)
-def get_product(
+def _build_product_out(
+    db: Session,
     product_id: int,
-    store_id: Optional[int] = None,
-    db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user)
-):
-    import math
-    from datetime import datetime, timedelta
+    store_id: Optional[int],
+    current_user: Optional[User],
+    *,
+    skip_sales_history: bool = False,
+    has_initial_stock: bool = True,
+    can_view_cost: Optional[bool] = None,
+    store_id_resolved: bool = False,
+) -> ProductOut:
+    from datetime import timedelta
+    from app.services.procurement_rop_service import compute_product_rop_metrics, normalize_rop_window_days
 
-    store_id = resolve_scoped_store_id(
-        current_user,
-        store_id,
-        "Akses ditolak: Anda hanya dapat melihat detail stok produk cabang Anda sendiri.",
-    )
-    p = db.query(Product).filter(Product.id == product_id).first()
+    if not store_id_resolved:
+        store_id = resolve_scoped_store_id(
+            current_user,
+            store_id,
+            "Akses ditolak: Anda hanya dapat melihat detail stok produk cabang Anda sendiri.",
+        )
+    p = db.query(Product).options(
+        joinedload(Product.category),
+        joinedload(Product.unit_rel),
+        joinedload(Product.rack),
+        joinedload(Product.supplier),
+    ).filter(Product.id == product_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
 
-    stock_query = db.query(ProductStock).options(joinedload(ProductStock.rack)).filter(ProductStock.product_id == p.id)
-    if store_id:
-        stock_query = stock_query.filter(ProductStock.warehouse_store_id == store_id)
-    
-    all_stocks = stock_query.all()
-    wh_stock = sum(s.stock_qty for s in all_stocks if not s.rack_shelf_id or (s.rack and not s.rack.is_display_rack))
-    display_stock = sum(s.stock_qty for s in all_stocks if s.rack and s.rack.is_display_rack)
-    display_rack_id = next((s.rack_shelf_id for s in all_stocks if s.rack and s.rack.is_display_rack), None)
+    if has_initial_stock:
+        stock_query = db.query(ProductStock).options(joinedload(ProductStock.rack)).filter(ProductStock.product_id == p.id)
+        if store_id:
+            stock_query = stock_query.filter(ProductStock.warehouse_store_id == store_id)
+        all_stocks = stock_query.all()
+        wh_stock = sum(s.stock_qty for s in all_stocks if not s.rack_shelf_id or (s.rack and not s.rack.is_display_rack))
+        display_stock = sum(s.stock_qty for s in all_stocks if s.rack and s.rack.is_display_rack)
+        display_rack_id = next((s.rack_shelf_id for s in all_stocks if s.rack and s.rack.is_display_rack), None)
+    else:
+        wh_stock = 0
+        display_stock = 0
+        display_rack_id = None
 
-    can_view_cost = _can_view_product_cost(current_user)
+    if can_view_cost is None:
+        can_view_cost = _can_view_product_cost(current_user)
     sell_p = float(p.sell_price or 0.0)
     if can_view_cost:
         buy_p = float(p.buy_price or 0.0)
@@ -1790,39 +1835,44 @@ def get_product(
     static_max = max_wh + max_disp
     total_stk = wh_stock + display_stock
 
-    # 30-day sales calculation
-    from app.services.procurement_rop_service import compute_product_rop_metrics, normalize_rop_window_days
-    from app.models import SalesReturn, SalesReturnDetail
+    if skip_sales_history:
+        rop_window = 30
+        sold_qty_val = 0.0
+        returned_qty_val = 0.0
+    else:
+        from app.models import SalesReturn, SalesReturnDetail
 
-    rop_window = 30
-    if store_id:
-        st_win = db.query(WarehouseStore.rop_window_days).filter(WarehouseStore.id == store_id).scalar()
-        rop_window = normalize_rop_window_days(st_win)
+        rop_window = 30
+        if store_id:
+            st_win = db.query(WarehouseStore.rop_window_days).filter(WarehouseStore.id == store_id).scalar()
+            rop_window = normalize_rop_window_days(st_win)
 
-    win_ago = now_wib().replace(tzinfo=None) - timedelta(days=rop_window)
-    sales_q = db.query(func.coalesce(func.sum(TransactionDetail.qty), 0))\
-        .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
-        .filter(
-            TransactionDetail.product_id == p.id,
-            Transaction.status != "VOID",
-            Transaction.created_at >= win_ago
-        )
-    ret_q = db.query(func.coalesce(func.sum(SalesReturnDetail.return_qty), 0))\
-        .join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)\
-        .filter(
-            SalesReturnDetail.product_id == p.id,
-            SalesReturn.status != "CANCELLED",
-            SalesReturn.created_at >= win_ago
-        )
-    if store_id:
-        sales_q = sales_q.filter(Transaction.store_id == store_id)
-        ret_q = ret_q.filter(SalesReturn.store_id == store_id)
+        win_ago = now_wib().replace(tzinfo=None) - timedelta(days=rop_window)
+        sales_q = db.query(func.coalesce(func.sum(TransactionDetail.qty), 0))\
+            .join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
+            .filter(
+                TransactionDetail.product_id == p.id,
+                Transaction.status != "VOID",
+                Transaction.created_at >= win_ago
+            )
+        ret_q = db.query(func.coalesce(func.sum(SalesReturnDetail.return_qty), 0))\
+            .join(SalesReturn, SalesReturn.id == SalesReturnDetail.return_id)\
+            .filter(
+                SalesReturnDetail.product_id == p.id,
+                SalesReturn.status != "CANCELLED",
+                SalesReturn.created_at >= win_ago
+            )
+        if store_id:
+            sales_q = sales_q.filter(Transaction.store_id == store_id)
+            ret_q = ret_q.filter(SalesReturn.store_id == store_id)
+        sold_qty_val = float(sales_q.scalar() or 0)
+        returned_qty_val = float(ret_q.scalar() or 0)
 
     supp_lead = p.supplier.lead_time_days if p.supplier and hasattr(p.supplier, "lead_time_days") else 3
     rop_m = compute_product_rop_metrics(
         total_stock=total_stk,
-        sold_qty=float(sales_q.scalar() or 0),
-        returned_qty=float(ret_q.scalar() or 0),
+        sold_qty=sold_qty_val,
+        returned_qty=returned_qty_val,
         window_days=rop_window,
         prod_lead_time_days=getattr(p, "lead_time_days", None),
         supplier_lead_time_days=supp_lead,
@@ -1896,6 +1946,16 @@ def get_product(
         is_active=p.is_active
     )
 
+
+@router.get("/{product_id}", response_model=ProductOut)
+def get_product(
+    product_id: int,
+    store_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user)
+):
+    return _build_product_out(db, product_id, store_id, current_user)
+
 @router.post("", response_model=ProductOut)
 @retry_on_db_deadlock(max_retries=3)
 def create_product(
@@ -1913,23 +1973,31 @@ def create_product(
         db.query(WarehouseStore).filter(WarehouseStore.id == payload.store_id).with_for_update().first()
 
     clean_barcode = _validate_barcode_ascii(payload.barcode)
-    existing = db.query(Product).filter(Product.barcode == clean_barcode).first()
-    if existing:
-        raise HTTPException(status_code=400, detail=f"Barcode '{clean_barcode}' sudah digunakan untuk produk '{existing.name}'!")
+    req_code = payload.code.strip() if (payload.code and payload.code.strip()) else None
+    req_sku = payload.sku.strip() if (payload.sku and payload.sku.strip()) else req_code
 
-    # 8-Digit Product Code Validation / Auto-Generation
-    if payload.code and payload.code.strip():
-        req_code = payload.code.strip()
-        existing_code = db.query(Product).filter(Product.code == req_code).first()
-        if existing_code:
+    # Single query uniqueness check for barcode + code + sku (preserving exact error precedence)
+    uniq_filters = [Product.barcode == clean_barcode]
+    if req_code:
+        uniq_filters.append(Product.code == req_code)
+    if req_sku:
+        uniq_filters.append(Product.sku == req_sku)
+    conflicts = db.query(Product.barcode, Product.code, Product.sku, Product.name).filter(or_(*uniq_filters)).all()
+
+    for c_bc, _c_code, _c_sku, c_name in conflicts:
+        if c_bc == clean_barcode:
+            raise HTTPException(status_code=400, detail=f"Barcode '{clean_barcode}' sudah digunakan untuk produk '{c_name}'!")
+    if req_code:
+        if any(c_code == req_code for _c_bc, c_code, _c_sku, _c_name in conflicts):
             raise HTTPException(status_code=400, detail=f"Kode Produk '{req_code}' sudah digunakan!")
         code_val = req_code
     else:
         code_val = Product.generate_next_code(db)
 
-    sku_val = payload.sku.strip() if payload.sku and payload.sku.strip() else code_val
-    existing_sku = db.query(Product).filter(Product.sku == sku_val).first()
-    if existing_sku:
+    sku_val = req_sku or code_val
+    if any(c_sku == sku_val for _c_bc, _c_code, c_sku, _c_name in conflicts):
+        sku_val = code_val
+    elif not req_sku and db.query(Product.id).filter(Product.sku == sku_val).first():
         sku_val = code_val
 
     # Resolve Unit Relation
@@ -2022,19 +2090,22 @@ def create_product(
 
     # Initial stock distribution within same atomic transaction
     store_id = payload.store_id
+    tot_init_qty = 0
     if store_id:
-        # Gudang stock
+        disp_rack_target = payload.initial_display_rack_id or rack_val
         init_cost = float(new_prod.buy_price or 0.0)
-        tot_init_qty = (payload.initial_warehouse_stock or 0) + (payload.initial_display_stock or 0)
+        wh_init = payload.initial_warehouse_stock or 0
+        disp_init = (payload.initial_display_stock or 0) if disp_rack_target else 0
+        tot_init_qty = wh_init + disp_init
         if tot_init_qty > 0 and init_cost >= 0:
             receive_cost(db, store_id, new_prod.id, tot_init_qty, init_cost)
 
-        if payload.initial_warehouse_stock > 0:
+        if wh_init > 0:
             wh_stock = ProductStock(
                 product_id=new_prod.id,
                 warehouse_store_id=store_id,
                 rack_shelf_id=None,
-                stock_qty=payload.initial_warehouse_stock
+                stock_qty=wh_init
             )
             db.add(wh_stock)
             # Log movement
@@ -2042,7 +2113,7 @@ def create_product(
                 movement_no=f"MOV-INIT-{new_prod.id}-WH-{int(get_now_wib_naive().timestamp())}",
                 product_id=new_prod.id,
                 to_store_id=store_id,
-                qty=payload.initial_warehouse_stock,
+                qty=wh_init,
                 unit_cost=init_cost,
                 movement_type=MovementTypeEnum.INITIAL_BALANCE,
                 reference_no="INIT-WH",
@@ -2051,8 +2122,7 @@ def create_product(
             ))
 
         # Display stock
-        disp_rack_target = payload.initial_display_rack_id or rack_val
-        if payload.initial_display_stock > 0 and disp_rack_target:
+        if disp_init > 0 and disp_rack_target:
             disp_stock = ProductStock(
                 product_id=new_prod.id,
                 warehouse_store_id=store_id,
@@ -2074,6 +2144,16 @@ def create_product(
                 created_by=current_user.id
             ))
 
+    # Capture IDs & auth flags BEFORE db.commit() to avoid post-commit expiration reloads
+    new_prod_id = new_prod.id
+    can_view_cost = _can_view_product_cost(current_user)
+    resolved_store_id = resolve_scoped_store_id(
+        current_user,
+        store_id,
+        "Akses ditolak: Anda hanya dapat melihat detail stok produk cabang Anda sendiri.",
+    )
+    has_initial_stock = bool(store_id and tot_init_qty > 0)
+
     try:
         db.commit()
     except IntegrityError as ie:
@@ -2091,7 +2171,16 @@ def create_product(
         db.rollback()
         raise
 
-    return get_product(new_prod.id, store_id, db, current_user)
+    return _build_product_out(
+        db,
+        new_prod_id,
+        resolved_store_id,
+        current_user,
+        skip_sales_history=True,
+        has_initial_stock=has_initial_stock,
+        can_view_cost=can_view_cost,
+        store_id_resolved=True,
+    )
 
 @router.put("/{product_id}", response_model=ProductOut)
 def update_product(
@@ -2108,16 +2197,25 @@ def update_product(
     old_buy_price = prod.buy_price
 
     tier_price_changing = any(
-        getattr(payload, fld) is not None and float(getattr(payload, fld) or 0) != float(getattr(prod, fld) or 0)
+        getattr(payload, fld) is not None and (
+            quantize_money(to_decimal(getattr(payload, fld) or 0)) != quantize_money(to_decimal(getattr(prod, fld) or 0))
+            if "price" in fld else float(getattr(payload, fld) or 0) != float(getattr(prod, fld) or 0)
+        )
         for fld in (
             "tier_silver_min_qty", "tier_silver_price",
             "tier_gold_min_qty", "tier_gold_price",
             "tier_platinum_min_qty", "tier_platinum_price",
         )
     )
-    price_changing = (payload.sell_price is not None and payload.sell_price != old_sell_price) or \
-                     (payload.buy_price is not None and payload.buy_price != old_buy_price) or \
-                     tier_price_changing
+    sell_changed = (
+        payload.sell_price is not None
+        and quantize_money(to_decimal(payload.sell_price)) != quantize_money(to_decimal(old_sell_price or 0))
+    )
+    buy_changed = (
+        payload.buy_price is not None
+        and quantize_money(to_decimal(payload.buy_price)) != quantize_money(to_decimal(old_buy_price or 0))
+    )
+    price_changing = sell_changed or buy_changed or tier_price_changing
     if price_changing and not has_permission(current_user, "master_products_price"):
         raise HTTPException(
             status_code=403,
@@ -2169,8 +2267,8 @@ def update_product(
 
     if payload.sku is not None:
         prod.sku = payload.sku
-    elif payload.code is not None:
-        prod.sku = payload.code
+    elif payload.code is not None and payload.code.strip():
+        prod.sku = payload.code.strip()
     if payload.barcode is not None:
         clean_bc = _validate_barcode_ascii(payload.barcode)
         dup = db.query(Product).filter(Product.barcode == clean_bc, Product.id != product_id).first()
@@ -2185,7 +2283,7 @@ def update_product(
         prod.buy_price = payload.buy_price
     if payload.sell_price is not None:
         new_price = payload.sell_price
-        if new_price != old_sell_price:
+        if sell_changed:
             queue_item = PriceTagQueue(
                 store_id=getattr(current_user, "warehouse_store_id", None),
                 product_id=prod.id,
@@ -2198,8 +2296,7 @@ def update_product(
         prod.sell_price = new_price
 
     # ⚡ Audit Trail: Catat riwayat perubahan harga (buy_price & sell_price)
-    if (payload.sell_price is not None and payload.sell_price != old_sell_price) or \
-       (payload.buy_price is not None and payload.buy_price != old_buy_price):
+    if sell_changed or buy_changed:
         from app.models import ProductPriceHistory
         db.add(ProductPriceHistory(
             product_id=prod.id,
@@ -2482,6 +2579,12 @@ def bulk_import_products(
     next_sup_num = (last_s[0] + 1) if last_s else 1
     existing_sup_codes = {r[0] for r in db.query(Supplier.code).all() if r[0]}
 
+    def _first_num(*vals, default=0.0):
+        for v in vals:
+            if v is not None and str(v).strip() != "":
+                return float(v)
+        return float(default)
+
     for idx, row in enumerate(items):
         barcode = str(row.get("barcode") or "").strip()
         sku = str(row.get("sku") or "").strip()
@@ -2489,6 +2592,12 @@ def bulk_import_products(
 
         if not barcode or not name:
             errors.append(f"Baris {idx + 1}: Barcode dan Nama Produk wajib diisi!")
+            continue
+
+        try:
+            barcode = _validate_barcode_ascii(barcode)
+        except HTTPException as he:
+            errors.append(f"Baris {idx + 1} ({name}): {he.detail}")
             continue
 
         if not sku:
@@ -2501,10 +2610,10 @@ def bulk_import_products(
         try:
             buy_price = float(row.get("buy_price", 0) or 0)
             sell_price = float(row.get("sell_price", 0) or 0)
-            min_disp = int(float(row.get("min_display_stock") or row.get("min_stock") or 5))
-            max_disp = int(float(row.get("max_display_stock") or (float(row.get("max_stock")) / 2 if row.get("max_stock") not in (None, "") else 50)))
-            min_wh = int(float(row.get("min_warehouse_stock") or row.get("min_stock") or 10))
-            max_wh = int(float(row.get("max_warehouse_stock") or row.get("max_stock") or 100))
+            min_disp = int(_first_num(row.get("min_display_stock"), row.get("min_stock"), default=5))
+            max_disp = int(_first_num(row.get("max_display_stock"), float(row["max_stock"]) / 2 if row.get("max_stock") not in (None, "") else None, default=50))
+            min_wh = int(_first_num(row.get("min_warehouse_stock"), row.get("min_stock"), default=10))
+            max_wh = int(_first_num(row.get("max_warehouse_stock"), row.get("max_stock"), default=100))
             initial_stock = float(row.get("initial_stock", 0) or row.get("total_stock", 0) or 0)
             if any(math.isnan(v) or math.isinf(v) or v < 0 for v in (buy_price, sell_price, initial_stock, min_disp, max_disp, min_wh, max_wh)):
                 errors.append(f"Baris {idx + 1} ({name}): Harga, stok awal, dan batas stok harus angka valid dan tidak boleh negatif!")
@@ -2528,6 +2637,8 @@ def bulk_import_products(
             val_act = row["is_active"]
             if isinstance(val_act, bool):
                 is_active = val_act
+            elif isinstance(val_act, (int, float)):
+                is_active = bool(int(val_act))
             elif isinstance(val_act, str):
                 is_active = val_act.strip().lower() not in ("nonaktif", "false", "0", "tidak aktif", "inactive")
 
@@ -2537,6 +2648,8 @@ def bulk_import_products(
             raw_tax = row["is_taxable"]
             if isinstance(raw_tax, bool):
                 row_taxable = raw_tax
+            elif isinstance(raw_tax, (int, float)):
+                row_taxable = bool(int(raw_tax))
             elif isinstance(raw_tax, str):
                 row_taxable = raw_tax.strip().lower() in ("ya", "true", "1", "kena", "kena ppn", "taxable")
 
@@ -2658,7 +2771,7 @@ def bulk_import_products(
                         new_supp = Supplier(
                             code=sup_code,
                             name=supp_str,
-                            lead_time_days=int(row.get("lead_time_days") or 3),
+                            lead_time_days=lead_time_days or 3,
                             notes=f"Supplier otomatis dari Import: {supp_str}"
                         )
                         db.add(new_supp)
@@ -2695,8 +2808,17 @@ def bulk_import_products(
                     if "sell_price" in row:
                         existing_prod.sell_price = sell_price
 
+                    imp_sell_changed = (
+                        "sell_price" in row
+                        and quantize_money(to_decimal(existing_prod.sell_price or 0)) != quantize_money(to_decimal(old_sell_price or 0))
+                    )
+                    imp_buy_changed = (
+                        "buy_price" in row
+                        and quantize_money(to_decimal(existing_prod.buy_price or 0)) != quantize_money(to_decimal(old_buy_price or 0))
+                    )
+
                     # Price tag queue
-                    if "sell_price" in row and existing_prod.sell_price != old_sell_price:
+                    if imp_sell_changed:
                         queue_item = PriceTagQueue(
                             store_id=store_id,
                             product_id=existing_prod.id,
@@ -2708,8 +2830,7 @@ def bulk_import_products(
                         db.add(queue_item)
 
                     # Price history audit trail
-                    if ("sell_price" in row and existing_prod.sell_price != old_sell_price) or \
-                       ("buy_price" in row and existing_prod.buy_price != old_buy_price):
+                    if imp_sell_changed or imp_buy_changed:
                         from app.models import ProductPriceHistory
                         db.add(ProductPriceHistory(
                             product_id=existing_prod.id,
@@ -2802,9 +2923,10 @@ def bulk_import_products(
                             movement_no=f"IMP-{get_now_wib_naive().strftime('%Y%m%d%H%M%S%f')[:17]}-{new_prod.id}-{uuid.uuid4().hex[:6].upper()}",
                             product_id=new_prod.id,
                             to_store_id=store_id,
+                            to_rack_id=rack_id,
                             qty=initial_stock,
                             unit_cost=imp_cost,
-                            movement_type=MovementTypeEnum.PURCHASE_RECEIPT,
+                            movement_type=MovementTypeEnum.INITIAL_BALANCE,
                             reference_no="BULK-IMPORT",
                             notes="Saldo Stok Awal Hasil Import Excel/CSV",
                             created_by=current_user.id

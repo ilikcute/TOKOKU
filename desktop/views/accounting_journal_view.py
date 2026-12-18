@@ -45,11 +45,11 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.export_helper import sanitize_excel_row
 from desktop.logger import get_logger
-from desktop.locale_id import today_wib
+from desktop.locale_id import today_wib, parse_date_input
 from desktop.views.button_helper import create_btn_datepicker
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
-from desktop.views.view_mixins import KPICardMixin
+from desktop.views.view_mixins import SearchDebounceMixin
 from desktop.views.searchable_select import SearchableSelect
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_success,
@@ -138,7 +138,7 @@ class ManualJournalModal(StandardModal):
         self.ent_store = ds_search_entry(
             r1, placeholder="", width=6, font=FONT_CAPTION
         )
-        self.ent_store.insert(0, str(client_config.get("store_id", 1)))
+        self.ent_store.insert(0, str(client_config.get("store_id") or 1))
         self.ent_store.configure(state="disabled")
         self.ent_store.pack(side="left", padx=(0, SP_16))
 
@@ -277,6 +277,15 @@ class ManualJournalModal(StandardModal):
         except Exception:
             return Decimal("0.00")
 
+    def _parse_val_strict(self, text: str, field_label: str) -> Decimal:
+        raw = (text or "").strip()
+        if not raw:
+            return Decimal("0.00")
+        val = parse_rupiah_input(raw)
+        if val < 0:
+            raise ValueError(f"{field_label} tidak boleh bernilai negatif.")
+        return Decimal(str(val))
+
     def _recalculate(self):
         tot_deb = Decimal("0.00")
         tot_cred = Decimal("0.00")
@@ -300,16 +309,24 @@ class ManualJournalModal(StandardModal):
         tot_deb = Decimal("0.00")
         tot_cred = Decimal("0.00")
         lines = []
+        valid_codes = {str(a.get("code")).strip() for a in self.accounts_list if a.get("code")}
 
-        for r in self.line_rows:
-            acc_str = r["cb_acc"].get()
-            if not acc_str or " - " not in acc_str:
-                messagebox.showerror("Validasi", "Pilih akun buku besar pada setiap baris jurnal!", parent=self)
+        for idx, r in enumerate(self.line_rows, 1):
+            cb_acc = r["cb_acc"]
+            sel_val = cb_acc.get_selected_value() if hasattr(cb_acc, "get_selected_value") else None
+            acc_str = cb_acc.get().strip()
+            acc_code = str(sel_val).strip() if sel_val else (acc_str.split(" - ", 1)[0].strip() if " - " in acc_str else "")
+            if not acc_code or (valid_codes and acc_code not in valid_codes):
+                messagebox.showerror("Validasi", f"Pilih akun buku besar yang valid pada baris ke-{idx}!", parent=self)
                 return
-            acc_code = acc_str.split(" - ")[0].strip()
 
-            deb = self._parse_val(r["deb_var"].get())
-            cred = self._parse_val(r["cred_var"].get())
+            try:
+                deb = self._parse_val_strict(r["deb_var"].get(), f"Nominal Debit baris {idx} ({acc_code})")
+                cred = self._parse_val_strict(r["cred_var"].get(), f"Nominal Kredit baris {idx} ({acc_code})")
+            except ValueError as exc:
+                messagebox.showerror("Validasi Nominal", f"Input nominal pada baris ke-{idx} tidak valid:\n{exc}", parent=self)
+                return
+
             note = r["ent_note"].get().strip()
 
             if deb > Decimal("0.00") and cred > Decimal("0.00"):
@@ -339,6 +356,15 @@ class ManualJournalModal(StandardModal):
             )
             return
 
+        try:
+            entry_dt = parse_date_input(self.ent_date.get().strip())
+        except ValueError as exc:
+            messagebox.showerror("Validasi Tanggal", str(exc), parent=self)
+            return
+        if not entry_dt:
+            messagebox.showwarning("Perhatian", "Tanggal jurnal wajib diisi!", parent=self)
+            return
+
         desc = self.ent_desc.get().strip()
         if not desc:
             messagebox.showwarning("Perhatian", "Keterangan jurnal koreksi wajib diisi!", parent=self)
@@ -347,11 +373,11 @@ class ManualJournalModal(StandardModal):
         try:
             store_id = int(self.ent_store.get().strip() or "1")
         except ValueError:
-            store_id = 1
+            store_id = client_config.get("store_id") or 1
 
         payload = {
             "store_id": store_id,
-            "entry_date": self.ent_date.get().strip(),
+            "entry_date": entry_dt.strftime("%Y-%m-%d"),
             "description": desc,
             "source_ref": self.ent_ref.get().strip() or None,
             "lines": lines
@@ -363,19 +389,24 @@ class ManualJournalModal(StandardModal):
             return api_client.create_manual_journal(payload)
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             messagebox.showinfo("Berhasil", "Jurnal manual penyesuaian berhasil diposting ke Buku Besar!", parent=self)
-            if self.on_saved:
-                self.on_saved()
+            cb = self.on_saved
             self.close_modal()
+            if cb:
+                cb()
 
         def _on_error(err):
+            if not self.winfo_exists():
+                return
             self.btn_save.configure(state="normal", text="Posting Jurnal")
             messagebox.showerror("Gagal", f"Gagal memposting jurnal:\n{err}", parent=self)
 
         run_in_background(_do_post, on_done=_on_done, on_error=_on_error, root=self)
 
 
-class AccountingJournalView(KPICardMixin, tk.Frame):
+class AccountingJournalView(tk.Frame, SearchDebounceMixin):
     """Tampilan Layar Buku Besar & Jurnal Umum (General Ledger)."""
 
     def __init__(self, parent, main_window):
@@ -386,6 +417,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         self.journal_entries = []
         self.selected_entry = None
         self.total_count = 0
+        self._load_seq = 0
 
         self._build_ui()
 
@@ -406,7 +438,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
-        create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
+        create_btn_secondary(tb_r1, text="Segarkan", command=lambda: self.load_data(reset_page=True, force_coa_refresh=True), size="sm").pack(side="right")
         create_btn_success(tb_r1, text="Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=SP_4)
         create_btn_primary(tb_r1, text="+ Jurnal Manual", command=self._on_add_manual, size="sm").pack(side="right", padx=SP_4)
 
@@ -448,7 +480,7 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(0, SP_4))
         self.ent_search = ds_search_entry(
             tb_r2, placeholder_text="No. Jurnal / Ref / Ket...", width=scale_dpi(150),
-            command=self.load_data
+            on_change=lambda: self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=300)
         )
         self.ent_search.pack(side="left", padx=(0, SP_6))
 
@@ -572,20 +604,31 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
     def _on_page_changed(self):
         self.load_data(reset_page=False)
 
-    def load_data(self, reset_page=True):
+    def load_data(self, reset_page=True, force_coa_refresh=False):
+        try:
+            s_parsed = parse_date_input(self.ent_start.get().strip())
+            e_parsed = parse_date_input(self.ent_end.get().strip())
+        except ValueError as exc:
+            messagebox.showwarning("Format Tanggal", str(exc), parent=self)
+            return
+
         if reset_page and hasattr(self, "paginator"):
             self.paginator.current_page = 1
 
-        s_date = self.ent_start.get().strip() or None
-        e_date = self.ent_end.get().strip() or None
+        s_date = s_parsed.strftime("%Y-%m-%d") if s_parsed else None
+        e_date = e_parsed.strftime("%Y-%m-%d") if e_parsed else None
         src_val = self.cb_source.get()
         src_type = None if src_val == "Semua Sumber" else src_val
         search_q = self.ent_search.get().strip() or None
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
+        need_coa = bool(force_coa_refresh or not self.accounts_list)
 
         req_page = self.paginator.current_page if hasattr(self, "paginator") else 1
         is_all = (getattr(self, "paginator", None) and self.paginator.current_page_size_str == "Semua")
         req_limit = 500 if is_all else (self.paginator.page_size if hasattr(self, "paginator") else 25)
+
+        if hasattr(self, "paginator"):
+            self.paginator.set_loading(True)
 
         self._load_seq = getattr(self, "_load_seq", 0) + 1
         req_seq = self._load_seq
@@ -600,14 +643,15 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
                 page=req_page,
                 limit=req_limit
             )
-            coa = api_client.get_coa(is_active=True) or []
+            coa = (api_client.get_coa(is_active=True) or []) if need_coa else None
             return res, coa
 
         def _on_done(result):
             if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
             res, coa = result
-            self.accounts_list = coa
+            if coa is not None:
+                self.accounts_list = coa
             items = res.get("items", []) if isinstance(res, dict) else (res or [])
             total_count = res.get("total_count", len(items)) if isinstance(res, dict) else len(items)
             self.total_count = total_count
@@ -627,6 +671,8 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         def _on_error(err):
             if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
                 return
+            if hasattr(self, "paginator"):
+                self.paginator.set_loading(False)
             messagebox.showerror("Error", f"Gagal memuat jurnal umum:\n{err}", parent=self)
 
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
@@ -640,8 +686,8 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         tot_cred = 0.0
 
         for idx, j in enumerate(self.journal_entries):
-            d_val = float(j.get("total_debit", 0.0))
-            c_val = float(j.get("total_credit", 0.0))
+            d_val = float(j.get("total_debit") or 0.0)
+            c_val = float(j.get("total_credit") or 0.0)
             tot_deb += d_val
             tot_cred += c_val
 
@@ -703,8 +749,8 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
         accounts_map = {a.get("code"): a.get("name") for a in self.accounts_list if a.get("code")}
 
         for idx, line in enumerate(lines):
-            deb = float(line.get("debit", 0.0))
-            cred = float(line.get("credit", 0.0))
+            deb = float(line.get("debit") or 0.0)
+            cred = float(line.get("credit") or 0.0)
             acc_code = line.get("account_code")
             acc_name = line.get("account_name") or accounts_map.get(acc_code, "-")
 
@@ -768,6 +814,13 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
                 parent=self
             )
 
+        try:
+            s_parsed = parse_date_input(self.ent_start.get().strip())
+            e_parsed = parse_date_input(self.ent_end.get().strip())
+        except ValueError as exc:
+            messagebox.showwarning("Format Tanggal", str(exc), parent=self)
+            return
+
         filepath = filedialog.asksaveasfilename(
             parent=self,
             title="Simpan Buku Besar ke Excel",
@@ -780,28 +833,25 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
 
         active_entries = list(self.journal_entries)
         accounts_map = {a.get("code"): a.get("name") for a in getattr(self, "accounts_list", []) if a.get("code")}
-        s_date = self.ent_start.get().strip() or None
-        e_date = self.ent_end.get().strip() or None
+        s_date = s_parsed.strftime("%Y-%m-%d") if s_parsed else None
+        e_date = e_parsed.strftime("%Y-%m-%d") if e_parsed else None
         src_val = self.cb_source.get()
         src_type = None if src_val == "Semua Sumber" else src_val
         search_q = self.ent_search.get().strip() or None
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
 
         def _bg_task():
             openpyxl, Font, PatternFill, Alignment, _Border, _Side, get_column_letter = load_openpyxl()
-            entries = active_entries
             if export_all:
-                try:
-                    entries = api_client.get_all_journal(
-                        store_id=store_id,
-                        start_date=s_date,
-                        end_date=e_date,
-                        source_type=src_type,
-                        search=search_q
-                    )
-                except Exception as ex:
-                    logger.warning(f"Gagal mengambil seluruh data ({ex}), fallback ke halaman aktif")
-                    entries = active_entries
+                entries = api_client.get_all_journal(
+                    store_id=store_id,
+                    start_date=s_date,
+                    end_date=e_date,
+                    source_type=src_type,
+                    search=search_q
+                ) or []
+            else:
+                entries = active_entries
 
             wb = openpyxl.Workbook()
             ws = wb.active
@@ -830,8 +880,8 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
                 desc = j.get("description", "")
 
                 for line in j.get("lines", []):
-                    deb = float(line.get("debit", 0.0))
-                    cred = float(line.get("credit", 0.0))
+                    deb = float(line.get("debit") or 0.0)
+                    cred = float(line.get("credit") or 0.0)
                     tot_debit += deb
                     tot_credit += cred
                     acc_code = line.get("account_code")
@@ -856,12 +906,15 @@ class AccountingJournalView(KPICardMixin, tk.Frame):
             return filepath
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             if res:
                 messagebox.showinfo("Berhasil", f"Buku besar berhasil diekspor ke:\n{res}", parent=self)
 
         def _on_error(err):
             logger.error(f"Gagal ekspor XLSX: {err}", exc_info=True)
-            messagebox.showerror("Gagal Ekspor", f"Terjadi kesalahan saat mengekspor: {err}", parent=self)
+            if self.winfo_exists():
+                messagebox.showerror("Gagal Ekspor", f"Terjadi kesalahan saat mengekspor: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
 

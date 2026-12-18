@@ -127,7 +127,7 @@ class TelegramConfigDialog(StandardModal):
         bot_box.columnconfigure(0, weight=0, minsize=110)
         bot_box.columnconfigure(1, weight=1)
 
-        tk.Label(bot_box, text="HTTP API Token:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_2)
+        tk.Label(bot_box, text="HTTP API Token:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_2)
 
         tok_f = tk.Frame(bot_box, bg=BG_INPUT_MUTED)
         tok_f.grid(row=0, column=1, sticky="ew", padx=SP_6, pady=SP_2)
@@ -153,16 +153,16 @@ class TelegramConfigDialog(StandardModal):
         # Instruksi singkat di bawah token
         tk.Label(
             bot_box, text="Masukkan Bot Token dari @BotFather, lalu klik Simpan Semua Pengaturan Telegram",
-            font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, wraplength=380, justify="left"
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, wraplength=380, justify="left"
         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_2))
 
-        tk.Label(bot_box, text="Username Bot:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=SP_2)
+        tk.Label(bot_box, text="Username Bot:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=SP_2)
 
         bot_sub_f = tk.Frame(bot_box, bg=BG_INPUT_MUTED)
         bot_sub_f.grid(row=2, column=1, sticky="ew", padx=SP_6, pady=SP_2)
         bot_sub_f.columnconfigure(0, weight=1)
 
-        self.lbl_bot_name = tk.Label(bot_sub_f, text="(belum diuji)", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        self.lbl_bot_name = tk.Label(bot_sub_f, text="(belum diuji)", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         self.lbl_bot_name.grid(row=0, column=0, sticky="w")
 
         btn_test_bot = create_btn_secondary(
@@ -176,7 +176,7 @@ class TelegramConfigDialog(StandardModal):
             lbl_enc_warn = tk.Label(
                 bot_box,
                 text="PERHATIAN: TELEGRAM_ENCRYPTION_KEY belum disetel di .env.\nToken hanya aktif untuk sesi ini dan tidak akan tersimpan setelah restart.",
-                font=(FONT_NAME, 7, "bold"), fg=COLOR_RED, bg=BG_INPUT_MUTED, justify="left", wraplength=420
+                font=(FONT_NAME, 9, "bold"), fg=COLOR_RED, bg=BG_INPUT_MUTED, justify="left", wraplength=420
             )
             lbl_enc_warn.grid(row=3, column=0, columnspan=2, sticky="w", padx=SP_6, pady=(SP_4, SP_2))
 
@@ -185,7 +185,7 @@ class TelegramConfigDialog(StandardModal):
             bot_box,
             text="Aktifkan Bot Interaktif (/menu, /omzet, /kas, /stok_kritis, /export)",
             variable=self.var_bot_interactive,
-            font=(FONT_NAME, 8, "bold"),
+            font=(FONT_NAME, 9, "bold"),
             fg=TEXT_PRIMARY,
             bg=BG_INPUT_MUTED,
         )
@@ -194,7 +194,7 @@ class TelegramConfigDialog(StandardModal):
         self.lbl_poller_status = tk.Label(
             bot_box,
             text="Status Bot Server: (mode lokal / belum tersinkronisasi)",
-            font=(FONT_NAME, 7),
+            font=FONT_MICRO,
             fg=TEXT_MUTED,
             bg=BG_INPUT_MUTED,
             justify="left",
@@ -213,7 +213,7 @@ class TelegramConfigDialog(StandardModal):
         # Badge Status Penerima
         self.lbl_badge_role = tk.Label(
             form_box, text="Akun Developer & System Administrator (Hardcoded & Read-Only)",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS, padx=SP_8, pady=SP_4, relief="solid", bd=1
+            font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS, padx=SP_8, pady=SP_4, relief="solid", bd=1
         )
         self.lbl_badge_role.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_6))
 
@@ -419,7 +419,7 @@ class TelegramConfigDialog(StandardModal):
         pair_box.pack(fill="x", pady=(SP_0, SP_8))
         pair_box.columnconfigure(1, weight=1)
 
-        tk.Label(pair_box, text="Pengguna TOKOKU:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(
+        tk.Label(pair_box, text="Pengguna TOKOKU:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(
             row=0, column=0, sticky="w", pady=SP_2
         )
         self.var_pair_user = tk.StringVar()
@@ -431,7 +431,7 @@ class TelegramConfigDialog(StandardModal):
             pair_box,
             text="Izinkan Akses HPP, Margin, & Laba (Khusus Owner / Auditor)",
             variable=self.var_pair_hpp,
-            font=(FONT_NAME, 8),
+            font=FONT_MICRO,
             fg=TEXT_PRIMARY,
             bg=BG_INPUT_MUTED,
         )
@@ -459,7 +459,7 @@ class TelegramConfigDialog(StandardModal):
         self.lbl_otp_info = tk.Label(
             pair_box,
             text="Pilih user lalu klik Generate Kode OTP. Pengguna mengirim '/pair KODE' ke Bot Telegram.",
-            font=(FONT_NAME, 7), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left", wraplength=470
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left", wraplength=470
         )
         self.lbl_otp_info.grid(row=3, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
 
@@ -659,7 +659,7 @@ class TelegramConfigDialog(StandardModal):
             # Status: tetap bisa diubah
             self.cb_status.configure(state="readonly")
             # Tombol Simpan: aktif agar admin bisa update chat_id / nama
-            self.btn_save_rec.configure(state="normal", bg=COLOR_SUCCESS)
+            self.btn_save_rec.configure(state="normal")
         else:
             self.lbl_badge_role.configure(
                 text="Akun Penerima Notifikasi Tambahan (Dapat Diedit & Disesuaikan)",
@@ -669,7 +669,7 @@ class TelegramConfigDialog(StandardModal):
             self.ent_recipient_name.configure(state="normal", fg=TEXT_PRIMARY)
             self.ent_username.configure(state="normal", fg=TEXT_PRIMARY)
             self.cb_status.configure(state="readonly")
-            self.btn_save_rec.configure(state="normal", bg=COLOR_SUCCESS)
+            self.btn_save_rec.configure(state="normal")
 
     def _reset_to_new_recipient(self):
         self.selected_recipient = None
@@ -691,7 +691,7 @@ class TelegramConfigDialog(StandardModal):
         self.cb_status.configure(state="readonly")
         self.cb_status.current(0)
 
-        self.btn_save_rec.configure(state="normal", bg=COLOR_SUCCESS)
+        self.btn_save_rec.configure(state="normal")
         self.ent_chat_id.focus_set()
 
     def _on_tree_selected(self, event):
@@ -735,12 +735,19 @@ class TelegramConfigDialog(StandardModal):
             messagebox.showwarning("Duplikat", "ID Telegram ini adalah milik Developer dan sudah terdaftar permanen.", parent=self)
             return
 
+        preserve_is_dev = bool(
+            self.selected_recipient
+            and (
+                self.selected_recipient.get("is_developer")
+                or str(self.selected_recipient.get("chat_id")) == DEV_CHAT_ID
+            )
+        )
         new_data = {
             "id": len(self.recipients_list) + 1,
             "chat_id": chat_id,
             "name": name,
             "username": username if username.startswith("@") or not username else f"@{username}",
-            "is_developer": False,
+            "is_developer": preserve_is_dev,
             "notify_shift_open": self.var_shift_open.get(),
             "notify_shift_close": self.var_shift_close.get(),
             "notify_sales": self.var_sales.get(),
@@ -960,7 +967,7 @@ class TelegramConfigDialog(StandardModal):
             def _on_sync_err(api_err):
                 if not self.winfo_exists():
                     return
-                _finish_save(False, f"\nCatatan sinkronisasi server: {api_err}")
+                _finish_save(False, f"\nCatatan sinkronisasi server: {redact_telegram_token(api_err)}")
 
             run_in_background(_sync_worker, on_done=_on_sync_done, on_error=_on_sync_err, root=self)
             return
@@ -1003,7 +1010,10 @@ class TelegramConfigDialog(StandardModal):
 
         def _err(exc):
             if self.winfo_exists():
-                self.lbl_poller_status.config(text=f"Status Bot Server: gagal memuat ({exc})", fg=COLOR_RED)
+                self.lbl_poller_status.config(
+                    text=f"Status Bot Server: gagal memuat ({redact_telegram_token(exc)})",
+                    fg=COLOR_RED,
+                )
 
         run_in_background(_fetch, on_done=_done, on_error=_err, root=self)
 
@@ -1015,7 +1025,7 @@ class TelegramConfigDialog(StandardModal):
             )
         elif cfg.get("poller_error"):
             self.lbl_poller_status.config(
-                text=f"Status Bot Server: Error - {cfg['poller_error']}", fg=COLOR_RED
+                text=f"Status Bot Server: Error - {redact_telegram_token(cfg['poller_error'])}", fg=COLOR_RED
             )
         elif cfg.get("has_token") and cfg.get("is_enabled"):
             self.lbl_poller_status.config(

@@ -2224,7 +2224,29 @@ def _ensure_point_expense_account(conn: Connection, dialect: str = "") -> None:
     conn.commit()
 
 
-def ensure_orm_columns_exist(engine: Engine) -> int:
+def _ensure_missing_orm_tables(conn, base, existing_table_names=None) -> int:
+    """Create only ORM tables absent from DB to avoid 62-table DESCRIBE scans on warm startups."""
+    if existing_table_names is None:
+        dialect = conn.dialect.name.lower()
+        if dialect.startswith("mysql"):
+            rows = conn.execute(text(
+                "SELECT LOWER(table_name) FROM information_schema.tables WHERE table_schema = DATABASE()"
+            )).fetchall()
+            existing_table_names = {str(r[0]).lower() for r in rows if r[0]}
+        else:
+            existing_table_names = {t.lower() for t in inspect(conn).get_table_names()}
+
+    missing_tables = [
+        table for table_name, table in base.metadata.tables.items()
+        if table_name.lower() not in existing_table_names
+    ]
+    if missing_tables:
+        base.metadata.create_all(bind=conn, tables=missing_tables)
+        conn.commit()
+    return len(missing_tables)
+
+
+def ensure_orm_columns_exist(engine: Engine, check_missing_tables: bool = True) -> int:
     """
     Memastikan seluruh tabel dan kolom yang didefinisikan pada SQLAlchemy Model
     (Base.metadata.tables) benar-benar ada di database aktif (MySQL maupun SQLite).
@@ -2236,7 +2258,6 @@ def ensure_orm_columns_exist(engine: Engine) -> int:
 
     added_count = 0
     try:
-        Base.metadata.create_all(bind=engine)
         dialect = engine.dialect.name.lower()
 
         with engine.connect() as conn:
@@ -2254,6 +2275,9 @@ def ensure_orm_columns_exist(engine: Engine) -> int:
                 for t_name in inspector.get_table_names():
                     cols = {c["name"].lower() for c in inspector.get_columns(t_name)}
                     existing_cols_by_table[t_name.lower()] = cols
+
+            if check_missing_tables:
+                _ensure_missing_orm_tables(conn, Base, set(existing_cols_by_table.keys()))
 
             for table_name, table in Base.metadata.tables.items():
                 t_key = table_name.lower()
@@ -2318,9 +2342,6 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True, force_rechec
     """
     import app.models  # Pastikan model ORM terdaftar
     from app.database import Base
-    
-    # 1. Pastikan tabel dasar terbuat jika database baru
-    Base.metadata.create_all(bind=engine)
 
     dialect = engine.dialect.name.lower()
     results: List[MigrationResult] = []
@@ -2339,6 +2360,8 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True, force_rechec
                 )
 
         try:
+            # 1. Pastikan hanya tabel ORM yang belum ada yang dibuat (nol DESCRIBE pada DB warm)
+            _ensure_missing_orm_tables(conn, Base)
             # Buat tabel riwayat migrasi jika belum ada
             try:
                 if dialect.startswith("mysql"):
@@ -2458,7 +2481,7 @@ def run_all_migrations(engine: Engine, raise_on_error: bool = True, force_rechec
                     pass
 
     # Jaring pengaman akhir: pastikan seluruh kolom di Base.metadata.tables benar-benar ada
-    ensure_orm_columns_exist(engine)
+    ensure_orm_columns_exist(engine, check_missing_tables=False)
 
     # Hitung ringkasan
     success_count = sum(1 for r in results if r.status == MigrationStatus.SUCCESS)

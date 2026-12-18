@@ -40,3 +40,27 @@ def test_license_backup_paths_includes_toko_and_tokoku_lic():
     assert "toko.lic" in basenames
     assert not any("Downloads" in p for p in paths)
 
+
+def test_trial_day_30_expired_and_hidden_token_hmac(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+    import json
+    from app import license_core
+
+    now_dt = datetime(2026, 12, 17, 12, 0, 0)
+    day30_start = (now_dt - timedelta(days=30)).strftime("%Y-%m-%d")
+    res = license_core._evaluate_trial_window(day30_start, "HW-A1B2-C3D4", now_dt)
+    assert res["status"] == "EXPIRED"
+    assert res["days_remaining"] == 0
+
+    tok_file = tmp_path / "sys_tkn.dat"
+    monkeypatch.setattr(license_core, "get_hidden_token_paths", lambda: [str(tok_file)])
+    monkeypatch.setattr(license_core, "is_hardware_id_matched", lambda h: h == "HW-A1B2-C3D4")
+    monkeypatch.setattr(license_core, "get_machine_hardware_id", lambda: "HW-A1B2-C3D4")
+    license_core.save_hidden_trial_start("2026-12-01", "2026-12-10")
+    assert license_core.read_hidden_trial_state() == ("2026-12-01", "2026-12-10")
+
+    data = json.loads(tok_file.read_text(encoding="utf-8"))
+    data["trial_start"] = "2099-01-01"
+    tok_file.write_text(json.dumps(data), encoding="utf-8")
+    assert license_core.read_hidden_trial_state() == (None, None)
+

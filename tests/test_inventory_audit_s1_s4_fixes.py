@@ -668,6 +668,7 @@ def test_mobile_opname_multi_hp_decimals_sum_delta_decode_and_store_isolation(se
     client.post(f"/api/inventory/opname/{sid}/cancel", headers=admin_headers)
 
 
+
 def test_kkso_revision_float_decimal_and_post_finalized_immutability(setup_env):
     """Uji revisi KKSO aman float/Decimal, StockOpnameSessionOut dukung pecahan, isolasi cabang, & freeze pasca-FINALIZED."""
     import json
@@ -1020,6 +1021,7 @@ def test_mobile_opname_rotated_barcode_decode_and_pos_parity_lookup(setup_env):
     client.post(f"/api/inventory/opname/{sid}/cancel", headers=admin_headers)
 
 
+
 def test_kkso_records_device_and_operator_for_hp_and_komputer(setup_env):
     """Pencatatan fase Gudang->Display, blokir DISPLAY_LOAD, serta sumber perangkat (HP vs Komputer) dan petugas KKSO."""
     from sqlalchemy import create_engine, text
@@ -1167,6 +1169,33 @@ def test_kkso_records_device_and_operator_for_hp_and_komputer(setup_env):
     assert "Budi HP" in row_s["counting_operators"]
 
     client.post(f"/api/inventory/opname/{sid}/cancel", headers=admin_headers)
+
+
+def test_sync_dsb_after_opname_uses_cache_without_querying():
+    """_sync_daily_stock_balance_after_opname dengan dsb_cache tidak melakukan query DB tambahan."""
+    from types import SimpleNamespace
+    from datetime import datetime
+    from decimal import Decimal
+    from app.routers.inventory_router import _sync_daily_stock_balance_after_opname
+
+    class _NoQueryDB:
+        def query(self, *args, **kwargs):
+            raise AssertionError("DB query tidak boleh dipanggil saat dsb_cache diberikan")
+
+    dsb = SimpleNamespace(
+        opname_surplus_qty=Decimal("0"), opname_deficit_qty=Decimal("0"),
+        total_in_qty=Decimal("5"), total_out_qty=Decimal("0"),
+        closing_qty=Decimal("5"), buy_price=Decimal("10000"),
+        total_cost_value=Decimal("50000"), updated_at=None,
+    )
+    now = datetime(2026, 12, 17, 15, 0, 0)
+    _sync_daily_stock_balance_after_opname(_NoQueryDB(), 1, 7, Decimal("2"), Decimal("10000"), now, dsb_cache={7: dsb})
+    assert dsb.opname_surplus_qty == Decimal("2")
+    assert dsb.closing_qty == Decimal("7")
+    assert dsb.total_cost_value == Decimal("70000.00")
+    # Missing product_id di cache harus aman jadi no-op tanpa query DB
+    _sync_daily_stock_balance_after_opname(_NoQueryDB(), 1, 99, Decimal("-1"), Decimal("10000"), now, dsb_cache={7: dsb})
+
 
 
 

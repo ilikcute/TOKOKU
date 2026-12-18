@@ -22,6 +22,7 @@ from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import or_, desc
+from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
 from app.models import (
@@ -100,13 +101,17 @@ def get_chart_of_accounts(
     account_type: Optional[str] = None,
     is_active: Optional[bool] = None,
     q: Optional[str] = None,
-    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal"])),
+    current_user: User = Depends(require_permission(["accounting_coa", "accounting_journal", "accounting_opening_balance"])),
     db: Session = Depends(get_db)
 ):
     """Mengambil seluruh daftar Bagan Akun Standar (CoA)."""
     query = db.query(Account)
     if account_type:
-        query = query.filter(Account.account_type == account_type.upper())
+        try:
+            acc_t = AccountTypeEnum[account_type.strip().upper()]
+        except KeyError:
+            raise HTTPException(status_code=400, detail=f"Tipe akun '{account_type}' tidak valid!")
+        query = query.filter(Account.account_type == acc_t)
     if is_active is not None:
         query = query.filter(Account.is_active == is_active)
     if q:
@@ -164,13 +169,17 @@ def create_chart_of_account(
         normal_balance=norm_bal,
         report_group=group_clean,
         is_cash=payload.is_cash,
-        is_active=True,
+        is_active=bool(getattr(payload, "is_active", True)),
         is_system=False,
         parent_code=parent_val,
         created_at=get_now_wib_naive()
     )
-    db.add(new_acc)
-    db.commit()
+    try:
+        db.add(new_acc)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Akun dengan kode '{code_clean}' sudah ada!")
     db.refresh(new_acc)
     return new_acc
 
@@ -250,6 +259,7 @@ def list_journals(
     end_date: Optional[str] = None,
     source_type: Optional[str] = None,
     q: Optional[str] = None,
+    search: Optional[str] = None,
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=500),
     current_user: User = Depends(require_permission("accounting_journal")),
@@ -264,7 +274,11 @@ def list_journals(
     if store_id:
         query = query.filter(JournalEntry.store_id == store_id)
     if source_type:
-        query = query.filter(JournalEntry.source_type == source_type.upper())
+        try:
+            src_enum = JournalSourceTypeEnum[source_type.strip().upper()]
+        except KeyError:
+            raise HTTPException(status_code=400, detail=f"Tipe sumber jurnal '{source_type}' tidak valid!")
+        query = query.filter(JournalEntry.source_type == src_enum)
 
     if start_date:
         try:
@@ -280,8 +294,9 @@ def list_journals(
         except ValueError:
             raise HTTPException(status_code=400, detail="Format end_date harus YYYY-MM-DD")
 
-    if q:
-        kw = f"%{q.strip()}%"
+    eff_q = q or search
+    if eff_q:
+        kw = f"%{eff_q.strip()}%"
         query = query.filter(
             or_(
                 JournalEntry.entry_no.ilike(kw),
@@ -447,6 +462,7 @@ def set_opening_balance(
     Hanya dapat dijalankan satu kali saat pembukaan toko baru demi integritas audit pembukuan.
     """
     enforce_store_access(current_user, payload.store_id)
+    db.query(WarehouseStore.id).filter(WarehouseStore.id == payload.store_id).with_for_update().first()
     # Guard: Cek apakah toko sudah pernah memiliki Saldo Awal
     existing_ob = db.query(JournalEntry).filter(
         JournalEntry.store_id == payload.store_id,

@@ -3,26 +3,18 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
 from app.database import SessionLocal, engine
 from app.models import TelegramBotConfig
-from app.services.telegram.adapter import (
-    SessionFactory,
-    TelegramAuditRepository,
-    TelegramBindingRepository,
-    TelegramPairingService,
-    TelegramReportAdapter,
-    decrypt_bot_token,
-)
-from app.services.telegram.auth import TelegramAuthService
-from app.services.telegram.handlers.pairing import TelegramPairingHandlers
-from app.services.telegram.handlers.reports import TelegramReportHandlers
-from app.services.telegram.poller import TelegramPollerWorker
-from app.services.telegram.router import TelegramRouter
 from app.utils.timezone import get_now_wib_naive
+
+if TYPE_CHECKING:
+    from app.services.telegram.adapter import SessionFactory
+    from app.services.telegram.poller import TelegramPollerWorker
+    from app.services.telegram.router import TelegramRouter
 
 logger = logging.getLogger("tokoku.telegram.manager")
 
@@ -89,6 +81,17 @@ def should_start_telegram_poller(db_dialect: str | None = None) -> bool:
 
 
 def build_telegram_router(session_factory: SessionFactory = SessionLocal) -> TelegramRouter:
+    from app.services.telegram.adapter import (
+        TelegramAuditRepository,
+        TelegramBindingRepository,
+        TelegramPairingService,
+        TelegramReportAdapter,
+    )
+    from app.services.telegram.auth import TelegramAuthService
+    from app.services.telegram.handlers.pairing import TelegramPairingHandlers
+    from app.services.telegram.handlers.reports import TelegramReportHandlers
+    from app.services.telegram.router import TelegramRouter
+
     bindings_repo = TelegramBindingRepository(session_factory=session_factory)
     audit_repo = TelegramAuditRepository(session_factory=session_factory)
     pairing_svc = TelegramPairingService(session_factory=session_factory)
@@ -135,6 +138,8 @@ def _load_bot_config_sync(session_factory: SessionFactory) -> tuple[str, bool, i
                 enable_env = os.environ.get("ENABLE_TELEGRAM_BOT", "true").strip().lower() not in {"0", "false", "no"}
                 return env_token, enable_env, None
             return "", False, None
+
+        from app.services.telegram.adapter import decrypt_bot_token
 
         token = decrypt_bot_token(cfg.bot_token_enc) or env_token
         return token, bool(cfg.is_enabled), cfg.last_update_id
@@ -186,6 +191,8 @@ async def start_telegram_bot_if_configured(session_factory: SessionFactory = Ses
             _LAST_ERROR = err
 
         try:
+            from app.services.telegram.poller import TelegramPollerWorker
+
             tg_router = build_telegram_router(session_factory=session_factory)
             worker = TelegramPollerWorker(
                 bot_token=token,

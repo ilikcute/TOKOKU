@@ -1491,8 +1491,12 @@ class APIClient:
     def delete_role(self, role_id):
         return self.request("DELETE", f"/api/auth/roles/{role_id}")
 
-    def get_users(self):
-        return self.request("GET", "/api/auth/users")
+    def get_users(self, include_photo: bool = False):
+        return self.request(
+            "GET",
+            "/api/auth/users",
+            params={"include_photo": "true" if include_photo else "false"},
+        )
 
     def create_user(self, user_data):
         return self.request("POST", "/api/auth/users", data=user_data)
@@ -2055,7 +2059,7 @@ class APIClient:
         if start_date: params["start_date"] = str(start_date)
         if end_date: params["end_date"] = str(end_date)
         if source_type: params["source_type"] = source_type
-        if search: params["search"] = search
+        if search: params["q"] = search
         return self.request("GET", "/api/financial/journal", params=params)
 
     def get_all_journal(self, store_id=None, start_date=None, end_date=None, source_type=None, search=None, chunk_size=500):
@@ -2257,9 +2261,13 @@ class APIClient:
         """Menghapus banyak jadwal kerja terpilih sekaligus."""
         return self.request("POST", "/api/attendance/schedules/batch-delete", data=ids)
 
-    def get_attendance_staff_options(self):
+    def get_attendance_staff_options(self, include_photo: bool = False):
         """Lookup aman toko, bagian/role, & daftar staf untuk modul HRIS tanpa memerlukan settings_rbac."""
-        return self.request("GET", "/api/attendance/staff-options")
+        return self.request(
+            "GET",
+            "/api/attendance/staff-options",
+            params={"include_photo": "true" if include_photo else "false"},
+        )
 
     def record_manual_attendance(self, payload: dict):
         """Pencatatan atau koreksi manual kehadiran karyawan oleh Supervisor / Admin."""

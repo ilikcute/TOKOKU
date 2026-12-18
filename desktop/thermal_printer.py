@@ -20,6 +20,8 @@ except Exception:
 
 from typing import Any, Optional, List, Tuple
 from datetime import datetime
+import base64
+import io
 import re
 import html
 import shutil
@@ -46,6 +48,39 @@ def clean_tspl_text(txt: str) -> str:
         return ""
     cleaned = re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(txt))
     return cleaned.replace("\\", "/").replace('"', "''").strip()
+
+
+def _format_safe_prod_id(raw_id: Any, width: int = 8) -> str:
+    """Format ID produk aman baik numerik maupun custom string (mis. 'cust_...')."""
+    if raw_id is None:
+        return ""
+    s = str(raw_id).strip()
+    if not s:
+        return ""
+    if s.isdigit():
+        return f"{int(s):0{width}d}"
+    return s
+
+
+def _is_promo_active_today(pr: dict, today_iso: Optional[str] = None) -> bool:
+    """True bila promo berstatus aktif, bertipe DIRECT_DISCOUNT, dan berada dalam rentang tanggal hari ini."""
+    if not isinstance(pr, dict) or not pr.get("is_active"):
+        return False
+    if pr.get("promo_type", "DIRECT_DISCOUNT") != "DIRECT_DISCOUNT":
+        return False
+    if today_iso is None:
+        try:
+            from desktop.locale_id import get_today_wib
+            today_iso = get_today_wib().strftime("%Y-%m-%d")
+        except Exception:
+            today_iso = datetime.now().strftime("%Y-%m-%d")
+    start_d = pr.get("start_date")
+    end_d = pr.get("end_date")
+    if start_d and str(start_d)[:10] > today_iso:
+        return False
+    if end_d and str(end_d)[:10] < today_iso:
+        return False
+    return True
 
 
 def clean_escpos_text(txt: Any) -> str:
@@ -705,34 +740,65 @@ def print_receipt_silent(
 # ENGINE PENCETAKAN PRICE TAG / LABEL RAK RITEL (ESC/POS & TSPL & A4 SHEET)
 # =============================================================================
 
-def _extract_pricetag_item_data(item: dict, products=None, promotions=None, customers=None, ppn_rate: float = 0.0) -> dict:
+def _extract_pricetag_item_data(
+    item: dict,
+    products=None,
+    promotions=None,
+    customers=None,
+    ppn_rate: float = 0.0,
+    price_includes_tax: bool = False,
+    harga_bayar_fn=None,
+) -> dict:
     """Helper untuk mengekstrak detail harga, promo, dan info produk secara lengkap.
 
-    ⚡ PPN-001 (FASE 3): `ppn_rate` > 0 membuat harga yang dikembalikan adalah harga
-    yang BENAR-BENAR DIBAYAR konsumen (harga jual eksklusif + PPN) untuk produk yang
-    bertanda is_taxable. Konversi dilakukan SETELAH diskon promo/member dihitung,
-    sehingga urutannya diskon dulu lalu PPN — bukan sebaliknya.
+    ⚡ PPN-001 (FASE 3): `ppn_rate` > 0 (saat mode eksklusif) membuat harga yang
+    dikembalikan adalah harga yang BENAR-BENAR DIBAYAR konsumen. Konversi dilakukan
+    SETELAH diskon promo/member dihitung.
     """
     p_name = str(item.get("product_name") or item.get("name") or "PRODUK").upper()
     barcode = str(item.get("barcode", "0000000")).strip()
-    reg_price = float(item.get("new_price") or item.get("old_price") or item.get("sell_price") or 0)
 
     prod = next((p for p in (products or []) if p.get("barcode") == barcode or p.get("id") == item.get("product_id")), None)
-    if prod and reg_price <= 0:
-        reg_price = float(prod.get("sell_price", 0))
+    prod_fallback = {
+        "id": item.get("product_id") or item.get("id"),
+        "barcode": barcode,
+        "name": item.get("product_name") or item.get("name"),
+        "code": item.get("code"),
+        "sku": item.get("sku"),
+        "unit": item.get("unit", "PCS"),
+        "rack_name": item.get("rack_name"),
+        "sell_price": item.get("sell_price") or item.get("old_price") or item.get("new_price") or 0,
+    }
+    if "is_taxable" in item:
+        prod_fallback["is_taxable"] = bool(item.get("is_taxable"))
 
-    sku = (prod.get("sku") or prod.get("code") or "-") if prod else "-"
-    rack_loc = (prod.get("rack_name") or prod.get("rack_id")) if prod else "RT,(E-4B)"
+    prod_info = prod or prod_fallback
+    sku = prod_info.get("sku") or prod_info.get("code") or "-"
+    rack_loc = prod_info.get("rack_name") or prod_info.get("rack_id") or "-"
     prod_id = item.get("product_id") or (prod.get("id") if prod else None) or item.get("id") or 1
-    prod_code = prod.get("code") if prod else None
-    code_display = str(prod_code).strip() if (prod_code and str(prod_code).strip()) else (f"{int(prod_id):07d}" if str(prod_id).isdigit() else str(prod_id))
+    prod_code = prod_info.get("code")
+    code_display = str(prod_code).strip() if (prod_code and str(prod_code).strip()) else (_format_safe_prod_id(prod_id, 7) or str(prod_id))
 
     active_promo = next(
-        (pr for pr in (promotions or []) if pr.get("is_active") and pr.get("promo_type", "DIRECT_DISCOUNT") == "DIRECT_DISCOUNT" and (
+        (pr for pr in (promotions or []) if _is_promo_active_today(pr) and (
             pr.get("product_id") == prod_id or (prod and pr.get("product_id") == prod.get("id"))
         )),
         None
     )
+
+    raw_new = float(item.get("new_price") or 0)
+    raw_old = float(item.get("old_price") or 0)
+    prod_sell = float((prod.get("sell_price") if prod else None) or item.get("sell_price") or 0)
+    if active_promo:
+        # Cegah double-discount bila new_price pada antrean promo sudah berisi harga promo
+        if prod_sell > 0 and raw_new > 0 and raw_new < prod_sell:
+            reg_price = prod_sell
+        elif raw_old > raw_new > 0:
+            reg_price = raw_old
+        else:
+            reg_price = raw_new or raw_old or prod_sell
+    else:
+        reg_price = raw_new or raw_old or prod_sell
 
     if active_promo:
         disc_amt = float(active_promo.get("discount_amount") or 0)
@@ -755,11 +821,13 @@ def _extract_pricetag_item_data(item: dict, products=None, promotions=None, cust
             member_price = reg_price
             period_str = "HARGA REGULER"
 
-    # ⚡ PPN-001 (FASE 3): SEMUA jalur cetak label (thermal ESC/POS, TSPL, A4) memakai
-    # harga bayar konsumen dari satu aturan yang sama (desktop/config.py), agar label
-    # rak tidak pernah menampilkan harga berbeda dari yang ditagih kasir.
-    reg_price = hitung_harga_bayar(reg_price, prod, ppn_rate)
-    member_price = hitung_harga_bayar(member_price, prod, ppn_rate)
+    prod_for_tax = prod if prod is not None else prod_fallback
+    if harga_bayar_fn is not None:
+        reg_price = harga_bayar_fn(reg_price, prod_for_tax)
+        member_price = harga_bayar_fn(member_price, prod_for_tax)
+    else:
+        reg_price = hitung_harga_bayar(reg_price, prod_for_tax, ppn_rate, price_includes_tax=price_includes_tax)
+        member_price = hitung_harga_bayar(member_price, prod_for_tax, ppn_rate, price_includes_tax=price_includes_tax)
 
     now_date_str = datetime.now().strftime("%d-%b-%Y")
 
@@ -773,7 +841,7 @@ def _extract_pricetag_item_data(item: dict, products=None, promotions=None, cust
         "member_price": member_price,
         "period_str": period_str,
         "now_date_str": now_date_str,
-        "has_promo": bool(active_promo)
+        "has_promo": bool(active_promo and member_price < reg_price),
     }
 
 
@@ -789,134 +857,85 @@ def generate_tspl_pricetag(
     Menghasilkan baris perintah bahasa TSPL (TSC / Xprinter / Panda / Zebra label printer)
     untuk mencetak label stiker rak barcode secara langsung dan presisi.
     """
-    p_name = clean_tspl_text(item_info.get("p_name", ""))[:28]
+    w_dots = int(width_mm * 8)
+    h_dots = int(height_mm * 8)
+    compact = width_mm <= 50
+
+    name_limit = 20 if width_mm <= 40 else (24 if compact else 28)
+    p_name = clean_tspl_text(item_info.get("p_name", ""))[:name_limit]
     sku = clean_tspl_text(item_info.get("sku", ""))[:10]
     plu = clean_tspl_text(item_info.get("code_display", ""))[:8]
     rack = clean_tspl_text(item_info.get("rack_loc", ""))[:8]
-    reg_val = int(item_info["reg_price"])
+    reg_val = round(float(item_info.get("reg_price") or 0))
     reg_str = f"Rp {reg_val:,}".replace(",", ".")
-    mbr_val = int(item_info["member_price"])
+    mbr_val = round(float(item_info.get("member_price") or 0))
     mbr_str = f"Rp {mbr_val:,}".replace(",", ".")
+    has_discount = mbr_val < reg_val
+    show_promo = bool(is_promo and has_discount)
+
     barcode = clean_tspl_text(item_info.get("barcode", ""))
     period_str = clean_tspl_text(item_info.get("period_str", ""))
     upd_str = clean_tspl_text(item_info.get("now_date_str", ""))
-    store_title = clean_tspl_text(store_name)
+    store_title = clean_tspl_text(store_name)[:(22 if compact else 32)]
 
     tspl_lines = [
         f"SIZE {width_mm} mm, {height_mm} mm",
         "GAP 2 mm, 0 mm",
         "DIRECTION 1",
         "CLS",
-        # Store Name Header
-        f'TEXT 20, 10, "3", 0, 1, 1, "{store_title}"',
-        # Product Name
-        f'TEXT 20, 38, "3", 0, 1, 1, "{p_name}"',
-        # SKU & PLU
-        f'TEXT 20, 68, "2", 0, 1, 1, "SKU:{sku} PLU:{plu} RAK:{rack}"',
     ]
 
-    if is_promo:
-        # Regular Price with strikethrough line
-        tspl_lines.append(f'TEXT 20, 95, "2", 0, 1, 1, "{reg_str}"')
-        tspl_lines.append('LINE 20, 102, 140, 102, 2')
-        # Huge Member Promo Price
-        tspl_lines.append(f'TEXT 160, 90, "4", 0, 1, 1, "{mbr_str}"')
-        tspl_lines.append(f'TEXT 20, 125, "1", 0, 1, 1, "PROMO: {period_str}"')
+    if compact:
+        x_pad = 12
+        tspl_lines.append(f'TEXT {x_pad}, 8, "2", 0, 1, 1, "{store_title}"')
+        tspl_lines.append(f'TEXT {x_pad}, 30, "2", 0, 1, 1, "{p_name}"')
+        tspl_lines.append(f'TEXT {x_pad}, 54, "1", 0, 1, 1, "SKU:{sku} RAK:{rack}"')
+        if show_promo:
+            tspl_lines.append(f'TEXT {x_pad}, 74, "1", 0, 1, 1, "{reg_str}"')
+            line_end = min(w_dots - x_pad, x_pad + max(60, len(reg_str) * 8))
+            tspl_lines.append(f'LINE {x_pad}, 80, {line_end}, 80, 2')
+            tspl_lines.append(f'TEXT {x_pad}, 92, "3", 0, 1, 1, "{mbr_str}"')
+            bc_y = 124
+        else:
+            tspl_lines.append(f'TEXT {x_pad}, 78, "3", 0, 1, 1, "{reg_str}"')
+            bc_y = 114
+        if barcode and barcode != "0000000":
+            tspl_lines.append(f'BARCODE {x_pad}, {bc_y}, "128", 34, 1, 0, 1, 2, "{barcode}"')
+        y_upd = max(186, h_dots - 24)
+        tspl_lines.append(f'TEXT {x_pad}, {y_upd}, "1", 0, 1, 1, "Upd:{upd_str}"')
+        if show_promo:
+            bx0 = max(170, w_dots - 110)
+            bx1 = w_dots - 8
+            by0 = max(y_upd - 8, h_dots - 32)
+            by1 = h_dots - 6
+            tspl_lines.append(f'BOX {bx0}, {by0}, {bx1}, {by1}, 2')
+            tspl_lines.append(f'TEXT {bx0 + 10}, {by0 + 5}, "2", 0, 1, 1, "PROMOSI"')
     else:
-        # Huge Standard Regular Price
-        tspl_lines.append(f'TEXT 20, 95, "4", 0, 2, 2, "{reg_str}"')
+        tspl_lines.append(f'TEXT 20, 10, "3", 0, 1, 1, "{store_title}"')
+        tspl_lines.append(f'TEXT 20, 38, "3", 0, 1, 1, "{p_name}"')
+        tspl_lines.append(f'TEXT 20, 68, "2", 0, 1, 1, "SKU:{sku} PLU:{plu} RAK:{rack}"')
+        if show_promo:
+            tspl_lines.append(f'TEXT 20, 95, "2", 0, 1, 1, "{reg_str}"')
+            tspl_lines.append('LINE 20, 102, 140, 102, 2')
+            tspl_lines.append(f'TEXT 160, 90, "4", 0, 1, 1, "{mbr_str}"')
+            tspl_lines.append(f'TEXT 20, 125, "1", 0, 1, 1, "PROMO: {period_str}"')
+        else:
+            tspl_lines.append(f'TEXT 20, 95, "4", 0, 2, 2, "{reg_str}"')
 
-    # Hardware Barcode Code-128
-    if barcode and barcode != "0000000":
-        tspl_lines.append(f'BARCODE 20, 150, "128", 45, 1, 0, 2, 2, "{barcode}"')
+        if barcode and barcode != "0000000":
+            tspl_lines.append(f'BARCODE 20, 150, "128", 45, 1, 0, 2, 2, "{barcode}"')
 
-    # Update date & banner
-    tspl_lines.append(f'TEXT 380, 210, "1", 0, 1, 1, "Upd:{upd_str}"')
-    if is_promo:
-        tspl_lines.append('BOX 360, 230, 540, 265, 2')
-        tspl_lines.append('TEXT 380, 238, "2", 0, 1, 1, "PROMOSI"')
+        x_upd = max(20, w_dots - 180)
+        y_upd = min(210, max(160, h_dots - 68))
+        tspl_lines.append(f'TEXT {x_upd}, {y_upd}, "1", 0, 1, 1, "Upd:{upd_str}"')
+        if show_promo:
+            bx0 = max(260, w_dots - 200)
+            bx1 = w_dots - 20
+            by0 = min(230, h_dots - 46)
+            by1 = min(265, h_dots - 10)
+            tspl_lines.append(f'BOX {bx0}, {by0}, {bx1}, {by1}, 2')
+            tspl_lines.append(f'TEXT {bx0 + 20}, {by0 + 8}, "2", 0, 1, 1, "PROMOSI"')
 
-    tspl_lines.append(f"PRINT {copies}, 1\r\n")
-
-    return "\r\n".join(tspl_lines).encode("ascii", errors="replace")
-
-
-def generate_tspl_cup_sticker(
-    item_info: dict,
-    order_info: Optional[dict] = None,
-    store_name: str = "TOKOKU CAFE",
-    width_mm: int = 50,
-    height_mm: int = 30,
-    copies: int = 1
-) -> bytes:
-    """
-    Menghasilkan baris perintah TSPL untuk mencetak stiker cup F&B
-    (ukuran standar 50x30 mm atau 40x30 mm) pada printer label TSC / Xprinter / Panda / Zebra.
-    """
-    info = order_info or {}
-    brand = clean_tspl_text(info.get("store_name") or info.get("brand") or store_name)[:20].upper()
-    order_no = clean_tspl_text(str(info.get("order_no") or info.get("transaction_no") or info.get("queue_no") or "-"))[:12]
-    cust = clean_tspl_text(str(info.get("customer_name") or "Umum"))[:12]
-    service = clean_tspl_text(str(info.get("service_type") or info.get("order_type") or "TAKEAWAY"))[:10].upper()
-
-    created_at = info.get("created_at")
-    if not created_at:
-        date_str = datetime.now().strftime("%d/%m %H:%M")
-    else:
-        date_str = clean_tspl_text(str(created_at))[:14]
-
-    p_name = clean_tspl_text(item_info.get("name") or item_info.get("product_name") or "MINUMAN")[:24].upper()
-    variant = str(item_info.get("variant") or item_info.get("size") or "").strip().upper()
-    temp = str(item_info.get("temperature") or ("HOT" if "HOT" in p_name else ("ICE" if "ICE" in p_name else ""))).strip().upper()
-
-    idx = item_info.get("item_index", 1)
-    tot = item_info.get("total_items", 1)
-    seq = f"[{idx}/{tot}]"
-
-    spec_parts = []
-    if variant:
-        spec_parts.append(variant)
-    if temp and temp not in variant:
-        spec_parts.append(temp)
-    spec_str = clean_tspl_text(" / ".join(spec_parts))[:20]
-
-    mods = item_info.get("modifiers") or item_info.get("options") or []
-    if isinstance(mods, str):
-        mods = [m.strip() for m in mods.split(",") if m.strip()]
-    mod_str = clean_tspl_text(" | ".join(mods))[:30] if mods else ""
-
-    note_str = clean_tspl_text(str(item_info.get("notes") or item_info.get("note") or ""))[:28]
-
-    # TSPL 203 DPI (8 dots/mm): 50mm = 400 dots, 30mm = 240 dots
-    tspl_lines = [
-        f"SIZE {width_mm} mm, {height_mm} mm",
-        "GAP 2 mm, 0 mm",
-        "DIRECTION 1",
-        "CLS",
-        # Store Name Header & Order Number
-        f'TEXT 16, 10, "2", 0, 1, 1, "{brand}"',
-        f'TEXT 260, 10, "2", 0, 1, 1, "#{order_no} {seq}"',
-        'LINE 16, 32, 384, 32, 2',
-        # Product Name
-        f'TEXT 16, 40, "3", 0, 1, 1, "{p_name}"',
-    ]
-
-    y_pos = 72
-    if spec_str:
-        tspl_lines.append(f'TEXT 16, {y_pos}, "2", 0, 1, 1, "Size: {spec_str}"')
-        y_pos += 26
-
-    if mod_str:
-        tspl_lines.append(f'TEXT 16, {y_pos}, "1", 0, 1, 1, "{mod_str}"')
-        y_pos += 22
-
-    if note_str:
-        tspl_lines.append(f'TEXT 16, {y_pos}, "1", 0, 1, 1, "Note: {note_str}"')
-        y_pos += 22
-
-    tspl_lines.append('LINE 16, 175, 384, 175, 1')
-    tspl_lines.append(f'TEXT 16, 184, "1", 0, 1, 1, "Cust: {cust} ({service})"')
-    tspl_lines.append(f'TEXT 270, 184, "1", 0, 1, 1, "{date_str}"')
     tspl_lines.append(f"PRINT {copies}, 1\r\n")
 
     return "\r\n".join(tspl_lines).encode("ascii", errors="replace")
@@ -931,7 +950,9 @@ def print_pricetag_thermal_pos(
     products: Optional[List[dict]] = None,
     promotions: Optional[List[dict]] = None,
     customers: Optional[List[dict]] = None,
-    ppn_rate: float = 0.0
+    ppn_rate: float = 0.0,
+    price_includes_tax: bool = False,
+    harga_bayar_fn=None,
 ) -> Tuple[bool, str]:
     """
     Mencetak antrean label harga rak ke printer kasir thermal POS (ESC/POS) continuous roll.
@@ -952,7 +973,7 @@ def print_pricetag_thermal_pos(
 
     store_name = clean_escpos_text(client_config.get("store_name", "TOKOKU MINIMARKET").upper())
     is_promo = "PROMOSI" in tag_style.upper() or "KUNING" in tag_style.upper()
-    is_80mm = "80" in paper_size or "80mm" in paper_size
+    is_80mm = "80" in str(paper_size) or "80mm" in str(paper_size)
     col_w = 42 if is_80mm else 32
     sep_line = "=" * col_w
     dash_line = "-" * col_w
@@ -965,13 +986,22 @@ def print_pricetag_thermal_pos(
     from desktop.utils.barcode_generator import Code128Generator
 
     for item in items:
-        info = _extract_pricetag_item_data(item, products, promotions, customers, ppn_rate)
-        p_name = clean_escpos_text(info["p_name"])
+        info = _extract_pricetag_item_data(
+            item,
+            products,
+            promotions,
+            customers,
+            ppn_rate,
+            price_includes_tax=price_includes_tax,
+            harga_bayar_fn=harga_bayar_fn,
+        )
+        p_name = clean_escpos_text(info["p_name"])[:col_w]
         sku = clean_escpos_text(info["sku"])
         code_display = clean_escpos_text(info["code_display"])
         rack_loc = clean_escpos_text(info["rack_loc"])
         reg_price = info["reg_price"]
         member_price = info["member_price"]
+        has_discount = member_price < reg_price
         period_str = clean_escpos_text(info["period_str"])
         now_date_str = clean_escpos_text(info["now_date_str"])
         barcode = clean_escpos_text(info["barcode"])
@@ -980,7 +1010,7 @@ def print_pricetag_thermal_pos(
             # Center Store Header
             payload.extend(b"\x1b\x61\x01")  # Center
             payload.extend(ESC_EMPHASIZE_ON)
-            payload.extend(f"{store_name}\r\n".encode("ascii", errors="replace"))
+            payload.extend(f"{store_name[:col_w]}\r\n".encode("ascii", errors="replace"))
             payload.extend(ESC_EMPHASIZE_OFF)
             payload.extend(f"{sep_line}\r\n".encode("ascii", errors="replace"))
 
@@ -991,20 +1021,30 @@ def print_pricetag_thermal_pos(
 
             # Details
             payload.extend(b"\x1b\x61\x00")  # Left
-            payload.extend(f"SKU: {sku:<12} PLU: {code_display}\r\n".encode("ascii", errors="replace"))
+            if col_w >= 40:
+                payload.extend(f"SKU: {sku:<12} PLU: {code_display}\r\n".encode("ascii", errors="replace"))
+            else:
+                payload.extend(f"SKU:{sku[:10]} PLU:{code_display[:10]}\r\n".encode("ascii", errors="replace"))
             payload.extend(f"Lokasi Rak: {rack_loc}\r\n".encode("ascii", errors="replace"))
             payload.extend(f"{dash_line}\r\n".encode("ascii", errors="replace"))
 
-            if is_promo:
-                reg_fmt = f"Rp {int(reg_price):,}".replace(",", ".")
-                mbr_fmt = f"Rp {int(member_price):,}".replace(",", ".")
-                payload.extend(f"HARGA NORMAL : {reg_fmt}\r\n".encode("ascii", errors="replace"))
-                payload.extend(ESC_EMPHASIZE_ON)
-                payload.extend(f"HARGA MEMBER : {mbr_fmt}  [PROMO]\r\n".encode("ascii", errors="replace"))
-                payload.extend(ESC_EMPHASIZE_OFF)
-                payload.extend(f"Periode      : {period_str}\r\n".encode("ascii", errors="replace"))
+            if is_promo and has_discount:
+                reg_fmt = f"Rp {round(reg_price):,}".replace(",", ".")
+                mbr_fmt = f"Rp {round(member_price):,}".replace(",", ".")
+                if col_w >= 40:
+                    payload.extend(f"HARGA NORMAL : {reg_fmt}\r\n".encode("ascii", errors="replace"))
+                    payload.extend(ESC_EMPHASIZE_ON)
+                    payload.extend(f"HARGA MEMBER : {mbr_fmt}  [PROMO]\r\n".encode("ascii", errors="replace"))
+                    payload.extend(ESC_EMPHASIZE_OFF)
+                    payload.extend(f"Periode      : {period_str}\r\n".encode("ascii", errors="replace"))
+                else:
+                    payload.extend(f"NORMAL : {reg_fmt}\r\n".encode("ascii", errors="replace"))
+                    payload.extend(ESC_EMPHASIZE_ON)
+                    payload.extend(f"MEMBER : {mbr_fmt} [PROMO]\r\n".encode("ascii", errors="replace"))
+                    payload.extend(ESC_EMPHASIZE_OFF)
+                    payload.extend(f"Periode: {period_str[:22]}\r\n".encode("ascii", errors="replace"))
             else:
-                price_fmt = f"Rp {int(reg_price):,}".replace(",", ".")
+                price_fmt = f"Rp {round(reg_price):,}".replace(",", ".")
                 payload.extend(b"HARGA : ")
                 payload.extend(ESC_EMPHASIZE_ON)
                 payload.extend(f"{price_fmt}\r\n".encode("ascii", errors="replace"))
@@ -1045,7 +1085,8 @@ def print_pricetag_label_printer(
     products: Optional[List[dict]] = None,
     promotions: Optional[List[dict]] = None,
     customers: Optional[List[dict]] = None,
-    ppn_rate: float = 0.0
+    ppn_rate: float = 0.0,
+    price_includes_tax: bool = False,
 ) -> Tuple[bool, str]:
     """
     Mencetak label harga rak ke printer label barcode (TSPL Command).
@@ -1086,7 +1127,14 @@ def print_pricetag_label_printer(
 
     payload = bytearray()
     for item in items:
-        info = _extract_pricetag_item_data(item, products, promotions, customers, ppn_rate)
+        info = _extract_pricetag_item_data(
+            item,
+            products,
+            promotions,
+            customers,
+            ppn_rate,
+            price_includes_tax=price_includes_tax,
+        )
         tspl_bytes = generate_tspl_pricetag(
             info, store_name=store_name, width_mm=w_mm, height_mm=h_mm,
             is_promo=is_promo, copies=copies
@@ -1101,81 +1149,6 @@ def print_pricetag_label_printer(
 
 # Alias for backward compatibility
 print_pricetag_tspl = print_pricetag_label_printer
-
-
-def print_qris_slip(
-    qris_data: dict,
-    printer_name: Optional[str] = None,
-    paper_size: str = "58mm"
-) -> Tuple[bool, str]:
-    """
-    Mencetak slip bukti transaksi pembayaran QRIS standar BI/ASPI
-    langsung ke printer kasir thermal POS (silent direct print) via winspool.
-    """
-    from desktop.receipt_formatter import generate_qris_slip_string
-    slip_text = generate_qris_slip_string(qris_data, paper_size=paper_size)
-    trx_no = qris_data.get("transaction_no") or qris_data.get("sale_number") or qris_data.get("reference_no")
-    return print_receipt_silent(
-        slip_text,
-        printer_name=printer_name,
-        open_drawer=False,
-        auto_cut=True,
-        transaction_no=trx_no
-    )
-
-
-def print_cup_sticker(
-    items: List[dict],
-    order_info: Optional[dict] = None,
-    printer_name: Optional[str] = None,
-    paper_size: str = "58mm",
-    use_tspl: bool = False,
-    copies: int = 1
-) -> Tuple[bool, str]:
-    """
-    Mencetak antrean label stiker cup pesanan F&B.
-    Mendukung output ESC/POS (thermal roll 58mm) maupun TSPL (printer label barcode 50x30mm).
-    """
-    if not items:
-        return False, "Tidak ada item pesanan untuk dicetak stiker cup."
-
-    target_printer = printer_name or client_config.get("printer_name")
-    installed = get_installed_windows_printers()
-    default_p = get_default_windows_printer()
-    if not target_printer or target_printer not in installed or target_printer in ["Default Printer", "Default Windows Printer"]:
-        target_printer = default_p or (installed[0] if installed else None)
-
-    if not target_printer:
-        return False, "Printer tujuan tidak ditemukan atau belum terhubung."
-
-    tot_items = len(items)
-    if use_tspl:
-        payload = bytearray()
-        for i, item in enumerate(items, start=1):
-            it_copy = dict(item)
-            it_copy["item_index"] = i
-            it_copy["total_items"] = tot_items
-            tspl_bytes = generate_tspl_cup_sticker(
-                it_copy, order_info=order_info, copies=copies
-            )
-            payload.extend(tspl_bytes)
-        return send_raw_to_printer(target_printer, bytes(payload), doc_name="Cup Sticker TSPL")
-    else:
-        from desktop.receipt_formatter import generate_cup_sticker_string
-        col_w = 32 if "58" in paper_size else 42
-        payload = bytearray()
-        payload.extend(ESC_INIT)
-        for i, item in enumerate(items, start=1):
-            it_copy = dict(item)
-            it_copy["item_index"] = i
-            it_copy["total_items"] = tot_items
-            sticker_txt = generate_cup_sticker_string(it_copy, order_info=order_info, width=col_w)
-            safe_sticker_txt = re.sub(r"[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f]", " ", sticker_txt)
-            for _ in range(copies):
-                payload.extend(safe_sticker_txt.encode("ascii", errors="replace"))
-                payload.extend(b"\r\n\r\n\r\n\r\n\r\n")
-                payload.extend(GS_CUT_FULL)
-        return send_raw_to_printer(target_printer, bytes(payload), doc_name="Cup Sticker ESCPOS")
 
 
 def print_image_via_windows_gdi(printer_name: str, img: "Image.Image", doc_name: str = "Price Tag A4", is_receipt: bool = False) -> Tuple[bool, str]:
@@ -1355,7 +1328,8 @@ def print_pricetag_a4_sheet(
     products: Optional[List[dict]] = None,
     promotions: Optional[List[dict]] = None,
     customers: Optional[List[dict]] = None,
-    ppn_rate: float = 0.0
+    ppn_rate: float = 0.0,
+    price_includes_tax: bool = False,
 ) -> Tuple[bool, str]:
     """
     Mencetak lembar Price Tag A4 (Grid 6 Kolom / +-54 Label per lembar atau Grid 3 Kolom)
@@ -1373,7 +1347,14 @@ def print_pricetag_a4_sheet(
 
     expanded_items = []
     for it in items:
-        info = _extract_pricetag_item_data(it, products, promotions, customers, ppn_rate)
+        info = _extract_pricetag_item_data(
+            it,
+            products,
+            promotions,
+            customers,
+            ppn_rate,
+            price_includes_tax=price_includes_tax,
+        )
         for _ in range(copies):
             expanded_items.append(info)
 
@@ -1562,28 +1543,74 @@ window.onload = function() {{ window.print(); }};
             edge_bin = shutil.which("msedge") or shutil.which("chrome") or shutil.which("brave")
 
         if edge_bin:
-            png_path = os.path.join(out_dir, f"pricetag_a4_{now_str}.png")
+            per_page = 54 if is_6_col else 24
+            pages = [cards_html[i:i + per_page] for i in range(0, len(cards_html), per_page)] or [cards_html]
+            temp_files_cleanup = []
             try:
-                cmd = [
-                    edge_bin,
-                    "--headless",
-                    "--disable-gpu",
-                    "--hide-scrollbars",
-                    "--window-size=2480,3508",
-                    f"--screenshot={png_path}",
-                    file_path
-                ]
-                subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-
-                if os.path.exists(png_path) and os.path.getsize(png_path) > 0:
-                    with Image.open(png_path) as img:
-                        ok, gdi_msg = print_image_via_windows_gdi(target_p, img, doc_name=f"Price Tag A4 - {store_name}")
-                    if ok:
-                        return True, f"Sebanyak {len(expanded_items)} label harga A4 berhasil dicetak ke printer '{target_p}'."
+                all_pages_ok = True
+                for p_idx, page_cards in enumerate(pages, start=1):
+                    png_path = os.path.join(out_dir, f"pricetag_a4_{now_str}_p{p_idx}.png")
+                    temp_files_cleanup.append(png_path)
+                    if len(pages) == 1:
+                        src_html_path = file_path
                     else:
-                        logger.warning(f"[PriceTagA4] Direct GDI print gagal: {gdi_msg}")
+                        src_html_path = os.path.join(out_dir, f"pricetag_a4_{now_str}_p{p_idx}.html")
+                        temp_files_cleanup.append(src_html_path)
+                        page_html = f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Price Tag A4 - {html.escape(str(store_name))}</title>
+<style>
+{css_layout}
+</style>
+</head>
+<body>
+<div class="cut-guide-notice">{guide_text} (Hal {p_idx}/{len(pages)})</div>
+<div class="grid-container">
+{''.join(page_cards)}
+</div>
+</body>
+</html>"""
+                        with open(src_html_path, "w", encoding="utf-8") as pf:
+                            pf.write(page_html)
+
+                    cmd = [
+                        edge_bin,
+                        "--headless",
+                        "--disable-gpu",
+                        "--hide-scrollbars",
+                        "--window-size=2480,3508",
+                        f"--screenshot={png_path}",
+                        src_html_path,
+                    ]
+                    subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+
+                    if not (os.path.exists(png_path) and os.path.getsize(png_path) > 0):
+                        all_pages_ok = False
+                        logger.warning(f"[PriceTagA4] Screenshot halaman {p_idx}/{len(pages)} gagal dibuat")
+                        break
+
+                    with Image.open(png_path) as img:
+                        ok, gdi_msg = print_image_via_windows_gdi(
+                            target_p, img, doc_name=f"Price Tag A4 Hal {p_idx}/{len(pages)} - {store_name}"
+                        )
+                    if not ok:
+                        all_pages_ok = False
+                        logger.warning(f"[PriceTagA4] Direct GDI print halaman {p_idx}/{len(pages)} gagal: {gdi_msg}")
+                        break
+
+                if all_pages_ok:
+                    return True, f"Sebanyak {len(expanded_items)} label harga A4 ({len(pages)} halaman) berhasil dicetak ke printer '{target_p}'."
             except Exception as e:
                 logger.warning(f"[PriceTagA4] Error direct print via Edge & GDI: {e}")
+            finally:
+                for tmp_p in temp_files_cleanup:
+                    try:
+                        if os.path.exists(tmp_p):
+                            os.remove(tmp_p)
+                    except OSError:
+                        pass
 
         # Fallback jika Edge atau GDI tidak merespons: Buka browser untuk print dialog
         try:
@@ -1733,7 +1760,7 @@ def print_barcode_labels_to_printer(
             if row_offset_x < 0 and chunk:
                 first_prod = chunk[0]
                 f_name = clean_tspl_text(str(first_prod.get("name", "PRODUK")).upper())[:max_chars_f1]
-                f_code = first_prod.get("code") or first_prod.get("sku") or (f"{first_prod['id']:08d}" if first_prod.get("id") else "")
+                f_code = first_prod.get("code") or first_prod.get("sku") or _format_safe_prod_id(first_prod.get("id"), 8)
                 f_raw_bc = first_prod.get("barcode")
                 f_bc = clean_tspl_text(str(f_raw_bc if (f_raw_bc is not None and str(f_raw_bc).strip() and str(f_raw_bc).strip().lower() != "none") else f_code).strip())
                 f_price = float(first_prod.get("sell_price", 0) or 0)
@@ -1750,7 +1777,7 @@ def print_barcode_labels_to_printer(
             for k, prod in enumerate(chunk):
                 col_left = (k * pitch_dots) + row_offset_x
                 p_name = clean_tspl_text(str(prod.get("name", "PRODUK")).upper())[:max_chars_f1]
-                p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get('id') else "")
+                p_code = prod.get("code") or prod.get("sku") or _format_safe_prod_id(prod.get("id"), 8)
                 raw_bc = prod.get("barcode")
                 barcode_str = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
                 barcode = clean_tspl_text(barcode_str)
@@ -1816,7 +1843,7 @@ def print_barcode_labels_to_printer(
         esc_store_name = clean_escpos_text(store_name)
         for prod in expanded_products:
             p_name = clean_escpos_text(str(prod.get("name", "PRODUK")).upper())[:32]
-            p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get("id") else "")
+            p_code = prod.get("code") or prod.get("sku") or _format_safe_prod_id(prod.get("id"), 8)
             raw_bc = prod.get("barcode")
             barcode = clean_escpos_text(str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code))
             price = float(prod.get("sell_price", 0) or 0)
@@ -1858,6 +1885,7 @@ def print_barcode_labels_to_printer(
 
     else:
         # A4 Sheet
+        from desktop.utils.barcode_generator import Code128Generator
         cols = 3 if "Grid 3 Kolom" in mode else 4
         out_dir = get_receipts_dir()
         now_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -1866,7 +1894,7 @@ def print_barcode_labels_to_printer(
 
         cards_html = []
         for prod in expanded_products:
-            p_code = prod.get("code") or prod.get("sku") or (f"{prod['id']:08d}" if prod.get("id") else "")
+            p_code = prod.get("code") or prod.get("sku") or _format_safe_prod_id(prod.get("id"), 8)
             raw_bc = prod.get("barcode")
             barcode_clean = str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code).strip()
             esc_pname = html.escape(str(prod.get("name", "PRODUK")).upper())
@@ -1874,10 +1902,24 @@ def print_barcode_labels_to_printer(
             price = float(prod.get("sell_price", 0) or 0)
             price_str = f"Rp {int(price):,}".replace(",", ".")
 
+            img_tag = ""
+            if barcode_clean and barcode_clean != "0000000":
+                try:
+                    bc_img = Code128Generator.generate_image(
+                        barcode_clean, module_width=2, height=48, show_text=False, quiet_zone=8
+                    )
+                    buf = io.BytesIO()
+                    bc_img.save(buf, format="PNG")
+                    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                    img_tag = f'<img class="bc-img" src="data:image/png;base64,{b64}" alt="{esc_barcode}" />'
+                except Exception:
+                    img_tag = ""
+
             card = f"""
             <div class="bc-card">
                 {'<div class="bc-store">' + esc_store + '</div>' if show_store else ''}
                 <div class="bc-name">{esc_pname}</div>
+                {img_tag}
                 <div class="bc-code">*{esc_barcode}*</div>
                 {'<div class="bc-price">' + price_str + '</div>' if show_price and price > 0 else ''}
             </div>
@@ -1896,6 +1938,7 @@ body {{ font-family: {FONT_NAME}, Arial, sans-serif; margin: 0; padding: 0; back
 .bc-card {{ border: 1px dashed {PRINT_LABEL_OUTLINE}; border-radius: 4px; padding: 4px; text-align: center; min-height: 25mm; box-sizing: border-box; }}
 .bc-store {{ font-size: 7pt; font-weight: bold; color: #555; }}
 .bc-name {{ font-size: 8pt; font-weight: bold; margin: 2px 0; color: {PRINT_INK_BLACK}; }}
+.bc-img {{ max-width: 100%; height: 12mm; object-fit: contain; display: block; margin: 2px auto; }}
 .bc-code {{ font-family: '{FONT_MONO_NAME}', monospace; font-size: 9pt; font-weight: bold; letter-spacing: 1px; color: {PRINT_INK_BLACK}; }}
 .bc-price {{ font-size: 8.5pt; font-weight: bold; color: {COLOR_SUCCESS}; margin-top: 2px; }}
 </style>

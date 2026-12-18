@@ -441,15 +441,21 @@ padx=SP_16, pady=SP_8
             ws.column_dimensions["G"].width = 20
             ws.column_dimensions["H"].width = 18
             ws.column_dimensions["I"].width = 22
+            ws.column_dimensions["J"].width = 16
+            ws.column_dimensions["K"].width = 20
 
             wb.save(path)
             return path
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             if res:
                 messagebox.showinfo("Sukses", f"Detail BPB berhasil diexport ke Excel:\n{res}", parent=self)
 
         def _on_error(err):
+            if not self.winfo_exists():
+                return
             messagebox.showerror("Error", f"Gagal mengexport ke Excel: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
@@ -578,12 +584,13 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         ds_filter_label(filt_row, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_supplier = ds_filter_combobox(filt_row, values=["Semua Supplier"], width=18, command=lambda e: self.apply_filters())
         self.cb_supplier.current(0)
+        self.cb_supplier.bind("<<ComboboxSelected>>", lambda _e: self.load_data())
         self.cb_supplier.pack(side="left", padx=(SP_0, SP_10))
 
         # Search Bar
         self.ent_search = ds_search_entry(
             filt_row, placeholder_text="Cari No. BPB / PO / Surat Jalan...", width=200,
-            command=self.apply_filters
+            command=self._schedule_bpb_search
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
 
@@ -702,11 +709,37 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
 
 
 
+    @staticmethod
+    def _gr_grand_total(rec: dict) -> float:
+        if rec.get("grand_total") is not None:
+            return float(rec.get("grand_total") or 0.0)
+        return float(rec.get("total_amount") or 0.0) + float(rec.get("tax_amount") or 0.0)
+
+    def _schedule_bpb_search(self):
+        job = getattr(self, "_bpb_search_job", None)
+        if job:
+            try:
+                self.after_cancel(job)
+            except Exception:
+                pass
+        self._bpb_search_job = self.after(300, lambda: self.load_data() if self.winfo_exists() else None)
+
+    def _selected_supplier_id(self):
+        sel = self.cb_supplier.get() if hasattr(self, "cb_supplier") else ""
+        if not sel or sel == "Semua Supplier":
+            return None
+        for s in getattr(self, "suppliers_list", []) or []:
+            if s.get("name") == sel:
+                return s.get("id")
+        return None
+
     def load_data(self, reset_page=True):
         """Memuat data supplier dan data BPB dari backend API secara asinkron dengan server-side pagination"""
         if getattr(self, "is_loading", False):
+            self._needs_reload = True
             return
         self.is_loading = True
+        self._needs_reload = False
 
         if reset_page:
             self.paginator.current_page = 1
@@ -715,17 +748,18 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
 
         sd = self.ent_start_date.get().strip()
         ed = self.ent_end_date.get().strip()
-        store_id = client_config.get("store_id", 1)
+        store_id = client_config.get("store_id") or 1
         page = self.paginator.current_page
-        limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
+        limit = 500 if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
         q = self.ent_search.get().strip() or None
+        supp_id = self._selected_supplier_id()
 
         def _fetch():
             # Data utama + master supplier diambil paralel; get_suppliers() di-cache (TTL 60s).
             with ThreadPoolExecutor(max_workers=2) as pool:
                 f_receipts = pool.submit(
                     api_client.get_goods_receipts,
-                    store_id=store_id, start_date=sd or None, end_date=ed or None,
+                    store_id=store_id, supplier_id=supp_id, start_date=sd or None, end_date=ed or None,
                     q=q, page=page, limit=limit,
                 )
                 f_suppliers = pool.submit(api_client.get_suppliers)
@@ -740,9 +774,11 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
             if isinstance(receipts_res, dict) and "items" in receipts_res:
                 items = receipts_res.get("items", [])
                 total_count = receipts_res.get("total_count", len(items))
+                self._server_paginated = True
             else:
                 items = receipts_res if isinstance(receipts_res, list) else []
                 total_count = len(items)
+                self._server_paginated = False
 
             self.receipts_data = items
             self.filtered_data = items
@@ -757,22 +793,18 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
             else:
                 self.cb_supplier.current(0)
 
-            # Update KPI Summary Cards
-            tot_amount = sum(r.get("total_amount", 0) for r in items)
-            tot_tax = sum(float(r.get("tax_amount", 0) or 0) for r in items)
-            tot_qty = sum(r.get("total_qty", 0) for r in items)
-            unique_supps = len(set(r.get("supplier_id") for r in items if r.get("supplier_id")))
-
-            self.kpi_total_amt.configure(text=format_rupiah(tot_amount))
-            self.kpi_total_tax.configure(text=format_rupiah(tot_tax))
-            self.kpi_total_qty.configure(text=f"{tot_qty:,} Pcs")
+            self._server_total_count = total_count
             self.paginator.update_pagination(total_count)
             self.apply_filters()
+            if getattr(self, "_needs_reload", False):
+                self._needs_reload = False
+                self.load_data()
 
         def _on_error(err):
             self.is_loading = False
             if not self.winfo_exists():
                 return
+            self.paginator.update_pagination(getattr(self, "paginator", None) and self.paginator.total_items or 0)
             messagebox.showerror("Gagal Memuat Laporan", f"Gagal memuat rekap penerimaan barang:\n{err}", parent=self)
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
@@ -811,16 +843,17 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         res.sort(key=_get_sort_val, reverse=self.sort_reverse)
         self.filtered_data = res
 
-        # Update KPI Summary Cards
-        tot_amount = sum(r.get("total_amount", 0) for r in res)
-        tot_tax = sum(float(r.get("tax_amount", 0) or 0) for r in res)
-        tot_qty = sum(r.get("total_qty", 0) for r in res)
+        # Update KPI Summary Cards (pakai grand_total inklusif PPN)
+        tot_amount = sum(self._gr_grand_total(r) for r in res)
+        tot_tax = sum(float(r.get("tax_amount") or 0) for r in res)
+        tot_qty = sum(float(r.get("total_qty") or 0) for r in res)
         unique_supps = len(set(r.get("supplier_id") for r in res if r.get("supplier_id")))
+        docs_count = getattr(self, "_server_total_count", len(res)) if getattr(self, "_server_paginated", False) else len(res)
 
         self.kpi_total_amt.configure(text=format_rupiah(tot_amount))
         self.kpi_total_tax.configure(text=format_rupiah(tot_tax))
-        self.kpi_total_qty.configure(text=f"{tot_qty:,} Pcs")
-        self.kpi_total_docs.configure(text=f"{len(res):,} Faktur")
+        self.kpi_total_qty.configure(text=f"{tot_qty:g} Pcs")
+        self.kpi_total_docs.configure(text=f"{docs_count:,} Faktur")
         self.kpi_total_supp.configure(text=f"{unique_supps:,} Supplier")
 
         self._render_current_page()
@@ -829,7 +862,12 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         for widget in self.tree.get_children():
             self.tree.delete(widget)
 
-        page_data, start_idx = self.paginator.get_slice(self.filtered_data)
+        if getattr(self, "_server_paginated", False):
+            page_data = self.filtered_data
+            ps = 500 if self.paginator.current_page_size_str == "Semua" else (self.paginator.page_size or 25)
+            start_idx = (max(1, self.paginator.current_page) - 1) * ps
+        else:
+            page_data, start_idx = self.paginator.get_slice(self.filtered_data)
 
         for idx, r in enumerate(page_data):
             self.tree.insert("", "end", iid=str(r.get("id")), values=(
@@ -841,10 +879,10 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
                 r.get("supplier_name", "-"),
                 r.get("store_name", "-"),
                 r.get("item_count", len(r.get("items", []))),
-                f"{r.get('total_qty', 0):,}",
+                f"{float(r.get('total_qty') or 0):g}",
                 format_rupiah(r.get("dpp", 0)),
                 format_rupiah(r.get("tax_amount", 0)),
-                format_rupiah(r.get("total_amount", 0)),
+                format_rupiah(self._gr_grand_total(r)),
                 r.get("received_by", "-")
             ), tags=(get_zebra_tag(idx),))
         self._update_detail_btn()
@@ -920,9 +958,37 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         kpi_supp_str = self.kpi_total_supp.cget('text')
         kpi_text = f"Total Tagihan: {kpi_amt_str}   |   PPN Masukan: {kpi_tax_str}   |   Total Qty Masuk: {kpi_qty_str}   |   Total Faktur: {kpi_docs_str}   |   Supplier: {kpi_supp_str}"
         now_time_str = get_now_wib().strftime('%d-%m-%Y %H:%M:%S')
-        data_to_export = list(self.filtered_data)
+        store_id = client_config.get("store_id") or 1
+        supp_id = self._selected_supplier_id()
+        q_filter = self.ent_search.get().strip() or None
+        sd_param = None if sd == "Awal" else sd
+        ed_param = None if ed == "Akhir" else ed
+        is_server = getattr(self, "_server_paginated", False)
+        fallback_rows = list(self.filtered_data)
 
         def _bg_task():
+            if is_server:
+                data_to_export = []
+                p_num = 1
+                while True:
+                    res_p = api_client.get_goods_receipts(
+                        store_id=store_id, supplier_id=supp_id, start_date=sd_param, end_date=ed_param,
+                        q=q_filter, page=p_num, limit=500,
+                    )
+                    if isinstance(res_p, dict) and "items" in res_p:
+                        chunk = res_p.get("items") or []
+                        data_to_export.extend(chunk)
+                        tot_p = int(res_p.get("total_pages") or 1)
+                        if p_num >= tot_p or not chunk:
+                            break
+                        p_num += 1
+                    elif isinstance(res_p, list):
+                        data_to_export = res_p
+                        break
+                    else:
+                        break
+            else:
+                data_to_export = fallback_rows
             openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
             wb = openpyxl.Workbook()
             ws = wb.active
@@ -989,7 +1055,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
                 qty = float(r.get("total_qty") or 0)
                 dpp = float(r.get("dpp") or 0)
                 tax_amt = float(r.get("tax_amount") or 0)
-                amt = float(r.get("total_amount") or 0)
+                amt = self._gr_grand_total(r)
                 item_cnt = int(r.get("item_count") or len(r.get("items", [])))
 
                 total_qty_sum += qty
@@ -1075,10 +1141,14 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
             return path
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             if res:
                 messagebox.showinfo("Sukses", f"Laporan Pembelian BPB berhasil diexport ke Excel:\n{res}", parent=self)
 
         def _on_error(err):
+            if not self.winfo_exists():
+                return
             messagebox.showerror("Error", f"Gagal mengexport ke Excel: {err}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)

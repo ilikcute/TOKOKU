@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from datetime import timedelta
 
-from desktop.locale_id import get_today_wib, get_now_wib
+from desktop.locale_id import get_today_wib, get_now_wib, parse_date_input
 from desktop.export_helper import sanitize_excel_row, has_openpyxl, load_openpyxl
 
 HAS_OPENPYXL = has_openpyxl()
@@ -26,7 +26,6 @@ from desktop.styles import (
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    center_window,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
@@ -57,9 +56,9 @@ from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
-    create_btn_save, create_btn_cancel, create_btn_datepicker
+    create_btn_save, create_btn_datepicker
 )
-from desktop.views.modal_helper import StandardModal, setup_modal_window
+from desktop.views.modal_helper import StandardModal
 from desktop.views.pagination_helper import TablePaginator
 
 
@@ -122,9 +121,9 @@ class TaxInvoiceStandardModal(StandardModal):
         trx_no = inv.get("transaction_no", "-")
         trx_date = inv.get("date", "-")
 
-        dpp_val = float(inv.get("dpp", 0.0))
-        tax_val = float(inv.get("tax_amount", 0.0))
-        grand_val = float(inv.get("grand_total", 0.0))
+        dpp_val = float(inv.get("dpp") or 0.0)
+        tax_val = float(inv.get("tax_amount") or 0.0)
+        grand_val = float(inv.get("grand_total") or 0.0)
 
         lines = [
             "=" * 78,
@@ -155,11 +154,11 @@ class TaxInvoiceStandardModal(StandardModal):
                 is_taxable = it.get("is_taxable", True)
                 if not is_taxable:
                     has_non_taxable = True
-                p_name_raw = it.get("product_name", "-")[:28]
+                p_name_raw = str(it.get("product_name") or "-")[:28]
                 p_name = p_name_raw if is_taxable else f"{p_name_raw} *"
-                qty = it.get("qty", 1)
-                pr = it.get("sell_price", 0)
-                sub = it.get("subtotal", 0)
+                qty = float(it.get("qty") or 0.0)
+                pr = float(it.get("sell_price") or 0.0)
+                sub = float(it.get("subtotal") or 0.0)
                 lines.append(f"{idx:<4} {p_name:<32} {qty:>6.1f} {format_rupiah(pr):>14} {format_rupiah(sub):>16}")
         else:
             lines.append(f"{1:<4} {'Penyerahan Barang Kena Pajak (POS)':<32} {1:>6} {format_rupiah(dpp_val):>14} {format_rupiah(dpp_val):>16}")
@@ -199,13 +198,19 @@ class TaxInvoiceStandardModal(StandardModal):
         if not filename:
             return
 
-        try:
-            content = self._generate_invoice_document_text()
+        content = self._generate_invoice_document_text()
+
+        def _bg_save():
             with open(filename, "w", encoding="utf-8") as f:
                 f.write(content)
-            messagebox.showinfo("Berhasil", f"Dokumen Faktur Pajak berhasil disimpan ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Gagal Simpan", f"Terjadi kesalahan saat menyimpan file: {str(e)}", parent=self)
+            return filename
+
+        run_in_background(
+            _bg_save,
+            on_done=lambda p: self.winfo_exists() and messagebox.showinfo("Berhasil", f"Dokumen Faktur Pajak berhasil disimpan ke:\n{p}", parent=self),
+            on_error=lambda e: self.winfo_exists() and messagebox.showerror("Gagal Simpan", f"Terjadi kesalahan saat menyimpan file: {e}", parent=self),
+            root=self,
+        )
 
 
 class ReportTaxRecapView(tk.Frame):
@@ -364,70 +369,18 @@ class ReportTaxRecapView(tk.Frame):
         self._build_tab_retur()
 
     def _build_kpi_cards(self):
-        for w in self.kpi_banner.winfo_children():
-            w.destroy()
-
-        self.kpi_banner.columnconfigure(0, weight=1)
-        self.kpi_banner.columnconfigure(1, weight=1)
-        self.kpi_banner.columnconfigure(2, weight=1)
-        self.kpi_banner.columnconfigure(3, weight=1)
-        self.kpi_banner.columnconfigure(4, weight=1)
-
-        # 1. PPN Keluaran Bruto
-        c1 = FlatCardFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        c1.grid(row=0, column=0, sticky="nsew", padx=(0, SP_4), pady=0)
-        p1 = tk.Frame(c1, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
-        p1.pack(fill="both", expand=True)
-        tk.Label(p1, text="PPN KELUARAN BRUTO", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        self.lbl_kpi_keluaran_bruto = tk.Label(p1, text="Rp 0", font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD)
-        self.lbl_kpi_keluaran_bruto.pack(anchor="w", pady=(SP_2, SP_0))
-        self.lbl_sub_keluaran = tk.Label(p1, text="DPP: Rp 0 | 0 Trx", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
-        self.lbl_sub_keluaran.pack(anchor="w")
-
-        # 2. Retur Penjualan
-        c2 = FlatCardFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        c2.grid(row=0, column=1, sticky="nsew", padx=SP_4, pady=0)
-        p2 = tk.Frame(c2, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
-        p2.pack(fill="both", expand=True)
-        tk.Label(p2, text="RETUR PENJUALAN", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        self.lbl_kpi_retur_jual = tk.Label(p2, text="Rp 0", font=FONT_SUB_SECTION, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        self.lbl_kpi_retur_jual.pack(anchor="w", pady=(SP_2, SP_0))
-        self.lbl_sub_retur_jual = tk.Label(p2, text="Pengurang Keluaran", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
-        self.lbl_sub_retur_jual.pack(anchor="w")
-
-        # 3. PPN Masukan Bruto
-        c3 = FlatCardFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        c3.grid(row=0, column=2, sticky="nsew", padx=SP_4, pady=0)
-        p3 = tk.Frame(c3, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
-        p3.pack(fill="both", expand=True)
-        tk.Label(p3, text="PPN MASUKAN BRUTO", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        self.lbl_kpi_masukan_bruto = tk.Label(p3, text="Rp 0", font=FONT_SUB_SECTION, fg=COLOR_BLUE, bg=BG_SURFACE_CARD)
-        self.lbl_kpi_masukan_bruto.pack(anchor="w", pady=(SP_2, SP_0))
-        self.lbl_sub_masukan = tk.Label(p3, text="DPP: Rp 0 | 0 BPB", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
-        self.lbl_sub_masukan.pack(anchor="w")
-
-        # 4. Retur Pembelian
-        c4 = FlatCardFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        c4.grid(row=0, column=3, sticky="nsew", padx=SP_4, pady=0)
-        p4 = tk.Frame(c4, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
-        p4.pack(fill="both", expand=True)
-        tk.Label(p4, text="RETUR PEMBELIAN", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        self.lbl_kpi_retur_beli = tk.Label(p4, text="Rp 0", font=FONT_SUB_SECTION, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        self.lbl_kpi_retur_beli.pack(anchor="w", pady=(SP_2, SP_0))
-        self.lbl_sub_retur_beli = tk.Label(p4, text="Pengurang Masukan", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
-        self.lbl_sub_retur_beli.pack(anchor="w")
-
-        # 5. Status Kurang / Lebih Bayar
-        c5 = FlatCardFrame(self.kpi_banner, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
-        c5.grid(row=0, column=4, sticky="nsew", padx=(SP_4, 0), pady=0)
-        p5 = tk.Frame(c5, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
-        p5.pack(fill="both", expand=True)
-        self.lbl_kpi_badge_title = tk.Label(p5, text="STATUS SPT MASA", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
-        self.lbl_kpi_badge_title.pack(anchor="w")
-        self.lbl_kpi_status_nominal = tk.Label(p5, text="Rp 0", font=FONT_SUB_SECTION, fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
-        self.lbl_kpi_status_nominal.pack(anchor="w", pady=(SP_2, SP_0))
-        self.lbl_sub_status = tk.Label(p5, text="Nihil (Seimbang)", font=FONT_MICRO, fg=COLOR_GREEN, bg=BG_SURFACE_CARD)
-        self.lbl_sub_status.pack(anchor="w")
+        # Stub label kompatibilitas tanpa widget FlatCardFrame tak ter-pack
+        self.lbl_kpi_keluaran_bruto = tk.Label(self.kpi_banner, text="Rp 0")
+        self.lbl_sub_keluaran = tk.Label(self.kpi_banner, text="DPP: Rp 0 | 0 Trx")
+        self.lbl_kpi_retur_jual = tk.Label(self.kpi_banner, text="Rp 0")
+        self.lbl_sub_retur_jual = tk.Label(self.kpi_banner, text="Pengurang Keluaran")
+        self.lbl_kpi_masukan_bruto = tk.Label(self.kpi_banner, text="Rp 0")
+        self.lbl_sub_masukan = tk.Label(self.kpi_banner, text="DPP: Rp 0 | 0 BPB")
+        self.lbl_kpi_retur_beli = tk.Label(self.kpi_banner, text="Rp 0")
+        self.lbl_sub_retur_beli = tk.Label(self.kpi_banner, text="Pengurang Masukan")
+        self.lbl_kpi_badge_title = tk.Label(self.kpi_banner, text="STATUS SPT MASA")
+        self.lbl_kpi_status_nominal = tk.Label(self.kpi_banner, text="Rp 0")
+        self.lbl_sub_status = tk.Label(self.kpi_banner, text="Nihil (Seimbang)")
 
     def _build_tab_spt(self):
         container = tk.Frame(self.tab_spt, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
@@ -515,9 +468,13 @@ class ReportTaxRecapView(tk.Frame):
         h_sc = ttk.Scrollbar(tbl_frame, orient="horizontal", command=self.tree_keluaran.xview)
         self.tree_keluaran.configure(yscrollcommand=v_sc.set, xscrollcommand=h_sc.set)
 
+        h_sc.pack(side="bottom", fill="x")
         self.tree_keluaran.pack(side="left", fill="both", expand=True)
         v_sc.pack(side="right", fill="y")
-        self.tree_keluaran.bind("<Double-1>", lambda e: self._on_preview_invoice_click())
+        self.tree_keluaran.bind(
+            "<Double-1>",
+            lambda e: self._on_preview_invoice_click() if self.tree_keluaran.identify_region(e.x, e.y) == "cell" and self.tree_keluaran.selection() else None,
+        )
 
     def _build_tab_masukan(self):
         container = tk.Frame(self.tab_masukan, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
@@ -562,6 +519,7 @@ class ReportTaxRecapView(tk.Frame):
         h_sc = ttk.Scrollbar(tbl_frame, orient="horizontal", command=self.tree_masukan.xview)
         self.tree_masukan.configure(yscrollcommand=v_sc.set, xscrollcommand=h_sc.set)
 
+        h_sc.pack(side="bottom", fill="x")
         self.tree_masukan.pack(side="left", fill="both", expand=True)
         v_sc.pack(side="right", fill="y")
 
@@ -606,6 +564,7 @@ class ReportTaxRecapView(tk.Frame):
         h_sc = ttk.Scrollbar(tbl_frame, orient="horizontal", command=self.tree_retur.xview)
         self.tree_retur.configure(yscrollcommand=v_sc.set, xscrollcommand=h_sc.set)
 
+        h_sc.pack(side="bottom", fill="x")
         self.tree_retur.pack(side="left", fill="both", expand=True)
         v_sc.pack(side="right", fill="y")
 
@@ -649,41 +608,42 @@ class ReportTaxRecapView(tk.Frame):
     # -------------------------------------------------------------------------
     # Pemuatan Data (API Call)
     # -------------------------------------------------------------------------
-    def load_data(self):
-        self._load_seq = getattr(self, "_load_seq", 0) + 1
-        req_seq = self._load_seq
-        self.lbl_status_sync.config(text="Memuat data pajak...", fg=COLOR_YELLOW)
-        start_date = self.ent_start_date.get().strip()
-        end_date = self.ent_end_date.get().strip()
+    def _get_date_range_str(self):
+        today = get_today_wib()
+        d1 = parse_date_input(self.ent_start_date.get().strip()) or today.replace(day=1)
+        d2 = parse_date_input(self.ent_end_date.get().strip()) or today
+        return d1.strftime("%Y-%m-%d"), d2.strftime("%Y-%m-%d")
 
-        # Parse store filter
-        store_id = None
+    def _get_selected_store_id(self):
         sel_store = self.cb_store.get()
         if sel_store and sel_store != "Semua Cabang / Toko":
             for s in self.stores_list:
                 if f"{s.get('name')} ({s.get('code')})" == sel_store or str(s.get("id")) == sel_store:
-                    store_id = s.get("id")
-                    break
+                    return s.get("id")
+        return None
+
+    def load_data(self):
+        try:
+            start_date, end_date = self._get_date_range_str()
+        except ValueError as exc:
+            messagebox.showwarning("Format Tanggal", str(exc), parent=self)
+            return
+
+        self._load_seq = getattr(self, "_load_seq", 0) + 1
+        req_seq = self._load_seq
+        self.lbl_status_sync.config(text="Memuat data pajak...", fg=COLOR_YELLOW)
+        store_id = self._get_selected_store_id()
+        existing_stores = list(self.stores_list)
 
         def _fetch():
             try:
-                # 1. Fetch Stores jika belum
-                if not self.stores_list:
-                    stores = api_client.get_stores()
-                    self.stores_list = stores if isinstance(stores, list) else []
+                stores = existing_stores
+                if not stores:
+                    raw_stores = api_client.get_stores()
+                    stores = raw_stores if isinstance(raw_stores, list) else []
 
-                # 2. Update store profile
-                if store_id:
-                    for s in self.stores_list:
-                        if s.get("id") == store_id:
-                            self.store_profile = s
-                            break
-                elif self.stores_list:
-                    self.store_profile = self.stores_list[0]
-
-                # 3. Fetch Tax Details (hanya data kena PPN untuk efisiensi beban memori)
                 data = api_client.get_tax_details(store_id=store_id, start_date=start_date, end_date=end_date, taxable_only=True)
-                return {"success": True, "data": data}
+                return {"success": True, "data": data, "stores": stores}
             except Exception as e:
                 return {"success": False, "error": str(e)}
 
@@ -694,6 +654,15 @@ class ReportTaxRecapView(tk.Frame):
                 self.lbl_status_sync.config(text="Gagal memuat", fg=COLOR_RED)
                 messagebox.showerror("Kesalahan", f"Gagal memuat rincian rekapitulasi PPN:\n{res.get('error')}", parent=self)
                 return
+
+            if not self.stores_list and res.get("stores"):
+                self.stores_list = res["stores"]
+            if store_id:
+                matched = next((s for s in self.stores_list if s.get("id") == store_id), None)
+                if matched:
+                    self.store_profile = matched
+            elif self.stores_list:
+                self.store_profile = self.stores_list[0]
 
             self.tax_details = res.get("data", {})
             self.tax_summary = self.tax_details.get("summary", {})
@@ -830,7 +799,7 @@ class ReportTaxRecapView(tk.Frame):
             self.tree_keluaran.insert("", "end", values=val, tags=(tag,), iid=str(inv.get("id")))
 
         if len(invoices) > display_limit:
-            self.tree_keluaran.insert("", "end", values=(
+            self.tree_keluaran.insert("", "end", iid="_cutoff_notice", values=(
                 "", f"... Menampilkan {display_limit} dari total {len(invoices)} faktur ...", "", "", "", "", "", "", "Gunakan Ekspor Excel / e-Faktur untuk data lengkap.", ""
             ))
 
@@ -866,16 +835,18 @@ class ReportTaxRecapView(tk.Frame):
         retur_rows = []
         # 1. Retur Penjualan
         for sr in self.tax_details.get("sales_returns", []):
+            ret_tot = float(sr.get("total_refund") or 0.0)
+            ret_tax = float(sr.get("tax_amount") or 0.0)
             retur_rows.append((
                 "Retur Jual (POS)",
                 sr.get("return_no", "-"),
                 sr.get("return_date", "-"),
                 sr.get("ref_transaction_no", "-"),
                 "Konsumen Kasir",
-                format_rupiah(sr.get("total_refund", 0.0) - sr.get("tax_amount", 0.0)),
-                format_rupiah(sr.get("tax_amount", 0.0)),
-                format_rupiah(sr.get("total_refund", 0.0)),
-                sr.get("notes", "-"),
+                format_rupiah(ret_tot - ret_tax),
+                format_rupiah(ret_tax),
+                format_rupiah(ret_tot),
+                sr.get("notes") or "-",
             ))
 
         # 2. Retur Pembelian
@@ -907,6 +878,8 @@ class ReportTaxRecapView(tk.Frame):
             return
 
         trx_id_str = sel[0]
+        if str(trx_id_str) == "_cutoff_notice":
+            return
         invoices = self.tax_details.get("output_tax_invoices", [])
         target_inv = None
         for inv in invoices:
@@ -924,60 +897,38 @@ class ReportTaxRecapView(tk.Frame):
     # Generator & Ekspor e-Faktur CSV (Standar DJP)
     # -------------------------------------------------------------------------
     def _export_efaktur_modal(self):
-        # Dialog pilihan jenis e-Faktur
-        dialog = tk.Toplevel(self)
-        dialog.title("Ekspor Format e-Faktur DJP")
-        dialog.geometry("450x250")
-        dialog.configure(bg=BG_MAIN)
-        dialog.transient(self)
-        try:
-            dialog.grab_set()
-        except Exception:
-            pass
-
-        header = tk.Frame(dialog, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
-        header.pack(fill="x")
-        tk.Label(header, text="EKSPOR CSV e-FAKTUR DJP", font=FONT_SUB_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER).pack(side="left")
-
-        body = tk.Frame(dialog, bg=BG_MAIN, padx=SP_16, pady=SP_16)
+        dlg = StandardModal(
+            self,
+            title="Ekspor Format e-Faktur DJP",
+            subtitle="Pilih jenis data yang akan diekspor ke format impor e-Faktur CSV DJP.",
+            width=480,
+            height=270,
+            resizable=False,
+        )
+        body = tk.Frame(dlg.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         body.pack(fill="both", expand=True)
 
-        tk.Label(body, text="Pilih jenis data yang akan diekspor ke format impor e-Faktur:", font=FONT_BODY, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(0, SP_8))
+        tk.Label(body, text="Pilih jenis data yang akan diekspor ke format impor e-Faktur:", font=FONT_BODY, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, SP_8))
 
         doc_type_var = tk.StringVar(value="keluaran")
-        r1 = tk.Radiobutton(body, text="1. Faktur Pajak Keluaran (FK & OF - Penjualan Kasir)", variable=doc_type_var, value="keluaran", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, selectcolor=BG_SURFACE)
-        r1.pack(anchor="w", pady=SP_4)
-
-        r2 = tk.Radiobutton(body, text="2. Faktur Pajak Masukan (FM - Penerimaan BPB Supplier)", variable=doc_type_var, value="masukan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, selectcolor=BG_SURFACE)
-        r2.pack(anchor="w", pady=SP_4)
-
-        btn_box = tk.Frame(dialog, bg=BG_MAIN, padx=SP_16, pady=SP_12)
-        btn_box.pack(fill="x", side="bottom")
+        tk.Radiobutton(body, text="1. Faktur Pajak Keluaran (FK & OF - Penjualan Kasir)", variable=doc_type_var, value="keluaran", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, selectcolor=BG_SURFACE).pack(anchor="w", pady=SP_4)
+        tk.Radiobutton(body, text="2. Faktur Pajak Masukan (FM - Penerimaan BPB Supplier)", variable=doc_type_var, value="masukan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, selectcolor=BG_SURFACE).pack(anchor="w", pady=SP_4)
 
         def _do_export():
             chosen_type = doc_type_var.get()
-            dialog.destroy()
+            dlg.close_modal()
             self._execute_efaktur_export(chosen_type)
 
-        btn_exp = create_btn_success(btn_box, text="Unduh CSV e-Faktur", command=_do_export, padx=SP_16, pady=SP_6)
-        btn_exp.pack(side="right")
-
-        btn_cancel = create_btn_cancel(btn_box, text="Batal", command=dialog.destroy, padx=SP_12, pady=SP_6)
-        btn_cancel.pack(side="right", padx=(0, SP_8))
-
-        center_window(dialog, 450, 300, self)
+        create_btn_success(dlg.bottom_bar, text="Unduh CSV e-Faktur", command=_do_export, size="sm").pack(side="right", padx=(SP_8, 0))
 
     def _execute_efaktur_export(self, doc_type):
-        start_date = self.ent_start_date.get().strip()
-        end_date = self.ent_end_date.get().strip()
+        try:
+            start_date, end_date = self._get_date_range_str()
+        except ValueError as exc:
+            messagebox.showwarning("Format Tanggal", str(exc), parent=self)
+            return
 
-        store_id = None
-        sel_store = self.cb_store.get()
-        if sel_store and sel_store != "Semua Cabang / Toko":
-            for s in self.stores_list:
-                if f"{s.get('name')} ({s.get('code')})" == sel_store or str(s.get("id")) == sel_store:
-                    store_id = s.get("id")
-                    break
+        store_id = self._get_selected_store_id()
 
         def _fetch():
             try:
@@ -989,6 +940,8 @@ class ReportTaxRecapView(tk.Frame):
                 return {"success": False, "error": str(e)}
 
         def _callback(ret):
+            if not self.winfo_exists():
+                return
             if not ret.get("success"):
                 messagebox.showerror("Gagal Ekspor", f"Gagal mengekspor data e-Faktur:\n{ret.get('error')}", parent=self)
                 return
@@ -1014,13 +967,17 @@ class ReportTaxRecapView(tk.Frame):
             if not target_file:
                 return
 
-            try:
+            def _bg_write():
                 with open(target_file, "w", encoding="utf-8-sig", newline="") as f:
                     f.write(csv_content)
+                return target_file
 
+            def _on_written(saved_path):
+                if not self.winfo_exists():
+                    return
                 info_msg = (
                     f"File CSV e-Faktur DJP Berhasil Dibuat!\n\n"
-                    f"• Lokasi File   : {target_file}\n"
+                    f"• Lokasi File   : {saved_path}\n"
                     f"• Jenis Dokumen : {doc_type.upper()}\n"
                     f"• Jumlah Faktur : {tot_rec} Dokumen\n"
                     f"• Total DPP     : {format_rupiah(tot_dpp)}\n"
@@ -1028,8 +985,13 @@ class ReportTaxRecapView(tk.Frame):
                     f"File ini siap diimpor ke aplikasi e-Faktur DJP / Coretax melalui menu Import Faktur."
                 )
                 messagebox.showinfo("Ekspor Sukses", info_msg, parent=self)
-            except Exception as e:
-                messagebox.showerror("Kesalahan Simpan", f"Gagal menyimpan file CSV:\n{str(e)}", parent=self)
+
+            run_in_background(
+                _bg_write,
+                on_done=_on_written,
+                on_error=lambda e: self.winfo_exists() and messagebox.showerror("Kesalahan Simpan", f"Gagal menyimpan file CSV:\n{e}", parent=self),
+                root=self,
+            )
 
         def _on_export_error(err):
             if not self.winfo_exists():
@@ -1047,8 +1009,11 @@ class ReportTaxRecapView(tk.Frame):
             self._export_efaktur_modal()
             return
 
-        start_date = self.ent_start_date.get().strip()
-        end_date = self.ent_end_date.get().strip()
+        try:
+            start_date, end_date = self._get_date_range_str()
+        except ValueError as exc:
+            messagebox.showwarning("Format Tanggal", str(exc), parent=self)
+            return
 
         default_fname = f"Rekap_PPN_SPT_Masa_{start_date}_sd_{end_date}.xlsx"
         filename = filedialog.asksaveasfilename(
@@ -1062,15 +1027,16 @@ class ReportTaxRecapView(tk.Frame):
             return
 
         print_time_str = get_now_wib().strftime('%d/%m/%Y %H:%M:%S')
-        spt_rows = [self.tree_spt.item(child)["values"] for child in self.tree_spt.get_children()]
-        keluaran_rows = [self.tree_keluaran.item(child)["values"] for child in self.tree_keluaran.get_children()]
-        masukan_rows = [self.tree_masukan.item(child)["values"] for child in self.tree_masukan.get_children()]
-        retur_rows = [self.tree_retur.item(child)["values"] for child in self.tree_retur.get_children()]
+        summary_snap = dict(self.tax_summary or {})
+        details_snap = {
+            k: list(v) if isinstance(v, list) else v
+            for k, v in (self.tax_details or {}).items()
+        }
 
         def _bg_task():
             openpyxl, *_ = load_openpyxl()
             wb = openpyxl.Workbook()
-            # Sheet 1: SPT Masa Induk
+            # Sheet 1: SPT Masa Induk (nilai numerik murni agar bisa dijumlahkan di Excel)
             ws1 = wb.active
             ws1.title = "SPT Masa 1111 Induk"
 
@@ -1080,75 +1046,99 @@ class ReportTaxRecapView(tk.Frame):
             ws1.append([])
 
             ws1.append(["Bagian", "Uraian Transaksi", "Dasar Pengenaan Pajak (DPP)", "PPN Terutang", "Keterangan"])
-            for vals in spt_rows:
-                ws1.append(sanitize_excel_row(list(vals)))
+            dpp_kel = float(summary_snap.get("dpp_keluaran") or 0.0)
+            ppn_kel_b = float(summary_snap.get("ppn_keluaran_bruto") or 0.0)
+            dpp_ret_kel = float(summary_snap.get("dpp_keluaran_retur") or 0.0)
+            ppn_ret_kel = float(summary_snap.get("ppn_keluaran_dikembalikan_retur") or 0.0)
+            ppn_kel_n = float(summary_snap.get("ppn_keluaran") or 0.0)
+
+            dpp_mas = float(summary_snap.get("dpp_masukan") or 0.0)
+            ppn_mas_b = float(summary_snap.get("ppn_masukan_bruto") or 0.0)
+            dpp_ret_mas = float(summary_snap.get("dpp_masukan_retur") or 0.0)
+            ppn_ret_mas = float(summary_snap.get("ppn_masukan_dikembalikan_retur") or 0.0)
+            ppn_mas_n = float(summary_snap.get("ppn_masukan") or 0.0)
+
+            kb = float(summary_snap.get("kurang_bayar") or 0.0)
+            lb = float(summary_snap.get("lebih_bayar") or 0.0)
+
+            spt_numeric_rows = [
+                ["I.A", "1. Penyerahan BKP Dalam Negeri (Penjualan Kasir POS)", dpp_kel, ppn_kel_b, "Faktur Pajak Keluaran (1111 A2)"],
+                ["I.B", "2. Pengurangan Akibat Retur Penjualan Konsumen", -dpp_ret_kel, -ppn_ret_kel, "Nota Retur Penjualan Konsumen"],
+                ["I. TOTAL", "JUMLAH PPN KELUARAN NETTO (I.A - I.B)", dpp_kel - dpp_ret_kel, ppn_kel_n, "Total Pajak Terutang Kasir"],
+                ["II.A", "1. Perolehan BKP dari Supplier PKP (Penerimaan BPB)", dpp_mas, ppn_mas_b, "Faktur Pajak Masukan (1111 B2)"],
+                ["II.B", "2. Pengurangan Akibat Retur Pembelian ke Supplier", -dpp_ret_mas, -ppn_ret_mas, "Nota Retur Pembelian Supplier"],
+                ["II. TOTAL", "JUMLAH PPN MASUKAN DAPAT DIKREDITKAN (II.A - II.B)", dpp_mas - dpp_ret_mas, ppn_mas_n, "Kredit Pajak Bersih"],
+                ["III", "PENGHITUNGAN PPN KURANG / (LEBIH) BAYAR (I - II)", 0.0, kb if kb > 0 else -lb, "Status SPT Masa PPN 1111 Induk"],
+            ]
+            for row_vals in spt_numeric_rows:
+                ws1.append(sanitize_excel_row(row_vals))
 
             # Sheet 2: Pajak Keluaran (gunakan nilai numerik agar dapat dihitung di Excel)
             ws2 = wb.create_sheet(title="Pajak Keluaran (Penjualan)")
             ws2.append(["No", "No. Transaksi", "Tanggal", "Pelanggan", "NIK/NPWP", "DPP (Rp)", "PPN Keluaran (Rp)", "Grand Total (Rp)", "Metode", "Jml Item"])
-            for idx, inv in enumerate(self.tax_details.get("output_tax_invoices", []), 1):
+            for idx, inv in enumerate(details_snap.get("output_tax_invoices", []), 1):
                 ws2.append(sanitize_excel_row([
                     idx,
-                    inv.get("transaction_no", "-"),
-                    str(inv.get("date", "-")),
-                    inv.get("customer_name", "Konsumen Akhir"),
-                    inv.get("customer_nik_npwp", "-"),
-                    float(inv.get("dpp", 0.0)),
-                    float(inv.get("tax_amount", 0.0)),
-                    float(inv.get("grand_total", 0.0)),
-                    inv.get("payment_method", "CASH"),
-                    inv.get("items_count", 0),
+                    inv.get("transaction_no") or "-",
+                    str(inv.get("date") or "-"),
+                    inv.get("customer_name") or "Konsumen Akhir",
+                    inv.get("customer_nik_npwp") or "-",
+                    float(inv.get("dpp") or 0.0),
+                    float(inv.get("tax_amount") or 0.0),
+                    float(inv.get("grand_total") or 0.0),
+                    inv.get("payment_method") or "CASH",
+                    inv.get("items_count") or 0,
                 ]))
 
             # Sheet 3: Pajak Masukan
             ws3 = wb.create_sheet(title="Pajak Masukan (BPB)")
             ws3.append(["No", "No. BPB", "No. Faktur Supplier", "Tanggal", "Supplier", "NPWP", "Status PKP", "DPP (Rp)", "Tarif %", "PPN Masukan (Rp)", "Grand Total (Rp)"])
-            for idx, gr in enumerate(self.tax_details.get("input_tax_invoices", []), 1):
+            for idx, gr in enumerate(details_snap.get("input_tax_invoices", []), 1):
                 pkp_str = "PKP" if gr.get("is_pkp") else "Non-PKP"
                 ws3.append(sanitize_excel_row([
                     idx,
-                    gr.get("receipt_no", "-"),
-                    gr.get("delivery_note_no", "-"),
-                    str(gr.get("receipt_date", "-")),
-                    gr.get("supplier_name", "-"),
-                    gr.get("supplier_npwp", "-"),
+                    gr.get("receipt_no") or "-",
+                    gr.get("delivery_note_no") or "-",
+                    str(gr.get("receipt_date") or "-"),
+                    gr.get("supplier_name") or "-",
+                    gr.get("supplier_npwp") or "-",
                     pkp_str,
-                    float(gr.get("dpp", 0.0)),
-                    float(gr.get("tax_percent", 0.0)),
-                    float(gr.get("tax_amount", 0.0)),
-                    float(gr.get("grand_total", 0.0)),
+                    float(gr.get("dpp") or 0.0),
+                    float(gr.get("tax_percent") or 0.0),
+                    float(gr.get("tax_amount") or 0.0),
+                    float(gr.get("grand_total") or 0.0),
                 ]))
 
             # Sheet 4: Nota Retur
             ws4 = wb.create_sheet(title="Nota Retur (Pembalik)")
             ws4.append(["No", "Jenis Retur", "No. Retur", "Tanggal", "Ref Nota/BPB", "Pihak Terkait", "DPP Retur (Rp)", "PPN Retur (Rp)", "Grand Total (Rp)", "Alasan"])
             idx_ret = 1
-            for sr in self.tax_details.get("sales_returns", []):
+            for sr in details_snap.get("sales_returns", []):
                 ws4.append(sanitize_excel_row([
                     idx_ret,
                     "Retur Jual (POS)",
-                    sr.get("return_no", "-"),
-                    str(sr.get("return_date", "-")),
-                    sr.get("ref_transaction_no", "-"),
+                    sr.get("return_no") or "-",
+                    str(sr.get("return_date") or "-"),
+                    sr.get("ref_transaction_no") or "-",
                     "Konsumen Kasir",
-                    float(sr.get("dpp", 0.0)),
-                    float(sr.get("tax_amount", 0.0)),
-                    float(sr.get("total_refund", 0.0)),
-                    sr.get("notes", "-")
+                    float(sr.get("dpp") or 0.0),
+                    float(sr.get("tax_amount") or 0.0),
+                    float(sr.get("total_refund") or 0.0),
+                    sr.get("notes") or "-"
                 ]))
                 idx_ret += 1
-            for pr in self.tax_details.get("purchase_returns", []):
+            for pr in details_snap.get("purchase_returns", []):
                 ws4.append(sanitize_excel_row([
                     idx_ret,
                     "Retur Beli (Supplier)",
-                    pr.get("return_no", "-"),
-                    str(pr.get("return_date", "-")),
-                    pr.get("ref_receipt_no", "-"),
-                    pr.get("supplier_name", "-"),
-                    float(pr.get("dpp", 0.0)),
-                    float(pr.get("tax_amount", 0.0)),
-                    float(pr.get("grand_total", 0.0)),
-                    pr.get("reason", "-")
+                    pr.get("return_no") or "-",
+                    str(pr.get("return_date") or "-"),
+                    pr.get("ref_receipt_no") or "-",
+                    pr.get("supplier_name") or "-",
+                    float(pr.get("dpp") or 0.0),
+                    float(pr.get("tax_amount") or 0.0),
+                    float(pr.get("grand_total") or 0.0),
+                    pr.get("reason") or "-"
                 ]))
                 idx_ret += 1
 
@@ -1156,10 +1146,14 @@ class ReportTaxRecapView(tk.Frame):
             return filename
 
         def _on_done(res):
+            if not self.winfo_exists():
+                return
             if res:
                 messagebox.showinfo("Berhasil", f"Laporan Rekapitulasi PPN berhasil diekspor ke:\n{res}", parent=self)
 
         def _on_error(err):
+            if not self.winfo_exists():
+                return
             messagebox.showerror("Gagal Ekspor", f"Terjadi kesalahan saat mengekspor ke Excel:\n{str(err)}", parent=self)
 
         run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)

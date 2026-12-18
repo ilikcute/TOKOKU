@@ -263,3 +263,100 @@ def test_pos_kiosk_mode_hides_content_topbar():
     root.destroy()
 
 
+def test_pos_inline_qty_edit_and_scan_qty_shortcuts():
+    """Verifikasi inline edit Qty di cart_tree (tanpa tombol +/-) serta pintasan *5 dan 5*barcode."""
+    import time
+    from desktop.views.pos_view import _parse_pos_scan_input
+
+    assert _parse_pos_scan_input("*5") == ("set_last_qty", "5")
+    assert _parse_pos_scan_input("*1,5") == ("set_last_qty", "1,5")
+    assert _parse_pos_scan_input("5*8991389138120") == ("scan", ("8991389138120", "5"))
+    assert _parse_pos_scan_input("*12345*") == ("scan", ("*12345*", None))
+    assert _parse_pos_scan_input("8991389138120") == ("scan", ("8991389138120", None))
+
+    root = get_tk_root()
+    mock_app = MagicMock()
+    mock_app.active_shift = {"id": 1, "status": "OPEN", "register_no": "REG-01", "shift_number": 1}
+    mock_app.current_user = {"full_name": "Kasir Satu", "role": "Cashier"}
+
+    with patch("desktop.views.pos_view.api_client.get_promotions", return_value=[]), \
+         patch("desktop.views.pos_view.api_client.get_customers", return_value=[]), \
+         patch("desktop.views.pos_view.api_client.get_products", return_value=[]):
+
+        pos = POSView(root, mock_app)
+        pos.pack(fill="both", expand=True)
+        root.geometry("1200x720")
+        root.update_idletasks()
+
+        # 1. Tombol [+] Qty dan [-] Qty sudah dihapus
+        all_texts = []
+        def _collect_text(w):
+            try:
+                all_texts.append(str(w.cget("text")))
+            except Exception:
+                pass
+            for c in w.winfo_children():
+                _collect_text(c)
+        _collect_text(pos)
+        assert "[+] Qty" not in all_texts
+        assert "[-] Qty" not in all_texts
+
+        # 2. Pintasan 5*barcode langsung masuk Qty=5
+        with patch("desktop.views.pos_view.api_client.scan_product", return_value={
+            "id": 11, "barcode": "899111222", "name": "Kertas HVS F4",
+            "sell_price": 54500.0, "unit": "BOX", "total_stock_qty": 10.0,
+        }):
+            pos.ent_scan.delete(0, "end")
+            pos.ent_scan.insert(0, "5*899111222")
+            pos._on_enter_pressed()
+            t_end = time.time() + 3.0
+            while time.time() < t_end and not pos.cart:
+                time.sleep(0.02)
+                root.update()
+            assert len(pos.cart) == 1
+            assert pos.cart[0]["qty"] == 5.0
+
+        # 3. Pintasan *3 ubah Qty item utama terakhir (lewati baris reward bila ada)
+        pos.cart.append({
+            "product_id": 99, "barcode": "RWD", "name": "Hadiah BOGO", "unit": "PCS",
+            "sell_price": 0.0, "base_price": 0.0, "qty": 1.0, "discount_amount": 0.0, "is_reward": True,
+        })
+        pos.render_cart()
+        pos.ent_scan.delete(0, "end")
+        pos.ent_scan.insert(0, "*3")
+        pos._on_enter_pressed()
+        assert pos.cart[0]["qty"] == 3.0
+
+        # 4. Validasi stok & desimal pada satuan utuh (BOX)
+        assert pos._set_cart_qty(0, "2,5") is False
+        assert pos.cart[0]["qty"] == 3.0
+        assert pos._set_cart_qty(0, "99") is False
+        assert pos.cart[0]["qty"] == 3.0
+        assert pos._set_cart_qty(1, "2") is False  # reward row ditolak
+
+        # 5. Inline editor buka, Esc membatalkan tanpa mengosongkan keranjang, lalu commit ubah Qty
+        with patch.object(pos.cart_tree, "bbox", return_value=(10, 10, 58, 24)):
+            assert pos._start_inline_qty_edit(idx=0) is True
+            assert pos._qty_editor is not None
+            pos._qty_editor.delete(0, "end")
+            pos._qty_editor.insert(0, "7")
+            pos._on_escape_pressed()  # harus tutup editor, BUKAN clear cart
+            assert pos._qty_editor is None
+            assert pos.cart[0]["qty"] == 3.0
+
+            assert pos._start_inline_qty_edit(idx=0) is True
+            pos._qty_editor.delete(0, "end")
+            pos._qty_editor.insert(0, "6")
+            assert pos._close_qty_editor(commit=True, refocus_scanner=False) is True
+            assert pos.cart[0]["qty"] == 6.0
+
+        # 6. Isi 0 menghapus item & menyiapkan Undo
+        assert pos._set_cart_qty(0, "0") is True
+        assert all(i["product_id"] != 11 for i in pos.cart)
+        assert pos.last_removed_cart_item is not None
+
+        pos.destroy()
+        for w in root.winfo_children():
+            w.destroy()
+
+

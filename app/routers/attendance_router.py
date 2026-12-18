@@ -41,6 +41,7 @@ from app.auth import (
     _is_global_store_actor,
 )
 from app.utils.timezone import now_wib, today_wib
+from app.utils.audit import record_audit_log
 from app.logger import get_logger
 
 logger = get_logger("tokoku.server.attendance")
@@ -257,6 +258,7 @@ def _format_overtime_out(ot: EmployeeOvertime) -> OvertimeOut:
 
 @router.get("/staff-options")
 def get_hr_staff_options(
+    include_photo: bool = False,
     current_user: User = Depends(require_permission([
         "attendance_manage", "hr_leave_request", "hr_leave_approve",
         "settings_rbac"
@@ -289,7 +291,8 @@ def get_hr_staff_options(
                 "nik": u.nik,
                 "display_nik": u.display_nik,
                 "full_name": u.full_name,
-                "photo": u.photo,
+                "photo": u.photo if include_photo else None,
+                "has_photo": bool(u.photo),
                 "role_id": u.role_id,
                 "role_name": u.role.name if u.role else "-",
                 "store_id": u.warehouse_store_id,
@@ -555,13 +558,21 @@ def upsert_manual_attendance(
     user = db.query(User).filter(User.id == payload.user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Karyawan tidak ditemukan.")
-    enforce_store_access(current_user, user.warehouse_store_id, "Akses ditolak: Anda hanya dapat mengoreksi absensi staf cabang Anda sendiri!")
+    _enforce_target_user_store_access(current_user, user, "Akses ditolak: Anda hanya dapat mengoreksi absensi staf cabang Anda sendiri!")
 
     try:
         status_enum = AttendanceStatusEnum(payload.status.strip().upper())
     except ValueError as exc:
         valid = ", ".join(s.value for s in AttendanceStatusEnum)
         raise HTTPException(status_code=400, detail=f"Status absensi tidak valid. Pilihan: {valid}") from exc
+
+    scoped_req_store = resolve_scoped_store_id(current_user, payload.store_id)
+    store_id = scoped_req_store or user.warehouse_store_id or current_user.warehouse_store_id or 1
+    enforce_store_access(current_user, store_id)
+    att = db.query(EmployeeAttendance).filter(
+        EmployeeAttendance.user_id == user.id,
+        EmployeeAttendance.attendance_date == payload.attendance_date,
+    ).first()
 
     cin_dt = None
     cout_dt = None
@@ -573,25 +584,18 @@ def upsert_manual_attendance(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Format Jam Masuk harus HH:MM atau HH:MM:SS.") from exc
 
+    ref_in = cin_dt or (att.check_in_time.replace(tzinfo=None) if (att and att.check_in_time) else None)
     if payload.check_out_time and payload.check_out_time.strip():
         try:
             t_out = _parse_hhmmss(payload.check_out_time)
             cout_dt = datetime.combine(payload.attendance_date, t_out)
-            if cin_dt and cout_dt <= cin_dt:
+            if ref_in and cout_dt <= ref_in:
                 cout_dt += timedelta(days=1)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Format Jam Pulang harus HH:MM atau HH:MM:SS.") from exc
 
     if cin_dt and cout_dt:
         duration_minutes = max(0, int((cout_dt - cin_dt).total_seconds() // 60))
-
-    scoped_req_store = resolve_scoped_store_id(current_user, payload.store_id)
-    store_id = scoped_req_store or user.warehouse_store_id or current_user.warehouse_store_id or 1
-    enforce_store_access(current_user, store_id)
-    att = db.query(EmployeeAttendance).filter(
-        EmployeeAttendance.user_id == user.id,
-        EmployeeAttendance.attendance_date == payload.attendance_date,
-    ).first()
 
     note_prefix = f"[Koreksi Manual oleh {current_user.full_name}]"
     final_note = f"{note_prefix} {payload.notes.strip()}" if payload.notes and payload.notes.strip() else note_prefix
@@ -623,7 +627,13 @@ def upsert_manual_attendance(
             notes=final_note,
         )
         db.add(att)
+        db.flush()
 
+    record_audit_log(
+        db, current_user, "ATTENDANCE_MANUAL_UPSERT", "employee_attendance", att.id,
+        f"Koreksi absensi '{user.username}' tgl {payload.attendance_date} -> {status_enum.value}",
+        store_id=store_id,
+    )
     db.commit()
     db.refresh(att)
     return _format_attendance_out(att)
@@ -993,6 +1003,8 @@ def create_batch_schedules(
     enforce_store_access(current_user, payload.store_id)
     if payload.end_date < payload.start_date:
         raise HTTPException(status_code=400, detail="Tanggal akhir tidak boleh lebih awal dari tanggal mulai.")
+    if (payload.end_date - payload.start_date).days > 366:
+        raise HTTPException(status_code=400, detail="Rentang penjadwalan batch maksimal 366 hari.")
     unique_user_ids = list(dict.fromkeys(payload.user_ids or []))
     if not unique_user_ids:
         raise HTTPException(status_code=400, detail="Pilih minimal 1 karyawan untuk dibuatkan jadwal.")
@@ -1056,7 +1068,11 @@ def create_batch_schedules(
             ))
             created_count += 1
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Jadwal kerja bentrok dengan entri paralel lain. Muat ulang jadwal.") from exc
     return {
         "success": True,
         "message": f"Berhasil menjadwalkan {created_count} shift kerja karyawan.",
@@ -1122,7 +1138,11 @@ def copy_week_schedules(
         ))
         copied_count += 1
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Salin jadwal bentrok dengan entri paralel lain. Muat ulang jadwal.") from exc
     return {
         "success": True,
         "message": f"Berhasil menyalin {copied_count} jadwal kerja ke minggu baru.",
@@ -1510,13 +1530,15 @@ def create_leave_request(
 
     if lt_enum == LeaveTypeEnum.ANNUAL_LEAVE:
         quota = int(getattr(target_user, "annual_leave_quota", 12) or 12)
-        used_days, pending_days = _compute_annual_leave_usage(db, target_user.id, payload.start_date.year)
-        if used_days + pending_days + total_days > quota:
-            sisa = max(0, quota - used_days - pending_days)
-            raise HTTPException(
-                status_code=400,
-                detail=f"Sisa kuota Cuti Tahunan {target_user.full_name} tahun {payload.start_date.year} tidak mencukupi (Sisa efektif: {sisa} hari, Pengajuan: {total_days} hari).",
-            )
+        for yr in range(payload.start_date.year, payload.end_date.year + 1):
+            y_days = (min(payload.end_date, date(yr, 12, 31)) - max(payload.start_date, date(yr, 1, 1))).days + 1
+            used_days, pending_days = _compute_annual_leave_usage(db, target_user.id, yr)
+            if used_days + pending_days + y_days > quota:
+                sisa = max(0, quota - used_days - pending_days)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Sisa kuota Cuti Tahunan {target_user.full_name} tahun {yr} tidak mencukupi (Sisa efektif: {sisa} hari, Pengajuan: {y_days} hari).",
+                )
 
     attachment = _validate_attachment_uri(payload.attachment)
     store_id = payload.store_id or target_user.warehouse_store_id or current_user.warehouse_store_id or 1
@@ -1573,6 +1595,11 @@ def approve_leave_request(
     leave.approved_by = current_user.id
     leave.approved_at = now_wib().replace(tzinfo=None)
     _sync_approved_leave(db, leave)
+    record_audit_log(
+        db, current_user, "LEAVE_APPROVE", "employee_leave", leave.id,
+        f"Pengajuan cuti/izin #{leave.id} (user_id={leave.user_id}) disetujui",
+        store_id=leave.store_id,
+    )
     db.commit()
     db.refresh(leave)
     return _format_leave_out(leave)
@@ -1585,17 +1612,23 @@ def reject_leave_request(
     current_user: User = Depends(require_permission(["hr_leave_approve", "settings_rbac"])),
     db: Session = Depends(get_db),
 ):
-    leave = db.query(EmployeeLeave).filter(EmployeeLeave.id == leave_id).first()
+    leave = db.query(EmployeeLeave).filter(EmployeeLeave.id == leave_id).with_for_update().first()
     if not leave:
         raise HTTPException(status_code=404, detail="Pengajuan cuti/izin tidak ditemukan.")
     enforce_store_access(current_user, leave.store_id)
     if leave.status != RequestStatusEnum.PENDING:
+        db.rollback()
         raise HTTPException(status_code=400, detail="Hanya pengajuan PENDING yang dapat ditolak.")
 
     leave.status = RequestStatusEnum.REJECTED
     leave.approved_by = current_user.id
     leave.approved_at = now_wib().replace(tzinfo=None)
     leave.rejection_reason = (payload.rejection_reason.strip()[:255] if (payload and payload.rejection_reason) else "Ditolak oleh Supervisor")
+    record_audit_log(
+        db, current_user, "LEAVE_REJECT", "employee_leave", leave.id,
+        f"Pengajuan cuti/izin #{leave.id} (user_id={leave.user_id}) ditolak",
+        store_id=leave.store_id,
+    )
     db.commit()
     db.refresh(leave)
     return _format_leave_out(leave)
@@ -1756,19 +1789,26 @@ def approve_overtime_request(
     current_user: User = Depends(require_permission(["hr_leave_approve", "settings_rbac"])),
     db: Session = Depends(get_db),
 ):
-    ot = db.query(EmployeeOvertime).filter(EmployeeOvertime.id == ot_id).first()
+    ot = db.query(EmployeeOvertime).filter(EmployeeOvertime.id == ot_id).with_for_update().first()
     if not ot:
         raise HTTPException(status_code=404, detail="Pengajuan lembur tidak ditemukan.")
     enforce_store_access(current_user, ot.store_id)
     if ot.user_id == current_user.id:
         role_l = (getattr(getattr(current_user, "role", None), "name", None) or "").strip().lower()
         if role_l != "admin" and not has_permission(current_user, "*"):
+            db.rollback()
             raise HTTPException(status_code=403, detail="Tidak diizinkan menyetujui pengajuan lembur milik sendiri.")
     if ot.status != RequestStatusEnum.PENDING:
+        db.rollback()
         raise HTTPException(status_code=400, detail="Hanya pengajuan lembur PENDING yang dapat disetujui.")
     ot.status = RequestStatusEnum.APPROVED
     ot.approved_by = current_user.id
     ot.approved_at = now_wib().replace(tzinfo=None)
+    record_audit_log(
+        db, current_user, "OVERTIME_APPROVE", "employee_overtime", ot.id,
+        f"SPKL lembur #{ot.id} (user_id={ot.user_id}) disetujui",
+        store_id=ot.store_id,
+    )
     db.commit()
     db.refresh(ot)
     return _format_overtime_out(ot)
@@ -1781,16 +1821,22 @@ def reject_overtime_request(
     current_user: User = Depends(require_permission(["hr_leave_approve", "settings_rbac"])),
     db: Session = Depends(get_db),
 ):
-    ot = db.query(EmployeeOvertime).filter(EmployeeOvertime.id == ot_id).first()
+    ot = db.query(EmployeeOvertime).filter(EmployeeOvertime.id == ot_id).with_for_update().first()
     if not ot:
         raise HTTPException(status_code=404, detail="Pengajuan lembur tidak ditemukan.")
     enforce_store_access(current_user, ot.store_id)
     if ot.status != RequestStatusEnum.PENDING:
+        db.rollback()
         raise HTTPException(status_code=400, detail="Hanya pengajuan lembur PENDING yang dapat ditolak.")
     ot.status = RequestStatusEnum.REJECTED
     ot.approved_by = current_user.id
     ot.approved_at = now_wib().replace(tzinfo=None)
     ot.rejection_reason = (payload.rejection_reason.strip()[:255] if (payload and payload.rejection_reason) else "Ditolak oleh Supervisor")
+    record_audit_log(
+        db, current_user, "OVERTIME_REJECT", "employee_overtime", ot.id,
+        f"SPKL lembur #{ot.id} (user_id={ot.user_id}) ditolak",
+        store_id=ot.store_id,
+    )
     db.commit()
     db.refresh(ot)
     return _format_overtime_out(ot)

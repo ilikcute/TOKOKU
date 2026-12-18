@@ -38,6 +38,7 @@ def _restrict_secret_file_acl(path: str) -> None:
                 subprocess.run(
                     ["icacls", path, "/inheritance:r", "/grant:r", f"{user}:(R,W)"],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=5,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
         except Exception:
             pass
@@ -83,11 +84,33 @@ def _load_secret_key() -> str:
                 os.environ["SECRET_KEY"] = existing_val
                 return existing_val
             lock_path = f"{target_env}.lock"
+            if os.path.exists(lock_path):
+                try:
+                    import time
+                    if time.time() - os.path.getmtime(lock_path) > 30:
+                        os.remove(lock_path)
+                except OSError:
+                    pass
             fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             try:
-                mode = "a" if os.path.exists(target_env) else "w"
-                with open(target_env, mode, encoding="utf-8") as f:
-                    f.write(f"\n# Auto-generated Production Secret Key\nSECRET_KEY={generated}\n")
+                if os.path.exists(target_env):
+                    with open(target_env, "r", encoding="utf-8") as rf:
+                        lines = rf.read().splitlines()
+                    replaced = False
+                    new_lines = []
+                    for ln in lines:
+                        if ln.strip().startswith("SECRET_KEY=") and not replaced:
+                            new_lines.append(f"SECRET_KEY={generated}")
+                            replaced = True
+                        else:
+                            new_lines.append(ln)
+                    if not replaced:
+                        new_lines.extend(["", "# Auto-generated Production Secret Key", f"SECRET_KEY={generated}"])
+                    with open(target_env, "w", encoding="utf-8") as wf:
+                        wf.write("\n".join(new_lines) + "\n")
+                else:
+                    with open(target_env, "w", encoding="utf-8") as wf:
+                        wf.write(f"# Auto-generated Production Secret Key\nSECRET_KEY={generated}\n")
                 _restrict_secret_file_acl(target_env)
                 saved = True
             finally:
@@ -135,17 +158,17 @@ class Settings:
     AUTO_CREATE_DB: bool = os.getenv("AUTO_CREATE_DB", "true").lower() in ("true", "1", "yes")
     SECRET_KEY: str = _load_secret_key()
     ALGORITHM: str = os.getenv("ALGORITHM", "HS256")
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
-    APP_NAME: str = os.getenv("APP_NAME", "TOKOKU POS & Retail Inventory")
-    HOST: str = os.getenv("HOST", "127.0.0.1")
-    PORT: int = int(os.getenv("PORT", "8000"))
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES") or "1440")
+    APP_NAME: str = os.getenv("APP_NAME") or "TOKOKU POS & Retail Inventory"
+    HOST: str = os.getenv("HOST") or "127.0.0.1"
+    PORT: int = int(os.getenv("PORT") or "8000")
     ALLOWED_ORIGINS: list = [
-        orig.strip() for orig in os.getenv(
+        orig.strip() for orig in (os.getenv(
             "ALLOWED_ORIGINS",
             "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000,http://127.0.0.1:3000"
-        ).split(",") if orig.strip()
+        ) or "").split(",") if orig.strip()
     ]
-    DEBUG: bool = os.getenv("DEBUG", "False").lower() in ("true", "1", "yes")
+    DEBUG: bool = (os.getenv("DEBUG") or "False").lower() in ("true", "1", "yes")
 
     # ⚡ PPN-001 (FASE 2): Tarif PPN keluaran dalam persen.
     #   0.0  = PPN tidak dihitung (perilaku sebelum Fase 2; default aman)
@@ -159,16 +182,16 @@ class Settings:
     # menghitung total tagihan sendiri tanpa pajak dan mengirim pay_amount dari
     # angka itu, sehingga server akan menolak pembayaran TUNAI dengan pesan
     # "Nominal pembayaran kurang" begitu tarif ini aktif.
-    PPN_RATE: float = float(os.getenv("PPN_RATE", "0.0"))
-    PRICE_INCLUDES_TAX: bool = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
+    PPN_RATE: float = float(os.getenv("PPN_RATE") or "0.0")
+    PRICE_INCLUDES_TAX: bool = (os.getenv("PRICE_INCLUDES_TAX") or "false").lower() in ("true", "1", "yes")
 
     # ⚡ PERF-002: Connection Pool Tuning (configurable via .env).
     # Default 10 + 20 overflow = max 30 koneksi, agar tidak menghabiskan
     # max_connections MySQL (default 151) terutama jika multi-instance.
-    DB_POOL_SIZE: int = int(os.getenv("DB_POOL_SIZE", "10"))
-    DB_MAX_OVERFLOW: int = int(os.getenv("DB_MAX_OVERFLOW", "20"))
-    DB_POOL_TIMEOUT: int = int(os.getenv("DB_POOL_TIMEOUT", "30"))
-    DB_POOL_RECYCLE: int = int(os.getenv("DB_POOL_RECYCLE", "1800"))
+    DB_POOL_SIZE: int = int(os.getenv("DB_POOL_SIZE") or "10")
+    DB_MAX_OVERFLOW: int = int(os.getenv("DB_MAX_OVERFLOW") or "20")
+    DB_POOL_TIMEOUT: int = int(os.getenv("DB_POOL_TIMEOUT") or "30")
+    DB_POOL_RECYCLE: int = int(os.getenv("DB_POOL_RECYCLE") or "1800")
 
 settings = Settings()
 

@@ -5,7 +5,7 @@ from datetime import datetime, date, timedelta
 from decimal import Decimal
 from enum import Enum
 from sqlalchemy import create_engine, text, inspect, func
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker, selectinload
 
 from app.config import CUSTOMER_TIER_DISCOUNTS, settings
 from app.auth import has_permission
@@ -20,10 +20,16 @@ from app.models import (
     CashMovementEnum, AccountsReceivable, DebtStatusEnum
 )
 
+import sys
 logger = logging.getLogger(__name__)
-SQLITE_DB_PATH = os.path.abspath("tokoku.db")
+_SYNC_BASE_DIR = (
+    os.path.dirname(os.path.abspath(sys.executable))
+    if getattr(sys, "frozen", False)
+    else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
+SQLITE_DB_PATH = os.path.join(_SYNC_BASE_DIR, "tokoku.db")
 SQLITE_URL = f"sqlite:///{SQLITE_DB_PATH}"
-SYNC_METADATA_FILE = os.path.abspath("sync_metadata.json")
+SYNC_METADATA_FILE = os.path.join(_SYNC_BASE_DIR, "sync_metadata.json")
 
 import threading
 from sqlalchemy.pool import NullPool
@@ -968,8 +974,9 @@ def sync_offline_trxs_to_mysql(current_user=None):
                 cust_id_map[cust.id] = exist.id
             cust.is_synced = True
             synced_customers += 1
-        mysql_db.commit()
-        sqlite_db.commit()
+
+        from app.services.journal_service import is_period_locked, post_eod_batch
+        from app.services.moving_average_service import relieve_cost
 
         # 2. Sync Sesi Shift Offline
         shift_id_map = {}
@@ -977,6 +984,8 @@ def sync_offline_trxs_to_mysql(current_user=None):
         for sh in offline_shifts:
             if forced_store_id is not None and int(sh.store_id or 0) != int(forced_store_id):
                 raise ValueError(f"Shift offline #{sh.id} ditolak: bukan milik cabang toko akun Anda.")
+            if sh.start_time and is_period_locked(mysql_db, sh.store_id, sh.start_time.year, sh.start_time.month):
+                raise ValueError(f"Shift offline #{sh.id} ditolak: Periode {sh.start_time.year}-{sh.start_time.month:02d} sudah EOM LOCKED.")
             sh_q = mysql_db.query(ShiftLog).filter(
                 ShiftLog.store_id == sh.store_id,
                 ShiftLog.shift_number == sh.shift_number,
@@ -1001,8 +1010,6 @@ def sync_offline_trxs_to_mysql(current_user=None):
             else:
                 shift_id_map[sh.id] = exist.id
             sh.is_synced = True
-        mysql_db.commit()
-        sqlite_db.commit()
 
         # 2.5 Sync Mutasi Kas (Cash In / Out) Offline
         offline_movs = sqlite_db.query(CashMovement).filter(CashMovement.is_synced == False).all()
@@ -1015,26 +1022,26 @@ def sync_offline_trxs_to_mysql(current_user=None):
                 mov_dict["is_synced"] = True
                 if mov.shift_id and mov.shift_id in shift_id_map:
                     mov_dict["shift_id"] = shift_id_map[mov.shift_id]
-                if forced_store_id is not None:
-                    target_sh_id = mov_dict.get("shift_id")
-                    sh_ok = mysql_db.query(ShiftLog.id).filter(
-                        ShiftLog.id == target_sh_id,
-                        ShiftLog.store_id == forced_store_id
-                    ).first() if target_sh_id else None
-                    if not sh_ok:
-                        raise ValueError("Mutasi kas offline ditolak: shift bukan milik cabang toko akun Anda.")
+                target_sh_id = mov_dict.get("shift_id")
+                sh_row = mysql_db.query(ShiftLog.id, ShiftLog.store_id).filter(ShiftLog.id == target_sh_id).first() if target_sh_id else None
+                if forced_store_id is not None and (not sh_row or int(sh_row[1] or 0) != int(forced_store_id)):
+                    raise ValueError("Mutasi kas offline ditolak: shift bukan milik cabang toko akun Anda.")
+                mov_dt = (mov.created_at or get_now_wib_naive()).date()
+                mov_store_chk = sh_row[1] if sh_row else forced_store_id
+                if mov_store_chk and is_period_locked(mysql_db, mov_store_chk, mov_dt.year, mov_dt.month):
+                    raise ValueError(f"Mutasi kas offline ditolak: Periode {mov_dt.year}-{mov_dt.month:02d} sudah EOM LOCKED.")
                 if forced_user_id is not None:
                     mov_dict["created_by"] = forced_user_id
                 mysql_db.add(CashMovement(**mov_dict))
             mov.is_synced = True
-        mysql_db.commit()
-        sqlite_db.commit()
-
-        from app.services.journal_service import is_period_locked, post_eod_batch
-        from app.services.moving_average_service import relieve_cost
 
         # 3. Sync Transaksi Kasir Offline
-        offline_trxs = sqlite_db.query(Transaction).filter(Transaction.is_synced == False).all()
+        offline_trxs = (
+            sqlite_db.query(Transaction)
+            .options(selectinload(Transaction.details), selectinload(Transaction.payments))
+            .filter(Transaction.is_synced == False)
+            .all()
+        )
         pricing_ctx = None
         cust_map = {}
         if current_user is not None and offline_trxs:
@@ -1126,7 +1133,8 @@ def sync_offline_trxs_to_mysql(current_user=None):
                     affected_shifts.add(new_trx.shift_id)
 
                 # Sync details & potong stok di MySQL
-                affected_days.add((trx.store_id, trx_date, trx.user_id or 1))
+                eff_trx_user_id = trx_dict.get("user_id") or trx.user_id or 1
+                affected_days.add((trx.store_id, trx_date, eff_trx_user_id))
                 trx_pids = list({d.product_id for d in (trx.details or []) if getattr(d, "product_id", None)})
                 dsb_map = {
                     dsb.product_id: dsb
@@ -1149,7 +1157,7 @@ def sync_offline_trxs_to_mysql(current_user=None):
                         rack_id=d.rack_shelf_id,
                         d_qty_dec=d_qty_dec,
                         trx_no=trx.transaction_no,
-                        trx_user_id=trx.user_id or 1,
+                        trx_user_id=eff_trx_user_id,
                         created_at=trx.created_at or get_now_wib_naive(),
                         mov_tag=getattr(d, "id", None) or det_idx,
                         dsb=dsb_map.get(d.product_id),
@@ -1332,7 +1340,9 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                     cust_id_map[client_cust_id] = exist.id
             if code:
                 synced_customer_codes.append(code)
-        mysql_db.commit()
+
+        from app.services.journal_service import is_period_locked, post_eod_batch
+        from app.services.moving_average_service import relieve_cost
 
         # 2. Sync Shifts offline
         shift_id_map = {}
@@ -1344,6 +1354,8 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
             if not shift_store_id or not shift_user_id:
                 raise ValueError("Shift offline tidak memiliki store_id/user_id yang sah.")
             sh_start_dt = _parse_sync_dt(sh.get("start_time"))
+            if sh_start_dt and is_period_locked(mysql_db, shift_store_id, sh_start_dt.year, sh_start_dt.month):
+                raise ValueError(f"Shift offline ditolak: Periode {sh_start_dt.year}-{sh_start_dt.month:02d} sudah EOM LOCKED.")
             q = mysql_db.query(ShiftLog).filter(
                 ShiftLog.store_id == shift_store_id,
                 ShiftLog.shift_number == str(sh.get("shift_number")),
@@ -1390,7 +1402,6 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                     affected_shifts.add(exist.id)
             if client_shift_id:
                 synced_shift_ids.append(client_shift_id)
-        mysql_db.commit()
 
         # 2.5 Sync Cash Movements offline
         for mov in payload.get("cash_movements", []):
@@ -1420,27 +1431,30 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                 except ValueError:
                     raise ValueError(f"Tipe mutasi kas tidak valid: {mov_dict.get('movement_type')!r}")
                 mov_store_id = forced_store_id or mov.get("store_id")
+                mov_dt_chk = (mov_dict.get("created_at") or get_now_wib_naive()).date()
                 if mov.get("shift_id") and mov["shift_id"] in shift_id_map:
                     mov_dict["shift_id"] = shift_id_map[mov["shift_id"]]
+                    sh_st = mysql_db.query(ShiftLog.store_id).filter(ShiftLog.id == mov_dict["shift_id"]).first()
+                    if sh_st:
+                        mov_store_id = sh_st[0]
                 elif mov.get("shift_id"):
-                    sh_q = mysql_db.query(ShiftLog.id).filter(ShiftLog.id == mov["shift_id"])
+                    sh_q = mysql_db.query(ShiftLog.id, ShiftLog.store_id).filter(ShiftLog.id == mov["shift_id"])
                     if mov_store_id:
                         sh_q = sh_q.filter(ShiftLog.store_id == mov_store_id)
                     sh_ok = sh_q.first()
                     if not sh_ok:
                         raise ValueError(f"Shift {mov['shift_id']} bukan milik toko user ini.")
                     mov_dict["shift_id"] = sh_ok[0]
+                    mov_store_id = sh_ok[1]
                 else:
                     raise ValueError("Mutasi kas offline tidak memiliki shift_id.")
+                if mov_store_id and is_period_locked(mysql_db, mov_store_id, mov_dt_chk.year, mov_dt_chk.month):
+                    raise ValueError(f"Mutasi kas offline ditolak: Periode {mov_dt_chk.year}-{mov_dt_chk.month:02d} sudah EOM LOCKED.")
                 mysql_db.add(CashMovement(**mov_dict))
             if voucher_no:
                 synced_cash_mov_vouchers.append(voucher_no)
-        mysql_db.commit()
 
         # 3. Sync Transactions offline
-        from app.services.journal_service import is_period_locked, post_eod_batch
-        from app.services.moving_average_service import relieve_cost
-
         all_trxs = payload.get("transactions", [])
         now_wib = get_now_wib_naive()
         cutoff_90d = now_wib - timedelta(days=90)
@@ -1664,12 +1678,13 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                 dp_t = _parse_sync_dec(d_item_t.get("sell_price"))
                 ds_t = _parse_sync_dec(d_item_t.get("subtotal"))
                 gross_t = quantize_money(dq_t * dp_t)
+                net_t = gross_t if d_item_t.get("is_reward") else ds_t
                 if srv_price_incl:
                     div_t = Decimal("1.0") + (srv_ppn_rate / Decimal("100.0"))
-                    base_t = quantize_money(gross_t / div_t)
-                    tax_t = quantize_money(gross_t - base_t)
+                    base_t = quantize_money(net_t / div_t)
+                    tax_t = quantize_money(net_t - base_t)
                 else:
-                    base_t = gross_t if d_item_t.get("is_reward") else ds_t
+                    base_t = net_t
                     tax_t = quantize_money(base_t * srv_ppn_rate / Decimal("100.0"))
                 auth_detail_tax[d_idx_t] = (is_txbl, srv_ppn_rate, base_t, tax_t)
                 auth_dpp_total += base_t

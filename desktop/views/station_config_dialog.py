@@ -294,6 +294,7 @@ class StationConfigDialog(StandardModal):
         if self.hardware_info["default_printer"]:
             self.cb_printer.set(self.hardware_info["default_printer"])
 
+        tk.Label(form_box, text="Port Scanner:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=5, column=0, sticky="w", pady=SP_2)
         scanner_vals = self.hardware_info.get("scanner_ports") or ["USB HID (Keyboard Wedge - Plug & Play Automatis)"]
         self.cb_scanner = ttk.Combobox(form_box, font=FONT_CAPTION, values=scanner_vals)
         self.cb_scanner.grid(row=5, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
@@ -318,7 +319,7 @@ class StationConfigDialog(StandardModal):
         self.var_apply_local = tk.BooleanVar(value=True)
         chk_app = tk.Checkbutton(
             form_box, text="Gunakan sebagai identitas aktif Station di komputer ini",
-            variable=self.var_apply_local, font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+            variable=self.var_apply_local, font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
         chk_app.grid(row=8, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
 

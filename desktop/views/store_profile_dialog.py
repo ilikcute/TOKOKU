@@ -214,10 +214,6 @@ class StoreProfileDialog(StandardModal):
         )
         self.cb_status.grid(row=7, column=1, sticky="ew", pady=SP_4, ipady=3)
         self.cb_status.current(0)
-        if hasattr(self, "var_auto_draft_po"):
-            self.var_auto_draft_po.set(False)
-        if hasattr(self, "cb_rop_window"):
-            self.cb_rop_window.current(0)
 
         # 7. QRIS Statis Toko (EMVCo String Opsional)
         tk.Label(

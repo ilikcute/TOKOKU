@@ -1,7 +1,7 @@
 from collections import defaultdict
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from typing import List, Dict, Tuple, Optional
 from datetime import datetime, timedelta
 import logging
@@ -673,11 +673,12 @@ def delete_role(
 
 @router.get("/users")
 def list_users(
+    include_photo: bool = False,
     current_user: User = Depends(require_permission("settings_rbac")),
     db: Session = Depends(get_db)
 ):
     scoped_store = resolve_scoped_store_id(current_user, None)
-    q = db.query(User)
+    q = db.query(User).options(joinedload(User.role), joinedload(User.store))
     if scoped_store is not None:
         q = q.filter(User.warehouse_store_id == scoped_store)
     users = q.order_by(User.id.asc()).all()
@@ -696,7 +697,8 @@ def list_users(
             "display_nik": u.display_nik,
             "full_name": u.full_name,
             "email": u.email,
-            "photo": u.photo,
+            "photo": u.photo if include_photo else None,
+            "has_photo": bool(u.photo),
             "role_id": u.role_id,
             "role_name": u.role.name if u.role else "-",
             "store_id": u.warehouse_store_id,

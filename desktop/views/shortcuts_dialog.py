@@ -85,8 +85,8 @@ class ShortcutsDialog(StandardModal):
 
         cart_shortcuts = [
             ("[ Delete / Del ]", "Hapus Item Terpilih", "Hapus baris item produk yang sedang disorot di tabel keranjang belanja"),
-            ("[ + / Numpad + ]", "Tambah Qty Item (+1)", "Tambahkan jumlah kuantitas barang terpilih di keranjang belanja (Ctrl + / + di tabel)"),
-            ("[ - / Numpad - ]", "Kurangi Qty Item (-1)", "Kurangi jumlah kuantitas barang terpilih di keranjang belanja (Ctrl - / - di tabel)"),
+            ("[ Klik / Enter Qty ]", "Edit Qty di Keranjang", "Klik sel Qty atau klik ganda baris item, ketik jumlah lalu tekan Enter (isi 0 untuk menghapus)"),
+            ("[ *Qty / Qty*Barcode ]", "Ubah & Scan Qty Cepat", "Di kolom scan: ketik *5 + Enter ubah Qty item terakhir jadi 5, atau 5*barcode + Enter langsung masuk 5 pcs"),
             ("[ Ctrl + Z ]", "Undo Hapus Item", "Batalkan penghapusan dan kembalikan produk yang baru saja terhapus"),
             ("[ Ctrl + B ]", "Buka Halaman Dashboard", "Berpindah cepat ke Dashboard utama (jika memiliki hak akses analisis)"),
             ("[ Alt + T ]", "Bayar Transfer Bank", "Set metode pembayaran via Transfer Rekening Toko"),
