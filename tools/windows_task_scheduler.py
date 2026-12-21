@@ -120,7 +120,14 @@ def get_scheduler_status(task_name: str = TASK_NAME) -> dict:
     """
     cmd = ["schtasks", "/Query", "/TN", task_name, "/FO", "CSV", "/V"]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, shell=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
         if proc.returncode != 0:
             return {
                 "exists": False,
@@ -194,7 +201,9 @@ def register_scheduled_task(
             cmd_info["cli_args"],
             capture_output=True,
             text=True,
-            shell=False
+            shell=False,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
 
         if proc.returncode != 0:
@@ -215,7 +224,9 @@ def register_scheduled_task(
                     fallback_info["cli_args"],
                     capture_output=True,
                     text=True,
-                    shell=False
+                    shell=False,
+                    timeout=15,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 if proc_fb.returncode == 0:
                     return {
@@ -272,7 +283,14 @@ def delete_scheduled_task(task_name: str = TASK_NAME) -> dict:
     """
     cmd = ["schtasks", "/Delete", "/TN", task_name, "/F"]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, shell=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
         if proc.returncode != 0:
             return {
                 "status": "FAILED",
@@ -294,7 +312,14 @@ def run_scheduled_task_now(task_name: str = TASK_NAME) -> dict:
     """
     cmd = ["schtasks", "/Run", "/TN", task_name]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, shell=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
         if proc.returncode != 0:
             return {
                 "status": "FAILED",

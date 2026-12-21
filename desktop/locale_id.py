@@ -128,20 +128,21 @@ def format_rupiah(amount: Optional[Union[int, float, str]]) -> str:
         return f"Rp {amount}"
 
 
-def format_qty_display(val: Any, signed: bool = False) -> str:
+def format_qty_display(val: Any, signed: bool = False, unit: Optional[str] = None) -> str:
     """Format kuantitas stok: tampilkan bulat tanpa .0 untuk integer, hingga 3 desimal untuk pecahan."""
+    suffix = f" {unit}" if unit else ""
     if val is None or val == "":
-        return "0"
+        return f"0{suffix}"
     try:
         num = round(float(val), 3)
     except (ValueError, TypeError):
-        return str(val)
+        return f"{val}{suffix}"
     if abs(num) < 1e-9:
-        return "0"
+        return f"0{suffix}"
     body = str(int(num)) if num.is_integer() else f"{num:g}"
     if signed and num > 0:
-        return f"+{body}"
-    return body
+        return f"+{body}{suffix}"
+    return f"{body}{suffix}"
 
 
 def parse_rupiah_input(raw: Optional[Union[int, float, str]]) -> float:
@@ -227,11 +228,14 @@ def parse_rupiah_input(raw: Optional[Union[int, float, str]]) -> float:
     return -value if negative else value
 
 
-# ⚡ SATUAN YANG MENGIZINKAN PECAHAN DESIMAL (BERAT, VOLUME, PANJANG)
-DECIMAL_UNITS = {
-    "KG", "KILOGRAM", "G", "GRAM", "LTR", "LITER", "L",
-    "ML", "MILLILITER", "M", "METER", "CM"
-}
+# ⚡ SATUAN YANG MENGIZINKAN PECAHAN DESIMAL (SSOT dari app.utils.money.DECIMAL_UNITS)
+try:
+    from app.utils.money import DECIMAL_UNITS
+except Exception:
+    DECIMAL_UNITS = {
+        "KG", "KILOGRAM", "G", "GRAM", "LTR", "LITER", "L",
+        "ML", "MILLILITER", "M", "MTR", "METER", "CM",
+    }
 
 def is_decimal_unit(unit: Optional[str]) -> bool:
     """Cek apakah satuan barang mengizinkan pecahan desimal (berat, volume, panjang)."""

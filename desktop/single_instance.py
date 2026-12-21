@@ -30,8 +30,12 @@ def _get_pid_file_path(app_name: str = "TOKOKU_POS") -> str:
     pid_dir = os.path.join(base, ".tokoku", "run")
     try:
         os.makedirs(pid_dir, exist_ok=True, **({} if os.name == "nt" else {"mode": 0o700}))
-        with tempfile.TemporaryFile(dir=pid_dir):
+        # Hindari tempfile.TemporaryFile pada Windows NTFS: bila W_OK=True tetapi ACL menolak CREATE_FILE,
+        # Python _mkstemp_inner mengulang TMP_MAX (2 miliar kali) sehingga startup menggantung.
+        probe = os.path.join(pid_dir, f".probe_{os.getpid()}")
+        with open(probe, "w", encoding="utf-8"):
             pass
+        os.remove(probe)
         return os.path.join(pid_dir, f"{app_name}.pid")
     except Exception:
         if not _FALLBACK_RUN_DIR:

@@ -394,6 +394,14 @@ def open_shift(
             detail=f"Tutup Hari (Close The Day) untuk tanggal hari ini ({today_dt}) di toko ini sudah selesai dan data dikunci (No: {locked_eod.closing_no}). Tidak dapat membuka shift kasir baru."
         )
 
+    from app.services.journal_service import is_period_locked
+    if is_period_locked(db, payload.store_id, today_dt.year, today_dt.month):
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Periode {today_dt.year}-{today_dt.month:02d} sudah ditutup buku (EOM LOCKED). Tidak dapat membuka shift kasir baru."
+        )
+
     # 🛡️ Validasi Collision: Cegah dua kasir berbeda membuka shift di register fisik yang sama secara bersamaan
     station_occupied = db.query(ShiftLog).filter(
         ShiftLog.store_id == payload.store_id,

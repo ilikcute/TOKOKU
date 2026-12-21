@@ -261,10 +261,13 @@ def test_concurrent_sales_returns_generate_unique_return_no(db_session):
     db_session.commit()
     db_session.refresh(shift)
 
-    # Siapkan produk untuk 2 retur
-    stock_rec = db_session.query(ProductStock).filter(
+    # Siapkan produk aktif untuk 2 retur
+    stock_rec = db_session.query(ProductStock).join(
+        Product, Product.id == ProductStock.product_id
+    ).filter(
         ProductStock.warehouse_store_id == store.id,
-        ProductStock.stock_qty >= 10
+        ProductStock.stock_qty >= 10,
+        Product.is_active == True,
     ).first()
     product = db_session.query(Product).filter(Product.id == stock_rec.product_id).first()
 

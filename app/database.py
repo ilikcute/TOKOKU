@@ -35,15 +35,15 @@ RESTORE_LOCK_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."
 _SCHEMA_HEAL_LOCK = threading.Lock()
 _LAST_SCHEMA_HEAL_TS = 0.0
 
-# Auto-create MySQL database if it doesn't exist and enabled via settings
-if db_url.startswith("mysql") and getattr(settings, "AUTO_CREATE_DB", True):
+# Configure MySQL engine (with optional auto-create database if enabled via settings)
+if db_url.startswith("mysql"):
     try:
         from sqlalchemy.engine import make_url
         url_obj = make_url(db_url)
         db_name = url_obj.database
 
-        # Coba auto-create database jika user memiliki privilege DDL (CREATE DATABASE)
-        if db_name and re.match(r"^[a-zA-Z0-9_]+$", db_name):
+        # Coba auto-create database jika diaktifkan dan user memiliki privilege DDL (CREATE DATABASE)
+        if getattr(settings, "AUTO_CREATE_DB", True) and db_name and re.match(r"^[a-zA-Z0-9_]+$", db_name):
             temp_engine = None
             try:
                 server_url = url_obj.set(database="")

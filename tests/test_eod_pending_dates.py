@@ -280,7 +280,11 @@ def test_eod_view_pending_dates_ui_interaction(session_main_window):
     app.views._instances["shift"] = mock_shift_view
     app.views["shift"] = mock_shift_view
     with patch("desktop.views.eod_view.messagebox.askyesno", return_value=True) as mock_ask, \
-         patch.object(app, "switch_to_tab") as mock_switch:
+         patch.object(
+             app,
+             "switch_to_tab",
+             side_effect=lambda tab, on_ready=None: on_ready(app.views[tab]) if callable(on_ready) else None,
+         ) as mock_switch:
         view._do_close_the_day()
         assert mock_ask.called
         assert "DITOLAK" in mock_ask.call_args[0][1]

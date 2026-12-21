@@ -108,7 +108,9 @@ def _scan_sql_dump_safety(sql_filepath: str) -> None:
     with open(sql_filepath, "r", encoding="utf-8", errors="ignore") as f:
         for line in f:
             stripped = line.lstrip()
-            cli_scan = _strip_sql_literals(stripped)
+            # Kupas komentar SQL terlebih dahulu agar kutip tunggal di dalam /* ' */ tidak menelan perintah berbahaya
+            stripped_no_comment = _strip_sql_comments(stripped)
+            cli_scan = _strip_sql_literals(stripped_no_comment)
             cli_m = _DANGEROUS_CLI_PATTERN.search(cli_scan)
             if cli_m:
                 snippet = cli_m.group(0).lstrip(";").strip()
@@ -117,8 +119,9 @@ def _scan_sql_dump_safety(sql_filepath: str) -> None:
                 continue
 
             # Hindari false-positive saat data teks INSERT memuat frasa biasa (mis. 'Gagal load data')
-            is_insert_line = in_insert_stmt or stripped.upper().startswith("INSERT ")
-            scan_line = _strip_sql_literals(line) if is_insert_line else line
+            is_insert_line = in_insert_stmt or stripped_no_comment.lstrip().upper().startswith("INSERT ")
+            line_no_comment = _strip_sql_comments(line)
+            scan_line = _strip_sql_literals(line_no_comment) if is_insert_line else line_no_comment
             _check_chunk(scan_line)
 
             if in_insert_stmt:
@@ -1044,6 +1047,7 @@ def restore_mysql_database(
     # Safety Net: Hanya backup database target saat ini jika memang sudah ada tabel/data sebelumnya
     safety_backup = None
     if target_db_has_tables:
+        safety_backup_dir = ensure_writable_output_dir(safety_backup_dir)
         os.makedirs(safety_backup_dir, exist_ok=True)
         try:
             print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [SAFETY] Menjalankan Safety Net: Backup kondisi database `{target_db}` saat ini...")
@@ -1079,6 +1083,17 @@ def restore_mysql_database(
         finally:
             clean_engine.dispose()
 
+    cnf_path = create_temp_mysql_option_file(cfg)
+    mysql_bin = find_mysql_binary("mysql")
+    mysql_cmd = [
+        mysql_bin,
+        f"--defaults-extra-file={cnf_path}",
+        "--binary-mode=1",
+        "--local-infile=0",
+        "--",
+        target_db
+    ]
+
     def _rollback_from_safety(reason_msg: str) -> str:
         if not (safety_backup and os.path.exists(safety_backup.get("backup_file", ""))):
             return ""
@@ -1107,7 +1122,6 @@ def restore_mysql_database(
         except Exception as rb_ex:
             return f"\n\n[PERINGATAN ROLLBACK] Gagal memulihkan dari Safety Net ({rb_ex}). File Safety Net tersimpan di:\n{safety_file}"
 
-    cnf_path = create_temp_mysql_option_file(cfg)
     try:
         # Lepas pool aplikasi aktif sebelum DROP/restore agar metadata lock tidak tertahan
         _dispose_global_engine()
@@ -1119,19 +1133,11 @@ def restore_mysql_database(
                 _clean_recreate_db()
                 print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [CLEAN] Database `{target_db}` berhasil disiapkan ulang (fresh canvas).")
             except Exception as cln_err:
-                raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membersihkan database target `{target_db}` ({cln_err})") from cln_err
+                rollback_msg = _rollback_from_safety(str(cln_err))
+                raise RuntimeError(f"RESTORE DIBATALKAN: Gagal membersihkan database target `{target_db}` ({cln_err}){rollback_msg}") from cln_err
 
         # 4. Eksekusi Restore via mysql CLI
         print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] Memulai Restore MySQL ke database `{target_db}` dari `{os.path.basename(sql_filepath)}`...")
-        mysql_bin = find_mysql_binary("mysql")
-        mysql_cmd = [
-            mysql_bin,
-            f"--defaults-extra-file={cnf_path}",
-            "--binary-mode=1",
-            "--local-infile=0",
-            "--",
-            target_db
-        ]
 
         err_msg = None
         try:
@@ -1167,7 +1173,9 @@ def restore_mysql_database(
             try:
                 print(f"[{get_now_wib_naive().strftime('%H:%M:%S')}] [MIGRATE] Menyelaraskan skema database `{target_db}` pasca-restore ke versi terbaru...")
                 from app.migrations import run_all_migrations, ensure_orm_columns_exist
-                run_all_migrations(verify_engine, raise_on_error=True, force_recheck=True)
+                # force_recheck=False agar migrasi data/RBAC sekali-jalan yang sudah tercatat di backup tidak menimpa kustomisasi;
+                # ensure_orm_columns_exist() tetap memastikan seluruh tabel & kolom ORM lengkap.
+                run_all_migrations(verify_engine, raise_on_error=True, force_recheck=False)
                 ensure_orm_columns_exist(verify_engine)
             except Exception as mig_err:
                 rollback_msg = _rollback_from_safety(str(mig_err))

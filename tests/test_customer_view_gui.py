@@ -146,153 +146,161 @@ def test_gui_instantiation_and_rendering():
     except Exception as e:
         pytest.skip(f"Tkinter environment not available: {e}")
 
+    orig_run_bg = mcv.run_in_background
+    orig_api_client = mcv.api_client
     try:
         view, recorded = _build_view(root)
     except Exception as e:
+        mcv.run_in_background = orig_run_bg
+        mcv.api_client = orig_api_client
+        root.destroy()
         pytest.skip(f"GUI widget creation skipped: {e}")
 
-    assert view is not None
-    assert view.tree is not None
-    assert view.paginator is not None
+    try:
+        assert view is not None
+        assert view.tree is not None
+        assert view.paginator is not None
 
-    # 1. Default filter "Hanya Aktif" -> server receives is_active=True, page 1
-    view.load_data(reset_page=True)
-    assert recorded["is_active"] is True
-    assert recorded["page"] == 1
-    assert recorded["tier"] is None
-    children = view.tree.get_children()
-    assert len(children) == 2
-    assert view.tree.item(children[0])["values"][2] == "Budi Santoso"
+        # 1. Default filter "Hanya Aktif" -> server receives is_active=True, page 1
+        view.load_data(reset_page=True)
+        assert recorded["is_active"] is True
+        assert recorded["page"] == 1
+        assert recorded["tier"] is None
+        children = view.tree.get_children()
+        assert len(children) == 2
+        assert view.tree.item(children[0])["values"][2] == "Budi Santoso"
 
-    # 2. "Semua Status" -> server receives is_active=None (both active & inactive)
-    view.cb_filter_status.set("Semua Status")
-    view.load_data(reset_page=True)
-    assert recorded["is_active"] is None
-    children = view.tree.get_children()
-    assert len(children) == 3
-    status_by_name = {
-        view.tree.item(i)["values"][2]: view.tree.item(i)["values"][-1]
-        for i in children
-    }
-    assert status_by_name["Budi Santoso"] == "Aktif"
-    assert status_by_name["Andi Pratama"] == "Nonaktif"
-
-    # 3. Filter tier GOLD
-    view.cb_filter_status.set("Hanya Aktif")
-    view.cb_filter_tier.set("GOLD")
-    view.load_data(reset_page=True)
-    assert recorded["tier"] == "GOLD"
-    children = view.tree.get_children()
-    assert len(children) == 1
-    assert view.tree.item(children[0])["values"][2] == "Siti Rahmawati"
-
-    # 4. Search box -> q param travels to server
-    view.cb_filter_tier.set("Semua Tier")
-    view.cb_filter_status.set("Semua Status")
-    view.ent_search.insert(0, "budi")
-    view.load_data(reset_page=True)
-    assert recorded["q"] == "budi"
-    children = view.tree.get_children()
-    assert len(children) == 1
-    assert view.tree.item(children[0])["values"][2] == "Budi Santoso"
-
-    # 5. Sorting by points (First click: Ascending)
-    view.ent_search.delete(0, "end")
-    view._on_sort_column("points")
-    first_row = view.tree.get_children()[0]
-    assert view.tree.item(first_row)["values"][2] == "Andi Pratama"
-    assert recorded["sort_by"] == "points"
-    assert recorded["sort_dir"] == "asc"
-
-    # 6. Sorting by points (Second click: Descending)
-    view._on_sort_column("points")
-    top_row = view.tree.get_children()[0]
-    assert view.tree.item(top_row)["values"][2] == "Siti Rahmawati"
-    assert recorded["sort_dir"] == "desc"
-
-    # 7. Server-side page slicing + row numbering (page 2 of size 2)
-    view.paginator.page_size = 2
-    view.paginator.current_page = 2
-    view.load_data(reset_page=False)
-    assert recorded["limit"] == 2
-    assert recorded["page"] == 2
-    children = view.tree.get_children()
-    assert len(children) == 1
-    # Sorted desc by points: Siti(850), Budi(250), Andi(50) -> page 2 = Andi, row# = (2-1)*2 + 1 = 3
-    assert view.tree.item(children[0])["values"][0] == 3
-    assert view.tree.item(children[0])["values"][2] == "Andi Pratama"
-
-    # 8. Verifikasi bahwa data pelanggan dengan nilai NULL/None dari DB tidak menimbulkan TypeError
-    null_customers = [
-        {
-            "id": 1,
-            "code": "P0000000",
-            "name": "<NONE>",
-            "phone": None,
-            "city": None,
-            "tier": None,
-            "discount_percent": None,
-            "points_balance": None,
-            "total_spent": None,
-            "total_transactions": None,
-            "last_transaction_date": None,
-            "is_active": None
-        },
-        {
-            "id": 2,
-            "code": "P0000001",
-            "name": "OWNER",
-            "phone": "-",
-            "city": "-",
-            "tier": "REGULAR",
-            "discount_percent": None,
-            "points_balance": None,
-            "total_spent": None,
-            "total_transactions": None,
-            "last_transaction_date": None,
-            "is_active": True
+        # 2. "Semua Status" -> server receives is_active=None (both active & inactive)
+        view.cb_filter_status.set("Semua Status")
+        view.load_data(reset_page=True)
+        assert recorded["is_active"] is None
+        children = view.tree.get_children()
+        assert len(children) == 3
+        status_by_name = {
+            view.tree.item(i)["values"][2]: view.tree.item(i)["values"][-1]
+            for i in children
         }
-    ]
-    mcv.api_client.get_customers = lambda **kwargs: {"items": null_customers, "total_count": len(null_customers)}
-    view.load_data(reset_page=True)
-    children = view.tree.get_children()
-    assert len(children) == 2
+        assert status_by_name["Budi Santoso"] == "Aktif"
+        assert status_by_name["Andi Pratama"] == "Nonaktif"
 
-    # Verifikasi baris 1 (<NONE>) tidak error dan terformat dengan benar
-    vals1 = view.tree.item(children[0])["values"]
-    assert vals1[1] == "P0000000"
-    assert vals1[2] == "<NONE>"
-    assert vals1[5] == "REGULAR"
-    assert str(vals1[6]) == "0" # Saldo Poin 0
-    assert vals1[7] == "Rp 0" # Total belanja Rp 0
-    assert vals1[8] == "0x" # Transaksi 0x
-    assert vals1[10] == "Aktif"
+        # 3. Filter tier GOLD
+        view.cb_filter_status.set("Hanya Aktif")
+        view.cb_filter_tier.set("GOLD")
+        view.load_data(reset_page=True)
+        assert recorded["tier"] == "GOLD"
+        children = view.tree.get_children()
+        assert len(children) == 1
+        assert view.tree.item(children[0])["values"][2] == "Siti Rahmawati"
 
-    # Test Edit Customer dialog submit (Memastikan NameError 'pts' tidak terjadi)
-    updated_payload = {}
-    mcv.api_client.update_customer = lambda cust_id, p: updated_payload.update(p) or {"id": cust_id, "name": p["name"]}
-    view.tree.selection_set(children[0])
-    view.open_edit_customer_dialog()
+        # 4. Search box -> q param travels to server
+        view.cb_filter_tier.set("Semua Tier")
+        view.cb_filter_status.set("Semua Status")
+        view.ent_search.insert(0, "budi")
+        view.load_data(reset_page=True)
+        assert recorded["q"] == "budi"
+        children = view.tree.get_children()
+        assert len(children) == 1
+        assert view.tree.item(children[0])["values"][2] == "Budi Santoso"
 
-    edit_dlg = None
-    for child in view.winfo_children() + root.winfo_children():
-        if isinstance(child, tk.Toplevel) and "Edit Pelanggan" in child.title():
-            edit_dlg = child
-            break
-    assert edit_dlg is not None
+        # 5. Sorting by points (First click: Ascending)
+        view.ent_search.delete(0, "end")
+        view._on_sort_column("points")
+        first_row = view.tree.get_children()[0]
+        assert view.tree.item(first_row)["values"][2] == "Andi Pratama"
+        assert recorded["sort_by"] == "points"
+        assert recorded["sort_dir"] == "asc"
 
-    btn_save = None
-    for widget in edit_dlg.bottom_bar.winfo_children():
-        if isinstance(widget, tk.Button) and "Simpan" in widget.cget("text"):
-            btn_save = widget
-            break
-    assert btn_save is not None
-    # Invoke command simpan
-    btn_save.invoke()
-    assert "points_balance" not in updated_payload or updated_payload.get("points_balance") is None
+        # 6. Sorting by points (Second click: Descending)
+        view._on_sort_column("points")
+        top_row = view.tree.get_children()[0]
+        assert view.tree.item(top_row)["values"][2] == "Siti Rahmawati"
+        assert recorded["sort_dir"] == "desc"
 
-    root.destroy()
-    print("[SUCCESS] MasterCustomerView GUI rendering & filtering tests passed!")
+        # 7. Server-side page slicing + row numbering (page 2 of size 2)
+        view.paginator.page_size = 2
+        view.paginator.current_page = 2
+        view.load_data(reset_page=False)
+        assert recorded["limit"] == 2
+        assert recorded["page"] == 2
+        children = view.tree.get_children()
+        assert len(children) == 1
+        # Sorted desc by points: Siti(850), Budi(250), Andi(50) -> page 2 = Andi, row# = (2-1)*2 + 1 = 3
+        assert view.tree.item(children[0])["values"][0] == 3
+        assert view.tree.item(children[0])["values"][2] == "Andi Pratama"
+
+        # 8. Verifikasi bahwa data pelanggan dengan nilai NULL/None dari DB tidak menimbulkan TypeError
+        null_customers = [
+            {
+                "id": 1,
+                "code": "P0000000",
+                "name": "<NONE>",
+                "phone": None,
+                "city": None,
+                "tier": None,
+                "discount_percent": None,
+                "points_balance": None,
+                "total_spent": None,
+                "total_transactions": None,
+                "last_transaction_date": None,
+                "is_active": None
+            },
+            {
+                "id": 2,
+                "code": "P0000001",
+                "name": "OWNER",
+                "phone": "-",
+                "city": "-",
+                "tier": "REGULAR",
+                "discount_percent": None,
+                "points_balance": None,
+                "total_spent": None,
+                "total_transactions": None,
+                "last_transaction_date": None,
+                "is_active": True
+            }
+        ]
+        mcv.api_client.get_customers = lambda **kwargs: {"items": null_customers, "total_count": len(null_customers)}
+        view.load_data(reset_page=True)
+        children = view.tree.get_children()
+        assert len(children) == 2
+
+        # Verifikasi baris 1 (<NONE>) tidak error dan terformat dengan benar
+        vals1 = view.tree.item(children[0])["values"]
+        assert vals1[1] == "P0000000"
+        assert vals1[2] == "<NONE>"
+        assert vals1[5] == "REGULAR"
+        assert str(vals1[6]) == "0" # Saldo Poin 0
+        assert vals1[7] == "Rp 0" # Total belanja Rp 0
+        assert vals1[8] == "0x" # Transaksi 0x
+        assert vals1[10] == "Aktif"
+
+        # Test Edit Customer dialog submit (Memastikan NameError 'pts' tidak terjadi)
+        updated_payload = {}
+        mcv.api_client.update_customer = lambda cust_id, p: updated_payload.update(p) or {"id": cust_id, "name": p["name"]}
+        view.tree.selection_set(children[0])
+        view.open_edit_customer_dialog()
+
+        edit_dlg = None
+        for child in view.winfo_children() + root.winfo_children():
+            if isinstance(child, tk.Toplevel) and "Edit Pelanggan" in child.title():
+                edit_dlg = child
+                break
+        assert edit_dlg is not None
+
+        btn_save = None
+        for widget in edit_dlg.bottom_bar.winfo_children():
+            if isinstance(widget, tk.Button) and "Simpan" in widget.cget("text"):
+                btn_save = widget
+                break
+        assert btn_save is not None
+        # Invoke command simpan
+        btn_save.invoke()
+        assert "points_balance" not in updated_payload or updated_payload.get("points_balance") is None
+        print("[SUCCESS] MasterCustomerView GUI rendering & filtering tests passed!")
+    finally:
+        mcv.run_in_background = orig_run_bg
+        mcv.api_client = orig_api_client
+        root.destroy()
 
 
 

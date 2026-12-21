@@ -20,6 +20,7 @@ from desktop.styles import (
     TEXT_TEAL_LIGHT,
     attach_focus_lifecycle,
     center_window,
+    clamp_window_geometry,
     set_window_icon,
 )
 from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION
@@ -36,7 +37,8 @@ class LoginDialog(tk.Toplevel):
     def __init__(self, parent, on_success_callback):
         super().__init__(parent)
         self.title("Masuk Sistem - TOKOKU POS & Inventory")
-        self.geometry("500x540")
+        _lw, _lh = clamp_window_geometry(self, 500, 580, apply_scale=True)
+        self.geometry(f"{_lw}x{_lh}")
         self.resizable(False, False)
         self.configure(bg=BG_MODAL_CANVAS)
         self.on_success = on_success_callback
@@ -50,7 +52,7 @@ class LoginDialog(tk.Toplevel):
         set_window_icon(self)
 
         self._build_ui()
-        center_window(self, 500, 580, parent)
+        center_window(self, _lw, _lh, parent)
 
     def _build_ui(self):
         # 1. Header (Deep Emerald Teal Header with Cart Icon)

@@ -20,6 +20,7 @@ from desktop.styles import (
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     center_window,
+    clamp_window_geometry,
     set_window_icon,
 )
 from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_SECTION
@@ -54,8 +55,9 @@ class DatePickerModal(tk.Toplevel):
             pass
 
         self.title(title)
-        self.geometry("480x560")
-        self.minsize(460, 530)
+        _dw, _dh = clamp_window_geometry(self, 480, 560, apply_scale=True)
+        self.geometry(f"{_dw}x{_dh}")
+        self.minsize(min(_dw, 460), min(_dh, 530))
         self.resizable(True, True)
         self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)

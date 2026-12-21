@@ -2193,7 +2193,11 @@ def query_low_stock_rows(
          Product.unit, Product.min_warehouse_stock, Category.name
      )\
      .having(tot_stock_expr <= func.coalesce(Product.min_warehouse_stock, 5))\
-     .order_by(tot_stock_expr.asc(), Product.id.asc())
+     .order_by(
+         case((func.count(ProductStock.id) > 0, 0), else_=1).asc(),
+         tot_stock_expr.asc(),
+         Product.id.asc(),
+     )
 
     if limit is not None:
         q = q.limit(limit)

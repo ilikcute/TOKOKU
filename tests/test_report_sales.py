@@ -404,54 +404,143 @@ def test_api_items_summary_totals_are_global_across_pages(client_with_token):
     KPI header harus tetap sama saat user berpindah halaman, dan penjumlahan
     seluruh halaman harus sama dengan total yang ditampilkan.
     """
+    from app.database import SessionLocal
+    from app.models import (
+        Product,
+        ShiftLog,
+        ShiftStatusEnum,
+        Transaction,
+        TransactionDetail,
+        PaymentMethodEnum,
+        User,
+    )
+
     client, headers = client_with_token
     base = "/api/pos/transactions/items-summary"
     params = "store_id=1&start_date=2026-08-01&end_date=2026-08-31&limit=5"
 
-    first = client.get(f"{base}?{params}&page=1", headers=headers)
-    assert first.status_code == 200
-    d1 = first.json()
-    if not d1.get("items"):
-        pytest.skip(" tidak ada data transaksi pada periode uji")
-
-    total_keys = [
-        "total_count", "total_pages", "gross_sales", "total_discount",
-        "total_sales", "total_cogs", "total_margin", "total_qty",
-    ]
-    baseline = {k: d1[k] for k in total_keys}
-
-    # Total harus identik pada halaman berikutnya (scope global, bukan per halaman)
-    d2 = client.get(f"{base}?{params}&page=2", headers=headers).json()
-    for k in total_keys:
-        if k in ("total_pages",):
-            continue
-        assert d2[k] == baseline[k], f"total {k} berubah antar halaman: {baseline[k]} -> {d2[k]}"
-
-    # Kumpulkan seluruh halaman: tidak boleh ada product_id duplikat antar halaman
-    seen = {}
-    pages = min(d1["total_pages"], 12)
-    for pg in range(1, pages + 1):
-        data = client.get(f"{base}?{params}&page={pg}", headers=headers).json()
-        assert len(data["items"]) <= 5, "server tidak membatasi baris per halaman"
-        for it in data["items"]:
-            assert it["product_id"] not in seen, (
-                f"product_id {it['product_id']} muncul di halaman {pg} dan "
-                f"{seen.get(it['product_id'])} -> paginasi tidak deterministik"
+    seeded_trx_id = None
+    seeded_shift_id = None
+    seeded_product_ids = []
+    with SessionLocal() as db:
+        admin = db.query(User).filter(User.username == "admin").first()
+        prods = db.query(Product).filter(Product.is_active == True).order_by(Product.id.asc()).limit(6).all()
+        while len(prods) < 6:
+            idx = len(prods) + 1
+            p = Product(
+                sku=f"TMP-RPT-{idx}",
+                barcode=f"89998887770{idx}",
+                name=f"Produk Uji Laporan {idx}",
+                buy_price=5000,
+                sell_price=10000,
+                is_active=True,
             )
-            seen[it["product_id"]] = pg
+            db.add(p)
+            db.flush()
+            seeded_product_ids.append(p.id)
+            prods.append(p)
 
-    # Jumlah seluruh baris harus <= total_count dan tidak melebihi kapasitas
-    assert 0 < len(seen) <= d1["total_count"]
-
-    # Penjumlahan manual seluruh halaman harus cocok dengan total SQL (window fn)
-    if len(seen) == d1["total_count"]:
-        sum_qty = sum(v for v in (
-            client.get(f"{base}?{params}&page={pg}", headers=headers).json()["items"]
-            for pg in range(1, pages + 1)
-        ) for v in [sum(i["total_qty"] for i in v)])
-        assert abs(sum_qty - d1["total_qty"]) <= 0.01, (
-            f"sum total_qty seluruh halaman {sum_qty} != total_qty {d1['total_qty']}"
+        shift = ShiftLog(
+            shift_number="SH-RPT-AUG-01",
+            register_no="POS-RPT",
+            store_id=1,
+            user_id=admin.id,
+            initial_cash_float=100000,
+            status=ShiftStatusEnum.CLOSED,
+            start_time=datetime(2026, 8, 15, 8, 0, 0),
+            end_time=datetime(2026, 8, 15, 16, 0, 0),
         )
+        db.add(shift)
+        db.flush()
+        seeded_shift_id = shift.id
+
+        total_sub = sum(float(p.sell_price or 10000) for p in prods)
+        trx = Transaction(
+            transaction_no="TRX-RPT-AUG-001",
+            shift_id=shift.id,
+            store_id=1,
+            user_id=admin.id,
+            subtotal=total_sub,
+            discount_promo=0,
+            tax=0,
+            grand_total=total_sub,
+            payment_method=PaymentMethodEnum.CASH,
+            pay_amount=total_sub,
+            change_amount=0,
+            status="COMPLETED",
+            created_at=datetime(2026, 8, 15, 10, 0, 0),
+        )
+        db.add(trx)
+        db.flush()
+        seeded_trx_id = trx.id
+
+        for p in prods:
+            sp = float(p.sell_price or 10000)
+            bp = float(p.buy_price or 5000)
+            db.add(TransactionDetail(
+                transaction_id=trx.id,
+                product_id=p.id,
+                qty=1,
+                sell_price=sp,
+                subtotal=sp,
+                line_cost=bp,
+            ))
+        db.commit()
+
+    try:
+        first = client.get(f"{base}?{params}&page=1", headers=headers)
+        assert first.status_code == 200
+        d1 = first.json()
+        assert d1.get("items"), "Data transaksi uji periode 2026-08 wajib tersedia"
+
+        total_keys = [
+            "total_count", "total_pages", "gross_sales", "total_discount",
+            "total_sales", "total_cogs", "total_margin", "total_qty",
+        ]
+        baseline = {k: d1[k] for k in total_keys}
+
+        # Total harus identik pada halaman berikutnya (scope global, bukan per halaman)
+        d2 = client.get(f"{base}?{params}&page=2", headers=headers).json()
+        for k in total_keys:
+            if k in ("total_pages",):
+                continue
+            assert d2[k] == baseline[k], f"total {k} berubah antar halaman: {baseline[k]} -> {d2[k]}"
+
+        # Kumpulkan seluruh halaman: tidak boleh ada product_id duplikat antar halaman
+        seen = {}
+        pages = min(d1["total_pages"], 12)
+        for pg in range(1, pages + 1):
+            data = client.get(f"{base}?{params}&page={pg}", headers=headers).json()
+            assert len(data["items"]) <= 5, "server tidak membatasi baris per halaman"
+            for it in data["items"]:
+                assert it["product_id"] not in seen, (
+                    f"product_id {it['product_id']} muncul di halaman {pg} dan "
+                    f"{seen.get(it['product_id'])} -> paginasi tidak deterministik"
+                )
+                seen[it["product_id"]] = pg
+
+        # Jumlah seluruh baris harus <= total_count dan tidak melebihi kapasitas
+        assert 0 < len(seen) <= d1["total_count"]
+
+        # Penjumlahan manual seluruh halaman harus cocok dengan total SQL (window fn)
+        if len(seen) == d1["total_count"]:
+            sum_qty = sum(v for v in (
+                client.get(f"{base}?{params}&page={pg}", headers=headers).json()["items"]
+                for pg in range(1, pages + 1)
+            ) for v in [sum(i["total_qty"] for i in v)])
+            assert abs(sum_qty - d1["total_qty"]) <= 0.01, (
+                f"sum total_qty seluruh halaman {sum_qty} != total_qty {d1['total_qty']}"
+            )
+    finally:
+        with SessionLocal() as db:
+            if seeded_trx_id is not None:
+                db.query(TransactionDetail).filter(TransactionDetail.transaction_id == seeded_trx_id).delete()
+                db.query(Transaction).filter(Transaction.id == seeded_trx_id).delete()
+            if seeded_shift_id is not None:
+                db.query(ShiftLog).filter(ShiftLog.id == seeded_shift_id).delete()
+            if seeded_product_ids:
+                db.query(Product).filter(Product.id.in_(seeded_product_ids)).delete()
+            db.commit()
 
 
 def test_api_items_summary_sort_applied_in_sql(client_with_token):

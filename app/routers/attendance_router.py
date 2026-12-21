@@ -603,12 +603,20 @@ def upsert_manual_attendance(
     if att:
         att.store_id = store_id
         att.status = status_enum
-        att.check_in_time = cin_dt if cin_dt is not None else att.check_in_time
-        att.check_out_time = cout_dt if cout_dt is not None else att.check_out_time
+        non_present = status_enum in (
+            AttendanceStatusEnum.ABSENT,
+            AttendanceStatusEnum.SICK,
+            AttendanceStatusEnum.LEAVE,
+            AttendanceStatusEnum.PERMIT,
+        )
+        att.check_in_time = cin_dt if cin_dt is not None else (None if non_present else att.check_in_time)
+        att.check_out_time = cout_dt if cout_dt is not None else (None if non_present else att.check_out_time)
         if att.check_in_time and att.check_out_time:
             c_in = att.check_in_time.replace(tzinfo=None) if att.check_in_time.tzinfo else att.check_in_time
             c_out = att.check_out_time.replace(tzinfo=None) if att.check_out_time.tzinfo else att.check_out_time
             att.work_duration_minutes = max(0, int((c_out - c_in).total_seconds() // 60))
+        elif non_present:
+            att.work_duration_minutes = 0
         att.late_minutes = max(0, int(payload.late_minutes or 0))
         if payload.shift_name is not None:
             att.shift_name = payload.shift_name
@@ -1744,7 +1752,7 @@ def create_overtime_request(
     if not target_user:
         raise HTTPException(status_code=404, detail="Karyawan aktif tidak ditemukan.")
     if target_user.id != current_user.id:
-        enforce_store_access(current_user, target_user.warehouse_store_id, "Akses ditolak: Anda tidak dapat mengajukan lembur untuk staf cabang lain!")
+        _enforce_target_user_store_access(current_user, target_user, "Akses ditolak: Anda tidak dapat mengajukan lembur untuk staf cabang lain!")
 
     scoped_req_store = resolve_scoped_store_id(current_user, payload.store_id, "Akses ditolak: Anda tidak dapat mengajukan lembur di cabang lain!")
     target_store_id = scoped_req_store or target_user.warehouse_store_id or current_user.warehouse_store_id or 1

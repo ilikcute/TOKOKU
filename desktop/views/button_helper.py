@@ -118,31 +118,32 @@ BUTTON_VARIANTS = {
     }
 }
 
-# Skala Ukuran Tombol Ergonomis & Touch-Friendly (Minimalkan Missclick di Kiosk/Touchscreen)
+# Skala Ukuran Tombol Ergonomis Bertingkat (Grid 8px/4px — aman di 1366x768)
+# sm/filter (~32px): toolbar admin/laporan & footer modal; md (~40px) & lg (~48px): kasir POS & CTA utama
 BUTTON_SIZES = {
     "filter": {
-        "font": (FONT_NAME, 9, "bold"),
-        "padx": scale_dpi(8),
-        "pady": scale_dpi(5)
+        "font": (FONT_NAME, 10, "bold"),
+        "padx": scale_dpi(12),
+        "pady": scale_dpi(4)
     },
     "sm": {
-        "font": (FONT_NAME, 9, "bold"),
-        "padx": scale_dpi(10),
-        "pady": scale_dpi(6)
+        "font": (FONT_NAME, 10, "bold"),
+        "padx": scale_dpi(12),
+        "pady": scale_dpi(4)
     },
     "md": {
-        "font": (FONT_NAME, 10, "bold"),
-        "padx": scale_dpi(14),
-        "pady": scale_dpi(9)
+        "font": (FONT_NAME, 12, "bold"),
+        "padx": scale_dpi(16),
+        "pady": scale_dpi(8)
     },
     "lg": {
-        "font": (FONT_NAME, 11, "bold"),
-        "padx": scale_dpi(18),
-        "pady": scale_dpi(10)
+        "font": (FONT_NAME, 12, "bold"),
+        "padx": scale_dpi(24),
+        "pady": scale_dpi(12)
     },
     "xl": {
-        "font": (FONT_NAME, 12, "bold"),
-        "padx": scale_dpi(22),
+        "font": (FONT_NAME, 14, "bold"),
+        "padx": scale_dpi(24),
         "pady": scale_dpi(12)
     }
 }

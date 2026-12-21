@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 from io import BytesIO
+import json
 import os
 from unittest.mock import AsyncMock, patch
 
@@ -258,9 +259,13 @@ def test_rbac_branch_isolation_hpp_block_and_export_redaction():
             db.add(store_b)
             db.flush()
 
-        mgr_role = db.query(Role).filter(Role.name != "Admin", Role.is_manager == True).first()
+        mgr_role = db.query(Role).filter(Role.name == "Manager Cabang TG").first()
         if mgr_role is None:
-            mgr_role = Role(name="Manager Cabang TG", permissions=["dashboard_analytics"], is_manager=True)
+            mgr_role = Role(
+                name="Manager Cabang TG",
+                permissions=json.dumps(["settings_telegram", "dashboard_analytics"]),
+                is_manager=True,
+            )
             db.add(mgr_role)
             db.flush()
 
@@ -539,14 +544,16 @@ def test_audit_fixes_export_menu_kas_cashier_block_otp_ttl_and_security_headers(
             db.add(cashier_role)
             db.flush()
 
-        mgr_role = db.query(Role).filter(Role.name != "Admin", Role.is_manager == True).first()
+        mgr_role = db.query(Role).filter(Role.name == "Manager Cabang TG").first()
         if mgr_role is None:
-            mgr_role = Role(name="Manager Cabang TG", permissions=["settings_telegram", "dashboard_analytics"], is_manager=True)
+            mgr_role = Role(
+                name="Manager Cabang TG",
+                permissions=json.dumps(["settings_telegram", "dashboard_analytics"]),
+                is_manager=True,
+            )
             db.add(mgr_role)
             db.flush()
         else:
-            # Pastikan role manajer cabang punya settings_telegram & settings_rbac untuk uji scope cabang
-            import json
             perms = json.loads(mgr_role.permissions) if isinstance(mgr_role.permissions, str) else list(mgr_role.permissions or [])
             if "settings_telegram" not in perms:
                 perms.append("settings_telegram")

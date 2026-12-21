@@ -43,6 +43,7 @@ from desktop.styles import (
     TEXT_TEAL_LIGHT,
     attach_focus_lifecycle,
     center_window,
+    clamp_window_geometry,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
@@ -593,7 +594,8 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
 
         dlg = tk.Toplevel(self)
         dlg.title("Quick Stock Opname (Penyesuaian Fisik Satuan)")
-        dlg.geometry("580x460")
+        _qw, _qh = clamp_window_geometry(dlg, 580, 460, apply_scale=True)
+        dlg.geometry(f"{_qw}x{_qh}")
         dlg.resizable(False, False)
         dlg.configure(bg=BG_MAIN)
         attach_toplevel_close_restore(dlg, getattr(self, "main_app", None) or self.winfo_toplevel(), grab=True)
@@ -815,13 +817,16 @@ class StartKKSODialog(StandardModal):
         if idx == 1: # BY_RACK
             self.lbl_rack.pack(anchor="w", pady=(0, 4), before=self.lbl_notes)
             self.cb_rack.pack(fill="x", pady=(0, 10), ipady=3, before=self.lbl_notes)
-            self.geometry("620x620")
+            _w, _h = clamp_window_geometry(self, 620, 620, apply_scale=True)
+            self.geometry(f"{_w}x{_h}")
         elif idx == 2: # BY_CATEGORY
             self.lbl_cat.pack(anchor="w", pady=(0, 4), before=self.lbl_notes)
             self.cb_cat.pack(fill="x", pady=(0, 10), ipady=3, before=self.lbl_notes)
-            self.geometry("620x620")
+            _w, _h = clamp_window_geometry(self, 620, 620, apply_scale=True)
+            self.geometry(f"{_w}x{_h}")
         else:
-            self.geometry("620x560")
+            _w, _h = clamp_window_geometry(self, 620, 560, apply_scale=True)
+            self.geometry(f"{_w}x{_h}")
 
     def _submit_start(self):
         scope_idx = self.cb_scope.current()
@@ -2056,14 +2061,15 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         self.opname_no = opname_no
 
         self.title(f"Riwayat Log Audit Revisi Selisih: {opname_no}")
-        self.geometry("960x560")
-        self.minsize(860, 480)
+        _rw, _rh = clamp_window_geometry(self, 960, 560, apply_scale=True)
+        self.geometry(f"{_rw}x{_rh}")
+        self.minsize(min(_rw, 860), min(_rh, 480))
         self.resizable(True, True)
         self.configure(bg=BG_MAIN)
         self._close_modal = attach_toplevel_close_restore(self, parent, grab=True)
 
         self._build_ui()
-        center_window(self, 960, 560, parent)
+        center_window(self, _rw, _rh, parent)
         self.load_revisions()
         self.focus_set()
 

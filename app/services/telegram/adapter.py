@@ -281,13 +281,13 @@ def _resolve_role_and_stores(
     is_admin_or_super = role_name == "admin" or has_permission(user, "*")
 
     if _is_global_store_actor(user):
-        if can_view_hpp or is_admin_or_super:
+        if is_admin_or_super:
             return "OWNER", None
         active_ids = [
             int(row[0])
             for row in db.query(WarehouseStore.id).filter(WarehouseStore.is_active == True).all()
         ]
-        return "MANAGER", active_ids
+        return ("AUDITOR" if can_view_hpp else "MANAGER"), active_ids
 
     role_label = "AUDITOR" if can_view_hpp else "MANAGER"
     return role_label, [int(user.warehouse_store_id)]

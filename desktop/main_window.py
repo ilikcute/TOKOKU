@@ -1244,7 +1244,7 @@ class MainWindow(tk.Tk):
             messagebox.showwarning("Perhatian", "Tidak ada sesi shift kasir yang aktif!\nSilakan buka shift kasir terlebih dahulu.", parent=self)
             self.switch_to_tab("shift")
             return
-        shift_view = self.views.get("shift")
+        shift_view = self.views["shift"]
         if shift_view and hasattr(shift_view, "open_cash_movement_dialog"):
             shift_view.open_cash_movement_dialog()
 
@@ -2330,7 +2330,7 @@ class MainWindow(tk.Tk):
         if not self.current_user or not getattr(api_client, "token", None):
             return
         store_id = client_config.get("store_id", 1)
-        today_str = datetime.now().strftime("%Y-%m-%d")
+        today_str = get_now_wib().strftime("%Y-%m-%d")
         if getattr(self, "_eod_warned_today", None) == today_str:
             return
 

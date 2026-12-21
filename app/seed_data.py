@@ -239,7 +239,7 @@ def seed_initial_data(db: Session, include_sample_products: bool = False, admin_
             "min_wh": 50,
             "min_disp": 20,
             "wh_stock": 200,
-            "disp_rack": rack_snack.id,
+            "disp_rack": rack_snack.id if rack_snack else None,
             "disp_stock": 45
         },
         {
@@ -253,7 +253,7 @@ def seed_initial_data(db: Session, include_sample_products: bool = False, admin_
             "min_wh": 30,
             "min_disp": 10,
             "wh_stock": 60,
-            "disp_rack": rack_snack.id,
+            "disp_rack": rack_snack.id if rack_snack else None,
             "disp_stock": 18
         },
         {
@@ -267,7 +267,7 @@ def seed_initial_data(db: Session, include_sample_products: bool = False, admin_
             "min_wh": 100,
             "min_disp": 24,
             "wh_stock": 150,
-            "disp_rack": rack_drink.id,
+            "disp_rack": rack_drink.id if rack_drink else None,
             "disp_stock": 30
         },
         {
@@ -281,7 +281,7 @@ def seed_initial_data(db: Session, include_sample_products: bool = False, admin_
             "min_wh": 40,
             "min_disp": 15,
             "wh_stock": 80,
-            "disp_rack": rack_drink.id,
+            "disp_rack": rack_drink.id if rack_drink else None,
             "disp_stock": 22
         },
         {
@@ -295,7 +295,7 @@ def seed_initial_data(db: Session, include_sample_products: bool = False, admin_
             "min_wh": 50,
             "min_disp": 20,
             "wh_stock": 90,
-            "disp_rack": rack_drink.id,
+            "disp_rack": rack_drink.id if rack_drink else None,
             "disp_stock": 25
         },
         {
@@ -309,7 +309,7 @@ def seed_initial_data(db: Session, include_sample_products: bool = False, admin_
             "min_wh": 30,
             "min_disp": 10,
             "wh_stock": 50,
-            "disp_rack": rack_grocery.id,
+            "disp_rack": rack_grocery.id if rack_grocery else None,
             "disp_stock": 14
         },
         {
@@ -323,7 +323,7 @@ def seed_initial_data(db: Session, include_sample_products: bool = False, admin_
             "min_wh": 40,
             "min_disp": 15,
             "wh_stock": 70,
-            "disp_rack": rack_grocery.id,
+            "disp_rack": rack_grocery.id if rack_grocery else None,
             "disp_stock": 20
         },
         {
@@ -337,7 +337,7 @@ def seed_initial_data(db: Session, include_sample_products: bool = False, admin_
             "min_wh": 20,
             "min_disp": 8,
             "wh_stock": 40,
-            "disp_rack": rack_grocery.id,
+            "disp_rack": rack_grocery.id if rack_grocery else None,
             "disp_stock": 10
         },
         {
@@ -351,7 +351,7 @@ def seed_initial_data(db: Session, include_sample_products: bool = False, admin_
             "min_wh": 40,
             "min_disp": 15,
             "wh_stock": 100,
-            "disp_rack": rack_care.id,
+            "disp_rack": rack_care.id if rack_care else None,
             "disp_stock": 28
         }
     ]

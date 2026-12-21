@@ -683,6 +683,25 @@ def sync_today_daily_stock_balances(db: Session, store_id: int = 1) -> int:
 # =============================================================================
 # 3. MONTHLY STOCK BALANCE SNAPSHOT (TUTUP BUKU BULANAN / MAJOR CHECKPOINT)
 # =============================================================================
+def _get_store_inventory_products(db: Session, store_id: int):
+    """Ambil produk aktif ditambah produk non-aktif yang masih memiliki stok/saldo/mutasi di cabang."""
+    rel_ids = set()
+    for q in (
+        db.query(ProductStock.product_id).filter(ProductStock.warehouse_store_id == store_id, ProductStock.stock_qty != 0),
+        db.query(DailyStockBalance.product_id).filter(DailyStockBalance.store_id == store_id).distinct(),
+        db.query(MonthlyStockBalance.product_id).filter(MonthlyStockBalance.store_id == store_id).distinct(),
+        db.query(StockMovement.product_id).filter(or_(StockMovement.to_store_id == store_id, StockMovement.from_store_id == store_id)).distinct(),
+    ):
+        for (pid,) in q.all():
+            if pid is not None:
+                rel_ids.add(pid)
+    if rel_ids:
+        return db.query(Product.id, Product.buy_price).filter(
+            or_(Product.is_active == True, Product.id.in_(list(rel_ids)))
+        ).all()
+    return db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
+
+
 def generate_monthly_stock_snapshot(
     db: Session, store_id: int, year: int, month: int, user_id: Optional[int] = None
 ) -> Dict[str, Any]:
@@ -694,8 +713,8 @@ def generate_monthly_stock_snapshot(
     first_date = date(year, month, 1)
     last_date = date(year, month, last_day)
 
-    # ⚡ OPTIMASI 100K+ SKU: Query tuple ringan (id, buy_price) tanpa memuat full ORM Product
-    products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
+    # ⚡ OPTIMASI 100K+ SKU: Query tuple ringan (id, buy_price) — termasuk SKU non-aktif yang punya stok/mutasi di toko
+    products = _get_store_inventory_products(db, store_id)
     processed_count = 0
     now = get_now_wib_naive()
 
@@ -936,8 +955,8 @@ def recalculate_and_heal_inventory_ledger(
         else:
             start_from_date = date(today.year, today.month, 1)
 
-    # Pre-fetch master produk & HPP Moving Average 1x di luar loop harian agar super cepat
-    preloaded_products = db.query(Product.id, Product.buy_price).filter(Product.is_active == True).all()
+    # Pre-fetch master produk (aktif + non-aktif yang masih punya riwayat/stok cabang) & HPP Moving Average 1x
+    preloaded_products = _get_store_inventory_products(db, store_id)
     avg_costs_rows = db.query(ProductAvgCost.product_id, ProductAvgCost.avg_cost).filter(
         ProductAvgCost.store_id == store_id
     ).all()
@@ -1197,14 +1216,18 @@ def get_stock_card_report(
                 running_qty -= qty_out
                 total_out += qty_out
         else:
-            if m.to_store_id == store_id:
-                qty_in = abs(m_qty_dec)
-                running_qty += qty_in
-                total_in += qty_in
-            if m.from_store_id == store_id:
-                qty_out = abs(m_qty_dec)
-                running_qty -= qty_out
-                total_out += qty_out
+            # Perpindahan rak internal (mis. DISPLAY_LOAD di cabang sama) tidak menambah total_in/total_out cabang
+            if m.from_store_id == store_id and m.to_store_id == store_id:
+                pass
+            else:
+                if m.to_store_id == store_id:
+                    qty_in = abs(m_qty_dec)
+                    running_qty += qty_in
+                    total_in += qty_in
+                if m.from_store_id == store_id:
+                    qty_out = abs(m_qty_dec)
+                    running_qty -= qty_out
+                    total_out += qty_out
 
         user_name = m.user.full_name if m.user else "Sistem"
         t_label = type_label_map.get(m.movement_type, m.movement_type.value)

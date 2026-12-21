@@ -1361,9 +1361,9 @@ def print_pricetag_a4_sheet(
     # Susun file HTML siap cetak
     cards_html = []
     for info in expanded_items:
-        reg_val = int(info["reg_price"])
+        reg_val = round(float(info["reg_price"]))
         reg_str = f"Rp {reg_val:,}".replace(",", ".")
-        mbr_val = int(info["member_price"])
+        mbr_val = round(float(info["member_price"]))
         mbr_str = f"Rp {mbr_val:,}".replace(",", ".")
         barcode = html.escape(str(info["barcode"]))
         esc_pname = html.escape(str(info["p_name"]))
@@ -1584,7 +1584,13 @@ window.onload = function() {{ window.print(); }};
                         f"--screenshot={png_path}",
                         src_html_path,
                     ]
-                    subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+                    subprocess.run(
+                        cmd,
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
 
                     if not (os.path.exists(png_path) and os.path.getsize(png_path) > 0):
                         all_pages_ok = False
@@ -1771,7 +1777,7 @@ def print_barcode_labels_to_printer(
                     col0_slacks.append(_offset_in_col(_estimate_code128_modules(f_bc), min_pad=12))
                     col0_slacks.append(_offset_in_col(len(f"*{f_bc}*") * 9))
                 if show_price and f_price > 0:
-                    col0_slacks.append(_offset_in_col(len(f"Rp {int(f_price):,}".replace(",", ".")) * 13))
+                    col0_slacks.append(_offset_in_col(len(f"Rp {round(f_price):,}".replace(",", ".")) * 13))
                 row_offset_x = max(offset_x_dots, -min(col0_slacks))
 
             for k, prod in enumerate(chunk):
@@ -1784,7 +1790,7 @@ def print_barcode_labels_to_printer(
                 has_barcode = bool(barcode and barcode != "0000000")
                 price = float(prod.get("sell_price", 0) or 0)
                 has_price = bool(show_price and price > 0)
-                price_str = f"Rp {int(price):,}".replace(",", ".")
+                price_str = f"Rp {round(price):,}".replace(",", ".")
 
                 # Hitung tinggi total blok agar seimbang atas-bawah di dalam stiker 15 mm (120 dots)
                 bc_h = 34
@@ -1847,7 +1853,7 @@ def print_barcode_labels_to_printer(
             raw_bc = prod.get("barcode")
             barcode = clean_escpos_text(str(raw_bc if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else p_code))
             price = float(prod.get("sell_price", 0) or 0)
-            price_str = f"Rp {int(price):,}".replace(",", ".")
+            price_str = f"Rp {round(price):,}".replace(",", ".")
 
             payload.extend(b"\x1b\x61\x01")  # Center
             if show_store:
@@ -1900,7 +1906,7 @@ def print_barcode_labels_to_printer(
             esc_pname = html.escape(str(prod.get("name", "PRODUK")).upper())
             esc_barcode = html.escape(barcode_clean)
             price = float(prod.get("sell_price", 0) or 0)
-            price_str = f"Rp {int(price):,}".replace(",", ".")
+            price_str = f"Rp {round(price):,}".replace(",", ".")
 
             img_tag = ""
             if barcode_clean and barcode_clean != "0000000":

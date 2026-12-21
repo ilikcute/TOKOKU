@@ -9,7 +9,11 @@ _ROOT = None
 def get_tk_root():
     global _ROOT
     try:
-        if _ROOT is None or not _ROOT.winfo_exists():
+        try:
+            alive = _ROOT is not None and bool(_ROOT.winfo_exists())
+        except tk.TclError:
+            alive = False
+        if not alive:
             _ROOT = tk.Tk()
             _ROOT.withdraw()
         return _ROOT
@@ -260,7 +264,8 @@ def test_pos_kiosk_mode_hides_content_topbar():
     assert win.is_kiosk_mode is True
     assert win.content_topbar.winfo_manager() == ""
 
-    root.destroy()
+    for w in root.winfo_children():
+        w.destroy()
 
 
 def test_pos_inline_qty_edit_and_scan_qty_shortcuts():

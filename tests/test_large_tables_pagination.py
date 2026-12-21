@@ -10,14 +10,8 @@ from desktop.views.report_kkso_view import ReportKKSOView
 
 
 @pytest.fixture(scope="module")
-def root_tk():
-    try:
-        r = tk.Tk()
-        r.withdraw()
-        yield r
-        r.destroy()
-    except Exception:
-        yield None
+def root_tk(session_main_window):
+    yield session_main_window
 
 
 def _run_now(task_fn, on_done=None, on_error=None, root=None, on_complete=None):

@@ -146,7 +146,7 @@ def execute_database_factory_reset(
         # 6. Hapus seluruh record dari semua tabel operasional, akuntansi, HR, audit, transaksi, dan master data
         # Menggunakan Base.metadata.sorted_tables secara terbalik agar tabel baru ikut ter-reset otomatis.
         for tbl in reversed(Base.metadata.sorted_tables):
-            if tbl.name in ("warehouses_stores", "rack_shelves") and not payload.reset_store_profile:
+            if tbl.name in ("warehouses_stores", "racks_shelves") and not payload.reset_store_profile:
                 continue
             db.execute(tbl.delete())
 
@@ -399,6 +399,13 @@ def create_telegram_pair_code(
             detail="Pengguna tidak ditemukan atau tidak aktif.",
         )
     _check_store_admin_scope(current_user, target_user)
+    if payload.can_view_hpp:
+        from app.auth import can_view_cost, has_permission
+        if not (has_permission(current_user, "*") or can_view_cost(current_user)):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Akses Ditolak: Anda tidak memiliki izin melihat HPP/margin untuk menerbitkan pairing HPP.",
+            )
 
     try:
         from app.services.telegram.adapter import TelegramPairingService

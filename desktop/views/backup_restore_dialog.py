@@ -25,6 +25,7 @@ from desktop.styles import (
     TEXT_TEAL_LIGHT,
     TEXT_WARNING,
     center_window,
+    clamp_window_geometry,
     get_zebra_tag,
     scale_dpi,
     setup_treeview_zebra_striping,
@@ -685,14 +686,15 @@ class BackupRestoreDialog(StandardModal):
             return
         pwd_win = tk.Toplevel(self)
         pwd_win.title("Konfirmasi Otorisasi Admin")
-        pwd_win.geometry("500x260")
+        _pw, _ph = clamp_window_geometry(pwd_win, 500, 260, apply_scale=True)
+        pwd_win.geometry(f"{_pw}x{_ph}")
         pwd_win.resizable(False, False)
         pwd_win.configure(bg=BG_MODAL_CARD)
         pwd_win.transient(self)
         pwd_win.grab_set()
 
         try:
-            center_window(pwd_win, 500, 260)
+            center_window(pwd_win, _pw, _ph, self)
         except Exception:
             pass
 

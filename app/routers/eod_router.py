@@ -1098,7 +1098,8 @@ def get_z_report(
         shift_ids=shift_ids,
         grand_sales=to_decimal(c.grand_total_sales),
         total_expenses=to_decimal(c.total_expenses or 0),
-        total_other_income=to_decimal(c.total_other_income or 0)
+        total_other_income=to_decimal(c.total_other_income or 0),
+        daily_closing_id=c.id,
     )
 
     return {
@@ -1389,9 +1390,10 @@ def close_the_month(
     total_taxable_net_sales = sum(Decimal(str(d.total_taxable_net_sales or 0)) for d in daily_closings)
     total_non_taxable_sales = sum(Decimal(str(d.total_non_taxable_sales or 0)) for d in daily_closings)
 
-    # 5. Kunci Snapshot Persediaan Bulanan (MonthlyStockBalance)
+    # 5. Pastikan snapshot harian periode lengkap (cegah race background EOD) lalu kunci Snapshot Persediaan Bulanan
     try:
-        from app.services.inventory_ledger_service import generate_monthly_stock_snapshot
+        from app.services.inventory_ledger_service import ensure_daily_snapshots_exist, generate_monthly_stock_snapshot
+        ensure_daily_snapshots_exist(db, payload.store_id, first_date, last_date)
         generate_monthly_stock_snapshot(db, payload.store_id, payload.period_year, payload.period_month, current_user.id)
     except Exception as snap_err:
         db.rollback()
@@ -1615,6 +1617,26 @@ def reopen_the_month(
         unlinked_days = db.query(DailyClosing).filter(
             DailyClosing.monthly_closing_id == m_closing_id
         ).update({"monthly_closing_id": None}, synchronize_session=False)
+
+        # Cegah inkonsistensi GL 1502 bila aset yang disusutkan pada periode ini sudah di-dispose/dijual
+        import calendar
+        from app.models import FixedAsset, FixedAssetStatusEnum
+        _, _dep_last_day = calendar.monthrange(payload.period_year, payload.period_month)
+        _dep_date = date(payload.period_year, payload.period_month, _dep_last_day)
+        disposed_after_dep = db.query(FixedAsset.asset_code).filter(
+            FixedAsset.store_id == payload.store_id,
+            FixedAsset.last_depreciation_date >= _dep_date,
+            FixedAsset.status.notin_([FixedAssetStatusEnum.ACTIVE, FixedAssetStatusEnum.FULLY_DEPRECIATED]),
+        ).first()
+        if disposed_after_dep:
+            db.rollback()
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Tidak dapat membuka kembali EOM {payload.period_year}-{payload.period_month:02d}: "
+                    f"Aktiva tetap '{disposed_after_dep[0]}' sudah dihapusbukukan/dijual setelah periode penyusutan tersebut."
+                ),
+            )
 
         # 2. Hapus Jurnal Penutup EOM (General Ledger) dan jurnal penyusutan bulan tsb
         depr_ref = f"EOM-DEP-{payload.store_id}-{payload.period_year}{payload.period_month:02d}"

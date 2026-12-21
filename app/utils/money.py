@@ -83,7 +83,11 @@ def extract_transaction_point_paid(trx: Any, split_payments: Any = None) -> Deci
     return ZERO_MONEY
 
 
-DECIMAL_UNITS = {"KG", "LTR", "MTR", "LITER", "GRAM", "KILOGRAM", "METER"}
+DECIMAL_UNITS = {
+    "KG", "KILOGRAM", "G", "GRAM",
+    "LTR", "LITER", "L", "ML", "MILLILITER",
+    "M", "MTR", "METER", "CM",
+}
 
 
 def format_qty(val: Any, unit: Optional[str] = None) -> Union[int, float]:

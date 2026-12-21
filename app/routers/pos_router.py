@@ -710,8 +710,8 @@ def calculate_cart_pricing_and_stock(
     ppn_rate = to_decimal(getattr(settings, "PPN_RATE", 0.0) or 0.0)
     ppn_active = ppn_rate > ZERO_MONEY
 
-    if ppn_active and cart_discount > ZERO_MONEY:
-        # Diskon nota dialokasikan pro-rata ke baris ritel yang memenuhi syarat
+    if cart_discount > ZERO_MONEY:
+        # Diskon nota dialokasikan pro-rata ke baris ritel yang memenuhi syarat (berlaku baik PPN aktif maupun 0%)
         eligible_items = [it for it in validated_items if not it.get("is_wholesale") and not it.get("is_reward")]
         if eligible_items:
             allocations = _allocate_proportional(
@@ -1354,6 +1354,16 @@ def pos_checkout(
                     )
             else:
                 points_to_redeem = 0
+
+            # Cegah transaksi POS masuk ke bulan yang sudah ditutup buku (EOM LOCKED)
+            from app.services.journal_service import is_period_locked
+            _trx_today = today_wib()
+            if is_period_locked(db, canonical_store_id, _trx_today.year, _trx_today.month):
+                db.rollback()
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Periode {_trx_today.year}-{_trx_today.month:02d} sudah ditutup buku (EOM LOCKED). Tidak dapat memproses checkout POS."
+                )
 
             transaction = Transaction(
                 transaction_no=trx_no,

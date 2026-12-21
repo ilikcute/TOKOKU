@@ -508,7 +508,8 @@ def _start_and_wait_server(target_url: str, port: int, thread_name: str, wait_se
 
 def _read_env_db_overrides() -> dict:
     """Membaca override DATABASE_URL & ALLOW_SQLITE_FALLBACK terbaru dari .env."""
-    env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
+    from desktop.config import PROJECT_ROOT
+    env_path = os.path.join(PROJECT_ROOT, ".env")
     if not os.path.exists(env_path):
         return {}
     try:

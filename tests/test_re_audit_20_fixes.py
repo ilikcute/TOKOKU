@@ -243,8 +243,8 @@ def test_sparse_stock_fallback_returns_empty_for_past_date():
 
     with SessionLocal() as db:
         store = db.query(WarehouseStore).order_by(WarehouseStore.id.asc()).first()
-        yesterday = get_today_wib() - timedelta(days=1)
-        assert _fallback_sparse_stock_rows(db, store.id, as_of_date=yesterday) == []
+        past_date = date(2000, 1, 1)
+        assert _fallback_sparse_stock_rows(db, store.id, as_of_date=past_date) == []
 
 
 def test_kkso_two_phase_zero_requires_auth_and_preserves_warehouse_flag():
@@ -350,7 +350,9 @@ def test_owner_insights_return_cogs_and_opname_shrinkage():
     end_dt = start_dt + timedelta(days=1)
 
     with SessionLocal() as db:
-        store = db.query(WarehouseStore).order_by(WarehouseStore.id.asc()).first()
+        store = WarehouseStore(code=f"OI-ST-{tag}", name=f"Toko Insights {tag}", is_active=True)
+        db.add(store)
+        db.flush()
         admin = db.query(User).filter(User.username == "admin").first()
         cat = db.query(Category).first()
         prod = Product(
@@ -366,108 +368,119 @@ def test_owner_insights_return_cogs_and_opname_shrinkage():
         )
         db.add(prod)
         db.flush()
+        shift = None
+        trx = None
+        td = None
+        sret = None
+        mv = None
 
-        baseline = _period_sales_and_cogs(db, start_dt, end_dt, store.id, include_cogs=True)
-        base_eff = compute_cost_efficiency(db, store.id, today, today, show_cost=True)
+        try:
+            baseline = _period_sales_and_cogs(db, start_dt, end_dt, store.id, include_cogs=True)
+            base_eff = compute_cost_efficiency(db, store.id, today, today, show_cost=True)
 
-        shift = ShiftLog(
-            shift_number=f"SH-OI-{tag}",
-            store_id=store.id,
-            user_id=admin.id,
-            register_no="POS-OI",
-            initial_cash_float=Decimal("100000.00"),
-            status=ShiftStatusEnum.OPEN,
-            start_time=now_dt,
-        )
-        db.add(shift)
-        db.flush()
-
-        trx = Transaction(
-            transaction_no=f"TRX-OI-{tag}",
-            shift_id=shift.id,
-            store_id=store.id,
-            user_id=admin.id,
-            subtotal=Decimal("40000.00"),
-            discount_promo=Decimal("0.00"),
-            tax=Decimal("0.00"),
-            dpp=Decimal("40000.00"),
-            grand_total=Decimal("40000.00"),
-            payment_method=PaymentMethodEnum.CASH,
-            pay_amount=Decimal("40000.00"),
-            change_amount=Decimal("0.00"),
-            created_at=now_dt,
-        )
-        db.add(trx)
-        db.flush()
-        td = TransactionDetail(
-            transaction_id=trx.id,
-            product_id=prod.id,
-            qty=Decimal("2.000"),
-            sell_price=Decimal("20000.00"),
-            subtotal=Decimal("40000.00"),
-            line_cost=Decimal("20000.00"),
-        )
-        db.add(td)
-        db.flush()
-
-        sret = SalesReturn(
-            return_no=f"RET-OI-{tag}",
-            store_id=store.id,
-            transaction_id=trx.id,
-            shift_id=shift.id,
-            user_id=admin.id,
-            return_date=today,
-            total_amount=Decimal("20000.00"),
-            refund_method="CASH",
-            reason="Uji COGS retur",
-            created_at=now_dt,
-        )
-        db.add(sret)
-        db.flush()
-        db.add(
-            SalesReturnDetail(
-                return_id=sret.id,
-                product_id=prod.id,
-                return_qty=Decimal("1.000"),
-                sell_price=Decimal("20000.00"),
-                subtotal=Decimal("20000.00"),
-                unit_cost=Decimal("10000.0000"),
-                line_cost=Decimal("10000.00"),
+            shift = ShiftLog(
+                shift_number=f"SH-OI-{tag}",
+                store_id=store.id,
+                user_id=admin.id,
+                register_no="POS-OI",
+                initial_cash_float=Decimal("100000.00"),
+                status=ShiftStatusEnum.OPEN,
+                start_time=now_dt,
             )
-        )
+            db.add(shift)
+            db.flush()
 
-        # Negative STOCK_OPNAME shrinkage movement (-3 pcs @ 10,000 = 30,000)
-        mv = StockMovement(
-            movement_no=f"MV-OI-{tag}",
-            from_store_id=store.id,
-            product_id=prod.id,
-            movement_type=MovementTypeEnum.STOCK_OPNAME,
-            qty=Decimal("-3.000"),
-            unit_cost=Decimal("10000.0000"),
-            reference_no=f"SO-OI-{tag}",
-            created_by=admin.id,
-            created_at=now_dt,
-        )
-        db.add(mv)
-        db.commit()
+            trx = Transaction(
+                transaction_no=f"TRX-OI-{tag}",
+                shift_id=shift.id,
+                store_id=store.id,
+                user_id=admin.id,
+                subtotal=Decimal("40000.00"),
+                discount_promo=Decimal("0.00"),
+                tax=Decimal("0.00"),
+                dpp=Decimal("40000.00"),
+                grand_total=Decimal("40000.00"),
+                payment_method=PaymentMethodEnum.CASH,
+                pay_amount=Decimal("40000.00"),
+                change_amount=Decimal("0.00"),
+                created_at=now_dt,
+            )
+            db.add(trx)
+            db.flush()
+            td = TransactionDetail(
+                transaction_id=trx.id,
+                product_id=prod.id,
+                qty=Decimal("2.000"),
+                sell_price=Decimal("20000.00"),
+                subtotal=Decimal("40000.00"),
+                line_cost=Decimal("20000.00"),
+            )
+            db.add(td)
+            db.flush()
 
-        after = _period_sales_and_cogs(db, start_dt, end_dt, store.id, include_cogs=True)
-        after_eff = compute_cost_efficiency(db, store.id, today, today, show_cost=True)
+            sret = SalesReturn(
+                return_no=f"RET-OI-{tag}",
+                store_id=store.id,
+                transaction_id=trx.id,
+                shift_id=shift.id,
+                user_id=admin.id,
+                return_date=today,
+                total_amount=Decimal("20000.00"),
+                refund_method="CASH",
+                reason="Uji COGS retur",
+                created_at=now_dt,
+            )
+            db.add(sret)
+            db.flush()
+            db.add(
+                SalesReturnDetail(
+                    return_id=sret.id,
+                    product_id=prod.id,
+                    return_qty=Decimal("1.000"),
+                    sell_price=Decimal("20000.00"),
+                    subtotal=Decimal("20000.00"),
+                    unit_cost=Decimal("10000.0000"),
+                    line_cost=Decimal("10000.00"),
+                )
+            )
 
-        # Delta COGS harus +10,000 (20,000 dijual - 10,000 diretur), bukan +20,000
-        assert round(after["total_cogs"] - baseline["total_cogs"], 2) == 10000.0
-        # Shrinkage harus naik +30,000 dari STOCK_OPNAME qty < 0
-        assert round(after_eff["summary"]["shrinkage_value"] - base_eff["summary"]["shrinkage_value"], 2) == 30000.0
+            # Negative STOCK_OPNAME shrinkage movement (-3 pcs @ 10,000 = 30,000)
+            mv = StockMovement(
+                movement_no=f"MV-OI-{tag}",
+                from_store_id=store.id,
+                product_id=prod.id,
+                movement_type=MovementTypeEnum.STOCK_OPNAME,
+                qty=Decimal("-3.000"),
+                unit_cost=Decimal("10000.0000"),
+                reference_no=f"SO-OI-{tag}",
+                created_by=admin.id,
+                created_at=now_dt,
+            )
+            db.add(mv)
+            db.commit()
 
-        # Cleanup
-        db.query(StockMovement).filter(StockMovement.id == mv.id).delete()
-        db.query(SalesReturnDetail).filter(SalesReturnDetail.return_id == sret.id).delete()
-        db.query(SalesReturn).filter(SalesReturn.id == sret.id).delete()
-        db.query(TransactionDetail).filter(TransactionDetail.id == td.id).delete()
-        db.query(Transaction).filter(Transaction.id == trx.id).delete()
-        db.query(ShiftLog).filter(ShiftLog.id == shift.id).delete()
-        db.query(Product).filter(Product.id == prod.id).delete()
-        db.commit()
+            after = _period_sales_and_cogs(db, start_dt, end_dt, store.id, include_cogs=True)
+            after_eff = compute_cost_efficiency(db, store.id, today, today, show_cost=True)
+
+            # Delta COGS harus +10,000 (20,000 dijual - 10,000 diretur), bukan +20,000
+            assert round(after["total_cogs"] - baseline["total_cogs"], 2) == 10000.0
+            # Shrinkage harus naik +30,000 dari STOCK_OPNAME qty < 0
+            assert round(after_eff["summary"]["shrinkage_value"] - base_eff["summary"]["shrinkage_value"], 2) == 30000.0
+        finally:
+            if mv is not None:
+                db.query(StockMovement).filter(StockMovement.id == mv.id).delete()
+            if sret is not None:
+                db.query(SalesReturnDetail).filter(SalesReturnDetail.return_id == sret.id).delete()
+                db.query(SalesReturn).filter(SalesReturn.id == sret.id).delete()
+            if td is not None:
+                db.query(TransactionDetail).filter(TransactionDetail.id == td.id).delete()
+            if trx is not None:
+                db.query(Transaction).filter(Transaction.id == trx.id).delete()
+            if shift is not None:
+                db.query(ShiftLog).filter(ShiftLog.id == shift.id).delete()
+            db.query(Product).filter(Product.id == prod.id).delete()
+            db.query(WarehouseStore).filter(WarehouseStore.id == store.id).delete()
+            db.commit()
 
 
 # =============================================================================

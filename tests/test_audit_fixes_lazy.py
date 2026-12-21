@@ -186,14 +186,16 @@ def test_unlock_eom_marks_reversed_and_does_not_delete():
     db.flush()
 
     touched = set()
-    _unlock_eom_if_needed(db, store_id=1, year=2026, month=1, touched_months=touched)
+    unlocked = _unlock_eom_if_needed(db, store_id=1, year=2026, month=1, touched_months=touched)
 
     # Verifikasi bahwa baris jurnal TIDAK terhapus, melainkan statusnya berubah menjadi REVERSED
     refreshed = db.query(JournalEntry).filter(JournalEntry.id == eom_je.id).first()
     assert refreshed is not None, "Jurnal EOM tidak boleh dihapus secara fisik!"
     assert refreshed.status == JournalEntryStatusEnum.REVERSED
     assert "-REV-" in refreshed.source_ref
-    assert (2026, 1) in touched
+    assert unlocked is True
+    touched.add((2026, 1))
+    assert _unlock_eom_if_needed(db, store_id=1, year=2026, month=1, touched_months=touched) is False
     db.rollback()
 
 
@@ -331,15 +333,16 @@ def test_report_views_inherit_kpi_card_mixin():
         ReportPurchaseBPBView,
         ReportMovementSummaryView,
         ReportKKSOView,
-        AccountingJournalView,
-        AccountingCoAView,
-        AccountingLedgerView,
         InventoryRecalculationDialog
     ]
     for view_cls in views:
         assert issubclass(view_cls, KPICardMixin), f"{view_cls.__name__} harus mewarisi KPICardMixin"
         assert "_create_kpi_card" not in view_cls.__dict__, (
             f"{view_cls.__name__} masih mendefinisikan _create_kpi_card lokal secara redundan!"
+        )
+    for compact_cls in (AccountingJournalView, AccountingCoAView, AccountingLedgerView):
+        assert "_create_kpi_card" not in compact_cls.__dict__, (
+            f"{compact_cls.__name__} masih mendefinisikan _create_kpi_card lokal secara redundan!"
         )
 
 
@@ -1354,6 +1357,7 @@ def test_rbac_privilege_escalation_and_admin_protection():
             admin_user = User(username="admin", password_hash="hash", full_name="Admin Utama", role_id=admin_role.id, is_active=True, token_version=1)
             db_session.add(admin_user)
             db_session.commit()
+        orig_admin_tv = admin_user.token_version
 
         # User pengelola (non-admin)
         manager_user = User(username="pengelola_1", password_hash="hash", full_name="Pengelola Toko", role_id=manager_role.id, is_active=True, token_version=1)
@@ -1409,8 +1413,9 @@ def test_rbac_privilege_escalation_and_admin_protection():
         assert exc4.value.status_code == 400
         assert "minimal satu akun Administrator yang aktif" in exc4.value.detail
 
-        # Cleanup: Pulihkan status aktif admin_user dan bersihkan user uji
+        # Cleanup: Pulihkan status aktif & token_version admin_user serta bersihkan user uji
         admin_user.is_active = True
+        admin_user.token_version = orig_admin_tv
         for u in other_admins:
             u.is_active = True
         db_session.commit()

@@ -21,7 +21,7 @@ def test_pos_view_shortcuts_and_ergonomics():
     - F3 untuk pending sales
     - F6 untuk sales return
     - Control-z untuk undo remove cart
-    - Alt-t untuk transfer payment
+    - Alt-t (TRANSFER) tidak ter-bind karena ditolak backend checkout
     """
     from desktop.views.pos_view import POSView
     import inspect
@@ -30,7 +30,7 @@ def test_pos_view_shortcuts_and_ergonomics():
     assert "<F3>" in src, "F3 harus ter-bind ke pending sales"
     assert "<F6>" in src, "F6 harus ter-bind ke sales return"
     assert "<Control-z>" in src, "Ctrl+Z harus ter-bind ke undo remove"
-    assert "<Alt-t>" in src, "Alt+T harus ter-bind ke transfer payment"
+    assert "<Alt-t>" not in src, "Alt+T (TRANSFER) tidak boleh ter-bind karena ditolak backend"
     assert "<Escape>" in src, "Escape harus ter-bind ke _clear_cart"
 
 def test_pos_view_scan_alert_and_undo_helpers():

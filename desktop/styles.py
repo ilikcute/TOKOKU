@@ -324,51 +324,60 @@ def get_best_font_family():
 FONT_NAME = get_best_font_family()
 FONT_MONO_NAME = "Consolas"
 
-# Font size definitions
-FONT_TITLE = (FONT_NAME, 16, "bold")
-FONT_SECTION = (FONT_NAME, 13, "bold")
-FONT_SUBTITLE = (FONT_NAME, 11, "bold")
+# Font size definitions — Hybrid Golden Ratio 1.618 (pt positif agar kompatibel dengan Tkinter & patch CTk 96/72)
+FONT_HERO = (FONT_NAME, 32, "bold")       # ~42.6px (26 * 1.618): KPI Hero / Grand Total POS
+FONT_TITLE = (FONT_NAME, 20, "bold")      # ~26.7px (16 * 1.618): Page Title
+FONT_SECTION = (FONT_NAME, 15, "bold")    # ~20.0px: Section Title
+FONT_SUBTITLE = (FONT_NAME, 12, "bold")   # ~16.0px: Sub-section
 FONT_LARGE_TOTAL = (FONT_MONO_NAME, 22, "bold")
-FONT_BOLD = (FONT_NAME, 10, "bold")
-FONT_REGULAR = (FONT_NAME, 10)
-FONT_SMALL = (FONT_NAME, 10)
-FONT_CAPTION = (FONT_NAME, 10)
+FONT_BOLD = (FONT_NAME, 12, "bold")       # ~16.0px: Bold body
+FONT_REGULAR = (FONT_NAME, 12)            # ~16.0px: Base body text (16px)
+FONT_SMALL = (FONT_NAME, 10)              # ~13.3px: Tabel padat & helper
+FONT_CAPTION = FONT_SMALL
 FONT_MONO = (FONT_MONO_NAME, 10)
 FONT_PAGE_TITLE = FONT_TITLE
 FONT_SUB_SECTION = FONT_SUBTITLE
-FONT_LABEL = (FONT_NAME, 10, "bold")
+FONT_LABEL = (FONT_NAME, 11, "bold")      # ~14.7px: Label form padat
 FONT_BODY = FONT_REGULAR
-FONT_MICRO = (FONT_NAME, 9)
+FONT_MICRO = (FONT_NAME, 9)               # ~12.0px: Micro / paginasi
 FONT_EMPHASIS = FONT_BOLD
 
+# Corner Radius & Icon Sizing Tokens (Modern-Profesional + alignment ke line-height 24px)
+RADIUS_SM = 4
+RADIUS_MD = 8
+RADIUS_LG = 12
+ICON_BOX_SIZE = 24
+ICON_GLYPH_SM = 16
+ICON_GLYPH_MD = 20
+
 # -----------------------------------------------------------------------------
-# 2. SEMANTIC DESIGN TOKEN SYSTEM (WCAG AAA/AA COMPLIANT)
+# 2. SEMANTIC DESIGN TOKEN SYSTEM (WCAG AAA/AA COMPLIANT — SOFT OFF-WHITE SURFACES)
 # -----------------------------------------------------------------------------
-# Surface Tokens
-BG_APP_CANVAS = "#f1f5f9"      # Slate-100: Neutral Window Canvas
+# Surface Tokens (hindari pure #ffffff dan pure #000000 agar mata tidak cepat lelah)
+BG_APP_CANVAS = "#eef2f6"      # Soft Neutral Canvas
 BG_MAIN = BG_APP_CANVAS
 BG_MAIN_CANVAS = BG_APP_CANVAS
 COLOR_SECONDARY_BG = BG_APP_CANVAS
 BG_SIDEBAR_TEAL = "#0f766e"    # Deep Teal Brand
 BG_SIDEBAR_HOVER = "#115e59"   # Darker Teal on Hover
 BG_SIDEBAR_ACTIVE = "#134e4a"  # Deep Teal on Active
-BG_HEADER_WHITE = "#ffffff"    # Pure White Top Header
+BG_HEADER_WHITE = "#f8fafc"    # Soft Off-White Top Header
 BG_STATUS_BAR = "#e2e8f0"      # Slate-200 Soft Footer
 
-BG_SURFACE_CARD = "#ffffff"    # Pure White: Container & Form Cards
+BG_SURFACE_CARD = "#fafcfe"    # Soft Off-White: Container & Form Cards (kontras >=4.5:1 dgn semua teks AA)
 BG_CARD = BG_SURFACE_CARD
 BG_SURFACE = BG_SURFACE_CARD
-BG_INPUT_FIELD = "#ffffff"     # Pure White: Primary Form Input Background
-BG_INPUT_MUTED = "#f8fafc"     # Slate-50: Secondary / Group Box Container
+BG_INPUT_FIELD = "#f8fafc"     # Soft Off-White: Primary Form Input Background
+BG_INPUT_MUTED = "#f1f5f9"     # Slate-100: Secondary / Group Box Container
 BG_INPUT = BG_INPUT_MUTED
 BG_INPUT_DISABLED = "#e2e8f0"  # Slate-200: Clear Disabled / Read-Only Background
 
 # Modal & Dialog Unified Design Tokens
-BG_MODAL_CANVAS = "#f1f5f9"    # Slate-100: Standard Modal Window Background
+BG_MODAL_CANVAS = "#eef2f6"    # Soft Neutral Modal Window Background
 BG_MODAL_HEADER = "#0f766e"    # Deep Emerald Teal: Unified Brand Header
-BG_MODAL_CARD = "#ffffff"      # Pure White Form Card
-BG_ROW_ODD = "#ffffff"         # Zebra Striping: White Row
-BG_ROW_EVEN = "#f8fafc"        # Zebra Striping: Slate-50 Soft Tint Row
+BG_MODAL_CARD = "#fafcfe"      # Soft Off-White Form Card
+BG_ROW_ODD = "#fafcfe"         # Zebra Striping: Soft Off-White Row
+BG_ROW_EVEN = "#f1f5f9"        # Zebra Striping: Slate-100 Soft Tint Row
 
 # Typography Tokens (Mathematically verified against #ffffff)
 TEXT_PRIMARY = "#0f172a"       # Slate-900: Ratio 16.5:1 on White (Headings & Input Values)
@@ -692,14 +701,14 @@ def apply_ttk_theme(root, theme_name="flatly"):
         foreground=[("selected", "#ffffff"), ("active", TEXT_DARK)]
     )
 
-    # Treeview (Data Tables)
-    tv_bg = "#0f172a" if is_dark else "#ffffff"
-    tv_fg = "#f8fafc" if is_dark else "#0f172a"
-    hd_bg = "#1e293b" if is_dark else "#e2e8f0"
-    hd_fg = "#ffffff" if is_dark else "#0f172a"
+    # Treeview (Data Tables) — rowheight grid 8px (32px) agar padat & rapi di 1366x768
+    tv_bg = "#0f172a" if is_dark else BG_SURFACE_CARD
+    tv_fg = "#f8fafc" if is_dark else TEXT_PRIMARY
+    hd_bg = "#1e293b" if is_dark else BG_STATUS_BAR
+    hd_fg = "#ffffff" if is_dark else TEXT_PRIMARY
 
-    tv_rowheight = max(30, scale_dpi(30))
-    tv_hd_pad = max(6, scale_dpi(6))
+    tv_rowheight = max(32, scale_dpi(32))
+    tv_hd_pad = max(8, scale_dpi(8))
 
     style.configure("Treeview",
         background=tv_bg,
@@ -726,11 +735,11 @@ def apply_ttk_theme(root, theme_name="flatly"):
     style.configure("Vertical.TScrollbar", background="#64748b", troughcolor="#f1f5f9", borderwidth=0, arrowsize=max(14, scale_dpi(14)))
     style.configure("Error.TEntry", fieldbackground=BG_ERROR, bordercolor=BORDER_ERROR, lightcolor=BORDER_ERROR, darkcolor=BORDER_ERROR, relief="solid", borderwidth=2)
 
-    # Comboboxes & Entries (Selaras persis: border kotak solid, font, background, dan padding)
+    # Comboboxes & Entries (Selaras persis: border kotak solid, font, background, dan padding grid 4/8px)
     style.configure(
         "TCombobox",
-        padding=[max(6, scale_dpi(6)), max(4, scale_dpi(4))],
-        font=(FONT_NAME, 9),
+        padding=[max(8, scale_dpi(8)), max(4, scale_dpi(4))],
+        font=(FONT_NAME, 10),
         fieldbackground=BG_INPUT_FIELD,
         background=BG_SURFACE_CARD,
         foreground=TEXT_PRIMARY,
@@ -751,8 +760,8 @@ def apply_ttk_theme(root, theme_name="flatly"):
 
     style.configure(
         "TEntry",
-        padding=[max(6, scale_dpi(6)), max(4, scale_dpi(4))],
-        font=(FONT_NAME, 9),
+        padding=[max(8, scale_dpi(8)), max(4, scale_dpi(4))],
+        font=(FONT_NAME, 10),
         fieldbackground=BG_INPUT_FIELD,
         foreground=TEXT_PRIMARY,
         bordercolor=BORDER_DEFAULT,
@@ -840,6 +849,28 @@ def _get_monitor_for_window(window) -> tuple:
             return 0, 0, window.winfo_screenwidth(), window.winfo_screenheight()
         except Exception:
             return 0, 0, 1366, 768
+
+
+def clamp_window_geometry(window, width: int, height: int, apply_scale: bool = False) -> tuple[int, int]:
+    """Membatasi ukuran dialog agar tidak melebihi area kerja layar/monitor aktif (aman di 1366x768 DPI 100-125%)."""
+    w = scale_dpi(width) if apply_scale else int(width)
+    h = scale_dpi(height) if apply_scale else int(height)
+    try:
+        _mx, _my, sw, sh = _get_monitor_for_window(window)
+        try:
+            tk_sw = int(window.winfo_screenwidth())
+            tk_sh = int(window.winfo_screenheight())
+            if tk_sw > 0:
+                sw = min(sw, tk_sw)
+            if tk_sh > 0:
+                sh = min(sh, tk_sh)
+        except Exception:
+            pass
+        w = min(w, max(scale_dpi(480), sw - scale_dpi(40)))
+        h = min(h, max(scale_dpi(360), sh - scale_dpi(85)))
+    except Exception:
+        pass
+    return w, h
 
 
 def center_window(window, width, height, parent=None):

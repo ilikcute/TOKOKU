@@ -746,6 +746,7 @@ def post_from_purchase_return(
     user_id: int,
     allow_locked_period: bool = False,
     ap_deduction: Optional[Decimal] = None,
+    relieved_cost_total: Optional[Decimal] = None,
 ) -> Optional[JournalEntry]:
     """
     Jurnal Retur Pembelian ke Supplier:
@@ -802,12 +803,32 @@ def post_from_purchase_return(
             "description": f"Pengurangan Utang Retur Pembelian #{ret.return_no}"
         })
 
+    inv_credit = (
+        quantize_money(to_decimal(relieved_cost_total))
+        if (relieved_cost_total is not None and to_decimal(relieved_cost_total) > Decimal("0.00"))
+        else dpp_val
+    )
     lines.append({
         "account_code": "1301",
         "debit": Decimal("0.00"),
-        "credit": dpp_val,
+        "credit": inv_credit,
         "description": f"Pengurangan Persediaan Retur Beli #{ret.return_no}"
     })
+    cost_variance = quantize_money(dpp_val - inv_credit)
+    if cost_variance > Decimal("0.00"):
+        lines.append({
+            "account_code": "5101",
+            "debit": Decimal("0.00"),
+            "credit": cost_variance,
+            "description": f"Selisih HPP Retur Beli #{ret.return_no}"
+        })
+    elif cost_variance < Decimal("0.00"):
+        lines.append({
+            "account_code": "5101",
+            "debit": abs(cost_variance),
+            "credit": Decimal("0.00"),
+            "description": f"Selisih HPP Retur Beli #{ret.return_no}"
+        })
     if tax_val > Decimal("0.00"):
         lines.append({
             "account_code": "1401",
@@ -1026,8 +1047,8 @@ def post_from_sales_return(
     Serta pemulihan persediaan: D 1301 Persediaan, K 5101 HPP
     """
     refund_total = quantize_money(to_decimal(sr.total_amount))
-    if refund_total <= Decimal("0.00"):
-        return None
+    if refund_total < Decimal("0.00"):
+        refund_total = Decimal("0.00")
 
     pt_refund = quantize_money(
         to_decimal(point_refund_amount if point_refund_amount is not None else getattr(sr, "point_refund_amount", 0) or 0)
@@ -1091,6 +1112,9 @@ def post_from_sales_return(
             u_cost = fallback_cost_map.get(d.product_id, Decimal("0.00"))
         if u_cost > Decimal("0"):
             cogs_recovery += quantize_money(to_decimal(d.return_qty) * u_cost)
+
+    if refund_total <= Decimal("0.00") and cogs_recovery <= Decimal("0.00"):
+        return None
 
     entry_dt = sr.return_date or get_today_wib()
     ref_key = sr.return_no

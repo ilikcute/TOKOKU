@@ -29,9 +29,10 @@ from desktop.design_system import (
 )
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
+from desktop.config import PROJECT_ROOT
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_secondary, create_btn_save, create_btn_dark
-ENV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+ENV_PATH = os.path.join(PROJECT_ROOT, ".env")
 SQLITE_URL_DEFAULT = "sqlite:///./tokoku.db"
 FLAG_FALLBACK = "ALLOW_SQLITE_FALLBACK"
 

@@ -17,7 +17,7 @@ from desktop.styles import (
     TEXT_ON_DARK,
     TEXT_PRIMARY,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20
+from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.views.button_helper import create_btn_primary, create_btn_outline
 from desktop.views.modal_helper import StandardModal
 from desktop.api_client import api_client, run_in_background
@@ -49,7 +49,7 @@ class SupervisorOverrideDialog(StandardModal):
             super().close_modal()
 
     def _build_ui(self):
-        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_12)
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_12)
         card.pack(fill="both", expand=True)
 
         # Action description notice
@@ -116,7 +116,7 @@ class SupervisorOverrideDialog(StandardModal):
         self.btn_cancel.configure(state="disabled")
         self.ent_username.configure(state="disabled")
         self.ent_password.configure(state="disabled")
-        self.prog_bar.pack(fill="x", pady=(0, 6), before=self.btn_submit.master)
+        self.prog_bar.pack(fill="x", pady=(0, 6))
         self.prog_bar.start(10)
 
         def _task():
@@ -130,6 +130,7 @@ class SupervisorOverrideDialog(StandardModal):
             if not self.winfo_exists():
                 return
             self.prog_bar.stop()
+            self.is_verifying = False
             self.close_modal()
             if callable(self.on_authorized):
                 if self.include_credentials and isinstance(res, dict):

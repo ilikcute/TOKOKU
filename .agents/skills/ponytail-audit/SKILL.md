@@ -82,7 +82,7 @@ Then the findings in three groups, most important first, skip empty groups:
 - **Nice to have:** small speed-ups, shorter forms.
 
 Number findings across all groups, so the user can say "fix 2 and 5".
-**Limit to the top 30 most critical findings across all groups to avoid output truncation. If there are more, summarize the rest in a single bullet point at the end.**
+**Limit to the top 50 most critical findings across all groups to avoid output truncation. If there are more, summarize the rest in a single bullet point at the end.**
 
 Every finding has all four parts, each one or two short sentences:
 

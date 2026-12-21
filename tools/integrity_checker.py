@@ -120,14 +120,14 @@ def run_checks(cur, prev_ts):
         new_cnt = cur.fetchone()[0]
         checks[-1]["count_baru"] = int(new_cnt)
 
-    # --- INV-02: subtotal header <> SUM(subtotal detail) ---
+    # --- INV-02: subtotal header (gross) <> SUM(subtotal + discount_amount) detail ---
     q2 = """
         SELECT COUNT(*),
                COALESCE(SUM(t.subtotal - x.s), 0),
                COALESCE(SUM(ABS(t.subtotal - x.s)), 0),
                COALESCE(SUM(t.subtotal < x.s), 0),
                COALESCE(SUM(t.subtotal > x.s), 0)
-        FROM (SELECT transaction_id t_id, SUM(subtotal) s
+        FROM (SELECT transaction_id t_id, SUM(subtotal + COALESCE(discount_amount, 0)) s
               FROM transaction_details GROUP BY transaction_id) x
         JOIN transactions t ON t.id = x.t_id
         WHERE ABS(t.subtotal - x.s) > 0.05
@@ -144,7 +144,7 @@ def run_checks(cur, prev_ts):
         cur.execute(
             """
             SELECT COUNT(*)
-            FROM (SELECT transaction_id t_id, SUM(subtotal) s
+            FROM (SELECT transaction_id t_id, SUM(subtotal + COALESCE(discount_amount, 0)) s
                   FROM transaction_details GROUP BY transaction_id) x
             JOIN transactions t ON t.id = x.t_id
             WHERE ABS(t.subtotal - x.s) > 0.05 AND t.created_at >= %s

@@ -326,6 +326,8 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None, mode="full", since_time=None
 
         for model_cls, table_name in master_models:
             col_names = [col.name for col in model_cls.__table__.columns]
+            # SQLite hard cap SQLITE_MAX_VARIABLE_NUMBER=32766; jaga batch delta di bawah 30.000 bind param
+            batch_limit = max(1, min(CHUNK_SIZE, 30000 // max(1, len(col_names)))) if mode == "delta" else CHUNK_SIZE
             batch_dicts = []
             total_copied = 0
 
@@ -338,7 +340,7 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None, mode="full", since_time=None
             for row in query.yield_per(CHUNK_SIZE):
                 row_dict = {col_name: getattr(row, col_name, None) for col_name in col_names}
                 batch_dicts.append(row_dict)
-                if len(batch_dicts) >= CHUNK_SIZE:
+                if len(batch_dicts) >= batch_limit:
                     if mode == "delta":
                         stmt = sqlite_insert(model_cls).values(batch_dicts)
                         conflict_kw = {
@@ -575,11 +577,11 @@ def _validate_server_trx_pricing(
             reward_qty_by_prod[prod_id] = reward_qty_by_prod.get(prod_id, ZERO_MONEY) + dq
         else:
             allowed_prices = [quantize_money(to_decimal(prod.sell_price or 0))]
-            if prod.tier_silver_min_qty and to_decimal(prod.tier_silver_min_qty) > 0 and dq >= to_decimal(prod.tier_silver_min_qty) and prod.tier_silver_price is not None:
+            if prod.tier_silver_min_qty and to_decimal(prod.tier_silver_min_qty) > 0 and dq >= to_decimal(prod.tier_silver_min_qty) and to_decimal(prod.tier_silver_price or 0) > ZERO_MONEY:
                 allowed_prices.append(quantize_money(to_decimal(prod.tier_silver_price)))
-            if prod.tier_gold_min_qty and to_decimal(prod.tier_gold_min_qty) > 0 and dq >= to_decimal(prod.tier_gold_min_qty) and prod.tier_gold_price is not None:
+            if prod.tier_gold_min_qty and to_decimal(prod.tier_gold_min_qty) > 0 and dq >= to_decimal(prod.tier_gold_min_qty) and to_decimal(prod.tier_gold_price or 0) > ZERO_MONEY:
                 allowed_prices.append(quantize_money(to_decimal(prod.tier_gold_price)))
-            if prod.tier_platinum_min_qty and to_decimal(prod.tier_platinum_min_qty) > 0 and dq >= to_decimal(prod.tier_platinum_min_qty) and prod.tier_platinum_price is not None:
+            if prod.tier_platinum_min_qty and to_decimal(prod.tier_platinum_min_qty) > 0 and dq >= to_decimal(prod.tier_platinum_min_qty) and to_decimal(prod.tier_platinum_price or 0) > ZERO_MONEY:
                 allowed_prices.append(quantize_money(to_decimal(prod.tier_platinum_price)))
             allowed_prices.extend(hist_price_map.get(prod_id, ()))
             min_allowed_sell = min(allowed_prices)
@@ -1125,6 +1127,7 @@ def sync_offline_trxs_to_mysql(current_user=None):
                         hist_price_map,
                         active_promos,
                         reward_promo_prod_ids,
+                        trx_date=trx_date,
                     )
                 new_trx = Transaction(**trx_dict)
                 mysql_db.add(new_trx)

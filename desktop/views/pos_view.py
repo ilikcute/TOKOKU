@@ -1049,7 +1049,7 @@ class POSView(tk.Frame):
             subtotal += round(item["qty"] * item["sell_price"])
             total_discount += item.get("discount_amount", 0.0)
 
-        if self.server_pricing_valid and self.server_pricing:
+        if self.cart and self.server_pricing_valid and self.server_pricing:
             if self.server_pricing.get("subtotal") is not None:
                 subtotal = float(self.server_pricing["subtotal"])
             if self.server_pricing.get("total_discount") is not None:
@@ -2459,6 +2459,14 @@ class POSView(tk.Frame):
             self._invalidate_checkout_key()
         if hasattr(self, "stock_warnings"):
             self.stock_warnings.clear()
+        self.pending_sales = []
+        if hasattr(self, "btn_pending"):
+            try:
+                self.btn_pending.configure(text="[F3] Pending")
+            except Exception:
+                pass
+        self.server_pricing = None
+        self.server_pricing_valid = False
         self.cart.clear()
         self._sync_bogo_rewards()
         self._recalculate_promos()
@@ -3324,7 +3332,7 @@ class POSView(tk.Frame):
         yang sengaja dibuat TIDAK lebih rendah dari angka server, sehingga kasir
         tidak pernah menagih kurang; server tetap penentu akhir saat checkout.
         """
-        if self.server_pricing_valid and self.server_pricing:
+        if self.cart and self.server_pricing_valid and self.server_pricing:
             try:
                 return float(self.server_pricing.get("grand_total") or 0.0)
             except (TypeError, ValueError):
@@ -3852,7 +3860,7 @@ class POSView(tk.Frame):
 
         # ⚡ PPN-001 (FASE 3): angka otoritatif dari server (termasuk PPN) dipakai
         # begitu tersedia; sebelum itu tampilkan perkiraan lokal yang setara.
-        if self.server_pricing_valid and self.server_pricing:
+        if self.cart and self.server_pricing_valid and self.server_pricing:
             if self.server_pricing.get("subtotal") is not None:
                 subtotal = float(self.server_pricing["subtotal"])
             if self.server_pricing.get("total_discount") is not None:
@@ -4224,6 +4232,8 @@ class POSView(tk.Frame):
                 return
             try:
                 # Transaksi Berhasil
+                if hasattr(self, "_stop_qris_polling"):
+                    self._stop_qris_polling()
                 self._invalidate_checkout_key()
                 if getattr(self, "_preview_sync_timer", None):
                     try:
@@ -4231,6 +4241,8 @@ class POSView(tk.Frame):
                     except Exception:
                         pass
                     self._preview_sync_timer = None
+                self.server_pricing = None
+                self.server_pricing_valid = False
                 self.stock_warnings.clear()
                 self.cart.clear()
                 self.render_cart()

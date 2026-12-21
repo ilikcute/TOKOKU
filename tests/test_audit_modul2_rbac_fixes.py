@@ -232,16 +232,27 @@ def test_admin_update_own_password_returns_new_access_token():
     try:
         admin = db.query(User).filter(User.username == "admin").first()
         admin_id = admin.id
+        orig_tv = admin.token_version
     finally:
         db.close()
 
-    res = client.put(f"/api/auth/users/{admin_id}", headers=headers_admin, json={"password": "NewAdminPass123"})
-    assert res.status_code == 200, f"Expected 200, got {res.status_code}: {res.text}"
-    data = res.json()
-    assert "access_token" in data
-    assert data["token_type"] == "bearer"
+    try:
+        res = client.put(f"/api/auth/users/{admin_id}", headers=headers_admin, json={"password": "NewAdminPass123"})
+        assert res.status_code == 200, f"Expected 200, got {res.status_code}: {res.text}"
+        data = res.json()
+        assert "access_token" in data
+        assert data["token_type"] == "bearer"
 
-    # Reset kembali ke admin123 menggunakan access_token baru
-    new_headers = {"Authorization": f"Bearer {data['access_token']}"}
-    res_back = client.put(f"/api/auth/users/{admin_id}", headers=new_headers, json={"password": "admin123"})
-    assert res_back.status_code == 200
+        # Reset kembali ke admin123 menggunakan access_token baru
+        new_headers = {"Authorization": f"Bearer {data['access_token']}"}
+        res_back = client.put(f"/api/auth/users/{admin_id}", headers=new_headers, json={"password": "admin123"})
+        assert res_back.status_code == 200
+    finally:
+        db = SessionLocal()
+        try:
+            admin = db.query(User).filter(User.id == admin_id).first()
+            if admin:
+                admin.token_version = orig_tv
+                db.commit()
+        finally:
+            db.close()

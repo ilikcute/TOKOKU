@@ -804,6 +804,36 @@ def create_user(
 
     return {"message": "User berhasil didaftarkan", "user_id": new_user.id}
 
+def _assert_actor_can_manage_target_role(current_user: User, target_user: User) -> None:
+    """Cegah non-Admin memodifikasi/unlock/hapus akun dengan role lebih tinggi atau Admin."""
+    if target_user.id == current_user.id:
+        return
+    actor_is_super = bool(
+        (current_user.role and current_user.role.name.lower() == "admin")
+        or has_permission(current_user, "*")
+    )
+    if actor_is_super:
+        return
+    target_is_admin = bool(
+        target_user.username.lower() == "admin"
+        or (target_user.role and target_user.role.name.lower() == "admin")
+    )
+    if target_is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Akses Ditolak: Hanya Administrator yang berhak mengelola akun Administrator!"
+        )
+    actor_perms = set(_extract_user_perms(current_user)[1])
+    target_perms = set(_extract_user_perms(target_user)[1])
+    target_is_mgr = bool(target_user.role and target_user.role.is_manager)
+    actor_is_mgr = bool(current_user.role and current_user.role.is_manager)
+    if "*" in target_perms or not target_perms.issubset(actor_perms) or (target_is_mgr and not actor_is_mgr):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Eskalasi Hak Akses Ditolak: Anda tidak dapat mengelola akun dengan wewenang di atas akun Anda."
+        )
+
+
 def _enforce_manage_user_store(current_user: User, target_user: User, next_store_id: Optional[int] = None) -> None:
     """Pastikan user non-Admin cabang hanya mengelola akun di cabangnya sendiri."""
     actor_is_admin = bool(current_user.role and current_user.role.name.lower() == "admin")
@@ -831,28 +861,8 @@ def update_user(
     actor_is_admin = bool(current_user.role and current_user.role.name.lower() == "admin")
     target_user_is_admin = bool(user.username.lower() == "admin" or (user.role and user.role.name.lower() == "admin"))
 
-    # 🛡️ PENCEGAHAN PENGAMBILALIHAN AKUN ADMIN (Temuan Kritis 2):
-    # Non-admin tidak boleh mengubah akun Admin apapun (termasuk password, role, atau status)
-    if target_user_is_admin and not actor_is_admin:
-        logger.warning(
-            f"[SECURITY ALERT] Percobaan pengubahan akun Admin oleh non-admin '{current_user.username}' pada '{user.username}'."
-        )
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Akses Ditolak: Hanya pengguna dengan Role Administrator yang berhak mengubah data akun Administrator!"
-        )
+    _assert_actor_can_manage_target_role(current_user, user)
     _enforce_manage_user_store(current_user, user, payload.warehouse_store_id)
-
-    # Akun 'admin' utama hanya boleh diubah kata sandinya oleh akun 'admin' itu sendiri atau akun Administrator
-    if user.username.lower() == "admin" and not actor_is_admin:
-        if payload.password and payload.password.strip():
-            logger.warning(
-                f"[SECURITY ALERT] Percobaan ubah password admin utama oleh '{current_user.username}'."
-            )
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Akses Ditolak: Hanya pengguna dengan Role Administrator yang berhak mengubah kata sandi akun Admin!"
-            )
 
     # 🛡️ PROTEKSI ADMIN TERAKHIR (Temuan Tinggi 4):
     def get_active_admin_count():
@@ -1001,7 +1011,7 @@ def update_user_photo(
     if target_is_admin and not actor_is_admin and user.id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Hanya Administrator yang boleh mengubah foto akun Admin!")
     if user.id != current_user.id:
-        enforce_store_access(current_user, user.warehouse_store_id, "Anda hanya dapat mengubah foto staf di cabang Anda sendiri.")
+        _enforce_manage_user_store(current_user, user)
     user.photo = _validate_user_photo_data_uri(payload.photo)
     db.commit()
     db.refresh(user)
@@ -1017,6 +1027,7 @@ def unlock_user(
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User tidak ditemukan!")
+    _assert_actor_can_manage_target_role(current_user, user)
     _enforce_manage_user_store(current_user, user)
 
     user.failed_login_attempts = 0
@@ -1042,11 +1053,7 @@ def delete_user(
     if user.username.lower() == "admin":
         raise HTTPException(status_code=400, detail="Akun Super Admin utama tidak dapat dihapus!")
 
-    if target_user_is_admin and not actor_is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Akses Ditolak: Hanya Administrator yang berhak menghapus akun Administrator!"
-        )
+    _assert_actor_can_manage_target_role(current_user, user)
     _enforce_manage_user_store(current_user, user)
 
     if user.id == current_user.id:

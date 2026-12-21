@@ -49,7 +49,9 @@ from tkinter import ttk
 import customtkinter as ctk
 
 from desktop.styles import (
-    FONT_NAME, FONT_TITLE, FONT_SECTION as _STYLES_FONT_SECTION, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
+    FONT_NAME, FONT_HERO, FONT_TITLE, FONT_SECTION as _STYLES_FONT_SECTION, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL, FONT_MONO,
+    FONT_LABEL as _STYLES_FONT_LABEL, FONT_MICRO as _STYLES_FONT_MICRO,
+    RADIUS_SM, RADIUS_MD, RADIUS_LG, ICON_BOX_SIZE, ICON_GLYPH_SM, ICON_GLYPH_MD,
     BG_MAIN, BG_SURFACE_CARD, BG_MODAL_CARD, BG_INPUT_FIELD, BG_INPUT_DISABLED, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
     BORDER_DEFAULT, BORDER_FOCUS,
@@ -57,23 +59,30 @@ from desktop.styles import (
 )
 
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10,
+    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_24, SP_32, SP_40, SP_48,
     PAGE_PADDING, CARD_PADDING, SECTION_GAP_Y, TREE_VIEW_PADDING,
-    FORM_ROW_PADY, FORM_LABEL_WIDTH, pad,
+    FORM_ROW_PADY, FORM_LABEL_WIDTH, PARAGRAPH_GAP, HEADING_PADY,
+    pad, nested_radius, pill_radius,
 )
 
 
 # -----------------------------------------------------------------------------
-# B. TYPOGRAPHY SCALE
+# B. TYPOGRAPHY SCALE (Hybrid Golden Ratio 1.618)
 # -----------------------------------------------------------------------------
 FONT_PAGE_TITLE = FONT_TITLE
 FONT_SECTION = _STYLES_FONT_SECTION
 FONT_SUB_SECTION = FONT_SUBTITLE
-FONT_LABEL = (FONT_NAME, 10, "bold")
+FONT_LABEL = _STYLES_FONT_LABEL
 FONT_BODY = FONT_REGULAR
 FONT_CAPTION = FONT_SMALL
-FONT_MICRO = (FONT_NAME, 9)
+FONT_MICRO = _STYLES_FONT_MICRO
 FONT_EMPHASIS = FONT_BOLD
+
+
+def configure_12col_grid(frame, minsize: int = 0):
+    """Mengonfigurasi grid desktop standar 12 kolom seragam pada container Tkinter."""
+    for col in range(12):
+        frame.grid_columnconfigure(col, weight=1, uniform="ds_col12", minsize=minsize)
 
 
 def auto_wrap_label(label, margin=8, min_width=120):
@@ -255,10 +264,10 @@ def build_tree_card(parent, *, expand=True, pady=(0, SP_8)):
 # -----------------------------------------------------------------------------
 # STANDAR FORM FILTER & PENCARIAN (Search & Filter Row Standards)
 # -----------------------------------------------------------------------------
-HEIGHT_FILTER_CONTROL = 28
-CORNER_RADIUS_FILTER = 6
-FONT_FILTER_LABEL = (FONT_NAME, 9, "bold")
-FONT_FILTER_INPUT = (FONT_NAME, 9)
+HEIGHT_FILTER_CONTROL = 32
+CORNER_RADIUS_FILTER = RADIUS_SM
+FONT_FILTER_LABEL = (FONT_NAME, 10, "bold")
+FONT_FILTER_INPUT = (FONT_NAME, 10)
 
 def ds_filter_label(parent, text="Cari:", fg=TEXT_SECONDARY, bg=None, **kwargs):
     """Label penjelas filter atau pencarian dengan hierarki font seragam."""

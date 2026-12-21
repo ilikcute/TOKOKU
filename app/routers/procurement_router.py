@@ -1652,6 +1652,13 @@ def create_goods_receipt(
     if rec_date > get_today_wib():
         raise HTTPException(status_code=400, detail="Tanggal penerimaan barang tidak boleh di masa depan!")
 
+    from app.services.journal_service import is_period_locked
+    if is_period_locked(db, payload.store_id, rec_date.year, rec_date.month):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Periode {rec_date.year}-{rec_date.month:02d} sudah ditutup buku (EOM LOCKED). Tidak dapat mencatat BPB baru."
+        )
+
     if not payload.delivery_note_no or not payload.delivery_note_no.strip():
         raise HTTPException(status_code=400, detail="Nomor Surat Jalan supplier (delivery_note_no) wajib diisi!")
 
@@ -2392,8 +2399,12 @@ def create_purchase_return(
 
             gr_details = db.query(GoodsReceiptDetail).filter(GoodsReceiptDetail.receipt_id == gr.id).all()
             received_map: Dict[int, Decimal] = {}
+            gr_max_price_map = {}
             for d in gr_details:
                 received_map[d.product_id] = received_map.get(d.product_id, Decimal("0.000")) + Decimal(str(d.received_qty or 0))
+                d_bp = to_decimal(getattr(d, "buy_price", 0) or 0)
+                if d_bp > gr_max_price_map.get(d.product_id, ZERO_MONEY):
+                    gr_max_price_map[d.product_id] = d_bp
 
             already_returned_rows = (
                 db.query(
@@ -2460,6 +2471,21 @@ def create_purchase_return(
 
             if gr.receipt_date and ret_dt < gr.receipt_date:
                 raise HTTPException(status_code=400, detail="Tanggal retur tidak boleh mendahului tanggal penerimaan barang (BPB)!")
+
+            from app.services.journal_service import is_period_locked
+            if is_period_locked(db, payload.store_id, ret_dt.year, ret_dt.month):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Periode {ret_dt.year}-{ret_dt.month:02d} sudah ditutup buku (EOM LOCKED). Tidak dapat mencatat Retur Pembelian."
+                )
+
+            for itm in payload.items:
+                max_bp = gr_max_price_map.get(itm.product_id, ZERO_MONEY)
+                if max_bp > ZERO_MONEY and to_decimal(itm.buy_price) > max_bp + Decimal("0.01"):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Harga retur (Rp {to_decimal(itm.buy_price):,.2f}) melebihi harga beli BPB asal (Rp {max_bp:,.2f}) untuk produk ID #{itm.product_id}!"
+                    )
 
             ret_product_ids = list({itm.product_id for itm in payload.items})
             ret_products_map = {}
@@ -2542,6 +2568,7 @@ def create_purchase_return(
             now_ret = get_now_wib_naive()
             ret_dsb_qty_by_pid: Dict[int, Decimal] = {}
             ret_dsb_price_by_pid: Dict[int, Decimal] = {}
+            relieved_cost_total = ZERO_MONEY
 
             for itm, prod, line_sub, line_tax in line_calcs:
 
@@ -2584,6 +2611,7 @@ def create_purchase_return(
                     qty=ret_qty_dec,
                     pac_cache=pac_cache,
                 )
+                relieved_cost_total = quantize_money(relieved_cost_total + to_decimal(relieved_cost or 0))
 
                 # Prioritaskan rak target (jika ada), lalu potong sisanya dari rak lain yang masih berstok
                 ordered_alloc = sorted(
@@ -2740,8 +2768,14 @@ def create_purchase_return(
             new_ret.ap_deduction_amount = ap_deduction_val
             db.flush()
 
-            # 4. Auto-Journaling GL Hook (Double-Entry Engine: Utang D / Kas D, Persediaan K, PPN Masukan K)
-            post_from_purchase_return(db=db, ret=new_ret, user_id=current_user.id, ap_deduction=ap_deduction_val)
+            # 4. Auto-Journaling GL Hook (Double-Entry Engine: Utang D / Kas D, Persediaan K, PPN Masukan K, Selisih HPP)
+            post_from_purchase_return(
+                db=db,
+                ret=new_ret,
+                user_id=current_user.id,
+                ap_deduction=ap_deduction_val,
+                relieved_cost_total=relieved_cost_total,
+            )
 
             db.commit()
             db.refresh(new_ret)

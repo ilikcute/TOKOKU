@@ -409,8 +409,17 @@ class APIClient:
         try:
             retry = None
             if Retry is not None:
-                # read=False: cegah retry otomatis saat read timeout agar tidak memperparah antrean server
-                retry = Retry(total=2, connect=2, read=False, status=2, backoff_factor=0.3, status_forcelist=(500, 502, 503, 504), raise_on_status=False)
+                # read=False: cegah retry otomatis saat read timeout; hanya retry GET/HEAD/OPTIONS pada 502/503/504
+                retry = Retry(
+                    total=2,
+                    connect=2,
+                    read=False,
+                    status=2,
+                    backoff_factor=0.3,
+                    status_forcelist=(502, 503, 504),
+                    allowed_methods=frozenset(["GET", "HEAD", "OPTIONS"]),
+                    raise_on_status=False,
+                )
             adapter = HTTPAdapter(pool_connections=15, pool_maxsize=30, max_retries=retry)
             sess.mount("http://", adapter)
             sess.mount("https://", adapter)

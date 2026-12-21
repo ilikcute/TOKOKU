@@ -325,13 +325,6 @@ def _record_debt_installment(
             detail=f"Jumlah {action_lbl} (Rp {float(total_reduction):,.0f}) melebihi sisa {label.lower()} saat ini (Rp {float(effective_rem):,.0f})!"
         )
 
-    # Cocokkan shift aktif dengan toko faktur agar kas laci antar cabang tidak tertukar
-    active_shift = db.query(ShiftLog).filter(
-        ShiftLog.user_id == current_user.id,
-        ShiftLog.store_id == debt.store_id,
-        ShiftLog.status == ShiftStatusEnum.OPEN
-    ).order_by(ShiftLog.id.desc()).first()
-
     method_enum = PaymentMethodEnum.CASH
     if payload.payment_method:
         raw_pm = str(payload.payment_method).strip().upper()
@@ -344,6 +337,18 @@ def _record_debt_installment(
                 status_code=400,
                 detail=f"Metode pembayaran '{payload.payment_method}' tidak valid! Pilih CASH, TRANSFER, DEBIT, atau QRIS."
             ) from exc
+
+    # Cocokkan shift aktif hari ini dengan toko faktur & kunci baris saat tunai agar tidak race dengan close_shift
+    shift_q = db.query(ShiftLog).filter(
+        ShiftLog.user_id == current_user.id,
+        ShiftLog.store_id == debt.store_id,
+        ShiftLog.status == ShiftStatusEnum.OPEN
+    ).order_by(ShiftLog.id.desc())
+    if method_enum == PaymentMethodEnum.CASH:
+        shift_q = shift_q.with_for_update()
+    active_shift = shift_q.first()
+    if active_shift and active_shift.start_time and active_shift.start_time.date() != get_today_wib():
+        active_shift = None
 
     init_paid = debt.paid_amount
     init_discount = debt.discount_amount
@@ -741,7 +746,10 @@ def get_tax_summary(
     # --- Retur penjualan (pengurang PPN keluaran) ---
     ret_q = db.query(
         func.coalesce(func.sum(SalesReturn.tax_amount), 0).label("tax"),
-        func.coalesce(func.sum(SalesReturn.total_amount - SalesReturn.tax_amount), 0).label("dpp"),
+        func.coalesce(
+            func.sum(case((SalesReturn.tax_amount > 0, SalesReturn.total_amount - SalesReturn.tax_amount), else_=0)),
+            0,
+        ).label("dpp"),
         func.count(SalesReturn.id).label("jml")
     ).filter(or_(SalesReturn.status.is_(None), SalesReturn.status != "CANCELLED"))
     if store_id:
@@ -759,7 +767,7 @@ def get_tax_summary(
     if ppn_keluaran < to_decimal(0):
         ppn_keluaran = to_decimal(0)
 
-    # --- PPN MASUKAN (BRUTO DARI BPB) ---
+    # --- PPN MASUKAN (BRUTO DARI BPB — DPP menjumlahkan nilai seluruh BPB sesuai kontrak PPN-001 Fase 5) ---
     gr_q = db.query(
         func.coalesce(func.sum(GoodsReceipt.tax_amount), 0).label("tax"),
         func.coalesce(func.sum(case((GoodsReceipt.dpp > 0, GoodsReceipt.dpp), else_=GoodsReceipt.total_amount)), 0).label("dpp"),
@@ -777,10 +785,13 @@ def get_tax_summary(
     dpp_masuk = to_decimal(gr_agg.dpp if gr_agg else 0)
     jml_bpb = int(gr_agg.jml if gr_agg else 0)
 
-    # --- Retur pembelian (pengurang PPN masukan) ---
+    # --- Retur pembelian (pengurang PPN masukan — hanya retur kena pajak yang masuk DPP) ---
     pret_q = db.query(
         func.coalesce(func.sum(PurchaseReturn.tax_amount), 0).label("tax"),
-        func.coalesce(func.sum(PurchaseReturn.total_amount), 0).label("dpp"),
+        func.coalesce(
+            func.sum(case((PurchaseReturn.tax_amount > 0, PurchaseReturn.total_amount), else_=0)),
+            0,
+        ).label("dpp"),
         func.count(PurchaseReturn.id).label("jml"),
     ).filter(or_(PurchaseReturn.status.is_(None), PurchaseReturn.status != "CANCELLED"))
     if store_id:
@@ -1798,6 +1809,11 @@ def create_fixed_asset(
         notes=payload.notes,
         created_by=current_user.id
     )
+    if is_period_locked(db, target_store, acq_date.year, acq_date.month):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Periode {acq_date.year}-{acq_date.month:02d} sudah ditutup buku (EOM LOCKED). Tidak dapat menambah aktiva tetap pada periode terkunci."
+        )
     try:
         db.add(asset)
         db.flush()

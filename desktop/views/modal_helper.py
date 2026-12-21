@@ -9,7 +9,7 @@ from desktop.styles import (
     BORDER_DEFAULT, BORDER_FOCUS,
     COLOR_PRIMARY, COLOR_GREEN, COLOR_RED, COLOR_BLUE, COLOR_YELLOW,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
-    set_window_icon, center_window, setup_treeview_zebra_striping, get_zebra_tag,
+    set_window_icon, center_window, clamp_window_geometry, setup_treeview_zebra_striping, get_zebra_tag,
     scale_dpi
 )
 from desktop.views.button_helper import (
@@ -78,11 +78,15 @@ class ScrollableCardFrame(tk.Frame):
 
     def _sync_scroll(self, _event=None):
         try:
-            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
-            bbox = self.canvas.bbox("all")
             ch = self.canvas.winfo_height()
-            if bbox and ch > 1:
-                need = (bbox[3] - bbox[1]) > ch
+            cw = self.canvas.winfo_width()
+            req_h = self.winfo_reqheight()
+            if ch > 1:
+                target_h = max(ch, req_h)
+                if getattr(self, "_last_win_h", None) != target_h:
+                    self._last_win_h = target_h
+                    self.canvas.itemconfig(self._win_id, height=target_h)
+                need = req_h > (ch + 1)
                 if need and not self._scrollbar_visible:
                     self.scrollbar.pack(side="right", fill="y")
                     self._scrollbar_visible = True
@@ -90,6 +94,11 @@ class ScrollableCardFrame(tk.Frame):
                     self.scrollbar.pack_forget()
                     self.canvas.yview_moveto(0.0)
                     self._scrollbar_visible = False
+                self.canvas.configure(scrollregion=(0, 0, max(1, cw), target_h))
+            else:
+                bbox = self.canvas.bbox("all")
+                if bbox:
+                    self.canvas.configure(scrollregion=bbox)
             self.bind_mousewheel(self)
         except Exception:
             pass
@@ -103,8 +112,9 @@ class ScrollableCardFrame(tk.Frame):
 
     def _on_mousewheel(self, event):
         try:
-            if self._scrollbar_visible:
-                self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            if self._scrollbar_visible and getattr(event, "delta", 0):
+                units = int(-1 * (event.delta / 120)) or (-1 if event.delta > 0 else 1)
+                self.canvas.yview_scroll(units, "units")
         except Exception:
             pass
 
@@ -202,27 +212,15 @@ class StandardModal(tk.Toplevel):
         icon_symbol="",
         subtitle=None,
         resizable=True,
-        scrollable=False,
+        scrollable=True,
         min_width=None,
         min_height=None,
         on_close=None,
         **kwargs
     ):
         super().__init__(parent, **kwargs)
-        # Terapkan High-DPI scaling pada dimensi modal
-        width = scale_dpi(width)
-        height = scale_dpi(height)
-
-        # Proteksi dimensi: otomatis batasi ukuran modal agar muat di layar laptop / POS (misal 1024x768 / 1280x720)
-        try:
-            sw = self.winfo_screenwidth()
-            sh = self.winfo_screenheight()
-            max_safe_w = max(scale_dpi(480), sw - scale_dpi(40))
-            max_safe_h = max(scale_dpi(360), sh - scale_dpi(85))
-            width = min(width, max_safe_w)
-            height = min(height, max_safe_h)
-        except Exception:
-            pass
+        # Terapkan High-DPI scaling + proteksi dimensi layar (aman di 1024x768 / 1366x768)
+        width, height = clamp_window_geometry(self, width, height, apply_scale=True)
 
         self.parent = parent
         self.modal_width = width
@@ -285,8 +283,8 @@ class StandardModal(tk.Toplevel):
             )
             self.lbl_modal_subtitle.pack(anchor="w", pady=(1, 0))
 
-        # 2. BOTTOM ACTION BAR (PINNED TO BOTTOM FIRST)
-        self.bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=scale_dpi(16), pady=scale_dpi(10))
+        # 2. BOTTOM ACTION BAR (PINNED TO BOTTOM FIRST — tombol footer standar sm ~32px agar hemat ruang 1366x768)
+        self.bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=scale_dpi(16), pady=scale_dpi(8))
         self.bottom_bar.pack(fill="x", side="bottom")
 
         # Tombol Batal / Tutup Standar di Kanan
@@ -294,22 +292,22 @@ class StandardModal(tk.Toplevel):
             self.bottom_bar, text="Batal [Esc]",
             command=self.close_modal, size="sm"
         )
-        self.btn_cancel.pack(side="right", padx=(scale_dpi(6), 0))
+        self.btn_cancel.pack(side="right", padx=(scale_dpi(8), 0))
 
-        # 3. MAIN CARD CONTAINER (WHITE FORM CONTAINER — KOTAK TEGAS + SCROLLBAR TTK TERPADU)
+        # 3. MAIN CARD CONTAINER (SOFT OFF-WHITE FORM CONTAINER — KOTAK TEGAS + SCROLLBAR TTK TERPADU)
         if scrollable:
             self.card_container = ScrollableCardFrame(
                 self, bg=BG_MODAL_CARD, border_color=BORDER_DEFAULT
             )
             self.card_container.outer_frame.pack(
-                fill="both", expand=True, padx=scale_dpi(16), pady=(scale_dpi(8), scale_dpi(6))
+                fill="both", expand=True, padx=scale_dpi(16), pady=(scale_dpi(8), scale_dpi(8))
             )
         else:
             self.card_container = ModalCardFrame(
                 self, bg=BG_MODAL_CARD, border_color=BORDER_DEFAULT
             )
             self.card_container.pack(
-                fill="both", expand=True, padx=scale_dpi(16), pady=(scale_dpi(8), scale_dpi(6))
+                fill="both", expand=True, padx=scale_dpi(16), pady=(scale_dpi(8), scale_dpi(8))
             )
         self.card = self.card_container
 
