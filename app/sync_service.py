@@ -1088,12 +1088,16 @@ def sync_offline_trxs_to_mysql(current_user=None):
                         f"Transaksi offline {trx.transaction_no} ditolak: bukan milik cabang toko akun Anda."
                     )
                 _reject_offline_point_payment(trx.transaction_no, raw_pm_hdr, getattr(trx, "payments", []))
+                if int(getattr(trx, "points_redeemed", 0) or 0) != 0:
+                    raise ValueError(f"Transaksi offline {trx.transaction_no} ditolak: penukaran poin tidak diizinkan saat offline.")
                 trx_date = (trx.created_at or get_now_wib_naive()).date()
                 if is_period_locked(mysql_db, trx.store_id, trx_date.year, trx_date.month):
                     raise ValueError(
                         f"Transaksi offline {trx.transaction_no} ditolak: Periode {trx_date.year}-{trx_date.month:02d} sudah tutup buku permanen (EOM LOCKED)."
                     )
                 trx_dict = {col.name: getattr(trx, col.name) for col in Transaction.__table__.columns if col.name not in ("id", "details", "payments")}
+                trx_dict["points_redeemed"] = 0
+                trx_dict["points_earned"] = 0
                 trx_dict["is_synced"] = True
                 if forced_user_id is not None:
                     trx_dict["user_id"] = forced_user_id
@@ -1292,6 +1296,10 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
 
     forced_user_id = getattr(current_user, "id", None)
     forced_store_id = getattr(current_user, "warehouse_store_id", None)
+    is_admin_actor = bool(current_user is not None and has_permission(current_user, "*"))
+    actor_role = getattr(current_user, "role", None) if current_user is not None else None
+    actor_role_l = (getattr(actor_role, "name", "") or "").strip().lower()
+    is_manager_or_admin = is_admin_actor or actor_role_l in ("admin", "supervisor", "manager") or bool(getattr(actor_role, "is_manager", False))
 
     MySQLSession = sessionmaker(bind=mysql_engine)
     mysql_db = MySQLSession()
@@ -1407,6 +1415,9 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                 synced_shift_ids.append(client_shift_id)
 
         # 2.5 Sync Cash Movements offline
+        if payload.get("cash_movements") and current_user is not None and not is_admin_actor:
+            if not has_permission(current_user, "shift_cash_move"):
+                raise ValueError("Akses ditolak: Anda tidak memiliki izin mutasi kas shift.")
         for mov in payload.get("cash_movements", []):
             voucher_no = mov.get("voucher_no")
             exist = mysql_db.query(CashMovement).filter(CashMovement.voucher_no == voucher_no).first() if voucher_no else None
@@ -1444,9 +1455,11 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                     sh_q = mysql_db.query(ShiftLog.id, ShiftLog.store_id).filter(ShiftLog.id == mov["shift_id"])
                     if mov_store_id:
                         sh_q = sh_q.filter(ShiftLog.store_id == mov_store_id)
+                    if not is_manager_or_admin and forced_user_id is not None:
+                        sh_q = sh_q.filter(ShiftLog.user_id == forced_user_id, ShiftLog.status == ShiftStatusEnum.OPEN)
                     sh_ok = sh_q.first()
                     if not sh_ok:
-                        raise ValueError(f"Shift {mov['shift_id']} bukan milik toko user ini.")
+                        raise ValueError(f"Shift {mov['shift_id']} tidak ditemukan, sudah ditutup, atau bukan milik Anda.")
                     mov_dict["shift_id"] = sh_ok[0]
                     mov_store_id = sh_ok[1]
                 else:
@@ -1543,6 +1556,10 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
             trx_dict["status"] = "COMPLETED"
             trx_dict["daily_closing_id"] = None
             trx_dict["is_synced"] = True
+            if int(trx.get("points_redeemed") or 0) != 0:
+                raise ValueError(f"Transaksi offline {trx_no} ditolak: penukaran poin tidak diizinkan saat offline.")
+            trx_dict["points_redeemed"] = 0
+            trx_dict["points_earned"] = 0
 
             # Validasi konsistensi matematis item & header agar angka dimanipulasi tidak lolos ke DB pusat
             raw_details = trx.get("details", [])
@@ -1600,19 +1617,24 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
                     ShiftLog.id == trx["shift_id"],
                     ShiftLog.store_id == trx_store_id
                 )
+                if not is_manager_or_admin and forced_user_id is not None:
+                    sh_q = sh_q.filter(ShiftLog.user_id == forced_user_id, ShiftLog.status == ShiftStatusEnum.OPEN)
                 if trx.get("register_no"):
                     sh_q = sh_q.filter(ShiftLog.register_no == trx["register_no"])
                 sh_ok = sh_q.first()
                 if sh_ok:
                     trx_dict["shift_id"] = sh_ok[0]
                 else:
-                    fallback_sh = mysql_db.query(ShiftLog.id).filter(
+                    fallback_q = mysql_db.query(ShiftLog.id).filter(
                         ShiftLog.store_id == trx_store_id,
                         ShiftLog.user_id == trx_user_id,
                         ShiftLog.status == ShiftStatusEnum.OPEN
-                    ).order_by(ShiftLog.id.desc()).first() or mysql_db.query(ShiftLog.id).filter(
-                        ShiftLog.store_id == trx_store_id
-                    ).order_by(ShiftLog.id.desc()).first()
+                    ).order_by(ShiftLog.id.desc())
+                    fallback_sh = fallback_q.first()
+                    if not fallback_sh and is_manager_or_admin:
+                        fallback_sh = mysql_db.query(ShiftLog.id).filter(
+                            ShiftLog.store_id == trx_store_id
+                        ).order_by(ShiftLog.id.desc()).first()
                     if fallback_sh:
                         trx_dict["shift_id"] = fallback_sh[0]
                     else:
@@ -1658,6 +1680,19 @@ def process_incoming_client_sync(payload: dict, current_user=None) -> dict:
 
             raw_payments = trx.get("payments") or []
             pay_method_str = _reject_offline_point_payment(trx_no, trx_dict.get("payment_method"), raw_payments)
+            if pay_method_str == "TRANSFER":
+                raise ValueError(f"Transaksi offline {trx_no} ditolak: metode pembayaran TRANSFER tidak didukung di kasir POS.")
+            try:
+                PaymentMethodEnum(pay_method_str)
+            except ValueError:
+                raise ValueError(f"Transaksi offline {trx_no} ditolak: metode pembayaran '{pay_method_str}' tidak valid.")
+            has_credit = (pay_method_str == "CREDIT") or any(
+                (str(pm.get("payment_method") or "").upper() == "CREDIT") for pm in raw_payments
+            )
+            if has_credit:
+                cust_obj = cust_map.get(trx_dict.get("customer_id"))
+                if not cust_obj or not bool(getattr(cust_obj, "is_active", True)):
+                    raise ValueError(f"Transaksi kredit offline {trx_no} wajib memilih pelanggan terdaftar yang aktif.")
             paid_cov = (
                 sum(_parse_sync_dec(pm.get("amount")) for pm in raw_payments)
                 if raw_payments else trx_dict.get("pay_amount", Decimal("0.00"))

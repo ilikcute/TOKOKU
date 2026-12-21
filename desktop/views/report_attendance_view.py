@@ -496,142 +496,135 @@ class ReportAttendanceView(tk.Frame):
             AttendanceDetailModal(self, matched)
 
     def _export_excel(self):
-        """Mengekspor seluruh data laporan absensi ke format file Excel (.xlsx)."""
+        """Mengekspor seluruh data laporan absensi ke format file Excel (.xlsx) di background thread."""
+        now_str = get_now_wib().strftime("%Y%m%d_%H%M%S")
+        filepath = filedialog.asksaveasfilename(
+            title="Simpan Laporan Absensi Excel",
+            defaultextension=".xlsx",
+            initialfile=f"Laporan_Absensi_Karyawan_{now_str}.xlsx",
+            filetypes=[("Excel Files", "*.xlsx")]
+        )
+        if not filepath:
+            return
+
         params = self._get_filter_params(for_export=True)
+        printed_at = get_now_wib().strftime("%d/%m/%Y %H:%M:%S")
+        period_lbl = f"{self.ent_start_date.get()} s.d {self.ent_end_date.get()}"
 
-        def fetch():
-            return api_client.get_attendance_history(**params)
-
-        def on_done(res, exc):
-            if exc:
-                messagebox.showerror("Export Gagal", f"Tidak dapat mengambil data untuk ekspor:\n{exc}", parent=self)
-                return
-
+        def _task():
+            res = api_client.get_attendance_history(**params)
             records = res.get("items", []) if isinstance(res, dict) else res
             if not records:
-                messagebox.showwarning("Peringatan", "Tidak ada data absensi untuk diekspor pada filter ini.", parent=self)
-                return
+                return {"empty": True}
+            if not HAS_OPENPYXL:
+                return {"fallback_tree": True, "filepath": filepath}
 
-            now_str = get_now_wib().strftime("%Y%m%d_%H%M%S")
-            filepath = filedialog.asksaveasfilename(
-                title="Simpan Laporan Absensi Excel",
-                defaultextension=".xlsx",
-                initialfile=f"Laporan_Absensi_Karyawan_{now_str}.xlsx",
-                filetypes=[("Excel Files", "*.xlsx")]
+            openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "Rekap Absensi"
+
+            ws.merge_cells("A1:K1")
+            ws["A1"] = "LAPORAN REKAPITULASI ABSENSI & KEHADIRAN KARYAWAN"
+            ws["A1"].font = Font(name="Calibri", size=14, bold=True, color="004D40")
+            ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+
+            ws.merge_cells("A2:K2")
+            ws["A2"] = f"Dicetak pada: {printed_at} WIB | Periode: {period_lbl}"
+            ws["A2"].font = Font(name="Calibri", size=10, italic=True)
+            ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
+
+            headers = ["No", "Tanggal", "NIK Karyawan", "Nama Karyawan", "Bagian / Role", "Toko / Cabang", "Jam Masuk", "Jam Pulang", "Durasi Kerja", "Status", "Catatan"]
+            ws.append([])
+            ws.append(headers)
+
+            fill_header = PatternFill(start_color="004D40", end_color="004D40", fill_type="solid")
+            font_header = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+            border_thin = Border(
+                left=Side(style='thin', color='CCCCCC'),
+                right=Side(style='thin', color='CCCCCC'),
+                top=Side(style='thin', color='CCCCCC'),
+                bottom=Side(style='thin', color='CCCCCC')
             )
-            if not filepath:
-                return
 
-            try:
-                if HAS_OPENPYXL:
-                    openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
-                    wb = openpyxl.Workbook()
-                    ws = wb.active
-                    ws.title = "Rekap Absensi"
+            for col_num in range(1, len(headers) + 1):
+                cell = ws.cell(row=4, column=col_num)
+                cell.fill = fill_header
+                cell.font = font_header
+                cell.alignment = Alignment(horizontal="center", vertical="center")
 
-                    # Header Title
-                    ws.merge_cells("A1:K1")
-                    ws["A1"] = "LAPORAN REKAPITULASI ABSENSI & KEHADIRAN KARYAWAN"
-                    ws["A1"].font = Font(name="Calibri", size=14, bold=True, color="004D40")
-                    ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
+            for i, r in enumerate(records):
+                in_raw = r.get("check_in_time") or ""
+                in_s = in_raw.split("T")[1][:8] if "T" in in_raw else (in_raw[11:19] if len(in_raw) >= 19 else "-")
+                out_raw = r.get("check_out_time") or ""
+                out_s = out_raw.split("T")[1][:8] if "T" in out_raw else (out_raw[11:19] if len(out_raw) >= 19 else "-")
+                row_data = [
+                    i + 1,
+                    r.get("attendance_date", "-"),
+                    str(r.get("nik") or r.get("display_nik") or "-"),
+                    r.get("user_name", "-"),
+                    r.get("user_role", "-"),
+                    r.get("store_name", "-"),
+                    in_s,
+                    out_s,
+                    r.get("work_duration_display", "-"),
+                    r.get("status", "-"),
+                    r.get("notes") or "-"
+                ]
+                ws.append([sanitize_csv_cell(v) for v in row_data])
+                curr_row = 5 + i
+                for col_num in range(1, len(headers) + 1):
+                    c = ws.cell(row=curr_row, column=col_num)
+                    c.border = border_thin
+                    if col_num in (1, 2, 3, 7, 8, 9, 10):
+                        c.alignment = Alignment(horizontal="center", vertical="center")
 
-                    ws.merge_cells("A2:K2")
-                    ws["A2"] = f"Dicetak pada: {get_now_wib().strftime('%d/%m/%Y %H:%M:%S')} WIB | Periode: {self.ent_start_date.get()} s.d {self.ent_end_date.get()}"
-                    ws["A2"].font = Font(name="Calibri", size=10, italic=True)
-                    ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
+            for col in ws.columns:
+                max_len = max(len(str(cell.value or '')) for cell in col)
+                col_letter = get_column_letter(col[0].column)
+                ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
 
-                    headers = ["No", "Tanggal", "NIK Karyawan", "Nama Karyawan", "Bagian / Role", "Toko / Cabang", "Jam Masuk", "Jam Pulang", "Durasi Kerja", "Status", "Catatan"]
-                    ws.append([])  # Baris 3 kosong
-                    ws.append(headers)  # Baris 4 header
-
-                    fill_header = PatternFill(start_color="004D40", end_color="004D40", fill_type="solid")
-                    font_header = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-                    border_thin = Border(
-                        left=Side(style='thin', color='CCCCCC'),
-                        right=Side(style='thin', color='CCCCCC'),
-                        top=Side(style='thin', color='CCCCCC'),
-                        bottom=Side(style='thin', color='CCCCCC')
-                    )
-
-                    for col_num in range(1, len(headers) + 1):
-                        cell = ws.cell(row=4, column=col_num)
-                        cell.fill = fill_header
-                        cell.font = font_header
-                        cell.alignment = Alignment(horizontal="center", vertical="center")
-
-                    for i, r in enumerate(records):
-                        in_raw = r.get("check_in_time") or ""
-                        in_s = in_raw.split("T")[1][:8] if "T" in in_raw else (in_raw[11:19] if len(in_raw) >= 19 else "-")
-                        out_raw = r.get("check_out_time") or ""
-                        out_s = out_raw.split("T")[1][:8] if "T" in out_raw else (out_raw[11:19] if len(out_raw) >= 19 else "-")
-
-                        row_data = [
-                            i + 1,
-                            r.get("attendance_date", "-"),
-                            str(r.get("nik") or r.get("display_nik") or "-"),
-                            r.get("user_name", "-"),
-                            r.get("user_role", "-"),
-                            r.get("store_name", "-"),
-                            in_s,
-                            out_s,
-                            r.get("work_duration_display", "-"),
-                            r.get("status", "-"),
-                            r.get("notes") or "-"
-                        ]
-                        ws.append([sanitize_csv_cell(v) for v in row_data])
-
-                        curr_row = 5 + i
-                        for col_num in range(1, len(headers) + 1):
-                            c = ws.cell(row=curr_row, column=col_num)
-                            c.border = border_thin
-                            if col_num in (1, 2, 7, 8, 9, 10):
-                                c.alignment = Alignment(horizontal="center", vertical="center")
-                            elif col_num == 3:
-                                c.alignment = Alignment(horizontal="center", vertical="center")
-
-                    for col in ws.columns:
-                        max_len = max(len(str(cell.value or '')) for cell in col)
-                        col_letter = get_column_letter(col[0].column)
-                        ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
-
-                    wb.save(filepath)
-                else:
-                    export_treeview_to_excel(self.tree, filepath)
-
-                messagebox.showinfo("Berhasil", f"Data absensi berhasil diekspor ke:\n{filepath}", parent=self)
-            except Exception as e:
-                messagebox.showerror("Error Ekspor", f"Gagal menyimpan file Excel:\n{e}", parent=self)
-
-        run_in_background(fetch, on_complete=on_done, root=self)
-
-    def _export_csv(self):
-        """Mengekspor data laporan absensi ke file CSV."""
-        params = self._get_filter_params(for_export=True)
-
-        def fetch():
-            return api_client.get_attendance_history(**params)
+            wb.save(filepath)
+            return {"filepath": filepath}
 
         def on_done(res, exc):
             if not self.winfo_exists():
                 return
             if exc:
-                messagebox.showerror("Export Gagal", f"Gagal mengambil data:\n{exc}", parent=self)
+                messagebox.showerror("Error Ekspor", f"Gagal mengekspor file Excel:\n{exc}", parent=self)
                 return
+            if res.get("empty"):
+                messagebox.showwarning("Peringatan", "Tidak ada data absensi untuk diekspor pada filter ini.", parent=self)
+                return
+            if res.get("fallback_tree"):
+                try:
+                    export_treeview_to_excel(self.tree, res["filepath"])
+                except Exception as e:
+                    messagebox.showerror("Error Ekspor", f"Gagal menyimpan file Excel:\n{e}", parent=self)
+                    return
+            messagebox.showinfo("Berhasil", f"Data absensi berhasil diekspor ke:\n{res['filepath']}", parent=self)
 
+        run_in_background(_task, on_complete=on_done, root=self)
+
+    def _export_csv(self):
+        """Mengekspor data laporan absensi ke file CSV di background thread."""
+        now_str = get_now_wib().strftime("%Y%m%d_%H%M%S")
+        filepath = filedialog.asksaveasfilename(
+            title="Simpan Laporan Absensi CSV",
+            defaultextension=".csv",
+            initialfile=f"Laporan_Absensi_Karyawan_{now_str}.csv",
+            filetypes=[("CSV Files", "*.csv")]
+        )
+        if not filepath:
+            return
+
+        params = self._get_filter_params(for_export=True)
+
+        def _task():
+            res = api_client.get_attendance_history(**params)
             records = res.get("items", []) if isinstance(res, dict) else res
             if not records:
-                messagebox.showwarning("Peringatan", "Tidak ada data absensi untuk diekspor.", parent=self)
-                return
-
-            now_str = get_now_wib().strftime("%Y%m%d_%H%M%S")
-            filepath = filedialog.asksaveasfilename(
-                title="Simpan Laporan Absensi CSV",
-                defaultextension=".csv",
-                initialfile=f"Laporan_Absensi_Karyawan_{now_str}.csv",
-                filetypes=[("CSV Files", "*.csv")]
-            )
-            if not filepath:
-                return
+                return {"empty": True}
 
             fieldnames = ["No", "Tanggal", "NIK", "Nama_Karyawan", "Bagian", "Toko", "Jam_Masuk", "Jam_Pulang", "Durasi_Kerja", "Status", "Catatan"]
             rows = []
@@ -640,7 +633,6 @@ class ReportAttendanceView(tk.Frame):
                 in_s = in_raw.split("T")[1][:8] if "T" in in_raw else (in_raw[11:19] if len(in_raw) >= 19 else "-")
                 out_raw = r.get("check_out_time") or ""
                 out_s = out_raw.split("T")[1][:8] if "T" in out_raw else (out_raw[11:19] if len(out_raw) >= 19 else "-")
-
                 rows.append([
                     i + 1,
                     r.get("attendance_date", "-"),
@@ -654,11 +646,21 @@ class ReportAttendanceView(tk.Frame):
                     r.get("status", "-"),
                     r.get("notes") or "-",
                 ])
-
             export_records_to_csv(filepath, fieldnames, rows)
-            messagebox.showinfo("Berhasil", f"Data berhasil diekspor ke CSV:\n{filepath}", parent=self)
+            return {"filepath": filepath}
 
-        run_in_background(fetch, on_complete=on_done, root=self)
+        def on_done(res, exc):
+            if not self.winfo_exists():
+                return
+            if exc:
+                messagebox.showerror("Export Gagal", f"Gagal mengekspor data:\n{exc}", parent=self)
+                return
+            if res.get("empty"):
+                messagebox.showwarning("Peringatan", "Tidak ada data absensi untuk diekspor.", parent=self)
+                return
+            messagebox.showinfo("Berhasil", f"Data berhasil diekspor ke CSV:\n{res['filepath']}", parent=self)
+
+        run_in_background(_task, on_complete=on_done, root=self)
 
     def _print_html_report(self):
         """Membuat pratinjau lembar rekapitulasi kehadiran A4 format cetak HTML."""

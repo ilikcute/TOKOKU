@@ -108,7 +108,7 @@ class DatePickerModal(tk.Toplevel):
 
         self._preferred_day = self.sel_day
         self._build_ui()
-        center_window(self, 480, 560, parent.winfo_toplevel())
+        center_window(self, _dw, _dh, parent.winfo_toplevel())
 
     def _build_ui(self):
         # 1. Header (Top)

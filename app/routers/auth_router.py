@@ -42,6 +42,10 @@ def _client_ip(request: Optional[Request]) -> str:
 
 def _prune_ip_fails(ip: str, now_ts: float) -> List[float]:
     cutoff = now_ts - _LOGIN_IP_WINDOW_SEC
+    if len(_LOGIN_IP_FAILS) > 1000:
+        stale = [k for k, v in _LOGIN_IP_FAILS.items() if not v or v[-1] <= cutoff]
+        for k in stale:
+            _LOGIN_IP_FAILS.pop(k, None)
     recent = [ts for ts in _LOGIN_IP_FAILS.get(ip, ()) if ts > cutoff]
     if recent:
         _LOGIN_IP_FAILS[ip] = recent
@@ -393,6 +397,7 @@ def authenticate_supervisor_user(
     required_permission: Optional[str] = None,
     target_store_id: Optional[int] = None,
     allow_manager_role: bool = False,
+    require_manager: bool = False,
 ) -> User:
     """Shared verification for Admin/Supervisor password overrides with lockout & store checks."""
     clean_username = (username or "").strip()
@@ -453,11 +458,24 @@ def authenticate_supervisor_user(
     if allow_manager_role and ("*" in user_perms or "settings_rbac" in user_perms):
         is_admin_or_spv = True
 
-    if not is_admin_or_spv and not has_req_perm:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Pengguna '{user.username}' bukan Supervisor/Admin atau tidak memiliki izin otorisasi yang dibutuhkan."
-        )
+    is_super_admin = (role_l == "admin") or ("*" in user_perms)
+    if not is_super_admin:
+        if require_manager and not is_admin_or_spv:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Pengguna '{user.username}' bukan Supervisor/Admin yang berhak memberikan otorisasi ini."
+            )
+        if req_perm:
+            if not has_req_perm:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Pengguna '{user.username}' bukan Supervisor/Admin atau tidak memiliki izin otorisasi '{req_perm}' yang dibutuhkan."
+                )
+        elif not is_admin_or_spv:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Pengguna '{user.username}' bukan Supervisor/Admin atau tidak memiliki izin otorisasi yang dibutuhkan."
+            )
 
     if target_store_id is not None:
         enforce_store_access(

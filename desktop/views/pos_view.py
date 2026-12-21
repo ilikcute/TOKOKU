@@ -77,7 +77,7 @@ from desktop.design_system import (
     ds_search_entry,
 )
 from desktop.spacing import SP_16
-from desktop.views.modal_helper import StandardModal
+from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config, save_client_config
 from app.services.payment_gateway_adapter import build_qris_payload
@@ -919,6 +919,12 @@ class POSView(tk.Frame):
             except Exception:
                 pass
             self._promo_poll_timer = None
+        if getattr(self, "_cust_lookup_timer", None):
+            try:
+                self.after_cancel(self._cust_lookup_timer)
+            except Exception:
+                pass
+            self._cust_lookup_timer = None
         if getattr(self, "_preview_sync_timer", None):
             try:
                 self.after_cancel(self._preview_sync_timer)
@@ -1423,9 +1429,9 @@ class POSView(tk.Frame):
         )
         btn_cancel_trx.pack(fill="x", ipady=scale_dpi(2))
 
-        # KONTEN DETAIL FINANSIAL & SETTLEMENT DI ATAS TOMBOL BAYAR
-        right_scroll_container = tk.Frame(right_frame, bg=BG_SURFACE_CARD)
-        right_scroll_container.pack(side="top", fill="both", expand=True, padx=10, pady=(2, 2))
+        # KONTEN DETAIL FINANSIAL & SETTLEMENT DI ATAS TOMBOL BAYAR (scrollable di layar 1366x768)
+        right_scroll_container = ScrollableCardFrame(right_frame, bg=BG_SURFACE_CARD, border_width=0)
+        right_scroll_container.outer_frame.pack(side="top", fill="both", expand=True, padx=10, pady=(2, 2))
 
         # 1. IDENTITAS PELANGGAN [F9]
         card_cust = FlatCardFrame(right_scroll_container, fg_color=BG_INPUT_MUTED, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -1446,7 +1452,7 @@ class POSView(tk.Frame):
         )
         self.ent_customer.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.ent_customer.insert(0, "Umum")
-        self.ent_customer.bind("<KeyRelease>", lambda e: self._on_customer_change())
+        self.ent_customer.bind("<KeyRelease>", self._on_customer_change)
         attach_focus_lifecycle(self.ent_customer)
 
         btn_pick_cust = create_btn_secondary(c_input_row, text="Pilih", command=self._show_customer_picker, size="sm")
@@ -2446,7 +2452,7 @@ class POSView(tk.Frame):
             self._stop_qris_polling()
         for timer_name in (
             "_promo_poll_timer", "_preview_sync_timer", "_search_timer",
-            "_catalog_timer", "_undo_timer", "_alert_timer", "_qris_poll_timer"
+            "_catalog_timer", "_undo_timer", "_alert_timer", "_qris_poll_timer", "_cust_lookup_timer"
         ):
             timer_val = getattr(self, timer_name, None)
             if timer_val:
@@ -2638,11 +2644,29 @@ class POSView(tk.Frame):
         create_btn_cancel(btn_bar, text="Batal", command=dlg.destroy).pack(side="left", padx=4)
 
         tree.bind("<Double-1>", lambda e: _do_recall())
+        tree.bind("<Return>", lambda e: _do_recall())
+        dlg.bind("<Escape>", lambda e: dlg.destroy())
 
     # --- CUSTOMER LOOKUP & MEMBERSHIP ---
-    def _on_customer_change(self):
-        cust_query = self.ent_customer.get().strip()
-        self._lookup_customer(cust_query)
+    def _on_customer_change(self, event=None):
+        if event is not None and getattr(event, "keysym", "") in (
+            "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R",
+            "Tab", "Up", "Down", "Left", "Right", "Escape", "Return",
+        ):
+            return
+        if getattr(self, "_cust_lookup_timer", None):
+            try:
+                self.after_cancel(self._cust_lookup_timer)
+            except Exception:
+                pass
+            self._cust_lookup_timer = None
+        if event is None:
+            self._lookup_customer(self.ent_customer.get().strip())
+            return
+        self._cust_lookup_timer = self.after(
+            250,
+            lambda: self._lookup_customer(self.ent_customer.get().strip()) if is_widget_alive(self) else None,
+        )
 
     def _apply_customer(self, found, query, prev_cust):
         if not is_widget_alive(self):
@@ -2702,7 +2726,13 @@ class POSView(tk.Frame):
                     self.customers.append(cust)
                 self._apply_customer(cust, query, prev_cust)
 
-            run_in_background(_bg_lookup, on_done=_on_lookup_done, on_error=lambda e: self._apply_customer(None, query, prev_cust), root=self)
+            run_in_background(
+                _bg_lookup,
+                on_done=_on_lookup_done,
+                on_error=lambda e: self._apply_customer(None, query, prev_cust),
+                root=self,
+                channel="pos:cust_lookup",
+            )
         else:
             self._apply_customer(None, query, prev_cust)
 
@@ -2722,7 +2752,11 @@ class POSView(tk.Frame):
         dlg.grab_set()
         center_window(dlg, modal_w, modal_h, parent=self)
 
-        tk.Label(dlg, text="Daftar Pelanggan / Member Terdaftar:", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(padx=12, pady=8, anchor="w")
+        tk.Label(dlg, text="Daftar Pelanggan / Member Terdaftar:", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(padx=12, pady=(8, 4), anchor="w")
+
+        search_var = tk.StringVar()
+        ent_pick_q = tk.Entry(dlg, textvariable=search_var, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        ent_pick_q.pack(fill="x", padx=12, pady=(0, 6))
 
         tree_f = tk.Frame(dlg, bg=BG_MAIN)
         tree_f.pack(fill="both", expand=True, padx=12, pady=4)
@@ -2745,13 +2779,26 @@ class POSView(tk.Frame):
         scr.pack(side="right", fill="y")
         tree.pack(side="left", fill="both", expand=True)
 
-        for c in self.customers:
-            tree.insert("", "end", iid=str(c.get("id")), values=(
-                c.get("name"),
-                c.get("phone", "-"),
-                c.get("tier", "REGULAR"),
-                f"{int(c.get('points_balance') or 0):,}",
-            ))
+        def _populate_picker(*_args):
+            for iid in tree.get_children():
+                tree.delete(iid)
+            kw = search_var.get().strip().lower()
+            shown = 0
+            for c in self.customers:
+                if kw and kw not in f"{c.get('name', '')} {c.get('phone', '')} {c.get('code', '')}".lower():
+                    continue
+                tree.insert("", "end", iid=str(c.get("id")), values=(
+                    c.get("name"),
+                    c.get("phone", "-"),
+                    c.get("tier", "REGULAR"),
+                    f"{int(c.get('points_balance') or 0):,}",
+                ))
+                shown += 1
+                if shown >= 200:
+                    break
+
+        search_var.trace_add("write", _populate_picker)
+        _populate_picker()
 
         def _select():
             sel = tree.selection()
@@ -2766,6 +2813,8 @@ class POSView(tk.Frame):
 
         tree.bind("<Double-1>", lambda e: _select())
         tree.bind("<Return>", lambda e: _select())
+        dlg.bind("<Escape>", lambda e: dlg.destroy())
+        ent_pick_q.focus_set()
 
         btn_box = tk.Frame(dlg, bg=BG_MAIN)
         btn_box.pack(fill="x", padx=12, pady=10)

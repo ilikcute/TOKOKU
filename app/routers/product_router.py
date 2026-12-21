@@ -868,6 +868,7 @@ def simulate_promotion(
     results = []
     has_loss = False
     has_low = False
+    show_cost = _can_view_product_cost(current_user)
 
     for prod in target_products:
         buy_price = to_decimal(prod.buy_price or 0)
@@ -924,12 +925,18 @@ def simulate_promotion(
         if new_margin_rp < ZERO:
             margin_status = "LOSS"
             margin_status_label = "🔴 BAHAYA / JUAL DI BAWAH MODAL"
-            warning_msg = f"Harga akhir (Rp {final_sell_price:,.0f}) di bawah modal HPP (Rp {effective_hpp:,.0f}). Toko merugi Rp {abs(new_margin_rp):,.0f}/pcs!"
+            warning_msg = (
+                f"Harga akhir (Rp {final_sell_price:,.0f}) di bawah modal HPP (Rp {effective_hpp:,.0f}). Toko merugi Rp {abs(new_margin_rp):,.0f}/pcs!"
+                if show_cost else "Harga akhir berada di bawah batas modal produk."
+            )
             has_loss = True
         elif new_margin_pct < to_decimal(5):
             margin_status = "LOW_MARGIN"
             margin_status_label = "🟡 MARGIN TIPIS (< 5%)"
-            warning_msg = f"Sisa margin sangat tipis ({float(new_margin_pct):.1f}% / Rp {new_margin_rp:,.0f})."
+            warning_msg = (
+                f"Sisa margin sangat tipis ({float(new_margin_pct):.1f}% / Rp {new_margin_rp:,.0f})."
+                if show_cost else "Margin promo berada di bawah batas aman (< 5%)."
+            )
             has_low = True
         else:
             margin_status = "SAFE"
@@ -939,16 +946,16 @@ def simulate_promotion(
             "product_id": prod.id,
             "product_code": prod.code or prod.sku,
             "product_name": prod.name,
-            "buy_price": float(buy_price),
+            "buy_price": float(buy_price) if show_cost else 0.0,
             "normal_sell_price": float(normal_sell_price),
-            "normal_margin_rp": float(normal_margin_rp),
-            "normal_margin_pct": float(quantize_money(normal_margin_pct)),
+            "normal_margin_rp": float(normal_margin_rp) if show_cost else 0.0,
+            "normal_margin_pct": float(quantize_money(normal_margin_pct)) if show_cost else 0.0,
             "discount_promo_rp": float(quantize_money(discount_promo_rp)),
             "discount_member_rp": float(quantize_money(discount_member_rp)),
             "total_discount_rp": float(quantize_money(total_discount_rp)),
             "final_sell_price": float(final_sell_price),
-            "new_margin_rp": float(new_margin_rp),
-            "new_margin_pct": float(quantize_money(new_margin_pct)),
+            "new_margin_rp": float(new_margin_rp) if show_cost else 0.0,
+            "new_margin_pct": float(quantize_money(new_margin_pct)) if show_cost else 0.0,
             "margin_status": margin_status,
             "margin_status_label": margin_status_label,
             "warning_message": warning_msg,
@@ -1042,17 +1049,24 @@ def create_promotion(
         )
 
     floor_prot = bool(payload.floor_price_protection if payload.floor_price_protection is not None else True)
+    if not floor_prot and not has_permission(current_user, "master_products_price"):
+        raise HTTPException(
+            status_code=403,
+            detail="Akses ditolak: Mematikan proteksi harga modal memerlukan izin ubah harga produk (master_products_price)."
+        )
     if floor_prot:
+        show_cost = _can_view_product_cost(current_user)
         sell_p = float(target_prod.sell_price or 0.0)
         buy_p = float(target_prod.buy_price or 0.0)
 
         if promo_type_enum == PromotionTypeEnum.DIRECT_DISCOUNT and buy_p > 0:
             disc_val = (disc_pct / 100.0 * sell_p) if disc_pct > 0 else disc_amt
             if (sell_p - disc_val) < buy_p:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Diskon promosi membuat harga jual (Rp {sell_p - disc_val:,.0f}) di bawah modal HPP (Rp {buy_p:,.0f})! Margin tidak boleh minus saat proteksi harga modal aktif."
+                detail_msg = (
+                    f"Diskon promosi membuat harga jual (Rp {sell_p - disc_val:,.0f}) di bawah modal HPP (Rp {buy_p:,.0f})! Margin tidak boleh minus saat proteksi harga modal aktif."
+                    if show_cost else "Diskon promosi membuat harga jual berada di bawah batas modal produk saat proteksi harga modal aktif."
                 )
+                raise HTTPException(status_code=400, detail=detail_msg)
 
         elif promo_type_enum == PromotionTypeEnum.BUY_X_GET_Y and reward_prod:
             min_q = float(payload.min_purchase_qty or 1.0)
@@ -1062,10 +1076,11 @@ def create_promotion(
                 bundle_revenue = min_q * sell_p
                 bundle_cost = (min_q * buy_p) + (rew_q * rew_buy_p)
                 if bundle_revenue < bundle_cost:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Paket Beli {min_q:g} Gratis {rew_q:g} menghasilkan margin minus! Pendapatan paket (Rp {bundle_revenue:,.0f}) lebih kecil dari total modal HPP (Rp {bundle_cost:,.0f})."
+                    detail_msg = (
+                        f"Paket Beli {min_q:g} Gratis {rew_q:g} menghasilkan margin minus! Pendapatan paket (Rp {bundle_revenue:,.0f}) lebih kecil dari total modal HPP (Rp {bundle_cost:,.0f})."
+                        if show_cost else f"Paket Beli {min_q:g} Gratis {rew_q:g} menghasilkan harga jual di bawah batas modal produk."
                     )
+                    raise HTTPException(status_code=400, detail=detail_msg)
 
     auto_pt = bool(payload.auto_price_tag) if payload.auto_price_tag is not None else True
     cat_id = payload.category_id
@@ -1200,8 +1215,14 @@ def update_promotion(
     if effective_pt == PromotionTypeEnum.BUY_X_GET_Y and not effective_rid:
         raise HTTPException(status_code=400, detail="Promosi Beli X Gratis Y wajib memilih produk hadiah (reward_product_id wajib diisi)!")
 
+    if "floor_price_protection" in data and data["floor_price_protection"] is False and not has_permission(current_user, "master_products_price"):
+        raise HTTPException(
+            status_code=403,
+            detail="Akses ditolak: Mematikan proteksi harga modal memerlukan izin ubah harga produk (master_products_price)."
+        )
     eval_floor = data.get("floor_price_protection", pr.floor_price_protection)
     if eval_floor and effective_pid:
+        show_cost = _can_view_product_cost(current_user)
         target_prod = db.query(Product).filter(Product.id == effective_pid).first()
         if target_prod:
             sell_p = float(target_prod.sell_price or 0.0)
@@ -1209,10 +1230,11 @@ def update_promotion(
             if effective_pt == PromotionTypeEnum.DIRECT_DISCOUNT and buy_p > 0:
                 disc_val = (eval_pct / 100.0 * sell_p) if eval_pct > 0 else eval_amt
                 if (sell_p - disc_val) < buy_p:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Diskon promosi membuat harga jual (Rp {sell_p - disc_val:,.0f}) di bawah modal HPP (Rp {buy_p:,.0f})! Margin tidak boleh minus saat proteksi harga modal aktif."
+                    detail_msg = (
+                        f"Diskon promosi membuat harga jual (Rp {sell_p - disc_val:,.0f}) di bawah modal HPP (Rp {buy_p:,.0f})! Margin tidak boleh minus saat proteksi harga modal aktif."
+                        if show_cost else "Diskon promosi membuat harga jual berada di bawah batas modal produk saat proteksi harga modal aktif."
                     )
+                    raise HTTPException(status_code=400, detail=detail_msg)
             elif effective_pt == PromotionTypeEnum.BUY_X_GET_Y and effective_rid:
                 reward_prod = db.query(Product).filter(Product.id == effective_rid).first()
                 if reward_prod:
@@ -1223,10 +1245,11 @@ def update_promotion(
                         bundle_revenue = min_q * sell_p
                         bundle_cost = (min_q * buy_p) + (rew_q * rew_buy_p)
                         if bundle_revenue < bundle_cost:
-                            raise HTTPException(
-                                status_code=400,
-                                detail=f"Paket Beli {min_q:g} Gratis {rew_q:g} menghasilkan margin minus! Pendapatan paket (Rp {bundle_revenue:,.0f}) lebih kecil dari total modal HPP (Rp {bundle_cost:,.0f})."
+                            detail_msg = (
+                                f"Paket Beli {min_q:g} Gratis {rew_q:g} menghasilkan margin minus! Pendapatan paket (Rp {bundle_revenue:,.0f}) lebih kecil dari total modal HPP (Rp {bundle_cost:,.0f})."
+                                if show_cost else f"Paket Beli {min_q:g} Gratis {rew_q:g} menghasilkan harga jual di bawah batas modal produk."
                             )
+                            raise HTTPException(status_code=400, detail=detail_msg)
     if "reward_qty" in data and data["reward_qty"] is not None:
         pr.reward_qty = float(data["reward_qty"])
     if "discount_percent" in data and data["discount_percent"] is not None:

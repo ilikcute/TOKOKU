@@ -1503,8 +1503,40 @@ def get_all_migration_steps() -> List[MigrationStep]:
             "Add ap_deduction_amount column to purchase_returns for accurate GL recalculation on partially paid AP",
             lambda conn, dialect: _ensure_purchase_return_ap_deduction_col(conn, dialect)
         ),
+        MigrationStep(
+            "MIG-253-REPORT-COMPOSITE-INDEXES",
+            "Add composite date/store indexes on goods_receipts, purchase_returns, and sales_returns",
+            lambda conn, dialect: _ensure_report_composite_indexes(conn, dialect)
+        ),
     ]
     return steps
+
+
+def _ensure_report_composite_indexes(conn: Connection, dialect: str) -> None:
+    from sqlalchemy import inspect as sa_inspect
+    dl = (dialect or conn.dialect.name or "").lower()
+    insp = sa_inspect(conn)
+    targets = [
+        ("goods_receipts", "idx_gr_store_date", "store_id, receipt_date"),
+        ("purchase_returns", "idx_pret_store_date", "store_id, return_date"),
+        ("sales_returns", "idx_sret_store_date", "store_id, return_date, created_at"),
+    ]
+    for tbl, idx_name, cols in targets:
+        if not insp.has_table(tbl):
+            continue
+        if dl.startswith("mysql"):
+            exists = conn.execute(text("""
+                SELECT 1 FROM information_schema.statistics
+                WHERE table_schema = DATABASE()
+                  AND LOWER(table_name) = :tbl
+                  AND LOWER(index_name) = :idx
+                LIMIT 1;
+            """), {"tbl": tbl, "idx": idx_name}).fetchone()
+            if not exists:
+                conn.execute(text(f"CREATE INDEX {idx_name} ON {tbl} ({cols});"))
+        else:
+            conn.execute(text(f"CREATE INDEX IF NOT EXISTS {idx_name} ON {tbl} ({cols});"))
+    conn.commit()
 
 
 def _ensure_purchase_return_ap_deduction_col(conn: Connection, dialect: str) -> None:

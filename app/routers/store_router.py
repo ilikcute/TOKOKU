@@ -412,6 +412,8 @@ def create_store(
     current_user: User = Depends(require_permission("settings_profile")),
     db: Session = Depends(get_db)
 ):
+    if not has_permission(current_user, "*"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Akses ditolak: Hanya Admin yang berhak menambahkan cabang toko baru.")
     code_clean = payload.code.strip().upper()
     existing = db.query(WarehouseStore).filter(WarehouseStore.code.ilike(code_clean)).first()
     if existing:

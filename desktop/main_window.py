@@ -1451,11 +1451,29 @@ class MainWindow(tk.Tk):
         # Mode Siaga / Standby Screen [Ctrl+L] (Terinspirasi FrmSiaga POSMain)
         self.bind("<Control-l>", lambda e: self.enter_standby_mode())
         self.bind("<Control-L>", lambda e: self.enter_standby_mode())
-        self.bind("<Escape>", lambda e: self.close_active_view() if self.active_view_key else None)
+        self.bind("<Escape>", self._shortcut_escape)
+
+    def _shortcut_escape(self, event=None):
+        if not self.active_view_key:
+            return
+        w = event.widget if event is not None else self.focus_get()
+        try:
+            w_cls = w.winfo_class() if w is not None else ""
+        except Exception:
+            w_cls = ""
+        if w_cls in ("Entry", "TEntry", "Text", "Spinbox", "TCombobox") or isinstance(
+            w, (tk.Entry, tk.Text, tk.Spinbox)
+        ):
+            try:
+                self.focus_set()
+            except Exception:
+                pass
+            return "break"
+        self.close_active_view()
 
     def _shortcut_f5_refresh(self):
         """Pintasan F5 untuk menyegarkan tampilan atau data modul aktif."""
-        if not self.active_view_key:
+        if not self.active_view_key or self.active_view_key == "pos":
             return
         active_view = self.views.get(self.active_view_key)
         if active_view:
@@ -1538,17 +1556,33 @@ class MainWindow(tk.Tk):
             return
         self.switch_to_tab("pos", on_ready=lambda v: v.focus_scanner() if hasattr(v, "focus_scanner") else None)
 
+    def _delegate_pos_method(self, method: str):
+        pos_v = self.views.get("pos") if self.active_view_key == "pos" else None
+        if not pos_v or not hasattr(pos_v, "set_payment_method"):
+            return
+        try:
+            w = self.focus_get()
+            while w is not None:
+                if w is pos_v:
+                    return
+                w = getattr(w, "master", None)
+        except Exception:
+            pass
+        pos_v.set_payment_method(method)
+
     def _shortcut_pay(self):
-        # Guard: Saat tab POS aktif, biarkan pos_view yang menangani [F4] (Pilih Metode Tunai / CASH)
+        # Delegasi bila fokus lepas ke MainWindow saat tab POS aktif
         if self.active_view_key == "pos":
+            self._delegate_pos_method("CASH")
             return
         if not self.current_user:
             self._open_login_modal()
             return
 
     def _shortcut_pay_qris(self):
-        # Guard: Saat tab POS aktif, biarkan pos_view yang menangani [F8] (Pilih Metode QRIS)
+        # Delegasi bila fokus lepas ke MainWindow saat tab POS aktif
         if self.active_view_key == "pos":
+            self._delegate_pos_method("QRIS")
             return
         if not self.current_user:
             self._open_login_modal()

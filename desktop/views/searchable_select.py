@@ -372,6 +372,25 @@ class SearchableSelect(tk.Frame):
                     pass
                 self._resize_bind_id = None
 
+    def destroy(self):
+        if getattr(self, "_debounce_job", None):
+            try:
+                self.after_cancel(self._debounce_job)
+            except Exception:
+                pass
+            self._debounce_job = None
+        try:
+            self._hide_popup()
+        except Exception:
+            pass
+        if getattr(self, "_popup_frame", None) is not None:
+            try:
+                self._popup_frame.destroy()
+            except Exception:
+                pass
+            self._popup_frame = None
+        super().destroy()
+
     def _on_click_outside(self, event):
         if not self._is_popup_open():
             return
@@ -387,6 +406,8 @@ class SearchableSelect(tk.Frame):
         self._hide_popup()
 
     def _do_filter(self):
+        if not self.winfo_exists():
+            return
         q = self.entry.get().strip().lower()
         self._remote_search_seq += 1
         seq = self._remote_search_seq

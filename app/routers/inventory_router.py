@@ -1811,8 +1811,14 @@ def finalize_stock_opname_session(
             )
         from app.routers.auth_router import authenticate_supervisor_user
         sup_user = authenticate_supervisor_user(
-            db, sup_u, sup_p, required_permission="inventory_opname_finalize", target_store_id=session.store_id
+            db, sup_u, sup_p, required_permission="inventory_opname_finalize",
+            target_store_id=session.store_id, allow_manager_role=True, require_manager=True,
         )
+        if sup_user.id == current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Persetujuan ganda ditolak: Anda tidak dapat menyetujui selisih opname Anda sendiri!"
+            )
         sup_tag = f"[ApprovedHighVar:{sup_user.username}]"
         session.notes = f"{session.notes or ''} {sup_tag}".strip()
 

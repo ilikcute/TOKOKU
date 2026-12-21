@@ -3025,6 +3025,7 @@ def pos_sales_return(
     ).first()
     if not trx:
         raise HTTPException(status_code=404, detail=f"Transaksi '{payload.transaction_no}' tidak ditemukan!")
+    enforce_store_access(current_user, trx.store_id, "Akses ditolak: Transaksi asal berasal dari cabang toko lain!")
     if (trx.status or "").upper() == "VOID":
         raise HTTPException(
             status_code=400,

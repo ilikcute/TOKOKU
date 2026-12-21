@@ -1241,6 +1241,9 @@ class PurchaseOrderDetail(Base):
 
 class GoodsReceipt(Base):
     __tablename__ = "goods_receipts"
+    __table_args__ = (
+        Index("idx_gr_store_date", "store_id", "receipt_date"),
+    )
     id = Column(Integer, primary_key=True)
     receipt_no = Column(String(50), unique=True, nullable=False, index=True) # BPB-YYYYMMDD-XXXX
     idempotency_key = Column(String(64), unique=True, nullable=True, index=True)
@@ -1289,6 +1292,9 @@ class GoodsReceiptDetail(Base):
 
 class PurchaseReturn(Base):
     __tablename__ = "purchase_returns"
+    __table_args__ = (
+        Index("idx_pret_store_date", "store_id", "return_date"),
+    )
     id = Column(Integer, primary_key=True)
     return_no = Column(String(50), unique=True, nullable=False, index=True) # RET-YYYYMMDD-XXXX
     idempotency_key = Column(String(64), unique=True, nullable=True, index=True)
@@ -1335,6 +1341,9 @@ class PurchaseReturnDetail(Base):
 
 class SalesReturn(Base):
     __tablename__ = "sales_returns"
+    __table_args__ = (
+        Index("idx_sret_store_date", "store_id", "return_date", "created_at"),
+    )
     id = Column(Integer, primary_key=True)
     return_no = Column(String(50), unique=True, nullable=False, index=True) # SRET-YYYYMMDD-XXXX
     idempotency_key = Column(String(64), unique=True, nullable=True, index=True)

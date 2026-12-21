@@ -1149,8 +1149,8 @@ class ShiftView(tk.Frame):
             width=640,
             height=modal_h,
             icon_symbol="",
-            resizable=False,
-            scrollable=False
+            resizable=True,
+            scrollable=True
         )
 
         btn_close = create_btn_danger(

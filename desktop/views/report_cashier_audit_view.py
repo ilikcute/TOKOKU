@@ -369,32 +369,43 @@ class ReportCashierAuditView(tk.Frame):
         if not filename:
             return
 
-        try:
-            headers = [
-                "No", "Username", "Nama Lengkap", "Total Shift", "Total Transaksi",
-                "Total Omset Penjualan", "Total PPN Dipungut", "Selisih Kurang (Shortage)", "Selisih Lebih (Overage)",
-                "Net Selisih Kas", "Jumlah Void", "Total Nominal Void", "Rasio Void (%)", "Tingkat Risiko"
+        headers = [
+            "No", "Username", "Nama Lengkap", "Total Shift", "Total Transaksi",
+            "Total Omset Penjualan", "Total PPN Dipungut", "Selisih Kurang (Shortage)", "Selisih Lebih (Overage)",
+            "Net Selisih Kas", "Jumlah Void", "Total Nominal Void", "Rasio Void (%)", "Tingkat Risiko"
+        ]
+        rows = [
+            [
+                idx,
+                r.get("username", ""),
+                r.get("full_name", ""),
+                r.get("shifts_count", 0),
+                r.get("total_transactions", 0),
+                r.get("total_sales", 0.0),
+                r.get("total_tax", 0.0),
+                r.get("shortage", 0.0),
+                r.get("overage", 0.0),
+                r.get("net_difference", 0.0),
+                r.get("void_count", 0),
+                r.get("void_amount", 0.0),
+                f"{r.get('void_rate_pct', 0.0):.2f}%",
+                r.get("risk_level", "NORMAL")
             ]
-            rows = [
-                [
-                    idx,
-                    r.get("username", ""),
-                    r.get("full_name", ""),
-                    r.get("shifts_count", 0),
-                    r.get("total_transactions", 0),
-                    r.get("total_sales", 0.0),
-                    r.get("total_tax", 0.0),
-                    r.get("shortage", 0.0),
-                    r.get("overage", 0.0),
-                    r.get("net_difference", 0.0),
-                    r.get("void_count", 0),
-                    r.get("void_amount", 0.0),
-                    f"{r.get('void_rate_pct', 0.0):.2f}%",
-                    r.get("risk_level", "NORMAL")
-                ]
-                for idx, r in enumerate(self.filtered_items, start=1)
-            ]
+            for idx, r in enumerate(self.filtered_items, start=1)
+        ]
+
+        from desktop.api_client import run_in_background
+
+        def _write():
             export_records_to_csv(filename, headers, rows)
-            messagebox.showinfo("Sukses", f"Data audit kasir berhasil diekspor ke:\n{filename}", parent=self)
-        except Exception as e:
-            messagebox.showerror("Error", f"Gagal mengekspor CSV: {e}", parent=self)
+            return filename
+
+        def _done(path, exc):
+            if not self.winfo_exists():
+                return
+            if exc:
+                messagebox.showerror("Error", f"Gagal mengekspor CSV: {exc}", parent=self)
+                return
+            messagebox.showinfo("Sukses", f"Data audit kasir berhasil diekspor ke:\n{path}", parent=self)
+
+        run_in_background(_write, on_complete=_done, root=self)

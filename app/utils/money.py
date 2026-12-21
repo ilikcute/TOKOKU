@@ -64,11 +64,12 @@ def calculate_loyalty_points(eligible_amount: Any, spend_per_point: Any = 1000.0
 
 def extract_transaction_point_paid(trx: Any, split_payments: Any = None) -> Decimal:
     """Mengambil nominal tagihan yang dibayar menggunakan Poin Member pada transaksi POS."""
-    pts_redeemed = int(getattr(trx, "points_redeemed", 0) or 0)
-    if pts_redeemed > 0:
-        return quantize_money(pts_redeemed)
     pm = getattr(trx, "payment_method", None)
     pm_str = (pm.value if hasattr(pm, "value") else str(pm or "")).upper()
+    if pm_str in ("POINT", "SPLIT"):
+        pts_redeemed = int(getattr(trx, "points_redeemed", 0) or 0)
+        if pts_redeemed > 0:
+            return quantize_money(pts_redeemed)
     if pm_str == "POINT":
         return quantize_money(to_decimal(getattr(trx, "grand_total", 0)))
     if pm_str == "SPLIT":
