@@ -184,6 +184,7 @@ class DatabaseResetDialog(StandardModal):
             return
 
         self.is_running = True
+        api_client.is_maintenance_busy = True
         self.btn_submit.configure(state="disabled", text="Sedang Backup & Reset Database (Mohon Tunggu)...")
         self.btn_cancel.configure(state="disabled")
 
@@ -196,6 +197,7 @@ class DatabaseResetDialog(StandardModal):
 
         def _on_done(res):
             self.is_running = False
+            api_client.is_maintenance_busy = False
             if not self.winfo_exists():
                 return
             acc_list = (res or {}).get("default_accounts") or [{"username": "admin", "role": "Admin"}]
@@ -215,6 +217,7 @@ class DatabaseResetDialog(StandardModal):
 
         def _on_err(err):
             self.is_running = False
+            api_client.is_maintenance_busy = False
             if not self.winfo_exists():
                 return
             self.btn_submit.configure(state="normal", text="LAKUKAN RESET DATABASE SEKARANG")

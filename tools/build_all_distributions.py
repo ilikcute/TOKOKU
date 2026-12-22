@@ -72,6 +72,8 @@ def clean_dist_temporary(keep_final_setups=True):
         "TOKOKU_POS_Client_Distribution",
         "TOKOKU_POS_Server_Distribution",
     ]
+    if not keep_final_setups:
+        temp_dirs.append("Migrasi_Database_Produksi_TOKOKU")
     for d in temp_dirs:
         p = os.path.join(DIST_DIR, d)
         if os.path.exists(p):
@@ -82,7 +84,7 @@ def clean_dist_temporary(keep_final_setups=True):
         "TOKOKU_POS_Server_Setup.exe",
         "TOKOKU_POS_Update_Setup.exe",
         "TOKOKU_POS_Update.zip",
-        "Migrasi_Database_Produksi_TOKOKU.exe",
+        "Migrasi_Database_Produksi_TOKOKU.zip",
         "TOKOKU_License_Generator.exe",
     )
 
@@ -98,7 +100,7 @@ def clean_dist_temporary(keep_final_setups=True):
                 except Exception:
                     pass
                 continue
-            if f.endswith(".zip") or f.startswith("Setup_TOKOKU_POS") or f in ("Setup_Client.exe", "Setup_Server.exe", "TOKOKU_POS.exe", ".dev_config.json"):
+            if f.endswith(".zip") or f.startswith("Setup_TOKOKU_POS") or f in ("Setup_Client.exe", "Setup_Server.exe", "TOKOKU_POS.exe", "Migrasi_Database_Produksi_TOKOKU.exe", ".dev_config.json"):
                 try:
                     os.remove(p)
                 except Exception:
@@ -181,11 +183,18 @@ def build_server_wizard():
 
 
 def build_production_migrator():
-    """Meng-compile Migrasi_Database_Produksi_TOKOKU.exe menggunakan tokoku_production_migrator.spec."""
-    log("MEMULAI TAHAP 3: Kompilasi Migrasi_Database_Produksi_TOKOKU.exe...")
+    """Meng-compile Migrasi_Database_Produksi_TOKOKU (--onedir, tanpa ekstraksi %TEMP%) + ZIP portabel."""
+    log("MEMULAI TAHAP 3: Kompilasi Migrasi_Database_Produksi_TOKOKU (onedir)...")
     spec_path = os.path.join(PROJECT_ROOT, "tokoku_production_migrator.spec")
     work_dir = os.path.join(tempfile.gettempdir(), "tokoku_pyi_work", "migrator")
     os.makedirs(work_dir, exist_ok=True)
+    # Hapus artefak single-file lama agar tidak tertukar
+    stale_onefile = os.path.join(DIST_DIR, "Migrasi_Database_Produksi_TOKOKU.exe")
+    if os.path.isfile(stale_onefile):
+        try:
+            os.remove(stale_onefile)
+        except OSError:
+            pass
     cmd = [
         sys.executable,
         "-m",
@@ -199,8 +208,30 @@ def build_production_migrator():
     t0 = time.time()
     res = subprocess.run(cmd, cwd=PROJECT_ROOT)
     if res.returncode != 0:
-        raise RuntimeError("Build Migrasi_Database_Produksi_TOKOKU.exe gagal!")
-    log(f"Migrasi_Database_Produksi_TOKOKU.exe selesai ({time.time() - t0:.1f}s).")
+        raise RuntimeError("Build Migrasi_Database_Produksi_TOKOKU gagal!")
+    migrator_dir = os.path.join(DIST_DIR, "Migrasi_Database_Produksi_TOKOKU")
+    migrator_exe = os.path.join(migrator_dir, "Migrasi_Database_Produksi_TOKOKU.exe")
+    if not os.path.exists(migrator_exe):
+        raise FileNotFoundError(f"Executable migrator tidak ditemukan di: {migrator_exe}")
+
+    import zipfile
+    migrator_zip = os.path.join(DIST_DIR, "Migrasi_Database_Produksi_TOKOKU.zip")
+    with zipfile.ZipFile(migrator_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for root, dirs, files in os.walk(migrator_dir):
+            rel_root = os.path.relpath(root, migrator_dir)
+            if rel_root != "." and not rel_root.startswith("_internal"):
+                dirs.clear()
+                continue
+            for fname in files:
+                fpath = os.path.join(root, fname)
+                arcname = (
+                    os.path.join("Migrasi_Database_Produksi_TOKOKU", rel_root, fname)
+                    if rel_root != "."
+                    else os.path.join("Migrasi_Database_Produksi_TOKOKU", fname)
+                )
+                zf.write(fpath, arcname)
+    zip_mb = os.path.getsize(migrator_zip) / (1024 * 1024)
+    log(f"Migrasi_Database_Produksi_TOKOKU selesai ({time.time() - t0:.1f}s) | ZIP: {zip_mb:.2f} MB.")
 
 
 def build_license_generator():
@@ -365,8 +396,9 @@ def main():
     up_exe_size = os.path.getsize(update_exe) / (1024 * 1024)
     u_size = os.path.getsize(update_zip) / (1024 * 1024)
 
-    migrator_exe = os.path.join(DIST_DIR, "Migrasi_Database_Produksi_TOKOKU.exe")
-    mig_size = os.path.getsize(migrator_exe) / (1024 * 1024) if os.path.exists(migrator_exe) else 0.0
+    migrator_exe = os.path.join(DIST_DIR, "Migrasi_Database_Produksi_TOKOKU", "Migrasi_Database_Produksi_TOKOKU.exe")
+    migrator_zip = os.path.join(DIST_DIR, "Migrasi_Database_Produksi_TOKOKU.zip")
+    mig_size = os.path.getsize(migrator_zip) / (1024 * 1024) if os.path.exists(migrator_zip) else 0.0
 
     license_exe = os.path.join(DIST_DIR, "TOKOKU_License_Generator.exe")
     lic_size = os.path.getsize(license_exe) / (1024 * 1024) if os.path.exists(license_exe) else 0.0
@@ -377,7 +409,7 @@ def main():
     print(f"1. Update Setup Installer: {update_exe} ({up_exe_size:.2f} MB)")
     print(f"2. Server Setup Installer: {server_exe} ({s_size:.2f} MB)")
     print(f"3. Client Setup Installer: {client_exe} ({c_size:.2f} MB)")
-    print(f"4. Migrasi Database Produksi: {migrator_exe} ({mig_size:.2f} MB)")
+    print(f"4. Migrasi Database Produksi: {migrator_exe} | ZIP: {migrator_zip} ({mig_size:.2f} MB)")
     print(f"5. License Generator Tool: {license_exe} ({lic_size:.2f} MB)")
     print(f"6. Portable Update ZIP   : {update_zip} ({u_size:.2f} MB)")
     print(f"Total Waktu Proses       : {total_time:.1f} detik")

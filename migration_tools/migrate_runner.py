@@ -63,15 +63,17 @@ def _runtime_base_dir():
         except Exception:
             pass
         docs = os.path.join(os.path.expanduser("~"), "Documents", "TOKOKU_Migrasi")
-        try:
-            os.makedirs(docs, exist_ok=True)
-            test_file = os.path.join(docs, ".tokoku_write_test")
-            with open(test_file, "w") as _f:
-                _f.write("ok")
-            os.remove(test_file)
-            return docs
-        except Exception:
-            pass
+        local_app = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "TOKOKU", "Migrasi")
+        for fallback_dir in (docs, local_app):
+            try:
+                os.makedirs(fallback_dir, exist_ok=True)
+                test_file = os.path.join(fallback_dir, ".tokoku_write_test")
+                with open(test_file, "w") as _f:
+                    _f.write("ok")
+                os.remove(test_file)
+                return fallback_dir
+            except Exception:
+                pass
 
     return module_dir
 
@@ -2214,7 +2216,8 @@ class LegacyMigrationRunner:
                     backup_res = run_enterprise_backup(
                         target_db_name=target_db,
                         verify_restore=False,
-                        db_config=self.target_config
+                        db_config=self.target_config,
+                        output_dir=os.path.join(RUNTIME_BASE_DIR, "backups"),
                     )
                     self.logger.info(f"[SAFETY] Backup Berhasil: {backup_res.get('backup_file')} (SHA256: {backup_res.get('checksum')[:16]}...)")
                 else:

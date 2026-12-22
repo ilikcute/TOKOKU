@@ -301,6 +301,11 @@ def run_sync_cycle() -> dict:
         result["ok"] = False
         result["push_error"] = "Client masih dalam mode offline atau belum login."
         return result
+    if getattr(api_client, "is_maintenance_busy", False):
+        result["ok"] = False
+        result["busy"] = True
+        result["push_error"] = "Sinkronisasi ditunda sementara selama pemeliharaan database."
+        return result
     if not _SYNC_CYCLE_LOCK.acquire(blocking=False):
         result["ok"] = False
         result["busy"] = True

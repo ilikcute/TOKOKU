@@ -230,3 +230,58 @@ def test_database_reset_dialog_gui():
             root.destroy()
         except Exception:
             pass
+
+
+def test_factory_reset_client_timeout_extended():
+    import inspect
+    from desktop.api_client import APIClient
+
+    sig = inspect.signature(APIClient.factory_reset_database)
+    assert sig.parameters["timeout"].default >= 900
+
+
+def test_error_log_created_eagerly_and_timeout_logs_error(tmp_path):
+    import importlib
+    import logging
+    import requests
+    from unittest.mock import MagicMock
+    import app.logger as app_logger
+    from desktop.api_client import APIClient, APIError
+
+    # Verify error_handler uses delay=False in app/logger.py
+    import inspect
+    src = inspect.getsource(app_logger.setup_logging)
+    assert "delay=False" in src
+
+    # Verify API timeout logs at ERROR level so it reaches error.log
+    cli = APIClient("http://localhost:8000")
+    fake_sess = MagicMock()
+    fake_sess.post.side_effect = requests.exceptions.Timeout("boom")
+    with patch.object(cli, "_get_session", return_value=fake_sess), \
+         patch("desktop.api_client.logger.error") as mock_err:
+        with pytest.raises(APIError):
+            cli.request("POST", "/api/settings/factory-reset", data={}, timeout=1)
+        assert mock_err.called
+        assert "[API Timeout]" in str(mock_err.call_args[0][0])
+
+
+def test_sync_worker_skips_when_maintenance_busy():
+    import desktop.sync_worker as sw
+
+    with patch.object(sw.api_client, "is_offline_mode", False), \
+         patch.object(sw.api_client, "token", "dummy-tok"), \
+         patch.object(sw.api_client, "is_maintenance_busy", True), \
+         patch.object(sw.api_client, "request") as mock_req:
+        res = sw.run_sync_cycle()
+        assert res["busy"] is True
+        assert res["ok"] is False
+        assert not mock_req.called
+
+
+def test_pull_delta_defers_during_restore_or_reset():
+    from app.routers.sync_router import api_pull_catalog_delta
+
+    with patch("app.database.is_restore_in_progress", return_value=True):
+        res = api_pull_catalog_delta(since_time=None, cursor=None, current_user=None)
+        assert res["success"] is False
+        assert "pemeliharaan" in res["message"].lower()

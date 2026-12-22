@@ -134,7 +134,7 @@ def setup_logging(app_name: str = "tokoku", level: int = logging.INFO) -> loggin
                     maxBytes=5 * 1024 * 1024,  # 5 MB
                     backupCount=5,
                     encoding="utf-8",
-                    delay=True
+                    delay=False
                 )
                 error_handler.setLevel(logging.ERROR)
                 error_handler.setFormatter(formatter)

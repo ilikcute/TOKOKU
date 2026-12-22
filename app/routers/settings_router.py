@@ -117,6 +117,26 @@ def execute_database_factory_reset(
     bind_engine = db.get_bind()
     is_mysql = bind_engine.dialect.name == "mysql" if bind_engine else ("mysql" in str(engine.url))
 
+    # 3.5 Guard MySQL: cegah menumpuk reset saat transaksi lain masih aktif/ROLLING BACK
+    if is_mysql:
+        db.commit()  # Release current session's read trx so INNODB_TRX check ignores self
+        try:
+            rb_row = db.execute(text(
+                "SELECT trx_mysql_thread_id, trx_state, trx_rows_modified FROM information_schema.INNODB_TRX "
+                "WHERE trx_mysql_thread_id != CONNECTION_ID() "
+                "AND trx_state IN ('ROLLING BACK', 'RUNNING') LIMIT 1;"
+            )).fetchone()
+        except Exception:
+            rb_row = None
+        if rb_row:
+            msg = (
+                f"Database MySQL sedang menjalankan transaksi lain "
+                f"(thread {rb_row[0]}, status {rb_row[1]}, ~{rb_row[2]} baris). "
+                f"Harap tunggu hingga selesai lalu coba Reset Database kembali."
+            )
+            logger.error(f"Factory Reset ditunda: {msg}")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=msg)
+
     # 4. Automatic Safety Net Backup sebelum penghapusan data (WAJIB berhasil sebelum wipe)
     try:
         from tools.backup_db import run_mysql_backup, run_sqlite_backup, ensure_writable_output_dir
@@ -134,10 +154,26 @@ def execute_database_factory_reset(
             detail="Gagal membuat cadangan darurat (Safety Net Backup). Demi melindungi data dari kehilangan permanen, proses Factory Reset dibatalkan otomatis."
         )
 
+    from app.database import RESTORE_LOCK_FILE
+    reset_lock_created = False
     fk_disabled = False
+    lock_timeout_set = False
     try:
+        try:
+            with open(RESTORE_LOCK_FILE, "w", encoding="utf-8") as lf:
+                lf.write(f"factory-reset:{actor_username}")
+            reset_lock_created = True
+        except Exception as lf_err:
+            logger.warning(f"Gagal membuat lock file pemeliharaan reset: {lf_err}")
+
         # 5. Nonaktifkan Foreign Key Checks sementara untuk memastikan penghapusan bersih
         if is_mysql:
+            db.commit()  # Release read snapshot before DDL TRUNCATE
+            try:
+                db.execute(text("SET SESSION lock_wait_timeout = 30;"))
+                lock_timeout_set = True
+            except Exception:
+                pass
             db.execute(text("SET FOREIGN_KEY_CHECKS = 0;"))
         else:
             db.execute(text("PRAGMA foreign_keys = OFF;"))
@@ -148,7 +184,18 @@ def execute_database_factory_reset(
         for tbl in reversed(Base.metadata.sorted_tables):
             if tbl.name in ("warehouses_stores", "racks_shelves") and not payload.reset_store_profile:
                 continue
-            db.execute(tbl.delete())
+            if is_mysql:
+                try:
+                    db.execute(text(f"TRUNCATE TABLE `{tbl.name}`;"))
+                except Exception as trunc_err:
+                    err_s = str(trunc_err).lower()
+                    if "1142" in err_s or "denied" in err_s:
+                        logger.warning(f"TRUNCATE `{tbl.name}` ditolak hak akses ({trunc_err}); fallback ke DELETE.")
+                        db.execute(tbl.delete())
+                    else:
+                        raise
+            else:
+                db.execute(tbl.delete())
 
         # 7. Aktifkan kembali Foreign Key Checks
         if is_mysql:
@@ -196,9 +243,18 @@ def execute_database_factory_reset(
             "default_accounts": seeded_accounts,
         }
 
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         logger.error(f"Gagal melakukan Factory Reset: {e}", exc_info=True)
+        err_l = str(e).lower()
+        if any(k in err_l for k in ("1205", "lock wait timeout", "metadata lock")):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Reset Database dibatalkan karena tabel masih terkunci oleh transaksi MySQL lain. Tunggu beberapa saat hingga rollback/transaksi selesai lalu coba lagi."
+            )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Gagal mereset database karena kesalahan internal server."
@@ -206,14 +262,23 @@ def execute_database_factory_reset(
     finally:
         # SET FOREIGN_KEY_CHECKS bersifat session-level dan TIDAK ikut rollback.
         # Tanpa ini, koneksi pooled tetap tanpa FK check setelah reset gagal.
-        if fk_disabled:
+        if fk_disabled or lock_timeout_set:
             try:
-                db.execute(text(
-                    "SET FOREIGN_KEY_CHECKS = 1;" if is_mysql else "PRAGMA foreign_keys = ON;"
-                ))
+                if fk_disabled:
+                    db.execute(text(
+                        "SET FOREIGN_KEY_CHECKS = 1;" if is_mysql else "PRAGMA foreign_keys = ON;"
+                    ))
+                if lock_timeout_set and is_mysql:
+                    db.execute(text("SET SESSION lock_wait_timeout = DEFAULT;"))
                 db.commit()
             except Exception as fk_err:
-                logger.warning(f"Gagal memulihkan FOREIGN_KEY_CHECKS: {fk_err}")
+                logger.warning(f"Gagal memulihkan session variable DB: {fk_err}")
+        if reset_lock_created:
+            try:
+                if os.path.exists(RESTORE_LOCK_FILE):
+                    os.remove(RESTORE_LOCK_FILE)
+            except Exception as lf_err:
+                logger.warning(f"Gagal menghapus lock file pemeliharaan reset: {lf_err}")
 
 
 # =============================================================================

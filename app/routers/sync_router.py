@@ -103,6 +103,9 @@ def api_pull_catalog_delta(
     Dapat diakses oleh kasir untuk menjaga SQLite lokal tetap mutakhir.
     Gunakan cursor dari respons sebelumnya untuk melanjutkan halaman berikutnya.
     """
+    from app.database import is_restore_in_progress
+    if is_restore_in_progress():
+        return {"success": False, "message": "Database sedang dalam pemeliharaan (Restore/Reset)."}
     cursor_obj = None
     if cursor:
         try:

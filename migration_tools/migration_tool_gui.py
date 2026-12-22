@@ -25,7 +25,7 @@ import pymysql
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext
 
-from migration_tools.migrate_runner import LegacyMigrationRunner, REPORTS_DIR
+from migration_tools.migrate_runner import LegacyMigrationRunner, REPORTS_DIR, RUNTIME_BASE_DIR
 from migration_tools.migration_audit import run_audit
 
 # Custom Logging Handler to forward logs to Tkinter GUI Console
@@ -877,7 +877,7 @@ class ProductionMigrationApp(tk.Tk):
             subprocess.Popen(["xdg-open", REPORTS_DIR])
 
     def _open_backups_dir(self):
-        backup_dir = os.path.abspath(os.path.join(PROJECT_ROOT, "backups"))
+        backup_dir = os.path.abspath(os.path.join(RUNTIME_BASE_DIR, "backups"))
         os.makedirs(backup_dir, exist_ok=True)
         if sys.platform == "win32":
             os.startfile(backup_dir)

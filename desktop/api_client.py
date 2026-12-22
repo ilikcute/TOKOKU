@@ -545,7 +545,8 @@ class APIClient:
                 if not resp.ok:
                     err_msg = extract_error_message(resp, res_json)
                     err_code = res_json.get("error", {}).get("code") if isinstance(res_json, dict) else None
-                    logger.warning(
+                    err_log = logger.error if resp.status_code >= 500 else logger.warning
+                    err_log(
                         f"[HTTP {resp.status_code}] {method.upper()} {path} -> {err_msg} "
                         f"(code={err_code})"
                     )
@@ -571,7 +572,7 @@ class APIClient:
             except (APIError, UnauthenticatedError, ForbiddenError, ConflictError):
                 raise
             except requests.exceptions.Timeout as e:
-                logger.warning(f"[API Timeout] {method.upper()} {path} -> Timeout setelah {timeout}s")
+                logger.error(f"[API Timeout] {method.upper()} {path} -> Timeout setelah {timeout}s")
                 raise APIError(f"Koneksi ke Server Backend ({self.base_url}) melebihi batas waktu (Timeout). Pastikan server backend sedang berjalan dan responsif.", status_code=504)
             except requests.exceptions.RetryError as e:
                 logger.warning(f"[API Retry Exhausted] {method.upper()} {path} -> Server sibuk / tidak merespons normal: {e}")
@@ -1860,7 +1861,7 @@ class APIClient:
         """
         return self.request("GET", "/api/settings/ppn", use_cache=True, cache_key="settings:ppn")
 
-    def factory_reset_database(self, admin_password: str, include_sample_products: bool = True, reset_store_profile: bool = True, timeout: int = 180):
+    def factory_reset_database(self, admin_password: str, include_sample_products: bool = True, reset_store_profile: bool = True, timeout: int = 900):
         res = self.request("POST", "/api/settings/factory-reset", data={
             "admin_password": admin_password,
             "include_sample_products": include_sample_products,
