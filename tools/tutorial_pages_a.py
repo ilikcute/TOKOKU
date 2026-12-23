@@ -545,10 +545,12 @@ def build_pages_a(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
                     "Zoom out penuh: Lembar Hitung Fisik KKSO menampilkan progress dan daftar produk opname.",
                     target=None, zoom=1.0, highlight=False, settle=0.55,
                 )
+                kkso_bc = tut_ctx.get("second_barcode", "8992745100010")
+                kkso_nm = _short_name(tut_ctx.get("second_name", "Chitato"))
                 try:
                     if hasattr(kkso_dlg, "ent_scan"):
                         kkso_dlg.ent_scan.delete(0, "end")
-                        kkso_dlg.ent_scan.insert(0, "8992745100010")
+                        kkso_dlg.ent_scan.insert(0, kkso_bc)
                         kkso_dlg._on_barcode_scanned()
                         ctx.pump(0.35)
                     if hasattr(kkso_dlg, "ent_disp_qty"):
@@ -568,8 +570,8 @@ def build_pages_a(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
                 ] if w is not None] or kkso_dlg
                 ctx.beat(
                     "Simulasi Scan Barcode & Input Fisik Toko/Gudang",
-                    "Mari uji dengan data dummy: ketik atau scan barcode Chitato, isi angka fisik rak display dua puluh empat dan fisik gudang lima puluh dua, lalu klik Simpan Hitung agar progress langsung bertambah.",
-                    "Zoom input dummy: scan barcode 8992745100010, isi qty display 24 & gudang 52, klik Simpan.",
+                    f"Mari uji pencatatan: ketik atau scan barcode {kkso_nm}, isi angka fisik rak display dua puluh empat dan fisik gudang lima puluh dua, lalu klik Simpan Hitung agar progress langsung bertambah.",
+                    f"Zoom input: scan barcode **{kkso_bc}** ({kkso_nm}), isi qty display **24** & gudang **52**, klik **Simpan**.",
                     target=input_targets, zoom=1.75, click=True, highlight=True, settle=0.45,
                 )
                 try:
@@ -601,7 +603,7 @@ def build_pages_a(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
                 ctx.beat(
                     "Hasil Hitungan Tersimpan di Lembar KKSO",
                     "Kembali ke lembar utama KKSO: baris barang yang baru saja dihitung sekarang berubah statusnya beserta total kuantitas fisik gabungan yang tercatat rapi dengan waktu audit.",
-                    "Zoom out ke tabel KKSO: baris Chitato telah diperbarui hasil hitungnya secara real-time.",
+                    f"Zoom out ke tabel KKSO: baris **{kkso_nm}** telah diperbarui hasil hitungnya secara real-time.",
                     target=kkso_dlg.tree, zoom=1.0, highlight=True, settle=0.45,
                 )
 
@@ -1312,9 +1314,13 @@ def build_pages_a(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
                 c1 = cards_lf[0]
                 c1_entries = [w for w in walk(c1) if isinstance(w, tk.Entry) and not isinstance(w, ttk.Combobox)]
                 c1_combos = [w for w in walk(c1) if isinstance(w, ttk.Combobox)]
+                p_t_bc = tut_ctx.get("promo_buy_barcode", "8992741910015")
+                p_r_bc = tut_ctx.get("promo_reward_barcode", "8998866200213")
+                p_t_nm = _short_name(tut_ctx.get("promo_buy_name", "Bimoli"))
+                p_r_nm = _short_name(tut_ctx.get("promo_reward_name", "Indomie"))
                 if len(c1_entries) >= 2:
                     c1_entries[1].delete(0, "end")
-                    c1_entries[1].insert(0, "Beli 1 Bimoli Gratis 1 Indomie")
+                    c1_entries[1].insert(0, f"Beli 1 {p_t_nm} Gratis 1 {p_r_nm}")
                 if c1_combos:
                     vals = list(c1_combos[0].cget("values"))
                     if len(vals) >= 2:
@@ -1323,30 +1329,30 @@ def build_pages_a(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
                         ctx.pump(0.2)
                 if len(c1_entries) >= 3:
                     c1_entries[2].delete(0, "end")
-                    c1_entries[2].insert(0, "8992741910015")
+                    c1_entries[2].insert(0, p_t_bc)
                     c1_entries[2].event_generate("<Return>")
                     ctx.pump(0.4)
                 if len(c1_combos) >= 2 and str(c1_combos[1].get()).startswith("--"):
-                    match_t = next((v for v in c1_combos[1].cget("values") if "8992741910015" in str(v)), None)
+                    match_t = next((v for v in c1_combos[1].cget("values") if p_t_bc in str(v)), None)
                     if match_t:
                         c1_combos[1].set(match_t)
                         c1_combos[1].event_generate("<<ComboboxSelected>>")
                         ctx.pump(0.25)
                 if len(c1_entries) >= 4:
                     c1_entries[3].delete(0, "end")
-                    c1_entries[3].insert(0, "8998866200213")
+                    c1_entries[3].insert(0, p_r_bc)
                     c1_entries[3].event_generate("<Return>")
                     ctx.pump(0.4)
                 if len(c1_combos) >= 3 and str(c1_combos[2].get()).startswith("--"):
-                    match_r = next((v for v in c1_combos[2].cget("values") if "8998866200213" in str(v)), None)
+                    match_r = next((v for v in c1_combos[2].cget("values") if p_r_bc in str(v)), None)
                     if match_r:
                         c1_combos[2].set(match_r)
                         c1_combos[2].event_generate("<<ComboboxSelected>>")
                         ctx.pump(0.25)
                 ctx.beat(
                     "Simulasi Input Promo Beli X Gratis Y",
-                    "Isi contoh promo dummy: scan produk target Bimoli dan produk hadiah Indomie pada dua kolom terpisah sehingga aturan target dan hadiah terpasang persis.",
-                    "Zoom input dummy: scan barcode produk target (Bimoli) & hadiah (Indomie) terpisah.",
+                    f"Isi contoh promo: scan produk target {p_t_nm} dan produk hadiah {p_r_nm} pada dua kolom terpisah sehingga aturan target dan hadiah terpasang persis.",
+                    f"Zoom input promo: scan barcode target (**{p_t_nm}**) & hadiah (**{p_r_nm}**) terpisah.",
                     target=c1, zoom=1.48, click=True, highlight=True, settle=0.45,
                 )
             if sim_btn is not None:

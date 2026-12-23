@@ -230,7 +230,9 @@ def seed_tutorial_database(db_path: str, source_db_url: Optional[str] = None) ->
             db.query(User).filter(User.username == "kasir1").first()
             or db.query(User).join(Role).filter(Role.name == "Cashier", User.is_active == True).order_by(User.id).first()
         )
-        sup1 = db.query(Supplier).order_by(Supplier.id.asc()).first()
+        sup1 = (
+            db.get(Supplier, prods[0].supplier_id) if (prods and getattr(prods[0], "supplier_id", None)) else None
+        ) or db.query(Supplier).order_by(Supplier.id.asc()).first()
         rack_disp = db.query(RackShelf).filter(RackShelf.warehouse_store_id == store_id, RackShelf.is_display_rack == True).first()
         if rack_disp is None and cloned_sid is not None:
             rack_disp = RackShelf(warehouse_store_id=store_id, code="R-DSP", name="RAK DISPLAY DEMO", is_display_rack=True)
@@ -410,13 +412,13 @@ def seed_tutorial_database(db_path: str, source_db_url: Optional[str] = None) ->
     client.post("/api/accounting/fixed-assets", json={
         "store_id": store_id, "asset_code": "AST-001", "name": "Rak Gondola Display Besi A1",
         "brand": "Krisbow", "location": "Area Display Depan", "category": "Peralatan Toko",
-        "acquisition_date": str(date.today() - timedelta(days=90)),
+        "acquisition_date": str(date.today()),
         "acquisition_cost": 4500000, "acquisition_source": "SALDO_AWAL", "useful_life_months": 48,
     }, headers=hdr)
     client.post("/api/accounting/fixed-assets", json={
         "store_id": store_id, "asset_code": "AST-002", "name": "PC Kasir & Scanner Barcode POS-01",
         "brand": "Epson / Honeywell", "location": "Meja Kasir 1", "category": "Elektronik POS",
-        "acquisition_date": str(date.today() - timedelta(days=60)),
+        "acquisition_date": str(date.today()),
         "acquisition_cost": 7200000, "acquisition_source": "SALDO_AWAL", "useful_life_months": 36,
     }, headers=hdr)
 

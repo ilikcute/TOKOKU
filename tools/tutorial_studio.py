@@ -182,22 +182,38 @@ def widget_rect_in_video(widget, geom_info: Tuple) -> Optional[Tuple[int, int, i
     return (x1, y1, x2, y2)
 
 
+def _safe_unlink(path: Path, retries: int = 5):
+    for i in range(retries):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            if i < retries - 1:
+                time.sleep(0.25 * (i + 1))
+
 async def _synthesize_tts_file(text: str, out_mp3: Path):
     last_err = None
-    tmp_mp3 = out_mp3.with_suffix(".mp3.part")
     for attempt in range(4):
+        tmp_mp3 = out_mp3.parent / f"{out_mp3.stem}.{os.getpid()}.{attempt}.part"
         try:
-            tmp_mp3.unlink(missing_ok=True)
+            _safe_unlink(tmp_mp3)
             comm = edge_tts.Communicate(text, voice=TTS_VOICE, rate=TTS_RATE)
             await comm.save(str(tmp_mp3))
             if tmp_mp3.exists() and tmp_mp3.stat().st_size > 256:
-                tmp_mp3.replace(out_mp3)
+                for r in range(5):
+                    try:
+                        os.replace(tmp_mp3, out_mp3)
+                        break
+                    except PermissionError:
+                        if r == 4:
+                            raise
+                        await asyncio.sleep(0.3 * (r + 1))
                 return
         except Exception as exc:
             last_err = exc
         finally:
-            if tmp_mp3.exists() and tmp_mp3.stat().st_size <= 256:
-                tmp_mp3.unlink(missing_ok=True)
+            if tmp_mp3.exists():
+                _safe_unlink(tmp_mp3)
         if attempt < 3:
             await asyncio.sleep(1.2 * (attempt + 1))
     raise RuntimeError(f"Gagal sintesis suara TTS setelah 4 percobaan: {last_err}")

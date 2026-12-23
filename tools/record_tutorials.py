@@ -193,11 +193,11 @@ def _launch_main_window(port: int, tut_ctx: dict):
     act_dlg.check_license_status = lambda: dict(demo_lic)
     act_dlg.read_license_backup = lambda: None
     sec_store.load_encrypted_token = lambda: ""
-    db_cfg_dlg.read_env_db_config = lambda: {
-        "host": "127.0.0.1", "port": 3306, "database": "pos_inventory_demo",
+    db_cfg_dlg.parse_database_url = lambda: {
+        "host": "127.0.0.1", "port": "3306", "database": "pos_inventory_demo",
         "user": "tokoku_demo", "password": "",
     }
-    db_cfg_dlg.read_raw_env_db_url = lambda: "mysql+pymysql://tokoku_demo@127.0.0.1:3306/pos_inventory_demo"
+    db_cfg_dlg.read_current_database_url = lambda: "mysql+pymysql://tokoku_demo@127.0.0.1:3306/pos_inventory_demo"
 
     # Cegah dialog messagebox memblokir eksekusi otomatis
     mb.showinfo = lambda *a, **kw: None
@@ -224,6 +224,27 @@ def _launch_main_window(port: int, tut_ctx: dict):
     win = MainWindow()
     win._on_login_success(user)
     win._update_license_badge(dict(demo_lic))
+    # Tunggu lazy view build selesai agar win.views.get(...) di skenario tutorial tidak mengembalikan None
+    _orig_switch = win.switch_to_tab
+
+    def _sync_switch(tab_name, on_ready=None):
+        _orig_switch(tab_name, on_ready=on_ready)
+        if hasattr(win.views, "is_instantiated") and tab_name in win.views:
+            deadline = time.time() + 6.0
+            while time.time() < deadline and not win.views.is_instantiated(tab_name):
+                try:
+                    win.update()
+                except Exception:
+                    break
+                time.sleep(0.03)
+            for _ in range(3):
+                try:
+                    win.update()
+                except Exception:
+                    break
+                time.sleep(0.02)
+
+    win.switch_to_tab = _sync_switch
     win.update()
     return win
 

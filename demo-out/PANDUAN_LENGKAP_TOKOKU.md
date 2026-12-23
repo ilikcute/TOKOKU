@@ -6,70 +6,70 @@
 
 | No | Kelompok Menu | Judul Halaman / Tutorial | Durasi | File Video |
 |---|---|---|---|---|
-| 1 | **1. Aplikasi** | Halaman Utama / Dashboard Operasional | 64.4 dtk | [videos/01_01_dashboard.mp4](videos/01_01_dashboard.mp4) |
-| 2 | **1. Aplikasi** | Mode Siaga Terminal Kasir [Ctrl+L] | 36.6 dtk | [videos/01_02_mode_siaga.mp4](videos/01_02_mode_siaga.mp4) |
-| 3 | **1. Aplikasi** | Aktivasi Lisensi Aplikasi | 34.9 dtk | [videos/01_03_aktivasi_aplikasi.mp4](videos/01_03_aktivasi_aplikasi.mp4) |
-| 4 | **2. Penjualan** | Layar Transaksi Kasir POS [F1] | 109.4 dtk | [videos/02_01_kasir_pos.mp4](videos/02_01_kasir_pos.mp4) |
-| 5 | **2. Penjualan** | Retur Penjualan Kasir [F6] | 22.5 dtk | [videos/02_02_retur_penjualan.mp4](videos/02_02_retur_penjualan.mp4) |
-| 6 | **2. Penjualan** | Manajemen Sesi Shift Kasir (Buka, X-Report & Tutup Shift) | 69.2 dtk | [videos/02_03_shift_kasir.mp4](videos/02_03_shift_kasir.mp4) |
-| 7 | **2. Penjualan** | Kas Masuk & Kas Keluar Laci (BKM / BKK Non-POS) | 45.0 dtk | [videos/02_04_kas_masuk_keluar.mp4](videos/02_04_kas_masuk_keluar.mp4) |
-| 8 | **3. Operasional** | Stock Opname Fisik (KKSO Full, Kategori, Rak & HP) | 136.7 dtk | [videos/03_01_stock_opname_kkso.mp4](videos/03_01_stock_opname_kkso.mp4) |
-| 9 | **3. Operasional** | Rekalkulasi & Sinkronisasi Saldo Persediaan | 31.8 dtk | [videos/03_02_rekalkulasi_persediaan.mp4](videos/03_02_rekalkulasi_persediaan.mp4) |
-| 10 | **3. Operasional** | Cetak Price Tag (Label Rak) | 39.4 dtk | [videos/03_03_cetak_price_tag.mp4](videos/03_03_cetak_price_tag.mp4) |
-| 11 | **3. Operasional** | Cetak Barcode Produk & Handbook Kasir | 37.6 dtk | [videos/03_04_cetak_barcode.mp4](videos/03_04_cetak_barcode.mp4) |
-| 12 | **3. Operasional** | Jadwal Kerja Karyawan [Shift Roster] | 40.8 dtk | [videos/03_05_jadwal_kerja.mp4](videos/03_05_jadwal_kerja.mp4) |
-| 13 | **3. Operasional** | Pengajuan Cuti, Izin & Lembur Karyawan | 38.1 dtk | [videos/03_06_cuti_izin_lembur.mp4](videos/03_06_cuti_izin_lembur.mp4) |
-| 14 | **3. Operasional** | Cetak ID Card Karyawan [QR Code] | 43.2 dtk | [videos/03_07_id_card_karyawan.mp4](videos/03_07_id_card_karyawan.mp4) |
-| 15 | **3. Operasional** | Absensi Karyawan [Scan QR] | 40.9 dtk | [videos/03_08_absensi_karyawan.mp4](videos/03_08_absensi_karyawan.mp4) |
-| 16 | **4. Pembelian** | Pengadaan & Siklus Pembelian Barang Terpadu | 34.5 dtk | [videos/04_01_pengadaan_terpadu.mp4](videos/04_01_pengadaan_terpadu.mp4) |
-| 17 | **4. Pembelian** | Pengajuan Permintaan Pembelian (PR) | 40.1 dtk | [videos/04_02_purchase_request.mp4](videos/04_02_purchase_request.mp4) |
-| 18 | **4. Pembelian** | Purchase Order (PO Supplier Resmi) | 39.9 dtk | [videos/04_03_purchase_order.mp4](videos/04_03_purchase_order.mp4) |
-| 19 | **4. Pembelian** | Penerimaan Barang Supplier (BPB / LPB) | 43.9 dtk | [videos/04_04_penerimaan_barang.mp4](videos/04_04_penerimaan_barang.mp4) |
-| 20 | **4. Pembelian** | Retur Pembelian ke Supplier | 28.0 dtk | [videos/04_05_retur_pembelian.mp4](videos/04_05_retur_pembelian.mp4) |
-| 21 | **5. Master Data** | Master Data Produk | 46.0 dtk | [videos/05_01_master_produk.mp4](videos/05_01_master_produk.mp4) |
-| 22 | **5. Master Data** | Master Data Kategori | 36.4 dtk | [videos/05_02_master_kategori.mp4](videos/05_02_master_kategori.mp4) |
-| 23 | **5. Master Data** | Master Data Satuan | 37.1 dtk | [videos/05_03_master_satuan.mp4](videos/05_03_master_satuan.mp4) |
-| 24 | **5. Master Data** | Master Data Rak Display & Gudang | 35.6 dtk | [videos/05_04_master_rak.mp4](videos/05_04_master_rak.mp4) |
-| 25 | **5. Master Data** | Master Data Promosi & Diskon | 51.8 dtk | [videos/05_05_master_promosi.mp4](videos/05_05_master_promosi.mp4) |
-| 26 | **5. Master Data** | Master Data Pelanggan | 38.9 dtk | [videos/05_06_master_pelanggan.mp4](videos/05_06_master_pelanggan.mp4) |
-| 27 | **5. Master Data** | Master Data Supplier | 42.0 dtk | [videos/05_07_master_supplier.mp4](videos/05_07_master_supplier.mp4) |
-| 28 | **6. Keuangan** | Kelola Utang Usaha (AP & Cicilan) | 39.0 dtk | [videos/06_01_utang_usaha_ap.mp4](videos/06_01_utang_usaha_ap.mp4) |
-| 29 | **6. Keuangan** | Kelola Piutang Dagang (AR & Cicilan) | 38.6 dtk | [videos/06_02_piutang_dagang_ar.mp4](videos/06_02_piutang_dagang_ar.mp4) |
-| 30 | **6. Keuangan** | Kelola Rekap PPN & e-Faktur Pajak | 41.7 dtk | [videos/06_03_rekap_ppn_efaktur.mp4](videos/06_03_rekap_ppn_efaktur.mp4) |
-| 31 | **6. Keuangan** | Bagan Akun (Chart of Accounts) | 31.8 dtk | [videos/06_04_bagan_akun_coa.mp4](videos/06_04_bagan_akun_coa.mp4) |
-| 32 | **6. Keuangan** | Buku Besar & Jurnal Umum (General Ledger) | 38.7 dtk | [videos/06_05_jurnal_umum_gl.mp4](videos/06_05_jurnal_umum_gl.mp4) |
-| 33 | **6. Keuangan** | Aktiva Tetap (Asset Register) | 42.5 dtk | [videos/06_06_aktiva_tetap.mp4](videos/06_06_aktiva_tetap.mp4) |
-| 34 | **6. Keuangan** | Saldo Awal & Modal Usaha | 29.9 dtk | [videos/06_07_saldo_awal.mp4](videos/06_07_saldo_awal.mp4) |
-| 35 | **7. Tutup Periode** | Tutup Hari / End of Day (Z-Report) | 45.4 dtk | [videos/07_01_tutup_hari_eod.mp4](videos/07_01_tutup_hari_eod.mp4) |
-| 36 | **7. Tutup Periode** | Tutup Bulan / Month End (EOM Report) | 31.4 dtk | [videos/07_02_tutup_bulan_eom.mp4](videos/07_02_tutup_bulan_eom.mp4) |
-| 37 | **7. Tutup Periode** | Arsip Riwayat Penutupan Periode | 28.3 dtk | [videos/07_03_arsip_periode.mp4](videos/07_03_arsip_periode.mp4) |
-| 38 | **8. Laporan-laporan** | Laporan Penjualan (Ringkasan, Detail & Per Item) | 41.2 dtk | [videos/08_01_laporan_penjualan.mp4](videos/08_01_laporan_penjualan.mp4) |
-| 39 | **8. Laporan-laporan** | Laporan Retur Penjualan Konsumen | 30.2 dtk | [videos/08_02_laporan_retur_penjualan.mp4](videos/08_02_laporan_retur_penjualan.mp4) |
-| 40 | **8. Laporan-laporan** | Laporan Pembelian & Penerimaan Barang (BPB / LPB) | 28.4 dtk | [videos/08_03_laporan_pembelian_bpb.mp4](videos/08_03_laporan_pembelian_bpb.mp4) |
-| 41 | **8. Laporan-laporan** | Laporan Retur Pembelian ke Supplier | 26.0 dtk | [videos/08_04_laporan_retur_pembelian.mp4](videos/08_04_laporan_retur_pembelian.mp4) |
-| 42 | **8. Laporan-laporan** | Laporan Saldo, Kartu Stok & Rekap Mutasi (LPPTK) | 51.8 dtk | [videos/08_05_laporan_saldo_stok.mp4](videos/08_05_laporan_saldo_stok.mp4) |
-| 43 | **8. Laporan-laporan** | Laporan Hasil Stock Opname (KKSO) | 29.2 dtk | [videos/08_06_laporan_hasil_kkso.mp4](videos/08_06_laporan_hasil_kkso.mp4) |
-| 44 | **8. Laporan-laporan** | Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, CALK) | 44.3 dtk | [videos/08_07_laporan_keuangan.mp4](videos/08_07_laporan_keuangan.mp4) |
-| 45 | **8. Laporan-laporan** | Laporan Analisis Pareto ABC & Kontribusi Margin | 26.6 dtk | [videos/08_08_laporan_pareto_abc.mp4](videos/08_08_laporan_pareto_abc.mp4) |
-| 46 | **8. Laporan-laporan** | Laporan Barang Mati & Slow-Moving | 25.9 dtk | [videos/08_09_laporan_barang_mati.mp4](videos/08_09_laporan_barang_mati.mp4) |
-| 47 | **8. Laporan-laporan** | Laporan Audit Kinerja Kasir & Anomali Transaksi | 27.3 dtk | [videos/08_10_laporan_audit_kasir.mp4](videos/08_10_laporan_audit_kasir.mp4) |
-| 48 | **8. Laporan-laporan** | Laporan Rekapitulasi Absensi & Kehadiran Karyawan | 28.9 dtk | [videos/08_11_laporan_absensi.mp4](videos/08_11_laporan_absensi.mp4) |
-| 49 | **9. Pengaturan** | Profil Toko & Logo Cabang | 33.4 dtk | [videos/09_01_profil_toko.mp4](videos/09_01_profil_toko.mp4) |
-| 50 | **9. Pengaturan** | Tampilan Nota Struk Thermal | 29.7 dtk | [videos/09_02_tampilan_nota_struk.mp4](videos/09_02_tampilan_nota_struk.mp4) |
-| 51 | **9. Pengaturan** | Konfigurasi Station POS & Hardware | 31.1 dtk | [videos/09_03_konfigurasi_station.mp4](videos/09_03_konfigurasi_station.mp4) |
-| 52 | **9. Pengaturan** | Hak Akses & Pengguna (RBAC) | 51.5 dtk | [videos/09_04_hak_akses_rbac.mp4](videos/09_04_hak_akses_rbac.mp4) |
-| 53 | **9. Pengaturan** | Konfigurasi Bot Telegram | 30.6 dtk | [videos/09_05_bot_telegram.mp4](videos/09_05_bot_telegram.mp4) |
-| 54 | **9. Pengaturan** | Koneksi Database MySQL | 31.6 dtk | [videos/09_06_koneksi_database.mp4](videos/09_06_koneksi_database.mp4) |
-| 55 | **9. Pengaturan** | Backup & Restore Database | 35.5 dtk | [videos/09_07_backup_restore.mp4](videos/09_07_backup_restore.mp4) |
-| 56 | **9. Pengaturan** | Reset Database Toko Baru (Khusus Admin) | 30.9 dtk | [videos/09_08_reset_database.mp4](videos/09_08_reset_database.mp4) |
-| 57 | **10. About** | Tentang Aplikasi TOKOKU POS | 28.4 dtk | [videos/10_01_tentang_tokoku.mp4](videos/10_01_tentang_tokoku.mp4) |
-| 58 | **10. About** | Tombol Pintas Keyboard Kasir | 34.2 dtk | [videos/10_02_tombol_pintas.mp4](videos/10_02_tombol_pintas.mp4) |
-| 59 | **10. About** | Pemantau Log Aktivitas Program | 34.5 dtk | [videos/10_03_pemantau_log.mp4](videos/10_03_pemantau_log.mp4) |
+| 1 | **1. Aplikasi** | Halaman Utama / Dashboard Operasional | 76.5 dtk | [videos/01_01_dashboard.mp4](videos/01_01_dashboard.mp4) |
+| 2 | **1. Aplikasi** | Mode Siaga Terminal Kasir [Ctrl+L] | 44.0 dtk | [videos/01_02_mode_siaga.mp4](videos/01_02_mode_siaga.mp4) |
+| 3 | **1. Aplikasi** | Aktivasi Lisensi Aplikasi | 41.6 dtk | [videos/01_03_aktivasi_aplikasi.mp4](videos/01_03_aktivasi_aplikasi.mp4) |
+| 4 | **2. Penjualan** | Layar Transaksi Kasir POS [F1] | 167.6 dtk | [videos/02_01_kasir_pos.mp4](videos/02_01_kasir_pos.mp4) |
+| 5 | **2. Penjualan** | Retur Penjualan Kasir [F6] | 26.8 dtk | [videos/02_02_retur_penjualan.mp4](videos/02_02_retur_penjualan.mp4) |
+| 6 | **2. Penjualan** | Manajemen Sesi Shift Kasir (Buka, X-Report & Tutup Shift) | 82.5 dtk | [videos/02_03_shift_kasir.mp4](videos/02_03_shift_kasir.mp4) |
+| 7 | **2. Penjualan** | Kas Masuk & Kas Keluar Laci (BKM / BKK Non-POS) | 54.2 dtk | [videos/02_04_kas_masuk_keluar.mp4](videos/02_04_kas_masuk_keluar.mp4) |
+| 8 | **3. Operasional** | Stock Opname Fisik (KKSO Full, Kategori, Rak & HP) | 164.6 dtk | [videos/03_01_stock_opname_kkso.mp4](videos/03_01_stock_opname_kkso.mp4) |
+| 9 | **3. Operasional** | Rekalkulasi & Sinkronisasi Saldo Persediaan | 38.0 dtk | [videos/03_02_rekalkulasi_persediaan.mp4](videos/03_02_rekalkulasi_persediaan.mp4) |
+| 10 | **3. Operasional** | Cetak Price Tag (Label Rak) | 47.3 dtk | [videos/03_03_cetak_price_tag.mp4](videos/03_03_cetak_price_tag.mp4) |
+| 11 | **3. Operasional** | Cetak Barcode Produk & Handbook Kasir | 45.2 dtk | [videos/03_04_cetak_barcode.mp4](videos/03_04_cetak_barcode.mp4) |
+| 12 | **3. Operasional** | Jadwal Kerja Karyawan [Shift Roster] | 48.8 dtk | [videos/03_05_jadwal_kerja.mp4](videos/03_05_jadwal_kerja.mp4) |
+| 13 | **3. Operasional** | Pengajuan Cuti, Izin & Lembur Karyawan | 45.7 dtk | [videos/03_06_cuti_izin_lembur.mp4](videos/03_06_cuti_izin_lembur.mp4) |
+| 14 | **3. Operasional** | Cetak ID Card Karyawan [QR Code] | 51.6 dtk | [videos/03_07_id_card_karyawan.mp4](videos/03_07_id_card_karyawan.mp4) |
+| 15 | **3. Operasional** | Absensi Karyawan [Scan QR] | 49.0 dtk | [videos/03_08_absensi_karyawan.mp4](videos/03_08_absensi_karyawan.mp4) |
+| 16 | **4. Pembelian** | Pengadaan & Siklus Pembelian Barang Terpadu | 41.1 dtk | [videos/04_01_pengadaan_terpadu.mp4](videos/04_01_pengadaan_terpadu.mp4) |
+| 17 | **4. Pembelian** | Pengajuan Permintaan Pembelian (PR) | 48.1 dtk | [videos/04_02_purchase_request.mp4](videos/04_02_purchase_request.mp4) |
+| 18 | **4. Pembelian** | Purchase Order (PO Supplier Resmi) | 47.8 dtk | [videos/04_03_purchase_order.mp4](videos/04_03_purchase_order.mp4) |
+| 19 | **4. Pembelian** | Penerimaan Barang Supplier (BPB / LPB) | 52.4 dtk | [videos/04_04_penerimaan_barang.mp4](videos/04_04_penerimaan_barang.mp4) |
+| 20 | **4. Pembelian** | Retur Pembelian ke Supplier | 33.7 dtk | [videos/04_05_retur_pembelian.mp4](videos/04_05_retur_pembelian.mp4) |
+| 21 | **5. Master Data** | Master Data Produk | 54.9 dtk | [videos/05_01_master_produk.mp4](videos/05_01_master_produk.mp4) |
+| 22 | **5. Master Data** | Master Data Kategori | 43.8 dtk | [videos/05_02_master_kategori.mp4](videos/05_02_master_kategori.mp4) |
+| 23 | **5. Master Data** | Master Data Satuan | 44.6 dtk | [videos/05_03_master_satuan.mp4](videos/05_03_master_satuan.mp4) |
+| 24 | **5. Master Data** | Master Data Rak Display & Gudang | 42.9 dtk | [videos/05_04_master_rak.mp4](videos/05_04_master_rak.mp4) |
+| 25 | **5. Master Data** | Master Data Promosi & Diskon | 66.8 dtk | [videos/05_05_master_promosi.mp4](videos/05_05_master_promosi.mp4) |
+| 26 | **5. Master Data** | Master Data Pelanggan | 46.6 dtk | [videos/05_06_master_pelanggan.mp4](videos/05_06_master_pelanggan.mp4) |
+| 27 | **5. Master Data** | Master Data Supplier | 50.3 dtk | [videos/05_07_master_supplier.mp4](videos/05_07_master_supplier.mp4) |
+| 28 | **6. Keuangan** | Kelola Utang Usaha (AP & Cicilan) | 46.7 dtk | [videos/06_01_utang_usaha_ap.mp4](videos/06_01_utang_usaha_ap.mp4) |
+| 29 | **6. Keuangan** | Kelola Piutang Dagang (AR & Cicilan) | 46.3 dtk | [videos/06_02_piutang_dagang_ar.mp4](videos/06_02_piutang_dagang_ar.mp4) |
+| 30 | **6. Keuangan** | Kelola Rekap PPN & e-Faktur Pajak | 49.8 dtk | [videos/06_03_rekap_ppn_efaktur.mp4](videos/06_03_rekap_ppn_efaktur.mp4) |
+| 31 | **6. Keuangan** | Bagan Akun (Chart of Accounts) | 49.4 dtk | [videos/06_04_bagan_akun_coa.mp4](videos/06_04_bagan_akun_coa.mp4) |
+| 32 | **6. Keuangan** | Buku Besar & Jurnal Umum (General Ledger) | 46.4 dtk | [videos/06_05_jurnal_umum_gl.mp4](videos/06_05_jurnal_umum_gl.mp4) |
+| 33 | **6. Keuangan** | Aktiva Tetap (Asset Register) | 50.8 dtk | [videos/06_06_aktiva_tetap.mp4](videos/06_06_aktiva_tetap.mp4) |
+| 34 | **6. Keuangan** | Saldo Awal & Modal Usaha | 35.8 dtk | [videos/06_07_saldo_awal.mp4](videos/06_07_saldo_awal.mp4) |
+| 35 | **7. Tutup Periode** | Tutup Hari / End of Day (Z-Report) | 54.1 dtk | [videos/07_01_tutup_hari_eod.mp4](videos/07_01_tutup_hari_eod.mp4) |
+| 36 | **7. Tutup Periode** | Tutup Bulan / Month End (EOM Report) | 37.5 dtk | [videos/07_02_tutup_bulan_eom.mp4](videos/07_02_tutup_bulan_eom.mp4) |
+| 37 | **7. Tutup Periode** | Arsip Riwayat Penutupan Periode | 33.9 dtk | [videos/07_03_arsip_periode.mp4](videos/07_03_arsip_periode.mp4) |
+| 38 | **8. Laporan-laporan** | Laporan Penjualan (Ringkasan, Detail & Per Item) | 49.3 dtk | [videos/08_01_laporan_penjualan.mp4](videos/08_01_laporan_penjualan.mp4) |
+| 39 | **8. Laporan-laporan** | Laporan Retur Penjualan Konsumen | 36.2 dtk | [videos/08_02_laporan_retur_penjualan.mp4](videos/08_02_laporan_retur_penjualan.mp4) |
+| 40 | **8. Laporan-laporan** | Laporan Pembelian & Penerimaan Barang (BPB / LPB) | 34.1 dtk | [videos/08_03_laporan_pembelian_bpb.mp4](videos/08_03_laporan_pembelian_bpb.mp4) |
+| 41 | **8. Laporan-laporan** | Laporan Retur Pembelian ke Supplier | 31.3 dtk | [videos/08_04_laporan_retur_pembelian.mp4](videos/08_04_laporan_retur_pembelian.mp4) |
+| 42 | **8. Laporan-laporan** | Laporan Saldo, Kartu Stok & Rekap Mutasi (LPPTK) | 61.9 dtk | [videos/08_05_laporan_saldo_stok.mp4](videos/08_05_laporan_saldo_stok.mp4) |
+| 43 | **8. Laporan-laporan** | Laporan Hasil Stock Opname (KKSO) | 35.0 dtk | [videos/08_06_laporan_hasil_kkso.mp4](videos/08_06_laporan_hasil_kkso.mp4) |
+| 44 | **8. Laporan-laporan** | Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, CALK) | 52.8 dtk | [videos/08_07_laporan_keuangan.mp4](videos/08_07_laporan_keuangan.mp4) |
+| 45 | **8. Laporan-laporan** | Laporan Analisis Pareto ABC & Kontribusi Margin | 32.0 dtk | [videos/08_08_laporan_pareto_abc.mp4](videos/08_08_laporan_pareto_abc.mp4) |
+| 46 | **8. Laporan-laporan** | Laporan Barang Mati & Slow-Moving | 31.2 dtk | [videos/08_09_laporan_barang_mati.mp4](videos/08_09_laporan_barang_mati.mp4) |
+| 47 | **8. Laporan-laporan** | Laporan Audit Kinerja Kasir & Anomali Transaksi | 32.9 dtk | [videos/08_10_laporan_audit_kasir.mp4](videos/08_10_laporan_audit_kasir.mp4) |
+| 48 | **8. Laporan-laporan** | Laporan Rekapitulasi Absensi & Kehadiran Karyawan | 34.7 dtk | [videos/08_11_laporan_absensi.mp4](videos/08_11_laporan_absensi.mp4) |
+| 49 | **9. Pengaturan** | Profil Toko & Logo Cabang | 39.8 dtk | [videos/09_01_profil_toko.mp4](videos/09_01_profil_toko.mp4) |
+| 50 | **9. Pengaturan** | Tampilan Nota Struk Thermal | 35.6 dtk | [videos/09_02_tampilan_nota_struk.mp4](videos/09_02_tampilan_nota_struk.mp4) |
+| 51 | **9. Pengaturan** | Konfigurasi Station POS & Hardware | 37.2 dtk | [videos/09_03_konfigurasi_station.mp4](videos/09_03_konfigurasi_station.mp4) |
+| 52 | **9. Pengaturan** | Hak Akses & Pengguna (RBAC) | 61.6 dtk | [videos/09_04_hak_akses_rbac.mp4](videos/09_04_hak_akses_rbac.mp4) |
+| 53 | **9. Pengaturan** | Konfigurasi Bot Telegram | 36.6 dtk | [videos/09_05_bot_telegram.mp4](videos/09_05_bot_telegram.mp4) |
+| 54 | **9. Pengaturan** | Koneksi Database MySQL | 37.7 dtk | [videos/09_06_koneksi_database.mp4](videos/09_06_koneksi_database.mp4) |
+| 55 | **9. Pengaturan** | Backup & Restore Database | 42.3 dtk | [videos/09_07_backup_restore.mp4](videos/09_07_backup_restore.mp4) |
+| 56 | **9. Pengaturan** | Reset Database Toko Baru (Khusus Admin) | 37.0 dtk | [videos/09_08_reset_database.mp4](videos/09_08_reset_database.mp4) |
+| 57 | **10. About** | Tentang Aplikasi TOKOKU POS | 34.1 dtk | [videos/10_01_tentang_tokoku.mp4](videos/10_01_tentang_tokoku.mp4) |
+| 58 | **10. About** | Tombol Pintas Keyboard Kasir | 40.8 dtk | [videos/10_02_tombol_pintas.mp4](videos/10_02_tombol_pintas.mp4) |
+| 59 | **10. About** | Pemantau Log Aktivitas Program | 41.1 dtk | [videos/10_03_pemantau_log.mp4](videos/10_03_pemantau_log.mp4) |
 
 ---
 
 ## 1. [1. Aplikasi] Halaman Utama / Dashboard Operasional
-**Video:** `videos/01_01_dashboard.mp4` (64.4 detik)
+**Video:** `videos/01_01_dashboard.mp4` (76.5 detik)
 
 Pengenalan antarmuka utama TOKOKU POS, header status shift, filter periode KPI, 8 kartu pintasan cepat, & grafik penjualan.
 
@@ -101,7 +101,7 @@ Pengenalan antarmuka utama TOKOKU POS, header status shift, filter periode KPI, 
 ---
 
 ## 2. [1. Aplikasi] Mode Siaga Terminal Kasir [Ctrl+L]
-**Video:** `videos/01_02_mode_siaga.mp4` (36.6 detik)
+**Video:** `videos/01_02_mode_siaga.mp4` (44.0 detik)
 
 Mengunci layar kasir sementara saat ditinggal tanpa memutus shift aktif dan membuka kunci kembali memakai sandi.
 
@@ -128,7 +128,7 @@ Mengunci layar kasir sementara saat ditinggal tanpa memutus shift aktif dan memb
 ---
 
 ## 3. [1. Aplikasi] Aktivasi Lisensi Aplikasi
-**Video:** `videos/01_03_aktivasi_aplikasi.mp4` (34.9 detik)
+**Video:** `videos/01_03_aktivasi_aplikasi.mp4` (41.6 detik)
 
 Mengecek kode Hardware ID perangkat kasir, status masa aktif lisensi, serta memuat berkas lisensi resmi.
 
@@ -150,59 +150,59 @@ Mengecek kode Hardware ID perangkat kasir, status masa aktif lisensi, serta memu
 ---
 
 ## 4. [2. Penjualan] Layar Transaksi Kasir POS [F1]
-**Video:** `videos/02_01_kasir_pos.mp4` (109.4 detik)
+**Video:** `videos/02_01_kasir_pos.mp4` (167.6 detik)
 
 Simulasi penuh kasir POS: scan barcode, promo BOGO otomatis, QRIS dinamis [F8], pembayaran Tunai [F4], checkout [F12], & modal kembalian.
 
-### Langkah 1: Layar Transaksi Kasir POS [F1] (Overview)
-- **Ringkasan Layar:** Layar POS [F1]: Promo & Keranjang Belanja (kiri) + Pelanggan & Pembayaran (kanan).
-- **Penjelasan Lengkap:** Tekan F1 untuk membuka Layar Kasir penuh. Sisi kiri menampilkan daftar promo aktif, keranjang belanja, dan kolom scan barang; sisi kanan memuat pelanggan, metode bayar, dan total tagihan.
-- **Tangkapan Layar:** ![Layar Transaksi Kasir POS [F1] (Overview)](stills/02_01_kasir_pos/01_layar_transaksi_kasir_pos__f1___over.png)
+### Langkah 1: Layar Transaksi Kasir POS [F1]
+- **Ringkasan Layar:** Layar Kasir [F1]: Promo & Keranjang di kiri, Pelanggan & Pembayaran di kanan.
+- **Penjelasan Lengkap:** Selamat datang di tutorial Layar Kasir. Tekan F1 untuk membuka layar ini. Di sisi kiri ada daftar promo aktif, keranjang belanja, dan kolom scan barang. Di sisi kanan ada data pelanggan, metode bayar, dan total tagihan.
+- **Tangkapan Layar:** ![Layar Transaksi Kasir POS [F1]](stills/02_01_kasir_pos/01_layar_transaksi_kasir_pos__f1.png)
 
-### Langkah 2: Simulasi Scan Barcode Dummy [F2]
-- **Ringkasan Layar:** Zoom input Barang [F2]: scan barcode + Enter; tersedia tombol [+] [-] Qty & [F1] Cari.
-- **Penjelasan Lengkap:** Mari proses transaksi dummy: scan atau ketik barcode di kolom Barang F2 lalu tekan Enter. Kita memindai tiga botol Teh Botol dan satu bungkus Chitato sekaligus.
-- **Tangkapan Layar:** ![Simulasi Scan Barcode Dummy [F2]](stills/02_01_kasir_pos/02_simulasi_scan_barcode_dummy__f2.png)
+### Langkah 2: Scan Barcode Barang [F2]
+- **Ringkasan Layar:** Kolom Barang [F2]: scan barcode lalu tekan Enter — 3× Kamus Aksara Lpg K 5839 + 1× Close Up Hijau 65+10Gr.
+- **Penjelasan Lengkap:** Sekarang kita scan barang. Klik kolom Barang atau tekan F2, scan barcode, lalu tekan Enter. Kita scan tiga kali Kamus Aksara Lpg K 5839, lalu satu kali Close Up Hijau 65+10Gr.
+- **Tangkapan Layar:** ![Scan Barcode Barang [F2]](stills/02_01_kasir_pos/02_scan_barcode_barang__f2.png)
 
-### Langkah 3: Promo BOGO Aktif Otomatis di Keranjang
-- **Ringkasan Layar:** Keranjang belanja: promo Beli 3 Gratis 1 otomatis aktif dengan baris hadiah hijau.
-- **Penjelasan Lengkap:** Zoom out ke area keranjang: karena syarat beli tiga Teh Botol terpenuhi, sistem otomatis menambahkan satu hadiah Indomie Gratis berwarna hijau lengkap dengan potongan harganya.
-- **Tangkapan Layar:** ![Promo BOGO Aktif Otomatis di Keranjang](stills/02_01_kasir_pos/03_promo_bogo_aktif_otomatis_di_keranja.png)
+### Langkah 3: Keranjang Belanja & Promo Otomatis
+- **Ringkasan Layar:** Promo Beli 3 Gratis 1 aktif otomatis: Kaos Kaki Baby Computer gratis masuk ke keranjang.
+- **Penjelasan Lengkap:** Perhatikan keranjang belanja. Karena syarat beli tiga Kamus Aksara Lpg K 5839 terpenuhi, sistem otomatis menambahkan satu Kaos Kaki Baby Computer gratis sebagai baris hadiah berwarna hijau.
+- **Tangkapan Layar:** ![Keranjang Belanja & Promo Otomatis](stills/02_01_kasir_pos/03_keranjang_belanja___promo_otomatis.png)
 
-### Langkah 4: Panel Rincian Tagihan, Diskon & PPN
-- **Ringkasan Layar:** Zoom panel Rincian Tagihan: subtotal, potongan diskon, DPP/PPN, dan total akhir.
-- **Penjelasan Lengkap:** Di panel kanan, lihat subtotal belanja, potongan diskon promo, nilai dasar pengenaan pajak dan PPN inklusif, hingga grand total tagihan pelanggan.
-- **Tangkapan Layar:** ![Panel Rincian Tagihan, Diskon & PPN](stills/02_01_kasir_pos/04_panel_rincian_tagihan__diskon___ppn.png)
+### Langkah 4: Rincian Tagihan, Diskon & PPN
+- **Ringkasan Layar:** Rincian tagihan: Subtotal, Diskon, DPP/PPN, PPN Hadiah, hingga Grand Total.
+- **Penjelasan Lengkap:** Di panel kanan terlihat rincian tagihan: subtotal belanja, potongan diskon promo, dasar pengenaan pajak, PPN, dan PPN hadiah promo jika ada, hingga total akhir yang sama di layar, QRIS, tunai, dan struk.
+- **Tangkapan Layar:** ![Rincian Tagihan, Diskon & PPN](stills/02_01_kasir_pos/04_rincian_tagihan__diskon___ppn.png)
 
-### Langkah 5: Simulasi Pembayaran Non-Tunai QRIS [F8]
-- **Ringkasan Layar:** Zoom QRIS [F8]: kode QR tagihan dinamis tampil sesuai nominal belanja.
-- **Penjelasan Lengkap:** Untuk pembayaran QRIS, tekan F8. Kode QR tagihan dinamis tampil otomatis agar pelanggan tinggal memindai dari aplikasi dompet digital atau perbankan.
-- **Tangkapan Layar:** ![Simulasi Pembayaran Non-Tunai QRIS [F8]](stills/02_01_kasir_pos/05_simulasi_pembayaran_non_tunai_qris__.png)
+### Langkah 5: Pembayaran Non-Tunai QRIS [F8]
+- **Ringkasan Layar:** Metode QRIS [F8]: kode QR tagihan tampil otomatis sesuai nominal belanja.
+- **Penjelasan Lengkap:** Jika pelanggan ingin membayar dengan QRIS, tekan F8. Kode QR tagihan langsung tampil sesuai nominal belanja, pelanggan tinggal memindainya dari aplikasi dompet digital atau mobile banking.
+- **Tangkapan Layar:** ![Pembayaran Non-Tunai QRIS [F8]](stills/02_01_kasir_pos/05_pembayaran_non_tunai_qris__f8.png)
 
-### Langkah 6: Pembayaran Tunai [F4], Uang Cepat & Kembalian
-- **Ringkasan Layar:** Zoom Tunai [F4]: klik uang cepat 50rb; kotak kembalian hijau langsung terhitung.
-- **Penjelasan Lengkap:** Jika membayar tunai, tekan F4 lalu klik tombol nominal cepat lima puluh ribu rupiah. Kotak hijau otomatis menghitung kembalian yang harus diserahkan.
-- **Tangkapan Layar:** ![Pembayaran Tunai [F4], Uang Cepat & Kembalian](stills/02_01_kasir_pos/06_pembayaran_tunai__f4___uang_cepat___.png)
+### Langkah 6: Pembayaran Tunai [F4] & Kembalian
+- **Ringkasan Layar:** Metode Tunai [F4]: klik uang cepat Rp 50.000 — kotak hijau menghitung Kembalian.
+- **Penjelasan Lengkap:** Untuk pembayaran tunai, tekan F4, lalu klik tombol uang cepat Rp 50.000. Kotak hijau langsung menghitung uang kembalian yang harus diserahkan ke pelanggan.
+- **Tangkapan Layar:** ![Pembayaran Tunai [F4] & Kembalian](stills/02_01_kasir_pos/06_pembayaran_tunai__f4____kembalian.png)
 
-### Langkah 7: Eksekusi Bayar & Cetak Struk [F12]
-- **Ringkasan Layar:** Klik Bayar & Cetak Struk [F12] untuk menyelesaikan transaksi POS.
-- **Penjelasan Lengkap:** Setelah uang sesuai, tekan F12 atau klik tombol hijau Bayar dan Cetak Struk untuk mencatat transaksi dummy ini dan memotong stok rak otomatis.
-- **Tangkapan Layar:** ![Eksekusi Bayar & Cetak Struk [F12]](stills/02_01_kasir_pos/07_eksekusi_bayar___cetak_struk__f12.png)
+### Langkah 7: Bayar & Cetak Struk [F12]
+- **Ringkasan Layar:** Klik Bayar & Cetak Struk [F12] untuk menyelesaikan transaksi.
+- **Penjelasan Lengkap:** Jika uang sudah sesuai, tekan F12 atau klik tombol hijau Bayar dan Cetak Struk. Transaksi langsung tercatat dan stok barang otomatis berkurang.
+- **Tangkapan Layar:** ![Bayar & Cetak Struk [F12]](stills/02_01_kasir_pos/07_bayar___cetak_struk__f12.png)
 
-### Langkah 8: Layar Kembalian Kasir & Saran Pecahan
-- **Ringkasan Layar:** Zoom dialog Kembalian + saran kombinasi pecahan uang; tekan Enter untuk transaksi baru.
-- **Penjelasan Lengkap:** Usai checkout berhasil, dialog kembalian muncul besar dilengkapi saran lembar uang pecahan agar kasir mudah mengambil uang kembalian dari laci.
-- **Tangkapan Layar:** ![Layar Kembalian Kasir & Saran Pecahan](stills/02_01_kasir_pos/08_layar_kembalian_kasir___saran_pecaha.png)
+### Langkah 8: Layar Kembalian Kasir
+- **Ringkasan Layar:** Layar Kembalian + saran pecahan uang; tekan Enter untuk transaksi baru.
+- **Penjelasan Lengkap:** Setelah pembayaran berhasil, muncul layar kembalian berukuran besar lengkap dengan saran lembar pecahan uang, agar kasir mudah mengambil kembalian dari laci. Tekan Enter untuk memulai transaksi baru.
+- **Tangkapan Layar:** ![Layar Kembalian Kasir](stills/02_01_kasir_pos/08_layar_kembalian_kasir.png)
 
-### Langkah 9: Halaman Transaksi Kasir POS Selesai
-- **Ringkasan Layar:** Zoom out penutup: Layar Kasir POS siap melayani transaksi pelanggan berikutnya.
-- **Penjelasan Lengkap:** Seluruh transaksi tunai maupun QRIS, promo otomatis, potongan stok, dan jurnal penjualan tercatat seketika.
-- **Tangkapan Layar:** ![Halaman Transaksi Kasir POS Selesai](stills/02_01_kasir_pos/09_halaman_transaksi_kasir_pos_selesai.png)
+### Langkah 9: Transaksi Kasir POS Selesai
+- **Ringkasan Layar:** Transaksi tercatat: stok berkurang dan jurnal penjualan terbentuk otomatis.
+- **Penjelasan Lengkap:** Selesai. Transaksi, promo otomatis, pengurangan stok, dan jurnal penjualan sudah tercatat. Layar Kasir siap melayani pelanggan berikutnya.
+- **Tangkapan Layar:** ![Transaksi Kasir POS Selesai](stills/02_01_kasir_pos/09_transaksi_kasir_pos_selesai.png)
 
 ---
 
 ## 5. [2. Penjualan] Retur Penjualan Kasir [F6]
-**Video:** `videos/02_02_retur_penjualan.mp4` (22.5 detik)
+**Video:** `videos/02_02_retur_penjualan.mp4` (26.8 detik)
 
 Proses pengembalian barang oleh pembeli mulai mencari nomor struk asal, mencentang item retur, alasan, hingga refund.
 
@@ -219,7 +219,7 @@ Proses pengembalian barang oleh pembeli mulai mencari nomor struk asal, mencenta
 ---
 
 ## 6. [2. Penjualan] Manajemen Sesi Shift Kasir (Buka, X-Report & Tutup Shift)
-**Video:** `videos/02_03_shift_kasir.mp4` (69.2 detik)
+**Video:** `videos/02_03_shift_kasir.mp4` (82.5 detik)
 
 Memantau modal awal & estimasi uang laci real-time, mencetak X-Report riwayat shift, serta rekonsiliasi hitung fisik Tutup Shift.
 
@@ -256,7 +256,7 @@ Memantau modal awal & estimasi uang laci real-time, mencetak X-Report riwayat sh
 ---
 
 ## 7. [2. Penjualan] Kas Masuk & Kas Keluar Laci (BKM / BKK Non-POS)
-**Video:** `videos/02_04_kas_masuk_keluar.mp4` (45.0 detik)
+**Video:** `videos/02_04_kas_masuk_keluar.mp4` (54.2 detik)
 
 Mencatat pengeluaran atau pemasukan kas laci di luar penjualan kasir lengkap dengan simulasi dummy hingga cetak slip voucher BKK.
 
@@ -288,7 +288,7 @@ Mencatat pengeluaran atau pemasukan kas laci di luar penjualan kasir lengkap den
 ---
 
 ## 8. [3. Operasional] Stock Opname Fisik (KKSO Full, Kategori, Rak & HP)
-**Video:** `videos/03_01_stock_opname_kkso.mp4` (136.7 detik)
+**Video:** `videos/03_01_stock_opname_kkso.mp4` (164.6 detik)
 
 Panduan lengkap halaman Stock Opname: memilih cakupan Toko/Rak/Kategori, simulasi input hitung fisik dummy di PC & QR HP, hingga rekonsiliasi selisih.
 
@@ -313,8 +313,8 @@ Panduan lengkap halaman Stock Opname: memilih cakupan Toko/Rak/Kategori, simulas
 - **Tangkapan Layar:** ![Lembar Kerja Hitung Fisik KKSO Layar Penuh](stills/03_01_stock_opname_kkso/04_lembar_kerja_hitung_fisik_kkso_layar.png)
 
 ### Langkah 5: Simulasi Scan Barcode & Input Fisik Toko/Gudang
-- **Ringkasan Layar:** Zoom input dummy: scan barcode 8992745100010, isi qty display 24 & gudang 52, klik Simpan.
-- **Penjelasan Lengkap:** Mari uji dengan data dummy: ketik atau scan barcode Chitato, isi angka fisik rak display dua puluh empat dan fisik gudang lima puluh dua, lalu klik Simpan Hitung agar progress langsung bertambah.
+- **Ringkasan Layar:** Zoom input: scan barcode 8999999574376 (Close Up Hijau 65+10Gr), isi qty display 24 & gudang 52, klik Simpan.
+- **Penjelasan Lengkap:** Mari uji pencatatan: ketik atau scan barcode Close Up Hijau 65+10Gr, isi angka fisik rak display dua puluh empat dan fisik gudang lima puluh dua, lalu klik Simpan Hitung agar progress langsung bertambah.
 - **Tangkapan Layar:** ![Simulasi Scan Barcode & Input Fisik Toko/Gudang](stills/03_01_stock_opname_kkso/05_simulasi_scan_barcode___input_fisik_.png)
 
 ### Langkah 6: Hitung Stok Paralel Lewat HP (Scan QR LAN)
@@ -323,7 +323,7 @@ Panduan lengkap halaman Stock Opname: memilih cakupan Toko/Rak/Kategori, simulas
 - **Tangkapan Layar:** ![Hitung Stok Paralel Lewat HP (Scan QR LAN)](stills/03_01_stock_opname_kkso/06_hitung_stok_paralel_lewat_hp__scan_q.png)
 
 ### Langkah 7: Hasil Hitungan Tersimpan di Lembar KKSO
-- **Ringkasan Layar:** Zoom out ke tabel KKSO: baris Chitato telah diperbarui hasil hitungnya secara real-time.
+- **Ringkasan Layar:** Zoom out ke tabel KKSO: baris Close Up Hijau 65+10Gr telah diperbarui hasil hitungnya secara real-time.
 - **Penjelasan Lengkap:** Kembali ke lembar utama KKSO: baris barang yang baru saja dihitung sekarang berubah statusnya beserta total kuantitas fisik gabungan yang tercatat rapi dengan waktu audit.
 - **Tangkapan Layar:** ![Hasil Hitungan Tersimpan di Lembar KKSO](stills/03_01_stock_opname_kkso/07_hasil_hitungan_tersimpan_di_lembar_k.png)
 
@@ -345,7 +345,7 @@ Panduan lengkap halaman Stock Opname: memilih cakupan Toko/Rak/Kategori, simulas
 ---
 
 ## 9. [3. Operasional] Rekalkulasi & Sinkronisasi Saldo Persediaan
-**Video:** `videos/03_02_rekalkulasi_persediaan.mp4` (31.8 detik)
+**Video:** `videos/03_02_rekalkulasi_persediaan.mp4` (38.0 detik)
 
 Menjalankan utilitas hitung ulang saldo persediaan rak dan gudang agar 100% sinkron dengan riwayat kartu stok.
 
@@ -367,7 +367,7 @@ Menjalankan utilitas hitung ulang saldo persediaan rak dan gudang agar 100% sink
 ---
 
 ## 10. [3. Operasional] Cetak Price Tag (Label Rak)
-**Video:** `videos/03_03_cetak_price_tag.mp4` (39.4 detik)
+**Video:** `videos/03_03_cetak_price_tag.mp4` (47.3 detik)
 
 Mengelola antrean perubahan harga/promo ke pratinjau kartu Price Tag lengkap dengan promo coret dan barcode rak.
 
@@ -394,7 +394,7 @@ Mengelola antrean perubahan harga/promo ke pratinjau kartu Price Tag lengkap den
 ---
 
 ## 11. [3. Operasional] Cetak Barcode Produk & Handbook Kasir
-**Video:** `videos/03_04_cetak_barcode.mp4` (37.6 detik)
+**Video:** `videos/03_04_cetak_barcode.mp4` (45.2 detik)
 
 Menambahkan produk ke antrean cetak stiker barcode maupun Handbook meja kasir beserta pratinjau ukuran label TSPL/A4.
 
@@ -421,7 +421,7 @@ Menambahkan produk ke antrean cetak stiker barcode maupun Handbook meja kasir be
 ---
 
 ## 12. [3. Operasional] Jadwal Kerja Karyawan [Shift Roster]
-**Video:** `videos/03_05_jadwal_kerja.mp4` (40.8 detik)
+**Video:** `videos/03_05_jadwal_kerja.mp4` (48.8 detik)
 
 Mengelola roster shift Pagi/Siang/Malam karyawan beserta simulasi penjadwalan batch dalam rentang tanggal tertentu.
 
@@ -448,7 +448,7 @@ Mengelola roster shift Pagi/Siang/Malam karyawan beserta simulasi penjadwalan ba
 ---
 
 ## 13. [3. Operasional] Pengajuan Cuti, Izin & Lembur Karyawan
-**Video:** `videos/03_06_cuti_izin_lembur.mp4` (38.1 detik)
+**Video:** `videos/03_06_cuti_izin_lembur.mp4` (45.7 detik)
 
 Mengelola tab pengajuan Cuti/Izin dan Lembur SPKL karyawan, persetujuan pengawas, serta pengisian form pengajuan baru.
 
@@ -475,7 +475,7 @@ Mengelola tab pengajuan Cuti/Izin dan Lembur SPKL karyawan, persetujuan pengawas
 ---
 
 ## 14. [3. Operasional] Cetak ID Card Karyawan [QR Code]
-**Video:** `videos/03_07_id_card_karyawan.mp4` (43.2 detik)
+**Video:** `videos/03_07_id_card_karyawan.mp4` (51.6 detik)
 
 Membuat kartu identitas karyawan standar ISO/KTP berfoto 6x8 dan QR Code absensi dalam desain Vertikal maupun Horizontal.
 
@@ -502,7 +502,7 @@ Membuat kartu identitas karyawan standar ISO/KTP berfoto 6x8 dan QR Code absensi
 ---
 
 ## 15. [3. Operasional] Absensi Karyawan [Scan QR]
-**Video:** `videos/03_08_absensi_karyawan.mp4` (40.9 detik)
+**Video:** `videos/03_08_absensi_karyawan.mp4` (49.0 detik)
 
 Simulasi presensi real-time karyawan via pemindaian QR Code / NIK beserta verifikasi ketepatan jam shift dan tabel monitoring.
 
@@ -529,7 +529,7 @@ Simulasi presensi real-time karyawan via pemindaian QR Code / NIK beserta verifi
 ---
 
 ## 16. [4. Pembelian] Pengadaan & Siklus Pembelian Barang Terpadu
-**Video:** `videos/04_01_pengadaan_terpadu.mp4` (34.5 detik)
+**Video:** `videos/04_01_pengadaan_terpadu.mp4` (41.1 detik)
 
 Pengenalan pusat Supply Chain terpadu yang menyatukan siklus Permintaan PR, Order PO, Penerimaan BPB, dan Retur Pemasok.
 
@@ -551,7 +551,7 @@ Pengenalan pusat Supply Chain terpadu yang menyatukan siklus Permintaan PR, Orde
 ---
 
 ## 17. [4. Pembelian] Pengajuan Permintaan Pembelian (PR)
-**Video:** `videos/04_02_purchase_request.mp4` (40.1 detik)
+**Video:** `videos/04_02_purchase_request.mp4` (48.1 detik)
 
 Memantau daftar permintaan stok PR, status persetujuan, serta simulasi form PR baru berbasis stok minimum toko.
 
@@ -578,7 +578,7 @@ Memantau daftar permintaan stok PR, status persetujuan, serta simulasi form PR b
 ---
 
 ## 18. [4. Pembelian] Purchase Order (PO Supplier Resmi)
-**Video:** `videos/04_03_purchase_order.mp4` (39.9 detik)
+**Video:** `videos/04_03_purchase_order.mp4` (47.8 detik)
 
 Menerbitkan dokumen PO resmi dari PR disetujui, mengatur termin bayar Tempo, dan memantau progres kirim pemasok.
 
@@ -605,7 +605,7 @@ Menerbitkan dokumen PO resmi dari PR disetujui, mengatur termin bayar Tempo, dan
 ---
 
 ## 19. [4. Pembelian] Penerimaan Barang Supplier (BPB / LPB)
-**Video:** `videos/04_04_penerimaan_barang.mp4` (43.9 detik)
+**Video:** `videos/04_04_penerimaan_barang.mp4` (52.4 detik)
 
 Mencatat penerimaan barang masuk gudang beserta Surat Jalan, nomor batch, kedaluwarsa, HPP rata-rata, dan pencatatan utang.
 
@@ -632,7 +632,7 @@ Mencatat penerimaan barang masuk gudang beserta Surat Jalan, nomor batch, kedalu
 ---
 
 ## 20. [4. Pembelian] Retur Pembelian ke Supplier
-**Video:** `videos/04_05_retur_pembelian.mp4` (28.0 detik)
+**Video:** `videos/04_05_retur_pembelian.mp4` (33.7 detik)
 
 Memproses pengembalian barang rusak atau kadaluarsa ke pemasok yang otomatis memotong stok gudang dan saldo utang AP.
 
@@ -654,7 +654,7 @@ Memproses pengembalian barang rusak atau kadaluarsa ke pemasok yang otomatis mem
 ---
 
 ## 21. [5. Master Data] Master Data Produk
-**Video:** `videos/05_01_master_produk.mp4` (46.0 detik)
+**Video:** `videos/05_01_master_produk.mp4` (54.9 detik)
 
 Mengelola katalog barang, pencarian cepat SKU/barcode, HPP modal, target margin jual otomatis, aturan PPN, dan harga grosir.
 
@@ -681,7 +681,7 @@ Mengelola katalog barang, pencarian cepat SKU/barcode, HPP modal, target margin 
 ---
 
 ## 22. [5. Master Data] Master Data Kategori
-**Video:** `videos/05_02_master_kategori.mp4` (36.4 detik)
+**Video:** `videos/05_02_master_kategori.mp4` (43.8 detik)
 
 Mengelola pengelompokan kategori barang teraudit untuk menyaring katalog katalog, laporan omset, dan Stock Opname kategori.
 
@@ -708,7 +708,7 @@ Mengelola pengelompokan kategori barang teraudit untuk menyaring katalog katalog
 ---
 
 ## 23. [5. Master Data] Master Data Satuan
-**Video:** `videos/05_03_master_satuan.mp4` (37.1 detik)
+**Video:** `videos/05_03_master_satuan.mp4` (44.6 detik)
 
 Mendaftarkan satuan kemasan standar hingga satuan pecahan desimal untuk produk curah atau timbangan.
 
@@ -735,7 +735,7 @@ Mendaftarkan satuan kemasan standar hingga satuan pecahan desimal untuk produk c
 ---
 
 ## 24. [5. Master Data] Master Data Rak Display & Gudang
-**Video:** `videos/05_04_master_rak.mp4` (35.6 detik)
+**Video:** `videos/05_04_master_rak.mp4` (42.9 detik)
 
 Menata lokasi rak display toko dan gudang beserta pemeriksaan daftar SKU dan lembar planogram per rak.
 
@@ -762,7 +762,7 @@ Menata lokasi rak display toko dan gudang beserta pemeriksaan daftar SKU dan lem
 ---
 
 ## 25. [5. Master Data] Master Data Promosi & Diskon
-**Video:** `videos/05_05_master_promosi.mp4` (51.8 detik)
+**Video:** `videos/05_05_master_promosi.mp4` (66.8 detik)
 
 Simulasi pembuatan promo Beli X Gratis Y terpisah antara item target dan hadiah beserta pengujian Live Simulator anti-rugi.
 
@@ -777,8 +777,8 @@ Simulasi pembuatan promo Beli X Gratis Y terpisah antara item target dan hadiah 
 - **Tangkapan Layar:** ![Filter Tipe Promosi & Status Aktif](stills/05_05_master_promosi/02_filter_tipe_promosi___status_aktif.png)
 
 ### Langkah 3: Simulasi Input Promo Beli X Gratis Y
-- **Ringkasan Layar:** Zoom input dummy: scan barcode produk target (Bimoli) & hadiah (Indomie) terpisah.
-- **Penjelasan Lengkap:** Isi contoh promo dummy: scan produk target Bimoli dan produk hadiah Indomie pada dua kolom terpisah sehingga aturan target dan hadiah terpasang persis.
+- **Ringkasan Layar:** Zoom input promo: scan barcode target (Kamus Aksara Lpg K 5839) & hadiah (Kaos Kaki Baby Computer) terpisah.
+- **Penjelasan Lengkap:** Isi contoh promo: scan produk target Kamus Aksara Lpg K 5839 dan produk hadiah Kaos Kaki Baby Computer pada dua kolom terpisah sehingga aturan target dan hadiah terpasang persis.
 - **Tangkapan Layar:** ![Simulasi Input Promo Beli X Gratis Y](stills/05_05_master_promosi/03_simulasi_input_promo_beli_x_gratis_y.png)
 
 ### Langkah 4: Jalankan Live Simulator Margin & Anti-Rugi
@@ -794,7 +794,7 @@ Simulasi pembuatan promo Beli X Gratis Y terpisah antara item target dan hadiah 
 ---
 
 ## 26. [5. Master Data] Master Data Pelanggan
-**Video:** `videos/05_06_master_pelanggan.mp4` (38.9 detik)
+**Video:** `videos/05_06_master_pelanggan.mp4` (46.6 detik)
 
 Mengelola daftar pelanggan member Regular hingga Platinum, pendaftaran anggota baru, serta perolehan saldo poin loyalitas.
 
@@ -821,7 +821,7 @@ Mengelola daftar pelanggan member Regular hingga Platinum, pendaftaran anggota b
 ---
 
 ## 27. [5. Master Data] Master Data Supplier
-**Video:** `videos/05_07_master_supplier.mp4` (42.0 detik)
+**Video:** `videos/05_07_master_supplier.mp4` (50.3 detik)
 
 Menyimpan profil lengkap pemasok meliputi kontak, rekening bank pelunasan, status PKP pajak, dan batas tempo faktur.
 
@@ -848,7 +848,7 @@ Menyimpan profil lengkap pemasok meliputi kontak, rekening bank pelunasan, statu
 ---
 
 ## 28. [6. Keuangan] Kelola Utang Usaha (AP & Cicilan)
-**Video:** `videos/06_01_utang_usaha_ap.mp4` (39.0 detik)
+**Video:** `videos/06_01_utang_usaha_ap.mp4` (46.7 detik)
 
 Memantau daftar faktur pembelian tempo kepada pemasok beserta simulasi pembayaran cicilan dan pelunasan otomatis ke jurnal.
 
@@ -875,7 +875,7 @@ Memantau daftar faktur pembelian tempo kepada pemasok beserta simulasi pembayara
 ---
 
 ## 29. [6. Keuangan] Kelola Piutang Dagang (AR & Cicilan)
-**Video:** `videos/06_02_piutang_dagang_ar.mp4` (38.6 detik)
+**Video:** `videos/06_02_piutang_dagang_ar.mp4` (46.3 detik)
 
 Mengelola buku tagihan penjualan kredit pelanggan member serta menerima angsuran pembayaran piutang.
 
@@ -902,7 +902,7 @@ Mengelola buku tagihan penjualan kredit pelanggan member serta menerima angsuran
 ---
 
 ## 30. [6. Keuangan] Kelola Rekap PPN & e-Faktur Pajak
-**Video:** `videos/06_03_rekap_ppn_efaktur.mp4` (41.7 detik)
+**Video:** `videos/06_03_rekap_ppn_efaktur.mp4` (49.8 detik)
 
 Menghitung PPN Keluaran vs PPN Masukan masa pajak berjalan beserta audit transaksi dan ekspor CSV e-Faktur.
 
@@ -929,7 +929,7 @@ Menghitung PPN Keluaran vs PPN Masukan masa pajak berjalan beserta audit transak
 ---
 
 ## 31. [6. Keuangan] Bagan Akun (Chart of Accounts)
-**Video:** `videos/06_04_bagan_akun_coa.mp4` (31.8 detik)
+**Video:** `videos/06_04_bagan_akun_coa.mp4` (49.4 detik)
 
 Menjelajahi struktur kode akun akuntansi ritel Aset hingga Beban serta simulasi penambahan akun baru CoA.
 
@@ -943,15 +943,20 @@ Menjelajahi struktur kode akun akuntansi ritel Aset hingga Beban serta simulasi 
 - **Penjelasan Lengkap:** Pilih baris akun untuk memeriksa kode, nama akun, tipe klasifikasi, saldo normal debit atau kredit, serta saldo berjalan akun.
 - **Tangkapan Layar:** ![Struktur Kode Akun & Kelompok Saldo Normal](stills/06_04_bagan_akun_coa/02_struktur_kode_akun___kelompok_saldo_.png)
 
-### Langkah 3: Halaman Bagan Akun Selesai
+### Langkah 3: Simulasi Tambah Akun Baru di CoA
+- **Ringkasan Layar:** Zoom form Tambah Akun CoA: isi kode akun 6199, nama akun, & tipe kelompok.
+- **Penjelasan Lengkap:** Apabila toko membutuhkan akun beban atau kas baru, klik Tambah Akun lalu ketik kode akun dan nama akun seperti contoh dummy ini.
+- **Tangkapan Layar:** ![Simulasi Tambah Akun Baru di CoA](stills/06_04_bagan_akun_coa/03_simulasi_tambah_akun_baru_di_coa.png)
+
+### Langkah 4: Halaman Bagan Akun Selesai
 - **Ringkasan Layar:** Zoom out penutup: Bagan Akun CoA siap menopang seluruh jurnal toko.
 - **Penjelasan Lengkap:** Struktur CoA yang konsisten menjaga seluruh penjurnalan otomatis dan laporan keuangan akurat.
-- **Tangkapan Layar:** ![Halaman Bagan Akun Selesai](stills/06_04_bagan_akun_coa/03_halaman_bagan_akun_selesai.png)
+- **Tangkapan Layar:** ![Halaman Bagan Akun Selesai](stills/06_04_bagan_akun_coa/04_halaman_bagan_akun_selesai.png)
 
 ---
 
 ## 32. [6. Keuangan] Buku Besar & Jurnal Umum (General Ledger)
-**Video:** `videos/06_05_jurnal_umum_gl.mp4` (38.7 detik)
+**Video:** `videos/06_05_jurnal_umum_gl.mp4` (46.4 detik)
 
 Mengaudit jurnal Double-Entry otomatis per transaksi dan simulasi pengisian Jurnal Penyesuaian Manual seimbang.
 
@@ -978,7 +983,7 @@ Mengaudit jurnal Double-Entry otomatis per transaksi dan simulasi pengisian Jurn
 ---
 
 ## 33. [6. Keuangan] Aktiva Tetap (Asset Register)
-**Video:** `videos/06_06_aktiva_tetap.mp4` (42.5 detik)
+**Video:** `videos/06_06_aktiva_tetap.mp4` (50.8 detik)
 
 Mengelola daftar inventaris aset toko, nilai buku bersih, serta dialog posting penyusutan bulanan otomatis ke GL.
 
@@ -1005,7 +1010,7 @@ Mengelola daftar inventaris aset toko, nilai buku bersih, serta dialog posting p
 ---
 
 ## 34. [6. Keuangan] Saldo Awal & Modal Usaha
-**Video:** `videos/06_07_saldo_awal.mp4` (29.9 detik)
+**Video:** `videos/06_07_saldo_awal.mp4` (35.8 detik)
 
 Menginput saldo pembuka kas, bank, persediaan, dan modal awal dengan pengecekan keseimbangan Debit = Kredit.
 
@@ -1027,7 +1032,7 @@ Menginput saldo pembuka kas, bank, persediaan, dan modal awal dengan pengecekan 
 ---
 
 ## 35. [7. Tutup Periode] Tutup Hari / End of Day (Z-Report)
-**Video:** `videos/07_01_tutup_hari_eod.mp4` (45.4 detik)
+**Video:** `videos/07_01_tutup_hari_eod.mp4` (54.1 detik)
 
 Memeriksa tanggal yang belum tutup hari, memastikan semua shift telah tertutup, & meninjau pratinjau Z-Report.
 
@@ -1054,7 +1059,7 @@ Memeriksa tanggal yang belum tutup hari, memastikan semua shift telah tertutup, 
 ---
 
 ## 36. [7. Tutup Periode] Tutup Bulan / Month End (EOM Report)
-**Video:** `videos/07_02_tutup_bulan_eom.mp4` (31.4 detik)
+**Video:** `videos/07_02_tutup_bulan_eom.mp4` (37.5 detik)
 
 Memilih periode bulan/tahun penutupan buku bulanan, pratinjau konsistensi saldo, & penguncian jurnal.
 
@@ -1076,7 +1081,7 @@ Memilih periode bulan/tahun penutupan buku bulanan, pratinjau konsistensi saldo,
 ---
 
 ## 37. [7. Tutup Periode] Arsip Riwayat Penutupan Periode
-**Video:** `videos/07_03_arsip_periode.mp4` (28.3 detik)
+**Video:** `videos/07_03_arsip_periode.mp4` (33.9 detik)
 
 Menelusuri riwayat seluruh arsip dokumen closing shift, harian EOD Z-Report, dan bulanan EOM.
 
@@ -1098,7 +1103,7 @@ Menelusuri riwayat seluruh arsip dokumen closing shift, harian EOD Z-Report, dan
 ---
 
 ## 38. [8. Laporan-laporan] Laporan Penjualan (Ringkasan, Detail & Per Item)
-**Video:** `videos/08_01_laporan_penjualan.mp4` (41.2 detik)
+**Video:** `videos/08_01_laporan_penjualan.mp4` (49.3 detik)
 
 Memfilter laporan omset penjualan kasir, kartu KPI margin & pajak, serta berganti mode Ringkasan Nota hingga Per Item SKU.
 
@@ -1125,7 +1130,7 @@ Memfilter laporan omset penjualan kasir, kartu KPI margin & pajak, serta bergant
 ---
 
 ## 39. [8. Laporan-laporan] Laporan Retur Penjualan Konsumen
-**Video:** `videos/08_02_laporan_retur_penjualan.mp4` (30.2 detik)
+**Video:** `videos/08_02_laporan_retur_penjualan.mp4` (36.2 detik)
 
 Menganalisis riwayat retur pembeli beserta nota asal, alasan pengembalian, dan total nilai refund.
 
@@ -1147,7 +1152,7 @@ Menganalisis riwayat retur pembeli beserta nota asal, alasan pengembalian, dan t
 ---
 
 ## 40. [8. Laporan-laporan] Laporan Pembelian & Penerimaan Barang (BPB / LPB)
-**Video:** `videos/08_03_laporan_pembelian_bpb.mp4` (28.4 detik)
+**Video:** `videos/08_03_laporan_pembelian_bpb.mp4` (34.1 detik)
 
 Rekapitulasi faktur BPB dari supplier lengkap dengan rincian Surat Jalan, DPP, PPN masukan, & nilai tagihan.
 
@@ -1169,7 +1174,7 @@ Rekapitulasi faktur BPB dari supplier lengkap dengan rincian Surat Jalan, DPP, P
 ---
 
 ## 41. [8. Laporan-laporan] Laporan Retur Pembelian ke Supplier
-**Video:** `videos/08_04_laporan_retur_pembelian.mp4` (26.0 detik)
+**Video:** `videos/08_04_laporan_retur_pembelian.mp4` (31.3 detik)
 
 Meninjau daftar retur pembelian barang rusak/kadaluarsa ke pemasok dan nilai pengurang tagihan utang.
 
@@ -1191,7 +1196,7 @@ Meninjau daftar retur pembelian barang rusak/kadaluarsa ke pemasok dan nilai pen
 ---
 
 ## 42. [8. Laporan-laporan] Laporan Saldo, Kartu Stok & Rekap Mutasi (LPPTK)
-**Video:** `videos/08_05_laporan_saldo_stok.mp4` (51.8 detik)
+**Video:** `videos/08_05_laporan_saldo_stok.mp4` (61.9 detik)
 
 Eksplorasi 3 tab persediaan: Posisi Saldo & Nilai Aset, Kartu Stok historis per barang, dan Rekap Mutasi LPPTK.
 
@@ -1223,7 +1228,7 @@ Eksplorasi 3 tab persediaan: Posisi Saldo & Nilai Aset, Kartu Stok historis per 
 ---
 
 ## 43. [8. Laporan-laporan] Laporan Hasil Stock Opname (KKSO)
-**Video:** `videos/08_06_laporan_hasil_kkso.mp4` (29.2 detik)
+**Video:** `videos/08_06_laporan_hasil_kkso.mp4` (35.0 detik)
 
 Menelusuri arsip hasil pelaksanaan Stock Opname toko, varian selisih, berita acara, dan log revisi hitung ulang.
 
@@ -1245,7 +1250,7 @@ Menelusuri arsip hasil pelaksanaan Stock Opname toko, varian selisih, berita aca
 ---
 
 ## 44. [8. Laporan-laporan] Laporan Keuangan (Neraca, LR, Ekuitas, Arus Kas, CALK)
-**Video:** `videos/08_07_laporan_keuangan.mp4` (44.3 detik)
+**Video:** `videos/08_07_laporan_keuangan.mp4` (52.8 detik)
 
 Membaca laporan keuangan backoffice yang tersusun otomatis dari Buku Besar meliputi Neraca, Laba Rugi, Ekuitas, Arus Kas, & Neraca Saldo.
 
@@ -1272,7 +1277,7 @@ Membaca laporan keuangan backoffice yang tersusun otomatis dari Buku Besar melip
 ---
 
 ## 45. [8. Laporan-laporan] Laporan Analisis Pareto ABC & Kontribusi Margin
-**Video:** `videos/08_08_laporan_pareto_abc.mp4` (26.6 detik)
+**Video:** `videos/08_08_laporan_pareto_abc.mp4` (32.0 detik)
 
 Peringkat barang Kelas A, B, C berdasar kontribusi omset 80% toko serta persentase margin keuntungannya.
 
@@ -1294,7 +1299,7 @@ Peringkat barang Kelas A, B, C berdasar kontribusi omset 80% toko serta persenta
 ---
 
 ## 46. [8. Laporan-laporan] Laporan Barang Mati & Slow-Moving
-**Video:** `videos/08_09_laporan_barang_mati.mp4` (25.9 detik)
+**Video:** `videos/08_09_laporan_barang_mati.mp4` (31.2 detik)
 
 Mendeteksi produk lambat laku yang menahan modal kerja di rak beserta usia hari sejak transaksi terakhir.
 
@@ -1316,7 +1321,7 @@ Mendeteksi produk lambat laku yang menahan modal kerja di rak beserta usia hari 
 ---
 
 ## 47. [8. Laporan-laporan] Laporan Audit Kinerja Kasir & Anomali Transaksi
-**Video:** `videos/08_10_laporan_audit_kasir.mp4` (27.3 detik)
+**Video:** `videos/08_10_laporan_audit_kasir.mp4` (32.9 detik)
 
 Evaluasi ketelitian kas laci, frekuensi void, dan retur per kasir untuk pengawasan loss prevention.
 
@@ -1338,7 +1343,7 @@ Evaluasi ketelitian kas laci, frekuensi void, dan retur per kasir untuk pengawas
 ---
 
 ## 48. [8. Laporan-laporan] Laporan Rekapitulasi Absensi & Kehadiran Karyawan
-**Video:** `videos/08_11_laporan_absensi.mp4` (28.9 detik)
+**Video:** `videos/08_11_laporan_absensi.mp4` (34.7 detik)
 
 Rekapitulasi jumlah hadir, telat, izin, cuti, & lembur seluruh karyawan siap ekspor Excel untuk penggajian.
 
@@ -1360,7 +1365,7 @@ Rekapitulasi jumlah hadir, telat, izin, cuti, & lembur seluruh karyawan siap eks
 ---
 
 ## 49. [9. Pengaturan] Profil Toko & Logo Cabang
-**Video:** `videos/09_01_profil_toko.mp4` (33.4 detik)
+**Video:** `videos/09_01_profil_toko.mp4` (39.8 detik)
 
 Mengatur nama usaha, alamat cabang, telepon, & unggah logo resmi yang tampil di aplikasi, struk, dan ID Card.
 
@@ -1382,7 +1387,7 @@ Mengatur nama usaha, alamat cabang, telepon, & unggah logo resmi yang tampil di 
 ---
 
 ## 50. [9. Pengaturan] Tampilan Nota Struk Thermal
-**Video:** `videos/09_02_tampilan_nota_struk.mp4` (29.7 detik)
+**Video:** `videos/09_02_tampilan_nota_struk.mp4` (35.6 detik)
 
 Menyesuaikan ukuran kertas struk 58mm/80mm, opsi barcode, serta pratinjau langsung catatan kaki struk belanja.
 
@@ -1404,7 +1409,7 @@ Menyesuaikan ukuran kertas struk 58mm/80mm, opsi barcode, serta pratinjau langsu
 ---
 
 ## 51. [9. Pengaturan] Konfigurasi Station POS & Hardware
-**Video:** `videos/09_03_konfigurasi_station.mp4` (31.1 detik)
+**Video:** `videos/09_03_konfigurasi_station.mp4` (37.2 detik)
 
 Melihat deteksi IP LAN komputer kasir, printer thermal lokal, scanner barcode, dan daftar register station POS.
 
@@ -1426,7 +1431,7 @@ Melihat deteksi IP LAN komputer kasir, printer thermal lokal, scanner barcode, d
 ---
 
 ## 52. [9. Pengaturan] Hak Akses & Pengguna (RBAC)
-**Video:** `videos/09_04_hak_akses_rbac.mp4` (51.5 detik)
+**Video:** `videos/09_04_hak_akses_rbac.mp4` (61.6 detik)
 
 Mengelola akun staf, unggah foto profil karyawan 6x8 di form pengguna, serta checklist 52 hak akses per role.
 
@@ -1458,7 +1463,7 @@ Mengelola akun staf, unggah foto profil karyawan 6x8 di form pengguna, serta che
 ---
 
 ## 53. [9. Pengaturan] Konfigurasi Bot Telegram
-**Video:** `videos/09_05_bot_telegram.mp4` (30.6 detik)
+**Video:** `videos/09_05_bot_telegram.mp4` (36.6 detik)
 
 Mengatur token Bot Telegram, Chat ID penerima, serta jenis notifikasi otomatis ke ponsel pemilik toko.
 
@@ -1480,7 +1485,7 @@ Mengatur token Bot Telegram, Chat ID penerima, serta jenis notifikasi otomatis k
 ---
 
 ## 54. [9. Pengaturan] Koneksi Database MySQL
-**Video:** `videos/09_06_koneksi_database.mp4` (31.6 detik)
+**Video:** `videos/09_06_koneksi_database.mp4` (37.7 detik)
 
 Mengatur alamat host server MySQL, kredensial, dan melakukan uji koneksi dual-engine server-lokal.
 
@@ -1502,7 +1507,7 @@ Mengatur alamat host server MySQL, kredensial, dan melakukan uji koneksi dual-en
 ---
 
 ## 55. [9. Pengaturan] Backup & Restore Database
-**Video:** `videos/09_07_backup_restore.mp4` (35.5 detik)
+**Video:** `videos/09_07_backup_restore.mp4` (42.3 detik)
 
 Melakukan cadangan data manual SQL/SQLite, memverifikasi restore dengan checksum SHA-256, & penjadwalan otomatis.
 
@@ -1524,7 +1529,7 @@ Melakukan cadangan data manual SQL/SQLite, memverifikasi restore dengan checksum
 ---
 
 ## 56. [9. Pengaturan] Reset Database Toko Baru (Khusus Admin)
-**Video:** `videos/09_08_reset_database.mp4` (30.9 detik)
+**Video:** `videos/09_08_reset_database.mp4` (37.0 detik)
 
 Memahami mekanisme pengamanan berlapis password Admin & konfirmasi kata kunci pada fitur reset database.
 
@@ -1546,7 +1551,7 @@ Memahami mekanisme pengamanan berlapis password Admin & konfirmasi kata kunci pa
 ---
 
 ## 57. [10. About] Tentang Aplikasi TOKOKU POS
-**Video:** `videos/10_01_tentang_tokoku.mp4` (28.4 detik)
+**Video:** `videos/10_01_tentang_tokoku.mp4` (34.1 detik)
 
 Melihat versi rilis aplikasi desktop TOKOKU POS, informasi stasiun aktif, serta status lisensi sistem.
 
@@ -1568,7 +1573,7 @@ Melihat versi rilis aplikasi desktop TOKOKU POS, informasi stasiun aktif, serta 
 ---
 
 ## 58. [10. About] Tombol Pintas Keyboard Kasir
-**Video:** `videos/10_02_tombol_pintas.mp4` (34.2 detik)
+**Video:** `videos/10_02_tombol_pintas.mp4` (40.8 detik)
 
 Panduan cepat daftar shortcut keyboard kasir F1–F12 serta kombinasi Ctrl+B dan Ctrl+L untuk kerja cepat.
 
@@ -1590,7 +1595,7 @@ Panduan cepat daftar shortcut keyboard kasir F1–F12 serta kombinasi Ctrl+B dan
 ---
 
 ## 59. [10. About] Pemantau Log Aktivitas Program
-**Video:** `videos/10_03_pemantau_log.mp4` (34.5 detik)
+**Video:** `videos/10_03_pemantau_log.mp4` (41.1 detik)
 
 Memantau catatan aktivitas program real-time dan simulasi pencarian kata kunci log langsung di layar.
 

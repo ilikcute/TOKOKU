@@ -822,9 +822,9 @@ class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
         tb = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tb.pack(fill="x")
 
-        # Row 1: Judul Modul & Tombol Aksi
+        # Row 1: Judul Modul + utilitas kanan
         tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 6))
+        tb_r1.pack(fill="x", pady=(0, SP_4))
 
         tk.Label(
             tb_r1, text="DAFTAR AKTIVA TETAP (FIXED ASSET REGISTER)",
@@ -832,14 +832,19 @@ class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
-        create_btn_secondary(tb_r1, text="📥 Ekspor XLSX", command=self._on_export_excel, size="sm").pack(side="right", padx=SP_4)
-        create_btn_secondary(tb_r1, text="🗑️ Hapus", command=self._on_delete, size="sm").pack(side="right", padx=SP_4)
-        create_btn_secondary(tb_r1, text="⚠️ Rusak / Lepas", command=self._on_dispose, size="sm").pack(side="right", padx=SP_4)
-        create_btn_secondary(tb_r1, text="📋 Opname Aset", command=self._on_open_asset_opname, size="sm").pack(side="right", padx=SP_4)
-        create_btn_secondary(tb_r1, text="✏️ Edit", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
-        create_btn_secondary(tb_r1, text="🏷️ Cetak Label", command=self._on_print_labels, size="sm").pack(side="right", padx=SP_4)
-        create_btn_primary(tb_r1, text="⚡ Penyusutan", command=self._on_open_depreciation_modal, size="sm").pack(side="right", padx=SP_4)
-        create_btn_success(tb_r1, text="+ Tambah Aset", command=self._on_add, size="sm").pack(side="right", padx=SP_4)
+        create_btn_secondary(tb_r1, text="📥 Ekspor XLSX", command=self._on_export_excel, size="sm").pack(side="right", padx=(0, SP_4))
+
+        # Row 1b: Tombol aksi aset di baris sendiri agar semua tombol muat penuh di 1366x768
+        tb_actions = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_actions.pack(fill="x", pady=(0, 6))
+
+        create_btn_success(tb_actions, text="+ Tambah Aset", command=self._on_add, size="sm").pack(side="left", padx=(0, SP_4))
+        create_btn_primary(tb_actions, text="⚡ Penyusutan", command=self._on_open_depreciation_modal, size="sm").pack(side="left", padx=SP_4)
+        create_btn_secondary(tb_actions, text="🏷️ Cetak Label", command=self._on_print_labels, size="sm").pack(side="left", padx=SP_4)
+        create_btn_secondary(tb_actions, text="✏️ Edit", command=self._on_edit, size="sm").pack(side="left", padx=SP_4)
+        create_btn_secondary(tb_actions, text="📋 Opname Aset", command=self._on_open_asset_opname, size="sm").pack(side="left", padx=SP_4)
+        create_btn_secondary(tb_actions, text="⚠️ Rusak / Lepas", command=self._on_dispose, size="sm").pack(side="left", padx=SP_4)
+        create_btn_secondary(tb_actions, text="🗑️ Hapus", command=self._on_delete, size="sm").pack(side="left", padx=SP_4)
 
         # Row 2: Filter Controls & Compact Live Metric
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)

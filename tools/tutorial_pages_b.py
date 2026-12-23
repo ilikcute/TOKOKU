@@ -730,9 +730,9 @@ def build_pages_b(win, h: dict) -> List[Tuple[str, str, str, str, Callable]]:
         win.switch_to_tab("dashboard")
         ctx.pump(0.3)
         win._open_rbac_dialog()
-        pump_until(ctx, lambda: find_top(win) is not None, 3.5)
+        pump_until(ctx, lambda: find_top(win) is not None, 5.0)
         rb_dlg = find_top(win)
-        pump_until(ctx, lambda: bool(getattr(getattr(rb_dlg, "tree_users", None), "get_children", lambda: [])()), 3.5)
+        pump_until(ctx, lambda: bool(getattr(getattr(rb_dlg, "tree_users", None), "get_children", lambda: [])()), 10.0)
         ctx.beat(
             "Halaman Hak Akses & Pengguna RBAC (Overview)",
             "Manajemen Pengguna dan Hak Akses mengatur seluruh akun karyawan di toko beserta pembagian izin menu granular berdasarkan jabatan atau perannya.",
