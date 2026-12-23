@@ -13,6 +13,7 @@ from ctypes import wintypes
 import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -27,7 +28,10 @@ from PIL import Image, ImageDraw, ImageFont
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 VIDEO_W, VIDEO_H, FPS = 1920, 1080, 30
 TTS_VOICE = "id-ID-GadisNeural"
-TTS_RATE = "+6%"
+TTS_RATE = "-8%"  # tempo pelan agar viewer pemula mudah mengikuti
+MIN_PAUSE = 1.0     # jeda minimum antar langkah (detik)
+CAPTION_BAR_W, CAPTION_BAR_H = 1760, 212
+CAPTION_LINE_H = 50
 
 user32 = ctypes.windll.user32
 gdi32 = ctypes.windll.gdi32
@@ -219,8 +223,41 @@ def _load_font(bold: bool, size: int) -> ImageFont.FreeTypeFont:
 
 
 FONT_BADGE = _load_font(True, 24)
-FONT_TITLE = _load_font(True, 32)
-FONT_CAPTION = _load_font(True, 27)
+FONT_TITLE = _load_font(True, 34)
+FONT_CAPTION = _load_font(True, 36)
+
+# Penekanan otomatis: shortcut [F1]/[Ctrl+L] dan nominal Rp
+_AUTO_EMPH = re.compile(r"(\[[^\]]+\]|Rp\s?[\d.,]+(?:\s?rb)?)")
+
+
+def strip_emphasis(text: str) -> str:
+    return text.replace("**", "")
+
+
+def _caption_words(caption: str) -> List[List[Tuple[str, bool]]]:
+    """Pecah caption jadi kata; tiap kata = potongan (teks, ditekankan?) tanpa spasi di antaranya."""
+    runs: List[Tuple[str, bool]] = []
+    for i, part in enumerate(caption.split("**")):
+        if i % 2:
+            runs.append((part, True))
+            continue
+        for j, chunk in enumerate(_AUTO_EMPH.split(part)):
+            if chunk:
+                runs.append((chunk, bool(j % 2)))
+    words, cur = [], []
+    for text, emph in runs:
+        for piece in re.split(r"(\s+)", text):
+            if not piece:
+                continue
+            if piece.isspace():
+                if cur:
+                    words.append(cur)
+                    cur = []
+            else:
+                cur.append((piece, emph))
+    if cur:
+        words.append(cur)
+    return words
 
 
 @dataclass
@@ -236,7 +273,7 @@ class RecordedBeat:
     click: bool
     audio_mp3: Path
     audio_dur: float
-    pause_after: float = 0.45
+    pause_after: float = MIN_PAUSE
     highlight: bool = True
     spotlight: Optional[bool] = None
 
@@ -286,45 +323,47 @@ def _build_caption_patch(
     title: str,
     caption: str,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Render teks keterangan tutorial berukuran besar tanpa background (teks ber-outline agar tajam di segala latar)."""
-    bar_w, bar_h = 1660, 152
+    """Subtitle 36px ber-outline tebal tanpa kotak latar; kata kunci disorot emas."""
+    bar_w, bar_h = CAPTION_BAR_W, CAPTION_BAR_H
     overlay = Image.new("RGBA", (bar_w, bar_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
 
-    stroke_dark = (15, 23, 42, 250)
-    header_txt = f"[{menu_label} • {step_no}/{total_steps}]  {title}"
-    hb = draw.textbbox((0, 0), header_txt, font=FONT_TITLE, stroke_width=4)
-    hx = max(12, (bar_w - (hb[2] - hb[0])) // 2)
-    draw.text(
-        (hx, 8), header_txt,
-        fill=(94, 234, 212, 255), font=FONT_TITLE,
-        stroke_width=4, stroke_fill=stroke_dark,
-    )
+    stroke_dark = (15, 23, 42, 255)
+    shadow = (0, 0, 0, 170)
+    white, gold = (255, 255, 255, 255), (253, 224, 71, 255)
 
-    words = caption.split()
-    lines, cur = [], ""
-    for w in words:
-        cand = f"{cur} {w}".strip()
-        cb = draw.textbbox((0, 0), cand, font=FONT_CAPTION, stroke_width=4)
-        if (cb[2] - cb[0]) <= (bar_w - 40):
-            cur = cand
+    def _txt(xy, s, font, fill, stroke=6):
+        draw.text((xy[0] + 2, xy[1] + 3), s, fill=shadow, font=font, stroke_width=stroke, stroke_fill=shadow)
+        draw.text(xy, s, fill=fill, font=font, stroke_width=stroke, stroke_fill=stroke_dark)
+
+    header_txt = f"[{menu_label} • {step_no}/{total_steps}]  {strip_emphasis(title)}"
+    hb = draw.textbbox((0, 0), header_txt, font=FONT_TITLE, stroke_width=5)
+    _txt((max(12, (bar_w - (hb[2] - hb[0])) // 2), 6), header_txt, FONT_TITLE, (94, 234, 212, 255), stroke=5)
+
+    space_w = draw.textlength(" ", font=FONT_CAPTION)
+    max_w = bar_w - 48
+    lines, cur, cur_w = [], [], 0.0
+    for word in _caption_words(caption):
+        ww = sum(draw.textlength(p, font=FONT_CAPTION) for p, _ in word)
+        need = ww if not cur else cur_w + space_w + ww
+        if cur and need > max_w:
+            lines.append((cur, cur_w))
+            cur, cur_w = [word], ww
         else:
-            if cur:
-                lines.append(cur)
-            cur = w
+            cur.append(word)
+            cur_w = need
     if cur:
-        lines.append(cur)
+        lines.append((cur, cur_w))
 
-    y_line = 56
-    for ln in lines[:2]:
-        lb = draw.textbbox((0, 0), ln, font=FONT_CAPTION, stroke_width=4)
-        lx = max(12, (bar_w - (lb[2] - lb[0])) // 2)
-        draw.text(
-            (lx, y_line), ln,
-            fill=(255, 255, 255, 255), font=FONT_CAPTION,
-            stroke_width=4, stroke_fill=stroke_dark,
-        )
-        y_line += 42
+    y_line = 60
+    for line_words, line_w in lines[:3]:
+        x = max(12.0, (bar_w - line_w) / 2.0)
+        for word in line_words:
+            for piece, emph in word:
+                _txt((x, y_line), piece, FONT_CAPTION, gold if emph else white)
+                x += draw.textlength(piece, font=FONT_CAPTION)
+            x += space_w
+        y_line += CAPTION_LINE_H
 
     arr = np.array(overlay, dtype=np.float32)  # RGBA
     patch_bgr_f32 = arr[:, :, [2, 1, 0]]
@@ -412,7 +451,7 @@ class TutorialDirector:
                 zoom: float = 1.0,
                 click: bool = False,
                 settle: float = 0.45,
-                pause_after: float = 0.45,
+                pause_after: float = MIN_PAUSE,
                 highlight: bool = True,
                 spotlight: Optional[bool] = None,
             ):
@@ -441,7 +480,7 @@ class TutorialDirector:
                         click=click,
                         audio_mp3=mp3_path,
                         audio_dur=audio_dur,
-                        pause_after=pause_after,
+                        pause_after=max(pause_after, MIN_PAUSE),
                         highlight=highlight,
                         spotlight=spotlight,
                     )
@@ -531,7 +570,7 @@ class TutorialDirector:
             start_x, start_y = cur_x, cur_y
             start_scale, start_fx, start_fy = cur_scale, cur_fx, cur_fy
 
-            move_frames = min(n_frames, int(0.65 * FPS))
+            move_frames = min(n_frames, int(0.85 * FPS))
             hl_start = int(0.14 * FPS)
             hl_full = hl_start + int(0.25 * FPS)
             click_end = min(n_frames, move_frames + int(0.45 * FPS))
@@ -566,7 +605,7 @@ class TutorialDirector:
                     rx2, ry2 = min(VIDEO_W - 4, x2 + 5), min(VIDEO_H - 4, ty2_h + 5)
                     if use_spotlight:
                         fade = min(1.0, (f_idx - hl_start) / max(1, hl_full - hl_start))
-                        dimmed = cv2.convertScaleAbs(work_bgr, alpha=1.0 - 0.24 * fade, beta=0)
+                        dimmed = cv2.convertScaleAbs(work_bgr, alpha=1.0 - 0.26 * fade, beta=0)
                         dimmed[ry1:ry2, rx1:rx2] = work_bgr[ry1:ry2, rx1:rx2]
                         work_bgr = dimmed
                     cv2.rectangle(work_bgr, (rx1, ry1), (rx2, ry2), (15, 23, 42), 5, cv2.LINE_AA)
@@ -588,11 +627,11 @@ class TutorialDirector:
                     out_bgr = cv2.resize(roi, (VIDEO_W, VIDEO_H), interpolation=cv2.INTER_CUBIC)
                     if b.target_rect and b.highlight:
                         mapped_y2 = (b.target_rect[3] - c_y1) * (VIDEO_H / float(crop_h))
-                        dock_top = mapped_y2 > (VIDEO_H - 172)
+                        dock_top = mapped_y2 > (VIDEO_H - CAPTION_BAR_H - 24)
                 else:
                     out_bgr = work_bgr
                     if b.target_rect and b.highlight and (goal_scale <= 1.01):
-                        dock_top = b.target_rect[3] > (VIDEO_H - 172) and (b.target_rect[3] - b.target_rect[1]) < VIDEO_H * 0.65
+                        dock_top = b.target_rect[3] > (VIDEO_H - CAPTION_BAR_H - 24) and (b.target_rect[3] - b.target_rect[1]) < VIDEO_H * 0.65
 
                 out_bgr = _stamp_caption_patch(out_bgr, premul_cap, inv_alpha_cap, dock_top=dock_top)
                 frame_bytes = out_bgr.tobytes()
@@ -604,6 +643,9 @@ class TutorialDirector:
         ret = ff_proc.wait()
         if ret != 0:
             raise RuntimeError(f"FFmpeg encode gagal untuk {slug} (exit={ret})")
+
+        # Subtitle sudah di-burn-in ke MP4; jangan tulis .srt senama di videos/ agar player tidak menampilkan double subtitle.
+        (self.videos_dir / f"{slug}.srt").unlink(missing_ok=True)
 
         # Bersihkan WAV sementara per-chapter
         for p in [*audio_parts, concat_txt, full_wav]:
@@ -623,8 +665,8 @@ class TutorialDirector:
             steps=[
                 {
                     "step_no": b.step_no,
-                    "title": b.title,
-                    "caption": b.caption,
+                    "title": strip_emphasis(b.title),
+                    "caption": strip_emphasis(b.caption),
                     "narration": b.narration,
                     "still": b.still_path,
                     "duration_sec": round(d, 2),

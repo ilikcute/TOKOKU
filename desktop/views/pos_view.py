@@ -1523,6 +1523,11 @@ class POSView(tk.Frame):
         self.lbl_ppn = tk.Label(self.row_ppn, text="Rp 0", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_FIELD)
         self.lbl_ppn.pack(side="right")
 
+        self.row_ppn_reward = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
+        tk.Label(self.row_ppn_reward, text="+ PPN Hadiah Promo:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_INPUT_FIELD).pack(side="left")
+        self.lbl_ppn_reward = tk.Label(self.row_ppn_reward, text="Rp 0", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_FIELD)
+        self.lbl_ppn_reward.pack(side="right")
+
         sep = tk.Frame(card_totals, height=1, bg=BORDER_DEFAULT)
         self.sep_totals = sep
         sep.pack(fill="x", padx=10, pady=1)
@@ -3416,6 +3421,26 @@ class POSView(tk.Frame):
             tax += line_tax
         return round(dpp, 2), round(tax, 2)
 
+    def _estimate_tax_on_rewards_local(self):
+        """Perkiraan PPN atas barang hadiah BOGO agar estimasi lokal selalu sinkron dengan server."""
+        rate = float(getattr(self, "ppn_rate", None) if getattr(self, "ppn_rate", None) is not None else (os.getenv("PPN_RATE", "0.0") or 0.0))
+        if rate <= 0.0:
+            return 0.0
+        price_inc = getattr(self, "price_includes_tax", None)
+        if price_inc is None:
+            price_inc = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
+        reward_tax = 0.0
+        for i in self.cart:
+            if not i.get("is_reward") or not bool(i.get("is_taxable", False)):
+                continue
+            gross = float(i["qty"]) * float(i["sell_price"])
+            if price_inc:
+                line_dpp = round(gross / (1.0 + rate / 100.0), 2)
+                reward_tax += round(gross - line_dpp, 2)
+            else:
+                reward_tax += round(gross * rate / 100.0, 2)
+        return round(reward_tax, 2)
+
     def _estimate_grand_total_local(self):
         subtotal = sum(float(i["qty"]) * float(i["sell_price"]) for i in self.cart)
         total_discount = sum(float(i.get("discount_amount", 0.0) or 0.0) for i in self.cart)
@@ -3423,11 +3448,12 @@ class POSView(tk.Frame):
         if price_inc is None:
             price_inc = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
         if price_inc:
-            return max(0.0, subtotal - total_discount)
+            # Parity dengan server: pemberian cuma-cuma (hadiah BOGO) tetap terutang PPN
+            return max(0.0, subtotal - total_discount + self._estimate_tax_on_rewards_local())
         _, tax = self._estimate_tax_local()
         return max(0.0, subtotal - total_discount) + tax
 
-    def _render_tax_rows(self, dpp_val, tax_val):
+    def _render_tax_rows(self, dpp_val, tax_val, tax_reward_val=0.0):
         """Munculkan baris DPP & PPN hanya saat tarif PPN aktif."""
         rate = float(getattr(self, "ppn_rate", None) if getattr(self, "ppn_rate", None) is not None else (os.getenv("PPN_RATE", "0.0") or 0.0))
         if not hasattr(self, "row_dpp"):
@@ -3435,6 +3461,8 @@ class POSView(tk.Frame):
         if rate <= 0.0:
             self.row_dpp.pack_forget()
             self.row_ppn.pack_forget()
+            if hasattr(self, "row_ppn_reward"):
+                self.row_ppn_reward.pack_forget()
             return
         if not self.row_ppn.winfo_ismapped():
             self.row_ppn.pack(fill="x", padx=10, pady=1, before=self.sep_totals)
@@ -3447,6 +3475,13 @@ class POSView(tk.Frame):
         self.lbl_ppn_title.configure(text=f"PPN ({rate:g}%){inc_lbl}:")
         self.lbl_dpp.configure(text=format_rupiah(dpp_val))
         self.lbl_ppn.configure(text=format_rupiah(tax_val))
+        if hasattr(self, "row_ppn_reward"):
+            if price_inc and float(tax_reward_val or 0.0) > 0.0:
+                if not self.row_ppn_reward.winfo_ismapped():
+                    self.row_ppn_reward.pack(fill="x", padx=10, pady=1, before=self.sep_totals)
+                self.lbl_ppn_reward.configure(text=format_rupiah(tax_reward_val))
+            else:
+                self.row_ppn_reward.pack_forget()
 
     def _load_ppn_config(self):
         """
@@ -3817,6 +3852,7 @@ class POSView(tk.Frame):
                 "total_discount": float(res.get("total_discount") or 0.0),
                 "dpp": float(res.get("dpp") or 0.0),
                 "tax": float(res.get("tax") or 0.0),
+                "tax_on_rewards": float(res.get("tax_on_rewards") or 0.0),
                 "grand_total": float(res.get("grand_total") or 0.0),
             }
             pricing_changed = self.server_pricing != new_pricing
@@ -3916,14 +3952,16 @@ class POSView(tk.Frame):
                 total_discount = float(self.server_pricing["total_discount"])
             dpp_val = float(self.server_pricing.get("dpp") or 0.0)
             tax_val = float(self.server_pricing.get("tax") or 0.0)
+            tax_reward_val = float(self.server_pricing.get("tax_on_rewards") or 0.0)
             grand_total = float(self.server_pricing.get("grand_total") or 0.0)
         else:
             dpp_val, tax_val = self._estimate_tax_local()
+            tax_reward_val = self._estimate_tax_on_rewards_local()
             grand_total = self._estimate_grand_total_local()
 
         self.lbl_subtotal.configure(text=format_rupiah(subtotal))
         self.lbl_discount.configure(text=f"-{format_rupiah(total_discount)}")
-        self._render_tax_rows(dpp_val, tax_val)
+        self._render_tax_rows(dpp_val, tax_val, tax_reward_val)
         self.lbl_grand_total.configure(text=format_rupiah(grand_total))
         self._on_cash_paid_change()
         self._sync_customer_display()

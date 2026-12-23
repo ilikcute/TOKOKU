@@ -198,6 +198,20 @@ def test_barang_hadiah_memakai_nilai_pasar_untuk_ppn(pos_view):
     assert pos_view._get_grand_total() == 2750.0
 
 
+def test_perkiraan_lokal_inklusif_menyertakan_ppn_hadiah_sama_dengan_server(pos_view):
+    """Harga inklusif + hadiah BOGO: estimasi lokal = angka server (38.696,43), bukan 38.000."""
+    pos_view.ppn_rate = 12.0
+    pos_view.price_includes_tax = True
+    pos_view.server_pricing_valid = False
+    pos_view.cart = [
+        _cart_item(is_taxable=True, qty=3, price=10000.0),
+        _cart_item(is_taxable=True, qty=1, price=8000.0),
+        _cart_item(is_taxable=True, qty=1, price=6500.0, is_reward=True, discount=6500.0),
+    ]
+    assert pos_view._estimate_tax_on_rewards_local() == 696.43
+    assert pos_view._get_grand_total() == pytest.approx(38696.43, abs=0.01)
+
+
 def test_angka_server_menang_atas_perkiraan_lokal(pos_view):
     pos_view.ppn_rate = PPN_11
     pos_view.cart = [_cart_item(is_taxable=True)]

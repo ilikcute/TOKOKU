@@ -8,6 +8,7 @@ Penggunaan:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import socket
 import sys
@@ -158,7 +159,7 @@ def _start_isolated_server(db_path: str) -> tuple[int, threading.Thread]:
     return port, server
 
 
-def _launch_main_window(port: int):
+def _launch_main_window(port: int, tut_ctx: dict):
     import tkinter.messagebox as mb
     import desktop.config as d_cfg
     from desktop.api_client import api_client
@@ -167,7 +168,7 @@ def _launch_main_window(port: int):
     d_cfg.save_client_config = lambda *a, **kw: True
     d_cfg.client_config["server_url"] = f"http://127.0.0.1:{port}"
     d_cfg.client_config["idle_timeout_seconds"] = 0
-    d_cfg.client_config["store_id"] = 1
+    d_cfg.client_config["store_id"] = tut_ctx.get("store_id", 1)
     d_cfg.client_config["telegram_bot_token"] = ""
     d_cfg.client_config["telegram_chat_ids"] = []
     api_client.base_url = f"http://127.0.0.1:{port}"
@@ -183,7 +184,7 @@ def _launch_main_window(port: int):
             setattr(tg_not, _fn, lambda *a, **kw: False)
     demo_lic = {
         "status": "TRIAL", "days_remaining": 30, "hwid": "HW-DEMO-0001",
-        "serial": "", "customer_name": "TOKOKU NUSANTARA", "phone": "024-3551234",
+        "serial": "", "customer_name": tut_ctx.get("store_name", "TOKOKU NUSANTARA"), "phone": "024-3551234",
     }
     lic_core.get_machine_hardware_id = lambda: "HW-DEMO-0001"
     lic_core.check_license_status = lambda: dict(demo_lic)
@@ -1757,11 +1758,16 @@ def main():
     parser.add_argument("--skip-seed", action="store_true", help="Pakai DB tutorial yang sudah ada")
     parser.add_argument("--skip-guides", action="store_true", help="Jangan regenerasi index.html/PANDUAN_LENGKAP dulu (untuk sampel)")
     parser.add_argument("--clean-guides", action="store_true", help="Hapus metadata chapter lama sebelum menulis panduan baru")
+    parser.add_argument("--source", choices=["existing", "dummy"], default="existing",
+                        help="existing: salinan read-only data DB produksi (.env) + dummy; dummy: data contoh saja")
     parser.add_argument("--out", help="Direktori output", default=str(PROJECT_ROOT / "demo-out"))
     args = parser.parse_args()
 
     out_dir = Path(args.out).resolve()
     db_path = out_dir / "_work" / "tutorial.db"
+    # Ambil URL DB sumber SEBELUM DATABASE_URL dialihkan ke SQLite tutorial
+    from dotenv import dotenv_values
+    source_db_url = os.environ.get("DATABASE_URL") or dotenv_values(PROJECT_ROOT / ".env").get("DATABASE_URL")
     os.environ["DATABASE_URL"] = f"sqlite:///{db_path.as_posix()}"
     os.environ["ALLOW_SQLITE_FALLBACK"] = "true"
 
@@ -1769,7 +1775,9 @@ def main():
     from tools.tutorial_seed import seed_tutorial_database
 
     if not args.skip_seed or not db_path.exists():
-        seed_tutorial_database(str(db_path))
+        seed_tutorial_database(str(db_path), source_db_url if args.source == "existing" else None)
+    ctx_file = db_path.parent / "tutorial_context.json"
+    tut_ctx = json.loads(ctx_file.read_text(encoding="utf-8")) if ctx_file.exists() else {}
 
     # 2. Jalankan FastAPI di thread lokal pada port privat bebas
     port, _server = _start_isolated_server(str(db_path))
@@ -1778,7 +1786,7 @@ def main():
     # 3. Luncurkan MainWindow & mulai perekaman tutorial
     from tools.tutorial_studio import TutorialDirector
 
-    win = _launch_main_window(port)
+    win = _launch_main_window(port, tut_ctx)
     director = TutorialDirector(win, out_dir)
     if args.mode == "pages":
         from tools.tutorial_pages import build_page_chapters
@@ -1791,6 +1799,7 @@ def main():
             "pump_until": _pump_until,
             "select_row": _select_row,
             "walk_widgets": _walk_widgets,
+            "tutorial_context": tut_ctx,
         })
     else:
         chapters = build_chapters(win)

@@ -5,10 +5,12 @@ Tidak pernah menyentuh database produksi pos_inventory_db.
 
 import base64
 import io
+import json
 import os
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Optional
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -62,8 +64,99 @@ def make_store_logo_data_uri() -> str:
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def seed_tutorial_database(db_path: str) -> str:
-    """Bangun ulang SQLite DB terisolasi berisi data ritel lengkap untuk seluruh 10 video tutorial."""
+def _clone_existing_data(source_db_url: str, target_engine) -> Optional[int]:
+    """
+    Salin subset data eksisting (MySQL) ke SQLite tutorial. Sumber dibuka READ ONLY
+    (hanya SELECT). Mengembalikan store_id hasil salinan, atau None bila sumber tidak siap.
+    """
+    from sqlalchemy import JSON, create_engine, inspect, text
+    from app.database import Base
+
+    src = create_engine(source_db_url, pool_pre_ping=True)
+    tables = Base.metadata.tables
+    try:
+        with src.connect() as s:
+            s.execute(text("SET SESSION TRANSACTION READ ONLY"))
+            src_cols = {}
+
+            def cols_of(name):
+                if name not in src_cols:
+                    src_cols[name] = {c["name"] for c in inspect(src).get_columns(name)}
+                return [c for c in tables[name].columns.keys() if c in src_cols[name]]
+
+            def fetch(name, where="1=1", params=None, tail=""):
+                cols = cols_of(name)
+                sql = f"SELECT {', '.join(f'`{c}`' for c in cols)} FROM `{name}` WHERE {where} {tail}"
+                return [dict(r._mapping) for r in s.execute(text(sql), params or {})]
+
+            store = fetch("warehouses_stores", "is_active = 1", tail="ORDER BY id LIMIT 1")
+            if not store:
+                return None
+            sid = store[0]["id"]
+            prod_ids = [r[0] for r in s.execute(text("""
+                SELECT p.id FROM products p
+                JOIN product_stocks ps ON ps.product_id = p.id AND ps.warehouse_store_id = :sid
+                WHERE p.is_active = 1 AND p.barcode <> '' AND p.sell_price BETWEEN 2000 AND 50000
+                GROUP BY p.id, p.sell_price HAVING SUM(ps.stock_qty) >= 10
+                ORDER BY (p.sell_price > 15000), p.id LIMIT 120
+            """), {"sid": sid})]
+            if not prod_ids:
+                return None
+            pid_sql = ",".join(str(int(i)) for i in prod_ids)
+            products = fetch("products", f"id IN ({pid_sql})")
+            sup_ids = {p["supplier_id"] for p in products if p.get("supplier_id")}
+            sup_sql = ",".join(str(int(i)) for i in sup_ids) or "0"
+
+            data = {
+                "roles": fetch("roles"),
+                "warehouses_stores": store,
+                "pos_terminals": fetch("pos_terminals", "store_id = :sid", {"sid": sid}),
+                "racks_shelves": fetch("racks_shelves", "warehouse_store_id = :sid", {"sid": sid}),
+                "units": fetch("units"),
+                "categories": fetch("categories"),
+                "accounts": fetch("accounts"),
+                "users": fetch("users", "is_active = 1", tail="ORDER BY id LIMIT 10"),
+                "suppliers": fetch("suppliers", f"id IN ({sup_sql}) OR id IN (SELECT id FROM (SELECT id FROM suppliers WHERE is_active = 1 ORDER BY id LIMIT 30) t)"),
+                "customers": fetch("customers"),
+                "products": products,
+                "product_stocks": fetch("product_stocks", f"warehouse_store_id = :sid AND product_id IN ({pid_sql})", {"sid": sid}),
+                "product_avg_costs": fetch("product_avg_costs", f"store_id = :sid AND product_id IN ({pid_sql})", {"sid": sid}),
+                "daily_closings": fetch("daily_closings", "store_id = :sid", {"sid": sid}, "ORDER BY closing_date DESC LIMIT 15"),
+                "monthly_closings": fetch("monthly_closings", "store_id = :sid", {"sid": sid}, "ORDER BY id DESC LIMIT 6"),
+            }
+    except Exception as exc:
+        print(f"[Tutorial Seed] Sumber data eksisting tidak bisa dibaca, pakai dummy: {exc}")
+        return None
+    finally:
+        src.dispose()
+
+    # Kredensial produksi tidak ikut tersalin: semua akun demo memakai sandi admin123
+    from app.auth import get_password_hash
+    demo_hash = get_password_hash("admin123")
+    for u in data["users"]:
+        u.update(password_hash=demo_hash, failed_login_attempts=0, locked_until=None, must_change_password=False)
+
+    with target_engine.begin() as t:
+        t.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        for name, rows in data.items():
+            if not rows:
+                continue
+            json_cols = [c.name for c in tables[name].columns if isinstance(c.type, JSON)]
+            for r in rows:
+                for c in json_cols:
+                    if isinstance(r.get(c), str):
+                        r[c] = json.loads(r[c])
+            t.execute(tables[name].delete())
+            t.execute(tables[name].insert(), rows)
+        t.exec_driver_sql("PRAGMA foreign_keys=ON")
+    return sid
+
+
+def seed_tutorial_database(db_path: str, source_db_url: Optional[str] = None) -> str:
+    """
+    Bangun ulang SQLite DB terisolasi untuk perekaman tutorial.
+    source_db_url (MySQL) -> salinan read-only data eksisting + dummy untuk modul kosong.
+    """
     db_file = Path(db_path).resolve()
     db_file.parent.mkdir(parents=True, exist_ok=True)
     for ext in ("", "-wal", "-shm"):
@@ -79,9 +172,11 @@ def seed_tutorial_database(db_path: str) -> str:
     from app.models import (
         AccountsReceivable,
         DailyClosing,
-        JournalEntry,
+        POSTerminal,
         Product,
+        ProductStock,
         RackShelf,
+        Role,
         Supplier,
         User,
         WarehouseStore,
@@ -93,16 +188,24 @@ def seed_tutorial_database(db_path: str) -> str:
     run_all_migrations(engine)
     ensure_orm_columns_exist(engine)
 
+    cloned_sid = _clone_existing_data(source_db_url, engine) if (source_db_url or "").startswith("mysql") else None
+
     db = SessionLocal()
+    db.expire_on_commit = False  # prods/admin_user dipakai setelah sesi ditutup
     try:
-        seed_initial_data(db, include_sample_products=True)
+        if cloned_sid is None:
+            seed_initial_data(db, include_sample_products=True)
         seed_default_chart_of_accounts(db)
 
-        store = db.query(WarehouseStore).order_by(WarehouseStore.id.asc()).first()
-        if store:
+        if cloned_sid is None:
+            store = db.query(WarehouseStore).order_by(WarehouseStore.id.asc()).first()
+        else:
+            store = db.get(WarehouseStore, cloned_sid)
+        if store and cloned_sid is None:
             store.name = "TOKOKU NUSANTARA"
             store.address = "Jl. Pemuda No. 88 Semarang Tengah"
             store.phone = "Telp. 024-3551234"
+        if store and (cloned_sid is None or not store.logo):
             store.logo = make_store_logo_data_uri()
 
         # Lengkapi foto profil & NIK karyawan untuk ID Card & RBAC
@@ -115,17 +218,43 @@ def seed_tutorial_database(db_path: str) -> str:
         for uname, (ini, shirt, bg, nik) in avatar_specs.items():
             u = db.query(User).filter(User.username == uname).first()
             if u:
-                u.photo = make_avatar_data_uri(ini, shirt, bg)
+                if cloned_sid is None or not u.photo:
+                    u.photo = make_avatar_data_uri(ini, shirt, bg)
                 if not u.nik:
                     u.nik = nik
         db.commit()
 
         store_id = store.id if store else 1
         admin_user = db.query(User).filter(User.username == "admin").first()
-        kasir_user = db.query(User).filter(User.username == "kasir1").first()
+        kasir_user = (
+            db.query(User).filter(User.username == "kasir1").first()
+            or db.query(User).join(Role).filter(Role.name == "Cashier", User.is_active == True).order_by(User.id).first()
+        )
         sup1 = db.query(Supplier).order_by(Supplier.id.asc()).first()
         rack_disp = db.query(RackShelf).filter(RackShelf.warehouse_store_id == store_id, RackShelf.is_display_rack == True).first()
-        prods = db.query(Product).order_by(Product.id.asc()).all()
+        if rack_disp is None and cloned_sid is not None:
+            rack_disp = RackShelf(warehouse_store_id=store_id, code="R-DSP", name="RAK DISPLAY DEMO", is_display_rack=True)
+            db.add(rack_disp)
+            db.flush()
+        if cloned_sid is not None and not db.query(POSTerminal).filter(POSTerminal.store_id == store_id).first():
+            db.add(POSTerminal(code="POS-01", name="Kasir Station 1", store_id=store_id))
+        # Produk murah dulu agar demo promo & uang cepat POS rapi
+        prods = sorted(
+            db.query(Product).filter(Product.is_active == True).all(),
+            key=lambda p: (not (2000 <= float(p.sell_price or 0) <= 12000), p.id),
+        )
+        if cloned_sid is not None and rack_disp is not None:
+            # Stok rak display hanya di salinan SQLite: 10 produk teratas siap di-scan POS
+            for p in prods[:10]:
+                ps = db.query(ProductStock).filter_by(warehouse_store_id=store_id, product_id=p.id, rack_shelf_id=rack_disp.id).first()
+                if ps is None:
+                    db.add(ProductStock(warehouse_store_id=store_id, product_id=p.id, rack_shelf_id=rack_disp.id, stock_qty=60))
+                elif ps.stock_qty < 30:
+                    ps.stock_qty = 60
+        db.commit()
+        term = db.query(POSTerminal).filter(POSTerminal.store_id == store_id).order_by(POSTerminal.id).first()
+        terminal_code = term.code if term else "POS-01"
+        store_name = store.name if store else "TOKOKU"
     finally:
         db.close()
 
@@ -153,9 +282,14 @@ def seed_tutorial_database(db_path: str) -> str:
     if len(prods) >= 5:
         p_teh = prods[4]
         p_mie = prods[0]
+        def _lbl(name, limit=22):
+            name = " ".join(name.split()).title()
+            return name if len(name) <= limit else name[:limit].rsplit(" ", 1)[0]
+
+        teh_lbl, mie_lbl = _lbl(p_teh.name), _lbl(p_mie.name)
         client.post("/api/products/promotions", json={
             "code": "PRM-BOGO-TEH",
-            "name": "Beli 3 Teh Botol Gratis 1 Indomie",
+            "name": f"Beli 3 {teh_lbl} Gratis 1 {mie_lbl}",
             "promo_type": "BUY_X_GET_Y",
             "product_id": p_teh.id,
             "reward_product_id": p_mie.id,
@@ -176,7 +310,7 @@ def seed_tutorial_database(db_path: str) -> str:
     sh_res = client.post("/api/shifts/open", json={
         "store_id": store_id,
         "shift_number": "SHIFT-001",
-        "register_no": "POS-01",
+        "register_no": terminal_code,
         "initial_cash_float": 500000.0,
     }, headers=hdr)
     shift_id = sh_res.json().get("id") or sh_res.json().get("shift", {}).get("id") if sh_res.status_code in (200, 201) else 1
@@ -346,6 +480,12 @@ def seed_tutorial_database(db_path: str) -> str:
             "status": "PRESENT", "shift_name": "Shift 1 (Pagi)", "notes": "Hadir tepat waktu",
         }, headers=hdr)
 
+    ctx = {"store_id": store_id, "store_name": store_name, "terminal_code": terminal_code,
+           "data_source": "existing_clone" if cloned_sid is not None else "dummy"}
+    for key, idx in (("promo_buy", 4), ("promo_reward", 0), ("second", 5)):
+        if len(prods) > idx:
+            ctx[f"{key}_barcode"], ctx[f"{key}_name"] = prods[idx].barcode, prods[idx].name
+    (db_file.parent / "tutorial_context.json").write_text(json.dumps(ctx, ensure_ascii=False, indent=2), encoding="utf-8")
     return str(db_file)
 
 
