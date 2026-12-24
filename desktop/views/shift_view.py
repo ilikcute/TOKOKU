@@ -34,6 +34,7 @@ from desktop.styles import (
     TEXT_MUTED,
     TEXT_PRIMARY,
     format_rupiah,
+    TEXT_ERROR,
 )
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SUB_SECTION
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_24, SP_4, SP_6, SP_8
@@ -49,6 +50,7 @@ from desktop.views.button_helper import (
 )
 from desktop.locale_id import format_datetime_id
 import logging
+from desktop.styles import FONT_SUBTITLE
 logger = logging.getLogger(__name__)
 
 class ShiftView(tk.Frame):
@@ -1174,8 +1176,8 @@ class ShiftView(tk.Frame):
             else:
                 alert_txt = f"OTORISASI DIPERLUKAN — Penutupan shift milik kasir '{cashier_name}'."
             tk.Label(
-                card, text=alert_txt, font=(FONT_NAME, 8, "bold"),
-                fg=COLOR_DANGER, bg=BG_ERROR, padx=SP_10, pady=SP_4,
+                card, text=alert_txt, font=FONT_LABEL,
+                fg=TEXT_ERROR, bg=BG_ERROR, padx=SP_10, pady=SP_4,
                 relief="solid", bd=1
             ).pack(fill="x", pady=(0, SP_8))
 
@@ -1206,7 +1208,7 @@ class ShiftView(tk.Frame):
         b_grid = tk.Frame(exp_box, bg=BG_MAIN)
         b_grid.pack(fill="x", pady=(SP_4, 0))
         for i, (txt, clr) in enumerate(breakdown_lines):
-            tk.Label(b_grid, text=txt, font=(FONT_NAME, 8, "bold"), fg=clr, bg=BG_MAIN).grid(row=i // 3, column=i % 3, sticky="w", padx=SP_4, pady=SP_2)
+            tk.Label(b_grid, text=txt, font=FONT_LABEL, fg=clr, bg=BG_MAIN).grid(row=i // 3, column=i % 3, sticky="w", padx=SP_4, pady=SP_2)
 
         def _parse_input_amount(val_str: str) -> float:
             try:
@@ -1218,7 +1220,7 @@ class ShiftView(tk.Frame):
         input_card = tk.LabelFrame(
             card,
             text="1. Input Hasil Hitung Fisik Uang di Laci (Wajib) *",
-            font=(FONT_NAME, 9, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_PRIMARY,
             bg=BG_MODAL_CARD,
             padx=SP_12,
@@ -1234,7 +1236,7 @@ class ShiftView(tk.Frame):
         lbl_rp_badge = tk.Label(
             ent_row,
             text=" Rp ",
-            font=(FONT_NAME, 13, "bold"),
+            font=FONT_SUBTITLE,
             fg=COLOR_PRIMARY,
             bg=BG_STATUS_BAR,
             padx=SP_6,
@@ -1246,7 +1248,7 @@ class ShiftView(tk.Frame):
 
         ent_actual = tk.Entry(
             ent_row,
-            font=(FONT_NAME, 13, "bold"),
+            font=FONT_SUBTITLE,
             bg=BG_SURFACE_CARD,
             fg=TEXT_PRIMARY,
             relief="solid",
@@ -1278,7 +1280,7 @@ class ShiftView(tk.Frame):
         lbl_diff = tk.Label(
             lbl_diff_box,
             text="Masukkan nominal fisik kas di atas untuk menghitung selisih",
-            font=(FONT_NAME, 8, "bold"),
+            font=FONT_LABEL,
             fg=TEXT_MUTED,
             bg=BG_INPUT_MUTED
         )
@@ -1331,7 +1333,7 @@ class ShiftView(tk.Frame):
         tk.Label(
             note_row,
             text="Catatan Selisih (Opsional):",
-            font=(FONT_NAME, 9, "bold"),
+            font=FONT_LABEL,
             fg=TEXT_MUTED,
             bg=BG_MODAL_CARD
         ).pack(side="left", padx=(0, SP_8))
@@ -1357,7 +1359,7 @@ class ShiftView(tk.Frame):
             tk.Label(
                 date_row,
                 text="Tanggal Pembukuan X-Report:",
-                font=(FONT_NAME, 9, "bold"),
+                font=FONT_LABEL,
                 fg=COLOR_PRIMARY,
                 bg=BG_MODAL_CARD
             ).pack(side="left", padx=(0, SP_12))
@@ -1367,7 +1369,7 @@ class ShiftView(tk.Frame):
                 text=f"Tanggal Asli Shift ({start_date_str})",
                 variable=closing_date_var,
                 value="SHIFT_DATE",
-                font=(FONT_NAME, 9),
+                font=FONT_MICRO,
                 fg=TEXT_PRIMARY,
                 bg=BG_MODAL_CARD,
                 activebackground=BG_MODAL_CARD,
@@ -1380,7 +1382,7 @@ class ShiftView(tk.Frame):
                 text=f"Hari Ini ({today_str})",
                 variable=closing_date_var,
                 value="TODAY",
-                font=(FONT_NAME, 9),
+                font=FONT_MICRO,
                 fg=TEXT_PRIMARY,
                 bg=BG_MODAL_CARD,
                 activebackground=BG_MODAL_CARD,
@@ -1397,7 +1399,7 @@ class ShiftView(tk.Frame):
             sup_card = tk.LabelFrame(
                 card,
                 text="Otorisasi Akun Supervisor / Administrator (Wajib)",
-                font=(FONT_NAME, 8, "bold"),
+                font=FONT_LABEL,
                 fg=COLOR_RED_HOVER,
                 bg=BG_MODAL_CARD,
                 padx=SP_10,
@@ -1757,7 +1759,7 @@ class ShiftView(tk.Frame):
             sup_card = tk.LabelFrame(
                 card,
                 text="Otorisasi Akun Supervisor / Administrator (Wajib) *",
-                font=(FONT_NAME, 8, "bold"),
+                font=FONT_LABEL,
                 fg=COLOR_RED_HOVER,
                 bg=BG_MODAL_CARD,
                 padx=SP_10,

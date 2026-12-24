@@ -26,6 +26,7 @@ from desktop.styles import (
 from desktop.design_system import FONT_BODY, resolve_widget_bg
 from desktop.api_client import run_in_background
 from desktop.logger import get_logger
+from desktop.styles import FONT_MICRO
 
 logger = get_logger("tokoku.gui.searchable_select")
 
@@ -132,7 +133,7 @@ class SearchableSelect(tk.Frame):
 
         # Tombol Clear (✕) cepat
         self.btn_clear = tk.Label(
-            self.container, text="✕", font=(FONT_NAME, 8),
+            self.container, text="✕", font=FONT_MICRO,
             bg=self.act_bg, fg=TEXT_MUTED, cursor="hand2", padx=scale_dpi(4)
         )
         self.btn_clear.pack(side="left")
@@ -140,7 +141,7 @@ class SearchableSelect(tk.Frame):
 
         # Tombol Dropdown Chevron (▼)
         self.btn_toggle = tk.Label(
-            self.container, text="▼", font=(FONT_NAME, 7),
+            self.container, text="▼", font=FONT_MICRO,
             bg=BG_INPUT_MUTED, fg=TEXT_MUTED, cursor="hand2",
             padx=scale_dpi(6), pady=scale_dpi(2)
         )

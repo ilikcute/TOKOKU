@@ -39,6 +39,7 @@ from desktop.views.button_helper import (
     create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.styles import FONT_LABEL, FONT_MICRO
 from desktop.design_system import (
     ds_filter_button,
     ds_filter_combobox,
@@ -73,7 +74,7 @@ class ReportProductABCView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. Filter Bar & Action Card (Unified Single Card)
-        filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         filt_card.pack(fill="x", pady=(SP_0, SP_10))
 
         filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -86,7 +87,7 @@ class ReportProductABCView(tk.Frame):
         tk.Label(
             tb_r1,
             text="ANALISIS PARETO ABC & KONTRIBUSI MARGIN PRODUK",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_PRIMARY,
             bg=BG_SURFACE_CARD
         ).pack(side="left")
@@ -105,10 +106,10 @@ class ReportProductABCView(tk.Frame):
         tb_r2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 
-        tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         self.ent_start_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=(FONT_NAME, 9)
+            tb_r2, placeholder="", width=12, font=FONT_MICRO
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
 
@@ -117,10 +118,10 @@ class ReportProductABCView(tk.Frame):
             command=lambda: DatePickerModal(self, target_entry=self.ent_start_date, companion_entry=self.ent_end_date)
         ).pack(side="left", padx=(SP_0, SP_4))
 
-        tk.Label(tb_r2, text="s.d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
+        tk.Label(tb_r2, text="s.d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
 
         self.ent_end_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=(FONT_NAME, 9)
+            tb_r2, placeholder="", width=12, font=FONT_MICRO
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
 
@@ -151,7 +152,7 @@ class ReportProductABCView(tk.Frame):
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
 
         # 3. KPI Summary Row Card
-        kpi_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        kpi_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         kpi_card.pack(fill="x", pady=(SP_0, SP_10))
 
         kpi_grid = tk.Frame(kpi_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
@@ -171,13 +172,13 @@ class ReportProductABCView(tk.Frame):
             box = tk.Frame(kpi_grid, bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_10, pady=SP_6)
             box.grid(row=0, column=col, padx=SP_4, sticky="nsew")
 
-            tk.Label(box, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-            lbl_val = tk.Label(box, text=default_val, font=(FONT_NAME, 11, "bold"), fg=color, bg=BG_INPUT_MUTED)
-            lbl_val.pack(anchor="w", pady=(2, 0))
+            tk.Label(box, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+            lbl_val = tk.Label(box, text=default_val, font=FONT_LABEL, fg=color, bg=BG_INPUT_MUTED)
+            lbl_val.pack(anchor="w", pady=(0, 0))
             self.kpi_labels[key] = lbl_val
 
         # 4. Table Card
-        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         tree_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_10)
@@ -206,7 +207,7 @@ class ReportProductABCView(tk.Frame):
         self.tree.column("name", width=230, anchor="w")
         self.tree.column("category", width=100, anchor="w")
         self.tree.column("unit", width=55, anchor="center")
-        self.tree.column("qty", width=65, anchor="center")
+        self.tree.column("qty", width=65, anchor="e")
         self.tree.column("sales", width=115, anchor="e")
         self.tree.column("tax", width=100, anchor="e")
         self.tree.column("cogs", width=110, anchor="e")
@@ -217,7 +218,7 @@ class ReportProductABCView(tk.Frame):
         setup_treeview_zebra_striping(self.tree)
 
         # Style tags for ABC classes
-        self.tree.tag_configure("tag_a", foreground=COLOR_PRIMARY, font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("tag_a", foreground=COLOR_PRIMARY, font=FONT_LABEL)
         self.tree.tag_configure("tag_b", foreground=COLOR_SKY_DARK)
         self.tree.tag_configure("tag_c", foreground=TEXT_PLACEHOLDER)
 

@@ -21,6 +21,7 @@ from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.views.button_helper import create_btn_primary, create_btn_outline
 from desktop.views.modal_helper import StandardModal
 from desktop.api_client import api_client, run_in_background
+from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SMALL
 
 class SupervisorOverrideDialog(StandardModal):
     """
@@ -59,26 +60,26 @@ class SupervisorOverrideDialog(StandardModal):
         tk.Label(
             notice_box,
             text=f"Aksi Memerlukan Izin:\n▶ {self.action_name}",
-            font=(FONT_NAME, 8, "bold"), fg=TEXT_ERROR, bg=BG_ERROR, justify="left"
+            font=FONT_LABEL, fg=TEXT_ERROR, bg=BG_ERROR, justify="left"
         ).pack(anchor="w")
 
         # Form Inputs
-        tk.Label(card, text="Username / NIK Supervisor:", font=(FONT_NAME, 8, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w")
+        tk.Label(card, text="Username / NIK Supervisor:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w")
         self.ent_username = tk.Entry(
-            card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            card, font=FONT_SMALL, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
             relief="solid", bd=1, highlightthickness=1, highlightcolor=COLOR_PRIMARY
         )
         self.ent_username.pack(fill="x", ipady=SP_4, pady=(SP_2, SP_8))
 
-        tk.Label(card, text="Password / PIN Otorisasi:", font=(FONT_NAME, 8, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w")
+        tk.Label(card, text="Password / PIN Otorisasi:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w")
         self.ent_password = tk.Entry(
-            card, font=(FONT_NAME, 10), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, show="*",
+            card, font=FONT_SMALL, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, show="*",
             relief="solid", bd=1, highlightthickness=1, highlightcolor=COLOR_PRIMARY
         )
         self.ent_password.pack(fill="x", ipady=SP_4, pady=(SP_2, SP_6))
 
         # Status & Error Message Label
-        self.lbl_status = tk.Label(card, text="", font=(FONT_NAME, 8), fg=COLOR_RED, bg=BG_MODAL_CARD)
+        self.lbl_status = tk.Label(card, text="", font=FONT_MICRO, fg=COLOR_RED, bg=BG_MODAL_CARD)
         self.lbl_status.pack(fill="x", pady=(SP_0, SP_6))
 
         # Progress bar (hidden initially)
@@ -116,7 +117,7 @@ class SupervisorOverrideDialog(StandardModal):
         self.btn_cancel.configure(state="disabled")
         self.ent_username.configure(state="disabled")
         self.ent_password.configure(state="disabled")
-        self.prog_bar.pack(fill="x", pady=(0, 6))
+        self.prog_bar.pack(fill="x", pady=(0, 4))
         self.prog_bar.start(10)
 
         def _task():

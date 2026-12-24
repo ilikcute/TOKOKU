@@ -55,6 +55,7 @@ from desktop.views.button_helper import (
     create_btn_delete,
 )
 import logging
+from desktop.styles import FONT_MONO_BOLD
 logger = logging.getLogger(__name__)
 
 class TelegramConfigDialog(StandardModal):
@@ -127,14 +128,14 @@ class TelegramConfigDialog(StandardModal):
         bot_box.columnconfigure(0, weight=0, minsize=110)
         bot_box.columnconfigure(1, weight=1)
 
-        tk.Label(bot_box, text="HTTP API Token:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_2)
+        tk.Label(bot_box, text="HTTP API Token:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_2)
 
         tok_f = tk.Frame(bot_box, bg=BG_INPUT_MUTED)
         tok_f.grid(row=0, column=1, sticky="ew", padx=SP_6, pady=SP_2)
         tok_f.columnconfigure(0, weight=1)
 
         self.ent_bot_token = tk.Entry(
-            tok_f, font=(FONT_MONO_NAME, 9, "bold"), bg=BG_MODAL_CANVAS, fg=COLOR_BLUE,
+            tok_f, font=FONT_MONO_BOLD, bg=BG_MODAL_CANVAS, fg=COLOR_BLUE,
             relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor=BORDER_FOCUS
         )
         self.ent_bot_token.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_4), ipady=3)
@@ -156,13 +157,13 @@ class TelegramConfigDialog(StandardModal):
             font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, wraplength=380, justify="left"
         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_2))
 
-        tk.Label(bot_box, text="Username Bot:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=SP_2)
+        tk.Label(bot_box, text="Username Bot:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=2, column=0, sticky="w", pady=SP_2)
 
         bot_sub_f = tk.Frame(bot_box, bg=BG_INPUT_MUTED)
         bot_sub_f.grid(row=2, column=1, sticky="ew", padx=SP_6, pady=SP_2)
         bot_sub_f.columnconfigure(0, weight=1)
 
-        self.lbl_bot_name = tk.Label(bot_sub_f, text="(belum diuji)", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
+        self.lbl_bot_name = tk.Label(bot_sub_f, text="(belum diuji)", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         self.lbl_bot_name.grid(row=0, column=0, sticky="w")
 
         btn_test_bot = create_btn_secondary(
@@ -176,7 +177,7 @@ class TelegramConfigDialog(StandardModal):
             lbl_enc_warn = tk.Label(
                 bot_box,
                 text="PERHATIAN: TELEGRAM_ENCRYPTION_KEY belum disetel di .env.\nToken hanya aktif untuk sesi ini dan tidak akan tersimpan setelah restart.",
-                font=(FONT_NAME, 9, "bold"), fg=COLOR_RED, bg=BG_INPUT_MUTED, justify="left", wraplength=420
+                font=FONT_LABEL, fg=COLOR_RED, bg=BG_INPUT_MUTED, justify="left", wraplength=420
             )
             lbl_enc_warn.grid(row=3, column=0, columnspan=2, sticky="w", padx=SP_6, pady=(SP_4, SP_2))
 
@@ -185,7 +186,7 @@ class TelegramConfigDialog(StandardModal):
             bot_box,
             text="Aktifkan Bot Interaktif (/menu, /omzet, /kas, /stok_kritis, /export)",
             variable=self.var_bot_interactive,
-            font=(FONT_NAME, 9, "bold"),
+            font=FONT_LABEL,
             fg=TEXT_PRIMARY,
             bg=BG_INPUT_MUTED,
         )
@@ -213,13 +214,13 @@ class TelegramConfigDialog(StandardModal):
         # Badge Status Penerima
         self.lbl_badge_role = tk.Label(
             form_box, text="Akun Developer & System Administrator (Hardcoded & Read-Only)",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_SUCCESS, padx=SP_8, pady=SP_4, relief="solid", bd=1
+            font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_SUCCESS, padx=SP_8, pady=SP_4, relief="solid", bd=1
         )
         self.lbl_badge_role.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_6))
 
         # Row 1: Chat ID
         tk.Label(form_box, text="Telegram Chat ID *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
-        self.ent_chat_id = tk.Entry(form_box, font=(FONT_MONO_NAME, 10, "bold"), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        self.ent_chat_id = tk.Entry(form_box, font=FONT_MONO_BOLD, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         self.ent_chat_id.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=3)
 
         # Row 2: Nama Penerima
@@ -419,7 +420,7 @@ class TelegramConfigDialog(StandardModal):
         pair_box.pack(fill="x", pady=(SP_0, SP_8))
         pair_box.columnconfigure(1, weight=1)
 
-        tk.Label(pair_box, text="Pengguna TOKOKU:", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(
+        tk.Label(pair_box, text="Pengguna TOKOKU:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(
             row=0, column=0, sticky="w", pady=SP_2
         )
         self.var_pair_user = tk.StringVar()
@@ -493,7 +494,7 @@ class TelegramConfigDialog(StandardModal):
             ("id", "ID", 36, "center"),
             ("user", "Pengguna", 130, "w"),
             ("bot_role", "Peran Bot", 78, "center"),
-            ("hpp", "HPP", 46, "center"),
+            ("hpp", "HPP", 46, "e"),
             ("chat_id", "Chat ID", 95, "center"),
             ("status", "Status", 72, "center"),
             ("last_active", "Aktif Terakhir", 110, "center"),

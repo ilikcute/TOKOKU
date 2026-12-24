@@ -12,6 +12,7 @@ from desktop.styles import (
     format_rupiah,
 )
 from desktop.spacing import SP_0, SP_4, SP_6, SP_8, SP_10, SP_12
+from desktop.styles import FONT_LABEL
 
 
 class KPICardMixin:
@@ -63,7 +64,7 @@ class KPICardMixin:
         lbl_title = tk.Label(
             inner,
             text=title,
-            font=(FONT_NAME, 8, "bold"),
+            font=FONT_LABEL,
             fg=TEXT_MUTED,
             bg=BG_SURFACE_CARD
         )
@@ -72,7 +73,7 @@ class KPICardMixin:
         lbl_val = tk.Label(
             inner,
             text=default_val,
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=text_color,
             bg=BG_SURFACE_CARD
         )

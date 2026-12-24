@@ -61,6 +61,7 @@ from desktop.views.modal_helper import StandardModal
 logger = get_logger("tokoku.gui.report_attendance")
 
 from desktop.export_helper import has_openpyxl, load_openpyxl
+from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SMALL
 HAS_OPENPYXL = has_openpyxl()
 
 
@@ -99,7 +100,7 @@ class AttendanceDetailModal(StandardModal):
         ]
 
         for row_idx, (label, val) in enumerate(fields):
-            tk.Label(grid, text=f"{label}:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=row_idx, column=0, sticky="w", pady=4)
+            tk.Label(grid, text=f"{label}:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=row_idx, column=0, sticky="w", pady=4)
             fg_val = COLOR_CYAN if "NIK" in label or "Durasi" in label else (COLOR_GREEN if "Status" in label else TEXT_PRIMARY)
             tk.Label(grid, text=str(val), font=(FONT_NAME, 9, "bold" if "NIK" in label else "normal"), fg=fg_val, bg=BG_SURFACE_CARD, anchor="w").grid(row=row_idx, column=1, sticky="w", padx=SP_8, pady=4)
 
@@ -147,8 +148,8 @@ class ReportAttendanceView(tk.Frame):
             inner = tk.Frame(c, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
             inner.pack(fill="both", expand=True)
 
-            tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-            lbl_v = tk.Label(inner, text=def_val, font=(FONT_NAME, 14, "bold"), fg=text_color, bg=BG_SURFACE_CARD)
+            tk.Label(inner, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+            lbl_v = tk.Label(inner, text=def_val, font=FONT_SECTION, fg=text_color, bg=BG_SURFACE_CARD)
             lbl_v.pack(anchor="w", pady=(SP_2, 0))
             self.kpi_labels[key] = lbl_v
 
@@ -166,7 +167,7 @@ class ReportAttendanceView(tk.Frame):
 
         lbl_title = tk.Label(
             r1, text="LAPORAN REKAPITULASI ABSENSI & KEHADIRAN KARYAWAN",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         )
         lbl_title.pack(side="left")
 
@@ -187,22 +188,22 @@ class ReportAttendanceView(tk.Frame):
         r2.pack(fill="x")
 
         # Periode Tanggal
-        tk.Label(r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
 
         today = get_today_wib()
         start_def = (today - datetime.timedelta(days=30)).strftime("%d/%m/%Y")
         end_def = today.strftime("%d/%m/%Y")
 
-        self.ent_start_date = ds_search_entry(r2, placeholder="", width=12, font=(FONT_NAME, 10))
+        self.ent_start_date = ds_search_entry(r2, placeholder="", width=12, font=FONT_SMALL)
         self.ent_start_date.insert(0, start_def)
         self.ent_start_date.pack(side="left", padx=(0, SP_2))
 
         btn_cal1 = create_btn_datepicker(r2, target_entry=self.ent_start_date)
         btn_cal1.pack(side="left", padx=(0, SP_6))
 
-        tk.Label(r2, text="s.d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_6))
+        tk.Label(r2, text="s.d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_6))
 
-        self.ent_end_date = ds_search_entry(r2, placeholder="", width=12, font=(FONT_NAME, 10))
+        self.ent_end_date = ds_search_entry(r2, placeholder="", width=12, font=FONT_SMALL)
         self.ent_end_date.insert(0, end_def)
         self.ent_end_date.pack(side="left", padx=(0, SP_2))
 
@@ -210,19 +211,19 @@ class ReportAttendanceView(tk.Frame):
         btn_cal2.pack(side="left", padx=(0, SP_12))
 
         # Filter Toko
-        tk.Label(r2, text="Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r2, text="Toko:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.cmb_store = ds_filter_combobox(r2, values=["Semua Toko"], width=15)
         self.cmb_store.set("Semua Toko")
         self.cmb_store.pack(side="left", padx=(0, SP_10))
 
         # Filter Jabatan/Role
-        tk.Label(r2, text="Bagian:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r2, text="Bagian:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.cmb_role = ds_filter_combobox(r2, values=["Semua Bagian"], width=15)
         self.cmb_role.set("Semua Bagian")
         self.cmb_role.pack(side="left", padx=(0, SP_10))
 
         # Filter Status
-        tk.Label(r2, text="Status:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r2, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.cmb_status = ds_filter_combobox(
             r2,
             values=[
@@ -718,9 +719,9 @@ class ReportAttendanceView(tk.Frame):
 @page {{ size: A4 landscape; margin: 12mm; }}
 body {{ font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #1e293b; margin: 0; padding: 0; }}
 .no-print {{ background: #0f172a; color: white; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }}
-.no-print button {{ background: #0f766e; color: white; border: none; padding: 6px 14px; font-weight: bold; border-radius: 4px; cursor: pointer; }}
-.header {{ text-align: center; border-bottom: 2px solid #0f766e; padding-bottom: 8px; margin-bottom: 12px; }}
-.header h2 {{ margin: 0; font-size: 16px; color: #0f766e; }}
+.no-print button {{ background: #0369a1; color: white; border: none; padding: 6px 14px; font-weight: bold; border-radius: 4px; cursor: pointer; }}
+.header {{ text-align: center; border-bottom: 2px solid #0369a1; padding-bottom: 8px; margin-bottom: 12px; }}
+.header h2 {{ margin: 0; font-size: 16px; color: #0369a1; }}
 .header p {{ margin: 3px 0 0 0; font-size: 10px; color: #64748b; }}
 .meta-table {{ width: 100%; margin-bottom: 12px; font-size: 11px; }}
 .meta-table td {{ padding: 2px 4px; }}

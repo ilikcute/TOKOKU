@@ -1,3 +1,4 @@
+from desktop.views.table_helper import sync_tree_empty_state
 """
 ⚡ LAPORAN KEUANGAN BACKOFFICE TOKOKU (FINANCIAL REPORT VIEW)
 =============================================================================
@@ -74,6 +75,7 @@ from desktop.logger import get_logger
 from desktop.locale_id import now_wib, parse_date_input, today_wib
 from desktop.thermal_printer import get_receipts_dir
 from desktop.views.datepicker_modal import DatePickerModal
+from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SMALL
 from desktop.views.button_helper import (
     create_btn_secondary, create_btn_success, create_btn_outline,
     create_btn_datepicker
@@ -168,7 +170,7 @@ class ReportFinancialView(tk.Frame):
         tk.Label(
             tb_r0,
             text="LAPORAN KEUANGAN BACKOFFICE (FINANCIAL STATEMENTS)",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_CYAN,
             bg=BG_SURFACE_CARD
         ).pack(side="left")
@@ -191,13 +193,13 @@ class ReportFinancialView(tk.Frame):
         tb_row1.pack(fill="x", padx=SP_12, pady=(SP_4, SP_4))
 
         # Toko / Cabang
-        tk.Label(tb_row1, text="Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_row1, text="Toko:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.cb_store = ttk.Combobox(
             tb_row1,
             values=["Konsolidasi (Semua Toko)"],
             state="readonly",
             width=26,
-            font=(FONT_NAME, 9)
+            font=FONT_MICRO
         )
         self.cb_store.set("Konsolidasi (Semua Toko)")
         self.cb_store.pack(side="left", padx=(SP_0, SP_12), ipady=SP_2)
@@ -207,12 +209,12 @@ class ReportFinancialView(tk.Frame):
         today = today_wib()
         first_day = date(today.year, today.month, 1)
 
-        tk.Label(tb_row1, text="Per Tanggal (Neraca):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_row1, text="Per Tanggal (Neraca):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_as_of = ds_search_entry(
             tb_row1,
             placeholder="",
             width=12,
-            font=(FONT_NAME, 10)
+            font=FONT_SMALL
         )
         self.ent_as_of.insert(0, str(today))
         self.ent_as_of.pack(side="left", padx=(SP_0, SP_2))
@@ -225,19 +227,19 @@ class ReportFinancialView(tk.Frame):
         ).pack(side="left", padx=(SP_0, SP_12))
 
         # Tahun Buku (Ekuitas & CALK) & Pemilih Bulan Historis
-        tk.Label(tb_row1, text="Tahun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_row1, text="Tahun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.sp_year = ttk.Combobox(
             tb_row1,
             values=[str(y) for y in range(today.year - 5, today.year + 4)],
             width=7,
             state="readonly",
-            font=(FONT_NAME, 9)
+            font=FONT_MICRO
         )
         self.sp_year.set(str(today.year))
         self.sp_year.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
         self.sp_year.bind("<<ComboboxSelected>>", lambda e: self._on_year_or_month_selected())
 
-        tk.Label(tb_row1, text="Bulan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_row1, text="Bulan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.MONTH_OPTIONS = [
             "Semua / Kustom",
             "01 - Januari", "02 - Februari", "03 - Maret", "04 - April",
@@ -249,7 +251,7 @@ class ReportFinancialView(tk.Frame):
             values=self.MONTH_OPTIONS,
             width=14,
             state="readonly",
-            font=(FONT_NAME, 9)
+            font=FONT_MICRO
         )
         self.cb_month.current(today.month)
         self.cb_month.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
@@ -263,18 +265,18 @@ class ReportFinancialView(tk.Frame):
         self.lbl_status_sync = tk.Label(
             tb_row2,
             text="● Siap Memuat GL",
-            font=(FONT_NAME, 9, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_GREEN,
             bg=BG_SURFACE_CARD
         )
         self.lbl_status_sync.pack(side="right")
 
-        tk.Label(tb_row2, text="Periode (Laba Rugi & Arus Kas):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_row2, text="Periode (Laba Rugi & Arus Kas):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_start = ds_search_entry(
             tb_row2,
             placeholder="",
             width=12,
-            font=(FONT_NAME, 10)
+            font=FONT_SMALL
         )
         self.ent_start.insert(0, str(first_day))
         self.ent_start.pack(side="left", padx=(SP_0, SP_2))
@@ -293,13 +295,13 @@ class ReportFinancialView(tk.Frame):
             )
         ).pack(side="left", padx=(SP_0, SP_4))
 
-        tk.Label(tb_row2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
+        tk.Label(tb_row2, text="s/d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
 
         self.ent_end = ds_search_entry(
             tb_row2,
             placeholder="",
             width=12,
-            font=(FONT_NAME, 10)
+            font=FONT_SMALL
         )
         self.ent_end.insert(0, str(today))
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
@@ -539,7 +541,7 @@ class ReportFinancialView(tk.Frame):
         self.lbl_bs_status = tk.Label(
             hdr_frame,
             text="Menunggu Data Neraca",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_BLUE,
             bg=BG_SURFACE_CARD
         )
@@ -550,26 +552,26 @@ class ReportFinancialView(tk.Frame):
         cols_frame.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         # Kolom Kiri: Aset
-        left_card = FlatCardFrame(cols_frame, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        left_card = FlatCardFrame(cols_frame, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         left_card.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_4))
 
         tk.Label(
             left_card,
             text="ASET (AKTIVA)",
-            font=(FONT_NAME, 10, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_BLUE,
             bg=BG_CARD
         ).pack(anchor="w", padx=SP_12, pady=(SP_8, SP_4))
         self.txt_bs_assets = self._create_report_textarea(left_card)
 
         # Kolom Kanan: Liabilitas & Ekuitas
-        right_card = FlatCardFrame(cols_frame, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        right_card = FlatCardFrame(cols_frame, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         right_card.pack(side="right", fill="both", expand=True, padx=(SP_4, SP_0))
 
         tk.Label(
             right_card,
             text="LIABILITAS & EKUITAS (PASIVA)",
-            font=(FONT_NAME, 10, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_PRIMARY,
             bg=BG_CARD
         ).pack(anchor="w", padx=SP_12, pady=(SP_8, SP_4))
@@ -585,7 +587,7 @@ class ReportFinancialView(tk.Frame):
         self.lbl_is_summary = tk.Label(
             hdr_frame,
             text="Ringkasan Laba Rugi Periode Berjalan",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_GREEN,
             bg=BG_SURFACE_CARD
         )
@@ -595,7 +597,7 @@ class ReportFinancialView(tk.Frame):
         self.badge_is_estimated = tk.Label(
             hdr_frame,
             text="ESTIMASI HPP",
-            font=(FONT_NAME, 9, "bold"),
+            font=FONT_LABEL,
             fg=TEXT_AMBER_LIGHT,
             bg=BG_DARK_AMBER,
             padx=SP_8,
@@ -607,14 +609,14 @@ class ReportFinancialView(tk.Frame):
         self.banner_is_estimated = FlatCardFrame(
             self.tab_is,
             fg_color=BG_WARNING,
-            corner_radius=6,
+            corner_radius=4,
             border_width=1,
             border_color=COLOR_WARNING
         )
         self.lbl_banner_is_estimated = tk.Label(
             self.banner_is_estimated,
             text="",
-            font=(FONT_NAME, 9),
+            font=FONT_MICRO,
             fg=TEXT_WARNING,
             bg=BG_WARNING,
             wraplength=scale_dpi(800),
@@ -623,7 +625,7 @@ class ReportFinancialView(tk.Frame):
         self.lbl_banner_is_estimated.pack(fill="x", padx=SP_10, pady=SP_6)
         self.banner_is_estimated.pack_forget()
 
-        self.card_is = FlatCardFrame(self.tab_is, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        self.card_is = FlatCardFrame(self.tab_is, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         self.card_is.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         self.txt_is = self._create_report_textarea(self.card_is)
@@ -638,13 +640,13 @@ class ReportFinancialView(tk.Frame):
         self.lbl_eq_summary = tk.Label(
             hdr_frame,
             text="Rollforward Perubahan Ekuitas Pemilik",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_CYAN,
             bg=BG_SURFACE_CARD
         )
         self.lbl_eq_summary.pack(side="left")
 
-        card = FlatCardFrame(self.tab_eq, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_eq, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         self.txt_eq = self._create_report_textarea(card)
@@ -659,13 +661,13 @@ class ReportFinancialView(tk.Frame):
         self.lbl_cf_summary = tk.Label(
             hdr_frame,
             text="Laporan Arus Kas (Metode Langsung)",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_GREEN,
             bg=BG_SURFACE_CARD
         )
         self.lbl_cf_summary.pack(side="left")
 
-        card = FlatCardFrame(self.tab_cf, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_cf, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         self.txt_cf = self._create_report_textarea(card)
@@ -680,13 +682,13 @@ class ReportFinancialView(tk.Frame):
         self.lbl_tb_summary = tk.Label(
             hdr_frame,
             text="Neraca Saldo Seluruh Akun (Buku Besar)",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_BLUE,
             bg=BG_SURFACE_CARD
         )
         self.lbl_tb_summary.pack(side="left")
 
-        card = FlatCardFrame(self.tab_tb, fg_color=BG_SURFACE_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_tb, fg_color=BG_SURFACE_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         cols = ("code", "name", "type", "normal", "deb_mut", "cred_mut", "end_deb", "end_cred")
@@ -729,13 +731,13 @@ class ReportFinancialView(tk.Frame):
         self.lbl_nt_summary = tk.Label(
             hdr_frame,
             text="Catatan Atas Laporan Keuangan (CALK) & Kebijakan Akuntansi",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_BLUE,
             bg=BG_SURFACE_CARD
         )
         self.lbl_nt_summary.pack(side="left")
 
-        card = FlatCardFrame(self.tab_nt, fg_color=BG_CARD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(self.tab_nt, fg_color=BG_CARD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_8, pady=(SP_0, SP_8))
 
         self.txt_notes = self._create_report_textarea(card)
@@ -1195,6 +1197,14 @@ class ReportFinancialView(tk.Frame):
                 ),
                 tags=(tag,)
             )
+
+        sync_tree_empty_state(
+            self.tree_tb,
+            title='Belum ada data neraca saldo',
+            subtitle='Pilih periode lain atau klik Muat Ulang untuk memperbarui.',
+            action_text='Muat Ulang',
+            on_action=self.load_data,
+        )
 
     def _render_notes(self):
         nt = self.report_data.get("notes")

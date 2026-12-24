@@ -813,7 +813,7 @@ def _get_shift_financial_metrics(db: Session, shift: ShiftLog, live_sales: Optio
     """
     total_trx = db.query(func.count(Transaction.id)).filter(
         Transaction.shift_id == shift.id,
-        Transaction.status != "VOID"
+        or_(Transaction.status.is_(None), Transaction.status != "VOID")
     ).scalar() or 0
 
     from app.services.journal_service import ex_tax_line_revenue_expr
@@ -1564,7 +1564,7 @@ def get_shift_detail(
 
     total_trx = db.query(func.count(Transaction.id)).filter(
         Transaction.shift_id == shift.id,
-        Transaction.status != "VOID"
+        or_(Transaction.status.is_(None), Transaction.status != "VOID")
     ).scalar() or 0
 
     init_float = Decimal(str(shift.initial_cash_float or 0))

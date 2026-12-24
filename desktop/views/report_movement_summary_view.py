@@ -48,6 +48,7 @@ from desktop.views.button_helper import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
 from desktop.design_system import ds_filter_label, ds_search_entry
+from desktop.styles import FONT_LABEL, FONT_SMALL
 
 
 class ReportMovementSummaryView(KPICardMixin, tk.Frame):
@@ -76,7 +77,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         container.pack(fill="both", expand=True)
 
         # Main Content Card langsung (judul sudah di tab label & title bar window)
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         # 3. Filter Section Box
@@ -87,17 +88,17 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         row1 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row1.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(row1, text="Mode Rekap:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(row1, text="Mode Rekap:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
         self.mode_var = tk.StringVar(value="DAILY")
         rb_month = tk.Radiobutton(
             row1, text="Bulanan (Monthly)", variable=self.mode_var, value="MONTHLY",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
             selectcolor=BG_INPUT_FIELD, command=self._toggle_mode_inputs
         )
         rb_month.pack(side="left", padx=(SP_0, SP_10))
         rb_daily = tk.Radiobutton(
             row1, text="Harian (Daily)", variable=self.mode_var, value="DAILY",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
             selectcolor=BG_INPUT_FIELD, command=self._toggle_mode_inputs
         )
         rb_daily.pack(side="left", padx=(SP_0, SP_20))
@@ -106,24 +107,24 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.f_month_inputs = tk.Frame(row1, bg=BG_SURFACE_CARD)
         self.f_month_inputs.pack(side="left")
 
-        tk.Label(self.f_month_inputs, text="Tahun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(self.f_month_inputs, text="Tahun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_year = ds_search_entry(
-            self.f_month_inputs, placeholder="", width=7, font=(FONT_NAME, 10)
+            self.f_month_inputs, placeholder="", width=7, font=FONT_SMALL
         )
         self.ent_year.pack(side="left", padx=(SP_0, SP_10))
 
-        tk.Label(self.f_month_inputs, text="Bulan (1-12):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(self.f_month_inputs, text="Bulan (1-12):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_month = ds_search_entry(
-            self.f_month_inputs, placeholder="", width=5, font=(FONT_NAME, 10)
+            self.f_month_inputs, placeholder="", width=5, font=FONT_SMALL
         )
         self.ent_month.pack(side="left", padx=(SP_0, SP_12))
 
         # Daily inputs frame
         self.f_daily_inputs = tk.Frame(row1, bg=BG_SURFACE_CARD)
 
-        tk.Label(self.f_daily_inputs, text="Dari Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(self.f_daily_inputs, text="Dari Tgl:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_daily_from = ds_search_entry(
-            self.f_daily_inputs, placeholder="", width=12, font=(FONT_NAME, 10)
+            self.f_daily_inputs, placeholder="", width=12, font=FONT_SMALL
         )
         self.ent_daily_from.pack(side="left", padx=(SP_0, SP_2))
 
@@ -132,9 +133,9 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         )
         btn_daily_from_cal.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(self.f_daily_inputs, text="Sampai Tgl:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(self.f_daily_inputs, text="Sampai Tgl:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_daily_to = ds_search_entry(
-            self.f_daily_inputs, placeholder="", width=12, font=(FONT_NAME, 10)
+            self.f_daily_inputs, placeholder="", width=12, font=FONT_SMALL
         )
         self.ent_daily_to.pack(side="left", padx=(SP_0, SP_2))
 
@@ -171,7 +172,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
             text="Tampilkan Nilai (Rp) / LPPTK",
             variable=self.show_rp_var,
             command=self._on_toggle_rp_display,
-            font=(FONT_NAME, 9, "bold"),
+            font=FONT_LABEL,
             fg=TEXT_PRIMARY,
             bg=BG_SURFACE_CARD,
             activebackground=BG_SURFACE_CARD,
@@ -238,11 +239,11 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.tree.column("barcode", width=105, anchor="w")
         self.tree.column("name", width=190, anchor="w")
         self.tree.column("opening", width=55, anchor="center")
-        self.tree.column("p_qty", width=60, anchor="center")
+        self.tree.column("p_qty", width=60, anchor="e")
         self.tree.column("s_ret", width=65, anchor="center")
         self.tree.column("op_surp", width=55, anchor="center")
         self.tree.column("tot_in", width=60, anchor="center")
-        self.tree.column("s_qty", width=60, anchor="center")
+        self.tree.column("s_qty", width=60, anchor="e")
         self.tree.column("p_ret", width=65, anchor="center")
         self.tree.column("dmg", width=55, anchor="center")
         self.tree.column("op_def", width=55, anchor="center")

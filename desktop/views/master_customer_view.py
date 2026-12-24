@@ -108,42 +108,42 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
 
         # Row 1: Title & Action CRUD Buttons
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 6))
+        r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             r1, text="MASTER DATA PELANGGAN & LOYALTY MEMBER",
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(2, 10))
+        ).pack(side="left", padx=(0, 8))
 
         btn_refresh = create_btn_refresh(r1, command=self.load_data)
-        btn_refresh.pack(side="right", padx=(2, 0))
+        btn_refresh.pack(side="right", padx=(0, 0))
 
         self.btn_sync = create_btn_outline(r1, text="Sinkron Belanja & Poin", command=self._recalculate_all_stats)
-        self.btn_sync.pack(side="right", padx=2)
+        self.btn_sync.pack(side="right", padx=0)
         if not self._can_adjust_points():
             self.btn_sync.configure(state="disabled")
 
         btn_export = create_btn_export(r1, command=self.export_customers)
-        btn_export.pack(side="right", padx=2)
+        btn_export.pack(side="right", padx=0)
 
         self.btn_point_history = create_btn_outline(r1, text="Riwayat Poin", command=self.open_point_history_dialog)
-        self.btn_point_history.pack(side="right", padx=2)
+        self.btn_point_history.pack(side="right", padx=0)
         self.btn_point_history.configure(state="disabled")
 
         self.btn_points = create_btn_warning(r1, text="Sesuaikan Poin", command=self.open_adjust_points_dialog)
-        self.btn_points.pack(side="right", padx=2)
+        self.btn_points.pack(side="right", padx=0)
         self.btn_points.configure(state="disabled")
 
         self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_customer)
-        self.btn_del.pack(side="right", padx=2)
+        self.btn_del.pack(side="right", padx=0)
         self.btn_del.configure(state="disabled")
 
         self.btn_edit = create_btn_primary(r1, text="Edit", command=self.open_edit_customer_dialog)
-        self.btn_edit.pack(side="right", padx=2)
+        self.btn_edit.pack(side="right", padx=0)
         self.btn_edit.configure(state="disabled")
 
         self.btn_add = create_btn_add(r1, text="Tambah Pelanggan", command=self.open_add_customer_dialog)
-        self.btn_add.pack(side="right", padx=2)
+        self.btn_add.pack(side="right", padx=0)
         if not self._can_manage_customers():
             self.btn_add.configure(state="disabled")
 
@@ -151,12 +151,12 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
 
-        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(2, 4))
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, 4))
         self.ent_search = ds_search_entry(
             r2, placeholder="Nama / No. HP / Kode / NIK / Kota...", width=220,
             on_change=self._on_search_key
         )
-        self.ent_search.pack(side="left", padx=(0, 10))
+        self.ent_search.pack(side="left", padx=(0, 8))
 
         ds_filter_label(r2, text="Tier Member:").pack(side="left", padx=(0, 4))
         self.cb_filter_tier = ds_filter_combobox(
@@ -164,7 +164,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             values=["Semua Tier", "REGULAR", "SILVER", "GOLD", "PLATINUM"],
             on_select=lambda: self.load_data(reset_page=True)
         )
-        self.cb_filter_tier.pack(side="left", padx=(0, 10))
+        self.cb_filter_tier.pack(side="left", padx=(0, 8))
         self.cb_filter_tier.set("Semua Tier")
 
         ds_filter_label(r2, text="Status:").pack(side="left", padx=(0, 4))
@@ -173,11 +173,11 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             values=["Semua Status", "Hanya Aktif", "Nonaktif"],
             on_select=lambda: self.load_data(reset_page=True)
         )
-        self.cb_filter_status.pack(side="left", padx=(0, 10))
+        self.cb_filter_status.pack(side="left", padx=(0, 8))
         self.cb_filter_status.set("Hanya Aktif")
 
         btn_reset_filter = ds_filter_button(r2, text="↺ Reset", command=self._reset_filters)
-        btn_reset_filter.pack(side="left", padx=(0, 10))
+        btn_reset_filter.pack(side="left", padx=(0, 8))
 
         self.lbl_sort_indicator = tk.Label(
             r2, text="Urutan: Nama Pelanggan (A-Z)", font=FONT_MICRO,
@@ -189,13 +189,13 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             r2, text="Total: 0 Pelanggan", font=FONT_LABEL,
             fg=COLOR_GREEN, bg=BG_SURFACE_CARD
         )
-        self.lbl_count.pack(side="right", padx=(0, 2))
+        self.lbl_count.pack(side="right", padx=(0, 0))
 
         # Main Table Card
         tree_card, tree_box = build_tree_card(container)
 
         self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=10, pady=(0, 6), before=tree_box)
+        self.paginator.pack(fill="x", side="bottom", padx=8, pady=(0, 4), before=tree_box)
 
         cols = ("no", "code", "name", "phone", "city", "tier", "points", "spent", "transactions", "last_trx", "status")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
@@ -476,7 +476,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             f_birth, text="Batal", size="sm",
             command=lambda: ent_birth.delete(0, "end")
         )
-        btn_clear_birth.pack(side="left", padx=(2, 0))
+        btn_clear_birth.pack(side="left", padx=(0, 0))
 
         # Row 3: Alamat Domisili & Kota
         tk.Label(card, text="Alamat Domisili", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
@@ -496,8 +496,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         attach_focus_lifecycle(ent_email)
 
         # Row 5: Keanggotaan & Loyalty Sub-Card
-        sub_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        sub_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(8, 6))
+        sub_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        sub_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(8, 4))
         sub_card.columnconfigure(0, weight=0, minsize=140)
         sub_card.columnconfigure(1, weight=1)
         sub_card.columnconfigure(2, weight=0, minsize=115)
@@ -605,7 +605,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         attach_focus_lifecycle(ent_notes)
 
         lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(2, 0))
+        lbl_loading.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(0, 0))
 
         def _submit():
             name = ent_name.get().strip()
@@ -787,7 +787,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             f_birth_edit, text="Batal", size="sm",
             command=lambda: ent_birth.delete(0, "end")
         )
-        btn_clear_birth_edit.pack(side="left", padx=(2, 0))
+        btn_clear_birth_edit.pack(side="left", padx=(0, 0))
 
         # Row 3: Alamat Domisili & Kota
         tk.Label(card, text="Alamat Domisili", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
@@ -810,8 +810,8 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         attach_focus_lifecycle(ent_email)
 
         # Row 5: Keanggotaan & Loyalty Sub-Card
-        sub_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        sub_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(8, 6))
+        sub_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        sub_card.grid(row=5, column=0, columnspan=4, sticky="ew", pady=(8, 4))
         sub_card.columnconfigure(0, weight=0, minsize=140)
         sub_card.columnconfigure(1, weight=1)
         sub_card.columnconfigure(2, weight=0, minsize=115)
@@ -889,7 +889,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         attach_focus_lifecycle(ent_notes)
 
         lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(2, 0))
+        lbl_loading.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(0, 0))
 
         def _submit():
             name = ent_name.get().strip()

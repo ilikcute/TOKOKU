@@ -152,7 +152,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         # -------------------------------------------------------------------------
         # TAB 1: STATUS PO & PENERIMAAN BARANG (DEFAULT / UTAMA)
         # -------------------------------------------------------------------------
-        self.card_po = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        self.card_po = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         self.card_po.pack(fill="both", expand=True)
 
         # Info Banner Tab PO
@@ -274,8 +274,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         self.tree_po_status.column("supplier", width=165, anchor="w")
         self.tree_po_status.column("pr_ref", width=105, anchor="center")
         self.tree_po_status.column("items_count", width=45, anchor="center")
-        self.tree_po_status.column("total_qty", width=75, anchor="center")
-        self.tree_po_status.column("total_received_qty", width=80, anchor="center")
+        self.tree_po_status.column("total_qty", width=75, anchor="e")
+        self.tree_po_status.column("total_received_qty", width=80, anchor="e")
         self.tree_po_status.column("subtotal", width=115, anchor="e")
         self.tree_po_status.column("tax_amount", width=95, anchor="e")
         self.tree_po_status.column("grand_total", width=125, anchor="e")
@@ -298,7 +298,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         # -------------------------------------------------------------------------
         # TAB 2: RIWAYAT DOKUMEN BPB TERBIT (ARSIP LEMBAR BPB / SURAT JALAN)
         # -------------------------------------------------------------------------
-        self.card_gr = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        self.card_gr = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         # Sembunyikan default (karena Tab 1 adalah utama)
         self.card_gr.pack_forget()
 
@@ -818,9 +818,9 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tree_dtl.column("no", width=40, anchor="center")
         tree_dtl.column("barcode", width=120, anchor="center")
         tree_dtl.column("name", width=240, anchor="w")
-        tree_dtl.column("ordered_qty", width=90, anchor="center")
-        tree_dtl.column("received_qty", width=95, anchor="center")
-        tree_dtl.column("rem_qty", width=115, anchor="center")
+        tree_dtl.column("ordered_qty", width=90, anchor="e")
+        tree_dtl.column("received_qty", width=95, anchor="e")
+        tree_dtl.column("rem_qty", width=115, anchor="e")
         tree_dtl.column("buy_price", width=115, anchor="e")
         tree_dtl.column("subtotal", width=135, anchor="e")
 
@@ -1332,8 +1332,8 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tree_gr_items.column("no", width=35, minwidth=35, anchor="center")
         tree_gr_items.column("barcode", width=120, minwidth=100, anchor="center")
         tree_gr_items.column("name", width=260, minwidth=180, anchor="w")
-        tree_gr_items.column("ordered_qty", width=95, minwidth=80, anchor="center")
-        tree_gr_items.column("received_qty", width=105, minwidth=85, anchor="center")
+        tree_gr_items.column("ordered_qty", width=95, minwidth=80, anchor="e")
+        tree_gr_items.column("received_qty", width=105, minwidth=85, anchor="e")
         tree_gr_items.column("buy_price", width=120, minwidth=95, anchor="e")
         tree_gr_items.column("subtotal", width=135, minwidth=105, anchor="e")
 
@@ -2425,7 +2425,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         tree_dtl.column("barcode", width=120, minwidth=100, anchor="center")
         tree_dtl.column("name", width=250, minwidth=180, anchor="w")
         tree_dtl.column("rack", width=110, minwidth=90, anchor="center")
-        tree_dtl.column("qty", width=100, minwidth=80, anchor="center")
+        tree_dtl.column("qty", width=100, minwidth=80, anchor="e")
         tree_dtl.column("price", width=120, minwidth=90, anchor="e")
         tree_dtl.column("subtotal", width=140, minwidth=100, anchor="e")
 

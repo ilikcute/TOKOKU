@@ -11,6 +11,8 @@ from typing import Callable, Optional
 from PIL import ImageTk
 
 from desktop.config import client_config
+from desktop.styles import FONT_BOLD, FONT_REGULAR, FONT_SECTION, FONT_SMALL, FONT_SUBTITLE, FONT_TITLE
+from desktop.styles import FONT_H1
 from desktop.styles import (
     BG_MAIN,
     BG_SURFACE_CARD,
@@ -105,7 +107,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.lbl_store_title = tk.Label(
             self.header_frame,
             text=self.store_name.upper(),
-            font=(FONT_NAME, 18, "bold"),
+            font=FONT_TITLE,
             fg=TEXT_ON_DARK,
             bg=POSNET_NAVY,
         )
@@ -114,7 +116,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.lbl_status_subtitle = tk.Label(
             self.header_frame,
             text="SELAMAT DATANG",
-            font=(FONT_NAME, 12, "bold"),
+            font=FONT_BOLD,
             fg=POSNET_YELLOW,
             bg=POSNET_NAVY,
         )
@@ -129,11 +131,11 @@ class CustomerDisplayWindow(tk.Toplevel):
         lbl_welcome_hero = tk.Label(
             self.view_welcome,
             text=f"SELAMAT DATANG DI {self.store_name.upper()}",
-            font=(FONT_NAME, 24, "bold"),
+            font=FONT_H1,
             fg=COLOR_CYAN,
             bg=BG_MAIN,
         )
-        lbl_welcome_hero.pack(pady=(80, 16))
+        lbl_welcome_hero.pack(pady=(64, 16))
 
         lbl_welcome_desc = tk.Label(
             self.view_welcome,
@@ -143,7 +145,7 @@ class CustomerDisplayWindow(tk.Toplevel):
             bg=BG_MAIN,
             justify="center",
         )
-        lbl_welcome_desc.pack(pady=10)
+        lbl_welcome_desc.pack(pady=8)
 
         # 2B. View: CART (Daftar Belanja Berjalan)
         self.view_cart = tk.Frame(self.content_container, bg=BG_MAIN)
@@ -175,7 +177,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         scroll_y.pack(side="right", fill="y")
 
         # Rincian Finansial Bawah di View Cart
-        summary_bar = tk.Frame(self.view_cart, bg=POSNET_NAVY_DARK, padx=16, pady=10)
+        summary_bar = tk.Frame(self.view_cart, bg=POSNET_NAVY_DARK, padx=16, pady=8)
         summary_bar.pack(fill="x", side="bottom")
 
         # Kiri: Subtotal, Diskon, PPN
@@ -183,17 +185,17 @@ class CustomerDisplayWindow(tk.Toplevel):
         left_summary.pack(side="left")
 
         self.lbl_subtotal_info = tk.Label(
-            left_summary, text="Subtotal: Rp 0", font=(FONT_NAME, 11), fg=TEXT_SLATE_200, bg=POSNET_NAVY_DARK
+            left_summary, text="Subtotal: Rp 0", font=FONT_SMALL, fg=TEXT_SLATE_200, bg=POSNET_NAVY_DARK
         )
         self.lbl_subtotal_info.pack(anchor="w")
 
         self.lbl_discount_info = tk.Label(
-            left_summary, text="Diskon/Hemat: Rp 0", font=(FONT_NAME, 11), fg=TEXT_EMERALD_LIGHT, bg=POSNET_NAVY_DARK
+            left_summary, text="Diskon/Hemat: Rp 0", font=FONT_SMALL, fg=TEXT_EMERALD_LIGHT, bg=POSNET_NAVY_DARK
         )
         self.lbl_discount_info.pack(anchor="w")
 
         self.lbl_tax_info = tk.Label(
-            left_summary, text="PPN (12% Inklusif): Rp 0", font=(FONT_NAME, 10), fg=TEXT_SLATE_200, bg=POSNET_NAVY_DARK
+            left_summary, text="PPN (12% Inklusif): Rp 0", font=FONT_SMALL, fg=TEXT_SLATE_200, bg=POSNET_NAVY_DARK
         )
         self.lbl_tax_info.pack(anchor="w")
 
@@ -202,7 +204,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         right_summary.pack(side="right")
 
         tk.Label(
-            right_summary, text="TOTAL BELANJA:", font=(FONT_NAME, 12, "bold"), fg=TEXT_ON_DARK, bg=POSNET_NAVY_DARK
+            right_summary, text="TOTAL BELANJA:", font=FONT_BOLD, fg=TEXT_ON_DARK, bg=POSNET_NAVY_DARK
         ).pack(anchor="e")
 
         self.lbl_grand_total = tk.Label(
@@ -219,11 +221,11 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.lbl_qris_title = tk.Label(
             self.view_qris,
             text="PEMBAYARAN QRIS DINAMIS",
-            font=(FONT_NAME, 18, "bold"),
+            font=FONT_TITLE,
             fg=COLOR_CYAN,
             bg=BG_MAIN,
         )
-        self.lbl_qris_title.pack(pady=(15, 6))
+        self.lbl_qris_title.pack(pady=(16, 4))
 
         self.lbl_qris_amount = tk.Label(
             self.view_qris,
@@ -235,12 +237,12 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.lbl_qris_amount.pack(pady=4)
 
         self.lbl_qris_image = tk.Label(self.view_qris, bg=BG_MAIN)
-        self.lbl_qris_image.pack(pady=10)
+        self.lbl_qris_image.pack(pady=8)
 
         self.lbl_qris_hint = tk.Label(
             self.view_qris,
             text="Buka aplikasi Mobile Banking / E-Wallet Anda (BCA, Mandiri, BRI, GoPay, OVO, ShopeePay, Dana)\ndan scan kode QR di atas.",
-            font=(FONT_NAME, 12),
+            font=FONT_REGULAR,
             fg=TEXT_SECONDARY,
             bg=BG_MAIN,
             justify="center",
@@ -256,12 +258,12 @@ class CustomerDisplayWindow(tk.Toplevel):
             fg=COLOR_SUCCESS,
             bg=BG_MAIN,
         )
-        lbl_succ_title.pack(pady=(40, 10))
+        lbl_succ_title.pack(pady=(40, 8))
 
         self.lbl_succ_grand_total = tk.Label(
             self.view_success,
             text="Total Belanja: Rp 0",
-            font=(FONT_NAME, 16),
+            font=FONT_SECTION,
             fg=TEXT_PRIMARY,
             bg=BG_MAIN,
         )
@@ -270,20 +272,20 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.lbl_succ_paid = tk.Label(
             self.view_success,
             text="Uang Diterima: Rp 0",
-            font=(FONT_NAME, 16),
+            font=FONT_SECTION,
             fg=TEXT_SECONDARY,
             bg=BG_MAIN,
         )
         self.lbl_succ_paid.pack(pady=4)
 
         # Kotak Kembalian Besar
-        self.frame_change_box = tk.Frame(self.view_success, bg=POSNET_GREEN, padx=20, pady=12, relief="solid", bd=1)
-        self.frame_change_box.pack(pady=16, fill="x", padx=60)
+        self.frame_change_box = tk.Frame(self.view_success, bg=POSNET_GREEN, padx=16, pady=12, relief="solid", bd=1)
+        self.frame_change_box.pack(pady=16, fill="x", padx=64)
 
         tk.Label(
             self.frame_change_box,
             text="UANG KEMBALIAN:",
-            font=(FONT_NAME, 13, "bold"),
+            font=FONT_SUBTITLE,
             fg=TEXT_ON_DARK,
             bg=POSNET_GREEN,
         ).pack()
@@ -304,7 +306,7 @@ class CustomerDisplayWindow(tk.Toplevel):
             fg=COLOR_CYAN,
             bg=BG_MAIN,
             justify="center",
-        ).pack(pady=15)
+        ).pack(pady=16)
 
         # 3. Footer info toko (running text, dipindah dari footer layar kasir)
         info_bar = tk.Frame(self, bg=POSNET_NAVY_DARK)
@@ -313,12 +315,12 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.lbl_info_text = tk.Label(
             info_bar,
             text="",
-            font=(FONT_NAME, 10),
+            font=FONT_SMALL,
             fg=TEXT_SLATE_200,
             bg=POSNET_NAVY_DARK,
             anchor="center",
-            padx=10,
-            pady=6,
+            padx=8,
+            pady=4,
         )
         self.lbl_info_text.pack(fill="x")
 
@@ -483,7 +485,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         if payment_method != "CASH" and change_amount <= 0:
             self.frame_change_box.pack_forget()
         else:
-            self.frame_change_box.pack(pady=16, fill="x", padx=60, after=self.lbl_succ_paid)
+            self.frame_change_box.pack(pady=16, fill="x", padx=64, after=self.lbl_succ_paid)
 
         self._switch_view(self.view_success)
 

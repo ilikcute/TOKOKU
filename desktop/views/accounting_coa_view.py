@@ -37,6 +37,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal
+from desktop.styles import FONT_MICRO, FONT_SMALL
 from desktop.design_system import (
     FONT_LABEL,
     ds_filter_button,
@@ -73,39 +74,39 @@ class AccountFormModal(StandardModal):
         f_inner.pack(fill="both", expand=True)
 
         # 1. Kode Akun
-        tk.Label(f_inner, text="Kode Akun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(f_inner, text="Kode Akun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 0))
         self.ent_code = ds_search_entry(
-            f_inner, placeholder_text="Misal: 1104, 6106", font=(FONT_NAME, 10), width=34
+            f_inner, placeholder_text="Misal: 1104, 6106", font=FONT_SMALL, width=34
         )
         self.ent_code.pack(fill="x", pady=(0, SP_8))
 
         # 2. Nama Akun
-        tk.Label(f_inner, text="Nama Akun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(f_inner, text="Nama Akun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 0))
         self.ent_name = ds_search_entry(
-            f_inner, placeholder_text="Misal: Kas Kecil Cabang 2", font=(FONT_NAME, 10), width=34
+            f_inner, placeholder_text="Misal: Kas Kecil Cabang 2", font=FONT_SMALL, width=34
         )
         self.ent_name.pack(fill="x", pady=(0, SP_8))
 
         # 3. Tipe Akun
-        tk.Label(f_inner, text="Tipe Akun:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(f_inner, text="Tipe Akun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 0))
         self.cb_type = ttk.Combobox(
             f_inner, values=["ASET", "KEWAJIBAN", "EKUITAS", "PENDAPATAN", "BEBAN"],
-            state="readonly", font=(FONT_NAME, 9)
+            state="readonly", font=FONT_MICRO
         )
         self.cb_type.set("ASET")
         self.cb_type.pack(fill="x", pady=(0, SP_8), ipady=2)
         self.cb_type.bind("<<ComboboxSelected>>", self._on_type_changed)
 
         # 4. Saldo Normal
-        tk.Label(f_inner, text="Saldo Normal:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
-        self.cb_normal = ttk.Combobox(f_inner, values=["DEBIT", "KREDIT"], state="readonly", font=(FONT_NAME, 9))
+        tk.Label(f_inner, text="Saldo Normal:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 0))
+        self.cb_normal = ttk.Combobox(f_inner, values=["DEBIT", "KREDIT"], state="readonly", font=FONT_MICRO)
         self.cb_normal.set("DEBIT")
         self.cb_normal.pack(fill="x", pady=(0, SP_8), ipady=2)
 
         # 5. Golongan Laporan (Sub-kategori)
-        tk.Label(f_inner, text="Golongan Laporan (Kelompok):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 2))
+        tk.Label(f_inner, text="Golongan Laporan (Kelompok):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 0))
         self.ent_group = ds_search_entry(
-            f_inner, placeholder_text="Misal: Aset Lancar, Beban Operasional", font=(FONT_NAME, 10), width=34
+            f_inner, placeholder_text="Misal: Aset Lancar, Beban Operasional", font=FONT_SMALL, width=34
         )
         self.ent_group.pack(fill="x", pady=(0, SP_10))
 
@@ -116,7 +117,7 @@ class AccountFormModal(StandardModal):
         self.chk_cash_var = tk.BooleanVar(value=False)
         self.chk_cash = tk.Checkbutton(
             chk_frame, text="Akun Kas & Setara Kas (Masuk Arus Kas)",
-            variable=self.chk_cash_var, font=(FONT_NAME, 10),
+            variable=self.chk_cash_var, font=FONT_SMALL,
             fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
             activeforeground=TEXT_PRIMARY, selectcolor=BG_SURFACE_CARD,
             highlightthickness=1, highlightcolor=COLOR_PRIMARY, takefocus=1
@@ -126,7 +127,7 @@ class AccountFormModal(StandardModal):
         self.chk_active_var = tk.BooleanVar(value=True)
         self.chk_active = tk.Checkbutton(
             chk_frame, text="Status Aktif (Dapat Dijurnal)",
-            variable=self.chk_active_var, font=(FONT_NAME, 10),
+            variable=self.chk_active_var, font=FONT_SMALL,
             fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
             activeforeground=TEXT_PRIMARY, selectcolor=BG_SURFACE_CARD,
             highlightthickness=1, highlightcolor=COLOR_PRIMARY, takefocus=1
@@ -228,7 +229,7 @@ class AccountingCoAView(tk.Frame):
 
         # Row 1: Judul Modul & Tombol Aksi
         tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 6))
+        tb_r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             tb_r1, text="BAGAN AKUN STANDAR (CHART OF ACCOUNTS / COA)",

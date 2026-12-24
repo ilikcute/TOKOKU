@@ -53,6 +53,8 @@ from desktop.views.button_helper import (
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.design_system import ds_filter_combobox, ds_filter_label, ds_search_entry
+from desktop.styles import FONT_BOLD, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SMALL
+from desktop.styles import FONT_ITALIC
 
 
 class PurchaseReturnDetailModal(StandardModal):
@@ -92,25 +94,25 @@ class PurchaseReturnDetailModal(StandardModal):
         meta_grid.columnconfigure(3, weight=1)
 
         # Row 1
-        tk.Label(meta_grid, text="Nomor Dokumen Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
-        tk.Label(meta_grid, text=self.ret_data.get("return_no", "-"), font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=SP_8, pady=SP_4)
+        tk.Label(meta_grid, text="Nomor Dokumen Retur:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=self.ret_data.get("return_no", "-"), font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=SP_8, pady=SP_4)
 
-        tk.Label(meta_grid, text="Tanggal Retur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_4)
-        tk.Label(meta_grid, text=self.ret_data.get("return_date", "-"), font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=SP_8, pady=SP_4)
+        tk.Label(meta_grid, text="Tanggal Retur:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=self.ret_data.get("return_date", "-"), font=FONT_MICRO, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=SP_8, pady=SP_4)
 
         # Row 2
-        tk.Label(meta_grid, text="Supplier Tujuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_4)
-        tk.Label(meta_grid, text=f"{self.ret_data.get('supplier_name', '-')} ({self.ret_data.get('supplier_code', '-')})", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=SP_8, pady=SP_4)
+        tk.Label(meta_grid, text="Supplier Tujuan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=f"{self.ret_data.get('supplier_name', '-')} ({self.ret_data.get('supplier_code', '-')})", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=SP_8, pady=SP_4)
 
-        tk.Label(meta_grid, text="Rujukan Penerimaan (BPB):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_4)
-        tk.Label(meta_grid, text=self.ret_data.get("receipt_no", "-"), font=(FONT_NAME, 9), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=SP_8, pady=SP_4)
+        tk.Label(meta_grid, text="Rujukan Penerimaan (BPB):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=self.ret_data.get("receipt_no", "-"), font=FONT_MICRO, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=SP_8, pady=SP_4)
 
         # Row 3
-        tk.Label(meta_grid, text="Petugas Input:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_4)
-        tk.Label(meta_grid, text=self.ret_data.get("processed_by", "-"), font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=SP_8, pady=SP_4)
+        tk.Label(meta_grid, text="Petugas Input:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=self.ret_data.get("processed_by", "-"), font=FONT_MICRO, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=SP_8, pady=SP_4)
 
-        tk.Label(meta_grid, text="Alasan Utama:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=SP_4)
-        tk.Label(meta_grid, text=self.ret_data.get("reason", "-"), font=(FONT_NAME, 9, "italic"), fg=COLOR_RED, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=SP_8, pady=SP_4)
+        tk.Label(meta_grid, text="Alasan Utama:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=SP_4)
+        tk.Label(meta_grid, text=self.ret_data.get("reason", "-"), font=FONT_ITALIC, fg=COLOR_RED, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=SP_8, pady=SP_4)
 
         # Product Table Card
         prod_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
@@ -119,7 +121,7 @@ class PurchaseReturnDetailModal(StandardModal):
         p_inner = tk.Frame(prod_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         p_inner.pack(fill="both", expand=True)
 
-        tk.Label(p_inner, text="DAFTAR BARANG YANG DIRETUR KE SUPPLIER", font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_8))
+        tk.Label(p_inner, text="DAFTAR BARANG YANG DIRETUR KE SUPPLIER", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_8))
 
         cols = ("no", "name", "barcode", "qty", "unit", "price", "subtotal", "reason")
         tree = ttk.Treeview(p_inner, columns=cols, show="headings", height=7)
@@ -135,7 +137,7 @@ class PurchaseReturnDetailModal(StandardModal):
         tree.column("no", width=35, anchor="center")
         tree.column("name", width=220, anchor="w")
         tree.column("barcode", width=110, anchor="center")
-        tree.column("qty", width=70, anchor="center")
+        tree.column("qty", width=70, anchor="e")
         tree.column("unit", width=65, anchor="center")
         tree.column("price", width=115, anchor="e")
         tree.column("subtotal", width=125, anchor="e")
@@ -176,11 +178,11 @@ class PurchaseReturnDetailModal(StandardModal):
         grand_total = float(self.ret_data.get("grand_total", tot_amount + tax_amount) or (tot_amount + tax_amount))
 
         if tax_amount > 0:
-            tk.Label(tot_card, text=f"DPP: {format_rupiah(tot_amount)}  |  PPN Masukan Retur ({tax_pct:g}%): {format_rupiah(tax_amount)}", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
-            tk.Label(tot_card, text=f"GRAND TOTAL: {format_rupiah(grand_total)}", font=(FONT_NAME, 11, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
+            tk.Label(tot_card, text=f"DPP: {format_rupiah(tot_amount)}  |  PPN Masukan Retur ({tax_pct:g}%): {format_rupiah(tax_amount)}", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left")
+            tk.Label(tot_card, text=f"GRAND TOTAL: {format_rupiah(grand_total)}", font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
         else:
-            tk.Label(tot_card, text="TOTAL NILAI DOKUMEN RETUR PEMBELIAN:", font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
-            tk.Label(tot_card, text=format_rupiah(tot_amount), font=(FONT_NAME, 12, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
+            tk.Label(tot_card, text="TOTAL NILAI DOKUMEN RETUR PEMBELIAN:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+            tk.Label(tot_card, text=format_rupiah(tot_amount), font=FONT_BOLD, fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
 
     def _export_detail_excel(self):
         items = self.ret_data.get("items", [])
@@ -285,13 +287,13 @@ class ReportPurchaseReturnView(tk.Frame):
             inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
             inner.pack(fill="both", expand=True)
 
-            tk.Label(inner, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-            lbl_val = tk.Label(inner, text=default_val, font=(FONT_NAME, 14, "bold"), fg=text_col, bg=BG_SURFACE_CARD)
+            tk.Label(inner, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+            lbl_val = tk.Label(inner, text=default_val, font=FONT_SECTION, fg=text_col, bg=BG_SURFACE_CARD)
             lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
             self.kpi_cards[key] = lbl_val
 
         # 2. Main Content Card
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         # 3. Toolbar Filter (Unified Single Card)
@@ -300,12 +302,12 @@ class ReportPurchaseReturnView(tk.Frame):
 
         # Row 1: Judul Modul & Tombol Aksi
         tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 6))
+        tb_r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             tb_r1,
             text="LAPORAN RETUR PEMBELIAN KE SUPPLIER",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_CYAN,
             bg=BG_SURFACE_CARD
         ).pack(side="left")
@@ -329,9 +331,9 @@ class ReportPurchaseReturnView(tk.Frame):
         tb_r2.pack(fill="x")
 
         # Start Date
-        tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_start_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=(FONT_NAME, 10)
+            tb_r2, placeholder="", width=12, font=FONT_SMALL
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
@@ -341,11 +343,11 @@ class ReportPurchaseReturnView(tk.Frame):
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
-        tk.Label(tb_r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(tb_r2, text="s/d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         # End Date
         self.ent_end_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=(FONT_NAME, 10)
+            tb_r2, placeholder="", width=12, font=FONT_SMALL
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
@@ -413,7 +415,7 @@ class ReportPurchaseReturnView(tk.Frame):
         self.tree.column("date", width=95, anchor="center")
         self.tree.column("receipt_no", width=120, anchor="center")
         self.tree.column("supplier_name", width=180, anchor="w")
-        self.tree.column("total_qty", width=75, anchor="center")
+        self.tree.column("total_qty", width=75, anchor="e")
         self.tree.column("total_amount", width=115, anchor="e")
         self.tree.column("tax_amount", width=115, anchor="e")
         self.tree.column("grand_total", width=115, anchor="e")

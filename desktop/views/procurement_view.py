@@ -25,6 +25,7 @@ from desktop.views.procurement_pr_view import ProcurementPRView, PurchaseRequest
 from desktop.views.procurement_po_view import ProcurementPOView, PurchaseOrderView
 from desktop.views.procurement_gr_view import ProcurementGRView, GoodsReceiptView
 from desktop.views.procurement_return_view import ProcurementReturnView, PurchaseReturnView
+from desktop.styles import FONT_LABEL
 
 
 class ProcurementView(tk.Frame):
@@ -54,7 +55,7 @@ class ProcurementView(tk.Frame):
         tk.Label(
             head_row,
             text="SIKLUS PENGADAAN & PEMBELIAN BARANG (SUPPLY CHAIN)",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_CYAN,
             bg=BG_MAIN
         ).pack(side="left")

@@ -33,7 +33,8 @@ def test_spacing_scale_and_radius_helpers():
 
     assert spacing.HEADING_PADY[0] >= 2 * spacing.HEADING_PADY[1]
     assert spacing.nested_radius(16, 8) == 8
-    assert spacing.nested_radius(12, 16) == 4  # clamp agar tidak pernah minus
+    assert spacing.nested_radius(12, 16) == 0  # ui-ux-rules: minimal 0
+    assert spacing.nested_radius(12, 16, default_radius=8) == 8  # padding >= outer -> default
     assert spacing.pill_radius(24) == 12
 
 
@@ -48,12 +49,11 @@ def test_typography_and_icon_tokens():
 
 
 def test_soft_off_white_surfaces_and_wcag_aa():
-    # Tidak ada pure white #ffffff pada surface utama & tidak ada pure black #000000 pada teks
-    for surf in (
-        styles.BG_APP_CANVAS, styles.BG_HEADER_WHITE, styles.BG_SURFACE_CARD,
-        styles.BG_MODAL_CARD, styles.BG_INPUT_FIELD, styles.BG_ROW_ODD,
-    ):
-        assert surf.lower() != "#ffffff", f"Surface {surf} masih pure white"
+    # ui-ux-rules: latar halaman bukan #ffffff (card boleh --surface #ffffff) & teks bukan #000000
+    for surf in (styles.BG_APP_CANVAS, styles.BG_MODAL_CANVAS):
+        assert surf.lower() != "#ffffff", f"Latar halaman {surf} masih pure white"
+    assert styles.COLOR_PRIMARY.lower() == "#0369a1"
+    assert _contrast_ratio(styles.BORDER_CONTROL, styles.BG_SURFACE_CARD) >= 3.0
     assert styles.TEXT_PRIMARY.lower() != "#000000"
 
     # Kontras teks vs surface kartu & input wajib >= 4.5:1 (WCAG AA)
@@ -133,3 +133,178 @@ def test_1366x768_raw_dialogs_clamped(root_tk):
             assert int(w_str) <= 1366 - styles.scale_dpi(40)
             assert int(h_str) <= 768 - styles.scale_dpi(85)
             dlg.destroy()
+
+@pytest.fixture(scope='module')
+def tk_root_states():
+    import tkinter as tk
+    try:
+        r = tk.Tk()
+        r.withdraw()
+    except tk.TclError:
+        pytest.skip('Tk display tidak tersedia')
+    yield r
+    try:
+        r.destroy()
+    except Exception:
+        pass
+
+
+def test_uibutton_states_and_loading(tk_root_states):
+    import tkinter as tk
+    from desktop.views.button_helper import UIButton
+    holder = tk.Frame(tk_root_states)
+    try:
+        btn = UIButton(holder, text='Simpan', variant='primary')
+        btn._on_focus_in()
+        assert int(btn.cget('highlightthickness')) == 2
+        btn._on_focus_out()
+        assert int(btn.cget('highlightthickness')) == btn._base_highlightthickness
+        btn.set_loading(True, 'Menyimpan...')
+        assert btn.is_loading is True
+        assert str(btn.cget('state')) == 'disabled'
+        assert btn.cget('text') == 'Menyimpan...'
+        btn.set_loading(False)
+        assert btn.is_loading is False
+        assert str(btn.cget('state')) == 'normal'
+        assert btn.cget('text') == 'Simpan'
+    finally:
+        holder.destroy()
+
+
+def test_page_state_overlay_and_tree_helper(tk_root_states):
+    import tkinter as tk
+    from tkinter import ttk
+    from desktop.widgets.loading_overlay import PageStateOverlay
+    from desktop.views.table_helper import get_tree_state_overlay, sync_tree_empty_state
+    frame = tk.Frame(tk_root_states)
+    try:
+        tree = ttk.Treeview(frame, columns=('a',), show='headings')
+        ov = get_tree_state_overlay(tree)
+        assert isinstance(ov, PageStateOverlay)
+        ov.show_loading()
+        assert ov._visible is True
+        ov.show_error('Gagal', 'Timeout', on_retry=lambda: None)
+        assert ov._visible is True
+        ov.show_offline(on_retry=lambda: None)
+        assert ov._visible is True
+        sync_tree_empty_state(tree)
+        assert ov._visible is True
+        tree.insert('', 'end', values=('row1',))
+        sync_tree_empty_state(tree)
+        assert ov._visible is False
+    finally:
+        frame.destroy()
+
+def test_all_button_variants_and_semantic_contrast_aa():
+    import desktop.styles as st
+    from desktop.views.button_helper import BUTTON_VARIANTS
+    for name, spec in BUTTON_VARIANTS.items():
+        for state, bg_k, fg_k in [('normal', 'bg', 'fg'), ('hover', 'hover', 'fg'), ('active', 'active_bg', 'active_fg')]:
+            bg, fg = spec.get(bg_k), spec.get(fg_k)
+            if bg and fg and str(bg).startswith('#') and str(fg).startswith('#'):
+                assert _contrast_ratio(fg, bg) >= 4.5, f'{name}.{state} failed AA'
+    for fg, bg in [
+        (st.TEXT_MUTED, st.BG_INPUT_MUTED),
+        (st.TEXT_PLACEHOLDER, st.BG_INPUT_MUTED),
+        (st.COLOR_RED, st.BG_INPUT_MUTED),
+        (st.TEXT_SUCCESS, st.BG_SUCCESS),
+        (st.TEXT_WARNING, st.BG_WARNING),
+        (st.TEXT_ERROR, st.BG_ERROR),
+        (st.TEXT_INFO, st.BG_INFO),
+        (st.COLOR_TEAL, st.BG_TEAL_TINT),
+        (st.COLOR_PURPLE_VIBRANT, st.BG_INPUT_MUTED),
+    ]:
+        assert _contrast_ratio(fg, bg) >= 4.5, f'{fg} on {bg} failed AA'
+
+def test_input_and_treeview_heights(tk_root_states):
+    import tkinter as tk
+    from tkinter import ttk
+    import desktop.styles as st
+    from desktop.design_system import FlatCardFrame
+    fn = getattr(st, 'setup_ttk_styles', None) or getattr(st, 'apply_ttk_theme', None) or getattr(st, 'configure_ttk_styles', None)
+    if fn:
+        style = fn(tk_root_states)
+    else:
+        style = ttk.Style(tk_root_states)
+    holder = tk.Frame(tk_root_states)
+    try:
+        e = ttk.Entry(holder)
+        cb = ttk.Combobox(holder, values=['A', 'B'])
+        e.pack()
+        cb.pack()
+        card = FlatCardFrame(holder)
+        tk.Label(card, text='Baris 1').pack()
+        tk.Label(card, text='Baris 2').pack()
+        card.pack()
+        holder.update_idletasks()
+        assert abs(e.winfo_reqheight() - cb.winfo_reqheight()) <= 2
+        assert e.winfo_reqheight() >= 26
+        assert card.winfo_reqheight() >= 40
+    finally:
+        holder.destroy()
+
+def test_global_keyboard_focus_ring_and_pos_shortcuts(tk_root_states):
+    import tkinter as tk
+    from pathlib import Path
+    import desktop.styles as st
+    st.apply_ttk_theme(tk_root_states)
+    assert getattr(tk_root_states, '_tokoku_focus_ring_installed', False) is True
+    holder = tk.Frame(tk_root_states)
+    try:
+        holder.pack()
+        ent = tk.Entry(holder)
+        ent.pack()
+        from types import SimpleNamespace
+        assert tk_root_states.bind_class('Entry', '<FocusIn>')
+        on_in, on_out = tk_root_states._tokoku_focus_ring_handlers
+        on_in(SimpleNamespace(widget=ent))
+        assert int(ent.cget('highlightthickness')) == 2
+        assert str(ent.cget('highlightcolor')).lower() == st.BORDER_FOCUS.lower()
+        on_out(SimpleNamespace(widget=ent))
+        assert int(ent.cget('highlightthickness')) == int(ent._orig_ht)
+    finally:
+        holder.destroy()
+    pos_src = Path(r'D:\KANTOR\Python\TOKOKU\desktop\views\pos_view.py').read_text(encoding='utf-8')
+    for key in ('<F1>', '<F2>', '<F4>', '<F5>', '<F12>', '<Escape>', '<Return>'):
+        assert key in pos_src, f'POS shortcut {key} hilang'
+
+def test_pos_view_layout_1366x768_no_clipping(tk_root_states):
+    import tkinter as tk
+    from unittest.mock import MagicMock
+    import desktop.styles as st
+    from desktop.views.pos_view import POSView
+    st.apply_ttk_theme(tk_root_states)
+    top = tk.Toplevel(tk_root_states)
+    top.geometry('1366x768+0+0')
+    top.minsize(1024, 600)
+    api = MagicMock()
+    api.get.return_value = []
+    api.post.return_value = {}
+    controller = MagicMock()
+    controller.api = api
+    controller.user = {'id': 1, 'username': 'kasir1', 'full_name': 'Kasir Uji', 'role': 'kasir', 'permissions': ['*']}
+    controller.store_id = 1
+    controller.active_shift = {'id': 1, 'status': 'OPEN', 'opening_cash': 500000}
+    try:
+        pos = POSView(top, controller)
+        pos.pack(fill='both', expand=True)
+        top.update()
+        top.update_idletasks()
+        vw, vh = top.winfo_width(), top.winfo_height()
+        assert vw == 1366 and vh == 768
+        clipped = []
+        def _walk(w):
+            if w.winfo_ismapped():
+                rx = w.winfo_rootx() - top.winfo_rootx()
+                ry = w.winfo_rooty() - top.winfo_rooty()
+                if rx + w.winfo_width() > vw + 2 or ry + w.winfo_height() > vh + 2:
+                    clipped.append((w.winfo_class(), rx, ry, w.winfo_width(), w.winfo_height()))
+            for c in w.winfo_children():
+                _walk(c)
+        _walk(pos)
+        assert clipped == [], f'Widget POS terpotong di 1366x768: {clipped[:5]}'
+        for attr in ('ent_scan', 'cart_tree', 'ent_cash_paid', 'ent_customer'):
+            w = getattr(pos, attr, None)
+            assert w is not None and w.winfo_ismapped()
+    finally:
+        top.destroy()

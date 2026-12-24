@@ -79,6 +79,11 @@ MONTHS_ID = {
     12: "Desember"
 }
 
+MONTHS_SHORT_ID = {
+    1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "Mei", 6: "Jun",
+    7: "Jul", 8: "Agu", 9: "Sep", 10: "Okt", 11: "Nov", 12: "Des",
+}
+
 def get_now_wib() -> datetime.datetime:
     """Mengembalikan waktu saat ini di zona waktu Asia/Jakarta (WIB)."""
     return datetime.datetime.now(TIMEZONE_JKT)
@@ -91,14 +96,15 @@ def get_today_wib() -> datetime.date:
 today_wib = get_today_wib
 now_wib = get_now_wib
 
-def format_date_id(dt: Optional[Union[datetime.date, datetime.datetime]] = None) -> str:
+def format_date_id(dt: Optional[Union[datetime.date, datetime.datetime]] = None, short_month: bool = True) -> str:
     """
-    Format tanggal standar Indonesia: '23 Agustus 2026'
+    Format tanggal standar ui-ux-rules Indonesia: '24 Des 2026' (atau bulan penuh jika short_month=False).
     """
     if dt is None:
         dt = get_now_wib()
     day = dt.day
-    month_str = MONTHS_ID.get(dt.month, str(dt.month))
+    month_map = MONTHS_SHORT_ID if short_month else MONTHS_ID
+    month_str = month_map.get(dt.month, str(dt.month))
     year = dt.year
     return f"{day} {month_str} {year}"
 
@@ -110,7 +116,7 @@ def format_datetime_id(dt: Optional[Union[datetime.date, datetime.datetime]] = N
         dt = get_now_wib()
     weekday_str = DAYS_ID.get(dt.weekday(), "")
     date_str = format_date_id(dt)
-    time_fmt = "%H:%M:%S" if with_seconds else "%H:%M"
+    time_fmt = "%H.%M.%S" if with_seconds else "%H.%M"
     time_str = dt.strftime(time_fmt)
     return f"{weekday_str}, {date_str} {time_str} WIB"
 

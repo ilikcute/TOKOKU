@@ -1,9 +1,13 @@
 import tkinter as tk
+from desktop.styles import FONT_LABEL
+from desktop.styles import FONT_SMALL
 from desktop.styles import (
     FONT_NAME, scale_dpi, sanitize_emoji,
+    COLOR_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_PRIMARY_ACTIVE,
     COLOR_BLUE, COLOR_BLUE_HOVER,
+    COLOR_SUCCESS, COLOR_GREEN_HOVER,
     COLOR_EMERALD, COLOR_EMERALD_DARK,
-    COLOR_DANGER, COLOR_RED_HOVER,
+    COLOR_DANGER, TEXT_ERROR, COLOR_RED_HOVER,
     COLOR_WARNING, COLOR_YELLOW_HOVER,
     TEXT_PLACEHOLDER, TEXT_MUTED,
     BG_SURFACE_CARD, TEXT_PRIMARY,
@@ -12,7 +16,7 @@ from desktop.styles import (
     BG_ERROR, BG_ERROR_CONTAINER,
     TEXT_ON_DARK,
     COLOR_TEAL_DARK, COLOR_TEAL_DEEPEST,
-    BORDER_DEFAULT, BORDER_FOCUS, POSNET_YELLOW
+    BORDER_DEFAULT, BORDER_CONTROL, BORDER_FOCUS, POSNET_YELLOW
 )
 
 # Standard Palette matching RBAC Management Modal & Desktop Theme
@@ -21,17 +25,17 @@ BUTTON_VARIANTS = {
         "bg": COLOR_BLUE,          # Sky-700  — kontras 5.93:1 vs putih (WCAG AA)
         "fg": TEXT_ON_DARK,
         "hover": COLOR_BLUE_HOVER,  # Sky-800
-        "active_bg": COLOR_BLUE_HOVER,
+        "active_bg": COLOR_PRIMARY_ACTIVE,
         "active_fg": TEXT_ON_DARK,
         "relief": "flat",
         "bd": 0,
         "highlightthickness": 0
     },
     "success": {
-        "bg": COLOR_EMERALD,        # Emerald-700 — kontras 5.48:1 vs putih (WCAG AA)
+        "bg": COLOR_SUCCESS,        # Emerald-700 — kontras 5.48:1 vs putih (WCAG AA)
         "fg": TEXT_ON_DARK,
-        "hover": COLOR_EMERALD_DARK, # Emerald-800
-        "active_bg": COLOR_EMERALD_DARK,
+        "hover": COLOR_GREEN_HOVER, # Emerald-800
+        "active_bg": COLOR_GREEN_HOVER,
         "active_fg": TEXT_ON_DARK,
         "relief": "flat",
         "bd": 0,
@@ -68,10 +72,10 @@ BUTTON_VARIANTS = {
         "highlightthickness": 0
     },
     "dark": {
-        "bg": COLOR_TEAL_DARK,
+        "bg": COLOR_PRIMARY,
         "fg": TEXT_ON_DARK,
-        "hover": COLOR_TEAL_DEEPEST,
-        "active_bg": COLOR_TEAL_DEEPEST,
+        "hover": COLOR_PRIMARY_HOVER,
+        "active_bg": COLOR_PRIMARY_ACTIVE,
         "active_fg": TEXT_ON_DARK,
         "relief": "flat",
         "bd": 0,
@@ -86,7 +90,7 @@ BUTTON_VARIANTS = {
         "relief": "solid",
         "bd": 1,
         "highlightthickness": 1,
-        "highlightbackground": BORDER_DEFAULT,
+        "highlightbackground": BORDER_CONTROL,
         "highlightcolor": BORDER_FOCUS,
         "hover_border": BORDER_FOCUS
     },
@@ -105,10 +109,10 @@ BUTTON_VARIANTS = {
     },
     "outline_danger": {
         "bg": BG_SURFACE_CARD,
-        "fg": COLOR_DANGER,
+        "fg": TEXT_ERROR,
         "hover": BG_ERROR,
         "active_bg": BG_ERROR_CONTAINER,
-        "active_fg": COLOR_DANGER,
+        "active_fg": TEXT_ERROR,
         "relief": "solid",
         "bd": 1,
         "highlightthickness": 1,
@@ -239,6 +243,9 @@ class UIButton(tk.Button):
         # Bind hover & keyboard focus feedback
         self._is_hovered = False
         self._is_focused = False
+        self._is_loading = False
+        self._pre_loading_text = None
+        self._pre_loading_state = 'normal'
         self.bind("<Enter>", self._on_enter, add="+")
         self.bind("<Leave>", self._on_leave, add="+")
         self.bind("<FocusIn>", self._on_focus_in, add="+")
@@ -295,6 +302,7 @@ class UIButton(tk.Button):
             self._highlightbackground = spec.get("highlightbackground", None)
             self._highlightcolor = spec.get("highlightcolor", None)
             self._hover_border = spec.get("hover_border", None)
+            self._base_highlightthickness = spec.get("highlightthickness", 0)
             cfg = {
                 "bg": self._normal_bg,
                 "fg": self._normal_fg,
@@ -313,6 +321,11 @@ class UIButton(tk.Button):
     def configure(self, **kwargs):
         if not kwargs:
             return super().configure()
+        variant_override = kwargs.pop("variant", None)
+        if variant_override is not None:
+            self.set_variant(variant_override)
+            if not kwargs:
+                return
         hover_bg_override = kwargs.pop("hover_bg", None)
         if hover_bg_override is not None:
             self._hover_bg = hover_bg_override
@@ -340,6 +353,27 @@ class UIButton(tk.Button):
                 self._normal_fg = kwargs["fg"]
         return super().configure(**kwargs)
 
+
+    @property
+    def is_loading(self) -> bool:
+        return bool(self._is_loading)
+
+    def set_loading(self, loading: bool, text: str = 'Memproses...'):
+        '''Aktifkan/nonaktifkan state loading agar tombol tidak bisa diklik ganda.'''
+        if loading:
+            if not self._is_loading:
+                self._pre_loading_text = self.cget('text')
+                self._pre_loading_state = str(self.cget('state'))
+            self._is_loading = True
+            self.configure(text=text, state='disabled', cursor='watch')
+        else:
+            if not self._is_loading:
+                return
+            self._is_loading = False
+            restore_text = self._pre_loading_text if self._pre_loading_text is not None else self.cget('text')
+            restore_state = self._pre_loading_state if self._pre_loading_state in ('normal', 'disabled') else 'normal'
+            self._pre_loading_text = None
+            self.configure(text=restore_text, state=restore_state)
 
     config = configure
 
@@ -611,7 +645,7 @@ def create_btn_datepicker(parent, text=LABEL_PICK_DATE, command=None, size="filt
 # =============================================================================
 # STANDAR TAB NAVIGATION BUTTON (SUB-TAB & MODAL TABS SERAGAM DENGAN NOTEBOOK)
 # =============================================================================
-TAB_ACTIVE_BG = COLOR_TEAL_DARK      # #004d40 (Brand Dark Teal resmi)
+TAB_ACTIVE_BG = COLOR_PRIMARY      # #004d40 (Brand Dark Teal resmi)
 TAB_ACTIVE_FG = TEXT_ON_DARK         # #ffffff (Putih tebal)
 TAB_INACTIVE_BG = BG_INPUT_DISABLED  # #e2e8f0 (Slate-200)
 TAB_INACTIVE_FG = TEXT_MUTED         # #475569 (Slate-600)
@@ -625,7 +659,7 @@ def set_tab_button_state(button, is_active: bool):
             hover_bg=TAB_ACTIVE_BG,
             activebackground=TAB_ACTIVE_BG,
             activeforeground=TAB_ACTIVE_FG,
-            font=(FONT_NAME, 10, "bold"),
+            font=FONT_LABEL,
             relief="flat",
             bd=0,
             cursor="arrow"
@@ -637,7 +671,7 @@ def set_tab_button_state(button, is_active: bool):
             hover_bg=BORDER_DEFAULT,
             activebackground=BORDER_DEFAULT,
             activeforeground=TEXT_PRIMARY,
-            font=(FONT_NAME, 10, "normal"),
+            font=FONT_SMALL,
             relief="flat",
             bd=0,
             cursor="hand2"

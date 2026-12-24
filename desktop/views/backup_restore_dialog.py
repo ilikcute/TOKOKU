@@ -57,6 +57,7 @@ from tools.scheduled_backup_runner import (
     save_schedule_config,
 )
 import logging
+from desktop.styles import FONT_ITALIC, FONT_MONO_LG
 logger = logging.getLogger(__name__)
 
 
@@ -121,8 +122,8 @@ class OperationLoadingModal(tk.Toplevel):
 
         header_box = tk.Frame(header, bg=BG_MODAL_HEADER)
         header_box.pack(side="left", fill="both", expand=True)
-        tk.Label(header_box, text=header_title, font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w")
-        tk.Label(header_box, text=header_subtitle, font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w", pady=(1, 0))
+        tk.Label(header_box, text=header_title, font=FONT_LABEL, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w")
+        tk.Label(header_box, text=header_subtitle, font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w", pady=(0, 0))
 
         # 2. Main Body Container
         body = tk.Frame(self, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_12)
@@ -131,15 +132,15 @@ class OperationLoadingModal(tk.Toplevel):
         status_box = tk.Frame(body, bg=BG_MODAL_CARD)
         status_box.pack(fill="x", pady=(SP_2, SP_6))
 
-        self.lbl_anim_icon = tk.Label(status_box, text="|", width=3, font=(FONT_MONO_NAME, 14, "bold"), fg=COLOR_BLUE, bg=BG_MODAL_CARD)
+        self.lbl_anim_icon = tk.Label(status_box, text="|", width=3, font=FONT_MONO_LG, fg=COLOR_BLUE, bg=BG_MODAL_CARD)
         self.lbl_anim_icon.pack(side="left", padx=(0, SP_10))
 
         text_sub_box = tk.Frame(status_box, bg=BG_MODAL_CARD)
         text_sub_box.pack(side="left", fill="both", expand=True)
-        self.lbl_headline = tk.Label(text_sub_box, text=default_headline, font=(FONT_NAME, 11, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w")
+        self.lbl_headline = tk.Label(text_sub_box, text=default_headline, font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w")
         self.lbl_headline.pack(anchor="w")
-        self.lbl_step_detail = tk.Label(text_sub_box, text=self._steps[0], font=(FONT_NAME, 9), fg=COLOR_BLUE, bg=BG_MODAL_CARD, anchor="w")
-        self.lbl_step_detail.pack(anchor="w", pady=(2, 0))
+        self.lbl_step_detail = tk.Label(text_sub_box, text=self._steps[0], font=FONT_MICRO, fg=COLOR_BLUE, bg=BG_MODAL_CARD, anchor="w")
+        self.lbl_step_detail.pack(anchor="w", pady=(0, 0))
 
         # 3. Indeterminate Progress Bar & Timer
         self.prog_bar = ttk.Progressbar(body, mode="indeterminate", length=scale_dpi(450))
@@ -149,7 +150,7 @@ class OperationLoadingModal(tk.Toplevel):
         except Exception:
             pass
 
-        self.lbl_timer = tk.Label(body, text="Waktu berjalan: 00:00 detik (sedang bekerja...)", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w")
+        self.lbl_timer = tk.Label(body, text="Waktu berjalan: 00:00 detik (sedang bekerja...)", font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w")
         self.lbl_timer.pack(fill="x", pady=(0, SP_8))
 
         # 4. Multi-Click Protection Warning Box
@@ -347,7 +348,7 @@ class BackupRestoreDialog(StandardModal):
         self.btn_run_backup = create_btn_success(act_box, text="Jalankan Backup Sekarang", command=self._do_run_backup_manual, size="md")
         self.btn_run_backup.pack(side="left")
 
-        self.lbl_backup_status = tk.Label(act_box, text="Siap menjalankan pencadangan.", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        self.lbl_backup_status = tk.Label(act_box, text="Siap menjalankan pencadangan.", font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
         self.lbl_backup_status.pack(side="left", padx=(SP_16, SP_0))
 
         ttk.Separator(tab, orient="horizontal").pack(fill="x", padx=SP_12, pady=SP_4)
@@ -588,7 +589,7 @@ class BackupRestoreDialog(StandardModal):
         self.lbl_meta_checksum = tk.Label(self.meta_card, text="Status SHA-256: -", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_meta_checksum.pack(anchor="w")
 
-        self.lbl_meta_warning = tk.Label(self.meta_card, text="", font=(FONT_NAME, 8, "bold"), fg=COLOR_AMBER, bg=BG_INPUT_MUTED, wraplength=480, justify="left")
+        self.lbl_meta_warning = tk.Label(self.meta_card, text="", font=FONT_LABEL, fg=COLOR_AMBER, bg=BG_INPUT_MUTED, wraplength=480, justify="left")
 
         # Restore Action Bar
         act_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_4)
@@ -596,7 +597,7 @@ class BackupRestoreDialog(StandardModal):
         self.btn_run_restore = create_btn_danger(act_frame, text="Mulai Restore Database...", command=self._do_restore_with_rbac, size="md")
         self.btn_run_restore.pack(side="left")
 
-        self.lbl_restore_status = tk.Label(act_frame, text="Pilih file backup untuk memulai.", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        self.lbl_restore_status = tk.Label(act_frame, text="Pilih file backup untuk memulai.", font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
         self.lbl_restore_status.pack(side="left", padx=(SP_16, SP_0))
 
     def _browse_restore_file(self):

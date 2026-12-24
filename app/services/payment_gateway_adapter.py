@@ -55,7 +55,7 @@ def _generate_crc16_ccitt(payload: str) -> str:
     """Kalkulasi CRC-16 CCITT (0xFFFF) untuk checksum standar EMVCo QRIS."""
     crc = 0xFFFF
     for char in payload.encode("ascii", "ignore"):
-        crc ^= (ord(chr(char)) << 8)
+        crc ^= (char << 8)
         for _ in range(8):
             if crc & 0x8000:
                 crc = ((crc << 1) ^ 0x1021) & 0xFFFF
@@ -178,7 +178,7 @@ def build_emvco_qris_payload(
     """
     Menyusun string QRIS dinamis berstandar EMVCo ASPI / Bank Indonesia (untuk simulasi/demo).
     """
-    amt_str = f"{max(0.0, float(amount or 0)):.2f}"
+    amt_str = f"{max(Decimal('0.00'), Decimal(str(amount or 0))):.2f}"
     name_clean = (merchant_name or "TOKOKU")[:25].strip().upper() or "TOKOKU"
     city_clean = (city or "JAKARTA")[:15].strip().upper() or "JAKARTA"
     order_clean = (order_id or "POS-QRIS")[:25].strip() or "POS-QRIS"
@@ -224,10 +224,7 @@ def build_qris_payload(
     """
     cleaned = (static_qris or "").strip()
     if cleaned:
-        try:
-            return convert_static_qris_to_dynamic(cleaned, amount)
-        except ValueError:
-            pass
+        return convert_static_qris_to_dynamic(cleaned, amount)
     return build_emvco_qris_payload(
         merchant_name=merchant_name,
         city=city,

@@ -8,6 +8,9 @@ import threading
 import base64
 import io
 from PIL import Image, ImageTk
+from desktop.styles import FONT_MICRO, FONT_SECTION, FONT_SMALL, FONT_SUBTITLE
+from desktop.styles import FONT_HERO, FONT_ICON_LG, FONT_ICON_SM, FONT_ITALIC
+from desktop.spacing import SP_10, SP_16, SP_6, SP_8
 
 def _setup_windows_dpi():
     if sys.platform == "win32":
@@ -54,6 +57,13 @@ from desktop.styles import (
     is_widget_alive, scale_dpi,
     TEXT_ERROR, BG_ERROR, COLOR_SUCCESS, BG_SUCCESS, COLOR_WARNING, BG_WARNING_LIGHT,
     TEXT_EMERALD_LIGHT, BG_WARNING_CONTAINER, BG_ERROR_CONTAINER, BG_SUCCESS_LIGHT
+,
+    BG_INPUT_FIELD,
+    BG_MODAL_CARD,
+    BORDER_FOCUS,
+    FONT_BODY,
+    FONT_LABEL,
+    TEXT_SECONDARY,
 )
 from desktop.views.button_helper import (
     create_btn_dark, create_btn_success, create_btn_secondary, UIButton
@@ -102,12 +112,12 @@ class MainWindow(tk.Tk):
             sy = max(0, (sh - 220) // 2)
             splash.geometry(f"420x220+{sx}+{sy}")
 
-            sf = tk.Frame(splash, bg=BG_DARK_TEAL, padx=24, pady=20)
+            sf = tk.Frame(splash, bg=BG_DARK_TEAL, padx=24, pady=16)
             sf.pack(fill="both", expand=True)
 
-            tk.Label(sf, text="", font=("Segoe UI Emoji", 26), bg=BG_DARK_TEAL, fg=TEXT_ON_DARK).pack()
-            tk.Label(sf, text="TOKOKU POS & INVENTORY", font=(FONT_NAME, 13, "bold"), bg=BG_DARK_TEAL, fg=TEXT_ON_DARK).pack(pady=4)
-            lbl_splash_status = tk.Label(sf, text="Memuat antarmuka kasir & konfigurasi sistem...", font=(FONT_NAME, 9), bg=BG_DARK_TEAL, fg=TEXT_EMERALD_LIGHT)
+            tk.Label(sf, text="", font=FONT_ICON_LG, bg=BG_DARK_TEAL, fg=TEXT_ON_DARK).pack()
+            tk.Label(sf, text="TOKOKU POS & INVENTORY", font=FONT_SUBTITLE, bg=BG_DARK_TEAL, fg=TEXT_ON_DARK).pack(pady=4)
+            lbl_splash_status = tk.Label(sf, text="Memuat antarmuka kasir & konfigurasi sistem...", font=FONT_MICRO, bg=BG_DARK_TEAL, fg=TEXT_EMERALD_LIGHT)
             lbl_splash_status.pack(pady=4)
 
             pb_splash = ttk.Progressbar(sf, mode="indeterminate", length=280)
@@ -199,7 +209,7 @@ class MainWindow(tk.Tk):
             return
         self._emoji_prewarmed = True
         try:
-            probe = tk.Label(self, text="📊", font=("Segoe UI Emoji", 10))
+            probe = tk.Label(self, text="📊", font=FONT_ICON_SM)
             probe.winfo_reqwidth()
             probe.destroy()
         except Exception:
@@ -477,19 +487,19 @@ class MainWindow(tk.Tk):
 
         self.lbl_store_title = tk.Label(
             self.info_frame, text="EMS SOFT",
-            font=(FONT_NAME, 13, "bold"), fg=COLOR_STORE_TITLE, bg=BG_HEADER_WHITE
+            font=FONT_SUBTITLE, fg=COLOR_STORE_TITLE, bg=BG_HEADER_WHITE
         )
         self.lbl_store_title.pack(anchor="w")
 
         self.lbl_store_addr = tk.Label(
             self.info_frame, text="GRIYA BERINGIN ASRI BLOCK E, NO 29 RT 02 RW 13 SEMARANG",
-            font=(FONT_NAME, 8), fg=COLOR_STORE_ADDR, bg=BG_HEADER_WHITE
+            font=FONT_MICRO, fg=COLOR_STORE_ADDR, bg=BG_HEADER_WHITE
         )
         self.lbl_store_addr.pack(anchor="w")
 
         self.lbl_store_phone = tk.Label(
             self.info_frame, text="Telp. 082243311441",
-            font=(FONT_NAME, 8), fg=COLOR_STORE_PHONE, bg=BG_HEADER_WHITE
+            font=FONT_MICRO, fg=COLOR_STORE_PHONE, bg=BG_HEADER_WHITE
         )
         self.lbl_store_phone.pack(anchor="w")
 
@@ -499,33 +509,33 @@ class MainWindow(tk.Tk):
 
         self.lbl_clock_time = tk.Label(
             center_clock_box, text=datetime.now().strftime("%H:%M:%S") + " WIB",
-            font=(FONT_NAME, 13, "bold"), fg=BG_SIDEBAR_TEAL, bg=BG_HEADER_WHITE
+            font=FONT_SUBTITLE, fg=BG_SIDEBAR_TEAL, bg=BG_HEADER_WHITE
         )
         self.lbl_clock_time.pack(anchor="center")
 
         self.lbl_clock_date = tk.Label(
             center_clock_box, text=datetime.now().strftime("%d-%m-%Y"),
-            font=(FONT_NAME, 8), fg=TEXT_PLACEHOLDER, bg=BG_HEADER_WHITE
+            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_HEADER_WHITE
         )
         self.lbl_clock_date.pack(anchor="center")
 
         # Right Header: Store Selector & Badges (Uniform borderless grid)
         right_frame = tk.Frame(self.header, bg=BG_HEADER_WHITE)
-        right_frame.pack(side="right", fill="y", padx=6)
+        right_frame.pack(side="right", fill="y", padx=4)
 
         store_box = tk.Frame(right_frame, bg=BG_HEADER_WHITE)
-        store_box.pack(anchor="e", pady=(0, 2))
+        store_box.pack(anchor="e", pady=(0, 0))
 
         # Shortcut Siaga [Ctrl+L] di Header Atas
         self.btn_ticker_standby = UIButton(
-            store_box, text="Siaga [Ctrl+L]", font=(FONT_NAME, 9, "bold"),
+            store_box, text="Siaga [Ctrl+L]", font=FONT_LABEL,
             bg=BG_WARNING_CONTAINER, fg=COLOR_WARNING, activebackground=BG_WARNING_LIGHT, activeforeground=COLOR_WARNING,
-            relief="flat", cursor="hand2", padx=6, pady=1,
+            relief="flat", cursor="hand2", padx=4, pady=0,
             command=self.enter_standby_mode
         )
-        self.btn_ticker_standby.pack(side="left", padx=(0, 6))
+        self.btn_ticker_standby.pack(side="left", padx=(0, 4))
 
-        tk.Label(store_box, text="Cabang Toko:", font=(FONT_NAME, 9, "bold"), fg=TEXT_DARK, bg=BG_HEADER_WHITE).pack(side="left", padx=(0, 4))
+        tk.Label(store_box, text="Cabang Toko:", font=FONT_LABEL, fg=TEXT_DARK, bg=BG_HEADER_WHITE).pack(side="left", padx=(0, 4))
         self.cb_store = ttk.Combobox(store_box, state="readonly", width=22)
         self.cb_store.pack(side="left", ipady=1)
         self.cb_store.bind("<<ComboboxSelected>>", self._on_store_change)
@@ -539,32 +549,32 @@ class MainWindow(tk.Tk):
 
         # Row 0, Col 0: License Badge
         self.lbl_license_badge = tk.Label(
-            badge_grid, text="Cek Lisensi...", font=(FONT_NAME, 9, "bold"),
-            fg=COLOR_WARNING, bg=BG_WARNING_CONTAINER, padx=6, pady=1, relief="flat"
+            badge_grid, text="Cek Lisensi...", font=FONT_LABEL,
+            fg=COLOR_WARNING, bg=BG_WARNING_CONTAINER, padx=4, pady=0, relief="flat"
         )
-        self.lbl_license_badge.grid(row=0, column=0, padx=1, pady=1, sticky="nsew")
+        self.lbl_license_badge.grid(row=0, column=0, padx=0, pady=0, sticky="nsew")
 
         # Row 0, Col 1: Shift Badge
         self.lbl_shift_badge = tk.Label(
-            badge_grid, text="Shift Ditutup", font=(FONT_NAME, 9, "bold"),
-            fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, padx=6, pady=1, relief="flat"
+            badge_grid, text="Shift Ditutup", font=FONT_LABEL,
+            fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, padx=4, pady=0, relief="flat"
         )
-        self.lbl_shift_badge.grid(row=0, column=1, padx=1, pady=1, sticky="nsew")
+        self.lbl_shift_badge.grid(row=0, column=1, padx=0, pady=0, sticky="nsew")
 
         # Row 1, Col 0: User Aktif
         self.lbl_status_user = tk.Label(
-            badge_grid, text="USER : <NONE>", font=(FONT_NAME, 9, "bold"),
-            fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS, padx=6, pady=1, relief="flat"
+            badge_grid, text="USER : <NONE>", font=FONT_LABEL,
+            fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS, padx=4, pady=0, relief="flat"
         )
-        self.lbl_status_user.grid(row=1, column=0, padx=1, pady=1, sticky="nsew")
+        self.lbl_status_user.grid(row=1, column=0, padx=0, pady=0, sticky="nsew")
 
         # Row 1, Col 1: Station POS / Server
         station_name = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
         self.lbl_status_station = tk.Label(
-            badge_grid, text=f"{station_name} (Online)", font=(FONT_NAME, 9, "bold"),
-            fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, padx=6, pady=1, relief="flat"
+            badge_grid, text=f"{station_name} (Online)", font=FONT_LABEL,
+            fg=COLOR_PRIMARY, bg=BG_TEAL_TINT, padx=4, pady=0, relief="flat"
         )
-        self.lbl_status_station.grid(row=1, column=1, padx=1, pady=1, sticky="nsew")
+        self.lbl_status_station.grid(row=1, column=1, padx=0, pady=0, sticky="nsew")
 
         self._update_store_logo()
 
@@ -590,9 +600,9 @@ class MainWindow(tk.Tk):
             self._header_logo_img = ImageTk.PhotoImage(img)
             self.lbl_store_logo.configure(image=self._header_logo_img)
             if hasattr(self, "info_frame") and self.info_frame.winfo_exists():
-                self.lbl_store_logo.pack(side="left", padx=(0, 10), before=self.info_frame, anchor="center")
+                self.lbl_store_logo.pack(side="left", padx=(0, 8), before=self.info_frame, anchor="center")
             else:
-                self.lbl_store_logo.pack(side="left", padx=(0, 10), anchor="center")
+                self.lbl_store_logo.pack(side="left", padx=(0, 8), anchor="center")
         except Exception as e:
             logger.warning(f"Gagal memuat logo toko di header: {e}")
             self.lbl_store_logo.pack_forget()
@@ -629,29 +639,29 @@ class MainWindow(tk.Tk):
         self.btn_back_home = create_btn_dark(
             self.content_topbar, text="⬅ Menu Utama (Dashboard)", size="sm", command=self.close_active_view
         )
-        self.btn_back_home.pack(side="left", padx=(8, 6), pady=5)
+        self.btn_back_home.pack(side="left", padx=(8, 4), pady=4)
 
         self.lbl_current_view_title = tk.Label(
-            self.content_topbar, text="SISTEM POS & INVENTORI", font=(FONT_NAME, 10, "bold"),
+            self.content_topbar, text="SISTEM POS & INVENTORI", font=FONT_LABEL,
             fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
-        self.lbl_current_view_title.pack(side="left", padx=8, pady=5)
+        self.lbl_current_view_title.pack(side="left", padx=8, pady=4)
 
         # Tombol Toggle Kiosk Fullscreen di Kanan Topbar
         self.btn_kiosk_toggle = create_btn_dark(
             self.content_topbar, text="Kiosk [F11]", size="sm", command=self.toggle_kiosk_fullscreen
         )
-        self.btn_kiosk_toggle.pack(side="right", padx=(4, 8), pady=5)
+        self.btn_kiosk_toggle.pack(side="right", padx=(4, 8), pady=4)
 
         self.btn_topbar_refresh = create_btn_secondary(
             self.content_topbar, text="Segarkan [F5]", size="sm", command=self._shortcut_f5_refresh
         )
-        self.btn_topbar_refresh.pack(side="right", padx=(4, 4), pady=5)
+        self.btn_topbar_refresh.pack(side="right", padx=(4, 4), pady=4)
 
         self.lbl_topbar_sync = tk.Label(
-            self.content_topbar, text="", font=(FONT_NAME, 8), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
+            self.content_topbar, text="", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
         )
-        self.lbl_topbar_sync.pack(side="right", padx=(4, 6), pady=5)
+        self.lbl_topbar_sync.pack(side="right", padx=(4, 4), pady=4)
 
         # Indikator animasi loading ringan di topbar saat background fetch API aktif
         self._topbar_busy_box = tk.Frame(self.content_topbar, bg=BG_SURFACE_CARD)
@@ -660,7 +670,7 @@ class MainWindow(tk.Tk):
         )
         self.pb_topbar_busy.pack(side="left", padx=(0, 4))
         self.lbl_topbar_busy = tk.Label(
-            self._topbar_busy_box, text="Memuat data...", font=(FONT_NAME, 8, "bold"),
+            self._topbar_busy_box, text="Memuat data...", font=FONT_LABEL,
             fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
         self.lbl_topbar_busy.pack(side="left")
@@ -706,22 +716,22 @@ class MainWindow(tk.Tk):
         lock_card = tk.Frame(
             self.lock_screen_frame, bg=BG_SURFACE_CARD,
             highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_DEFAULT, highlightthickness=1,
-            padx=36, pady=28
+            padx=32, pady=24
         )
-        lock_card.pack(padx=20, pady=20)
+        lock_card.pack(padx=16, pady=16)
 
-        lbl_icon = tk.Label(lock_card, text="Kunci", font=(FONT_NAME, 38), bg=BG_SURFACE_CARD, fg=COLOR_PRIMARY)
+        lbl_icon = tk.Label(lock_card, text="Kunci", font=FONT_HERO, bg=BG_SURFACE_CARD, fg=COLOR_PRIMARY)
         lbl_icon.pack(pady=(0, 4))
 
         tk.Label(
             lock_card, text="SISTEM POS TOKOKU TERKUNCI",
-            font=(FONT_NAME, 15, "bold"), fg=BG_DARK_TEAL, bg=BG_SURFACE_CARD
-        ).pack(pady=(0, 6))
+            font=FONT_SECTION, fg=BG_DARK_TEAL, bg=BG_SURFACE_CARD
+        ).pack(pady=(0, 4))
 
         tk.Label(
             lock_card,
             text="Seluruh menu dan transaksi kasir dinonaktifkan sementara.\nSilakan login menggunakan akun kasir / supervisor / admin yang terdaftar.",
-            font=(FONT_NAME, 10), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, justify="center",
+            font=FONT_SMALL, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, justify="center",
             wraplength=480
         ).pack(pady=(0, 16))
 
@@ -732,9 +742,9 @@ class MainWindow(tk.Tk):
 
         tk.Label(
             lock_card, text="Hubungi Administrator Toko jika Anda belum memiliki akun akses.",
-            font=(FONT_NAME, 8, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD,
+            font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_SURFACE_CARD,
             wraplength=480
-        ).pack(pady=(0, 2))
+        ).pack(pady=(0, 0))
 
     def _guard(self, perm_keys=None, deny_msg=None, admin_only=False, feature_key=None) -> bool:
         """
@@ -889,9 +899,9 @@ class MainWindow(tk.Tk):
                 if not self._topbar_busy_box.winfo_ismapped():
                     try:
                         if is_widget_alive(self.lbl_topbar_sync) and self.lbl_topbar_sync.winfo_ismapped():
-                            self._topbar_busy_box.pack(side="right", padx=(4, 8), pady=5, before=self.lbl_topbar_sync)
+                            self._topbar_busy_box.pack(side="right", padx=(4, 8), pady=4, before=self.lbl_topbar_sync)
                         else:
-                            self._topbar_busy_box.pack(side="right", padx=(4, 8), pady=5)
+                            self._topbar_busy_box.pack(side="right", padx=(4, 8), pady=4)
                         self.pb_topbar_busy.start(12)
                     except Exception:
                         pass
@@ -996,11 +1006,11 @@ class MainWindow(tk.Tk):
         elif tab_name == "pos":
             self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_pos_view)
             if hasattr(self, "btn_back_home") and not self.btn_back_home.winfo_ismapped():
-                self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
+                self.btn_back_home.pack(side="left", padx=(8, 4), pady=4, before=self.lbl_current_view_title)
         else:
             self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_active_view)
             if hasattr(self, "btn_back_home") and not self.btn_back_home.winfo_ismapped():
-                self.btn_back_home.pack(side="left", padx=(8, 6), pady=5, before=self.lbl_current_view_title)
+                self.btn_back_home.pack(side="left", padx=(8, 4), pady=4, before=self.lbl_current_view_title)
 
     def _activate_tab_view(self, tab_name, view, prev_view, t_nav_start, t_build_end, on_ready=None):
         # Keluarkan view latar dari manajer grid agar Tk hanya menghitung geometri halaman aktif
@@ -2491,7 +2501,7 @@ class MainWindow(tk.Tk):
         lbl_badge = tk.Label(
             topbar,
             text=f"📊 {title.upper()}",
-            font=(FONT_NAME, 9, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_PRIMARY,
             bg=BG_HEADER_WHITE
         )
@@ -2537,7 +2547,7 @@ class MainWindow(tk.Tk):
         lbl_sync = tk.Label(
             topbar,
             text=f"Diperbarui: {datetime.now().strftime('%H:%M:%S')} WIB",
-            font=(FONT_NAME, 8),
+            font=FONT_MICRO,
             fg=TEXT_PLACEHOLDER,
             bg=BG_HEADER_WHITE
         )

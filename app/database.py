@@ -146,7 +146,7 @@ def is_restore_in_progress() -> bool:
     try:
         if os.path.exists(RESTORE_LOCK_FILE):
             age = time.time() - os.path.getmtime(RESTORE_LOCK_FILE)
-            if age < 600:
+            if age < 2100:
                 return True
             try:
                 os.remove(RESTORE_LOCK_FILE)

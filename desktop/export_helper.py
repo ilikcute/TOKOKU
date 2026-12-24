@@ -15,6 +15,25 @@ def has_openpyxl() -> bool:
     return importlib.util.find_spec("openpyxl") is not None
 
 
+def _save_wb_with_friendly_error(save_fn, wb: Any, filepath: Any):
+    if isinstance(filepath, (str, bytes, os.PathLike)):
+        pdir = os.path.dirname(filepath)
+        if pdir and not os.path.exists(pdir):
+            try:
+                os.makedirs(pdir, exist_ok=True)
+            except Exception:
+                pass
+    try:
+        return save_fn(wb, filepath)
+    except PermissionError as pe:
+        fname = os.path.basename(filepath) if isinstance(filepath, (str, bytes, os.PathLike)) else "file"
+        raise PermissionError(
+            f"Akses ditolak saat menyimpan file '{fname}'. "
+            f"Pastikan file tersebut tidak sedang dibuka di Microsoft Excel atau program lain, "
+            f"dan pastikan folder tujuan dapat ditulisi (seperti Documents atau Desktop)."
+        ) from pe
+
+
 def _install_openpyxl_save_guard(openpyxl_mod=None) -> None:
     global _openpyxl_guard_installed
     if _openpyxl_guard_installed:
@@ -26,22 +45,7 @@ def _install_openpyxl_save_guard(openpyxl_mod=None) -> None:
         _orig_wb_save = mod.Workbook.save
 
         def _safe_wb_save(self, filename):
-            if isinstance(filename, (str, bytes, os.PathLike)):
-                pdir = os.path.dirname(filename)
-                if pdir and not os.path.exists(pdir):
-                    try:
-                        os.makedirs(pdir, exist_ok=True)
-                    except Exception:
-                        pass
-            try:
-                return _orig_wb_save(self, filename)
-            except PermissionError as pe:
-                fname = os.path.basename(filename) if isinstance(filename, (str, bytes, os.PathLike)) else "file"
-                raise PermissionError(
-                    f"Akses ditolak saat menyimpan file '{fname}'. "
-                    f"Pastikan file tersebut tidak sedang dibuka di Microsoft Excel atau program lain, "
-                    f"dan pastikan folder tujuan dapat ditulisi (seperti Documents atau Desktop)."
-                ) from pe
+            return _save_wb_with_friendly_error(_orig_wb_save, self, filename)
 
         mod.Workbook.save = _safe_wb_save
         _openpyxl_guard_installed = True
@@ -123,26 +127,9 @@ def ask_save_as_filename(**kwargs) -> str:
     return filedialog.asksaveasfilename(**kwargs)
 
 def safe_save_workbook(wb: Any, filepath: str) -> str:
-    """
-    Menyimpan openpyxl workbook ke filepath.
-    Menjamin parent directory ada dan mengubah PermissionError menjadi pesan yang jelas.
-    """
-    parent_dir = os.path.dirname(filepath)
-    if parent_dir and not os.path.exists(parent_dir):
-        try:
-            os.makedirs(parent_dir, exist_ok=True)
-        except Exception:
-            pass
-    try:
-        wb.save(filepath)
-        return filepath
-    except PermissionError as pe:
-        fname = os.path.basename(filepath)
-        raise PermissionError(
-            f"Akses ditolak saat menyimpan file '{fname}'. "
-            f"Pastikan file tersebut tidak sedang dibuka di Microsoft Excel atau program lain, "
-            f"dan pastikan folder tujuan dapat ditulisi (seperti Documents atau Desktop)."
-        ) from pe
+    """Menyimpan openpyxl workbook dengan auto-create parent dir & pesan PermissionError ramah."""
+    _save_wb_with_friendly_error(lambda book, path: book.save(path), wb, filepath)
+    return filepath
 
 _guards_installed = False
 

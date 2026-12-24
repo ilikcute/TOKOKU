@@ -25,6 +25,7 @@ from desktop.styles import (
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
+    TEXT_ERROR,
 )
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SUB_SECTION, ds_search_entry
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
@@ -36,6 +37,7 @@ from desktop.views.button_helper import (
     create_btn_secondary, create_btn_warning, create_btn_outline
 )
 import logging
+from desktop.views.table_helper import sync_tree_empty_state
 logger = logging.getLogger(__name__)
 
 
@@ -115,7 +117,7 @@ class POSSalesReturnView(tk.Frame):
         self.lbl_warn_shift = tk.Label(
             self.warn_shift_box,
             text="PERINGATAN: Sesi Shift Kasir belum dibuka! Retur penjualan hanya dapat diproses saat ada Shift Kasir aktif.",
-            font=FONT_LABEL, fg=COLOR_RED, bg=BG_ERROR
+            font=FONT_LABEL, fg=TEXT_ERROR, bg=BG_ERROR
         )
         self.lbl_warn_shift.pack(anchor="w")
 
@@ -236,8 +238,8 @@ class POSSalesReturnView(tk.Frame):
         self.tree.column("check", width=55, anchor="center")
         self.tree.column("barcode", width=130, anchor="w")
         self.tree.column("name", width=280, anchor="w")
-        self.tree.column("qty_orig", width=80, anchor="center")
-        self.tree.column("qty_ret", width=80, anchor="center")
+        self.tree.column("qty_orig", width=80, anchor="e")
+        self.tree.column("qty_ret", width=80, anchor="e")
         self.tree.column("price", width=120, anchor="e")
         self.tree.column("subtotal", width=130, anchor="e")
 
@@ -407,6 +409,7 @@ class POSSalesReturnView(tk.Frame):
             ), tags=(get_zebra_tag(idx - 1),))
 
         self.lbl_total_refund.configure(text=format_rupiah(total_refund))
+        sync_tree_empty_state(self.tree, title='Belum ada data retur', subtitle='Cari nomor struk atau muat ulang daftar retur penjualan.', action_text='Muat Ulang', on_action=self.load_data)
 
     def _toggle_selected_item(self):
         sel = self.tree.selection()

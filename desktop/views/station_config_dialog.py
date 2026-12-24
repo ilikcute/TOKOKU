@@ -220,27 +220,27 @@ class StationConfigDialog(StandardModal):
         # 1. Hardware Fingerprint Info Box (Auto-Detection - Compact 2-Row Grid)
         hw_box = tk.LabelFrame(
             left_inner, text="Identifikasi Hardware & Perangkat Ini (Auto-Detect)",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6
         )
         hw_box.pack(fill="x", pady=(SP_0, SP_6))
         hw_box.columnconfigure(1, weight=1)
         hw_box.columnconfigure(3, weight=1)
 
         # Row 0: Host & OS
-        tk.Label(hw_box, text="Host:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_2)
-        self.lbl_hw_hostname = tk.Label(hw_box, text=self.hardware_info["hostname"], font=(FONT_NAME, 8, "bold"), fg=COLOR_BLUE, bg=BG_INPUT_MUTED)
+        tk.Label(hw_box, text="Host:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_2)
+        self.lbl_hw_hostname = tk.Label(hw_box, text=self.hardware_info["hostname"], font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_INPUT_MUTED)
         self.lbl_hw_hostname.grid(row=0, column=1, sticky="w", padx=SP_4, pady=SP_2)
 
-        tk.Label(hw_box, text="OS:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", pady=SP_2, padx=(SP_6, SP_0))
+        tk.Label(hw_box, text="OS:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", pady=SP_2, padx=(SP_6, SP_0))
         self.lbl_hw_os = tk.Label(hw_box, text=self.hardware_info["os_info"][:18], font=FONT_MICRO, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_hw_os.grid(row=0, column=3, sticky="w", padx=SP_4, pady=SP_2)
 
         # Row 1: MAC & IP + Deteksi Ulang Button
-        tk.Label(hw_box, text="MAC:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=SP_2)
+        tk.Label(hw_box, text="MAC:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=SP_2)
         self.lbl_hw_mac = tk.Label(hw_box, text=self.hardware_info["mac_address"], font=(FONT_MONO_NAME, 8, "bold"), fg=COLOR_GREEN, bg=BG_INPUT_MUTED)
         self.lbl_hw_mac.grid(row=1, column=1, sticky="w", padx=SP_4, pady=SP_2)
 
-        tk.Label(hw_box, text="IP:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=SP_2, padx=(SP_6, SP_0))
+        tk.Label(hw_box, text="IP:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=SP_2, padx=(SP_6, SP_0))
         self.lbl_hw_ip = tk.Label(hw_box, text=self.hardware_info["ip_address"], font=(FONT_MONO_NAME, 8), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_hw_ip.grid(row=1, column=3, sticky="w", padx=SP_4, pady=SP_2)
 
@@ -319,7 +319,7 @@ class StationConfigDialog(StandardModal):
         self.var_apply_local = tk.BooleanVar(value=True)
         chk_app = tk.Checkbutton(
             form_box, text="Gunakan sebagai identitas aktif Station di komputer ini",
-            variable=self.var_apply_local, font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+            variable=self.var_apply_local, font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
         chk_app.grid(row=8, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
 

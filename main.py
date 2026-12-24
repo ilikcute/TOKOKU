@@ -413,7 +413,6 @@ def health_check():
     }
 
 # Mount Static Files untuk Katalog Web & Mobile Opname (jika folder tersedia)
-import os
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 
@@ -423,7 +422,7 @@ if os.path.exists(static_dir):
 
 @app.get("/", include_in_schema=False)
 def root_redirect():
-    return RedirectResponse(url="/docs")
+    return RedirectResponse(url="/docs" if _EXPOSE_API_DOCS else "/health")
 
 
 @app.get("/mobile/opname", include_in_schema=False)

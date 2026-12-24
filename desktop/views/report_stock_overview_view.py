@@ -60,6 +60,7 @@ from desktop.design_system import (
 )
 from desktop.views.report_stock_card_view import ReportStockCardView
 from desktop.views.report_movement_summary_view import ReportMovementSummaryView
+from desktop.styles import FONT_LABEL
 
 
 class ReportStockPositionTab(KPICardMixin, tk.Frame):
@@ -102,7 +103,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         main_card = ctk.CTkFrame(
             container,
             fg_color=BG_SURFACE_CARD,
-            corner_radius=10,
+            corner_radius=8,
             border_width=1,
             border_color=BORDER_DEFAULT,
         )
@@ -207,17 +208,17 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         self.tree.column("name", width=240, anchor="w")
         self.tree.column("category", width=115, anchor="w")
         self.tree.column("unit", width=50, anchor="center")
-        self.tree.column("stock_wh", width=75, anchor="center")
-        self.tree.column("stock_disp", width=75, anchor="center")
-        self.tree.column("total_stock", width=85, anchor="center")
-        self.tree.column("min_stock", width=65, anchor="center")
+        self.tree.column("stock_wh", width=75, anchor="e")
+        self.tree.column("stock_disp", width=75, anchor="e")
+        self.tree.column("total_stock", width=85, anchor="e")
+        self.tree.column("min_stock", width=65, anchor="e")
         self.tree.column("buy_price", width=110, anchor="e")
         self.tree.column("asset_value", width=125, anchor="e")
         self.tree.column("status", width=105, anchor="center")
 
         setup_treeview_zebra_striping(self.tree)
-        self.tree.tag_configure("warning", background=BG_WARNING_CONTAINER, foreground=COLOR_WARNING, font=(FONT_NAME, 9, "bold"))
-        self.tree.tag_configure("danger", background=BG_ERROR_CONTAINER, foreground=COLOR_RED_HOVER, font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("warning", background=BG_WARNING_CONTAINER, foreground=COLOR_WARNING, font=FONT_LABEL)
+        self.tree.tag_configure("danger", background=BG_ERROR_CONTAINER, foreground=COLOR_RED_HOVER, font=FONT_LABEL)
 
         scroll_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)

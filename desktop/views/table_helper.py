@@ -617,3 +617,49 @@ def create_scrolled_treeview(
 
     tree.pack(side="left", fill="both", expand=True)
     return tree
+
+
+def get_tree_state_overlay(tree):
+    overlay = getattr(tree, '_page_state_overlay', None)
+    if overlay is not None:
+        try:
+            if overlay.winfo_exists():
+                return overlay
+        except Exception:
+            pass
+    from desktop.widgets.loading_overlay import PageStateOverlay
+    overlay = PageStateOverlay(tree.master)
+    tree._page_state_overlay = overlay
+    return overlay
+
+def sync_tree_empty_state(tree, title='Belum ada data', subtitle='Data belum tersedia atau tidak cocok dengan filter.', action_text=None, on_action=None):
+    try:
+        if not tree or not tree.winfo_exists():
+            return
+        overlay = get_tree_state_overlay(tree)
+        if len(tree.get_children()) == 0:
+            overlay.show_empty(title=title, subtitle=subtitle, action_text=action_text, on_action=on_action)
+        else:
+            overlay.hide()
+    except Exception:
+        pass
+
+def show_tree_loading(tree, title='Memuat data...', subtitle='Mohon tunggu sebentar.'):
+    try:
+        if tree and tree.winfo_exists():
+            get_tree_state_overlay(tree).show_loading(title=title, subtitle=subtitle)
+    except Exception:
+        pass
+
+def show_tree_error(tree, message='Gagal memuat data.', on_retry=None, offline=False):
+    try:
+        if not tree or not tree.winfo_exists():
+            return
+        ov = get_tree_state_overlay(tree)
+        msg_l = str(message or '').lower()
+        if offline or any(k in msg_l for k in ('offline', 'connection', 'koneksi', 'timeout')):
+            ov.show_offline(subtitle=str(message), on_retry=on_retry)
+        else:
+            ov.show_error(subtitle=str(message), on_retry=on_retry)
+    except Exception:
+        pass

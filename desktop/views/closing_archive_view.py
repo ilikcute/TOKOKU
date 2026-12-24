@@ -36,6 +36,9 @@ from desktop.views.button_helper import create_btn_primary, create_btn_secondary
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.table_helper import autofit_treeview_columns
 from desktop.design_system import ds_filter_label, ds_search_entry
+from desktop.styles import FONT_LABEL
+from desktop.styles import FONT_ITALIC
+from desktop.views.table_helper import sync_tree_empty_state
 
 
 class ClosingArchiveView(tk.Frame):
@@ -70,11 +73,11 @@ class ClosingArchiveView(tk.Frame):
 
         # Row 1: Judul Modul & Tombol Aksi Cetak Ulang / Segarkan
         f_r1 = tk.Frame(f_inner, bg=BG_SURFACE_CARD)
-        f_r1.pack(fill="x", pady=(0, 6))
+        f_r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             f_r1, text="ARSIP LAPORAN & RIWAYAT PENUTUPAN PERIODE",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
         self.btn_refresh = create_btn_secondary(
@@ -87,32 +90,32 @@ class ClosingArchiveView(tk.Frame):
         )
         self.btn_view_report.pack(side="right", padx=SP_4)
 
-        self.lbl_loading = tk.Label(f_r1, text="", font=(FONT_NAME, 9, "italic"), fg=COLOR_AMBER, bg=BG_SURFACE_CARD)
+        self.lbl_loading = tk.Label(f_r1, text="", font=FONT_ITALIC, fg=COLOR_AMBER, bg=BG_SURFACE_CARD)
         self.lbl_loading.pack(side="right", padx=(SP_0, SP_10))
 
         # Row 2: Kategori Arsip & Pencarian
         f_r2 = tk.Frame(f_inner, bg=BG_SURFACE_CARD)
         f_r2.pack(fill="x")
 
-        tk.Label(f_r2, text="Kategori Arsip:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_10))
+        tk.Label(f_r2, text="Kategori Arsip:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_10))
 
         self.arch_mode_var = tk.StringVar(value="SHIFT")
         
         rb_shift = tk.Radiobutton(
             f_r2, text="X-Report Shift", variable=self.arch_mode_var, value="SHIFT",
-            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_AMBER, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
+            font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=COLOR_AMBER, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_shift.pack(side="left", padx=(SP_0, SP_8))
 
         rb_daily = tk.Radiobutton(
             f_r2, text="Z-Report Harian", variable=self.arch_mode_var, value="DAILY",
-            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_BLUE, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
+            font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=COLOR_BLUE, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_daily.pack(side="left", padx=(SP_0, SP_8))
 
         rb_monthly = tk.Radiobutton(
             f_r2, text="EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
-            font=(FONT_NAME, 9, "bold"), bg=BG_SURFACE_CARD, fg=COLOR_PURPLE, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
+            font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=COLOR_PURPLE, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_monthly.pack(side="left", padx=(SP_0, SP_16))
 
@@ -365,6 +368,7 @@ class ClosingArchiveView(tk.Frame):
                     c.get("closed_by", "-"),
                     c.get("status", "CLOSED")
                 ), tags=(get_zebra_tag(idx),))
+        sync_tree_empty_state(self.tree, title='Belum ada arsip tutup buku', subtitle='Belum ada arsip EOD/EOM pada periode yang dipilih.', action_text='Muat Ulang', on_action=self.load_data)
 
     def _view_selected_report(self):
         selected = self.tree.selection()

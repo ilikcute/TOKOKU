@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 from desktop.spacing import SP_2, SP_4, SP_8, SP_16
 from desktop.styles import FONT_NAME, TEXT_MUTED, COLOR_PRIMARY, BG_SURFACE_CARD, TEXT_PRIMARY
 from desktop.views.button_helper import UIButton
+from desktop.styles import FONT_LABEL, FONT_MICRO
 
 class TablePaginator:
     """
@@ -63,7 +64,7 @@ class TablePaginator:
         self.btn_prev.pack(side="left", padx=SP_2)
 
         self.lbl_page = tk.Label(
-            btn_box, text="1 / 1" if self.compact else "Hal 1 / 1", font=(FONT_NAME, 9, "bold"),
+            btn_box, text="1 / 1" if self.compact else "Hal 1 / 1", font=FONT_LABEL,
             fg=COLOR_PRIMARY, bg=self.bg, padx=SP_4 if self.compact else SP_8
         )
         self.lbl_page.pack(side="left")
@@ -86,13 +87,13 @@ class TablePaginator:
             size_box.pack(side="right", padx=(0, SP_16))
 
         tk.Label(
-            size_box, text="Baris / Hal:", font=(FONT_NAME, 9),
+            size_box, text="Baris / Hal:", font=FONT_MICRO,
             fg=TEXT_MUTED, bg=self.bg
         ).pack(side="left", padx=(0, SP_4))
 
         self.cb_page_size = ttk.Combobox(
             size_box, values=self.PAGE_SIZE_OPTIONS, state="readonly",
-            width=7, font=(FONT_NAME, 9, "bold")
+            width=7, font=FONT_LABEL
         )
         self.cb_page_size.set(self.current_page_size_str)
         self.cb_page_size.pack(side="left")
@@ -100,7 +101,7 @@ class TablePaginator:
 
         # 3. Left: Total Records Info (Fills remaining space on left)
         self.lbl_info = tk.Label(
-            self.frame, text="0 data" if self.compact else "Menampilkan 0 data", font=(FONT_NAME, 9, "bold"),
+            self.frame, text="0 data" if self.compact else "Menampilkan 0 data", font=FONT_LABEL,
             fg=self.fg, bg=self.bg, anchor="w"
         )
         self.lbl_info.pack(side="left", fill="x", expand=True, padx=SP_4 if self.compact else SP_8)

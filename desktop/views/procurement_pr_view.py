@@ -36,6 +36,7 @@ from desktop.styles import (
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
+    TEXT_SUCCESS,
 )
 from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
@@ -67,6 +68,7 @@ from desktop.views.button_helper import (
 from desktop.views.modal_helper import setup_modal_window, show_error
 from desktop.views.view_mixins import SupplierResolverMixin
 from desktop.views.searchable_select import SearchableSelect
+from desktop.views.table_helper import sync_tree_empty_state
 
 
 class ProcurementPRView(SupplierResolverMixin, tk.Frame):
@@ -97,7 +99,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         container.pack(fill="both", expand=True)
 
         # Main Content Card
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         f = main_card
@@ -256,6 +258,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             ), tags=(get_zebra_tag(idx),))
         self.paginator_pr.update_pagination(getattr(self, "pr_total_count", len(self.pr_list)))
         self._update_pr_action_buttons()
+        sync_tree_empty_state(self.tree_pr, title='Belum ada Purchase Request', subtitle='Buat permintaan pembelian (PR) baru untuk memulai pengadaan.', action_text='Buat PR Baru', on_action=self.open_add_pr_dialog)
 
     def _update_pr_action_buttons(self):
         sel = self.tree_pr.selection()
@@ -732,7 +735,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
         lbl_status = tk.Label(
             toolbar, text="Pilih supplier terlebih dahulu",
-            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SUCCESS
+            font=FONT_MICRO, fg=TEXT_SUCCESS, bg=BG_SUCCESS
         )
         lbl_status.pack(side="right")
 
@@ -759,7 +762,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         tree_bulk.column("soh", width=100, minwidth=80, anchor="center")
         tree_bulk.column("buffer", width=110, minwidth=90, anchor="center")
         tree_bulk.column("fraction", width=130, minwidth=100, anchor="center")
-        tree_bulk.column("qty", width=80, minwidth=60, anchor="center")
+        tree_bulk.column("qty", width=80, minwidth=60, anchor="e")
         tree_bulk.column("unit", width=60, minwidth=50, anchor="center")
 
         sb_y = ttk.Scrollbar(tbl_frame, orient="vertical", command=tree_bulk.yview)

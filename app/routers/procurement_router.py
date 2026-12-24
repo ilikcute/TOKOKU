@@ -141,9 +141,17 @@ def list_suppliers(
         "payment_terms_days": Supplier.payment_terms_days,
         "bank_account": Supplier.bank_account_no,
         "bank_account_no": Supplier.bank_account_no,
-        "product_count": Supplier.name,
     }
-    sort_col_obj = _SORT_COLUMNS.get(sort_by, Supplier.name)
+    if sort_by == "product_count":
+        prod_count_subq = (
+            db.query(func.count(Product.id))
+            .filter(Product.supplier_id == Supplier.id, Product.is_active == True)
+            .correlate(Supplier)
+            .scalar_subquery()
+        )
+        sort_col_obj = prod_count_subq
+    else:
+        sort_col_obj = _SORT_COLUMNS.get(sort_by, Supplier.name)
     if sort_dir == "desc":
         query = query.order_by(desc(sort_col_obj), Supplier.name.asc())
     else:

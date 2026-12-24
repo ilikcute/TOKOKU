@@ -585,10 +585,13 @@ def test_live_realtime_uvicorn_and_gui_views(monkeypatch):
     prev_usr = api_client.user
     root = None
     try:
+        for _pk in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+            monkeypatch.delenv(_pk, raising=False)
+        no_proxy = {"http": None, "https": None}
         ready = False
         for _ in range(50):
             try:
-                r = req_lib.get(f"{base_url}/api/health", timeout=0.5)
+                r = req_lib.get(f"{base_url}/api/health", timeout=0.5, proxies=no_proxy)
                 if r.status_code == 200:
                     ready = True
                     break
@@ -598,10 +601,12 @@ def test_live_realtime_uvicorn_and_gui_views(monkeypatch):
         assert ready, "Uvicorn server gagal siap tepat waktu"
 
         # 1. Live HTTP checks atas celah keamanan & endpoint audit
-        unauth_spv = req_lib.post(f"{base_url}/api/auth/verify-supervisor", json={"username": admin_username, "password": "reaudit_pass_123"}, timeout=3)
+        unauth_spv = req_lib.post(f"{base_url}/api/auth/verify-supervisor", json={"username": admin_username, "password": "reaudit_pass_123"}, timeout=3, proxies=no_proxy)
         assert unauth_spv.status_code == 401
 
         api_client.base_url = base_url
+        if api_client.session is not None:
+            monkeypatch.setattr(api_client.session, "trust_env", False)
         login_res = api_client.login(admin_username, "reaudit_pass_123")
         assert login_res.get("access_token")
 
@@ -613,6 +618,7 @@ def test_live_realtime_uvicorn_and_gui_views(monkeypatch):
             f"{base_url}/api/pos/qris/simulate/NONEXISTENT",
             headers={"Authorization": f"Bearer {api_client.token}"},
             timeout=3,
+            proxies=no_proxy,
         )
         assert sim_blocked.status_code == 403
 

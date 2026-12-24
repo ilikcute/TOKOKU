@@ -165,8 +165,9 @@ def lookup_customer(
     lookup_conds = [
         Customer.code == clean_q,
         Customer.phone == clean_q,
-        Customer.id_card_number == clean_q,
     ]
+    if _can_view_customer_pii(current_user):
+        lookup_conds.append(Customer.id_card_number == clean_q)
     if norm_phone:
         lookup_conds.append(Customer.phone == norm_phone)
 

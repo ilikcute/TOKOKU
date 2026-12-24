@@ -50,6 +50,7 @@ from desktop.config import client_config
 from desktop.views.modal_helper import StandardModal
 from desktop.views.view_mixins import KPICardMixin
 from desktop.views.button_helper import create_btn_danger, create_btn_secondary
+from desktop.styles import FONT_MONO
 
 
 class InventoryRecalculationDialog(KPICardMixin, StandardModal):
@@ -204,7 +205,7 @@ class InventoryRecalculationDialog(KPICardMixin, StandardModal):
         log_box.pack(fill="both", expand=True)
 
         self.txt_log = tk.Text(
-            log_box, bg=TEXT_PRIMARY, fg=TEXT_SKY_ACCENT, font=(FONT_MONO_NAME, 9),
+            log_box, bg=TEXT_PRIMARY, fg=TEXT_SKY_ACCENT, font=FONT_MONO,
             wrap="word", relief="flat", padx=SP_12, pady=SP_10
         )
         self.txt_log.tag_config("info", foreground=TEXT_SKY_ACCENT)

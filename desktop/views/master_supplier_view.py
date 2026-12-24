@@ -88,29 +88,29 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
 
         # Row 1: Title & Action CRUD Buttons
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 6))
+        r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             r1, text="MASTER DATA SUPPLIER & PEMASOK",
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(2, 10))
+        ).pack(side="left", padx=(0, 8))
 
         btn_refresh = create_btn_refresh(r1, command=self.load_data)
-        btn_refresh.pack(side="right", padx=(2, 0))
+        btn_refresh.pack(side="right", padx=(0, 0))
 
         btn_export = create_btn_export(r1, command=self.export_suppliers)
-        btn_export.pack(side="right", padx=2)
+        btn_export.pack(side="right", padx=0)
 
         self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_supplier)
-        self.btn_del.pack(side="right", padx=2)
+        self.btn_del.pack(side="right", padx=0)
         self.btn_del.configure(state="disabled")
 
         self.btn_edit = create_btn_primary(r1, text="Edit", command=self.open_edit_supplier_dialog)
-        self.btn_edit.pack(side="right", padx=2)
+        self.btn_edit.pack(side="right", padx=0)
         self.btn_edit.configure(state="disabled")
 
         self.btn_add = create_btn_add(r1, text="Tambah Supplier", command=self.open_add_supplier_dialog)
-        self.btn_add.pack(side="right", padx=2)
+        self.btn_add.pack(side="right", padx=0)
         if not self._can_manage_suppliers():
             self.btn_add.configure(state="disabled")
 
@@ -118,12 +118,12 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
 
-        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(2, 4))
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, 4))
         self.ent_search = ds_search_entry(
             r2, placeholder="Cari Kode Supplier / Nama / PIC / Telp / Kota...", width=240,
             on_change=self._on_search_key
         )
-        self.ent_search.pack(side="left", padx=(0, 10))
+        self.ent_search.pack(side="left", padx=(0, 8))
         self.ent_search.bind("<Return>", lambda e: self._on_search_enter())
         self.ent_search.bind("<KP_Enter>", lambda e: self._on_search_enter())
 
@@ -133,7 +133,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             values=["Semua PKP", "PKP (Kena Pajak)", "Non-PKP"],
             on_select=lambda: self.load_data(reset_page=True)
         )
-        self.cb_filter_pkp.pack(side="left", padx=(0, 10))
+        self.cb_filter_pkp.pack(side="left", padx=(0, 8))
         self.cb_filter_pkp.set("Semua PKP")
 
         ds_filter_label(r2, text="Termin:").pack(side="left", padx=(0, 4))
@@ -142,11 +142,11 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             values=["Semua Termin", "Cash / COD (0 Hari)", "Tempo"],
             on_select=lambda: self.load_data(reset_page=True)
         )
-        self.cb_filter_terms.pack(side="left", padx=(0, 10))
+        self.cb_filter_terms.pack(side="left", padx=(0, 8))
         self.cb_filter_terms.set("Semua Termin")
 
         btn_reset_filter = ds_filter_button(r2, text="↺ Reset", command=self._reset_filters)
-        btn_reset_filter.pack(side="left", padx=(0, 10))
+        btn_reset_filter.pack(side="left", padx=(0, 8))
 
         self.lbl_sort_indicator = tk.Label(
             r2, text="Urutan: Nama Perusahaan (A-Z)", font=FONT_MICRO,
@@ -158,13 +158,13 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             r2, text="Total: 0 Supplier", font=FONT_LABEL,
             fg=COLOR_GREEN, bg=BG_SURFACE_CARD
         )
-        self.lbl_count.pack(side="right", padx=(0, 2))
+        self.lbl_count.pack(side="right", padx=(0, 0))
 
         # Main Table Card
         tree_card, tree_box = build_tree_card(container)
 
         self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=10, pady=(0, 6), before=tree_box)
+        self.paginator.pack(fill="x", side="bottom", padx=8, pady=(0, 4), before=tree_box)
 
         cols = ("no", "code", "name", "contact_person", "phone", "city", "is_pkp", "payment_terms_days", "bank_account", "product_count")
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", selectmode="browse", height=10)
@@ -489,19 +489,19 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         bank_frame.columnconfigure(2, weight=0, minsize=110)
         bank_frame.columnconfigure(3, weight=1)
 
-        tk.Label(bank_frame, text="Nama Bank:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", padx=(0, 4), pady=2)
+        tk.Label(bank_frame, text="Nama Bank:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", padx=(0, 4), pady=0)
         cb_bank_name = ttk.Combobox(bank_frame, values=["BCA", "MANDIRI", "BRI", "BNI", "BSI", "CIMB NIAGA", "PERMATA", "DANAMON", "LAINNYA"], width=12)
         cb_bank_name.set("BCA")
-        cb_bank_name.grid(row=0, column=1, sticky="ew", padx=(0, 10), pady=2)
+        cb_bank_name.grid(row=0, column=1, sticky="ew", padx=(0, 8), pady=0)
 
-        tk.Label(bank_frame, text="No. Rekening:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(0, 4), pady=2)
+        tk.Label(bank_frame, text="No. Rekening:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(0, 4), pady=0)
         ent_bank_no = tk.Entry(bank_frame, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_bank_no.grid(row=0, column=3, sticky="ew", pady=2)
+        ent_bank_no.grid(row=0, column=3, sticky="ew", pady=0)
         attach_focus_lifecycle(ent_bank_no)
 
-        tk.Label(bank_frame, text="Atas Nama (A/N):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", padx=(0, 4), pady=2)
+        tk.Label(bank_frame, text="Atas Nama (A/N):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", padx=(0, 4), pady=0)
         ent_bank_an = tk.Entry(bank_frame, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_bank_an.grid(row=1, column=1, columnspan=3, sticky="ew", pady=2)
+        ent_bank_an.grid(row=1, column=1, columnspan=3, sticky="ew", pady=0)
         attach_focus_lifecycle(ent_bank_an)
 
         can_manage_bank = self._can_manage_bank()
@@ -728,21 +728,21 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         bank_frame.columnconfigure(2, weight=0, minsize=110)
         bank_frame.columnconfigure(3, weight=1)
 
-        tk.Label(bank_frame, text="Nama Bank:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", padx=(0, 4), pady=2)
+        tk.Label(bank_frame, text="Nama Bank:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", padx=(0, 4), pady=0)
         cb_bank_name = ttk.Combobox(bank_frame, values=["BCA", "MANDIRI", "BRI", "BNI", "BSI", "CIMB NIAGA", "PERMATA", "DANAMON", "LAINNYA"], width=12)
         cb_bank_name.set(supp.get("bank_name") or "BCA")
-        cb_bank_name.grid(row=0, column=1, sticky="ew", padx=(0, 10), pady=2)
+        cb_bank_name.grid(row=0, column=1, sticky="ew", padx=(0, 8), pady=0)
 
-        tk.Label(bank_frame, text="No. Rekening:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(0, 4), pady=2)
+        tk.Label(bank_frame, text="No. Rekening:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(0, 4), pady=0)
         ent_bank_no = tk.Entry(bank_frame, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_bank_no.insert(0, supp.get("bank_account_no") or "")
-        ent_bank_no.grid(row=0, column=3, sticky="ew", pady=2)
+        ent_bank_no.grid(row=0, column=3, sticky="ew", pady=0)
         attach_focus_lifecycle(ent_bank_no)
 
-        tk.Label(bank_frame, text="Atas Nama (A/N):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", padx=(0, 4), pady=2)
+        tk.Label(bank_frame, text="Atas Nama (A/N):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", padx=(0, 4), pady=0)
         ent_bank_an = tk.Entry(bank_frame, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_bank_an.insert(0, supp.get("bank_account_name") or "")
-        ent_bank_an.grid(row=1, column=1, columnspan=3, sticky="ew", pady=2)
+        ent_bank_an.grid(row=1, column=1, columnspan=3, sticky="ew", pady=0)
         attach_focus_lifecycle(ent_bank_an)
 
         can_manage_bank = self._can_manage_bank()

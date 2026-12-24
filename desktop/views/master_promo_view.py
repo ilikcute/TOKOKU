@@ -62,6 +62,7 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.modal_helper import StandardModal, show_error
 from desktop.views.view_mixins import SearchDebounceMixin
 import logging
+from desktop.views.table_helper import sync_tree_empty_state
 logger = logging.getLogger(__name__)
 
 PROMO_TYPE_LABELS = {
@@ -162,26 +163,26 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
 
         # Row 1: Title & Action CRUD Buttons
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 6))
+        r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             r1, text="MASTER DATA PROMOSI & DISKON",
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(2, 10))
+        ).pack(side="left", padx=(0, 8))
 
         btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data)
-        btn_refresh.pack(side="right", padx=(2, 0))
+        btn_refresh.pack(side="right", padx=(0, 0))
 
         self.btn_del = create_btn_danger(r1, text="Hapus Promosi", command=self._delete_selected_promo)
-        self.btn_del.pack(side="right", padx=2)
+        self.btn_del.pack(side="right", padx=0)
         self.btn_del.configure(state="disabled")
 
         self.btn_edit = create_btn_primary(r1, text="Edit Promosi", command=self._edit_selected_promo)
-        self.btn_edit.pack(side="right", padx=2)
+        self.btn_edit.pack(side="right", padx=0)
         self.btn_edit.configure(state="disabled")
 
         self.btn_add = create_btn_add(r1, text="Tambah Promosi", command=self.open_add_promo_dialog)
-        self.btn_add.pack(side="right", padx=2)
+        self.btn_add.pack(side="right", padx=0)
         if not self._can_manage_promos():
             self.btn_add.configure(state="disabled")
 
@@ -189,7 +190,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
 
-        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(2, 4))
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, 4))
         self.ent_search = ds_search_entry(
             r2, placeholder="Filter kode / nama promosi...", width=200,
             on_change=self._on_search_key
@@ -228,7 +229,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         tree_card.pack(fill="both", expand=True)
 
         self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
+        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 4))
 
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True, padx=12, pady=(12, 4))
@@ -251,7 +252,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         self.tree.column("target", width=180, anchor="w")
         self.tree.column("type", width=130, anchor="center")
         self.tree.column("discount", width=120, anchor="e")
-        self.tree.column("min_qty", width=60, anchor="center")
+        self.tree.column("min_qty", width=60, anchor="e")
         self.tree.column("period", width=160, anchor="center")
         self.tree.column("status", width=75, anchor="center")
 
@@ -403,6 +404,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
             self.lbl_count_info.configure(text=f"Total: {total} promosi")
         self.paginator.update_pagination(total)
         self._on_tree_selection_changed()
+        sync_tree_empty_state(self.tree, title='Belum ada promo', subtitle='Belum ada data promo aktif atau cocok dengan filter.', action_text='Muat Ulang', on_action=self.load_data)
 
     def _delete_selected_promo(self):
         selected = self.tree.selection()
@@ -469,12 +471,12 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         btn_simulate.pack(side="left", padx=8)
 
         # 3. SCROLLABLE / EXPANDABLE CONTENT CARD
-        content_frame = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=6)
+        content_frame = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=4)
         content_frame.pack(fill="both", expand=True)
 
         # --- Sub-Card 1: Basic Promo Info ---
-        card1 = tk.LabelFrame(content_frame, text=" 1. INFORMASI & TARGET PROMOSI ", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=12, pady=5, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        card1.pack(fill="x", pady=(0, 5))
+        card1 = tk.LabelFrame(content_frame, text=" 1. INFORMASI & TARGET PROMOSI ", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=12, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card1.pack(fill="x", pady=(0, 4))
         card1.columnconfigure(0, weight=0, minsize=120)
         card1.columnconfigure(1, weight=1)
         card1.columnconfigure(2, weight=0, minsize=110)
@@ -483,7 +485,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         # Row 0: Kode & Nama
         tk.Label(card1, text="Kode Promo (Opsional)" if not is_edit else "Kode Promo *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
         ent_code = tk.Entry(card1, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 10), pady=SP_4, ipady=3)
+        ent_code.grid(row=0, column=1, sticky="ew", padx=(0, 8), pady=SP_4, ipady=3)
         attach_focus_lifecycle(ent_code)
         if is_edit:
             ent_code.insert(0, promo.get("code", ""))
@@ -511,15 +513,15 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
 
         # Search Box Container for Target Product (Name, Barcode, SKU, Code)
         f_search_prod = tk.Frame(card1, bg=BG_INPUT_FIELD, relief="solid", bd=1, highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS)
-        f_search_prod.grid(row=2, column=1, sticky="ew", padx=(0, 10), pady=SP_4)
+        f_search_prod.grid(row=2, column=1, sticky="ew", padx=(0, 8), pady=SP_4)
 
         PROD_SEARCH_HINT = "Cari Nama / Barcode / SKU / Kode..."
         ent_search_prod = tk.Entry(f_search_prod, font=FONT_MICRO, bg=BG_INPUT_FIELD, fg=TEXT_MUTED, relief="flat", bd=0)
         ent_search_prod.insert(0, PROD_SEARCH_HINT)
-        ent_search_prod.pack(side="left", fill="x", expand=True, padx=(6, 2), ipady=3)
+        ent_search_prod.pack(side="left", fill="x", expand=True, padx=(4, 0), ipady=3)
 
-        btn_clear_prod = UIButton(f_search_prod, text="Batal", variant="outline", size="filter", padx=6, pady=1, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_FIELD, hover_bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
-        btn_clear_prod.pack(side="right", padx=(2, 4))
+        btn_clear_prod = UIButton(f_search_prod, text="Batal", variant="outline", size="filter", padx=4, pady=0, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_FIELD, hover_bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
+        btn_clear_prod.pack(side="right", padx=(0, 4))
 
         def _ensure_promo_products(prods_list):
             """Ensure Edit-mode target/reward SKUs outside initial 200 items stay selectable."""
@@ -566,15 +568,15 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         lbl_rew_prod.grid(row=3, column=0, sticky="w", pady=SP_4)
 
         f_search_rew = tk.Frame(card1, bg=BG_INPUT_FIELD, relief="solid", bd=1, highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS)
-        f_search_rew.grid(row=3, column=1, sticky="ew", padx=(0, 10), pady=SP_4)
+        f_search_rew.grid(row=3, column=1, sticky="ew", padx=(0, 8), pady=SP_4)
 
         REW_SEARCH_HINT = "Cari Nama / Barcode / SKU / Kode..."
         ent_search_rew = tk.Entry(f_search_rew, font=FONT_MICRO, bg=BG_INPUT_FIELD, fg=TEXT_MUTED, relief="flat", bd=0)
         ent_search_rew.insert(0, REW_SEARCH_HINT)
-        ent_search_rew.pack(side="left", fill="x", expand=True, padx=(6, 2), ipady=3)
+        ent_search_rew.pack(side="left", fill="x", expand=True, padx=(4, 0), ipady=3)
 
-        btn_clear_rew = UIButton(f_search_rew, text="Batal", variant="outline", size="filter", padx=6, pady=1, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_FIELD, hover_bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
-        btn_clear_rew.pack(side="right", padx=(2, 4))
+        btn_clear_rew = UIButton(f_search_rew, text="Batal", variant="outline", size="filter", padx=4, pady=0, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_FIELD, hover_bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY, bd=0, relief="flat", cursor="hand2")
+        btn_clear_rew.pack(side="right", padx=(0, 4))
 
         rew_items = ["-- Pilih Produk Hadiah --"] + prod_items[1:] if has_prods else prod_placeholder
         cb_reward_prod = ttk.Combobox(card1, values=rew_items, state="readonly", font=FONT_MICRO)
@@ -588,37 +590,37 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
                     break
 
         # --- Sub-Card 2: Discount Value & Threshold ---
-        card2 = tk.LabelFrame(content_frame, text=" 2. NILAI DISKON & SYARAT BELANJA ", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=12, pady=5, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        card2.pack(fill="x", pady=(0, 5))
+        card2 = tk.LabelFrame(content_frame, text=" 2. NILAI DISKON & SYARAT BELANJA ", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=12, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card2.pack(fill="x", pady=(0, 4))
         card2.columnconfigure(0, weight=0, minsize=120)
         card2.columnconfigure(1, weight=1)
         card2.columnconfigure(2, weight=0, minsize=110)
         card2.columnconfigure(3, weight=1)
 
         # Row 0: Diskon % & Diskon Rp
-        tk.Label(card2, text="Diskon Persen (%)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=2)
+        tk.Label(card2, text="Diskon Persen (%)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=0)
         ent_disc_pct = tk.Entry(card2, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_disc_pct.grid(row=0, column=1, sticky="ew", padx=(0, 10), pady=2, ipady=3)
+        ent_disc_pct.grid(row=0, column=1, sticky="ew", padx=(0, 8), pady=0, ipady=3)
         ent_disc_pct.insert(0, str(promo.get("discount_percent", 0.0)) if is_edit else "0")
         attach_focus_lifecycle(ent_disc_pct)
 
-        tk.Label(card2, text="Diskon Nominal (Rp)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=2)
+        tk.Label(card2, text="Diskon Nominal (Rp)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=0)
         ent_disc_amt = tk.Entry(card2, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_disc_amt.grid(row=0, column=3, sticky="ew", pady=2, ipady=3)
+        ent_disc_amt.grid(row=0, column=3, sticky="ew", pady=0, ipady=3)
         ent_disc_amt.insert(0, str(int(promo.get("discount_amount", 0))) if is_edit else "0")
         attach_focus_lifecycle(ent_disc_amt)
 
         # Row 1: Min Qty
-        tk.Label(card2, text="Min Beli (Qty)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=2)
+        tk.Label(card2, text="Min Beli (Qty)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=0)
         ent_min_qty = tk.Entry(card2, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
-        ent_min_qty.grid(row=1, column=1, sticky="ew", padx=(0, 10), pady=2, ipady=3)
+        ent_min_qty.grid(row=1, column=1, sticky="ew", padx=(0, 8), pady=0, ipady=3)
         ent_min_qty.insert(0, str(promo.get("min_purchase_qty", 1)) if is_edit else "1")
         attach_focus_lifecycle(ent_min_qty)
 
         # Row 2: Dates with Calendar Picker
-        tk.Label(card2, text="Tanggal Mulai", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=2)
+        tk.Label(card2, text="Tanggal Mulai", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=0)
         f_start = tk.Frame(card2, bg=BG_SURFACE_CARD)
-        f_start.grid(row=2, column=1, sticky="ew", padx=(0, 10), pady=2)
+        f_start.grid(row=2, column=1, sticky="ew", padx=(0, 8), pady=0)
         ent_start_date = tk.Entry(f_start, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_start_date.pack(side="left", fill="x", expand=True, ipady=3)
         attach_focus_lifecycle(ent_start_date)
@@ -630,9 +632,9 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         )
         btn_pick_start.pack(side="right", padx=(4, 0))
 
-        tk.Label(card2, text="Tanggal Berakhir", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=2)
+        tk.Label(card2, text="Tanggal Berakhir", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=0)
         f_end = tk.Frame(card2, bg=BG_SURFACE_CARD)
-        f_end.grid(row=2, column=3, sticky="ew", pady=2)
+        f_end.grid(row=2, column=3, sticky="ew", pady=0)
         ent_end_date = tk.Entry(f_end, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         ent_end_date.pack(side="left", fill="x", expand=True, ipady=3)
         attach_focus_lifecycle(ent_end_date)
@@ -645,12 +647,12 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         btn_pick_end.pack(side="right", padx=(4, 0))
 
         # --- Sub-Card 3: Jagaan Margin & Integrasi Price Tag ---
-        card3 = tk.LabelFrame(content_frame, text=" 3. KEBIJAKAN PROMO & JAGAAN MARGIN ", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=12, pady=5, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        card3.pack(fill="x", pady=(0, 5))
+        card3 = tk.LabelFrame(content_frame, text=" 3. KEBIJAKAN PROMO & JAGAAN MARGIN ", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, padx=12, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card3.pack(fill="x", pady=(0, 4))
 
         # Row 1: Floor Price Protection
         f_stack1 = tk.Frame(card3, bg=BG_SURFACE_CARD)
-        f_stack1.pack(fill="x", pady=2)
+        f_stack1.pack(fill="x", pady=0)
 
         var_floor = tk.BooleanVar(value=bool(promo.get("floor_price_protection", True)) if is_edit else True)
         chk_floor = tk.Checkbutton(
@@ -662,7 +664,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
 
         # Row 2: Integrasi Price Tag POS
         f_stack2 = tk.Frame(card3, bg=BG_SURFACE_CARD)
-        f_stack2.pack(fill="x", pady=(4, 2))
+        f_stack2.pack(fill="x", pady=(4, 0))
 
         var_auto_pt = tk.BooleanVar(value=bool(promo.get("auto_price_tag", True)) if is_edit else True)
         chk_auto_pt = tk.Checkbutton(
@@ -675,20 +677,20 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         # Row 3: Target Member Tier
         f_tier = tk.Frame(card3, bg=BG_SURFACE_CARD)
         f_tier.pack(fill="x", pady=(4, 0))
-        tk.Label(f_tier, text="Target Tier Member:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(f_tier, text="Target Tier Member:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, 4))
         cb_tier = ttk.Combobox(f_tier, values=["ALL", "REGULAR", "SILVER", "GOLD", "PLATINUM"], state="readonly", width=12, font=FONT_MICRO)
         cb_tier.pack(side="left", padx=(SP_0, SP_16))
         cb_tier.set(promo.get("target_tier", "ALL") if is_edit else "ALL")
 
         # --- Sub-Card 4: Live Interactive Price & Margin Simulator ---
-        card4 = tk.LabelFrame(content_frame, text=" 4. LIVE SIMULATOR HARGA & PROTEKSI MARGIN KONSUMEN ", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=12, pady=6, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card4 = tk.LabelFrame(content_frame, text=" 4. LIVE SIMULATOR HARGA & PROTEKSI MARGIN KONSUMEN ", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, padx=12, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
         card4.pack(fill="x", pady=(0, 4))
 
         lbl_sim_status = tk.Label(
             card4, text="Pilih produk target untuk melihat simulasi margin", font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT
         )
-        lbl_sim_status.pack(fill="x", pady=(0, 6))
+        lbl_sim_status.pack(fill="x", pady=(0, 4))
 
         # Simulation Grid Display
         f_sim_grid = tk.Frame(card4, bg=BG_INPUT_MUTED)

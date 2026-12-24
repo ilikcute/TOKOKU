@@ -19,7 +19,7 @@ A. GRID SPASI (Spacing Scale, basis 8px + nilai pragmatis 2/4/6/10)
    - Pad halaman standar : (16, 12)   -> PAGE_PADDING
    - Padding dalam card  : (12, 10)   -> CARD_PADDING
    - Antar toolbar & tree: (0, 8)     -> SECTION_GAP_Y
-   - Antar tombol berdekatan dalam 1 baris: padx=2 (dense) / padx=6 (normal)
+   - Antar tombol berdekatan dalam 1 baris: padx=0 (dense) / padx=4 (normal)
 
 B. HIERARKI FONT (Typography Scale)
    - Judul halaman  : (FONT_NAME, 16, bold)  -> FONT_PAGE_TITLE
@@ -183,7 +183,7 @@ class FlatCardFrame(tk.Frame):
         self,
         parent,
         fg_color=BG_SURFACE_CARD,
-        corner_radius=0,
+        corner_radius=RADIUS_LG,
         border_width=1,
         border_color=BORDER_DEFAULT,
         **kwargs,
@@ -197,6 +197,7 @@ class FlatCardFrame(tk.Frame):
         if bw > 0 and border_color:
             kwargs.setdefault("highlightbackground", border_color)
             kwargs.setdefault("highlightcolor", border_color)
+        self._corner_radius = int(corner_radius or 0)
         super().__init__(parent, **kwargs)
 
     def configure(self, cnf=None, **kw):
@@ -227,7 +228,7 @@ class FlatCardFrame(tk.Frame):
 
 
 def build_card(parent, *, expand=False, pady=SECTION_GAP_Y, fg_color=BG_SURFACE_CARD,
-               corner_radius=8, border_width=1, border_color=BORDER_DEFAULT):
+               corner_radius=RADIUS_LG, border_width=1, border_color=BORDER_DEFAULT):
     """Kartu putih standar ringan (FlatCardFrame) untuk toolbar / tabel / info."""
     card = FlatCardFrame(parent, fg_color=fg_color, corner_radius=corner_radius,
                          border_width=border_width, border_color=border_color)
@@ -265,7 +266,7 @@ def build_tree_card(parent, *, expand=True, pady=(0, SP_8)):
 # STANDAR FORM FILTER & PENCARIAN (Search & Filter Row Standards)
 # -----------------------------------------------------------------------------
 HEIGHT_FILTER_CONTROL = 32
-CORNER_RADIUS_FILTER = RADIUS_SM
+CORNER_RADIUS_FILTER = RADIUS_MD
 FONT_FILTER_LABEL = (FONT_NAME, 10, "bold")
 FONT_FILTER_INPUT = (FONT_NAME, 10)
 

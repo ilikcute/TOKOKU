@@ -44,6 +44,7 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_outline, create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.styles import FONT_LABEL, FONT_MICRO
 from desktop.design_system import (
     ds_filter_button,
     ds_filter_combobox,
@@ -78,7 +79,7 @@ class ReportCashierAuditView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. Filter Bar & Action Card (Unified Single Card)
-        filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         filt_card.pack(fill="x", pady=(SP_0, SP_10))
 
         filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -91,7 +92,7 @@ class ReportCashierAuditView(tk.Frame):
         tk.Label(
             tb_r1,
             text="AUDIT KINERJA KASIR & ANOMALI TRANSAKSI",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_DANGER,
             bg=BG_SURFACE_CARD
         ).pack(side="left")
@@ -110,19 +111,19 @@ class ReportCashierAuditView(tk.Frame):
         tb_r2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 
-        tk.Label(tb_r2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         self.ent_start_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=(FONT_NAME, 9)
+            tb_r2, placeholder="", width=12, font=FONT_MICRO
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_4))
         self.btn_cal_start = create_btn_datepicker(tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_start_date))
         self.btn_cal_start.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(tb_r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_8))
+        tk.Label(tb_r2, text="s/d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_8))
 
         self.ent_end_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=(FONT_NAME, 9)
+            tb_r2, placeholder="", width=12, font=FONT_MICRO
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_4))
         self.btn_cal_end = create_btn_datepicker(tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_end_date))
@@ -141,7 +142,7 @@ class ReportCashierAuditView(tk.Frame):
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
 
         # 3. KPI Summary Row Card
-        kpi_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        kpi_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         kpi_card.pack(fill="x", pady=(SP_0, SP_10))
 
         kpi_inner = tk.Frame(kpi_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -156,7 +157,7 @@ class ReportCashierAuditView(tk.Frame):
         self.lbl_kpi_risk = self._build_kpi_cell(kpi_inner, 5, "KASIR RISIKO TINGGI", "0 Kasir", COLOR_DANGER)
 
         # 4. Table Card
-        tbl_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        tbl_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True)
 
         tbl_inner = tk.Frame(tbl_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
@@ -179,7 +180,7 @@ class ReportCashierAuditView(tk.Frame):
             ("shortage", "Selisih Kurang", 100, "e"),
             ("overage", "Selisih Lebih", 100, "e"),
             ("net_diff", "Net Selisih", 100, "e"),
-            ("void_qty", "Void Qty", 60, "center"),
+            ("void_qty", "Void Qty", 60, "e"),
             ("void_amt", "Nominal Void", 95, "e"),
             ("void_pct", "Void %", 65, "center"),
             ("risk", "Tingkat Risiko", 95, "center")
@@ -215,13 +216,13 @@ class ReportCashierAuditView(tk.Frame):
         frame.grid(row=0, column=col, sticky="nsew", padx=SP_4)
 
         tk.Label(
-            frame, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            frame, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(anchor="center")
 
         lbl = tk.Label(
-            frame, text=initial_val, font=(FONT_NAME, 11, "bold"), fg=color, bg=BG_SURFACE_CARD
+            frame, text=initial_val, font=FONT_LABEL, fg=color, bg=BG_SURFACE_CARD
         )
-        lbl.pack(anchor="center", pady=(2, 0))
+        lbl.pack(anchor="center", pady=(0, 0))
         return lbl
 
     def _init_defaults(self):

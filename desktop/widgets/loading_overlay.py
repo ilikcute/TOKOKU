@@ -1,19 +1,33 @@
 """
-Komponen Loading Overlay & Progress Strip ringan untuk transisi menu/halaman TOKOKU.
-Mematuhi 100% token warna, font, dan spasi Design System (desktop/styles.py & spacing.py).
+Komponen Loading Overlay & PageStateOverlay terpusat untuk transisi dan state halaman TOKOKU.
+Mematuhi 100% token warna, font, dan spasi Design System (desktop/styles.py & spacing.py)
+serta aturan ui-ux-rules Bagian 7 (memuat, kosong, gagal, offline).
 """
 
 import tkinter as tk
 from tkinter import ttk
 
 from desktop.styles import (
+    BG_ERROR,
     BG_MAIN_CANVAS,
     BG_SURFACE_CARD,
+    BG_WARNING,
     BORDER_DEFAULT,
+    BORDER_ERROR,
+    COLOR_DANGER,
     COLOR_PRIMARY,
-    FONT_NAME,
+    COLOR_WARNING,
+    FONT_ICON_MD,
+    FONT_LABEL,
+    FONT_MICRO,
+    FONT_SMALL,
+    FONT_SUBTITLE,
+    TEXT_ERROR,
     TEXT_MUTED,
+    TEXT_PRIMARY,
+    TEXT_WARNING,
     is_widget_alive,
+    sanitize_emoji,
     scale_dpi,
 )
 from desktop.spacing import SP_4, SP_8, SP_12, SP_16, SP_24
@@ -47,7 +61,7 @@ class LoadingOverlay(tk.Frame):
         self.lbl_title = tk.Label(
             card,
             text="Memuat halaman...",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_PRIMARY,
             bg=BG_SURFACE_CARD,
         )
@@ -56,7 +70,7 @@ class LoadingOverlay(tk.Frame):
         self.lbl_subtitle = tk.Label(
             card,
             text="Menyiapkan tampilan & data, mohon tunggu sebentar...",
-            font=(FONT_NAME, 9),
+            font=FONT_MICRO,
             fg=TEXT_MUTED,
             bg=BG_SURFACE_CARD,
         )
@@ -111,6 +125,205 @@ class LoadingOverlay(tk.Frame):
             except Exception:
                 pass
             self._anim_timer = None
+        if not is_widget_alive(self):
+            return
+        try:
+            self.progress.stop()
+        except Exception:
+            pass
+        try:
+            self.place_forget()
+        except Exception:
+            pass
+
+    def destroy(self):
+        self.hide()
+        super().destroy()
+
+
+class PageStateOverlay(tk.Frame):
+    """
+    Overlay state halaman terpusat sesuai ui-ux-rules Bagian 7:
+    - show_loading(): state memuat dengan progress bar.
+    - show_empty(): state kosong dengan ikon, pesan, dan tombol aksi lanjutan opsional.
+    - show_error(): state gagal dengan warna semantik error dan tombol 'Coba lagi'.
+    - show_offline(): state offline dengan warna semantik warning dan tombol 'Coba lagi'.
+    - hide(): menyembunyikan overlay saat data tersedia.
+    """
+
+    def __init__(self, parent, bg=BG_SURFACE_CARD):
+        super().__init__(parent, bg=bg)
+        self._action_cb = None
+        self._visible = False
+
+        self.card = tk.Frame(
+            self,
+            bg=BG_SURFACE_CARD,
+            highlightbackground=BORDER_DEFAULT,
+            highlightcolor=BORDER_DEFAULT,
+            highlightthickness=1,
+            padx=SP_24,
+            pady=SP_24,
+        )
+        self.card.place(relx=0.5, rely=0.45, anchor="center")
+
+        self.lbl_icon = tk.Label(
+            self.card,
+            text="",
+            font=FONT_ICON_MD,
+            fg=COLOR_PRIMARY,
+            bg=BG_SURFACE_CARD,
+        )
+        self.lbl_icon.pack(pady=(0, SP_8))
+
+        self.lbl_title = tk.Label(
+            self.card,
+            text="",
+            font=FONT_SUBTITLE,
+            fg=TEXT_PRIMARY,
+            bg=BG_SURFACE_CARD,
+        )
+        self.lbl_title.pack(pady=(0, SP_4))
+
+        self.lbl_subtitle = tk.Label(
+            self.card,
+            text="",
+            font=FONT_SMALL,
+            fg=TEXT_MUTED,
+            bg=BG_SURFACE_CARD,
+            wraplength=scale_dpi(380),
+            justify="center",
+        )
+        self.lbl_subtitle.pack(pady=(0, SP_16))
+
+        self.progress = ttk.Progressbar(
+            self.card,
+            mode="indeterminate",
+            length=scale_dpi(240),
+        )
+
+        from desktop.views.button_helper import UIButton
+        self.btn_action = UIButton(
+            self.card,
+            text="Coba lagi",
+            variant="primary",
+            size="md",
+            command=self._handle_action,
+        )
+
+    def _handle_action(self):
+        if callable(self._action_cb):
+            self._action_cb()
+
+    def _render(self, *, icon: str, title: str, subtitle: str, fg_title: str,
+                card_bg: str = BG_SURFACE_CARD, border_color: str = BORDER_DEFAULT,
+                show_progress: bool = False, action_text: str | None = None,
+                on_action=None, action_variant: str = "primary"):
+        if not is_widget_alive(self):
+            return
+        self._action_cb = on_action
+        self.card.configure(
+            bg=card_bg,
+            highlightbackground=border_color,
+            highlightcolor=border_color,
+        )
+        self.lbl_icon.configure(text=sanitize_emoji(icon), fg=fg_title, bg=card_bg)
+        self.lbl_title.configure(text=title, fg=fg_title, bg=card_bg)
+        self.lbl_subtitle.configure(text=subtitle, fg=TEXT_MUTED, bg=card_bg)
+
+        try:
+            self.progress.stop()
+            self.progress.pack_forget()
+        except Exception:
+            pass
+        try:
+            self.btn_action.pack_forget()
+        except Exception:
+            pass
+
+        if show_progress:
+            self.progress.pack(fill="x", pady=(0, SP_8))
+            try:
+                self.progress.start(12)
+            except Exception:
+                pass
+
+        if action_text and callable(on_action):
+            if hasattr(self.btn_action, 'set_variant'):
+                self.btn_action.set_variant(action_variant)
+            self.btn_action.configure(text=action_text)
+            self.btn_action.pack(pady=(0, SP_4))
+
+        self.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.tkraise()
+        self._visible = True
+
+    def show_loading(self, title: str = "Memuat data...", subtitle: str = "Mohon tunggu sebentar."):
+        self._render(
+            icon="⏳",
+            title=title,
+            subtitle=subtitle,
+            fg_title=COLOR_PRIMARY,
+            show_progress=True,
+        )
+
+    def show_empty(
+        self,
+        title: str = "Belum ada data",
+        subtitle: str = "Data yang Anda cari belum tersedia atau tidak cocok dengan filter.",
+        action_text: str | None = None,
+        on_action=None,
+    ):
+        self._render(
+            icon="📭",
+            title=title,
+            subtitle=subtitle,
+            fg_title=TEXT_PRIMARY,
+            action_text=action_text,
+            on_action=on_action,
+            action_variant="primary",
+        )
+
+    def show_error(
+        self,
+        title: str = "Gagal memuat data",
+        subtitle: str = "Terjadi kendala saat mengambil data dari server.",
+        on_retry=None,
+        retry_text: str = "Coba lagi",
+    ):
+        self._render(
+            icon="⚠",
+            title=title,
+            subtitle=subtitle,
+            fg_title=TEXT_ERROR,
+            card_bg=BG_ERROR,
+            border_color=BORDER_ERROR,
+            action_text=retry_text,
+            on_action=on_retry,
+            action_variant="danger",
+        )
+
+    def show_offline(
+        self,
+        title: str = "Koneksi terputus (Offline)",
+        subtitle: str = "Server tidak dapat dijangkau. Periksa koneksi jaringan lalu coba lagi.",
+        on_retry=None,
+        retry_text: str = "Coba lagi",
+    ):
+        self._render(
+            icon="📡",
+            title=title,
+            subtitle=subtitle,
+            fg_title=TEXT_WARNING,
+            card_bg=BG_WARNING,
+            border_color=COLOR_WARNING,
+            action_text=retry_text,
+            on_action=on_retry,
+            action_variant="warning",
+        )
+
+    def hide(self):
+        self._visible = False
         if not is_widget_alive(self):
             return
         try:

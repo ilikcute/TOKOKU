@@ -52,7 +52,7 @@ def list_categories(
     if q and q.strip():
         search_term = q.strip().replace("%", r"\%").replace("_", r"\_")
         search_fmt = f"%{search_term}%"
-        query = query.filter(or_(Category.name.ilike(search_fmt), Category.description.ilike(search_fmt)))
+        query = query.filter(or_(Category.name.ilike(search_fmt, escape="\\"), Category.description.ilike(search_fmt, escape="\\")))
     query = query.order_by(Category.name.asc())
 
     total_count = None
@@ -146,7 +146,6 @@ def update_category(
     if not cat:
         raise HTTPException(status_code=404, detail="Kategori tidak ditemukan")
 
-    name_changed = False
     uid = getattr(current_user, "id", None)
 
     if payload.name is not None:
@@ -162,7 +161,6 @@ def update_category(
                 raise HTTPException(status_code=400, detail=f"Kategori '{name_clean}' sudah terdaftar!")
             old_name = cat.name
             cat.name = name_clean
-            name_changed = True
             db.add(CategoryAuditLog(
                 category_id=cat.id, action="UPDATE", field_name="name",
                 old_value=old_name, new_value=name_clean, user_id=uid
@@ -282,10 +280,10 @@ def list_units(
         search_term = q.strip().replace("%", r"\%").replace("_", r"\_")
         search_fmt = f"%{search_term}%"
         query = query.filter(or_(
-            Unit.code.ilike(search_fmt),
-            Unit.name.ilike(search_fmt),
-            Unit.symbol.ilike(search_fmt),
-            Unit.description.ilike(search_fmt)
+            Unit.code.ilike(search_fmt, escape="\\"),
+            Unit.name.ilike(search_fmt, escape="\\"),
+            Unit.symbol.ilike(search_fmt, escape="\\"),
+            Unit.description.ilike(search_fmt, escape="\\")
         ))
     query = query.order_by(Unit.code.asc())
 

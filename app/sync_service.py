@@ -297,8 +297,12 @@ def sync_mysql_to_sqlite_mirror(mysql_session=None, mode="full", since_time=None
                             pending_shifts = cnt
                         else:
                             pending_cash_movs = cnt
-                    except Exception:
-                        pass
+                    except Exception as cnt_err:
+                        logger.error(f"[SYNC] Gagal memeriksa data offline tabel '{tbl_name}': {cnt_err}")
+                        return {
+                            "success": False,
+                            "message": f"Mirror Penuh Ditolak: gagal memverifikasi data offline di tabel '{tbl_name}'. Silakan coba ulang atau cek SQLite lokal."
+                        }
 
             if pending_trxs > 0 or pending_custs > 0 or pending_shifts > 0 or pending_cash_movs > 0:
                 logger.warning(
@@ -529,7 +533,7 @@ def _is_promo_valid_on_date(pr: Promotion, trx_date: date) -> bool:
         return False
     if pr.end_date is not None and pr.end_date < trx_date:
         return False
-    return bool(pr.is_active or pr.end_date is not None)
+    return bool(pr.is_active)
 
 
 def _validate_server_trx_pricing(
@@ -597,7 +601,7 @@ def _validate_server_trx_pricing(
         member_disc_line = quantize_money(dq * dp * cust_disc_pct / Decimal("100"))
         best_promo_disc = Decimal("0.00")
         for pr in dated_promos:
-            if pr.promo_type == PromotionTypeEnum.BUY_X_GET_Y:
+            if pr.promo_type in (PromotionTypeEnum.BUY_X_GET_Y, PromotionTypeEnum.MIN_PURCHASE):
                 continue
             if pr.product_id is None and pr.category_id is None:
                 continue
@@ -607,11 +611,37 @@ def _validate_server_trx_pricing(
                 continue
             pr_pct = Decimal(str(pr.discount_percent or 0))
             pr_amt = to_decimal(pr.discount_amount or 0)
-            is_flat_promo = (pr.promo_type == PromotionTypeEnum.MIN_PURCHASE)
-            cand = quantize_money((dq * dp * pr_pct / Decimal("100")) + (pr_amt if (is_flat_promo or not pr.product_id) else (pr_amt * dq)))
+            cand = quantize_money((dq * dp * pr_pct / Decimal("100")) + (pr_amt * dq if pr.product_id else pr_amt))
             if cand > best_promo_disc:
                 best_promo_disc = cand
         max_allowed_disc += (best_promo_disc + member_disc_line)
+
+    # Promo MIN_PURCHASE berskop produk/kategori dihitung maksimal sekali per promo setelah syarat minimal belanja terpenuhi
+    best_scoped_min_purchase = Decimal("0.00")
+    for pr in dated_promos:
+        if pr.promo_type != PromotionTypeEnum.MIN_PURCHASE or (pr.product_id is None and pr.category_id is None):
+            continue
+        eligible_base = ZERO_MONEY
+        for raw_d in raw_details:
+            if raw_d.get("is_reward"):
+                continue
+            p_obj = prod_map.get(raw_d.get("product_id"))
+            if not p_obj:
+                continue
+            if pr.product_id is not None and pr.product_id != p_obj.id:
+                continue
+            if pr.category_id is not None and pr.category_id != p_obj.category_id:
+                continue
+            eligible_base += quantize_money(_parse_sync_dec(raw_d.get("qty")) * _parse_sync_dec(raw_d.get("sell_price")))
+        min_amt = to_decimal(getattr(pr, "min_purchase_amount", 0) or 0)
+        if eligible_base <= ZERO_MONEY or (min_amt > ZERO_MONEY and eligible_base < min_amt):
+            continue
+        pr_pct = Decimal(str(pr.discount_percent or 0))
+        pr_amt = to_decimal(pr.discount_amount or 0)
+        cand_mp = quantize_money((eligible_base * pr_pct / Decimal("100")) + pr_amt)
+        if cand_mp > best_scoped_min_purchase:
+            best_scoped_min_purchase = cand_mp
+    max_allowed_disc += best_scoped_min_purchase
 
     # Validasi hak & batas kuantitas hadiah BUY_X_GET_Y berdasarkan item pemicu aktual
     for r_pid, req_r_qty in reward_qty_by_prod.items():
@@ -1199,6 +1229,16 @@ def sync_offline_trxs_to_mysql(current_user=None):
 
 
         mysql_db.commit()
+        ledger_keys = (
+            [(f"trx_{t.transaction_no}",) for t in offline_trxs if getattr(t, "transaction_no", None)]
+            + [(f"shift_{s.id}",) for s in offline_shifts if getattr(s, "id", None) is not None]
+            + [(f"cust_{c.code}",) for c in offline_customers if getattr(c, "code", None)]
+            + [(f"mov_{m.voucher_no}",) for m in offline_movs if getattr(m, "voucher_no", None)]
+        )
+        if ledger_keys:
+            sqlite_db.execute(text("CREATE TABLE IF NOT EXISTS _synced_ledger (sync_key TEXT PRIMARY KEY, synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);"))
+            for k_val, in ledger_keys:
+                sqlite_db.execute(text("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (:k);"), {"k": k_val})
         sqlite_db.commit()
 
         return {

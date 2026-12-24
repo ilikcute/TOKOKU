@@ -22,6 +22,7 @@ from desktop.styles import (
     center_window,
     format_rupiah,
     parse_rupiah_input,
+    TEXT_ERROR,
 )
 from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION, ds_search_entry
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
@@ -94,7 +95,7 @@ class InstallmentPaymentModal(StandardModal):
 
         rem_frame = tk.Frame(summary_card, bg=BG_ERROR, padx=SP_12, pady=SP_6, relief="solid", bd=1)
         rem_frame.pack(fill="x", padx=SP_16, pady=(SP_0, SP_10))
-        tk.Label(rem_frame, text=f"SISA TAGIHAN SAAT INI: {format_rupiah(rem_val)}", font=FONT_SUB_SECTION, fg=COLOR_RED, bg=BG_ERROR).pack(anchor="center")
+        tk.Label(rem_frame, text=f"SISA TAGIHAN SAAT INI: {format_rupiah(rem_val)}", font=FONT_SUB_SECTION, fg=TEXT_ERROR, bg=BG_ERROR).pack(anchor="center")
 
         # Form Inputs
         form_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)

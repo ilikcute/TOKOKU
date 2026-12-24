@@ -30,6 +30,7 @@ from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
 from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_save, create_btn_outline
 from desktop.locale_id import get_now_wib, format_date_id, format_rupiah
 from desktop.thermal_printer import get_installed_windows_printers, get_default_windows_printer, print_receipt_silent
+from desktop.styles import FONT_MONO
 
 # Default Template Settings
 DEFAULT_RECEIPT_TEMPLATES = {
@@ -318,7 +319,7 @@ class ReceiptTemplateDialog(StandardModal):
 
         self.lbl_col_indicator = tk.Label(
             preview_header, text="[58mm - 32 Kolom]",
-            font=(FONT_NAME, 8, "bold"), fg=BG_INPUT_MUTED, bg=COLOR_SUCCESS, padx=SP_6, pady=SP_2
+            font=FONT_LABEL, fg=BG_INPUT_MUTED, bg=COLOR_SUCCESS, padx=SP_6, pady=SP_2
         )
         self.lbl_col_indicator.pack(side="right")
 
@@ -330,7 +331,7 @@ class ReceiptTemplateDialog(StandardModal):
         paper_sheet.pack(side="top", anchor="center", fill="y", expand=True, pady=SP_4)
 
         self.txt_preview = tk.Text(
-            paper_sheet, font=(FONT_MONO_NAME, 9), bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+            paper_sheet, font=FONT_MONO, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
             wrap="none", borderwidth=0, padx=SP_4, pady=SP_4, width=46
         )
         scroll_prev_y = ttk.Scrollbar(paper_sheet, orient="vertical", command=self.txt_preview.yview)

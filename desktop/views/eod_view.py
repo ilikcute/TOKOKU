@@ -46,6 +46,7 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import auto_wrap_label, ds_search_entry
 from desktop.locale_id import get_today_wib, parse_date_input
 from desktop.views.datepicker_modal import DatePickerModal
+from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SMALL
 
 logger = get_logger("tokoku.eod")
 
@@ -76,7 +77,7 @@ class EODView(tk.Frame):
 
         tk.Label(
             nav_tab_bar, text="PENUTUPAN HARI (END OF DAY / Z-REPORT)",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_PRIMARY, bg=BG_MAIN
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MAIN
         ).pack(side="left", padx=(SP_2, SP_12))
 
         self.btn_tab_exec = create_tab_button(
@@ -118,11 +119,11 @@ class EODView(tk.Frame):
 
         tk.Label(
             p_head_row, text="DAFTAR HARI OPERASIONAL BELUM TUTUP HARI (PENDING EOD):",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         self.lbl_pending_badge = tk.Label(
-            p_head_row, text="Memeriksa...", font=(FONT_NAME, 9, "bold"),
+            p_head_row, text="Memeriksa...", font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         )
         self.lbl_pending_badge.pack(side="left", padx=(SP_8, SP_0))
@@ -141,7 +142,7 @@ class EODView(tk.Frame):
             pending_inner,
             text="Daftar di bawah menampilkan seluruh tanggal di mana shift kasir pernah dibuka (ShiftLog) tetapi belum ditutup harian. "
                  "Klik / dobel-klik salah satu baris tanggal untuk mengisi form Tutup Hari di bawah secara otomatis.",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, justify="left"
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, justify="left"
         )
         lbl_p_tip.pack(anchor="w", pady=(SP_0, SP_6))
         auto_wrap_label(lbl_p_tip)
@@ -196,14 +197,14 @@ class EODView(tk.Frame):
 
         tk.Label(
             exec_inner, text="FORM EKSEKUSI PENUTUPAN HARI (CLOSE THE DAY):",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_DANGER, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=COLOR_DANGER, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
         info_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
         info_row.pack(fill="x", pady=(SP_0, SP_6))
 
         self.lbl_selected_eod_info = tk.Label(
-            info_row, text="", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD
+            info_row, text="", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         )
         self.lbl_selected_eod_info.pack(side="left", anchor="w")
 
@@ -215,9 +216,9 @@ class EODView(tk.Frame):
         input_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
         input_row.pack(fill="x", pady=(SP_0, SP_6))
 
-        tk.Label(input_row, text="Tanggal Tutup Hari *:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(input_row, text="Tanggal Tutup Hari *:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eod_date = ds_search_entry(
-            input_row, placeholder="", width=14, font=(FONT_NAME, 10, "bold")
+            input_row, placeholder="", width=14, font=FONT_LABEL
         )
         self.ent_eod_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         self.ent_eod_date.pack(side="left", padx=(SP_6, SP_4))
@@ -231,9 +232,9 @@ class EODView(tk.Frame):
         )
         self.btn_eod_cal.pack(side="left", padx=(SP_0, SP_16))
 
-        tk.Label(input_row, text="Catatan Supervisor:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(input_row, text="Catatan Supervisor:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eod_notes = ds_search_entry(
-            input_row, placeholder="", width=30, font=(FONT_NAME, 10)
+            input_row, placeholder="", width=30, font=FONT_SMALL
         )
         self.ent_eod_notes.insert(0, "Tutup buku kasir harian")
         self.ent_eod_notes.pack(side="left", padx=(SP_6, SP_16))
@@ -243,7 +244,7 @@ class EODView(tk.Frame):
         )
         self.btn_eod_exec.pack(side="right")
 
-        self.lbl_eod_info = tk.Label(exec_inner, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
+        self.lbl_eod_info = tk.Label(exec_inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.progress_eod = ttk.Progressbar(exec_inner, mode="indeterminate")
 
         # Petunjuk Singkat
@@ -254,7 +255,7 @@ class EODView(tk.Frame):
             text="Petunjuk Operasional: Seluruh sesi shift kasir pada hari terkait WAJIB ditutup terlebih dahulu (X-Report) "
                  "beserta penghitungan fisik uang laci kasir. Sistem akan MENOLAK Tutup Hari jika masih ada shift berstatus OPEN "
                  "demi mencegah celah kecurangan. Setelah Tutup Hari berhasil, seluruh transaksi dikunci permanen dan Laporan Resmi Z-Report diterbitkan.",
-            font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left"
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, justify="left"
         )
         lbl_eod_guide.pack(anchor="w")
         auto_wrap_label(lbl_eod_guide)
@@ -262,7 +263,7 @@ class EODView(tk.Frame):
         # =====================================================================
         # TAB 2: RIWAYAT Z-REPORT TOKO (FULL SCREEN TABLE VIEW)
         # =====================================================================
-        hist_card = ctk.CTkFrame(self.tab_frame_hist, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        hist_card = ctk.CTkFrame(self.tab_frame_hist, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         hist_card.pack(fill="both", expand=True)
 
         hist_head = tk.Frame(hist_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -270,7 +271,7 @@ class EODView(tk.Frame):
 
         tk.Label(
             hist_head, text="RIWAYAT PENUTUPAN HARI (Z-REPORT RESMI TOKO):",
-            font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         self.btn_reopen_z = create_btn_danger(

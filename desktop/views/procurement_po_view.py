@@ -104,7 +104,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         container.pack(fill="both", expand=True)
 
         # Main Content Card
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         f = main_card
@@ -1132,7 +1132,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
 
         tree_po_items.column("no", width=35, minwidth=35, anchor="center")
         tree_po_items.column("name", width=250, minwidth=180, anchor="w")
-        tree_po_items.column("qty", width=95, minwidth=80, anchor="center")
+        tree_po_items.column("qty", width=95, minwidth=80, anchor="e")
         tree_po_items.column("buy_price", width=120, minwidth=100, anchor="e")
         tree_po_items.column("subtotal", width=140, minwidth=110, anchor="e")
 
@@ -1647,7 +1647,7 @@ class ProcurementPOView(SupplierResolverMixin, tk.Frame):
         tree_dtl.column("no", width=40, minwidth=40, anchor="center")
         tree_dtl.column("barcode", width=130, minwidth=110, anchor="center")
         tree_dtl.column("name", width=280, minwidth=200, anchor="w")
-        tree_dtl.column("qty", width=110, minwidth=80, anchor="center")
+        tree_dtl.column("qty", width=110, minwidth=80, anchor="e")
         tree_dtl.column("price", width=130, minwidth=100, anchor="e")
         tree_dtl.column("subtotal", width=150, minwidth=120, anchor="e")
 

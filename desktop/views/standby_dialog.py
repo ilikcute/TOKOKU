@@ -40,6 +40,7 @@ from desktop.spacing import (
 )
 from desktop.views.button_helper import create_btn_primary, create_btn_outline
 from desktop.api_client import api_client, run_in_background
+from desktop.styles import FONT_ICON_MD
 
 class StandbyDialog(tk.Toplevel):
     """
@@ -101,7 +102,7 @@ class StandbyDialog(tk.Toplevel):
 
         icon_text = "🔒" if EMOJI_SUPPORTED else "[*]"
         lbl_icon = tk.Label(
-            header, text=icon_text, font=("Segoe UI Emoji", 20) if EMOJI_SUPPORTED else (FONT_NAME, 12, "bold"),
+            header, text=icon_text, font=FONT_ICON_MD if EMOJI_SUPPORTED else (FONT_NAME, 12, "bold"),
             bg=BG_SIDEBAR_HOVER, fg=POSNET_YELLOW, width=3, height=1, relief="flat"
         )
         lbl_icon.pack(side="left", padx=(SP_0, SP_12))
@@ -111,12 +112,12 @@ class StandbyDialog(tk.Toplevel):
 
         tk.Label(
             title_box, text="TERMINAL DALAM MODE SIAGA",
-            font=(FONT_NAME, 11, "bold"), fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
+            font=FONT_LABEL, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
         ).pack(anchor="w")
 
         tk.Label(
             title_box, text="Layar dikunci otomatis demi keamanan transaksi kasir",
-            font=(FONT_NAME, 8), fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
+            font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
         ).pack(anchor="w", pady=(SP_2, SP_0))
 
         # 2. Main Card
@@ -133,13 +134,13 @@ class StandbyDialog(tk.Toplevel):
 
         tk.Label(
             info_box, text=f"Kasir Aktif: {c_name} ({c_role})",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
         ).pack(anchor="w")
 
         time_now = datetime.now().strftime("%H:%M:%S WIB")
         tk.Label(
             info_box, text=f"Waktu Terkunci: {time_now} | Sesi Shift: #{s_num}",
-            font=(FONT_NAME, 8), fg=TEXT_MUTED, bg=BG_INPUT_MUTED
+            font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED
         ).pack(anchor="w", pady=(SP_2, SP_0))
 
         tk.Label(

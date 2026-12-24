@@ -82,7 +82,8 @@ def decrypt_bot_token(token_enc: str | None) -> str:
         return ""
     try:
         return _get_fernet().decrypt(token_enc.encode("ascii")).decode("utf-8")
-    except (InvalidToken, Exception):
+    except (InvalidToken, Exception) as exc:
+        logger.warning(f"[TELEGRAM] Gagal mendekripsi bot token tersimpan: {type(exc).__name__} (cek SECRET_KEY/TELEGRAM_ENCRYPTION_KEY)")
         return ""
 
 
@@ -172,7 +173,7 @@ def _compute_shift_cash_metrics(
         func.coalesce(func.sum(Transaction.grand_total), 0),
     ).filter(
         Transaction.shift_id.in_(shift_ids),
-        Transaction.status != "VOID",
+        or_(Transaction.status.is_(None), Transaction.status != "VOID"),
         Transaction.payment_method == PaymentMethodEnum.CASH,
     ).group_by(Transaction.shift_id).all():
         cash_non_split[int(sid)] = to_decimal(amt or 0)
@@ -183,7 +184,7 @@ def _compute_shift_cash_metrics(
         func.coalesce(func.sum(TransactionPayment.amount), 0),
     ).join(Transaction, Transaction.id == TransactionPayment.transaction_id).filter(
         Transaction.shift_id.in_(shift_ids),
-        Transaction.status != "VOID",
+        or_(Transaction.status.is_(None), Transaction.status != "VOID"),
         Transaction.payment_method == PaymentMethodEnum.SPLIT,
         TransactionPayment.payment_method == PaymentMethodEnum.CASH,
     ).group_by(Transaction.shift_id).all():

@@ -636,9 +636,18 @@ def check_license_status():
             pass
 
         try:
-            hidden_start = read_hidden_trial_start()
+            hidden_start, hidden_last = read_hidden_trial_state()
             if hidden_start:
-                res = _evaluate_trial_window(hidden_start, current_hwid, _now_wib_naive(), fallback_err=str(e))
+                rollback_ref_dt = None
+                if hidden_last:
+                    try:
+                        rollback_ref_dt = datetime.strptime(hidden_last, "%Y-%m-%d")
+                    except Exception:
+                        rollback_ref_dt = None
+                res = _evaluate_trial_window(
+                    hidden_start, current_hwid, _now_wib_naive(),
+                    rollback_ref_dt=rollback_ref_dt, fallback_err=str(e),
+                )
                 if res.get("status") == "TRIAL" or "Manipulasi" in res.get("message", ""):
                     return res
         except Exception:

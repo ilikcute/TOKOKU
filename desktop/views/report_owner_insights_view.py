@@ -43,6 +43,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
+from desktop.styles import FONT_BOLD, FONT_LABEL, FONT_MICRO
 
 
 class ReportOwnerInsightsView(tk.Frame):
@@ -153,7 +154,7 @@ class ReportOwnerInsightsView(tk.Frame):
         self.load_active_tab(force=True)
 
     def _build_kpi_row(self, parent, defs):
-        card = FlatCardFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        card = FlatCardFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="x", pady=(SP_0, SP_8))
         grid = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8)
         grid.pack(fill="x")
@@ -163,10 +164,10 @@ class ReportOwnerInsightsView(tk.Frame):
         for col, (title, key, default_val, color) in enumerate(defs):
             box = tk.Frame(grid, bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_10, pady=SP_6)
             box.grid(row=0, column=col, padx=SP_4, sticky="nsew")
-            tk.Label(box, text=title, font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-            val_lbl = tk.Label(box, text=default_val, font=(FONT_NAME, 12, "bold"), fg=color, bg=BG_INPUT_MUTED)
+            tk.Label(box, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+            val_lbl = tk.Label(box, text=default_val, font=FONT_BOLD, fg=color, bg=BG_INPUT_MUTED)
             val_lbl.pack(anchor="w", pady=(SP_2, SP_0))
-            sub_lbl = tk.Label(box, text="-", font=(FONT_NAME, 9), fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED)
+            sub_lbl = tk.Label(box, text="-", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED)
             sub_lbl.pack(anchor="w")
             labels[key] = (val_lbl, sub_lbl)
         return labels
@@ -194,7 +195,7 @@ class ReportOwnerInsightsView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # Header + Filter Global
-        top_card = FlatCardFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        top_card = FlatCardFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         top_card.pack(fill="x", pady=(SP_0, SP_10))
         top_inner = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         top_inner.pack(fill="x")
@@ -204,7 +205,7 @@ class ReportOwnerInsightsView(tk.Frame):
         tk.Label(
             r1,
             text="PUSAT KEPUTUSAN OWNER — TARGET, PROMO, JADWAL STAF & EFISIENSI BIAYA",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_PRIMARY,
             bg=BG_SURFACE_CARD,
         ).pack(side="left")
@@ -241,20 +242,20 @@ class ReportOwnerInsightsView(tk.Frame):
         self.cb_year.pack(side="left", padx=(SP_0, SP_12))
 
         ds_filter_label(r2, text="Rentang Analisis (maks 90 hr):").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_start = ds_search_entry(r2, placeholder="", width=11, font=(FONT_NAME, 9))
+        self.ent_start = ds_search_entry(r2, placeholder="", width=11, font=FONT_MICRO)
         self.ent_start.insert(0, (today - timedelta(days=29)).strftime("%Y-%m-%d"))
         self.ent_start.pack(side="left", padx=(SP_0, SP_2))
         create_btn_datepicker(r2, size="filter", command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_start, companion_entry=self.ent_end, max_range_days=90)).pack(side="left", padx=(SP_0, SP_4))
 
-        tk.Label(r2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
-        self.ent_end = ds_search_entry(r2, placeholder="", width=11, font=(FONT_NAME, 9))
+        tk.Label(r2, text="s/d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
+        self.ent_end = ds_search_entry(r2, placeholder="", width=11, font=FONT_MICRO)
         self.ent_end.insert(0, today.strftime("%Y-%m-%d"))
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
         create_btn_datepicker(r2, size="filter", command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_end, companion_entry=self.ent_start, max_range_days=90)).pack(side="left", padx=(SP_0, SP_8))
 
         create_btn_primary(r2, text="Terapkan", size="filter", command=self._on_filter_changed).pack(side="left")
 
-        self.lbl_status = tk.Label(r2, text="", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_status = tk.Label(r2, text="", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_status.pack(side="right")
 
         # Notebook 4 Tab
@@ -290,16 +291,16 @@ class ReportOwnerInsightsView(tk.Frame):
         bi.pack(fill="x")
 
         ds_filter_label(bi, text="Target Omset (Rp):").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_target_rev = ds_search_entry(bi, placeholder="cth: 150000000", width=16, font=(FONT_NAME, 9))
+        self.ent_target_rev = ds_search_entry(bi, placeholder="cth: 150000000", width=16, font=FONT_MICRO)
         self.ent_target_rev.pack(side="left", padx=(SP_0, SP_10))
 
         ds_filter_label(bi, text="Target Margin (%):").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_target_margin = ds_search_entry(bi, placeholder="20", width=6, font=(FONT_NAME, 9))
+        self.ent_target_margin = ds_search_entry(bi, placeholder="20", width=6, font=FONT_MICRO)
         self.ent_target_margin.insert(0, "20")
         self.ent_target_margin.pack(side="left", padx=(SP_0, SP_10))
 
         ds_filter_label(bi, text="Batas OPEX (%):").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_max_opex = ds_search_entry(bi, placeholder="15", width=6, font=(FONT_NAME, 9))
+        self.ent_max_opex = ds_search_entry(bi, placeholder="15", width=6, font=FONT_MICRO)
         self.ent_max_opex.insert(0, "15")
         self.ent_max_opex.pack(side="left", padx=(SP_0, SP_10))
 
@@ -320,7 +321,7 @@ class ReportOwnerInsightsView(tk.Frame):
         rec_card.pack(fill="x", pady=(SP_0, SP_8))
         rec_in = tk.Frame(rec_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
         rec_in.pack(fill="x")
-        tk.Label(rec_in, text="REKOMENDASI EVENT & KEGIATAN PENUTUP TARGET", font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_4))
+        tk.Label(rec_in, text="REKOMENDASI EVENT & KEGIATAN PENUTUP TARGET", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_4))
         self.tree_events = self._build_tree(rec_in, [
             ("priority", "Prioritas", 80, "center"),
             ("event_type", "Jenis Kegiatan", 160, "w"),
@@ -334,7 +335,7 @@ class ReportOwnerInsightsView(tk.Frame):
         mem_card.pack(fill="both", expand=True)
         mem_in = tk.Frame(mem_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
         mem_in.pack(fill="both", expand=True)
-        self.lbl_mem_hdr = tk.Label(mem_in, text="SEGMENTASI MEMBER TARGET PROMO / WA BROADCAST", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
+        self.lbl_mem_hdr = tk.Label(mem_in, text="SEGMENTASI MEMBER TARGET PROMO / WA BROADCAST", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
         self.lbl_mem_hdr.pack(anchor="w", pady=(SP_0, SP_4))
         self.tree_members = self._build_tree(mem_in, [
             ("segment", "Segmen", 90, "center"),
@@ -399,7 +400,7 @@ class ReportOwnerInsightsView(tk.Frame):
         tbl_card.pack(fill="both", expand=True)
         tbl_in = tk.Frame(tbl_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8)
         tbl_in.pack(fill="both", expand=True)
-        self.lbl_staff_src = tk.Label(tbl_in, text="MATRIKS BEBAN TRANSAKSI (HARI x JAM) VS JUMLAH STAF HADIR", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
+        self.lbl_staff_src = tk.Label(tbl_in, text="MATRIKS BEBAN TRANSAKSI (HARI x JAM) VS JUMLAH STAF HADIR", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
         self.lbl_staff_src.pack(anchor="w", pady=(SP_0, SP_4))
 
         self.tree_staff = self._build_tree(tbl_in, [
@@ -431,7 +432,7 @@ class ReportOwnerInsightsView(tk.Frame):
         top_card.pack(fill="both", expand=True, pady=(SP_0, SP_8))
         top_in = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
         top_in.pack(fill="both", expand=True)
-        tk.Label(top_in, text="RINCIAN BEBAN OPERASIONAL (GL & KAS LACI) — PERBANDINGAN PERIODE SEBELUMNYA", font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_4))
+        tk.Label(top_in, text="RINCIAN BEBAN OPERASIONAL (GL & KAS LACI) — PERBANDINGAN PERIODE SEBELUMNYA", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_4))
         self.tree_cost = self._build_tree(top_in, [
             ("src", "Sumber", 80, "center"),
             ("code", "Kode / Kategori", 130, "w"),
@@ -447,7 +448,7 @@ class ReportOwnerInsightsView(tk.Frame):
         tip_card.pack(fill="x")
         tip_in = tk.Frame(tip_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
         tip_in.pack(fill="x")
-        tk.Label(tip_in, text="PRIORITAS PENGHEMATAN & PENUTUPAN KEBOCORAN LABA", font=(FONT_NAME, 9, "bold"), fg=COLOR_DANGER, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_4))
+        tk.Label(tip_in, text="PRIORITAS PENGHEMATAN & PENUTUPAN KEBOCORAN LABA", font=FONT_LABEL, fg=COLOR_DANGER, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_4))
         self.tree_tips = self._build_tree(tip_in, [
             ("area", "Area Kebocoran", 200, "w"),
             ("impact", "Dampak Rupiah", 130, "e"),

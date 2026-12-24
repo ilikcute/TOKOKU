@@ -157,17 +157,30 @@ def record_stock_movement(
             target_rack_id = to_rack_id if to_store_id else from_rack_id
             stock_rec = stocks_locked.get(("to" if to_store_id else "from", target_store_id))
             if stock_rec:
-                stock_rec.stock_qty = max(Decimal("0.000"), stock_rec.stock_qty + qty_dec)
+                prev_qty = to_decimal(stock_rec.stock_qty)
+                new_qty = max(Decimal("0.000"), prev_qty + qty_dec)
+                applied_delta = new_qty - prev_qty
+                stock_rec.stock_qty = new_qty
                 stock_rec.updated_at = now
             else:
+                new_qty = max(Decimal("0.000"), qty_dec)
+                applied_delta = new_qty
                 new_stock = ProductStock(
                     product_id=product_id,
                     warehouse_store_id=target_store_id,
                     rack_shelf_id=target_rack_id,
-                    stock_qty=max(Decimal("0.000"), qty_dec),
+                    stock_qty=new_qty,
                     updated_at=now
                 )
                 db.add(new_stock)
+            if applied_delta != qty_dec:
+                logger.warning(
+                    f"[STOCK OPNAME] Delta dipotong dari {qty_dec} menjadi {applied_delta} "
+                    f"(produk #{product_id}, toko #{target_store_id}) agar saldo tidak negatif dan ledger tetap sinkron."
+                )
+                movement.qty = applied_delta
+                if applied_delta == Decimal("0.000"):
+                    db.expunge(movement)
 
     return movement
 

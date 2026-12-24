@@ -75,50 +75,50 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
 
         # Row 1: Title & Action CRUD Buttons (PACK BUTTONS FIRST on right to prevent clipping on 1366x768)
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 6))
+        r1.pack(fill="x", pady=(0, 4))
 
         act_box = tk.Frame(r1, bg=BG_SURFACE_CARD)
         act_box.pack(side="right")
 
         btn_refresh = create_btn_secondary(act_box, text="Segarkan", size="sm", command=self.load_data)
-        btn_refresh.pack(side="right", padx=(2, 0))
+        btn_refresh.pack(side="right", padx=(0, 0))
 
         self.btn_del = create_btn_danger(act_box, text="Hapus Rak", size="sm", command=self._delete_selected_rack)
-        self.btn_del.pack(side="right", padx=2)
+        self.btn_del.pack(side="right", padx=0)
         self.btn_del.configure(state="disabled")
 
         self.btn_print = create_btn_warning(act_box, text="Cetak Planogram", size="sm", command=self.open_print_planogram_dialog)
-        self.btn_print.pack(side="right", padx=2)
+        self.btn_print.pack(side="right", padx=0)
         self.btn_print.configure(state="disabled")
 
         self.btn_view_prods = create_btn_primary(act_box, text="Lihat Produk", size="sm", command=self.open_view_products_dialog)
-        self.btn_view_prods.pack(side="right", padx=2)
+        self.btn_view_prods.pack(side="right", padx=0)
         self.btn_view_prods.configure(state="disabled")
 
         self.btn_edit = create_btn_secondary(act_box, text="Edit Rak", size="sm", command=self.open_edit_rack_dialog)
-        self.btn_edit.pack(side="right", padx=2)
+        self.btn_edit.pack(side="right", padx=0)
         self.btn_edit.configure(state="disabled")
 
         self.btn_add = create_btn_add(act_box, text="Tambah Rak", size="sm", command=self.open_add_rack_dialog)
-        self.btn_add.pack(side="right", padx=2)
+        self.btn_add.pack(side="right", padx=0)
         if not self._can_manage_racks():
             self.btn_add.configure(state="disabled")
 
         tk.Label(
             r1, text="MASTER RAK & PLANOGRAM",
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(2, 10))
+        ).pack(side="left", padx=(0, 8))
 
         # Row 2: Search, Filter, Reset, and Live Count Info
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
 
-        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(2, 4))
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, 4))
         self.ent_search = ds_search_entry(
             r2, placeholder="Filter kode / nama rak / lorong...", width=220,
             on_change=self._on_search_key
         )
-        self.ent_search.pack(side="left", padx=(0, 10))
+        self.ent_search.pack(side="left", padx=(0, 8))
 
         ds_filter_label(r2, text="Tipe:").pack(side="left", padx=(0, 4))
         self.cb_filter_type = ds_filter_combobox(
@@ -126,11 +126,11 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             values=["Semua Tipe", "Rak Display Toko", "Rak Gudang Cadangan"],
             on_select=lambda: self.load_data(reset_page=True)
         )
-        self.cb_filter_type.pack(side="left", padx=(0, 10))
+        self.cb_filter_type.pack(side="left", padx=(0, 8))
         self.cb_filter_type.set("Semua Tipe")
 
         btn_reset_filter = ds_filter_button(r2, text="↺ Reset", command=self._reset_filters)
-        btn_reset_filter.pack(side="left", padx=(0, 10))
+        btn_reset_filter.pack(side="left", padx=(0, 8))
 
         self.lbl_count_info = tk.Label(
             r2, text="Total: 0 rak", font=FONT_LABEL,
@@ -143,7 +143,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         tree_card.pack(fill="both", expand=True)
 
         self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
+        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 4))
 
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True, padx=12, pady=(8, 4))
@@ -318,17 +318,17 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=10)
+        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=8)
         inner.pack(fill="both", expand=True)
 
         top_bar = tk.Frame(inner, bg=BG_MODAL_CARD)
         top_bar.pack(fill="x", pady=(0, 8))
 
-        tk.Label(top_bar, text="Filter Produk:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 6))
+        tk.Label(top_bar, text="Filter Produk:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 4))
         ent_filter_prod = ds_search_entry(
             top_bar, placeholder_text="Filter barcode / nama produk...", width=240
         )
-        ent_filter_prod.pack(side="left", padx=(0, 10))
+        ent_filter_prod.pack(side="left", padx=(0, 8))
 
         lbl_count = tk.Label(top_bar, text="Memuat produk...", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_MODAL_CARD)
         lbl_count.pack(side="right")
@@ -352,7 +352,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         prod_tree.column("category", width=110, anchor="w")
         prod_tree.column("unit", width=60, anchor="center")
         prod_tree.column("price", width=95, anchor="e")
-        prod_tree.column("stock", width=75, anchor="center")
+        prod_tree.column("stock", width=75, anchor="e")
 
         prod_scroll = ttk.Scrollbar(table_box, orient="vertical", command=prod_tree.yview)
         prod_scroll_x = ttk.Scrollbar(table_box, orient="horizontal", command=prod_tree.xview)
@@ -431,7 +431,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=10)
+        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=8)
         inner.pack(fill="both", expand=True)
 
         txt_frame = tk.Frame(inner, bg=BG_MODAL_CARD)
@@ -439,7 +439,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
 
         txt_preview = tk.Text(
             txt_frame, font=FONT_MONO, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            wrap="none", padx=10, pady=10, relief="solid", bd=1
+            wrap="none", padx=8, pady=8, relief="solid", bd=1
         )
         scroll_txt_y = ttk.Scrollbar(txt_frame, orient="vertical", command=txt_preview.yview)
         scroll_txt_x = ttk.Scrollbar(txt_frame, orient="horizontal", command=txt_preview.xview)

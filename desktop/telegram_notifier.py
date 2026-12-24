@@ -28,7 +28,7 @@ def redact_telegram_token(text: Any) -> str:
     """Menyensor pola token bot Telegram (dengan/tanpa prefiks 'bot') agar tidak bocor di UI atau log."""
     if not text:
         return ""
-    return re.sub(r'(?:bot)?\d{6,15}:[A-Za-z0-9_-]{20,}', 'bot***', str(text))
+    return re.sub(r'(?:bot)?\d{5,15}:[A-Za-z0-9_-]{9,}', 'bot***', str(text))
 
 def esc(val: Any) -> str:
     """Escape teks pengguna/sistem agar aman diinterpolasi ke format HTML Telegram."""

@@ -32,6 +32,7 @@ from desktop.styles import (
     BG_ERROR,
     BG_WARNING_LIGHT,
     attach_focus_lifecycle,
+    TEXT_ERROR,
 )
 from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_MICRO
 from desktop.spacing import (
@@ -62,6 +63,8 @@ from desktop.license_core import (
     save_registry_activation,
 )
 import logging
+from desktop.styles import FONT_MONO
+from desktop.styles import FONT_MONO_BOLD
 logger = logging.getLogger(__name__)
 
 
@@ -102,7 +105,7 @@ class ActivationDialog(StandardModal):
 
         self.lbl_badge_status = tk.Label(
             self.bottom_bar, text="Lisensi Teraktivasi Permanen",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_MODAL_CANVAS
+            font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_MODAL_CANVAS
         )
 
         # 2. Main Card Container (2 Kolom Simetris & Proporsional)
@@ -127,7 +130,7 @@ class ActivationDialog(StandardModal):
         form_grid.columnconfigure(1, weight=1)
 
         def _add_field(row, label_text, default_val=""):
-            tk.Label(form_grid, text=label_text, font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=row, column=0, sticky="w", pady=SP_2)
+            tk.Label(form_grid, text=label_text, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=row, column=0, sticky="w", pady=SP_2)
             ent = tk.Entry(form_grid, font=FONT_CAPTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
             ent.grid(row=row, column=1, sticky="ew", pady=SP_2, ipady=2)
             if default_val:
@@ -140,12 +143,12 @@ class ActivationDialog(StandardModal):
         self.ent_phone = _add_field(2, "Nomor Telepon", "082243311441")
 
         # Row 3: Hardware ID
-        tk.Label(form_grid, text="Hardware ID (HWID)", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=SP_2)
+        tk.Label(form_grid, text="Hardware ID (HWID)", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=SP_2)
         hw_box = tk.Frame(form_grid, bg=BG_MODAL_CARD)
         hw_box.grid(row=3, column=1, sticky="ew", pady=SP_2)
         hw_box.columnconfigure(0, weight=1)
 
-        self.ent_hwid = tk.Entry(hw_box, font=(FONT_NAME, 9, "bold"), bg=BG_INFO_CONTAINER, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+        self.ent_hwid = tk.Entry(hw_box, font=FONT_LABEL, bg=BG_INFO_CONTAINER, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
         self.ent_hwid.grid(row=0, column=0, sticky="ew", padx=(0, SP_6), ipady=2)
         self.ent_hwid.insert(0, self.current_hwid)
         self.ent_hwid.configure(state="readonly")
@@ -154,30 +157,30 @@ class ActivationDialog(StandardModal):
         self.ent_install_date = _add_field(4, "Tanggal Instal", datetime.now().strftime("%Y-%m-%d"))
 
         # Row 5: 5 Blok Kode Aktivasi
-        tk.Label(form_grid, text="Kode Aktivasi", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=5, column=0, sticky="w", pady=(SP_4, SP_2))
+        tk.Label(form_grid, text="Kode Aktivasi", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=5, column=0, sticky="w", pady=(SP_4, SP_2))
         box_frame = tk.Frame(form_grid, bg=BG_MODAL_CARD)
         box_frame.grid(row=5, column=1, sticky="ew", pady=(SP_4, SP_2))
 
         self.key_entries = []
         for i in range(5):
             box_frame.columnconfigure(i * 2, weight=1, uniform="keybox")
-            ent = tk.Entry(box_frame, font=(FONT_MONO_NAME, 9, "bold"), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, justify="center", relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
+            ent = tk.Entry(box_frame, font=FONT_MONO_BOLD, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, justify="center", relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT)
             ent.grid(row=0, column=i * 2, sticky="ew", ipady=2)
             attach_focus_lifecycle(ent)
             self.key_entries.append(ent)
             if i < 4:
-                tk.Label(box_frame, text="-", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=0, column=i * 2 + 1, padx=SP_2)
+                tk.Label(box_frame, text="-", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=0, column=i * 2 + 1, padx=SP_2)
 
         self.ent_k1, self.ent_k2, self.ent_k3, self.ent_k4, self.ent_k5 = self.key_entries
 
         # Row 6: Digital Signature (Ed25519)
-        tk.Label(form_grid, text="Digital Signature", font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=(SP_2, SP_2))
+        tk.Label(form_grid, text="Digital Signature", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=6, column=0, sticky="w", pady=(SP_2, SP_2))
         sig_box = tk.Frame(form_grid, bg=BG_MODAL_CARD)
         sig_box.grid(row=6, column=1, sticky="ew", pady=(SP_2, SP_2))
         sig_box.columnconfigure(0, weight=1)
 
         self.ent_signature = tk.Entry(
-            sig_box, font=(FONT_MONO_NAME, 9), bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
+            sig_box, font=FONT_MONO, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
             relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS,
             highlightbackground=BORDER_DEFAULT
         )
@@ -210,7 +213,7 @@ class ActivationDialog(StandardModal):
         # Status Card Lisensi
         self.status_card = tk.Frame(left_panel, bg=BG_SUCCESS, relief="solid", bd=1, padx=SP_10, pady=SP_6, highlightbackground=BORDER_DEFAULT)
         self.status_card.pack(fill="x", pady=(SP_6, 0))
-        self.lbl_status = tk.Label(self.status_card, text="Memeriksa Status Lisensi...", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg=BG_SUCCESS, wraplength=380, justify="left")
+        self.lbl_status = tk.Label(self.status_card, text="Memeriksa Status Lisensi...", font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SUCCESS, wraplength=380, justify="left")
         self.lbl_status.pack(anchor="w")
 
         # --- PANEL KANAN: PETUNJUK & FORMAT WHATSAPP ---
@@ -224,28 +227,28 @@ class ActivationDialog(StandardModal):
         steps_grid.columnconfigure(0, weight=0, minsize=24)
         steps_grid.columnconfigure(1, weight=1)
 
-        tk.Label(steps_grid, text="[1]", font=(FONT_NAME, 9, "bold"), bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, padx=2, pady=1).grid(row=0, column=0, sticky="nw", pady=(0, SP_4))
+        tk.Label(steps_grid, text="[1]", font=FONT_LABEL, bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, padx=0, pady=0).grid(row=0, column=0, sticky="nw", pady=(0, SP_4))
         tk.Label(steps_grid, text="Lengkapi Nama & No. HP Anda pada form di sebelah kiri.", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, justify="left", wraplength=310).grid(row=0, column=1, sticky="w", padx=(SP_6, 0), pady=(0, SP_4))
 
-        tk.Label(steps_grid, text="[2]", font=(FONT_NAME, 9, "bold"), bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, padx=2, pady=1).grid(row=1, column=0, sticky="nw", pady=(0, SP_4))
+        tk.Label(steps_grid, text="[2]", font=FONT_LABEL, bg=COLOR_PRIMARY, fg=TEXT_ON_DARK, padx=0, pady=0).grid(row=1, column=0, sticky="nw", pady=(0, SP_4))
         tk.Label(steps_grid, text=f"Klik tombol di bawah untuk menyalin pesan ke WhatsApp ({DEVELOPER_PHONE}).", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, justify="left", wraplength=310).grid(row=1, column=1, sticky="w", padx=(SP_6, 0), pady=(0, SP_4))
 
         create_btn_success(right_panel, text="Salin Format Pesan WhatsApp", size="sm", command=self._copy_wa_message).pack(fill="x", pady=(SP_2, SP_6))
 
         code_box = tk.Frame(right_panel, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=SP_8, pady=SP_4)
         code_box.pack(fill="x", pady=(0, SP_6))
-        tk.Label(code_box, text="Format Teks WhatsApp / SMS:", font=(FONT_NAME, 9, "bold"), fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED, anchor="w").pack(anchor="w")
+        tk.Label(code_box, text="Format Teks WhatsApp / SMS:", font=FONT_LABEL, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED, anchor="w").pack(anchor="w")
         self.lbl_format_preview = tk.Label(
             code_box, text=f"Contoh: MT02 LIKIN 082243311441 {self.current_hwid} {datetime.now().strftime('%Y-%m-%d')}",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_INPUT_MUTED, anchor="w", wraplength=300, justify="left"
+            font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_INPUT_MUTED, anchor="w", wraplength=300, justify="left"
         )
-        self.lbl_format_preview.pack(anchor="w", pady=(1, 0))
+        self.lbl_format_preview.pack(anchor="w", pady=(0, 0))
 
         step3_grid = tk.Frame(right_panel, bg=BG_MODAL_CARD)
         step3_grid.pack(fill="x", pady=(0, SP_4))
         step3_grid.columnconfigure(0, weight=0, minsize=24)
         step3_grid.columnconfigure(1, weight=1)
-        tk.Label(step3_grid, text="[3]", font=(FONT_NAME, 9, "bold"), bg=BG_MODAL_HEADER, fg=TEXT_ON_DARK, padx=2, pady=1).grid(row=0, column=0, sticky="nw")
+        tk.Label(step3_grid, text="[3]", font=FONT_LABEL, bg=BG_MODAL_HEADER, fg=TEXT_ON_DARK, padx=0, pady=0).grid(row=0, column=0, sticky="nw")
         tk.Label(step3_grid, text="Masukkan 5 blok kode serial balasan Developer, lalu klik 'Aktifkan Sekarang'.", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, justify="left", wraplength=310).grid(row=0, column=1, sticky="w", padx=(SP_6, 0))
 
         # Tombol aksi praktis aktivasi
@@ -259,8 +262,8 @@ class ActivationDialog(StandardModal):
 
         notes_card = tk.Frame(right_panel, bg=BG_WARNING_LIGHT, relief="solid", bd=1, padx=SP_8, pady=SP_4)
         notes_card.pack(fill="x", pady=(SP_4, 0))
-        tk.Label(notes_card, text="CATATAN KEAMANAN HARDWARE:", font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, anchor="w").pack(anchor="w")
-        tk.Label(notes_card, text="• Lisensi terikat unik pada Hardware ID komputer ini.\n• Masa Percobaan (Trial) berlaku 30 Hari sejak instalasi.", font=FONT_MICRO, fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, justify="left", anchor="w", wraplength=300).pack(anchor="w", pady=(2, 0))
+        tk.Label(notes_card, text="CATATAN KEAMANAN HARDWARE:", font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, anchor="w").pack(anchor="w")
+        tk.Label(notes_card, text="• Lisensi terikat unik pada Hardware ID komputer ini.\n• Masa Percobaan (Trial) berlaku 30 Hari sejak instalasi.", font=FONT_MICRO, fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, justify="left", anchor="w", wraplength=300).pack(anchor="w", pady=(0, 0))
 
         tk.Label(right_panel, text=f"No Developer: WA {DEVELOPER_PHONE} | {DEVELOPER_EMAIL}", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(side="bottom", anchor="w", pady=(SP_4, 0))
 
@@ -322,7 +325,7 @@ class ActivationDialog(StandardModal):
             self.status_card.configure(bg=BG_ERROR)
             self.lbl_status.configure(
                 text=f"STATUS: TRIAL TELAH HABIS (0 Hari)\nWajib Hubungi Developer {DEVELOPER_PHONE} untuk Aktivasi",
-                fg=COLOR_RED, bg=BG_ERROR
+                fg=TEXT_ERROR, bg=BG_ERROR
             )
             self.btn_activate.configure(state="normal", text="Aktifkan Sekarang")
             self.btn_cancel.configure(text="Tutup / Keluar [Esc]")

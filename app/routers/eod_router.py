@@ -213,7 +213,7 @@ def _get_eod_financial_metrics(
     stn_agg_map = {}
     if all_closed_sids:
         for sid, cnt in db.query(Transaction.shift_id, func.count(Transaction.id))\
-            .filter(Transaction.shift_id.in_(all_closed_sids), Transaction.status != "VOID")\
+            .filter(Transaction.shift_id.in_(all_closed_sids), active_cond)\
             .group_by(Transaction.shift_id).all():
             trx_cnt_map[sid] = cnt
 
@@ -227,7 +227,7 @@ def _get_eod_financial_metrics(
             )), 0),
         ).join(Transaction, Transaction.id == TransactionDetail.transaction_id)\
          .outerjoin(Product, Product.id == TransactionDetail.product_id)\
-         .filter(Transaction.shift_id.in_(all_closed_sids), Transaction.status != "VOID")\
+         .filter(Transaction.shift_id.in_(all_closed_sids), active_cond)\
          .group_by(Transaction.shift_id).all():
             stn_agg_map[sid] = (to_decimal(gross), to_decimal(ex_tax_rev), to_decimal(cogs))
 

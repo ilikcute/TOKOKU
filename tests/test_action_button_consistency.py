@@ -148,7 +148,7 @@ def test_uibutton_disabled_state_styling_consistency(root_tk):
     btn.configure(state="disabled")
     assert btn.cget("state") == "disabled"
     assert btn.cget("bg") == "#e2e8f0"
-    assert btn.cget("disabledforeground") == "#64748b"
+    assert btn.cget("disabledforeground") == "#6b7280"
 
     # Set normal again
     btn.configure(state="normal")

@@ -43,6 +43,8 @@ from desktop.spacing import (
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_primary, create_btn_secondary, create_btn_outline
+from desktop.styles import FONT_MONO
+from desktop.styles import FONT_MONO_BOLD
 from desktop.logger import (
     get_logger,
     get_log_dir,
@@ -145,7 +147,7 @@ class LogViewerDialog(StandardModal):
             bg=TEXT_PRIMARY,
             fg=BG_INPUT_MUTED,
             insertbackground=BG_SURFACE_CARD,
-            font=(FONT_MONO_NAME, 9),
+            font=FONT_MONO,
             padx=SP_10,
             pady=SP_8,
             xscrollcommand=scrollbar_x.set,
@@ -159,9 +161,9 @@ class LogViewerDialog(StandardModal):
         scrollbar_x.config(command=self.txt_log.xview)
 
         # Konfigurasi Pewarnaan Syntax Log
-        self.txt_log.tag_config("ERROR", foreground=BORDER_ERROR_LIGHT, font=(FONT_MONO_NAME, 9, "bold"))
-        self.txt_log.tag_config("CRITICAL", foreground=COLOR_DANGER, font=(FONT_MONO_NAME, 9, "bold"))
-        self.txt_log.tag_config("WARNING", foreground=COLOR_AMBER_LIGHT, font=(FONT_MONO_NAME, 9, "bold"))
+        self.txt_log.tag_config("ERROR", foreground=BORDER_ERROR_LIGHT, font=FONT_MONO_BOLD)
+        self.txt_log.tag_config("CRITICAL", foreground=COLOR_DANGER, font=FONT_MONO_BOLD)
+        self.txt_log.tag_config("WARNING", foreground=COLOR_AMBER_LIGHT, font=FONT_MONO_BOLD)
         self.txt_log.tag_config("INFO", foreground=TEXT_SKY_ACCENT)
         self.txt_log.tag_config("DEBUG", foreground=TEXT_PLACEHOLDER)
         self.txt_log.tag_config("TRACEBACK", foreground=COLOR_ROSE)

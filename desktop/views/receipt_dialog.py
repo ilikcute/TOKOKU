@@ -13,6 +13,7 @@ from desktop.spacing import SP_0, SP_4, SP_8, SP_10, SP_12
 from desktop.config import client_config
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_primary
+from desktop.styles import FONT_MONO
 
 class ReceiptDialog(StandardModal):
     def __init__(self, parent, title, text_content, width=None, height=None, transaction_no=None, open_drawer=True):
@@ -69,7 +70,7 @@ class ReceiptDialog(StandardModal):
         paper_card.pack(side="top", anchor="center", fill="y", expand=True, pady=SP_8)
 
         text_widget = tk.Text(
-            paper_card, font=(FONT_MONO_NAME, 9), bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
+            paper_card, font=FONT_MONO, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
             width=target_cols, wrap="none", relief="flat", bd=0, padx=SP_4, pady=SP_4
         )
         scroll_y = ttk.Scrollbar(paper_card, orient="vertical", command=text_widget.yview)

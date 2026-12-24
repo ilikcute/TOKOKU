@@ -424,7 +424,19 @@ def test_o1_record_stock_movement_validation():
                 to_store_id=store.id
             )
 
-        # 3. qty < 0 untuk STOCK_OPNAME (defisit fisik) harus diizinkan
+        # 3. qty < 0 untuk STOCK_OPNAME (defisit fisik) harus diizinkan saat stok tersedia & menjaga ledger sinkron
+        stk = db.query(ProductStock).filter(
+            ProductStock.product_id == prod.id,
+            ProductStock.warehouse_store_id == store.id,
+            ProductStock.rack_shelf_id.is_(None),
+        ).first()
+        if stk is None:
+            stk = ProductStock(product_id=prod.id, warehouse_store_id=store.id, rack_shelf_id=None, stock_qty=5)
+            db.add(stk)
+            db.flush()
+        else:
+            stk.stock_qty = 5
+            db.flush()
         mov = record_stock_movement(
             db=db,
             product_id=prod.id,
@@ -435,6 +447,7 @@ def test_o1_record_stock_movement_validation():
         )
         assert mov is not None
         assert mov.qty == -2
+        assert stk.stock_qty == 3
 
 
 def test_recalculate_no_double_count_display_and_stock_card_no_double_opname():

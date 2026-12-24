@@ -105,8 +105,8 @@ class PaymentDialog(StandardModal):
         # Grand Total Badge on modal header (POS.NET Navy + Yellow)
         tot_badge = tk.Frame(self.header_frame, bg=POSNET_NAVY, padx=SP_16, pady=SP_6, relief="solid", bd=1)
         tot_badge.pack(side="right", padx=(SP_10, SP_0))
-        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=(FONT_NAME, 9, "bold"), fg=TEXT_SLATE_200, bg=POSNET_NAVY).pack(anchor="e")
-        tk.Label(tot_badge, text=format_rupiah(self.grand_total), font=(FONT_NAME, 14, "bold"), fg=POSNET_YELLOW, bg=POSNET_NAVY).pack(anchor="e")
+        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=FONT_LABEL, fg=TEXT_SLATE_200, bg=POSNET_NAVY).pack(anchor="e")
+        tk.Label(tot_badge, text=format_rupiah(self.grand_total), font=FONT_SECTION, fg=POSNET_YELLOW, bg=POSNET_NAVY).pack(anchor="e")
 
         # 1. ACTION BUTTON IN BOTTOM BAR
         btn_submit = create_btn_success(
@@ -133,7 +133,7 @@ class PaymentDialog(StandardModal):
 
         for text, key in methods:
             btn = UIButton(
-                method_frame, text=text, font=(FONT_NAME, 11, "bold"),
+                method_frame, text=text, font=FONT_LABEL,
                 variant="outline",
                 bg=POSNET_NAVY if key == "CASH" else BG_SURFACE_CARD,
                 fg=TEXT_ON_DARK if key == "CASH" else TEXT_PRIMARY,
@@ -170,7 +170,7 @@ class PaymentDialog(StandardModal):
         cash_presets = [("Uang Pas", self.grand_total), ("10.000", 10000), ("20.000", 20000), ("50.000", 50000), ("100.000", 100000), ("200.000", 200000)]
         for i, (label, val) in enumerate(cash_presets):
             btn = UIButton(
-                presets_frame, text=label, font=(FONT_NAME, 11, "bold"),
+                presets_frame, text=label, font=FONT_LABEL,
                 variant="outline",
                 bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, hover_bg=BG_STATUS_BAR,
                 activebackground=BG_STATUS_BAR, activeforeground=TEXT_PRIMARY,
@@ -188,13 +188,13 @@ class PaymentDialog(StandardModal):
         change_card.pack(fill="x", pady=(SP_0, SP_8))
 
         tk.Label(change_card, text="KEMBALIAN KASIR:", font=FONT_EMPHASIS, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_CANVAS).pack(side="left")
-        self.lbl_change = tk.Label(change_card, text="Rp 0", font=(FONT_NAME, 14, "bold"), fg=COLOR_SUCCESS, bg=BG_MODAL_CANVAS)
+        self.lbl_change = tk.Label(change_card, text="Rp 0", font=FONT_SECTION, fg=COLOR_SUCCESS, bg=BG_MODAL_CANVAS)
         self.lbl_change.pack(side="right")
 
         # --- QRIS PANEL ---
         self.qris_panel = tk.Frame(self.container_panel, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_16, relief="solid", bd=1)
         tk.Label(self.qris_panel, text="QRIS STANDAR PEMBAYARAN NASIONAL", font=FONT_SECTION, fg=COLOR_BLUE, bg=BG_INPUT_MUTED).pack(pady=(SP_4, SP_4))
-        self.lbl_qris_image = tk.Label(self.qris_panel, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=6, pady=6)
+        self.lbl_qris_image = tk.Label(self.qris_panel, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=4, pady=4)
         self.lbl_qris_image.pack(pady=(SP_4, SP_6))
         self._render_qris_barcode(self.grand_total)
         tk.Label(self.qris_panel, text=f"Total Scan QRIS: {format_rupiah(self.grand_total)}", font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack()
@@ -213,7 +213,7 @@ class PaymentDialog(StandardModal):
         self.edc_panel = tk.Frame(self.container_panel, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_20, relief="solid", bd=1)
         self.lbl_edc_title = tk.Label(self.edc_panel, text="PEMBAYARAN KARTU EDC", font=FONT_SECTION, fg=COLOR_BLUE, bg=BG_INPUT_MUTED)
         self.lbl_edc_title.pack(pady=(SP_6, SP_4))
-        tk.Label(self.edc_panel, text=f"Nominal Gesek: {format_rupiah(self.grand_total)}", font=(FONT_NAME, 14, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack()
+        tk.Label(self.edc_panel, text=f"Nominal Gesek: {format_rupiah(self.grand_total)}", font=FONT_SECTION, fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack()
         lbl_edc_hint = tk.Label(self.edc_panel, text="Silakan gesek / tap kartu debit/kredit pelanggan pada mesin EDC kasir.", font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED)
         lbl_edc_hint.pack(pady=(SP_4, SP_6))
         auto_wrap_label(lbl_edc_hint)
@@ -272,9 +272,9 @@ class PaymentDialog(StandardModal):
             if self._qris_photo:
                 self.lbl_qris_image.configure(image=self._qris_photo, text="")
             else:
-                self.lbl_qris_image.configure(text="[ QR CODE QRIS SIAP PINDAI ]", font=(FONT_NAME, 11, "bold"), fg=COLOR_AMBER, bg=BG_INPUT_MUTED)
+                self.lbl_qris_image.configure(text="[ QR CODE QRIS SIAP PINDAI ]", font=FONT_LABEL, fg=COLOR_AMBER, bg=BG_INPUT_MUTED)
         except Exception:
-            self.lbl_qris_image.configure(text="[ QR CODE QRIS SIAP PINDAI ]", font=(FONT_NAME, 11, "bold"), fg=COLOR_AMBER, bg=BG_INPUT_MUTED)
+            self.lbl_qris_image.configure(text="[ QR CODE QRIS SIAP PINDAI ]", font=FONT_LABEL, fg=COLOR_AMBER, bg=BG_INPUT_MUTED)
 
     def _set_quick_cash(self, amount):
         self.ent_pay_amount.delete(0, "end")

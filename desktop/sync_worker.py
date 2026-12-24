@@ -161,22 +161,24 @@ def mark_offline_data_as_synced(sync_result):
 
             cur.execute("CREATE TABLE IF NOT EXISTS _synced_ledger (sync_key TEXT PRIMARY KEY, synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);")
 
+            def _mark_table_chunked(table_name: str, col_name: str, key_prefix: str, values: list):
+                for i in range(0, len(values), 500):
+                    chunk = values[i:i + 500]
+                    q = f"UPDATE {table_name} SET is_synced = 1 WHERE {col_name} IN ({','.join(['?']*len(chunk))});"
+                    cur.execute(q, chunk)
+                    cur.executemany(
+                        "INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);",
+                        [(f"{key_prefix}{x}",) for x in chunk],
+                    )
+
             if trx_nos:
-                q = f"UPDATE transactions SET is_synced = 1 WHERE transaction_no IN ({','.join(['?']*len(trx_nos))});"
-                cur.execute(q, trx_nos)
-                cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"trx_{x}",) for x in trx_nos])
+                _mark_table_chunked("transactions", "transaction_no", "trx_", trx_nos)
             if shift_ids:
-                q = f"UPDATE shift_logs SET is_synced = 1 WHERE id IN ({','.join(['?']*len(shift_ids))});"
-                cur.execute(q, shift_ids)
-                cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"shift_{x}",) for x in shift_ids])
+                _mark_table_chunked("shift_logs", "id", "shift_", shift_ids)
             if cust_codes:
-                q = f"UPDATE customers SET is_synced = 1 WHERE code IN ({','.join(['?']*len(cust_codes))});"
-                cur.execute(q, cust_codes)
-                cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"cust_{x}",) for x in cust_codes])
+                _mark_table_chunked("customers", "code", "cust_", cust_codes)
             if mov_vouchers:
-                q = f"UPDATE cash_movements SET is_synced = 1 WHERE voucher_no IN ({','.join(['?']*len(mov_vouchers))});"
-                cur.execute(q, mov_vouchers)
-                cur.executemany("INSERT OR IGNORE INTO _synced_ledger (sync_key) VALUES (?);", [(f"mov_{x}",) for x in mov_vouchers])
+                _mark_table_chunked("cash_movements", "voucher_no", "mov_", mov_vouchers)
 
             conn.commit()
         finally:

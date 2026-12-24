@@ -1097,6 +1097,11 @@ def pos_checkout(
                 detail="Pembayaran menggunakan Poin Member wajib memilih pelanggan / member terdaftar terlebih dahulu!"
             )
 
+    enforce_store_access(
+        current_user,
+        payload.store_id,
+        detail=f"Transaksi ditolak: Akun Anda ditugaskan di cabang #{current_user.warehouse_store_id}, bukan cabang #{payload.store_id}!",
+    )
     # ⚡ SERVER-SIDE CANONICAL PRICING & PROMOTION CALCULATION (PRICE SECURITY & STACKING POLICY)
     pricing_result = calculate_cart_pricing_and_stock(
         db=db,

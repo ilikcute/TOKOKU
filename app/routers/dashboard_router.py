@@ -120,11 +120,13 @@ def compute_period_financial_totals(
             "gross_margin_pct": 0.0 if include_cogs else None,
         }
 
+    # Status NULL diperlakukan sebagai transaksi normal agar konsisten dengan EOD
+    non_ret_void_cond = or_(Transaction.status.is_(None), Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]))
     aggreg_stats = db.query(
         # Normal (non-retur & non-void)
         func.coalesce(func.sum(
             case(
-                (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                (and_(non_ret_void_cond,
                       Transaction.grand_total >= 0), Transaction.grand_total),
                 else_=0
             )
@@ -132,7 +134,7 @@ def compute_period_financial_totals(
         # Revenue sebelum PPN (ex-PPN, berlaku untuk mode PPN inklusif, eksklusif, maupun non-PPN)
         func.coalesce(func.sum(
             case(
-                (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                (and_(non_ret_void_cond,
                       Transaction.grand_total >= 0),
                  Transaction.grand_total - func.coalesce(Transaction.tax, 0)),
                 else_=0
@@ -140,14 +142,14 @@ def compute_period_financial_totals(
         ), 0).label("tot_net_revenue"),
         func.coalesce(func.sum(
             case(
-                (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                (and_(non_ret_void_cond,
                       Transaction.grand_total >= 0), func.coalesce(Transaction.discount_promo, 0)),
                 else_=0
             )
         ), 0).label("tot_discount"),
         func.coalesce(func.sum(
             case(
-                (and_(Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                (and_(non_ret_void_cond,
                       Transaction.grand_total >= 0), 1),
                 else_=0
             )
@@ -177,31 +179,31 @@ def compute_period_financial_totals(
         # Payment method breakdown non-SPLIT (CASH / QRIS / DEBIT / CREDIT / POINT)
         func.coalesce(func.sum(case(
             (and_(Transaction.payment_method == PaymentMethodEnum.CASH,
-                  Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                  non_ret_void_cond,
                   Transaction.grand_total >= 0), Transaction.grand_total),
             else_=0
         )), 0).label("cash_tot"),
         func.coalesce(func.sum(case(
             (and_(Transaction.payment_method == PaymentMethodEnum.QRIS,
-                  Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                  non_ret_void_cond,
                   Transaction.grand_total >= 0), Transaction.grand_total),
             else_=0
         )), 0).label("qris_tot"),
         func.coalesce(func.sum(case(
             (and_(Transaction.payment_method == PaymentMethodEnum.DEBIT,
-                  Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                  non_ret_void_cond,
                   Transaction.grand_total >= 0), Transaction.grand_total),
             else_=0
         )), 0).label("debit_tot"),
         func.coalesce(func.sum(case(
             (and_(Transaction.payment_method == PaymentMethodEnum.CREDIT,
-                  Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                  non_ret_void_cond,
                   Transaction.grand_total >= 0), Transaction.grand_total),
             else_=0
         )), 0).label("credit_tot"),
         func.coalesce(func.sum(case(
             (and_(Transaction.payment_method == PaymentMethodEnum.POINT,
-                  Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+                  non_ret_void_cond,
                   Transaction.grand_total >= 0), Transaction.grand_total),
             else_=0
         )), 0).label("point_tot"),
@@ -229,7 +231,7 @@ def compute_period_financial_totals(
      .filter(
          *base_filter,
          Transaction.payment_method == PaymentMethodEnum.SPLIT,
-         Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+         non_ret_void_cond,
          Transaction.grand_total >= 0
      ).group_by(TransactionPayment.payment_method).all()
 
@@ -324,11 +326,11 @@ def compute_period_financial_totals(
             ), 0)
         ).select_from(TransactionDetail)\
          .join(Transaction, TransactionDetail.transaction_id == Transaction.id)\
-         .join(Product, TransactionDetail.product_id == Product.id)\
+         .outerjoin(Product, TransactionDetail.product_id == Product.id)\
          .filter(
              Transaction.created_at >= period_start,
              Transaction.created_at < period_end,
-             Transaction.status.notin_(["REFUNDED", "RETUR", "VOID"]),
+             non_ret_void_cond,
              Transaction.grand_total >= 0
          )
         if store_ids:

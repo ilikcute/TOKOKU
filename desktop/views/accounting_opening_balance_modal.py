@@ -60,6 +60,7 @@ from desktop.logger import get_logger
 from desktop.locale_id import today_wib
 from desktop.views.button_helper import create_btn_secondary, create_btn_save
 from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
+from desktop.styles import FONT_MICRO
 
 logger = get_logger("tokoku.gui.accounting_opening_balance")
 
@@ -151,7 +152,7 @@ class OpeningBalanceLogicMixin:
             tk.Label(
                 self.scroll_frame,
                 text=f"Gagal memuat data saldo awal dari server:\n{err}\n\nKlik 'Periksa Saldo Awal' atau 'Segarkan' untuk mencoba lagi.",
-                font=(FONT_NAME, 10, "bold"),
+                font=FONT_LABEL,
                 fg=COLOR_PRIMARY,
                 bg=BG_SURFACE_CARD,
                 pady=SP_16,
@@ -180,12 +181,12 @@ class OpeningBalanceLogicMixin:
         self.lbl_banner = tk.Label(
             self.banner_frame,
             text="ℹ️ INISIALISASI PEMBUKAAN TOKO: Formulir ini hanya dijalankan SATU KALI saat pertama kali toko beroperasi. Nilai akun neraca wajib seimbang.",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE, anchor="w", justify="left"
+            font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_SURFACE, anchor="w", justify="left"
         )
         self.lbl_banner.pack(fill="x")
 
         if use_ctk_summary:
-            self.summary_box = ctk.CTkFrame(grid_parent, fg_color=BG_SURFACE, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+            self.summary_box = ctk.CTkFrame(grid_parent, fg_color=BG_SURFACE, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
             self.summary_box.pack(fill="x", padx=grid_padx, pady=(SP_8, SP_4))
         else:
             self.summary_box = tk.Frame(grid_parent, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
@@ -194,18 +195,18 @@ class OpeningBalanceLogicMixin:
         sb_inner = tk.Frame(self.summary_box, bg=BG_SURFACE, padx=inner_padx, pady=SP_6)
         sb_inner.pack(fill="x")
 
-        self.lbl_tot_debit = tk.Label(sb_inner, text="Total Debit: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE)
+        self.lbl_tot_debit = tk.Label(sb_inner, text="Total Debit: Rp 0", font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_SURFACE)
         self.lbl_tot_debit.pack(side="left", padx=(0, SP_12))
 
-        self.lbl_tot_credit = tk.Label(sb_inner, text="Total Kredit: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE)
+        self.lbl_tot_credit = tk.Label(sb_inner, text="Total Kredit: Rp 0", font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_SURFACE)
         self.lbl_tot_credit.pack(side="left", padx=(0, SP_12))
 
-        self.lbl_diff = tk.Label(sb_inner, text="Selisih: Rp 0", font=(FONT_NAME, 9, "bold"), fg=COLOR_GREEN, bg=BG_SURFACE)
+        self.lbl_diff = tk.Label(sb_inner, text="Selisih: Rp 0", font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SURFACE)
         self.lbl_diff.pack(side="left", padx=(0, SP_12))
 
         self.lbl_balance_badge = tk.Label(
-            sb_inner, text="⚪ BELUM ADA DATA", font=(FONT_NAME, 9, "bold"),
-            fg=TEXT_MUTED, bg=BG_SURFACE, padx=SP_8, pady=2
+            sb_inner, text="⚪ BELUM ADA DATA", font=FONT_LABEL,
+            fg=TEXT_MUTED, bg=BG_SURFACE, padx=SP_8, pady=0
         )
         self.lbl_balance_badge.pack(side="right")
         self.lbl_status = self.lbl_balance_badge
@@ -223,10 +224,10 @@ class OpeningBalanceLogicMixin:
         )
         for text, width, anchor in col_defs:
             col_cell = tk.Frame(self.table_hdr, bg=BG_STATUS_BAR, relief="flat")
-            col_cell.pack(side="left", padx=2, pady=SP_4)
+            col_cell.pack(side="left", padx=0, pady=SP_4)
             tk.Label(
                 col_cell, text=text, width=width, anchor=anchor,
-                font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
+                font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_STATUS_BAR
             ).pack(fill="both")
 
         self.scroll_frame = ScrollableCardFrame(grid_parent, bg=BG_SURFACE_CARD, border_color=BORDER_DEFAULT)
@@ -282,7 +283,7 @@ class OpeningBalanceLogicMixin:
 
             tk.Label(
                 grp_hdr, text=cat_title, anchor="w",
-                font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_MAIN
+                font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MAIN
             ).pack(side="left")
 
             for acc in cat_accs:
@@ -294,34 +295,34 @@ class OpeningBalanceLogicMixin:
 
                 # Zebra Striping antar baris: selang-seling BG_ROW_ODD (#ffffff) dan BG_ROW_EVEN (#f8fafc)
                 row_bg = BG_ROW_EVEN if (item_seq % 2 == 0) else BG_ROW_ODD
-                row_frame = tk.Frame(self.scroll_frame, bg=row_bg, padx=SP_4, pady=2, relief="flat")
-                row_frame.pack(fill="x", padx=SP_2, pady=1)
+                row_frame = tk.Frame(self.scroll_frame, bg=row_bg, padx=SP_4, pady=0, relief="flat")
+                row_frame.pack(fill="x", padx=SP_2, pady=0)
 
                 # 1. No. Urut
                 tk.Label(
                     row_frame, text=str(item_seq), width=6, anchor="center",
-                    font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=row_bg
-                ).pack(side="left", padx=2)
+                    font=FONT_MICRO, fg=TEXT_MUTED, bg=row_bg
+                ).pack(side="left", padx=0)
 
                 # 2. Kode Akun
                 tk.Label(
                     row_frame, text=code, width=12, anchor="center",
-                    font=(FONT_NAME, 9, "bold"), fg=COLOR_BLUE, bg=row_bg
-                ).pack(side="left", padx=2)
+                    font=FONT_LABEL, fg=COLOR_BLUE, bg=row_bg
+                ).pack(side="left", padx=0)
 
                 # 3. Nama Akun
                 tk.Label(
                     row_frame, text=name, width=44, anchor="w",
-                    font=(FONT_NAME, 9), fg=TEXT_PRIMARY, bg=row_bg
-                ).pack(side="left", padx=2)
+                    font=FONT_MICRO, fg=TEXT_PRIMARY, bg=row_bg
+                ).pack(side="left", padx=0)
 
                 # 4. Badge Posisi Default (DEBIT / KREDIT)
                 badge_text = "📥 DEBIT" if is_debit_default else "📤 KREDIT"
                 badge_fg = COLOR_GREEN if is_debit_default else COLOR_PRIMARY
                 tk.Label(
                     row_frame, text=badge_text, width=15, anchor="center",
-                    font=(FONT_NAME, 9, "bold"), fg=badge_fg, bg=row_bg
-                ).pack(side="left", padx=2)
+                    font=FONT_LABEL, fg=badge_fg, bg=row_bg
+                ).pack(side="left", padx=0)
 
                 init_deb = existing_lines.get(code, {}).get("debit", 0.0)
                 init_cred = existing_lines.get(code, {}).get("credit", 0.0)
@@ -338,7 +339,7 @@ class OpeningBalanceLogicMixin:
                     justify="right", font=FONT_BODY,
                     state="disabled" if is_already_posted else "normal"
                 )
-                ent_deb.pack(side="left", padx=(SP_4, SP_8), pady=1)
+                ent_deb.pack(side="left", padx=(SP_4, SP_8), pady=0)
 
                 # 6. Input Kredit (Rp) - Selaras kotak input rapi
                 ent_cred = ds_search_entry(
@@ -346,7 +347,7 @@ class OpeningBalanceLogicMixin:
                     justify="right", font=FONT_BODY,
                     state="disabled" if is_already_posted else "normal"
                 )
-                ent_cred.pack(side="left", padx=(0, SP_4), pady=1)
+                ent_cred.pack(side="left", padx=(0, SP_4), pady=0)
 
                 def _make_trace(c_code, is_deb_side):
                     def _handler(*args):
@@ -581,12 +582,12 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
 
         # Row 1: Judul Modul & Tombol Aksi
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 6))
+        r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             r1, text="SALDO AWAL BUKU BESAR & MODAL PEMILIK",
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(2, 10))
+        ).pack(side="left", padx=(0, 8))
 
         self.btn_save_top = create_btn_save(
             r1, text="Simpan & Kunci Saldo Awal",
@@ -623,7 +624,7 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
         self.lbl_count = tk.Label(
             r2, text="0 Akun Neraca", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         )
-        self.lbl_count.pack(side="right", padx=2)
+        self.lbl_count.pack(side="right", padx=0)
 
         # 3 & 4. Status Banner, Summary Box, Header Bar, Scrollable Table Container
         table_card = build_card(container, expand=True, pady=(0, SP_8))
@@ -698,14 +699,14 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
         tb = tk.Frame(ctrl_frame, bg=BG_SURFACE, padx=SP_10, pady=SP_6)
         tb.pack(fill="x")
 
-        tk.Label(tb, text="Toko / Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
-        self.cb_store = ttk.Combobox(tb, values=["Memuat toko..."], width=26, state="readonly", font=(FONT_NAME, 9))
+        tk.Label(tb, text="Toko / Cabang:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
+        self.cb_store = ttk.Combobox(tb, values=["Memuat toko..."], width=26, state="readonly", font=FONT_MICRO)
         self.cb_store.bind("<<ComboboxSelected>>", lambda _e: self._fetch_opening_data())
         self.cb_store.pack(side="left", padx=(0, SP_10), ipady=2)
 
-        tk.Label(tb, text="Tahun Pembukaan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
+        tk.Label(tb, text="Tahun Pembukaan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
         current_year = today_wib().year
-        self.sp_year = ttk.Combobox(tb, values=[str(y) for y in range(current_year - 5, current_year + 5)], width=8, state="readonly", font=(FONT_NAME, 9))
+        self.sp_year = ttk.Combobox(tb, values=[str(y) for y in range(current_year - 5, current_year + 5)], width=8, state="readonly", font=FONT_MICRO)
         self.sp_year.set(str(current_year))
         self.sp_year.bind("<<ComboboxSelected>>", lambda _e: self._fetch_opening_data())
         self.sp_year.pack(side="left", padx=(0, SP_10), ipady=2)

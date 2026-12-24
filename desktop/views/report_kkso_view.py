@@ -38,6 +38,9 @@ from desktop.views.button_helper import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.design_system import ds_filter_combobox, ds_filter_label, ds_search_entry
 from desktop.views.view_mixins import KPICardMixin
+from desktop.styles import FONT_LABEL
+from desktop.styles import FONT_ITALIC
+from desktop.views.table_helper import sync_tree_empty_state
 from desktop.views.inventory_view import (
     generate_berita_acara_text, KKSODocumentPreviewDialog,
     KKSOReconciliationDialog, KKSORevisionHistoryDialog
@@ -67,7 +70,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. Main Content Card
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         # 2. KPI Summary Row (4 Cards)
@@ -87,12 +90,12 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
 
         # Row 1: Judul Modul & Tombol Aksi
         tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 6))
+        tb_r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             tb_r1,
             text="LAPORAN HASIL STOCK OPNAME (KKSO)",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_CYAN,
             bg=BG_SURFACE_CARD
         ).pack(side="left")
@@ -165,7 +168,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         self.tree.column("store", width=110, anchor="w")
         self.tree.column("type", width=120, anchor="w")
         self.tree.column("items", width=105, anchor="center")
-        self.tree.column("diff_qty", width=95, anchor="center")
+        self.tree.column("diff_qty", width=95, anchor="e")
         self.tree.column("diff_amount", width=120, anchor="e")
         self.tree.column("status", width=140, anchor="center")
         self.tree.column("start_time", width=125, anchor="center")
@@ -187,10 +190,10 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
 
         # Indikator Potongan Limit
         self.lbl_cutoff_notice = tk.Label(
-            main_card, text="", font=(FONT_NAME, 9, "italic"),
+            main_card, text="", font=FONT_ITALIC,
             fg=COLOR_YELLOW, bg=BG_SURFACE_CARD
         )
-        self.lbl_cutoff_notice.pack(fill="x", padx=SP_16, pady=(0, 2))
+        self.lbl_cutoff_notice.pack(fill="x", padx=SP_16, pady=(0, 0))
 
         # Paginasi Terpusat
         self.paginator = TablePaginator(
@@ -376,6 +379,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         self.kpi_finalized_sessions.configure(text=f"{finalized_cnt} Sesi")
         self.kpi_total_items.configure(text=f"{total_items_audited} Item")
         self.kpi_net_variance.configure(text=format_rupiah(total_net_var))
+        sync_tree_empty_state(self.tree, title='Belum ada data KKSO', subtitle='Pilih sesi stok opname atau muat ulang data KKSO.', action_text='Muat Ulang', on_action=self.load_data)
 
     def _get_selected_session(self):
         sel = self.tree.selection()

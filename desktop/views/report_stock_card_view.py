@@ -51,6 +51,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
+from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SMALL
 from desktop.design_system import (
     ds_filter_button,
     ds_filter_combobox,
@@ -148,7 +149,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         container.pack(fill="both", expand=True)
 
         # Main Content Card langsung (judul sudah ada di tab label & title bar window)
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         # Filter Section Box
@@ -159,14 +160,14 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         row1 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row1.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(row1, text="Pilih Produk:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(row1, text="Pilih Produk:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         # Search entry with dropdown
         self.search_frame = tk.Frame(row1, bg=BG_SURFACE_CARD)
         self.search_frame.pack(side="left", padx=(SP_0, SP_12))
 
         self.ent_search_prod = tk.Entry(
-            self.search_frame, font=(FONT_NAME, 9), width=45,
+            self.search_frame, font=FONT_MICRO, width=45,
             bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY,
             relief="solid", bd=1
         )
@@ -189,9 +190,9 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row2.pack(fill="x")
 
-        tk.Label(row2, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(row2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_start = ds_search_entry(
-            row2, placeholder="", width=12, font=(FONT_NAME, 10)
+            row2, placeholder="", width=12, font=FONT_SMALL
         )
         self.ent_start.pack(side="left", padx=(SP_0, SP_2))
 
@@ -200,10 +201,10 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         )
         btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
-        tk.Label(row2, text="s/d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(row2, text="s/d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
 
         self.ent_end = ds_search_entry(
-            row2, placeholder="", width=12, font=(FONT_NAME, 10)
+            row2, placeholder="", width=12, font=FONT_SMALL
         )
         self.ent_end.pack(side="left", padx=(SP_0, SP_2))
 
@@ -218,7 +219,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.btn_query.pack(side="left", padx=(SP_0, SP_12))
 
         # Presets
-        tk.Label(row2, text="Preset:", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_6, SP_4))
+        tk.Label(row2, text="Preset:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_6, SP_4))
         self.preset_btns = []
         for label, days in [("Hari Ini", 0), ("Kemarin", "yesterday"), ("7 Hari", 7), ("Minggu Ini", "week"), ("Bulan Ini", "month"), ("30 Hari", 30)]:
             b_p = create_btn_outline(
@@ -256,7 +257,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.info_banner.pack(fill="x", padx=SP_16, pady=(SP_6, SP_8))
         self.lbl_prod_info = tk.Label(
             self.info_banner, text="Pilih produk di atas untuk melihat detail pergerakan kartu stok.",
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_SUCCESS, bg=BG_SUCCESS
+            font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS
         )
         self.lbl_prod_info.pack(side="left")
 
@@ -291,14 +292,14 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.tree.column("datetime", width=130, anchor="center")
         self.tree.column("doc_no", width=160, anchor="w")
         self.tree.column("type", width=180, anchor="w")
-        self.tree.column("qty_in", width=90, anchor="center")
-        self.tree.column("qty_out", width=90, anchor="center")
+        self.tree.column("qty_in", width=90, anchor="e")
+        self.tree.column("qty_out", width=90, anchor="e")
         self.tree.column("running_balance", width=110, anchor="center")
         self.tree.column("user", width=120, anchor="w")
         self.tree.column("notes", width=240, anchor="w")
 
         setup_treeview_zebra_striping(self.tree)
-        self.tree.tag_configure("negative", background=BG_ERROR_CONTAINER, foreground=COLOR_RED_HOVER, font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("negative", background=BG_ERROR_CONTAINER, foreground=COLOR_RED_HOVER, font=FONT_LABEL)
 
         scroll_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
@@ -432,7 +433,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         if not self._dropdown_products:
             return
         self.prod_listbox = tk.Listbox(
-            self.search_frame, font=(FONT_NAME, 8), width=55, height=min(8, len(self._dropdown_products)),
+            self.search_frame, font=FONT_MICRO, width=55, height=min(8, len(self._dropdown_products)),
             bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, selectbackground=COLOR_BLUE,
             selectforeground=TEXT_ON_DARK, relief="solid", bd=1, highlightthickness=0
         )

@@ -63,6 +63,7 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
 from desktop.views.modal_helper import StandardModal
+from desktop.styles import FONT_LABEL, FONT_MICRO
 from desktop.views.button_helper import (
     create_btn_primary,
     create_btn_secondary,
@@ -181,7 +182,7 @@ class SalesDetailModal(StandardModal):
 
         tk.Label(
             tbl_box, text="DAFTAR BARANG YANG DIBELI",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_BLUE, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_6))
 
         cols = ("no", "barcode", "name", "qty", "unit", "sell_price", "discount", "tax_base", "tax_amount", "subtotal")
@@ -201,7 +202,7 @@ class SalesDetailModal(StandardModal):
         self.tree.column("no", width=36, anchor="center")
         self.tree.column("barcode", width=125, anchor="w")
         self.tree.column("name", width=280, anchor="w")
-        self.tree.column("qty", width=55, anchor="center")
+        self.tree.column("qty", width=55, anchor="e")
         self.tree.column("unit", width=55, anchor="center")
         self.tree.column("sell_price", width=110, anchor="e")
         self.tree.column("discount", width=90, anchor="e")
@@ -230,7 +231,7 @@ class SalesDetailModal(StandardModal):
         self.lbl_summary = tk.Label(
             self.bottom_bar,
             text=f"Total: {tot_sku} SKU ({tot_qty} Pcs)  |  DPP: {format_rupiah(tot_dpp)}  |  PPN: {format_rupiah(tot_tax)}  |  Grand Total: {format_rupiah(tot_val)}",
-            font=(FONT_NAME, 10, "bold"), fg=TEXT_PRIMARY, bg=self.bottom_bar.cget("bg")
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=self.bottom_bar.cget("bg")
         )
         self.lbl_summary.pack(side="left")
 
@@ -316,14 +317,14 @@ class SalesDetailModal(StandardModal):
         row.pack(fill="x", pady=SP_2)
 
         tk.Label(
-            row, text=f"{label}:", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD, width=16, anchor="w"
+            row, text=f"{label}:", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, width=16, anchor="w"
         ).pack(side="left")
 
         if is_badge:
             badge_bg = BG_SUCCESS if val in ("COMPLETED", "SELESAI") else BG_ERROR
             badge_fg = COLOR_SUCCESS if val in ("COMPLETED", "SELESAI") else COLOR_RED
             lbl = tk.Label(
-                row, text=f" {val} ", font=(FONT_NAME, 9, "bold"),
+                row, text=f" {val} ", font=FONT_LABEL,
                 fg=badge_fg, bg=badge_bg, padx=SP_4, pady=SP_2
             )
             lbl.pack(side="left")
@@ -535,7 +536,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         # ---------------------------------------------------------------------
         # 1. FILTER & SEARCH CONTROLS CARD (Unified Single Card)
         # ---------------------------------------------------------------------
-        filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         filt_card.pack(fill="x", pady=(SP_0, SP_10))
 
         filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -547,7 +548,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
         tk.Label(
             tb_r1, text="LAPORAN TRANSAKSI PENJUALAN KASIR",
-            font=(FONT_NAME, 11, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         self.btn_refresh = create_btn_refresh(
@@ -564,12 +565,12 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
         # Baris 2 Filter: Rentang Tanggal + Kategori + Pelanggan + Shift
         filt_row1 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
-        filt_row1.pack(fill="x", pady=(0, 6))
+        filt_row1.pack(fill="x", pady=(0, 4))
 
         # Date Range Start (Default Hari Ini)
         tk.Label(filt_row1, text="Periode:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_start_date = ds_search_entry(
-            filt_row1, placeholder="", width=12, font=(FONT_NAME, 9)
+            filt_row1, placeholder="", width=12, font=FONT_MICRO
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_start_date.insert(0, str(get_today_wib()))
@@ -584,7 +585,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
         # Date Range End (Default Hari Ini)
         self.ent_end_date = ds_search_entry(
-            filt_row1, placeholder="", width=12, font=(FONT_NAME, 9)
+            filt_row1, placeholder="", width=12, font=FONT_MICRO
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, str(get_today_wib()))
@@ -689,15 +690,15 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         # tetap identik dengan sebelumnya.
         self.frame_ppn = tk.Frame(container, bg=BG_SURFACE_CARD, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.lbl_ppn_strip = tk.Label(
-            self.frame_ppn, text="", font=(FONT_NAME, 9, "bold"),
+            self.frame_ppn, text="", font=FONT_LABEL,
             fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w", justify="left"
         )
-        self.lbl_ppn_strip.pack(fill="x", padx=10, pady=4)
+        self.lbl_ppn_strip.pack(fill="x", padx=8, pady=4)
 
         # ---------------------------------------------------------------------
         # 4. TABLE CARD & PAGINATION
         # ---------------------------------------------------------------------
-        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         # 4.1 Mode Selector Buttons (Segmented Bar)
@@ -705,14 +706,14 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         mode_header.pack(fill="x", pady=(SP_6, SP_0))
 
         tk.Label(
-            mode_header, text="PILIH TAMPILAN:", font=(FONT_NAME, 9, "bold"),
+            mode_header, text="PILIH TAMPILAN:", font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_0, SP_8))
 
         self.btn_modes = {}
         for m_key, m_info in REPORT_MODES.items():
             btn = UIButton(
-                mode_header, text=m_info["title"], font=(FONT_NAME, 9, "bold"),
+                mode_header, text=m_info["title"], font=FONT_LABEL,
                 relief="flat", cursor="hand2", padx=SP_10, pady=4,
                 command=lambda k=m_key: self.set_report_mode(k)
             )

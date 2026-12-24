@@ -39,6 +39,7 @@ from desktop.views.button_helper import (
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.views.pagination_helper import TablePaginator
+from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SMALL
 
 logger = get_logger("tokoku.gui.employee_leave")
 
@@ -86,7 +87,7 @@ def _encode_attachment_uri(file_path: str) -> str:
 
 
 def _mk_entry(parent, value: str = "", placeholder: str = "", width: Optional[int] = None):
-    ent = ds_search_entry(parent, placeholder_text=placeholder or "", width=width or 20, font=(FONT_NAME, 10))
+    ent = ds_search_entry(parent, placeholder_text=placeholder or "", width=width or 20, font=FONT_SMALL)
     if value:
         ent.insert(0, value)
     return ent
@@ -122,7 +123,7 @@ class LeaveRequestModal(StandardModal):
         # 1. Karyawan
         r1 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(0, SP_6))
-        tk.Label(r1, text="Karyawan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r1, text="Karyawan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
 
         if not self.is_manager and self.current_user.get("id"):
             cur_id = self.current_user["id"]
@@ -144,21 +145,21 @@ class LeaveRequestModal(StandardModal):
         # Badge Saldo Kuota
         self.lbl_quota = tk.Label(
             in_f, text="Memuat saldo kuota cuti tahunan...",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD, anchor="w"
+            font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD, anchor="w"
         )
         self.lbl_quota.pack(fill="x", pady=(0, SP_8))
 
         # 2. Jenis & Toko
         r2 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r2.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r2, text="Jenis Pengajuan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r2, text="Jenis Pengajuan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         self.cb_type = ttk.Combobox(r2, values=[lbl for _, lbl in LEAVE_OPTIONS], state="readonly", width=36)
         self.cb_type.current(0)
         self.cb_type.pack(side="left", fill="x", expand=True)
 
         r3 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r3.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r3, text="Toko / Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r3, text="Toko / Cabang:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         store_vals = [f"{s.get('id')} - {s.get('name')}" for s in self.stores] or ["1 - Default Store"]
         self.cb_store = ttk.Combobox(r3, values=store_vals, state="readonly", width=36)
         self.cb_store.current(0)
@@ -167,13 +168,13 @@ class LeaveRequestModal(StandardModal):
         # 3. Rentang Tanggal
         r4 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r4.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r4, text="Tanggal Mulai:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r4, text="Tanggal Mulai:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         t_def = str(get_today_wib())
         self.ent_start = _mk_entry(r4, value=t_def, width=105)
         self.ent_start.pack(side="left", padx=(0, SP_4))
         create_btn_datepicker(r4, target_entry=self.ent_start, size="sm", parent_modal=self).pack(side="left", padx=(0, SP_10))
 
-        tk.Label(r4, text="s.d:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r4, text="s.d:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_end = _mk_entry(r4, value=t_def, width=105)
         self.ent_end.pack(side="left", padx=(0, SP_4))
         create_btn_datepicker(r4, target_entry=self.ent_end, size="sm", parent_modal=self).pack(side="left")
@@ -181,16 +182,16 @@ class LeaveRequestModal(StandardModal):
         # 4. Alasan
         r5 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r5.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r5, text="Alasan / Keperluan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r5, text="Alasan / Keperluan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         self.ent_reason = _mk_entry(r5, placeholder="Jelaskan alasan cuti/izin/sakit...")
         self.ent_reason.pack(side="left", fill="x", expand=True)
 
         # 5. Lampiran Opsional
         r6 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r6.pack(fill="x")
-        tk.Label(r6, text="Lampiran (Opsional):", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r6, text="Lampiran (Opsional):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         create_btn_secondary(r6, text="📎 Pilih Foto Surat Dokter/Bukti", command=self._pick_attachment, size="sm").pack(side="left", padx=(0, SP_8))
-        self.lbl_att = tk.Label(r6, text="Belum ada file", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
+        self.lbl_att = tk.Label(r6, text="Belum ada file", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_att.pack(side="left")
 
     def _selected_user_id(self) -> Optional[int]:
@@ -311,7 +312,7 @@ class OvertimeRequestModal(StandardModal):
 
         r1 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r1.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r1, text="Karyawan:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r1, text="Karyawan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         user_vals = [f"{u.get('id')} - {u.get('full_name')} ({u.get('display_nik') or u.get('nik') or '-'})" for u in self.active_users]
         self.cb_user = ttk.Combobox(r1, values=user_vals, state="readonly", width=34)
         if user_vals:
@@ -320,7 +321,7 @@ class OvertimeRequestModal(StandardModal):
 
         r2 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r2.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r2, text="Toko / Cabang:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r2, text="Toko / Cabang:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         store_vals = [f"{s.get('id')} - {s.get('name')}" for s in self.stores] or ["1 - Default Store"]
         self.cb_store = ttk.Combobox(r2, values=store_vals, state="readonly", width=34)
         self.cb_store.current(0)
@@ -328,23 +329,23 @@ class OvertimeRequestModal(StandardModal):
 
         r3 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r3.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r3, text="Tanggal Lembur:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r3, text="Tanggal Lembur:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         self.ent_date = _mk_entry(r3, value=str(get_today_wib()), width=110)
         self.ent_date.pack(side="left", padx=(0, SP_4))
         create_btn_datepicker(r3, target_entry=self.ent_date, size="sm", parent_modal=self).pack(side="left")
 
         r4 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r4.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r4, text="Jam Mulai:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r4, text="Jam Mulai:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         self.ent_in = _mk_entry(r4, value="17:00:00", width=95)
         self.ent_in.pack(side="left", padx=(0, SP_10))
-        tk.Label(r4, text="s.d Selesai:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r4, text="s.d Selesai:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_out = _mk_entry(r4, value="20:00:00", width=95)
         self.ent_out.pack(side="left")
 
         r5 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r5.pack(fill="x")
-        tk.Label(r5, text="Uraian Tugas:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(r5, text="Uraian Tugas:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
         self.ent_reason = _mk_entry(r5, placeholder="Contoh: Stock Opname bulanan / bongkar muat...")
         self.ent_reason.pack(side="left", fill="x", expand=True)
 
@@ -453,8 +454,8 @@ class EmployeeLeaveView(tk.Frame):
             c.grid(row=0, column=idx, sticky="ew", padx=(SP_4 if idx > 0 else 0, SP_4 if idx < 3 else 0))
             in_c = tk.Frame(c, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
             in_c.pack(fill="both", expand=True)
-            tk.Label(in_c, text=lbl, font=(FONT_NAME, 9, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-            v = tk.Label(in_c, text=init_v, font=(FONT_NAME, 14, "bold"), fg=fg_c, bg=BG_SURFACE_CARD)
+            tk.Label(in_c, text=lbl, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+            v = tk.Label(in_c, text=init_v, font=FONT_SECTION, fg=fg_c, bg=BG_SURFACE_CARD)
             v.pack(anchor="w", pady=(SP_2, 0))
             self.kpi_vals[k] = v
 

@@ -26,7 +26,6 @@ def api_get_sync_status(current_user: User = Depends(get_current_user)):
 
 @router.post("/mirror-to-sqlite")
 def api_trigger_mirror_sync(
-    background_tasks: BackgroundTasks,
     current_user: User = Depends(require_permission("settings_db"))
 ):
     """
@@ -86,7 +85,7 @@ def api_push_offline_trxs(
     res = process_incoming_client_sync(payload, current_user)
     if not res.get("success"):
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=res.get("status_code", status.HTTP_400_BAD_REQUEST),
             detail=res.get("message", "Gagal menyinkronkan transaksi ke MySQL.")
         )
     return res

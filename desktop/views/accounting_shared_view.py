@@ -49,6 +49,8 @@ from desktop.views.button_helper import (
 from desktop.views.view_mixins import SearchDebounceMixin
 from desktop.views.modal_helper import StandardModal
 from desktop.views.accounting_installment_modal import InstallmentPaymentModal
+from desktop.styles import FONT_MICRO
+from desktop.styles import FONT_ITALIC
 
 
 class AccountingLedgerDetailModal(StandardModal):
@@ -137,7 +139,7 @@ class AccountingLedgerDetailModal(StandardModal):
         tk.Label(grid, text="Sisa Tagihan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=0, sticky="w", pady=SP_2)
         tk.Label(grid, text=format_rupiah(rem_amt), font=FONT_SUB_SECTION, fg=COLOR_RED if rem_amt > 0 else COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=row_idx, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
         tk.Label(grid, text="Catatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=2, sticky="w", pady=SP_2)
-        tk.Label(grid, text=self.data.get("notes") or "-", font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=row_idx, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(grid, text=self.data.get("notes") or "-", font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=row_idx, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
         tk.Label(main_frame, text=cfg["hist_label"], font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(SP_4, SP_4))
 
@@ -281,7 +283,7 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         # Date Pickers
         tk.Label(tb_r2, text="Dari:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_2))
         self.ent_start_date = ds_search_entry(
-            tb_r2, placeholder="", font=(FONT_NAME, 9), width=11, justify="center"
+            tb_r2, placeholder="", font=FONT_MICRO, width=11, justify="center"
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         create_btn_datepicker(
@@ -291,7 +293,7 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
 
         tk.Label(tb_r2, text="s/d:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date = ds_search_entry(
-            tb_r2, placeholder="", font=(FONT_NAME, 9), width=11, justify="center"
+            tb_r2, placeholder="", font=FONT_MICRO, width=11, justify="center"
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         create_btn_datepicker(

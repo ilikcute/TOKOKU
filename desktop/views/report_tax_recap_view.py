@@ -253,7 +253,7 @@ class ReportTaxRecapView(tk.Frame):
 
         # Row 1: Judul Modul, Status Sync, & Tombol Ekspor
         tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 6))
+        tb_r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             tb_r1, text="REKAPITULASI PPN & e-FAKTUR PAJAK",
@@ -393,7 +393,7 @@ class ReportTaxRecapView(tk.Frame):
         info_header.pack(anchor="w", pady=(0, SP_8))
 
         # Tabel SPT Table Frame
-        tbl_frame = FlatCardFrame(container, fg_color=BG_INPUT_FIELD, corner_radius=6, border_width=1, border_color=BORDER_DEFAULT)
+        tbl_frame = FlatCardFrame(container, fg_color=BG_INPUT_FIELD, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
         tbl_frame.pack(fill="both", expand=True)
 
         cols = ("bagian", "uraian", "dpp", "ppn", "keterangan")

@@ -31,6 +31,7 @@ from desktop.styles import (
     get_zebra_tag,
     scale_dpi,
     setup_treeview_zebra_striping,
+    TEXT_ERROR,
 )
 from desktop.spacing import (
     SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
@@ -93,7 +94,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         container.pack(fill="both", expand=True)
 
         # Main Content Card
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         f = main_card
@@ -460,7 +461,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         lbl_notice = tk.Label(
             notice_box,
             text="DAFTAR BARANG DARI BPB: Klik ganda baris atau tombol ' Ubah Qty Retur' untuk menyesuaikan barang yang dikembalikan. Hapus baris barang yang TIDAK diretur.",
-            font=FONT_CAPTION, fg=COLOR_RED, bg=BG_ERROR
+            font=FONT_CAPTION, fg=TEXT_ERROR, bg=BG_ERROR
         )
         lbl_notice.pack(anchor="w")
         auto_wrap_label(lbl_notice)
@@ -483,8 +484,8 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tree_ret_items.column("no", width=35, minwidth=35, anchor="center")
         tree_ret_items.column("barcode", width=120, minwidth=100, anchor="center")
         tree_ret_items.column("name", width=220, minwidth=160, anchor="w")
-        tree_ret_items.column("received_qty", width=90, minwidth=75, anchor="center")
-        tree_ret_items.column("return_qty", width=95, minwidth=80, anchor="center")
+        tree_ret_items.column("received_qty", width=90, minwidth=75, anchor="e")
+        tree_ret_items.column("return_qty", width=95, minwidth=80, anchor="e")
         tree_ret_items.column("buy_price", width=115, minwidth=90, anchor="e")
         tree_ret_items.column("subtotal", width=130, minwidth=100, anchor="e")
         tree_ret_items.column("reason", width=170, minwidth=120, anchor="w")
@@ -996,7 +997,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tk.Label(c3_r1, text="Status:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         tk.Label(
             c3_r1, text="  SELESAI (DIPOTONG STOK)  ",
-            font=FONT_LABEL, fg=COLOR_RED, bg=BG_ERROR, relief="solid", bd=1, padx=SP_6, pady=SP_2
+            font=FONT_LABEL, fg=TEXT_ERROR, bg=BG_ERROR, relief="solid", bd=1, padx=SP_6, pady=SP_2
         ).pack(side="left")
 
         # Rekapan Summary Box
@@ -1015,7 +1016,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tk.Label(
             recap_box,
             text=f"REKAPAN RETUR: {total_items_count} Macam Produk | Total Diretur: {unit_summary_str}",
-            font=FONT_LABEL, fg=COLOR_RED, bg=BG_ERROR
+            font=FONT_LABEL, fg=TEXT_ERROR, bg=BG_ERROR
         ).pack(side="left")
 
         tot_amt = float(ret.get("total_amount", 0.0) or 0.0)
@@ -1030,7 +1031,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tk.Label(
             recap_box,
             text=recap_str,
-            font=FONT_EMPHASIS, fg=COLOR_RED, bg=BG_ERROR
+            font=FONT_EMPHASIS, fg=TEXT_ERROR, bg=BG_ERROR
         ).pack(side="right")
 
         # Table of Items
@@ -1049,7 +1050,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tree_dtl.column("no", width=40, minwidth=40, anchor="center")
         tree_dtl.column("barcode", width=130, minwidth=110, anchor="center")
         tree_dtl.column("name", width=300, minwidth=200, anchor="w")
-        tree_dtl.column("qty", width=110, minwidth=80, anchor="center")
+        tree_dtl.column("qty", width=110, minwidth=80, anchor="e")
         tree_dtl.column("price", width=130, minwidth=100, anchor="e")
         tree_dtl.column("subtotal", width=150, minwidth=120, anchor="e")
 

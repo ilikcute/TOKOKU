@@ -28,6 +28,8 @@ from desktop.spacing import SP_0, SP_12, SP_16, SP_20, SP_24, SP_4, SP_6, SP_8
 from desktop.views.button_helper import create_btn_primary, create_btn_outline
 from desktop.views.modal_helper import attach_toplevel_close_restore
 from desktop.api_client import api_client, run_in_background, APIError
+from desktop.styles import FONT_SMALL
+from desktop.styles import FONT_ICON_MD
 
 class LoginDialog(tk.Toplevel):
     """
@@ -60,7 +62,7 @@ class LoginDialog(tk.Toplevel):
         header.pack(fill="x", side="top")
 
         lbl_icon = tk.Label(
-            header, text="", font=("Segoe UI Emoji", 20),
+            header, text="", font=FONT_ICON_MD,
             bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=2, height=1, relief="flat"
         )
         lbl_icon.pack(side="left", padx=(SP_0, SP_16))
@@ -90,7 +92,7 @@ class LoginDialog(tk.Toplevel):
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
         self.ent_username = tk.Entry(
-            form_card, font=(FONT_NAME, 11), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            form_card, font=FONT_SMALL, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
             relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_username.pack(fill="x", pady=(SP_0, SP_12), ipady=5)
@@ -106,7 +108,7 @@ class LoginDialog(tk.Toplevel):
         pwd_frame.pack(fill="x", pady=(SP_0, SP_8))
 
         self.ent_password = tk.Entry(
-            pwd_frame, font=(FONT_NAME, 11), bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            pwd_frame, font=FONT_SMALL, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
             relief="solid", bd=1, show="•", highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_password.pack(fill="x", side="left", expand=True, ipady=5)

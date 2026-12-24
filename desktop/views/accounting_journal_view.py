@@ -159,7 +159,7 @@ class ManualJournalModal(StandardModal):
 
         # 2. Table Header Baris Jurnal
         lines_header = tk.Frame(root_card, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        lines_header.pack(fill="x", pady=(0, 2))
+        lines_header.pack(fill="x", pady=(0, 0))
 
         col_defs = (
             ("Akun Buku Besar", 36, "w"),
@@ -208,7 +208,7 @@ class ManualJournalModal(StandardModal):
 
     def _add_line_row(self):
         row_f = tk.Frame(self.lines_scroll, bg=BG_SURFACE_CARD)
-        row_f.pack(fill="x", padx=2, pady=2)
+        row_f.pack(fill="x", padx=0, pady=0)
 
         cb_acc = SearchableSelect(
             row_f,
@@ -431,7 +431,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
 
         # Row 1: Judul Modul & Tombol Aksi
         tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 6))
+        tb_r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             tb_r1, text="BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)",
@@ -454,7 +454,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
             tb_r2, placeholder="", width=12, font=FONT_CAPTION
         )
         self.ent_start.insert(0, str(first_day))
-        self.ent_start.pack(side="left", padx=2)
+        self.ent_start.pack(side="left", padx=0)
 
         create_btn_datepicker(tb_r2, command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal", companion_entry=self.ent_end), size="filter").pack(side="left", padx=(0, SP_4))
         tk.Label(tb_r2, text="s/d", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
@@ -463,7 +463,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
             tb_r2, placeholder="", width=12, font=FONT_CAPTION
         )
         self.ent_end.insert(0, str(today))
-        self.ent_end.pack(side="left", padx=2)
+        self.ent_end.pack(side="left", padx=0)
 
         create_btn_datepicker(tb_r2, command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir", companion_entry=self.ent_start), size="filter").pack(side="left", padx=(0, SP_10))
 
@@ -540,7 +540,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
         self.tree_master.bind("<<TreeviewSelect>>", self._on_master_selected)
 
         self.lbl_cutoff_notice = tk.Label(master_frame, text="", font=FONT_MICRO, fg=COLOR_DANGER, bg=BG_SURFACE_CARD)
-        self.lbl_cutoff_notice.pack(fill="x", padx=SP_8, pady=(0, 2))
+        self.lbl_cutoff_notice.pack(fill="x", padx=SP_8, pady=(0, 0))
 
         self.paginator = TablePaginator(
             master_frame,

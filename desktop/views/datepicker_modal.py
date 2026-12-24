@@ -112,9 +112,8 @@ class DatePickerModal(tk.Toplevel):
 
     def _build_ui(self):
         # 1. Header (Top)
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=52, padx=SP_16, pady=SP_10)
+        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_12)
         header.pack(fill="x", side="top")
-        header.pack_propagate(False)
 
         tk.Label(
             header, text="PILIH TANGGAL (KALENDER)", font=FONT_SECTION,

@@ -45,6 +45,8 @@ from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.views.button_helper import create_btn_secondary, create_btn_save, create_btn_primary
+from desktop.styles import FONT_LABEL, FONT_SECTION, FONT_TITLE
+from desktop.views.table_helper import sync_tree_empty_state, show_tree_loading
 
 logger = get_logger("tokoku.gui.employee_id_card")
 
@@ -138,6 +140,7 @@ class EmployeeIdCardView(tk.Frame):
 
     def load_data(self):
         """Loader standar yang dipanggil saat beralih ke tab ini."""
+        show_tree_loading(self.tree)
         self._load_users()
 
     def _build_ui(self):
@@ -148,21 +151,21 @@ class EmployeeIdCardView(tk.Frame):
 
         # Row 1: Judul Modul & Tombol Aksi Cetak Massal
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 6))
+        r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             r1, text="CETAK ID CARD KARYAWAN (ISO/KTP) & QR ABSENSI",
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(2, 10))
+        ).pack(side="left", padx=(0, 8))
 
         btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm")
-        btn_refresh.pack(side="right", padx=(2, 0))
+        btn_refresh.pack(side="right", padx=(0, 0))
 
         self.btn_batch_print = create_btn_save(
             r1, text="🖨️ Cetak ID Card Terpilih",
             command=self._print_selected_cards, size="sm"
         )
-        self.btn_batch_print.pack(side="right", padx=2)
+        self.btn_batch_print.pack(side="right", padx=0)
 
         # Row 2: Kontrol Filter Toko, Bagian/Role, Pencarian, & Seleksi
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
@@ -200,9 +203,9 @@ class EmployeeIdCardView(tk.Frame):
 
         self.lbl_selected_count = tk.Label(
             r2, text="Terpilih: 0 Karyawan",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
-        self.lbl_selected_count.pack(side="right", padx=2)
+        self.lbl_selected_count.pack(side="right", padx=0)
 
         # 2. Main Content Split View (Kiri: Daftar Karyawan Tabel, Kanan: Live Card Preview)
         content_split = tk.Frame(container, bg=BG_MAIN)
@@ -258,15 +261,15 @@ class EmployeeIdCardView(tk.Frame):
 
         tk.Label(
             rc_inner, text="PRATINJAU KARTU (ISO/KTP 85.6 x 53.98 mm)",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w"
-        ).pack(fill="x", pady=(0, 6))
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w"
+        ).pack(fill="x", pady=(0, 4))
 
         # Kontrol Orientasi & Kertas Cetak
         opt_grid = tk.Frame(rc_inner, bg=BG_SURFACE_CARD)
         opt_grid.pack(fill="x", pady=(0, SP_6))
 
         opt_r1 = tk.Frame(opt_grid, bg=BG_SURFACE_CARD)
-        opt_r1.pack(fill="x", pady=2)
+        opt_r1.pack(fill="x", pady=0)
         ds_filter_label(opt_r1, text="Orientasi:").pack(side="left", padx=(0, SP_4))
         self.cb_orientation = ds_filter_combobox(
             opt_r1, width=26,
@@ -277,7 +280,7 @@ class EmployeeIdCardView(tk.Frame):
         self.cb_orientation.pack(side="right", fill="x", expand=True)
 
         opt_r2 = tk.Frame(opt_grid, bg=BG_SURFACE_CARD)
-        opt_r2.pack(fill="x", pady=2)
+        opt_r2.pack(fill="x", pady=0)
         ds_filter_label(opt_r2, text="Kertas:").pack(side="left", padx=(0, SP_4))
         self.cb_paper_mode = ds_filter_combobox(
             opt_r2, width=26,
@@ -315,20 +318,20 @@ class EmployeeIdCardView(tk.Frame):
             photo_btn_row, text="📷 Unggah Foto (6x8)",
             command=self._choose_photo, size="sm"
         )
-        self.btn_upload_photo.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        self.btn_upload_photo.pack(side="left", fill="x", expand=True, padx=(0, 4))
 
         self.btn_remove_photo = create_btn_secondary(
             photo_btn_row, text="🗑️ Hapus",
             command=self._remove_photo, size="sm"
         )
-        self.btn_remove_photo.pack(side="right", padx=(3, 0))
+        self.btn_remove_photo.pack(side="right", padx=(4, 0))
         self.btn_remove_photo.configure(state="disabled")
 
         self.btn_single_print = create_btn_primary(
             btn_frame, text="🖨️ Cetak Kartu Ini",
             command=self._print_single_card, size="sm"
         )
-        self.btn_single_print.pack(fill="x", pady=2)
+        self.btn_single_print.pack(fill="x", pady=0)
 
     def _is_vertical_orientation(self, orientation: Optional[str] = None) -> bool:
         val = orientation if orientation is not None else self.cb_orientation.get()
@@ -363,7 +366,7 @@ class EmployeeIdCardView(tk.Frame):
         if not is_vert:
             tk.Label(
                 self.card_hdr, text="ID CARD",
-                font=(FONT_NAME, 7, "bold"), fg=BORDER_TEAL_ACCENT, bg=COLOR_PRIMARY
+                font=FONT_LABEL, fg=BORDER_TEAL_ACCENT, bg=COLOR_PRIMARY
             ).pack(side="right")
 
         card_body = tk.Frame(self.preview_card, bg=PRINT_IDCARD_DARK, padx=SP_10, pady=SP_8)
@@ -380,37 +383,37 @@ class EmployeeIdCardView(tk.Frame):
             photo_frame.pack_propagate(False)
 
             self.lbl_card_photo = tk.Label(
-                photo_frame, text="ID", font=(FONT_NAME, 16, "bold"),
+                photo_frame, text="ID", font=FONT_TITLE,
                 fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_FRAME
             )
             self.lbl_card_photo.pack(fill="both", expand=True)
 
             self.lbl_card_emp_name = tk.Label(
                 card_body, text="PILIH KARYAWAN",
-                font=(FONT_NAME, 10, "bold"), fg=TEXT_ON_DARK, bg=PRINT_IDCARD_DARK,
+                font=FONT_LABEL, fg=TEXT_ON_DARK, bg=PRINT_IDCARD_DARK,
                 wraplength=scale_dpi(210), justify="center"
             )
-            self.lbl_card_emp_name.pack(pady=(0, 2))
+            self.lbl_card_emp_name.pack(pady=(0, 0))
 
             self.lbl_card_nik = tk.Label(
                 card_body, text="NIK: -",
-                font=(FONT_NAME, 8, "bold"), fg=TEXT_SLATE_200, bg=PRINT_IDCARD_DARK
+                font=FONT_LABEL, fg=TEXT_SLATE_200, bg=PRINT_IDCARD_DARK
             )
             self.lbl_card_nik.pack()
 
             self.lbl_card_role = tk.Label(
                 card_body, text="Bagian: -",
-                font=(FONT_NAME, 8, "bold"), fg=TEXT_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
+                font=FONT_LABEL, fg=TEXT_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
             )
             self.lbl_card_role.pack(pady=(1, SP_6))
 
             self.qr_box = tk.Label(card_body, bg=PRINT_PAPER_WHITE, padx=4, pady=4, relief="solid", bd=1)
-            self.qr_box.pack(pady=(2, 0))
+            self.qr_box.pack(pady=(0, 0))
 
             tk.Label(
                 card_body, text="SCAN ABSENSI",
-                font=(FONT_NAME, 7, "bold"), fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
-            ).pack(pady=(3, 0))
+                font=FONT_LABEL, fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
+            ).pack(pady=(4, 0))
         else:
             # Susunan Horizontal: Header atas, bawah: Photo 6x8 | Nama, NIK & Bagian | QR Code
             row_body = tk.Frame(card_body, bg=PRINT_IDCARD_DARK)
@@ -425,7 +428,7 @@ class EmployeeIdCardView(tk.Frame):
             photo_frame.pack_propagate(False)
 
             self.lbl_card_photo = tk.Label(
-                photo_frame, text="ID", font=(FONT_NAME, 14, "bold"),
+                photo_frame, text="ID", font=FONT_SECTION,
                 fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_FRAME
             )
             self.lbl_card_photo.pack(fill="both", expand=True)
@@ -435,33 +438,33 @@ class EmployeeIdCardView(tk.Frame):
 
             self.lbl_card_emp_name = tk.Label(
                 info_col, text="PILIH KARYAWAN",
-                font=(FONT_NAME, 10, "bold"), fg=TEXT_ON_DARK, bg=PRINT_IDCARD_DARK,
+                font=FONT_LABEL, fg=TEXT_ON_DARK, bg=PRINT_IDCARD_DARK,
                 wraplength=scale_dpi(145), justify="left", anchor="w"
             )
-            self.lbl_card_emp_name.pack(fill="x", pady=(10, 4))
+            self.lbl_card_emp_name.pack(fill="x", pady=(8, 4))
 
             self.lbl_card_nik = tk.Label(
                 info_col, text="NIK: -",
-                font=(FONT_NAME, 8, "bold"), fg=TEXT_SLATE_200, bg=PRINT_IDCARD_DARK, anchor="w"
+                font=FONT_LABEL, fg=TEXT_SLATE_200, bg=PRINT_IDCARD_DARK, anchor="w"
             )
             self.lbl_card_nik.pack(fill="x")
 
             self.lbl_card_role = tk.Label(
                 info_col, text="Bagian: -",
-                font=(FONT_NAME, 8, "bold"), fg=TEXT_TEAL_ACCENT, bg=PRINT_IDCARD_DARK, anchor="w"
+                font=FONT_LABEL, fg=TEXT_TEAL_ACCENT, bg=PRINT_IDCARD_DARK, anchor="w"
             )
-            self.lbl_card_role.pack(fill="x", pady=(2, 0))
+            self.lbl_card_role.pack(fill="x", pady=(0, 0))
 
             qr_col = tk.Frame(row_body, bg=PRINT_IDCARD_DARK)
             qr_col.pack(side="right", padx=(4, 0))
 
             self.qr_box = tk.Label(qr_col, bg=PRINT_PAPER_WHITE, padx=4, pady=4, relief="solid", bd=1)
-            self.qr_box.pack(pady=(6, 0))
+            self.qr_box.pack(pady=(4, 0))
 
             tk.Label(
                 qr_col, text="SCAN ABSENSI",
                 font=(FONT_NAME, 6, "bold"), fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
-            ).pack(pady=(3, 0))
+            ).pack(pady=(4, 0))
 
     def _on_layout_change(self):
         self._rebuild_preview_layout()
@@ -582,6 +585,7 @@ class EmployeeIdCardView(tk.Frame):
             if not self.current_preview_user or self.current_preview_user.get("id") not in filtered_ids:
                 self._show_user_card(self.filtered_users[0])
                 self.tree.selection_set(str(self.filtered_users[0].get("id")))
+        sync_tree_empty_state(self.tree, title='Belum ada data karyawan', subtitle='Muat ulang daftar karyawan untuk mencetak kartu identitas.', action_text='Muat Ulang', on_action=self.load_data)
 
     def _update_selection_counter(self):
         count = len(self.selected_user_ids)
@@ -939,7 +943,7 @@ body {{
     align-items: center;
 }}
 .no-print-toolbar button {{
-    background: #0f766e;
+    background: #0369a1;
     color: #ffffff;
     border: none;
     padding: 8px 16px;
@@ -968,7 +972,7 @@ body {{
 .card-inner {{
     width: 100%;
     height: 100%;
-    background: linear-gradient(155deg, #093330 0%, #0f766e 100%);
+    background: linear-gradient(155deg, #0c4a6e 0%, #0369a1 100%);
     color: #ffffff;
     overflow: hidden;
 }}

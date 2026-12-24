@@ -26,6 +26,7 @@ from desktop.spacing import (
 from desktop.api_client import api_client, run_in_background
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_btn_danger
+from desktop.styles import FONT_ITALIC
 
 
 class DatabaseResetDialog(StandardModal):
@@ -63,7 +64,7 @@ class DatabaseResetDialog(StandardModal):
         tk.Label(
             warn_box,
             text="PERINGATAN KRUSIAL (TIDAK DAPAT DIBATALKAN):",
-            font=FONT_EMPHASIS, fg=COLOR_RED, bg=BG_ERROR
+            font=FONT_EMPHASIS, fg=TEXT_ERROR, bg=BG_ERROR
         ).pack(anchor="w")
 
         lbl_warn = tk.Label(
@@ -101,7 +102,7 @@ class DatabaseResetDialog(StandardModal):
 
         tk.Label(
             info_box, text="* Tidak ada seeder data lain (produk sampel & katalog dikosongkan).",
-            font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED
+            font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_INPUT_MUTED
         ).pack(anchor="w", pady=(SP_4, 0))
 
         # 3. Confirmation Form Inputs (Grid Simetris Sejajar)

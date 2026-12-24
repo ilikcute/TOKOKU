@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 from typing import Union, Optional
+from desktop.styles import FONT_MICRO
 
 from desktop.styles import (
     BG_APP_CANVAS, BG_SURFACE_CARD, BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD,
@@ -270,18 +271,18 @@ class StandardModal(tk.Toplevel):
         title_box.pack(side="left", fill="both", expand=True)
 
         self.lbl_modal_title = tk.Label(
-            title_box, text=title, font=(FONT_NAME, 12, "bold"),
+            title_box, text=title, font=FONT_BOLD,
             fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w"
         )
         self.lbl_modal_title.pack(anchor="w")
 
         if subtitle:
             self.lbl_modal_subtitle = tk.Label(
-                title_box, text=subtitle, font=(FONT_NAME, 9),
+                title_box, text=subtitle, font=FONT_MICRO,
                 fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w",
                 wraplength=max(scale_dpi(400), width - scale_dpi(130)), justify="left"
             )
-            self.lbl_modal_subtitle.pack(anchor="w", pady=(1, 0))
+            self.lbl_modal_subtitle.pack(anchor="w", pady=(0, 0))
 
         # 2. BOTTOM ACTION BAR (PINNED TO BOTTOM FIRST — tombol footer standar sm ~32px agar hemat ruang 1366x768)
         self.bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=scale_dpi(16), pady=scale_dpi(8))

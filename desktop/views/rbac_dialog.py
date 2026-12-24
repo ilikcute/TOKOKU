@@ -36,6 +36,7 @@ from desktop.views.button_helper import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.employee_id_card_view import _prepare_photo_6x8_data_uri, _decode_data_uri_image
 import logging
+from desktop.styles import FONT_ITALIC
 logger = logging.getLogger(__name__)
 
 # Master permissions dictionary fallback (terputus aman saat berjalan di client murni tanpa app backend)
@@ -378,7 +379,7 @@ class UserFormDialog(StandardModal):
             "* Minimal 8 karakter (kombinasi huruf & angka)"
         )
         tk.Label(
-            card, text=pwd_hint, font=(FONT_NAME, 8, "italic"),
+            card, text=pwd_hint, font=FONT_ITALIC,
             fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
         ).grid(row=curr_row, column=1, sticky="w", padx=(SP_8, 0), pady=(1, SP_4))
         curr_row += 1
@@ -522,7 +523,7 @@ class UserFormDialog(StandardModal):
         photo_box.pack_propagate(False)
 
         self.lbl_photo_preview = tk.Label(
-            photo_box, text="6x8", font=(FONT_NAME, 9, "bold"),
+            photo_box, text="6x8", font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_INPUT_MUTED
         )
         self.lbl_photo_preview.pack(fill="both", expand=True)
@@ -545,7 +546,7 @@ class UserFormDialog(StandardModal):
 
         tk.Label(
             photo_ctrl, text="Otomatis dipotong rasio 6:8 & disinkronkan ke Cetak ID Card",
-            font=(FONT_NAME, 9, "italic"), fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+            font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
         ).pack(anchor="w")
 
         self._update_photo_preview()

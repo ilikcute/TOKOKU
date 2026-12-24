@@ -341,11 +341,21 @@ FONT_LABEL = (FONT_NAME, 11, "bold")      # ~14.7px: Label form padat
 FONT_BODY = FONT_REGULAR
 FONT_MICRO = (FONT_NAME, 9)               # ~12.0px: Micro / paginasi
 FONT_EMPHASIS = FONT_BOLD
+FONT_H1 = (FONT_NAME, 24, 'bold')          # ~32.0px: H1 ui-ux-rules
+FONT_ITALIC = (FONT_NAME, 9, 'italic')    # ~12.0px: Caption / catatan miring
+FONT_MONO_BOLD = (FONT_MONO_NAME, 9, 'bold')
+FONT_MONO_LG = (FONT_MONO_NAME, 14, 'bold')
+FONT_ICON_SM = ('Segoe UI Emoji', 10)
+FONT_ICON_MD = ('Segoe UI Emoji', 20)
+FONT_ICON_LG = ('Segoe UI Emoji', 26)
 
 # Corner Radius & Icon Sizing Tokens (Modern-Profesional + alignment ke line-height 24px)
 RADIUS_SM = 4
 RADIUS_MD = 8
 RADIUS_LG = 12
+RADIUS_CONTROL = RADIUS_MD
+RADIUS_CARD = RADIUS_LG
+RADIUS_PILL = 9999
 ICON_BOX_SIZE = 24
 ICON_GLYPH_SM = 16
 ICON_GLYPH_MD = 20
@@ -354,82 +364,88 @@ ICON_GLYPH_MD = 20
 # 2. SEMANTIC DESIGN TOKEN SYSTEM (WCAG AAA/AA COMPLIANT — SOFT OFF-WHITE SURFACES)
 # -----------------------------------------------------------------------------
 # Surface Tokens (hindari pure #ffffff dan pure #000000 agar mata tidak cepat lelah)
-BG_APP_CANVAS = "#eef2f6"      # Soft Neutral Canvas
+BG_APP_CANVAS = "#f9fafb"      # Soft Neutral Canvas
 BG_MAIN = BG_APP_CANVAS
 BG_MAIN_CANVAS = BG_APP_CANVAS
 COLOR_SECONDARY_BG = BG_APP_CANVAS
-BG_SIDEBAR_TEAL = "#0f766e"    # Deep Teal Brand
-BG_SIDEBAR_HOVER = "#115e59"   # Darker Teal on Hover
-BG_SIDEBAR_ACTIVE = "#134e4a"  # Deep Teal on Active
-BG_HEADER_WHITE = "#f8fafc"    # Soft Off-White Top Header
+BG_SIDEBAR_TEAL = "#0369a1"    # Deep Teal Brand
+BG_SIDEBAR_HOVER = "#075985"   # Darker Teal on Hover
+BG_SIDEBAR_ACTIVE = "#0c4a6e"  # Deep Teal on Active
+BG_HEADER_WHITE = "#ffffff"    # Soft Off-White Top Header
 BG_STATUS_BAR = "#e2e8f0"      # Slate-200 Soft Footer
 
-BG_SURFACE_CARD = "#fafcfe"    # Soft Off-White: Container & Form Cards (kontras >=4.5:1 dgn semua teks AA)
+BG_SURFACE_CARD = "#ffffff"    # Soft Off-White: Container & Form Cards (kontras >=4.5:1 dgn semua teks AA)
 BG_CARD = BG_SURFACE_CARD
 BG_SURFACE = BG_SURFACE_CARD
-BG_INPUT_FIELD = "#f8fafc"     # Soft Off-White: Primary Form Input Background
-BG_INPUT_MUTED = "#f1f5f9"     # Slate-100: Secondary / Group Box Container
+BG_INPUT_FIELD = "#ffffff"     # Soft Off-White: Primary Form Input Background
+BG_INPUT_MUTED = "#f8fafc"     # Slate-100: Secondary / Group Box Container
 BG_INPUT = BG_INPUT_MUTED
 BG_INPUT_DISABLED = "#e2e8f0"  # Slate-200: Clear Disabled / Read-Only Background
 
 # Modal & Dialog Unified Design Tokens
-BG_MODAL_CANVAS = "#eef2f6"    # Soft Neutral Modal Window Background
-BG_MODAL_HEADER = "#0f766e"    # Deep Emerald Teal: Unified Brand Header
-BG_MODAL_CARD = "#fafcfe"      # Soft Off-White Form Card
-BG_ROW_ODD = "#fafcfe"         # Zebra Striping: Soft Off-White Row
+BG_MODAL_CANVAS = "#f9fafb"    # Soft Neutral Modal Window Background
+BG_MODAL_HEADER = "#0369a1"    # Deep Emerald Teal: Unified Brand Header
+BG_MODAL_CARD = "#ffffff"      # Soft Off-White Form Card
+BG_ROW_ODD = "#ffffff"         # Zebra Striping: Soft Off-White Row
 BG_ROW_EVEN = "#f1f5f9"        # Zebra Striping: Slate-100 Soft Tint Row
 
 # Typography Tokens (Mathematically verified against #ffffff)
-TEXT_PRIMARY = "#0f172a"       # Slate-900: Ratio 16.5:1 on White (Headings & Input Values)
-TEXT_SECONDARY = "#1e293b"     # Slate-800: Ratio 13.0:1 on White (Permanent Form Labels)
-TEXT_MUTED = "#475569"         # Slate-600: Ratio 7.0:1 on White (Helper Text & Metadata)
-TEXT_PLACEHOLDER = "#64748b"   # Slate-500: Ratio 4.6:1 on White (Input Format Hints)
+TEXT_PRIMARY = "#1f2937"       # Slate-900: Ratio 16.5:1 on White (Headings & Input Values)
+TEXT_SECONDARY = "#4b5563"     # Slate-800: Ratio 13.0:1 on White (Permanent Form Labels)
+TEXT_MUTED = "#6b7280"         # Slate-600: Ratio 7.0:1 on White (Helper Text & Metadata)
+TEXT_PLACEHOLDER = "#6b7280"   # Slate-500: Ratio 4.6:1 on White (Input Format Hints)
 TEXT_ON_DARK = "#ffffff"       # Pure White: ONLY for dark buttons, header, and sidebar
 TEXT_DARK = TEXT_PRIMARY
 TEXT_WHITE = TEXT_PRIMARY      # Aliased safely to TEXT_PRIMARY for legacy references
 
 # Header Typography Colors
-COLOR_STORE_TITLE = "#0f766e"  # Deep Teal Store Name
-COLOR_STORE_ADDR = "#1e293b"   # Bold Slate Address
-COLOR_STORE_PHONE = "#b91c1c"  # Bold Red Telephone Number
+COLOR_STORE_TITLE = "#0369a1"  # Deep Teal Store Name
+COLOR_STORE_ADDR = "#4b5563"   # Bold Slate Address
+COLOR_STORE_PHONE = "#4b5563"  # Bold Red Telephone Number
 
 # Border & Interaction Tokens
-BORDER_DEFAULT = "#cbd5e1"     # Slate-300: 1px normal border
+BORDER_DEFAULT = "#e5e7eb"     # Slate-300: 1px normal border
 BORDER_COLOR = BORDER_DEFAULT
-BORDER_FOCUS = "#0284c7"       # Sky-600: 2px active focus ring
-BORDER_READONLY = "#cbd5e1"    # Slate-300: 1px read-only border
+BORDER_FOCUS = "#0369a1"
+BORDER_CONTROL = "#6b7280"       # Sky-600: 2px active focus ring
+BORDER_READONLY = "#e5e7eb"    # Slate-300: 1px read-only border
 BORDER_ERROR = "#dc2626"       # Red-600: 2px invalid input alert ring
 
 # Semantic Status Tokens
-BG_ERROR = "#fef2f2"
+BG_ERROR = "#fee2e2"
 TEXT_ERROR = "#991b1b"
 COLOR_DANGER = "#dc2626"
 COLOR_RED = COLOR_DANGER
 COLOR_RED_HOVER = "#b91c1c"
 
-BG_SUCCESS = "#f0fdf4"
+BG_SUCCESS = "#dcfce7"
 TEXT_SUCCESS = "#166534"
 COLOR_SUCCESS = "#15803d"    # Green-700: kontras 6.00:1 vs #fff (WCAG AA, naik dari 3.30:1)
 COLOR_GREEN = COLOR_SUCCESS
 COLOR_GREEN_HOVER = "#166534"  # Green-800
 
-BG_WARNING = "#fffbeb"
+BG_WARNING = "#fef3c7"
 TEXT_WARNING = "#92400e"
 COLOR_WARNING = "#b45309"    # Amber-700: kontras 5.02:1 vs #fff (WCAG AA, naik dari 3.19:1)
 COLOR_YELLOW = COLOR_WARNING
 COLOR_YELLOW_HOVER = "#92400e"  # Amber-800
 
-COLOR_PRIMARY = "#0f766e"
+COLOR_PRIMARY = "#0369a1"
+COLOR_PRIMARY_HOVER = "#075985"
+COLOR_PRIMARY_ACTIVE = "#0c4a6e"
+COLOR_PRIMARY_SOFT = "#e0f2fe"
+TEXT_ON_PRIMARY = "#ffffff"
 COLOR_BLUE = "#0369a1"       # Sky-700: kontras 5.93:1 vs #fff (WCAG AA, naik dari 4.10:1)
 COLOR_BLUE_HOVER = "#075985" # Sky-800
-COLOR_CYAN = "#0f766e"
+COLOR_CYAN = "#0369a1"
 COLOR_PURPLE = "#7c3aed"
 COLOR_PURPLE_HOVER = "#6d28d9"
 
 # Soft Info Tokens
-BG_INFO = "#f0f9ff"             # Sky-50: Soft informative background
-BG_INFO_CONTAINER = "#e0f2fe"   # Sky-100: Notice badge / container
-TEXT_INFO = "#0369a1"           # Sky-700: High readability info text
+COLOR_INFO = "#2563eb"
+BG_INFO = "#dbeafe"             # Sky-50: Soft informative background
+BG_INFO_CONTAINER = "#dbeafe"   # Sky-100: Notice badge / container
+TEXT_INFO = "#1e40af"           # Sky-700: High readability info text
 BORDER_INFO = "#7dd3fc"         # Sky-300: Soft info border
 COLOR_SKY = "#38bdf8"           # Sky-400: Vibrant sky accent
 
@@ -437,7 +453,7 @@ COLOR_SKY = "#38bdf8"           # Sky-400: Vibrant sky accent
 TEXT_TEAL_LIGHT = "#ccfbf1"     # Teal-100: High-contrast text on BG_MODAL_HEADER
 TEXT_TEAL_ACCENT = "#5eead4"    # Teal-300: High-contrast teal accent on dark
 TEXT_SKY_ACCENT = "#38bdf8"     # Sky-400: Accent for modal titles / dark headers
-BG_TEAL_TINT = "#f0fdfa"        # Teal-50: Soft teal surface / KPI cards
+BG_TEAL_TINT = "#e0f2fe"        # Teal-50: Soft teal surface / KPI cards
 BG_DARK_TEAL = "#064e3b"        # Teal-900: Dark teal banner
 TEXT_EMERALD_LIGHT = "#d1fae5"  # Emerald-100: 4.83:1 on BG_MODAL_HEADER (#0f766e), WCAG AA
 BG_DARK_RED = "#7f1d1d"         # Red-900: Dark red banner
@@ -456,18 +472,18 @@ BORDER_TEAL_ACCENT = "#99f6e4"   # Teal-200: Soft teal border
 BG_WARNING_LIGHT = "#fefce8"     # Yellow-50: Very soft warning surface
 BG_WARNING_CONTAINER = "#fef3c7" # Amber-100: Soft notice badge / container
 BG_ERROR_CONTAINER = "#fee2e2"   # Red-100: Soft negative badge / container
-BG_SUCCESS_CONTAINER = "#d1fae5" # Emerald-100: Soft positive badge / container
+BG_SUCCESS_CONTAINER = "#dcfce7" # Emerald-100: Soft positive badge / container
 BG_SUCCESS_LIGHT = "#dcfce7"     # Green-100: KPI green surface
 BG_PURPLE_CONTAINER = "#f3e8ff"  # Purple-100: Soft purple badge / container
 BG_INDIGO_TINT = "#eef2ff"       # Indigo-50: KPI indigo surface
 COLOR_INDIGO = "#4338ca"         # Indigo-700: KPI indigo text
 BG_PURPLE_TINT = "#f5f3ff"       # Purple-50: KPI purple surface
-COLOR_PURPLE_VIBRANT = "#8b5cf6" # Violet-500: Vibrant purple accent
+COLOR_PURPLE_VIBRANT = "#6d28d9" # Violet-500: Vibrant purple accent
 COLOR_AMBER = "#b45309"          # Amber-700: 5.02:1 on #fff / 4.80:1 on #f8fafc, WCAG AA
 COLOR_AMBER_LIGHT = "#fbbf24"    # Amber-400: Warning text / highlight
 COLOR_EMERALD = "#047857"        # Emerald-700: High-contrast emerald button
 COLOR_EMERALD_DARK = "#065f46"   # Emerald-800: Emerald hover
-COLOR_TEAL = "#0d9488"           # Teal-600: Vibrant teal
+COLOR_TEAL = "#0369a1"           # Teal-600: Vibrant teal
 COLOR_TEAL_DARK = "#004d40"      # Teal-900: Button dark teal
 COLOR_TEAL_DEEPEST = "#00382e"   # Teal-950: Button dark teal hover
 COLOR_CYAN_ACCENT = "#00b4d8"    # Cyan accent button
@@ -743,9 +759,9 @@ def apply_ttk_theme(root, theme_name="flatly"):
         fieldbackground=BG_INPUT_FIELD,
         background=BG_SURFACE_CARD,
         foreground=TEXT_PRIMARY,
-        bordercolor=BORDER_DEFAULT,
-        lightcolor=BORDER_DEFAULT,
-        darkcolor=BORDER_DEFAULT,
+        bordercolor=BORDER_CONTROL,
+        lightcolor=BORDER_CONTROL,
+        darkcolor=BORDER_CONTROL,
         arrowcolor=TEXT_PRIMARY,
         relief="solid",
         borderwidth=1
@@ -755,6 +771,7 @@ def apply_ttk_theme(root, theme_name="flatly"):
         bordercolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
         lightcolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
         fieldbackground=[("readonly", BG_INPUT_FIELD), ("disabled", BG_INPUT_DISABLED)],
+        borderwidth=[("focus", 2), ("!focus", 1)],
         foreground=[("disabled", TEXT_MUTED)]
     )
 
@@ -764,9 +781,9 @@ def apply_ttk_theme(root, theme_name="flatly"):
         font=(FONT_NAME, 10),
         fieldbackground=BG_INPUT_FIELD,
         foreground=TEXT_PRIMARY,
-        bordercolor=BORDER_DEFAULT,
-        lightcolor=BORDER_DEFAULT,
-        darkcolor=BORDER_DEFAULT,
+        bordercolor=BORDER_CONTROL,
+        lightcolor=BORDER_CONTROL,
+        darkcolor=BORDER_CONTROL,
         relief="solid",
         borderwidth=1
     )
@@ -775,10 +792,50 @@ def apply_ttk_theme(root, theme_name="flatly"):
         bordercolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
         lightcolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
         fieldbackground=[("disabled", BG_INPUT_DISABLED), ("readonly", BG_INPUT_MUTED)],
+        borderwidth=[("focus", 2), ("!focus", 1)],
         foreground=[("disabled", TEXT_MUTED)]
     )
 
+    install_global_keyboard_focus_ring(root)
     return style
+
+
+def install_global_keyboard_focus_ring(root):
+    """Pasang ring fokus keyboard 2px BORDER_FOCUS secara global untuk widget input Tk."""
+    if not root or getattr(root, "_tokoku_focus_ring_installed", False):
+        return
+    root._tokoku_focus_ring_installed = True
+
+    def _on_in(event):
+        w = event.widget
+        try:
+            if str(w.cget("state")) == "disabled":
+                return
+            if not hasattr(w, "_orig_ht"):
+                w._orig_ht = w.cget("highlightthickness")
+                w._orig_hb = w.cget("highlightbackground")
+                w._orig_hc = w.cget("highlightcolor")
+            w.configure(highlightthickness=2, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_FOCUS)
+        except Exception:
+            pass
+
+    def _on_out(event):
+        w = event.widget
+        try:
+            if hasattr(w, "_orig_ht"):
+                w.configure(highlightthickness=w._orig_ht, highlightbackground=w._orig_hb, highlightcolor=w._orig_hc)
+        except Exception:
+            pass
+
+    for cls in ("Entry", "Text", "Spinbox", "Checkbutton", "Radiobutton"):
+        try:
+            root.option_add(f"*{cls}.highlightColor", BORDER_FOCUS)
+        except Exception:
+            pass
+    for cls in ("Entry", "Text", "Spinbox", "Checkbutton", "Radiobutton"):
+        root.bind_class(cls, "<FocusIn>", _on_in, add="+")
+        root.bind_class(cls, "<FocusOut>", _on_out, add="+")
+    root._tokoku_focus_ring_handlers = (_on_in, _on_out)
 
 
 def setup_treeview_zebra_striping(tree):

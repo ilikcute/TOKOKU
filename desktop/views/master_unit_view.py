@@ -39,6 +39,7 @@ from desktop.views.button_helper import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal
 from desktop.views.view_mixins import SearchDebounceMixin
+from desktop.views.table_helper import sync_tree_empty_state
 
 class MasterUnitView(SearchDebounceMixin, tk.Frame):
     """
@@ -67,23 +68,23 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
 
         # Row 1: Title & Action CRUD Buttons
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 6))
+        r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
             r1, text="MASTER DATA SATUAN PRODUK (UNITS)",
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(2, 10))
+        ).pack(side="left", padx=(0, 8))
 
         self.btn_del = create_btn_danger(r1, text="Hapus Satuan", command=self._delete_selected_unit)
-        self.btn_del.pack(side="right", padx=2)
+        self.btn_del.pack(side="right", padx=0)
         self.btn_del.configure(state="disabled")
 
         self.btn_edit = create_btn_primary(r1, text="Edit Satuan", command=self.open_edit_unit_dialog)
-        self.btn_edit.pack(side="right", padx=2)
+        self.btn_edit.pack(side="right", padx=0)
         self.btn_edit.configure(state="disabled")
 
         self.btn_add = create_btn_add(r1, text="Tambah Satuan", command=self.open_add_unit_dialog)
-        self.btn_add.pack(side="right", padx=2)
+        self.btn_add.pack(side="right", padx=0)
         if not self._can_manage_units():
             self.btn_add.configure(state="disabled")
 
@@ -91,12 +92,12 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
         r2.pack(fill="x")
 
-        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(2, 4))
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, 4))
         self.ent_search = ds_search_entry(
             r2, placeholder="Filter kode / nama / simbol...", width=220,
             on_change=self._on_search_key
         )
-        self.ent_search.pack(side="left", padx=(0, 10))
+        self.ent_search.pack(side="left", padx=(0, 8))
 
         ds_filter_label(r2, text="Status:").pack(side="left", padx=(0, 4))
         self.cb_filter_status = ds_filter_combobox(
@@ -104,11 +105,11 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
             values=["Semua Status", "Aktif", "Nonaktif"],
             on_select=lambda: self.load_data(reset_page=True)
         )
-        self.cb_filter_status.pack(side="left", padx=(0, 10))
+        self.cb_filter_status.pack(side="left", padx=(0, 8))
         self.cb_filter_status.set("Semua Status")
 
         btn_reset_filter = ds_filter_button(r2, text="↺ Reset", command=self._reset_filters)
-        btn_reset_filter.pack(side="left", padx=(0, 10))
+        btn_reset_filter.pack(side="left", padx=(0, 8))
 
         self.lbl_count_info = tk.Label(
             r2, text="Total: 0 satuan", font=FONT_LABEL,
@@ -121,7 +122,7 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
         tree_card.pack(fill="both", expand=True)
 
         self.paginator = TablePaginator(tree_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 6))
+        self.paginator.pack(fill="x", side="bottom", padx=12, pady=(0, 4))
 
         tree_box = tk.Frame(tree_card, bg=BG_SURFACE_CARD)
         tree_box.pack(fill="both", expand=True, padx=12, pady=(8, 4))
@@ -261,6 +262,7 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
             self.lbl_count_info.configure(text=f"Total: {total} satuan")
         self.paginator.update_pagination(total)
         self._on_tree_selection_changed()
+        sync_tree_empty_state(self.tree, title='Belum ada satuan', subtitle='Tambahkan satuan produk (PCS, DUS, KG, dll.).', action_text='Tambah Satuan', on_action=self.open_add_unit_dialog)
 
     def open_add_unit_dialog(self):
         """⚡ Modern StandardModal: Dialog Tambah Satuan Produk Baru."""

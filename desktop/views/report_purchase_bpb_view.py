@@ -60,6 +60,7 @@ from desktop.views.button_helper import (
     create_btn_datepicker,
 )
 from desktop.design_system import auto_wrap_label
+from desktop.styles import FONT_BOLD, FONT_LABEL, FONT_MICRO
 
 
 class BPBDetailModal(StandardModal):
@@ -145,7 +146,7 @@ class BPBDetailModal(StandardModal):
 
         tk.Label(
             table_card, text="DAFTAR BARANG YANG DITERIMA (READ-ONLY)",
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD,
+            font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD,
 padx=SP_16, pady=SP_8
         ).pack(anchor="w")
 
@@ -172,7 +173,7 @@ padx=SP_16, pady=SP_8
         self.tree.column("no", width=35, anchor="center")
         self.tree.column("barcode", width=120, anchor="w")
         self.tree.column("name", width=200, anchor="w")
-        self.tree.column("qty", width=70, anchor="center")
+        self.tree.column("qty", width=70, anchor="e")
         self.tree.column("unit", width=55, anchor="center")
         self.tree.column("price", width=105, anchor="e")
         self.tree.column("subtotal", width=115, anchor="e")
@@ -222,7 +223,7 @@ padx=SP_16, pady=SP_8
         lbl_bpb_summary = tk.Label(
             sum_box,
             text=sum_txt,
-            font=(FONT_NAME, 10, "bold"), fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED,
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED,
             padx=SP_12, pady=SP_6, relief="solid", bd=1
         )
         lbl_bpb_summary.pack(side="right")
@@ -230,7 +231,7 @@ padx=SP_16, pady=SP_8
 
     def _add_grid_field(self, parent, row, col, label, val, is_bold=False, fg_val=TEXT_PRIMARY, span_val=1):
         tk.Label(
-            parent, text=label, font=(FONT_NAME, 9, "bold"),
+            parent, text=label, font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w"
         ).grid(row=row, column=col, sticky="w", padx=(SP_0 if col == 0 else SP_16, SP_6), pady=SP_4)
 
@@ -496,7 +497,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         # ---------------------------------------------------------------------
         # 1. HEADER & FILTER CARD (Single Compact Card)
         # ---------------------------------------------------------------------
-        top_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        top_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         top_card.pack(fill="x", pady=(SP_0, SP_10))
 
         top_inner = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
@@ -507,7 +508,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         title_bar.pack(fill="x", pady=(SP_0, SP_10))
 
         lbl_icon = tk.Label(
-            title_bar, text="BPB", font=(FONT_NAME, 9, "bold"),
+            title_bar, text="BPB", font=FONT_LABEL,
             bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_6, pady=SP_2, relief="solid", bd=1
         )
         lbl_icon.pack(side="left", padx=(SP_0, SP_12))
@@ -517,7 +518,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
 
         tk.Label(
             t_box, text="LAPORAN PEMBELIAN & PENERIMAAN BARANG (BPB / LPB)",
-            font=(FONT_NAME, 12, "bold"), fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            font=FONT_BOLD, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
         lbl_bpb_subtitle = tk.Label(
@@ -549,11 +550,11 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         filt_row.pack(fill="x", pady=(SP_2, SP_0))
 
         # Periode Mulai
-        tk.Label(filt_row, text="Periode:", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(filt_row, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         
         today_wib = get_today_wib()
         self.ent_start_date = ds_search_entry(
-            filt_row, placeholder="", width=12, font=(FONT_NAME, 9)
+            filt_row, placeholder="", width=12, font=FONT_MICRO
         )
         self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         today_30_days_ago = today_wib - timedelta(days=30)
@@ -569,7 +570,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
 
         # Periode Sampai
         self.ent_end_date = ds_search_entry(
-            filt_row, placeholder="", width=12, font=(FONT_NAME, 9)
+            filt_row, placeholder="", width=12, font=FONT_MICRO
         )
         self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end_date.insert(0, str(today_wib))
@@ -647,7 +648,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         # ---------------------------------------------------------------------
         # 3. TABLE CARD & PAGINATION
         # ---------------------------------------------------------------------
-        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         # Pagination Bar (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
@@ -682,7 +683,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         self.tree.column("supplier_name", width=160, anchor="w")
         self.tree.column("store_name", width=110, anchor="w")
         self.tree.column("item_count", width=45, anchor="center")
-        self.tree.column("total_qty", width=70, anchor="center")
+        self.tree.column("total_qty", width=70, anchor="e")
         self.tree.column("dpp", width=110, anchor="e")
         self.tree.column("tax_amount", width=110, anchor="e")
         self.tree.column("total_amount", width=120, anchor="e")

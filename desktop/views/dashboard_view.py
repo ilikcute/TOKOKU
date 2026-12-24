@@ -57,6 +57,8 @@ from desktop.navigation_registry import get_feature_permissions
 from desktop.config import client_config
 from desktop.views.button_helper import UIButton
 from desktop.views.modal_helper import bind_local_mousewheel
+from desktop.styles import FONT_BOLD, FONT_LABEL, FONT_MICRO
+from desktop.styles import FONT_ICON_SM, FONT_ITALIC
 
 class DashboardView(tk.Frame):
     """
@@ -180,7 +182,7 @@ class DashboardView(tk.Frame):
         title_text = "PINTASAN CEPAT EKSEKUTIF & MANAJEMEN" if is_mgr else "PINTASAN CEPAT OPERASIONAL KASIR"
         tk.Label(
             action_container, text=title_text,
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_MAIN_CANVAS
+            font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN_CANVAS
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
         grid = tk.Frame(action_container, bg=BG_MAIN_CANVAS)
@@ -271,12 +273,12 @@ class DashboardView(tk.Frame):
         content.pack(fill="x", anchor="w")
 
         icon_lbl = tk.Label(
-            content, text=item["icon"], font=("Segoe UI Emoji", 10),
+            content, text=item["icon"], font=FONT_ICON_SM,
             fg=accent_col, bg=card_bg, cursor="hand2"
         )
         icon_lbl.pack(side="left", padx=(0, SP_4))
 
-        title_font = (FONT_NAME, 9, "bold")
+        title_font=FONT_LABEL
         title_lbl = tk.Label(
             content, text=item["title"], font=title_font,
             fg=accent_col if item.get("is_primary") else TEXT_PRIMARY,
@@ -315,7 +317,7 @@ class DashboardView(tk.Frame):
         kpi_title = "INDIKATOR KINERJA UTAMA (KPI) - HARI INI" if is_mgr else "RINGKASAN PENJUALAN & SHIFT SAYA - HARI INI"
         self.lbl_kpi_title = tk.Label(
             kpi_header, text=kpi_title,
-            font=(FONT_NAME, 9, "bold"), fg=TEXT_PRIMARY, bg=BG_MAIN_CANVAS
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN_CANVAS
         )
         self.lbl_kpi_title.pack(side="left")
 
@@ -326,7 +328,7 @@ class DashboardView(tk.Frame):
 
         self.lbl_last_sync = tk.Label(
             controls_frame, text="",
-            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS
+            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_MAIN_CANVAS
         )
         self.lbl_last_sync.pack(side="left", padx=(0, SP_8))
 
@@ -534,26 +536,26 @@ class DashboardView(tk.Frame):
         strip.pack(fill="x", pady=(SP_0, SP_4))
 
         lbl_title = tk.Label(
-            card, text=title, font=(FONT_NAME, 9, "bold"), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
+            card, text=title, font=FONT_LABEL, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
         )
         lbl_title.pack(anchor="w")
 
         lbl_main = tk.Label(
-            card, text=default_val, font=(FONT_NAME, 12, "bold"), fg=accent_color, bg=BG_SURFACE_CARD
+            card, text=default_val, font=FONT_BOLD, fg=accent_color, bg=BG_SURFACE_CARD
         )
         lbl_main.pack(anchor="w", pady=(SP_2, SP_2))
         self.cards[main_key] = lbl_main
 
         if growth_key:
             lbl_growth = tk.Label(
-                card, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_SUCCESS, bg=BG_SURFACE_CARD
+                card, text="", font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_SURFACE_CARD
             )
             lbl_growth.pack(anchor="w", pady=(0, SP_2))
             self.cards[growth_key] = lbl_growth
 
         if sub_key:
             lbl_sub = tk.Label(
-                card, text=sub_default, font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
+                card, text=sub_default, font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
             )
             lbl_sub.pack(anchor="w")
             self.cards[sub_key] = lbl_sub
@@ -592,14 +594,14 @@ class DashboardView(tk.Frame):
         # Manager View: Hourly Sales Trend & Category Contribution Breakdown
         left_box = tk.LabelFrame(
             charts_row, text="GRAFIK TREN PENJUALAN PER JAM (HARI INI)",
-            bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 9, "bold"), padx=SP_8, pady=SP_6
+            bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=FONT_LABEL, padx=SP_8, pady=SP_6
         )
         left_box.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_4))
         self.chart_box = left_box
 
         # Header bar for Peak Hour insight
         self.lbl_peak_hour = tk.Label(
-            left_box, text="", font=(FONT_NAME, 9, "bold"), fg=COLOR_AMBER, bg=BG_SURFACE_CARD, anchor="w"
+            left_box, text="", font=FONT_LABEL, fg=COLOR_AMBER, bg=BG_SURFACE_CARD, anchor="w"
         )
         self.lbl_peak_hour.pack(fill="x", pady=(0, SP_2))
 
@@ -613,7 +615,7 @@ class DashboardView(tk.Frame):
         # Right: Category Distribution
         right_box = tk.LabelFrame(
             charts_row, text="KONTRIBUSI KATEGORI TERLARIS (HARI INI)",
-            bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 9, "bold"), padx=SP_8, pady=SP_6, width=320
+            bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=FONT_LABEL, padx=SP_8, pady=SP_6, width=320
         )
         right_box.pack(side="right", fill="both", padx=(SP_4, SP_0))
         right_box.pack_propagate(False)
@@ -623,7 +625,7 @@ class DashboardView(tk.Frame):
 
         self.lbl_cat_placeholder = tk.Label(
             self.category_container, text="Memuat data kategori...",
-            font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
+            font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
         )
         self.lbl_cat_placeholder.pack(pady=SP_16)
 
@@ -642,7 +644,7 @@ class DashboardView(tk.Frame):
             self.tree_recent = None
             top_box = tk.LabelFrame(
                 split_frame, text="10 PRODUK TERLARIS SESUAI PERIODE",
-                bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 9, "bold"), padx=SP_6, pady=SP_6
+                bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=FONT_LABEL, padx=SP_6, pady=SP_6
             )
             top_box.pack(side="left", fill="both", expand=True)
 
@@ -676,7 +678,7 @@ class DashboardView(tk.Frame):
             self.tree_top = None
             recent_box = tk.LabelFrame(
                 split_frame, text="10 TRANSAKSI PENJUALAN TERAKHIR SAYA (HARI INI)",
-                bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=(FONT_NAME, 9, "bold"), padx=SP_6, pady=SP_6
+                bg=BG_SURFACE_CARD, fg=BG_SIDEBAR_TEAL, font=FONT_LABEL, padx=SP_6, pady=SP_6
             )
             recent_box.pack(side="left", fill="both", expand=True)
 
@@ -742,7 +744,7 @@ class DashboardView(tk.Frame):
             
             val_text = f"Rp {int(val/1000)}k" if val >= 1000 else f"Rp {int(val)}"
             self.chart_canvas.create_text(
-                pad_left - 6, y, text=val_text, font=(FONT_NAME, 9), fill=TEXT_PLACEHOLDER, anchor="e"
+                pad_left - 6, y, text=val_text, font=FONT_MICRO, fill=TEXT_PLACEHOLDER, anchor="e"
             )
 
         # Baseline
@@ -772,7 +774,7 @@ class DashboardView(tk.Frame):
             lbl_str = item.get("hour") or item.get("date") or ""
             if i % step == 0 or i == n - 1:
                 self.chart_canvas.create_text(
-                    cx, pad_top + chart_h + 10, text=lbl_str, font=(FONT_NAME, 9, "bold"), fill=TEXT_PLACEHOLDER, anchor="center"
+                    cx, pad_top + chart_h + 10, text=lbl_str, font=FONT_LABEL, fill=TEXT_PLACEHOLDER, anchor="center"
                 )
 
         # Close polygon under the line for soft green area fill
@@ -830,7 +832,7 @@ class DashboardView(tk.Frame):
                 fill=BG_SIDEBAR_ACTIVE, outline=COLOR_SKY, width=1, tags="tooltip"
             )
             self.chart_canvas.create_text(
-                box_x, box_y, text=text, font=(FONT_NAME, 9, "bold"), fill=TEXT_ON_DARK, justify="center", tags="tooltip"
+                box_x, box_y, text=text, font=FONT_LABEL, fill=TEXT_ON_DARK, justify="center", tags="tooltip"
             )
 
     def _on_chart_leave(self, event):
@@ -848,7 +850,7 @@ class DashboardView(tk.Frame):
         if not category_sales:
             tk.Label(
                 self.category_container, text="Belum ada transaksi kategori hari ini.",
-                font=(FONT_NAME, 9, "italic"), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
+                font=FONT_ITALIC, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
             ).pack(pady=SP_20)
             return
 
@@ -872,11 +874,11 @@ class DashboardView(tk.Frame):
             top_line.pack(fill="x")
 
             tk.Label(
-                top_line, text=f"• {cat_name}", font=(FONT_NAME, 9, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+                top_line, text=f"• {cat_name}", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
             ).pack(side="left")
 
             tk.Label(
-                top_line, text=f"{format_rupiah(rev)} ({pct:.1f}%)", font=(FONT_NAME, 9), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
+                top_line, text=f"{format_rupiah(rev)} ({pct:.1f}%)", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
             ).pack(side="right")
 
             # Mini Progress bar

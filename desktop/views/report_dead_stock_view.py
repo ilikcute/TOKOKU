@@ -42,6 +42,7 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.styles import FONT_LABEL
 from desktop.design_system import (
     ds_filter_button,
     ds_filter_combobox,
@@ -73,7 +74,7 @@ class ReportDeadStockView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         # 1. Filter Bar & Action Card (Unified Single Card)
-        filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         filt_card.pack(fill="x", pady=(SP_0, SP_10))
 
         filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -86,7 +87,7 @@ class ReportDeadStockView(tk.Frame):
         tk.Label(
             tb_r1,
             text="ANALISIS BARANG MATI & SLOW-MOVING INVENTORY",
-            font=(FONT_NAME, 11, "bold"),
+            font=FONT_LABEL,
             fg=COLOR_DANGER,
             bg=BG_SURFACE_CARD
         ).pack(side="left")
@@ -128,7 +129,7 @@ class ReportDeadStockView(tk.Frame):
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
 
         # 3. KPI Summary Row Card
-        kpi_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        kpi_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         kpi_card.pack(fill="x", pady=(SP_0, SP_10))
 
         kpi_grid = tk.Frame(kpi_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
@@ -147,13 +148,13 @@ class ReportDeadStockView(tk.Frame):
             box = tk.Frame(kpi_grid, bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_10, pady=SP_6)
             box.grid(row=0, column=col, padx=SP_4, sticky="nsew")
 
-            tk.Label(box, text=title, font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-            lbl_val = tk.Label(box, text=default_val, font=(FONT_NAME, 11, "bold"), fg=color, bg=BG_INPUT_MUTED)
-            lbl_val.pack(anchor="w", pady=(2, 0))
+            tk.Label(box, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+            lbl_val = tk.Label(box, text=default_val, font=FONT_LABEL, fg=color, bg=BG_INPUT_MUTED)
+            lbl_val.pack(anchor="w", pady=(0, 0))
             self.kpi_labels[key] = lbl_val
 
         # 4. Table Card
-        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)
+        table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         tree_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_10)
@@ -179,7 +180,7 @@ class ReportDeadStockView(tk.Frame):
         self.tree.column("name", width=250, anchor="w")
         self.tree.column("category", width=110, anchor="w")
         self.tree.column("rack", width=80, anchor="center")
-        self.tree.column("qty", width=65, anchor="center")
+        self.tree.column("qty", width=65, anchor="e")
         self.tree.column("unit_cost", width=110, anchor="e")
         self.tree.column("trapped", width=125, anchor="e")
         self.tree.column("last_sold", width=105, anchor="center")
@@ -188,7 +189,7 @@ class ReportDeadStockView(tk.Frame):
 
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.tag_configure("tag_urgent", foreground=COLOR_DANGER, font=(FONT_NAME, 9, "bold"))
+        self.tree.tag_configure("tag_urgent", foreground=COLOR_DANGER, font=FONT_LABEL)
         self.tree.tag_configure("tag_warning", foreground=COLOR_AMBER)
         self.tree.tag_configure("tag_normal", foreground=TEXT_PRIMARY)
 

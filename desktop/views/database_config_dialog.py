@@ -20,6 +20,7 @@ from desktop.styles import (
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    TEXT_WARNING,
 )
 from desktop.design_system import (
     FONT_BODY,
@@ -313,7 +314,7 @@ class DatabaseConfigDialog(StandardModal):
         self.lbl_mode_warning = tk.Label(
             mode_box,
             text="",
-            font=(FONT_NAME, 8, "bold"), fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, justify="left",
+            font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, justify="left",
             anchor="w", padx=SP_10, pady=SP_8, relief="solid", bd=1
         )
         self.lbl_mode_warning.pack(fill="x", pady=(SP_2, SP_0))
@@ -388,19 +389,19 @@ class DatabaseConfigDialog(StandardModal):
 
         self.lbl_sync_engine = tk.Label(
             sync_card, text="Status Engine: Memeriksa koneksi...",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
         )
         self.lbl_sync_engine.pack(anchor="w")
 
         self.lbl_sync_details = tk.Label(
             sync_card, text="Replika Lokal: tokoku.db | Terakhir Disinkronkan: -",
-            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_TEAL_TINT
+            font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_TEAL_TINT
         )
         self.lbl_sync_details.pack(anchor="w", pady=(SP_2, SP_2))
 
         self.lbl_offline_trxs = tk.Label(
             sync_card, text="Antrian Transaksi Offline: 0 data",
-            font=(FONT_NAME, 9, "bold"), fg=COLOR_WARNING, bg=BG_TEAL_TINT
+            font=FONT_LABEL, fg=TEXT_WARNING, bg=BG_TEAL_TINT
         )
         self.lbl_offline_trxs.pack(anchor="w", pady=(SP_0, SP_2))
 

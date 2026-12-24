@@ -92,7 +92,7 @@ class AboutDialog(StandardModal):
 
         for i, (k, v) in enumerate(rows):
             is_lic = "Lisensi" in k
-            tk.Label(info_box, text=k, font=(FONT_NAME, 8, "bold"), fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, anchor="w").grid(row=i, column=0, sticky="w", pady=SP_2)
+            tk.Label(info_box, text=k, font=FONT_LABEL, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, anchor="w").grid(row=i, column=0, sticky="w", pady=SP_2)
             tk.Label(info_box, text=v, font=(FONT_NAME, 8, "bold" if is_lic else "normal"), fg=COLOR_PRIMARY if is_lic else TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=i, column=1, sticky="w", pady=SP_2, padx=(SP_8, SP_0))
 
         # 3. FITUR UTAMA SISTEM
@@ -116,7 +116,7 @@ class AboutDialog(StandardModal):
         # 4. DEVELOPER & SUPPORT INFO
         dev_box = tk.Frame(scroll_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8, highlightbackground=BG_STATUS_BAR, highlightthickness=1)
         dev_box.pack(fill="x", pady=(SP_0, SP_4))
-        tk.Label(dev_box, text="Dikembangkan oleh: EMS SOFT (Semarang - Indonesia)", font=(FONT_NAME, 8, "bold"), fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        tk.Label(dev_box, text="Dikembangkan oleh: EMS SOFT (Semarang - Indonesia)", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
         tk.Label(dev_box, text=f"Layanan Bantuan & Dukungan Teknis: {DEVELOPER_PHONE}", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_2, SP_0))
         bind_local_mousewheel(scroll_frame, canvas)
 
