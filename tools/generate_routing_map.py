@@ -245,6 +245,12 @@ def load_main_window_actions(classes, by_name):
                     node.func.attr if isinstance(node.func, ast.Attribute) else None)
                 if nm in by_name and nm != "MainWindow" and by_name[nm][0].rsplit("::", 1)[0] not in HELPER_FILES:
                     ops.add(by_name[nm][0])
+                # Tangkap kelas view yang diteruskan sebagai argumen ke open_standalone_report(..., ViewClass)
+                if nm == "open_standalone_report":
+                    for arg in list(node.args) + [kw.value for kw in node.keywords]:
+                        if isinstance(arg, ast.Name) and arg.id in by_name and arg.id != "MainWindow":
+                            if by_name[arg.id][0].rsplit("::", 1)[0] not in HELPER_FILES:
+                                ops.add(by_name[arg.id][0])
                 if isinstance(node.func, ast.Attribute) and getattr(node.func.value, "id", None) == "self":
                     if node.func.attr in methods and node.func.attr not in STOP_METHODS:
                         cs.add(node.func.attr)
@@ -309,10 +315,12 @@ def build():
     # fitur -> kelas target
     features = {}
     special_notes = {
-        "pembelian": ("procurement", "Pintasan Quick Action 'PEMBELIAN (PO)' membuka tab Pengadaan lalu memilih sub-tab ke-2 (PO) — lihat MainWindow._open_procurement_tab(1)."),
-        "retur_buy": ("procurement", "Pintasan Quick Action 'RETUR PEMBELIAN' membuka tab Pengadaan lalu memilih sub-tab ke-4 (Retur) — lihat MainWindow._open_procurement_tab(3)."),
-        "master_data": ("master_products", "Pintasan Quick Action 'MASTER DATA' langsung membuka tab master_products."),
-        "retur_sales": ("sales_return", "Pintasan Quick Action 'RETUR PENJUALAN' memanggil open_pos_sales_return() -> tab sales_return."),
+        "cash_movement": ("shift", "Membuka dialog arus kas laci (ShiftView.open_cash_movement_dialog) pada sesi shift aktif."),
+        "shift_open": ("shift", "Berpindah ke tab shift lalu memanggil ShiftView.open_shift_dialog()."),
+        "shift_close": ("shift", "Membuka dialog tutup shift (ShiftView.open_close_shift_dialog) pada sesi shift aktif."),
+        "report_sales_detail": ("report_sales", "Membuka ReportSalesView dalam mode Detail per Nota (initial_mode='details')."),
+        "report_sales_items": ("report_sales", "Membuka ReportSalesView dalam mode Rekap per Produk/SKU (initial_mode='items')."),
+        "report_tax": ("report_tax_recap", "Membuka jendela laporan mandiri ReportTaxRecapView."),
         "report_accounting_ap": ("accounting_ap", "Sama dengan tab accounting_ap (menu Keuangan)."),
         "report_accounting_ar": ("accounting_ar", "Sama dengan tab accounting_ar (menu Keuangan)."),
         "report_stock_overview": ("report_stock_overview", "Laporan gabungan Saldo & Posisi Stok, Kartu Riwayat Stok, dan Rekapitulasi Mutasi (LPPTK)."),
@@ -434,7 +442,7 @@ def findings(D):
         e["method"] == m["method"] and e["npath"] == m["npath"] for ms in D["api_methods"].values() for m in ms)]
     if unc:
         out.append(dict(level="info", title=f"{len(unc)} endpoint backend tidak dipanggil oleh desktop/api_client.py",
-                        text="Bukan error. /api/inventory/mobile/opname melayani halaman web mobile (app/templates/mobile_opname.html); sisanya tidak dipakai desktop (cadangan/legacy). Aman diabaikan, atau dihapus bila sudah tidak perlu.",
+                        text="Bukan error. Endpoint mobile (/api/inventory/mobile/opname, /api/accounting/fixed-assets/opname/mobile, QR code, & auth token) melayani web/integrasi; sisanya cadangan/legacy.",
                         items=[f"{e['method']} {e['path']} → {e['file'].split('/')[-1]}:{e['line']} {e['func']}()" for e in unc]))
 
     # e. method api_client yang tidak punya endpoint backend
@@ -563,8 +571,8 @@ def to_markdown(J):
                 note = (note + " " if note else "") + "Khusus Admin."
             A(f"| {f['icon']} {md_escape(f['title'])} <br>`{k}` | {perm} | {'<br>'.join(roots)} | {md_escape(', '.join(kids)) or '—'} | {len(f['ep_ids']) or '—'} | {md_escape(note)} |")
         A("")
-    A("### Shortcut Quick Action Dashboard (12 Aturan Hak Akses Cepat)\n")
-    A("> Catatan: Sidebar navigasi fisik ditiadakan (Zero-Sidebar Reflow). 12 entri ini menjadi pintasan cepat (Quick Action) di Dashboard utama serta Single Source of Truth penguncian RBAC pintasan.\n")
+    A(f"### Shortcut Quick Action Dashboard ({len(J['sidebar'])} Aturan Hak Akses Cepat)\n")
+    A(f"> Catatan: Sidebar navigasi fisik ditiadakan (Zero-Sidebar Reflow). {len(J['sidebar'])} entri ini menjadi pintasan cepat (Quick Action) di Dashboard utama serta Single Source of Truth penguncian RBAC pintasan.\n")
     A("| # | Pintasan Quick Action | Fitur | Tujuan |")
     A("|---|---|---|---|")
     for i, k in enumerate(J["sidebar"], 1):
@@ -631,8 +639,8 @@ def to_markdown(J):
     A("3. **Menu** — daftarkan key-nya di `MENU_CASCADES` (menu bar) dan/atau `SIDEBAR_ORDER` + blok `sidebar` (pintasan Quick Action Dashboard).")
     A("4. **View** — buat kelas di `desktop/views/xxx_view.py` (perlu method `load_data()` agar otomatis refresh saat tab dibuka).")
     A("5. **api_client** — tambah method di `desktop/api_client.py` (`self.request(METHOD, '/api/...')`).")
-    A("6. **Router** — tambah endpoint di `app/routers/xxx_router.py` (+ `include_router` di `main.py` bila router baru) dan atur `require_role([...])`.")
-    A("7. **Model** — bila butuh tabel baru: `app/models.py` + migrasi di `app/database.py::ensure_schema_migrations`.")
+    A("6. **Router** — tambah endpoint di `app/routers/xxx_router.py` (+ `include_router` di `main.py` bila router baru) dan atur `require_permission(...)`.")
+    A("7. **Model** — bila butuh tabel baru: `app/models.py` + `MigrationStep` idempoten di `app/migrations.py`.")
     A("8. **Verifikasi** — jalankan `pytest tests/test_feature_registry_single_source_of_truth.py` lalu `python tools/generate_routing_map.py` dan cek bagian Temuan.")
     A("")
     return "\n".join(L)
