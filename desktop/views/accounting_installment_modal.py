@@ -6,7 +6,6 @@ from desktop.styles import (
     BG_INPUT_FIELD,
     BG_MAIN,
     BG_MODAL_CANVAS,
-    BG_MODAL_HEADER,
     BG_SIDEBAR_HOVER,
     BG_SURFACE_CARD,
     BG_ERROR,
@@ -65,7 +64,7 @@ class InstallmentPaymentModal(StandardModal):
         main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
         main_frame.pack(fill="both", expand=True)
 
-        summary_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        summary_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         summary_card.pack(fill="x", pady=(SP_0, SP_12))
 
         sm_grid = tk.Frame(summary_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -93,12 +92,12 @@ class InstallmentPaymentModal(StandardModal):
             tk.Label(sm_grid, text="Potongan Retur:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
             tk.Label(sm_grid, text=format_rupiah(ret_val), font=FONT_CAPTION, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
 
-        rem_frame = tk.Frame(summary_card, bg=BG_ERROR, padx=SP_12, pady=SP_6, relief="solid", bd=1)
+        rem_frame = tk.Frame(summary_card, bg=BG_ERROR, padx=SP_12, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         rem_frame.pack(fill="x", padx=SP_16, pady=(SP_0, SP_10))
         tk.Label(rem_frame, text=f"SISA TAGIHAN SAAT INI: {format_rupiah(rem_val)}", font=FONT_SUB_SECTION, fg=TEXT_ERROR, bg=BG_ERROR).pack(anchor="center")
 
         # Form Inputs
-        form_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        form_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         form_card.pack(fill="both", expand=True)
         form_box = tk.Frame(form_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         form_box.pack(fill="both", expand=True)

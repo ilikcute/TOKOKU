@@ -529,7 +529,7 @@ class DepreciationPostingModal(StandardModal):
         self.cb_month.pack(fill="x", pady=(0, SP_12))
 
         # Info Box Jurnal
-        info_box = tk.Frame(f_inner, bg=BG_MAIN, padx=SP_10, pady=SP_8, relief="solid", bd=1)
+        info_box = tk.Frame(f_inner, bg=BG_MAIN, padx=SP_10, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info_box.pack(fill="x")
         tk.Label(
             info_box,
@@ -616,7 +616,7 @@ class AssetDisposalModal(StandardModal):
         accum = float(self.asset_data.get("accumulated_depreciation") or 0)
         book = float(self.asset_data.get("book_value") or 0)
 
-        info = tk.Frame(f, bg=BG_MAIN, padx=SP_10, pady=SP_8, relief="solid", bd=1)
+        info = tk.Frame(f, bg=BG_MAIN, padx=SP_10, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info.pack(fill="x", pady=(0, SP_10))
         tk.Label(
             info,
@@ -833,19 +833,19 @@ class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
-        create_btn_secondary(tb_r1, text="📥 Ekspor XLSX", command=self._on_export_excel, size="sm").pack(side="right", padx=(0, SP_4))
+        create_btn_secondary(tb_r1, text="Ekspor XLSX", command=self._on_export_excel, size="sm").pack(side="right", padx=(0, SP_4))
 
         # Row 1b: Tombol aksi aset di baris sendiri agar semua tombol muat penuh di 1366x768
         tb_actions = tk.Frame(tb, bg=BG_SURFACE_CARD)
         tb_actions.pack(fill="x", pady=(0, 4))
 
-        create_btn_success(tb_actions, text="+ Tambah Aset", command=self._on_add, size="sm").pack(side="left", padx=(0, SP_4))
-        create_btn_primary(tb_actions, text="⚡ Penyusutan", command=self._on_open_depreciation_modal, size="sm").pack(side="left", padx=SP_4)
-        create_btn_secondary(tb_actions, text="🏷️ Cetak Label", command=self._on_print_labels, size="sm").pack(side="left", padx=SP_4)
-        create_btn_secondary(tb_actions, text="✏️ Edit", command=self._on_edit, size="sm").pack(side="left", padx=SP_4)
-        create_btn_secondary(tb_actions, text="📋 Opname Aset", command=self._on_open_asset_opname, size="sm").pack(side="left", padx=SP_4)
-        create_btn_secondary(tb_actions, text="⚠️ Rusak / Lepas", command=self._on_dispose, size="sm").pack(side="left", padx=SP_4)
-        create_btn_secondary(tb_actions, text="🗑️ Hapus", command=self._on_delete, size="sm").pack(side="left", padx=SP_4)
+        create_btn_primary(tb_actions, text="+ Tambah Aset", command=self._on_add, size="sm").pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(tb_actions, text="Penyusutan", command=self._on_open_depreciation_modal, size="sm").pack(side="left", padx=SP_4)
+        create_btn_secondary(tb_actions, text="Cetak Label", command=self._on_print_labels, size="sm").pack(side="left", padx=SP_4)
+        create_btn_secondary(tb_actions, text="Edit", command=self._on_edit, size="sm").pack(side="left", padx=SP_4)
+        create_btn_secondary(tb_actions, text="Opname Aset", command=self._on_open_asset_opname, size="sm").pack(side="left", padx=SP_4)
+        create_btn_secondary(tb_actions, text="Rusak / Lepas", command=self._on_dispose, size="sm").pack(side="left", padx=SP_4)
+        create_btn_secondary(tb_actions, text="Hapus", command=self._on_delete, size="sm").pack(side="left", padx=SP_4)
 
         # Row 2: Filter Controls & Compact Live Metric
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
@@ -1078,7 +1078,7 @@ class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
             "Konfirmasi Hapus Draft Aset",
             f"Yakin ingin menghapus aktiva tetap:\n[{code}] {name}?\n\n"
             f"Catatan: Hapus hanya berlaku untuk draft salah input tanpa jurnal/penyusutan.\n"
-            f"Untuk aset rusak, hilang, atau dijual, gunakan tombol '⚠️ Rusak / Lepas'.",
+            f"Untuk aset rusak, hilang, atau dijual, gunakan tombol 'Rusak / Lepas'.",
             parent=self
         ):
             return
@@ -1174,9 +1174,9 @@ class AssetOpnameDialog(StandardModal):
 
     _COND_LABELS = {
         "UNCHECKED": "Belum Dicek",
-        "FOUND_GOOD": "✅ Baik",
-        "FOUND_DAMAGED": "⚠️ Rusak",
-        "MISSING": "❌ Hilang",
+        "FOUND_GOOD": "Baik",
+        "FOUND_DAMAGED": "Rusak",
+        "MISSING": "Hilang",
     }
 
     def __init__(self, parent, on_finalized=None):
@@ -1226,8 +1226,8 @@ class AssetOpnameDialog(StandardModal):
         )
         self.lbl_sess_info.pack(side="left", fill="x", expand=True)
 
-        self.btn_qr = create_btn_secondary(sess_frame, text="📱 QR Scan HP", command=self._open_qr_popup, size="sm")
-        self.btn_refresh = create_btn_secondary(sess_frame, text="🔄 Segarkan", command=self._manual_refresh, size="sm")
+        self.btn_qr = create_btn_secondary(sess_frame, text="QR Scan HP", command=self._open_qr_popup, size="sm")
+        self.btn_refresh = create_btn_secondary(sess_frame, text="Segarkan", command=self._manual_refresh, size="sm")
         self.btn_refresh.pack(side="right", padx=(SP_4, 0))
         self.btn_qr.pack(side="right", padx=(SP_4, 0))
         self.btn_qr.configure(state="disabled")
@@ -1243,7 +1243,7 @@ class AssetOpnameDialog(StandardModal):
         )
         self.cb_cat_filter.set("Semua")
         self.cb_cat_filter.pack(side="left", padx=(0, SP_10))
-        self.btn_start = create_btn_success(self.start_bar, text="+ Mulai Sesi Opname Aset", command=self._on_start_session, size="sm")
+        self.btn_start = create_btn_primary(self.start_bar, text="+ Mulai Sesi Opname Aset", command=self._on_start_session, size="sm")
         self.btn_start.pack(side="left")
 
         # Stats & Scan Bar
@@ -1269,11 +1269,11 @@ class AssetOpnameDialog(StandardModal):
         self.ent_notes = ds_search_entry(scan_bar, width=18, placeholder_text="Catatan kondisi")
         self.ent_notes.pack(side="left", padx=(0, SP_8))
 
-        self.btn_mark_good = create_btn_success(scan_bar, text="✅ Baik", command=lambda: self._mark_selected("FOUND_GOOD"), size="sm")
+        self.btn_mark_good = create_btn_secondary(scan_bar, text="Baik", command=lambda: self._mark_selected("FOUND_GOOD"), size="sm")
         self.btn_mark_good.pack(side="left", padx=SP_2)
-        self.btn_mark_dmg = create_btn_warning(scan_bar, text="⚠️ Rusak", command=lambda: self._mark_selected("FOUND_DAMAGED"), size="sm")
+        self.btn_mark_dmg = create_btn_secondary(scan_bar, text="Rusak", command=lambda: self._mark_selected("FOUND_DAMAGED"), size="sm")
         self.btn_mark_dmg.pack(side="left", padx=SP_2)
-        self.btn_mark_miss = create_btn_danger(scan_bar, text="❌ Hilang", command=lambda: self._mark_selected("MISSING"), size="sm")
+        self.btn_mark_miss = create_btn_danger(scan_bar, text="Hilang", command=lambda: self._mark_selected("MISSING"), size="sm")
         self.btn_mark_miss.pack(side="left", padx=SP_2)
 
         # Treeview Aset
@@ -1312,7 +1312,7 @@ class AssetOpnameDialog(StandardModal):
         )
         self.chk_auto_dispose.pack(side="left", padx=(0, SP_10))
 
-        self.btn_finalize = create_btn_primary(self.bottom_bar, text="✅ Finalisasi Opname", command=self._on_finalize, size="sm")
+        self.btn_finalize = create_btn_primary(self.bottom_bar, text="Finalisasi Opname", command=self._on_finalize, size="sm")
         self.btn_finalize.pack(side="right", padx=(SP_4, 0))
         self.btn_cancel_sess = create_btn_danger(self.bottom_bar, text="Batalkan Sesi", command=self._on_cancel_session, size="sm")
         self.btn_cancel_sess.pack(side="right", padx=(SP_4, 0))

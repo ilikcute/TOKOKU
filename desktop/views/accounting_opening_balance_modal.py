@@ -158,7 +158,7 @@ class OpeningBalanceLogicMixin:
                 pady=SP_16,
             ).pack(fill="x", padx=SP_12)
             self.lbl_banner.configure(
-                text=f"⚠️ GAGAL MEMUAT SALDO AWAL: {err}",
+                text=f"Gagal Memuat Saldo Awal: {err}",
                 fg=COLOR_PRIMARY,
             )
             self._set_save_buttons_state("disabled", "Gagal Memuat")
@@ -175,12 +175,12 @@ class OpeningBalanceLogicMixin:
         scroll_pady=(2, SP_6),
         use_ctk_summary=True,
     ):
-        self.banner_frame = tk.Frame(banner_parent, bg=BG_SURFACE, padx=SP_12, pady=SP_6, relief="solid", bd=1)
+        self.banner_frame = tk.Frame(banner_parent, bg=BG_SURFACE, padx=SP_12, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.banner_frame.pack(fill="x", padx=banner_padx, pady=(0, SP_4))
 
         self.lbl_banner = tk.Label(
             self.banner_frame,
-            text="ℹ️ INISIALISASI PEMBUKAAN TOKO: Formulir ini hanya dijalankan SATU KALI saat pertama kali toko beroperasi. Nilai akun neraca wajib seimbang.",
+            text="Inisialisasi Pembukaan Toko: Formulir ini hanya dijalankan SATU KALI saat pertama kali toko beroperasi. Nilai akun neraca wajib seimbang.",
             font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_SURFACE, anchor="w", justify="left"
         )
         self.lbl_banner.pack(fill="x")
@@ -189,7 +189,7 @@ class OpeningBalanceLogicMixin:
             self.summary_box = ctk.CTkFrame(grid_parent, fg_color=BG_SURFACE, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT)
             self.summary_box.pack(fill="x", padx=grid_padx, pady=(SP_8, SP_4))
         else:
-            self.summary_box = tk.Frame(grid_parent, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+            self.summary_box = tk.Frame(grid_parent, bg=BG_SURFACE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
             self.summary_box.pack(fill="x", padx=grid_padx, pady=(0, SP_4))
 
         sb_inner = tk.Frame(self.summary_box, bg=BG_SURFACE, padx=inner_padx, pady=SP_6)
@@ -205,7 +205,7 @@ class OpeningBalanceLogicMixin:
         self.lbl_diff.pack(side="left", padx=(0, SP_12))
 
         self.lbl_balance_badge = tk.Label(
-            sb_inner, text="⚪ BELUM ADA DATA", font=FONT_LABEL,
+            sb_inner, text="Belum Ada Data", font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_SURFACE, padx=SP_8, pady=0
         )
         self.lbl_balance_badge.pack(side="right")
@@ -265,10 +265,10 @@ class OpeningBalanceLogicMixin:
             self.lbl_count.configure(text=f"{len(filtered_accounts)} Akun Neraca")
 
         categories_map = [
-            ("🏢 ASET LANCAR (Kas, Bank, Piutang, Persediaan)", lambda a: a.get("account_type") == "ASET" and not str(a.get("code", "")).startswith("15")),
-            ("🏭 ASET TETAP (Peralatan, Kendaraan, Gedung, Akumulasi)", lambda a: a.get("account_type") == "ASET" and str(a.get("code", "")).startswith("15")),
-            ("📋 KEWAJIBAN & UTANG USAHA (Utang Supplier, Gaji, Operasional)", lambda a: a.get("account_type") == "KEWAJIBAN"),
-            ("🏛️ EKUITAS & MODAL USAHA (Modal Pemilik, Modal Tambahan, Laba Ditahan)", lambda a: a.get("account_type") == "EKUITAS"),
+            ("Aset Lancar (Kas, Bank, Piutang, Persediaan)", lambda a: a.get("account_type") == "ASET" and not str(a.get("code", "")).startswith("15")),
+            ("Aset Tetap (Peralatan, Kendaraan, Gedung, Akumulasi)", lambda a: a.get("account_type") == "ASET" and str(a.get("code", "")).startswith("15")),
+            ("Kewajiban & Utang Usaha (Utang Supplier, Gaji, Operasional)", lambda a: a.get("account_type") == "KEWAJIBAN"),
+            ("Ekuitas & Modal Usaha (Modal Pemilik, Modal Tambahan, Laba Ditahan)", lambda a: a.get("account_type") == "EKUITAS"),
         ]
 
         item_seq = 0
@@ -278,7 +278,7 @@ class OpeningBalanceLogicMixin:
                 continue
 
             # Header Grouping Visual (Aksen grup akun dengan border pemisah jelas)
-            grp_hdr = tk.Frame(self.scroll_frame, bg=BG_MAIN, padx=SP_10, pady=SP_4, relief="solid", bd=1)
+            grp_hdr = tk.Frame(self.scroll_frame, bg=BG_MAIN, padx=SP_10, pady=SP_4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
             grp_hdr.pack(fill="x", padx=SP_2, pady=(SP_6, 2))
 
             tk.Label(
@@ -317,7 +317,7 @@ class OpeningBalanceLogicMixin:
                 ).pack(side="left", padx=0)
 
                 # 4. Badge Posisi Default (DEBIT / KREDIT)
-                badge_text = "📥 DEBIT" if is_debit_default else "📤 KREDIT"
+                badge_text = "Debit" if is_debit_default else "Kredit"
                 badge_fg = COLOR_GREEN if is_debit_default else COLOR_PRIMARY
                 tk.Label(
                     row_frame, text=badge_text, width=15, anchor="center",
@@ -381,15 +381,15 @@ class OpeningBalanceLogicMixin:
         if is_already_posted:
             entry_no = (entry_data or {}).get("entry_no") or "TERPOSTING"
             self.lbl_banner.configure(
-                text=f"🔒 SALDO AWAL TERKUNCI PERMANEN: Saldo awal toko ini telah ditetapkan (No. Jurnal: {entry_no}) saat pembukaan toko. Data ditampilkan dalam mode baca (read-only) untuk integritas audit.",
+                text=f"Saldo Awal Terkunci Permanen: Saldo awal toko ini telah ditetapkan (No. Jurnal: {entry_no}) saat pembukaan toko. Data ditampilkan dalam mode baca (read-only) untuk integritas audit.",
                 fg=COLOR_GREEN
             )
-            self.btn_save.configure(state="disabled", text="🔒 Sudah Ditetapkan (Terkunci)")
+            self.btn_save.configure(state="disabled", text="Sudah Ditetapkan (Terkunci)")
             if hasattr(self, "btn_save_top"):
-                self.btn_save_top.configure(state="disabled", text="🔒 Terkunci")
+                self.btn_save_top.configure(state="disabled", text="Terkunci")
         else:
             self.lbl_banner.configure(
-                text="ℹ️ INISIALISASI PEMBUKAAN TOKO: Formulir ini hanya dijalankan SATU KALI saat pertama kali toko dibuka. Pastikan total Debit dan Kredit seimbang sebelum menyimpan.",
+                text="Inisialisasi Pembukaan Toko: Formulir ini hanya dijalankan SATU KALI saat pertama kali toko dibuka. Pastikan total Debit dan Kredit seimbang sebelum menyimpan.",
                 fg=COLOR_BLUE
             )
             self.btn_save.configure(state="normal", text="Simpan & Kunci Saldo Awal")
@@ -424,25 +424,25 @@ class OpeningBalanceLogicMixin:
         if is_locked:
             self.lbl_diff.configure(text="Selisih: Rp 0", fg=COLOR_GREEN)
             self.lbl_balance_badge.configure(
-                text="🔒 TERPOSTING (TERKUNCI PERMANEN)",
+                text="Terposting (Terkunci Permanen)",
                 fg=COLOR_BLUE, bg=BG_SURFACE
             )
         elif tot_deb == 0 and tot_cred == 0:
             self.lbl_diff.configure(text="Selisih: Rp 0", fg=TEXT_MUTED)
             self.lbl_balance_badge.configure(
-                text="⚪ BELUM ADA NOMINAL DIISI",
+                text="Belum Ada Nominal Diisi",
                 fg=TEXT_MUTED, bg=BG_SURFACE
             )
         elif diff <= 0.01:
             self.lbl_diff.configure(text="Selisih: Rp 0", fg=COLOR_GREEN)
             self.lbl_balance_badge.configure(
-                text="✅ BALANCE / SEIMBANG (Siap Disimpan)",
+                text="Balance / Seimbang (Siap Disimpan)",
                 fg=COLOR_GREEN, bg=BG_SURFACE
             )
         else:
             self.lbl_diff.configure(text=f"Selisih: {format_rupiah(diff)}", fg=COLOR_PRIMARY)
             self.lbl_balance_badge.configure(
-                text=f"⚠️ SELISIH: {format_rupiah(diff)} (Belum Seimbang)",
+                text=f"Selisih: {format_rupiah(diff)} (Belum Seimbang)",
                 fg=COLOR_PRIMARY, bg=BG_SURFACE
             )
 
@@ -693,7 +693,7 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
         f_card = self.card
 
         # 1. Control Toolbar Card
-        ctrl_frame = tk.Frame(f_card, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        ctrl_frame = tk.Frame(f_card, bg=BG_SURFACE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         ctrl_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
 
         tb = tk.Frame(ctrl_frame, bg=BG_SURFACE, padx=SP_10, pady=SP_6)

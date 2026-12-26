@@ -18,14 +18,12 @@ from desktop.telegram_notifier import (
     DEFAULT_RECIPIENTS
 )
 
-def test_telegram_config_dialog_instantiation():
+def test_telegram_config_dialog_instantiation(_tg_root_tk):
+    if not _tg_root_tk:
+        pytest.skip("Tkinter environment not available")
+    root = _tg_root_tk
+    dlg = TelegramConfigDialog(root)
     try:
-        root = tk.Tk()
-        root.withdraw()
-    except tk.TclError as e:
-        pytest.skip(f"Tkinter environment not available: {e}")
-    try:
-        dlg = TelegramConfigDialog(root)
         assert dlg.winfo_exists()
         assert dlg.ent_bot_token.get() != ""
         assert len(dlg.tree.get_children()) >= 1
@@ -99,7 +97,8 @@ def test_telegram_config_dialog_instantiation():
         assert mock_api.save_telegram_bot_config.called
         assert mock_api.save_telegram_bot_config.call_args[1]["bot_token"] is None
     finally:
-        root.destroy()
+        if dlg.winfo_exists():
+            dlg.close_modal()
 
 def test_telegram_notification_helpers():
     with patch("desktop.telegram_notifier.send_telegram_broadcast") as mock_broadcast:
@@ -266,3 +265,202 @@ def test_telegram_config_dialog_preserves_enabled_on_first_setup_and_warns_otp()
         dlg._generate_pairing_otp()
         assert dlg.lbl_otp_code.cget("text") == "123456"
         assert "PERINGATAN" in dlg.lbl_otp_info.cget("text")
+
+
+@pytest.fixture(scope="module")
+def _tg_root_tk():
+    try:
+        r = tk.Tk()
+        r.withdraw()
+        yield r
+        r.destroy()
+    except tk.TclError:
+        yield None
+
+
+def test_telegram_config_dialog_ui_tokens_static_audit():
+    """Audit statis: nol hex literal, nol tuple font literal, nol LabelFrame, nol relief='solid', nol helper lama, nol emoji."""
+    import ast
+    import re
+    from pathlib import Path
+
+    src = Path("desktop/views/telegram_config_dialog.py").read_text(encoding="utf-8")
+
+    assert re.search(r"#[0-9a-fA-F]{3,8}\b", src) is None, "Ditemukan warna hex literal"
+    assert "LabelFrame" not in src, "Ditemukan LabelFrame"
+    assert re.search(r'relief\s*=\s*["\']solid["\']', src) is None, "Ditemukan relief='solid'"
+    for banned in (
+        "create_btn_add",
+        "create_btn_save",
+        "create_btn_secondary",
+        "create_btn_outline",
+        "create_btn_delete",
+    ):
+        assert banned not in src, f"Helper tombol lama masih dipakai: {banned}"
+    assert not any(ord(ch) > 0x2600 for ch in src), "Ditemukan karakter emoji"
+
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.keyword) and node.arg == "font":
+            assert not isinstance(node.value, ast.Tuple), f"Literal font tuple di baris {node.lineno}"
+
+
+def test_telegram_config_dialog_open_and_save_without_changes_preserves_data(_tg_root_tk):
+    """Membuka TelegramConfigDialog lalu Simpan tanpa perubahan tidak mengubah penerima maupun config bot."""
+    if not _tg_root_tk:
+        pytest.skip("Tkinter environment not available")
+
+    import copy
+
+    initial_recipients = [
+        {
+            "id": 1,
+            "chat_id": "123456789",
+            "name": "Owner Toko",
+            "username": "@owner_tokoku",
+            "is_developer": False,
+            "notify_shift_open": True,
+            "notify_shift_close": True,
+            "notify_sales": True,
+            "notify_sales_return": True,
+            "notify_goods_receipt": True,
+            "notify_purchase_return": True,
+            "notify_low_stock": True,
+            "notify_eod": True,
+            "notify_eom": True,
+            "notify_activation": True,
+            "notify_backup_restore": True,
+            "is_active": True,
+        }
+    ]
+    expected_recipients = copy.deepcopy(initial_recipients)
+    saved_payloads = []
+    mock_api = MagicMock()
+    mock_api.token = "tok-jwt"
+    mock_api.get_telegram_bot_config.return_value = {
+        "has_token": True,
+        "is_enabled": True,
+        "poller_running": False,
+        "eligible_users": [],
+    }
+    mock_api.get_telegram_bindings.return_value = []
+    mock_api.save_telegram_bot_config.return_value = {"has_token": True, "poller_running": False}
+
+    def _sync_bg(fn, on_done=None, on_error=None, **_kw):
+        try:
+            res = fn()
+            if on_done:
+                on_done(res)
+        except Exception as exc:
+            if on_error:
+                on_error(exc)
+
+    def _fake_save(cfg):
+        saved_payloads.append(copy.deepcopy(cfg.get("telegram_recipients")))
+        return True
+
+    with patch("desktop.views.telegram_config_dialog.get_telegram_recipients", return_value=copy.deepcopy(initial_recipients)), \
+         patch("desktop.views.telegram_config_dialog.get_active_bot_token", return_value="123456:ABCDEF_valid_token_sample"), \
+         patch("desktop.views.telegram_config_dialog.api_client", mock_api), \
+         patch("desktop.views.telegram_config_dialog.run_in_background", side_effect=_sync_bg), \
+         patch("desktop.views.telegram_config_dialog.save_client_config", side_effect=_fake_save), \
+         patch("desktop.views.telegram_config_dialog.has_encryption_key", return_value=False), \
+         patch("tkinter.messagebox.showinfo"):
+        dlg = TelegramConfigDialog(_tg_root_tk)
+        dlg._do_save_all()
+
+    assert saved_payloads == [expected_recipients]
+    mock_api.save_telegram_bot_config.assert_called_once_with(
+        bot_token="123456:ABCDEF_valid_token_sample",
+        is_enabled=True,
+    )
+
+
+def test_telegram_config_dialog_ui_ux_matrix_resolutions_and_dpi(_tg_root_tk):
+    """Verifikasi runtime TelegramConfigDialog pada 1366x768 & 1920x1080 skala 100% & 125%."""
+    if not _tg_root_tk:
+        pytest.skip("Tkinter environment not available")
+
+    from tkinter import ttk
+    import desktop.styles as _styles
+    from desktop.styles import BG_MODAL_CANVAS, BORDER_CONTROL, FONT_SIZE_BODY, MODAL_MAX_HEIGHT_RATIO
+    from desktop.views.button_helper import UIButton
+    from desktop.views.modal_helper import ModalCardFrame
+
+    paginator_nav = {"«", "◀", "▶", "»"}
+
+    def _walk(w):
+        yield w
+        for c in w.winfo_children():
+            yield from _walk(c)
+
+    scenarios = [
+        (1366, 768, 1.0),
+        (1366, 768, 1.25),
+        (1920, 1080, 1.0),
+        (1920, 1080, 1.25),
+    ]
+
+    for sw, sh, dpi in scenarios:
+        orig_dpi = _styles.DPI_SCALE
+        _styles.DPI_SCALE = dpi
+        try:
+            with patch("desktop.views.telegram_config_dialog._get_monitor_for_window", return_value=(0, 0, sw, sh)), \
+                 patch.object(tk.Misc, "winfo_screenwidth", return_value=sw), \
+                 patch.object(tk.Misc, "winfo_screenheight", return_value=sh), \
+                 patch("desktop.views.telegram_config_dialog.api_client") as mock_api, \
+                 patch("desktop.views.telegram_config_dialog.run_in_background"):
+                mock_api.token = "tok-jwt"
+                dlg = TelegramConfigDialog(_tg_root_tk)
+                try:
+                    dlg.update_idletasks()
+                    dlg.update()
+
+                    assert getattr(dlg, "header_frame", None) is None
+                    assert isinstance(dlg.card, ModalCardFrame)
+                    all_widgets = list(_walk(dlg))
+                    assert not any(isinstance(w, tk.LabelFrame) for w in all_widgets)
+
+                    max_h = int(sh * MODAL_MAX_HEIGHT_RATIO)
+                    assert dlg.winfo_height() <= max_h + 2, (
+                        f"({sw}x{sh} @{dpi}) tinggi {dlg.winfo_height()} > 90% ({max_h})"
+                    )
+
+                    # Footer terlihat & urutan Batal (kiri) < Simpan (kanan)
+                    dlg_bottom = dlg.winfo_rooty() + dlg.winfo_height()
+                    assert dlg.btn_cancel.winfo_rootx() < dlg.btn_save_all.winfo_rootx()
+                    for b in (dlg.btn_cancel, dlg.btn_save_all):
+                        assert b.winfo_rooty() + b.winfo_height() <= dlg_bottom + 2
+
+                    # Satu primary button di seluruh dialog
+                    ui_buttons = [w for w in all_widgets if isinstance(w, UIButton) and w.cget("text") not in paginator_nav]
+                    primaries = [b for b in ui_buttons if b.variant_name == "primary"]
+                    assert len(primaries) == 1 and primaries[0] is dlg.btn_save_all
+
+                    # Semua secondary button non-paginator memakai _border_frame BORDER_CONTROL
+                    for b in ui_buttons:
+                        if b.variant_name == "secondary":
+                            assert getattr(b, "_border_frame", None) is not None, f"Tombol '{b.cget('text')}' tanpa _border_frame"
+                            assert str(b._border_color).lower() == BORDER_CONTROL.lower()
+
+                    # Entry memakai _border_wrap & font -14px
+                    expected_px = f"-{round(FONT_SIZE_BODY * dpi)}"
+                    for ent in [w for w in all_widgets if type(w) is tk.Entry]:
+                        assert hasattr(ent, "_border_wrap")
+                        assert expected_px in str(ent.cget("font")), f"Font Entry tidak sesuai {expected_px}: {ent.cget('font')}"
+
+                    # Combobox readonly tanpa sorotan seleksi
+                    for cb in [w for w in all_widgets if isinstance(w, ttk.Combobox)]:
+                        assert str(cb.cget("state")) == "readonly"
+                        assert not cb.selection_present()
+
+                    # Checkbutton berlatar BG_MODAL_CANVAS
+                    st = ttk.Style(dlg)
+                    assert st.lookup("Telegram.TCheckbutton", "background").lower() == BG_MODAL_CANVAS.lower()
+
+                    # Panel kanan notebook mengisi >= 85% tinggi card_container
+                    assert dlg.nb_right.winfo_height() >= int(dlg.card_container.winfo_height() * 0.85)
+                finally:
+                    dlg.close_modal()
+        finally:
+            _styles.DPI_SCALE = orig_dpi

@@ -232,14 +232,14 @@ class AccountingCoAView(tk.Frame):
         tb_r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
-            tb_r1, text="BAGAN AKUN STANDAR (CHART OF ACCOUNTS / COA)",
-            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            tb_r1, text="Bagan Akun Standar (Chart of Accounts / CoA)",
+            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
-        create_btn_secondary(tb_r1, text="🗑️ Hapus Akun", command=self._on_delete, size="sm").pack(side="right", padx=SP_4)
-        create_btn_secondary(tb_r1, text="✏️ Edit Akun", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
-        create_btn_success(tb_r1, text="+ Tambah Akun", command=self._on_add, size="sm").pack(side="right", padx=SP_4)
+        create_btn_secondary(tb_r1, text="Hapus Akun", command=self._on_delete, size="sm").pack(side="right", padx=SP_4)
+        create_btn_secondary(tb_r1, text="Edit Akun", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
+        create_btn_primary(tb_r1, text="+ Tambah Akun", command=self._on_add, size="sm").pack(side="right", padx=SP_4)
 
         # Row 2: Filter Controls & Summary Count on Right (Compact 2-row toolbar like AP/AR)
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)

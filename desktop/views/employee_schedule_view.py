@@ -296,7 +296,7 @@ class BatchScheduleModal(StandardModal):
         btn_none.pack(side="right", padx=(0, SP_4))
 
         # List frame user with scroll
-        user_list_frame = tk.Frame(sec3_in, bg=BG_SURFACE_CARD, bd=1, relief="solid")
+        user_list_frame = tk.Frame(sec3_in, bg=BG_SURFACE_CARD, bd=1, relief="flat", highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         user_list_frame.pack(fill="x", pady=(0, SP_6))
 
         self.user_canvas = tk.Canvas(user_list_frame, bg=BG_SURFACE_CARD, height=140, highlightthickness=0)
@@ -735,7 +735,7 @@ class EditScheduleModal(StandardModal):
         except Exception:
             date_lbl = raw_date
 
-        info_box = tk.Frame(inner, bg=BG_MAIN, padx=SP_10, pady=SP_8, relief="solid", bd=1)
+        info_box = tk.Frame(inner, bg=BG_MAIN, padx=SP_10, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info_box.pack(fill="x", pady=(0, SP_10))
         tk.Label(info_box, text=f"Karyawan : [{nik}] {emp_name}", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="w").pack(fill="x")
         tk.Label(info_box, text=f"Tanggal  : {date_lbl}", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_MAIN, anchor="w").pack(fill="x", pady=(SP_2, 0))
@@ -909,30 +909,30 @@ class EmployeeScheduleView(tk.Frame):
         r1.pack(fill="x", pady=(0, SP_8))
 
         lbl_title = tk.Label(
-            r1, text="JADWAL KERJA KARYAWAN & SHIFT ROSTER",
-            font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            r1, text="Jadwal Kerja Karyawan & Shift Roster",
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         )
         lbl_title.pack(side="left")
 
-        btn_refresh = create_btn_secondary(r1, text="🔄 Segarkan", command=self.load_data, size="sm")
+        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm")
         btn_refresh.pack(side="right")
 
-        btn_batch = create_btn_primary(r1, text="➕ Buat Jadwal Shift", command=self._open_batch_modal, size="sm")
+        btn_batch = create_btn_primary(r1, text="+ Buat Jadwal Shift", command=self._open_batch_modal, size="sm")
         btn_batch.pack(side="right", padx=(0, SP_6))
 
-        btn_edit = create_btn_edit(r1, text="Edit Terpilih", command=self._open_edit_modal, size="sm", variant="warning")
+        btn_edit = create_btn_secondary(r1, text="Edit Terpilih", command=self._open_edit_modal, size="sm")
         btn_edit.pack(side="right", padx=(0, SP_6))
 
-        btn_copy = create_btn_success(r1, text="📋 Salin Minggu Lalu", command=self._open_copy_week_modal, size="sm")
+        btn_copy = create_btn_secondary(r1, text="Salin Minggu Lalu", command=self._open_copy_week_modal, size="sm")
         btn_copy.pack(side="right", padx=(0, SP_6))
 
-        btn_delete_sel = create_btn_danger(r1, text="🗑️ Hapus Terpilih", command=self._delete_selected, size="sm")
+        btn_delete_sel = create_btn_danger(r1, text="Hapus Terpilih", command=self._delete_selected, size="sm")
         btn_delete_sel.pack(side="right", padx=(0, SP_6))
 
-        btn_excel = create_btn_outline(r1, text="📊 Excel", command=self._export_excel, size="sm")
+        btn_excel = create_btn_outline(r1, text="Excel", command=self._export_excel, size="sm")
         btn_excel.pack(side="right", padx=(0, SP_6))
 
-        btn_csv = create_btn_outline(r1, text="📄 CSV", command=self._export_csv, size="sm")
+        btn_csv = create_btn_outline(r1, text="CSV", command=self._export_csv, size="sm")
         btn_csv.pack(side="right", padx=(0, SP_6))
 
         # Row 2: Filter Controls

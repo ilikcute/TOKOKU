@@ -12,7 +12,6 @@ from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_MODAL_CANVAS,
-    BG_MODAL_HEADER,
     BG_SUCCESS,
     BG_SURFACE,
     BG_SURFACE_CARD,
@@ -135,12 +134,12 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         )
         self.btn_rej.pack(side="right", padx=SP_4)
 
-        self.btn_appr = create_btn_primary(
+        self.btn_appr = create_btn_secondary(
             tb_r1, text="Setujui (Approve)", command=self.approve_selected_pr, size="sm"
         )
         self.btn_appr.pack(side="right", padx=SP_4)
 
-        btn_add = create_btn_success(
+        btn_add = create_btn_primary(
             tb_r1, text="+ Buat Pengajuan (PR)", command=self.open_add_pr_dialog, size="sm"
         )
         btn_add.pack(side="right", padx=SP_4)
@@ -373,7 +372,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             width=1140, height=640, title="Buat Pengajuan Permintaan Pembelian (PR)", resizable=True,
         )
         dlg.minsize(800, 480)
-        dlg.configure(bg=BG_MODAL_HEADER)
+        dlg.configure(bg=BG_MODAL_CANVAS)
 
         # Asynchronously load suppliers if not yet populated
         if not self.suppliers:
@@ -395,24 +394,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 pass
         dlg.after(120, _defer_maximize)
 
-        # 1. HEADER
-        header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
-        header.pack(fill="x", side="top")
-
-        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Pengajuan Permintaan Pembelian (PR)",
-            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Buat Formulir Permintaan Pengadaan Barang Retail ke Purchasing",
-            font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BUTTONS
+        # 1. BOTTOM ACTION BUTTONS (flat headerless modal per ui-ux-rules)
         bottom_bar = tk.Frame(dlg, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
 
@@ -422,18 +404,18 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         )
         lbl_loading.pack(side="left", padx=SP_4)
 
+        btn_submit = create_btn_primary(
+            bottom_bar, text="Kirim Pengajuan (PR)", size="sm"
+        )
+        btn_submit.pack(side="right")
+
         btn_cancel = create_btn_cancel(
             bottom_bar, text="Batal [Esc]", size="sm", command=dlg.destroy
         )
-        btn_cancel.pack(side="right")
+        btn_cancel.pack(side="right", padx=(SP_0, SP_10))
 
-        btn_submit = create_btn_success(
-            bottom_bar, text="Kirim Pengajuan (PR)", size="sm"
-        )
-        btn_submit.pack(side="right", padx=(SP_0, SP_10))
-
-        # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12, relief="solid", bd=1)
+        # 2. MAIN FORM CONTAINER
+        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_8, SP_8))
 
         # Header fields
@@ -457,7 +439,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         lbl_supp_tax_badge.pack(side="left", padx=(SP_0, SP_16))
 
         tk.Label(top_row, text="Tgl Dibutuhkan *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
-        ent_due = tk.Entry(top_row, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
+        ent_due = tk.Entry(top_row, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightbackground=BORDER_DEFAULT, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
         ent_due.insert(0, get_today_wib().strftime("%Y-%m-%d"))
         ent_due.pack(side="left", padx=(SP_6, SP_2), ipady=3)
 
@@ -471,7 +453,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         notes_row.pack(fill="x", pady=(SP_0, SP_8))
 
         tk.Label(notes_row, text="Catatan Keperluan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
-        ent_notes = tk.Entry(notes_row, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        ent_notes = tk.Entry(notes_row, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightbackground=BORDER_DEFAULT, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_notes.insert(0, "Pengisian stok reguler toko")
         ent_notes.pack(side="left", fill="x", expand=True, padx=(SP_6, SP_0), ipady=3)
 
@@ -709,7 +691,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             _refresh_bulk_status()
 
         # Toolbar row
-        toolbar = tk.Frame(card, bg=BG_SUCCESS, padx=SP_10, pady=SP_6, relief="solid", bd=1)
+        toolbar = tk.Frame(card, bg=BG_SUCCESS, padx=SP_10, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         toolbar.pack(fill="x", pady=(SP_0, SP_4))
 
         btn_select_all = create_btn_primary(
@@ -776,7 +758,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         tree_bulk.bind("<ButtonRelease-1>", _on_tree_click)
 
         # Tax & Total Summary Bar
-        tax_summary_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6, relief="solid", bd=1)
+        tax_summary_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         tax_summary_frame.pack(fill="x", pady=(SP_2, SP_2))
 
         lbl_sum_subtotal = tk.Label(tax_summary_frame, text="Subtotal: Rp 0", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
@@ -792,7 +774,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         lbl_sum_grand.pack(side="right", padx=(SP_0, SP_4))
 
         # Qty editor row
-        editor_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6, relief="solid", bd=1)
+        editor_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         editor_frame.pack(fill="x", pady=(SP_2, SP_2))
 
         lbl_edit_name = tk.Label(
@@ -810,7 +792,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         tk.Label(editor_frame, text="Qty:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_4, SP_2))
         ent_edit_qty = tk.Entry(
             editor_frame, font=FONT_EMPHASIS, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS,
+            relief="flat", bd=0, highlightbackground=BORDER_DEFAULT, highlightthickness=1, highlightcolor=BORDER_FOCUS,
             width=8, justify="center"
         )
         ent_edit_qty.insert(0, "0")

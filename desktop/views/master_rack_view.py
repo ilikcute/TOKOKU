@@ -4,10 +4,12 @@ from datetime import datetime
 import customtkinter as ctk
 
 from desktop.styles import (
+    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
-    BG_MODAL_CARD,
+    BG_MODAL_CANVAS,
     BG_SURFACE_CARD,
+    BORDER_CONTROL,
     BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_BLUE,
@@ -18,6 +20,7 @@ from desktop.styles import (
     attach_focus_lifecycle,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.locale_id import format_qty_display
@@ -28,6 +31,7 @@ from desktop.design_system import (
     FONT_LABEL,
     FONT_MONO,
     FONT_SUB_SECTION,
+    bind_readonly_combobox,
     ds_search_entry,
     ds_filter_label,
     ds_filter_combobox,
@@ -37,10 +41,8 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.button_helper import (
     create_btn_primary,
-    create_btn_success,
     create_btn_danger,
     create_btn_secondary,
-    create_btn_warning,
     create_btn_save,
     create_btn_add,
 )
@@ -50,7 +52,7 @@ from desktop.views.view_mixins import SearchDebounceMixin
 
 class MasterRackView(SearchDebounceMixin, tk.Frame):
     """
-    ⚡ Modul Master Data Rak & Planogram Toko/Gudang:
+    Modul Master Data Rak & Planogram Toko/Gudang:
     - StandardModal untuk dialog Lihat Produk di Rak, Cetak Planogram, dan Tambah Rak
     - Zebra Striping pada tabel data rak
     - Non-blocking I/O via run_in_background
@@ -87,11 +89,11 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         self.btn_del.pack(side="right", padx=0)
         self.btn_del.configure(state="disabled")
 
-        self.btn_print = create_btn_warning(act_box, text="Cetak Planogram", size="sm", command=self.open_print_planogram_dialog)
+        self.btn_print = create_btn_secondary(act_box, text="Cetak Planogram", size="sm", command=self.open_print_planogram_dialog)
         self.btn_print.pack(side="right", padx=0)
         self.btn_print.configure(state="disabled")
 
-        self.btn_view_prods = create_btn_primary(act_box, text="Lihat Produk", size="sm", command=self.open_view_products_dialog)
+        self.btn_view_prods = create_btn_secondary(act_box, text="Lihat Produk", size="sm", command=self.open_view_products_dialog)
         self.btn_view_prods.pack(side="right", padx=0)
         self.btn_view_prods.configure(state="disabled")
 
@@ -105,8 +107,8 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             self.btn_add.configure(state="disabled")
 
         tk.Label(
-            r1, text="MASTER RAK & PLANOGRAM",
-            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            r1, text="Master Rak & Planogram",
+            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(0, 8))
 
         # Row 2: Search, Filter, Reset, and Live Count Info
@@ -302,7 +304,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         return next((r for r in self.racks if r["id"] == rack_id), None)
 
     def open_view_products_dialog(self):
-        """⚡ Modern StandardModal: Dialog Daftar Produk di Rak Tertentu."""
+        """Modern StandardModal: Dialog Daftar Produk di Rak Tertentu."""
         rack = self._get_selected_rack()
         if not rack:
             return
@@ -313,27 +315,26 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             width=840,
             height=580,
             icon_symbol="",
-            subtitle=f"Lokasi: {rack.get('description') or '-'} | Tipe: {'Rak Display Toko' if rack.get('is_display_rack') else 'Rak Gudang'}",
             resizable=True
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=8)
+        inner = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=SP_16, pady=8)
         inner.pack(fill="both", expand=True)
 
-        top_bar = tk.Frame(inner, bg=BG_MODAL_CARD)
+        top_bar = tk.Frame(inner, bg=BG_MODAL_CANVAS)
         top_bar.pack(fill="x", pady=(0, 8))
 
-        tk.Label(top_bar, text="Filter Produk:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 4))
+        tk.Label(top_bar, text="Filter Produk:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS).pack(side="left", padx=(0, 4))
         ent_filter_prod = ds_search_entry(
             top_bar, placeholder_text="Filter barcode / nama produk...", width=240
         )
         ent_filter_prod.pack(side="left", padx=(0, 8))
 
-        lbl_count = tk.Label(top_bar, text="Memuat produk...", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_MODAL_CARD)
+        lbl_count = tk.Label(top_bar, text="Memuat produk...", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_MODAL_CANVAS)
         lbl_count.pack(side="right")
 
-        table_box = tk.Frame(inner, bg=BG_MODAL_CARD)
+        table_box = tk.Frame(inner, bg=BG_MODAL_CANVAS)
         table_box.pack(fill="both", expand=True)
 
         cols = ("no", "barcode", "name", "category", "unit", "price", "stock")
@@ -415,7 +416,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         btn_print.pack(side="right", padx=(0, 8))
 
     def open_print_planogram_dialog(self, target_rack=None):
-        """⚡ Modern StandardModal: Dialog Pratinjau & Cetak Lembar Planogram."""
+        """Modern StandardModal: Dialog Pratinjau & Cetak Lembar Planogram."""
         rack = target_rack or self._get_selected_rack()
         if not rack:
             return
@@ -426,20 +427,20 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             width=780,
             height=640,
             icon_symbol="",
-            subtitle=f"SOP Kebersihan & Penataan Display: Rak {rack['code']} - {rack['name']}",
             resizable=True
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=8)
+        inner = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=SP_16, pady=8)
         inner.pack(fill="both", expand=True)
 
-        txt_frame = tk.Frame(inner, bg=BG_MODAL_CARD)
+        txt_frame = tk.Frame(inner, bg=BG_MODAL_CANVAS)
         txt_frame.pack(fill="both", expand=True)
 
         txt_preview = tk.Text(
             txt_frame, font=FONT_MONO, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            wrap="none", padx=8, pady=8, relief="solid", bd=1
+            wrap="none", padx=8, pady=8, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT
         )
         scroll_txt_y = ttk.Scrollbar(txt_frame, orient="vertical", command=txt_preview.yview)
         scroll_txt_x = ttk.Scrollbar(txt_frame, orient="horizontal", command=txt_preview.xview)
@@ -618,60 +619,60 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
 
             run_in_background(_bg_print, on_done=_on_print_done, on_error=_on_print_err, root=dlg)
 
-        btn_print = create_btn_success(dlg.bottom_bar, text="Kirim ke Printer", size="sm", command=_print_to_printer)
+        btn_print = create_btn_primary(dlg.bottom_bar, text="Kirim ke Printer", size="md", command=_print_to_printer)
         btn_print.pack(side="right", padx=(0, 8))
 
-        btn_save_file = create_btn_primary(dlg.bottom_bar, text="Simpan ke File (.txt)", size="sm", command=_save_to_file)
+        btn_save_file = create_btn_secondary(dlg.bottom_bar, text="Simpan ke File (.txt)", size="md", command=_save_to_file)
         btn_save_file.pack(side="right", padx=(0, 8))
 
     def open_add_rack_dialog(self):
-        """⚡ Modern StandardModal: Dialog Tambah Rak Display / Gudang Baru."""
+        """Modern StandardModal: Dialog Tambah Rak Display / Gudang Baru."""
         dlg = StandardModal(
             self,
             title="Tambah Rak Display / Gudang Baru",
             width=580,
             height=450,
-            icon_symbol="",
-            subtitle="Daftarkan Kode, Lokasi, dan Tipe Rak Penyimpanan Barang"
+            icon_symbol=""
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_16)
+        inner = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_16)
         inner.pack(fill="both", expand=True)
 
         inner.columnconfigure(0, weight=0, minsize=140)
         inner.columnconfigure(1, weight=1)
 
         # Row 0: Kode Rak
-        tk.Label(inner, text="Kode Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
-        ent_code = tk.Entry(inner, font=FONT_EMPHASIS, bg=BG_INPUT_MUTED, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        tk.Label(inner, text="Kode Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        ent_code = tk.Entry(inner, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_BLUE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
         suggest_code = f"RAK-{(getattr(self, 'total_count', len(self.racks)) + 1):02d}"
         ent_code.insert(0, suggest_code)
-        ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
+        ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
         attach_focus_lifecycle(ent_code)
 
         # Row 1: Nama Rak
-        tk.Label(inner, text="Nama Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
-        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+        tk.Label(inner, text="Nama Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+        ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
         attach_focus_lifecycle(ent_name)
 
         # Row 2: Tipe Rak
-        tk.Label(inner, text="Tipe Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
-        cb_type = ttk.Combobox(inner, values=["Rak Display Toko", "Rak Gudang Cadangan"], state="readonly")
+        tk.Label(inner, text="Tipe Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        cb_type = ttk.Combobox(inner, values=["Rak Display Toko", "Rak Gudang Cadangan"], state="readonly", font=FONT_BODY)
         cb_type.current(0)
         cb_type.grid(row=2, column=1, sticky="ew", pady=8, ipady=3)
+        bind_readonly_combobox(cb_type)
 
         # Row 3: Keterangan
-        tk.Label(inner, text="Lokasi / Lorong", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
-        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
+        tk.Label(inner, text="Lokasi / Lorong", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
+        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+        ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
         attach_focus_lifecycle(ent_desc)
 
-        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS)
         lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
-        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Rak", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Rak", size="md")
         btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_rack():
@@ -719,7 +720,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         dlg.after(50, lambda: ent_name.focus_set())
 
     def open_edit_rack_dialog(self):
-        """⚡ Modern StandardModal: Dialog Edit Data Rak."""
+        """Modern StandardModal: Dialog Edit Data Rak."""
         rack = self._get_selected_rack()
         if not rack:
             return
@@ -729,48 +730,48 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             title=f"Edit Rak: {rack.get('code', '')}",
             width=580,
             height=450,
-            icon_symbol="",
-            subtitle="Perbarui Kode, Nama, Tipe, atau Lokasi Rak"
+            icon_symbol=""
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_16)
+        inner = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_16)
         inner.pack(fill="both", expand=True)
 
         inner.columnconfigure(0, weight=0, minsize=140)
         inner.columnconfigure(1, weight=1)
 
         # Row 0: Kode Rak
-        tk.Label(inner, text="Kode Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
-        ent_code = tk.Entry(inner, font=FONT_EMPHASIS, bg=BG_INPUT_MUTED, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        tk.Label(inner, text="Kode Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        ent_code = tk.Entry(inner, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_BLUE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
         ent_code.insert(0, rack.get("code", ""))
-        ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
+        ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
         attach_focus_lifecycle(ent_code)
 
         # Row 1: Nama Rak
-        tk.Label(inner, text="Nama Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
-        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        tk.Label(inner, text="Nama Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
         ent_name.insert(0, rack.get("name", ""))
-        ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+        ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
         attach_focus_lifecycle(ent_name)
 
         # Row 2: Tipe Rak
-        tk.Label(inner, text="Tipe Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
-        cb_type = ttk.Combobox(inner, values=["Rak Display Toko", "Rak Gudang Cadangan"], state="readonly")
+        tk.Label(inner, text="Tipe Rak *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        cb_type = ttk.Combobox(inner, values=["Rak Display Toko", "Rak Gudang Cadangan"], state="readonly", font=FONT_BODY)
         cb_type.set("Rak Display Toko" if rack.get("is_display_rack") else "Rak Gudang Cadangan")
         cb_type.grid(row=2, column=1, sticky="ew", pady=8, ipady=3)
+        bind_readonly_combobox(cb_type)
 
         # Row 3: Keterangan
-        tk.Label(inner, text="Lokasi / Lorong", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
-        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        tk.Label(inner, text="Lokasi / Lorong", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
+        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
         ent_desc.insert(0, rack.get("description", "") or "")
-        ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=4)
+        ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
         attach_focus_lifecycle(ent_desc)
 
-        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS)
         lbl_loading.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
-        btn_save = create_btn_save(dlg.bottom_bar, text="Perbarui Rak", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Perbarui Rak", size="md")
         btn_save.pack(side="right", padx=(0, 8))
 
         def _submit_update():

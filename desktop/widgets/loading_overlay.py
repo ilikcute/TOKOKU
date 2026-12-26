@@ -217,6 +217,7 @@ class PageStateOverlay(tk.Frame):
 
     def _render(self, *, icon: str, title: str, subtitle: str, fg_title: str,
                 card_bg: str = BG_SURFACE_CARD, border_color: str = BORDER_DEFAULT,
+                bordered: bool = True,
                 show_progress: bool = False, action_text: str | None = None,
                 on_action=None, action_variant: str = "primary"):
         if not is_widget_alive(self):
@@ -224,12 +225,29 @@ class PageStateOverlay(tk.Frame):
         self._action_cb = on_action
         self.card.configure(
             bg=card_bg,
+            highlightthickness=1 if bordered else 0,
             highlightbackground=border_color,
             highlightcolor=border_color,
+            padx=SP_24 if bordered else SP_16,
+            pady=SP_24 if bordered else SP_12,
         )
-        self.lbl_icon.configure(text=sanitize_emoji(icon), fg=fg_title, bg=card_bg)
+        icon_txt = sanitize_emoji(icon)
+        self.lbl_icon.configure(text=icon_txt, fg=fg_title, bg=card_bg)
+        if icon_txt:
+            if not self.lbl_icon.winfo_manager():
+                self.lbl_icon.pack(pady=(0, SP_8), before=self.lbl_title)
+        else:
+            self.lbl_icon.pack_forget()
+
         self.lbl_title.configure(text=title, fg=fg_title, bg=card_bg)
+        self.lbl_title.pack_configure(pady=(0, SP_4 if subtitle else SP_12))
+
         self.lbl_subtitle.configure(text=subtitle, fg=TEXT_MUTED, bg=card_bg)
+        if subtitle:
+            if not self.lbl_subtitle.winfo_manager():
+                self.lbl_subtitle.pack(pady=(0, SP_16))
+        else:
+            self.lbl_subtitle.pack_forget()
 
         try:
             self.progress.stop()
@@ -273,12 +291,14 @@ class PageStateOverlay(tk.Frame):
         subtitle: str = "Data yang Anda cari belum tersedia atau tidak cocok dengan filter.",
         action_text: str | None = None,
         on_action=None,
+        bordered: bool = False,
     ):
         self._render(
             icon="📭",
             title=title,
             subtitle=subtitle,
             fg_title=TEXT_PRIMARY,
+            bordered=bordered,
             action_text=action_text,
             on_action=on_action,
             action_variant="primary",

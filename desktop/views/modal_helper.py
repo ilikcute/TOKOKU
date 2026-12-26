@@ -7,7 +7,7 @@ from desktop.styles import (
     BG_APP_CANVAS, BG_SURFACE_CARD, BG_MODAL_CANVAS, BG_MODAL_HEADER, BG_MODAL_CARD,
     BG_SIDEBAR_HOVER, TEXT_TEAL_LIGHT,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS,
+    BORDER_DEFAULT, BORDER_CONTROL, BORDER_FOCUS,
     COLOR_PRIMARY, COLOR_GREEN, COLOR_RED, COLOR_BLUE, COLOR_YELLOW,
     FONT_NAME, FONT_TITLE, FONT_SUBTITLE, FONT_BOLD, FONT_REGULAR, FONT_SMALL,
     set_window_icon, center_window, clamp_window_geometry, setup_treeview_zebra_striping, get_zebra_tag,
@@ -16,13 +16,13 @@ from desktop.styles import (
 from desktop.views.button_helper import (
     UIButton, create_btn_primary, create_btn_success, create_btn_danger,
     create_btn_secondary, create_btn_warning, create_btn_outline,
-    create_btn_save, create_btn_cancel
+    create_btn_save, create_btn_cancel, create_bordered_button
 )
 
 class ModalCardFrame(tk.Frame):
-    """Kartu kontainer modal kotak tegas 1px solid (seragam dengan DSFilterEntry & UIButton)."""
+    """Kartu kontainer modal polos (tanpa bingkai card secara default)."""
 
-    def __init__(self, master, bg=BG_MODAL_CARD, border_color=BORDER_DEFAULT, border_width=1, **kwargs):
+    def __init__(self, master, bg=BG_MODAL_CANVAS, border_color=BORDER_DEFAULT, border_width=0, **kwargs):
         super().__init__(
             master,
             bg=bg,
@@ -46,7 +46,7 @@ class ScrollableCardFrame(tk.Frame):
     Instance ini adalah inner frame untuk widget anak, sedangkan `outer_frame` adalah bingkai luarnya.
     """
 
-    def __init__(self, master, bg=BG_MODAL_CARD, border_color=BORDER_DEFAULT, border_width=1, **kwargs):
+    def __init__(self, master, bg=BG_MODAL_CANVAS, border_color=BORDER_DEFAULT, border_width=0, **kwargs):
         self.outer_frame = tk.Frame(
             master,
             bg=bg,
@@ -70,7 +70,7 @@ class ScrollableCardFrame(tk.Frame):
         self.canvas.bind("<Configure>", self._on_canvas_configure, add="+")
         self.canvas.bind("<MouseWheel>", self._on_mousewheel, add="+")
         self.bind("<MouseWheel>", self._on_mousewheel, add="+")
-        self.bind("<Map>", lambda _e: self.bind_mousewheel(self), add="+")
+        self.bind("<Map>", lambda _e: self._sync_scroll(), add="+")
 
     def cget(self, key):
         if key == "fg_color":
@@ -83,10 +83,6 @@ class ScrollableCardFrame(tk.Frame):
             cw = self.canvas.winfo_width()
             req_h = self.winfo_reqheight()
             if ch > 1:
-                target_h = max(ch, req_h)
-                if getattr(self, "_last_win_h", None) != target_h:
-                    self._last_win_h = target_h
-                    self.canvas.itemconfig(self._win_id, height=target_h)
                 need = req_h > (ch + 1)
                 if need and not self._scrollbar_visible:
                     self.scrollbar.pack(side="right", fill="y")
@@ -95,7 +91,7 @@ class ScrollableCardFrame(tk.Frame):
                     self.scrollbar.pack_forget()
                     self.canvas.yview_moveto(0.0)
                     self._scrollbar_visible = False
-                self.canvas.configure(scrollregion=(0, 0, max(1, cw), target_h))
+                self.canvas.configure(scrollregion=(0, 0, max(1, cw), max(ch, req_h)))
             else:
                 bbox = self.canvas.bbox("all")
                 if bbox:
@@ -196,7 +192,7 @@ def bind_local_mousewheel(container, canvas, *, shift_x: bool = False):
 
 class StandardModal(tk.Toplevel):
     """
-    ⚡ PHASE UI-1: Komponen Modal Standar Terpadu TOKOKU POS & Inventory.
+    PHASE UI-1: Komponen Modal Standar Terpadu TOKOKU POS & Inventory.
     Menyelaraskan seluruh dialog pop-up ke standar Design System:
     - Latar belakang seragam Slate-100 (#f1f5f9)
     - Kartu form putih murni (#ffffff) dengan border halus Slate-300 (#cbd5e1)
@@ -217,6 +213,7 @@ class StandardModal(tk.Toplevel):
         min_width=None,
         min_height=None,
         on_close=None,
+        show_header: bool = False,
         **kwargs
     ):
         super().__init__(parent, **kwargs)
@@ -253,62 +250,66 @@ class StandardModal(tk.Toplevel):
 
         set_window_icon(self)
 
-        # 1. HEADER BRAND (DEEP TEAL)
-        # Hilangkan pack_propagate(False) dan fixed height agar header dapat membesar dinamis
-        # saat subtitle panjang / wrap tanpa memotong teks subtitle di layar kecil.
-        header_pady = (scale_dpi(8), scale_dpi(8)) if subtitle else (scale_dpi(10), scale_dpi(10))
-        self.header_frame = tk.Frame(self, bg=BG_MODAL_HEADER, padx=scale_dpi(16), pady=header_pady[0])
-        self.header_frame.pack(fill="x", side="top")
+        # 1. HEADER BRAND (DEEP TEAL) — dapat disembunyikan via show_header=False tanpa mengubah modal lain
+        if show_header:
+            header_pady = (scale_dpi(8), scale_dpi(8)) if subtitle else (scale_dpi(10), scale_dpi(10))
+            self.header_frame = tk.Frame(self, bg=BG_MODAL_HEADER, padx=scale_dpi(16), pady=header_pady[0])
+            self.header_frame.pack(fill="x", side="top")
 
-        if icon_symbol:
-            self.lbl_badge = tk.Label(
-                self.header_frame, text=icon_symbol, font=("Segoe UI Emoji", 14),
-                bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=scale_dpi(8), pady=scale_dpi(4), relief="flat"
+            if icon_symbol:
+                self.lbl_badge = tk.Label(
+                    self.header_frame, text=icon_symbol, font=("Segoe UI Emoji", 14),
+                    bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=scale_dpi(8), pady=scale_dpi(4), relief="flat"
+                )
+                self.lbl_badge.pack(side="left", padx=(0, scale_dpi(12)))
+
+            title_box = tk.Frame(self.header_frame, bg=BG_MODAL_HEADER)
+            title_box.pack(side="left", fill="both", expand=True)
+
+            self.lbl_modal_title = tk.Label(
+                title_box, text=title, font=FONT_BOLD,
+                fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w"
             )
-            self.lbl_badge.pack(side="left", padx=(0, scale_dpi(12)))
+            self.lbl_modal_title.pack(anchor="w")
 
-        title_box = tk.Frame(self.header_frame, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="both", expand=True)
-
-        self.lbl_modal_title = tk.Label(
-            title_box, text=title, font=FONT_BOLD,
-            fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w"
-        )
-        self.lbl_modal_title.pack(anchor="w")
-
-        if subtitle:
-            self.lbl_modal_subtitle = tk.Label(
-                title_box, text=subtitle, font=FONT_MICRO,
-                fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w",
-                wraplength=max(scale_dpi(400), width - scale_dpi(130)), justify="left"
-            )
-            self.lbl_modal_subtitle.pack(anchor="w", pady=(0, 0))
+            if subtitle:
+                self.lbl_modal_subtitle = tk.Label(
+                    title_box, text=subtitle, font=FONT_MICRO,
+                    fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w",
+                    wraplength=max(scale_dpi(400), width - scale_dpi(130)), justify="left"
+                )
+                self.lbl_modal_subtitle.pack(anchor="w", pady=(0, 0))
+        else:
+            self.header_frame = None
 
         # 2. BOTTOM ACTION BAR (PINNED TO BOTTOM FIRST — tombol footer standar sm ~32px agar hemat ruang 1366x768)
         self.bottom_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=scale_dpi(16), pady=scale_dpi(8))
         self.bottom_bar.pack(fill="x", side="bottom")
 
-        # Tombol Batal / Tutup Standar di Kanan
-        self.btn_cancel = create_btn_cancel(
-            self.bottom_bar, text="Batal [Esc]",
-            command=self.close_modal, size="sm"
+        # Tombol Batal / Tutup Standar bertepi #6B7280 (diurutkan ke kiri tombol utama oleh _sync_footer_order)
+        self._cancel_wrap, self.btn_cancel = create_bordered_button(
+            self.bottom_bar, text="Batal [Esc]", command=self.close_modal,
+            variant="secondary", size="sm"
         )
-        self.btn_cancel.pack(side="right", padx=(scale_dpi(8), 0))
+        self._cancel_wrap.pack(side="right", padx=(scale_dpi(0), scale_dpi(0)))
+        self.bottom_bar.bind("<Configure>", lambda _e: self._sync_footer_order(), add="+")
+        self.bottom_bar.bind("<Map>", lambda _e: self._sync_footer_order(), add="+")
 
-        # 3. MAIN CARD CONTAINER (SOFT OFF-WHITE FORM CONTAINER — KOTAK TEGAS + SCROLLBAR TTK TERPADU)
+        # 3. MAIN CARD CONTAINER (tanpa bingkai card, menyatu dengan kanvas modal #F9FAFB)
+        card_top_pad = scale_dpi(8) if show_header else scale_dpi(16)
         if scrollable:
             self.card_container = ScrollableCardFrame(
-                self, bg=BG_MODAL_CARD, border_color=BORDER_DEFAULT
+                self, bg=BG_MODAL_CANVAS, border_color=BORDER_DEFAULT, border_width=0
             )
             self.card_container.outer_frame.pack(
-                fill="both", expand=True, padx=scale_dpi(16), pady=(scale_dpi(8), scale_dpi(8))
+                fill="both", expand=True, padx=scale_dpi(16), pady=(card_top_pad, scale_dpi(8))
             )
         else:
             self.card_container = ModalCardFrame(
-                self, bg=BG_MODAL_CARD, border_color=BORDER_DEFAULT
+                self, bg=BG_MODAL_CANVAS, border_color=BORDER_DEFAULT, border_width=0
             )
             self.card_container.pack(
-                fill="both", expand=True, padx=scale_dpi(16), pady=(scale_dpi(8), scale_dpi(8))
+                fill="both", expand=True, padx=scale_dpi(16), pady=(card_top_pad, scale_dpi(8))
             )
         self.card = self.card_container
 
@@ -319,10 +320,38 @@ class StandardModal(tk.Toplevel):
         center_window(self, width, height, parent)
         self.after_idle(self._finalize_modal_a11y)
 
+    def _sync_footer_order(self):
+        """Pastikan tombol Batal/Tutup selalu berada di kiri tombol aksi utama (urutan: Batal lalu Aksi Utama)."""
+        try:
+            if not self.winfo_exists() or not self.bottom_bar.winfo_exists():
+                return
+            cancel_w = getattr(self, "_cancel_wrap", None)
+            if cancel_w is None or not cancel_w.winfo_exists() or cancel_w.master is not self.bottom_bar:
+                cancel_w = self.btn_cancel if (
+                    getattr(self, "btn_cancel", None) is not None
+                    and self.btn_cancel.winfo_exists()
+                    and self.btn_cancel.master is self.bottom_bar
+                ) else None
+            if cancel_w is None or cancel_w.winfo_manager() != "pack":
+                return
+            if cancel_w.pack_info().get("side") != "right":
+                return
+            right_slaves = [
+                w for w in self.bottom_bar.pack_slaves()
+                if w.winfo_manager() == "pack" and w.pack_info().get("side") == "right"
+            ]
+            if len(right_slaves) > 1 and right_slaves[-1] is not cancel_w:
+                cancel_w.pack_configure(side="right", after=right_slaves[-1], padx=(0, scale_dpi(8)))
+        except Exception:
+            pass
+
     def _finalize_modal_a11y(self):
         try:
             if not self.winfo_exists():
                 return
+            if isinstance(self.card_container, ScrollableCardFrame):
+                self.card_container._sync_scroll()
+            self._sync_footer_order()
             self.bottom_bar.lift()
             cur = self.focus_get()
             if cur is None or cur.winfo_toplevel() is not self:

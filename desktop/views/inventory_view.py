@@ -15,7 +15,6 @@ from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_MODAL_CARD,
-    BG_MODAL_HEADER,
     BG_SIDEBAR_HOVER,
     BG_SIDEBAR_TEAL,
     BG_SUCCESS,
@@ -154,12 +153,12 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         )
         self.lbl_kkso_banner.pack(side="left", padx=SP_12, pady=4)
 
-        self.btn_kkso_count = create_btn_warning(
+        self.btn_kkso_count = create_btn_secondary(
             self.kkso_banner_frame, text="Input Fisik KKSO", command=self.open_active_kkso_count
         )
         self.btn_kkso_count.pack(side="right", padx=(4, 8), pady=4)
 
-        self.btn_kkso_reconcile = create_btn_success(
+        self.btn_kkso_reconcile = create_btn_primary(
             self.kkso_banner_frame, text="Rekonsiliasi & Finalisasi", command=self.open_active_kkso_reconciliation
         )
         self.btn_kkso_reconcile.pack(side="right", padx=4, pady=4)
@@ -189,8 +188,8 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         title_box.pack(side="left", anchor="w")
 
         tk.Label(
-            title_box, text="DAFTAR PRODUK & POSISI STOK",
-            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            title_box, text="Daftar Produk & Posisi Stok",
+            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
         tk.Label(
@@ -206,7 +205,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         self.btn_ref.pack(side="right", padx=(4, 0))
 
         # 2. Koreksi Stok
-        self.btn_so_single = create_btn_warning(
+        self.btn_so_single = create_btn_secondary(
             r1, text="Koreksi Stok" if self.compact else "Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
         )
         self.btn_so_single.pack(side="right", padx=4)
@@ -601,30 +600,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         dlg.configure(bg=BG_MAIN)
         attach_toplevel_close_restore(dlg, getattr(self, "main_app", None) or self.winfo_toplevel(), grab=True)
 
-        # 1. HEADER
-        header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=65, padx=16, pady=8)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="SO", font=FONT_PAGE_TITLE,
-            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=3, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, SP_16))
-
-        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Quick Stock Opname Satuan",
-            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Audit & Sesuaikan Saldo Stok Produk Tertentu secara Cepat",
-            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        # 2. BOTTOM BUTTONS (PACK BOTTOM FIRST)
+        # 1. BOTTOM BUTTONS (flat headerless modal per ui-ux-rules)
         bottom_bar = tk.Frame(dlg, bg=BG_MAIN, padx=16, pady=8)
         bottom_bar.pack(fill="x", side="bottom")
 
@@ -639,10 +615,10 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         btn_save.pack(side="right", padx=(0, 8))
 
         # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_24, pady=SP_16, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_24, pady=SP_16, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(12, 8))
 
-        info_box = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        info_box = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info_box.pack(fill="x", pady=(0, 8))
         tk.Label(info_box, text=prod["name"], font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
         unit_lbl = prod.get("unit", "PCS")
@@ -657,7 +633,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(card, text=f"Jumlah Fisik Sebenarnya ({prod.get('unit', 'PCS')}) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 4))
         ent_act = tk.Entry(
-            card, font=FONT_SECTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            card, font=FONT_SECTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         ent_act.insert(0, format_qty_display(tot_q))
@@ -666,7 +642,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
 
         tk.Label(card, text="Catatan / Alasan Penyesuaian", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 4))
         ent_notes = tk.Entry(
-            card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         ent_notes.insert(0, "Penyesuaian Fisik Satuan")
@@ -744,7 +720,7 @@ class StartKKSODialog(StandardModal):
 
     def _build_ui(self):
         # 1. Action button in bottom bar
-        self.btn_submit = create_btn_success(
+        self.btn_submit = create_btn_primary(
             self.bottom_bar, text="Mulai & Capture Saldo KKSO", size="sm",
             command=self._submit_start
         )
@@ -782,7 +758,7 @@ class StartKKSODialog(StandardModal):
         self.lbl_notes.pack(anchor="w", pady=(0, 4))
 
         self.ent_notes = tk.Entry(
-            card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         now_dt_str = datetime.now().strftime("%d-%m-%Y %H:%M")
@@ -791,7 +767,7 @@ class StartKKSODialog(StandardModal):
         attach_focus_lifecycle(self.ent_notes)
 
         # Operational Rules Note Card
-        rule_box = tk.Frame(card, bg=BG_SUCCESS, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        rule_box = tk.Frame(card, bg=BG_SUCCESS, padx=12, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         rule_box.pack(fill="x", pady=(0, 4))
         tk.Label(
             rule_box, text="ℹ Mekanisme Live Audit & Saldo Berjalan:",
@@ -921,13 +897,13 @@ class KKSOQRCodeDialog(StandardModal):
 
         self.ent_url = tk.Entry(
             card, font=FONT_EMPHASIS, bg=BG_INPUT_MUTED, fg=COLOR_PRIMARY,
-            relief="solid", bd=1, justify="center",
+            relief="flat", bd=0, justify="center",
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_url.pack(fill="x", pady=(4, 8), ipady=3)
         attach_focus_lifecycle(self.ent_url)
 
-        info_box = tk.Frame(card, bg=BG_SUCCESS, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        info_box = tk.Frame(card, bg=BG_SUCCESS, padx=12, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info_box.pack(fill="x")
         tk.Label(info_box, text="Petunjuk Penggunaan:", font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS).pack(anchor="w")
         info_text = (
@@ -1147,63 +1123,39 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="kkso:sync")
 
     def _build_ui(self):
-        # 1. Header
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=65, padx=16, pady=8)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="SO", font=FONT_PAGE_TITLE,
-            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, width=3, height=1, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, SP_16))
-
-        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text=f"Lembar Hitung Fisik KKSO: {self.session_data.get('opname_no')}",
-            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        target_name = _format_kkso_scope(self.session_data, short=False)
-        tk.Label(
-            title_box, text=f"Cakupan: {target_name} | Input fisik terpisah: Lokasi Toko/Display dan Lokasi Gudang",
-            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        # 2. Bottom Button Bar (PACK BOTTOM FIRST)
+        # 1. Bottom Button Bar (flat headerless modal per ui-ux-rules)
         bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=8)
         bottom_bar.pack(fill="x", side="bottom")
-
-        btn_close = create_btn_secondary(
-            bottom_bar, text="Tutup Lembar Hitung", size="md", command=self.destroy
-        )
-        btn_close.pack(side="right")
 
         btn_reconcile = create_btn_primary(
             bottom_bar, text="Lanjut ke Rekonsiliasi & Finalisasi", size="md",
             command=self._go_to_reconciliation
         )
-        btn_reconcile.pack(side="right", padx=(0, 8))
+        btn_reconcile.pack(side="right")
 
-        self.btn_complete_phase = create_btn_warning(
+        btn_close = create_btn_secondary(
+            bottom_bar, text="Tutup Lembar Hitung", size="md", command=self.destroy
+        )
+        btn_close.pack(side="right", padx=(0, 8))
+
+        self.btn_complete_phase = create_btn_secondary(
             bottom_bar, text="Selesaikan Hitung Gudang", size="md",
             command=self._complete_active_phase
         )
         self.btn_complete_phase.pack(side="left")
 
-        # 3. Main Card Container
-        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        # 2. Main Container
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(8, 8))
 
         self.lbl_phase_banner = tk.Label(
             card, text="", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INFO,
-            padx=8, pady=4, anchor="w", relief="solid", bd=1, highlightbackground=BORDER_DEFAULT
+            padx=8, pady=4, anchor="w", relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
         )
         self.lbl_phase_banner.pack(fill="x", pady=(0, 8))
 
         # Top Quick Input Form
-        input_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        input_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         input_card.pack(fill="x", pady=(0, 8))
 
         input_card.columnconfigure(0, weight=0, minsize=140)
@@ -1215,7 +1167,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         # Row 0: Barcode scan / search
         tk.Label(input_card, text="Scan Barcode / Cari:", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=4)
         self.ent_scan = tk.Entry(
-            input_card, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            input_card, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_scan.grid(row=0, column=1, sticky="ew", padx=(0, 12), pady=4, ipady=3)
@@ -1232,7 +1184,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         # Row 1: Physical Gudang & Toko/Display (terkunci sesuai fase aktif)
         tk.Label(input_card, text="1. Fisik Gudang *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=4)
         self.ent_wh_qty = tk.Entry(
-            input_card, font=FONT_SUB_SECTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            input_card, font=FONT_SUB_SECTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_wh_qty.insert(0, "0")
@@ -1242,7 +1194,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         tk.Label(input_card, text="2. Fisik Display/Toko *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).grid(row=1, column=2, sticky="w", pady=4)
         self.ent_disp_qty = tk.Entry(
-            input_card, font=FONT_SUB_SECTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            input_card, font=FONT_SUB_SECTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_disp_qty.insert(0, "0")
@@ -1250,7 +1202,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         self.ent_disp_qty.bind("<Return>", lambda e: self._save_current_item_count())
         attach_focus_lifecycle(self.ent_disp_qty)
 
-        self.btn_save_item = create_btn_success(
+        self.btn_save_item = create_btn_primary(
             input_card, text="Simpan Hitung", size="sm",
             command=self._save_current_item_count
         )
@@ -1263,7 +1215,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         tk.Label(mid_bar, text="Filter:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_filter = tk.Entry(
-            mid_bar, font=FONT_CAPTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, width=16,
+            mid_bar, font=FONT_CAPTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="flat", bd=0, width=16,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_filter.pack(side="left", padx=(4, 8), ipady=2)
@@ -1465,7 +1417,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
                     wh_ok = bool(it.get("is_warehouse_counted"))
                     disp_ok = bool(it.get("is_display_counted"))
-                    status_str = f"Gdg {'✓' if wh_ok else '·'} | Dsp {'✓' if disp_ok else '·'}"
+                    status_str = f"Gdg {'OK' if wh_ok else '·'} | Dsp {'OK' if disp_ok else '·'}"
                     t_str = it.get("counted_at")
                     if t_str and "T" in str(t_str):
                         try:
@@ -1892,7 +1844,7 @@ class KKSORevisionDialog(StandardModal):
 
     def _build_ui(self):
         # 1. Action Button in bottom bar
-        self.btn_save = create_btn_success(
+        self.btn_save = create_btn_primary(
             self.bottom_bar, text="Simpan Koreksi Revisi", size="sm",
             command=self._submit_revision
         )
@@ -1903,7 +1855,7 @@ class KKSORevisionDialog(StandardModal):
         card.pack(fill="both", expand=True)
 
         # Baseline Info Grid (Blind Audit - Pure Physical Reference, No System Stock)
-        info_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        info_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info_card.pack(fill="x", pady=(0, 8))
         info_card.columnconfigure(0, weight=1)
         info_card.columnconfigure(1, weight=1)
@@ -1935,7 +1887,7 @@ class KKSORevisionDialog(StandardModal):
 
         tk.Label(form_box, text="Fisik Hasil Hitung Ulang - Display/Toko *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(4, 0))
         self.ent_disp = tk.Entry(
-            form_box, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            form_box, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_disp.insert(0, str(init_disp))
@@ -1945,7 +1897,7 @@ class KKSORevisionDialog(StandardModal):
 
         tk.Label(form_box, text="Fisik Hasil Hitung Ulang - Gudang *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(0, 0))
         self.ent_wh = tk.Entry(
-            form_box, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            form_box, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_wh.insert(0, str(init_wh))
@@ -1969,7 +1921,7 @@ class KKSORevisionDialog(StandardModal):
         self.cb_reason.bind("<<ComboboxSelected>>", self._on_reason_select)
 
         self.ent_reason_custom = tk.Entry(
-            form_box, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            form_box, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_reason_custom.insert(0, reasons[0])
@@ -1979,7 +1931,7 @@ class KKSORevisionDialog(StandardModal):
         # Live calculation preview (Pure Total Physical)
         self.lbl_calc_preview = tk.Label(
             card, text=f"Total Hitungan Fisik Baru: 0 {unit_str}",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=8, pady=4,
+            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED, relief="flat", bd=0, highlightthickness=1, padx=8, pady=4,
             highlightbackground=BORDER_DEFAULT
         )
         self.lbl_calc_preview.pack(fill="x", pady=(4, 0))
@@ -2075,19 +2027,7 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         self.focus_set()
 
     def _build_ui(self):
-        # Header
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=60, padx=16, pady=8)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(header, text="LOG", font=FONT_SECTION, bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_8, pady=SP_4, relief="solid", bd=1)
-        lbl_badge.pack(side="left", padx=(0, 12))
-
-        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="y")
-        tk.Label(title_box, text=f"Riwayat Log Audit Koreksi Revisi KKSO: {self.opname_no}", font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER).pack(anchor="w")
-        tk.Label(title_box, text="Daftar seluruh investigasi selisih dan hitung ulang yang telah dilakukan beserta alasan", font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER).pack(anchor="w")
-
-        # Bottom bar
+        # 1. Bottom bar (flat headerless modal per ui-ux-rules)
         bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=8)
         bottom_bar.pack(fill="x", side="bottom")
 
@@ -2096,8 +2036,8 @@ class KKSORevisionHistoryDialog(tk.Toplevel):
         )
         btn_close.pack(side="right")
 
-        # Table Card
-        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=SP_16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        # 2. Table Container
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=SP_16, pady=12, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_16, pady=(8, 8))
 
         cols = ("no", "time", "prod", "init_tot", "rev_tot", "init_diff", "rev_diff", "reason", "user")
@@ -2204,47 +2144,24 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.focus_set()
 
     def _build_ui(self):
-        # 1. Header
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=65, padx=16, pady=8)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="SO", font=FONT_PAGE_TITLE,
-            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_8, pady=SP_2, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, SP_16))
-
-        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text=f"Draft Rekonsiliasi & Finalisasi: {self.session_data.get('opname_no')}",
-            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Tahap 2: Investigasi Selisih & Koreksi Hitung Ulang | Hitungan Fisik Awal Terkunci untuk Audit",
-            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        # 2. Bottom Action Buttons Bar (PACK BOTTOM FIRST)
+        # 1. Bottom Action Buttons Bar (flat headerless modal per ui-ux-rules)
         bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=8)
         bottom_bar.pack(fill="x", side="bottom")
+
+        self.btn_finalize = create_btn_primary(
+            bottom_bar, text="Posting & Finalisasi Penyesuaian Stok", size="md",
+            command=self._finalize_opname
+        )
+        self.btn_finalize.pack(side="right")
+        if not _has_perm(self.master, "inventory_opname_finalize"):
+            self.btn_finalize.configure(state="disabled")
 
         btn_cancel = create_btn_secondary(
             bottom_bar, text="Tutup Draft", size="md", command=self._close_modal
         )
-        btn_cancel.pack(side="right")
+        btn_cancel.pack(side="right", padx=(0, 8))
 
-        self.btn_finalize = create_btn_success(
-            bottom_bar, text="Posting & Finalisasi Penyesuaian Stok", size="md",
-            command=self._finalize_opname
-        )
-        self.btn_finalize.pack(side="right", padx=(0, 8))
-        if not _has_perm(self.master, "inventory_opname_finalize"):
-            self.btn_finalize.configure(state="disabled")
-
-        btn_print = create_btn_primary(
+        btn_print = create_btn_secondary(
             bottom_bar, text="Cetak Berita Acara KKSO", size="md",
             command=self._print_preview_kkso
         )
@@ -2256,8 +2173,8 @@ class KKSOReconciliationDialog(tk.Toplevel):
         )
         btn_history.pack(side="left", padx=(8, 0))
 
-        # 3. Main Card Container
-        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        # 2. Main Container
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=16, pady=12, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(8, 8))
 
         # KPI Summary Mini-Cards Row (5 Cards)
@@ -2276,10 +2193,10 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.kpi_revised = self._create_kpi_card(kpi_row, 4, "Item Dikoreksi", "0 Item", COLOR_YELLOW, BG_WARNING)
 
         # Action and Filter Bar
-        info_bar = tk.Frame(card, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        info_bar = tk.Frame(card, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info_bar.pack(fill="x", pady=(0, 8))
 
-        self.btn_recount = create_btn_warning(
+        self.btn_recount = create_btn_secondary(
             info_bar, text="Koreksi / Hitung Ulang Selisih", size="sm",
             command=self._open_revision_dialog
         )
@@ -2296,7 +2213,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
 
         tk.Label(info_bar, text="Filter:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(16, 4))
         self.ent_filter = tk.Entry(
-            info_bar, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1, width=16,
+            info_bar, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, width=16,
             highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_DEFAULT
         )
         self.ent_filter.pack(side="left", ipady=2)
@@ -2371,7 +2288,7 @@ class KKSOReconciliationDialog(tk.Toplevel):
         self.tree.bind("<Return>", lambda e: self._open_revision_dialog())
 
     def _create_kpi_card(self, parent, col, title, initial_val, text_color, bg_color):
-        f = tk.Frame(parent, bg=bg_color, padx=8, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        f = tk.Frame(parent, bg=bg_color, padx=8, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         f.grid(row=0, column=col, sticky="ew", padx=SP_4)
         tk.Label(f, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=bg_color).pack(anchor="w")
         lbl_val = tk.Label(f, text=initial_val, font=FONT_SUB_SECTION, fg=text_color, bg=bg_color)
@@ -2775,45 +2692,22 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         self.focus_set()
 
     def _build_ui(self):
-        # 1. Header
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=65, padx=16, pady=8)
-        header.pack(fill="x", side="top")
-
-        lbl_badge = tk.Label(
-            header, text="BA", font=FONT_PAGE_TITLE,
-            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_8, pady=SP_2, relief="solid", bd=1
-        )
-        lbl_badge.pack(side="left", padx=(0, SP_16))
-
-        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text=f"Pratinjau Dokumen Berita Acara KKSO: {self.opname_no}",
-            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Dokumen Audit Siap Dicetak / Disimpan untuk Arsip & Pengesahan Manajemen Toko",
-            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        # 2. Bottom Action Bar (PACK BOTTOM FIRST)
+        # 1. Bottom Action Bar (flat headerless modal per ui-ux-rules)
         bottom_bar = tk.Frame(self, bg=BG_MAIN, padx=16, pady=8)
         bottom_bar.pack(fill="x", side="bottom")
-
-        btn_close = create_btn_secondary(
-            bottom_bar, text="Tutup", size="md", command=self._close_modal
-        )
-        btn_close.pack(side="right")
 
         btn_print = create_btn_primary(
             bottom_bar, text="Kirim ke Printer", size="md",
             command=self._do_print
         )
-        btn_print.pack(side="right", padx=(0, 8))
+        btn_print.pack(side="right")
 
-        btn_save = create_btn_success(
+        btn_close = create_btn_secondary(
+            bottom_bar, text="Tutup", size="md", command=self._close_modal
+        )
+        btn_close.pack(side="right", padx=(0, 8))
+
+        btn_save = create_btn_secondary(
             bottom_bar, text="Simpan Teks (.txt)", size="md",
             command=self._do_save_file
         )
@@ -2826,10 +2720,10 @@ class KKSODocumentPreviewDialog(tk.Toplevel):
         btn_copy.pack(side="left")
 
         # 3. Main Card Container (Paper Simulation)
-        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=16, pady=12, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card = tk.Frame(self, bg=BG_SURFACE_CARD, padx=16, pady=12, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=16, pady=(8, 8))
 
-        txt_frame = tk.Frame(card, bg=TEXT_PRIMARY, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        txt_frame = tk.Frame(card, bg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         txt_frame.pack(fill="both", expand=True)
 
         self.txt = tk.Text(

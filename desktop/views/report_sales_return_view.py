@@ -13,7 +13,6 @@ from desktop.styles import (
     BG_DARK_TEAL,
     BG_INPUT_MUTED,
     BG_MAIN,
-    BG_MODAL_HEADER,
     BG_SIDEBAR_HOVER,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
@@ -78,7 +77,7 @@ class SalesReturnDetailModal(StandardModal):
         main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
         main_frame.pack(fill="both", expand=True)
 
-        meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         meta_card.pack(fill="x", pady=(SP_0, SP_12))
 
         meta_grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
@@ -115,7 +114,7 @@ class SalesReturnDetailModal(StandardModal):
         tk.Label(meta_grid, text=self.ret_data.get("status", "COMPLETED"), font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=3, column=3, sticky="w", padx=SP_8, pady=SP_4)
 
         # Product Detail Card
-        prod_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        prod_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         prod_card.pack(fill="both", expand=True)
 
         p_inner = tk.Frame(prod_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
@@ -165,7 +164,7 @@ class SalesReturnDetailModal(StandardModal):
         ), tags=(get_zebra_tag(0),))
 
         # Total Refund Highlight Card
-        tot_card = tk.Frame(p_inner, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
+        tot_card = tk.Frame(p_inner, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         tot_card.pack(fill="x", pady=(SP_10, SP_0))
 
         tk.Label(tot_card, text="TOTAL DANA REFUND DIKEMBALIKAN:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
@@ -245,7 +244,7 @@ class ReportSalesReturnView(tk.Frame):
             tb_r1, text="Segarkan", command=self.load_data, size="sm"
         ).pack(side="right")
 
-        btn_export_excel = create_btn_success(
+        btn_export_excel = create_btn_secondary(
             tb_r1, text="Export Excel", command=self._export_excel, size="sm"
         )
         btn_export_excel.pack(side="right", padx=(0, SP_4))

@@ -35,10 +35,12 @@ from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.views.receipt_dialog import ReceiptDialog, format_eom_report_text
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_danger,
+    create_btn_primary,
+    create_btn_secondary,
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.table_helper import sync_tree_empty_state
 from desktop.design_system import auto_wrap_label, ds_search_entry
 from desktop.locale_id import get_today_wib
 from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SMALL
@@ -73,8 +75,8 @@ class EOMView(tk.Frame):
         exec_inner.pack(fill="x")
 
         tk.Label(
-            exec_inner, text="PENUTUPAN BUKU BULANAN (MONTH END / EOM REPORT)",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+            exec_inner, text="Penutupan Buku Bulanan (Month End / EOM)",
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_6))
 
         input_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
@@ -116,7 +118,10 @@ class EOMView(tk.Frame):
         self.progress_eom = ttk.Progressbar(exec_inner, mode="indeterminate")
 
         # Petunjuk Singkat EOM
-        eom_guide = tk.Frame(exec_inner, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=SP_12, pady=SP_8)
+        eom_guide = tk.Frame(
+            exec_inner, bg=BG_INPUT_MUTED, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=SP_12, pady=SP_8
+        )
         eom_guide.pack(fill="x", pady=(SP_4, SP_0))
         txt = (
             "Ketentuan Tutup Buku Bulanan (EOM):\n"
@@ -135,7 +140,7 @@ class EOMView(tk.Frame):
         hist_head.pack(fill="x")
 
         tk.Label(
-            hist_head, text="RIWAYAT PENUTUPAN BULAN (EOM REPORTS):",
+            hist_head, text="Riwayat Penutupan Bulan (EOM)",
             font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
@@ -241,6 +246,13 @@ class EOMView(tk.Frame):
                 c.get("closed_by", "-"),
                 c.get("status", "CLOSED")
             ), tags=(get_zebra_tag(idx),))
+        sync_tree_empty_state(
+            self.tree,
+            title="Belum ada riwayat tutup bulan",
+            subtitle="Jalankan Tutup Bulan setelah seluruh Z-Report harian selesai.",
+            action_text="Segarkan",
+            on_action=self.load_data,
+        )
 
     def _do_preview_month(self):
         try:

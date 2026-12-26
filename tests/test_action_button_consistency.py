@@ -67,14 +67,14 @@ def test_format_action_text_cleaning_and_prefixing():
 
 
 def test_create_btn_save_factory(root_tk):
-    """Menguji helper create_btn_save menghasilkan teks bersih Simpan dan variant success."""
+    """Menguji helper create_btn_save menghasilkan teks bersih Simpan dan variant primary."""
     if not root_tk:
         pytest.skip("No graphical display available")
 
     # Tanpa teks argumen
     btn1 = create_btn_save(root_tk)
     assert btn1.cget("text") == "Simpan"
-    assert btn1.variant_name == "success"
+    assert btn1.variant_name == "primary"
 
     # Teks dengan kata kunci obyek
     btn2 = create_btn_save(root_tk, text="Pelanggan")
@@ -122,7 +122,7 @@ def test_create_btn_delete_and_add_factories(root_tk):
 
     btn_add = create_btn_add(root_tk, text="+ Tambah Kategori")
     assert btn_add.cget("text") == "Tambah Kategori"
-    assert btn_add.variant_name == "success"
+    assert btn_add.variant_name == "primary"
 
     btn_del.destroy()
     btn_add.destroy()

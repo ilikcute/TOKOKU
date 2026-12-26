@@ -1,33 +1,44 @@
-import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
 import base64
 import io
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
 from PIL import Image, ImageTk
 
+from desktop.api_client import api_client, run_in_background
+from desktop.config import client_config, save_client_config
+from desktop.design_system import (
+    FONT_CAPTION,
+    FONT_LABEL,
+    auto_wrap_label,
+)
+from desktop.spacing import (
+    SP_0,
+    SP_4,
+    SP_8,
+    SP_12,
+    SP_16,
+)
 from desktop.styles import (
+    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
-    BG_MODAL_CARD,
-    BG_STATUS_BAR,
+    BG_MODAL_CANVAS,
+    BORDER_CONTROL,
+    BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_GREEN,
     COLOR_RED,
+    FONT_NAME,
+    FONT_SUBTITLE,
     TEXT_MUTED,
     TEXT_PRIMARY,
+    _get_monitor_for_window,
+    attach_focus_lifecycle,
+    center_window,
+    scale_dpi,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL
-from desktop.spacing import (
-    SP_0,
-    SP_12,
-    SP_2,
-    SP_20,
-    SP_4,
-    SP_6,
-    SP_8,
-)
-from desktop.config import client_config, save_client_config
-from desktop.api_client import api_client, run_in_background
+from desktop.views.button_helper import create_bordered_button, create_btn_primary
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_save, create_btn_add, create_btn_outline
 
 
 class MultilineEntry(tk.Text):
@@ -72,10 +83,20 @@ class MultilineEntry(tk.Text):
         return super().get(first, last)
 
 
+def _coerce_bool(val, default=True) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    return str(val).strip().lower() not in ("0", "false", "no", "off", "")
+
+
 class StoreProfileDialog(StandardModal):
     """
-    ⚡ Modern StandardModal: Dialog Profil Toko & Cabang (Khusus Role Admin)
-    Desain Lega 1-Kolom Penuh, Text Area Alamat Multi-Baris, Jarak Tombol Proporsional.
+    StandardModal: Dialog Profil Toko & Cabang (Khusus Role Admin / settings_profile).
+    Form dua kolom berkelompok tanpa pita header, subjudul, maupun bingkai card.
     """
     def __init__(self, parent, current_user=None, on_saved=None):
         # 1. SECURITY & ACCESS CONTROL CHECK (utamakan RBAC permissions bila tersedia)
@@ -96,12 +117,13 @@ class StoreProfileDialog(StandardModal):
 
         super().__init__(
             parent,
-            title="Pengaturan Profil Toko & Cabang",
-            subtitle="Kelola identitas toko/cabang, alamat, kontak WhatsApp, QRIS statis, auto-draft PO, dan logo struk.",
-            width=700,
-            height=645,
-            icon_symbol="",
-            resizable=True
+            title="Profil Toko & Cabang",
+            width=780,
+            height=580,
+            min_width=620,
+            min_height=440,
+            resizable=True,
+            scrollable=True,
         )
         self.current_user = current_user
         self.on_saved = on_saved
@@ -114,188 +136,315 @@ class StoreProfileDialog(StandardModal):
         self._build_ui()
         self._load_stores_data()
 
+    def _clear_combobox_selection(self, cb):
+        try:
+            if cb.winfo_exists():
+                cb.selection_clear()
+        except Exception:
+            pass
+
+    def _bind_combobox_no_highlight(self, cb):
+        cb.bind("<<ComboboxSelected>>", lambda _e, w=cb: self.after_idle(self._clear_combobox_selection, w), add="+")
+        cb.bind("<FocusIn>", lambda _e, w=cb: self.after_idle(self._clear_combobox_selection, w), add="+")
+        self._clear_combobox_selection(cb)
+
+    def _make_entry(self, parent, font=None, height=40):
+        wrap = tk.Frame(
+            parent, height=scale_dpi(height), bg=BG_INPUT_FIELD,
+            relief="flat", bd=0, highlightthickness=1,
+            highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS,
+        )
+        wrap.pack_propagate(False)
+        ent = tk.Entry(
+            wrap, font=font or self._input_font, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="flat", bd=0, highlightthickness=0,
+        )
+        ent.pack(fill="both", expand=True, padx=scale_dpi(12))
+        ent._border_wrap = wrap
+        ent.bind(
+            "<FocusIn>",
+            lambda _e, w=wrap: w.configure(
+                highlightthickness=2, highlightbackground=BORDER_FOCUS, highlightcolor=BORDER_FOCUS
+            ),
+            add="+",
+        )
+        ent.bind(
+            "<FocusOut>",
+            lambda _e, w=wrap: w.configure(
+                highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS
+            ),
+            add="+",
+        )
+        return wrap, ent
+
+    def _make_multiline(self, parent, font=None, height=2, wrap="word"):
+        txt = MultilineEntry(
+            parent, font=font or self._input_font, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="flat", bd=0, highlightthickness=1,
+            highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS,
+            height=height, wrap=wrap, padx=scale_dpi(12), pady=scale_dpi(8),
+        )
+        attach_focus_lifecycle(txt)
+        return txt
+
+    def _fit_height_to_content(self):
+        try:
+            if not self.winfo_exists():
+                return
+            self.update_idletasks()
+            req_h = self._body.winfo_reqheight() + self.bottom_bar.winfo_reqheight() + scale_dpi(32)
+            _mx, _my, _sw, sh = _get_monitor_for_window(self)
+            try:
+                tk_sh = int(self.winfo_screenheight())
+                eff_sh = min(sh, tk_sh) if tk_sh > 0 else sh
+            except Exception:
+                eff_sh = sh
+            max_h = int(eff_sh * 0.90)
+            target_h = max(scale_dpi(360), min(req_h, max_h))
+            target_w = self.modal_width
+            self.modal_height = target_h
+            self.geometry(f"{target_w}x{target_h}")
+            center_window(self, target_w, target_h, self.parent)
+            if hasattr(self.card_container, "_sync_scroll"):
+                self.card_container._sync_scroll()
+        except Exception:
+            pass
+
     def _build_ui(self):
-        # MAIN CARD CONTAINER (Lega 1-Kolom Penuh & Jarak Bawah Proporsional)
-        card_container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_12)
-        card_container.pack(fill="both", expand=True)
+        self._input_font = (FONT_NAME, -scale_dpi(14))
+        self.option_add("*TCombobox*Listbox.font", self._input_font)
 
-        # Grid configuration for fluid responsive width
-        card_container.columnconfigure(0, weight=0, minsize=170)
-        card_container.columnconfigure(1, weight=1)
+        st = ttk.Style(self)
+        st.configure(
+            "StoreProfile.TCombobox",
+            padding=[scale_dpi(12), scale_dpi(6)],
+            font=self._input_font,
+            fieldbackground=BG_INPUT_FIELD,
+            background=BG_INPUT_FIELD,
+            foreground=TEXT_PRIMARY,
+            bordercolor=BORDER_CONTROL,
+            lightcolor=BORDER_CONTROL,
+            darkcolor=BORDER_CONTROL,
+            arrowcolor=TEXT_PRIMARY,
+            relief="solid",
+            borderwidth=1,
+        )
+        st.map(
+            "StoreProfile.TCombobox",
+            bordercolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+            lightcolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+            fieldbackground=[("readonly", BG_INPUT_FIELD)],
+            selectbackground=[("readonly", BG_INPUT_FIELD)],
+            selectforeground=[("readonly", TEXT_PRIMARY)],
+            borderwidth=[("focus", 2), ("!focus", 1)],
+        )
+        st.configure(
+            "StoreProfile.TCheckbutton",
+            background=BG_MODAL_CANVAS,
+            foreground=TEXT_PRIMARY,
+            font=self._input_font,
+        )
+        st.map(
+            "StoreProfile.TCheckbutton",
+            background=[("active", BG_MODAL_CANVAS), ("disabled", BG_MODAL_CANVAS)],
+            foreground=[("disabled", TEXT_MUTED)],
+        )
 
-        # 0. Selector Toko / Cabang
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_8)
+        body.pack(fill="both", expand=True)
+        self._body = body
+
+        # 0. Pemilih Toko / Cabang (full width)
         tk.Label(
-            card_container, text="Pilih Cabang / Toko", font=FONT_EMPHASIS,
-            fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=0, column=0, sticky="w", pady=(SP_2, SP_6))
+            body, text="Pilih Cabang / Toko", font=FONT_LABEL,
+            fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_4))
 
-        sel_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        sel_box.grid(row=0, column=1, sticky="ew", pady=(SP_2, SP_6))
+        sel_box = tk.Frame(body, bg=BG_MODAL_CANVAS)
+        sel_box.pack(fill="x", pady=(SP_0, SP_12))
         sel_box.columnconfigure(0, weight=1)
 
-        self.cb_store_select = ttk.Combobox(sel_box, state="readonly", font=FONT_CAPTION)
-        self.cb_store_select.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_8), ipady=2)
+        self.cb_store_select = ttk.Combobox(
+            sel_box, state="readonly", font=self._input_font, style="StoreProfile.TCombobox"
+        )
+        self.cb_store_select.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_8))
         self.cb_store_select.bind("<<ComboboxSelected>>", self._on_store_selected)
+        self._bind_combobox_no_highlight(self.cb_store_select)
 
-        btn_new_branch = create_btn_add(
-            sel_box, text="+ Cabang Baru", size="sm", command=self._reset_to_new_store
+        self._new_branch_wrap, self.btn_new_branch = create_bordered_button(
+            sel_box, text="Tambah Cabang", variant="secondary", size="md",
+            command=self._reset_to_new_store,
         )
-        btn_new_branch.grid(row=0, column=1, sticky="e")
+        self._new_branch_wrap.grid(row=0, column=1, sticky="e")
 
-        # Divider
-        div = tk.Frame(card_container, bg=BG_STATUS_BAR, height=1)
-        div.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_4, SP_8))
+        tk.Frame(body, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_4, SP_12))
 
-        # 1. Kode Toko
+        # Kelompok 1: Identitas & Kontak (2 kolom)
         tk.Label(
-            card_container, text="Kode Cabang / Toko", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=2, column=0, sticky="w", pady=SP_4)
-        self.ent_code = tk.Entry(
-            card_container, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
-        )
-        self.ent_code.grid(row=2, column=1, sticky="ew", pady=SP_4, ipady=3)
+            body, text="Identitas & Kontak", font=FONT_SUBTITLE,
+            fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_8))
 
-        # 2. Nama Toko
-        tk.Label(
-            card_container, text="Nama Toko / Usaha", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=3, column=0, sticky="w", pady=SP_4)
-        self.ent_name = tk.Entry(
-            card_container, font=FONT_EMPHASIS, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
-        )
-        self.ent_name.grid(row=3, column=1, sticky="ew", pady=SP_4, ipady=3)
+        g1 = tk.Frame(body, bg=BG_MODAL_CANVAS)
+        g1.pack(fill="x", pady=(SP_0, SP_12))
+        g1.columnconfigure(0, weight=1, uniform="col2")
+        g1.columnconfigure(1, weight=1, uniform="col2")
 
-        # 3. Tipe Entitas
-        tk.Label(
-            card_container, text="Tipe Entitas", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=4, column=0, sticky="w", pady=SP_4)
+        def _col_cell(parent, row, col, label_text, sticky="ew", pady=(SP_0, SP_12), columnspan=1):
+            px = (SP_0, SP_0) if columnspan == 2 else ((SP_0, SP_8) if col == 0 else (SP_8, SP_0))
+            cell = tk.Frame(parent, bg=BG_MODAL_CANVAS)
+            cell.grid(row=row, column=col, columnspan=columnspan, sticky=sticky, padx=px, pady=pady)
+            tk.Label(
+                cell, text=label_text, font=FONT_LABEL,
+                fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w"
+            ).pack(fill="x", pady=(SP_0, SP_4))
+            return cell
+
+        c_code = _col_cell(g1, 0, 0, "Kode Cabang / Toko")
+        w_code, self.ent_code = self._make_entry(c_code)
+        w_code.pack(fill="x")
+
+        c_name = _col_cell(g1, 0, 1, "Nama Toko / Usaha")
+        w_name, self.ent_name = self._make_entry(c_name)
+        w_name.pack(fill="x")
+
+        c_type = _col_cell(g1, 1, 0, "Tipe Entitas")
         self.cb_type = ttk.Combobox(
-            card_container, state="readonly", font=FONT_CAPTION,
+            c_type, state="readonly", font=self._input_font, style="StoreProfile.TCombobox",
             values=["STORE (Toko Retail)", "WAREHOUSE (Gudang Pusat / DC)"]
         )
-        self.cb_type.grid(row=4, column=1, sticky="ew", pady=SP_4, ipady=3)
+        self.cb_type.pack(fill="x")
         self.cb_type.current(0)
+        self._bind_combobox_no_highlight(self.cb_type)
 
-        # 4. Alamat Lengkap Toko (Text Area 2 baris kebawah agar muat panjang)
-        tk.Label(
-            card_container, text="Alamat Lengkap Toko", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=5, column=0, sticky="nw", pady=(SP_6, SP_4))
-        self.ent_address = MultilineEntry(
-            card_container, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS,
-            height=2, wrap="word"
-        )
-        self.ent_address.grid(row=5, column=1, sticky="ew", pady=SP_4)
-
-        # 5. Nomor Telepon / WA
-        tk.Label(
-            card_container, text="No. Telepon / WhatsApp", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=6, column=0, sticky="w", pady=SP_4)
-        self.ent_phone = tk.Entry(
-            card_container, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
-        )
-        self.ent_phone.grid(row=6, column=1, sticky="ew", pady=SP_4, ipady=3)
-
-        # 6. Status Cabang
-        tk.Label(
-            card_container, text="Status Operasional", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=7, column=0, sticky="w", pady=SP_4)
+        c_status = _col_cell(g1, 1, 1, "Status Operasional")
         self.cb_status = ttk.Combobox(
-            card_container, state="readonly", font=FONT_CAPTION,
+            c_status, state="readonly", font=self._input_font, style="StoreProfile.TCombobox",
             values=["Aktif (Beroperasi)", "Nonaktif (Tutup)"]
         )
-        self.cb_status.grid(row=7, column=1, sticky="ew", pady=SP_4, ipady=3)
+        self.cb_status.pack(fill="x")
         self.cb_status.current(0)
+        self._bind_combobox_no_highlight(self.cb_status)
 
-        # 7. QRIS Statis Toko (EMVCo String Opsional)
+        c_phone = _col_cell(g1, 2, 0, "No. Telepon / WhatsApp", sticky="ew")
+        w_phone, self.ent_phone = self._make_entry(c_phone)
+        w_phone.pack(fill="x")
+
+        c_addr = _col_cell(g1, 3, 0, "Alamat Lengkap Toko", sticky="ew", pady=(SP_0, SP_0), columnspan=2)
+        self.ent_address = self._make_multiline(c_addr, height=2, wrap="word")
+        self.ent_address.pack(fill="x")
+
+        tk.Frame(body, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_4, SP_12))
+
+        # Kelompok 2: Pembayaran & Pengadaan (2 kolom)
         tk.Label(
-            card_container, text="QRIS Statis Toko (EMVCo)", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=8, column=0, sticky="nw", pady=(SP_6, SP_4))
+            body, text="Pembayaran & Pengadaan", font=FONT_SUBTITLE,
+            fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_8))
 
-        qris_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        qris_box.grid(row=8, column=1, sticky="ew", pady=SP_4)
-        qris_box.columnconfigure(0, weight=1)
+        g2 = tk.Frame(body, bg=BG_MODAL_CANVAS)
+        g2.pack(fill="x", pady=(SP_0, SP_12))
+        g2.columnconfigure(0, weight=1, uniform="col2")
+        g2.columnconfigure(1, weight=1, uniform="col2")
 
-        self.ent_qris_static = MultilineEntry(
-            qris_box, font=FONT_CAPTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS,
-            height=2, wrap="char"
+        self._qris_col = _col_cell(g2, 0, 0, "QRIS Statis Toko (EMVCo)", sticky="new", pady=(SP_0, SP_0))
+        self.ent_qris_static = self._make_multiline(
+            self._qris_col, font=self._input_font, height=3, wrap="char"
         )
-        self.ent_qris_static.grid(row=0, column=0, sticky="ew")
-        self.ent_qris_static.bind("<KeyRelease>", lambda e: self._validate_qris_preview())
+        self.ent_qris_static.pack(fill="x")
+        self.ent_qris_static.bind("<KeyRelease>", lambda _e: self._validate_qris_preview())
 
         self.lbl_qris_status = tk.Label(
-            qris_box,
+            self._qris_col,
             text="Opsional: tempel string QRIS statis resmi toko (diawali 000201...) agar QR kasir bisa di-scan.",
-            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
+            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, anchor="w", justify="left"
         )
-        self.lbl_qris_status.grid(row=1, column=0, sticky="w", pady=(SP_2, SP_0))
+        self.lbl_qris_status.pack(fill="x", anchor="w", pady=(SP_4, SP_0))
+        auto_wrap_label(self.lbl_qris_status, margin=SP_8, min_width=140)
 
-        # 8. Smart ROP & Auto Draft PO pasca-EOD
-        tk.Label(
-            card_container, text="Auto Draft PO (EOD)", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=9, column=0, sticky="w", pady=SP_4)
+        def _sync_qris_wrap(_e=None):
+            try:
+                if not self.lbl_qris_status.winfo_exists():
+                    return
+                cw = self._qris_col.winfo_width()
+                if cw > 140:
+                    self.lbl_qris_status.configure(wraplength=max(140, cw - SP_8))
+            except Exception:
+                pass
 
-        rop_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        rop_box.grid(row=9, column=1, sticky="ew", pady=SP_4)
+        self._qris_col.bind("<Configure>", _sync_qris_wrap, add="+")
+        self.card_container.bind("<Configure>", _sync_qris_wrap, add="+")
+        self.lbl_qris_status.bind("<Map>", _sync_qris_wrap, add="+")
+
+        rop_col = _col_cell(g2, 0, 1, "Auto Draft PO (EOD)", sticky="new", pady=(SP_0, SP_0))
         self.var_auto_draft_po = tk.BooleanVar(value=False)
         self.chk_auto_draft_po = ttk.Checkbutton(
-            rop_box,
+            rop_col,
             text="Buat Draft PO otomatis tiap Tutup Hari (EOD)",
             variable=self.var_auto_draft_po,
+            style="StoreProfile.TCheckbutton",
         )
-        self.chk_auto_draft_po.pack(side="left", padx=(SP_0, SP_12))
+        self.chk_auto_draft_po.pack(anchor="w", pady=(SP_0, SP_12))
 
         tk.Label(
-            rop_box, text="Moving Avg:", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CARD
-        ).pack(side="left", padx=(SP_0, SP_4))
+            rop_col, text="Periode Moving Avg", font=FONT_LABEL,
+            fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_4))
+        # Tetap readonly (bukan disabled): rop_window_days dipakai juga oleh Smart ROP (product_router.py)
         self.cb_rop_window = ttk.Combobox(
-            rop_box, state="readonly", font=FONT_CAPTION, width=10,
-            values=["30 Hari", "14 Hari"]
+            rop_col, state="readonly", font=self._input_font, style="StoreProfile.TCombobox",
+            width=14, values=["30 Hari", "14 Hari"]
         )
         self.cb_rop_window.current(0)
-        self.cb_rop_window.pack(side="left")
+        self.cb_rop_window.pack(fill="x")
+        self._bind_combobox_no_highlight(self.cb_rop_window)
 
-        # 9. Logo Toko (Header)
+        tk.Frame(body, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_4, SP_12))
+
+        # Kelompok 3: Logo Toko
         tk.Label(
-            card_container, text="Logo Toko (Header)", font=FONT_LABEL,
-            fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
-        ).grid(row=10, column=0, sticky="w", pady=SP_4)
+            body, text="Logo Toko (Header)", font=FONT_SUBTITLE,
+            fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_8))
 
-        logo_box = tk.Frame(card_container, bg=BG_MODAL_CARD)
-        logo_box.grid(row=10, column=1, sticky="w", pady=SP_4)
+        logo_box = tk.Frame(body, bg=BG_MODAL_CANVAS)
+        logo_box.pack(fill="x", anchor="w", pady=(SP_0, SP_8))
 
         self.lbl_logo_preview = tk.Label(
             logo_box, text="Belum Ada Logo", font=FONT_CAPTION, fg=TEXT_MUTED,
-            bg=BG_INPUT_MUTED, width=16, height=2, relief="solid", bd=1
+            bg=BG_INPUT_MUTED, width=16, height=2, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT
         )
         self.lbl_logo_preview.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_choose = create_btn_outline(
-            logo_box, text="Pilih Gambar Logo...", size="sm", command=self._choose_logo
+        self._choose_logo_wrap, self.btn_choose_logo = create_bordered_button(
+            logo_box, text="Pilih Gambar Logo...", variant="secondary", size="md",
+            command=self._choose_logo,
         )
-        btn_choose.pack(side="left", padx=(SP_0, SP_6))
+        self._choose_logo_wrap.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_remove = create_btn_outline(
-            logo_box, text="Hapus Logo", size="sm", command=self._remove_logo
+        self._remove_logo_wrap, self.btn_remove_logo = create_bordered_button(
+            logo_box, text="Hapus Logo", variant="secondary", size="md",
+            command=self._remove_logo,
         )
-        btn_remove.pack(side="left")
+        self._remove_logo_wrap.pack(side="left")
 
-        # ACTION BUTTON IN BOTTOM BAR
-        self.btn_save = create_btn_save(
-            self.bottom_bar, text="Simpan Profil Toko", size="sm", command=self._do_save
+        # Footer sticky: Batal (secondary #6B7280) di kiri, Simpan (primary) di kanan
+        self.btn_cancel.destroy()
+        self._cancel_wrap, self.btn_cancel = create_bordered_button(
+            self.bottom_bar, text="Batal [Esc]", command=self.close_modal,
+            variant="secondary", size="md",
+        )
+        self.btn_save = create_btn_primary(
+            self.bottom_bar, text="Simpan", size="md", command=self._do_save
         )
         self.btn_save.pack(side="right", padx=(SP_8, SP_0))
+        self._cancel_wrap.pack(side="right", padx=(SP_0, SP_0))
+        self._sync_footer_order()
+
+        self._update_logo_preview()
+        self._fit_height_to_content()
+        self.after_idle(self._fit_height_to_content)
 
     def _choose_logo(self):
         file_path = filedialog.askopenfilename(
@@ -340,15 +489,22 @@ class StoreProfileDialog(StandardModal):
                 # (bisa menunjuk root milik modul lain saat suite berjalan).
                 self._preview_img_ref = ImageTk.PhotoImage(img, master=self)
                 self.lbl_logo_preview.configure(image=self._preview_img_ref, text="")
+                if hasattr(self, "btn_remove_logo"):
+                    self.btn_remove_logo.configure(state="normal")
                 return
             except Exception:
                 pass
         self._preview_img_ref = None
         self.lbl_logo_preview.configure(image="", text="Belum Ada Logo")
+        if hasattr(self, "btn_remove_logo"):
+            self.btn_remove_logo.configure(state="disabled")
 
     def _load_stores_data(self):
         def _fetch():
-            return api_client.get_stores()
+            if hasattr(api_client, "invalidate_cache"):
+                api_client.invalidate_cache("stores")
+                api_client.invalidate_cache("stores_all")
+            return api_client.get_stores(include_inactive=True)
 
         def _on_done(stores):
             if not self.winfo_exists():
@@ -364,6 +520,7 @@ class StoreProfileDialog(StandardModal):
                         default_idx = i
                         break
                 self.cb_store_select.current(default_idx)
+                self._clear_combobox_selection(self.cb_store_select)
                 self._fill_store_form(self.stores_list[default_idx])
             else:
                 self._reset_to_new_store()
@@ -424,14 +581,19 @@ class StoreProfileDialog(StandardModal):
             self.ent_qris_static.insert(0, store.get("qris_static_payload", "") or "")
             self._validate_qris_preview()
 
-        is_act = store.get("is_active", True)
+        is_act = _coerce_bool(store.get("is_active"), default=True)
         self.cb_status.current(0 if is_act else 1)
 
         if hasattr(self, "var_auto_draft_po"):
-            self.var_auto_draft_po.set(bool(store.get("auto_draft_po_on_eod", False)))
+            self.var_auto_draft_po.set(_coerce_bool(store.get("auto_draft_po_on_eod"), default=False))
         if hasattr(self, "cb_rop_window"):
-            win_days = int(store.get("rop_window_days", 30) or 30)
+            raw_win = store.get("rop_window_days")
+            win_days = int(raw_win) if raw_win not in (None, "") else 30
             self.cb_rop_window.current(1 if win_days == 14 else 0)
+
+        for cb in (self.cb_store_select, self.cb_type, self.cb_status, getattr(self, "cb_rop_window", None)):
+            if cb is not None:
+                self._clear_combobox_selection(cb)
 
         self.current_logo_data = store.get("logo") or ""
         self._update_logo_preview()
@@ -456,6 +618,9 @@ class StoreProfileDialog(StandardModal):
         self.current_logo_data = ""
         self._update_logo_preview()
         self.cb_store_select.set("— Daftarkan Cabang / Toko Baru —")
+        for cb in (self.cb_store_select, self.cb_type, self.cb_status, getattr(self, "cb_rop_window", None)):
+            if cb is not None:
+                self._clear_combobox_selection(cb)
         self.ent_name.focus_set()
 
     def _on_store_selected(self, event=None):

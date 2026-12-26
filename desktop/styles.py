@@ -59,6 +59,20 @@ def scale_dpi(value: int | float) -> int:
     """Menskalakan nilai piksel secara proporsional sesuai rasio DPI monitor."""
     return int(round(value * DPI_SCALE))
 
+FONT_SIZE_CAPTION = 12
+FONT_SIZE_BODY = 14
+FONT_SIZE_H3 = 16
+FONT_SIZE_H2 = 24
+INPUT_HEIGHT_MD = 40
+MODAL_MAX_HEIGHT_RATIO = 0.90
+
+
+def font_px(px: int, weight: str = "", family: str | None = None) -> tuple:
+    """Kembalikan tuple font berukuran piksel negatif terskala DPI (Bagian 14 ui-ux-rules)."""
+    fam = family or FONT_NAME
+    size = -max(1, scale_dpi(abs(px)))
+    return (fam, size, weight) if weight else (fam, size)
+
 # Proteksi Bug CustomTkinter CTkScrollableFrame: 'str' object has no attribute 'master'
 try:
     from customtkinter.windows.widgets.ctk_scrollable_frame import CTkScrollableFrame
@@ -617,7 +631,7 @@ def attach_focus_lifecycle(entry_widget):
         if getattr(entry_widget, "_tokoku_is_error", False):
             _apply_widget_style(entry_widget, border_color=BORDER_ERROR, border_width=2, bg=BG_ERROR)
         else:
-            _apply_widget_style(entry_widget, border_color=BORDER_DEFAULT, border_width=1)
+            _apply_widget_style(entry_widget, border_color=BORDER_CONTROL, border_width=1)
 
     entry_widget.bind("<FocusIn>", _on_focus_in, add="+")
     entry_widget.bind("<FocusOut>", _on_focus_out, add="+")
@@ -645,7 +659,7 @@ def set_entry_state(entry_widget, state_type="normal", error_msg=None, helper_la
         _apply_widget_style(entry_widget, state="readonly", bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, border_color=BORDER_READONLY, border_width=1)
     else:  # normal
         entry_widget._tokoku_is_error = False
-        _apply_widget_style(entry_widget, state="normal", border_color=BORDER_DEFAULT, border_width=1, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY)
+        _apply_widget_style(entry_widget, state="normal", border_color=BORDER_CONTROL, border_width=1, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY)
         if helper_label:
             try:
                 helper_label.configure(text="", fg=TEXT_MUTED)
@@ -754,7 +768,7 @@ def apply_ttk_theme(root, theme_name="flatly"):
     # Comboboxes & Entries (Selaras persis: border kotak solid, font, background, dan padding grid 4/8px)
     style.configure(
         "TCombobox",
-        padding=[max(8, scale_dpi(8)), max(4, scale_dpi(4))],
+        padding=[max(12, scale_dpi(12)), max(4, scale_dpi(4))],
         font=(FONT_NAME, 10),
         fieldbackground=BG_INPUT_FIELD,
         background=BG_SURFACE_CARD,
@@ -771,8 +785,43 @@ def apply_ttk_theme(root, theme_name="flatly"):
         bordercolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
         lightcolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
         fieldbackground=[("readonly", BG_INPUT_FIELD), ("disabled", BG_INPUT_DISABLED)],
+        selectbackground=[("readonly", BG_INPUT_FIELD)],
+        selectforeground=[("readonly", TEXT_PRIMARY)],
         borderwidth=[("focus", 2), ("!focus", 1)],
         foreground=[("disabled", TEXT_MUTED)]
+    )
+
+    style.configure(
+        "TCheckbutton",
+        background=BG_MODAL_CANVAS,
+        foreground=TEXT_PRIMARY,
+    )
+    style.map(
+        "TCheckbutton",
+        background=[("active", BG_MODAL_CANVAS), ("disabled", BG_MODAL_CANVAS)],
+        foreground=[("disabled", TEXT_MUTED)],
+    )
+
+    style.configure(
+        "TSpinbox",
+        padding=[max(8, scale_dpi(8)), max(4, scale_dpi(4))],
+        font=(FONT_NAME, 10),
+        fieldbackground=BG_INPUT_FIELD,
+        background=BG_SURFACE_CARD,
+        foreground=TEXT_PRIMARY,
+        bordercolor=BORDER_CONTROL,
+        lightcolor=BORDER_CONTROL,
+        darkcolor=BORDER_CONTROL,
+        arrowcolor=TEXT_PRIMARY,
+        relief="solid",
+        borderwidth=1,
+    )
+    style.map(
+        "TSpinbox",
+        bordercolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+        lightcolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+        fieldbackground=[("disabled", BG_INPUT_DISABLED)],
+        foreground=[("disabled", TEXT_MUTED)],
     )
 
     style.configure(
@@ -795,6 +844,11 @@ def apply_ttk_theme(root, theme_name="flatly"):
         borderwidth=[("focus", 2), ("!focus", 1)],
         foreground=[("disabled", TEXT_MUTED)]
     )
+
+    root.option_add("*Entry.highlightBackground", BORDER_CONTROL)
+    root.option_add("*Entry.highlightColor", BORDER_FOCUS)
+    root.option_add("*Text.highlightBackground", BORDER_CONTROL)
+    root.option_add("*Text.highlightColor", BORDER_FOCUS)
 
     install_global_keyboard_focus_ring(root)
     return style

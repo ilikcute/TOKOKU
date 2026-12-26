@@ -577,22 +577,244 @@ def test_logo_symmetry_thermal_inkjet_and_dialog_preview():
         assert "receipt-logo" in html_out
         assert "width: fit-content" in html_out
 
-        # 4. ReceiptDialog paper card sizing
+        # 4. ReceiptDialog paper card sizing & ui-ux-rules checks
+        from desktop.views.modal_helper import ScrollableCardFrame
         root = get_tk_root()
-        r_dlg = ReceiptDialog(root, "X-Report Shift #Shift 1", sample_x_report)
-        # Pastikan text_widget dibuat dengan lebar target kolom sesuai lebar laporan
+        r_dlg = ReceiptDialog(root, "Z-Report #Z-EOD-1", sample_x_report)
+        r_dlg.update()
+        r_dlg.update_idletasks()
+        assert not isinstance(r_dlg.card_container, ScrollableCardFrame), "ReceiptDialog tidak boleh memakai nested ScrollableCardFrame"
+        assert not hasattr(r_dlg, "lbl_modal_subtitle"), "ReceiptDialog tidak boleh menampilkan subjudul redundan"
+        # Pastikan text_widget dibuat dengan lebar target kolom sesuai lebar laporan & paper_card tanpa border ganda
         text_widget = None
+        paper_card = None
         for child in r_dlg.card_container.winfo_children():
             for sub in child.winfo_children():
                 import tkinter as tk
                 if isinstance(sub, tk.Text):
+                    paper_card = child
                     text_widget = sub
                     break
         assert text_widget is not None, "Text widget receipt preview harus ada"
+        assert int(paper_card.cget("highlightthickness")) == 0 and int(paper_card.cget("bd")) == 0
         assert int(text_widget.cget("width")) == 40, f"Lebar text widget harus 40 kolom, didapat {text_widget.cget('width')}"
+        assert text_widget.winfo_height() >= int(r_dlg.card_container.winfo_height() * 0.65), (
+            f"Area struk menyusut: {text_widget.winfo_height()} vs card {r_dlg.card_container.winfo_height()}"
+        )
+        assert r_dlg.btn_cancel.cget("text") == "Tutup [Esc]"
+        assert str(r_dlg.btn_cancel.cget("bg")).lower() == "#ffffff", "Tombol Tutup harus gaya secondary latar putih"
+        h_cancel = r_dlg.btn_cancel.winfo_height()
+        h_print = r_dlg.btn_print.winfo_height()
+        assert h_cancel >= 36 and h_print >= 36, f"Tinggi tombol harus ~40px (got {h_cancel}, {h_print})"
+        assert abs(h_cancel - h_print) <= 4, f"Tinggi tombol tidak seimbang: {h_cancel} vs {h_print}"
+        assert r_dlg.btn_cancel.winfo_rootx() < r_dlg.btn_print.winfo_rootx(), "Tombol sekunder harus di kiri tombol primary"
         r_dlg.destroy()
+
+        # 5. Format tanggal/waktu & persentase Indonesia pada X-Report dan Z-Report
+        x_id = ReceiptFormatter.format_x_report({
+            "store_name": "TOKOKU RETAIL",
+            "shift_number": "Shift 1",
+            "register_no": "POS-01",
+            "cashier_name": "ADMIN",
+            "start_time": "2026-12-24 09:50:55",
+            "end_time": "2026-12-24 23:59:59",
+            "total_cogs": 0,
+            "gross_margin_pct": 0.0,
+            "net_margin_pct": 0.0,
+        }, width=40)
+        assert "24 Des 2026 09.50" in x_id
+        assert "24 Des 2026 23.59" in x_id
+        assert "(0,0%)" in x_id
+        assert "2026-12-24" not in x_id
+
+        z_id = ReceiptFormatter.format_z_report({
+            "store_name": "TOKOKU RETAIL",
+            "closing_no": "Z-EOD-1",
+            "closing_date": "2026-12-24",
+            "closed_by": "ADMIN",
+            "gross_margin_pct": 30.14,
+            "net_margin_pct": 28.77,
+        }, width=40)
+        assert "24 Des 2026" in z_id
+        assert "(30,1%)" in z_id
+        assert "(28,8%)" in z_id
+        assert "2026-12-24" not in z_id
+        import re
+        assert not re.search(r"Waktu Cetak:\s*\d{4}-\d{2}-\d{2}", z_id)
     finally:
         client_config["store_logo"] = orig_logo
+
+
+def test_receipt_template_dialog_no_hardcoded_hex_or_font_sizes():
+    import pathlib
+    import re
+
+    src = pathlib.Path("desktop/views/receipt_template_dialog.py").read_text(encoding="utf-8")
+    assert not re.search(r'["\']#[0-9a-fA-F]{3,8}["\']', src), "Tidak boleh ada hex literal di receipt_template_dialog.py"
+    assert not re.search(r"\(\s*FONT_[A-Z_]+(?:\s*,\s*\d+)", src), "Tidak boleh ada tuple font literal angka"
+    assert "tk.LabelFrame" not in src and "ttk.LabelFrame" not in src, "Tidak boleh ada LabelFrame (bingkai di dalam bingkai)"
+    assert "BG_MODAL_HEADER" not in src, "Tidak boleh ada pita header berwarna"
+    assert "COLOR_SUCCESS" not in src, "Tidak boleh ada badge/tombol hijau dekoratif"
+    assert 'relief="solid"' not in src, "Tidak boleh ada relief=solid hitam Win32"
+
+
+def test_receipt_template_dialog_open_and_save_without_changes_preserves_config():
+    import copy
+    import tkinter as tk
+    from desktop.config import client_config
+    from desktop.views.receipt_template_dialog import DEFAULT_RECEIPT_TEMPLATES, ReceiptTemplateDialog
+
+    orig_cfg = copy.deepcopy(client_config)
+    sample_tmpl = copy.deepcopy(DEFAULT_RECEIPT_TEMPLATES["80mm"])
+    sample_tmpl["col_width"] = 48
+    sample_tmpl["left_margin"] = 0
+    sample_tmpl["store_name"] = "TOKO STABIL"
+    sample_tmpl["header_address"] = "Jl. Uji No. 10"
+    sample_tmpl["header_phone"] = "08123456789"
+    sample_tmpl["header_npwp"] = "01.234.567.8-091.000"
+    sample_tmpl["show_item_code"] = True
+    sample_tmpl["show_barcode"] = True
+    sample_tmpl["auto_cut"] = False
+
+    seed_cfg = {
+        "receipt_paper_size": "80mm",
+        "active_receipt_template": copy.deepcopy(sample_tmpl),
+        "receipt_templates": {"58mm": copy.deepcopy(DEFAULT_RECEIPT_TEMPLATES["58mm"]), "80mm": copy.deepcopy(sample_tmpl)},
+        "store_name": "TOKO STABIL",
+        "store_address": "Jl. Uji No. 10",
+        "store_phone": "08123456789",
+        "store_npwp": "01.234.567.8-091.000",
+        "printer_name": "Default Windows Printer",
+    }
+    client_config.update(seed_cfg)
+
+    saved_snapshot = {}
+
+    def _capture_save(cfg):
+        saved_snapshot.update(copy.deepcopy(cfg))
+        return True
+
+    root = get_tk_root()
+    try:
+        with patch("desktop.views.receipt_template_dialog.save_client_config", side_effect=_capture_save), \
+             patch("desktop.views.receipt_template_dialog.get_installed_windows_printers", return_value=["Default Windows Printer"]), \
+             patch("tkinter.messagebox.showinfo"):
+            dlg = ReceiptTemplateDialog(root)
+            dlg.update_idletasks()
+            dlg._do_save()
+
+        for key in ("receipt_paper_size", "store_name", "store_address", "store_phone", "store_npwp", "printer_name"):
+            assert saved_snapshot[key] == seed_cfg[key], f"Field {key} berubah"
+        assert saved_snapshot["active_receipt_template"] == {
+            **seed_cfg["active_receipt_template"],
+            "name": "Template 80mm",
+        }
+    finally:
+        client_config.clear()
+        client_config.update(orig_cfg)
+
+
+@pytest.mark.parametrize(
+    "screen_w,screen_h,dpi_scale",
+    [
+        (1366, 768, 1.0),
+        (1366, 768, 1.25),
+        (1920, 1080, 1.0),
+        (1920, 1080, 1.25),
+    ],
+)
+def test_receipt_template_dialog_ui_ux_matrix_1366_1920_dpi_100_125(monkeypatch, screen_w, screen_h, dpi_scale):
+    import re
+    import tkinter as tk
+    from tkinter import ttk
+    from desktop import styles
+    from desktop.views.button_helper import UIButton
+    from desktop.views.receipt_template_dialog import ReceiptTemplateDialog
+
+    def _walk(w):
+        yield w
+        for c in w.winfo_children():
+            yield from _walk(c)
+
+    root = get_tk_root()
+    orig_scaling = root.tk.call("tk", "scaling")
+    monkeypatch.setattr(styles, "DPI_SCALE", dpi_scale)
+    root.tk.call("tk", "scaling", 96.0 * dpi_scale / 72.0)
+
+    callback_errors = []
+    orig_hook = root.report_callback_exception
+    root.report_callback_exception = lambda exc, val, tb: callback_errors.append((exc, val))
+    try:
+        with patch("desktop.views.receipt_template_dialog._get_monitor_for_window", return_value=(0, 0, screen_w, screen_h)), \
+             patch.object(styles, "_get_monitor_for_window", return_value=(0, 0, screen_w, screen_h)), \
+             patch.object(tk.Misc, "winfo_screenwidth", return_value=screen_w), \
+             patch.object(tk.Misc, "winfo_screenheight", return_value=screen_h), \
+             patch("desktop.views.receipt_template_dialog.get_installed_windows_printers", return_value=["EPSON TM-T82"]):
+            dlg = ReceiptTemplateDialog(root)
+            dlg.update()
+            dlg.update_idletasks()
+
+            assert dlg.header_frame is None
+            assert not hasattr(dlg, "lbl_modal_subtitle")
+            assert not any(isinstance(w, tk.LabelFrame) for w in _walk(dlg))
+
+            # Satu tombol primary (bukan hijau); sisanya secondary bertepi #6B7280
+            primary_btns = []
+            for w in _walk(dlg):
+                if isinstance(w, UIButton):
+                    if w.variant_name == "primary":
+                        primary_btns.append(w)
+                    else:
+                        assert w.variant_name == "secondary"
+                        assert w._border_frame.cget("bg").lower() == styles.BORDER_CONTROL.lower()
+            assert len(primary_btns) == 1
+            assert primary_btns[0] is dlg.btn_save
+
+            # Urutan footer: Batal -> Tes Cetak -> Simpan, semuanya terlihat
+            assert dlg.btn_cancel.winfo_ismapped()
+            assert dlg.btn_test_print.winfo_ismapped()
+            assert dlg.btn_save.winfo_ismapped()
+            assert dlg.btn_cancel.winfo_rootx() < dlg.btn_test_print.winfo_rootx() < dlg.btn_save.winfo_rootx()
+            assert dlg.winfo_height() <= int(screen_h * 0.90)
+            assert dlg.winfo_width() <= screen_w - styles.scale_dpi(40)
+
+            # Panel kiri & kanan mengisi ruang vertikal area konten
+            card_h = dlg.card_container.winfo_height()
+            assert dlg._left_scroll.outer_frame.winfo_height() >= int(card_h * 0.85)
+            assert dlg._right_panel.winfo_height() >= int(card_h * 0.85)
+
+            # Tidak ada scrollbar kedua di pratinjau; di 1920x1080 100% scrollbar form auto-hide
+            scrollbars = [w for w in _walk(dlg) if isinstance(w, ttk.Scrollbar)]
+            assert len(scrollbars) == 1
+            if (screen_w, screen_h, dpi_scale) == (1920, 1080, 1.0):
+                assert dlg._left_scroll._scrollbar_visible is False
+
+            # Font input -14px, padding 12px, tepi #6B7280, combobox readonly tanpa sorotan, latar checkbox seragam
+            expected_px = -styles.scale_dpi(14)
+            min_pad = styles.scale_dpi(12)
+            for ent in (dlg.ent_store_name, dlg.ent_phone, dlg.ent_address, dlg.ent_npwp, dlg.ent_footer_1, dlg.ent_footer_2, dlg.ent_footer_3):
+                assert str(expected_px) in str(ent.cget("font"))
+                assert (ent.winfo_rootx() - ent._border_wrap.winfo_rootx()) >= min_pad
+                assert str(ent._border_wrap.cget("highlightbackground")).lower() == styles.BORDER_CONTROL.lower()
+            for cb in (dlg.cb_paper_size, dlg.cb_printer_name):
+                assert str(cb.cget("state")) == "readonly"
+                assert cb.selection_present() is False
+            chk_bg = ttk.Style(dlg).lookup("ReceiptTemplate.TCheckbutton", "background")
+            assert chk_bg.lower() == styles.BG_MODAL_CANVAS.lower()
+
+            # Format tanggal sampel pratinjau memakai Indonesia (bukan dd/mm/YYYY)
+            prev_txt = dlg.txt_preview.get("1.0", "end")
+            assert not re.search(r"\b\d{2}/\d{2}/\d{4}\b", prev_txt)
+
+            # Tutup dialog tanpa error/rekursi dan root tetap hidup
+            dlg.btn_cancel.invoke()
+            root.update()
+            assert dlg.winfo_exists() == 0
+            assert root.winfo_exists() == 1
+            assert callback_errors == []
+    finally:
+        root.report_callback_exception = orig_hook
+        root.tk.call("tk", "scaling", orig_scaling)
 
 
 if __name__ == "__main__":

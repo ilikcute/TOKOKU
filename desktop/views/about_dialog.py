@@ -1,83 +1,119 @@
 import tkinter as tk
-from tkinter import ttk
 
-from desktop.styles import (
-    BG_INPUT_MUTED,
-    BG_MODAL_CARD,
-    BG_STATUS_BAR,
-    BG_SURFACE_CARD,
-    BG_TEAL_TINT,
-    BORDER_TEAL_ACCENT,
-    COLOR_PRIMARY,
-    COLOR_TEAL,
-    FONT_NAME,
-    TEXT_MUTED,
-    TEXT_PLACEHOLDER,
-    TEXT_SECONDARY,
-)
-from desktop.design_system import FONT_LABEL, FONT_MICRO, FONT_SECTION, auto_wrap_label
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
-from desktop.views.modal_helper import StandardModal, bind_local_mousewheel
-from desktop.views.button_helper import create_btn_dark, create_btn_secondary, create_btn_primary
 from desktop.config import client_config
-from desktop.views.activation_dialog import check_license_status, DEVELOPER_PHONE
+from desktop.design_system import auto_wrap_label
+from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16
+from desktop.styles import (
+    BG_MODAL_CANVAS,
+    BORDER_DEFAULT,
+    COLOR_PRIMARY,
+    FONT_SIZE_BODY,
+    FONT_SIZE_CAPTION,
+    FONT_SIZE_H3,
+    MODAL_MAX_HEIGHT_RATIO,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    _get_monitor_for_window,
+    center_window,
+    font_px,
+    scale_dpi,
+)
+from desktop.views.activation_dialog import DEVELOPER_PHONE, check_license_status
+from desktop.views.button_helper import create_bordered_button
+from desktop.views.modal_helper import StandardModal
 
 
 class AboutDialog(StandardModal):
     """
-    Dialog Informasi Resmi Aplikasi TOKOKU POS & Retail Enterprise System.
-    Menampilkan versi aplikasi, profil toko aktif, station terminal, status lisensi, dan arsitektur sistem.
+    Dialog Informasi Aplikasi TOKOKU POS & Retail Enterprise System.
+    Tanpa pita header, tanpa subjudul, tanpa bingkai berlapis, satu area scroll auto-hide.
     """
+
     def __init__(self, parent):
+        try:
+            _mx, _my, sw, sh = _get_monitor_for_window(parent)
+            tk_sh = int(parent.winfo_screenheight())
+            if tk_sh > 0:
+                sh = min(sh, tk_sh)
+            max_h = max(440, min(620, int(sh * MODAL_MAX_HEIGHT_RATIO)))
+        except Exception:
+            max_h = 600
+
         super().__init__(
             parent,
             title="Tentang TOKOKU POS & Retail Enterprise",
-            subtitle="Sistem Kasir Ritel Enterprise Multi-Station, Manajemen Inventori & Supply Chain Terpadu",
-            width=650,
-            height=620,
-            icon_symbol="",
-            resizable=True
+            width=640,
+            height=max_h,
+            scrollable=True,
+            resizable=True,
         )
         self._build_ui()
+        self.after_idle(self._fit_height)
+
+    def _fit_height(self):
+        try:
+            if not self.winfo_exists():
+                return
+            self.update_idletasks()
+            _mx, _my, _sw, sh = _get_monitor_for_window(self)
+            tk_sh = int(self.winfo_screenheight())
+            if tk_sh > 0:
+                sh = min(sh, tk_sh)
+            max_h = max(scale_dpi(380), int(sh * MODAL_MAX_HEIGHT_RATIO))
+            target_h = min(self.modal_height, max_h)
+            if self.winfo_height() > max_h:
+                self.modal_height = target_h
+                self.geometry(f"{self.modal_width}x{target_h}")
+                center_window(self, self.modal_width, target_h, self.parent)
+            self.card_container._sync_scroll()
+        except Exception:
+            pass
 
     def _build_ui(self):
+        body_font = font_px(FONT_SIZE_BODY)
+        bold_font = font_px(FONT_SIZE_BODY, "bold")
+        caption_font = font_px(FONT_SIZE_CAPTION)
+        h3_font = font_px(FONT_SIZE_H3, "bold")
+
         self.btn_cancel.configure(text="Tutup [Esc]")
 
-        # Tombol aksi cepat di bilah bawah
-        for btn_cls, txt, cmd in (
-            (create_btn_dark, "Tombol Pintas", self._open_shortcuts_dialog),
-            (create_btn_secondary, "Lihat Log", self._open_log_viewer),
-            (create_btn_primary, "Folder Log", self._open_log_folder),
+        for txt, cmd in (
+            ("Tombol Pintas", self._open_shortcuts_dialog),
+            ("Lihat Log", self._open_log_viewer),
+            ("Folder Log", self._open_log_folder),
         ):
-            btn_cls(self.bottom_bar, text=txt, size="sm", command=cmd).pack(side="left", padx=(SP_0, SP_6))
+            wrap, _btn = create_bordered_button(
+                self.bottom_bar, text=txt, variant="secondary", size="sm", command=cmd
+            )
+            wrap.pack(side="left", padx=(SP_0, SP_8))
 
-        # Kontainer Scrollable
-        container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_12)
-        container.pack(fill="both", expand=True)
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_4, pady=SP_0)
+        body.pack(fill="both", expand=True)
 
-        canvas = tk.Canvas(container, bg=BG_MODAL_CARD, highlightthickness=0)
-        scrollbar = ttk.Scrollbar(container, orient="vertical", command=canvas.yview)
-        scroll_frame = tk.Frame(canvas, bg=BG_MODAL_CARD)
+        # 1. Identitas Aplikasi
+        tk.Label(
+            body, text="TOKOKU POS & Retail System", font=h3_font,
+            fg=COLOR_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_2))
+        tk.Label(
+            body, text="Enterprise Edition - Versi 2.1.0 (Build 2026.09-LTS)",
+            font=caption_font, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_12))
 
-        scroll_frame.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas_window = canvas.create_window((0, 0), window=scroll_frame, anchor="nw")
-        canvas.bind("<Configure>", lambda e: canvas.itemconfig(canvas_window, width=e.width))
-        canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
+        tk.Frame(body, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_0, SP_12))
 
-        # 1. HERO BRAND BANNER
-        hero = tk.Frame(scroll_frame, bg=BG_TEAL_TINT, padx=SP_16, pady=SP_12, highlightbackground=BORDER_TEAL_ACCENT, highlightthickness=1)
-        hero.pack(fill="x", pady=(SP_0, SP_10))
-        tk.Label(hero, text="TOKOKU POS & RETAIL SYSTEM", font=FONT_SECTION, fg=COLOR_PRIMARY, bg=BG_TEAL_TINT).pack(anchor="w")
-        tk.Label(hero, text="Enterprise Edition • Versi 2.1.0 (Build 2026.09-LTS)", font=FONT_LABEL, fg=COLOR_TEAL, bg=BG_TEAL_TINT).pack(anchor="w", pady=(SP_2, SP_0))
+        # 2. Status Lisensi & Station Aktif
+        tk.Label(
+            body, text="Informasi Station & Lisensi", font=h3_font,
+            fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_8))
 
-        # 2. STATUS LISENSI & STATION AKTIF
         lic = check_license_status()
-        info_box = tk.Frame(scroll_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10, highlightbackground=BG_STATUS_BAR, highlightthickness=1)
-        info_box.pack(fill="x", pady=(SP_0, SP_10))
-        info_box.columnconfigure(0, weight=0, minsize=140)
-        info_box.columnconfigure(1, weight=1)
+        info_grid = tk.Frame(body, bg=BG_MODAL_CANVAS)
+        info_grid.pack(fill="x", pady=(SP_0, SP_12))
+        info_grid.columnconfigure(0, weight=0, minsize=scale_dpi(160))
+        info_grid.columnconfigure(1, weight=1)
 
         rows = [
             ("Station Kasir", f"{client_config.get('station_id') or client_config.get('register_no') or 'POS-01'} (Terminal Kasir Aktif)"),
@@ -85,40 +121,60 @@ class AboutDialog(StandardModal):
             ("Server Backend API", client_config.get("server_url", "http://localhost:8000")),
             ("Printer Struk Kasir", client_config.get("printer_name", "Default Windows Printer")),
             ("Status Lisensi", f"{lic.get('status', 'AKTIF')} ({lic.get('licensed_to', 'Retail Store')})"),
-            ("Basis Data (Database)", "MySQL Server Enterprise + SQLite Mirror (Offline-First)"),
+            ("Basis Data", "MySQL Server Enterprise + SQLite Mirror (Offline-First)"),
             ("Arsitektur Engine", "Python 3.13 + FastAPI Asynchronous Engine"),
-            ("Log Sistem & Trouble", "logs/tokoku.log & logs/error.log (Rotasi Otomatis)"),
+            ("Log Sistem", "logs/tokoku.log & logs/error.log (Rotasi Otomatis)"),
         ]
 
         for i, (k, v) in enumerate(rows):
             is_lic = "Lisensi" in k
-            tk.Label(info_box, text=k, font=FONT_LABEL, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, anchor="w").grid(row=i, column=0, sticky="w", pady=SP_2)
-            tk.Label(info_box, text=v, font=(FONT_NAME, 8, "bold" if is_lic else "normal"), fg=COLOR_PRIMARY if is_lic else TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=i, column=1, sticky="w", pady=SP_2, padx=(SP_8, SP_0))
+            tk.Label(
+                info_grid, text=k, font=caption_font, fg=TEXT_MUTED,
+                bg=BG_MODAL_CANVAS, anchor="w"
+            ).grid(row=i, column=0, sticky="nw", pady=SP_2)
+            lbl_val = tk.Label(
+                info_grid, text=v, font=bold_font if is_lic else body_font,
+                fg=COLOR_PRIMARY if is_lic else TEXT_SECONDARY,
+                bg=BG_MODAL_CANVAS, anchor="w", justify="left"
+            )
+            lbl_val.grid(row=i, column=1, sticky="ew", pady=SP_2, padx=(SP_8, SP_0))
+            auto_wrap_label(lbl_val, margin=SP_8, min_width=180)
 
-        # 3. FITUR UTAMA SISTEM
-        fitur_box = tk.Frame(scroll_frame, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_10, highlightbackground=BG_STATUS_BAR, highlightthickness=1)
-        fitur_box.pack(fill="x", pady=(SP_0, SP_10))
-        tk.Label(fitur_box, text="MODUL TERINTEGRASI APLIKASI:", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_0, SP_4))
+        tk.Frame(body, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_0, SP_12))
+
+        # 3. Modul Terintegrasi
+        tk.Label(
+            body, text="Modul Terintegrasi Aplikasi", font=h3_font,
+            fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_8))
 
         for m in (
-            "• Terminal Kasir POS: Multi-Metode Bayar (Tunai, Debit EDC, QRIS, Transfer, Tempo/AR) & Retur Konsumen",
-            "• Cetak Label Rak Price Tag: Thermal Roll 58/80 mm, TSPL Barcode Label, & Lembaran Stiker A4",
-            "• Manajemen Stok & Inventori: Stok Realtime, Price Tag Otomatis, & Stock Opname Fisik (KKSO)",
-            "• Siklus Pengadaan Terpadu: Permintaan (PR), Pesanan (PO), Penerimaan (BPB), Retur Supplier",
-            "• Pembukuan & Arus Kas: Buku Utang Usaha (AP), Piutang Dagang (AR), & Kas Masuk/Keluar Laci (Non-POS)",
-            "• Audit Periode & Penutupan: Tutup Shift (X-Report), Tutup Hari (Z-Report), & Tutup Bulan (EOM)",
-            "• Notifikasi & Ketahanan: Realtime Bot Telegram & Auto-Sync Offline-First Resilience",
+            "- Terminal Kasir POS: Multi-Metode Bayar (Tunai, Debit EDC, QRIS, Transfer, Tempo/AR) & Retur Konsumen",
+            "- Cetak Label Rak Price Tag: Thermal Roll 58/80 mm, TSPL Barcode Label, & Lembaran Stiker A4",
+            "- Manajemen Stok & Inventori: Stok Realtime, Price Tag Otomatis, & Stock Opname Fisik (KKSO)",
+            "- Siklus Pengadaan Terpadu: Permintaan (PR), Pesanan (PO), Penerimaan (BPB), Retur Supplier",
+            "- Pembukuan & Arus Kas: Buku Utang Usaha (AP), Piutang Dagang (AR), & Kas Masuk/Keluar Laci",
+            "- Audit Periode & Penutupan: Tutup Shift (X-Report), Tutup Hari (Z-Report), & Tutup Bulan (EOM)",
+            "- Notifikasi & Ketahanan: Realtime Bot Telegram & Auto-Sync Offline-First",
         ):
-            lbl = tk.Label(fitur_box, text=m, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, anchor="w")
-            lbl.pack(anchor="w", pady=SP_2)
-            auto_wrap_label(lbl)
+            lbl = tk.Label(
+                body, text=m, font=body_font, fg=TEXT_SECONDARY,
+                bg=BG_MODAL_CANVAS, anchor="w", justify="left"
+            )
+            lbl.pack(fill="x", pady=SP_2)
+            auto_wrap_label(lbl, margin=SP_8, min_width=200)
 
-        # 4. DEVELOPER & SUPPORT INFO
-        dev_box = tk.Frame(scroll_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8, highlightbackground=BG_STATUS_BAR, highlightthickness=1)
-        dev_box.pack(fill="x", pady=(SP_0, SP_4))
-        tk.Label(dev_box, text="Dikembangkan oleh: EMS SOFT (Semarang - Indonesia)", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-        tk.Label(dev_box, text=f"Layanan Bantuan & Dukungan Teknis: {DEVELOPER_PHONE}", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_2, SP_0))
-        bind_local_mousewheel(scroll_frame, canvas)
+        tk.Frame(body, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_12, SP_12))
+
+        # 4. Pengembang & Dukungan
+        tk.Label(
+            body, text="Dikembangkan oleh EMS SOFT (Semarang - Indonesia)",
+            font=bold_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x")
+        tk.Label(
+            body, text=f"Layanan Bantuan & Dukungan Teknis: {DEVELOPER_PHONE}",
+            font=caption_font, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_2, SP_0))
 
     def _open_shortcuts_dialog(self):
         from desktop.views.shortcuts_dialog import ShortcutsDialog

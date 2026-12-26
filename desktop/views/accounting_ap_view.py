@@ -1,10 +1,10 @@
 from desktop.styles import format_rupiah
 from desktop.api_client import api_client
-from desktop.views.accounting_shared_view import AccountingLedgerDetailModal, AccountingLedgerView
+from desktop.views.accounting_shared_view import AccountingLedgerDetailModal, AccountingLedgerView, format_ledger_date
 
 _AP_MODAL_CFG = {
     "modal_title_prefix": "Rincian Utang:",
-    "header_title": "RINCIAN UTANG USAHA & HISTORI PEMBAYARAN",
+    "header_title": "Rincian Utang Usaha & Histori Pembayaran",
     "number_key": "payable_no",
     "party_key": "supplier_name",
     "date_key": "invoice_date",
@@ -16,7 +16,6 @@ _AP_MODAL_CFG = {
     "hist_label": "Histori Pembayaran Cicilan & Kas Keluar:",
     "pay_btn_text": "Bayar Cicilan / Pelunasan",
     "mode": "AP",
-    "hist_empty_values": ("-", "(Belum ada riwayat pembayaran)", "-", "-", "-", "-", "-", "-", "-", "-"),
     "hist_columns": [
         ("no", "No.", 35, "center"),
         ("inst_no", "No. Bukti Kas", 140, "w"),
@@ -32,7 +31,7 @@ _AP_MODAL_CFG = {
     "hist_fields": [
         ("no", lambda it, idx: idx + 1),
         ("inst_no", lambda it, idx: it.get("installment_no", "-")),
-        ("date", lambda it, idx: str(it.get("payment_date", "-"))[:16]),
+        ("date", lambda it, idx: format_ledger_date(it.get("payment_date"), with_time=True)),
         ("amount", lambda it, idx: format_rupiah(it.get("amount") or 0)),
         ("discount", lambda it, idx: format_rupiah(it.get("discount_amount") or 0)),
         ("penalty", lambda it, idx: format_rupiah(it.get("penalty_amount") or 0)),
@@ -60,11 +59,11 @@ _AP_VIEW_CFG = {
     "number_key": "payable_no",
     "party_key": "supplier_name",
     "date_key": "invoice_date",
-    "title": "BUKU UTANG USAHA (ACCOUNTS PAYABLE)",
+    "title": "Buku Utang Usaha (Accounts Payable)",
     "subtitle": "Kewajiban Dagang Toko ke Supplier & Monitoring Jatuh Tempo",
-    "kpi_overdue_title": "UTANG JATUH TEMPO",
-    "kpi_unpaid_title": "SISA UTANG BELUM LUNAS",
-    "kpi_count_title": "TAGIHAN AKTIF",
+    "kpi_overdue_title": "Utang Jatuh Tempo",
+    "kpi_unpaid_title": "Sisa Utang Belum Lunas",
+    "kpi_count_title": "Tagihan Aktif",
     "kpi_count_zero": "0 Tagihan",
     "kpi_count_fmt": "{n} Tagihan Aktif",
     "summary_key": "accounts_payable",

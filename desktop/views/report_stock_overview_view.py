@@ -152,7 +152,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         self.btn_reset.pack(side="left", padx=(SP_0, SP_8))
 
         # Actions on Right (Export & Lihat Kartu)
-        self.btn_export_excel = create_btn_success(
+        self.btn_export_excel = create_btn_secondary(
             row1, text="Export Excel", size="sm", command=self._export_excel
         )
         self.btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
@@ -716,17 +716,17 @@ class ReportStockOverviewView(KPICardMixin, tk.Frame):
 
         # Tab 1: Posisi & Saldo Stok
         self.tab_position = ReportStockPositionTab(self.notebook, self.main_app, overview=self)
-        self.notebook.add(self.tab_position, text="  📦 1. Saldo & Posisi Stok  ")
+        self.notebook.add(self.tab_position, text="  1. Saldo & Posisi Stok  ")
 
         # Tab 2: Kartu Stok Persediaan
         self.tab_card = ReportStockCardView(self.notebook, self.main_app, product_id=self.initial_product_id)
         self.tab_card.overview = self
-        self.notebook.add(self.tab_card, text="  📋 2. Kartu Stok Persediaan  ")
+        self.notebook.add(self.tab_card, text="  2. Kartu Stok Persediaan  ")
 
         # Tab 3: Rekapitulasi Mutasi Stok (LPPTK) - tunda fetch sampai tab dipilih
         self.tab_movement = ReportMovementSummaryView(self.notebook, self.main_app, defer_load=True)
         self.tab_movement.overview = self
-        self.notebook.add(self.tab_movement, text="  📊 3. Rekapitulasi Mutasi (LPPTK)  ")
+        self.notebook.add(self.tab_movement, text="  3. Rekapitulasi Mutasi (LPPTK)  ")
 
         self.notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
 

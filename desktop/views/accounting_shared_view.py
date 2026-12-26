@@ -4,11 +4,10 @@ import customtkinter as ctk
 
 from desktop.export_helper import has_openpyxl, load_openpyxl
 HAS_OPENPYXL = has_openpyxl()
-from desktop.locale_id import now_wib, parse_date_input
+from desktop.locale_id import format_date_id, now_wib, parse_date_input
 
 from desktop.styles import (
     BG_MAIN,
-    BG_MODAL_HEADER,
     BG_SIDEBAR_HOVER,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
@@ -49,8 +48,27 @@ from desktop.views.button_helper import (
 from desktop.views.view_mixins import SearchDebounceMixin
 from desktop.views.modal_helper import StandardModal
 from desktop.views.accounting_installment_modal import InstallmentPaymentModal
+from desktop.views.table_helper import sync_tree_empty_state
 from desktop.styles import FONT_MICRO
 from desktop.styles import FONT_ITALIC
+
+
+def format_ledger_date(val, with_time: bool = False) -> str:
+    """Format tanggal tampilan UI ke '24 Des 2026' (plus 'HH.MM' bila with_time)."""
+    if not val:
+        return "-"
+    raw = str(val).strip()
+    if not raw or raw == "-":
+        return "-"
+    date_part = raw[:10]
+    try:
+        dt = parse_date_input(date_part)
+    except ValueError:
+        return raw[:16] if with_time else raw
+    out = format_date_id(dt) if dt else raw
+    if with_time and len(raw) >= 16 and raw[10] in ("T", " "):
+        out = f"{out} {raw[11:16].replace(':', '.')}"
+    return out
 
 
 class AccountingLedgerDetailModal(StandardModal):
@@ -65,10 +83,10 @@ class AccountingLedgerDetailModal(StandardModal):
         super().__init__(
             parent,
             title=f"{cfg['modal_title_prefix']} {doc_no}",
-            subtitle=f"{cfg['header_title']} — No. {doc_no}",
             width=980,
             height=620,
             resizable=True,
+            scrollable=False,
         )
         self._build_ui()
 
@@ -76,7 +94,7 @@ class AccountingLedgerDetailModal(StandardModal):
         cfg = self.CONFIG
         self.btn_cancel.configure(text="Tutup Rincian [Esc]")
         if self.data.get("status") != "PAID" and float(self.data.get("remaining_amount") or 0) > 0:
-            create_btn_success(
+            create_btn_primary(
                 self.bottom_bar, text=cfg["pay_btn_text"],
                 command=self._open_pay_modal, size="sm"
             ).pack(side="right", padx=(SP_0, SP_10))
@@ -84,7 +102,7 @@ class AccountingLedgerDetailModal(StandardModal):
         main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
         main_frame.pack(fill="both", expand=True)
 
-        meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         meta_card.pack(fill="x", pady=(SP_0, SP_10))
         grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         grid.pack(fill="x")
@@ -105,9 +123,9 @@ class AccountingLedgerDetailModal(StandardModal):
 
         # Row 1: Invoice Date & Due Date
         tk.Label(grid, text=cfg["date_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
-        tk.Label(grid, text=str(self.data.get(cfg["date_key"], "-")), font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+        tk.Label(grid, text=format_ledger_date(self.data.get(cfg["date_key"])), font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
         tk.Label(grid, text="Jatuh Tempo:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_2)
-        tk.Label(grid, text=str(self.data.get("due_date", "-")), font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(grid, text=format_ledger_date(self.data.get("due_date")), font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
 
         # Row 2: Total & Paid
         tk.Label(grid, text=cfg["total_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
@@ -143,7 +161,7 @@ class AccountingLedgerDetailModal(StandardModal):
 
         tk.Label(main_frame, text=cfg["hist_label"], font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(SP_4, SP_4))
 
-        tbl_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        tbl_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True)
 
         tree_box = tk.Frame(tbl_card, bg=BG_SURFACE_CARD)
@@ -172,13 +190,11 @@ class AccountingLedgerDetailModal(StandardModal):
             self.tree_inst.delete(r)
 
         installments = self.data.get("installments", [])
-        if not installments:
-            self.tree_inst.insert("", "end", values=cfg["hist_empty_values"])
-            return
-
         for idx, it in enumerate(installments):
             values = tuple(extractor(it, idx) for _, extractor in cfg["hist_fields"])
             self.tree_inst.insert("", "end", values=values, tags=(get_zebra_tag(idx),))
+        empty_title = "Belum ada riwayat pembayaran" if cfg.get("mode") == "AP" else "Belum ada riwayat setoran"
+        sync_tree_empty_state(self.tree_inst, title=empty_title, subtitle="Transaksi cicilan atau pelunasan akan tampil di sini.")
 
     def _open_pay_modal(self):
         def _on_success(res):
@@ -229,7 +245,7 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
             tb_r1,
             text=cfg["title"],
             font=FONT_SUB_SECTION,
-            fg=COLOR_CYAN,
+            fg=TEXT_PRIMARY,
             bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
@@ -239,16 +255,16 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         btn_refresh.pack(side="right")
 
         self.btn_export = create_btn_outline(
-            tb_r1, text="Export Excel", command=self._export_to_excel, size="sm"
+            tb_r1, text="Ekspor Excel", command=self._export_to_excel, size="sm"
         )
         self.btn_export.pack(side="right", padx=SP_4)
 
-        self.btn_detail = create_btn_primary(
+        self.btn_detail = create_btn_secondary(
             tb_r1, text=cfg["btn_detail_text"], command=self._view_selected_detail, size="sm"
         )
         self.btn_detail.pack(side="right", padx=SP_4)
 
-        self.btn_pay = create_btn_success(
+        self.btn_pay = create_btn_primary(
             tb_r1, text=cfg["btn_pay_text"], command=self._open_selected_pay_modal, size="sm"
         )
         self.btn_pay.pack(side="right", padx=SP_4)
@@ -301,8 +317,8 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
             command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date)
         ).pack(side="left", padx=(SP_0, SP_6))
 
-        create_btn_primary(tb_r2, text="Terapkan", size="filter", command=self.load_data).pack(side="left", padx=(SP_0, SP_4))
-        create_btn_secondary(tb_r2, text="↺ Reset", size="filter", command=self._reset_filters).pack(side="left")
+        create_btn_secondary(tb_r2, text="Terapkan", size="filter", command=self.load_data).pack(side="left", padx=(SP_0, SP_4))
+        create_btn_secondary(tb_r2, text="Reset", size="filter", command=self._reset_filters).pack(side="left")
 
         # Summary Info Label di Kanan Toolbar (selaras dengan E. Pembelian)
         self.card_count = tk.Label(
@@ -471,9 +487,9 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
             self.tree.insert("", "end", iid=str(rec["id"]), values=(
                 start_idx + idx + 1,
                 rec.get(cfg["number_key"], "-"),
-                str(rec.get(cfg["date_key"], "-")),
+                format_ledger_date(rec.get(cfg["date_key"])),
                 rec.get(cfg["party_key"], "-"),
-                str(rec.get("due_date", "-")),
+                format_ledger_date(rec.get("due_date")),
                 tempo_badge,
                 format_rupiah(rec.get("total_amount", 0)),
                 format_rupiah(rec.get("paid_amount", 0)),
@@ -481,6 +497,14 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
                 cur_sts,
                 rec.get("created_by_name") or rec.get("created_by") or cfg["created_by_default"]
             ), tags=(get_zebra_tag(idx),))
+        has_filter = bool(self.ent_search.get().strip() or self.cb_status.get() != "SEMUA")
+        sync_tree_empty_state(
+            self.tree,
+            title="Tidak ada hasil" if has_filter else f"Belum ada data {cfg['record_label']}",
+            subtitle="Ubah filter atau kata kunci pencarian." if has_filter else f"Data {cfg['record_label']} akan tampil di sini.",
+            action_text="Reset Filter" if has_filter else None,
+            on_action=self._reset_filters if has_filter else None,
+        )
 
     def _get_selected(self):
         cfg = self.CONFIG

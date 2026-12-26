@@ -11,11 +11,12 @@ from desktop.styles import (
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
+    BG_MODAL_CANVAS,
     BG_MODAL_CARD,
-    BG_MODAL_HEADER,
     BG_SIDEBAR_TEAL,
     BG_SURFACE_CARD,
     BG_TEAL_TINT,
+    BORDER_CONTROL,
     BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_BLUE,
@@ -65,8 +66,8 @@ from desktop.views.modal_helper import StandardModal, attach_toplevel_close_rest
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.station_config_dialog import detect_installed_printers
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline, create_btn_dark,
+    create_btn_primary, create_btn_danger,
+    create_btn_secondary, create_btn_outline,
     create_btn_save, create_btn_cancel
 )
 from desktop.views.view_mixins import ManualQueuePickerMixin
@@ -195,7 +196,7 @@ class BarcodePrintView(tk.Frame):
         )
         btn_print_preview.pack(side="right", padx=(4, 0))
 
-        btn_add_manual = create_btn_success(
+        btn_add_manual = create_btn_secondary(
             act_frame, text="Tambah Produk Manual", size="sm", command=self._open_add_manual_dialog
         )
         btn_add_manual.pack(side="right", padx=SP_4)
@@ -214,7 +215,7 @@ class BarcodePrintView(tk.Frame):
         title_box.pack(side="left")
 
         tk.Label(
-            title_box, text="CETAK BARCODE PRODUK & HANDBOOK KASIR",
+            title_box, text="Cetak Barcode Produk & Handbook Kasir",
             font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
         ).pack(anchor="w")
 
@@ -268,7 +269,7 @@ class BarcodePrintView(tk.Frame):
         lbl_hint.pack(side="left", padx=4)
 
         # Batch Selection Bar (split in 2 rows to prevent horizontal squeeze)
-        b_bar = tk.Frame(inner, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        b_bar = tk.Frame(inner, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         b_bar.pack(fill="x", pady=(0, 4))
 
         b_row1 = tk.Frame(b_bar, bg=BG_INPUT_MUTED)
@@ -294,12 +295,12 @@ class BarcodePrintView(tk.Frame):
         b_row2.pack(fill="x", pady=(4, 0))
 
         tk.Label(b_row2, text="Set Qty Terpilih:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left", padx=(0, 4))
-        self.ent_batch_qty = tk.Entry(b_row2, font=FONT_LABEL, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_batch_qty = tk.Entry(b_row2, font=FONT_LABEL, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.ent_batch_qty.insert(0, "1")
         self.ent_batch_qty.pack(side="left", padx=(0, 4), ipady=1)
         attach_focus_lifecycle(self.ent_batch_qty)
 
-        btn_apply_qty = create_btn_success(
+        btn_apply_qty = create_btn_secondary(
             b_row2, text="Terapkan", size="sm", command=self._apply_batch_qty
         )
         btn_apply_qty.pack(side="left")
@@ -380,7 +381,7 @@ class BarcodePrintView(tk.Frame):
         self.cb_paper_mode.bind("<<ComboboxSelected>>", lambda e: self._render_live_mockup())
 
         # Options Checkboxes Bar
-        opt_bar = tk.Frame(inner, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="solid", bd=1)
+        opt_bar = tk.Frame(inner, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         opt_bar.pack(fill="x", pady=(0, 4))
 
         self.var_show_price = tk.BooleanVar(value=True)
@@ -398,11 +399,11 @@ class BarcodePrintView(tk.Frame):
         chk_store.pack(side="left")
 
         # Scrollable Paper Preview Canvas
-        p_canvas_frame = tk.Frame(inner, bg=TEXT_MUTED, relief="solid", bd=1)
+        p_canvas_frame = tk.Frame(inner, bg=TEXT_MUTED, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         p_canvas_frame.pack(fill="both", expand=True)
 
         self.paper_canvas = tk.Canvas(p_canvas_frame, bg=TEXT_MUTED, highlightthickness=0)
-        self.paper_sheet = tk.Frame(self.paper_canvas, bg=PRINT_PAPER_WHITE, padx=8, pady=8, relief="solid", bd=1)
+        self.paper_sheet = tk.Frame(self.paper_canvas, bg=PRINT_PAPER_WHITE, padx=8, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.paper_window_id = self.paper_canvas.create_window((10, 10), window=self.paper_sheet, anchor="nw")
         _setup_scrolled_canvas(p_canvas_frame, self.paper_canvas, self.paper_sheet, pad=10)
 
@@ -460,7 +461,7 @@ class BarcodePrintView(tk.Frame):
             if not q_info:
                 continue
             p = q_info["product"]
-            chk_icon = "☑" if q_info["selected"] else "☐"
+            chk_icon = "[x]" if q_info["selected"] else "[ ]"
             p_code = p.get("code") or p.get("sku") or (f"{p.get('id', 1):08d}" if p.get("id") else "-")
             sell_p = float(p.get("sell_price", 0) or 0)
             raw_bc = p.get("barcode")
@@ -493,7 +494,7 @@ class BarcodePrintView(tk.Frame):
 
     def _toggle_queue_selection(self, item_id, p_id):
         self.queue_data[p_id]["selected"] = not self.queue_data[p_id]["selected"]
-        chk_icon = "☑" if self.queue_data[p_id]["selected"] else "☐"
+        chk_icon = "[x]" if self.queue_data[p_id]["selected"] else "[ ]"
         vals = list(self.tree.item(item_id, "values"))
         vals[0] = chk_icon
         self.tree.item(item_id, values=vals)
@@ -540,7 +541,7 @@ class BarcodePrintView(tk.Frame):
         dlg.title("Atur Jumlah Cetak Stiker")
         dlg.geometry("360x180")
         dlg.resizable(False, False)
-        dlg.configure(bg=BG_MODAL_HEADER)
+        dlg.configure(bg=BG_MODAL_CANVAS)
         _close_qty_dlg = attach_toplevel_close_restore(dlg, self, grab=True)
 
         card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=16, pady=SP_16)
@@ -549,7 +550,7 @@ class BarcodePrintView(tk.Frame):
         tk.Label(card, text=f"Jumlah Stiker Barcode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w")
         tk.Label(card, text=prod_name, font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 8))
 
-        ent_qty = tk.Entry(card, font=FONT_SECTION, width=8, justify="center", bg=BG_INPUT_MUTED, relief="solid", bd=1, highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS)
+        ent_qty = tk.Entry(card, font=FONT_SECTION, width=8, justify="center", bg=BG_INPUT_MUTED, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
         ent_qty.insert(0, str(curr_qty))
         ent_qty.pack(pady=4)
         attach_focus_lifecycle(ent_qty)
@@ -563,7 +564,7 @@ class BarcodePrintView(tk.Frame):
                 self.queue_data[p_id]["qty"] = v
                 self.queue_data[p_id]["selected"] = True
                 vals = list(self.tree.item(item_id, "values"))
-                vals[0] = "☑"
+                vals[0] = "[x]"
                 vals[8] = f"{v} lembar"
                 self.tree.item(item_id, values=vals)
                 self._save_queue_to_disk()
@@ -741,7 +742,7 @@ class BarcodePrintView(tk.Frame):
                 font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=PRINT_PAPER_WHITE, justify="center"
             ).pack(pady=(4, 12))
             
-            btn_add_from_mockup = create_btn_success(
+            btn_add_from_mockup = create_btn_secondary(
                 empty_box, text="Tambah Produk Sekarang", size="md",
                 command=self._open_add_manual_dialog
             )
@@ -766,7 +767,7 @@ class BarcodePrintView(tk.Frame):
                 break
 
         # Paper container header info
-        p_hdr = tk.Frame(self.paper_sheet, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="solid", bd=1)
+        p_hdr = tk.Frame(self.paper_sheet, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         p_hdr.pack(fill="x", pady=(0, 8))
         preview_note = (
             f"Menampilkan {len(expanded_items)} dari {total_labels} Label (Preview)"
@@ -809,7 +810,7 @@ class BarcodePrintView(tk.Frame):
     def _create_barcode_label_widget(self, parent, prod, show_price, show_store, store_name, is_compact=False, is_mini_sticker=False):
         pad_x = 4 if is_mini_sticker else 6
         pad_y = 3 if is_mini_sticker else 5
-        card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, padx=pad_x, pady=pad_y, relief="solid", bd=1)
+        card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, padx=pad_x, pady=pad_y, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
 
         p_name = str(prod.get("name", "NAMA PRODUK")).upper()
         p_code = prod.get("code") or prod.get("sku") or _format_safe_prod_id(prod.get("id", 1), 8)
@@ -821,7 +822,7 @@ class BarcodePrintView(tk.Frame):
         if show_store:
             tk.Label(
                 card, text=store_name,
-                font=(FONT_NAME, 5 if is_mini_sticker else (6 if is_compact else 7), "bold"),
+                font=(FONT_NAME, -(5 if is_mini_sticker else (6 if is_compact else 7) + 2), "bold"),
                 fg=TEXT_PLACEHOLDER, bg=PRINT_PAPER_WHITE
             ).pack(anchor="center")
 
@@ -830,7 +831,7 @@ class BarcodePrintView(tk.Frame):
         wrap_w = 110 if is_mini_sticker else (140 if is_compact else 220)
         lbl_name = tk.Label(
             card, text=p_name[:max_name_len] + ("..." if len(p_name) > max_name_len else ""),
-            font=(FONT_NAME, 6 if is_mini_sticker else (7 if is_compact else 9), "bold"),
+            font=(FONT_NAME, -(6 if is_mini_sticker else (7 if is_compact else 9) + 2), "bold"),
             fg=TEXT_PRIMARY, bg=PRINT_PAPER_WHITE,
             wraplength=wrap_w, justify="center"
         )
@@ -843,12 +844,12 @@ class BarcodePrintView(tk.Frame):
             lbl_bc_img = tk.Label(card, image=photo, bg=PRINT_PAPER_WHITE)
             lbl_bc_img.pack(anchor="center", pady=(0, 0))
         else:
-            tk.Label(card, text="|||||||||||||||||||||||||||||", font=(FONT_MONO_NAME, 7 if is_mini_sticker else 8), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE).pack()
+            tk.Label(card, text="|||||||||||||||||||||||||||||", font=(FONT_MONO_NAME, -(7 if is_mini_sticker else 8) - 2), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE).pack()
 
         # 4. Barcode String Human-Readable Text
         tk.Label(
             card, text=f"*{barcode_str}*",
-            font=(FONT_MONO_NAME, 6 if is_mini_sticker else (7 if is_compact else 8), "bold"),
+            font=(FONT_MONO_NAME, -(6 if is_mini_sticker else (7 if is_compact else 8) + 2), "bold"),
             fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
         ).pack(anchor="center")
 
@@ -858,7 +859,7 @@ class BarcodePrintView(tk.Frame):
 
         tk.Label(
             b_frame, text=f"PLU:{p_code}",
-            font=(FONT_MONO_NAME, 5 if is_mini_sticker else (6 if is_compact else 7), "bold"),
+            font=(FONT_MONO_NAME, -(5 if is_mini_sticker else (6 if is_compact else 7) + 2), "bold"),
             fg=COLOR_BLUE, bg=PRINT_PAPER_WHITE
         ).pack(side="left")
 
@@ -866,7 +867,7 @@ class BarcodePrintView(tk.Frame):
             price_text = f"{format_rupiah(sell_p)}/{unit}"
             tk.Label(
                 b_frame, text=price_text,
-                font=(FONT_NAME, 6 if is_mini_sticker else (7 if is_compact else 8), "bold"),
+                font=(FONT_NAME, -(6 if is_mini_sticker else (7 if is_compact else 8) + 2), "bold"),
                 fg=COLOR_SUCCESS, bg=PRINT_PAPER_WHITE
             ).pack(side="right")
 
@@ -894,13 +895,13 @@ class BarcodePrintView(tk.Frame):
 
 class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
     """
-    ⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Barcode.
+     Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Barcode.
     Mendukung 5 Tab seragam dengan Cetak Price Tag:
-    1. 🔍 Scan / Item Satuan
-    2. 📂 Per Kategori Produk (Multi-Select Batch)
-    3. 📍 Per Rak Display (Multi-Select Batch)
-    4. ⚡ Promosi Aktif (Multi-Select Batch)
-    5. 🏷️ Input Curah / Custom (Ad-hoc Repack)
+    1.  Scan / Item Satuan
+    2.  Per Kategori Produk (Multi-Select Batch)
+    3.  Per Rak Display (Multi-Select Batch)
+    4.  Promosi Aktif (Multi-Select Batch)
+    5.  Input Curah / Custom (Ad-hoc Repack)
     """
     def __init__(self, parent_view, on_add_product=None, on_add_batch=None):
         self.parent_view = parent_view
@@ -939,6 +940,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
             icon_symbol="",
             subtitle="Pilih metode: Scan Manual Satuan, Per Kategori Produk, Per Rak Display, Promosi Aktif, atau Input Curah/Custom",
             resizable=True,
+            scrollable=False,
             min_width=860,
             min_height=540
         )
@@ -988,7 +990,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         )
         self.lbl_global_status.pack(side="left", padx=SP_4)
 
-        self.btn_submit = create_btn_success(
+        self.btn_submit = create_btn_primary(
             self.bottom_bar, text="Masukkan ke Antrean", size="sm", command=self._submit_single
         )
         self.btn_submit.pack(side="right", padx=(0, 8))
@@ -1000,27 +1002,27 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
 
         # Tab 1: Scan / Satuan Manual
         self.tab_single = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_single, text="  🔍 Scan / Item Satuan  ")
+        self.notebook.add(self.tab_single, text="Scan / Item Satuan  ")
         self._build_tab_single()
 
         # Tab 2: Per Kategori Produk
         self.tab_cat = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_cat, text="  📂 Per Kategori Produk  ")
+        self.notebook.add(self.tab_cat, text="Per Kategori Produk  ")
         self._build_tab_category()
 
         # Tab 3: Per Rak Display
         self.tab_rack = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_rack, text="  📍 Per Rak Display  ")
+        self.notebook.add(self.tab_rack, text="Per Rak Display  ")
         self._build_tab_rack()
 
         # Tab 4: Promosi Aktif
         self.tab_promo = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_promo, text="  ⚡ Promosi Aktif  ")
+        self.notebook.add(self.tab_promo, text="Promosi Aktif  ")
         self._build_tab_promo()
 
         # Tab 5: Input Produk Curah Baru / Custom
         self.tab_custom = tk.Frame(self.notebook, bg=BG_SURFACE_CARD, padx=16, pady=12)
-        self.notebook.add(self.tab_custom, text="  🏷️ Input Curah / Custom  ")
+        self.notebook.add(self.tab_custom, text="Input Curah / Custom  ")
         self._build_tab_custom()
 
         # Alias backward-compatibility
@@ -1062,7 +1064,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
 
         self.ent_prod = tk.Entry(
             card, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, insertbackground=TEXT_PRIMARY
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS, insertbackground=TEXT_PRIMARY
         )
         self.ent_prod.pack(fill="x", pady=(0, 0), ipady=4)
         self.ent_prod.bind("<KeyRelease>", self._on_search_key)
@@ -1071,7 +1073,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         self.listbox_wrap = tk.Frame(card, bg=BG_MODAL_CARD)
         self.lb_results = tk.Listbox(
             self.listbox_wrap, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_DEFAULT,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT,
             activestyle="dotbox", selectmode="single", height=6
         )
         self.lb_scroll = ttk.Scrollbar(self.listbox_wrap, orient="vertical", command=self.lb_results.yview)
@@ -1090,7 +1092,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         lbl_hint.pack(anchor="w", pady=(4, 8))
 
         # Selected product info card
-        info_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        info_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info_card.pack(fill="x", pady=(0, 12))
 
         self.lbl_selected_info = tk.Label(
@@ -1106,7 +1108,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         tk.Label(q_row, text="Jumlah Stiker Barcode (Qty) * :", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(0, 8))
         self.ent_single_qty = tk.Entry(
             q_row, font=FONT_EMPHASIS, width=6, justify="center",
-            bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+            bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
             highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS,
         )
         self.ent_single_qty.insert(0, "1")
@@ -1311,7 +1313,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         chk_curah.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(top_bar, text="Qty/Item:").pack(side="left", padx=(0, 0))
-        self.ent_cat_qty = tk.Entry(top_bar, font=FONT_EMPHASIS, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_cat_qty = tk.Entry(top_bar, font=FONT_EMPHASIS, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.ent_cat_qty.insert(0, "1")
         self.ent_cat_qty.pack(side="left", padx=(0, SP_8), ipady=1)
 
@@ -1321,13 +1323,13 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         bot_bar = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, True, self._update_cat_count)).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, False, self._update_cat_count)).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, True, self._update_cat_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, False, self._update_cat_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_cat_sel = tk.Label(bot_bar, text="0 produk dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_cat_sel.pack(side="left", padx=SP_4)
 
-        self.btn_cat_tab_submit = create_btn_success(
+        self.btn_cat_tab_submit = create_btn_primary(
             bot_bar, text="+ Masukkan (0) Produk ke Antrean", size="sm", command=self._do_cat_submit
         )
         self.btn_cat_tab_submit.pack(side="right")
@@ -1409,7 +1411,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
                 continue
             pid = p.get("id")
             chk = self.cat_checked.get(pid, False)
-            sym = "☑" if chk else "☐"
+            sym = "[x]" if chk else "[ ]"
             code = p.get("code") or p.get("sku") or f"{pid:08d}"
             raw_bc = p.get("barcode")
             barcode = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
@@ -1478,7 +1480,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         self.ent_rack_q.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(top_bar, text="Qty/Item:").pack(side="left", padx=(0, 0))
-        self.ent_rack_qty = tk.Entry(top_bar, font=FONT_EMPHASIS, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_rack_qty = tk.Entry(top_bar, font=FONT_EMPHASIS, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.ent_rack_qty.insert(0, "1")
         self.ent_rack_qty.pack(side="left", padx=(0, SP_8), ipady=1)
 
@@ -1488,13 +1490,13 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         bot_bar = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, True, self._update_rack_count)).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, False, self._update_rack_count)).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, True, self._update_rack_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, False, self._update_rack_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_rack_sel = tk.Label(bot_bar, text="0 produk dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_rack_sel.pack(side="left", padx=SP_4)
 
-        self.btn_rack_tab_submit = create_btn_success(
+        self.btn_rack_tab_submit = create_btn_primary(
             bot_bar, text="+ Masukkan (0) Produk ke Antrean", size="sm", command=self._do_rack_submit
         )
         self.btn_rack_tab_submit.pack(side="right")
@@ -1576,7 +1578,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
                 continue
             pid = p.get("id")
             chk = self.rack_checked.get(pid, False)
-            sym = "☑" if chk else "☐"
+            sym = "[x]" if chk else "[ ]"
             code = p.get("code") or p.get("sku") or f"{pid:08d}"
             raw_bc = p.get("barcode")
             barcode = str(raw_bc).strip() if (raw_bc is not None and str(raw_bc).strip() and str(raw_bc).strip().lower() != "none") else "-"
@@ -1645,7 +1647,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         self.ent_promo_q.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(top_bar, text="Qty/Item:").pack(side="left", padx=(0, 0))
-        self.ent_promo_qty = tk.Entry(top_bar, font=FONT_EMPHASIS, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_promo_qty = tk.Entry(top_bar, font=FONT_EMPHASIS, width=4, justify="center", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.ent_promo_qty.insert(0, "1")
         self.ent_promo_qty.pack(side="left", padx=(0, SP_8), ipady=1)
 
@@ -1655,13 +1657,13 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         bot_bar = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, True, self._update_promo_count)).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, False, self._update_promo_count)).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, True, self._update_promo_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, False, self._update_promo_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_promo_sel = tk.Label(bot_bar, text="0 produk promo dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_promo_sel.pack(side="left", padx=SP_4)
 
-        self.btn_promo_tab_submit = create_btn_success(
+        self.btn_promo_tab_submit = create_btn_primary(
             bot_bar, text="+ Masukkan (0) Produk Promo ke Antrean", size="sm", command=self._do_promo_submit
         )
         self.btn_promo_tab_submit.pack(side="right")
@@ -1743,7 +1745,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
                 continue
             pid = it.get("product_id")
             chk = self.promo_checked.get(pid, False)
-            sym = "☑" if chk else "☐"
+            sym = "[x]" if chk else "[ ]"
             self.tree_promo.insert(
                 "", "end", iid=str(pid),
                 values=(
@@ -1819,19 +1821,19 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
 
         # Row 0: Nama Produk
         tk.Label(grid_f, text="Nama Produk *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
-        self.ent_cust_name = tk.Entry(grid_f, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_cust_name = tk.Entry(grid_f, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.ent_cust_name.grid(row=0, column=1, sticky="ew", pady=4, ipady=3)
         self.ent_cust_name.insert(0, "Beras Ramos Repack 5 Kg")
 
         # Row 1: Barcode Batang
         tk.Label(grid_f, text="Barcode Batang *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
-        self.ent_cust_barcode = tk.Entry(grid_f, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_cust_barcode = tk.Entry(grid_f, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.ent_cust_barcode.grid(row=1, column=1, sticky="ew", pady=4, ipady=3)
         self.ent_cust_barcode.insert(0, "8997012300050")
 
         # Row 2: Kode Produk (8 Digit)
         tk.Label(grid_f, text="Kode Produk (8 Digit)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
-        self.ent_cust_code = tk.Entry(grid_f, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
+        self.ent_cust_code = tk.Entry(grid_f, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.ent_cust_code.grid(row=2, column=1, sticky="ew", pady=4, ipady=3)
         queue_len = len(getattr(self.parent_view, "queue_data", {}) or {})
         self.ent_cust_code.insert(0, f"000000{queue_len + 1:02d}")
@@ -1842,7 +1844,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         p_row = tk.Frame(grid_f, bg=BG_SURFACE_CARD)
         p_row.grid(row=3, column=1, sticky="ew", pady=4)
 
-        self.ent_cust_price = tk.Entry(p_row, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_GREEN, width=14, relief="solid", bd=1)
+        self.ent_cust_price = tk.Entry(p_row, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_GREEN, width=14, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.ent_cust_price.pack(side="left", padx=(0, 8), ipady=3)
         self.ent_cust_price.insert(0, "65000")
 
@@ -1853,11 +1855,11 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
 
         # Row 4: Jumlah Cetak (Qty Stiker)
         tk.Label(grid_f, text="Jumlah Stiker (Qty) *", font=FONT_LABEL, fg=BG_SIDEBAR_TEAL, bg=BG_SURFACE_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=4)
-        self.ent_cust_qty = tk.Entry(grid_f, font=FONT_SUB_SECTION, width=6, justify="center", bg=BG_TEAL_TINT, fg=BG_SIDEBAR_TEAL, relief="solid", bd=1)
+        self.ent_cust_qty = tk.Entry(grid_f, font=FONT_SUB_SECTION, width=6, justify="center", bg=BG_TEAL_TINT, fg=BG_SIDEBAR_TEAL, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.ent_cust_qty.insert(0, "5")
         self.ent_cust_qty.grid(row=4, column=1, sticky="w", pady=4, ipady=3)
 
-        btn_submit_custom = create_btn_success(
+        btn_submit_custom = create_btn_primary(
             parent, text="Tambahkan Custom Barcode ke Antrean", size="lg", command=self._submit_custom
         )
         btn_submit_custom.pack(side="bottom", fill="x", pady=(8, 0))
@@ -2100,7 +2102,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.geometry(f"{w}x{h}")
         self.minsize(860, 580)
         self.resizable(True, True)
-        self.configure(bg=BG_MODAL_HEADER)
+        self.configure(bg=BG_MODAL_CANVAS)
         self._close_modal = attach_toplevel_close_restore(self, parent, grab=True)
 
         # Build expanded items
@@ -2135,42 +2137,42 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
 
     def _build_ui(self):
         # 1. HEADER BAR
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, height=58, padx=16, pady=4)
+        header = tk.Frame(self, bg=BG_MODAL_CANVAS, height=58, padx=16, pady=4)
         header.pack(fill="x", side="top")
 
-        title_f = tk.Frame(header, bg=BG_MODAL_HEADER)
+        title_f = tk.Frame(header, bg=BG_MODAL_CANVAS)
         title_f.pack(side="left")
 
         tk.Label(
-            title_f, text="HASIL CETAK BARCODE & HANDBOOK KASIR",
-            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
+            title_f, text="Hasil Cetak Barcode & Handbook Kasir",
+            font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS
         ).pack(anchor="w")
 
         tk.Label(
             title_f, text=f"Total: {len(self.all_expanded_products)} label ({self.total_pages} halaman) | Layout: {self.mode}",
-            font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
+            font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS
         ).pack(anchor="w")
 
         # 2. CONTROL TOOLBAR WITH RESPONSIVE / UNCLIPPED LAYOUT
-        ctrl_bar = tk.Frame(self, bg=BG_MODAL_HEADER, padx=12, pady=4)
+        ctrl_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=12, pady=4)
         ctrl_bar.pack(fill="x")
 
         # Left Container: Page Navigation
-        p_nav = tk.Frame(ctrl_bar, bg=BG_MODAL_HEADER)
+        p_nav = tk.Frame(ctrl_bar, bg=BG_MODAL_CANVAS)
         p_nav.grid(row=0, column=0, sticky="w")
 
-        btn_prev = create_btn_dark(
+        btn_prev = create_btn_secondary(
             p_nav, text="◀ Halaman Sebelumnya", size="sm", command=self._prev_page
         )
         btn_prev.pack(side="left", padx=(0, 4))
 
         self.lbl_page_info = tk.Label(
             p_nav, text=f"Halaman 1 / {self.total_pages}",
-            font=FONT_LABEL, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS
         )
         self.lbl_page_info.pack(side="left", padx=4)
 
-        btn_next = create_btn_dark(
+        btn_next = create_btn_secondary(
             p_nav, text="Halaman Berikutnya ▶", size="sm", command=self._next_page
         )
         btn_next.pack(side="left", padx=(4, 8))
@@ -2179,10 +2181,10 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         ctrl_bar.columnconfigure(0, weight=1)
 
         # Right Container: Paper Format + Printer Selection & Action Buttons
-        prn_frame = tk.Frame(ctrl_bar, bg=BG_MODAL_HEADER)
+        prn_frame = tk.Frame(ctrl_bar, bg=BG_MODAL_CANVAS)
         prn_frame.grid(row=1, column=0, sticky="e")
 
-        tk.Label(prn_frame, text="Kertas/Modal:", font=FONT_LABEL, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER).pack(side="left", padx=(0, 4))
+        tk.Label(prn_frame, text="Kertas/Modal:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="left", padx=(0, 4))
         self.cb_paper_format = ttk.Combobox(
             prn_frame, values=self.paper_formats, state="readonly", width=17, font=FONT_MICRO
         )
@@ -2190,7 +2192,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         self.cb_paper_format.pack(side="left", padx=(0, 8))
         self.cb_paper_format.bind("<<ComboboxSelected>>", self._on_paper_format_changed)
 
-        tk.Label(prn_frame, text="Printer Tujuan:", font=FONT_LABEL, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER).pack(side="left", padx=(0, 4))
+        tk.Label(prn_frame, text="Printer Tujuan:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="left", padx=(0, 4))
 
         printers = self.printer_list
         self.cb_printer = ttk.Combobox(prn_frame, values=printers, state="readonly", width=16, font=FONT_MICRO)
@@ -2204,7 +2206,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         )
         self.btn_pdf_preview.pack(side="left", padx=(0, 8))
 
-        self.btn_do_print = create_btn_success(
+        self.btn_do_print = create_btn_primary(
             prn_frame, text="Cetak", size="sm", command=self._execute_print
         )
         self.btn_do_print.pack(side="left")
@@ -2213,28 +2215,28 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         # mendorong tombol Cetak keluar dari toolbar (baris penuh di bawah)
         self.lbl_printer_paper_hint = tk.Label(
             ctrl_bar, text="", font=FONT_LABEL, fg=TEXT_ON_DARK,
-            bg=BG_MODAL_HEADER, anchor="e"
+            bg=BG_MODAL_CANVAS, anchor="e"
         )
         self.lbl_printer_paper_hint.grid(row=2, column=0, sticky="e", pady=(0, 0))
 
         # Baris kalibrasi stiker TSPL (tampil khusus saat format Label Roll dipilih)
         cal = resolve_barcode_label_calibration()
-        self.cal_frame = tk.Frame(ctrl_bar, bg=BG_MODAL_HEADER)
+        self.cal_frame = tk.Frame(ctrl_bar, bg=BG_MODAL_CANVAS)
         self.cal_frame.grid(row=3, column=0, sticky="e", pady=(4, 0))
 
         tk.Label(
             self.cal_frame, text="Kalibrasi Stiker (mm):",
-            font=FONT_LABEL, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
+            font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS
         ).pack(side="left", padx=(0, 4))
 
         def _make_cal_field(label_txt: str, key: str, width: int = 5):
             tk.Label(
                 self.cal_frame, text=label_txt, font=FONT_MICRO,
-                fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
+                fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS
             ).pack(side="left", padx=(0, 0))
             ent = tk.Entry(
                 self.cal_frame, font=FONT_MICRO, width=width, justify="center",
-                bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1,
+                bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0,
                 highlightthickness=1, highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS,
             )
             ent.insert(0, f"{cal[key]:g}")
@@ -2251,7 +2253,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
             self.cal_frame, text="Tes 1 Baris", size="sm", command=self._test_print_one_row
         )
         self.btn_test_print.pack(side="left", padx=(0, 4))
-        create_btn_dark(
+        create_btn_secondary(
             self.cal_frame, text="Reset", size="sm", command=self._reset_calibration
         ).pack(side="left")
 
@@ -2262,13 +2264,13 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         body.pack(fill="both", expand=True, padx=12, pady=8)
 
         self.canvas = tk.Canvas(body, bg=TEXT_SECONDARY, highlightthickness=0)
-        self.sheet_frame = tk.Frame(self.canvas, bg=PRINT_PAPER_WHITE, padx=16, pady=16, relief="solid", bd=1)
+        self.sheet_frame = tk.Frame(self.canvas, bg=PRINT_PAPER_WHITE, padx=16, pady=16, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.canvas_window_id = self.canvas.create_window((15, 15), window=self.sheet_frame, anchor="nw")
         _setup_scrolled_canvas(body, self.canvas, self.sheet_frame, pad=15)
         self.canvas.bind("<Configure>", self._on_canvas_resize)
 
         # 4. BOTTOM STATUS & CLOSE BUTTON
-        bot_bar = tk.Frame(self, bg=BG_MODAL_HEADER, padx=16, pady=8)
+        bot_bar = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=16, pady=8)
         bot_bar.pack(fill="x", side="bottom")
 
         create_btn_secondary(
@@ -2295,7 +2297,7 @@ class BarcodePrintPreviewDialog(tk.Toplevel):
         store_name = client_config.get("store_name", "TOKOKU MART")
 
         # Page Title Banner
-        banner = tk.Frame(self.sheet_frame, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="solid", bd=1)
+        banner = tk.Frame(self.sheet_frame, bg=BG_INPUT_MUTED, padx=8, pady=4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         banner.pack(fill="x", pady=(0, 8))
 
         tk.Label(

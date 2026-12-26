@@ -695,9 +695,9 @@ def test_menu_order_dashboard_quick_actions_and_shortcuts():
         dash_mgr.pack(fill="both", expand=True)
         root.update()
         lbl_texts = [w.cget("text") for w in _collect_widgets(dash_mgr) if isinstance(w, tk.Label)]
-        assert "PENERIMAAN BARANG" in lbl_texts
+        assert "Penerimaan Barang" in lbl_texts
         for w in _collect_widgets(dash_mgr):
-            if isinstance(w, tk.Label) and w.cget("text") in ("LABA RUGI & NERACA", "PENERIMAAN BARANG"):
+            if isinstance(w, tk.Label) and w.cget("text") in ("Laba Rugi & Neraca", "Penerimaan Barang"):
                 w.event_generate("<Button-1>")
         root.update()
         mgr_app.switch_to_tab.assert_any_call("report_financial")
@@ -709,9 +709,9 @@ def test_menu_order_dashboard_quick_actions_and_shortcuts():
         kasir_app.has_permission = lambda p: any(x in kasir_app.current_user["permissions"] for x in ([p] if isinstance(p, str) else p))
         dash_kasir = DashboardView(root, kasir_app)
         kasir_labels = [w.cget("text") for w in _collect_widgets(dash_kasir) if isinstance(w, tk.Label)]
-        assert "RETUR PENJUALAN [F6]" in kasir_labels
-        assert "PELANGGAN / MEMBER [F9]" in kasir_labels
-        assert "BUKA / TUTUP SHIFT" in kasir_labels
+        assert "Retur Penjualan [F6]" in kasir_labels
+        assert "Pelanggan / Member [F9]" in kasir_labels
+        assert "Buka / Tutup Shift" in kasir_labels
         assert not any("[F2]" in t or "[F3]" in t or "[F4]" in t for t in kasir_labels)
 
         dlg = ShortcutsDialog(root)

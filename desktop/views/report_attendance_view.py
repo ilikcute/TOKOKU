@@ -102,7 +102,7 @@ class AttendanceDetailModal(StandardModal):
         for row_idx, (label, val) in enumerate(fields):
             tk.Label(grid, text=f"{label}:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w").grid(row=row_idx, column=0, sticky="w", pady=4)
             fg_val = COLOR_CYAN if "NIK" in label or "Durasi" in label else (COLOR_GREEN if "Status" in label else TEXT_PRIMARY)
-            tk.Label(grid, text=str(val), font=(FONT_NAME, 9, "bold" if "NIK" in label else "normal"), fg=fg_val, bg=BG_SURFACE_CARD, anchor="w").grid(row=row_idx, column=1, sticky="w", padx=SP_8, pady=4)
+            tk.Label(grid, text=str(val), font=FONT_LABEL if "NIK" in label else FONT_CAPTION, fg=fg_val, bg=BG_SURFACE_CARD, anchor="w").grid(row=row_idx, column=1, sticky="w", padx=SP_8, pady=4)
 
 
 class ReportAttendanceView(tk.Frame):
@@ -135,10 +135,10 @@ class ReportAttendanceView(tk.Frame):
 
         self.kpi_labels = {}
         kpi_defs = [
-            ("total_logs", "TOTAL LOG ABSENSI", "0 Catatan", COLOR_CYAN),
-            ("unique_emps", "KARYAWAN TERCATAT", "0 Orang", COLOR_GREEN),
-            ("total_hours", "TOTAL JAM KERJA", "0 Jam", COLOR_YELLOW),
-            ("avg_duration", "RATA-RATA DURASI", "0 Jam/Hari", COLOR_BLUE)
+            ("total_logs", "Total Log Absensi", "0 Catatan", TEXT_PRIMARY),
+            ("unique_emps", "Karyawan Tercatat", "0 Orang", TEXT_PRIMARY),
+            ("total_hours", "Total Jam Kerja", "0 Jam", TEXT_PRIMARY),
+            ("avg_duration", "Rata-rata Durasi", "0 Jam/Hari", TEXT_PRIMARY)
         ]
 
         for col_idx, (key, title, def_val, text_color) in enumerate(kpi_defs):
@@ -166,8 +166,8 @@ class ReportAttendanceView(tk.Frame):
         r1.pack(fill="x", pady=(0, SP_8))
 
         lbl_title = tk.Label(
-            r1, text="LAPORAN REKAPITULASI ABSENSI & KEHADIRAN KARYAWAN",
-            font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            r1, text="Laporan Rekapitulasi Absensi & Kehadiran Karyawan",
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         )
         lbl_title.pack(side="left")
 
@@ -177,7 +177,7 @@ class ReportAttendanceView(tk.Frame):
         btn_print = create_btn_primary(r1, text="Cetak Rekap A4", command=self._print_html_report, size="sm")
         btn_print.pack(side="right", padx=(0, SP_6))
 
-        btn_excel = create_btn_success(r1, text="Export Excel", command=self._export_excel, size="sm")
+        btn_excel = create_btn_secondary(r1, text="Export Excel", command=self._export_excel, size="sm")
         btn_excel.pack(side="right", padx=(0, SP_6))
 
         btn_csv = create_btn_outline(r1, text="CSV", command=self._export_csv, size="sm")
@@ -740,7 +740,7 @@ table.data-table tr:nth-child(even) {{ background: #f8fafc; }}
 <body>
 <div class="no-print">
     <div><b>TOKOKU POS RETAIL</b> &mdash; Pratinjau Dokumen Rekapitulasi Kehadiran</div>
-    <button onclick="window.print()">🖨️ Cetak Dokumen</button>
+    <button onclick="window.print()">Cetak Dokumen</button>
 </div>
 <div class="header">
     <h2>LAPORAN REKAPITULASI KEHADIRAN & ABSENSI KARYAWAN</h2>

@@ -162,7 +162,7 @@ class EmployeeIdCardView(tk.Frame):
         btn_refresh.pack(side="right", padx=(0, 0))
 
         self.btn_batch_print = create_btn_save(
-            r1, text="🖨️ Cetak ID Card Terpilih",
+            r1, text="Cetak ID Card Terpilih",
             command=self._print_selected_cards, size="sm"
         )
         self.btn_batch_print.pack(side="right", padx=0)
@@ -315,20 +315,20 @@ class EmployeeIdCardView(tk.Frame):
         photo_btn_row.pack(fill="x", pady=(0, SP_4))
 
         self.btn_upload_photo = create_btn_secondary(
-            photo_btn_row, text="📷 Unggah Foto (6x8)",
+            photo_btn_row, text="Unggah Foto (6x8)",
             command=self._choose_photo, size="sm"
         )
         self.btn_upload_photo.pack(side="left", fill="x", expand=True, padx=(0, 4))
 
         self.btn_remove_photo = create_btn_secondary(
-            photo_btn_row, text="🗑️ Hapus",
+            photo_btn_row, text="Hapus",
             command=self._remove_photo, size="sm"
         )
         self.btn_remove_photo.pack(side="right", padx=(4, 0))
         self.btn_remove_photo.configure(state="disabled")
 
         self.btn_single_print = create_btn_primary(
-            btn_frame, text="🖨️ Cetak Kartu Ini",
+            btn_frame, text="Cetak Kartu Ini",
             command=self._print_single_card, size="sm"
         )
         self.btn_single_print.pack(fill="x", pady=0)
@@ -358,7 +358,7 @@ class EmployeeIdCardView(tk.Frame):
         self.lbl_card_logo = tk.Label(hdr_left, bg=PRINT_PAPER_WHITE, bd=0)
         self.lbl_card_store_name = tk.Label(
             hdr_left, text="TOKOKU RETAIL SYSTEM",
-            font=(FONT_NAME, 8 if is_vert else 9, "bold"),
+            font=(FONT_NAME, -11 if is_vert else -12, "bold"),
             fg=TEXT_ON_DARK, bg=COLOR_PRIMARY, anchor="w", justify="left"
         )
         self.lbl_card_store_name.pack(side="left", fill="x", expand=True)
@@ -407,7 +407,7 @@ class EmployeeIdCardView(tk.Frame):
             )
             self.lbl_card_role.pack(pady=(1, SP_6))
 
-            self.qr_box = tk.Label(card_body, bg=PRINT_PAPER_WHITE, padx=4, pady=4, relief="solid", bd=1)
+            self.qr_box = tk.Label(card_body, bg=PRINT_PAPER_WHITE, padx=4, pady=4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
             self.qr_box.pack(pady=(0, 0))
 
             tk.Label(
@@ -458,12 +458,12 @@ class EmployeeIdCardView(tk.Frame):
             qr_col = tk.Frame(row_body, bg=PRINT_IDCARD_DARK)
             qr_col.pack(side="right", padx=(4, 0))
 
-            self.qr_box = tk.Label(qr_col, bg=PRINT_PAPER_WHITE, padx=4, pady=4, relief="solid", bd=1)
+            self.qr_box = tk.Label(qr_col, bg=PRINT_PAPER_WHITE, padx=4, pady=4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
             self.qr_box.pack(pady=(4, 0))
 
             tk.Label(
                 qr_col, text="SCAN ABSENSI",
-                font=(FONT_NAME, 6, "bold"), fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
+                font=(FONT_NAME, -9, "bold"), fg=BORDER_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
             ).pack(pady=(4, 0))
 
     def _on_layout_change(self):
@@ -562,7 +562,7 @@ class EmployeeIdCardView(tk.Frame):
 
         for i, u in enumerate(self.filtered_users):
             u_id = u.get("id")
-            check_mark = "☑" if u_id in self.selected_user_ids else "☐"
+            check_mark = "[x]" if u_id in self.selected_user_ids else "[ ]"
 
             nik = str(u.get("nik")) if u.get("nik") else (u.get("display_nik") or "-")
             name = u.get("full_name") or u.get("username") or "-"
@@ -592,9 +592,9 @@ class EmployeeIdCardView(tk.Frame):
         tot = len(self.filtered_users)
         self.lbl_selected_count.configure(text=f"Terpilih: {count} dari {tot} Karyawan")
         if count > 0:
-            self.btn_batch_print.configure(text=f"🖨️ Cetak ID Card ({count} Terpilih)")
+            self.btn_batch_print.configure(text=f"Cetak ID Card ({count} Terpilih)")
         else:
-            self.btn_batch_print.configure(text="🖨️ Cetak Seluruh Karyawan")
+            self.btn_batch_print.configure(text="Cetak Seluruh Karyawan")
 
     def _on_toggle_select_all(self):
         if self.var_select_all.get():
@@ -1153,7 +1153,7 @@ body {{
 <body>
 <div class="no-print-toolbar">
     <div><b>TOKOKU POS</b> &mdash; Cetak ID Card {html.escape(mode_label)} &bull; {html.escape(paper_label)} ({len(users)} Kartu)</div>
-    <button onclick="window.print()">🖨️ Cetak Dokumen</button>
+    <button onclick="window.print()">Cetak Dokumen</button>
 </div>
 <div class="grid-container">
     {cards_html}

@@ -12,7 +12,6 @@ from desktop.styles import (
     BG_INFO_CONTAINER,
     BG_INPUT_MUTED,
     BG_MAIN,
-    BG_MODAL_HEADER,
     BG_PURPLE_CONTAINER,
     BG_SIDEBAR_HOVER,
     BG_SUCCESS_LIGHT,
@@ -93,7 +92,7 @@ class BPBDetailModal(StandardModal):
         main_frame.pack(fill="both", expand=True)
 
         # Meta Info Card (Structured 4-Column Grid)
-        meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         meta_card.pack(fill="x", pady=(SP_0, SP_10))
 
         meta_grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
@@ -141,7 +140,7 @@ class BPBDetailModal(StandardModal):
             self._add_grid_field(meta_grid, next_row, 0, "Catatan Dokumen:", notes_val, span_val=3)
 
         # Items Table Card
-        table_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        table_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         tk.Label(
@@ -224,7 +223,7 @@ padx=SP_16, pady=SP_8
             sum_box,
             text=sum_txt,
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED,
-            padx=SP_12, pady=SP_6, relief="solid", bd=1
+            padx=SP_12, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
         )
         lbl_bpb_summary.pack(side="right")
         auto_wrap_label(lbl_bpb_summary)
@@ -236,7 +235,7 @@ padx=SP_16, pady=SP_8
         ).grid(row=row, column=col, sticky="w", padx=(SP_0 if col == 0 else SP_16, SP_6), pady=SP_4)
 
         tk.Label(
-            parent, text=str(val), font=(FONT_NAME, 9, "bold" if is_bold else "normal"),
+            parent, text=str(val), font=FONT_LABEL if is_bold else FONT_CAPTION,
             fg=fg_val, bg=BG_SURFACE_CARD, anchor="w", wraplength=340, justify="left"
         ).grid(row=row, column=col + 1, columnspan=span_val, sticky="w", pady=SP_4)
 
@@ -509,7 +508,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
 
         lbl_icon = tk.Label(
             title_bar, text="BPB", font=FONT_LABEL,
-            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_6, pady=SP_2, relief="solid", bd=1
+            bg=BG_SIDEBAR_HOVER, fg=TEXT_ON_DARK, padx=SP_6, pady=SP_2, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
         )
         lbl_icon.pack(side="left", padx=(SP_0, SP_12))
 
@@ -539,7 +538,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         self.btn_detail.pack(side="right", padx=(SP_6, SP_0))
         self.btn_detail.configure(state="disabled")
 
-        btn_export = create_btn_success(
+        btn_export = create_btn_secondary(
             btn_box, text="Export Excel",
             command=self._export_summary_excel, padx=SP_12, pady=SP_6
         )

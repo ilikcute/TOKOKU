@@ -169,7 +169,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.ent_search_prod = tk.Entry(
             self.search_frame, font=FONT_MICRO, width=45,
             bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY,
-            relief="solid", bd=1
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
         )
         self.ent_search_prod.pack(ipady=3)
         self.ent_search_prod.insert(0, "")
@@ -242,7 +242,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.cb_movement_type.pack(side="left", padx=(SP_0, SP_12))
 
         # Export Buttons
-        self.btn_export_excel = create_btn_success(
+        self.btn_export_excel = create_btn_secondary(
             row2, text="Export Excel", command=self._export_excel, size="filter"
         )
         self.btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
@@ -253,7 +253,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
 
         # Product Profile Info Banner
-        self.info_banner = tk.Frame(main_card, bg=BG_SUCCESS, relief="solid", bd=1, padx=SP_12, pady=SP_6, highlightbackground=BORDER_DEFAULT)
+        self.info_banner = tk.Frame(main_card, bg=BG_SUCCESS, relief="flat", bd=0, highlightthickness=1, padx=SP_12, pady=SP_6, highlightbackground=BORDER_DEFAULT)
         self.info_banner.pack(fill="x", padx=SP_16, pady=(SP_6, SP_8))
         self.lbl_prod_info = tk.Label(
             self.info_banner, text="Pilih produk di atas untuk melihat detail pergerakan kartu stok.",
@@ -435,7 +435,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.prod_listbox = tk.Listbox(
             self.search_frame, font=FONT_MICRO, width=55, height=min(8, len(self._dropdown_products)),
             bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, selectbackground=COLOR_BLUE,
-            selectforeground=TEXT_ON_DARK, relief="solid", bd=1, highlightthickness=0
+            selectforeground=TEXT_ON_DARK, relief="flat", bd=0, highlightbackground=BORDER_DEFAULT, highlightthickness=0
         )
         self.prod_listbox.pack()
         for p in self._dropdown_products:

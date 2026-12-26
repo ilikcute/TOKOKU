@@ -17,16 +17,15 @@ from tkinter import ttk
 from typing import List, Dict, Any, Optional, Callable, Union
 
 from desktop.styles import (
-    FONT_NAME,
     BG_INPUT_FIELD, BG_INPUT_MUTED, BG_SURFACE_CARD,
     TEXT_PRIMARY, TEXT_MUTED, TEXT_ON_DARK,
-    BORDER_DEFAULT, BORDER_FOCUS, COLOR_PRIMARY,
+    BORDER_CONTROL, BORDER_DEFAULT, BORDER_FOCUS, COLOR_PRIMARY,
+    FONT_SIZE_BODY, FONT_SIZE_CAPTION, font_px,
     scale_dpi,
 )
-from desktop.design_system import FONT_BODY, resolve_widget_bg
+from desktop.design_system import resolve_widget_bg
 from desktop.api_client import run_in_background
 from desktop.logger import get_logger
-from desktop.styles import FONT_MICRO
 
 logger = get_logger("tokoku.gui.searchable_select")
 
@@ -83,7 +82,7 @@ class SearchableSelect(tk.Frame):
         self._resize_bind_id = None
         self._custom_event_listeners: Dict[str, List[Callable]] = {}
 
-        self.font = font or FONT_BODY
+        self.font = font or font_px(FONT_SIZE_BODY)
         self.act_bg = bg or BG_INPUT_FIELD
         self.act_fg = fg or TEXT_PRIMARY
         self.entry_width = width
@@ -120,7 +119,7 @@ class SearchableSelect(tk.Frame):
         """Membangun antarmuka entry seragam dengan tombol dropdown."""
         self.container = tk.Frame(
             self, bg=self.act_bg, relief="flat", bd=0,
-            highlightthickness=1, highlightbackground=BORDER_DEFAULT,
+            highlightthickness=1, highlightbackground=BORDER_CONTROL,
             highlightcolor=BORDER_FOCUS
         )
         self.container.pack(fill="x", expand=True)
@@ -129,21 +128,21 @@ class SearchableSelect(tk.Frame):
             self.container, font=self.font, bg=self.act_bg, fg=self.act_fg,
             relief="flat", bd=0, highlightthickness=0, width=self.entry_width
         )
-        self.entry.pack(side="left", fill="x", expand=True, padx=(scale_dpi(6), scale_dpi(2)), ipady=scale_dpi(2))
+        self.entry.pack(side="left", fill="x", expand=True, padx=(scale_dpi(12), scale_dpi(4)), ipady=scale_dpi(5))
 
-        # Tombol Clear (✕) cepat
+        # Tombol Clear cepat
         self.btn_clear = tk.Label(
-            self.container, text="✕", font=FONT_MICRO,
+            self.container, text="\u00d7", font=font_px(FONT_SIZE_CAPTION, "bold"),
             bg=self.act_bg, fg=TEXT_MUTED, cursor="hand2", padx=scale_dpi(4)
         )
         self.btn_clear.pack(side="left")
         self.btn_clear.bind("<Button-1>", lambda e: self.clear_selection(trigger_callback=True))
 
-        # Tombol Dropdown Chevron (▼)
+        # Tombol Dropdown Chevron
         self.btn_toggle = tk.Label(
-            self.container, text="▼", font=FONT_MICRO,
+            self.container, text="\u25be", font=font_px(FONT_SIZE_CAPTION, "bold"),
             bg=BG_INPUT_MUTED, fg=TEXT_MUTED, cursor="hand2",
-            padx=scale_dpi(6), pady=scale_dpi(2)
+            padx=scale_dpi(8), pady=scale_dpi(2)
         )
         self.btn_toggle.pack(side="right", fill="y")
         self.btn_toggle.bind("<Button-1>", lambda e: self._toggle_popup())
@@ -259,10 +258,10 @@ class SearchableSelect(tk.Frame):
         if self.entry.get() == self._placeholder:
             self.entry.delete(0, "end")
             self.entry.configure(fg=self.act_fg)
-        self.container.configure(highlightbackground=BORDER_FOCUS, highlightcolor=BORDER_FOCUS)
+        self.container.configure(highlightthickness=2, highlightbackground=BORDER_FOCUS, highlightcolor=BORDER_FOCUS)
 
     def _on_focus_out(self, event):
-        self.container.configure(highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_DEFAULT)
+        self.container.configure(highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
         # Jika teks kosong, kembalikan teks placeholder
         txt = self.entry.get().strip()
         if not txt:
@@ -299,8 +298,8 @@ class SearchableSelect(tk.Frame):
 
         if not self._popup_frame:
             self._popup_frame = tk.Frame(
-                top, bg=BG_SURFACE_CARD, relief="solid", bd=1,
-                highlightthickness=1, highlightbackground=BORDER_DEFAULT
+                top, bg=BG_SURFACE_CARD, relief="flat", bd=0,
+                highlightthickness=1, highlightbackground=BORDER_CONTROL
             )
             self._popup_scrollbar = ttk.Scrollbar(self._popup_frame, orient="vertical")
             self._popup_listbox = tk.Listbox(
@@ -310,7 +309,6 @@ class SearchableSelect(tk.Frame):
                 yscrollcommand=self._popup_scrollbar.set
             )
             self._popup_scrollbar.configure(command=self._popup_listbox.yview)
-            self._popup_scrollbar.pack(side="right", fill="y")
             self._popup_listbox.pack(side="left", fill="both", expand=True)
 
             self._popup_listbox.bind("<ButtonRelease-1>", lambda e: self._commit_active_listbox_selection())
@@ -344,8 +342,13 @@ class SearchableSelect(tk.Frame):
 
         item_count = len(self._filtered_items)
         visible_lines = min(max(item_count, 1), self.max_visible_items)
-        row_height = scale_dpi(22)
+        row_height = scale_dpi(26)
         popup_h = (visible_lines * row_height) + scale_dpi(8)
+        if self._popup_scrollbar is not None:
+            if item_count > self.max_visible_items:
+                self._popup_scrollbar.pack(side="right", fill="y")
+            else:
+                self._popup_scrollbar.pack_forget()
 
         # Jika menabrak batas bawah dialog, tampilkan melayang di atas entry
         top_h = top.winfo_height()

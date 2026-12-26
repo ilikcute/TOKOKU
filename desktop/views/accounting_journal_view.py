@@ -116,7 +116,7 @@ class ManualJournalModal(StandardModal):
         root_card.pack(fill="both", expand=True)
 
         # 1. Top Form Section
-        top_form = tk.Frame(root_card, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        top_form = tk.Frame(root_card, bg=BG_SURFACE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         top_form.pack(fill="x", pady=(0, SP_8))
 
         f_top = tk.Frame(top_form, bg=BG_SURFACE, padx=SP_12, pady=SP_8)
@@ -158,7 +158,7 @@ class ManualJournalModal(StandardModal):
         self.ent_desc.pack(side="left", fill="x", expand=True)
 
         # 2. Table Header Baris Jurnal
-        lines_header = tk.Frame(root_card, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        lines_header = tk.Frame(root_card, bg=BG_SURFACE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         lines_header.pack(fill="x", pady=(0, 0))
 
         col_defs = (
@@ -181,7 +181,7 @@ class ManualJournalModal(StandardModal):
         create_btn_secondary(line_ctrl, text="+ Tambah Baris", command=self._add_line_row, size="sm").pack(side="left")
 
         # 3. Summary Bar & Bottom Bar Actions
-        summary_box = tk.Frame(root_card, bg=BG_SURFACE, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        summary_box = tk.Frame(root_card, bg=BG_SURFACE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         summary_box.pack(fill="x", pady=(0, SP_2))
 
         self.lbl_tot_deb = tk.Label(summary_box, text="Total Debit: Rp 0", font=FONT_EMPHASIS, fg=COLOR_BLUE, bg=BG_SURFACE)
@@ -250,7 +250,7 @@ class ManualJournalModal(StandardModal):
             "ent_note": ent_note
         }
 
-        btn_del = create_btn_danger(row_f, text="✕", size="sm", command=lambda r=row_data: self._remove_line_row(r))
+        btn_del = create_btn_danger(row_f, text="X", size="sm", command=lambda r=row_data: self._remove_line_row(r))
         btn_del.pack(side="left", padx=SP_4, pady=SP_4)
 
         deb_var.trace_add("write", lambda *args: self._recalculate())
@@ -434,12 +434,12 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
         tb_r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
-            tb_r1, text="BUKU BESAR & JURNAL UMUM (GENERAL LEDGER)",
-            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            tb_r1, text="Buku Besar & Jurnal Umum (General Ledger)",
+            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(tb_r1, text="Segarkan", command=lambda: self.load_data(reset_page=True, force_coa_refresh=True), size="sm").pack(side="right")
-        create_btn_success(tb_r1, text="Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=SP_4)
+        create_btn_secondary(tb_r1, text="Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=SP_4)
         create_btn_primary(tb_r1, text="+ Jurnal Manual", command=self._on_add_manual, size="sm").pack(side="right", padx=SP_4)
 
         # Row 2: Filter Period & Search & Summary Status di Kanan (Compact 2-row layout like AP/AR)

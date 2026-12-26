@@ -4,19 +4,18 @@ import re
 from PIL import ImageTk
 
 from desktop.styles import (
-    BG_INPUT_MUTED,
     BG_MODAL_CARD,
-    FONT_MONO_NAME,
+    FONT_MONO,
     TEXT_PRIMARY,
+    scale_dpi,
 )
 from desktop.spacing import SP_0, SP_4, SP_8, SP_10, SP_12
 from desktop.config import client_config
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_primary
-from desktop.styles import FONT_MONO
+from desktop.views.button_helper import create_bordered_button, create_btn_primary
 
 class ReceiptDialog(StandardModal):
-    def __init__(self, parent, title, text_content, width=None, height=None, transaction_no=None, open_drawer=True):
+    def __init__(self, parent, title, text_content, width=None, height=None, transaction_no=None, open_drawer=True, subtitle=None):
         screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
         screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
 
@@ -29,11 +28,12 @@ class ReceiptDialog(StandardModal):
         super().__init__(
             parent,
             title=title,
-            subtitle="Pratinjau dokumen struk thermal sebelum dicetak ke printer kasir.",
+            subtitle=subtitle,
             width=width,
             height=height,
             icon_symbol="",
-            resizable=True
+            resizable=True,
+            scrollable=False
         )
 
         self._barcode_photo = None
@@ -44,11 +44,19 @@ class ReceiptDialog(StandardModal):
         self._build_ui(text_content)
 
     def _build_ui(self, text_content):
-        # 1. ACTION BUTTON IN BOTTOM BAR
+        # 1. ACTION BUTTON IN BOTTOM BAR (sekunder di kiri, primary di kanan, ukuran md ~40px)
+        self.btn_cancel.destroy()
         self.btn_print = create_btn_primary(
-            self.bottom_bar, text="Cetak ke Printer", size="sm", command=self._do_print
+            self.bottom_bar, text="Cetak ke Printer", size="md", command=self._do_print
         )
-        self.btn_print.pack(side="right", padx=(SP_0, SP_8))
+        self._cancel_wrap, self.btn_cancel = create_bordered_button(
+            self.bottom_bar, text="Tutup [Esc]", command=self.close_modal, variant="secondary", size="md"
+        )
+        self.btn_print.pack(side="right", padx=(SP_8, SP_0))
+        self._cancel_wrap.pack(side="right", padx=(SP_0, SP_0))
+        self._sync_footer_order()
+        self.bind("<Return>", lambda _e: self._do_print())
+        self.after_idle(lambda: self.winfo_exists() and self.btn_print.focus_set())
 
         # Detect transaction number for barcode generation & clean duplicate text
         display_content = text_content
@@ -65,8 +73,11 @@ class ReceiptDialog(StandardModal):
         max_line_len = max((len(l) for l in lines), default=40)
         target_cols = max(34, min(max_line_len, 56))
 
-        # 2. MAIN CARD CONTAINER (WHITE SIMULATED THERMAL SLIP - CENTERED)
-        paper_card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_10, relief="solid", bd=1)
+        # 2. MAIN CARD CONTAINER (kontainer polos tanpa border ganda di dalam ModalCardFrame)
+        paper_card = tk.Frame(
+            self.card_container, bg=BG_MODAL_CARD, padx=SP_8, pady=SP_4,
+            relief="flat", bd=0, highlightthickness=0
+        )
         paper_card.pack(side="top", anchor="center", fill="y", expand=True, pady=SP_8)
 
         text_widget = tk.Text(
@@ -136,7 +147,7 @@ class ReceiptDialog(StandardModal):
             return
         self._is_printing = True
         if getattr(self, "btn_print", None) and self.btn_print.winfo_exists():
-            self.btn_print.configure(state="disabled", text="Mencetak...")
+            self.btn_print.set_loading(True, "Mencetak...")
         from desktop.thermal_printer import print_receipt_silent
         from desktop.api_client import run_in_background
         target_p = client_config.get("printer_name")
@@ -153,7 +164,7 @@ class ReceiptDialog(StandardModal):
         def _reset_btn():
             self._is_printing = False
             if self.winfo_exists() and getattr(self, "btn_print", None) and self.btn_print.winfo_exists():
-                self.btn_print.configure(state="normal", text="Cetak ke Printer")
+                self.btn_print.set_loading(False)
 
         def _on_error(err):
             _reset_btn()

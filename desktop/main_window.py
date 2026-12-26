@@ -50,7 +50,7 @@ except Exception:
 from desktop.styles import (
     apply_ttk_theme, set_window_icon, FONT_NAME,
     BG_MAIN, BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_DARK_TEAL,
-    BG_HEADER_WHITE, BG_SURFACE_CARD, BORDER_DEFAULT, COLOR_PRIMARY,
+    BG_HEADER_WHITE, BG_SURFACE_CARD, BORDER_CONTROL, BORDER_DEFAULT, COLOR_PRIMARY,
     COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
     TEXT_DARK, TEXT_PRIMARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
     BG_TEAL_TINT,
@@ -639,10 +639,10 @@ class MainWindow(tk.Tk):
         self.btn_back_home = create_btn_dark(
             self.content_topbar, text="⬅ Menu Utama (Dashboard)", size="sm", command=self.close_active_view
         )
-        self.btn_back_home.pack(side="left", padx=(8, 4), pady=4)
+        # Disembunyikan secara default; ditampilkan hanya saat membuka sub-view non-dashboard
 
         self.lbl_current_view_title = tk.Label(
-            self.content_topbar, text="SISTEM POS & INVENTORI", font=FONT_LABEL,
+            self.content_topbar, text="Dashboard Utama", font=FONT_LABEL,
             fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
         )
         self.lbl_current_view_title.pack(side="left", padx=8, pady=4)
@@ -653,10 +653,13 @@ class MainWindow(tk.Tk):
         )
         self.btn_kiosk_toggle.pack(side="right", padx=(4, 8), pady=4)
 
+        refresh_wrap = tk.Frame(self.content_topbar, bg=BORDER_CONTROL, padx=1, pady=1)
+        refresh_wrap.pack(side="right", padx=(4, 4), pady=4)
         self.btn_topbar_refresh = create_btn_secondary(
-            self.content_topbar, text="Segarkan [F5]", size="sm", command=self._shortcut_f5_refresh
+            refresh_wrap, text="Segarkan [F5]", size="sm", command=self._shortcut_f5_refresh,
+            relief="flat", bd=0, highlightthickness=0
         )
-        self.btn_topbar_refresh.pack(side="right", padx=(4, 4), pady=4)
+        self.btn_topbar_refresh.pack()
 
         self.lbl_topbar_sync = tk.Label(
             self.content_topbar, text="", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
@@ -1000,17 +1003,17 @@ class MainWindow(tk.Tk):
 
     def _configure_topbar_for_tab(self, tab_name):
         self.lbl_current_view_title.configure(text=get_tab_breadcrumb(tab_name))
+        if not hasattr(self, "btn_back_home"):
+            return
         if tab_name in ("dashboard",):
-            if hasattr(self, "btn_back_home") and self.btn_back_home.winfo_ismapped():
-                self.btn_back_home.pack_forget()
-        elif tab_name == "pos":
-            self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_pos_view)
-            if hasattr(self, "btn_back_home") and not self.btn_back_home.winfo_ismapped():
-                self.btn_back_home.pack(side="left", padx=(8, 4), pady=4, before=self.lbl_current_view_title)
-        else:
-            self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=self.close_active_view)
-            if hasattr(self, "btn_back_home") and not self.btn_back_home.winfo_ismapped():
-                self.btn_back_home.pack(side="left", padx=(8, 4), pady=4, before=self.lbl_current_view_title)
+            # Selalu pack_forget tanpa syarat winfo_ismapped() agar tersembunyi juga sebelum window ter-map
+            self.btn_back_home.pack_forget()
+            return
+        cmd = self.close_pos_view if tab_name == "pos" else self.close_active_view
+        self.btn_back_home.configure(text="⬅ Menu Utama (Dashboard)", command=cmd)
+        is_packed = bool(self.btn_back_home.winfo_manager()) if isinstance(self.btn_back_home, tk.Widget) else bool(self.btn_back_home.winfo_ismapped())
+        if not is_packed:
+            self.btn_back_home.pack(side="left", padx=(8, 4), pady=4, before=self.lbl_current_view_title)
 
     def _activate_tab_view(self, tab_name, view, prev_view, t_nav_start, t_build_end, on_ready=None):
         # Keluarkan view latar dari manajer grid agar Tk hanya menghitung geometri halaman aktif

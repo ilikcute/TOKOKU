@@ -10,7 +10,6 @@ HAS_OPENPYXL = has_openpyxl()
 from desktop.styles import (
     BG_INPUT_FIELD,
     BG_MAIN,
-    BG_MODAL_HEADER,
     BG_SIDEBAR_HOVER,
     BG_SURFACE,
     BG_SURFACE_CARD,
@@ -256,15 +255,15 @@ class ReportTaxRecapView(tk.Frame):
         tb_r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
-            tb_r1, text="REKAPITULASI PPN & e-FAKTUR PAJAK",
-            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            tb_r1, text="Rekapitulasi PPN & e-Faktur Pajak",
+            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(
             tb_r1, text="Segarkan", command=self.load_data, size="sm"
         ).pack(side="right")
 
-        btn_efaktur = create_btn_success(
+        btn_efaktur = create_btn_secondary(
             tb_r1, text="Export e-Faktur (CSV)", command=self._export_efaktur_modal, size="sm"
         )
         btn_efaktur.pack(side="right", padx=SP_4)
@@ -919,7 +918,7 @@ class ReportTaxRecapView(tk.Frame):
             dlg.close_modal()
             self._execute_efaktur_export(chosen_type)
 
-        create_btn_success(dlg.bottom_bar, text="Unduh CSV e-Faktur", command=_do_export, size="sm").pack(side="right", padx=(SP_8, 0))
+        create_btn_primary(dlg.bottom_bar, text="Unduh CSV e-Faktur", command=_do_export, size="sm").pack(side="right", padx=(SP_8, 0))
 
     def _execute_efaktur_export(self, doc_type):
         try:

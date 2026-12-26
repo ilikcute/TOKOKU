@@ -190,7 +190,7 @@ class LeaveRequestModal(StandardModal):
         r6 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r6.pack(fill="x")
         tk.Label(r6, text="Lampiran (Opsional):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        create_btn_secondary(r6, text="📎 Pilih Foto Surat Dokter/Bukti", command=self._pick_attachment, size="sm").pack(side="left", padx=(0, SP_8))
+        create_btn_secondary(r6, text="Pilih Foto Surat Dokter/Bukti", command=self._pick_attachment, size="sm").pack(side="left", padx=(0, SP_8))
         self.lbl_att = tk.Label(r6, text="Belum ada file", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_att.pack(side="left")
 
@@ -478,7 +478,7 @@ class EmployeeLeaveView(tk.Frame):
         self.btn_cancel.pack(side="right", padx=(0, SP_4))
         self.btn_reject = create_btn_danger(r1, text="Tolak", command=self._reject_selected, size="sm")
         self.btn_reject.pack(side="right", padx=(0, SP_4))
-        self.btn_approve = create_btn_success(r1, text="Setujui", command=self._approve_selected, size="sm")
+        self.btn_approve = create_btn_secondary(r1, text="Setujui", command=self._approve_selected, size="sm")
         self.btn_approve.pack(side="right", padx=(0, SP_4))
         self.btn_add = create_btn_primary(r1, text="Ajukan Baru", command=self._open_create_modal, size="sm")
         self.btn_add.pack(side="right", padx=(0, SP_6))

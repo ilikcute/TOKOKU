@@ -26,7 +26,6 @@ class POSSalesReturnModal(StandardModal):
             width=width,
             height=height,
             icon_symbol="",
-            subtitle="Pencarian Nota Struk Asal, Pemilihan Item, & Pengembalian Dana Kasir",
             resizable=True,
             on_close=on_completed
         )

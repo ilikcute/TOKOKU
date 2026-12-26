@@ -158,3 +158,86 @@ def test_login_dialog_shows_clear_port_conflict_on_404(root_tk):
     finally:
         if dlg.winfo_exists():
             dlg.destroy()
+
+
+def test_login_dialog_ui_ux_rules_and_inline_validation(root_tk):
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    from desktop.api_client import APIError
+    from desktop.styles import BG_MODAL_HEADER, scale_dpi
+
+    def _collect(w, cls_type):
+        out = [w] if isinstance(w, cls_type) else []
+        for c in w.winfo_children():
+            out.extend(_collect(c, cls_type))
+        return out
+
+    start_ui_pump(root_tk, interval_ms=10)
+    dlg = LoginDialog(root_tk, on_success_callback=lambda _u: None)
+    try:
+        dlg.update()
+        dlg.update_idletasks()
+
+        # 1. Tanpa pita header biru & tanpa bingkai card
+        frames = _collect(dlg, tk.Frame)
+        assert not any(str(f.cget("bg")).lower() == BG_MODAL_HEADER.lower() for f in frames)
+        assert not any(int(f.cget("highlightthickness") or 0) > 0 or int(f.cget("bd") or 0) > 0 for f in frames)
+
+        # 2. Tanpa tanda * pada label & baris Server disembunyikan saat Online
+        labels = _collect(dlg, tk.Label)
+        assert not any("*" in str(l.cget("text")) for l in labels)
+        assert not any("Server:" in str(l.cget("text")) and l.winfo_ismapped() for l in labels)
+
+        # 3. Tinggi input tepat 48px (terverifikasi via winfo_height())
+        expected_h = scale_dpi(48)
+        for ent in (dlg.ent_username, dlg.ent_password):
+            assert str(ent.cget("relief")) == "flat"
+            assert int(ent.cget("bd")) == 0
+            assert ent.winfo_height() == expected_h, f"Tinggi input {ent.winfo_height()} != {expected_h}"
+
+        # 4. Tanpa tombol Batal, "Masuk [Enter]" selebar form & muat di dalam dialog
+        assert not hasattr(dlg, "btn_cancel")
+        assert dlg.btn_login.cget("text") == "Masuk [Enter]"
+        assert dlg.btn_login.winfo_width() >= dlg.ent_username.winfo_width() - 4
+        assert dlg.btn_login.winfo_rooty() + dlg.btn_login.winfo_height() <= dlg.winfo_rooty() + dlg.winfo_height() + 2
+
+        # 5. "Lihat Kata Sandi" tidak tercentang saat dibuka
+        assert dlg.var_show_pwd.get() is False
+        assert not dlg.chk_pwd.instate(["selected"])
+        assert not dlg.chk_pwd.instate(["alternate"])
+        assert dlg.ent_password.cget("show") == "•"
+
+        # 6. Validasi kosong -> error inline tanpa popup warning & tanpa call API
+        with patch("desktop.views.login_dialog.api_client.login") as mock_login, \
+             patch("desktop.views.login_dialog.messagebox.showwarning") as mock_warn:
+            dlg._do_login()
+            dlg.update_idletasks()
+            mock_login.assert_not_called()
+            mock_warn.assert_not_called()
+            assert "wajib diisi" in dlg.lbl_error.cget("text").lower()
+
+        # 7. Gagal autentikasi 401 -> pesan netral inline tanpa bocor detail mentah / popup error
+        dlg.ent_username.insert(0, "admin")
+        dlg.ent_password.insert(0, "salah")
+        with patch("desktop.views.login_dialog.api_client.login", side_effect=APIError("DETAIL_RAHASIA_USER_TIDAK_ADA", status_code=401)), \
+             patch("desktop.views.login_dialog.messagebox.showerror") as mock_err:
+            dlg._do_login()
+            deadline = time.time() + 2.0
+            while time.time() < deadline and "salah" not in dlg.lbl_error.cget("text").lower():
+                time.sleep(0.02)
+                root_tk.update()
+            mock_err.assert_not_called()
+            err_txt = dlg.lbl_error.cget("text")
+            assert "Username atau kata sandi salah" in err_txt
+            assert "DETAIL_RAHASIA" not in err_txt
+
+        # 8. Esc & tombol X jendela tetap terikat untuk menutup dialog
+        assert bool(dlg.bind("<Escape>"))
+        assert bool(dlg.protocol("WM_DELETE_WINDOW"))
+        dlg._close_modal()
+        root_tk.update()
+        assert not dlg.winfo_exists()
+    finally:
+        if dlg.winfo_exists():
+            dlg.destroy()

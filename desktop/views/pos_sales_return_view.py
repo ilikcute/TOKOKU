@@ -8,33 +8,42 @@ from desktop.styles import (
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
-    BG_SUCCESS,
-    BG_SURFACE,
     BG_SURFACE_CARD,
+    BORDER_CONTROL,
     BORDER_DEFAULT,
+    BORDER_FOCUS,
     COLOR_BLUE,
-    COLOR_CYAN,
-    COLOR_GREEN,
     COLOR_PRIMARY,
     COLOR_RED,
-    FONT_NAME,
+    TEXT_ERROR,
     TEXT_MUTED,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
+    TEXT_SECONDARY,
     attach_focus_lifecycle,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
-    TEXT_ERROR,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SUB_SECTION, ds_search_entry
+from desktop.design_system import (
+    FONT_BODY,
+    FONT_EMPHASIS,
+    FONT_LABEL,
+    FONT_MICRO,
+    FONT_SECTION,
+    FONT_SUB_SECTION,
+    bind_readonly_combobox,
+    ds_search_entry,
+)
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.locale_id import is_decimal_unit
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline
+    create_btn_danger,
+    create_btn_outline,
+    create_btn_primary,
+    create_btn_secondary,
 )
 import logging
 from desktop.views.table_helper import sync_tree_empty_state
@@ -68,7 +77,7 @@ class _ReturnStateDict(dict):
 
 class POSSalesReturnView(tk.Frame):
     """
-    ⚡ Halaman Terbuka (Embedded View): Retur Penjualan Konsumen (Sales Return).
+    Halaman Terbuka (Embedded View): Retur Penjualan Konsumen (Sales Return).
     Bekerja persis seperti halaman Master Data & Pengadaan, tetap terbuka di dalam MainWindow:
     1. Pencarian nota struk transaksi asal (No. Nota / Barcode).
     2. Menampilkan informasi transaksi asal (Waktu, Kasir, Pelanggan, Total).
@@ -101,33 +110,33 @@ class POSSalesReturnView(tk.Frame):
 
         tk.Label(
             tb_r1,
-            text="RETUR PENJUALAN KONSUMEN (SALES RETURN)",
+            text="Retur Penjualan Konsumen",
             font=FONT_SUB_SECTION,
-            fg=COLOR_CYAN,
+            fg=TEXT_PRIMARY,
             bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         btn_new_search = create_btn_secondary(
-            tb_r1, text="↺ Nota Baru / Reset", command=self._reset_form, size="sm"
+            tb_r1, text="Nota Baru / Reset", command=self._reset_form, size="sm"
         )
         btn_new_search.pack(side="right")
 
         # Validasi Shift Kasir Warning Box
-        self.warn_shift_box = tk.Frame(card, bg=BG_ERROR, padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=COLOR_RED)
+        self.warn_shift_box = tk.Frame(card, bg=BG_ERROR, padx=SP_12, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=COLOR_RED)
         self.lbl_warn_shift = tk.Label(
             self.warn_shift_box,
-            text="PERINGATAN: Sesi Shift Kasir belum dibuka! Retur penjualan hanya dapat diproses saat ada Shift Kasir aktif.",
+            text="Peringatan: Sesi shift kasir belum dibuka. Retur penjualan hanya dapat diproses saat ada shift kasir aktif.",
             font=FONT_LABEL, fg=TEXT_ERROR, bg=BG_ERROR
         )
         self.lbl_warn_shift.pack(anchor="w")
 
         # --- 1. SECTION PENCARIAN NOTA STRUK ---
-        search_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        search_card.pack(fill="x", padx=SP_12, pady=(SP_12, SP_6))
+        search_card = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6, relief="flat", bd=0)
+        search_card.pack(fill="x", padx=SP_12, pady=(SP_6, SP_6))
 
         tk.Label(
-            search_card, text="No. Struk / Nota Transaksi Asal *:",
-            font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
+            search_card, text="No. Struk / Nota Transaksi Asal *",
+            font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_8))
 
         self.ent_trx_no = ds_search_entry(
@@ -156,49 +165,56 @@ class POSSalesReturnView(tk.Frame):
 
         self.btn_submit_return = create_btn_danger(
             bottom_bar, text="Proses Retur & Pengembalian Dana",
-            command=self._submit_return, size="sm"
+            command=self._submit_return, size="md"
         )
         self.btn_submit_return.pack(side="right", padx=(SP_6, SP_0))
 
-        btn_cancel = create_btn_outline(
-            bottom_bar, text="↺ Reset Form", command=self._reset_form, size="sm"
+        btn_cancel = create_btn_secondary(
+            bottom_bar, text="Reset Form", command=self._reset_form, size="md"
         )
         btn_cancel.pack(side="right")
 
         # --- 4. FORM ALASAN, REFUND, & TOTAL REFUND CARD ---
-        settle_box = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        settle_box = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         settle_box.pack(side="bottom", fill="x", padx=SP_12, pady=(SP_4, SP_6))
 
         settle_box.columnconfigure(1, weight=1)
         settle_box.columnconfigure(3, weight=1)
 
         # Row 0: Alasan Retur & Metode Refund
-        tk.Label(settle_box, text="Alasan Retur *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_2)
+        tk.Label(settle_box, text="Alasan Retur *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", pady=SP_2)
         self.cb_reason = ttk.Combobox(
-            settle_box, state="readonly", width=22, font=FONT_CAPTION,
+            settle_box, state="readonly", width=22, font=FONT_BODY,
             values=["Barang Rusak / Cacat", "Kemasan Bocor / Pecah", "Kadaluarsa (Expired)", "Salah Varian / Ukuran", "Konsumen Batal Beli", "Lainnya"]
         )
         self.cb_reason.set("Barang Rusak / Cacat")
         self.cb_reason.grid(row=0, column=1, sticky="w", padx=SP_6, pady=SP_2)
+        bind_readonly_combobox(self.cb_reason)
 
-        tk.Label(settle_box, text="Cara Pengembalian Dana *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(SP_12, SP_0), pady=SP_2)
+        tk.Label(settle_box, text="Cara Pengembalian Dana *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(SP_12, SP_0), pady=SP_2)
         self.cb_refund_method = ttk.Combobox(
-            settle_box, state="readonly", width=14, font=FONT_CAPTION,
+            settle_box, state="readonly", width=14, font=FONT_BODY,
             values=["CASH", "QRIS", "DEBIT", "CREDIT", "POINT"]
         )
         self.cb_refund_method.set("CASH")
         self.cb_refund_method.grid(row=0, column=3, sticky="w", padx=SP_6, pady=SP_2)
+        bind_readonly_combobox(self.cb_refund_method)
 
         # Row 1: Catatan Tambahan & Grand Total Refund Display
-        tk.Label(settle_box, text="Catatan / Memo:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=SP_2)
-        self.ent_notes = tk.Entry(settle_box, font=FONT_CAPTION, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
-        self.ent_notes.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
+        tk.Label(settle_box, text="Catatan / Memo", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", pady=SP_2)
+        self.ent_notes = tk.Entry(
+            settle_box, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="flat", bd=0, highlightthickness=1,
+            highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS
+        )
+        self.ent_notes.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=scale_dpi(6))
+        attach_focus_lifecycle(self.ent_notes)
 
-        total_badge = tk.Frame(settle_box, bg=BG_SUCCESS, padx=SP_12, pady=SP_2, relief="solid", bd=1, highlightbackground=COLOR_GREEN)
+        total_badge = tk.Frame(settle_box, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         total_badge.grid(row=1, column=2, columnspan=2, sticky="ew", padx=SP_6, pady=SP_2)
 
-        tk.Label(total_badge, text="TOTAL REFUND:", font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SUCCESS).pack(side="left")
-        self.lbl_total_refund = tk.Label(total_badge, text="Rp 0", font=FONT_SECTION, fg=COLOR_GREEN, bg=BG_SUCCESS)
+        tk.Label(total_badge, text="Total Refund:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        self.lbl_total_refund = tk.Label(total_badge, text="Rp 0", font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
         self.lbl_total_refund.pack(side="right")
 
         # Qty Adjust Toolbar (Dipack di atas settle_box)
@@ -384,12 +400,12 @@ class POSSalesReturnView(tk.Frame):
         total_refund = 0.0
         for idx, (item_key, state) in enumerate(self.return_items_state.items(), start=1):
             if state.get("is_exhausted"):
-                chk_icon = "⛔"
+                chk_icon = "[-]"
                 q_orig_str = f"0 {state['unit']} (Habis)"
                 q_ret_str = "-"
                 sub_str = "-"
             else:
-                chk_icon = "☑" if state["selected"] else "⬜"
+                chk_icon = "[x]" if state["selected"] else "[ ]"
                 q_orig_str = f"{state['qty_orig']:g} {state['unit']}".replace(".", ",")
                 q_ret_str = f"{state['qty_ret']:g} {state['unit']}".replace(".", ",") if state["selected"] else "-"
                 subtotal = (state["qty_ret"] * state["unit_price"]) if state["selected"] else 0.0

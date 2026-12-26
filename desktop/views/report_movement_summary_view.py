@@ -184,7 +184,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         )
         self.chk_show_rp.pack(side="left", padx=(SP_10, SP_4))
 
-        btn_export_excel = create_btn_success(
+        btn_export_excel = create_btn_secondary(
             row2, text="Export Excel", size="sm", command=self._export_excel
         )
         btn_export_excel.pack(side="right", padx=(SP_4, SP_0))

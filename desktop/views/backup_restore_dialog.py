@@ -1,83 +1,211 @@
+from datetime import datetime
+import logging
 import os
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
-from datetime import datetime
+from tkinter import filedialog, messagebox, ttk
 
+import desktop.styles as _styles
+from desktop.api_client import ForbiddenError, api_client, post_to_ui, run_in_background
+from desktop.design_system import (
+    auto_wrap_label,
+    bind_readonly_combobox,
+    create_text_input,
+)
+from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.styles import (
-    BG_DARK_AMBER,
+    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
-    BG_MODAL_CARD,
-    BG_MODAL_HEADER,
-    BG_SIDEBAR_HOVER,
+    BG_MODAL_CANVAS,
+    BG_SURFACE_CARD,
     BG_WARNING,
+    BORDER_CONTROL,
     BORDER_DEFAULT,
+    BORDER_FOCUS,
     COLOR_AMBER,
     COLOR_BLUE,
     COLOR_GREEN,
+    COLOR_PRIMARY,
+    COLOR_PRIMARY_SOFT,
     COLOR_RED,
     COLOR_YELLOW,
     FONT_MONO_NAME,
-    FONT_NAME,
+    FONT_SIZE_BODY,
+    FONT_SIZE_CAPTION,
+    FONT_SIZE_H3,
+    INPUT_HEIGHT_MD,
+    MODAL_MAX_HEIGHT_RATIO,
     TEXT_MUTED,
-    TEXT_ON_DARK,
     TEXT_PRIMARY,
-    TEXT_TEAL_LIGHT,
+    TEXT_SECONDARY,
     TEXT_WARNING,
+    _get_monitor_for_window,
     center_window,
     clamp_window_geometry,
+    font_px,
     get_zebra_tag,
     scale_dpi,
     setup_treeview_zebra_striping,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_LABEL, FONT_MICRO, FONT_SUB_SECTION, auto_wrap_label, ds_search_entry
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20, SP_32
-from desktop.api_client import api_client, post_to_ui, run_in_background, ForbiddenError
-from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_outline, create_btn_cancel
+    create_bordered_button,
+    create_btn_danger,
+    create_btn_primary,
 )
-
+from desktop.views.modal_helper import StandardModal
 from tools.backup_db import (
     PROJECT_ROOT,
-    run_full_backup,
-    run_database_restore,
     list_backup_files,
+    run_database_restore,
+    run_full_backup,
     verify_backup_checksum,
-)
-from tools.windows_task_scheduler import (
-    get_scheduler_status,
-    register_scheduled_task,
-    delete_scheduled_task,
-    run_scheduled_task_now,
 )
 from tools.scheduled_backup_runner import (
     load_schedule_config,
     save_schedule_config,
 )
-import logging
-from desktop.styles import FONT_ITALIC, FONT_MONO_LG
+from tools.windows_task_scheduler import (
+    delete_scheduled_task,
+    get_scheduler_status,
+    register_scheduled_task,
+    run_scheduled_task_now,
+)
+
 logger = logging.getLogger(__name__)
+
+
+def _configure_backup_styles(widget):
+    body_font = font_px(FONT_SIZE_BODY)
+    bold_font = font_px(FONT_SIZE_BODY, "bold")
+    widget.option_add("*TCombobox*Listbox.font", body_font)
+
+    st = ttk.Style(widget)
+    st.configure(
+        "Backup.TNotebook",
+        background=BG_MODAL_CANVAS,
+        borderwidth=0,
+        tabmargins=[SP_0, SP_0, SP_0, SP_0],
+    )
+    st.configure(
+        "Backup.TNotebook.Tab",
+        font=bold_font,
+        padding=[scale_dpi(SP_16), scale_dpi(SP_8)],
+        background=BG_INPUT_MUTED,
+        foreground=TEXT_SECONDARY,
+        borderwidth=1,
+    )
+    st.map(
+        "Backup.TNotebook.Tab",
+        background=[("selected", BG_MODAL_CANVAS), ("active", COLOR_PRIMARY_SOFT)],
+        foreground=[("selected", COLOR_PRIMARY), ("active", COLOR_PRIMARY)],
+    )
+    st.configure(
+        "Backup.TCombobox",
+        padding=[scale_dpi(SP_12), scale_dpi(SP_4)],
+        font=body_font,
+        fieldbackground=BG_INPUT_FIELD,
+        background=BG_INPUT_FIELD,
+        foreground=TEXT_PRIMARY,
+        bordercolor=BORDER_CONTROL,
+        lightcolor=BORDER_CONTROL,
+        darkcolor=BORDER_CONTROL,
+        arrowcolor=TEXT_PRIMARY,
+        relief="flat",
+        borderwidth=1,
+    )
+    st.map(
+        "Backup.TCombobox",
+        bordercolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+        fieldbackground=[("readonly", BG_INPUT_FIELD)],
+        selectbackground=[("readonly", BG_INPUT_FIELD)],
+        selectforeground=[("readonly", TEXT_PRIMARY)],
+    )
+    st.configure(
+        "Backup.TCheckbutton",
+        background=BG_MODAL_CANVAS,
+        foreground=TEXT_PRIMARY,
+        font=body_font,
+    )
+    st.map(
+        "Backup.TCheckbutton",
+        background=[("active", BG_MODAL_CANVAS), ("disabled", BG_MODAL_CANVAS)],
+        foreground=[("disabled", TEXT_MUTED)],
+    )
+    st.configure(
+        "Backup.TSpinbox",
+        font=body_font,
+        fieldbackground=BG_INPUT_FIELD,
+        foreground=TEXT_PRIMARY,
+        bordercolor=BORDER_CONTROL,
+        padding=[scale_dpi(SP_8), scale_dpi(SP_4)],
+    )
+    st.configure(
+        "Backup.Treeview",
+        font=body_font,
+        rowheight=scale_dpi(32),
+        background=BG_SURFACE_CARD,
+        fieldbackground=BG_SURFACE_CARD,
+        foreground=TEXT_PRIMARY,
+        borderwidth=0,
+    )
+    st.configure(
+        "Backup.Treeview.Heading",
+        font=bold_font,
+        background=BG_INPUT_MUTED,
+        foreground=TEXT_PRIMARY,
+        relief="flat",
+        borderwidth=0,
+        padding=[scale_dpi(SP_8), scale_dpi(SP_4)],
+    )
+    st.map("Backup.Treeview.Heading", background=[("active", COLOR_PRIMARY_SOFT)])
+
+
+def _attach_auto_scrollbars(container, tree):
+    container.rowconfigure(0, weight=1)
+    container.columnconfigure(0, weight=1)
+    scroll_y = ttk.Scrollbar(container, orient="vertical", command=tree.yview)
+    scroll_x = ttk.Scrollbar(container, orient="horizontal", command=tree.xview)
+
+    def _sync_y(first, last):
+        scroll_y.set(first, last)
+        try:
+            scroll_y.grid_remove() if (float(first) <= 0.0 and float(last) >= 1.0) else scroll_y.grid()
+        except Exception:
+            pass
+
+    def _sync_x(first, last):
+        scroll_x.set(first, last)
+        try:
+            scroll_x.grid_remove() if (float(first) <= 0.0 and float(last) >= 1.0) else scroll_x.grid()
+        except Exception:
+            pass
+
+    tree.configure(yscrollcommand=_sync_y, xscrollcommand=_sync_x)
+    tree.grid(row=0, column=0, sticky="nsew")
+    scroll_y.grid(row=0, column=1, sticky="ns")
+    scroll_x.grid(row=1, column=0, sticky="ew")
+    scroll_y.grid_remove()
+    scroll_x.grid_remove()
 
 
 class OperationLoadingModal(tk.Toplevel):
     """
-    Modal Dialog Animasi & Proteksi Multi-Klik:
-    Mencegah window freeze / Not Responding di Windows selama operasi I/O database berat.
+    Modal Dialog Animasi & Proteksi Multi-Klik selama operasi I/O database berat.
+    Tanpa pita header berwarna, tanpa bingkai berlapis.
     """
+
     def __init__(
         self,
         parent,
         title="Sedang Memproses Database...",
-        header_title="PROSES DATABASE SEDANG BERJALAN",
+        header_title="Proses Database Sedang Berjalan",
         header_subtitle="Sistem sedang memproses data secara aman. Mohon tunggu...",
         default_headline="Sedang Memulihkan Database...",
         steps=None,
         warn_text=None,
         on_cancel=None,
         width=520,
-        height=310
+        height=270,
     ):
         super().__init__(parent)
         self._parent = parent
@@ -94,14 +222,14 @@ class OperationLoadingModal(tk.Toplevel):
         self._anim_timer = None
         self._is_closed = False
 
-        if on_cancel is not None and height == 310:
-            height = 355
+        if on_cancel is not None and height == 270:
+            height = 315
 
         sw, sh = scale_dpi(width), scale_dpi(height)
         self.title(title)
         self.geometry(f"{sw}x{sh}")
         self.resizable(False, False)
-        self.configure(bg=BG_MODAL_CARD)
+        self.configure(bg=BG_MODAL_CANVAS)
         self.transient(parent)
 
         try:
@@ -116,61 +244,82 @@ class OperationLoadingModal(tk.Toplevel):
         except Exception:
             pass
 
-        # 1. Header Frame
-        header = tk.Frame(self, bg=BG_MODAL_HEADER, padx=SP_16, pady=SP_10)
-        header.pack(fill="x", side="top")
+        bold_font = font_px(FONT_SIZE_BODY, "bold")
+        caption_font = font_px(FONT_SIZE_CAPTION)
+        h3_font = font_px(FONT_SIZE_H3, "bold")
+        mono_font = font_px(FONT_SIZE_H3, "bold", family=FONT_MONO_NAME)
 
-        header_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        header_box.pack(side="left", fill="both", expand=True)
-        tk.Label(header_box, text=header_title, font=FONT_LABEL, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w")
-        tk.Label(header_box, text=header_subtitle, font=FONT_MICRO, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER, anchor="w").pack(anchor="w", pady=(0, 0))
-
-        # 2. Main Body Container
-        body = tk.Frame(self, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_12)
+        body = tk.Frame(self, bg=BG_MODAL_CANVAS, padx=SP_24, pady=SP_16)
         body.pack(fill="both", expand=True)
 
-        status_box = tk.Frame(body, bg=BG_MODAL_CARD)
-        status_box.pack(fill="x", pady=(SP_2, SP_6))
+        tk.Label(
+            body, text=header_title, font=h3_font, fg=TEXT_PRIMARY,
+            bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_2))
+        lbl_sub = tk.Label(
+            body, text=header_subtitle, font=caption_font, fg=TEXT_MUTED,
+            bg=BG_MODAL_CANVAS, anchor="w", justify="left"
+        )
+        lbl_sub.pack(fill="x", pady=(SP_0, SP_12))
+        auto_wrap_label(lbl_sub, margin=SP_8, min_width=200)
 
-        self.lbl_anim_icon = tk.Label(status_box, text="|", width=3, font=FONT_MONO_LG, fg=COLOR_BLUE, bg=BG_MODAL_CARD)
-        self.lbl_anim_icon.pack(side="left", padx=(0, SP_10))
+        status_box = tk.Frame(body, bg=BG_MODAL_CANVAS)
+        status_box.pack(fill="x", pady=(SP_0, SP_8))
 
-        text_sub_box = tk.Frame(status_box, bg=BG_MODAL_CARD)
+        self.lbl_anim_icon = tk.Label(status_box, text="|", width=3, font=mono_font, fg=COLOR_BLUE, bg=BG_MODAL_CANVAS)
+        self.lbl_anim_icon.pack(side="left", padx=(SP_0, SP_8))
+
+        text_sub_box = tk.Frame(status_box, bg=BG_MODAL_CANVAS)
         text_sub_box.pack(side="left", fill="both", expand=True)
-        self.lbl_headline = tk.Label(text_sub_box, text=default_headline, font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w")
-        self.lbl_headline.pack(anchor="w")
-        self.lbl_step_detail = tk.Label(text_sub_box, text=self._steps[0], font=FONT_MICRO, fg=COLOR_BLUE, bg=BG_MODAL_CARD, anchor="w")
-        self.lbl_step_detail.pack(anchor="w", pady=(0, 0))
+        self.lbl_headline = tk.Label(text_sub_box, text=default_headline, font=bold_font, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w")
+        self.lbl_headline.pack(fill="x")
+        self.lbl_step_detail = tk.Label(text_sub_box, text=self._steps[0], font=caption_font, fg=COLOR_BLUE, bg=BG_MODAL_CANVAS, anchor="w", justify="left")
+        self.lbl_step_detail.pack(fill="x")
+        auto_wrap_label(self.lbl_step_detail, margin=SP_8, min_width=180)
 
-        # 3. Indeterminate Progress Bar & Timer
-        self.prog_bar = ttk.Progressbar(body, mode="indeterminate", length=scale_dpi(450))
-        self.prog_bar.pack(fill="x", pady=(SP_8, SP_6))
+        self.prog_bar = ttk.Progressbar(body, mode="indeterminate")
+        self.prog_bar.pack(fill="x", pady=(SP_8, SP_4))
         try:
             self.prog_bar.start(10)
         except Exception:
             pass
 
-        self.lbl_timer = tk.Label(body, text="Waktu berjalan: 00:00 detik (sedang bekerja...)", font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w")
-        self.lbl_timer.pack(fill="x", pady=(0, SP_8))
-
-        # 4. Multi-Click Protection Warning Box
-        warn_box = tk.Frame(body, bg=BG_WARNING, padx=SP_12, pady=SP_8, relief="solid", bd=1, highlightbackground=COLOR_YELLOW)
-        warn_box.pack(fill="x", pady=(SP_2, 0))
-        warning_msg = warn_text or (
-            "PROTEKSI SISTEM AKTIF:\n"
-            "Semua klik dikunci sementara untuk mencegah Not Responding.\n"
-            "Mohon tunggu dan JANGAN menutup aplikasi sampai proses selesai!"
+        self.lbl_timer = tk.Label(
+            body, text="Waktu berjalan: 00:00 detik (sedang bekerja...)",
+            font=caption_font, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, anchor="w"
         )
-        tk.Label(warn_box, text=warning_msg, font=FONT_MICRO, fg=TEXT_WARNING, bg=BG_WARNING, justify="left").pack(anchor="w")
+        self.lbl_timer.pack(fill="x", pady=(SP_0, SP_8))
+
+        warn_box = tk.Frame(
+            body,
+            bg=BG_WARNING,
+            padx=SP_12,
+            pady=SP_8,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+        )
+        warn_box.pack(fill="x", pady=(SP_2, SP_0))
+        warning_msg = warn_text or (
+            "Semua klik dikunci sementara untuk mencegah Not Responding.\n"
+            "Mohon tunggu dan jangan menutup aplikasi sampai proses selesai."
+        )
+        lbl_warn = tk.Label(
+            warn_box, text=warning_msg, font=caption_font, fg=TEXT_WARNING,
+            bg=BG_WARNING, justify="left", anchor="w"
+        )
+        lbl_warn.pack(fill="x")
+        auto_wrap_label(lbl_warn, margin=SP_12, min_width=180)
 
         self.btn_cancel_op = None
         if self._on_cancel is not None:
-            btn_row = tk.Frame(body, bg=BG_MODAL_CARD)
-            btn_row.pack(fill="x", pady=(SP_10, SP_0))
-            self.btn_cancel_op = create_btn_cancel(
-                btn_row, text="Batalkan Proses", command=self._handle_cancel, size="sm", variant="outline"
+            btn_row = tk.Frame(body, bg=BG_MODAL_CANVAS)
+            btn_row.pack(fill="x", pady=(SP_12, SP_0))
+            cancel_wrap, self.btn_cancel_op = create_bordered_button(
+                btn_row, text="Batalkan Proses", variant="secondary", size="sm", command=self._handle_cancel
             )
-            self.btn_cancel_op.pack(side="right")
+            cancel_wrap.pack(side="right")
 
         self._tick_animation()
 
@@ -246,26 +395,62 @@ class OperationLoadingModal(tk.Toplevel):
 
 class BackupRestoreDialog(StandardModal):
     """
-    MODAL TERPADU TOKOKU:
-    Manajemen Backup Manual, Restore Aman (Safety Net + RBAC), dan Penjadwalan Otomatis OS.
+    Modal terpadu: Backup Manual, Restore Aman (Safety Net + RBAC), & Jadwal Otomatis OS.
+    Tanpa pita header, tanpa subjudul, tanpa bingkai berlapis.
     """
+
     def __init__(self, parent, main_app=None):
         self.main_app = main_app
         self.is_processing = False
 
+        try:
+            _mx, _my, sw, sh = _get_monitor_for_window(parent)
+            tk_sw, tk_sh = int(parent.winfo_screenwidth()), int(parent.winfo_screenheight())
+            if tk_sw > 0:
+                sw = min(sw, tk_sw)
+            if tk_sh > 0:
+                sh = min(sh, tk_sh)
+            dpi = max(1.0, float(_styles.DPI_SCALE))
+            dlg_w = min(860, max(780, int((sw - scale_dpi(40)) / dpi)))
+            dlg_h = min(600, max(480, int((sh * MODAL_MAX_HEIGHT_RATIO) / dpi)))
+        except Exception:
+            dlg_w, dlg_h = 880, 600
+
         super().__init__(
             parent,
             title="Manajemen Backup & Restore Database",
-            width=860,
-            height=600,
-            icon_symbol="",
-            subtitle="Pencadangan, Pemulihan Aman Bergaransi, & Penjadwalan Otomatis Windows",
-            resizable=True
+            width=dlg_w,
+            height=dlg_h,
+            resizable=True,
+            scrollable=False,
         )
 
         self.protocol("WM_DELETE_WINDOW", self.close_modal)
         self._build_tabs()
+        self._fit_geometry()
+        self.after_idle(self._fit_geometry)
         self.after(30, self._load_initial_data)
+
+    def _fit_geometry(self):
+        try:
+            if not self.winfo_exists():
+                return
+            self.update_idletasks()
+            _mx, _my, sw, sh = _get_monitor_for_window(self)
+            tk_sw, tk_sh = int(self.winfo_screenwidth()), int(self.winfo_screenheight())
+            if tk_sw > 0:
+                sw = min(sw, tk_sw)
+            if tk_sh > 0:
+                sh = min(sh, tk_sh)
+            max_w = max(scale_dpi(680), sw - scale_dpi(40))
+            max_h = max(scale_dpi(420), int(sh * MODAL_MAX_HEIGHT_RATIO))
+            tw = min(self.modal_width, max_w)
+            th = min(self.modal_height, max_h)
+            self.modal_width, self.modal_height = tw, th
+            self.geometry(f"{tw}x{th}")
+            center_window(self, tw, th, self.parent)
+        except Exception:
+            pass
 
     def _load_initial_data(self):
         if self.winfo_exists():
@@ -278,7 +463,7 @@ class BackupRestoreDialog(StandardModal):
                 "Proses Sedang Berjalan",
                 "Operasi database (backup/restore) sedang berlangsung.\n"
                 "Harap tunggu hingga proses selesai demi keamanan integritas data!",
-                parent=self
+                parent=self,
             )
             return "break"
         super().close_modal()
@@ -294,12 +479,15 @@ class BackupRestoreDialog(StandardModal):
         status_lbl.config(text=status_text, fg=status_color)
 
     def _build_tabs(self):
-        self.notebook = ttk.Notebook(self.card_container)
-        self.notebook.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
+        _configure_backup_styles(self)
+        self.btn_cancel.configure(text="Tutup [Esc]")
 
-        self.tab_backup = tk.Frame(self.notebook, bg=BG_MODAL_CARD)
-        self.tab_restore = tk.Frame(self.notebook, bg=BG_MODAL_CARD)
-        self.tab_schedule = tk.Frame(self.notebook, bg=BG_MODAL_CARD)
+        self.notebook = ttk.Notebook(self.card_container, style="Backup.TNotebook")
+        self.notebook.pack(fill="both", expand=True)
+
+        self.tab_backup = tk.Frame(self.notebook, bg=BG_MODAL_CANVAS, padx=SP_12, pady=SP_12)
+        self.tab_restore = tk.Frame(self.notebook, bg=BG_MODAL_CANVAS, padx=SP_12, pady=SP_12)
+        self.tab_schedule = tk.Frame(self.notebook, bg=BG_MODAL_CANVAS, padx=SP_12, pady=SP_12)
 
         self.notebook.add(self.tab_backup, text="Backup Database")
         self.notebook.add(self.tab_restore, text="Restore Database (Dilindungi)")
@@ -313,80 +501,105 @@ class BackupRestoreDialog(StandardModal):
     # TAB 1: BACKUP DATABASE
     # =========================================================================
     def _build_backup_tab(self):
+        body_font = font_px(FONT_SIZE_BODY)
+        bold_font = font_px(FONT_SIZE_BODY, "bold")
+        caption_font = font_px(FONT_SIZE_CAPTION)
+        h3_font = font_px(FONT_SIZE_H3, "bold")
         tab = self.tab_backup
-        form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_10)
-        form_frame.pack(fill="x")
 
-        # Row 1: Folder Tujuan
-        tk.Label(form_frame, text="Folder Tujuan Backup:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=0, column=0, sticky="w", pady=(SP_0, SP_4))
-        dest_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        dest_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_10))
+        tk.Label(
+            tab, text="Folder Tujuan Backup", font=bold_font,
+            fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_4))
+
+        dest_box = tk.Frame(tab, bg=BG_MODAL_CANVAS)
+        dest_box.pack(fill="x", pady=(SP_0, SP_12))
 
         default_dest = os.path.join(PROJECT_ROOT, "backups")
-        self.ent_backup_dest = ds_search_entry(dest_box, placeholder="", font=FONT_BODY)
-        self.ent_backup_dest.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
+        dest_wrap, self.ent_backup_dest = create_text_input(
+            dest_box, font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
+        )
+        dest_wrap.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         self.ent_backup_dest.insert(0, default_dest)
 
-        create_btn_secondary(dest_box, text="Browse...", command=self._browse_backup_dest, size="sm").pack(side="left")
+        browse_wrap, _btn_browse = create_bordered_button(
+            dest_box, text="Browse...", variant="secondary", size="md", command=self._browse_backup_dest
+        )
+        browse_wrap.pack(side="left")
 
-        # Row 2: Database Options
-        opt_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        opt_box.grid(row=2, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_12))
+        opt_box = tk.Frame(tab, bg=BG_MODAL_CANVAS)
+        opt_box.pack(fill="x", pady=(SP_0, SP_12))
 
         self.var_bk_mysql = tk.BooleanVar(value=True)
         self.var_bk_sqlite = tk.BooleanVar(value=True)
         self.var_bk_verify = tk.BooleanVar(value=False)
 
-        ttk.Checkbutton(opt_box, text="MySQL Server (pos_inventory_db)", variable=self.var_bk_mysql).pack(side="left", padx=(SP_0, SP_16))
-        ttk.Checkbutton(opt_box, text="SQLite Lokal Mirror (tokoku.db)", variable=self.var_bk_sqlite).pack(side="left", padx=(SP_0, SP_16))
-        ttk.Checkbutton(opt_box, text="Uji Restore Penuh (lambat untuk DB besar)", variable=self.var_bk_verify).pack(side="left")
+        ttk.Checkbutton(opt_box, text="MySQL Server (pos_inventory_db)", variable=self.var_bk_mysql, style="Backup.TCheckbutton").pack(side="left", padx=(SP_0, SP_16))
+        ttk.Checkbutton(opt_box, text="SQLite Lokal Mirror (tokoku.db)", variable=self.var_bk_sqlite, style="Backup.TCheckbutton").pack(side="left", padx=(SP_0, SP_16))
+        ttk.Checkbutton(opt_box, text="Uji Restore Penuh (lambat untuk DB besar)", variable=self.var_bk_verify, style="Backup.TCheckbutton").pack(side="left")
 
-        # Row 3: Action Trigger & Progress
-        act_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        act_box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
+        act_box = tk.Frame(tab, bg=BG_MODAL_CANVAS)
+        act_box.pack(fill="x", pady=(SP_0, SP_12))
 
-        self.btn_run_backup = create_btn_success(act_box, text="Jalankan Backup Sekarang", command=self._do_run_backup_manual, size="md")
+        self.btn_run_backup = create_btn_primary(
+            act_box, text="Jalankan Backup Sekarang", command=self._do_run_backup_manual, size="md"
+        )
         self.btn_run_backup.pack(side="left")
 
-        self.lbl_backup_status = tk.Label(act_box, text="Siap menjalankan pencadangan.", font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
-        self.lbl_backup_status.pack(side="left", padx=(SP_16, SP_0))
+        self.lbl_backup_status = tk.Label(
+            act_box, text="Siap menjalankan pencadangan.",
+            font=caption_font, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, anchor="w"
+        )
+        self.lbl_backup_status.pack(side="left", fill="x", expand=True, padx=(SP_16, SP_0))
+        auto_wrap_label(self.lbl_backup_status, margin=SP_8, min_width=160)
 
-        ttk.Separator(tab, orient="horizontal").pack(fill="x", padx=SP_12, pady=SP_4)
+        tk.Frame(tab, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_0, SP_12))
 
-        # History Header & Action Buttons
-        hist_header = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_6)
-        hist_header.pack(fill="x")
-        tk.Label(hist_header, text="Riwayat File Backup Terkini:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left")
+        hist_header = tk.Frame(tab, bg=BG_MODAL_CANVAS)
+        hist_header.pack(fill="x", pady=(SP_0, SP_8))
+        tk.Label(hist_header, text="Riwayat File Backup Terkini", font=h3_font, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="left")
 
-        create_btn_outline(hist_header, text="Buka Folder", command=self._open_backup_folder, size="sm").pack(side="right", padx=(SP_6, SP_0))
-        self.btn_verify_sha = create_btn_outline(hist_header, text="Verifikasi SHA-256", command=self._verify_selected_history_checksum, size="sm")
-        self.btn_verify_sha.pack(side="right", padx=(SP_6, SP_0))
-        create_btn_secondary(hist_header, text="Refresh", command=self._load_history_list, size="sm").pack(side="right")
+        open_wrap, _btn_open = create_bordered_button(
+            hist_header, text="Buka Folder", variant="secondary", size="sm", command=self._open_backup_folder
+        )
+        open_wrap.pack(side="right", padx=(SP_8, SP_0))
 
-        # Treeview History
-        tree_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_4)
+        sha_wrap, self.btn_verify_sha = create_bordered_button(
+            hist_header, text="Verifikasi SHA-256", variant="secondary", size="sm", command=self._verify_selected_history_checksum
+        )
+        sha_wrap.pack(side="right", padx=(SP_8, SP_0))
+
+        ref_wrap, _btn_ref = create_bordered_button(
+            hist_header, text="Segarkan", variant="secondary", size="sm", command=self._load_history_list
+        )
+        ref_wrap.pack(side="right")
+
+        tree_frame = tk.Frame(
+            tab,
+            bg=BG_SURFACE_CARD,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+        )
         tree_frame.pack(fill="both", expand=True)
 
         cols_spec = (
-            ("filename", "Nama File Backup", 250, "w"),
-            ("db_type", "Tipe Database", 90, "center"),
-            ("size", "Ukuran", 80, "e"),
-            ("created_at", "Tanggal Dibuat", 140, "center"),
-            ("checksum", "Status Checksum SHA-256", 140, "center"),
+            ("filename", "Nama File Backup", 260, "w"),
+            ("db_type", "Tipe Database", 100, "center"),
+            ("size", "Ukuran", 88, "e"),
+            ("created_at", "Tanggal Dibuat", 150, "center"),
+            ("checksum", "Status Checksum SHA-256", 150, "center"),
         )
-        self.tree_history = ttk.Treeview(tree_frame, columns=tuple(c[0] for c in cols_spec), show="headings", height=8)
+        self.tree_history = ttk.Treeview(
+            tree_frame, columns=tuple(c[0] for c in cols_spec), show="headings", style="Backup.Treeview"
+        )
         for key, text, width, anchor in cols_spec:
-            self.tree_history.heading(key, text=text)
-            self.tree_history.column(key, width=width, anchor=anchor)
+            self.tree_history.heading(key, text=text, anchor=anchor)
+            self.tree_history.column(key, width=scale_dpi(width), anchor=anchor)
 
-        scroll_y = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree_history.yview)
-        scroll_x = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.tree_history.xview)
-        self.tree_history.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
-
-        scroll_x.pack(side="bottom", fill="x")
-        self.tree_history.pack(side="left", fill="both", expand=True)
-        scroll_y.pack(side="right", fill="y")
         setup_treeview_zebra_striping(self.tree_history)
+        _attach_auto_scrollbars(tree_frame, self.tree_history)
 
     def _browse_backup_dest(self):
         d = filedialog.askdirectory(initialdir=self.ent_backup_dest.get(), parent=self)
@@ -399,7 +612,7 @@ class BackupRestoreDialog(StandardModal):
         if os.path.isdir(dest):
             os.startfile(dest)
         else:
-            messagebox.showwarning("Folder Tidak Ada", f"Folder `{dest}` belum dibuat.", parent=self)
+            messagebox.showwarning("Folder Tidak Ada", f"Folder '{dest}' belum dibuat.", parent=self)
 
     def _load_history_list(self):
         dest = self.ent_backup_dest.get()
@@ -417,9 +630,8 @@ class BackupRestoreDialog(StandardModal):
             elif f["checksum_valid"] is False:
                 chk_status = "KORUP"
             else:
-                # Hindari hashing otomatis puluhan GB saat membuka dialog; verifikasi on-demand via tombol.
                 chk_status = "SIAP (.sha256)"
-            sz_str = f"{f['file_size_kb']:.1f} KB" if f['file_size_kb'] < 1024 else f"{(f['file_size_kb']/1024):.2f} MB"
+            sz_str = f"{f['file_size_kb']:.1f} KB" if f["file_size_kb"] < 1024 else f"{(f['file_size_kb'] / 1024):.2f} MB"
             date_str = f.get("created_at") or f.get("created_at_str", "-")
             iid = self.tree_history.insert("", "end", values=(f["filename"], f["db_type"], sz_str, date_str, chk_status), tags=(tag,))
             self._history_map[iid] = f
@@ -470,11 +682,11 @@ class BackupRestoreDialog(StandardModal):
         loading_modal = OperationLoadingModal(
             self,
             title="Memproses Backup Database...",
-            header_title="PROSES BACKUP DATABASE SEDANG BERJALAN",
+            header_title="Proses Backup Database Sedang Berjalan",
             header_subtitle="Sistem sedang mencadangkan database dan menghitung checksum SHA-256",
             default_headline="Sedang Mencadangkan Database...",
             steps=["Menyiapkan eksekusi backup database..."],
-            warn_text="PROTEKSI SISTEM AKTIF:\nSemua klik dikunci sementara untuk mencegah Not Responding.\nGunakan tombol 'Batalkan Proses' di bawah jika perlu menghentikan backup.",
+            warn_text="Semua klik dikunci sementara untuk mencegah Not Responding.\nGunakan tombol 'Batalkan Proses' di bawah jika perlu menghentikan backup.",
             on_cancel=cancel_event.set,
         )
 
@@ -538,67 +750,109 @@ class BackupRestoreDialog(StandardModal):
     # TAB 2: RESTORE DATABASE (RBAC PROTECTED)
     # =========================================================================
     def _build_restore_tab(self):
+        body_font = font_px(FONT_SIZE_BODY)
+        bold_font = font_px(FONT_SIZE_BODY, "bold")
+        caption_font = font_px(FONT_SIZE_CAPTION)
         tab = self.tab_restore
 
-        # Warning / Safety Card
-        warn_card = tk.Frame(tab, bg=BG_WARNING, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=COLOR_YELLOW)
-        warn_card.pack(fill="x", padx=SP_12, pady=(SP_10, SP_8))
+        warn_card = tk.Frame(
+            tab,
+            bg=BG_WARNING,
+            padx=SP_12,
+            pady=SP_12,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+        )
+        warn_card.pack(fill="x", pady=(SP_0, SP_12))
 
-        lbl_safety = tk.Label(warn_card, text="PERLINDUNGAN BERLAPIS & SAFETY NET RESTORE:", font=FONT_LABEL, fg=TEXT_WARNING, bg=BG_WARNING)
-        lbl_safety.pack(anchor="w")
-        auto_wrap_label(lbl_safety)
+        tk.Label(
+            warn_card, text="Perlindungan Berlapis & Safety Net Restore",
+            font=bold_font, fg=TEXT_WARNING, bg=BG_WARNING, anchor="w"
+        ).pack(fill="x")
 
         lbl_restore = tk.Label(
             warn_card,
-            text="• Operasi Restore menimpa database aktif dengan kondisi dari file backup yang dipilih.\n"
-                 "• Zero-Data-Loss: Sistem secara otomatis membuat Safety Net Backup kondisi database saat ini sebelum menimpa data.\n"
-                 "• Verifikasi Checksum SHA-256 wajib lolos untuk mencegah restore file yang rusak/korup.\n"
-                 "• Operasi ini dilindungi hak akses khusus Administrator.",
-            font=FONT_MICRO, fg=BG_DARK_AMBER, bg=BG_WARNING, justify="left"
+            text=(
+                "- Operasi Restore menimpa database aktif dengan kondisi dari file backup yang dipilih.\n"
+                "- Sistem otomatis membuat Safety Net Backup database saat ini sebelum menimpa data.\n"
+                "- Verifikasi Checksum SHA-256 wajib lolos untuk mencegah restore file yang rusak.\n"
+                "- Operasi ini dilindungi hak akses khusus Administrator."
+            ),
+            font=caption_font,
+            fg=TEXT_WARNING,
+            bg=BG_WARNING,
+            justify="left",
+            anchor="w",
         )
-        lbl_restore.pack(anchor="w", pady=(SP_4, SP_0))
-        auto_wrap_label(lbl_restore)
+        lbl_restore.pack(fill="x", pady=(SP_4, SP_0))
+        auto_wrap_label(lbl_restore, margin=SP_12, min_width=220)
 
-        # Form File Picker
-        form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_8)
-        form_frame.pack(fill="x")
-        tk.Label(form_frame, text="Pilih File Backup yang Ingin Direstore (.sql atau .db):", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=0, column=0, sticky="w", pady=(SP_0, SP_4))
+        tk.Label(
+            tab, text="Pilih File Backup (.sql atau .db)", font=bold_font,
+            fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_4))
 
-        picker_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        picker_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
+        picker_box = tk.Frame(tab, bg=BG_MODAL_CANVAS)
+        picker_box.pack(fill="x", pady=(SP_0, SP_8))
 
-        self.ent_restore_file = ds_search_entry(
-            picker_box, placeholder_text="Klik 'Pilih File Backup...' untuk memilih file .sql atau .db",
-            font=FONT_BODY
+        rf_wrap, self.ent_restore_file = create_text_input(
+            picker_box, font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
         )
-        self.ent_restore_file.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
-        create_btn_primary(picker_box, text="Pilih File Backup...", command=self._browse_restore_file, size="sm").pack(side="left")
+        rf_wrap.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
+
+        pick_wrap, _btn_pick = create_bordered_button(
+            picker_box, text="Pilih File Backup...", variant="secondary", size="md", command=self._browse_restore_file
+        )
+        pick_wrap.pack(side="left")
 
         self.var_clean_restore = tk.BooleanVar(value=True)
-        cb_clean = ttk.Checkbutton(form_frame, text="Pembersihan Total Residu (Clean Recreate DB target setelah Safety Net selesai)", variable=self.var_clean_restore)
-        cb_clean.grid(row=2, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_4))
+        ttk.Checkbutton(
+            tab,
+            text="Pembersihan Total Residu (Clean Recreate DB target setelah Safety Net selesai)",
+            variable=self.var_clean_restore,
+            style="Backup.TCheckbutton",
+        ).pack(anchor="w", pady=(SP_0, SP_12))
 
-        # Metadata Preview Box
-        self.meta_card = tk.Frame(tab, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        self.meta_card.pack(fill="x", padx=SP_12, pady=(SP_0, SP_12))
+        self.meta_card = tk.Frame(
+            tab,
+            bg=BG_INPUT_MUTED,
+            padx=SP_12,
+            pady=SP_12,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+        )
+        self.meta_card.pack(fill="x", pady=(SP_0, SP_12))
 
-        self.lbl_meta_type = tk.Label(self.meta_card, text="Tipe Database : -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
-        self.lbl_meta_type.pack(anchor="w")
-        self.lbl_meta_size = tk.Label(self.meta_card, text="Ukuran File   : -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
-        self.lbl_meta_size.pack(anchor="w")
-        self.lbl_meta_checksum = tk.Label(self.meta_card, text="Status SHA-256: -", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
-        self.lbl_meta_checksum.pack(anchor="w")
+        self.lbl_meta_type = tk.Label(self.meta_card, text="Tipe Database : -", font=body_font, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w")
+        self.lbl_meta_type.pack(fill="x")
+        self.lbl_meta_size = tk.Label(self.meta_card, text="Ukuran File   : -", font=body_font, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w")
+        self.lbl_meta_size.pack(fill="x")
+        self.lbl_meta_checksum = tk.Label(self.meta_card, text="Status SHA-256: -", font=bold_font, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w")
+        self.lbl_meta_checksum.pack(fill="x")
 
-        self.lbl_meta_warning = tk.Label(self.meta_card, text="", font=FONT_LABEL, fg=COLOR_AMBER, bg=BG_INPUT_MUTED, wraplength=480, justify="left")
+        self.lbl_meta_warning = tk.Label(
+            self.meta_card, text="", font=caption_font, fg=COLOR_AMBER,
+            bg=BG_INPUT_MUTED, justify="left", anchor="w"
+        )
+        auto_wrap_label(self.lbl_meta_warning, margin=SP_12, min_width=220)
 
-        # Restore Action Bar
-        act_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_4)
+        act_frame = tk.Frame(tab, bg=BG_MODAL_CANVAS)
         act_frame.pack(fill="x")
-        self.btn_run_restore = create_btn_danger(act_frame, text="Mulai Restore Database...", command=self._do_restore_with_rbac, size="md")
+        self.btn_run_restore = create_btn_danger(
+            act_frame, text="Mulai Restore Database...", command=self._do_restore_with_rbac, size="md"
+        )
         self.btn_run_restore.pack(side="left")
 
-        self.lbl_restore_status = tk.Label(act_frame, text="Pilih file backup untuk memulai.", font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
-        self.lbl_restore_status.pack(side="left", padx=(SP_16, SP_0))
+        self.lbl_restore_status = tk.Label(
+            act_frame, text="Pilih file backup untuk memulai.",
+            font=caption_font, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, anchor="w"
+        )
+        self.lbl_restore_status.pack(side="left", fill="x", expand=True, padx=(SP_16, SP_0))
+        auto_wrap_label(self.lbl_restore_status, margin=SP_8, min_width=160)
 
     def _browse_restore_file(self):
         if self.is_processing:
@@ -606,7 +860,7 @@ class BackupRestoreDialog(StandardModal):
         f = filedialog.askopenfilename(
             title="Pilih File Backup Database",
             filetypes=[("Database Backup", "*.sql;*.db"), ("MySQL Dump", "*.sql"), ("SQLite Database", "*.db"), ("Semua File", "*.*")],
-            parent=self
+            parent=self,
         )
         if f:
             full_p = os.path.abspath(f)
@@ -654,10 +908,12 @@ class BackupRestoreDialog(StandardModal):
 
         if is_sql and sz < 2048:
             self.lbl_meta_warning.config(
-                text="PERINGATAN UKURAN: File backup ini berukuran kecil (< 2 MB / Data Minimal/Seed).\n"
-                     "Pastikan Anda tidak sedang menimpa data transaksi operasional produksi aktif secara tidak sengaja!"
+                text=(
+                    "PERINGATAN UKURAN: File backup ini berukuran kecil (< 2 MB / Data Minimal/Seed).\n"
+                    "Pastikan Anda tidak sedang menimpa data transaksi operasional produksi aktif secara tidak sengaja!"
+                )
             )
-            self.lbl_meta_warning.pack(anchor="w", pady=(SP_6, SP_0))
+            self.lbl_meta_warning.pack(fill="x", pady=(SP_4, SP_0))
         else:
             self.lbl_meta_warning.pack_forget()
 
@@ -675,7 +931,7 @@ class BackupRestoreDialog(StandardModal):
         if isinstance(user_perms, list):
             has_access = (role_name == "ADMIN") or ("*" in user_perms)
         else:
-            has_access = (role_name == "ADMIN")
+            has_access = role_name == "ADMIN"
         if not has_access:
             messagebox.showerror("Akses Ditolak", "Operasi Restore hanya dapat dilakukan oleh akun dengan hak akses Administrator!", parent=self)
             return
@@ -687,10 +943,10 @@ class BackupRestoreDialog(StandardModal):
             return
         pwd_win = tk.Toplevel(self)
         pwd_win.title("Konfirmasi Otorisasi Admin")
-        _pw, _ph = clamp_window_geometry(pwd_win, 500, 260, apply_scale=True)
+        _pw, _ph = clamp_window_geometry(pwd_win, 460, 240, apply_scale=True)
         pwd_win.geometry(f"{_pw}x{_ph}")
         pwd_win.resizable(False, False)
-        pwd_win.configure(bg=BG_MODAL_CARD)
+        pwd_win.configure(bg=BG_MODAL_CANVAS)
         pwd_win.transient(self)
         pwd_win.grab_set()
 
@@ -699,18 +955,28 @@ class BackupRestoreDialog(StandardModal):
         except Exception:
             pass
 
-        tk.Label(pwd_win, text="OTORISASI OPERASI RESTORE", font=FONT_SUB_SECTION, fg=COLOR_RED, bg=BG_MODAL_CARD).pack(pady=(SP_16, SP_4))
-        tk.Label(
-            pwd_win,
-            text="Untuk mencegah kesalahan tidak disengaja, masukkan password akun Administrator Anda untuk melanjutkan proses restore:",
-            font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, justify="center", wraplength=460, padx=16
-        ).pack(pady=(SP_0, SP_12))
+        body_font = font_px(FONT_SIZE_BODY)
+        caption_font = font_px(FONT_SIZE_CAPTION)
+        h3_font = font_px(FONT_SIZE_H3, "bold")
 
-        ent_pwd = ds_search_entry(pwd_win, placeholder_text="Masukkan password Admin...", font=FONT_BODY, show="•", width=320)
-        ent_pwd.pack(pady=(SP_0, SP_16))
+        p_body = tk.Frame(pwd_win, bg=BG_MODAL_CANVAS, padx=SP_24, pady=SP_16)
+        p_body.pack(fill="both", expand=True)
 
-        btn_box = tk.Frame(pwd_win, bg=BG_MODAL_CARD)
-        btn_box.pack(fill="x", padx=SP_32)
+        tk.Label(p_body, text="Otorisasi Operasi Restore", font=h3_font, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w").pack(fill="x", pady=(SP_0, SP_4))
+        lbl_info = tk.Label(
+            p_body,
+            text="Masukkan password akun Administrator Anda untuk melanjutkan proses restore:",
+            font=caption_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, justify="left", anchor="w",
+        )
+        lbl_info.pack(fill="x", pady=(SP_0, SP_12))
+        auto_wrap_label(lbl_info, margin=SP_8, min_width=200)
+
+        p_wrap, ent_pwd = create_text_input(p_body, font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12)
+        ent_pwd.configure(show="*")
+        p_wrap.pack(fill="x", pady=(SP_0, SP_16))
+
+        btn_box = tk.Frame(p_body, bg=BG_MODAL_CANVAS)
+        btn_box.pack(fill="x", side="bottom")
 
         btn_verify = create_btn_danger(btn_box, text="Otorisasi & Restore", size="md")
 
@@ -752,9 +1018,13 @@ class BackupRestoreDialog(StandardModal):
 
         btn_verify.configure(command=_do_verify)
         btn_verify.pack(side="right", padx=(SP_8, SP_0))
-        create_btn_cancel(btn_box, text="Batal", command=pwd_win.destroy, size="md", variant="outline").pack(side="right")
+        cancel_wrap, _btn_cancel_pwd = create_bordered_button(
+            btn_box, text="Batal [Esc]", variant="secondary", size="md", command=pwd_win.destroy
+        )
+        cancel_wrap.pack(side="right")
         ent_pwd.bind("<Return>", lambda e: _do_verify())
-        pwd_win.after(80, lambda: ent_pwd.focus_set())
+        pwd_win.bind("<Escape>", lambda _e: pwd_win.destroy())
+        pwd_win.after(80, lambda: ent_pwd.focus_set() if pwd_win.winfo_exists() else None)
 
     def _execute_restore_confirmed(self, fpath):
         if self.is_processing:
@@ -765,18 +1035,16 @@ class BackupRestoreDialog(StandardModal):
         sz_str = f"{sz:.1f} KB" if sz < 1024 else f"{(sz / 1024):.2f} MB"
         is_sql = fpath.lower().endswith(".sql")
 
-        # 1. Pengecekan file checksum .sha256 wajib ada demi integritas restore (fail-fast lokal)
         sha_path = fpath + ".sha256"
         if not os.path.exists(sha_path):
             messagebox.showerror(
                 "Checksum SHA-256 Wajib Tidak Ditemukan",
                 f"RESTORE DITOLAK: File sidecar integritas '{fname}.sha256' tidak ditemukan!\n\n"
                 "Untuk mencegah pemulihan dari dump rusak atau termodifikasi, restore dari UI mewajibkan file sidecar .sha256 yang valid.",
-                parent=self
+                parent=self,
             )
             return
 
-        # 2. Pengecekan antrean transaksi offline belum terunggah (non-blocking di background thread)
         if hasattr(self, "btn_run_restore"):
             self.btn_run_restore.configure(state="disabled", text="Memeriksa Antrean Offline...")
 
@@ -819,7 +1087,6 @@ class BackupRestoreDialog(StandardModal):
         )
 
     def _continue_restore_confirmed(self, fpath, fname, sz, sz_str, is_sql):
-        # 3. Pengecekan disparitas ukuran file
         if is_sql and sz < 2048:
             disparity_warn = (
                 f"PERINGATAN DISPARITAS UKURAN BACKUP\n\n"
@@ -846,7 +1113,7 @@ class BackupRestoreDialog(StandardModal):
         loading_modal = OperationLoadingModal(
             self,
             title="Memproses Restore Database...",
-            header_title="RESTORE DATABASE SEDANG BERJALAN",
+            header_title="Restore Database Sedang Berjalan",
             header_subtitle="Sistem sedang mengamankan & memulihkan database secara menyeluruh",
             default_headline="Sedang Memulihkan Database...",
             steps=[
@@ -854,7 +1121,7 @@ class BackupRestoreDialog(StandardModal):
                 "Langkah 2/3: Menyiapkan skema & menyinkronkan data...",
                 "Langkah 3/3: Memulihkan tabel & memvalidasi integritas relasi...",
             ],
-            warn_text="PROTEKSI SISTEM AKTIF:\nSemua klik dikunci sementara untuk mencegah Not Responding.\nMohon tunggu dan JANGAN menutup aplikasi sampai proses pemulihan selesai!"
+            warn_text="Semua klik dikunci sementara untuk mencegah Not Responding.\nMohon tunggu dan jangan menutup aplikasi sampai proses pemulihan selesai.",
         )
 
         clean_target = self.var_clean_restore.get() if hasattr(self, "var_clean_restore") else True
@@ -894,7 +1161,7 @@ class BackupRestoreDialog(StandardModal):
                     products_count=prod_cnt,
                     users_count=user_cnt,
                     safety_backup_file=safety_f,
-                    error_message=None if st == "SUCCESS" else str(res)
+                    error_message=None if st == "SUCCESS" else str(res),
                 )
             except Exception as ex:
                 logger.warning(f"[Telegram Notice] Gagal kirim notifikasi restore: {ex}")
@@ -903,11 +1170,11 @@ class BackupRestoreDialog(StandardModal):
                 self.lbl_restore_status.config(text="Restore database berhasil 100%!", fg=COLOR_GREEN)
                 msg = (
                     "RESTORE DATABASE BERHASIL LENGKAP!\n\n"
-                    f"• Tipe Database : {str(db_type).upper()}\n"
-                    f"• Tabel Terbentuk: {tbl_cnt} tabel\n"
-                    f"• Total Produk  : {prod_cnt} SKU\n"
-                    f"• Total User    : {user_cnt} akun\n"
-                    f"• Safety Net    : {safety_f}\n\n"
+                    f"- Tipe Database  : {str(db_type).upper()}\n"
+                    f"- Tabel Terbentuk: {tbl_cnt} tabel\n"
+                    f"- Total Produk   : {prod_cnt} SKU\n"
+                    f"- Total User     : {user_cnt} akun\n"
+                    f"- Safety Net     : {safety_f}\n\n"
                     "Data operasional telah diperbarui sesuai file backup.\n"
                     "Notifikasi hasil restore telah dikirim ke Telegram.\n\n"
                     "Silakan logout dan restart aplikasi agar sesi dan koneksi baru aktif sepenuhnya."
@@ -945,7 +1212,7 @@ class BackupRestoreDialog(StandardModal):
                 f"Sistem telah membuat cadangan keselamatan (Safety Net) sebelum restore di folder:\n"
                 f"backups/pre_restore_safety/\n\n"
                 f"Jika database target kosong, Anda dapat memulihkan kembali menggunakan file Safety Net tersebut.",
-                parent=self
+                parent=self,
             )
 
         run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self, pool="maintenance")
@@ -954,92 +1221,135 @@ class BackupRestoreDialog(StandardModal):
     # TAB 3: PENJADWALAN OTOMATIS (TASK SCHEDULER)
     # =========================================================================
     def _build_schedule_tab(self):
+        body_font = font_px(FONT_SIZE_BODY)
+        bold_font = font_px(FONT_SIZE_BODY, "bold")
+        caption_font = font_px(FONT_SIZE_CAPTION)
+        h3_font = font_px(FONT_SIZE_H3, "bold")
         tab = self.tab_schedule
         cfg = load_schedule_config()
 
-        form_frame = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_10)
-        form_frame.pack(fill="x")
-
-        # Row 1: Enable Toggle
         self.var_sch_enabled = tk.BooleanVar(value=cfg.get("enabled", True))
-        ttk.Checkbutton(form_frame, text="Aktifkan Backup Otomatis Terjadwal (Windows Task Scheduler)", variable=self.var_sch_enabled).grid(row=0, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_8))
+        ttk.Checkbutton(
+            tab,
+            text="Aktifkan Backup Otomatis Terjadwal (Windows Task Scheduler)",
+            variable=self.var_sch_enabled,
+            style="Backup.TCheckbutton",
+        ).pack(anchor="w", pady=(SP_0, SP_12))
 
-        # Row 2: Frequency & Time
-        time_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        time_box.grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_8))
+        time_box = tk.Frame(tab, bg=BG_MODAL_CANVAS)
+        time_box.pack(fill="x", pady=(SP_0, SP_12))
 
-        tk.Label(time_box, text="Frekuensi:", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_6))
-        self.cb_frequency = ttk.Combobox(time_box, values=["DAILY", "WEEKLY"], width=10, state="readonly")
+        tk.Label(time_box, text="Frekuensi:", font=bold_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS).pack(side="left", padx=(SP_0, SP_8))
+        self.cb_frequency = ttk.Combobox(
+            time_box, values=["DAILY", "WEEKLY"], width=10, state="readonly", style="Backup.TCombobox", font=body_font
+        )
         self.cb_frequency.set(cfg.get("frequency", "DAILY"))
         self.cb_frequency.pack(side="left", padx=(SP_0, SP_16))
+        bind_readonly_combobox(self.cb_frequency)
 
-        tk.Label(time_box, text="Jam Eksekusi (24 Jam):", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(time_box, text="Jam Eksekusi (24 Jam):", font=bold_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS).pack(side="left", padx=(SP_0, SP_8))
         time_values = sorted(list(set([f"{h:02d}:00" for h in range(24)] + ["23:00", "23:30", "00:00", "01:00", "02:00", "03:00"])))
-        self.cb_time = ttk.Combobox(time_box, values=time_values, width=8)
+        self.cb_time = ttk.Combobox(
+            time_box, values=time_values, width=8, state="readonly", style="Backup.TCombobox", font=body_font
+        )
         self.cb_time.set(cfg.get("time", "23:00"))
         self.cb_time.pack(side="left")
+        bind_readonly_combobox(self.cb_time)
 
-        # Row 3: Target Directory
-        tk.Label(form_frame, text="Folder Tujuan Otomatis:", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).grid(row=2, column=0, sticky="w", pady=(SP_4, SP_2))
-        sch_dest_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        sch_dest_box.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(SP_0, SP_8))
+        tk.Label(
+            tab, text="Folder Tujuan Otomatis", font=bold_font,
+            fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_4))
+        sch_dest_box = tk.Frame(tab, bg=BG_MODAL_CANVAS)
+        sch_dest_box.pack(fill="x", pady=(SP_0, SP_12))
 
-        self.ent_sch_dest = ds_search_entry(sch_dest_box, placeholder="", font=FONT_BODY)
-        self.ent_sch_dest.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
+        sd_wrap, self.ent_sch_dest = create_text_input(
+            sch_dest_box, font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
+        )
+        sd_wrap.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_8))
         self.ent_sch_dest.insert(0, cfg.get("destination_dir", "backups"))
-        create_btn_secondary(sch_dest_box, text="Browse...", command=self._browse_sch_dest, size="sm").pack(side="left")
 
-        # Row 4: Retention Options
-        ret_box = tk.Frame(form_frame, bg=BG_MODAL_CARD)
-        ret_box.grid(row=4, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_8))
+        sd_btn_wrap, _btn_sd = create_bordered_button(
+            sch_dest_box, text="Browse...", variant="secondary", size="md", command=self._browse_sch_dest
+        )
+        sd_btn_wrap.pack(side="left")
+
+        ret_box = tk.Frame(tab, bg=BG_MODAL_CANVAS)
+        ret_box.pack(fill="x", pady=(SP_0, SP_8))
 
         self.var_sch_ret_enabled = tk.BooleanVar(value=cfg.get("retention_enabled", True))
-        ttk.Checkbutton(ret_box, text="Pembersihan Otomatis File Lama (Retensi):", variable=self.var_sch_ret_enabled).pack(side="left", padx=(SP_0, SP_8))
+        ttk.Checkbutton(
+            ret_box, text="Pembersihan Otomatis File Lama (Retensi):",
+            variable=self.var_sch_ret_enabled, style="Backup.TCheckbutton"
+        ).pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(ret_box, text="Maksimal", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.sp_max_files = ttk.Spinbox(ret_box, from_=1, to=100, width=5)
+        tk.Label(ret_box, text="Maksimal", font=body_font, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="left", padx=(SP_0, SP_4))
+        self.sp_max_files = ttk.Spinbox(ret_box, from_=1, to=100, width=5, style="Backup.TSpinbox", font=body_font)
         self.sp_max_files.set(cfg.get("retention_max_files", 14))
         self.sp_max_files.pack(side="left", padx=(SP_0, SP_4))
 
-        tk.Label(ret_box, text="File / DB, atau Usia Maks", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.sp_max_days = ttk.Spinbox(ret_box, from_=1, to=365, width=5)
+        tk.Label(ret_box, text="File / DB, atau Usia Maks", font=body_font, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="left", padx=(SP_0, SP_4))
+        self.sp_max_days = ttk.Spinbox(ret_box, from_=1, to=365, width=5, style="Backup.TSpinbox", font=body_font)
         self.sp_max_days.set(cfg.get("retention_days", 30))
         self.sp_max_days.pack(side="left", padx=(SP_0, SP_4))
-        tk.Label(ret_box, text="Hari", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(side="left")
+        tk.Label(ret_box, text="Hari", font=body_font, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="left")
 
-        # Row 5: Telegram Notification
         self.var_sch_tg = tk.BooleanVar(value=cfg.get("telegram_notification", True))
-        ttk.Checkbutton(form_frame, text="Kirim Notifikasi Laporan Hasil & Peringatan ke Telegram", variable=self.var_sch_tg).grid(row=5, column=0, columnspan=2, sticky="w", pady=(SP_0, SP_10))
+        ttk.Checkbutton(
+            tab,
+            text="Kirim Notifikasi Laporan Hasil & Peringatan ke Telegram",
+            variable=self.var_sch_tg,
+            style="Backup.TCheckbutton",
+        ).pack(anchor="w", pady=(SP_0, SP_12))
 
-        ttk.Separator(tab, orient="horizontal").pack(fill="x", padx=SP_12, pady=SP_4)
+        tk.Frame(tab, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_0, SP_12))
 
-        # OS Task Scheduler Status Card
-        os_card = tk.Frame(tab, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
-        os_card.pack(fill="x", padx=SP_12, pady=SP_6)
+        os_card = tk.Frame(
+            tab,
+            bg=BG_INPUT_MUTED,
+            padx=SP_12,
+            pady=SP_12,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+        )
+        os_card.pack(fill="x", pady=(SP_0, SP_12))
 
-        tk.Label(os_card, text="Status Windows Task Scheduler:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(os_card, text="Status Windows Task Scheduler", font=h3_font, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w").pack(fill="x", pady=(SP_0, SP_4))
         info_grid = tk.Frame(os_card, bg=BG_INPUT_MUTED)
-        info_grid.pack(fill="x", pady=(SP_4, SP_0))
+        info_grid.pack(fill="x")
+        info_grid.columnconfigure(0, weight=1)
+        info_grid.columnconfigure(1, weight=1)
 
-        self.lbl_sch_os_status = tk.Label(info_grid, text="Status Task   : Memeriksa...", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
-        self.lbl_sch_os_status.grid(row=0, column=0, sticky="w", padx=(SP_0, SP_20))
+        self.lbl_sch_os_status = tk.Label(info_grid, text="Status Task   : Memeriksa...", font=caption_font, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w")
+        self.lbl_sch_os_status.grid(row=0, column=0, sticky="w", padx=(SP_0, SP_16))
 
-        self.lbl_sch_os_user = tk.Label(info_grid, text="Run As User   : -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        self.lbl_sch_os_user = tk.Label(info_grid, text="Run As User   : -", font=caption_font, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w")
         self.lbl_sch_os_user.grid(row=0, column=1, sticky="w")
 
-        self.lbl_sch_os_next = tk.Label(info_grid, text="Jadwal Berikut: -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
-        self.lbl_sch_os_next.grid(row=1, column=0, sticky="w", padx=(SP_0, SP_20), pady=(SP_2, SP_0))
+        self.lbl_sch_os_next = tk.Label(info_grid, text="Jadwal Berikut: -", font=caption_font, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w")
+        self.lbl_sch_os_next.grid(row=1, column=0, sticky="w", padx=(SP_0, SP_16), pady=(SP_2, SP_0))
 
-        self.lbl_sch_os_last = tk.Label(info_grid, text="Hasil Terakhir: -", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
+        self.lbl_sch_os_last = tk.Label(info_grid, text="Hasil Terakhir: -", font=caption_font, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w")
         self.lbl_sch_os_last.grid(row=1, column=1, sticky="w", pady=(SP_2, SP_0))
 
-        # Action Buttons
-        sch_act = tk.Frame(tab, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_8)
+        sch_act = tk.Frame(tab, bg=BG_MODAL_CANVAS)
         sch_act.pack(fill="x")
 
-        create_btn_primary(sch_act, text="Simpan & Perbarui Jadwal OS", command=self._save_schedule_and_register_os, size="md").pack(side="left")
-        create_btn_secondary(sch_act, text="Uji Trigger Sekarang", command=self._do_trigger_sch_now, size="md").pack(side="left", padx=(SP_8, SP_0))
-        create_btn_outline(sch_act, text="Refresh Status OS", command=self._load_scheduler_ui_status, size="md").pack(side="left", padx=(SP_8, SP_0))
+        create_btn_primary(
+            sch_act, text="Simpan & Perbarui Jadwal OS", command=self._save_schedule_and_register_os, size="md"
+        ).pack(side="left")
+
+        trig_wrap, _btn_trig = create_bordered_button(
+            sch_act, text="Uji Trigger Sekarang", variant="secondary", size="md", command=self._do_trigger_sch_now
+        )
+        trig_wrap.pack(side="left", padx=(SP_8, SP_0))
+
+        ref_os_wrap, _btn_ref_os = create_bordered_button(
+            sch_act, text="Refresh Status OS", variant="secondary", size="md", command=self._load_scheduler_ui_status
+        )
+        ref_os_wrap.pack(side="left", padx=(SP_8, SP_0))
 
     def _browse_sch_dest(self):
         d = filedialog.askdirectory(initialdir=self.ent_sch_dest.get(), parent=self)
@@ -1064,7 +1374,7 @@ class BackupRestoreDialog(StandardModal):
                 self.lbl_sch_os_status.config(text=f"Status Task   : {st.get('status', 'Ready')}", fg=COLOR_GREEN)
                 self.lbl_sch_os_user.config(text=f"Run As User   : {st.get('run_as_user', '-')} ({st.get('logon_mode', '-')})")
                 self.lbl_sch_os_next.config(text=f"Jadwal Berikut: {st.get('next_run_time', '-')}")
-                res_code = st.get('last_result', '-')
+                res_code = st.get("last_result", "-")
                 res_txt = f"{res_code} (Berhasil)" if str(res_code) == "0" else str(res_code)
                 self.lbl_sch_os_last.config(text=f"Hasil Terakhir: {res_txt}")
             else:

@@ -76,8 +76,8 @@ class ClosingArchiveView(tk.Frame):
         f_r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
-            f_r1, text="ARSIP LAPORAN & RIWAYAT PENUTUPAN PERIODE",
-            font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            f_r1, text="Arsip Laporan & Riwayat Penutupan Periode",
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
         self.btn_refresh = create_btn_secondary(
@@ -103,19 +103,19 @@ class ClosingArchiveView(tk.Frame):
         
         rb_shift = tk.Radiobutton(
             f_r2, text="X-Report Shift", variable=self.arch_mode_var, value="SHIFT",
-            font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=COLOR_AMBER, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
+            font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_shift.pack(side="left", padx=(SP_0, SP_8))
 
         rb_daily = tk.Radiobutton(
             f_r2, text="Z-Report Harian", variable=self.arch_mode_var, value="DAILY",
-            font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=COLOR_BLUE, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
+            font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_daily.pack(side="left", padx=(SP_0, SP_8))
 
         rb_monthly = tk.Radiobutton(
             f_r2, text="EOM Report Bulanan", variable=self.arch_mode_var, value="MONTHLY",
-            font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=COLOR_PURPLE, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
+            font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, activebackground=BG_SURFACE_CARD, command=self._on_mode_changed
         )
         rb_monthly.pack(side="left", padx=(SP_0, SP_16))
 

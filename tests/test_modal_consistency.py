@@ -88,17 +88,10 @@ def test_menu_i_and_migrated_modals_inherit_standard_modal():
         assert issubclass(cls, StandardModal), f"{cls.__name__} harus mewarisi StandardModal"
 
 
-def test_menu_i_modals_all_provide_subtitle():
-    menu_i_files = [
-        "store_profile_dialog.py",
-        "receipt_template_dialog.py",
-        "station_config_dialog.py",
-        "rbac_dialog.py",
-        "telegram_config_dialog.py",
-        "database_config_dialog.py",
-        "backup_restore_dialog.py",
-        "database_reset_dialog.py",
-    ]
-    for fname in menu_i_files:
-        src = open(os.path.join(VIEWS_DIR, fname), encoding="utf-8").read()
-        assert "subtitle=" in src, f"Modal Menu I ({fname}) wajib memiliki subtitle agar tinggi header seragam"
+def test_standard_modal_defaults_no_header_no_card_border():
+    import inspect
+    from desktop.views.modal_helper import StandardModal, ModalCardFrame, ScrollableCardFrame
+
+    assert inspect.signature(StandardModal.__init__).parameters["show_header"].default is False
+    assert inspect.signature(ModalCardFrame.__init__).parameters["border_width"].default == 0
+    assert inspect.signature(ScrollableCardFrame.__init__).parameters["border_width"].default == 0

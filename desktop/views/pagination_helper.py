@@ -1,9 +1,17 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
+from desktop.design_system import bind_readonly_combobox
 from desktop.spacing import SP_2, SP_4, SP_8, SP_16
-from desktop.styles import FONT_NAME, TEXT_MUTED, COLOR_PRIMARY, BG_SURFACE_CARD, TEXT_PRIMARY
+from desktop.styles import (
+    BG_SURFACE_CARD,
+    COLOR_PRIMARY,
+    FONT_SIZE_BODY,
+    FONT_SIZE_CAPTION,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    font_px,
+)
 from desktop.views.button_helper import UIButton
-from desktop.styles import FONT_LABEL, FONT_MICRO
 
 class TablePaginator:
     """
@@ -52,31 +60,32 @@ class TablePaginator:
         last_txt = "»" if self.compact else "Akhir"
 
         self.btn_first = UIButton(
-            btn_box, text=first_txt, variant="outline", size="sm",
+            btn_box, text=first_txt, variant="secondary", size="sm",
             command=self.go_first
         )
         self.btn_first.pack(side="left", padx=SP_2)
 
         self.btn_prev = UIButton(
-            btn_box, text=prev_txt, variant="outline", size="sm",
+            btn_box, text=prev_txt, variant="secondary", size="sm",
             command=self.go_prev
         )
         self.btn_prev.pack(side="left", padx=SP_2)
 
         self.lbl_page = tk.Label(
-            btn_box, text="1 / 1" if self.compact else "Hal 1 / 1", font=FONT_LABEL,
+            btn_box, text="1 / 1" if self.compact else "Hal 1 / 1",
+            font=font_px(FONT_SIZE_BODY, "bold"),
             fg=COLOR_PRIMARY, bg=self.bg, padx=SP_4 if self.compact else SP_8
         )
         self.lbl_page.pack(side="left")
 
         self.btn_next = UIButton(
-            btn_box, text=next_txt, variant="outline", size="sm",
+            btn_box, text=next_txt, variant="secondary", size="sm",
             command=self.go_next
         )
         self.btn_next.pack(side="left", padx=SP_2)
 
         self.btn_last = UIButton(
-            btn_box, text=last_txt, variant="outline", size="sm",
+            btn_box, text=last_txt, variant="secondary", size="sm",
             command=self.go_last
         )
         self.btn_last.pack(side="left", padx=SP_2)
@@ -87,21 +96,23 @@ class TablePaginator:
             size_box.pack(side="right", padx=(0, SP_16))
 
         tk.Label(
-            size_box, text="Baris / Hal:", font=FONT_MICRO,
+            size_box, text="Baris / Hal:", font=font_px(FONT_SIZE_CAPTION),
             fg=TEXT_MUTED, bg=self.bg
         ).pack(side="left", padx=(0, SP_4))
 
         self.cb_page_size = ttk.Combobox(
             size_box, values=self.PAGE_SIZE_OPTIONS, state="readonly",
-            width=7, font=FONT_LABEL
+            width=7, font=font_px(FONT_SIZE_BODY)
         )
         self.cb_page_size.set(self.current_page_size_str)
         self.cb_page_size.pack(side="left")
         self.cb_page_size.bind("<<ComboboxSelected>>", self._on_page_size_changed)
+        bind_readonly_combobox(self.cb_page_size)
 
         # 3. Left: Total Records Info (Fills remaining space on left)
         self.lbl_info = tk.Label(
-            self.frame, text="0 data" if self.compact else "Menampilkan 0 data", font=FONT_LABEL,
+            self.frame, text="0 data" if self.compact else "Menampilkan 0 data",
+            font=font_px(FONT_SIZE_CAPTION, "bold"),
             fg=self.fg, bg=self.bg, anchor="w"
         )
         self.lbl_info.pack(side="left", fill="x", expand=True, padx=SP_4 if self.compact else SP_8)

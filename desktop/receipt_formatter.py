@@ -21,6 +21,31 @@ def _flt(d: Dict[str, Any], key: str, default: float = 0.0) -> float:
     return float(default if v is None else v)
 
 
+def _fmt_receipt_dt(val: Any) -> str:
+    """Format timestamp struk ke standar Indonesia '24 Des 2026 09.50' (fallback string asli)."""
+    text = str(val or "-").strip()
+    if text in ("", "-"):
+        return "-"
+    try:
+        from desktop.locale_id import format_date_id
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return f"{format_date_id(dt)} {dt.strftime('%H.%M')}"
+    except Exception:
+        return text
+
+
+def _fmt_receipt_date(val: Any) -> str:
+    """Format tanggal struk ke standar Indonesia '24 Des 2026' (fallback string asli)."""
+    text = str(val or "-").strip()
+    if text in ("", "-"):
+        return "-"
+    try:
+        from desktop.locale_id import format_date_id
+        return format_date_id(datetime.fromisoformat(text[:10]))
+    except Exception:
+        return text
+
+
 def _int(d: Dict[str, Any], key: str, default: int = 0) -> int:
     v = d.get(key)
     return int(default if v is None else v)
@@ -503,8 +528,8 @@ class ReceiptFormatter:
         lines.append(div_double)
 
         lines.append(align_line("Kasir       :", str(cashier_name), width))
-        lines.append(align_line("Waktu Buka  :", str(x_data.get("start_time", "-")), width))
-        lines.append(align_line("Waktu Tutup :", str(x_data.get("end_time", "-")), width))
+        lines.append(align_line("Waktu Buka  :", _fmt_receipt_dt(x_data.get("start_time", "-")), width))
+        lines.append(align_line("Waktu Tutup :", _fmt_receipt_dt(x_data.get("end_time", "-")), width))
         lines.append(align_line("Total Trx   :", f"{x_data.get('total_transactions', 0)} Transaksi", width))
         lines.append(div_single)
 
@@ -541,10 +566,12 @@ class ReceiptFormatter:
         lines.append(align_line("Total Net", format_rupiah_decimal(net_sales), width))
         if show_margin:
             lines.append(align_line("Penjualan HPP", format_rupiah_decimal(tot_cogs), width))
-            gm_label = f"{format_rupiah_decimal(gross_margin)} ({gross_margin_pct}%)"
+            gm_pct_str = f"{gross_margin_pct:.1f}".replace(".", ",")
+            gm_label = f"{format_rupiah_decimal(gross_margin)} ({gm_pct_str}%)"
             lines.append(align_line("Gross Margin", gm_label, width))
         if show_margin:
-            nm_label = f"{format_rupiah_decimal(net_margin)} ({net_margin_pct}%)"
+            nm_pct_str = f"{net_margin_pct:.1f}".replace(".", ",")
+            nm_label = f"{format_rupiah_decimal(net_margin)} ({nm_pct_str}%)"
             lines.append(align_line("Net Margin", nm_label, width))
         lines.append(align_line("Sales Rata2 / APC", format_rupiah_decimal(apc_val), width))
         lines.append(div_single)
@@ -690,7 +717,7 @@ class ReceiptFormatter:
         lines.append(div_double)
 
         lines.append(align_line("No. Closing:", str(closing_no), width))
-        lines.append(align_line("Tanggal    :", str(closing_date), width))
+        lines.append(align_line("Tanggal    :", _fmt_receipt_date(closing_date), width))
         lines.append(align_line("Otorisator :", str(closed_by), width))
         lines.append(align_line("Status     :", str(eod_data.get("status", "LOCKED")), width))
         lines.append(div_single)
@@ -728,11 +755,13 @@ class ReceiptFormatter:
             lines.append(align_line("Total Diskon", f"-{format_rupiah_decimal(z_discount)}", width))
         lines.append(align_line("Total Net", format_rupiah_decimal(z_net), width))
         lines.append(align_line("Penjualan HPP", format_rupiah_decimal(z_cogs), width))
-        lines.append(align_line("Gross Margin", f"{format_rupiah_decimal(z_gross_margin)} ({z_gm_pct}%)", width))
+        z_gm_pct_str = f"{z_gm_pct:.1f}".replace(".", ",")
+        lines.append(align_line("Gross Margin", f"{format_rupiah_decimal(z_gross_margin)} ({z_gm_pct_str}%)", width))
         z_tax = _dec(eod_data, "total_tax", 0)
         if z_tax > 0:
             lines.append(align_line("PPN Keluaran", format_rupiah_decimal(z_tax), width))
-        lines.append(align_line("Net Margin", f"{format_rupiah_decimal(z_net_margin)} ({z_nm_pct}%)", width))
+        z_nm_pct_str = f"{z_nm_pct:.1f}".replace(".", ",")
+        lines.append(align_line("Net Margin", f"{format_rupiah_decimal(z_net_margin)} ({z_nm_pct_str}%)", width))
         lines.append(align_line("Sales Rata2 / APC", format_rupiah_decimal(z_apc), width))
         lines.append(div_single)
 
@@ -804,7 +833,12 @@ class ReceiptFormatter:
         lines.append(div_double)
 
         lines.append(center_line("[ DATA TELAH DIKUNCI & TERKONSOLIDASI ]", width))
-        lines.append(center_line(f"Waktu Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", width))
+        try:
+            from desktop.locale_id import get_now_wib
+            _printed_at = get_now_wib()
+        except Exception:
+            _printed_at = datetime.now()
+        lines.append(center_line(f"Waktu Cetak: {_fmt_receipt_dt(_printed_at)}", width))
 
         return "\n".join(lines)
 

@@ -1,145 +1,179 @@
 """
-DIALOG VIEWER LOG AKTIVITAS & TROUBLESHOOTING TOKOKU POS
-Menampilkan isi file log sistem (tokoku.log dan error.log) secara realtime
-dengan syntax highlighting untuk ERROR, WARNING, dan INFO, serta tombol
-cepat untuk membuka folder log atau membuka file log di aplikasi default OS.
+Dialog viewer log aktivitas & troubleshooting TOKOKU POS.
+Tanpa pita header, tanpa subjudul, tanpa bingkai berlapis, satu tombol primary.
 """
 
-import sys
 import os
 import subprocess
+import sys
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import messagebox, ttk
 
+from desktop.design_system import auto_wrap_label, create_text_input
+from desktop.logger import (
+    get_error_log_file,
+    get_log_dir,
+    get_logger,
+    get_main_log_file,
+    open_log_folder,
+    read_recent_logs,
+)
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12
 from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
-    BG_MODAL_CARD,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     BORDER_ERROR_LIGHT,
     COLOR_AMBER_LIGHT,
     COLOR_DANGER,
     COLOR_PRIMARY,
-    COLOR_RED_HOVER,
     COLOR_ROSE,
     FONT_MONO_NAME,
-    FONT_NAME,
+    FONT_SIZE_BODY,
+    FONT_SIZE_CAPTION,
+    MODAL_MAX_HEIGHT_RATIO,
     TEXT_AMBER_LIGHT,
     TEXT_MUTED,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
+    TEXT_SECONDARY,
     TEXT_SKY_ACCENT,
+    _get_monitor_for_window,
+    center_window,
+    font_px,
+    scale_dpi,
 )
-from desktop.design_system import FONT_CAPTION, FONT_LABEL, FONT_MICRO, ds_filter_label, ds_search_entry
-from desktop.spacing import (
-    SP_0,
-    SP_10,
-    SP_12,
-    SP_16,
-    SP_4,
-    SP_6,
-    SP_8,
-)
+from desktop.views.button_helper import create_bordered_button, create_btn_primary
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_primary, create_btn_secondary, create_btn_outline
-from desktop.styles import FONT_MONO
-from desktop.styles import FONT_MONO_BOLD
-from desktop.logger import (
-    get_logger,
-    get_log_dir,
-    get_main_log_file,
-    get_error_log_file,
-    open_log_folder,
-    read_recent_logs
-)
 
 logger = get_logger("tokoku.gui.log_viewer")
 
 
 class LogViewerDialog(StandardModal):
-    """
-    Jendela modal pemeriksa log sistem TOKOKU POS.
-    Memungkinkan user dan tim teknis melacak error, timeout, dan alur kerja sistem.
-    """
+    """Jendela modal pemeriksa log sistem TOKOKU POS."""
+
     def __init__(self, parent):
+        try:
+            _mx, _my, _sw, sh = _get_monitor_for_window(parent)
+            tk_sh = int(parent.winfo_screenheight())
+            if tk_sh > 0:
+                sh = min(sh, tk_sh)
+            max_h = max(440, min(640, int(sh * MODAL_MAX_HEIGHT_RATIO)))
+        except Exception:
+            max_h = 620
+
         super().__init__(
             parent,
             title="Log Aktivitas & Riwayat Error Sistem",
-            subtitle="Pemeriksaan rekaman operasional, komunikasi API, proses background, dan stack trace error.",
-            width=880,
-            height=620,
-            icon_symbol="",
-            resizable=True
+            width=900,
+            height=max_h,
+            resizable=True,
+            scrollable=False,
         )
-        self.log_mode = tk.StringVar(value="main")  # 'main' atau 'error'
+        self.log_mode = tk.StringVar(value="main")
         self._build_ui()
         self._load_log_content()
+        self.after_idle(self._fit_height)
+
+    def _fit_height(self):
+        try:
+            if not self.winfo_exists():
+                return
+            self.update_idletasks()
+            _mx, _my, _sw, sh = _get_monitor_for_window(self)
+            tk_sh = int(self.winfo_screenheight())
+            if tk_sh > 0:
+                sh = min(sh, tk_sh)
+            max_h = max(scale_dpi(380), int(sh * MODAL_MAX_HEIGHT_RATIO))
+            if self.winfo_height() > max_h:
+                self.modal_height = max_h
+                self.geometry(f"{self.modal_width}x{max_h}")
+                center_window(self, self.modal_width, max_h, self.parent)
+        except Exception:
+            pass
 
     def _build_ui(self):
-        container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_12)
+        body_font = font_px(FONT_SIZE_BODY)
+        caption_font = font_px(FONT_SIZE_CAPTION)
+        mono_font = font_px(FONT_SIZE_CAPTION, family=FONT_MONO_NAME)
+        mono_bold_font = font_px(FONT_SIZE_CAPTION, "bold", family=FONT_MONO_NAME)
+
+        st = ttk.Style(self)
+        st.configure(
+            "LogViewer.TRadiobutton",
+            background=BG_MODAL_CANVAS,
+            foreground=TEXT_PRIMARY,
+            font=body_font,
+        )
+        st.map(
+            "LogViewer.TRadiobutton",
+            background=[("active", BG_MODAL_CANVAS)],
+        )
+
+        self.btn_cancel.configure(text="Tutup [Esc]")
+
+        container = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS)
         container.pack(fill="both", expand=True)
 
-        # 1. TOOLBAR ATAS: Switch Mode, Filter, & Action Buttons
-        toolbar = tk.Frame(container, bg=BG_MODAL_CARD)
-        toolbar.pack(fill="x", pady=(SP_0, SP_10))
+        # 1. Toolbar atas
+        toolbar = tk.Frame(container, bg=BG_MODAL_CANVAS)
+        toolbar.pack(fill="x", pady=(SP_0, SP_8))
 
-        # Mode Selection (Radio buttons styled cleanly)
-        mode_frame = tk.Frame(toolbar, bg=BG_MODAL_CANVAS, padx=SP_6, pady=SP_4, highlightbackground=BORDER_DEFAULT, highlightthickness=1)
-        mode_frame.pack(side="left")
-
-        rb_main = tk.Radiobutton(
-            mode_frame, text="Semua Aktivitas (tokoku.log)", variable=self.log_mode,
-            value="main", command=self._load_log_content, bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS,
-            font=FONT_LABEL, fg=TEXT_PRIMARY, selectcolor=BG_SURFACE_CARD
+        rb_main = ttk.Radiobutton(
+            toolbar,
+            text="Semua Aktivitas (tokoku.log)",
+            variable=self.log_mode,
+            value="main",
+            style="LogViewer.TRadiobutton",
+            command=self._load_log_content,
         )
-        rb_main.pack(side="left", padx=(SP_0, SP_8))
+        rb_main.pack(side="left", padx=(SP_0, SP_12))
 
-        rb_error = tk.Radiobutton(
-            mode_frame, text="Khusus Error & Trouble (error.log)", variable=self.log_mode,
-            value="error", command=self._load_log_content, bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS,
-            font=FONT_LABEL, fg=COLOR_RED_HOVER, selectcolor=BG_SURFACE_CARD
+        rb_error = ttk.Radiobutton(
+            toolbar,
+            text="Khusus Error (error.log)",
+            variable=self.log_mode,
+            value="error",
+            style="LogViewer.TRadiobutton",
+            command=self._load_log_content,
         )
         rb_error.pack(side="left")
 
-        # Action Buttons on Right
-        btn_box = tk.Frame(toolbar, bg=BG_MODAL_CARD)
-        btn_box.pack(side="right")
-
-        btn_refresh = create_btn_secondary(
-            btn_box, text="Segarkan", size="sm",
-            command=self._load_log_content
-        )
-        btn_refresh.pack(side="left", padx=SP_4)
-
         btn_open_folder = create_btn_primary(
-            btn_box, text="Buka Folder Log", size="sm",
-            command=self._on_open_folder_clicked
+            toolbar, text="Buka Folder Log", size="sm", command=self._on_open_folder_clicked
         )
-        btn_open_folder.pack(side="left", padx=SP_4)
+        btn_open_folder.pack(side="right", padx=(SP_8, SP_0))
 
-        btn_open_editor = create_btn_outline(
-            btn_box, text="Buka di Notepad", size="sm",
-            command=self._on_open_in_notepad
+        editor_wrap, _btn_open_editor = create_bordered_button(
+            toolbar, text="Buka di Notepad", variant="secondary", size="sm", command=self._on_open_in_notepad
         )
-        btn_open_editor.pack(side="left", padx=SP_4)
+        editor_wrap.pack(side="right", padx=(SP_8, SP_0))
 
-        # 2. STATUS & PATH INFO BANNER
+        refresh_wrap, _btn_refresh = create_bordered_button(
+            toolbar, text="Segarkan", variant="secondary", size="sm", command=self._load_log_content
+        )
+        refresh_wrap.pack(side="right")
+
+        # 2. Info lokasi file
         self.lbl_path_info = tk.Label(
-            container, text="", font=FONT_MICRO,
-            fg=TEXT_PLACEHOLDER, bg=BG_MODAL_CARD, anchor="w"
+            container, text="", font=caption_font, fg=TEXT_MUTED,
+            bg=BG_MODAL_CANVAS, anchor="w", justify="left"
         )
-        self.lbl_path_info.pack(fill="x", pady=(SP_0, SP_6))
+        self.lbl_path_info.pack(fill="x", pady=(SP_0, SP_8))
+        auto_wrap_label(self.lbl_path_info, margin=SP_4, min_width=200)
 
-        # 3. CONSOLE VIEWER DENGAN MONOSPACE & SCROLLBAR
-        text_frame = tk.Frame(container, bg=TEXT_PRIMARY, highlightbackground=TEXT_MUTED, highlightthickness=1)
+        # 3. Console viewer dengan scrollbar auto-hide
+        text_frame = tk.Frame(
+            container,
+            bg=TEXT_PRIMARY,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+        )
         text_frame.pack(fill="both", expand=True)
-
-        scrollbar_y = ttk.Scrollbar(text_frame, orient="vertical")
-        scrollbar_y.pack(side="right", fill="y")
-
-        scrollbar_x = ttk.Scrollbar(text_frame, orient="horizontal")
-        scrollbar_x.pack(side="bottom", fill="x")
+        text_frame.rowconfigure(0, weight=1)
+        text_frame.columnconfigure(0, weight=1)
 
         self.txt_log = tk.Text(
             text_frame,
@@ -147,49 +181,68 @@ class LogViewerDialog(StandardModal):
             bg=TEXT_PRIMARY,
             fg=BG_INPUT_MUTED,
             insertbackground=BG_SURFACE_CARD,
-            font=FONT_MONO,
-            padx=SP_10,
+            font=mono_font,
+            padx=SP_12,
             pady=SP_8,
-            xscrollcommand=scrollbar_x.set,
-            yscrollcommand=scrollbar_y.set,
             state="disabled",
-            relief="flat"
+            relief="flat",
+            bd=0,
         )
-        self.txt_log.pack(fill="both", expand=True)
+        scroll_y = ttk.Scrollbar(text_frame, orient="vertical", command=self.txt_log.yview)
+        scroll_x = ttk.Scrollbar(text_frame, orient="horizontal", command=self.txt_log.xview)
 
-        scrollbar_y.config(command=self.txt_log.yview)
-        scrollbar_x.config(command=self.txt_log.xview)
+        def _sync_y(first, last):
+            scroll_y.set(first, last)
+            try:
+                scroll_y.grid_remove() if (float(first) <= 0.0 and float(last) >= 1.0) else scroll_y.grid()
+            except Exception:
+                pass
 
-        # Konfigurasi Pewarnaan Syntax Log
-        self.txt_log.tag_config("ERROR", foreground=BORDER_ERROR_LIGHT, font=FONT_MONO_BOLD)
-        self.txt_log.tag_config("CRITICAL", foreground=COLOR_DANGER, font=FONT_MONO_BOLD)
-        self.txt_log.tag_config("WARNING", foreground=COLOR_AMBER_LIGHT, font=FONT_MONO_BOLD)
+        def _sync_x(first, last):
+            scroll_x.set(first, last)
+            try:
+                scroll_x.grid_remove() if (float(first) <= 0.0 and float(last) >= 1.0) else scroll_x.grid()
+            except Exception:
+                pass
+
+        self.txt_log.configure(yscrollcommand=_sync_y, xscrollcommand=_sync_x)
+        self.txt_log.grid(row=0, column=0, sticky="nsew")
+        scroll_y.grid(row=0, column=1, sticky="ns")
+        scroll_x.grid(row=1, column=0, sticky="ew")
+        scroll_y.grid_remove()
+        scroll_x.grid_remove()
+
+        self.txt_log.tag_config("ERROR", foreground=BORDER_ERROR_LIGHT, font=mono_bold_font)
+        self.txt_log.tag_config("CRITICAL", foreground=COLOR_DANGER, font=mono_bold_font)
+        self.txt_log.tag_config("WARNING", foreground=COLOR_AMBER_LIGHT, font=mono_bold_font)
         self.txt_log.tag_config("INFO", foreground=TEXT_SKY_ACCENT)
-        self.txt_log.tag_config("DEBUG", foreground=TEXT_PLACEHOLDER)
+        self.txt_log.tag_config("DEBUG", foreground=TEXT_MUTED)
         self.txt_log.tag_config("TRACEBACK", foreground=COLOR_ROSE)
-        self.txt_log.tag_config("TIMESTAMP", foreground=TEXT_PLACEHOLDER)
+        self.txt_log.tag_config("TIMESTAMP", foreground=TEXT_MUTED)
 
-        # 4. FOOTER DENGAN PENCARIAN TEKS CEPAT
-        footer = tk.Frame(container, bg=BG_MODAL_CARD)
+        # 4. Baris pencarian cepat di bawah
+        footer = tk.Frame(container, bg=BG_MODAL_CANVAS)
         footer.pack(fill="x", pady=(SP_8, SP_0))
 
-        ds_filter_label(footer, text="Cari Kata Kunci:").pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(
+            footer, text="Cari Kata Kunci:", font=body_font,
+            fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS
+        ).pack(side="left", padx=(SP_0, SP_8))
 
-        self.ent_search = ds_search_entry(
-            footer, width=200, placeholder_text="Ketik kata kunci...",
-            command=self._search_text
+        search_wrap, self.ent_search = create_text_input(
+            footer, font=body_font, height=32, pad_x=SP_8
         )
-        self.ent_search.pack(side="left", padx=(SP_0, SP_6))
+        search_wrap.configure(width=scale_dpi(220))
+        search_wrap.pack(side="left", padx=(SP_0, SP_8))
+        self.ent_search.bind("<Return>", lambda _e: self._search_text())
 
-        btn_find = create_btn_secondary(
-            footer, text="Cari", size="filter",
-            command=self._search_text
+        find_wrap, _btn_find = create_bordered_button(
+            footer, text="Cari", variant="secondary", size="sm", command=self._search_text
         )
-        btn_find.pack(side="left")
+        find_wrap.pack(side="left")
 
         self.lbl_search_result = tk.Label(
-            footer, text="", font=FONT_MICRO,
-            fg=COLOR_PRIMARY, bg=BG_MODAL_CARD
+            footer, text="", font=caption_font, fg=COLOR_PRIMARY, bg=BG_MODAL_CANVAS
         )
         self.lbl_search_result.pack(side="left", padx=SP_8)
 
@@ -205,7 +258,7 @@ class LogViewerDialog(StandardModal):
                 pass
 
         self.lbl_path_info.config(
-            text=f"Lokasi File: {target_file.resolve()}  •  Ukuran: {file_size_kb:.1f} KB (Menampilkan 300 baris terakhir)"
+            text=f"Lokasi: {target_file.resolve()} | Ukuran: {file_size_kb:.1f} KB (300 baris terakhir)"
         )
 
         content = read_recent_logs(mode, max_lines=300)
@@ -218,7 +271,6 @@ class LogViewerDialog(StandardModal):
             self.txt_log.insert("end", line)
             line_end_idx = self.txt_log.index("end-1c")
 
-            # Syntax Highlighting
             if "[ERROR" in line:
                 self.txt_log.tag_add("ERROR", line_start_idx, line_end_idx)
             elif "[CRITICAL" in line:
@@ -232,7 +284,6 @@ class LogViewerDialog(StandardModal):
             elif line.strip().startswith("File ") or "Traceback" in line:
                 self.txt_log.tag_add("TRACEBACK", line_start_idx, line_end_idx)
 
-        # Auto scroll ke bawah (kejadian terbaru)
         self.txt_log.see("end")
         self.txt_log.config(state="disabled")
 
@@ -273,7 +324,7 @@ class LogViewerDialog(StandardModal):
             messagebox.showwarning(
                 "Peringatan",
                 f"Tidak dapat membuka file explorer. Anda dapat membuka folder secara manual di:\n{get_log_dir().resolve()}",
-                parent=self
+                parent=self,
             )
 
     def _on_open_in_notepad(self):

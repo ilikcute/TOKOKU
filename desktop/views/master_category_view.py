@@ -3,19 +3,21 @@ from tkinter import ttk, messagebox
 import customtkinter as ctk
 
 from desktop.styles import (
+    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
-    BG_MODAL_CARD,
+    BG_MODAL_CANVAS,
     BG_SURFACE_CARD,
+    BORDER_CONTROL,
     BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_BLUE,
-    COLOR_CYAN,
     COLOR_YELLOW,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     attach_focus_lifecycle,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import SP_8
@@ -30,7 +32,7 @@ from desktop.design_system import (
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
-    create_btn_primary,
+    create_btn_secondary,
     create_btn_danger,
     create_btn_save,
     create_btn_add,
@@ -42,9 +44,9 @@ from desktop.views.table_helper import sync_tree_empty_state
 
 class MasterCategoryView(SearchDebounceMixin, tk.Frame):
     """
-    ⚡ Modul Master Data Kategori Barang Toko:
-    - Navigasi & Toolbar CRUD Lengkap (+ Tambah, ✏️ Edit, 🗑️ Hapus)
-    - Integrasi penuh dengan StandardModal (Design System Slate-100 & Deep Teal)
+    Modul Master Data Kategori Barang Toko:
+    - Navigasi & Toolbar CRUD Lengkap (Tambah, Edit, Hapus)
+    - Integrasi penuh dengan StandardModal
     - Zebra Striping pada tabel kategori
     - Asynchronous I/O via run_in_background
     """
@@ -71,16 +73,16 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
-            r1, text="MASTER DATA KATEGORI PRODUK",
-            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            r1, text="Master Data Kategori Produk",
+            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(0, 8))
 
         self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_category)
         self.btn_del.pack(side="right", padx=0)
         self.btn_del.configure(state="disabled")
 
-        # ⚡ UI-002: Tombol Edit Kategori Resmi
-        self.btn_edit = create_btn_primary(r1, text="Edit Kategori", command=self.open_edit_category_dialog)
+        # UI-002: Tombol Edit Kategori Resmi
+        self.btn_edit = create_btn_secondary(r1, text="Edit Kategori", command=self.open_edit_category_dialog)
         self.btn_edit.pack(side="right", padx=0)
         self.btn_edit.configure(state="disabled")
 
@@ -151,7 +153,7 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         self.tree.pack(side="left", fill="both", expand=True)
         scroll_y.pack(side="right", fill="y")
 
-        # ⚡ Double-click untuk langsung mengedit kategori terpilih
+        # Double-click untuk langsung mengedit kategori terpilih
         self.tree.bind("<Double-1>", lambda e: (
             self.open_edit_category_dialog()
             if self.tree.identify_region(e.x, e.y) in ("cell", "tree") and self._can_manage_categories()
@@ -264,51 +266,50 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         sync_tree_empty_state(self.tree, title='Belum ada kategori', subtitle='Tambahkan kategori baru untuk mengelompokkan produk.', action_text='Tambah Kategori', on_action=self.open_add_category_dialog)
 
     def open_add_category_dialog(self):
-        """⚡ Modern StandardModal: Dialog Tambah Kategori Baru."""
+        """Modern StandardModal: Dialog Tambah Kategori Baru."""
         dlg = StandardModal(
             self,
             title="Tambah Kategori Produk Baru",
             width=540,
             height=360,
-            icon_symbol="",
-            subtitle="Daftarkan Pengelompokan Kategori Barang Retail"
+            icon_symbol=""
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=16, pady=12)
+        inner = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=16, pady=12)
         inner.pack(fill="both", expand=True)
 
         inner.columnconfigure(0, weight=0, minsize=140)
         inner.columnconfigure(1, weight=1)
 
         # Row 0: Nama Kategori
-        tk.Label(inner, text="Nama Kategori *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
-        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        ent_name.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
+        tk.Label(inner, text="Nama Kategori *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+        ent_name.grid(row=0, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
         attach_focus_lifecycle(ent_name)
 
         # Row 1: Deskripsi
-        tk.Label(inner, text="Deskripsi", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
-        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        ent_desc.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+        tk.Label(inner, text="Deskripsi", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+        ent_desc.grid(row=1, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
         attach_focus_lifecycle(ent_desc)
 
-        # Row 2: ⚡ Default PPN (FASE 1) — produk BARU di kategori ini mewarisi nilai ini.
+        # Row 2: Default PPN (FASE 1) — produk BARU di kategori ini mewarisi nilai ini.
         var_taxable = tk.BooleanVar(value=True)
-        tk.Label(inner, text="Default PPN", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        tk.Label(inner, text="Default PPN", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
         chk_taxable = tk.Checkbutton(
             inner, text="Produk baru di kategori ini kena PPN", variable=var_taxable,
-            font=FONT_BODY, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
-            activebackground=BG_MODAL_CARD, activeforeground=TEXT_PRIMARY,
-            selectcolor=BG_INPUT_MUTED, anchor="w", justify="left"
+            font=FONT_BODY, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY,
+            activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
         )
         chk_taxable.grid(row=2, column=1, sticky="w", pady=8)
 
-        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS)
         lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar Button
-        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Kategori", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Kategori", size="md")
         btn_save.pack(side="right", padx=(0, 8))
 
         def _submit():
@@ -353,7 +354,7 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         dlg.after(50, lambda: ent_name.focus_set())
 
     def open_edit_category_dialog(self):
-        """⚡ UI-002: Modern StandardModal Dialog Edit Kategori."""
+        """UI-002: Modern StandardModal Dialog Edit Kategori."""
         selected = self.tree.selection()
         if not selected:
             messagebox.showinfo("Pilih Kategori", "Pilih salah satu kategori dalam tabel yang ingin diedit!", parent=self)
@@ -370,48 +371,49 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
             title=f"Edit Kategori: {cat.get('name', '')}",
             width=560,
             height=400,
-            icon_symbol="",
-            subtitle="Perbarui Nama, Deskripsi, atau Status Kategori Produk"
+            icon_symbol=""
         )
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CARD, padx=16, pady=12)
+        inner = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=16, pady=12)
         inner.pack(fill="both", expand=True)
 
         inner.columnconfigure(0, weight=0, minsize=140)
         inner.columnconfigure(1, weight=1)
 
         # Row 0: Nama Kategori
-        tk.Label(inner, text="Nama Kategori *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
-        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        ent_name.grid(row=0, column=1, sticky="ew", pady=8, ipady=4)
+        tk.Label(inner, text="Nama Kategori *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
+        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+        ent_name.grid(row=0, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
         ent_name.insert(0, cat.get("name", ""))
         attach_focus_lifecycle(ent_name)
 
         # Row 1: Deskripsi
-        tk.Label(inner, text="Deskripsi", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
-        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        ent_desc.grid(row=1, column=1, sticky="ew", pady=8, ipady=4)
+        tk.Label(inner, text="Deskripsi", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
+        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+        ent_desc.grid(row=1, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
         ent_desc.insert(0, cat.get("description", "") or "")
         attach_focus_lifecycle(ent_desc)
 
         # Row 2: Status Aktif Checkbutton
         var_active = tk.BooleanVar(value=cat.get("is_active", True))
-        tk.Label(inner, text="Status Kategori", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
+        tk.Label(inner, text="Status Kategori", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
         chk_active = tk.Checkbutton(
             inner, text="Aktif Digunakan pada Produk Retail", variable=var_active,
-            font=FONT_BODY, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY
+            font=FONT_BODY, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY,
+            activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_FIELD
         )
         chk_active.grid(row=2, column=1, sticky="w", pady=8)
 
-        # Row 3: ⚡ Default PPN untuk produk BARU di kategori ini (FASE 1)
+        # Row 3: Default PPN untuk produk BARU di kategori ini (FASE 1)
         var_default_taxable = tk.BooleanVar(value=bool(cat.get("default_is_taxable", True)))
-        tk.Label(inner, text="Default PPN", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
+        tk.Label(inner, text="Default PPN", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
         chk_default_taxable = tk.Checkbutton(
             inner, text="Produk baru di kategori ini kena PPN", variable=var_default_taxable,
-            font=FONT_BODY, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
-            activebackground=BG_MODAL_CARD, activeforeground=TEXT_PRIMARY,
-            selectcolor=BG_INPUT_MUTED, anchor="w", justify="left"
+            font=FONT_BODY, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY,
+            activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY,
+            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
         )
         chk_default_taxable.grid(row=3, column=1, sticky="w", pady=8)
 
@@ -419,20 +421,20 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
         can_bulk = not hasattr(self.main_app, "has_permission") or self.main_app.has_permission(["master_products", "master_categories"])
         var_apply_all = tk.BooleanVar(value=False)
         chk_apply_all = tk.Checkbutton(
-            inner, text="Terapkan sekarang ke SEMUA produk di kategori ini", variable=var_apply_all,
-            font=FONT_LABEL, bg=BG_MODAL_CARD, fg=COLOR_BLUE,
-            activebackground=BG_MODAL_CARD, activeforeground=COLOR_BLUE,
-            selectcolor=BG_INPUT_MUTED, anchor="w", justify="left"
+            inner, text="Terapkan sekarang ke semua produk di kategori ini", variable=var_apply_all,
+            font=FONT_LABEL, bg=BG_MODAL_CANVAS, fg=COLOR_BLUE,
+            activebackground=BG_MODAL_CANVAS, activeforeground=COLOR_BLUE,
+            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
         )
         chk_apply_all.grid(row=4, column=1, sticky="w", pady=(0, 8))
         if not can_bulk:
             chk_apply_all.configure(state="disabled")
 
-        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS)
         lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         # Bottom Action Bar Button
-        btn_update = create_btn_save(dlg.bottom_bar, text="Simpan Perubahan", size="sm", variant="primary")
+        btn_update = create_btn_save(dlg.bottom_bar, text="Simpan Perubahan", size="md", variant="primary")
         btn_update.pack(side="right", padx=(0, 8))
 
         def _update():

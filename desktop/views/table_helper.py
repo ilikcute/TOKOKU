@@ -25,6 +25,8 @@ from desktop.styles import (
     BG_ROW_EVEN,
     BG_ROW_ODD,
     FONT_NAME,
+    FONT_SIZE_BODY,
+    font_px,
     get_zebra_tag,
     scale_dpi,
 )
@@ -85,19 +87,19 @@ def _get_tree_fonts(tree: ttk.Treeview) -> Tuple[tkfont.Font, tkfont.Font]:
     if style_name not in font_cache or hd_key not in font_cache:
         try:
             style = ttk.Style(tree)
-            body_spec = style.lookup(style_name, "font") or (FONT_NAME, 10)
-            hd_spec = style.lookup(f"{style_name}.Heading", "font") or (FONT_NAME, 10, "bold")
+            body_spec = style.lookup(style_name, "font") or font_px(FONT_SIZE_BODY)
+            hd_spec = style.lookup(f"{style_name}.Heading", "font") or font_px(FONT_SIZE_BODY, "bold")
         except Exception:
-            body_spec = (FONT_NAME, 10)
-            hd_spec = (FONT_NAME, 10, "bold")
+            body_spec = font_px(FONT_SIZE_BODY)
+            hd_spec = font_px(FONT_SIZE_BODY, "bold")
         try:
             font_cache[style_name] = tkfont.Font(root=tree, font=body_spec)
         except Exception:
-            font_cache[style_name] = tkfont.Font(root=tree, family=FONT_NAME, size=10)
+            font_cache[style_name] = tkfont.Font(root=tree, font=font_px(FONT_SIZE_BODY))
         try:
             font_cache[hd_key] = tkfont.Font(root=tree, font=hd_spec)
         except Exception:
-            font_cache[hd_key] = tkfont.Font(root=tree, family=FONT_NAME, size=10, weight="bold")
+            font_cache[hd_key] = tkfont.Font(root=tree, font=font_px(FONT_SIZE_BODY, "bold"))
     return font_cache[style_name], font_cache[hd_key]
 
 
@@ -632,13 +634,13 @@ def get_tree_state_overlay(tree):
     tree._page_state_overlay = overlay
     return overlay
 
-def sync_tree_empty_state(tree, title='Belum ada data', subtitle='Data belum tersedia atau tidak cocok dengan filter.', action_text=None, on_action=None):
+def sync_tree_empty_state(tree, title='Belum ada data', subtitle='Data belum tersedia atau tidak cocok dengan filter.', action_text=None, on_action=None, bordered=False):
     try:
         if not tree or not tree.winfo_exists():
             return
         overlay = get_tree_state_overlay(tree)
         if len(tree.get_children()) == 0:
-            overlay.show_empty(title=title, subtitle=subtitle, action_text=action_text, on_action=on_action)
+            overlay.show_empty(title=title, subtitle=subtitle, action_text=action_text, on_action=on_action, bordered=bordered)
         else:
             overlay.hide()
     except Exception:

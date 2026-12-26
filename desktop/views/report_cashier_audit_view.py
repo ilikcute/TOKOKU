@@ -350,7 +350,7 @@ class ReportCashierAuditView(tk.Frame):
                 row.get("void_count", 0),
                 format_rupiah(row.get("void_amount", 0.0)),
                 f"{row.get('void_rate_pct', 0.0):.1f}%",
-                f"🚨 {risk}" if risk == "TINGGI" else (f"⚠️ {risk}" if risk == "SEDANG" else "✅ NORMAL")
+                f"[!] {risk}" if risk == "TINGGI" else (f"[!] {risk}" if risk == "SEDANG" else "Normal")
             ), tags=(tag,))
 
     def _sort_column(self, col_id):

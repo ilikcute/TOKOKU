@@ -16,6 +16,7 @@ from desktop.styles import FONT_H1
 from desktop.styles import (
     BG_MAIN,
     BG_SURFACE_CARD,
+    BORDER_DEFAULT,
     COLOR_SUCCESS,
     COLOR_CYAN,
     COLOR_YELLOW_HOVER,
@@ -28,7 +29,7 @@ from desktop.styles import (
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     TEXT_SLATE_200,
-    FONT_NAME,
+    font_px,
     format_rupiah,
     is_widget_alive,
     scale_dpi,
@@ -115,7 +116,7 @@ class CustomerDisplayWindow(tk.Toplevel):
 
         self.lbl_status_subtitle = tk.Label(
             self.header_frame,
-            text="SELAMAT DATANG",
+            text="Selamat Datang",
             font=FONT_BOLD,
             fg=POSNET_YELLOW,
             bg=POSNET_NAVY,
@@ -130,7 +131,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.view_welcome = tk.Frame(self.content_container, bg=BG_MAIN)
         lbl_welcome_hero = tk.Label(
             self.view_welcome,
-            text=f"SELAMAT DATANG DI {self.store_name.upper()}",
+            text=f"Selamat Datang di {self.store_name}",
             font=FONT_H1,
             fg=COLOR_CYAN,
             bg=BG_MAIN,
@@ -140,7 +141,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         lbl_welcome_desc = tk.Label(
             self.view_welcome,
             text="Silakan serahkan barang belanjaan Anda kepada kasir kami.\nStruk resmi akan dicetak setelah pembayaran selesai.",
-            font=(FONT_NAME, 14),
+            font=font_px(16),
             fg=TEXT_SECONDARY,
             bg=BG_MAIN,
             justify="center",
@@ -150,7 +151,10 @@ class CustomerDisplayWindow(tk.Toplevel):
         # 2B. View: CART (Daftar Belanja Berjalan)
         self.view_cart = tk.Frame(self.content_container, bg=BG_MAIN)
 
-        table_frame = tk.Frame(self.view_cart, bg=BG_SURFACE_CARD, bd=1, relief="solid")
+        table_frame = tk.Frame(
+            self.view_cart, bg=BG_SURFACE_CARD, bd=0, relief="flat",
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
         table_frame.pack(fill="both", expand=True, side="top", pady=(0, 8))
 
         cols = ("no", "name", "qty", "price", "discount", "subtotal")
@@ -204,13 +208,13 @@ class CustomerDisplayWindow(tk.Toplevel):
         right_summary.pack(side="right")
 
         tk.Label(
-            right_summary, text="TOTAL BELANJA:", font=FONT_BOLD, fg=TEXT_ON_DARK, bg=POSNET_NAVY_DARK
+            right_summary, text="Total Belanja:", font=FONT_BOLD, fg=TEXT_ON_DARK, bg=POSNET_NAVY_DARK
         ).pack(anchor="e")
 
         self.lbl_grand_total = tk.Label(
             right_summary,
             text="Rp 0",
-            font=(FONT_NAME, 26, "bold"),
+            font=font_px(32, "bold"),
             fg=POSNET_YELLOW,
             bg=POSNET_NAVY_DARK,
         )
@@ -220,7 +224,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.view_qris = tk.Frame(self.content_container, bg=BG_MAIN)
         self.lbl_qris_title = tk.Label(
             self.view_qris,
-            text="PEMBAYARAN QRIS DINAMIS",
+            text="Pembayaran QRIS Dinamis",
             font=FONT_TITLE,
             fg=COLOR_CYAN,
             bg=BG_MAIN,
@@ -230,7 +234,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.lbl_qris_amount = tk.Label(
             self.view_qris,
             text="Total Bayar: Rp 0",
-            font=(FONT_NAME, 20, "bold"),
+            font=font_px(24, "bold"),
             fg=COLOR_YELLOW_HOVER,
             bg=BG_MAIN,
         )
@@ -253,8 +257,8 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.view_success = tk.Frame(self.content_container, bg=BG_MAIN)
         lbl_succ_title = tk.Label(
             self.view_success,
-            text="TRANSAKSI BERHASIL",
-            font=(FONT_NAME, 22, "bold"),
+            text="Transaksi Berhasil",
+            font=font_px(24, "bold"),
             fg=COLOR_SUCCESS,
             bg=BG_MAIN,
         )
@@ -279,12 +283,12 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.lbl_succ_paid.pack(pady=4)
 
         # Kotak Kembalian Besar
-        self.frame_change_box = tk.Frame(self.view_success, bg=POSNET_GREEN, padx=16, pady=12, relief="solid", bd=1)
+        self.frame_change_box = tk.Frame(self.view_success, bg=POSNET_GREEN, padx=16, pady=12, relief="flat", bd=0)
         self.frame_change_box.pack(pady=16, fill="x", padx=64)
 
         tk.Label(
             self.frame_change_box,
-            text="UANG KEMBALIAN:",
+            text="Uang Kembalian:",
             font=FONT_SUBTITLE,
             fg=TEXT_ON_DARK,
             bg=POSNET_GREEN,
@@ -293,7 +297,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         self.lbl_succ_change = tk.Label(
             self.frame_change_box,
             text="Rp 0",
-            font=(FONT_NAME, 30, "bold"),
+            font=font_px(32, "bold"),
             fg=TEXT_ON_DARK,
             bg=POSNET_GREEN,
         )
@@ -302,7 +306,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         tk.Label(
             self.view_success,
             text="Terima kasih atas kunjungan Anda!\nSilakan periksa kembali barang belanjaan dan struk Anda.",
-            font=(FONT_NAME, 14, "italic"),
+            font=font_px(14, "italic"),
             fg=COLOR_CYAN,
             bg=BG_MAIN,
             justify="center",
@@ -361,7 +365,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         if store_name:
             self.store_name = store_name
             self.lbl_store_title.configure(text=store_name.upper())
-        self.lbl_status_subtitle.configure(text="SELAMAT DATANG", fg=POSNET_YELLOW)
+        self.lbl_status_subtitle.configure(text="Selamat Datang", fg=POSNET_YELLOW)
         self.current_state = self.STATE_WELCOME
         self._switch_view(self.view_welcome)
 
@@ -389,7 +393,7 @@ class CustomerDisplayWindow(tk.Toplevel):
             return
 
         self.current_state = self.STATE_CART
-        subtitle = f"KASIR: {cashier_name.upper()}" if cashier_name else "DAFTAR BELANJA"
+        subtitle = f"Kasir: {cashier_name}" if cashier_name else "Daftar Belanja"
         self.lbl_status_subtitle.configure(text=subtitle, fg=COLOR_CYAN)
 
         for row in self.tree_cart.get_children():
@@ -440,7 +444,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         if not is_widget_alive(self):
             return
         self.current_state = self.STATE_QRIS
-        self.lbl_status_subtitle.configure(text="SCAN QRIS UNTUK BAYAR", fg=POSNET_YELLOW)
+        self.lbl_status_subtitle.configure(text="Scan QRIS untuk Bayar", fg=POSNET_YELLOW)
         self.lbl_qris_amount.configure(text=f"Total Bayar: {format_rupiah(amount)}")
 
         try:
@@ -473,7 +477,7 @@ class CustomerDisplayWindow(tk.Toplevel):
         if not is_widget_alive(self):
             return
         self.current_state = self.STATE_SUCCESS
-        self.lbl_status_subtitle.configure(text="LUNAS - TERIMA KASIH", fg=COLOR_SUCCESS)
+        self.lbl_status_subtitle.configure(text="Lunas - Terima Kasih", fg=COLOR_SUCCESS)
 
         self.lbl_succ_grand_total.configure(text=f"Total Belanja: {format_rupiah(grand_total)}")
         self.lbl_succ_paid.configure(

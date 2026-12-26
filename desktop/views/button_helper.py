@@ -2,7 +2,7 @@ import tkinter as tk
 from desktop.styles import FONT_LABEL
 from desktop.styles import FONT_SMALL
 from desktop.styles import (
-    FONT_NAME, scale_dpi, sanitize_emoji,
+    FONT_NAME, FONT_SIZE_BODY, FONT_SIZE_H3, font_px, scale_dpi, sanitize_emoji,
     COLOR_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_PRIMARY_ACTIVE,
     COLOR_BLUE, COLOR_BLUE_HOVER,
     COLOR_SUCCESS, COLOR_GREEN_HOVER,
@@ -62,14 +62,17 @@ BUTTON_VARIANTS = {
         "highlightthickness": 0
     },
     "secondary": {
-        "bg": TEXT_PLACEHOLDER,     # Slate-500
-        "fg": TEXT_ON_DARK,
-        "hover": TEXT_MUTED,        # Slate-600
-        "active_bg": TEXT_MUTED,
-        "active_fg": TEXT_ON_DARK,
-        "relief": "flat",
-        "bd": 0,
-        "highlightthickness": 0
+        "bg": BG_SURFACE_CARD,
+        "fg": TEXT_PRIMARY,
+        "hover": BG_APP_CANVAS,
+        "active_bg": BG_INPUT_DISABLED,
+        "active_fg": TEXT_PRIMARY,
+        "relief": "solid",
+        "bd": 1,
+        "highlightthickness": 1,
+        "highlightbackground": BORDER_CONTROL,
+        "highlightcolor": BORDER_FOCUS,
+        "hover_border": BORDER_FOCUS
     },
     "dark": {
         "bg": COLOR_PRIMARY,
@@ -126,31 +129,48 @@ BUTTON_VARIANTS = {
 # sm/filter (~32px): toolbar admin/laporan & footer modal; md (~40px) & lg (~48px): kasir POS & CTA utama
 BUTTON_SIZES = {
     "filter": {
-        "font": (FONT_NAME, 10, "bold"),
+        "font": font_px(FONT_SIZE_BODY, "bold"),
+        "font_px_size": FONT_SIZE_BODY,
         "padx": scale_dpi(12),
         "pady": scale_dpi(4)
     },
     "sm": {
-        "font": (FONT_NAME, 10, "bold"),
+        "font": font_px(FONT_SIZE_BODY, "bold"),
+        "font_px_size": FONT_SIZE_BODY,
         "padx": scale_dpi(12),
         "pady": scale_dpi(4)
     },
     "md": {
-        "font": (FONT_NAME, 12, "bold"),
+        "font": font_px(FONT_SIZE_BODY, "bold"),
+        "font_px_size": FONT_SIZE_BODY,
         "padx": scale_dpi(16),
         "pady": scale_dpi(8)
     },
     "lg": {
-        "font": (FONT_NAME, 12, "bold"),
+        "font": font_px(FONT_SIZE_H3, "bold"),
+        "font_px_size": FONT_SIZE_H3,
         "padx": scale_dpi(24),
         "pady": scale_dpi(12)
     },
     "xl": {
-        "font": (FONT_NAME, 14, "bold"),
+        "font": font_px(FONT_SIZE_H3, "bold"),
+        "font_px_size": FONT_SIZE_H3,
         "padx": scale_dpi(24),
         "pady": scale_dpi(12)
     }
 }
+
+
+def _border_color_for_variant(variant_name):
+    if variant_name in ("primary", "outline_primary"):
+        return COLOR_BLUE
+    if variant_name in ("danger", "outline_danger"):
+        return COLOR_DANGER
+    if variant_name == "success":
+        return COLOR_SUCCESS
+    if variant_name == "warning":
+        return COLOR_WARNING
+    return BORDER_CONTROL
 
 
 class UIButton(tk.Button):
@@ -207,9 +227,39 @@ class UIButton(tk.Button):
 
         actual_padx = padx if padx is not None else size_spec["padx"]
         actual_pady = pady if pady is not None else size_spec["pady"]
-        actual_font = font if font is not None else size_spec["font"]
+        actual_font = font if font is not None else font_px(size_spec["font_px_size"], "bold")
 
         is_disabled = (state == "disabled")
+
+        # Auto-wrap bordered variants in a 1px Frame on Windows to avoid black solid tk.Button borders
+        self._owns_border_frame = False
+        self._border_frame = None
+        self._border_color = None
+        self._destroying = False
+        eff_parent = parent
+        eff_relief = var_spec["relief"]
+        eff_bd = var_spec["bd"]
+        eff_hl = var_spec["highlightthickness"]
+        if (
+            self.variant_name in ("secondary", "outline", "outline_primary", "outline_danger")
+            and not getattr(parent, "_is_uibutton_border_wrap", False)
+            and custom_bg is None
+            and kwargs.get("relief") != "flat"
+        ):
+            b_col = _border_color_for_variant(self.variant_name)
+            wrap = tk.Frame(parent, bg=(BORDER_DEFAULT if is_disabled else b_col), padx=1, pady=1)
+            wrap._is_uibutton_border_wrap = True
+            self._owns_border_frame = True
+            self._border_frame = wrap
+            self._border_color = b_col
+            self._base_highlightthickness = 0
+            self._highlightbackground = None
+            self._hover_border = None
+            eff_parent = wrap
+            eff_relief = "flat"
+            eff_bd = 0
+            eff_hl = 0
+
         btn_kwargs = {
             "text": sanitize_emoji(text) if text else text,
             "command": command,
@@ -220,25 +270,41 @@ class UIButton(tk.Button):
             "disabledforeground": self._disabled_fg,
             "activebackground": self._active_bg,
             "activeforeground": self._active_fg,
-            "relief": var_spec["relief"],
-            "bd": var_spec["bd"],
-            "highlightthickness": var_spec["highlightthickness"],
+            "relief": eff_relief,
+            "bd": eff_bd,
+            "highlightthickness": eff_hl,
             "padx": actual_padx,
             "pady": actual_pady,
             "cursor": "arrow" if is_disabled else "hand2",
             "state": state
         }
-        if self._highlightbackground:
-            btn_kwargs["highlightbackground"] = self._highlightbackground
-        if self._highlightcolor:
-            btn_kwargs["highlightcolor"] = self._highlightcolor
+        if not self._owns_border_frame:
+            if self._highlightbackground:
+                btn_kwargs["highlightbackground"] = self._highlightbackground
+            if self._highlightcolor:
+                btn_kwargs["highlightcolor"] = self._highlightcolor
         if width is not None:
             btn_kwargs["width"] = width
         if height is not None:
             btn_kwargs["height"] = height
 
         btn_kwargs.update(kwargs)
-        super().__init__(parent, **btn_kwargs)
+        super().__init__(eff_parent, **btn_kwargs)
+
+        if self._owns_border_frame:
+            tk.Button.pack(self, fill="both", expand=True)
+            _orig_wrap_destroy = self._border_frame.destroy
+
+            def _wrapped_wrap_destroy():
+                if self._destroying:
+                    return
+                self._destroying = True
+                try:
+                    _orig_wrap_destroy()
+                finally:
+                    self._destroying = False
+
+            self._border_frame.destroy = _wrapped_wrap_destroy
 
         # Bind hover & keyboard focus feedback
         self._is_hovered = False
@@ -251,11 +317,26 @@ class UIButton(tk.Button):
         self.bind("<FocusIn>", self._on_focus_in, add="+")
         self.bind("<FocusOut>", self._on_focus_out, add="+")
 
+    def _sync_owned_border(self):
+        if not self._owns_border_frame or self._border_frame is None:
+            return
+        try:
+            if not self._border_frame.winfo_exists():
+                return
+            if str(super().cget("state")) == "disabled":
+                self._border_frame.configure(bg=BORDER_DEFAULT)
+            elif self._is_focused:
+                self._border_frame.configure(bg=BORDER_FOCUS)
+            else:
+                self._border_frame.configure(bg=self._border_color or BORDER_CONTROL)
+        except Exception:
+            pass
+
     def _on_enter(self, event=None):
         if self.cget("state") == "normal":
             self._is_hovered = True
             cfg = {"bg": self._hover_bg}
-            if self._hover_border:
+            if self._hover_border and not self._owns_border_frame:
                 cfg["highlightbackground"] = self._hover_border
             super().configure(**cfg)
 
@@ -263,23 +344,34 @@ class UIButton(tk.Button):
         if self.cget("state") == "normal":
             self._is_hovered = False
             cfg = {"bg": self._hover_bg if self._is_focused else self._normal_bg}
-            if self._highlightbackground and not self._is_focused:
+            if self._highlightbackground and not self._is_focused and not self._owns_border_frame:
                 cfg["highlightbackground"] = self._highlightbackground
             super().configure(**cfg)
 
     def _on_focus_in(self, event=None):
         if self.cget("state") == "normal":
             self._is_focused = True
-            ring_color = BORDER_FOCUS if self.variant_name.startswith("outline") else TEXT_PRIMARY
-            super().configure(
-                bg=self._hover_bg,
-                highlightthickness=2,
-                highlightcolor=ring_color,
-                highlightbackground=ring_color,
-            )
+            if self._owns_border_frame:
+                super().configure(bg=self._hover_bg, highlightthickness=0)
+                self._sync_owned_border()
+            else:
+                ring_color = BORDER_FOCUS if (self.variant_name == "secondary" or self.variant_name.startswith("outline")) else TEXT_PRIMARY
+                super().configure(
+                    bg=self._hover_bg,
+                    highlightthickness=2,
+                    highlightcolor=ring_color,
+                    highlightbackground=ring_color,
+                )
 
     def _on_focus_out(self, event=None):
         self._is_focused = False
+        if self._owns_border_frame:
+            cfg = {"highlightthickness": 0}
+            if self.cget("state") == "normal":
+                cfg["bg"] = self._hover_bg if self._is_hovered else self._normal_bg
+            super().configure(**cfg)
+            self._sync_owned_border()
+            return
         cfg = {"highlightthickness": self._base_highlightthickness}
         if self.cget("state") == "normal":
             cfg["bg"] = self._hover_bg if self._is_hovered else self._normal_bg
@@ -299,6 +391,24 @@ class UIButton(tk.Button):
             self._hover_bg = spec["hover"]
             self._active_bg = spec["active_bg"]
             self._active_fg = spec["active_fg"]
+            if self._owns_border_frame:
+                self._border_color = _border_color_for_variant(variant)
+                self._highlightbackground = None
+                self._highlightcolor = None
+                self._hover_border = None
+                self._base_highlightthickness = 0
+                cfg = {
+                    "bg": self._normal_bg,
+                    "fg": self._normal_fg,
+                    "activebackground": self._active_bg,
+                    "activeforeground": self._active_fg,
+                    "relief": "flat",
+                    "bd": 0,
+                    "highlightthickness": 0,
+                }
+                self.configure(**cfg)
+                self._sync_owned_border()
+                return
             self._highlightbackground = spec.get("highlightbackground", None)
             self._highlightcolor = spec.get("highlightcolor", None)
             self._hover_border = spec.get("hover_border", None)
@@ -331,7 +441,8 @@ class UIButton(tk.Button):
             self._hover_bg = hover_bg_override
         if "text" in kwargs and kwargs["text"]:
             kwargs["text"] = sanitize_emoji(kwargs["text"])
-        if "state" in kwargs:
+        state_changed = "state" in kwargs
+        if state_changed:
             new_state = kwargs["state"]
             if new_state == "disabled":
                 self._is_focused = False
@@ -339,7 +450,7 @@ class UIButton(tk.Button):
                 kwargs.setdefault("cursor", "arrow")
                 kwargs.setdefault("bg", self._disabled_bg)
                 kwargs.setdefault("disabledforeground", self._disabled_fg)
-                kwargs.setdefault("highlightthickness", self._base_highlightthickness)
+                kwargs.setdefault("highlightthickness", 0 if self._owns_border_frame else self._base_highlightthickness)
             elif new_state == "normal":
                 kwargs.setdefault("cursor", "hand2")
                 kwargs.setdefault("bg", self._normal_bg)
@@ -351,7 +462,96 @@ class UIButton(tk.Button):
                     self._hover_bg = kwargs.get("activebackground") or kwargs["bg"]
             if "fg" in kwargs and kwargs["fg"] is not None:
                 self._normal_fg = kwargs["fg"]
-        return super().configure(**kwargs)
+        res = super().configure(**kwargs)
+        if state_changed:
+            self._sync_owned_border()
+        return res
+
+    def _geom_target(self):
+        return self._border_frame if (self._owns_border_frame and self._border_frame is not None) else None
+
+    def pack(self, cnf=None, **kw):
+        t = self._geom_target()
+        if t is not None:
+            return tk.Frame.pack(t, cnf or {}, **kw)
+        return super().pack(cnf or {}, **kw)
+
+    def pack_configure(self, cnf=None, **kw):
+        t = self._geom_target()
+        if t is not None:
+            return tk.Frame.pack_configure(t, cnf or {}, **kw)
+        return super().pack_configure(cnf or {}, **kw)
+
+    def pack_forget(self):
+        t = self._geom_target()
+        return tk.Frame.pack_forget(t) if t is not None else super().pack_forget()
+
+    def pack_info(self):
+        t = self._geom_target()
+        return tk.Frame.pack_info(t) if t is not None else super().pack_info()
+
+    def grid(self, cnf=None, **kw):
+        t = self._geom_target()
+        if t is not None:
+            return tk.Frame.grid(t, cnf or {}, **kw)
+        return super().grid(cnf or {}, **kw)
+
+    def grid_configure(self, cnf=None, **kw):
+        t = self._geom_target()
+        if t is not None:
+            return tk.Frame.grid_configure(t, cnf or {}, **kw)
+        return super().grid_configure(cnf or {}, **kw)
+
+    def grid_forget(self):
+        t = self._geom_target()
+        return tk.Frame.grid_forget(t) if t is not None else super().grid_forget()
+
+    def grid_remove(self):
+        t = self._geom_target()
+        return tk.Frame.grid_remove(t) if t is not None else super().grid_remove()
+
+    def grid_info(self):
+        t = self._geom_target()
+        return tk.Frame.grid_info(t) if t is not None else super().grid_info()
+
+    def place(self, cnf=None, **kw):
+        t = self._geom_target()
+        if t is not None:
+            return tk.Frame.place(t, cnf or {}, **kw)
+        return super().place(cnf or {}, **kw)
+
+    def place_configure(self, cnf=None, **kw):
+        t = self._geom_target()
+        if t is not None:
+            return tk.Frame.place_configure(t, cnf or {}, **kw)
+        return super().place_configure(cnf or {}, **kw)
+
+    def place_forget(self):
+        t = self._geom_target()
+        return tk.Frame.place_forget(t) if t is not None else super().place_forget()
+
+    def place_info(self):
+        t = self._geom_target()
+        return tk.Frame.place_info(t) if t is not None else super().place_info()
+
+    def lift(self, aboveThis=None):
+        t = self._geom_target()
+        return tk.Frame.lift(t, aboveThis) if t is not None else super().lift(aboveThis)
+
+    def lower(self, belowThis=None):
+        t = self._geom_target()
+        return tk.Frame.lower(t, belowThis) if t is not None else super().lower(belowThis)
+
+    def destroy(self):
+        t = self._geom_target()
+        if t is not None and not self._destroying:
+            try:
+                if t.winfo_exists():
+                    t.destroy()
+                    return
+            except Exception:
+                pass
+        super().destroy()
 
 
     @property
@@ -431,7 +631,7 @@ def format_action_text(icon: str = "", text: str = "", default_verb: str = "") -
     t = text.strip()
     from desktop.styles import strip_emoji
     t = strip_emoji(t)
-    for sym in ["+", "✓", "✔", "✕", "✗"]:
+    for sym in ["+", "\u2713", "\u2714", "\u2715", "\u2717"]:
         if t.startswith(sym):
             t = t[len(sym):].strip()
 
@@ -472,6 +672,86 @@ def create_btn_secondary(parent, text, command=None, size="md", **kwargs):
     """Tombol Segarkan / Netral / Kembali / Tutup (Slate #64748b)"""
     return UIButton(parent, text=text, command=command, variant="secondary", size=size, **kwargs)
 
+def create_bordered_button(
+    parent,
+    text="",
+    command=None,
+    variant="secondary",
+    size="md",
+    border_color=BORDER_CONTROL,
+    **kwargs
+):
+    """Tombol berbingkai 1px Frame (di Windows tk.Button solid border merender hitam)."""
+    wrap = tk.Frame(parent, bg=border_color, padx=1, pady=1)
+    wrap._is_uibutton_border_wrap = True
+    kwargs.setdefault("relief", "flat")
+    kwargs.setdefault("bd", 0)
+    kwargs.setdefault("highlightthickness", 0)
+    btn = UIButton(wrap, text=text, command=command, variant=variant, size=size, **kwargs)
+    btn._base_highlightthickness = 0
+    btn._highlightbackground = None
+    btn._hover_border = None
+    btn._border_frame = wrap
+    btn._border_color = border_color
+    btn.pack(fill="both", expand=True)
+
+    def _sync_border(_e=None):
+        try:
+            if not wrap.winfo_exists():
+                return
+            if str(btn.cget("state")) == "disabled":
+                wrap.configure(bg=BORDER_DEFAULT)
+            elif getattr(btn, "_is_focused", False):
+                wrap.configure(bg=BORDER_FOCUS)
+            else:
+                wrap.configure(bg=border_color)
+        except Exception:
+            pass
+
+    btn.bind("<FocusIn>", _sync_border, add="+")
+    btn.bind("<FocusOut>", _sync_border, add="+")
+
+    _orig_configure = btn.configure
+    def _wrapped_configure(**kw):
+        res = _orig_configure(**kw)
+        if "state" in kw:
+            _sync_border()
+        return res
+    btn.configure = _wrapped_configure
+    btn.config = _wrapped_configure
+
+    _destroying = False
+    _orig_wrap_destroy = wrap.destroy
+    _orig_btn_destroy = btn.destroy
+
+    def _wrapped_wrap_destroy():
+        nonlocal _destroying
+        if _destroying:
+            return
+        _destroying = True
+        try:
+            _orig_wrap_destroy()
+        finally:
+            _destroying = False
+
+    def _wrapped_btn_destroy():
+        if _destroying:
+            _orig_btn_destroy()
+            return
+        try:
+            if wrap.winfo_exists():
+                _wrapped_wrap_destroy()
+                return
+        except Exception:
+            pass
+        _orig_btn_destroy()
+
+    wrap.destroy = _wrapped_wrap_destroy
+    btn.destroy = _wrapped_btn_destroy
+
+    _sync_border()
+    return wrap, btn
+
 def create_btn_outline(parent, text, command=None, size="md", **kwargs):
     """Tombol Pilihan Ringan / Outline (Putih Border Solid)"""
     return UIButton(parent, text=text, command=command, variant="outline", size=size, **kwargs)
@@ -489,69 +769,38 @@ def create_btn_dark(parent, text, command=None, size="md", **kwargs):
 # ACTION-SPECIFIC FACTORY FUNCTIONS (STANDAR IKON TERPADU)
 # =============================================================================
 def create_btn_save(parent, text="Simpan", command=None, size="sm", **kwargs):
-    """
-    Tombol Simpan Standar Resmi TOKOKU:
-    - Otomatis menyisipkan ikon resmi 💾
-    - Menggunakan varian 'success' (Emerald-700)
-    - Ukuran default 'sm' yang ergonomis di modal dialog & form
-    """
+    """Tombol Simpan standar (varian primary sesuai ui-ux-rules Bagian 16)."""
     final_text = format_action_text(ACTION_ICON_SAVE, text, default_verb="Simpan")
-    variant = kwargs.pop("variant", "success")
+    variant = kwargs.pop("variant", "primary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
 def create_btn_cancel(parent, text="Batal", command=None, size="sm", **kwargs):
-    """
-    Tombol Batal Standar Resmi TOKOKU:
-    - Otomatis menyisipkan ikon resmi ✕
-    - Menggunakan varian 'secondary' (Slate)
-    - Ukuran default 'sm'
-    """
+    """Tombol Batal standar (varian secondary)."""
     default_verb = "Batal" if ("tutup" not in (text or "").lower()) else ""
     final_text = format_action_text(ACTION_ICON_CANCEL, text, default_verb=default_verb)
     variant = kwargs.pop("variant", "secondary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
 def create_btn_delete(parent, text="Hapus", command=None, size="md", **kwargs):
-    """
-    Tombol Hapus Standar Resmi TOKOKU:
-    - Otomatis menyisipkan ikon resmi 🗑️
-    - Menggunakan varian 'danger' (Red-600)
-    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
-    """
+    """Tombol Hapus standar (varian danger)."""
     final_text = format_action_text(ACTION_ICON_DELETE, text, default_verb="Hapus")
     variant = kwargs.pop("variant", "danger")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
 def create_btn_add(parent, text="Tambah", command=None, size="md", **kwargs):
-    """
-    Tombol Tambah Standar Resmi TOKOKU:
-    - Otomatis menyisipkan ikon resmi ➕
-    - Menggunakan varian 'success' (Emerald-700)
-    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
-    """
+    """Tombol Tambah standar (varian primary sesuai ui-ux-rules Bagian 16)."""
     final_text = format_action_text(ACTION_ICON_ADD, text, default_verb="Tambah")
-    variant = kwargs.pop("variant", "success")
-    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
-
-def create_btn_edit(parent, text="Edit", command=None, size="md", **kwargs):
-    """
-    Tombol Edit / Ubah Standar Resmi TOKOKU:
-    - Otomatis menyisipkan ikon resmi ✏️
-    - Menggunakan varian 'primary' (Sky-700)
-    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
-    """
-    final_text = format_action_text(ACTION_ICON_EDIT, text, default_verb="")
     variant = kwargs.pop("variant", "primary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
+def create_btn_edit(parent, text="Edit", command=None, size="md", **kwargs):
+    """Tombol Edit standar (varian secondary untuk mencegah primary ganda di toolbar)."""
+    final_text = format_action_text(ACTION_ICON_EDIT, text, default_verb="")
+    variant = kwargs.pop("variant", "secondary")
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
 def create_btn_refresh(parent, text=LABEL_REFRESH, command=None, size="md", **kwargs):
-    """
-    Tombol Segarkan / Refresh Standar Resmi TOKOKU:
-    - Otomatis menyisipkan ikon resmi 🔄
-    - Menyeragamkan label refresh menjadi "Segarkan"
-    - Menggunakan varian 'secondary' (Slate)
-    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
-    """
+    """Tombol Segarkan standar (varian secondary)."""
     clean_text = (text or "").strip()
     if clean_text.lower() in ("segarkan", "segarkan data", "refresh"):
         clean_text = LABEL_REFRESH
@@ -560,24 +809,13 @@ def create_btn_refresh(parent, text=LABEL_REFRESH, command=None, size="md", **kw
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
 def create_btn_print(parent, text="Cetak", command=None, size="md", **kwargs):
-    """
-    Tombol Cetak Standar Resmi TOKOKU:
-    - Otomatis menyisipkan ikon resmi 🖨️
-    - Menggunakan varian 'primary' (Sky-700)
-    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
-    """
+    """Tombol Cetak standar (varian secondary untuk mencegah primary ganda di toolbar)."""
     final_text = format_action_text(ACTION_ICON_PRINT, text, default_verb="")
-    variant = kwargs.pop("variant", "primary")
+    variant = kwargs.pop("variant", "secondary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
 def create_btn_export(parent, text=LABEL_EXPORT, command=None, size="md", **kwargs):
-    """
-    Tombol Ekspor Standar Resmi TOKOKU:
-    - Otomatis menyisipkan ikon resmi 📥
-    - Menyeragamkan label ekspor menjadi "Ekspor Excel"
-    - Menggunakan varian 'outline'
-    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
-    """
+    """Tombol Ekspor Excel standar (varian outline)."""
     clean_text = (text or "").strip()
     if clean_text.lower() in ("ekspor", "export", "ekspor excel", "export excel"):
         clean_text = LABEL_EXPORT
@@ -586,23 +824,13 @@ def create_btn_export(parent, text=LABEL_EXPORT, command=None, size="md", **kwar
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
 def create_btn_search(parent, text="Cari", command=None, size="md", **kwargs):
-    """
-    Tombol Cari Standar Resmi TOKOKU:
-    - Otomatis menyisipkan ikon resmi 🔍
-    - Menggunakan varian 'primary' (Sky-700)
-    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
-    """
+    """Tombol Cari standar (varian primary)."""
     final_text = format_action_text(ACTION_ICON_SEARCH, text, default_verb="")
     variant = kwargs.pop("variant", "primary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
 def create_btn_close(parent, text="Tutup", command=None, size="md", **kwargs):
-    """
-    Tombol Tutup Standar Resmi TOKOKU:
-    - Otomatis menyisipkan ikon resmi ✕
-    - Menggunakan varian 'secondary' (Slate)
-    - Ukuran default 'md' selaras dengan tombol toolbar & view utama
-    """
+    """Tombol Tutup standar (varian secondary)."""
     final_text = format_action_text(ACTION_ICON_CLOSE, text, default_verb="")
     variant = kwargs.pop("variant", "secondary")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
@@ -659,7 +887,7 @@ def set_tab_button_state(button, is_active: bool):
             hover_bg=TAB_ACTIVE_BG,
             activebackground=TAB_ACTIVE_BG,
             activeforeground=TAB_ACTIVE_FG,
-            font=FONT_LABEL,
+            font=font_px(FONT_SIZE_BODY, "bold"),
             relief="flat",
             bd=0,
             cursor="arrow"
@@ -671,7 +899,7 @@ def set_tab_button_state(button, is_active: bool):
             hover_bg=BORDER_DEFAULT,
             activebackground=BORDER_DEFAULT,
             activeforeground=TEXT_PRIMARY,
-            font=FONT_SMALL,
+            font=font_px(FONT_SIZE_BODY),
             relief="flat",
             bd=0,
             cursor="hand2"
@@ -680,12 +908,11 @@ def set_tab_button_state(button, is_active: bool):
 def create_tab_button(parent, text, command=None, is_active=False, **kwargs):
     """
     Membuat tombol navigasi sub-tab seragam yang selaras dengan ttk.Notebook.
-    Tab aktif: Dark Teal (#004d40) teks Putih tebal.
-    Tab non-aktif: Slate-200 (#e2e8f0) teks Slate-600 normal.
+    Tab aktif: Primary teks putih tebal. Tab non-aktif: netral.
     """
     initial_bg = TAB_ACTIVE_BG if is_active else TAB_INACTIVE_BG
     initial_fg = TAB_ACTIVE_FG if is_active else TAB_INACTIVE_FG
-    initial_font = (FONT_NAME, 10, "bold" if is_active else "normal")
+    initial_font = font_px(FONT_SIZE_BODY, "bold" if is_active else "")
     btn = UIButton(
         parent,
         text=text,

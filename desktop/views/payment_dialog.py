@@ -7,33 +7,23 @@ from desktop.config import client_config
 from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
-    BG_MODAL_CARD,
-    BG_STATUS_BAR,
     BG_SURFACE_CARD,
-    BORDER_FOCUS,
+    BORDER_DEFAULT,
     COLOR_AMBER,
-    COLOR_BLUE,
     COLOR_RED,
     COLOR_SUCCESS,
-    FONT_NAME,
-    POSNET_GREEN,
-    POSNET_GREEN_HOVER,
-    POSNET_NAVY,
-    POSNET_NAVY_HOVER,
-    POSNET_YELLOW,
+    FONT_SIZE_H2,
     TEXT_MUTED,
-    TEXT_ON_DARK,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
-    TEXT_SLATE_200,
+    TEXT_SECONDARY,
+    font_px,
     format_rupiah,
     parse_rupiah_input,
-    scale_dpi,
 )
-from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_PAGE_TITLE, FONT_SECTION, auto_wrap_label
+from desktop.design_system import FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_PAGE_TITLE, FONT_SECTION, auto_wrap_label, create_text_input
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_16, SP_20
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_success, UIButton
+from desktop.views.button_helper import create_btn_primary, UIButton
 import logging
 logger = logging.getLogger(__name__)
 
@@ -81,7 +71,6 @@ class PaymentDialog(StandardModal):
         super().__init__(
             parent,
             title="Pembayaran Kasir POS",
-            subtitle="Pilih metode pembayaran (Tunai [F4], Debit [F7], QRIS [F8]) dan konfirmasi pelunasan.",
             width=620,
             height=640,
             icon_symbol="",
@@ -102,79 +91,70 @@ class PaymentDialog(StandardModal):
         self.bind("<Escape>", lambda e: (self.close_modal(), "break"))
 
     def _build_ui(self):
-        # Grand Total Badge on modal header (POS.NET Navy + Yellow)
-        tot_badge = tk.Frame(self.header_frame, bg=POSNET_NAVY, padx=SP_16, pady=SP_6, relief="solid", bd=1)
-        tot_badge.pack(side="right", padx=(SP_10, SP_0))
-        tk.Label(tot_badge, text="TOTAL TAGIHAN", font=FONT_LABEL, fg=TEXT_SLATE_200, bg=POSNET_NAVY).pack(anchor="e")
-        tk.Label(tot_badge, text=format_rupiah(self.grand_total), font=FONT_SECTION, fg=POSNET_YELLOW, bg=POSNET_NAVY).pack(anchor="e")
-
         # 1. ACTION BUTTON IN BOTTOM BAR
-        btn_submit = create_btn_success(
+        btn_submit = create_btn_primary(
             self.bottom_bar, text="Selesaikan Pembayaran [F12 / Enter]", size="md",
             command=self._do_submit
         )
-        btn_submit._normal_bg = POSNET_GREEN
-        btn_submit._hover_bg = POSNET_GREEN_HOVER
-        btn_submit.configure(bg=POSNET_GREEN, activebackground=POSNET_GREEN_HOVER)
-        btn_submit.pack(side="right", padx=(SP_0, SP_8), ipady=scale_dpi(6))
+        btn_submit.pack(side="right", padx=(SP_0, SP_8))
 
-        # 2. MAIN CARD CONTAINER (WHITE CARD ON CANVAS)
-        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_16, relief="solid", bd=1)
+        # 2. MAIN CARD CONTAINER
+        card = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_20, pady=SP_16, relief="flat", bd=0)
         card.pack(fill="both", expand=True)
 
-        # Payment Method Tabs
-        tk.Label(card, text="PILIH METODE PEMBAYARAN:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_6))
+        # Grand Total summary block (neutral flat)
+        tot_badge = tk.Frame(
+            card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_8,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
+        tot_badge.pack(fill="x", pady=(SP_0, SP_10))
+        tk.Label(tot_badge, text="Total Tagihan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(anchor="e")
+        tk.Label(tot_badge, text=format_rupiah(self.grand_total), font=font_px(FONT_SIZE_H2, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="e")
 
-        method_frame = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=SP_6, pady=SP_6, relief="solid", bd=1)
+        # Payment Method Tabs
+        tk.Label(card, text="Pilih Metode Pembayaran", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(anchor="w", pady=(SP_0, SP_6))
+
+        method_frame = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=SP_0, pady=SP_0, relief="flat", bd=0)
         method_frame.pack(fill="x", pady=(SP_0, SP_10))
 
         self.method_buttons = {}
         methods = [("Tunai [F4]", "CASH"), ("QRIS [F8]", "QRIS"), ("Debit [F7]", "DEBIT"), ("Kredit [Alt+K]", "CREDIT")]
 
-        for text, key in methods:
+        for idx, (text, key) in enumerate(methods):
             btn = UIButton(
-                method_frame, text=text, font=FONT_LABEL,
-                variant="outline",
-                bg=POSNET_NAVY if key == "CASH" else BG_SURFACE_CARD,
-                fg=TEXT_ON_DARK if key == "CASH" else TEXT_PRIMARY,
-                hover_bg=POSNET_NAVY_HOVER if key == "CASH" else BG_MODAL_CANVAS,
-                activebackground=POSNET_NAVY_HOVER, activeforeground=TEXT_ON_DARK,
-                relief="flat" if key == "CASH" else "solid", bd=1,
-                cursor="hand2", padx=scale_dpi(12), pady=scale_dpi(12),
+                method_frame, text=text,
+                variant="outline_primary" if key == "CASH" else "secondary",
+                size="md",
                 command=lambda m=key: self._select_method(m)
             )
-            btn.pack(side="left", fill="x", expand=True, padx=SP_4)
+            btn.pack(side="left", fill="x", expand=True, padx=(SP_0 if idx == 0 else SP_4, SP_0))
             self.method_buttons[key] = btn
 
         # Container for Dynamic Panels
-        self.container_panel = tk.Frame(card, bg=BG_SURFACE_CARD)
+        self.container_panel = tk.Frame(card, bg=BG_MODAL_CANVAS)
         self.container_panel.pack(fill="both", expand=True, pady=(SP_0, SP_6))
 
         # --- CASH PANEL ---
-        self.cash_panel = tk.Frame(self.container_panel, bg=BG_SURFACE_CARD)
-        
-        tk.Label(self.cash_panel, text="Jumlah Uang Diterima dari Pelanggan (Rp) *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_4, SP_4))
+        self.cash_panel = tk.Frame(self.container_panel, bg=BG_MODAL_CANVAS)
 
-        self.ent_pay_amount = tk.Entry(
-            self.cash_panel, font=FONT_PAGE_TITLE, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
+        tk.Label(self.cash_panel, text="Jumlah Uang Diterima dari Pelanggan (Rp) *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(anchor="w", pady=(SP_4, SP_4))
+
+        wrap_pay, self.ent_pay_amount = create_text_input(
+            self.cash_panel, font=FONT_PAGE_TITLE, height=48, justify="right"
         )
-        self.ent_pay_amount.pack(fill="x", pady=(SP_0, SP_8), ipady=6)
+        wrap_pay.pack(fill="x", pady=(SP_0, SP_8))
         self.ent_pay_amount.insert(0, str(int(self.grand_total)))
         self.ent_pay_amount.bind("<KeyRelease>", lambda e: self._calc_change())
 
         # Quick Cash Presets
-        presets_frame = tk.Frame(self.cash_panel, bg=BG_SURFACE_CARD)
+        presets_frame = tk.Frame(self.cash_panel, bg=BG_MODAL_CANVAS)
         presets_frame.pack(fill="x", pady=(SP_0, SP_10))
 
         cash_presets = [("Uang Pas", self.grand_total), ("10.000", 10000), ("20.000", 20000), ("50.000", 50000), ("100.000", 100000), ("200.000", 200000)]
         for i, (label, val) in enumerate(cash_presets):
             btn = UIButton(
-                presets_frame, text=label, font=FONT_LABEL,
-                variant="outline",
-                bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, hover_bg=BG_STATUS_BAR,
-                activebackground=BG_STATUS_BAR, activeforeground=TEXT_PRIMARY,
-                relief="solid", bd=1, cursor="hand2", pady=scale_dpi(10),
+                presets_frame, text=label,
+                variant="secondary", size="sm",
                 command=lambda v=val: self._set_quick_cash(v)
             )
             row, col = divmod(i, 3)
@@ -184,46 +164,52 @@ class PaymentDialog(StandardModal):
         presets_frame.columnconfigure(2, weight=1)
 
         # Change Display Box
-        change_card = tk.Frame(self.cash_panel, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10, relief="solid", bd=1)
+        change_card = tk.Frame(
+            self.cash_panel, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
         change_card.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(change_card, text="KEMBALIAN KASIR:", font=FONT_EMPHASIS, fg=TEXT_PLACEHOLDER, bg=BG_MODAL_CANVAS).pack(side="left")
-        self.lbl_change = tk.Label(change_card, text="Rp 0", font=FONT_SECTION, fg=COLOR_SUCCESS, bg=BG_MODAL_CANVAS)
+        tk.Label(change_card, text="Kembalian Kasir", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(side="left")
+        self.lbl_change = tk.Label(change_card, text="Rp 0", font=font_px(FONT_SIZE_H2, "bold"), fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED)
         self.lbl_change.pack(side="right")
 
         # --- QRIS PANEL ---
-        self.qris_panel = tk.Frame(self.container_panel, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_16, relief="solid", bd=1)
-        tk.Label(self.qris_panel, text="QRIS STANDAR PEMBAYARAN NASIONAL", font=FONT_SECTION, fg=COLOR_BLUE, bg=BG_INPUT_MUTED).pack(pady=(SP_4, SP_4))
-        self.lbl_qris_image = tk.Label(self.qris_panel, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=4, pady=4)
+        self.qris_panel = tk.Frame(
+            self.container_panel, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_16,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
+        tk.Label(self.qris_panel, text="QRIS Standar Pembayaran Nasional", font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(pady=(SP_4, SP_4))
+        self.lbl_qris_image = tk.Label(
+            self.qris_panel, bg=BG_SURFACE_CARD, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=4, pady=4
+        )
         self.lbl_qris_image.pack(pady=(SP_4, SP_6))
         self._render_qris_barcode(self.grand_total)
         tk.Label(self.qris_panel, text=f"Total Scan QRIS: {format_rupiah(self.grand_total)}", font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack()
-        lbl_qris_hint = tk.Label(self.qris_panel, text="Pindai menggunakan GoPay, OVO, Dana, ShopeePay, BCA, Livin, dll.", font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED)
+        lbl_qris_hint = tk.Label(self.qris_panel, text="Pindai menggunakan GoPay, OVO, Dana, ShopeePay, BCA, Livin, dll.", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         lbl_qris_hint.pack(pady=(SP_4, SP_6))
         auto_wrap_label(lbl_qris_hint)
 
-        tk.Label(self.qris_panel, text="No. Referensi / RRN QRIS (Opsional):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_6, SP_2))
-        self.ent_qris_rrn = tk.Entry(
-            self.qris_panel, font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
-        )
-        self.ent_qris_rrn.pack(fill="x", pady=(SP_0, SP_4), ipady=4)
+        tk.Label(self.qris_panel, text="No. Referensi / RRN QRIS (Opsional)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_6, SP_2))
+        wrap_qris_rrn, self.ent_qris_rrn = create_text_input(self.qris_panel, font=FONT_LABEL)
+        wrap_qris_rrn.pack(fill="x", pady=(SP_0, SP_4))
 
         # --- EDC PANEL ---
-        self.edc_panel = tk.Frame(self.container_panel, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_20, relief="solid", bd=1)
-        self.lbl_edc_title = tk.Label(self.edc_panel, text="PEMBAYARAN KARTU EDC", font=FONT_SECTION, fg=COLOR_BLUE, bg=BG_INPUT_MUTED)
+        self.edc_panel = tk.Frame(
+            self.container_panel, bg=BG_INPUT_MUTED, padx=SP_20, pady=SP_20,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
+        self.lbl_edc_title = tk.Label(self.edc_panel, text="Pembayaran Kartu EDC", font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_edc_title.pack(pady=(SP_6, SP_4))
         tk.Label(self.edc_panel, text=f"Nominal Gesek: {format_rupiah(self.grand_total)}", font=FONT_SECTION, fg=COLOR_SUCCESS, bg=BG_INPUT_MUTED).pack()
-        lbl_edc_hint = tk.Label(self.edc_panel, text="Silakan gesek / tap kartu debit/kredit pelanggan pada mesin EDC kasir.", font=FONT_CAPTION, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED)
+        lbl_edc_hint = tk.Label(self.edc_panel, text="Silakan gesek / tap kartu debit/kredit pelanggan pada mesin EDC kasir.", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         lbl_edc_hint.pack(pady=(SP_4, SP_6))
         auto_wrap_label(lbl_edc_hint)
 
-        tk.Label(self.edc_panel, text="Kode Approval / No. Referensi EDC (Opsional):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_6, SP_2))
-        self.ent_edc_rrn = tk.Entry(
-            self.edc_panel, font=FONT_LABEL, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
-        )
-        self.ent_edc_rrn.pack(fill="x", pady=(SP_0, SP_4), ipady=4)
+        tk.Label(self.edc_panel, text="Kode Approval / No. Referensi EDC (Opsional)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_6, SP_2))
+        wrap_edc_rrn, self.ent_edc_rrn = create_text_input(self.edc_panel, font=FONT_LABEL)
+        wrap_edc_rrn.pack(fill="x", pady=(SP_0, SP_4))
 
         # Initial display
         self._select_method("CASH")
@@ -233,19 +219,7 @@ class PaymentDialog(StandardModal):
     def _select_method(self, method):
         self.payment_method = method
         for key, btn in self.method_buttons.items():
-            is_active = (key == method)
-            if is_active:
-                btn._hover_bg = POSNET_NAVY_HOVER
-                btn.configure(
-                    bg=POSNET_NAVY, fg=TEXT_ON_DARK, activebackground=POSNET_NAVY_HOVER,
-                    activeforeground=TEXT_ON_DARK, relief="flat"
-                )
-            else:
-                btn._hover_bg = BG_MODAL_CANVAS
-                btn.configure(
-                    bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY, activebackground=BG_MODAL_CANVAS,
-                    activeforeground=TEXT_PRIMARY, relief="solid"
-                )
+            btn.set_variant("outline_primary" if key == method else "secondary")
 
         self.cash_panel.pack_forget()
         self.qris_panel.pack_forget()
@@ -262,7 +236,7 @@ class PaymentDialog(StandardModal):
         elif method == "QRIS":
             self.qris_panel.pack(fill="both", expand=True)
         else:
-            self.lbl_edc_title.configure(text=f"PEMBAYARAN {method} CARD")
+            self.lbl_edc_title.configure(text=f"Pembayaran Kartu {method.title()}")
             self.edc_panel.pack(fill="both", expand=True)
 
     def _render_qris_barcode(self, amount_val: float):

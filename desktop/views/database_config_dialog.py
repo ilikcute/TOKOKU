@@ -4,35 +4,42 @@ import tkinter as tk
 from tkinter import messagebox
 from urllib.parse import quote, unquote
 
+import desktop.styles as _styles
+from desktop.api_client import api_client, run_in_background
+from desktop.config import PROJECT_ROOT
+from desktop.design_system import auto_wrap_label, create_text_input
+from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.styles import (
+    BG_INFO,
+    BG_INPUT_FIELD,
     BG_INPUT_MUTED,
-    BG_MODAL_CARD,
-    BG_SIDEBAR_TEAL,
-    BG_STATUS_BAR,
-    BG_TEAL_TINT,
-    BG_WARNING_LIGHT,
+    BG_MODAL_CANVAS,
+    BG_WARNING,
+    BORDER_CONTROL,
+    BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_PRIMARY,
     COLOR_SUCCESS,
     COLOR_WARNING,
-    FONT_NAME,
+    FONT_MONO_NAME,
+    FONT_SIZE_BODY,
+    FONT_SIZE_CAPTION,
+    FONT_SIZE_H3,
+    INPUT_HEIGHT_MD,
+    MODAL_MAX_HEIGHT_RATIO,
+    TEXT_INFO,
     TEXT_MUTED,
-    TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     TEXT_WARNING,
+    _get_monitor_for_window,
+    center_window,
+    font_px,
+    scale_dpi,
 )
-from desktop.design_system import (
-    FONT_BODY,
-    FONT_CAPTION,
-    FONT_LABEL,
-    auto_wrap_label,
-)
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
-from desktop.api_client import api_client, run_in_background
-from desktop.config import PROJECT_ROOT
+from tkinter import ttk
+from desktop.views.button_helper import create_bordered_button, create_btn_primary
 from desktop.views.modal_helper import StandardModal
-from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_secondary, create_btn_save, create_btn_dark
 ENV_PATH = os.path.join(PROJECT_ROOT, ".env")
 SQLITE_URL_DEFAULT = "sqlite:///./tokoku.db"
 FLAG_FALLBACK = "ALLOW_SQLITE_FALLBACK"
@@ -235,23 +242,107 @@ def test_mysql_connection(host, database, user, password, port):
         return False, str(e)
 
 
+def _resolve_screen_bounds(widget):
+    """Mengembalikan ukuran area monitor aktif dengan batas winfo_screenwidth/height."""
+    try:
+        _mx, _my, sw, sh = _get_monitor_for_window(widget)
+    except Exception:
+        sw, sh = 1366, 768
+    try:
+        tk_sw = int(widget.winfo_screenwidth())
+        tk_sh = int(widget.winfo_screenheight())
+        if tk_sw > 0:
+            sw = min(sw, tk_sw)
+        if tk_sh > 0:
+            sh = min(sh, tk_sh)
+    except Exception:
+        pass
+    return sw, sh
+
+
+def _configure_db_styles(widget):
+    """Konfigurasi ttk styles terpadu untuk dialog koneksi database berbasis token tema."""
+    body_font = font_px(FONT_SIZE_BODY)
+    st = ttk.Style(widget)
+    st.configure(
+        "DBConfig.TCheckbutton",
+        background=BG_MODAL_CANVAS,
+        foreground=TEXT_PRIMARY,
+        font=body_font,
+    )
+    st.map(
+        "DBConfig.TCheckbutton",
+        background=[("active", BG_MODAL_CANVAS), ("disabled", BG_MODAL_CANVAS)],
+        foreground=[("disabled", TEXT_MUTED)],
+    )
+    st.configure(
+        "DBConfig.TRadiobutton",
+        background=BG_MODAL_CANVAS,
+        foreground=TEXT_PRIMARY,
+        font=body_font,
+    )
+    st.map(
+        "DBConfig.TRadiobutton",
+        background=[("active", BG_MODAL_CANVAS), ("disabled", BG_MODAL_CANVAS)],
+        foreground=[("disabled", TEXT_MUTED)],
+    )
+
+
+def _set_text_input_disabled(ent, disabled=True):
+    """Sinkronkan status disabled pada Entry beserta wrapper bingkainya."""
+    wrap = getattr(ent, "_border_wrap", None)
+    if disabled:
+        ent.configure(
+            state="disabled",
+            disabledbackground=BG_INPUT_MUTED,
+            disabledforeground=TEXT_MUTED,
+        )
+        if wrap is not None:
+            wrap.configure(bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1)
+    else:
+        ent.configure(state="normal", bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY)
+        if wrap is not None:
+            wrap.configure(bg=BG_INPUT_FIELD, highlightbackground=BORDER_CONTROL, highlightthickness=1)
+
+
+def _field_label(parent, text):
+    lbl = tk.Label(
+        parent,
+        text=text,
+        font=font_px(FONT_SIZE_BODY, "bold"),
+        fg=TEXT_SECONDARY,
+        bg=BG_MODAL_CANVAS,
+        anchor="w",
+    )
+    lbl.pack(fill="x", pady=(SP_0, SP_4))
+    return lbl
+
+
 class DatabaseConfigDialog(StandardModal):
     """
-    ⚡ Modern StandardModal: Dialog Pengaturan Koneksi Database MySQL & Sinkronisasi SQLite Lokal (Offline Mirror).
-    Desain Modern berbasis Card Container dengan Manajemen Status Dual-Engine.
+    StandardModal: Dialog Pengaturan Koneksi Database MySQL & Sinkronisasi SQLite Lokal.
+    Tanpa pita header, tanpa subjudul, tanpa bingkai berlapis, satu tombol primary.
     """
+
+    _TXT_MIRROR_SYNC = "Sinkron Master Penuh (MySQL ke SQLite)"
+    _TXT_UPLOAD_TRXS = "Unggah Transaksi Offline (SQLite ke MySQL)"
+    _TXT_DELTA_SYNC = "Sinkron Cepat Delta (Data Berubah)"
+
     def __init__(self, parent):
+        eff_sw, eff_sh = _resolve_screen_bounds(parent)
+        dpi = max(1.0, float(_styles.DPI_SCALE))
+        dlg_w = min(760, max(640, int((eff_sw - scale_dpi(40)) / dpi)))
+        dlg_h = min(720, max(480, int((eff_sh * MODAL_MAX_HEIGHT_RATIO) / dpi)))
+
         super().__init__(
             parent,
             title="Pengaturan Database & Sinkronisasi Offline",
-            subtitle="Konfigurasi server MySQL terpusat, mode darurat offline, dan sinkronisasi replika SQLite lokal.",
-            width=760,
-            height=670,
-            icon_symbol="",
+            width=dlg_w,
+            height=dlg_h,
             scrollable=True,
-            min_width=720,
-            min_height=520,
-            resizable=True
+            min_width=640,
+            min_height=460,
+            resizable=True,
         )
 
         self.current_cfg = parse_database_url()
@@ -259,175 +350,293 @@ class DatabaseConfigDialog(StandardModal):
         # Deteksi mode awal sesuai logika app/database.py (SQLite murni ATAU fallback diizinkan => offline)
         self.start_offline = detect_current_mode()
         self._build_ui()
+        self._fit_dialog_geometry()
+        self.after_idle(self._fit_dialog_geometry)
         if api_client.token:
             self.load_sync_status()
 
+    def _fit_dialog_geometry(self):
+        try:
+            if not self.winfo_exists():
+                return
+            self.update_idletasks()
+            eff_sw, eff_sh = _resolve_screen_bounds(self)
+            max_w = max(scale_dpi(600), eff_sw - scale_dpi(40))
+            max_h = max(scale_dpi(400), int(eff_sh * MODAL_MAX_HEIGHT_RATIO))
+            req_h = (
+                self.card_container.winfo_reqheight()
+                + self.bottom_bar.winfo_reqheight()
+                + scale_dpi(SP_24 + SP_16)
+            )
+            target_w = min(self.modal_width, max_w)
+            target_h = min(max(scale_dpi(440), req_h), max_h)
+            self.modal_width = target_w
+            self.modal_height = target_h
+            self.geometry(f"{target_w}x{target_h}")
+            center_window(self, target_w, target_h, self.parent)
+            if hasattr(self.card_container, "_sync_scroll"):
+                self.card_container._sync_scroll()
+        except Exception:
+            pass
+
     def _build_ui(self):
-        # 1. BOTTOM ACTION BUTTONS (BOTTOM PINNED)
-        self.btn_save = create_btn_save(
-            self.bottom_bar, text="Simpan Pengaturan", size="sm", command=self._do_save
+        _configure_db_styles(self)
+        body_font = font_px(FONT_SIZE_BODY)
+        bold_font = font_px(FONT_SIZE_BODY, "bold")
+        caption_font = font_px(FONT_SIZE_CAPTION)
+        h3_font = font_px(FONT_SIZE_H3, "bold")
+        mono_font = font_px(FONT_SIZE_BODY, family=FONT_MONO_NAME)
+
+        # 1. FOOTER: Batal [Esc] -> Tes Koneksi MySQL -> Simpan Pengaturan (satu primary kanan)
+        self.btn_cancel.destroy()
+        self.btn_save = create_btn_primary(
+            self.bottom_bar,
+            text="Simpan Pengaturan",
+            size="md",
+            command=self._do_save,
         )
-        self.btn_save.pack(side="right", padx=(SP_0, SP_6))
+        self.btn_save.pack(side="right", padx=(SP_8, SP_0))
 
-        self.btn_test = create_btn_primary(
-            self.bottom_bar, text="Tes Koneksi MySQL", size="sm", command=self._do_test_connection
+        self._test_wrap, self.btn_test = create_bordered_button(
+            self.bottom_bar,
+            text="Tes Koneksi MySQL",
+            variant="secondary",
+            size="md",
+            command=self._do_test_connection,
         )
-        self.btn_test.pack(side="right", padx=(SP_0, SP_6))
+        self._test_wrap.pack(side="right", padx=(SP_8, SP_0))
 
-        # 2. MAIN CARD CONTAINER
-        card_container = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_10)
-        card_container.pack(fill="x", expand=True)
-
-        # --- MODE SELECTOR: ONLINE (MySQL Pusat) / OFFLINE (SQLite Lokal) ---
-        mode_box = tk.LabelFrame(
-            card_container, text="Mode Koneksi Database",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_8
+        self._cancel_wrap, self.btn_cancel = create_bordered_button(
+            self.bottom_bar,
+            text="Batal [Esc]",
+            variant="secondary",
+            size="md",
+            command=self.close_modal,
         )
-        mode_box.pack(fill="x", pady=(SP_0, SP_10))
+        self._cancel_wrap.pack(side="right", padx=(SP_0, SP_0))
 
-        mode_bar = tk.Frame(mode_box, bg=BG_MODAL_CARD)
-        mode_bar.pack(fill="x", pady=(SP_0, SP_6))
+        # 2. MAIN FORM CONTAINER (langsung di atas BG_MODAL_CANVAS, tanpa bingkai kartu berlapis)
+        form = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_4, pady=SP_0)
+        form.pack(fill="both", expand=True)
+
+        # --- SEKSI 1: MODE KONEKSI DATABASE ---
+        tk.Label(
+            form,
+            text="Mode Koneksi Database",
+            font=h3_font,
+            fg=TEXT_PRIMARY,
+            bg=BG_MODAL_CANVAS,
+            anchor="w",
+        ).pack(fill="x", pady=(SP_0, SP_8))
 
         self.mode_var = tk.StringVar(value="offline" if self.start_offline else "online")
 
         def _on_mode_change(*_a):
             self._apply_mode_ui()
 
-        rb_online = tk.Radiobutton(
-            mode_bar, text="Online — MySQL Terpusat (fail-fast)", value="online",
-            variable=self.mode_var, font=FONT_LABEL, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
-            activebackground=BG_MODAL_CARD, selectcolor=BG_MODAL_CARD, anchor="w", padx=SP_4,
-            command=_on_mode_change
+        rb_online = ttk.Radiobutton(
+            form,
+            text="Online - MySQL Terpusat (Fail-Fast)",
+            value="online",
+            variable=self.mode_var,
+            style="DBConfig.TRadiobutton",
+            command=_on_mode_change,
         )
-        rb_online.grid(row=0, column=0, sticky="w", pady=SP_2)
+        rb_online.pack(anchor="w", pady=(SP_0, SP_4))
 
-        rb_offline = tk.Radiobutton(
-            mode_bar, text="Offline — SQLite Lokal (tak ter-sync ke pusat)", value="offline",
-            variable=self.mode_var, font=FONT_LABEL, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY,
-            activebackground=BG_MODAL_CARD, selectcolor=BG_MODAL_CARD, anchor="w", padx=SP_4,
-            command=_on_mode_change
+        rb_offline = ttk.Radiobutton(
+            form,
+            text="Offline - SQLite Lokal (Tanpa Sinkron Otomatis)",
+            value="offline",
+            variable=self.mode_var,
+            style="DBConfig.TRadiobutton",
+            command=_on_mode_change,
         )
-        rb_offline.grid(row=1, column=0, sticky="w", pady=SP_2)
-        auto_wrap_label(rb_online)
-        auto_wrap_label(rb_offline)
+        rb_offline.pack(anchor="w", pady=(SP_0, SP_8))
 
         self.lbl_mode_warning = tk.Label(
-            mode_box,
+            form,
             text="",
-            font=FONT_LABEL, fg=COLOR_WARNING, bg=BG_WARNING_LIGHT, justify="left",
-            anchor="w", padx=SP_10, pady=SP_8, relief="solid", bd=1
+            font=caption_font,
+            fg=TEXT_INFO,
+            bg=BG_INFO,
+            justify="left",
+            anchor="w",
+            padx=SP_12,
+            pady=SP_8,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
         )
-        self.lbl_mode_warning.pack(fill="x", pady=(SP_2, SP_0))
-        auto_wrap_label(self.lbl_mode_warning)
+        self.lbl_mode_warning.pack(fill="x", pady=(SP_0, SP_12))
+        auto_wrap_label(self.lbl_mode_warning, margin=SP_12, min_width=200)
 
-        # --- SECTION A: MYSQL SERVER CONFIGURATION ---
-        grid_mysql = tk.LabelFrame(
-            card_container, text="Koneksi Database Utama (MySQL Server)",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD, padx=SP_10, pady=SP_8
+        tk.Frame(form, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_0, SP_12))
+
+        # --- SEKSI 2: KONEKSI SERVER MYSQL (2 kolom, label di atas input) ---
+        tk.Label(
+            form,
+            text="Koneksi Server MySQL",
+            font=h3_font,
+            fg=TEXT_PRIMARY,
+            bg=BG_MODAL_CANVAS,
+            anchor="w",
+        ).pack(fill="x", pady=(SP_0, SP_8))
+
+        self.grid_mysql = tk.Frame(form, bg=BG_MODAL_CANVAS)
+        self.grid_mysql.pack(fill="x", pady=(SP_0, SP_12))
+        self.grid_mysql.columnconfigure(0, weight=3, minsize=max(160, scale_dpi(160)))
+        self.grid_mysql.columnconfigure(1, weight=2, minsize=scale_dpi(140))
+
+        def _cell(row, col, label_text, *, columnspan=1, pady=(SP_0, SP_8)):
+            px = (SP_0, SP_0) if columnspan == 2 else ((SP_0, SP_8) if col == 0 else (SP_8, SP_0))
+            c = tk.Frame(self.grid_mysql, bg=BG_MODAL_CANVAS)
+            c.grid(row=row, column=col, columnspan=columnspan, sticky="ew", padx=px, pady=pady)
+            _field_label(c, label_text)
+            return c
+
+        w_host, self.ent_host = create_text_input(
+            _cell(0, 0, "IP Server / Host"), font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
         )
-        grid_mysql.pack(fill="x", pady=(SP_0, SP_10))
-        grid_mysql.columnconfigure(0, weight=0, minsize=160)
-        grid_mysql.columnconfigure(1, weight=1)
-        self.grid_mysql = grid_mysql
-
-        # Row 0: IP Address Server
-        tk.Label(grid_mysql, text="IP Server / Host", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_4)
-        self.ent_host = tk.Entry(grid_mysql, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        self.ent_host.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4, ipady=4)
+        w_host.pack(fill="x")
         self.ent_host.insert(0, self.current_cfg.get("host", "localhost"))
 
-        # Row 1: Database
-        tk.Label(grid_mysql, text="Nama Database", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_4)
-        self.ent_database = tk.Entry(grid_mysql, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        self.ent_database.grid(row=1, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4, ipady=4)
+        w_port, self.ent_port = create_text_input(
+            _cell(0, 1, "Port MySQL"), font=mono_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
+        )
+        w_port.pack(fill="x")
+        self.ent_port.insert(0, self.current_cfg.get("port", "3306"))
+
+        w_db, self.ent_database = create_text_input(
+            _cell(1, 0, "Nama Database"), font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
+        )
+        w_db.pack(fill="x")
         self.ent_database.insert(0, self.current_cfg.get("database", "pos_inventory_db"))
 
-        # Row 2: User
-        tk.Label(grid_mysql, text="User Database", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_4)
-        self.ent_user = tk.Entry(grid_mysql, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        self.ent_user.grid(row=2, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4, ipady=4)
+        w_user, self.ent_user = create_text_input(
+            _cell(1, 1, "User Database"), font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
+        )
+        w_user.pack(fill="x")
         self.ent_user.insert(0, self.current_cfg.get("user", "root"))
 
-        # Row 3: Password (with Show/Hide Toggle)
-        tk.Label(grid_mysql, text="Password Database", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=3, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_4)
-        pwd_box = tk.Frame(grid_mysql, bg=BG_MODAL_CARD)
-        pwd_box.grid(row=3, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4)
-        pwd_box.columnconfigure(0, weight=1)
+        c_pwd = _cell(2, 0, "Password Database", columnspan=2, pady=(SP_0, SP_0))
+        pwd_row = tk.Frame(c_pwd, bg=BG_MODAL_CANVAS)
+        pwd_row.pack(fill="x")
+        pwd_row.columnconfigure(0, weight=1)
 
-        self.ent_password = tk.Entry(pwd_box, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, show="*", highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        self.ent_password.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_6), ipady=4)
+        w_pwd, self.ent_password = create_text_input(
+            pwd_row, font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
+        )
+        self.ent_password.configure(show="*")
+        w_pwd.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_8))
         if self._is_authenticated:
             self.ent_password.insert(0, self.current_cfg.get("password", ""))
 
         self.show_pwd_var = tk.BooleanVar(value=False)
-        btn_eye = tk.Checkbutton(
-            pwd_box, text="Lihat", variable=self.show_pwd_var, font=FONT_LABEL,
-            bg=BG_MODAL_CARD, fg=TEXT_MUTED, selectcolor=BG_MODAL_CARD, activebackground=BG_MODAL_CARD,
-            activeforeground=TEXT_PRIMARY, command=self._toggle_pwd_visibility
+        self.btn_eye = ttk.Checkbutton(
+            pwd_row,
+            text="Lihat",
+            variable=self.show_pwd_var,
+            style="DBConfig.TCheckbutton",
+            command=self._toggle_pwd_visibility,
         )
         if not self._is_authenticated:
             # Cegah intip password .env saat dialog dibuka dari layar belum login
-            btn_eye.configure(state="disabled")
-        self.btn_eye = btn_eye
-        btn_eye.grid(row=0, column=1, sticky="e")
+            self.btn_eye.configure(state="disabled")
+        self.btn_eye.grid(row=0, column=1, sticky="e")
 
-        # Row 4: Port
-        tk.Label(grid_mysql, text="Port MySQL", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w").grid(row=4, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_4)
-        self.ent_port = tk.Entry(grid_mysql, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        self.ent_port.grid(row=4, column=1, sticky="ew", padx=(SP_0, SP_6), pady=SP_4, ipady=4)
-        self.ent_port.insert(0, self.current_cfg.get("port", "3306"))
+        tk.Frame(form, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_0, SP_12))
 
-        # --- SECTION B: SQLITE OFFLINE MIRROR & SYNC CONTROLS ---
-        sync_box = tk.LabelFrame(
-            card_container, text="Basis Data Replika Offline Lokal (SQLite Mirror)",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD, padx=SP_10, pady=SP_8
+        # --- SEKSI 3: REPLIKA OFFLINE LOKAL (SQLITE MIRROR) ---
+        tk.Label(
+            form,
+            text="Replika Offline Lokal (SQLite Mirror)",
+            font=h3_font,
+            fg=TEXT_PRIMARY,
+            bg=BG_MODAL_CANVAS,
+            anchor="w",
+        ).pack(fill="x", pady=(SP_0, SP_8))
+
+        sync_strip = tk.Frame(
+            form,
+            bg=BG_INPUT_MUTED,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+            padx=SP_12,
+            pady=SP_8,
         )
-        sync_box.pack(fill="x", pady=(SP_0, SP_8))
-
-        sync_card = tk.Frame(sync_box, bg=BG_TEAL_TINT, relief="solid", bd=1, padx=SP_12, pady=SP_10)
-        sync_card.pack(fill="x", pady=(SP_0, SP_8))
+        sync_strip.pack(fill="x", pady=(SP_0, SP_12))
 
         self.lbl_sync_engine = tk.Label(
-            sync_card, text="Status Engine: Memeriksa koneksi...",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
+            sync_strip,
+            text="Status Engine: Memeriksa koneksi...",
+            font=bold_font,
+            fg=COLOR_PRIMARY,
+            bg=BG_INPUT_MUTED,
+            anchor="w",
+            justify="left",
         )
-        self.lbl_sync_engine.pack(anchor="w")
+        self.lbl_sync_engine.pack(fill="x")
+        auto_wrap_label(self.lbl_sync_engine, margin=SP_12, min_width=200)
 
         self.lbl_sync_details = tk.Label(
-            sync_card, text="Replika Lokal: tokoku.db | Terakhir Disinkronkan: -",
-            font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_TEAL_TINT
+            sync_strip,
+            text="Replika Lokal: tokoku.db | Terakhir Sinkron: -",
+            font=caption_font,
+            fg=TEXT_SECONDARY,
+            bg=BG_INPUT_MUTED,
+            anchor="w",
+            justify="left",
         )
-        self.lbl_sync_details.pack(anchor="w", pady=(SP_2, SP_2))
+        self.lbl_sync_details.pack(fill="x", pady=(SP_2, SP_2))
+        auto_wrap_label(self.lbl_sync_details, margin=SP_12, min_width=200)
 
         self.lbl_offline_trxs = tk.Label(
-            sync_card, text="Antrian Transaksi Offline: 0 data",
-            font=FONT_LABEL, fg=TEXT_WARNING, bg=BG_TEAL_TINT
+            sync_strip,
+            text="Antrian Transaksi Offline: 0 data",
+            font=caption_font,
+            fg=TEXT_WARNING,
+            bg=BG_INPUT_MUTED,
+            anchor="w",
+            justify="left",
         )
-        self.lbl_offline_trxs.pack(anchor="w", pady=(SP_0, SP_2))
+        self.lbl_offline_trxs.pack(fill="x")
+        auto_wrap_label(self.lbl_offline_trxs, margin=SP_12, min_width=200)
 
-        # Sync Action Buttons Grid (Rata 2 Kolom Simetris, Tidak Terputus)
-        sync_btn_bar = tk.Frame(sync_box, bg=BG_MODAL_CARD)
-        sync_btn_bar.pack(fill="x", pady=(SP_2, SP_2))
+        sync_btn_bar = tk.Frame(form, bg=BG_MODAL_CANVAS)
+        sync_btn_bar.pack(fill="x", pady=(SP_0, SP_4))
         sync_btn_bar.columnconfigure(0, weight=1, uniform="sync_action")
         sync_btn_bar.columnconfigure(1, weight=1, uniform="sync_action")
 
-        self.btn_mirror_sync = create_btn_dark(
-            sync_btn_bar, text="Sinkron Master Penuh (MySQL ➔ SQLite)", size="sm",
-            command=self._do_mirror_sync
+        mirror_wrap, self.btn_mirror_sync = create_bordered_button(
+            sync_btn_bar,
+            text=self._TXT_MIRROR_SYNC,
+            variant="secondary",
+            size="sm",
+            command=self._do_mirror_sync,
         )
-        self.btn_mirror_sync.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_4), ipady=2)
+        mirror_wrap.grid(row=0, column=0, sticky="ew", padx=(SP_0, SP_4))
 
-        self.btn_upload_trxs = create_btn_primary(
-            sync_btn_bar, text="Unggah Transaksi (SQLite ➔ MySQL)", size="sm",
-            command=self._do_upload_offline_trxs
+        upload_wrap, self.btn_upload_trxs = create_bordered_button(
+            sync_btn_bar,
+            text=self._TXT_UPLOAD_TRXS,
+            variant="secondary",
+            size="sm",
+            command=self._do_upload_offline_trxs,
         )
-        self.btn_upload_trxs.grid(row=0, column=1, sticky="ew", padx=(SP_4, SP_0), ipady=2)
+        upload_wrap.grid(row=0, column=1, sticky="ew", padx=(SP_4, SP_0))
 
-        self.btn_delta_sync = create_btn_secondary(
-            sync_btn_bar, text="⚡ Sinkron Cepat Delta (Hanya Data Berubah)", size="sm",
-            command=self._do_delta_sync
+        delta_wrap, self.btn_delta_sync = create_bordered_button(
+            sync_btn_bar,
+            text=self._TXT_DELTA_SYNC,
+            variant="secondary",
+            size="sm",
+            command=self._do_delta_sync,
         )
-        self.btn_delta_sync.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_6, SP_0), ipady=2)
+        delta_wrap.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(SP_8, SP_0))
 
         self._apply_mode_ui()
 
@@ -435,65 +644,47 @@ class DatabaseConfigDialog(StandardModal):
         """Mengaktifkan/menonaktifkan form MySQL sesuai mode yang dipilih, plus peringatan jelas."""
         is_offline = self.mode_var.get() == "offline"
 
-        def _set_widget_state(widget):
-            try:
-                if isinstance(widget, (tk.Entry, tk.Checkbutton)):
-                    widget.configure(state="disabled" if is_offline else "normal")
-            except Exception:
-                pass
+        for ent in (self.ent_host, self.ent_port, self.ent_database, self.ent_user, self.ent_password):
+            _set_text_input_disabled(ent, is_offline)
 
-        # Traversal rekursif agar menandai semua Entry (termasuk di dalam pwd_box)
-        stack = [getattr(self, "grid_mysql", None)]
-        while stack:
-            node = stack.pop()
-            if node is None:
-                continue
-            try:
-                children = node.winfo_children()
-            except Exception:
-                continue
-            for w in children:
-                _set_widget_state(w)
-                try:
-                    if w.winfo_children():
-                        stack.append(w)
-                except Exception:
-                    pass
+        self.btn_eye.configure(state="disabled" if (is_offline or not self._is_authenticated) else "normal")
 
         if is_offline:
             self.lbl_mode_warning.configure(
-                text=("PERHATIAN: Mode OFFLINE memakai database SQLite lokal (tokoku.db). "
-                      "Data transaksi yang dibuat TIDAK otomatis tersinkron ke database pusat MySQL. "
-                      "Mode ini hanya untuk situasi darurat / station terisolasi. "
-                      "Untuk kembali ke mode online, pilih \"Online — MySQL Terpusat\" lalu "
-                      "lengkapi kredensial MySQL dan simpan."),
-                fg=COLOR_WARNING, bg=BG_WARNING_LIGHT
+                text=(
+                    "PERHATIAN: Mode OFFLINE memakai database SQLite lokal (tokoku.db). "
+                    "Data transaksi yang dibuat TIDAK otomatis tersinkron ke database pusat MySQL. "
+                    "Mode ini hanya untuk situasi darurat / station terisolasi. "
+                    "Untuk kembali ke mode online, pilih \"Online - MySQL Terpusat\" lalu "
+                    "lengkapi kredensial MySQL dan simpan."
+                ),
+                fg=TEXT_WARNING,
+                bg=BG_WARNING,
             )
             if hasattr(self, "btn_test"):
-                try:
-                    self.btn_test.configure(state="disabled", text="Tes Koneksi (Nonaktif di OFFLINE)")
-                except Exception:
-                    pass
+                self.btn_test.configure(state="disabled", text="Tes Koneksi MySQL")
         else:
             self.lbl_mode_warning.configure(
-                text=("Mode ONLINE memakai MySQL terpusat (fail-fast). "
-                      "Bila koneksi MySQL gagal, aplikasi akan BERHENTI untuk mencegah "
-                      "penulisan data ke SQLite yang tidak tersinkron ke pusat. "
-                      "Gunakan tombol \"Tes Koneksi MySQL\" untuk memastikan server dapat dijangkau."),
-                fg=COLOR_PRIMARY, bg=BG_TEAL_TINT
+                text=(
+                    "Mode ONLINE memakai MySQL terpusat (fail-fast). "
+                    "Bila koneksi MySQL gagal, aplikasi akan BERHENTI untuk mencegah "
+                    "penulisan data ke SQLite yang tidak tersinkron ke pusat. "
+                    "Gunakan tombol \"Tes Koneksi MySQL\" untuk memastikan server dapat dijangkau."
+                ),
+                fg=TEXT_INFO,
+                bg=BG_INFO,
             )
             if hasattr(self, "btn_test"):
-                try:
-                    self.btn_test.configure(state="normal", text="Tes Koneksi MySQL")
-                except Exception:
-                    pass
+                self.btn_test.configure(state="normal", text="Tes Koneksi MySQL")
+
+        self.after_idle(self._fit_dialog_geometry)
 
     def load_sync_status(self):
         if not api_client.token:
             if hasattr(self, "lbl_sync_engine"):
                 self.lbl_sync_engine.configure(
                     text="Status Engine: Memerlukan login untuk memantau status sinkronisasi",
-                    fg=TEXT_PLACEHOLDER
+                    fg=TEXT_MUTED,
                 )
             return
 
@@ -514,13 +705,13 @@ class DatabaseConfigDialog(StandardModal):
             if is_offline:
                 self.lbl_sync_engine.configure(
                     text="Status Engine: MODE OFFLINE AKTIF (Menggunakan SQLite Lokal)",
-                    fg=COLOR_WARNING
+                    fg=COLOR_WARNING,
                 )
             else:
                 status_txt = "ONLINE (Terhubung ke MySQL Server)" if mysql_ok else "MYSQL TERHUBUNG LOKAL"
                 self.lbl_sync_engine.configure(
                     text=f"Status Engine: {status_txt}",
-                    fg=COLOR_SUCCESS
+                    fg=COLOR_SUCCESS,
                 )
 
             self.lbl_sync_details.configure(
@@ -538,7 +729,6 @@ class DatabaseConfigDialog(StandardModal):
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
     def _do_mirror_sync(self):
-        # 1. Peringatan antrean transaksi offline belum terunggah
         if hasattr(self, "_last_status_data") and self._last_status_data:
             pending = self._last_status_data.get("pending_offline_trxs", 0)
             if pending > 0:
@@ -546,16 +736,15 @@ class DatabaseConfigDialog(StandardModal):
                     "Peringatan Antrian Offline",
                     f"Terdapat {pending} transaksi offline yang belum diunggah!\n\n"
                     "Silakan jalankan 'Unggah Transaksi Offline' terlebih dahulu sebelum melakukan Sinkronisasi Master Data Penuh demi mencegah hilangnya data penjualan lokal.",
-                    parent=self
+                    parent=self,
                 )
                 return
 
-        # 2. Konfirmasi tindakan
         if not messagebox.askyesno(
             "Konfirmasi Sinkronisasi Penuh",
             "Sinkronisasi Penuh akan menyalin ulang seluruh master data (produk, harga, stok, pelanggan) dari MySQL Server ke SQLite lokal.\n\n"
             "Apakah Anda yakin ingin melanjutkan sinkronisasi?",
-            parent=self
+            parent=self,
         ):
             return
 
@@ -572,12 +761,12 @@ class DatabaseConfigDialog(StandardModal):
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            self.btn_mirror_sync.configure(state="normal", text="Sinkronkan Master Data (MySQL SQLite)")
+            self.btn_mirror_sync.configure(state="normal", text=self._TXT_MIRROR_SYNC)
             if res and res.get("success"):
                 messagebox.showinfo(
                     "Sinkronisasi Berhasil",
                     f"Master data berhasil disinkronkan ke SQLite lokal!\n\n{res.get('message', '')}",
-                    parent=self
+                    parent=self,
                 )
                 self.load_sync_status()
             else:
@@ -587,7 +776,7 @@ class DatabaseConfigDialog(StandardModal):
         def _on_sync_error(err):
             if not self.winfo_exists():
                 return
-            self.btn_mirror_sync.configure(state="normal", text="Sinkronkan Master Data (MySQL SQLite)")
+            self.btn_mirror_sync.configure(state="normal", text=self._TXT_MIRROR_SYNC)
             messagebox.showerror("Sinkronisasi Gagal", f"Terjadi kesalahan koneksi server:\n{err}", parent=self)
 
         run_in_background(_worker, on_done=_on_done, on_error=_on_sync_error, root=self)
@@ -606,12 +795,12 @@ class DatabaseConfigDialog(StandardModal):
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            self.btn_delta_sync.configure(state="normal", text="⚡ Sinkron Cepat Delta (Hanya Data Berubah)")
+            self.btn_delta_sync.configure(state="normal", text=self._TXT_DELTA_SYNC)
             if res and res.get("success"):
                 messagebox.showinfo(
                     "Delta Sync Berhasil",
                     f"Master data berhasil disinkronkan secara delta!\n\n{res.get('message', '')}",
-                    parent=self
+                    parent=self,
                 )
                 self.load_sync_status()
             else:
@@ -621,7 +810,7 @@ class DatabaseConfigDialog(StandardModal):
         def _on_sync_error(err):
             if not self.winfo_exists():
                 return
-            self.btn_delta_sync.configure(state="normal", text="⚡ Sinkron Cepat Delta (Hanya Data Berubah)")
+            self.btn_delta_sync.configure(state="normal", text=self._TXT_DELTA_SYNC)
             messagebox.showerror("Delta Sync Gagal", f"Terjadi kesalahan koneksi server:\n{err}", parent=self)
 
         run_in_background(_worker, on_done=_on_done, on_error=_on_sync_error, root=self)
@@ -642,12 +831,12 @@ class DatabaseConfigDialog(StandardModal):
         def _on_done(res):
             if not self.winfo_exists():
                 return
-            self.btn_upload_trxs.configure(state="normal", text="⬆ Unggah Transaksi Offline (SQLite MySQL)")
+            self.btn_upload_trxs.configure(state="normal", text=self._TXT_UPLOAD_TRXS)
             if res and res.get("success"):
                 messagebox.showinfo(
                     "Unggah Berhasil",
                     f"Transaksi offline berhasil diunggah ke MySQL Server!\n\n{res.get('message', '')}",
-                    parent=self
+                    parent=self,
                 )
                 self.load_sync_status()
             else:
@@ -657,7 +846,7 @@ class DatabaseConfigDialog(StandardModal):
         def _on_upload_error(err):
             if not self.winfo_exists():
                 return
-            self.btn_upload_trxs.configure(state="normal", text="⬆ Unggah Transaksi Offline (SQLite MySQL)")
+            self.btn_upload_trxs.configure(state="normal", text=self._TXT_UPLOAD_TRXS)
             messagebox.showerror("Unggah Gagal", f"Gagal mengunggah transaksi offline:\n{err}", parent=self)
 
         run_in_background(_worker, on_done=_on_done, on_error=_on_upload_error, root=self)
@@ -689,8 +878,8 @@ class DatabaseConfigDialog(StandardModal):
             messagebox.showwarning(
                 "Mode Offline Aktif",
                 "Tes koneksi MySQL tidak berlaku dalam mode OFFLINE (SQLite lokal).\n\n"
-                "Pilih \"Online — MySQL Terpusat\" untuk menguji koneksi server MySQL.",
-                parent=self
+                "Pilih \"Online - MySQL Terpusat\" untuk menguji koneksi server MySQL.",
+                parent=self,
             )
             return
 
@@ -715,14 +904,14 @@ class DatabaseConfigDialog(StandardModal):
             if ok:
                 messagebox.showinfo(
                     "Tes Koneksi Sukses",
-                    f"Berhasil terhubung ke MySQL Server!\n\n• Server: {host}:{port}\n• Database: {database}\n• User: {user}",
-                    parent=self
+                    f"Berhasil terhubung ke MySQL Server!\n\n- Server: {host}:{port}\n- Database: {database}\n- User: {user}",
+                    parent=self,
                 )
             else:
                 messagebox.showerror(
                     "Tes Koneksi Gagal",
                     f"Gagal terhubung ke MySQL Server:\n\n{msg}\n\nPastikan MySQL Server aktif dan IP/Port dapat dijangkau dari komputer ini.",
-                    parent=self
+                    parent=self,
                 )
 
         def _on_err(err):
@@ -742,7 +931,7 @@ class DatabaseConfigDialog(StandardModal):
             messagebox.showerror(
                 "Akses Ditolak",
                 "Perubahan konfigurasi server MySQL (.env) hanya dapat dilakukan setelah login sebagai Administrator/Supervisor.",
-                parent=self
+                parent=self,
             )
             return
 
@@ -766,21 +955,28 @@ class DatabaseConfigDialog(StandardModal):
             ok, msg = res
             if not ok:
                 messagebox.showerror(
-                    "Koneksi Gagal — Tidak Dapat Menyimpan",
+                    "Koneksi Gagal - Tidak Dapat Menyimpan",
                     f"Koneksi ke MySQL Server gagal diuji:\n\n{msg}\n\n"
                     "Pengaturan koneksi yang gagal TIDAK BOLEH disimpan karena akan menyebabkan aplikasi tidak dapat dibuka kembali.\n"
                     "Silakan periksa kembali Host, Port, Database, User, dan Password.",
-                    parent=self
+                    parent=self,
                 )
                 return
 
-            saved = write_database_config(host, database, user, password, port,
-                                          force_offline=False, fallback_allowed=False)
+            saved = write_database_config(
+                host,
+                database,
+                user,
+                password,
+                port,
+                force_offline=False,
+                fallback_allowed=False,
+            )
             if saved:
                 messagebox.showinfo(
                     "Pengaturan Disimpan",
-                    f"Mode ONLINE (MySQL Terpusat) berhasil disimpan!\n\n• Server: {host}:{port}\n• Database: {database}\n• User: {user}\n\nAplikasi akan berhenti (fail-fast) bila MySQL tidak dapat dijangkau, untuk mencegah data tertulis ke SQLite lokal.\n\nSilakan restart aplikasi agar koneksi baru aktif sepenuhnya.",
-                    parent=self
+                    f"Mode ONLINE (MySQL Terpusat) berhasil disimpan!\n\n- Server: {host}:{port}\n- Database: {database}\n- User: {user}\n\nAplikasi akan berhenti (fail-fast) bila MySQL tidak dapat dijangkau, untuk mencegah data tertulis ke SQLite lokal.\n\nSilakan restart aplikasi agar koneksi baru aktif sepenuhnya.",
+                    parent=self,
                 )
                 self.close_modal()
             else:
@@ -801,16 +997,16 @@ class DatabaseConfigDialog(StandardModal):
             messagebox.showerror(
                 "Akses Ditolak",
                 "Pengalihan permanen ke Mode Offline (.env) hanya dapat dilakukan setelah login sebagai Administrator/Supervisor.",
-                parent=self
+                parent=self,
             )
             return
         if not messagebox.askyesno(
             "Konfirmasi Mode Offline",
             "Anda akan beralih ke MODE OFFLINE (SQLite Lokal / tokoku.db).\n\n"
-            "• Data transaksi yang dibuat TIDAK tersinkron ke database pusat MySQL.\n"
-            "• Ini hanya disarankan untuk station terisolasi / situasi darurat.\n\n"
+            "- Data transaksi yang dibuat TIDAK tersinkron ke database pusat MySQL.\n"
+            "- Ini hanya disarankan untuk station terisolasi / situasi darurat.\n\n"
             "Lanjutkan ke mode offline?",
-            parent=self
+            parent=self,
         ):
             return
 
@@ -822,7 +1018,7 @@ class DatabaseConfigDialog(StandardModal):
                 "DATABASE_URL kini menunjuk ke tokoku.db (SQLite lokal).\n\n"
                 "Data di mode ini tidak ter-sync ke MySQL pusat secara otomatis.\n\n"
                 "Silakan restart aplikasi agar mode offline aktif sepenuhnya.",
-                parent=self
+                parent=self,
             )
             self.close_modal()
         else:

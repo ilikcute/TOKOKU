@@ -1,34 +1,60 @@
 import tkinter as tk
 from tkinter import ttk
 
+from desktop.api_client import api_client, run_in_background
+from desktop.design_system import auto_wrap_label, create_text_input
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.styles import (
-    BG_ERROR,
     BG_INPUT_FIELD,
-    BG_MODAL_CARD,
-    BG_MODAL_HEADER,
-    BG_SIDEBAR_HOVER,
+    BG_INPUT_MUTED,
+    BG_MODAL_CANVAS,
+    BG_WARNING,
+    BORDER_CONTROL,
     BORDER_DEFAULT,
-    BORDER_ERROR,
-    BORDER_TEAL_ACCENT,
     COLOR_PRIMARY,
     COLOR_RED,
-    FONT_NAME,
-    TEXT_ERROR,
-    TEXT_ON_DARK,
+    FONT_SIZE_BODY,
+    FONT_SIZE_CAPTION,
+    INPUT_HEIGHT_MD,
+    MODAL_MAX_HEIGHT_RATIO,
     TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_WARNING,
+    _get_monitor_for_window,
+    center_window,
+    font_px,
+    scale_dpi,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
-from desktop.views.button_helper import create_btn_primary, create_btn_outline
+from desktop.views.button_helper import create_bordered_button, create_btn_primary
 from desktop.views.modal_helper import StandardModal
-from desktop.api_client import api_client, run_in_background
-from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SMALL
+
+
+def _set_input_disabled(ent, disabled=True):
+    wrap = getattr(ent, "_border_wrap", None)
+    if disabled:
+        ent.configure(state="disabled", disabledbackground=BG_INPUT_MUTED)
+        if wrap is not None:
+            wrap.configure(bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1)
+    else:
+        ent.configure(state="normal", bg=BG_INPUT_FIELD)
+        if wrap is not None:
+            wrap.configure(bg=BG_INPUT_FIELD, highlightbackground=BORDER_CONTROL, highlightthickness=1)
+
 
 class SupervisorOverrideDialog(StandardModal):
     """
-    Dialog Otorisasi Cepat Supervisor / Asisten Toko (Quick Supervisor Override)
-    Terinspirasi dari modul FrmLoginAS POSMain.exe.
+    Dialog Otorisasi Cepat Supervisor / Asisten Toko.
+    Tanpa pita header, tanpa subjudul, tanpa bingkai berlapis, satu tombol primary.
     """
-    def __init__(self, parent, action_name="Void / Batal Transaksi", required_permission="pos_void", on_authorized=None, include_credentials=False):
+
+    def __init__(
+        self,
+        parent,
+        action_name="Void / Batal Transaksi",
+        required_permission="pos_void",
+        on_authorized=None,
+        include_credentials=False,
+    ):
         self.action_name = action_name
         self.required_permission = required_permission
         self.on_authorized = on_authorized
@@ -38,60 +64,108 @@ class SupervisorOverrideDialog(StandardModal):
         super().__init__(
             parent,
             title="Otorisasi Supervisor",
-            subtitle="Persetujuan Asisten Toko / Supervisor diperlukan untuk aksi sensitif ini.",
-            width=440,
-            height=370,
+            width=460,
+            height=360,
             resizable=False,
+            scrollable=False,
         )
         self._build_ui()
+        self._fit_dialog_geometry()
+        self.after_idle(self._fit_dialog_geometry)
+
+    def _fit_dialog_geometry(self):
+        try:
+            if not self.winfo_exists():
+                return
+            self.update_idletasks()
+            _mx, _my, _sw, sh = _get_monitor_for_window(self)
+            tk_sh = int(self.winfo_screenheight())
+            if tk_sh > 0:
+                sh = min(sh, tk_sh)
+            max_h = max(scale_dpi(300), int(sh * MODAL_MAX_HEIGHT_RATIO))
+            req_h = self.card_container.winfo_reqheight() + self.bottom_bar.winfo_reqheight() + scale_dpi(SP_24 + SP_16)
+            target_h = min(max(scale_dpi(320), req_h), max_h)
+            self.modal_height = target_h
+            self.geometry(f"{self.modal_width}x{target_h}")
+            center_window(self, self.modal_width, target_h, self.parent)
+        except Exception:
+            pass
 
     def close_modal(self):
         if not self.is_verifying:
             super().close_modal()
 
     def _build_ui(self):
-        card = tk.Frame(self.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_12)
-        card.pack(fill="both", expand=True)
+        body_font = font_px(FONT_SIZE_BODY)
+        bold_font = font_px(FONT_SIZE_BODY, "bold")
+        caption_font = font_px(FONT_SIZE_CAPTION)
 
-        # Action description notice
-        notice_box = tk.Frame(card, bg=BG_ERROR, padx=SP_10, pady=SP_8, highlightbackground=BORDER_ERROR, highlightthickness=1)
-        notice_box.pack(fill="x", pady=(SP_0, SP_12))
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS)
+        body.pack(fill="both", expand=True)
+
+        notice_box = tk.Frame(
+            body,
+            bg=BG_WARNING,
+            padx=SP_12,
+            pady=SP_8,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+        )
+        notice_box.pack(fill="x", pady=(SP_0, SP_16))
+
+        lbl_notice = tk.Label(
+            notice_box,
+            text=f"Aksi memerlukan izin supervisor:\n{self.action_name}",
+            font=bold_font,
+            fg=TEXT_WARNING,
+            bg=BG_WARNING,
+            justify="left",
+            anchor="w",
+        )
+        lbl_notice.pack(fill="x")
+        auto_wrap_label(lbl_notice, margin=SP_12, min_width=180)
 
         tk.Label(
-            notice_box,
-            text=f"Aksi Memerlukan Izin:\n▶ {self.action_name}",
-            font=FONT_LABEL, fg=TEXT_ERROR, bg=BG_ERROR, justify="left"
-        ).pack(anchor="w")
-
-        # Form Inputs
-        tk.Label(card, text="Username / NIK Supervisor:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w")
-        self.ent_username = tk.Entry(
-            card, font=FONT_SMALL, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=COLOR_PRIMARY
+            body, text="Username / NIK Supervisor", font=bold_font,
+            fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_4))
+        w_user, self.ent_username = create_text_input(
+            body, font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
         )
-        self.ent_username.pack(fill="x", ipady=SP_4, pady=(SP_2, SP_8))
+        w_user.pack(fill="x", pady=(SP_0, SP_12))
 
-        tk.Label(card, text="Password / PIN Otorisasi:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w")
-        self.ent_password = tk.Entry(
-            card, font=FONT_SMALL, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, show="*",
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=COLOR_PRIMARY
+        tk.Label(
+            body, text="Password / PIN Otorisasi", font=bold_font,
+            fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_4))
+        w_pwd, self.ent_password = create_text_input(
+            body, font=body_font, height=INPUT_HEIGHT_MD, pad_x=SP_12
         )
-        self.ent_password.pack(fill="x", ipady=SP_4, pady=(SP_2, SP_6))
+        self.ent_password.configure(show="*")
+        w_pwd.pack(fill="x", pady=(SP_0, SP_8))
 
-        # Status & Error Message Label
-        self.lbl_status = tk.Label(card, text="", font=FONT_MICRO, fg=COLOR_RED, bg=BG_MODAL_CARD)
-        self.lbl_status.pack(fill="x", pady=(SP_0, SP_6))
+        self.lbl_status = tk.Label(
+            body, text="", font=caption_font, fg=COLOR_RED,
+            bg=BG_MODAL_CANVAS, anchor="w", justify="left"
+        )
+        self.lbl_status.pack(fill="x", pady=(SP_0, SP_4))
+        auto_wrap_label(self.lbl_status, margin=SP_4, min_width=180)
 
-        # Progress bar (hidden initially)
-        self.prog_bar = ttk.Progressbar(card, mode="indeterminate")
+        self.prog_bar = ttk.Progressbar(body, mode="indeterminate")
 
-        # Action buttons pada bottom_bar StandardModal
+        # Footer: Batal [Esc] kiri -> Setujui Aksi [Enter] kanan (size md)
+        self.btn_cancel.destroy()
         self.btn_submit = create_btn_primary(
-            self.bottom_bar, text="Setujui Aksi [Enter]", size="sm", command=self._do_verify
+            self.bottom_bar, text="Setujui Aksi [Enter]", size="md", command=self._do_verify
         )
-        self.btn_submit.pack(side="right", padx=(SP_6, SP_0))
+        self.btn_submit.pack(side="right", padx=(SP_8, SP_0))
+        self._cancel_wrap, self.btn_cancel = create_bordered_button(
+            self.bottom_bar, text="Batal [Esc]", variant="secondary", size="md", command=self._do_cancel
+        )
+        self._cancel_wrap.pack(side="right")
 
-        # Bindings
         self.ent_username.bind("<Return>", lambda e: self._do_verify())
         self.ent_password.bind("<Return>", lambda e: self._do_verify())
         self.bind("<Escape>", lambda e: self._do_cancel())
@@ -108,23 +182,23 @@ class SupervisorOverrideDialog(StandardModal):
         password = self.ent_password.get()
 
         if not username or not password:
-            self.lbl_status.configure(text="Username dan kata sandi supervisor wajib diisi!")
+            self.lbl_status.configure(text="Username dan kata sandi supervisor wajib diisi!", fg=COLOR_RED)
             return
 
         self.is_verifying = True
         self.lbl_status.configure(text="Memverifikasi hak akses supervisor...", fg=COLOR_PRIMARY)
-        self.btn_submit.configure(state="disabled")
+        self.btn_submit.configure(state="disabled", text="Memverifikasi...")
         self.btn_cancel.configure(state="disabled")
-        self.ent_username.configure(state="disabled")
-        self.ent_password.configure(state="disabled")
-        self.prog_bar.pack(fill="x", pady=(0, 4))
+        _set_input_disabled(self.ent_username, True)
+        _set_input_disabled(self.ent_password, True)
+        self.prog_bar.pack(fill="x", pady=(SP_0, SP_4))
         self.prog_bar.start(10)
 
         def _task():
             return api_client.verify_supervisor(
                 username=username,
                 password=password,
-                required_permission=self.required_permission
+                required_permission=self.required_permission,
             )
 
         def _on_done(res):
@@ -144,10 +218,10 @@ class SupervisorOverrideDialog(StandardModal):
             self.is_verifying = False
             self.prog_bar.stop()
             self.prog_bar.pack_forget()
-            self.btn_submit.configure(state="normal")
+            self.btn_submit.configure(state="normal", text="Setujui Aksi [Enter]")
             self.btn_cancel.configure(state="normal")
-            self.ent_username.configure(state="normal")
-            self.ent_password.configure(state="normal")
+            _set_input_disabled(self.ent_username, False)
+            _set_input_disabled(self.ent_password, False)
             self.lbl_status.configure(text=f"Gagal: {err}", fg=COLOR_RED)
             self.ent_password.delete(0, "end")
             self.ent_password.focus_set()

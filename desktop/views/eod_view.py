@@ -38,11 +38,16 @@ from desktop.config import client_config
 from desktop.logger import get_logger
 from desktop.views.receipt_dialog import ReceiptDialog, format_z_report_text
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_datepicker,
-    create_tab_button, set_tab_button_state
+    create_btn_danger,
+    create_btn_datepicker,
+    create_btn_primary,
+    create_btn_secondary,
+    create_tab_button,
+    sanitize_emoji,
+    set_tab_button_state,
 )
 from desktop.views.pagination_helper import TablePaginator
+from desktop.views.table_helper import sync_tree_empty_state
 from desktop.design_system import auto_wrap_label, ds_search_entry
 from desktop.locale_id import get_today_wib, parse_date_input
 from desktop.views.datepicker_modal import DatePickerModal
@@ -76,13 +81,13 @@ class EODView(tk.Frame):
         nav_tab_bar.pack(fill="x", pady=(SP_0, SP_8))
 
         tk.Label(
-            nav_tab_bar, text="PENUTUPAN HARI (END OF DAY / Z-REPORT)",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MAIN
+            nav_tab_bar, text="Penutupan Hari (End of Day / Z-Report)",
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN
         ).pack(side="left", padx=(SP_2, SP_12))
 
         self.btn_tab_exec = create_tab_button(
             nav_tab_bar,
-            text="EKSEKUSI TUTUP HARI (EOD)",
+            text="Eksekusi Tutup Hari (EOD)",
             command=lambda: self._switch_tab("exec"),
             is_active=True
         )
@@ -90,7 +95,7 @@ class EODView(tk.Frame):
 
         self.btn_tab_hist = create_tab_button(
             nav_tab_bar,
-            text="RIWAYAT Z-REPORT TOKO",
+            text="Riwayat Z-Report Toko",
             command=lambda: self._switch_tab("hist"),
             is_active=False
         )
@@ -118,8 +123,8 @@ class EODView(tk.Frame):
         p_head_row.pack(fill="x", pady=(SP_0, SP_6))
 
         tk.Label(
-            p_head_row, text="DAFTAR HARI OPERASIONAL BELUM TUTUP HARI (PENDING EOD):",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+            p_head_row, text="Daftar Hari Operasional Belum Tutup Hari",
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
         self.lbl_pending_badge = tk.Label(
@@ -196,8 +201,8 @@ class EODView(tk.Frame):
         exec_inner.pack(fill="x")
 
         tk.Label(
-            exec_inner, text="FORM EKSEKUSI PENUTUPAN HARI (CLOSE THE DAY):",
-            font=FONT_LABEL, fg=COLOR_DANGER, bg=BG_SURFACE_CARD
+            exec_inner, text="Form Eksekusi Penutupan Hari",
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(anchor="w", pady=(SP_0, SP_4))
 
         info_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
@@ -208,7 +213,7 @@ class EODView(tk.Frame):
         )
         self.lbl_selected_eod_info.pack(side="left", anchor="w")
 
-        self.btn_direct_close_shift = create_btn_warning(
+        self.btn_direct_close_shift = create_btn_secondary(
             info_row, text="Tutup Shift Tanggal Ini", size="sm",
             command=self._on_click_direct_close_shift
         )
@@ -248,7 +253,10 @@ class EODView(tk.Frame):
         self.progress_eod = ttk.Progressbar(exec_inner, mode="indeterminate")
 
         # Petunjuk Singkat
-        guide_box = tk.Frame(exec_inner, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=SP_12, pady=SP_6)
+        guide_box = tk.Frame(
+            exec_inner, bg=BG_INPUT_MUTED, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=SP_12, pady=SP_6
+        )
         guide_box.pack(fill="x", pady=(SP_4, SP_0))
         lbl_eod_guide = tk.Label(
             guide_box,
@@ -270,7 +278,7 @@ class EODView(tk.Frame):
         hist_head.pack(fill="x")
 
         tk.Label(
-            hist_head, text="RIWAYAT PENUTUPAN HARI (Z-REPORT RESMI TOKO):",
+            hist_head, text="Riwayat Penutupan Hari (Z-Report)",
             font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left")
 
@@ -377,8 +385,8 @@ class EODView(tk.Frame):
             p_count = len(self.pending_dates)
             h_count = len(self.daily_history)
             p_suffix = f" ({p_count})" if p_count > 0 else ""
-            self.btn_tab_exec.configure(text=f"EKSEKUSI TUTUP HARI (EOD){p_suffix}")
-            self.btn_tab_hist.configure(text=f"RIWAYAT Z-REPORT TOKO ({h_count})")
+            self.btn_tab_exec.configure(text=f"Eksekusi Tutup Hari (EOD){p_suffix}")
+            self.btn_tab_hist.configure(text=f"Riwayat Z-Report Toko ({h_count})")
 
         def _on_err(err):
             if not self.winfo_exists() or getattr(self, "_load_seq", 0) != req_seq:
@@ -411,7 +419,7 @@ class EODView(tk.Frame):
             open_s = f"{p.get('open_shifts', 0)} Buka" if p.get("open_shifts", 0) > 0 else "0 Terbuka"
             trxs = f"{p.get('total_transactions', 0)} Trx"
             sales = format_rupiah(p.get("total_sales", 0))
-            status_label = p.get("status_label", "Siap Tutup Hari")
+            status_label = sanitize_emoji(p.get("status_label", "Siap Tutup Hari"))
 
             self.tree_pending.insert("", "end", iid=p_date, values=(
                 idx + 1,
@@ -511,6 +519,13 @@ class EODView(tk.Frame):
                 c.get("closed_by", "-"),
                 c.get("status", "CLOSED")
             ), tags=(get_zebra_tag(idx),))
+        sync_tree_empty_state(
+            self.tree,
+            title="Belum ada riwayat Z-Report",
+            subtitle="Tutup hari operasional untuk menerbitkan Z-Report resmi.",
+            action_text="Segarkan",
+            on_action=self.load_data,
+        )
 
     def _do_close_the_day(self):
         try:
@@ -563,7 +578,7 @@ class EODView(tk.Frame):
             try:
                 return api_client.close_the_day(store_id=store_id, closing_date=target_date, notes=notes)
             except Exception as initial_err:
-                # ⚡ Deterministic client errors (400, 401, 403, 404, 409, 422) must fail immediately!
+                # Deterministic client errors (400, 401, 403, 404, 409, 422) must fail immediately!
                 # Do NOT poll fallback on validation errors (e.g. shift open, duplicate closing).
                 status_code = getattr(initial_err, "status_code", None)
                 if status_code in (400, 401, 403, 404, 409, 422):
@@ -579,7 +594,7 @@ class EODView(tk.Frame):
                     f"Memulai verifikasi status closing di backend untuk tanggal {target_date}..."
                 )
                 import time
-                # ⚡ Fallback verification: Polling ke server hanya jika terjadi gangguan koneksi/timeout
+                # Fallback verification: Polling ke server hanya jika terjadi gangguan koneksi/timeout
                 sleep_schedule = [2.0, 3.0, 3.0, 5.0, 5.0, 5.0, 5.0, 5.0]
                 for attempt in range(len(sleep_schedule)):
                     try:

@@ -14,6 +14,7 @@ from desktop.styles import (
     BG_SURFACE,
     BG_SURFACE_CARD,
     BG_WARNING,
+    BORDER_CONTROL,
     BORDER_DEFAULT,
     BORDER_FOCUS,
     COLOR_BLUE,
@@ -67,7 +68,7 @@ from desktop.thermal_printer import (
     print_pricetag_tspl,
 )
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_primary, create_btn_danger,
     create_btn_secondary, create_btn_outline, create_btn_add, create_btn_cancel
 )
 from desktop.views.modal_helper import StandardModal, bind_local_mousewheel
@@ -75,7 +76,7 @@ from desktop.views.view_mixins import ManualQueuePickerMixin
 from desktop.views.table_helper import sync_tree_empty_state
 
 # =============================================================================
-# ⚡ PPN-001 (FASE 3): HARGA BAYAR KONSUMEN UNTUK LABEL HARGA RAK
+# PPN-001 (FASE 3): HARGA BAYAR KONSUMEN UNTUK LABEL HARGA RAK
 # =============================================================================
 # products.sell_price di database adalah harga EKSLUSIF PPN (belum termasuk PPN).
 # Karena itu label harga rak WAJIB menampilkan harga yang benar-benar dibayar
@@ -233,7 +234,7 @@ def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn
             )
             content_parent = card.body
         else:
-            card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="solid", bd=1)
+            card = tk.Frame(parent, bg=PRINT_PAPER_YELLOW, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
             content_parent = card
 
         body = tk.Frame(
@@ -245,7 +246,7 @@ def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn
 
         lbl_name = tk.Label(
             body, text=info["p_name"],
-            font=(FONT_NAME, 6 if is_6_col else ((8 if is_dialog else 7) if is_compact else (11 if is_dialog else 8)), "bold"),
+            font=(FONT_NAME, -(6 if is_6_col else ((8 if is_dialog else 7) if is_compact else (11 if is_dialog else 8)) + 2), "bold"),
             fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW,
             wraplength=82 if is_6_col else ((180 if is_dialog else 115) if is_compact else (450 if is_dialog else 340)),
             justify="left", anchor="w"
@@ -268,12 +269,12 @@ def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn
             r3.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 2, 0 if (not is_dialog or is_6_col) else 2))
             tk.Label(
                 r3, text=f"Rp. {reg_str}",
-                font=(FONT_NAME, 5 if is_6_col else ((8 if is_dialog else 7) if is_compact else (11 if is_dialog else 8)), "bold overstrike"),
+                font=(FONT_NAME, -(5 if is_6_col else ((8 if is_dialog else 7) if is_compact else (11 if is_dialog else 8)) + 2), "bold overstrike"),
                 fg=TEXT_SECONDARY, bg=PRINT_PAPER_YELLOW
             ).pack(side="left")
             tk.Label(
                 r3, text="MEMBER" if is_6_col else info["badge_text"],
-                font=(FONT_NAME, 4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)), "bold"),
+                font=(FONT_NAME, -(4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)) + 2), "bold"),
                 fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
             ).pack(side="right")
 
@@ -287,12 +288,12 @@ def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn
             r5.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 1, 0 if (not is_dialog or is_6_col) else 2))
             tk.Label(
                 r5, text="Mbr Rp" if is_6_col else "Member           Rp",
-                font=(FONT_NAME, 5 if is_6_col else ((7 if is_dialog else 6) if is_compact else (10 if is_dialog else 7)), "bold"),
+                font=(FONT_NAME, -(5 if is_6_col else ((7 if is_dialog else 6) if is_compact else (10 if is_dialog else 7)) + 2), "bold"),
                 fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
             ).pack(side="left", anchor="s")
             tk.Label(
                 r5, text=f"{mbr_str}",
-                font=(FONT_NAME, 9 if is_6_col else ((14 if is_dialog else 10) if is_compact else (22 if is_dialog else 15)), "bold"),
+                font=(FONT_NAME, -(9 if is_6_col else ((14 if is_dialog else 10) if is_compact else (22 if is_dialog else 15)) + 2), "bold"),
                 fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
             ).pack(side="right")
 
@@ -302,7 +303,7 @@ def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn
                 tk.Label(r6, text=info["now_date_str"], font=(FONT_NAME, (6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
             tk.Label(
                 r6, text=info["period_str"],
-                font=(FONT_NAME, 4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)), "bold" if is_compact else "normal"),
+                font=(FONT_NAME, -(4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)) + 2), "bold" if is_compact else "normal"),
                 fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW
             ).pack(side="right" if not is_6_col else "left")
 
@@ -310,29 +311,29 @@ def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn
             banner.pack(fill="x", side="bottom")
             tk.Label(
                 banner, text="PROMOSI" if is_6_col else "P R O M O S I",
-                font=(FONT_NAME, 5 if is_6_col else ((8 if is_dialog else 6) if is_compact else (12 if is_dialog else 9)), "bold"),
+                font=(FONT_NAME, -(5 if is_6_col else ((8 if is_dialog else 6) if is_compact else (12 if is_dialog else 9)) + 2), "bold"),
                 fg=PRINT_PAPER_YELLOW, bg=PRINT_BANNER_RED, pady=0 if (is_6_col or not is_dialog) else 2
             ).pack(fill="x")
         else:
             r3 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r3.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 2, 0 if (not is_dialog or is_6_col) else 2))
             tk.Label(r3, text="HARGA PAS", font=(FONT_NAME, meta_pt, "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
-            tk.Label(r3, text="REGULER", font=(FONT_NAME, 4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+            tk.Label(r3, text="REGULER", font=(FONT_NAME, -(4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)) + 2), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
             r5 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r5.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 1, 0 if (not is_dialog or is_6_col) else 2))
-            tk.Label(r5, text="Rp", font=(FONT_NAME, 5 if is_6_col else ((7 if is_dialog else 6) if is_compact else (10 if is_dialog else 7)), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left", anchor="s")
-            tk.Label(r5, text=f"{reg_str}", font=(FONT_NAME, 9 if is_6_col else ((14 if is_dialog else 10) if is_compact else (22 if is_dialog else 15)), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
+            tk.Label(r5, text="Rp", font=(FONT_NAME, -(5 if is_6_col else ((7 if is_dialog else 6) if is_compact else (10 if is_dialog else 7)) + 2), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left", anchor="s")
+            tk.Label(r5, text=f"{reg_str}", font=(FONT_NAME, -(9 if is_6_col else ((14 if is_dialog else 10) if is_compact else (22 if is_dialog else 15)) + 2), "bold"), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="right")
 
             r6 = tk.Frame(body, bg=PRINT_PAPER_YELLOW)
             r6.pack(fill="x", pady=(0 if (not is_dialog or is_6_col) else 2, 1 if not is_dialog else (0 if is_6_col else 2)))
-            tk.Label(r6, text=f"Update: {info['now_date_str']}", font=(FONT_NAME, 4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6))), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
+            tk.Label(r6, text=f"Update: {info['now_date_str']}", font=(FONT_NAME, -(4 if is_6_col else ((6 if is_dialog else 5) if is_compact else (8 if is_dialog else 6)) + 2)), fg=PRINT_INK_BLACK, bg=PRINT_PAPER_YELLOW).pack(side="left")
 
             banner = tk.Frame(content_parent, bg=BG_DARK_TEAL, height=12 if is_6_col else (16 if (is_compact or not is_dialog) else 22))
             banner.pack(fill="x", side="bottom")
             tk.Label(
                 banner, text="HARGA PAS" if is_6_col else "H A R G A   P A S",
-                font=(FONT_NAME, 5 if is_6_col else ((8 if is_dialog else 6) if is_compact else (12 if is_dialog else 9)), "bold"),
+                font=(FONT_NAME, -(5 if is_6_col else ((8 if is_dialog else 6) if is_compact else (12 if is_dialog else 9)) + 2), "bold"),
                 fg=TEXT_ON_DARK, bg=BG_DARK_TEAL, pady=0 if (is_6_col or not is_dialog) else 2
             ).pack(fill="x")
         return card
@@ -355,7 +356,7 @@ def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn
         )
         content_parent = card.body
     else:
-        card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="solid", bd=1)
+        card = tk.Frame(parent, bg=PRINT_PAPER_WHITE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         content_parent = card
 
     inner_frame = tk.Frame(
@@ -367,7 +368,7 @@ def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn
 
     tk.Label(
         inner_frame, text=p_name,
-        font=(FONT_NAME, 6 if is_6_col else ((9 if is_dialog else 7) if is_compact else (11 if is_dialog else 9)), "bold"),
+        font=(FONT_NAME, -(6 if is_6_col else ((9 if is_dialog else 7) if is_compact else (11 if is_dialog else 9)) + 2), "bold"),
         fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE,
         wraplength=82 if is_6_col else ((180 if is_dialog else 120) if is_compact else (450 if is_dialog else 340)),
         justify="left", anchor="w"
@@ -378,13 +379,13 @@ def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn
 
     tk.Label(
         p_row, text="Rp.",
-        font=(FONT_NAME, 6 if is_6_col else ((11 if is_dialog else 8) if is_compact else (15 if is_dialog else 11)), "bold"),
+        font=(FONT_NAME, -(6 if is_6_col else ((11 if is_dialog else 8) if is_compact else (15 if is_dialog else 11)) + 2), "bold"),
         fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
     ).pack(side="left", anchor="s", pady=(0, 1 if is_6_col else (3 if is_dialog else 2)))
 
     tk.Label(
         p_row, text=f"{price_str}",
-        font=(FONT_NAME, 10 if is_6_col else ((16 if is_dialog else 14) if is_compact else (30 if is_dialog else 22)), "bold"),
+        font=(FONT_NAME, -(10 if is_6_col else ((16 if is_dialog else 14) if is_compact else (30 if is_dialog else 22)) + 2), "bold"),
         fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
     ).pack(side="left", anchor="w", padx=(1 if is_6_col else (3 if is_dialog else 2), 0))
 
@@ -393,13 +394,13 @@ def _build_pricetag_card(parent, item, now_date_str, style, info, harga_bayar_fn
 
     tk.Label(
         f_row, text=code_display,
-        font=(FONT_MONO_NAME, 5 if is_6_col else ((8 if is_dialog else 6) if is_compact else (10 if is_dialog else 8)), "bold"),
+        font=(FONT_MONO_NAME, -(5 if is_6_col else ((8 if is_dialog else 6) if is_compact else (10 if is_dialog else 8)) + 2), "bold"),
         fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
     ).pack(side="left")
 
     tk.Label(
         f_row, text=f"Upd:{now_date_str}" if is_6_col else f"Update :  {now_date_str}",
-        font=(FONT_NAME, 4 if is_6_col else ((7 if is_dialog else 5) if is_compact else (9 if is_dialog else 7))),
+        font=(FONT_NAME, -(4 if is_6_col else ((7 if is_dialog else 5) if is_compact else (9 if is_dialog else 7)) + 2)),
         fg=PRINT_INK_BLACK, bg=PRINT_PAPER_WHITE
     ).pack(side="right")
 
@@ -419,7 +420,7 @@ class DashedGridCell(tk.Canvas):
         self.outline = outline
         self.dash = dash
         self.grid_rect = self.create_rectangle(0, 0, width - 1, height - 1, dash=dash, outline=outline, width=1)
-        self.card_frame = tk.Frame(self, bg=card_bg, relief="solid", bd=1)
+        self.card_frame = tk.Frame(self, bg=card_bg, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.win = self.create_window(
             (cell_pad, cell_pad),
             window=self.card_frame,
@@ -453,7 +454,7 @@ class PriceTagView(tk.Frame):
         self.promotions = []
         self.customers = []
         self.selected_item = None
-        # ⚡ PPN-001 (FASE 3): tarif PPN efektif dari server untuk label rak.
+        # PPN-001 (FASE 3): tarif PPN efektif dari server untuk label rak.
         # Default 0.0 = PPN tidak aktif -> seluruh tampilan tidak berubah sama sekali.
         self.ppn_rate = 0.0
         self.price_includes_tax = False
@@ -685,11 +686,11 @@ class PriceTagView(tk.Frame):
         self._update_printer_paper_hint()
 
         # 4. SIMULATED PAPER WORKSPACE & SHEET CONTAINER (EXPANDABLE IN MIDDLE)
-        self.paper_workspace = tk.Frame(right_content, bg=BORDER_DEFAULT, relief="solid", bd=1, padx=4, pady=4)
+        self.paper_workspace = tk.Frame(right_content, bg=BORDER_DEFAULT, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=4, pady=4)
         self.paper_workspace.pack(side="top", fill="both", expand=True, pady=(0, 4))
 
         # Sheet Info Bar at bottom of workspace
-        self.sheet_footer = tk.Frame(self.paper_workspace, bg=BG_STATUS_BAR, relief="solid", bd=1, padx=4, pady=0)
+        self.sheet_footer = tk.Frame(self.paper_workspace, bg=BG_STATUS_BAR, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=4, pady=0)
         self.sheet_footer.pack(side="bottom", fill="x", pady=(4, 0))
 
         tk.Label(
@@ -704,7 +705,7 @@ class PriceTagView(tk.Frame):
         self.lbl_paper_summary.pack(side="right")
 
         # Sheet Canvas Container (White Paper Page)
-        self.sheet_container = tk.Frame(self.paper_workspace, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=4, pady=4)
+        self.sheet_container = tk.Frame(self.paper_workspace, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=4, pady=4)
         self.sheet_container.pack(side="top", fill="both", expand=True)
 
         # Header Info on Sheet
@@ -795,7 +796,7 @@ class PriceTagView(tk.Frame):
                 status=status, q=q, page=page, limit=eff_limit, store_id=st_id
             ) or {}
             promos = api_client.get_promotions(is_active=True) or []
-            # ⚡ Ringkasan tier tanpa membocorkan NIK / PII pelanggan
+            # Ringkasan tier tanpa membocorkan NIK / PII pelanggan
             tier_info = api_client.get_customer_tiers_summary() or {}
             has_members = bool(tier_info.get("has_active_members", True))
             customers = [{}] if has_members else []
@@ -1100,7 +1101,7 @@ class PriceTagView(tk.Frame):
 
     def _load_ppn_config(self):
         """
-        ⚡ PPN-001 (FASE 3): ambil tarif PPN efektif dari server (sumber tunggal)
+         PPN-001 (FASE 3): ambil tarif PPN efektif dari server (sumber tunggal)
         SEKALI saat view dibuat. Harga jual produk tersimpan EKSKLUSIF PPN, jadi
         label rak memerlukan tarif ini agar menampilkan harga yang benar-benar
         dibayar konsumen.
@@ -1349,7 +1350,7 @@ class PriceTagView(tk.Frame):
                         tag_style=tag_style_val,
                         copies=copies, products=self.products,
                         promotions=self.promotions, customers=self.customers,
-                        # ⚡ PPN-001 (FASE 3): lembar A4 juga harus memakai harga bayar
+                        # PPN-001 (FASE 3): lembar A4 juga harus memakai harga bayar
                         ppn_rate=getattr(self, "ppn_rate", 0.0),
                         price_includes_tax=getattr(self, "price_includes_tax", False),
                     )
@@ -1361,7 +1362,7 @@ class PriceTagView(tk.Frame):
                         label_size=format_name, tag_style=tag_style_val,
                         copies=copies, products=self.products,
                         promotions=self.promotions, customers=self.customers,
-                        # ⚡ PPN-001 (FASE 3): stiker TSPL juga harus memakai harga bayar
+                        # PPN-001 (FASE 3): stiker TSPL juga harus memakai harga bayar
                         ppn_rate=getattr(self, "ppn_rate", 0.0),
                         price_includes_tax=getattr(self, "price_includes_tax", False),
                     )
@@ -1413,7 +1414,7 @@ class PriceTagView(tk.Frame):
 # DIALOG PREVIEW CETAK PRICE TAG (VISUAL PAPER LAYOUT & REAL BARCODE)
 # =============================================================================
 class PriceTagPrintPreviewDialog(StandardModal):
-    """⚡ Modern StandardModal: Dialog Preview Cetak Price Tag."""
+    """Modern StandardModal: Dialog Preview Cetak Price Tag."""
     def __init__(self, parent, title, items, format_name, tag_style, printer_name, copies, products, promotions=None, customers=None, on_print=None):
         self.items = items
         self.format_name = format_name
@@ -1425,7 +1426,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
         self.customers = customers or []
         self.on_print = on_print
         self._barcode_photos = []
-        # ⚡ PPN-001 (FASE 3): tarif PPN untuk harga rak pada preview cetak.
+        # PPN-001 (FASE 3): tarif PPN untuk harga rak pada preview cetak.
         try:
             self.ppn_rate = float(getattr(parent, "ppn_rate", 0.0) or 0.0)
         except (TypeError, ValueError):
@@ -1451,7 +1452,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
     def _load_ppn_config(self):
         """
-        ⚡ PPN-001 (FASE 3): fallback pengambilan tarif PPN untuk dialog preview.
+         PPN-001 (FASE 3): fallback pengambilan tarif PPN untuk dialog preview.
         Diambil sekali secara asinkron; preview dirender ulang setelah tarif tiba.
         Bila gagal -> tetap 0.0 sehingga label tampil seperti sebelum PPN aktif.
         """
@@ -1496,14 +1497,14 @@ class PriceTagPrintPreviewDialog(StandardModal):
 
     def _build_ui(self):
         # 1. Action Button in Bottom Bar
-        btn_confirm = create_btn_success(
+        btn_confirm = create_btn_primary(
             self.bottom_bar, text="KIRIM KE PRINTER & TANDAI SELESAI", size="sm", command=self._confirm
         )
         btn_confirm.pack(side="right", padx=(0, 8))
 
         # Warning banner jika format A4 dipilih dengan printer thermal
         if "A4" in self.format_name and is_thermal_printer(self.printer_name):
-            warn_banner = tk.Frame(self.card_container, bg=BG_ERROR, relief="solid", bd=1, padx=8, pady=4)
+            warn_banner = tk.Frame(self.card_container, bg=BG_ERROR, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=8, pady=4)
             warn_banner.pack(fill="x", pady=(0, 4))
             tk.Label(
                 warn_banner,
@@ -1513,7 +1514,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
             ).pack(anchor="w")
 
         # 2. Paper Layout Container (Scrollable Simulated Sheet)
-        paper_card = tk.Frame(self.card_container, bg=BG_INPUT_MUTED, padx=8, pady=8, relief="solid", bd=1)
+        paper_card = tk.Frame(self.card_container, bg=BG_INPUT_MUTED, padx=8, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         paper_card.pack(fill="both", expand=True)
 
         canvas = tk.Canvas(paper_card, bg=BG_INPUT_MUTED, highlightthickness=0)
@@ -1562,7 +1563,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
             is_6_col = "3" not in self.format_name
             num_cols = 6 if is_6_col else 3
             # A4 Grid Simulation Notice
-            a4_notice = tk.Frame(scroll_content, bg=BG_INPUT_MUTED, relief="solid", bd=1, padx=8, pady=4)
+            a4_notice = tk.Frame(scroll_content, bg=BG_INPUT_MUTED, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=8, pady=4)
             a4_notice.pack(fill="x", pady=(0, 8))
             if is_6_col:
                 notice_text = "LEMBAR KERTAS A4 (Grid 6 Kolom dengan Garis Bantu Potong Putus-Putus):"
@@ -1573,7 +1574,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                 font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_INPUT_MUTED
             ).pack(anchor="w")
 
-            grid_frame = tk.Frame(scroll_content, bg=PRINT_PAPER_WHITE, relief="solid", bd=1, padx=4, pady=4)
+            grid_frame = tk.Frame(scroll_content, bg=PRINT_PAPER_WHITE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=4, pady=4)
             grid_frame.pack(fill="x", pady=4)
             for c in range(num_cols):
                 grid_frame.columnconfigure(c, weight=1, uniform="a4col")
@@ -1593,7 +1594,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
                         row_idx += 1
         elif is_thermal:
             # Thermal Continuous Roll Simulation
-            roll_notice = tk.Frame(scroll_content, bg=BG_WARNING, relief="solid", bd=1, padx=8, pady=4)
+            roll_notice = tk.Frame(scroll_content, bg=BG_WARNING, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=8, pady=4)
             roll_notice.pack(fill="x", pady=(0, 8))
             tk.Label(
                 roll_notice, text="ROLL KERTAS THERMAL KASIR (58mm / 80mm Continuous Strip):",
@@ -1660,7 +1661,7 @@ class PriceTagPrintPreviewDialog(StandardModal):
 # DIALOG TAMBAH PRODUK MANUAL KE ANTREAN CETAK PRICE TAG (MULTI-PILIHAN)
 # =============================================================================
 class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
-    """⚡ Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Price Tag (Scan Satuan, Kategori, Rak, & Promosi Aktif)."""
+    """Modern StandardModal: Dialog Tambah Produk ke Antrean Cetak Price Tag (Scan Satuan, Kategori, Rak, & Promosi Aktif)."""
     def __init__(self, parent, products=None, on_success=None):
         self.products = products or []
         self.on_success = on_success or (lambda: None)
@@ -1682,7 +1683,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         self.promo_products_raw = []
         self.promo_checked = {}  # prod_id -> bool
 
-        # ⚡ PPN-001 (FASE 3): tarif PPN untuk pratinjau harga rak di bawah entry harga.
+        # PPN-001 (FASE 3): tarif PPN untuk pratinjau harga rak di bawah entry harga.
         try:
             self.ppn_rate = float(getattr(parent, "ppn_rate", 0.0) or 0.0)
         except (TypeError, ValueError):
@@ -1712,7 +1713,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         self._load_master_lookups()
 
     def _load_ppn_config(self):
-        """⚡ PPN-001 (FASE 3): fallback pengambilan tarif PPN untuk dialog ini."""
+        """PPN-001 (FASE 3): fallback pengambilan tarif PPN untuk dialog ini."""
         def _fetch():
             return api_client.get_ppn_config()
 
@@ -1795,7 +1796,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         )
         self.lbl_global_status.pack(side="left", padx=SP_4)
 
-        self.btn_submit = create_btn_success(
+        self.btn_submit = create_btn_primary(
             self.bottom_bar, text="Masukkan ke Antrean", size="sm", command=self._do_submit
         )
         self.btn_submit.pack(side="right", padx=(0, 8))
@@ -1807,22 +1808,22 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
 
         # Tab 1: Scan / Satuan Manual
         self.tab_single = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_single, text="  🔍 Scan / Item Satuan  ")
+        self.notebook.add(self.tab_single, text="Scan / Item Satuan  ")
         self._build_tab_single()
 
         # Tab 2: Per Kategori Produk
         self.tab_cat = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_cat, text="  📂 Per Kategori Produk  ")
+        self.notebook.add(self.tab_cat, text="Per Kategori Produk  ")
         self._build_tab_category()
 
         # Tab 3: Per Rak Display
         self.tab_rack = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_rack, text="  📍 Per Rak Display  ")
+        self.notebook.add(self.tab_rack, text="Per Rak Display  ")
         self._build_tab_rack()
 
         # Tab 4: Promosi Aktif
         self.tab_promo = tk.Frame(self.notebook, bg=BG_SURFACE_CARD)
-        self.notebook.add(self.tab_promo, text="  ⚡ Promosi Aktif  ")
+        self.notebook.add(self.tab_promo, text="Promosi Aktif  ")
         self._build_tab_promo()
 
     def _on_tab_changed(self, event=None):
@@ -1859,7 +1860,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
 
         self.ent_prod = tk.Entry(
             card, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS, insertbackground=TEXT_PRIMARY
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS, insertbackground=TEXT_PRIMARY
         )
         self.ent_prod.pack(fill="x", pady=(0, 0), ipady=4)
         self.ent_prod.bind("<KeyRelease>", self._on_search_key)
@@ -1868,7 +1869,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         self.listbox_wrap = tk.Frame(card, bg=BG_MODAL_CARD)
         self.lb_results = tk.Listbox(
             self.listbox_wrap, font=FONT_BODY, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_DEFAULT,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT,
             activestyle="dotbox", selectmode="single", height=6
         )
         self.lb_scroll = ttk.Scrollbar(self.listbox_wrap, orient="vertical", command=self.lb_results.yview)
@@ -1889,7 +1890,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         tk.Label(card, text="Harga Jual pada Label Rak (Rp) *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(anchor="w", pady=(0, 4))
         self.ent_price = tk.Entry(
             card, font=FONT_SECTION, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS
         )
         self.ent_price.pack(fill="x", pady=(0, 8), ipady=4)
         self.ent_price.bind("<KeyRelease>", self._on_price_changed)
@@ -2093,13 +2094,13 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         bot_bar = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, True, self._update_cat_count)).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, False, self._update_cat_count)).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, True, self._update_cat_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, False, self._update_cat_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_cat_sel = tk.Label(bot_bar, text="0 produk dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_cat_sel.pack(side="left", padx=SP_4)
 
-        self.btn_cat_tab_submit = create_btn_success(
+        self.btn_cat_tab_submit = create_btn_primary(
             bot_bar, text="+ Masukkan (0) Produk ke Antrean", size="sm", command=self._do_cat_submit
         )
         self.btn_cat_tab_submit.pack(side="right")
@@ -2178,7 +2179,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
                 continue
             pid = p.get("id")
             chk = self.cat_checked.get(pid, False)
-            sym = "☑" if chk else "☐"
+            sym = "[x]" if chk else "[ ]"
             code = p.get("code") or p.get("sku") or "-"
             barcode = p.get("barcode") or "-"
             name = p.get("name") or "-"
@@ -2256,13 +2257,13 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         bot_bar = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, True, self._update_rack_count)).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, False, self._update_rack_count)).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, True, self._update_rack_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, False, self._update_rack_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_rack_sel = tk.Label(bot_bar, text="0 produk dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_rack_sel.pack(side="left", padx=SP_4)
 
-        self.btn_rack_tab_submit = create_btn_success(
+        self.btn_rack_tab_submit = create_btn_primary(
             bot_bar, text="+ Masukkan (0) Produk ke Antrean", size="sm", command=self._do_rack_submit
         )
         self.btn_rack_tab_submit.pack(side="right")
@@ -2344,7 +2345,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
                 continue
             pid = p.get("id")
             chk = self.rack_checked.get(pid, False)
-            sym = "☑" if chk else "☐"
+            sym = "[x]" if chk else "[ ]"
             code = p.get("code") or p.get("sku") or "-"
             barcode = p.get("barcode") or "-"
             name = p.get("name") or "-"
@@ -2422,13 +2423,13 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         bot_bar = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
         bot_bar.pack(fill="x", side="bottom")
 
-        create_btn_outline(bot_bar, text="☑ Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, True, self._update_promo_count)).pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(bot_bar, text="☐ Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, False, self._update_promo_count)).pack(side="left", padx=(0, SP_12))
+        create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, True, self._update_promo_count)).pack(side="left", padx=(0, SP_4))
+        create_btn_secondary(bot_bar, text="Batal Pilihan", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, False, self._update_promo_count)).pack(side="left", padx=(0, SP_12))
 
         self.lbl_promo_sel = tk.Label(bot_bar, text="0 produk promo dipilih", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD)
         self.lbl_promo_sel.pack(side="left", padx=SP_4)
 
-        self.btn_promo_tab_submit = create_btn_success(
+        self.btn_promo_tab_submit = create_btn_primary(
             bot_bar, text="+ Masukkan (0) Produk Promo ke Antrean", size="sm", command=self._do_promo_submit
         )
         self.btn_promo_tab_submit.pack(side="right")
@@ -2510,7 +2511,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
                 continue
             pid = it.get("product_id")
             chk = self.promo_checked.get(pid, False)
-            sym = "☑" if chk else "☐"
+            sym = "[x]" if chk else "[ ]"
             self.tree_promo.insert(
                 "", "end", iid=str(pid),
                 values=(

@@ -10,7 +10,6 @@ from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MAIN,
     BG_MODAL_CANVAS,
-    BG_MODAL_HEADER,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     COLOR_BLUE,
@@ -366,45 +365,28 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
             width=960, height=600, title="Retur Pembelian Barang ke Supplier", resizable=True,
         )
         dlg.minsize(scale_dpi(800), scale_dpi(480))
-        dlg.configure(bg=BG_MODAL_HEADER)
+        dlg.configure(bg=BG_MODAL_CANVAS)
 
-        # 1. HEADER
-        header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
-        header.pack(fill="x", side="top")
-
-        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text="Retur Pembelian Barang ke Supplier",
-            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Pengembalian Barang Rusak / Expired ke Supplier Berdasarkan Dokumen BPB Resmi",
-            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BUTTONS (PINNED TO BOTTOM FIRST)
+        # 1. BOTTOM ACTION BUTTONS (flat headerless modal per ui-ux-rules)
         bottom_bar = tk.Frame(dlg, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
-
-        btn_cancel = create_btn_cancel(
-            bottom_bar, text="Batal [Esc]", size="sm", command=dlg.destroy
-        )
-        btn_cancel.pack(side="right")
 
         btn_save_ret = create_btn_danger(
             bottom_bar, text="Proses Retur Pembelian", size="sm"
         )
-        btn_save_ret.pack(side="right", padx=(SP_0, SP_10))
+        btn_save_ret.pack(side="right")
+
+        btn_cancel = create_btn_cancel(
+            bottom_bar, text="Batal [Esc]", size="sm", command=dlg.destroy
+        )
+        btn_cancel.pack(side="right", padx=(SP_0, SP_10))
 
         # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12, relief="solid", bd=1)
+        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_8, SP_8))
 
         # Info Frame: Rujukan BPB & Supplier
-        info_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="solid", bd=1)
+        info_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_10, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info_frame.pack(fill="x", pady=(SP_0, SP_10))
 
         # Row 1: Rujukan BPB & Supplier (Terkunci)
@@ -418,7 +400,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         cb_gr_ref.pack(side="left", padx=(SP_0, SP_16), ipady=SP_2)
 
         tk.Label(r1, text="Supplier (Terkunci):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=16, anchor="w").pack(side="left")
-        ent_supp = tk.Entry(r1, font=FONT_EMPHASIS, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="solid", bd=1, state="readonly", width=36)
+        ent_supp = tk.Entry(r1, font=FONT_EMPHASIS, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, state="readonly", width=36)
         ent_supp.pack(side="left", ipady=3)
 
         # Row 2: No Surat Jalan, Tgl BPB, & Alasan Utama Retur
@@ -426,11 +408,11 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         r2.pack(fill="x", pady=(SP_0, SP_2))
 
         tk.Label(r2, text="No. Surat Jalan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=14, anchor="w").pack(side="left")
-        ent_sj = tk.Entry(r2, font=FONT_CAPTION, bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, relief="solid", bd=1, state="readonly", width=18)
+        ent_sj = tk.Entry(r2, font=FONT_CAPTION, bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, state="readonly", width=18)
         ent_sj.pack(side="left", padx=(SP_0, SP_16), ipady=3)
 
         tk.Label(r2, text="Tgl BPB:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=8, anchor="w").pack(side="left")
-        ent_gr_date = tk.Entry(r2, font=FONT_CAPTION, bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, relief="solid", bd=1, state="readonly", width=12)
+        ent_gr_date = tk.Entry(r2, font=FONT_CAPTION, bg=BG_MODAL_CANVAS, fg=TEXT_MUTED, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, state="readonly", width=12)
         ent_gr_date.pack(side="left", padx=(SP_0, SP_16), ipady=3)
 
         tk.Label(r2, text="Alasan Utama Retur *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=18, anchor="w").pack(side="left")
@@ -455,7 +437,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         lbl_gr_tax_info.pack(side="left", padx=(SP_0, SP_16))
 
         # Notice Card
-        notice_box = tk.Frame(card, bg=BG_ERROR, padx=SP_12, pady=SP_6, relief="solid", bd=1)
+        notice_box = tk.Frame(card, bg=BG_ERROR, padx=SP_12, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         notice_box.pack(fill="x", pady=(SP_0, SP_6))
 
         lbl_notice = tk.Label(
@@ -624,7 +606,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
                 font=FONT_EMPHASIS, fg=COLOR_BLUE, bg=BG_SURFACE_CARD, wraplength=360
             ).pack(pady=(SP_0, SP_10))
 
-            f_inf = tk.Frame(eq_dlg, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
+            f_inf = tk.Frame(eq_dlg, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
             f_inf.pack(fill="x", padx=SP_20, pady=(SP_0, SP_12))
 
             tk.Label(f_inf, text=f"Barcode: {it.get('barcode', '-')}", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
@@ -635,7 +617,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
             f_in.pack(padx=SP_20, pady=(SP_0, SP_10), fill="x")
 
             tk.Label(f_in, text=f"Qty Diretur ({it['unit']}) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=16, anchor="w").grid(row=0, column=0, pady=SP_4, sticky="w")
-            ent_new_q = tk.Entry(f_in, font=FONT_EMPHASIS, width=12, relief="solid", bd=1, justify="center")
+            ent_new_q = tk.Entry(f_in, font=FONT_EMPHASIS, width=12, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, justify="center")
             disp_ret_q = str(int(it['return_qty'])) if (isinstance(it['return_qty'], (int, float)) and float(it['return_qty']).is_integer()) else str(it['return_qty'])
             ent_new_q.insert(0, disp_ret_q)
             ent_new_q.grid(row=0, column=1, pady=SP_4, sticky="w")
@@ -643,7 +625,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
             ent_new_q.select_range(0, "end")
 
             tk.Label(f_in, text="Keterangan / Alasan:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=16, anchor="w").grid(row=1, column=0, pady=SP_4, sticky="w")
-            ent_item_reason = tk.Entry(f_in, font=FONT_CAPTION, width=22, relief="solid", bd=1)
+            ent_item_reason = tk.Entry(f_in, font=FONT_CAPTION, width=22, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
             ent_item_reason.insert(0, it.get("reason") or cb_reason.get())
             ent_item_reason.grid(row=1, column=1, pady=SP_4, sticky="w")
 
@@ -904,46 +886,29 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
             width=960, height=600, title=f"Detail Retur Pembelian - {ret.get('return_no', '-')}", resizable=True,
         )
         dlg.minsize(scale_dpi(800), scale_dpi(480))
-        dlg.configure(bg=BG_MODAL_HEADER)
+        dlg.configure(bg=BG_MODAL_CANVAS)
 
-        # 1. HEADER
-        header = tk.Frame(dlg, bg=BG_MODAL_HEADER, height=60, padx=SP_20, pady=SP_10)
-        header.pack(fill="x", side="top")
-
-        title_box = tk.Frame(header, bg=BG_MODAL_HEADER)
-        title_box.pack(side="left", fill="y")
-
-        tk.Label(
-            title_box, text=f"Detail Retur Pembelian: {ret.get('return_no', '-')}",
-            font=FONT_SECTION, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Rincian Dokumen Pengembalian Barang Rusak/Expired ke Supplier Mitra",
-            font=FONT_CAPTION, fg=TEXT_TEAL_LIGHT, bg=BG_MODAL_HEADER
-        ).pack(anchor="w")
-
-        # 2. BOTTOM ACTION BUTTONS
+        # 1. BOTTOM ACTION BUTTONS (flat headerless modal per ui-ux-rules)
         bottom_bar = tk.Frame(dlg, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10)
         bottom_bar.pack(fill="x", side="bottom")
-
-        btn_close = create_btn_secondary(
-            bottom_bar, text="Tutup [Esc]", size="sm", command=dlg.destroy
-        )
-        btn_close.pack(side="right")
 
         btn_print_inside = create_btn_primary(
             bottom_bar, text="Cetak Nota Retur", size="sm",
             command=lambda: self.print_selected_ret(ret)
         )
-        btn_print_inside.pack(side="right", padx=(SP_0, SP_10))
+        btn_print_inside.pack(side="right")
+
+        btn_close = create_btn_secondary(
+            bottom_bar, text="Tutup [Esc]", size="sm", command=dlg.destroy
+        )
+        btn_close.pack(side="right", padx=(SP_0, SP_10))
 
         # 3. MAIN CARD CONTAINER
-        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16, relief="solid", bd=1)
+        card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         card.pack(fill="both", expand=True, padx=SP_16, pady=(SP_8, SP_8))
 
         # Info Frame (3 columns grid)
-        info_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_12, relief="solid", bd=1)
+        info_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_16, pady=SP_12, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info_frame.pack(fill="x", pady=(SP_0, SP_10))
 
         info_frame.columnconfigure(0, weight=1)
@@ -997,7 +962,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         tk.Label(c3_r1, text="Status:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED, width=11, anchor="w").pack(side="left")
         tk.Label(
             c3_r1, text="  SELESAI (DIPOTONG STOK)  ",
-            font=FONT_LABEL, fg=TEXT_ERROR, bg=BG_ERROR, relief="solid", bd=1, padx=SP_6, pady=SP_2
+            font=FONT_LABEL, fg=TEXT_ERROR, bg=BG_ERROR, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=SP_6, pady=SP_2
         ).pack(side="left")
 
         # Rekapan Summary Box
@@ -1010,7 +975,7 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
             unit_counts[u] = unit_counts.get(u, 0.0) + float(it.get("return_qty", 0) or 0)
         unit_summary_str = ", ".join([f"{qty:g} {u}" for u, qty in unit_counts.items()]) if unit_counts else f"{total_qty:g} Unit"
 
-        recap_box = tk.Frame(card, bg=BG_ERROR, padx=SP_16, pady=SP_8, relief="solid", bd=1)
+        recap_box = tk.Frame(card, bg=BG_ERROR, padx=SP_16, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         recap_box.pack(fill="x", pady=(SP_0, SP_10))
 
         tk.Label(

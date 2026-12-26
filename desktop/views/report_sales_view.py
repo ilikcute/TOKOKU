@@ -14,7 +14,6 @@ from desktop.styles import (
     BG_INFO_CONTAINER,
     BG_INPUT_MUTED,
     BG_MAIN,
-    BG_MODAL_HEADER,
     BG_PURPLE_TINT,
     BG_SIDEBAR_ACTIVE,
     BG_SIDEBAR_HOVER,
@@ -107,7 +106,7 @@ class SalesDetailModal(StandardModal):
         body.pack(fill="both", expand=True)
 
         # 1. Metadata Cards (3 Kolom Ringkasan Informasi)
-        meta_card = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        meta_card = tk.Frame(body, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         meta_card.pack(fill="x", pady=(SP_0, SP_10))
 
         meta_inner = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
@@ -174,7 +173,7 @@ class SalesDetailModal(StandardModal):
             self._add_meta_row(col3, "Nominal Bayar / Kembali", f"{format_rupiah(self.trx_data.get('pay_amount', 0))} / {format_rupiah(self.trx_data.get('change_amount', 0))}")
 
         # 2. Item List Card (Treeview)
-        table_card = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        table_card = tk.Frame(body, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
         tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
@@ -332,7 +331,7 @@ class SalesDetailModal(StandardModal):
             fg_color = COLOR_GREEN if is_green else (TEXT_PRIMARY if not is_bold else COLOR_PRIMARY)
             fn_weight = "bold" if (is_bold or is_green) else "normal"
             lbl = tk.Label(
-                row, text=str(val), font=(FONT_NAME, 9, fn_weight),
+                row, text=str(val), font=FONT_LABEL if (is_bold or is_green) else FONT_CAPTION,
                 fg=fg_color, bg=BG_SURFACE_CARD, anchor="w"
             )
             lbl.pack(side="left")
@@ -1044,7 +1043,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                 net_bebas = float(summary.get("total_net_non_taxable", 0.0) or 0.0)
                 self.lbl_ppn_strip.configure(
                     text=(
-                        f"🏛️ PPN KELUARAN (DIPUNGUT DARI KONSUMEN): {format_rupiah(tax_val)}   |   "
+                        f"PPN Keluaran (Dipungut dari Konsumen): {format_rupiah(tax_val)}   |   "
                         f"DPP: {format_rupiah(dpp_val)}   |   "
                         f"Kena PPN: {format_rupiah(net_kena)}   |   "
                         f"Bebas PPN: {format_rupiah(net_bebas)}   |   "

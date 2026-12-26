@@ -138,12 +138,14 @@ def test_master_promo_product_dropdown_reactive_population(root_tk):
                 cb(prods, cats)
             root_tk.update()
 
-            # Verifikasi combobox produk terisi otomatis
+            # Verifikasi combobox produk terisi otomatis (section 1 kini flat Frame, bukan LabelFrame)
             found_product_combo = False
             for child in dlg.card_container.winfo_children():
-                for sub in child.winfo_children():
-                    if isinstance(sub, tk.LabelFrame) and "1. INFORMASI" in sub.cget("text"):
-                        for w in sub.winfo_children():
+                kids = child.winfo_children()
+                for idx, sub in enumerate(kids):
+                    if isinstance(sub, tk.Label) and "1. Informasi" in sub.cget("text") and idx + 1 < len(kids):
+                        sec1 = kids[idx + 1]
+                        for w in sec1.winfo_children():
                             if isinstance(w, tk.ttk.Combobox) and w.grid_info().get("row") == 2:
                                 found_product_combo = True
                                 vals = list(w["values"])
@@ -336,12 +338,13 @@ def test_master_promo_product_search_by_name_sku_barcode_code(root_tk):
             assert len(dialogs) > 0
             dlg = dialogs[-1]
 
-            # Find widgets in card1
+            # Find widgets in card1 (section 1 kini flat Frame)
             card1 = None
             for child in dlg.card_container.winfo_children():
-                for sub in child.winfo_children():
-                    if isinstance(sub, tk.LabelFrame) and "1. INFORMASI" in sub.cget("text"):
-                        card1 = sub
+                kids = child.winfo_children()
+                for idx, sub in enumerate(kids):
+                    if isinstance(sub, tk.Label) and "1. Informasi" in sub.cget("text") and idx + 1 < len(kids):
+                        card1 = kids[idx + 1]
                         break
 
             assert card1 is not None
@@ -498,12 +501,13 @@ def test_master_promo_bogo_scan_target_keeps_reward_empty(root_tk):
 
             cards = {}
             for child in dlg.card_container.winfo_children():
-                for sub in child.winfo_children():
-                    if isinstance(sub, tk.LabelFrame):
-                        cards[sub.cget("text").strip()] = sub
+                kids = child.winfo_children()
+                for idx, sub in enumerate(kids):
+                    if isinstance(sub, tk.Label) and idx + 1 < len(kids) and isinstance(kids[idx + 1], tk.Frame):
+                        cards[sub.cget("text").strip()] = kids[idx + 1]
 
-            card1 = next(v for k, v in cards.items() if "1. INFORMASI" in k)
-            card4 = next(v for k, v in cards.items() if "4. LIVE SIMULATOR" in k)
+            card1 = next(v for k, v in cards.items() if "1. Informasi" in k)
+            card4 = next(v for k, v in cards.items() if "4. Simulator" in k)
             lbl_sim_status = next(w for w in card4.winfo_children() if isinstance(w, tk.Label))
 
             cb_type = cb_product = cb_reward_prod = ent_search_prod = ent_search_rew = None
@@ -588,7 +592,7 @@ def test_shift_view_reconcile_dialog_structure(root_tk):
     # Verify buttons are in dlg.bottom_bar
     assert hasattr(dlg, "bottom_bar")
     assert hasattr(dlg, "btn_cancel")
-    assert dlg.btn_cancel.winfo_parent() == str(dlg.bottom_bar)
+    assert str(dlg.bottom_bar) in str(dlg.btn_cancel)
 
     # Clean up
     dlg.destroy()
@@ -751,6 +755,162 @@ def test_kkso_ui_float_format_berita_acara_and_permissions(root_tk):
         assert "-2 Unit" in captured_msgs[0]
         assert "-1.5 Unit" in captured_msgs[1]
         dlg.destroy()
+
+
+def test_database_config_dialog_ui_tokens_static_audit():
+    """Audit statis: nol hex literal, nol tuple font literal, nol LabelFrame, nol relief='solid', nol helper lama, nol emoji."""
+    import ast
+    import re
+    from pathlib import Path
+
+    src = Path("desktop/views/database_config_dialog.py").read_text(encoding="utf-8")
+
+    assert re.search(r"#[0-9a-fA-F]{3,8}\b", src) is None, "Ditemukan warna hex literal"
+    assert "LabelFrame" not in src, "Ditemukan LabelFrame"
+    assert re.search(r'relief\s*=\s*["\']solid["\']', src) is None, "Ditemukan relief='solid'"
+    for banned in ("create_btn_save", "create_btn_success", "create_btn_secondary", "create_btn_dark"):
+        assert banned not in src, f"Helper tombol lama masih dipakai: {banned}"
+    assert not any(ord(ch) > 0x2600 for ch in src), "Ditemukan karakter emoji"
+
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.keyword) and node.arg == "font":
+            assert not isinstance(node.value, ast.Tuple), f"Literal font tuple di baris {node.lineno}"
+
+
+def test_database_config_dialog_open_and_save_without_changes_preserves_data(root_tk, tmp_path, monkeypatch):
+    """Membuka DatabaseConfigDialog lalu Simpan tanpa perubahan tidak mengubah isi .env."""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    from desktop.views import database_config_dialog as dcd
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        'SECRET_KEY=keep_me\n'
+        'DATABASE_URL="mysql+pymysql://kasir%40utama:P%40ss%20123%21@192.168.1.50:3307/tokoku_pos"\n'
+        'ALLOW_SQLITE_FALLBACK=false\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(dcd, "ENV_PATH", str(env_file))
+
+    before_cfg = dcd.parse_database_url()
+    before_offline = dcd.detect_current_mode()
+
+    def _sync_bg(fn, on_done=None, on_error=None, **_kw):
+        try:
+            res = fn()
+            if on_done:
+                on_done(res)
+        except Exception as exc:
+            if on_error:
+                on_error(exc)
+
+    with patch("desktop.views.database_config_dialog.api_client") as mock_api, \
+         patch("desktop.views.database_config_dialog.test_mysql_connection", return_value=(True, "OK")), \
+         patch("desktop.views.database_config_dialog.run_in_background", side_effect=_sync_bg), \
+         patch("tkinter.messagebox.showinfo"):
+        mock_api.token = "tok-jwt"
+        mock_api.get_sync_status.return_value = {"is_offline_mode": False, "mysql_connected": True}
+        dlg = DatabaseConfigDialog(root_tk)
+        dlg._do_save()
+
+    assert dcd.parse_database_url() == before_cfg
+    assert dcd.detect_current_mode() == before_offline
+    assert "SECRET_KEY=keep_me" in env_file.read_text(encoding="utf-8")
+
+
+def test_database_config_dialog_ui_ux_matrix_resolutions_and_dpi(root_tk):
+    """Verifikasi runtime DatabaseConfigDialog pada 1366x768 & 1920x1080 skala 100% & 125%."""
+    if not root_tk:
+        pytest.skip("No graphical display available")
+
+    from tkinter import ttk
+    import desktop.styles as _styles
+    from desktop.styles import BG_MODAL_CANVAS, BORDER_CONTROL, FONT_SIZE_BODY, MODAL_MAX_HEIGHT_RATIO
+    from desktop.views.button_helper import UIButton
+
+    def _walk(w):
+        yield w
+        for c in w.winfo_children():
+            yield from _walk(c)
+
+    scenarios = [
+        (1366, 768, 1.0),
+        (1366, 768, 1.25),
+        (1920, 1080, 1.0),
+        (1920, 1080, 1.25),
+    ]
+
+    for sw, sh, dpi in scenarios:
+        orig_dpi = _styles.DPI_SCALE
+        _styles.DPI_SCALE = dpi
+        try:
+            with patch("desktop.views.database_config_dialog._get_monitor_for_window", return_value=(0, 0, sw, sh)), \
+                 patch.object(tk.Misc, "winfo_screenwidth", return_value=sw), \
+                 patch.object(tk.Misc, "winfo_screenheight", return_value=sh), \
+                 patch("desktop.views.database_config_dialog.api_client") as mock_api, \
+                 patch("desktop.views.database_config_dialog.run_in_background"):
+                mock_api.token = "tok-jwt"
+                dlg = DatabaseConfigDialog(root_tk)
+                try:
+                    dlg.update_idletasks()
+                    dlg.update()
+
+                    assert getattr(dlg, "header_frame", None) is None
+                    assert isinstance(dlg.card_container, ScrollableCardFrame)
+                    all_widgets = list(_walk(dlg))
+                    assert not any(isinstance(w, tk.LabelFrame) for w in all_widgets)
+                    # Maksimal 1 area scroll (hanya card_container)
+                    assert sum(isinstance(w, ScrollableCardFrame) for w in all_widgets) == 1
+
+                    max_h = int(sh * MODAL_MAX_HEIGHT_RATIO)
+                    assert dlg.winfo_height() <= max_h + 2, (
+                        f"({sw}x{sh} @{dpi}) tinggi {dlg.winfo_height()} > 90% ({max_h})"
+                    )
+
+                    # Urutan footer: Batal < Tes Koneksi MySQL < Simpan Pengaturan & terlihat penuh
+                    assert dlg.btn_cancel.winfo_rootx() < dlg.btn_test.winfo_rootx() < dlg.btn_save.winfo_rootx()
+                    dlg_bottom = dlg.winfo_rooty() + dlg.winfo_height()
+                    for b in (dlg.btn_cancel, dlg.btn_test, dlg.btn_save):
+                        assert b.winfo_rooty() + b.winfo_height() <= dlg_bottom + 2
+
+                    # Tepat 1 tombol primary, 0 tombol success/warning, secondary memakai _border_frame
+                    ui_buttons = [w for w in all_widgets if isinstance(w, UIButton)]
+                    primaries = [b for b in ui_buttons if b.variant_name == "primary"]
+                    assert len(primaries) == 1 and primaries[0] is dlg.btn_save
+                    assert not any(b.variant_name in ("success", "warning") for b in ui_buttons)
+                    for b in ui_buttons:
+                        if b.variant_name == "secondary":
+                            assert getattr(b, "_border_frame", None) is not None, f"Tombol '{b.cget('text')}' tanpa _border_frame"
+                            assert str(b._border_color).lower() == BORDER_CONTROL.lower()
+
+                    # Input Entry memakai _border_wrap & font -14px terskala
+                    expected_px = f"-{round(FONT_SIZE_BODY * dpi)}"
+                    mysql_entries = [dlg.ent_host, dlg.ent_port, dlg.ent_database, dlg.ent_user, dlg.ent_password]
+                    for ent in [w for w in all_widgets if type(w) is tk.Entry]:
+                        assert hasattr(ent, "_border_wrap")
+                        assert expected_px in str(ent.cget("font")), f"Font Entry tidak sesuai {expected_px}: {ent.cget('font')}"
+
+                    # Toggle mode offline -> disable inputs & btn_test; kembali online -> normal
+                    dlg.mode_var.set("offline")
+                    dlg._apply_mode_ui()
+                    assert all(str(e.cget("state")) == "disabled" for e in mysql_entries)
+                    assert str(dlg.btn_test.cget("state")) == "disabled"
+
+                    dlg.mode_var.set("online")
+                    dlg._apply_mode_ui()
+                    assert all(str(e.cget("state")) == "normal" for e in mysql_entries)
+                    assert str(dlg.btn_test.cget("state")) == "normal"
+
+                    # Style checkbox & radiobutton berlatar BG_MODAL_CANVAS
+                    st = ttk.Style(dlg)
+                    assert st.lookup("DBConfig.TCheckbutton", "background").lower() == BG_MODAL_CANVAS.lower()
+                    assert st.lookup("DBConfig.TRadiobutton", "background").lower() == BG_MODAL_CANVAS.lower()
+                finally:
+                    dlg.close_modal()
+        finally:
+            _styles.DPI_SCALE = orig_dpi
 
 
 

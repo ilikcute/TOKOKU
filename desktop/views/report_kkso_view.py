@@ -105,7 +105,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         )
         btn_refresh.pack(side="right")
 
-        btn_print_ba = create_btn_success(
+        btn_print_ba = create_btn_secondary(
             tb_r1, text="Cetak Berita Acara KKSO", size="sm", command=self._print_selected_session
         )
         btn_print_ba.pack(side="right", padx=(0, SP_4))

@@ -308,3 +308,216 @@ def test_pos_view_layout_1366x768_no_clipping(tk_root_states):
             assert w is not None and w.winfo_ismapped()
     finally:
         top.destroy()
+
+
+def test_close_shift_modal_ui_ux_rules_and_scrollable_overflow(tk_root_states):
+    from unittest.mock import MagicMock
+    from desktop.views.shift_view import ShiftView
+
+    styles.apply_ttk_theme(tk_root_states)
+
+    # 1. ScrollableCardFrame wajib memunculkan scrollbar saat konten meluap
+    dlg_ov = StandardModal(tk_root_states, title="Overflow Test", width=640, height=400, scrollable=True)
+    try:
+        for i in range(18):
+            tk.Label(dlg_ov.card_container, text=f"Row {i}", pady=8).pack(fill="x")
+        dlg_ov.update()
+        dlg_ov.update_idletasks()
+        assert dlg_ov.card_container.winfo_reqheight() > dlg_ov.card_container.canvas.winfo_height()
+        assert dlg_ov.card_container._scrollbar_visible is True
+    finally:
+        dlg_ov.destroy()
+
+    # 2. Modal Tutup Shift lintas hari di 1920x1080
+    main_app = MagicMock()
+    main_app.current_user = {"id": 99, "username": "admin", "role": "admin"}
+    shift_data = {
+        "id": 1,
+        "shift_number": "Shift 1",
+        "register_no": "POS-01",
+        "cashier_name": "Kasir Uji",
+        "user_id": 10,
+        "is_cross_day": True,
+        "days_open": 2,
+        "start_date": "2026-12-24",
+        "initial_cash_float": 100000,
+        "total_cash_sales": 0,
+        "other_incomes": 0,
+        "expenses": 0,
+        "cash_drops": 0,
+        "expected_cash_drawer": 100000,
+    }
+
+    def _collect_widgets(w, cls_type):
+        out = [w] if isinstance(w, cls_type) else []
+        for c in w.winfo_children():
+            out.extend(_collect_widgets(c, cls_type))
+        return out
+
+    host = tk.Frame(tk_root_states)
+    view = ShiftView.__new__(ShiftView)
+    tk.Frame.__init__(view, host)
+    view.main_app = main_app
+    with patch.object(styles, "_get_monitor_for_window", return_value=(0, 0, 1920, 1080)), \
+         patch.object(tk.Misc, "winfo_screenwidth", return_value=1920), \
+         patch.object(tk.Misc, "winfo_screenheight", return_value=1080), \
+         patch("desktop.views.shift_view.api_client.close_shift") as mock_close_api:
+        view.open_close_shift_dialog(target_shift=shift_data)
+        modals = [w for w in view.winfo_children() if isinstance(w, StandardModal)]
+        assert len(modals) == 1
+        dlg = modals[0]
+        try:
+            dlg.update()
+            dlg.update_idletasks()
+
+            # Format tanggal Indonesia (bukan ISO mentah)
+            all_texts = [lbl.cget("text") for lbl in _collect_widgets(dlg, tk.Label)]
+            all_texts += [rb.cget("text") for rb in _collect_widgets(dlg, tk.Radiobutton)]
+            assert any("24 Des 2026" in t for t in all_texts)
+            assert not any("2026-12-24" in t for t in all_texts)
+
+            # Urutan tombol footer: Batal di kiri, Primary di kanan
+            btns = _collect_widgets(dlg.bottom_bar, UIButton)
+            btn_cancel = next(b for b in btns if "Batal" in b.cget("text"))
+            btn_close = next(b for b in btns if "Tutup Shift" in b.cget("text"))
+            assert btn_close.variant_name == "primary"
+            assert btn_cancel.winfo_rootx() < btn_close.winfo_rootx()
+
+            # Input uang rata kanan + Sama Target memformat ribuan Indonesia
+            entries = _collect_widgets(dlg.card_container, tk.Entry)
+            assert len(entries) == 4  # actual, note, sup_user, sup_pwd
+            ent_actual, ent_note, ent_sup_user, ent_sup_pwd = entries
+            assert str(ent_actual.cget("justify")) == "right"
+
+            btn_same = next(b for b in _collect_widgets(dlg.card_container, UIButton) if b.cget("text") == "Sama Target")
+            btn_same.invoke()
+            assert ent_actual.get() == "100.000"
+
+            # Alasan wajib saat ada selisih kas
+            ent_actual.delete(0, "end")
+            ent_actual.insert(0, "90.000")
+            ent_note.delete(0, "end")
+            btn_close.invoke()
+            dlg.update_idletasks()
+            mock_close_api.assert_not_called()
+            err_texts = [lbl.cget("text") for lbl in _collect_widgets(dlg.card_container, tk.Label)]
+            assert any("Alasan selisih wajib diisi" in t for t in err_texts)
+
+            # Seluruh 4 input terlihat utuh di dalam kanvas modal 1920x1080
+            dlg.update()
+            dlg.update_idletasks()
+            cv = dlg.card_container.canvas
+            cv_bottom = cv.winfo_rooty() + cv.winfo_height()
+            for ent in (ent_actual, ent_note, ent_sup_user, ent_sup_pwd):
+                assert ent.winfo_ismapped()
+                assert ent.winfo_rooty() + ent.winfo_height() <= cv_bottom + 2
+        finally:
+            dlg.destroy()
+            host.destroy()
+
+    # 3. Mock 1366x768: modal ter-clamp aman & scrollbar muncul bila konten meluap
+    host2 = tk.Frame(tk_root_states)
+    view2 = ShiftView.__new__(ShiftView)
+    tk.Frame.__init__(view2, host2)
+    view2.main_app = main_app
+    with patch.object(styles, "_get_monitor_for_window", return_value=(0, 0, 1366, 768)), \
+         patch.object(tk.Misc, "winfo_screenwidth", return_value=1366), \
+         patch.object(tk.Misc, "winfo_screenheight", return_value=768):
+        view2.open_close_shift_dialog(target_shift=shift_data)
+        dlg2 = next(w for w in view2.winfo_children() if isinstance(w, StandardModal))
+        try:
+            dlg2.update()
+            dlg2.update_idletasks()
+            w_str, rest = dlg2.geometry().split("x", 1)
+            h_str = rest.split("+", 1)[0]
+            assert int(w_str) <= 1366 - styles.scale_dpi(40)
+            assert int(h_str) <= 768 - styles.scale_dpi(85)
+            if dlg2.card_container.winfo_reqheight() > dlg2.card_container.canvas.winfo_height() + 1:
+                assert dlg2.card_container._scrollbar_visible is True
+        finally:
+            dlg2.destroy()
+            host2.destroy()
+
+
+def test_batch2_ui_ux_matrix(tk_root_states):
+    import re
+    from pathlib import Path
+    from unittest.mock import MagicMock
+    from desktop.views.payment_dialog import PaymentDialog
+    from desktop.views.pos_view import POSView
+
+    batch2_files = [
+        "payment_dialog.py",
+        "pos_sales_return_modal.py",
+        "pos_sales_return_view.py",
+        "customer_display_view.py",
+        "closing_archive_view.py",
+        "eom_view.py",
+        "eod_view.py",
+        "shift_view.py",
+        "pos_view.py",
+    ]
+    base = Path(r"D:\KANTOR\Python\TOKOKU\desktop\views")
+    for fn in batch2_files:
+        text = (base / fn).read_text(encoding="utf-8")
+        for idx, line in enumerate(text.splitlines(), 1):
+            assert "LabelFrame" not in line, f"{fn}:{idx} masih memakai LabelFrame"
+            assert not ("relief=" in line and "solid" in line), f"{fn}:{idx} masih memakai relief='solid'"
+            assert "show_header=True" not in line and "BG_MODAL_HEADER" not in line, f"{fn}:{idx} masih memakai header band"
+            assert not any(
+                k in line for k in (
+                    "create_btn_success", "create_btn_dark", "create_btn_warning",
+                    'variant="success"', 'variant="warning"', 'variant="dark"',
+                )
+            ), f"{fn}:{idx} masih memakai varian tombol terlarang"
+            assert not re.search(r"font\s*=\s*\([^\)]*,\s*[1-9][0-9]*", line), f"{fn}:{idx} memakai font positif"
+            assert not any(ord(c) > 0x2600 for c in line), f"{fn}:{idx} mengandung emoji"
+            assert not re.search(r"#[0-9a-fA-F]{6}\b", line), f"{fn}:{idx} mengandung hex hardcode"
+
+    def _collect(w, cls_type):
+        out = [w] if isinstance(w, cls_type) else []
+        for c in w.winfo_children():
+            out.extend(_collect(c, cls_type))
+        return out
+
+    styles.apply_ttk_theme(tk_root_states)
+    orig_scale = styles.DPI_SCALE
+    try:
+        for scale in (1.0, 1.25):
+            styles.DPI_SCALE = scale
+            for vw, vh in ((1366, 768), (1920, 1080)):
+                with patch.object(styles, "_get_monitor_for_window", return_value=(0, 0, vw, vh)), \
+                     patch.object(tk.Misc, "winfo_screenwidth", return_value=vw), \
+                     patch.object(tk.Misc, "winfo_screenheight", return_value=vh):
+                    dlg = PaymentDialog(tk_root_states, grand_total=125000, on_checkout_callback=lambda *a: None)
+                    try:
+                        dlg.update()
+                        dlg.update_idletasks()
+                        assert dlg.header_frame is None
+                        btns = _collect(dlg.bottom_bar, UIButton)
+                        prim = [b for b in btns if b.variant_name == "primary"]
+                        assert len(prim) == 1
+                        btn_cancel = next(b for b in btns if "Batal" in b.cget("text"))
+                        assert btn_cancel.winfo_rootx() < prim[0].winfo_rootx()
+                        assert dlg.ent_pay_amount.winfo_ismapped()
+                    finally:
+                        dlg.destroy()
+
+        styles.DPI_SCALE = 1.0
+        top = tk.Toplevel(tk_root_states)
+        top.geometry("1366x768+0+0")
+        ctrl = MagicMock()
+        ctrl.api = MagicMock()
+        ctrl.user = {"id": 1, "username": "kasir1", "full_name": "Kasir Uji", "role": "kasir", "permissions": ["*"]}
+        ctrl.store_id = 1
+        ctrl.active_shift = {"id": 1, "status": "OPEN", "opening_cash": 500000}
+        try:
+            pos = POSView(top, ctrl)
+            pos.pack(fill="both", expand=True)
+            top.update()
+            top.update_idletasks()
+            assert pos.ent_scan.winfo_height() >= 48
+        finally:
+            top.destroy()
+    finally:
+        styles.DPI_SCALE = orig_scale

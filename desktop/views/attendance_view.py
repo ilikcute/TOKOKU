@@ -264,14 +264,14 @@ class AttendanceView(tk.Frame):
         r1.pack(fill="x", pady=(0, 4))
 
         tk.Label(
-            r1, text="ABSENSI KARYAWAN & SCAN ID CARD QR CODE",
-            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            r1, text="Absensi Karyawan & Scan ID Card QR Code",
+            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(0, 8))
 
         btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm")
         btn_refresh.pack(side="right", padx=(0, 0))
 
-        btn_manual = create_btn_edit(r1, text="Input / Koreksi Manual", command=self._open_manual_dialog, size="sm", variant="warning")
+        btn_manual = create_btn_secondary(r1, text="Input / Koreksi Manual", command=self._open_manual_dialog, size="sm")
         btn_manual.pack(side="right", padx=0)
 
         btn_card = create_btn_primary(r1, text="Cetak ID Card QR", command=self._open_id_card_dialog, size="sm")
@@ -322,7 +322,7 @@ class AttendanceView(tk.Frame):
         scan_left.pack(side="left", fill="both", expand=True, padx=(0, SP_12))
 
         tk.Label(
-            scan_left, text="📷 SCAN ID CARD KARYAWAN (Auto Clock-In / Clock-Out) [Tekan F2]",
+            scan_left, text="Scan ID Card Karyawan (Auto Clock-In / Clock-Out) [F2]",
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w"
         ).pack(fill="x", pady=(0, 4))
 
@@ -350,7 +350,7 @@ class AttendanceView(tk.Frame):
 
         self.feedback_frame = tk.Frame(
             kiosk_inner, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6,
-            relief="solid", bd=1
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
         )
         self.feedback_frame.pack(side="right", fill="y")
 
@@ -573,13 +573,13 @@ class AttendanceView(tk.Frame):
 
             if action == "CHECK_IN":
                 bg_col, fg_col = BG_SUCCESS, COLOR_SUCCESS
-                title = f"✅ ABSEN MASUK (CLOCK-IN) BERHASIL: {user_name.upper()}"
+                title = f"Absen Masuk (Clock-In) Berhasil: {user_name.upper()}"
             elif action == "CHECK_OUT":
                 bg_col, fg_col = BG_INFO, COLOR_BLUE
-                title = f"👋 ABSEN PULANG (CLOCK-OUT) BERHASIL: {user_name.upper()}"
+                title = f"Absen Pulang (Clock-Out) Berhasil: {user_name.upper()}"
             else:
                 bg_col, fg_col = BG_WARNING_LIGHT, COLOR_WARNING
-                title = f"ℹ️ SUDAH LENGKAP: {user_name.upper()}"
+                title = f"Sudah Lengkap: {user_name.upper()}"
 
             self.feedback_frame.configure(bg=bg_col)
             self.lbl_feedback_title.configure(text=title, fg=fg_col, bg=bg_col)
@@ -593,7 +593,7 @@ class AttendanceView(tk.Frame):
                 return
             bg_col, fg_col = BG_ERROR, COLOR_DANGER
             self.feedback_frame.configure(bg=bg_col)
-            self.lbl_feedback_title.configure(text="❌ GAGAL MEMPROSES SCAN ID CARD", fg=fg_col, bg=bg_col)
+            self.lbl_feedback_title.configure(text="Gagal Memproses Scan ID Card", fg=fg_col, bg=bg_col)
             self.lbl_feedback_msg.configure(text=str(err), fg=COLOR_DANGER, bg=bg_col)
             self.focus_scanner()
 

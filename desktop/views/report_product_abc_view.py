@@ -5,25 +5,21 @@ import customtkinter as ctk
 
 from desktop.export_helper import export_records_to_csv
 
-from desktop.locale_id import get_today_wib, format_date_id
+from desktop.locale_id import get_today_wib
 from desktop.styles import (
-    BG_INPUT_FIELD,
-    BG_INPUT_MUTED,
     BG_MAIN,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
-    COLOR_BLUE,
     COLOR_PRIMARY,
     COLOR_SKY_DARK,
-    COLOR_SUCCESS,
-    COLOR_WARNING,
-    FONT_CAPTION,
-    FONT_NAME,
-    FONT_SECTION,
+    FONT_LABEL,
+    FONT_MICRO,
+    FONT_SIZE_H2,
     TEXT_MUTED,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    font_px,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
@@ -35,22 +31,25 @@ from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
-    create_btn_primary, create_btn_success, create_btn_secondary, create_btn_outline,
+    create_btn_primary, create_btn_secondary, create_btn_outline,
     create_btn_datepicker
 )
 from desktop.views.pagination_helper import TablePaginator
-from desktop.styles import FONT_LABEL, FONT_MICRO
+from desktop.views.table_helper import sync_tree_empty_state
 from desktop.design_system import (
-    ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
     ds_search_entry,
 )
 
 
+def _fmt_pct(val: float) -> str:
+    return f"{float(val or 0.0):.1f}%".replace(".", ",")
+
+
 class ReportProductABCView(tk.Frame):
     """
-    📊 View Laporan Analisis Pareto ABC & Kontribusi Margin Produk.
+    View Laporan Analisis Pareto ABC & Kontribusi Margin Produk.
     Menganalisis kontribusi omset dan margin laba kotor per SKU barang untuk pengambilan keputusan merchandising:
     - Kelas A: Produk pilar utama (80% omset toko)
     - Kelas B: Produk pendukung (15% omset toko)
@@ -86,9 +85,9 @@ class ReportProductABCView(tk.Frame):
 
         tk.Label(
             tb_r1,
-            text="ANALISIS PARETO ABC & KONTRIBUSI MARGIN PRODUK",
+            text="Analisis Pareto ABC & Kontribusi Margin Produk",
             font=FONT_LABEL,
-            fg=COLOR_PRIMARY,
+            fg=TEXT_PRIMARY,
             bg=BG_SURFACE_CARD
         ).pack(side="left")
 
@@ -151,31 +150,37 @@ class ReportProductABCView(tk.Frame):
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
 
-        # 3. KPI Summary Row Card
-        kpi_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        kpi_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        kpi_grid = tk.Frame(kpi_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
-        kpi_grid.pack(fill="x")
-        for i in range(5):
+        # 3. KPI Summary Row (maks 4 stat card datar tanpa card di dalam card)
+        kpi_grid = tk.Frame(container, bg=BG_MAIN)
+        kpi_grid.pack(fill="x", pady=(SP_0, SP_6))
+        for i in range(4):
             kpi_grid.columnconfigure(i, weight=1)
 
         self.kpi_labels = {}
         cards_def = [
-            (0, "TOTAL OMSET PENJUALAN", "sales", "Rp 0", COLOR_PRIMARY),
-            (1, "PPN TERPUNGUT (KELUARAN)", "tax", "Rp 0", COLOR_BLUE),
-            (2, "LABA KOTOR & MARGIN", "profit", "Rp 0 (0.0%)", COLOR_SUCCESS),
-            (3, "PRODUK KELAS A (PILAR)", "class_a", "0 SKU (0%)", COLOR_BLUE),
-            (4, "PRODUK KELAS B & C", "class_bc", "0 SKU (0%)", COLOR_WARNING),
+            (0, "Total Omset Penjualan", "sales", "Rp 0"),
+            (1, "Laba Kotor & Margin", "profit", "Rp 0 (0,0%)"),
+            (2, "Produk Kelas A", "class_a", "0 SKU (0,0%)"),
+            (3, "Produk Kelas B & C", "class_bc", "0 SKU (0,0%)"),
         ]
-        for col, title, key, default_val, color in cards_def:
-            box = tk.Frame(kpi_grid, bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_10, pady=SP_6)
-            box.grid(row=0, column=col, padx=SP_4, sticky="nsew")
+        for col, title, key, default_val in cards_def:
+            box = tk.Frame(
+                kpi_grid, bg=BG_SURFACE_CARD,
+                highlightbackground=BORDER_DEFAULT, highlightthickness=1,
+                padx=SP_16, pady=SP_12,
+            )
+            box.grid(row=0, column=col, padx=(SP_0 if col == 0 else SP_4, SP_0 if col == 3 else SP_4), sticky="nsew")
 
-            tk.Label(box, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-            lbl_val = tk.Label(box, text=default_val, font=FONT_LABEL, fg=color, bg=BG_INPUT_MUTED)
-            lbl_val.pack(anchor="w", pady=(0, 0))
+            tk.Label(box, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+            lbl_val = tk.Label(box, text=default_val, font=font_px(FONT_SIZE_H2, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
+            lbl_val.pack(anchor="w", pady=(SP_2, SP_0))
             self.kpi_labels[key] = lbl_val
+
+        tax_strip = tk.Frame(container, bg=BG_MAIN)
+        tax_strip.pack(fill="x", pady=(SP_0, SP_10))
+        tk.Label(tax_strip, text="PPN Terpungut (Keluaran):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MAIN).pack(side="left")
+        self.kpi_labels["tax"] = tk.Label(tax_strip, text="Rp 0", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN)
+        self.kpi_labels["tax"].pack(side="left", padx=(SP_4, SP_0))
 
         # 4. Table Card
         table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -292,9 +297,9 @@ class ReportProductABCView(tk.Frame):
 
         self.kpi_labels["sales"].configure(text=format_rupiah(tot_sales))
         self.kpi_labels["tax"].configure(text=format_rupiah(tot_tax))
-        self.kpi_labels["profit"].configure(text=f"{format_rupiah(tot_profit)} ({margin_pct:.1f}%)")
-        self.kpi_labels["class_a"].configure(text=f"{ca_count} SKU ({ca_pct:.1f}% Omset)")
-        self.kpi_labels["class_bc"].configure(text=f"{cb_count + cc_count} SKU ({cbc_pct:.1f}% Omset)")
+        self.kpi_labels["profit"].configure(text=f"{format_rupiah(tot_profit)} ({_fmt_pct(margin_pct)})")
+        self.kpi_labels["class_a"].configure(text=f"{ca_count} SKU ({_fmt_pct(ca_pct)})")
+        self.kpi_labels["class_bc"].configure(text=f"{cb_count + cc_count} SKU ({_fmt_pct(cbc_pct)})")
 
     def _apply_client_filter(self):
         q = self.ent_search.get().strip().lower()
@@ -349,11 +354,17 @@ class ReportProductABCView(tk.Frame):
                     format_rupiah(it.get("total_tax", 0.0)),
                     format_rupiah(it.get("total_cogs", 0.0)),
                     format_rupiah(it.get("gross_profit", 0.0)),
-                    f"{it.get('margin_pct', 0.0):.1f}%",
-                    f"{it.get('cum_pct', 0.0):.1f}%"
+                    _fmt_pct(it.get("margin_pct", 0.0)),
+                    _fmt_pct(it.get("cum_pct", 0.0))
                 ),
                 tags=(zebra, tag_class)
             )
+        has_filter = bool(self.ent_search.get().strip() or self.cb_class.get() != "Semua Kelas")
+        sync_tree_empty_state(
+            self.tree,
+            title="Tidak ada hasil" if has_filter else "Belum ada data Pareto ABC",
+            subtitle="Ubah filter kelas atau kata kunci pencarian." if has_filter else "Tidak ada penjualan produk pada periode ini.",
+        )
 
     def _export_csv(self):
         if not self.filtered_items:

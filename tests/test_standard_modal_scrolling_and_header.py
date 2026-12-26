@@ -28,13 +28,20 @@ def test_standard_modal_card_types_and_defaults(root_tk):
     if not root_tk:
         pytest.skip("No graphical display available")
 
-    # 1. Non-scrollable (default)
+    # 1. Non-scrollable (default tanpa pita header, subjudul, maupun bingkai card)
     modal_normal = StandardModal(root_tk, title="Modal Biasa", subtitle="Subtitle Biasa", width=600, height=400, scrollable=False)
     assert isinstance(modal_normal.card, ModalCardFrame)
     assert not isinstance(modal_normal.card, ScrollableCardFrame)
     assert modal_normal.resizable() == (True, True)
-    # Header tidak mematikan pack_propagate (dinamis mengikuti teks)
-    assert modal_normal.header_frame.pack_propagate() == 1
+    assert modal_normal.header_frame is None
+    assert not hasattr(modal_normal, "lbl_modal_subtitle")
+    assert int(modal_normal.card.cget("highlightthickness")) == 0
+    # Urutan footer otomatis: Batal selalu di kiri tombol aksi utama
+    extra_btn = tk.Button(modal_normal.bottom_bar, text="Simpan")
+    extra_btn.pack(side="right", padx=(8, 0))
+    modal_normal._sync_footer_order()
+    modal_normal.update_idletasks()
+    assert modal_normal.btn_cancel.winfo_rootx() < extra_btn.winfo_rootx()
     modal_normal.destroy()
 
     # 2. Scrollable

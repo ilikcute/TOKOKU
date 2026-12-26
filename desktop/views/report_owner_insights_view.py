@@ -304,7 +304,7 @@ class ReportOwnerInsightsView(tk.Frame):
         self.ent_max_opex.insert(0, "15")
         self.ent_max_opex.pack(side="left", padx=(SP_0, SP_10))
 
-        self.btn_save_target = create_btn_success(bi, text="Simpan Target", size="filter", command=self._save_target)
+        self.btn_save_target = create_btn_secondary(bi, text="Simpan Target", size="filter", command=self._save_target)
         self.btn_save_target.pack(side="left")
         if not self._has_perm(["report_financial", "settings_profile"]):
             self.btn_save_target.configure(state="disabled")

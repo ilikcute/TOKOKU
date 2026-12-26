@@ -178,7 +178,7 @@ class ReportFinancialView(tk.Frame):
         btn_print = create_btn_secondary(tb_r0, text="Cetak / PDF", command=self._print_html, size="sm")
         btn_print.pack(side="right", padx=(SP_4, SP_0))
 
-        btn_xlsx = create_btn_success(tb_r0, text="Ekspor XLSX", command=self._export_xlsx, size="sm")
+        btn_xlsx = create_btn_secondary(tb_r0, text="Ekspor XLSX", command=self._export_xlsx, size="sm")
         btn_xlsx.pack(side="right", padx=(SP_4, SP_0))
 
         self.btn_recalc = create_btn_outline(tb_r0, text="Rekalkulasi GL", command=self._run_financial_recalculation, size="sm")
@@ -1394,14 +1394,14 @@ class ReportFinancialView(tk.Frame):
         printed_at = now_wib().strftime("%d-%m-%Y %H:%M WIB")
         est_banner_html = f"""
     <div style="background:{BG_WARNING}; border:1px solid {BORDER_WARNING_LIGHT}; border-left:4px solid {COLOR_WARNING}; padding:8px 12px; margin-bottom:12px; font-size:9.5pt; color:{TEXT_WARNING}; border-radius:4px;">
-        <strong>⚠️ Catatan Transisi Costing (MIG-127):</strong> Periode laporan mencakup transaksi sebelum tanggal aktivasi costing ({esc_c_str}). Nilai HPP dan Laba Kotor untuk transaksi historis disajikan berdasarkan estimasi harga beli saat migrasi bootstrap.
+        <strong>Catatan Transisi Costing (MIG-127):</strong> Periode laporan mencakup transaksi sebelum tanggal aktivasi costing ({esc_c_str}). Nilai HPP dan Laba Kotor untuk transaksi historis disajikan berdasarkan estimasi harga beli saat migrasi bootstrap.
     </div>
         """ if is_est else ""
         est_tag_html = f" <span style='color:{COLOR_WARNING}; font-size:8.5pt; font-weight:normal;'>[Estimasi Historis]</span>" if is_est else ""
         pending_eod_count = int(pnl.get("pending_eod_count") or 0)
         pending_eod_banner_html = f"""
     <div style="background:{BG_WARNING}; border:1px solid {BORDER_WARNING_LIGHT}; border-left:4px solid {COLOR_WARNING}; padding:8px 12px; margin-bottom:12px; font-size:9.5pt; color:{TEXT_WARNING}; border-radius:4px;">
-        <strong>⚠️ Catatan Tutup Hari (EOD):</strong> Terdapat {pending_eod_count} tanggal transaksi pada periode ini yang belum diselesaikan EOD-nya. Angka HPP dan penjualan belum mencerminkan jurnal penutup harian untuk tanggal tersebut.
+        <strong>Catatan Tutup Hari (EOD):</strong> Terdapat {pending_eod_count} tanggal transaksi pada periode ini yang belum diselesaikan EOD-nya. Angka HPP dan penjualan belum mencerminkan jurnal penutup harian untuk tanggal tersebut.
     </div>
         """ if pending_eod_count > 0 else ""
 

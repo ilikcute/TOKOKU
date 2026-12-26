@@ -4,15 +4,17 @@ from typing import Optional, Union, List, Dict, Any
 
 from desktop.locale_id import get_today_wib
 from desktop.styles import (
-    FONT_NAME,
     BG_SURFACE_CARD,
-    TEXT_MUTED,
     BORDER_DEFAULT,
     COLOR_PRIMARY,
+    FONT_SIZE_BODY,
+    FONT_SIZE_H2,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    font_px,
     format_rupiah,
 )
-from desktop.spacing import SP_0, SP_4, SP_6, SP_8, SP_10, SP_12
-from desktop.styles import FONT_LABEL
+from desktop.spacing import SP_0, SP_4, SP_12, SP_16
 
 
 class KPICardMixin:
@@ -42,7 +44,7 @@ class KPICardMixin:
         card = ctk.CTkFrame(
             parent,
             fg_color=BG_SURFACE_CARD,
-            corner_radius=8,
+            corner_radius=12,
             border_width=1,
             border_color=border_color or BORDER_DEFAULT
         )
@@ -58,14 +60,14 @@ class KPICardMixin:
         else:
             card.grid(row=0, column=col_idx, sticky="nsew", padx=SP_4 if col_idx > 0 else (SP_0, SP_4))
 
-        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_6)
+        inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         inner.pack(fill="both", expand=True)
 
         lbl_title = tk.Label(
             inner,
             text=title,
-            font=FONT_LABEL,
-            fg=TEXT_MUTED,
+            font=font_px(FONT_SIZE_BODY),
+            fg=TEXT_SECONDARY,
             bg=BG_SURFACE_CARD
         )
         lbl_title.pack(anchor="w")
@@ -73,7 +75,7 @@ class KPICardMixin:
         lbl_val = tk.Label(
             inner,
             text=default_val,
-            font=FONT_LABEL,
+            font=font_px(FONT_SIZE_H2, "bold"),
             fg=text_color,
             bg=BG_SURFACE_CARD
         )
@@ -285,7 +287,7 @@ class ManualQueuePickerMixin:
     def _update_tree_row_symbol(self, tree, row_id, is_checked):
         vals = list(tree.item(row_id, "values"))
         if vals:
-            vals[0] = "☑" if is_checked else "☐"
+            vals[0] = "[x]" if is_checked else "[ ]"
             tree.item(row_id, values=vals)
 
     def _toggle_tree_checked(self, tree, checked_map, row_id, update_cb):

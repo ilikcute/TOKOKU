@@ -54,7 +54,8 @@ from desktop.styles import (
     RADIUS_SM, RADIUS_MD, RADIUS_LG, ICON_BOX_SIZE, ICON_GLYPH_SM, ICON_GLYPH_MD,
     BG_MAIN, BG_SURFACE_CARD, BG_MODAL_CARD, BG_INPUT_FIELD, BG_INPUT_DISABLED, BG_INPUT_MUTED,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, TEXT_PLACEHOLDER,
-    BORDER_DEFAULT, BORDER_FOCUS,
+    BORDER_DEFAULT, BORDER_CONTROL, BORDER_FOCUS,
+    INPUT_HEIGHT_MD, FONT_SIZE_BODY, font_px, scale_dpi,
     attach_focus_lifecycle,
 )
 
@@ -267,8 +268,8 @@ def build_tree_card(parent, *, expand=True, pady=(0, SP_8)):
 # -----------------------------------------------------------------------------
 HEIGHT_FILTER_CONTROL = 32
 CORNER_RADIUS_FILTER = RADIUS_MD
-FONT_FILTER_LABEL = (FONT_NAME, 10, "bold")
-FONT_FILTER_INPUT = (FONT_NAME, 10)
+FONT_FILTER_LABEL = font_px(FONT_SIZE_BODY, "bold")
+FONT_FILTER_INPUT = font_px(FONT_SIZE_BODY)
 
 def ds_filter_label(parent, text="Cari:", fg=TEXT_SECONDARY, bg=None, **kwargs):
     """Label penjelas filter atau pencarian dengan hierarki font seragam."""
@@ -402,7 +403,7 @@ class DSFilterEntry(ttk.Entry):
         if key == "text_color":
             return TEXT_PLACEHOLDER if self._has_placeholder else TEXT_PRIMARY
         if key == "border_color":
-            return BORDER_DEFAULT
+            return BORDER_CONTROL
         val = super().cget(key)
         if key == "state":
             return str(val)
@@ -471,6 +472,8 @@ def ds_filter_combobox(
         def _handler(e=None):
             callback(e) if _takes_event_cb else callback()
         cb.bind("<<ComboboxSelected>>", _handler)
+    if state == "readonly":
+        bind_readonly_combobox(cb)
     return cb
 
 def ds_filter_button(
@@ -486,3 +489,79 @@ def ds_filter_button(
     actual_variant = style or variant
     from desktop.views.button_helper import create_btn_filter
     return create_btn_filter(parent, text=text, command=command, variant=actual_variant, size=size, **kwargs)
+
+
+def create_text_input(
+    parent,
+    *,
+    font=None,
+    height=INPUT_HEIGHT_MD,
+    pad_x=SP_12,
+    bg=BG_INPUT_FIELD,
+    readonly=False,
+    justify=None,
+    show=None,
+):
+    """Entry datar berbingkai 1px BORDER_CONTROL (#6B7280) dengan padding dalam dan fokus ring 2px."""
+    eff_bg = BG_INPUT_MUTED if readonly else bg
+    wrap = tk.Frame(
+        parent,
+        height=scale_dpi(height),
+        bg=eff_bg,
+        relief="flat",
+        bd=0,
+        highlightthickness=1,
+        highlightbackground=BORDER_CONTROL,
+        highlightcolor=BORDER_FOCUS,
+    )
+    wrap.pack_propagate(False)
+    ent_kwargs = {
+        "font": font or font_px(FONT_SIZE_BODY),
+        "bg": eff_bg,
+        "readonlybackground": BG_INPUT_MUTED,
+        "fg": TEXT_PRIMARY,
+        "relief": "flat",
+        "bd": 0,
+        "highlightthickness": 0,
+    }
+    if justify is not None:
+        ent_kwargs["justify"] = justify
+    if show is not None:
+        ent_kwargs["show"] = show
+    ent = tk.Entry(wrap, **ent_kwargs)
+    ent.pack(fill="both", expand=True, padx=scale_dpi(pad_x))
+    ent._border_wrap = wrap
+    ent.bind(
+        "<FocusIn>",
+        lambda _e, w=wrap: w.configure(
+            highlightthickness=2, highlightbackground=BORDER_FOCUS, highlightcolor=BORDER_FOCUS
+        ),
+        add="+",
+    )
+    ent.bind(
+        "<FocusOut>",
+        lambda _e, w=wrap: w.configure(
+            highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS
+        ),
+        add="+",
+    )
+    if readonly:
+        ent.configure(state="readonly")
+    return wrap, ent
+
+
+def clear_combobox_selection(cb):
+    """Bersihkan sorotan seleksi teks pada ttk.Combobox readonly."""
+    try:
+        if cb.winfo_exists():
+            cb.selection_clear()
+    except Exception:
+        pass
+
+
+def bind_readonly_combobox(cb):
+    """Pasang pembersih sorotan teks otomatis pada ttk.Combobox readonly."""
+    cb.bind("<<ComboboxSelected>>", lambda _e, w=cb: w.after_idle(clear_combobox_selection, w), add="+")
+    cb.bind("<FocusIn>", lambda _e, w=cb: w.after_idle(clear_combobox_selection, w), add="+")
+    clear_combobox_selection(cb)
+    return cb

@@ -17,10 +17,12 @@ from desktop.styles import (
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
+    BG_MODAL_CANVAS,
     BG_STATUS_BAR,
     BG_SUCCESS,
     BG_SURFACE_CARD,
     BG_WARNING,
+    BORDER_CONTROL,
     BORDER_DEFAULT,
     BORDER_FOCUS,
     BORDER_SUCCESS_LIGHT,
@@ -35,7 +37,6 @@ from desktop.styles import (
     FONT_NAME,
     FONT_SMALL,
     POSNET_GREEN,
-    POSNET_GREEN_HOVER,
     POSNET_NAVY,
     POSNET_NAVY_DARK,
     POSNET_RED,
@@ -74,6 +75,7 @@ from desktop.design_system import (
     FONT_SECTION,
     FONT_SUB_SECTION,
     FlatCardFrame,
+    auto_wrap_label,
     ds_search_entry,
 )
 from desktop.spacing import SP_16
@@ -85,8 +87,8 @@ from desktop.views.receipt_dialog import ReceiptDialog, format_receipt_text
 from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
 from desktop.views.customer_display_view import CustomerDisplayWindow
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_cancel,
+    UIButton, create_btn_primary, create_btn_danger,
+    create_btn_secondary, create_btn_outline, create_btn_cancel,
     create_btn_refresh
 )
 
@@ -121,7 +123,6 @@ class ProductSearchModal(StandardModal):
         super().__init__(
             parent_pos,
             title="Pencarian Produk & Katalog Barang [F1]",
-            subtitle="Ketik kata kunci lalu tekan [ENTER] atau klik ganda produk untuk memasukkan ke keranjang.",
             width=980,
             height=620,
             min_width=700,
@@ -136,14 +137,14 @@ class ProductSearchModal(StandardModal):
         self._load_products(initial_query)
 
     def _build_ui(self, initial_query):
-        body = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=12, pady=8)
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=12, pady=8)
         body.pack(fill="both", expand=True)
 
         # 1. Search Bar Row
-        search_row = tk.Frame(body, bg=BG_SURFACE_CARD)
+        search_row = tk.Frame(body, bg=BG_MODAL_CANVAS)
         search_row.pack(fill="x", pady=(0, 8))
 
-        tk.Label(search_row, text="Cari Produk:", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(search_row, text="Cari Produk:", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="left")
         self.ent_search = ds_search_entry(
             search_row,
             placeholder_text="Ketik nama barang, kode barcode, atau kategori...",
@@ -157,7 +158,7 @@ class ProductSearchModal(StandardModal):
         self.ent_search.bind("<Return>", lambda e: self._on_enter_pressed())
         self.ent_search.bind("<Down>", lambda e: self._focus_table())
 
-        tk.Label(search_row, text="Qty:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(search_row, text="Qty:", font=FONT_EMPHASIS, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS).pack(side="left")
 
         init_qty = str(self._initial_qty).strip() if self._initial_qty else "1"
         if not self._initial_qty and hasattr(self.parent_pos, "ent_qty"):
@@ -171,7 +172,10 @@ class ProductSearchModal(StandardModal):
         btn_reset.pack(side="left", padx=(0, 4))
 
         # 2. Main Table Container
-        table_frame = tk.Frame(body, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        table_frame = tk.Frame(
+            body, bg=BG_SURFACE_CARD, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
         table_frame.pack(fill="both", expand=True)
 
         cols = ("barcode", "name", "category", "price", "stock", "unit")
@@ -205,9 +209,9 @@ class ProductSearchModal(StandardModal):
         # 3. Bottom Action Bar (pakai bottom_bar StandardModal)
         self.lbl_status = tk.Label(self.bottom_bar, text="Memuat produk...", font=FONT_SMALL, fg=TEXT_MUTED, bg=self.bottom_bar.cget("bg"))
         self.lbl_status.pack(side="left")
-        self.btn_cancel.configure(text="[ESC] Tutup / Batal")
+        self.btn_cancel.configure(text="Batal [Esc]")
 
-        btn_select = create_btn_primary(self.bottom_bar, text="[ENTER] Masukkan ke Keranjang", command=self._choose_selected, size="sm")
+        btn_select = create_btn_primary(self.bottom_bar, text="Masukkan ke Keranjang [Enter]", command=self._choose_selected, size="md")
         btn_select.pack(side="right", padx=(4, 0))
 
         safe_after(self, 50, lambda: self.ent_search.focus_set() if is_widget_alive(getattr(self, "ent_search", None)) else None)
@@ -351,7 +355,6 @@ class ChangeReturnModal(StandardModal):
         super().__init__(
             parent,
             title="Informasi Uang Kembalian Pelanggan",
-            subtitle="Periksa nominal uang kembalian sebelum menyerahkan ke pelanggan.",
             width=700,
             height=520,
             resizable=False,
@@ -363,33 +366,36 @@ class ChangeReturnModal(StandardModal):
 
     def _build_ui(self):
         # 1. Ringkasan Finansial Transaksi
-        body = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=16, pady=12)
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=16, pady=12)
         body.pack(fill="both", expand=True)
 
-        r1 = tk.Frame(body, bg=BG_SURFACE_CARD)
+        r1 = tk.Frame(body, bg=BG_MODAL_CANVAS)
         r1.pack(fill="x", pady=0)
-        tk.Label(r1, text="Total Tagihan Belanja:", font=FONT_SECTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
-        tk.Label(r1, text=format_rupiah(self.grand_total), font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="right")
+        tk.Label(r1, text="Total Tagihan Belanja:", font=FONT_SECTION, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS).pack(side="left")
+        tk.Label(r1, text=format_rupiah(self.grand_total), font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="right")
 
-        r2 = tk.Frame(body, bg=BG_SURFACE_CARD)
+        r2 = tk.Frame(body, bg=BG_MODAL_CANVAS)
         r2.pack(fill="x", pady=0)
-        tk.Label(r2, text="Uang Tunai Diterima:", font=FONT_SECTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
-        tk.Label(r2, text=format_rupiah(self.cash_paid), font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="right")
+        tk.Label(r2, text="Uang Tunai Diterima:", font=FONT_SECTION, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS).pack(side="left")
+        tk.Label(r2, text=format_rupiah(self.cash_paid), font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(side="right")
 
-        sep = tk.Frame(body, height=2, bg=BORDER_DEFAULT)
+        sep = tk.Frame(body, height=1, bg=BORDER_DEFAULT)
         sep.pack(fill="x", pady=8)
 
-        # 2. KOTAK KEMBALIAN UTAMA (FONT BESAR & TEBAL HITAM)
-        box_center = tk.Frame(body, bg=BG_INPUT_MUTED, bd=2, relief="solid", highlightbackground=TEXT_PRIMARY)
+        # 2. Kotak Kembalian Utama (font besar negatif piksel & bold)
+        box_center = tk.Frame(
+            body, bg=BG_INPUT_MUTED, bd=0, relief="flat",
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
         box_center.pack(fill="both", expand=True, pady=(4, 4))
 
         tk.Label(
-            box_center, text="UANG KEMBALIAN YANG HARUS DIAMBIL DARI LACI:",
+            box_center, text="Uang Kembalian yang Harus Diambil dari Laci",
             font=FONT_SUB_SECTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED
         ).pack(pady=(12, 4))
 
-        # Angka Kembalian Besar & Tebal Hitam (PRINT_INK_BLACK / TEXT_PRIMARY)
-        change_str = format_rupiah(self.change_amount) if self.change_amount > 0 else "Rp 0 (UANG PAS)"
+        # Angka Kembalian Besar & Tebal (TEXT_PRIMARY)
+        change_str = format_rupiah(self.change_amount) if self.change_amount > 0 else "Rp 0 (Uang Pas)"
         if len(change_str) > 16:
             font_size = 28
         elif len(change_str) >= 13:
@@ -401,7 +407,7 @@ class ChangeReturnModal(StandardModal):
 
         self.lbl_big_change = tk.Label(
             box_center, text=change_str,
-            font=(FONT_NAME, font_size, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
+            font=(FONT_NAME, -font_size, "bold"), fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED
         )
         self.lbl_big_change.pack(pady=(4, 8), fill="x", padx=12)
 
@@ -417,14 +423,11 @@ class ChangeReturnModal(StandardModal):
 
         # 3. Tombol Aksi Bawah Penuh pada bottom_bar StandardModal
         self.btn_cancel.pack_forget()
-        btn_finish = create_btn_success(
-            self.bottom_bar, text="[ENTER / SPASI] SELESAI & LANJUT TRANSAKSI BERIKUTNYA [ESC]",
-            command=self._close_modal
+        btn_finish = create_btn_primary(
+            self.bottom_bar, text="Transaksi Baru [Enter / Spasi / Esc]",
+            command=self._close_modal, size="lg"
         )
-        btn_finish._normal_bg = POSNET_GREEN
-        btn_finish._hover_bg = POSNET_GREEN_HOVER
-        btn_finish.configure(bg=POSNET_GREEN, activebackground=POSNET_GREEN_HOVER)
-        btn_finish.pack(fill="x", ipady=6)
+        btn_finish.pack(fill="x")
 
     def _get_cash_breakdown(self, amount: int) -> str:
         if amount <= 0:
@@ -473,7 +476,6 @@ class PromoDetailModal(StandardModal):
         super().__init__(
             parent_pos,
             title=f"Mekanisme & Ketentuan Promo: {pname}",
-            subtitle=f"Kode: {pcode}   |   Periode: {start_d} s/d {end_d}   |   Status: AKTIF BERJALAN",
             width=700,
             height=640,
             min_width=580,
@@ -489,14 +491,28 @@ class PromoDetailModal(StandardModal):
         body_wrap = scale_dpi(580)
         scheme_wrap = scale_dpi(460)
 
-        body_scroll = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=12, pady=12)
+        body_scroll = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=12, pady=12)
         body_scroll.pack(fill="both", expand=True)
 
+        pcode = p.get("code", "-")
+        start_d = p.get("start_date") or "-"
+        end_d = p.get("end_date") or "-"
+        lbl_meta = tk.Label(
+            body_scroll,
+            text=f"Kode: {pcode}   |   Periode: {start_d} s/d {end_d}   |   Status: Aktif",
+            font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w", justify="left"
+        )
+        lbl_meta.pack(fill="x", pady=(0, 8))
+        auto_wrap_label(lbl_meta)
+
         # Card A: Rincian Target & Skema Promo
-        card_scheme = tk.Frame(body_scroll, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card_scheme = tk.Frame(
+            body_scroll, bg=BG_SURFACE_CARD, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
         card_scheme.pack(fill="x", pady=(0, 8))
 
-        tk.Label(card_scheme, text="RINCIAN SKEMA PROMOSI", font=FONT_EMPHASIS, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(8, 4))
+        tk.Label(card_scheme, text="Rincian Skema Promosi", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(8, 4))
 
         grid_f = tk.Frame(card_scheme, bg=BG_SURFACE_CARD)
         grid_f.pack(fill="x", padx=12, pady=(0, 8))
@@ -562,11 +578,14 @@ class PromoDetailModal(StandardModal):
             row_c += 1
 
         # Card B: Panduan Mekanisme Bagi Kasir
-        card_guide = tk.Frame(body_scroll, bg=BG_SUCCESS, relief="solid", bd=1, highlightbackground=BORDER_SUCCESS_LIGHT)
+        card_guide = tk.Frame(
+            body_scroll, bg=BG_SUCCESS, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_SUCCESS_LIGHT
+        )
         card_guide.pack(fill="x", pady=(0, 8))
 
         lbl_guide_title = tk.Label(
-            card_guide, text="PANDUAN CARA KERJA & MEKANISME KASIR", font=FONT_LABEL,
+            card_guide, text="Panduan Cara Kerja & Mekanisme Kasir", font=FONT_LABEL,
             fg=TEXT_SUCCESS, bg=BG_SUCCESS, anchor="w", justify="left", wraplength=body_wrap,
         )
         lbl_guide_title.pack(anchor="w", padx=12, pady=(8, 4))
@@ -616,10 +635,13 @@ class PromoDetailModal(StandardModal):
         self._wrap_body_labels.append(guide_lbl)
 
         # Card C: Kebijakan Stacking & Floor Price
-        card_policy = tk.Frame(body_scroll, bg=BG_SURFACE_CARD, relief="solid", bd=1, highlightbackground=BORDER_DEFAULT)
+        card_policy = tk.Frame(
+            body_scroll, bg=BG_SURFACE_CARD, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
         card_policy.pack(fill="x", pady=(0, 4))
 
-        tk.Label(card_policy, text="KEBIJAKAN STACKING & JAGAAN MARGIN", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(8, 4))
+        tk.Label(card_policy, text="Kebijakan Stacking & Jagaan Margin", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", padx=12, pady=(8, 4))
         pol_grid = tk.Frame(card_policy, bg=BG_SURFACE_CARD)
         pol_grid.pack(fill="x", padx=12, pady=(0, 8))
 
@@ -657,10 +679,10 @@ class PromoDetailModal(StandardModal):
         self.btn_cancel.configure(text="Tutup [Esc]")
         if p.get("product_id"):
             if ptype == "BUY_X_GET_Y":
-                btn_pkg = create_btn_success(self.bottom_bar, text="Masukkan Paket Promo ke Keranjang", command=self._add_bundle_to_cart, size="sm")
+                btn_pkg = create_btn_primary(self.bottom_bar, text="Masukkan Paket Promo ke Keranjang", command=self._add_bundle_to_cart, size="md")
                 btn_pkg.pack(side="right", padx=(4, 0))
             else:
-                btn_single = create_btn_primary(self.bottom_bar, text="Masukkan Produk ke Keranjang", command=self._add_target_to_cart, size="sm")
+                btn_single = create_btn_primary(self.bottom_bar, text="Masukkan Produk ke Keranjang", command=self._add_target_to_cart, size="md")
                 btn_single.pack(side="right", padx=(4, 0))
 
     def _resolve_product_async(self, pid, on_done):
@@ -765,7 +787,7 @@ class POSView(tk.Frame):
         self._promo_poll_timer = None
         self.promo_list_items = []
         self.dismissed_reward_promo_ids = set()
-        # ⚡ PPN-001 (FASE 3): tarif PPN dari .env / server + total OTORITATIF hasil preview.
+        # PPN-001 (FASE 3): tarif PPN dari .env / server + total OTORITATIF hasil preview.
         # server_pricing_valid menjadi False setiap keranjang berubah, dan baru True
         # lagi setelah preview untuk keranjang itu tiba (lihat _schedule_.../._on_done).
         self.ppn_rate = float(os.getenv("PPN_RATE", "0.0") or 0.0)
@@ -882,7 +904,7 @@ class POSView(tk.Frame):
     def _start_promo_polling(self):
         """
         Auto-polling promosi aktif di background setiap 45 detik.
-        ⚡ OPTIMASI JARINGAN LAN: Polling berkala hanya mengambil daftar promo aktif
+        OPTIMASI JARINGAN LAN: Polling berkala hanya mengambil daftar promo aktif
         (include_customers=False) HANYA KETIKA halaman POS sedang aktif di layar.
         Jika pengguna sedang berada di Dashboard / Laporan Keuangan / Pembelian / Menu lain,
         polling dilewati agar tidak membebani server dan jaringan.
@@ -1001,7 +1023,8 @@ class POSView(tk.Frame):
             save_client_config(client_config)
             if hasattr(self, "btn_toggle_cfd") and is_widget_alive(self.btn_toggle_cfd):
                 try:
-                    self.btn_toggle_cfd.configure(text="🖥️ CFD: ON", bg=POSNET_GREEN, fg=TEXT_ON_DARK)
+                    self.btn_toggle_cfd.configure(text="Layar Pelanggan: Aktif")
+                    self.btn_toggle_cfd.set_variant("outline_primary")
                 except Exception:
                     pass
             self._sync_customer_display()
@@ -1027,7 +1050,8 @@ class POSView(tk.Frame):
         save_client_config(client_config)
         if hasattr(self, "btn_toggle_cfd") and is_widget_alive(self.btn_toggle_cfd):
             try:
-                self.btn_toggle_cfd.configure(text="🖥️ CFD: OFF", bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+                self.btn_toggle_cfd.configure(text="Layar Pelanggan: Nonaktif")
+                self.btn_toggle_cfd.set_variant("secondary")
             except Exception:
                 pass
 
@@ -1201,7 +1225,7 @@ class POSView(tk.Frame):
 
         h_left = tk.Frame(header_frame, bg=POSNET_NAVY)
         h_left.pack(side="left", padx=8, pady=4)
-        tk.Label(h_left, text="INFORMASI KASIR - TOKOKU", font=FONT_LABEL, fg=TEXT_ON_DARK, bg=POSNET_NAVY).pack(anchor="w")
+        tk.Label(h_left, text="Informasi Kasir - TOKOKU", font=FONT_LABEL, fg=TEXT_ON_DARK, bg=POSNET_NAVY).pack(anchor="w")
 
         self.lbl_shift_info = tk.Label(h_left, text="", font=FONT_MICRO, fg=TEXT_SLATE_200, bg=POSNET_NAVY)
         self.lbl_shift_info.pack(anchor="w")
@@ -1215,9 +1239,11 @@ class POSView(tk.Frame):
         self.btn_close_pos.pack(side="right", padx=(4, 8), pady=4)
 
         # Tombol Trigger CFD (Customer-Facing Display) Layar Kedua
-        cfd_label = "🖥️ CFD: ON" if getattr(self, "_cfd_active", False) else "🖥️ CFD: OFF"
-        self.btn_toggle_cfd = create_btn_secondary(
+        cfd_on = getattr(self, "_cfd_active", False)
+        cfd_label = "Layar Pelanggan: Aktif" if cfd_on else "Layar Pelanggan: Nonaktif"
+        self.btn_toggle_cfd = UIButton(
             header_frame, text=cfd_label,
+            variant="outline_primary" if cfd_on else "secondary",
             size="sm", command=self.toggle_customer_display
         )
         self.btn_toggle_cfd.pack(side="right", padx=(4, 4), pady=4)
@@ -1247,12 +1273,15 @@ class POSView(tk.Frame):
         cart_promo_paned.pack(side="top", fill="both", expand=True, padx=8, pady=(4, 0))
 
         # A. PANEL PROMOSI (Kompak agar hemat ruang horizontal)
-        self.frame_promo = tk.Frame(cart_promo_paned, bg=BG_INPUT_FIELD, bd=1, relief="solid")
+        self.frame_promo = tk.Frame(
+            cart_promo_paned, bg=BG_INPUT_FIELD, bd=0, relief="flat",
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
         cart_promo_paned.add(self.frame_promo, minsize=scale_dpi(180), width=scale_dpi(220), stretch="never")
 
-        p_header = tk.Frame(self.frame_promo, bg=POSNET_NAVY)
+        p_header = tk.Frame(self.frame_promo, bg=BG_INPUT_FIELD)
         p_header.pack(fill="x")
-        tk.Label(p_header, text="MEKANISME PROMO", font=FONT_LABEL, fg=TEXT_ON_DARK, bg=POSNET_NAVY).pack(side="left", padx=4, pady=4)
+        tk.Label(p_header, text="Mekanisme Promo", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_FIELD).pack(side="left", padx=4, pady=4)
 
         btn_refresh_p = create_btn_refresh(
             p_header, size="sm",
@@ -1286,7 +1315,7 @@ class POSView(tk.Frame):
 
         cart_title_bar = tk.Frame(frame_cart_main, bg=BG_SURFACE_CARD)
         cart_title_bar.pack(fill="x", pady=(0, 4))
-        tk.Label(cart_title_bar, text="DAFTAR TRANSAKSI BELANJA", font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(cart_title_bar, text="Daftar Transaksi Belanja", font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left")
 
         cart_box = tk.Frame(frame_cart_main, bg=BG_SURFACE_CARD)
         cart_box.pack(fill="both", expand=True)
@@ -1335,17 +1364,17 @@ class POSView(tk.Frame):
         self.cart_tree.bind("<Delete>", lambda e: self._remove_selected_cart())
 
         # Inline Non-blocking Scan Alert Banner (Merah Halus + Auto Hide)
-        self.scan_alert_banner = tk.Frame(scan_box, bg=BG_ERROR, padx=8, pady=4, relief="solid", bd=1, highlightbackground=COLOR_RED)
+        self.scan_alert_banner = tk.Frame(scan_box, bg=BG_ERROR, padx=8, pady=4, relief="flat", bd=0, highlightthickness=1, highlightbackground=COLOR_RED)
         self.lbl_scan_alert = tk.Label(self.scan_alert_banner, text="", font=FONT_LABEL, fg=TEXT_ERROR, bg=BG_ERROR)
         self.lbl_scan_alert.pack(side="left", fill="x", expand=True)
         self.btn_close_alert = create_btn_danger(self.scan_alert_banner, text="Batal", size="sm", command=self._hide_scan_alert)
         self.btn_close_alert.pack(side="right")
 
         # Inline Undo Removal Banner (Kuning Amber + Tombol Batalkan)
-        self.undo_banner = tk.Frame(scan_box, bg=BG_WARNING, padx=8, pady=4, relief="solid", bd=1, highlightbackground=COLOR_YELLOW_HOVER)
+        self.undo_banner = tk.Frame(scan_box, bg=BG_WARNING, padx=8, pady=4, relief="flat", bd=0, highlightthickness=1, highlightbackground=COLOR_YELLOW_HOVER)
         self.lbl_undo_text = tk.Label(self.undo_banner, text="", font=FONT_LABEL, fg=COLOR_YELLOW_HOVER, bg=BG_WARNING)
         self.lbl_undo_text.pack(side="left")
-        self.btn_undo_action = create_btn_warning(
+        self.btn_undo_action = create_btn_secondary(
             self.undo_banner, text="Batalkan [Ctrl+Z]", size="sm",
             command=self._undo_remove_cart
         )
@@ -1358,14 +1387,14 @@ class POSView(tk.Frame):
         self._undo_timer = None
 
         self.row_input = tk.Frame(scan_box, bg=BG_INPUT_MUTED)
-        self.row_input.pack(fill="x", padx=8, pady=(8, 4))
+        self.row_input.pack(fill="x", padx=8, pady=(6, 4))
         row_input = self.row_input
 
-        tk.Label(row_input, text="Barang [F2]:", font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(row_input, text="Barang [F2]:", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
         self.ent_scan = ctk.CTkEntry(
             row_input, placeholder_text="Scan barcode, ketik 5*barcode, atau *5 (ubah Qty terakhir) lalu ENTER...",
             font=FONT_SECTION, fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY,
-            placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_DEFAULT, corner_radius=4, height=scale_dpi(40)
+            placeholder_text_color=TEXT_PLACEHOLDER, border_color=BORDER_CONTROL, corner_radius=8, height=scale_dpi(48)
         )
         self.ent_scan.pack(side="left", fill="x", expand=True, padx=(4, 0))
         self.ent_scan.bind("<Return>", lambda e: self._on_enter_pressed())
@@ -1380,11 +1409,11 @@ class POSView(tk.Frame):
         row_actions.pack(fill="x", padx=8, pady=(0, 4))
 
         # Tombol F1 membuka Modal Dialog Luas & Lebar
-        btn_f1 = create_btn_primary(row_actions, text="[F1] Cari Produk", size="sm", command=self.open_product_search_modal)
+        btn_f1 = create_btn_secondary(row_actions, text="[F1] Cari Produk", size="sm", command=self.open_product_search_modal)
         btn_f1.pack(side="left", padx=0, ipady=scale_dpi(2))
 
         # Tombol Akses Retur Penjualan Konsumen [F6]
-        btn_retur = create_btn_warning(row_actions, text="[F6] Retur", size="sm", command=self.open_sales_return_modal)
+        btn_retur = create_btn_secondary(row_actions, text="[F6] Retur", size="sm", command=self.open_sales_return_modal)
         btn_retur.pack(side="left", padx=0, ipady=scale_dpi(2))
 
         btn_del = create_btn_danger(row_actions, text="[Del] Hapus", size="sm", command=self._remove_selected_cart)
@@ -1415,17 +1444,14 @@ class POSView(tk.Frame):
         pay_action_box = tk.Frame(right_frame, bg=BG_SURFACE_CARD)
         pay_action_box.pack(side="bottom", fill="x", padx=8, pady=(0, 4))
 
-        self.btn_execute_pay = create_btn_success(
-            pay_action_box, text="[F12 / ENTER] BAYAR & CETAK STRUK",
+        self.btn_execute_pay = create_btn_primary(
+            pay_action_box, text="[F12 / Enter] Bayar & Cetak Struk",
             command=self._do_execute_checkout, size="lg"
         )
-        self.btn_execute_pay._normal_bg = POSNET_GREEN
-        self.btn_execute_pay._hover_bg = POSNET_GREEN_HOVER
-        self.btn_execute_pay.configure(bg=POSNET_GREEN, activebackground=POSNET_GREEN_HOVER)
         self.btn_execute_pay.pack(fill="x", pady=(0, 4), ipady=scale_dpi(4))
 
         btn_cancel_trx = create_btn_outline(
-            pay_action_box, text="[ESC] Batal / Reset", command=self._clear_cart, size="md"
+            pay_action_box, text="[Esc] Batal / Reset", command=self._clear_cart, size="md"
         )
         btn_cancel_trx.pack(fill="x", ipady=scale_dpi(2))
 
@@ -1439,7 +1465,7 @@ class POSView(tk.Frame):
 
         c_head = tk.Frame(card_cust, bg=BG_INPUT_MUTED)
         c_head.pack(fill="x", padx=8, pady=(0, 0))
-        tk.Label(c_head, text="IDENTITAS PELANGGAN [F9]", font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(c_head, text="Identitas Pelanggan [F9]", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
         self.lbl_cust_badge = tk.Label(c_head, text="Pelanggan Umum", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_INPUT_MUTED)
         self.lbl_cust_badge.pack(side="right")
 
@@ -1448,7 +1474,7 @@ class POSView(tk.Frame):
         self.ent_customer = ctk.CTkEntry(
             c_input_row, placeholder_text="No. HP / Kode Member / Umum...", font=FONT_BODY,
             fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, placeholder_text_color=TEXT_PLACEHOLDER,
-            border_color=BORDER_DEFAULT, corner_radius=4, height=scale_dpi(28)
+            border_color=BORDER_CONTROL, corner_radius=8, height=scale_dpi(28)
         )
         self.ent_customer.pack(side="left", fill="x", expand=True, padx=(0, 4))
         self.ent_customer.insert(0, "Umum")
@@ -1464,28 +1490,28 @@ class POSView(tk.Frame):
 
         m_head = tk.Frame(card_method, bg=BG_INPUT_MUTED)
         m_head.pack(fill="x", padx=8, pady=(0, 0))
-        tk.Label(m_head, text="PILIH METODE PEMBAYARAN", font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(m_head, text="Pilih Metode Pembayaran", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
 
         btn_grid = tk.Frame(card_method, bg=BG_INPUT_MUTED)
         btn_grid.pack(fill="x", padx=4, pady=(0, 4))
 
         self.btn_pay_methods = {}
         methods = [
-            ("CASH", "TUNAI [F4 / Alt+C]"),
+            ("CASH", "Tunai [F4]"),
             ("QRIS", "QRIS [F8]"),
-            ("DEBIT", "DEBIT / EDC [F7]"),
-            ("CREDIT", "KREDIT [Alt+K]"),
-            ("POINT", "POIN [Alt+P]"),
-            ("SPLIT", "SPLIT BILL [Alt+S]")
+            ("DEBIT", "Debit [F7]"),
+            ("CREDIT", "Kredit [Alt+K]"),
+            ("POINT", "Poin [Alt+P]"),
+            ("SPLIT", "Split Bill [Alt+S]")
         ]
         for idx, (m_code, m_lbl) in enumerate(methods):
             col = idx % 2
             rw = idx // 2
             b = UIButton(
-                btn_grid, text=m_lbl, variant="primary" if m_code == "CASH" else "outline",
+                btn_grid, text=m_lbl, variant="outline_primary" if m_code == "CASH" else "secondary",
                 size="sm", command=lambda m=m_code: self.set_payment_method(m)
             )
-            b.grid(row=rw, column=col, sticky="ew", padx=0, pady=0)
+            b.grid(row=rw, column=col, sticky="ew", padx=1, pady=1)
             btn_grid.columnconfigure(col, weight=1)
             self.btn_pay_methods[m_code] = b
 
@@ -1495,7 +1521,7 @@ class POSView(tk.Frame):
 
         t_head = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
         t_head.pack(fill="x", padx=8, pady=(0, 0))
-        tk.Label(t_head, text="RINCIAN TAGIHAN", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_FIELD).pack(side="left")
+        tk.Label(t_head, text="Rincian Tagihan", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_FIELD).pack(side="left")
 
         r_sub = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
         r_sub.pack(fill="x", padx=8, pady=0)
@@ -1509,7 +1535,7 @@ class POSView(tk.Frame):
         self.lbl_discount = tk.Label(r_disc, text="-Rp 0", font=FONT_LABEL, fg=COLOR_RED, bg=BG_INPUT_FIELD)
         self.lbl_discount.pack(side="right")
 
-        # ⚡ PPN-001 (FASE 3): baris DPP & PPN. Sengaja TIDAK di-pack di sini —
+        # PPN-001 (FASE 3): baris DPP & PPN. Sengaja TIDAK di-pack di sini —
         # hanya dimunculkan saat tarif PPN aktif, sehingga tampilan toko non-PPN
         # tetap persis seperti sebelumnya.
         self.row_dpp = tk.Frame(card_totals, bg=BG_INPUT_FIELD)
@@ -1532,10 +1558,10 @@ class POSView(tk.Frame):
         self.sep_totals = sep
         sep.pack(fill="x", padx=8, pady=0)
 
-        # Banner TOTAL TAGIHAN: POS.NET Navy Background + Golden Yellow Bold Text
+        # Banner Total Tagihan: Navy Background + Golden Yellow Bold Text
         banner_total = tk.Frame(card_totals, bg=POSNET_NAVY)
         banner_total.pack(fill="x", padx=0, pady=(0, 0))
-        tk.Label(banner_total, text="TOTAL TAGIHAN", font=FONT_LABEL, fg=TEXT_SLATE_200, bg=POSNET_NAVY).pack(side="left", padx=8, pady=(4, 0))
+        tk.Label(banner_total, text="Total Tagihan", font=FONT_LABEL, fg=TEXT_SLATE_200, bg=POSNET_NAVY).pack(side="left", padx=8, pady=(4, 0))
         self.lbl_grand_total = tk.Label(banner_total, text="Rp 0", font=FONT_LARGE_TOTAL, fg=POSNET_YELLOW, bg=POSNET_NAVY)
         self.lbl_grand_total.pack(side="right", padx=8, pady=0)
 
@@ -1545,7 +1571,7 @@ class POSView(tk.Frame):
 
         s_head = tk.Frame(card_settle, bg=BG_INPUT_MUTED)
         s_head.pack(fill="x", padx=8, pady=(0, 0))
-        self.lbl_settle_title = tk.Label(s_head, text="PEMBAYARAN TUNAI", font=FONT_EMPHASIS, fg=COLOR_CYAN, bg=BG_INPUT_MUTED)
+        self.lbl_settle_title = tk.Label(s_head, text="Pembayaran Tunai", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         self.lbl_settle_title.pack(side="left")
 
         # A. INPUT TUNAI
@@ -1555,7 +1581,7 @@ class POSView(tk.Frame):
         tk.Label(self.frame_cash_input, text="Uang Diterima (Rp):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(anchor="w")
         self.ent_cash_paid = ctk.CTkEntry(
             self.frame_cash_input, placeholder_text="0", font=FONT_SECTION,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4, height=scale_dpi(32)
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_CONTROL, corner_radius=8, height=scale_dpi(32)
         )
         self.ent_cash_paid.pack(fill="x", pady=(0, 4))
         self.ent_cash_paid.bind("<KeyRelease>", lambda e: self._on_cash_paid_change())
@@ -1564,8 +1590,8 @@ class POSView(tk.Frame):
 
         quick_row = tk.Frame(self.frame_cash_input, bg=BG_INPUT_MUTED)
         quick_row.pack(fill="x", pady=(0, 4))
-        for idx, (text_lbl, val_type) in enumerate([("Uang PAS", "EXACT"), ("50rb", 50000), ("100rb", 100000), ("200rb", 200000)]):
-            btn_q = create_btn_outline(
+        for idx, (text_lbl, val_type) in enumerate([("Uang Pas", "EXACT"), ("50rb", 50000), ("100rb", 100000), ("200rb", 200000)]):
+            btn_q = create_btn_secondary(
                 quick_row, text=text_lbl, size="sm",
                 command=lambda v=val_type: self._apply_quick_cash(v)
             )
@@ -1579,7 +1605,10 @@ class POSView(tk.Frame):
         self.lbl_noncash_info.pack(anchor="w", pady=(0, 0))
 
         # Box QR Code QRIS (muncul otomatis saat kasir memilih QRIS)
-        self.frame_qris_qr_box = tk.Frame(self.frame_noncash_input, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=4, pady=4)
+        self.frame_qris_qr_box = tk.Frame(
+            self.frame_noncash_input, bg=BG_SURFACE_CARD, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=4, pady=4
+        )
         self.lbl_qris_qr_img = tk.Label(self.frame_qris_qr_box, bg=BG_SURFACE_CARD, cursor="hand2")
         self.lbl_qris_qr_img.pack(anchor="center")
         self.lbl_qris_qr_caption = tk.Label(
@@ -1593,7 +1622,7 @@ class POSView(tk.Frame):
         tk.Label(self.frame_noncash_input, text="Mesin EDC / Bank / RRN QRIS:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(anchor="w")
         self.ent_ref_code = ctk.CTkEntry(
             self.frame_noncash_input, placeholder_text="Kode Approval / RRN QRIS / No. Kartu...", font=FONT_BODY,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4, height=28
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_CONTROL, corner_radius=8, height=28
         )
         self.ent_ref_code.pack(fill="x", pady=(0, 4))
         attach_focus_lifecycle(self.ent_ref_code)
@@ -1614,13 +1643,13 @@ class POSView(tk.Frame):
             tk.Label(r_s, text=s_label, font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED, width=18, anchor="w").pack(side="left")
             ent_s = ctk.CTkEntry(
                 r_s, placeholder_text="0", font=FONT_EMPHASIS,
-                fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4, height=25
+                fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_CONTROL, corner_radius=8, height=25
             )
             ent_s.pack(side="left", fill="x", expand=True, padx=(0, 0))
             ent_s.bind("<KeyRelease>", lambda e, sc=s_code: self._on_split_entry_change(sc))
             attach_focus_lifecycle(ent_s)
             self.split_entries[s_code] = ent_s
-            btn_rem = create_btn_outline(
+            btn_rem = create_btn_secondary(
                 r_s, text="Sisa", size="sm",
                 command=lambda sc=s_code: self._fill_split_remainder(sc)
             )
@@ -1632,29 +1661,28 @@ class POSView(tk.Frame):
         )
         self.lbl_split_point_info.pack(fill="x", pady=(0, 0))
 
-        self.btn_split_qris_preview = create_btn_primary(
+        self.btn_split_qris_preview = create_btn_secondary(
             self.frame_split_input, text="Tampilkan QR Code Porsi QRIS", size="sm",
             command=lambda: self.open_qris_display_modal(amount_override=self._get_split_amount("QRIS"))
         )
         tk.Label(self.frame_split_input, text="Ref QRIS / EDC Split (Opsional):", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(0, 0))
         self.ent_split_ref = ctk.CTkEntry(
             self.frame_split_input, placeholder_text="RRN QRIS / Approval EDC...", font=FONT_CAPTION,
-            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_DEFAULT, corner_radius=4, height=25
+            fg_color=BG_INPUT_FIELD, text_color=TEXT_PRIMARY, border_color=BORDER_CONTROL, corner_radius=8, height=25
         )
         self.ent_split_ref.pack(fill="x", pady=(0, 0))
         attach_focus_lifecycle(self.ent_split_ref)
 
-        # C. KEMBALIAN — banner hijau POSNET_GREEN, font Consolas 22pt, teks putih
-        #    Dibedakan secara visual dari banner TOTAL TAGIHAN (Navy) agar kasir tidak salah baca
+        # C. KEMBALIAN — banner hijau POSNET_GREEN, font besar, teks putih
         self._box_change_bg = POSNET_GREEN
-        box_change = tk.Frame(card_settle, bg=POSNET_GREEN, bd=1, relief="solid", cursor="hand2")
+        box_change = tk.Frame(card_settle, bg=POSNET_GREEN, bd=0, relief="flat", cursor="hand2")
         box_change.pack(fill="x", padx=8, pady=(0, 4))
         self._box_change = box_change
 
         r_chg = tk.Frame(box_change, bg=POSNET_GREEN)
         r_chg.pack(fill="x", padx=8, pady=4)
         self._lbl_kemb_title = tk.Label(
-            r_chg, text="KEMBALIAN", font=FONT_LABEL,
+            r_chg, text="Kembalian", font=FONT_LABEL,
             fg=TEXT_ON_DARK, bg=POSNET_GREEN, cursor="hand2"
         )
         self._lbl_kemb_title.pack(side="left")
@@ -1767,7 +1795,7 @@ class POSView(tk.Frame):
             self.close_pos()
 
     def show_scan_alert(self, message, is_error=True, is_warning=False):
-        """⚡ UI-003: Menampilkan banner notifikasi pemindaian barcode non-intrusif."""
+        """UI-003: Menampilkan banner notifikasi pemindaian barcode non-intrusif."""
         if is_warning:
             bg_col = BG_WARNING
             fg_col = TEXT_WARNING
@@ -1989,16 +2017,16 @@ class POSView(tk.Frame):
                 added = self.add_to_cart(item, qty=add_qty)
                 if added is not False:
                     self._flash_scan_success()
-                    # ⚡ Peringatan Dini Produk Mendekati Tanggal Kedaluwarsa di Kasir (Poin 8)
+                    # Peringatan Dini Produk Mendekati Tanggal Kedaluwarsa di Kasir (Poin 8)
                     exp_warn = item.get("expiry_warning")
                     if exp_warn and (exp_warn.get("is_near_expiry") or exp_warn.get("is_expired")):
-                        warn_msg = f"⚠️ {exp_warn.get('message', 'Batch produk mendekati kedaluwarsa!')}"
+                        warn_msg = f"[Peringatan] {exp_warn.get('message', 'Batch produk mendekati kedaluwarsa!')}"
                         self.show_scan_alert(warn_msg, is_error=False, is_warning=True)
                         self.lbl_catalog_status.configure(text=warn_msg)
                     else:
                         self._hide_scan_alert()
                         if scale_info and scale_info.get("type") == "weight" and pending_qty_raw is None:
-                            self.lbl_catalog_status.configure(text=f"⚖️ Timbangan: {item.get('name', '')[:20]} ({add_qty:g} KG)")
+                            self.lbl_catalog_status.configure(text=f"Timbangan: {item.get('name', '')[:20]} ({add_qty:g} KG)")
                         elif pending_qty_raw is not None:
                             self.lbl_catalog_status.configure(text=f"Ditambahkan ({pending_qty_raw}x): {item.get('name', '')[:25]}")
                         else:
@@ -2166,7 +2194,7 @@ class POSView(tk.Frame):
                 "available_stock": available_stock,
                 "discount_amount": 0.0,
                 "is_reward": False,
-                # ⚡ PPN-001 (FASE 3): penanda kena PPN dibawa sejak masuk keranjang
+                # PPN-001 (FASE 3): penanda kena PPN dibawa sejak masuk keranjang
                 # agar total tagihan tetap benar sebelum preview server tiba.
                 "is_taxable": bool(product.get("is_taxable", True)),
                 "tier_silver_min_qty": int(product.get("tier_silver_min_qty", 0) or 0),
@@ -2308,8 +2336,8 @@ class POSView(tk.Frame):
             justify="center",
             bg=BG_INPUT_FIELD,
             fg=TEXT_PRIMARY,
-            relief="solid",
-            bd=1,
+            relief="flat",
+            bd=0,
             highlightthickness=2,
             highlightcolor=BORDER_FOCUS,
             highlightbackground=BORDER_FOCUS,
@@ -2399,7 +2427,7 @@ class POSView(tk.Frame):
         if hasattr(self, "dismissed_reward_promo_ids"):
             self.dismissed_reward_promo_ids.clear()
         if self.cart:
-            # 🛡️ Otorisasi Supervisor untuk Void Transaksi Keranjang Kasir (Terinspirasi FrmLoginAS POSMain)
+            # Otorisasi Supervisor untuk Void Transaksi Keranjang Kasir (Terinspirasi FrmLoginAS POSMain)
             if not self._check_void_permission():
                 SupervisorOverrideDialog(
                     self,
@@ -2645,8 +2673,8 @@ class POSView(tk.Frame):
             dlg.destroy()
             self._recall_pending(int(sel[0]))
 
-        create_btn_primary(btn_bar, text="Recall Transaksi Terpilih", command=_do_recall).pack(side="left", padx=4)
-        create_btn_cancel(btn_bar, text="Batal", command=dlg.destroy).pack(side="left", padx=4)
+        create_btn_primary(btn_bar, text="Recall Transaksi Terpilih", command=_do_recall).pack(side="right", padx=(4, 0))
+        create_btn_cancel(btn_bar, text="Batal", command=dlg.destroy).pack(side="right", padx=(0, 4))
 
         tree.bind("<Double-1>", lambda e: _do_recall())
         tree.bind("<Return>", lambda e: _do_recall())
@@ -2760,8 +2788,12 @@ class POSView(tk.Frame):
         tk.Label(dlg, text="Daftar Pelanggan / Member Terdaftar:", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(padx=12, pady=(8, 4), anchor="w")
 
         search_var = tk.StringVar()
-        ent_pick_q = tk.Entry(dlg, textvariable=search_var, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="solid", bd=1)
-        ent_pick_q.pack(fill="x", padx=12, pady=(0, 4))
+        ent_pick_q = tk.Entry(
+            dlg, textvariable=search_var, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS
+        )
+        ent_pick_q.pack(fill="x", padx=12, pady=(0, 4), ipady=4)
+        attach_focus_lifecycle(ent_pick_q)
 
         tree_f = tk.Frame(dlg, bg=BG_MAIN)
         tree_f.pack(fill="both", expand=True, padx=12, pady=4)
@@ -2823,8 +2855,8 @@ class POSView(tk.Frame):
 
         btn_box = tk.Frame(dlg, bg=BG_MAIN)
         btn_box.pack(fill="x", padx=12, pady=8)
-        create_btn_primary(btn_box, text="Pilih Member", command=_select).pack(side="left", padx=4)
-        create_btn_secondary(btn_box, text="Tutup", command=dlg.destroy).pack(side="right", padx=4)
+        create_btn_primary(btn_box, text="Pilih Member", command=_select).pack(side="right", padx=(4, 0))
+        create_btn_secondary(btn_box, text="Tutup", command=dlg.destroy).pack(side="right", padx=(0, 4))
 
     # --- PAYMENT METHOD & SETTLEMENT LOGIC ---
     def set_payment_method(self, method):
@@ -2832,7 +2864,7 @@ class POSView(tk.Frame):
             self._invalidate_checkout_key()
         self.selected_payment_method = method
         for m, btn in self.btn_pay_methods.items():
-            btn.set_variant("primary" if m == method else "outline")
+            btn.set_variant("outline_primary" if m == method else "secondary")
 
         if hasattr(self, "frame_split_input"):
             self.frame_split_input.pack_forget()
@@ -2840,13 +2872,13 @@ class POSView(tk.Frame):
             self.frame_qris_qr_box.pack_forget()
 
         if method == "CASH":
-            self.lbl_settle_title.configure(text="PEMBAYARAN TUNAI")
+            self.lbl_settle_title.configure(text="Pembayaran Tunai")
             self.frame_cash_input.pack(fill="x", padx=8, pady=(0, 0))
             self.frame_noncash_input.pack_forget()
             self.ent_cash_paid.focus_set()
             self._on_cash_paid_change()
         elif method == "SPLIT":
-            self.lbl_settle_title.configure(text="PEMBAYARAN SPLIT BILL (MULTI-METODE)")
+            self.lbl_settle_title.configure(text="Pembayaran Split Bill (Multi-Metode)")
             self.frame_cash_input.pack_forget()
             self.frame_noncash_input.pack_forget()
             self.frame_split_input.pack(fill="x", padx=8, pady=(0, 0))
@@ -2855,12 +2887,12 @@ class POSView(tk.Frame):
             self.frame_cash_input.pack_forget()
             self.frame_noncash_input.pack(fill="x", padx=8, pady=(0, 0))
             lbl_titles = {
-                "QRIS": "PEMBAYARAN QRIS (SCAN QR CODE)",
-                "DEBIT": "PEMBAYARAN KARTU DEBIT (EDC)",
-                "CREDIT": "PEMBAYARAN KREDIT / PIUTANG KONSUMEN",
-                "POINT": "PEMBAYARAN POIN MEMBER (1 POIN = Rp 1)"
+                "QRIS": "Pembayaran QRIS (Scan QR Code)",
+                "DEBIT": "Pembayaran Kartu Debit (EDC)",
+                "CREDIT": "Pembayaran Kredit / Piutang Konsumen",
+                "POINT": "Pembayaran Poin Member (1 Poin = Rp 1)"
             }
-            self.lbl_settle_title.configure(text=lbl_titles.get(method, "PEMBAYARAN NON-TUNAI"))
+            self.lbl_settle_title.configure(text=lbl_titles.get(method, "Pembayaran Non-Tunai"))
             grand_total = self._get_grand_total()
             if method == "QRIS":
                 self._update_inline_qris_qr(grand_total)
@@ -3117,14 +3149,14 @@ class POSView(tk.Frame):
                     except Exception:
                         pass
                 self.show_scan_alert(
-                    f"✅ QRIS #{order_id} LUNAS — Memproses transaksi...",
+                    f"QRIS #{order_id} LUNAS — Memproses transaksi...",
                     is_error=False
                 )
                 self._do_execute_checkout()
             elif st == "EXPIRED":
                 self._stop_qris_polling()
                 self.show_scan_alert(
-                    f"⏰ QRIS #{order_id} KEDALUWARSA. Silakan generate ulang.",
+                    f"QRIS #{order_id} KEDALUWARSA. Silakan generate ulang.",
                     is_warning=True
                 )
             elif st == "PENDING":
@@ -3140,7 +3172,7 @@ class POSView(tk.Frame):
                 return
             self._stop_qris_polling()
             self.show_scan_alert(
-                f"⚠️ Gagal memeriksa status QRIS #{order_id}: {err}",
+                f"[Peringatan] Gagal memeriksa status QRIS #{order_id}: {err}",
                 is_warning=True
             )
 
@@ -3171,10 +3203,13 @@ class POSView(tk.Frame):
         dlg.transient(self.winfo_toplevel())
         center_window(dlg, 380, 455, self.winfo_toplevel())
 
-        tk.Label(dlg, text="QRIS STANDAR PEMBAYARAN NASIONAL", font=FONT_SUB_SECTION, fg=POSNET_NAVY, bg=BG_SURFACE_CARD).pack(pady=(16, 4))
+        tk.Label(dlg, text="QRIS Standar Pembayaran Nasional", font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(pady=(16, 4))
         tk.Label(dlg, text=format_rupiah(amt), font=FONT_PAGE_TITLE, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).pack(pady=(0, 8))
 
-        qr_lbl = tk.Label(dlg, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=8, pady=8)
+        qr_lbl = tk.Label(
+            dlg, bg=BG_SURFACE_CARD, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=8, pady=8
+        )
         qr_lbl.pack(pady=4)
 
         use_cached = (
@@ -3209,7 +3244,7 @@ class POSView(tk.Frame):
             self._qris_modal_ref = None
             dlg.destroy()
 
-        create_btn_primary(dlg, text="Tutup [Esc]", command=_close_modal, size="sm").pack(pady=(0, 12))
+        create_btn_secondary(dlg, text="Tutup [Esc]", command=_close_modal, size="md").pack(pady=(0, 12))
         dlg.bind("<Escape>", lambda e: _close_modal())
         dlg.protocol("WM_DELETE_WINDOW", _close_modal)
 
@@ -3380,7 +3415,7 @@ class POSView(tk.Frame):
         """
         Total tagihan yang ditagih ke pembeli.
 
-        ⚡ PPN-001 (FASE 3): nilai OTORITATIF diambil dari hasil preview server
+        PPN-001 (FASE 3): nilai OTORITATIF diambil dari hasil preview server
         (satu sumber kebenaran untuk diskon & PPN) selama masih segar untuk
         keranjang saat ini. Bila belum tersedia, dihitung lokal sebagai perkiraan
         yang sengaja dibuat TIDAK lebih rendah dari angka server, sehingga kasir
@@ -3405,7 +3440,7 @@ class POSView(tk.Frame):
             price_inc = os.getenv("PRICE_INCLUDES_TAX", "false").lower() in ("true", "1", "yes")
 
         for i in self.cart:
-            # ⚡ Hanya produk dengan is_taxable = True / 1 di table products yang dikenakan PPN
+            # Hanya produk dengan is_taxable = True / 1 di table products yang dikenakan PPN
             if not bool(i.get("is_taxable", False)):
                 continue
             gross = float(i["qty"]) * float(i["sell_price"])
@@ -3485,7 +3520,7 @@ class POSView(tk.Frame):
 
     def _load_ppn_config(self):
         """
-        ⚡ PPN-001 (FASE 3): ambil tarif PPN efektif dari server / .env (sumber tunggal).
+        PPN-001 (FASE 3): ambil tarif PPN efektif dari server / .env (sumber tunggal).
         Bila request belum selesai / gagal, fallback otomatis ke .env tanpa ada hardcode.
         """
         env_rate = float(os.getenv("PPN_RATE", "0.0") or 0.0)
@@ -3658,7 +3693,7 @@ class POSView(tk.Frame):
         cust_rec = self.selected_customer
 
         cust_tier = (cust_rec.get("tier", "REGULAR").upper()) if cust_rec else "REGULAR"
-        # ⚡ Member mendapat potongan harga; harga grosir bertingkat berlaku untuk semua konsumen.
+        # Member mendapat potongan harga; harga grosir bertingkat berlaku untuk semua konsumen.
         tier_map = {"REGULAR": 0.0, "SILVER": 2.0, "GOLD": 5.0, "PLATINUM": 10.0}
         raw_member_disc = float(cust_rec.get("discount_percent") or 0.0) if cust_rec else 0.0
         if raw_member_disc <= 0:
@@ -3682,7 +3717,7 @@ class POSView(tk.Frame):
                 item["promo_tag"] = f"Gratis ({prm_title})"
                 continue
 
-            # 🏷️ Harga grosir bertingkat berlaku untuk SEMUA konsumen (berdasarkan qty).
+            # Harga grosir bertingkat berlaku untuk SEMUA konsumen (berdasarkan qty).
             candidates = []
             for label, min_key, price_key in (
                 ("Silver", "tier_silver_min_qty", "tier_silver_price"),
@@ -3780,16 +3815,16 @@ class POSView(tk.Frame):
             else:
                 item["promo_tag"] = promo_tag
 
-            # 🛡️ Floor Price Guard: Total diskon tidak boleh membuat harga jual di bawah modal HPP
+            # Floor Price Guard: Total diskon tidak boleh membuat harga jual di bawah modal HPP
             if buy_price > 0 and not item.get("is_reward"):
                 max_allowable_disc = max(0.0, (item["sell_price"] * qty) - (buy_price * qty))
                 item["discount_amount"] = min(item["discount_amount"], max_allowable_disc)
 
-        # ⚡ Background Server Preview Sync (Canonical pricing parity & live stock check)
+        # Background Server Preview Sync (Canonical pricing parity & live stock check)
         self._schedule_server_preview_sync()
 
     def _schedule_server_preview_sync(self):
-        # ⚡ PPN-001 (FASE 3): begitu keranjang berubah, total server dianggap
+        # PPN-001 (FASE 3): begitu keranjang berubah, total server dianggap
         # tidak segar lagi sampai preview untuk keranjang baru tiba kembali.
         self.server_pricing_valid = False
         if getattr(self, "_preview_sync_timer", None):
@@ -3839,7 +3874,7 @@ class POSView(tk.Frame):
             if current_sig != cart_sig:
                 return
 
-            # ⚡ PPN-001 (FASE 3): simpan total OTORITATIF server untuk keranjang ini
+            # PPN-001 (FASE 3): simpan total OTORITATIF server untuk keranjang ini
             # (diskon + DPP + PPN + total akhir). Angka inilah yang ditampilkan dan
             # divalidasi saat pembayaran, sehingga kasir & struk tidak pernah beda.
             try:
@@ -3943,7 +3978,7 @@ class POSView(tk.Frame):
                 f"{item_subtotal:,.0f}".replace(",", ".")
             ), tags=row_tags)
 
-        # ⚡ PPN-001 (FASE 3): angka otoritatif dari server (termasuk PPN) dipakai
+        # PPN-001 (FASE 3): angka otoritatif dari server (termasuk PPN) dipakai
         # begitu tersedia; sebelum itu tampilkan perkiraan lokal yang setara.
         if self.cart and self.server_pricing_valid and self.server_pricing:
             if self.server_pricing.get("subtotal") is not None:
@@ -4180,7 +4215,7 @@ class POSView(tk.Frame):
         else:
             pay_amount = grand_total
 
-        # ⚡ Validasi Member & Saldo Poin untuk pembayaran POINT atau Split Bill dengan porsi POINT
+        # Validasi Member & Saldo Poin untuk pembayaran POINT atau Split Bill dengan porsi POINT
         point_part = 0.0
         if method == "POINT":
             point_part = grand_total
@@ -4218,7 +4253,7 @@ class POSView(tk.Frame):
                 )
                 return
 
-        # ⚡ GEMINI.md Bab 5.3: Transaksi kredit (tempo) atau Split Bill dengan porsi kredit WAJIB memilih pelanggan terdaftar
+        # GEMINI.md Bab 5.3: Transaksi kredit (tempo) atau Split Bill dengan porsi kredit WAJIB memilih pelanggan terdaftar
         has_credit_split = False
         if method == "SPLIT" and split_payments_payload:
             has_credit_split = any(sp.get("payment_method") == "CREDIT" and sp.get("amount", 0) > 0 for sp in split_payments_payload)
@@ -4372,7 +4407,7 @@ class POSView(tk.Frame):
                 trx_no = receipt_data.get("sale_number") or receipt_data.get("transaction_no") or res.get("transaction_no") or "-"
                 self.last_transaction_no = trx_no if trx_no != "-" else None
 
-                # ⚡ IO-001: Cetak ke Printer Thermal hanya bila auto_print_receipt aktif & laporkan jika gagal
+                # IO-001: Cetak ke Printer Thermal hanya bila auto_print_receipt aktif & laporkan jika gagal
                 print_trx_no = self.last_transaction_no
                 if client_config.get("auto_print_receipt", True):
                     def _async_print():

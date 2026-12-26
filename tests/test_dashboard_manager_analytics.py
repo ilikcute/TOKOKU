@@ -325,18 +325,20 @@ def test_manager_desktop_gui_cards_layout():
             if fetch_done_cb:
                 fetch_done_cb(mock_data)
 
-        # Verifikasi teks setelah update UI
+        # Verifikasi teks setelah update UI (format Indonesia & Title Case)
         assert "Rp 10.000.000" in dash.cards["today_sales"].cget("text")
-        assert "▲ Naik 5.2% dari kemarin" in dash.cards["today_sales_growth"].cget("text")
+        assert "▲ Naik 5,2% dari kemarin" in dash.cards["today_sales_growth"].cget("text")
+        assert "50 Trx" in dash.cards["today_transactions"].cget("text")
         assert "Rp 2.500.000" in dash.cards["net_profit"].cget("text")
-        assert "Rasio: 1.0%" in dash.cards["today_return_sub"].cget("text")
+        assert "Rasio 1,0%" in dash.cards["today_return_sub"].cget("text")
         assert "Rp 3.300.000" in dash.cards["cash_in_drawer"].cget("text")
-        assert "Non-Tunai: Rp 7.000.000" in dash.cards["pay_breakdown_title"].cget("text")
-        assert "15.222 Item, Kritis: 5" in dash.cards["total_products"].cget("text")
+        assert "Rp 7.000.000" in dash.cards["pay_breakdown_title"].cget("text")
+        assert "5 Item" in dash.cards["total_products"].cget("text")
+        assert "15.222 produk aktif" in dash.cards["stock_sub"].cget("text")
         assert "Exp <30hr: 3" in dash.cards["stock_sub"].cget("text")
         assert "Void: 1 Trx" in dash.cards["shift_sub"].cget("text")
         assert "Hutang: 3 | Piutang: 1" in dash.cards["due_alerts_title"].cget("text")
-        assert "17:00" in dash.lbl_peak_hour.cget("text")
+        assert "17.00" in dash.lbl_peak_hour.cget("text")
 
         # Verifikasi tabel produk terlaris terisi
         assert dash.tree_top is not None
@@ -355,7 +357,7 @@ def test_manager_desktop_gui_cards_layout():
         mock_data_week["hourly_sales"] = []
         if fetch_done_cb:
             fetch_done_cb(mock_data_week)
-        assert "7 HARI TERAKHIR" in dash.chart_box.cget("text")
+        assert "7 Hari Terakhir" in dash.chart_box.cget("text")
 
         # Verifikasi event resize canvas tidak memicu NameError ('charts_row')
         mock_event = MagicMock()
@@ -363,4 +365,175 @@ def test_manager_desktop_gui_cards_layout():
         dash._on_chart_canvas_resize(mock_event)
 
     finally:
+        root.destroy()
+
+
+@pytest.mark.parametrize("vw,vh", [(1366, 768), (1920, 1080)])
+def test_dashboard_stage1_ui_ux_rules_1366_and_1920(vw, vh):
+    """Regresi tahap 1 dashboard pada 1366x768 dan 1920x1080 sesuai ui-ux-rules."""
+    import tkinter as tk
+    from tkinter import ttk
+    from desktop.views.dashboard_view import DashboardView
+    from desktop.main_window import MainWindow
+
+    try:
+        root = tk.Tk()
+        root.withdraw()
+    except Exception:
+        pytest.skip("Tkinter display tidak tersedia di headless test")
+
+    def _collect(w, cls_type):
+        out = [w] if isinstance(w, cls_type) else []
+        for c in w.winfo_children():
+            out.extend(_collect(c, cls_type))
+        return out
+
+    def _assert_no_axis_overlap_or_clip(canvas):
+        cw = canvas.winfo_width()
+        ch = canvas.winfo_height()
+        boxes = []
+        for tid in canvas.find_all():
+            if canvas.type(tid) == "text":
+                b = canvas.bbox(tid)
+                assert b is not None
+                x0, y0, x1, y1 = b
+                assert x0 >= 0 and y0 >= 0 and x1 <= cw and y1 <= ch, (
+                    f"Label grafik terpotong: bbox={b} pada kanvas {cw}x{ch}"
+                )
+                boxes.append(b)
+        for i in range(len(boxes)):
+            ax0, ay0, ax1, ay1 = boxes[i]
+            for j in range(i + 1, len(boxes)):
+                bx0, by0, bx1, by1 = boxes[j]
+                overlap = (ax0 < bx1 and ax1 > bx0 and ay0 < by1 and ay1 > by0)
+                assert not overlap, f"Label sumbu grafik saling menimpa: {boxes[i]} vs {boxes[j]}"
+
+    top = tk.Toplevel(root)
+    top.geometry(f"{vw}x{vh}+0+0")
+    try:
+        mock_app = MagicMock()
+        mock_app.current_user = {"id": 1, "username": "admin", "role": "Admin", "is_manager": True, "permissions": ["*"]}
+        mock_app.has_permission = lambda perm: True
+
+        dash = DashboardView(top, mock_app)
+        dash.pack(fill="both", expand=True)
+        top.update()
+        top.update_idletasks()
+
+        # 1. Hanya satu scrollbar halaman (tidak ada scrollbar internal di tabel)
+        assert len(_collect(dash, ttk.Scrollbar)) == 1
+
+        # 2. Tidak ada 'Segarkan' atau 'Diperbarui' ganda di dalam DashboardView
+        all_labels = [str(l.cget("text")) for l in _collect(dash, tk.Label)]
+        all_buttons = [str(b.cget("text")) for b in _collect(dash, tk.Button)]
+        assert not any("Diperbarui" in t for t in all_labels)
+        assert not any("Segarkan" in t for t in all_buttons)
+
+        # 3. Judul seluruh panel tidak terpotong
+        for panel in (dash.chart_box, dash.category_box, dash.table_box):
+            assert panel.lbl_title.winfo_width() <= panel.winfo_width() + 2
+            assert panel.lbl_title.winfo_height() >= panel.lbl_title.winfo_reqheight() - 2
+
+        # 4. Sumbu grafik 24 jam & 30 hari tidak menimpa dan tidak terpotong
+        hourly_24 = [{"hour": f"{h:02d}:00", "sales": (h * 450000.0) if h % 3 == 0 else 0.0, "count": h} for h in range(24)]
+        dash._draw_hourly_chart(hourly_24)
+        top.update()
+        _assert_no_axis_overlap_or_clip(dash.chart_canvas)
+
+        daily_30 = [{"date": f"{d:02d}/12", "sales": d * 800000.0, "count": d} for d in range(1, 31)]
+        dash._draw_hourly_chart(daily_30)
+        top.update()
+        _assert_no_axis_overlap_or_clip(dash.chart_canvas)
+
+        # 5. Tabel kosong memakai empty state resmi (tanpa baris palsu, tanpa garis samping, tanpa kalimat ganda)
+        empty_payload = {
+            "is_manager": True,
+            "server_time": "12:02:45",
+            "period_label": "Hari Ini",
+            "today_sales": 0,
+            "today_transactions": 0,
+            "low_stock_count": 0,
+            "total_products": 10,
+            "top_selling_products": [],
+            "hourly_sales": hourly_24,
+            "category_sales": [],
+            "peak_hour": {"hour": "12:02", "sales": 100000, "count": 2},
+        }
+        cb = None
+        with pytest.MonkeyPatch.context() as mp:
+            def _run_bg(fetch_fn, on_done=None, on_error=None, root=None):
+                nonlocal cb
+                cb = on_done
+            mp.setattr("desktop.views.dashboard_view.run_in_background", _run_bg)
+            dash.load_data(force=True)
+            cb(empty_payload)
+        top.update()
+        ov = dash.tree_top._page_state_overlay
+        assert len(dash.tree_top.get_children()) == 0
+        assert ov._visible is True
+        assert int(ov.card.cget("highlightthickness")) == 0
+        assert ov.lbl_subtitle.winfo_manager() == ""
+
+        # --- Verifikasi Tahap 2 ---
+        from desktop import styles as st
+        import tkinter.font as tkfont
+
+        # 2a. Hanya 4 kartu utama + 1 baris ringkas 5 metrik
+        assert len(dash._main_kpi_cards) == 4
+        assert dash.summary_strip is not None and dash.summary_strip.winfo_ismapped()
+
+        # 2b. Angka kartu utama 24-32px bold & tanpa garis atas berwarna (height=3)
+        kpi_font = tkfont.Font(root=dash, font=dash.cards["today_sales"].cget("font"))
+        kpi_px = abs(kpi_font.metrics("linespace"))
+        assert kpi_font.cget("weight") == "bold"
+        assert 24 <= kpi_px <= 40  # 20pt bold = ~27px glyph / ~35px linespace
+        for card in dash._main_kpi_cards:
+            assert not any(
+                isinstance(ch, tk.Frame) and int(ch.cget("height") or 0) == 3
+                for ch in card.winfo_children()
+            )
+        assert str(dash.cards["total_products"].cget("fg")).lower() == st.TEXT_PRIMARY.lower()
+
+        # 2c. Tepi kartu pintasan & tombol periode tidak hitam (#6B7280)
+        for qcard in dash._quick_action_cards:
+            assert str(qcard.cget("highlightbackground")).lower() == st.BORDER_CONTROL.lower()
+            assert int(qcard.cget("bd") or 0) == 0
+        for p_code, wrap in dash._period_wraps.items():
+            expected_col = st.COLOR_PRIMARY if p_code == dash.current_period else st.BORDER_CONTROL
+            assert str(wrap.cget("bg")).lower() == expected_col.lower()
+
+        # 2d. Judul Title Case (bukan KAPITAL SEMUA)
+        for title_txt in (
+            dash.lbl_quick_title.cget("text"),
+            dash.lbl_kpi_title.cget("text"),
+            dash.chart_box.cget("text"),
+            dash.category_box.cget("text"),
+            dash.table_box.cget("text"),
+        ):
+            assert title_txt != title_txt.upper(), f"Judul masih KAPITAL SEMUA: {title_txt}"
+
+        # 2e. Format jam 12.02 (titik) & persentase 0,0% (koma)
+        mock_app.set_topbar_sync_time.assert_called_with("12.02 WIB")
+        assert "12.02" in dash.lbl_peak_hour.cget("text")
+        assert "12:02" not in dash.lbl_peak_hour.cget("text")
+        assert "0,0%" in dash.cards["net_profit_sub"].cget("text")
+        assert "0.0%" not in dash.cards["net_profit_sub"].cget("text")
+        canvas_texts = [dash.chart_canvas.itemcget(tid, "text") for tid in dash.chart_canvas.find_all() if dash.chart_canvas.type(tid) == "text"]
+        assert not any(":" in t for t in canvas_texts)
+
+        # 6. Tombol 'Menu Utama' disembunyikan saat di dashboard (termasuk sebelum map) dan tampil di sub-view
+        fake_tb = tk.Frame(top)
+        fake_lbl = tk.Label(fake_tb, text="")
+        fake_lbl.pack(side="left")
+        fake_btn = tk.Button(fake_tb, text="⬅ Menu Utama (Dashboard)")
+        fake_btn.pack(side="left")
+        fake_win = MagicMock()
+        fake_win.lbl_current_view_title = fake_lbl
+        fake_win.btn_back_home = fake_btn
+        MainWindow._configure_topbar_for_tab(fake_win, "dashboard")
+        assert fake_btn.winfo_manager() == ""
+        MainWindow._configure_topbar_for_tab(fake_win, "master_products")
+        assert fake_btn.winfo_manager() == "pack"
+    finally:
+        top.destroy()
         root.destroy()

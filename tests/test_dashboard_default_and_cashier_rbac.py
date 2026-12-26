@@ -237,7 +237,7 @@ def test_desktop_dashboard_view_ui_role_adaptation():
         assert dash_cashier.category_container is None
         assert dash_cashier.tree_top is None  # Sensitive top product revenue hidden for cashier
         assert dash_cashier.tree_recent is not None
-        assert "KASIR PENJUALAN [F1]" in _all_label_texts(dash_cashier.scroll_content)  # Pintasan khusus kasir
+        assert "Kasir Penjualan [F1]" in _all_label_texts(dash_cashier.scroll_content)  # Pintasan khusus kasir
 
         # 2. Skenario Admin / Supervisor
         mock_admin_app = MagicMock()
@@ -257,7 +257,7 @@ def test_desktop_dashboard_view_ui_role_adaptation():
         assert "net_profit_sub" in dash_admin.cards
         assert dash_admin.tree_top is not None  # Tabel produk terlaris ditampilkan untuk Admin/Supervisor
         assert dash_admin.tree_recent is None  # Tabel transaksi terakhir kasir disembunyikan untuk Admin/Supervisor
-        assert "KASIR PENJUALAN [F1]" not in _all_label_texts(dash_admin.scroll_content)  # Tanpa pintasan kasir
+        assert "Kasir Penjualan [F1]" not in _all_label_texts(dash_admin.scroll_content)  # Tanpa pintasan kasir
 
         # 3. Skenario role kustom: level manajerial mengikuti flag is_manager dari tabel roles
         mock_custom_app = MagicMock()

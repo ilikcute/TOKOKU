@@ -1,10 +1,10 @@
 from desktop.styles import format_rupiah
 from desktop.api_client import api_client
-from desktop.views.accounting_shared_view import AccountingLedgerDetailModal, AccountingLedgerView
+from desktop.views.accounting_shared_view import AccountingLedgerDetailModal, AccountingLedgerView, format_ledger_date
 
 _AR_MODAL_CFG = {
     "modal_title_prefix": "Rincian Piutang:",
-    "header_title": "RINCIAN PIUTANG PELANGGAN & HISTORI SETORAN",
+    "header_title": "Rincian Piutang Pelanggan & Histori Setoran",
     "number_key": "receivable_no",
     "party_key": "customer_name",
     "date_key": "transaction_date",
@@ -16,7 +16,6 @@ _AR_MODAL_CFG = {
     "hist_label": "Histori Setoran Pembayaran Piutang & Kas Masuk:",
     "pay_btn_text": "Terima Setoran Cicilan",
     "mode": "AR",
-    "hist_empty_values": ("-", "(Belum ada riwayat setoran)", "-", "-", "-", "-", "-", "-", "-", "-"),
     "hist_columns": [
         ("no", "No.", 35, "center"),
         ("inst_no", "No. Bukti Kas", 140, "w"),
@@ -32,7 +31,7 @@ _AR_MODAL_CFG = {
     "hist_fields": [
         ("no", lambda it, idx: idx + 1),
         ("inst_no", lambda it, idx: it.get("installment_no", "-")),
-        ("date", lambda it, idx: str(it.get("payment_date", "-"))[:16]),
+        ("date", lambda it, idx: format_ledger_date(it.get("payment_date"), with_time=True)),
         ("amount", lambda it, idx: format_rupiah(it.get("amount") or 0)),
         ("discount", lambda it, idx: format_rupiah(it.get("discount_amount") or 0)),
         ("penalty", lambda it, idx: format_rupiah(it.get("penalty_amount") or 0)),
@@ -60,11 +59,11 @@ _AR_VIEW_CFG = {
     "number_key": "receivable_no",
     "party_key": "customer_name",
     "date_key": "transaction_date",
-    "title": "BUKU PIUTANG DAGANG (ACCOUNTS RECEIVABLE)",
+    "title": "Buku Piutang Dagang (Accounts Receivable)",
     "subtitle": "Tagihan Kredit Pelanggan, Cicilan Kasir & Monitoring Jatuh Tempo",
-    "kpi_overdue_title": "PIUTANG JATUH TEMPO",
-    "kpi_unpaid_title": "SISA PIUTANG AKTIF",
-    "kpi_count_title": "TAGIHAN AKTIF",
+    "kpi_overdue_title": "Piutang Jatuh Tempo",
+    "kpi_unpaid_title": "Sisa Piutang Aktif",
+    "kpi_count_title": "Tagihan Aktif",
     "kpi_count_zero": "0 Tagihan",
     "kpi_count_fmt": "{n} Tagihan Aktif",
     "summary_key": "accounts_receivable",

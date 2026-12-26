@@ -1,19 +1,25 @@
+import datetime
+import logging
 import time
 import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
-from desktop.locale_id import get_today_wib, parse_rupiah_input, format_datetime_id
+from desktop.locale_id import format_date_id, format_datetime_id, get_today_wib, parse_rupiah_input
 from desktop.styles import (
     BG_ERROR,
     BG_INPUT,
     BG_INPUT_MUTED,
     BG_MAIN,
+    BG_MODAL_CANVAS,
     BG_MODAL_CARD,
     BG_STATUS_BAR,
     BG_SUCCESS,
     BG_SURFACE_CARD,
+    BG_WARNING,
     BG_WARNING_LIGHT,
+    BORDER_CONTROL,
     BORDER_DEFAULT,
+    BORDER_ERROR,
     BORDER_ERROR_LIGHT,
     BORDER_FOCUS,
     BORDER_SUCCESS_LIGHT,
@@ -30,13 +36,23 @@ from desktop.styles import (
     COLOR_YELLOW_HOVER,
     FONT_NAME,
     FONT_REGULAR,
+    FONT_SMALL,
+    FONT_SUBTITLE,
     FONT_TITLE,
+    TEXT_ERROR,
     TEXT_MUTED,
     TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    TEXT_SUCCESS,
+    TEXT_WARNING,
+    attach_focus_lifecycle,
     format_rupiah,
-    TEXT_ERROR,
+    scale_dpi,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SUB_SECTION
+from desktop.design_system import (
+    FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SUB_SECTION,
+    bind_readonly_combobox, create_text_input,
+)
 from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_24, SP_4, SP_6, SP_8
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config, save_client_config
@@ -44,13 +60,10 @@ from desktop.views.receipt_dialog import ReceiptDialog, format_x_report_text, fo
 from desktop.views.modal_helper import StandardModal, setup_treeview_zebra_striping, get_zebra_tag, show_error
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
-    UIButton, create_btn_primary, create_btn_success, create_btn_danger,
-    create_btn_secondary, create_btn_warning, create_btn_outline, create_btn_save,
+    UIButton, create_btn_primary, create_btn_danger,
+    create_btn_secondary, create_btn_outline, create_btn_save,
     create_btn_datepicker
 )
-from desktop.locale_id import format_datetime_id
-import logging
-from desktop.styles import FONT_SUBTITLE
 logger = logging.getLogger(__name__)
 
 class ShiftView(tk.Frame):
@@ -73,7 +86,7 @@ class ShiftView(tk.Frame):
         status_box = tk.Frame(top_bar, bg=BG_SURFACE_CARD)
         status_box.pack(side="left", fill="y")
 
-        tk.Label(status_box, text="STATUS SESI SHIFT KASIR AKTIF (REKONSILIASI KAS LIVE)", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+        tk.Label(status_box, text="Status Sesi Shift Kasir Aktif", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
 
         self.lbl_shift_status = tk.Label(status_box, text="Memeriksa status shift...", font=FONT_SUB_SECTION, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
         self.lbl_shift_status.pack(anchor="w", pady=(SP_2, SP_0))
@@ -82,8 +95,8 @@ class ShiftView(tk.Frame):
         self.action_btn_frame = tk.Frame(top_bar, bg=BG_SURFACE_CARD)
         self.action_btn_frame.pack(side="right", pady=SP_2)
 
-        self.btn_open_shift = create_btn_success(
-            self.action_btn_frame, text="+ BUKA SHIFT KASIR BARU", size="md", command=self.open_shift_dialog
+        self.btn_open_shift = create_btn_primary(
+            self.action_btn_frame, text="Buka Shift Kasir Baru", size="md", command=self.open_shift_dialog
         )
         self.btn_open_shift.pack(side="left")
 
@@ -91,12 +104,12 @@ class ShiftView(tk.Frame):
             self.action_btn_frame, text="Log Mutasi Kas", size="md", command=self.open_shift_cash_logs_dialog
         )
 
-        self.btn_cash_mov = create_btn_warning(
-            self.action_btn_frame, text="KAS MASUK / KELUAR (NON-POS)", size="md", command=self.open_cash_movement_dialog
+        self.btn_cash_mov = create_btn_secondary(
+            self.action_btn_frame, text="Kas Masuk / Keluar (Non-POS)", size="md", command=self.open_cash_movement_dialog
         )
 
         self.btn_close_shift = create_btn_danger(
-            self.action_btn_frame, text="TUTUP SHIFT (X-REPORT)", size="md", command=self.open_close_shift_dialog
+            self.action_btn_frame, text="Tutup Shift (X-Report)", size="md", command=self.open_close_shift_dialog
         )
 
         # Metrics Grid (2 Rows x 4 Columns)
@@ -105,14 +118,14 @@ class ShiftView(tk.Frame):
 
         self.cards = {}
         metric_configs = [
-            ("No. Shift & Station", "lbl_no", COLOR_BLUE),
+            ("No. Shift & Station", "lbl_no", TEXT_PRIMARY),
             ("Modal Awal Kasir", "lbl_float", TEXT_PRIMARY),
-            ("Penjualan Tunai (+)", "lbl_cash", COLOR_GREEN),
-            ("Penerimaan Lain (+)", "lbl_other_inc", COLOR_SUCCESS),
-            ("Beban Operasional (-)", "lbl_expenses", COLOR_RED),
-            ("Setoran Brankas (-)", "lbl_drops", COLOR_RED),
-            ("Omset Non-Tunai", "lbl_nontunai", COLOR_BLUE),
-            ("Ekspektasi Kas di Laci", "lbl_drawer", COLOR_YELLOW_HOVER),
+            ("Penjualan Tunai (+)", "lbl_cash", TEXT_PRIMARY),
+            ("Penerimaan Lain (+)", "lbl_other_inc", TEXT_PRIMARY),
+            ("Beban Operasional (-)", "lbl_expenses", TEXT_PRIMARY),
+            ("Setoran Brankas (-)", "lbl_drops", TEXT_PRIMARY),
+            ("Omset Non-Tunai", "lbl_nontunai", TEXT_PRIMARY),
+            ("Ekspektasi Kas di Laci", "lbl_drawer", TEXT_PRIMARY),
         ]
 
         for i, (title, key, color) in enumerate(metric_configs):
@@ -135,7 +148,7 @@ class ShiftView(tk.Frame):
         hist_head = tk.Frame(history_card, bg=BG_SURFACE_CARD)
         hist_head.pack(fill="x", padx=SP_16, pady=(SP_8, SP_4))
 
-        tk.Label(hist_head, text="RIWAYAT SHIFT KASIR TOKO", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(hist_head, text="Riwayat Shift Kasir Toko", font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left")
 
         btn_box = tk.Frame(hist_head, bg=BG_SURFACE_CARD)
         btn_box.pack(side="right")
@@ -150,7 +163,7 @@ class ShiftView(tk.Frame):
         )
         self.btn_close_selected.pack(side="left", padx=(SP_0, SP_8))
 
-        self.btn_reconcile_selected = create_btn_warning(
+        self.btn_reconcile_selected = create_btn_secondary(
             btn_box, text="Rekonsiliasi Kas (Supervisor)", size="sm", command=self._reconcile_selected_shift
         )
         self.btn_reconcile_selected.pack(side="left", padx=(SP_0, SP_8))
@@ -174,13 +187,16 @@ class ShiftView(tk.Frame):
         )
         self.cb_filter_status.current(0)
         self.cb_filter_status.pack(side="left", padx=(SP_0, SP_12))
+        bind_readonly_combobox(self.cb_filter_status)
 
         tk.Label(filter_bar, text="Dari Tgl:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_filter_start = tk.Entry(
             filter_bar, font=FONT_REGULAR, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            width=11, relief="solid", bd=1
+            width=11, relief="flat", bd=0, highlightthickness=1,
+            highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS
         )
         self.ent_filter_start.pack(side="left", padx=(SP_0, SP_2), ipady=2)
+        attach_focus_lifecycle(self.ent_filter_start)
         btn_start_cal = create_btn_datepicker(
             filter_bar, size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_filter_start, initial_date_str=self.ent_filter_start.get().strip() or None, companion_entry=self.ent_filter_end)
@@ -191,9 +207,11 @@ class ShiftView(tk.Frame):
         tk.Label(filter_bar, text="Sampai Tgl:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_filter_end = tk.Entry(
             filter_bar, font=FONT_REGULAR, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY,
-            width=11, relief="solid", bd=1
+            width=11, relief="flat", bd=0, highlightthickness=1,
+            highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS
         )
         self.ent_filter_end.pack(side="left", padx=(SP_0, SP_2), ipady=2)
+        attach_focus_lifecycle(self.ent_filter_end)
         btn_end_cal = create_btn_datepicker(
             filter_bar, size="filter",
             command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_filter_end, initial_date_str=self.ent_filter_end.get().strip() or None, companion_entry=self.ent_filter_start)
@@ -294,7 +312,7 @@ class ShiftView(tk.Frame):
             self.btn_cash_mov.pack(side="left", padx=(SP_0, SP_6))
             self.btn_close_shift.pack(side="left")
         else:
-            self.lbl_shift_status.configure(text="SHIFT KASIR SEDANG DITUTUP", fg=COLOR_YELLOW)
+            self.lbl_shift_status.configure(text="Shift Kasir Sedang Ditutup", fg=COLOR_YELLOW)
             for lbl in self.cards.values():
                 lbl.configure(text="-")
 
@@ -585,37 +603,38 @@ class ShiftView(tk.Frame):
             resizable=False
         )
 
-        btn_start = create_btn_success(
-            dlg.bottom_bar, text="Mulai Buka Shift", size="sm"
+        btn_start = create_btn_primary(
+            dlg.bottom_bar, text="Mulai Buka Shift", size="md"
         )
         btn_start.pack(side="right", padx=(SP_0, SP_8))
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_24, pady=SP_16, relief="solid", bd=1)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=SP_24, pady=SP_16, relief="flat", bd=0)
         card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=140)
         card.columnconfigure(1, weight=1)
 
         # Row 0: No. Shift
-        tk.Label(card, text="Pilihan Shift *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=SP_8)
-        cb_shift = ttk.Combobox(card, values=["Shift 1 (Pagi)", "Shift 2 (Siang/Sore)", "Shift 3 (Malam)"], state="readonly")
+        tk.Label(card, text="Pilihan Shift *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=0, sticky="w", pady=SP_8)
+        cb_shift = ttk.Combobox(card, values=["Shift 1 (Pagi)", "Shift 2 (Siang/Sore)", "Shift 3 (Malam)"], state="readonly", font=FONT_BODY)
         cb_shift.current(0)
         cb_shift.grid(row=0, column=1, sticky="ew", pady=SP_8, ipady=3)
+        bind_readonly_combobox(cb_shift)
 
         # Row 1: Station / Register No
-        tk.Label(card, text="Station Register *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_8)
+        tk.Label(card, text="Station Register *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=1, column=0, sticky="w", pady=SP_8)
         reg_val = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
-        ent_reg = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        wrap_reg, ent_reg = create_text_input(card, font=FONT_BODY)
         ent_reg.insert(0, reg_val)
-        ent_reg.grid(row=1, column=1, sticky="ew", pady=SP_8, ipady=4)
+        wrap_reg.grid(row=1, column=1, sticky="ew", pady=SP_8)
 
         # Row 2: Modal Awal
-        tk.Label(card, text="Modal Awal Kas (Float) *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=SP_8)
-        ent_float = tk.Entry(card, font=FONT_SUB_SECTION, bg=BG_INPUT_MUTED, fg=COLOR_BLUE, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
+        tk.Label(card, text="Modal Awal Kas (Float) *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=0, sticky="w", pady=SP_8)
+        wrap_float, ent_float = create_text_input(card, font=FONT_SUB_SECTION, justify="right")
         ent_float.insert(0, "100000")
-        ent_float.grid(row=2, column=1, sticky="ew", pady=SP_8, ipady=4)
+        wrap_float.grid(row=2, column=1, sticky="ew", pady=SP_8)
 
-        lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS)
         lbl_loading.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(SP_10, SP_0))
 
         # Focus & Ergonomics
@@ -693,6 +712,8 @@ class ShiftView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
+                if lbl_loading.winfo_manager():
+                    lbl_loading.pack_forget()
                 btn_start.configure(state="normal", text="Mulai Buka Shift")
                 cb_shift.configure(state="readonly")
                 ent_reg.configure(state="normal")
@@ -722,41 +743,41 @@ class ShiftView(tk.Frame):
         )
 
         btn_save = create_btn_save(
-            dlg.bottom_bar, text="Simpan Mutasi Kas", size="sm"
+            dlg.bottom_bar, text="Simpan Mutasi Kas", size="md"
         )
         btn_save.pack(side="right", padx=(SP_0, SP_8))
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_20, pady=SP_16, relief="solid", bd=1)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=SP_20, pady=SP_16, relief="flat", bd=0)
         card.pack(fill="both", expand=True)
 
         card.columnconfigure(0, weight=0, minsize=160)
         card.columnconfigure(1, weight=1)
 
         # Section 1: Mode Transaksi (Radio Segments)
-        tk.Label(card, text="Tipe Arus Kas *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=0, column=0, sticky="w", pady=(SP_4, SP_6))
+        tk.Label(card, text="Tipe Arus Kas *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=0, sticky="w", pady=(SP_4, SP_6))
 
         mode_var = tk.StringVar(value="EXPENSE")
 
-        mode_frame = tk.Frame(card, bg=BG_MODAL_CARD)
+        mode_frame = tk.Frame(card, bg=BG_MODAL_CANVAS)
         mode_frame.grid(row=0, column=1, sticky="ew", pady=(SP_4, SP_6))
         mode_frame.columnconfigure(0, weight=1)
         mode_frame.columnconfigure(1, weight=1)
 
         rb_expense = tk.Radiobutton(
             mode_frame, text="Kas Keluar (Beban)", variable=mode_var, value="EXPENSE",
-            font=FONT_LABEL, fg=COLOR_RED, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS
         )
         rb_expense.grid(row=0, column=0, sticky="w", padx=(SP_0, SP_10))
 
         rb_income = tk.Radiobutton(
             mode_frame, text="Kas Masuk (Penerimaan)", variable=mode_var, value="OTHER_INCOME",
-            font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS
         )
         rb_income.grid(row=0, column=1, sticky="w")
 
         rb_internal = tk.Radiobutton(
             mode_frame, text="Internal Kasir (Brankas / Modal)", variable=mode_var, value="INTERNAL",
-            font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_MODAL_CARD, activebackground=BG_MODAL_CARD
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, activebackground=BG_MODAL_CANVAS
         )
         rb_internal.grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP_2, SP_0))
 
@@ -787,23 +808,23 @@ class ShiftView(tk.Frame):
         ]
 
         # Row 1: Kategori Mutasi
-        lbl_cat = tk.Label(card, text="Kategori Pengeluaran *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w")
+        lbl_cat = tk.Label(card, text="Kategori Pengeluaran *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w")
         lbl_cat.grid(row=1, column=0, sticky="w", pady=SP_6)
 
-        cb_cat = ttk.Combobox(card, values=expense_presets, state="normal")
+        cb_cat = ttk.Combobox(card, values=expense_presets, state="normal", font=FONT_BODY)
         cb_cat.current(0)
         cb_cat.grid(row=1, column=1, sticky="ew", pady=SP_6, ipady=3)
 
         # Row 2: Nominal Uang
-        tk.Label(card, text="Nominal Uang (Rp) *", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=2, column=0, sticky="w", pady=SP_6)
-        
-        amt_box = tk.Frame(card, bg=BG_MODAL_CARD)
+        tk.Label(card, text="Nominal Uang (Rp) *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=0, sticky="w", pady=SP_6)
+
+        amt_box = tk.Frame(card, bg=BG_MODAL_CANVAS)
         amt_box.grid(row=2, column=1, sticky="ew", pady=SP_6)
-        
-        ent_amt = tk.Entry(amt_box, font=FONT_SUB_SECTION, bg=BG_INPUT_MUTED, fg=COLOR_WARNING, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        ent_amt.pack(side="left", fill="x", expand=True, ipady=4)
-        
-        lbl_preview_amt = tk.Label(amt_box, text="Rp 0", font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_MODAL_CARD, padx=SP_8)
+
+        wrap_amt, ent_amt = create_text_input(amt_box, font=FONT_SUB_SECTION, justify="right")
+        wrap_amt.pack(side="left", fill="x", expand=True)
+
+        lbl_preview_amt = tk.Label(amt_box, text="Rp 0", font=FONT_LABEL, fg=COLOR_SUCCESS, bg=BG_MODAL_CANVAS, padx=SP_8)
         lbl_preview_amt.pack(side="right")
 
         def _on_amt_change(e=None):
@@ -820,16 +841,16 @@ class ShiftView(tk.Frame):
         ent_amt.bind("<KeyRelease>", _on_amt_change)
 
         # Row 3: Nama Pihak (Penerima / Pembayar)
-        lbl_person = tk.Label(card, text="Dibayarkan Kepada", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w")
+        lbl_person = tk.Label(card, text="Dibayarkan Kepada", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w")
         lbl_person.grid(row=3, column=0, sticky="w", pady=SP_6)
 
-        ent_person = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        ent_person.grid(row=3, column=1, sticky="ew", pady=SP_6, ipady=4)
+        wrap_person, ent_person = create_text_input(card, font=FONT_BODY)
+        wrap_person.grid(row=3, column=1, sticky="ew", pady=SP_6)
 
         # Row 4: Catatan / Keterangan
-        tk.Label(card, text="Catatan / Keperluan", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w").grid(row=4, column=0, sticky="w", pady=SP_6)
-        ent_notes = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1, highlightthickness=1, highlightcolor=BORDER_FOCUS)
-        ent_notes.grid(row=4, column=1, sticky="ew", pady=SP_6, ipady=4)
+        tk.Label(card, text="Catatan / Keperluan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=4, column=0, sticky="w", pady=SP_6)
+        wrap_notes, ent_notes = create_text_input(card, font=FONT_BODY)
+        wrap_notes.grid(row=4, column=1, sticky="ew", pady=SP_6)
 
         # Update Form Mode dynamic switch
         def _update_mode():
@@ -857,7 +878,7 @@ class ShiftView(tk.Frame):
         rb_income.configure(command=_update_mode)
         rb_internal.configure(command=_update_mode)
 
-        lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
+        lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS)
         lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(SP_10, SP_0))
 
         def _submit_cash_move():
@@ -972,6 +993,8 @@ class ShiftView(tk.Frame):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
+                if lbl_loading.winfo_manager():
+                    lbl_loading.pack_forget()
                 btn_save.configure(state="normal", text="Simpan Mutasi Kas")
                 ent_amt.configure(state="normal")
                 cb_cat.configure(state="normal")
@@ -1002,11 +1025,11 @@ class ShiftView(tk.Frame):
         )
 
         btn_close = create_btn_secondary(
-            dlg.bottom_bar, text="Tutup", size="sm", command=dlg.close_modal
+            dlg.bottom_bar, text="Tutup", size="md", command=dlg.close_modal
         )
         btn_close.pack(side="right", padx=(SP_0, SP_8))
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_10, relief="solid", bd=1)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10, relief="flat", bd=0)
         card.pack(fill="both", expand=True)
 
         cols = ("no", "voucher", "time", "type", "category", "person", "amount", "notes")
@@ -1038,7 +1061,7 @@ class ShiftView(tk.Frame):
         scroll_y.pack(side="right", fill="y")
         setup_treeview_zebra_striping(tree)
 
-        lbl_status = tk.Label(dlg.card_container, text="Memuat riwayat mutasi...", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        lbl_status = tk.Label(dlg.card_container, text="Memuat riwayat mutasi...", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS)
         lbl_status.pack(pady=SP_4)
 
         def _fetch():
@@ -1138,77 +1161,126 @@ class ShiftView(tk.Frame):
             start_date_str = str(shift.get("start_time"))[:10]
         today_str = get_today_wib().strftime("%Y-%m-%d")
 
+        def _fmt_iso_date(iso_str: str) -> str:
+            try:
+                return format_date_id(datetime.date.fromisoformat(str(iso_str)[:10]))
+            except Exception:
+                return str(iso_str or "-")
+
+        def _format_id_thousands(raw: str) -> str:
+            cleaned = "".join(ch for ch in str(raw or "") if ch.isdigit() or ch == ",")
+            if "," in cleaned:
+                int_raw, _, frac_raw = cleaned.partition(",")
+                frac_part = frac_raw.replace(",", "")[:2]
+                has_comma = True
+            else:
+                int_raw, frac_part, has_comma = cleaned, "", False
+            int_digits = int_raw.lstrip("0") or ("0" if int_raw else "")
+            if not int_digits:
+                return f"0,{frac_part}" if has_comma else ""
+            grouped = f"{int(int_digits):,}".replace(",", ".")
+            return f"{grouped},{frac_part}" if has_comma else grouped
+
+        start_date_disp = _fmt_iso_date(start_date_str)
+        today_disp = format_date_id(get_today_wib())
+        needs_sup_auth = bool(is_cross_day or not is_owner)
+
         modal_title = f"Tutup Shift #{shift_num} ({register_no})"
         modal_sub = f"Kasir: {cashier_name} | Rekonsiliasi Kas Laci & Cetak X-Report"
         if is_cross_day:
-            modal_sub = f"Shift dibuka pada {start_date_str} (+{days_open} hari lalu). Diperlukan otorisasi Supervisor/Admin."
+            modal_sub = f"Shift dibuka pada {start_date_disp} (+{days_open} hari lalu). Diperlukan otorisasi Supervisor/Admin."
 
-        modal_h = 580 if (is_cross_day or not is_owner) else 490
+        modal_h = 790 if needs_sup_auth else 560
         dlg = StandardModal(
             self,
             title=modal_title,
             subtitle=modal_sub,
-            width=640,
+            width=720,
             height=modal_h,
             icon_symbol="",
             resizable=True,
             scrollable=True
         )
 
-        btn_close = create_btn_danger(
+        # ui-ux-rules: sekunder (Batal) di kiri, aksi utama (Primary) di kanan
+        btn_close = create_btn_primary(
             dlg.bottom_bar, text="Tutup Shift & Cetak X-Report", size="sm"
         )
-        btn_close.pack(side="right", padx=(SP_0, SP_8))
+        btn_close.pack(side="right", padx=(SP_8, SP_0))
+        dlg._sync_footer_order()
 
-        # Main card container (1 halaman utuh terbuka tanpa scroll)
+        # Main card container
         card = tk.Frame(
             dlg.card_container,
             bg=BG_MODAL_CARD,
             padx=SP_16,
-            pady=SP_10
+            pady=SP_8
         )
         card.pack(fill="both", expand=True)
 
         # Banner ringkas jika lintas hari atau milik kasir lain
-        if is_cross_day or not is_owner:
+        if needs_sup_auth:
             if is_cross_day:
                 alert_txt = f"SHIFT KEDALUWARSA / LINTAS HARI (+{days_open} HARI) — Konfirmasi tanggal pembukuan & otorisasi supervisor di bawah."
             else:
                 alert_txt = f"OTORISASI DIPERLUKAN — Penutupan shift milik kasir '{cashier_name}'."
+            alert_frame = tk.Frame(
+                card, bg=BG_ERROR, padx=SP_12, pady=SP_8,
+                relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_ERROR_LIGHT
+            )
+            alert_frame.pack(fill="x", pady=(SP_0, SP_8))
             tk.Label(
-                card, text=alert_txt, font=FONT_LABEL,
-                fg=TEXT_ERROR, bg=BG_ERROR, padx=SP_10, pady=SP_4,
-                relief="solid", bd=1
-            ).pack(fill="x", pady=(0, SP_8))
+                alert_frame, text="[!]", font=FONT_LABEL,
+                fg=TEXT_ERROR, bg=BG_ERROR, anchor="nw"
+            ).pack(side="left", anchor="n", padx=(SP_0, SP_8))
+            lbl_alert = tk.Label(
+                alert_frame, text=alert_txt, font=FONT_LABEL,
+                fg=TEXT_ERROR, bg=BG_ERROR, anchor="w", justify="left",
+                wraplength=scale_dpi(620)
+            )
+            lbl_alert.pack(side="left", fill="x", expand=True)
+            alert_frame.bind(
+                "<Configure>",
+                lambda e, lbl=lbl_alert: lbl.configure(wraplength=max(scale_dpi(240), e.width - scale_dpi(56))),
+                add="+"
+            )
 
-        # Expected Drawer Card Breakdown Table (Tampilan Ringkas & Rapih)
-        exp_box = tk.Frame(card, bg=BG_MAIN, padx=SP_12, pady=SP_8, relief="solid", bd=1)
-        exp_box.pack(fill="x", pady=(0, SP_8))
+        # Rincian Kas Laci Kasir (2 kolom agar tidak pernah terpotong, warna netral)
+        exp_drawer = float(shift.get("expected_cash_drawer", shift.get("expected_cash_in_drawer", 0)))
+        exp_box = tk.Frame(
+            card, bg=BG_MAIN, padx=SP_12, pady=SP_8,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
+        exp_box.pack(fill="x", pady=(SP_0, SP_8))
 
         head_row = tk.Frame(exp_box, bg=BG_MAIN)
         head_row.pack(fill="x")
-        tk.Label(head_row, text="RINCIAN KAS LACI KASIR:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MAIN).pack(side="left")
-        tk.Label(head_row, text=f"Target Kas di Laci: {format_rupiah(float(shift.get('expected_cash_drawer', shift.get('expected_cash_in_drawer', 0))))}", font=FONT_SECTION, fg=COLOR_PRIMARY, bg=BG_MAIN).pack(side="right")
+        tk.Label(head_row, text="RINCIAN KAS LACI KASIR", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN).pack(side="left")
+        tk.Label(head_row, text=f"Target Kas di Laci: {format_rupiah(exp_drawer)}", font=FONT_SECTION, fg=COLOR_PRIMARY, bg=BG_MAIN).pack(side="right")
 
         f_init = float(shift.get("initial_cash_float", shift.get("initial_float", 0)))
         f_sales = float(shift.get("total_cash_sales", 0))
         f_other = float(shift.get("other_incomes", 0))
         f_exp = float(shift.get("expenses", shift.get("paid_outs", 0)))
         f_drop = float(shift.get("cash_drops", 0))
-        exp_drawer = float(shift.get("expected_cash_drawer", shift.get("expected_cash_in_drawer", 0)))
 
         breakdown_lines = [
-            (f"• Modal Awal (Float) : {format_rupiah(f_init)}", COLOR_BLUE),
-            (f"• Penjualan Tunai (+) : {format_rupiah(f_sales)}", COLOR_GREEN),
-            (f"• Penerimaan Lain (+) : {format_rupiah(f_other)}", COLOR_SUCCESS),
-            (f"• Beban Operasional (-): {format_rupiah(f_exp)}", COLOR_RED),
-            (f"• Setoran Brankas (-): {format_rupiah(f_drop)}", COLOR_RED),
+            ("Modal Awal (Float)", format_rupiah(f_init)),
+            ("Penjualan Tunai (+)", format_rupiah(f_sales)),
+            ("Penerimaan Lain (+)", format_rupiah(f_other)),
+            ("Beban Operasional (-)", format_rupiah(f_exp)),
+            ("Setoran Brankas (-)", format_rupiah(f_drop)),
         ]
 
         b_grid = tk.Frame(exp_box, bg=BG_MAIN)
-        b_grid.pack(fill="x", pady=(SP_4, 0))
-        for i, (txt, clr) in enumerate(breakdown_lines):
-            tk.Label(b_grid, text=txt, font=FONT_LABEL, fg=clr, bg=BG_MAIN).grid(row=i // 3, column=i % 3, sticky="w", padx=SP_4, pady=SP_2)
+        b_grid.pack(fill="x", pady=(SP_6, SP_0))
+        b_grid.columnconfigure(0, weight=1, uniform="brk")
+        b_grid.columnconfigure(1, weight=1, uniform="brk")
+        for i, (label_txt, val_txt) in enumerate(breakdown_lines):
+            cell = tk.Frame(b_grid, bg=BG_MAIN)
+            cell.grid(row=i // 2, column=i % 2, sticky="ew", padx=(SP_0, SP_12 if i % 2 == 0 else SP_0), pady=SP_2)
+            tk.Label(cell, text=label_txt, font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_MAIN, anchor="w").pack(side="left")
+            tk.Label(cell, text=val_txt, font=FONT_SMALL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="e").pack(side="right")
 
         def _parse_input_amount(val_str: str) -> float:
             try:
@@ -1216,54 +1288,99 @@ class ShiftView(tk.Frame):
             except Exception:
                 return 0.0
 
-        # 1. Dedicated Input Card for Physical Cash Count (WAJIB)
-        input_card = tk.LabelFrame(
-            card,
-            text="1. Input Hasil Hitung Fisik Uang di Laci (Wajib) *",
+        def _set_inline_error(lbl: tk.Label, msg: str, box=None):
+            if msg:
+                lbl.configure(text=msg)
+                if not lbl.winfo_manager():
+                    lbl.pack(fill="x", pady=(SP_4, SP_0))
+                if box is not None:
+                    box.configure(highlightthickness=2, highlightbackground=BORDER_ERROR, highlightcolor=BORDER_ERROR)
+            else:
+                lbl.configure(text="")
+                if lbl.winfo_manager():
+                    lbl.pack_forget()
+                if box is not None:
+                    box.configure(highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+            if hasattr(dlg.card_container, "_sync_scroll"):
+                dlg.card_container._sync_scroll()
+
+        # 1. Input Hasil Hitung Fisik Uang di Laci (tanpa card bersarang)
+        actual_sec = tk.Frame(card, bg=BG_MODAL_CARD)
+        actual_sec.pack(fill="x", pady=(SP_0, SP_8))
+
+        tk.Label(
+            actual_sec,
+            text="Hasil Hitung Fisik Uang di Laci (Wajib) *",
             font=FONT_LABEL,
-            fg=COLOR_PRIMARY,
+            fg=TEXT_PRIMARY,
             bg=BG_MODAL_CARD,
-            padx=SP_12,
-            pady=SP_6,
-            relief="solid",
-            bd=1
-        )
-        input_card.pack(fill="x", pady=(0, SP_8))
+            anchor="w"
+        ).pack(fill="x", pady=(SP_0, SP_4))
 
-        ent_row = tk.Frame(input_card, bg=BG_MODAL_CARD)
-        ent_row.pack(fill="x", pady=(0, SP_4))
+        ent_row = tk.Frame(actual_sec, bg=BG_MODAL_CARD)
+        ent_row.pack(fill="x")
 
-        lbl_rp_badge = tk.Label(
+        actual_box = tk.Frame(
             ent_row,
-            text=" Rp ",
-            font=FONT_SUBTITLE,
-            fg=COLOR_PRIMARY,
-            bg=BG_STATUS_BAR,
-            padx=SP_6,
-            pady=SP_4,
-            relief="solid",
-            bd=1
+            bg=BG_SURFACE_CARD,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_CONTROL,
+            highlightcolor=BORDER_FOCUS
         )
-        lbl_rp_badge.pack(side="left", fill="y", padx=(0, SP_4))
+        actual_box.pack(side="left", fill="x", expand=True)
+
+        tk.Label(
+            actual_box,
+            text="Rp",
+            font=FONT_SUBTITLE,
+            fg=TEXT_MUTED,
+            bg=BG_SURFACE_CARD,
+            padx=SP_12
+        ).pack(side="left")
 
         ent_actual = tk.Entry(
-            ent_row,
+            actual_box,
             font=FONT_SUBTITLE,
+            justify="right",
             bg=BG_SURFACE_CARD,
             fg=TEXT_PRIMARY,
-            relief="solid",
-            bd=1,
-            highlightthickness=2,
-            highlightcolor=COLOR_PRIMARY,
-            highlightbackground=BORDER_DEFAULT
+            relief="flat",
+            bd=0,
+            highlightthickness=0
         )
-        ent_actual.pack(side="left", fill="x", expand=True, ipady=4)
+        ent_actual.pack(side="left", fill="x", expand=True, padx=(SP_0, SP_12), ipady=4)
+
+        actual_err_holder = tk.Frame(actual_sec, bg=BG_MODAL_CARD)
+        actual_err_holder.pack(fill="x")
+        lbl_actual_err = tk.Label(actual_err_holder, text="", font=FONT_CAPTION, fg=TEXT_ERROR, bg=BG_MODAL_CARD, anchor="w", justify="left")
+
+        def _on_actual_focus_in(_e=None):
+            # Hapus ring global Entry agar tidak terjadi border ganda di dalam actual_box
+            ent_actual.after_idle(lambda: ent_actual.winfo_exists() and ent_actual.configure(highlightthickness=0))
+            if not lbl_actual_err.cget("text"):
+                actual_box.configure(highlightthickness=2, highlightbackground=BORDER_FOCUS, highlightcolor=BORDER_FOCUS)
+
+        def _on_actual_focus_out(_e=None):
+            if not lbl_actual_err.cget("text"):
+                actual_box.configure(highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+
+        ent_actual.bind("<FocusIn>", _on_actual_focus_in, add="+")
+        ent_actual.bind("<FocusOut>", _on_actual_focus_out, add="+")
 
         def _set_exact_target():
+            raw_target = (
+                str(int(round(exp_drawer)))
+                if abs(exp_drawer - round(exp_drawer)) < 0.005
+                else f"{exp_drawer:.2f}".replace(".", ",")
+            )
             ent_actual.delete(0, "end")
-            ent_actual.insert(0, str(int(exp_drawer)))
+            ent_actual.insert(0, _format_id_thousands(raw_target))
+            _set_inline_error(lbl_actual_err, "", actual_box)
             _calc_diff()
             ent_actual.focus_set()
+            ent_actual.icursor("end")
 
         btn_match_target = create_btn_outline(
             ent_row,
@@ -1271,20 +1388,66 @@ class ShiftView(tk.Frame):
             size="sm",
             command=_set_exact_target
         )
-        btn_match_target.pack(side="left", padx=(SP_6, 0))
+        btn_match_target.pack(side="left", padx=(SP_8, SP_0))
 
         # Live Difference Banner
-        lbl_diff_box = tk.Frame(input_card, bg=BG_INPUT_MUTED, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=SP_10, pady=SP_4)
-        lbl_diff_box.pack(fill="x", pady=(SP_2, 0))
+        lbl_diff_box = tk.Frame(
+            actual_sec, bg=BG_INPUT_MUTED, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=SP_12, pady=SP_6
+        )
+        lbl_diff_box.pack(fill="x", pady=(SP_6, SP_0))
 
         lbl_diff = tk.Label(
             lbl_diff_box,
             text="Masukkan nominal fisik kas di atas untuk menghitung selisih",
             font=FONT_LABEL,
             fg=TEXT_MUTED,
-            bg=BG_INPUT_MUTED
+            bg=BG_INPUT_MUTED,
+            anchor="w",
+            justify="left",
+            wraplength=scale_dpi(620)
         )
-        lbl_diff.pack(anchor="w")
+        lbl_diff.pack(fill="x")
+        lbl_diff_box.bind(
+            "<Configure>",
+            lambda e: lbl_diff.configure(wraplength=max(scale_dpi(240), e.width - scale_dpi(28))),
+            add="+"
+        )
+
+        # 2. Catatan / Alasan Selisih (Label di atas; wajib saat abs(diff) > 0.01)
+        note_sec = tk.Frame(card, bg=BG_MODAL_CARD)
+        note_sec.pack(fill="x", pady=(SP_0, SP_8))
+
+        lbl_note = tk.Label(
+            note_sec,
+            text="Catatan Selisih (Opsional)",
+            font=FONT_LABEL,
+            fg=TEXT_SECONDARY,
+            bg=BG_MODAL_CARD,
+            anchor="w"
+        )
+        lbl_note.pack(fill="x", pady=(SP_0, SP_4))
+
+        ent_note = tk.Entry(
+            note_sec,
+            font=FONT_REGULAR,
+            bg=BG_SURFACE_CARD,
+            fg=TEXT_PRIMARY,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_CONTROL,
+            highlightcolor=BORDER_FOCUS
+        )
+        ent_note.pack(fill="x", ipady=4)
+        lbl_note_err = tk.Label(note_sec, text="", font=FONT_CAPTION, fg=TEXT_ERROR, bg=BG_MODAL_CARD, anchor="w", justify="left")
+
+        def _sync_note_requirement(has_diff: bool):
+            if has_diff:
+                lbl_note.configure(text="Catatan / Alasan Selisih (Wajib karena ada selisih) *", fg=TEXT_ERROR)
+            else:
+                lbl_note.configure(text="Catatan Selisih (Opsional)", fg=TEXT_SECONDARY)
+                _set_inline_error(lbl_note_err, "", ent_note)
 
         def _calc_diff(e=None):
             raw = ent_actual.get().strip()
@@ -1295,94 +1458,103 @@ class ShiftView(tk.Frame):
                     fg=TEXT_MUTED,
                     bg=BG_INPUT_MUTED
                 )
+                _sync_note_requirement(False)
                 return
 
             try:
                 act = _parse_input_amount(raw)
                 diff = act - exp_drawer
-                if diff < 0:
+                if diff < -0.01:
                     lbl_diff_box.configure(bg=BG_ERROR, highlightbackground=BORDER_ERROR_LIGHT)
                     lbl_diff.configure(
                         text=f"SELISIH KURANG: -{format_rupiah(abs(diff))} (Kasir Bertanggung Jawab / Nomplok)",
-                        fg=COLOR_DANGER,
+                        fg=TEXT_ERROR,
                         bg=BG_ERROR
                     )
-                elif diff > 0:
-                    lbl_diff_box.configure(bg=BG_WARNING_LIGHT, highlightbackground=BORDER_WARNING_LIGHT)
+                    _sync_note_requirement(True)
+                elif diff > 0.01:
+                    lbl_diff_box.configure(bg=BG_WARNING, highlightbackground=BORDER_WARNING_LIGHT)
                     lbl_diff.configure(
                         text=f"SELISIH LEBIH: +{format_rupiah(diff)} (Kelebihan Uang Kas di Laci)",
-                        fg=COLOR_YELLOW_HOVER,
-                        bg=BG_WARNING_LIGHT
+                        fg=TEXT_WARNING,
+                        bg=BG_WARNING
                     )
+                    _sync_note_requirement(True)
                 else:
                     lbl_diff_box.configure(bg=BG_SUCCESS, highlightbackground=BORDER_SUCCESS_LIGHT)
                     lbl_diff.configure(
                         text="SELISIH SESUAI: Rp 0 (Hitungan Fisik Pas Sesuai Target Kas)",
-                        fg=COLOR_SUCCESS,
+                        fg=TEXT_SUCCESS,
                         bg=BG_SUCCESS
                     )
+                    _sync_note_requirement(False)
             except Exception:
                 pass
 
-        ent_actual.bind("<KeyRelease>", _calc_diff)
+        _NAV_KEYS = frozenset({
+            "Left", "Right", "Up", "Down", "Home", "End", "Tab", "Return", "Escape",
+            "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R"
+        })
 
-        # 2. Catatan / Alasan Selisih (1 Baris Ringkas & Bersih)
-        note_row = tk.Frame(card, bg=BG_MODAL_CARD)
-        note_row.pack(fill="x", pady=(0, SP_8))
+        def _on_actual_key_release(event):
+            if event is not None and getattr(event, "keysym", "") not in _NAV_KEYS:
+                cur_text = ent_actual.get()
+                cursor_idx = ent_actual.index(tk.INSERT)
+                sig_right = sum(1 for ch in cur_text[cursor_idx:] if ch.isdigit() or ch == ",")
+                formatted = _format_id_thousands(cur_text)
+                if formatted != cur_text:
+                    ent_actual.delete(0, "end")
+                    ent_actual.insert(0, formatted)
+                    new_idx = len(formatted)
+                    remaining = sig_right
+                    while new_idx > 0 and remaining > 0:
+                        new_idx -= 1
+                        if formatted[new_idx].isdigit() or formatted[new_idx] == ",":
+                            remaining -= 1
+                    ent_actual.icursor(new_idx)
+                _set_inline_error(lbl_actual_err, "", actual_box)
+            _calc_diff()
 
-        tk.Label(
-            note_row,
-            text="Catatan Selisih (Opsional):",
-            font=FONT_LABEL,
-            fg=TEXT_MUTED,
-            bg=BG_MODAL_CARD
-        ).pack(side="left", padx=(0, SP_8))
+        ent_actual.bind("<KeyRelease>", _on_actual_key_release)
+        ent_note.bind("<KeyRelease>", lambda _e: _set_inline_error(lbl_note_err, "", ent_note) if ent_note.get().strip() else None)
 
-        ent_note = tk.Entry(
-            note_row,
-            font=FONT_BODY,
-            bg=BG_SURFACE_CARD,
-            fg=TEXT_PRIMARY,
-            relief="solid",
-            bd=1,
-            highlightthickness=1,
-            highlightcolor=BORDER_FOCUS
-        )
-        ent_note.pack(side="left", fill="x", expand=True, ipady=3)
-
-        # 3. Tanggal Penutupan Shift (1 Baris Horizontal Ringkas jika Lintas Hari)
+        # 3. Tanggal Penutupan Shift (jika Lintas Hari)
         closing_date_var = tk.StringVar(value="SHIFT_DATE" if is_cross_day else "TODAY")
         if is_cross_day:
-            date_row = tk.Frame(card, bg=BG_MODAL_CARD)
-            date_row.pack(fill="x", pady=(0, SP_8))
+            date_sec = tk.Frame(card, bg=BG_MODAL_CARD)
+            date_sec.pack(fill="x", pady=(SP_0, SP_8))
 
             tk.Label(
-                date_row,
-                text="Tanggal Pembukuan X-Report:",
+                date_sec,
+                text="Tanggal Pembukuan X-Report",
                 font=FONT_LABEL,
-                fg=COLOR_PRIMARY,
-                bg=BG_MODAL_CARD
-            ).pack(side="left", padx=(0, SP_12))
+                fg=TEXT_PRIMARY,
+                bg=BG_MODAL_CARD,
+                anchor="w"
+            ).pack(fill="x", pady=(SP_0, SP_4))
+
+            date_row = tk.Frame(date_sec, bg=BG_MODAL_CARD)
+            date_row.pack(fill="x")
 
             rb_shift = tk.Radiobutton(
                 date_row,
-                text=f"Tanggal Asli Shift ({start_date_str})",
+                text=f"Tanggal Asli Shift ({start_date_disp})",
                 variable=closing_date_var,
                 value="SHIFT_DATE",
-                font=FONT_MICRO,
+                font=FONT_REGULAR,
                 fg=TEXT_PRIMARY,
                 bg=BG_MODAL_CARD,
                 activebackground=BG_MODAL_CARD,
                 cursor="hand2"
             )
-            rb_shift.pack(side="left", padx=(0, SP_16))
+            rb_shift.pack(side="left", padx=(SP_0, SP_16))
 
             rb_today = tk.Radiobutton(
                 date_row,
-                text=f"Hari Ini ({today_str})",
+                text=f"Hari Ini ({today_disp})",
                 variable=closing_date_var,
                 value="TODAY",
-                font=FONT_MICRO,
+                font=FONT_REGULAR,
                 fg=TEXT_PRIMARY,
                 bg=BG_MODAL_CARD,
                 activebackground=BG_MODAL_CARD,
@@ -1390,41 +1562,53 @@ class ShiftView(tk.Frame):
             )
             rb_today.pack(side="left")
 
-        # 4. Otorisasi Supervisor / Administrator (Password Verification)
+        # 4. Otorisasi Supervisor / Administrator (tanpa card bersarang)
         ent_sup_user = None
         ent_sup_pwd = None
-        needs_sup_auth = bool(is_cross_day or not is_owner)
+        lbl_sup_err = None
 
         if needs_sup_auth:
-            sup_card = tk.LabelFrame(
-                card,
-                text="Otorisasi Akun Supervisor / Administrator (Wajib)",
-                font=FONT_LABEL,
-                fg=COLOR_RED_HOVER,
-                bg=BG_MODAL_CARD,
-                padx=SP_10,
-                pady=SP_4,
-                relief="solid",
-                bd=1
-            )
-            sup_card.pack(fill="x", pady=(0, SP_4))
-            sup_card.columnconfigure(0, weight=1)
-            sup_card.columnconfigure(1, weight=1)
+            tk.Frame(card, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_0, SP_12))
+            sup_sec = tk.Frame(card, bg=BG_MODAL_CARD)
+            sup_sec.pack(fill="x", pady=(SP_0, SP_4))
 
-            tk.Label(sup_card, text="Username Supervisor / Admin *", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=0, column=0, sticky="w", padx=SP_4)
-            ent_sup_user = tk.Entry(sup_card, font=FONT_REGULAR, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1)
-            ent_sup_user.grid(row=1, column=0, sticky="ew", padx=SP_4, pady=(0, SP_2), ipady=2)
+            tk.Label(
+                sup_sec,
+                text="Otorisasi Akun Supervisor / Administrator (Wajib) *",
+                font=FONT_LABEL,
+                fg=TEXT_ERROR,
+                bg=BG_MODAL_CARD,
+                anchor="w"
+            ).pack(fill="x", pady=(SP_0, SP_6))
+
+            sup_grid = tk.Frame(sup_sec, bg=BG_MODAL_CARD)
+            sup_grid.pack(fill="x")
+            sup_grid.columnconfigure(0, weight=1, uniform="sup")
+            sup_grid.columnconfigure(1, weight=1, uniform="sup")
+
+            tk.Label(sup_grid, text="Username Supervisor / Admin *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).grid(row=0, column=0, sticky="w", padx=(SP_0, SP_8), pady=(SP_0, SP_4))
+            ent_sup_user = tk.Entry(
+                sup_grid, font=FONT_REGULAR, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+                relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS
+            )
+            ent_sup_user.grid(row=1, column=0, sticky="ew", padx=(SP_0, SP_8), ipady=4)
 
             # Pre-fill jika user yang sedang login adalah Admin/Supervisor
             if is_admin_or_sup and current_user.get("username"):
                 ent_sup_user.insert(0, current_user.get("username"))
 
-            tk.Label(sup_card, text="Password Akun Supervisor / Admin *", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=0, column=1, sticky="w", padx=SP_4)
-            ent_sup_pwd = tk.Entry(sup_card, font=FONT_REGULAR, show="*", bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1)
-            ent_sup_pwd.grid(row=1, column=1, sticky="ew", padx=SP_4, pady=(0, SP_2), ipady=2)
+            tk.Label(sup_grid, text="Password Akun Supervisor / Admin *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD).grid(row=0, column=1, sticky="w", padx=(SP_8, SP_0), pady=(SP_0, SP_4))
+            ent_sup_pwd = tk.Entry(
+                sup_grid, font=FONT_REGULAR, show="*", bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
+                relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS
+            )
+            ent_sup_pwd.grid(row=1, column=1, sticky="ew", padx=(SP_8, SP_0), ipady=4)
 
-        lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CARD)
-        lbl_loading.pack(anchor="w", pady=(SP_2, 0))
+            lbl_sup_err = tk.Label(sup_sec, text="", font=FONT_CAPTION, fg=TEXT_ERROR, bg=BG_MODAL_CARD, anchor="w", justify="left")
+            ent_sup_user.bind("<KeyRelease>", lambda _e: _set_inline_error(lbl_sup_err, "", ent_sup_user) if ent_sup_user.get().strip() else None)
+            ent_sup_pwd.bind("<KeyRelease>", lambda _e: _set_inline_error(lbl_sup_err, "", ent_sup_pwd) if ent_sup_pwd.get().strip() else None)
+
+        lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=TEXT_WARNING, bg=BG_MODAL_CARD)
 
         # Otomatis fokus ke input fisik kas
         ent_actual.focus_set()
@@ -1432,6 +1616,10 @@ class ShiftView(tk.Frame):
         def _submit_close():
             raw_act = ent_actual.get().strip()
             notes = ent_note.get().strip()
+            _set_inline_error(lbl_actual_err, "", actual_box)
+            _set_inline_error(lbl_note_err, "", ent_note)
+            if lbl_sup_err is not None:
+                _set_inline_error(lbl_sup_err, "")
 
             # 1. Proteksi jika kolom fisik kosong tapi user mengetik angka di catatan
             if not raw_act:
@@ -1447,30 +1635,33 @@ class ShiftView(tk.Frame):
                         raw_act = str(candidate)
                         notes = ""
                         ent_actual.delete(0, "end")
-                        ent_actual.insert(0, str(int(candidate)))
+                        ent_actual.insert(0, _format_id_thousands(str(int(round(candidate)))))
                         ent_note.delete(0, "end")
                         _calc_diff()
                     else:
                         ent_actual.focus_set()
                         return
                 else:
-                    messagebox.showerror(
-                        "Gagal",
-                        "Jumlah fisik uang di laci kasir wajib diisi!\n"
-                        "Silakan masukkan hasil hitungan fisik uang kas Anda di kolom yang tersedia.",
-                        parent=dlg
+                    _set_inline_error(
+                        lbl_actual_err,
+                        "Jumlah fisik uang di laci wajib diisi (contoh: 100.000).",
+                        actual_box
                     )
                     ent_actual.focus_set()
                     return
 
             try:
-                act = _parse_input_amount(raw_act)
+                act = parse_rupiah_input(raw_act)
                 if act < 0:
-                    messagebox.showerror("Gagal", "Nominal fisik uang tidak boleh bernilai negatif!", parent=dlg)
+                    _set_inline_error(lbl_actual_err, "Nominal fisik uang tidak boleh bernilai negatif.", actual_box)
                     ent_actual.focus_set()
                     return
             except Exception:
-                messagebox.showerror("Gagal", f"Nominal fisik uang '{raw_act}' tidak valid! Masukkan angka yang benar.", parent=dlg)
+                _set_inline_error(
+                    lbl_actual_err,
+                    f"Nominal fisik '{raw_act}' tidak valid. Masukkan angka yang benar.",
+                    actual_box
+                )
                 ent_actual.focus_set()
                 return
 
@@ -1495,6 +1686,15 @@ class ShiftView(tk.Frame):
 
             diff = act - exp_drawer
             if abs(diff) > 0.01:
+                if not notes:
+                    _sync_note_requirement(True)
+                    _set_inline_error(
+                        lbl_note_err,
+                        "Alasan selisih wajib diisi karena terdapat selisih kas.",
+                        ent_note
+                    )
+                    ent_note.focus_set()
+                    return
                 status_str = f"KURANG: -{format_rupiah(abs(diff))}" if diff < 0 else f"LEBIH: +{format_rupiah(diff)}"
                 if not messagebox.askyesno(
                     "Konfirmasi Selisih Kas",
@@ -1502,7 +1702,7 @@ class ShiftView(tk.Frame):
                     f"• Target Kas Sistem : {format_rupiah(exp_drawer)}\n"
                     f"• Hasil Hitung Fisik : {format_rupiah(act)}\n"
                     f"• Selisih Kas : {status_str}\n\n"
-                    f"Catatan: {notes or '-'}\n\n"
+                    f"Catatan: {notes}\n\n"
                     f"Apakah Anda yakin data hitungan fisik sudah benar dan ingin melanjutkan penutupan shift?",
                     parent=dlg,
                     icon="warning"
@@ -1512,28 +1712,25 @@ class ShiftView(tk.Frame):
 
             chosen_date = None
             if is_cross_day:
-                if closing_date_var.get() == "SHIFT_DATE":
-                    chosen_date = start_date_str
-                else:
-                    chosen_date = today_str
+                chosen_date = start_date_str if closing_date_var.get() == "SHIFT_DATE" else today_str
 
             sup_u = None
             sup_p = None
             if needs_sup_auth:
                 sup_u = ent_sup_user.get().strip() if ent_sup_user else ""
                 sup_p = ent_sup_pwd.get().strip() if ent_sup_pwd else ""
-                if not sup_p:
-                    messagebox.showerror("Otorisasi Diperlukan", "Wajib memasukkan password Supervisor / Administrator!", parent=dlg)
-                    if ent_sup_pwd:
-                        ent_sup_pwd.focus_set()
-                    return
                 if not sup_u:
-                    messagebox.showerror("Otorisasi Diperlukan", "Wajib memasukkan username Supervisor / Administrator!", parent=dlg)
+                    _set_inline_error(lbl_sup_err, "Username Supervisor / Administrator wajib diisi.", ent_sup_user)
                     if ent_sup_user:
                         ent_sup_user.focus_set()
                     return
+                if not sup_p:
+                    _set_inline_error(lbl_sup_err, "Password Supervisor / Administrator wajib diisi.", ent_sup_pwd)
+                    if ent_sup_pwd:
+                        ent_sup_pwd.focus_set()
+                    return
 
-            btn_close.configure(state="disabled", text="Menutup Shift...")
+            btn_close.set_loading(True, "Menutup Shift...")
             ent_actual.configure(state="disabled")
             ent_note.configure(state="disabled")
             if ent_sup_user:
@@ -1541,6 +1738,8 @@ class ShiftView(tk.Frame):
             if ent_sup_pwd:
                 ent_sup_pwd.configure(state="disabled")
             lbl_loading.configure(text="Sedang menutup sesi shift dan merekap X-Report...")
+            if not lbl_loading.winfo_manager():
+                lbl_loading.pack(anchor="w", pady=(SP_4, SP_0))
 
             def _task():
                 return api_client.close_shift(
@@ -1591,13 +1790,17 @@ class ShiftView(tk.Frame):
                 except Exception as tg_err:
                     logger.warning(f"[Telegram Shift Close Error]: {tg_err}")
 
-                ReceiptDialog(self, f"X-Report Shift #{shift.get('shift_number', shift['id'])}", x_txt)
+                shift_lbl = str(shift.get("shift_number") or shift["id"]).strip()
+                x_title = f"X-Report {shift_lbl}" if shift_lbl.lower().startswith("shift") else f"X-Report Shift #{shift_lbl}"
+                ReceiptDialog(self, x_title, x_txt)
 
             def _on_err(err):
                 if not dlg.winfo_exists():
                     return
                 lbl_loading.configure(text="")
-                btn_close.configure(state="normal", text="Tutup Shift & Cetak X-Report")
+                if lbl_loading.winfo_manager():
+                    lbl_loading.pack_forget()
+                btn_close.set_loading(False)
                 ent_actual.configure(state="normal")
                 ent_note.configure(state="normal")
                 if ent_sup_user:
@@ -1695,34 +1898,36 @@ class ShiftView(tk.Frame):
         dlg = StandardModal(
             self,
             title=f"Rekonsiliasi Fisik Kas Shift #{shift_num} ({register_no})",
-            subtitle=f"Kasir: {cashier_name} | Verifikasi Fisik Uang Kas Laci oleh Supervisor",
             width=580,
             height=modal_h,
             icon_symbol="",
             resizable=True
         )
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_12, relief="solid", bd=1)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_12, relief="flat", bd=0)
         card.pack(fill="both", expand=True)
 
         # Ringkasan Kas Sistem
-        box_exp = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="solid", bd=1)
+        box_exp = tk.Frame(
+            card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8,
+            relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
+        )
         box_exp.pack(fill="x", pady=(SP_0, SP_12))
 
-        tk.Label(box_exp, text="EKSPEKTASI KAS SISTEM DI LACI (EXPECTED CASH):", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-        tk.Label(box_exp, text=format_rupiah(expected_cash), font=FONT_TITLE, fg=COLOR_YELLOW_HOVER, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_2, SP_0))
+        tk.Label(box_exp, text="Ekspektasi Kas Sistem di Laci", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
+        tk.Label(box_exp, text=format_rupiah(expected_cash), font=FONT_TITLE, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_2, SP_0))
 
         # Input Hitungan Fisik Kas
-        tk.Label(card, text="Hitungan Fisik Uang Kas Akhir (Rp) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(SP_4, SP_2))
-        ent_cash = tk.Entry(card, font=FONT_SECTION, bg=BG_INPUT, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY, relief="solid", bd=1)
-        ent_cash.pack(fill="x", pady=(SP_0, SP_8), ipady=4)
+        tk.Label(card, text="Hitungan Fisik Uang Kas Akhir (Rp) *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(anchor="w", pady=(SP_4, SP_2))
+        wrap_cash, ent_cash = create_text_input(card, font=FONT_SECTION, justify="right")
+        wrap_cash.pack(fill="x", pady=(SP_0, SP_8))
         existing_actual = target_shift.get("actual_cash_counted")
         if existing_actual is not None:
             ent_cash.insert(0, str(int(float(existing_actual))))
         ent_cash.focus()
 
         # Selisih Indikator
-        lbl_diff = tk.Label(card, text="Selisih: Menunggu input fisik...", font=FONT_EMPHASIS, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        lbl_diff = tk.Label(card, text="Selisih: Menunggu input fisik...", font=FONT_EMPHASIS, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS)
         lbl_diff.pack(anchor="w", pady=(SP_0, SP_12))
 
         def _calc_diff(*_):
@@ -1746,9 +1951,9 @@ class ShiftView(tk.Frame):
         _calc_diff()
 
         # Catatan Rekonsiliasi
-        tk.Label(card, text="Catatan Rekonsiliasi Supervisor:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD).pack(anchor="w", pady=(SP_4, SP_2))
-        ent_notes = tk.Entry(card, font=FONT_REGULAR, bg=BG_INPUT, fg=TEXT_PRIMARY, insertbackground=TEXT_PRIMARY, relief="solid", bd=1)
-        ent_notes.pack(fill="x", pady=(SP_0, SP_8), ipady=3)
+        tk.Label(card, text="Catatan Rekonsiliasi Supervisor", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(anchor="w", pady=(SP_4, SP_2))
+        wrap_notes, ent_notes = create_text_input(card, font=FONT_BODY)
+        wrap_notes.pack(fill="x", pady=(SP_0, SP_8))
         if target_shift.get("reconciliation_note"):
             ent_notes.insert(0, target_shift.get("reconciliation_note"))
 
@@ -1756,33 +1961,27 @@ class ShiftView(tk.Frame):
         ent_sup_user = None
         ent_sup_pwd = None
         if needs_sup_auth:
-            sup_card = tk.LabelFrame(
-                card,
-                text="Otorisasi Akun Supervisor / Administrator (Wajib) *",
-                font=FONT_LABEL,
-                fg=COLOR_RED_HOVER,
-                bg=BG_MODAL_CARD,
-                padx=SP_10,
-                pady=SP_4,
-                relief="solid",
-                bd=1
-            )
+            tk.Label(
+                card, text="Otorisasi Akun Supervisor / Administrator",
+                font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS
+            ).pack(anchor="w", pady=(SP_8, SP_4))
+            sup_card = tk.Frame(card, bg=BG_MODAL_CANVAS, relief="flat", bd=0)
             sup_card.pack(fill="x", pady=(0, SP_8))
             sup_card.columnconfigure(0, weight=1)
             sup_card.columnconfigure(1, weight=1)
 
-            tk.Label(sup_card, text="Username Supervisor *", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=0, column=0, sticky="w", padx=SP_4)
-            ent_sup_user = tk.Entry(sup_card, font=FONT_REGULAR, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1)
-            ent_sup_user.grid(row=1, column=0, sticky="ew", padx=SP_4, pady=(0, SP_2), ipady=2)
+            tk.Label(sup_card, text="Username Supervisor *", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS).grid(row=0, column=0, sticky="w", padx=(SP_0, SP_4))
+            wrap_sup_u, ent_sup_user = create_text_input(sup_card, font=FONT_BODY)
+            wrap_sup_u.grid(row=1, column=0, sticky="ew", padx=(SP_0, SP_4), pady=(SP_2, SP_2))
 
-            tk.Label(sup_card, text="Password Supervisor *", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).grid(row=0, column=1, sticky="w", padx=SP_4)
-            ent_sup_pwd = tk.Entry(sup_card, font=FONT_REGULAR, show="*", bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="solid", bd=1)
-            ent_sup_pwd.grid(row=1, column=1, sticky="ew", padx=SP_4, pady=(0, SP_2), ipady=2)
+            tk.Label(sup_card, text="Password Supervisor *", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS).grid(row=0, column=1, sticky="w", padx=(SP_4, SP_0))
+            wrap_sup_p, ent_sup_pwd = create_text_input(sup_card, font=FONT_BODY, show="*")
+            wrap_sup_p.grid(row=1, column=1, sticky="ew", padx=(SP_4, SP_0), pady=(SP_2, SP_2))
 
-        lbl_status = tk.Label(card, text="", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CARD)
+        lbl_status = tk.Label(card, text="", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS)
         lbl_status.pack(anchor="w", pady=(SP_0, SP_4))
 
-        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Rekonsiliasi Kas", size="sm")
+        btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Rekonsiliasi Kas", size="md")
         btn_save.pack(side="right", padx=(SP_0, SP_8))
         btn_cancel = dlg.btn_cancel
 

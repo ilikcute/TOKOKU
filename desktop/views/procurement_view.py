@@ -78,10 +78,10 @@ class ProcurementView(tk.Frame):
         self.tab_gr = ProcurementGRView(self.notebook, self.main_app)
         self.tab_ret = ProcurementReturnView(self.notebook, self.main_app)
 
-        self.notebook.add(self.tab_pr, text="  📋 1. Permintaan Pembelian (PR)  ")
-        self.notebook.add(self.tab_po, text="  📑 2. Pesanan Pembelian (PO)  ")
-        self.notebook.add(self.tab_gr, text="  🚚 3. Penerimaan Barang (BPB)  ")
-        self.notebook.add(self.tab_ret, text="  ↩️ 4. Retur Supplier  ")
+        self.notebook.add(self.tab_pr, text="  1. Permintaan Pembelian (PR)  ")
+        self.notebook.add(self.tab_po, text="  2. Pesanan Pembelian (PO)  ")
+        self.notebook.add(self.tab_gr, text="  3. Penerimaan Barang (BPB)  ")
+        self.notebook.add(self.tab_ret, text="  4. Retur Supplier  ")
 
         self.notebook.bind("<<NotebookTabChanged>>", self._on_tab_changed)
         self.apply_tab_permissions()

@@ -1,36 +1,47 @@
-import re
+import base64
 import copy
+import io
+import re
 import tkinter as tk
-from tkinter import ttk, messagebox
-from PIL import ImageTk
+from tkinter import messagebox, ttk
 
-from desktop.styles import (
-    BG_INPUT_MUTED,
-    BG_MODAL_CANVAS,
-    BG_MODAL_CARD,
-    BG_MODAL_HEADER,
-    BG_SURFACE_CARD,
-    COLOR_SUCCESS,
-    FONT_MONO_NAME,
-    FONT_NAME,
-    TEXT_MUTED,
-    TEXT_ON_DARK,
-    TEXT_PLACEHOLDER,
-    TEXT_PRIMARY,
-)
-from desktop.design_system import (
-    FONT_CAPTION,
-    FONT_EMPHASIS,
-    FONT_LABEL,
-    FONT_MICRO,
-)
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_4, SP_6, SP_8
+from PIL import Image, ImageTk
+
 from desktop.config import client_config, save_client_config
-from desktop.views.modal_helper import StandardModal, ScrollableCardFrame
-from desktop.views.button_helper import create_btn_primary, create_btn_success, create_btn_save, create_btn_outline
-from desktop.locale_id import get_now_wib, format_date_id, format_rupiah
-from desktop.thermal_printer import get_installed_windows_printers, get_default_windows_printer, print_receipt_silent
-from desktop.styles import FONT_MONO
+from desktop.design_system import (
+    bind_readonly_combobox,
+    clear_combobox_selection,
+    create_text_input,
+)
+from desktop.locale_id import format_date_id, get_now_wib
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16
+from desktop.styles import (
+    BG_INPUT_FIELD,
+    BG_MODAL_CANVAS,
+    BG_SURFACE_CARD,
+    BORDER_CONTROL,
+    BORDER_DEFAULT,
+    BORDER_FOCUS,
+    FONT_MONO_NAME,
+    FONT_SIZE_BODY,
+    FONT_SIZE_CAPTION,
+    FONT_SIZE_H3,
+    MODAL_MAX_HEIGHT_RATIO,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+    _get_monitor_for_window,
+    center_window,
+    font_px,
+    scale_dpi,
+)
+import desktop.styles as _styles
+from desktop.thermal_printer import (
+    get_default_windows_printer,
+    get_installed_windows_printers,
+)
+from desktop.views.button_helper import create_bordered_button, create_btn_primary
+from desktop.views.modal_helper import ScrollableCardFrame, StandardModal
 
 # Default Template Settings
 DEFAULT_RECEIPT_TEMPLATES = {
@@ -54,7 +65,7 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "footer_3": "Kritik & Saran WA: 0822-4331-1441",
         "show_barcode": True,
         "auto_cut": True,
-        "left_margin": 0
+        "left_margin": 0,
     },
     "80mm": {
         "name": "Template Standar 80mm",
@@ -76,272 +87,415 @@ DEFAULT_RECEIPT_TEMPLATES = {
         "footer_3": "Follow IG: @tokoku.id | CS: 0822-4331-1441",
         "show_barcode": True,
         "auto_cut": True,
-        "left_margin": 0
-    }
+        "left_margin": 0,
+    },
 }
+
 
 class ReceiptTemplateDialog(StandardModal):
     """
-    ⚡ Modern StandardModal: Dialog CRUD Template & Tampilan Nota Kasir Thermal (58mm & 80mm)
-    Desain Modern berbasis Design System TOKOKU, Rapi, & Bebas Terpotong
+    StandardModal: Dialog Pengaturan Tampilan Nota Kasir Thermal (58mm & 80mm).
+    Tanpa pita header, tanpa subjudul, tanpa LabelFrame/bingkai berlapis,
+    satu tombol primary, dan satu area scroll auto-hide pada panel form.
     """
+
     def __init__(self, parent, on_saved=None):
         self.on_saved = on_saved
 
-        screen_w = parent.winfo_screenwidth() if hasattr(parent, "winfo_screenwidth") else 1280
-        screen_h = parent.winfo_screenheight() if hasattr(parent, "winfo_screenheight") else 800
-
-        # Ukuran proporsional & presisi: preview nota pas tanpa terpotong, form kiri lega tanpa scroll
-        dlg_w = min(1200, max(1040, screen_w - 40))
-        dlg_h = min(710, max(600, screen_h - 60))
+        eff_sw, eff_sh = self._resolve_screen_bounds(parent)
+        dpi = max(1.0, float(_styles.DPI_SCALE))
+        dlg_w = min(1120, max(960, int((eff_sw - scale_dpi(40)) / dpi)))
+        dlg_h = min(900, int((eff_sh * MODAL_MAX_HEIGHT_RATIO) / dpi))
 
         super().__init__(
             parent,
-            title="Pengaturan & Desain Tampilan Nota Kasir",
-            subtitle="Atur ukuran kertas thermal 58mm/80mm, header/footer toko, logo, barcode, dan printer kasir.",
+            title="Pengaturan Tampilan Nota Kasir",
             width=dlg_w,
             height=dlg_h,
-            icon_symbol="",
-            resizable=True
+            resizable=True,
+            scrollable=False,
         )
 
         # Load active config or default
         self.saved_templates = copy.deepcopy(client_config.get("receipt_templates", DEFAULT_RECEIPT_TEMPLATES))
         active_size = client_config.get("receipt_paper_size", "58mm")
-        self.current_template = client_config.get("active_receipt_template", self.saved_templates.get(active_size, DEFAULT_RECEIPT_TEMPLATES["58mm"]))
+        self.current_template = client_config.get(
+            "active_receipt_template",
+            self.saved_templates.get(active_size, DEFAULT_RECEIPT_TEMPLATES["58mm"]),
+        )
         self._logo_photo = None
         self._barcode_photo = None
 
         self._build_ui()
         self._load_template_into_form(self.current_template)
+        self._fit_dialog_geometry()
+        self.after_idle(self._fit_dialog_geometry)
+
+    @staticmethod
+    def _resolve_screen_bounds(widget):
+        try:
+            _mx, _my, sw, sh = _get_monitor_for_window(widget)
+        except Exception:
+            sw, sh = 1366, 768
+        try:
+            tk_sw = int(widget.winfo_screenwidth())
+            tk_sh = int(widget.winfo_screenheight())
+            if tk_sw > 0:
+                sw = min(sw, tk_sw)
+            if tk_sh > 0:
+                sh = min(sh, tk_sh)
+        except Exception:
+            pass
+        return sw, sh
+
+    def _fit_dialog_geometry(self):
+        try:
+            if not self.winfo_exists():
+                return
+            self.update_idletasks()
+            eff_sw, eff_sh = self._resolve_screen_bounds(self)
+            max_w = max(scale_dpi(640), eff_sw - scale_dpi(40))
+            max_h = max(scale_dpi(420), int(eff_sh * MODAL_MAX_HEIGHT_RATIO))
+            target_w = min(self.modal_width, max_w)
+            ideal_h = self.modal_height
+            if hasattr(self, "_left_scroll"):
+                req_h = self._left_scroll.winfo_reqheight() + self.bottom_bar.winfo_reqheight() + scale_dpi(SP_16 * 2)
+                ideal_h = max(scale_dpi(480), req_h)
+            target_h = min(ideal_h, max_h)
+            self.modal_width = target_w
+            self.modal_height = target_h
+            self.geometry(f"{target_w}x{target_h}")
+            center_window(self, target_w, target_h, self.parent)
+            if hasattr(self, "_left_scroll"):
+                self._left_scroll._sync_scroll()
+        except Exception:
+            pass
+
+    def _section_title(self, parent, text, *, top_pad=SP_12):
+        if top_pad > SP_0:
+            tk.Frame(parent, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(top_pad, SP_8))
+        tk.Label(
+            parent,
+            text=text,
+            font=font_px(FONT_SIZE_H3, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_MODAL_CANVAS,
+            anchor="w",
+        ).pack(fill="x", pady=(SP_0, SP_8))
+
+    def _field_label(self, parent, text):
+        tk.Label(
+            parent,
+            text=text,
+            font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_PRIMARY,
+            bg=BG_MODAL_CANVAS,
+            anchor="w",
+        ).pack(fill="x", pady=(SP_0, SP_4))
 
     def _build_ui(self):
-        # 1. ACTION BUTTONS IN BOTTOM BAR
-        btn_save = create_btn_save(
-            self.bottom_bar, text="Simpan Pengaturan Nota", size="sm", command=self._do_save
-        )
-        btn_save.pack(side="right", padx=(SP_0, SP_8))
+        body_font = font_px(FONT_SIZE_BODY)
+        bold_font = font_px(FONT_SIZE_BODY, "bold")
+        mono_font = font_px(FONT_SIZE_CAPTION, family=FONT_MONO_NAME)
+        self.option_add("*TCombobox*Listbox.font", body_font)
 
-        self.btn_test_print = create_btn_primary(
-            self.bottom_bar, text="Tes Cetak ke Printer", size="sm", command=self._do_test_print
+        st = ttk.Style(self)
+        st.configure(
+            "ReceiptTemplate.TCombobox",
+            padding=[scale_dpi(SP_12), scale_dpi(SP_4)],
+            font=body_font,
+            fieldbackground=BG_INPUT_FIELD,
+            background=BG_INPUT_FIELD,
+            foreground=TEXT_PRIMARY,
+            bordercolor=BORDER_CONTROL,
+            lightcolor=BORDER_CONTROL,
+            darkcolor=BORDER_CONTROL,
+            arrowcolor=TEXT_PRIMARY,
+            relief="flat",
+            borderwidth=1,
         )
-        self.btn_test_print.pack(side="right", padx=(SP_0, SP_8))
+        st.map(
+            "ReceiptTemplate.TCombobox",
+            bordercolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+            lightcolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+            fieldbackground=[("readonly", BG_INPUT_FIELD)],
+            selectbackground=[("readonly", BG_INPUT_FIELD)],
+            selectforeground=[("readonly", TEXT_PRIMARY)],
+            borderwidth=[("focus", 2), ("!focus", 1)],
+        )
+        st.configure(
+            "ReceiptTemplate.TCheckbutton",
+            background=BG_MODAL_CANVAS,
+            foreground=TEXT_PRIMARY,
+            font=body_font,
+        )
+        st.map(
+            "ReceiptTemplate.TCheckbutton",
+            background=[("active", BG_MODAL_CANVAS), ("disabled", BG_MODAL_CANVAS)],
+            foreground=[("disabled", TEXT_MUTED)],
+        )
+        st.configure(
+            "ReceiptTemplate.TSpinbox",
+            padding=[scale_dpi(SP_8), scale_dpi(SP_4)],
+            font=body_font,
+            fieldbackground=BG_INPUT_FIELD,
+            background=BG_SURFACE_CARD,
+            foreground=TEXT_PRIMARY,
+            bordercolor=BORDER_CONTROL,
+            lightcolor=BORDER_CONTROL,
+            darkcolor=BORDER_CONTROL,
+            arrowcolor=TEXT_PRIMARY,
+            relief="flat",
+            borderwidth=1,
+        )
+        st.map(
+            "ReceiptTemplate.TSpinbox",
+            bordercolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+            lightcolor=[("focus", BORDER_FOCUS), ("active", BORDER_FOCUS)],
+        )
 
-        # 2. MAIN SPLIT BODY (FILLS CARD CONTAINER)
-        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS, padx=SP_8, pady=SP_8)
+        # 1. FOOTER: Batal -> Tes Cetak -> Simpan (satu primary tunggal)
+        self.btn_cancel.destroy()
+        self.btn_save = create_btn_primary(
+            self.bottom_bar, text="Simpan Pengaturan Nota", size="md", command=self._do_save
+        )
+        self._test_print_wrap, self.btn_test_print = create_bordered_button(
+            self.bottom_bar, text="Tes Cetak ke Printer", command=self._do_test_print,
+            variant="secondary", size="md",
+        )
+        self._cancel_wrap, self.btn_cancel = create_bordered_button(
+            self.bottom_bar, text="Batal [Esc]", command=self.close_modal,
+            variant="secondary", size="md",
+        )
+        self.btn_save.pack(side="right", padx=(SP_8, SP_0))
+        self._test_print_wrap.pack(side="right", padx=(SP_8, SP_0))
+        self._cancel_wrap.pack(side="right", padx=(SP_0, SP_0))
+        self._sync_footer_order()
+
+        # 2. MAIN SPLIT BODY (grid penuh sticky="nsew", weight=1)
+        body = tk.Frame(self.card_container, bg=BG_MODAL_CANVAS)
         body.pack(fill="both", expand=True)
+        body.rowconfigure(0, weight=1)
+        body.columnconfigure(0, weight=1)
+        body.columnconfigure(1, weight=0)
+        self._body = body
 
-        # --- LEFT SIDE: CONFIGURATION CARD (LEGA, MELEBAR KE KANAN, & BEBAS SCROLL) ---
-        left_card = tk.Frame(body, bg=BG_MODAL_CARD, padx=SP_12, pady=SP_6, relief="solid", bd=1)
-        left_card.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_8))
+        # --- PANEL KIRI: FORM (satu area scroll auto-hide, tanpa LabelFrame) ---
+        self._left_scroll = ScrollableCardFrame(body, bg=BG_MODAL_CANVAS, border_width=0)
+        self._left_scroll.outer_frame.grid(row=0, column=0, sticky="nsew", padx=(SP_0, SP_16))
+        self.form_scrollbar = self._left_scroll.scrollbar
+        form = tk.Frame(self._left_scroll, bg=BG_MODAL_CANVAS, padx=SP_4, pady=SP_0)
+        form.pack(fill="both", expand=True)
+        self.after_idle(lambda: self._left_scroll.canvas.yview_moveto(0.0) if self.winfo_exists() else None)
 
-        # Kontainer scroll terpadu (ttk.Scrollbar auto-hide + mousewheel lokal tanpa bind_all bocor)
-        form_content = ScrollableCardFrame(left_card, bg=BG_SURFACE_CARD, border_width=0)
-        form_content.outer_frame.pack(fill="both", expand=True)
-        self.form_scrollbar = form_content.scrollbar
-        self.after(60, lambda: form_content.canvas.yview_moveto(0.0))
+        def _grid_2col(parent, pady=(SP_0, SP_8)):
+            g = tk.Frame(parent, bg=BG_MODAL_CANVAS)
+            g.pack(fill="x", pady=pady)
+            g.columnconfigure(0, weight=1, uniform="col2")
+            g.columnconfigure(1, weight=1, uniform="col2")
+            return g
 
-        # Top Control: Ukuran Kertas & Format Kolom
-        grp_paper = tk.LabelFrame(
-            form_content, text="Pilihan Format Kertas & Tata Letak", font=FONT_LABEL,
-            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
-        )
-        grp_paper.pack(fill="x", pady=(SP_0, SP_4))
-        grp_paper.columnconfigure(0, weight=0, minsize=140)
-        grp_paper.columnconfigure(1, weight=1)
+        def _cell(parent, row, col, label_text, *, columnspan=1, pady=(SP_0, SP_8)):
+            px = (SP_0, SP_0) if columnspan == 2 else ((SP_0, SP_8) if col == 0 else (SP_8, SP_0))
+            c = tk.Frame(parent, bg=BG_MODAL_CANVAS)
+            c.grid(row=row, column=col, columnspan=columnspan, sticky="ew", padx=px, pady=pady)
+            self._field_label(c, label_text)
+            return c
 
-        tk.Label(grp_paper, text="Format Kertas:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
+        # Seksi 1: Format Kertas & Printer
+        self._section_title(form, "Format Kertas & Printer", top_pad=SP_0)
+        g_paper = _grid_2col(form, pady=(SP_0, SP_4))
+
+        c_paper = _cell(g_paper, 0, 0, "Format Kertas")
         self.cb_paper_size = ttk.Combobox(
-            grp_paper, state="readonly", font=FONT_CAPTION
+            c_paper, state="readonly", font=body_font, style="ReceiptTemplate.TCombobox",
+            values=[
+                "80mm (Standar 48 Kolom - Lebar Penuh)",
+                "80mm (Mode 42 Kolom - Epson TM-T82 / Buffer 42)",
+                "58mm / 57mm (Lebar 32 Kolom - Mini Thermal / Bluetooth)",
+            ],
         )
-        self.cb_paper_size["values"] = [
-            "80mm (Standar 48 Kolom - Lebar Penuh)",
-            "80mm (Mode 42 Kolom - Epson TM-T82 / Buffer 42)",
-            "58mm / 57mm (Lebar 32 Kolom - Mini Thermal / Bluetooth)"
-        ]
-        self.cb_paper_size.grid(row=0, column=1, sticky="ew", padx=SP_8, pady=SP_2, ipady=2)
+        self.cb_paper_size.pack(fill="x")
         self.cb_paper_size.bind("<<ComboboxSelected>>", self._on_paper_size_changed)
+        bind_readonly_combobox(self.cb_paper_size)
 
-        # Margin Kiri (Spasi)
-        tk.Label(grp_paper, text="Spasi Margin Kiri:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
-        margin_box = tk.Frame(grp_paper, bg=BG_SURFACE_CARD)
-        margin_box.grid(row=1, column=1, sticky="w", padx=SP_8, pady=SP_2)
-
-        self.var_left_margin = tk.IntVar(value=3)
-        self.spn_left_margin = ttk.Spinbox(
-            margin_box, from_=0, to=8, width=3, textvariable=self.var_left_margin, command=self._update_preview
-        )
-        self.spn_left_margin.pack(side="left", padx=(SP_0, SP_4))
-        self.spn_left_margin.bind("<KeyRelease>", lambda e: self._update_preview())
-
-        lbl_spacing = tk.Label(margin_box, text="spasi", font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD)
-        lbl_spacing.pack(side="left", padx=(SP_0, SP_8))
-
-        btn_center_3 = create_btn_outline(
-            margin_box, text="Rata Tengah (3)", size="sm",
-            command=lambda: [self.var_left_margin.set(3), self._update_preview()]
-        )
-        btn_center_3.pack(side="left", padx=(SP_0, SP_6))
-
-        btn_center_5 = create_btn_outline(
-            margin_box, text="Roll 80mm (5)", size="sm",
-            command=lambda: [self.var_left_margin.set(5), self._update_preview()]
-        )
-        btn_center_5.pack(side="left", padx=(SP_0, SP_6))
-
-        btn_zero = create_btn_outline(
-            margin_box, text="Rata Kiri (0)", size="sm",
-            command=lambda: [self.var_left_margin.set(0), self._update_preview()]
-        )
-        btn_zero.pack(side="left")
-
-        # Row 2: Target Printer Kasir
-        tk.Label(grp_paper, text="Printer Thermal POS:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
-        self.cb_printer_name = ttk.Combobox(grp_paper, state="readonly", font=FONT_CAPTION)
+        c_printer = _cell(g_paper, 0, 1, "Printer Thermal POS")
         installed_printers = get_installed_windows_printers()
-        self.cb_printer_name["values"] = installed_printers if installed_printers else ["Default Windows Printer"]
+        printers = installed_printers if installed_printers else ["Default Windows Printer"]
+        self.cb_printer_name = ttk.Combobox(
+            c_printer, state="readonly", font=body_font, style="ReceiptTemplate.TCombobox",
+            values=printers,
+        )
         curr_p = client_config.get("printer_name")
         def_p = get_default_windows_printer()
-        if curr_p and curr_p in self.cb_printer_name["values"]:
+        if curr_p and curr_p in printers:
             self.cb_printer_name.set(curr_p)
-        elif def_p and def_p in self.cb_printer_name["values"]:
+        elif def_p and def_p in printers:
             self.cb_printer_name.set(def_p)
-        elif self.cb_printer_name["values"]:
+        elif printers:
             self.cb_printer_name.current(0)
-        self.cb_printer_name.grid(row=2, column=1, sticky="ew", padx=SP_8, pady=SP_2, ipady=2)
+        self.cb_printer_name.pack(fill="x")
+        bind_readonly_combobox(self.cb_printer_name)
 
-        # Section 1: Header Nota
-        grp_header = tk.LabelFrame(
-            form_content, text="Header & Identitas Toko", font=FONT_LABEL,
-            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
+        self._field_label(form, "Spasi Margin Kiri")
+        margin_box = tk.Frame(form, bg=BG_MODAL_CANVAS)
+        margin_box.pack(fill="x", pady=(SP_0, SP_4))
+
+        self.var_left_margin = tk.IntVar(value=0)
+        self.spn_left_margin = ttk.Spinbox(
+            margin_box, from_=0, to=8, width=4, textvariable=self.var_left_margin,
+            style="ReceiptTemplate.TSpinbox", font=body_font, command=self._update_preview,
         )
-        grp_header.pack(fill="x", pady=SP_2)
-        grp_header.columnconfigure(0, weight=0, minsize=140)
-        grp_header.columnconfigure(1, weight=1)
+        self.spn_left_margin.pack(side="left", padx=(SP_0, SP_4))
+        self.spn_left_margin.bind("<KeyRelease>", lambda _e: self._update_preview())
 
-        tk.Label(grp_header, text="Nama Toko (Baris 1):", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
-        self.ent_store_name = tk.Entry(grp_header, font=FONT_LABEL, bg=BG_INPUT_MUTED, relief="solid", bd=1)
-        self.ent_store_name.grid(row=0, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
-        self.ent_store_name.bind("<KeyRelease>", lambda e: self._update_preview())
+        tk.Label(
+            margin_box, text="spasi", font=body_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS
+        ).pack(side="left", padx=(SP_0, SP_12))
 
-        tk.Label(grp_header, text="Alamat (Baris 2):", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
-        self.ent_address = tk.Entry(grp_header, font=FONT_CAPTION, bg=BG_INPUT_MUTED, relief="solid", bd=1)
-        self.ent_address.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
-        self.ent_address.bind("<KeyRelease>", lambda e: self._update_preview())
+        for preset_lbl, preset_val in (
+            ("Rata Tengah (3)", 3),
+            ("Roll 80mm (5)", 5),
+            ("Rata Kiri (0)", 0),
+        ):
+            p_wrap, _ = create_bordered_button(
+                margin_box,
+                text=preset_lbl,
+                variant="secondary",
+                size="sm",
+                command=lambda v=preset_val: (self.var_left_margin.set(v), self._update_preview()),
+            )
+            p_wrap.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(grp_header, text="No. Telp/WA (Baris 3):", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
-        self.ent_phone = tk.Entry(grp_header, font=FONT_CAPTION, bg=BG_INPUT_MUTED, relief="solid", bd=1)
-        self.ent_phone.grid(row=2, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
-        self.ent_phone.bind("<KeyRelease>", lambda e: self._update_preview())
+        # Seksi 2: Identitas Toko & Header Nota
+        self._section_title(form, "Identitas Toko & Header Nota")
+        g_head = _grid_2col(form, pady=(SP_0, SP_4))
 
-        # Checkboxes Header
+        w_name, self.ent_store_name = create_text_input(_cell(g_head, 0, 0, "Nama Toko (Baris 1)"), font=bold_font)
+        w_name.pack(fill="x")
+        self.ent_store_name.bind("<KeyRelease>", lambda _e: self._update_preview())
+
+        w_phone, self.ent_phone = create_text_input(_cell(g_head, 0, 1, "No. Telp/WA (Baris 3)"), font=body_font)
+        w_phone.pack(fill="x")
+        self.ent_phone.bind("<KeyRelease>", lambda _e: self._update_preview())
+
+        w_addr, self.ent_address = create_text_input(_cell(g_head, 1, 0, "Alamat (Baris 2)", pady=(SP_0, SP_4)), font=body_font)
+        w_addr.pack(fill="x")
+        self.ent_address.bind("<KeyRelease>", lambda _e: self._update_preview())
+
+        w_npwp, self.ent_npwp = create_text_input(_cell(g_head, 1, 1, "NPWP Toko (Opsional)", pady=(SP_0, SP_4)), font=body_font)
+        w_npwp.pack(fill="x")
+        self.ent_npwp.bind("<KeyRelease>", lambda _e: self._update_preview())
+
         self.var_logo = tk.BooleanVar(value=True)
         self.var_trx_no = tk.BooleanVar(value=True)
         self.var_datetime = tk.BooleanVar(value=True)
         self.var_cashier = tk.BooleanVar(value=True)
         self.var_customer = tk.BooleanVar(value=True)
 
-        tk.Label(grp_header, text="NPWP Toko (opsional):", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=3, column=0, sticky="w", pady=SP_2)
-        self.ent_npwp = tk.Entry(grp_header, font=FONT_CAPTION, bg=BG_INPUT_MUTED, relief="solid", bd=1)
-        self.ent_npwp.grid(row=3, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
-        self.ent_npwp.bind("<KeyRelease>", lambda e: self._update_preview())
+        chk_head = tk.Frame(form, bg=BG_MODAL_CANVAS)
+        chk_head.pack(fill="x", pady=(SP_4, SP_4))
+        for col_idx in range(3):
+            chk_head.columnconfigure(col_idx, weight=1, uniform="chkh")
+        for idx, (label, var) in enumerate((
+            ("Logo Toko", self.var_logo),
+            ("No. Struk", self.var_trx_no),
+            ("Waktu Trx", self.var_datetime),
+            ("Nama Kasir", self.var_cashier),
+            ("Nama Pelanggan", self.var_customer),
+        )):
+            ttk.Checkbutton(
+                chk_head, text=label, variable=var,
+                style="ReceiptTemplate.TCheckbutton", command=self._update_preview,
+            ).grid(row=idx // 3, column=idx % 3, sticky="w", pady=(SP_0, SP_4))
 
-        chk_f = tk.Frame(grp_header, bg=BG_SURFACE_CARD)
-        chk_f.grid(row=4, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
-
-        tk.Checkbutton(chk_f, text="Logo Toko", variable=self.var_logo, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_8))
-        tk.Checkbutton(chk_f, text="No. Struk", variable=self.var_trx_no, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_8))
-        tk.Checkbutton(chk_f, text="Waktu Trx", variable=self.var_datetime, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_8))
-        tk.Checkbutton(chk_f, text="Nama Kasir", variable=self.var_cashier, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_8))
-        tk.Checkbutton(chk_f, text="Nama Pelanggan", variable=self.var_customer, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left")
-
-        # Section 2: Format Item Belanja
-        grp_item = tk.LabelFrame(
-            form_content, text="Format Detail Item Belanja", font=FONT_LABEL,
-            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
-        )
-        grp_item.pack(fill="x", pady=SP_4)
-
+        # Seksi 3: Detail Item Belanja
+        self._section_title(form, "Detail Item Belanja")
         self.var_item_code = tk.BooleanVar(value=False)
         self.var_item_discount = tk.BooleanVar(value=True)
 
-        chk_item_box = tk.Frame(grp_item, bg=BG_SURFACE_CARD)
-        chk_item_box.pack(fill="x", pady=SP_2)
-        tk.Checkbutton(chk_item_box, text="Tampilkan Barcode / Kode PLU Barang", variable=self.var_item_code, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_16))
-        tk.Checkbutton(chk_item_box, text="Tampilkan Rincian Diskon Promosi per Item", variable=self.var_item_discount, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left")
+        ttk.Checkbutton(
+            form, text="Tampilkan Barcode / Kode PLU Barang",
+            variable=self.var_item_code, style="ReceiptTemplate.TCheckbutton",
+            command=self._update_preview,
+        ).pack(anchor="w", pady=(SP_0, SP_4))
+        ttk.Checkbutton(
+            form, text="Tampilkan Rincian Diskon Promosi per Item",
+            variable=self.var_item_discount, style="ReceiptTemplate.TCheckbutton",
+            command=self._update_preview,
+        ).pack(anchor="w", pady=(SP_0, SP_4))
 
-        # Section 3: Footer & Pesan Struk
-        grp_footer = tk.LabelFrame(
-            form_content, text="Footer & Pesan Penutup Struk", font=FONT_LABEL,
-            fg=BG_MODAL_HEADER, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_4
-        )
-        grp_footer.pack(fill="x", pady=SP_2)
-        grp_footer.columnconfigure(0, weight=0, minsize=140)
-        grp_footer.columnconfigure(1, weight=1)
+        # Seksi 4: Footer & Opsi Cetak
+        self._section_title(form, "Footer & Opsi Cetak")
+        g_foot = _grid_2col(form, pady=(SP_0, SP_4))
 
-        tk.Label(grp_footer, text="Pesan Baris 1:", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
-        self.ent_footer_1 = tk.Entry(grp_footer, font=FONT_CAPTION, bg=BG_INPUT_MUTED, relief="solid", bd=1)
-        self.ent_footer_1.grid(row=0, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
-        self.ent_footer_1.bind("<KeyRelease>", lambda e: self._update_preview())
+        w_f1, self.ent_footer_1 = create_text_input(_cell(g_foot, 0, 0, "Pesan Baris 1"), font=body_font)
+        w_f1.pack(fill="x")
+        self.ent_footer_1.bind("<KeyRelease>", lambda _e: self._update_preview())
 
-        tk.Label(grp_footer, text="Pesan Baris 2:", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
-        self.ent_footer_2 = tk.Entry(grp_footer, font=FONT_CAPTION, bg=BG_INPUT_MUTED, relief="solid", bd=1)
-        self.ent_footer_2.grid(row=1, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
-        self.ent_footer_2.bind("<KeyRelease>", lambda e: self._update_preview())
+        w_f2, self.ent_footer_2 = create_text_input(_cell(g_foot, 0, 1, "Pesan Baris 2"), font=body_font)
+        w_f2.pack(fill="x")
+        self.ent_footer_2.bind("<KeyRelease>", lambda _e: self._update_preview())
 
-        tk.Label(grp_footer, text="Pesan Baris 3:", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
-        self.ent_footer_3 = tk.Entry(grp_footer, font=FONT_CAPTION, bg=BG_INPUT_MUTED, relief="solid", bd=1)
-        self.ent_footer_3.grid(row=2, column=1, sticky="ew", padx=SP_6, pady=SP_2, ipady=2)
-        self.ent_footer_3.bind("<KeyRelease>", lambda e: self._update_preview())
+        w_f3, self.ent_footer_3 = create_text_input(_cell(g_foot, 1, 0, "Pesan Baris 3", columnspan=2, pady=(SP_0, SP_4)), font=body_font)
+        w_f3.pack(fill="x")
+        self.ent_footer_3.bind("<KeyRelease>", lambda _e: self._update_preview())
 
-        # Checkboxes Footer
         self.var_barcode = tk.BooleanVar(value=True)
         self.var_autocut = tk.BooleanVar(value=True)
 
-        chk_ft = tk.Frame(grp_footer, bg=BG_SURFACE_CARD)
-        chk_ft.grid(row=3, column=0, columnspan=2, sticky="w", pady=(SP_4, SP_0))
+        chk_ft = tk.Frame(form, bg=BG_MODAL_CANVAS)
+        chk_ft.pack(fill="x", pady=(SP_4, SP_0))
+        ttk.Checkbutton(
+            chk_ft, text="Cetak Barcode Transaksi (Code-128)",
+            variable=self.var_barcode, style="ReceiptTemplate.TCheckbutton",
+            command=self._update_preview,
+        ).pack(side="left", padx=(SP_0, SP_16))
+        ttk.Checkbutton(
+            chk_ft, text="Auto-Cut Kertas",
+            variable=self.var_autocut, style="ReceiptTemplate.TCheckbutton",
+            command=self._update_preview,
+        ).pack(side="left")
 
-        tk.Checkbutton(chk_ft, text="Cetak Barcode Transaksi (Code-128)", variable=self.var_barcode, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left", padx=(SP_0, SP_12))
-        tk.Checkbutton(chk_ft, text="Auto-Cut Kertas", variable=self.var_autocut, font=FONT_MICRO, bg=BG_SURFACE_CARD, command=self._update_preview).pack(side="left")
+        # --- PANEL KANAN: PRATINJAU NOTA (tanpa pita warna, tanpa bingkai berlapis, tanpa scrollbar ganda) ---
+        right_panel = tk.Frame(body, bg=BG_MODAL_CANVAS)
+        right_panel.grid(row=0, column=1, sticky="nsew")
+        self._right_panel = right_panel
 
-        # --- RIGHT SIDE: THERMAL RECEIPT LIVE PREVIEW (PRESISI SEUKURAN STRUK 80mm & 58mm TANPA TERPOTONG) ---
-        right_container = tk.Frame(body, bg=BG_MODAL_CARD, width=425, relief="solid", bd=1)
-        right_container.pack_propagate(False)
-        right_container.pack(side="right", fill="y", expand=False, padx=(SP_8, SP_0))
-
-        preview_header = tk.Frame(right_container, bg=BG_MODAL_HEADER, padx=SP_10, pady=SP_6)
-        preview_header.pack(fill="x")
+        prev_head = tk.Frame(right_panel, bg=BG_MODAL_CANVAS)
+        prev_head.pack(fill="x", pady=(SP_0, SP_8))
 
         tk.Label(
-            preview_header, text="Live Preview Nota",
-            font=FONT_EMPHASIS, fg=TEXT_ON_DARK, bg=BG_MODAL_HEADER
+            prev_head, text="Pratinjau Nota",
+            font=font_px(FONT_SIZE_H3, "bold"), fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS,
         ).pack(side="left")
 
         self.lbl_col_indicator = tk.Label(
-            preview_header, text="[58mm - 32 Kolom]",
-            font=FONT_LABEL, fg=BG_INPUT_MUTED, bg=COLOR_SUCCESS, padx=SP_6, pady=SP_2
+            prev_head, text="58mm - 32 Kolom",
+            font=font_px(FONT_SIZE_CAPTION), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+            padx=SP_8, pady=SP_4, relief="flat", bd=0,
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT,
         )
         self.lbl_col_indicator.pack(side="right")
 
-        # White Simulated Thermal Receipt Paper
-        paper_bg = tk.Frame(right_container, bg=BG_MODAL_CANVAS, padx=SP_8, pady=SP_8)
-        paper_bg.pack(fill="both", expand=True)
-
-        paper_sheet = tk.Frame(paper_bg, bg=BG_SURFACE_CARD, relief="solid", bd=1, padx=SP_4, pady=SP_6)
-        paper_sheet.pack(side="top", anchor="center", fill="y", expand=True, pady=SP_4)
-
         self.txt_preview = tk.Text(
-            paper_sheet, font=FONT_MONO, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
-            wrap="none", borderwidth=0, padx=SP_4, pady=SP_4, width=46
+            right_panel,
+            font=mono_font,
+            bg=BG_SURFACE_CARD,
+            fg=TEXT_PRIMARY,
+            wrap="none",
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER_DEFAULT,
+            padx=SP_12,
+            pady=SP_12,
+            width=48,
         )
-        scroll_prev_y = ttk.Scrollbar(paper_sheet, orient="vertical", command=self.txt_preview.yview)
-        self.txt_preview.configure(yscrollcommand=scroll_prev_y.set)
-
-        self.txt_preview.pack(side="left", fill="y", expand=True)
-        scroll_prev_y.pack(side="right", fill="y")
+        self.txt_preview.pack(fill="both", expand=True)
 
     def _auto_center_margin(self):
-        """Hitung margin optimal untuk centering di roll 80mm atau 58mm"""
+        """Hitung margin optimal untuk centering di roll 80mm atau 58mm."""
         self.var_left_margin.set(0)
 
     def _load_template_into_form(self, t):
@@ -351,8 +505,8 @@ class ReceiptTemplateDialog(StandardModal):
             self.cb_paper_size.current(1 if col_w <= 42 else 0)
         else:
             self.cb_paper_size.current(2)
-        
-        # 🛡️ Temuan 3: Prioritaskan profil toko stasiun dari client_config agar struk selaras
+
+        # Prioritaskan profil toko stasiun dari client_config agar struk selaras
         cur_store_name = client_config.get("store_name") or t.get("store_name", "TOKOKU MINIMARKET")
         cur_store_addr = client_config.get("store_address") or t.get("header_address", "")
         cur_store_phone = client_config.get("store_phone") or t.get("header_phone", "")
@@ -364,10 +518,9 @@ class ReceiptTemplateDialog(StandardModal):
         self.ent_address.insert(0, cur_store_addr)
         self.ent_phone.delete(0, "end")
         self.ent_phone.insert(0, cur_store_phone)
-        # ⚡ PPN-001 (FASE 3): NPWP toko untuk struk (syarat PKP / PPN keluaran)
         self.ent_npwp.delete(0, "end")
         self.ent_npwp.insert(0, cur_store_npwp or "")
-        
+
         self.var_logo.set(t.get("show_logo", True))
         self.var_trx_no.set(t.get("show_trx_no", True))
         self.var_datetime.set(t.get("show_datetime", True))
@@ -375,21 +528,20 @@ class ReceiptTemplateDialog(StandardModal):
         self.var_customer.set(t.get("show_customer", True))
         self.var_item_code.set(t.get("show_item_code", True if is_80mm else False))
         self.var_item_discount.set(t.get("show_item_discount", True))
-        
+
         self.ent_footer_1.delete(0, "end")
         self.ent_footer_1.insert(0, t.get("footer_1", "TERIMA KASIH ATAS KUNJUNGAN ANDA"))
         self.ent_footer_2.delete(0, "end")
         self.ent_footer_2.insert(0, t.get("footer_2", "Barang yang sudah dibeli tidak dapat ditukar/dikembalikan"))
         self.ent_footer_3.delete(0, "end")
         self.ent_footer_3.insert(0, t.get("footer_3", "Follow IG: @tokoku.id | CS: 0822-4331-1441"))
-        
+
         self.var_barcode.set(t.get("show_barcode", True))
         self.var_autocut.set(t.get("auto_cut", True))
-        
-        # Default margin optimal: 0 spasi (full-width rata tengah/kanan)
-        default_margin = 0
-        self.var_left_margin.set(t.get("left_margin", default_margin))
-        
+        self.var_left_margin.set(t.get("left_margin", 0))
+
+        clear_combobox_selection(self.cb_paper_size)
+        clear_combobox_selection(self.cb_printer_name)
         self._update_preview()
 
     def _on_paper_size_changed(self, event):
@@ -415,13 +567,14 @@ class ReceiptTemplateDialog(StandardModal):
             active_user = self.main_app.current_user
         cashier_name = (active_user.get("full_name") or active_user.get("username")) if active_user else "Kasir"
 
+        now_dt = get_now_wib()
         sample_receipt = {
             "store_name": form_data.get("store_name"),
             "store_address": form_data.get("header_address"),
             "store_phone": form_data.get("header_phone"),
             "store_npwp": form_data.get("header_npwp"),
             "sale_number": "TRX-TEST-001",
-            "created_at": get_now_wib().strftime("%d/%m/%Y %H:%M WIB"),
+            "created_at": f"{format_date_id(now_dt)} {now_dt.strftime('%H.%M')} WIB",
             "cashier_name": cashier_name,
             "customer_name": "Umum",
             "items": [
@@ -432,7 +585,7 @@ class ReceiptTemplateDialog(StandardModal):
             "grand_total": 28950,
             "pay_amount": 28950,
             "change_amount": 0,
-            "payment_method": "CASH"
+            "payment_method": "CASH",
         }
         from desktop.receipt_formatter import ReceiptFormatter
         return ReceiptFormatter.format_sale_receipt(sample_receipt, template=form_data)
@@ -441,27 +594,26 @@ class ReceiptTemplateDialog(StandardModal):
         form_data = self._get_current_form_data()
         col_w = form_data["col_width"]
         margin_kiri = form_data["left_margin"]
-        size_lbl = f"[{form_data['paper_size']} - {col_w} Kolom" + (f" + {margin_kiri} Spasi Kiri]" if margin_kiri > 0 else "]")
+        size_lbl = f"{form_data['paper_size']} - {col_w} Kolom" + (f" (+{margin_kiri} Spasi)" if margin_kiri > 0 else "")
         self.lbl_col_indicator.configure(text=size_lbl)
 
         receipt_text = self._generate_receipt_text_from_form()
 
-        # Hapus baris teks *TRX-TEST-001* jika barcode aktif agar tidak tercetak dobel di atas barcode image
         if self.var_barcode.get():
             pattern = re.compile(r"\r?\n\s*\*TRX-TEST-001\*\s*$", re.MULTILINE)
             receipt_text = pattern.sub("", receipt_text)
 
-        # Font normal jernih dan tajam standar thermal
-        self.txt_preview.configure(state="normal", font=(FONT_MONO_NAME, 9, "normal"), width=max(32, col_w + margin_kiri))
+        self.txt_preview.configure(
+            state="normal",
+            font=font_px(FONT_SIZE_CAPTION, family=FONT_MONO_NAME),
+            width=max(32, col_w + margin_kiri),
+        )
         self.txt_preview.delete("1.0", "end")
         self.txt_preview.tag_configure("center", justify="center")
         self.txt_preview.insert("1.0", receipt_text)
 
-        # Sisipkan Logo Toko jika aktif & logo tersedia (Rata Tengah Simetris)
         if self.var_logo.get() and client_config.get("store_logo"):
             try:
-                import io, base64
-                from PIL import Image
                 raw_b64 = str(client_config["store_logo"])
                 if "," in raw_b64:
                     raw_b64 = raw_b64.split(",", 1)[1]
@@ -473,7 +625,7 @@ class ReceiptTemplateDialog(StandardModal):
                 else:
                     logo_pil = logo_pil.convert("RGB")
                 logo_pil.thumbnail((160, 48), Image.Resampling.LANCZOS)
-                self._logo_photo = ImageTk.PhotoImage(logo_pil)
+                self._logo_photo = ImageTk.PhotoImage(logo_pil, master=self)
                 self.txt_preview.insert("1.0", "\n")
                 self.txt_preview.image_create("1.0", image=self._logo_photo)
                 self.txt_preview.insert("1.0", "\n")
@@ -481,7 +633,6 @@ class ReceiptTemplateDialog(StandardModal):
             except Exception:
                 pass
 
-        # Render Barcode Asli Code-128 (Scannable 1D Barcode Rata Tengah)
         if self.var_barcode.get():
             try:
                 from desktop.utils.barcode_generator import Code128Generator
@@ -491,18 +642,17 @@ class ReceiptTemplateDialog(StandardModal):
                     height=42,
                     show_text=True,
                     bg_color=BG_SURFACE_CARD,
-                    fg_color=TEXT_PRIMARY
+                    fg_color=TEXT_PRIMARY,
                 )
-                self._barcode_photo = ImageTk.PhotoImage(barcode_pil)
+                self._barcode_photo = ImageTk.PhotoImage(barcode_pil, master=self)
                 self.txt_preview.insert("end", "\n")
                 bc_start = self.txt_preview.index("end-1c")
                 self.txt_preview.image_create("end", image=self._barcode_photo)
                 self.txt_preview.insert("end", "\n")
                 self.txt_preview.tag_add("center", bc_start, "end")
-            except Exception as e:
-                self.txt_preview.insert("end", f"\n*TRX-TEST-001*\n", "center")
+            except Exception:
+                self.txt_preview.insert("end", "\n*TRX-TEST-001*\n", "center")
 
-        # Auto-cut simulation
         if self.var_autocut.get():
             self.txt_preview.insert("end", "\n" + "." * (col_w + margin_kiri) + " [GUNTING NOTA]\n")
 
@@ -530,8 +680,7 @@ class ReceiptTemplateDialog(StandardModal):
                 val_margin = max(0, 48 - col_w)
 
         def _clean(val: str) -> str:
-            # 🛡️ Temuan 5: Sanitasi karakter kontrol ASCII non-printable (< 32)
-            return "".join(c for c in (val or "").strip() if ord(c) >= 32 or c in ('\n', '\t'))
+            return "".join(c for c in (val or "").strip() if ord(c) >= 32 or c in ("\n", "\t"))
 
         return {
             "name": f"Template {size_key}",
@@ -553,31 +702,29 @@ class ReceiptTemplateDialog(StandardModal):
             "footer_3": _clean(self.ent_footer_3.get()),
             "show_barcode": self.var_barcode.get(),
             "auto_cut": self.var_autocut.get(),
-            "left_margin": val_margin
+            "left_margin": val_margin,
         }
 
     def _do_save(self):
         form_data = self._get_current_form_data()
         size_key = form_data["paper_size"]
 
-        # 🛡️ Temuan 5: Validasi nama toko wajib diisi
         if not form_data["store_name"]:
             messagebox.showwarning(
                 "Validasi Gagal",
                 "Nama Toko / Usaha pada nota wajib diisi!",
-                parent=self
+                parent=self,
             )
             return
 
-        # 🛡️ Temuan 5: Validasi format NPWP jika diisi
         if form_data.get("header_npwp"):
-            digits_only = re.sub(r'\D', '', form_data["header_npwp"])
+            digits_only = re.sub(r"\D", "", form_data["header_npwp"])
             if len(digits_only) not in (15, 16):
                 messagebox.showwarning(
                     "Format NPWP Tidak Valid",
                     "Format NPWP Toko harus terdiri dari 15 atau 16 digit angka!\n"
                     "(Contoh: 01.234.567.8-091.000)",
-                    parent=self
+                    parent=self,
                 )
                 return
 
@@ -586,7 +733,6 @@ class ReceiptTemplateDialog(StandardModal):
 
         self.saved_templates[size_key] = form_data
 
-        # Update client_config (termasuk identitas stasiun agar tetap SSOT selaras)
         client_config["receipt_paper_size"] = size_key
         client_config["active_receipt_template"] = form_data
         client_config["receipt_templates"] = self.saved_templates
@@ -600,13 +746,12 @@ class ReceiptTemplateDialog(StandardModal):
             if selected_printer and selected_printer != "Default Windows Printer":
                 client_config["printer_name"] = selected_printer
 
-        # 🛡️ Temuan 1: Verifikasi penulisan file config berhasil
         if not save_client_config(client_config):
             messagebox.showerror(
                 "Gagal Menyimpan",
                 "Gagal menyimpan konfigurasi template nota ke file station_config.json!\n\n"
                 "Periksa hak akses tulis (write permissions) atau ruang penyimpanan disk komputer ini.",
-                parent=self
+                parent=self,
             )
             return
 
@@ -619,7 +764,7 @@ class ReceiptTemplateDialog(StandardModal):
             f"• Printer Aktif: {client_config.get('printer_name', 'Default Windows')}\n"
             f"• Nama Toko: {form_data['store_name']}\n\n"
             "Struk transaksi kasir POS selanjutnya akan otomatis dicetak menggunakan template ini.",
-            parent=self
+            parent=self,
         )
 
         if self.on_saved:
@@ -639,7 +784,7 @@ class ReceiptTemplateDialog(StandardModal):
         if target_p == "Default Windows Printer":
             target_p = None
 
-        from desktop.thermal_printer import print_receipt_silent, get_default_windows_printer
+        from desktop.thermal_printer import print_receipt_silent
         from desktop.api_client import run_in_background
 
         def _task():
@@ -649,7 +794,7 @@ class ReceiptTemplateDialog(StandardModal):
                 open_drawer=False,
                 auto_cut=form_data.get("auto_cut", True),
                 print_barcode=form_data.get("show_barcode", True),
-                paper_size=form_data.get("paper_size", "80mm")
+                paper_size=form_data.get("paper_size", "80mm"),
             )
 
         def _reset_test_btn():
@@ -670,13 +815,13 @@ class ReceiptTemplateDialog(StandardModal):
                     f"• Ukuran Kertas: {form_data['paper_size']} ({form_data['col_width']} Kolom)\n"
                     f"• Printer Tujuan: {target_p or get_default_windows_printer() or 'Default Windows Printer'}\n\n"
                     "Silakan periksa kertas struk yang keluar dari printer fisik kasir Anda.",
-                    parent=self
+                    parent=self,
                 )
             else:
                 messagebox.showerror(
                     "Gagal Tes Cetak",
                     f"Gagal mengirim data cetak ke printer:\n{msg}",
-                    parent=self
+                    parent=self,
                 )
 
         def _on_err(err):

@@ -5,24 +5,17 @@ import customtkinter as ctk
 
 from desktop.export_helper import export_records_to_csv
 
-from desktop.locale_id import get_today_wib
 from desktop.styles import (
-    BG_INPUT_FIELD,
-    BG_INPUT_MUTED,
     BG_MAIN,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     COLOR_AMBER,
-    COLOR_BLUE,
     COLOR_DANGER,
-    COLOR_PRIMARY,
-    COLOR_WARNING,
-    FONT_CAPTION,
-    FONT_NAME,
-    FONT_SECTION,
+    FONT_LABEL,
+    FONT_SIZE_H2,
     TEXT_MUTED,
     TEXT_PRIMARY,
-    TEXT_SECONDARY,
+    font_px,
     format_rupiah,
     get_zebra_tag,
     setup_treeview_zebra_striping,
@@ -32,6 +25,7 @@ from desktop.spacing import (
     SP_10,
     SP_12,
     SP_16,
+    SP_2,
     SP_4,
     SP_6,
     SP_8,
@@ -42,9 +36,8 @@ from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_outline
 )
 from desktop.views.pagination_helper import TablePaginator
-from desktop.styles import FONT_LABEL
+from desktop.views.table_helper import sync_tree_empty_state
 from desktop.design_system import (
-    ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
     ds_search_entry,
@@ -53,7 +46,7 @@ from desktop.design_system import (
 
 class ReportDeadStockView(tk.Frame):
     """
-    📦 View Laporan Barang Mati & Slow-Moving Inventory (Modal Tertahan).
+    View Laporan Barang Mati & Slow-Moving Inventory (Modal Tertahan).
     Menganalisis barang dengan persediaan fisik > 0 yang tidak bergerak selama N hari,
     disertai rekomendasi tindakan bisnis untuk membebaskan modal kerja toko.
     """
@@ -86,9 +79,9 @@ class ReportDeadStockView(tk.Frame):
 
         tk.Label(
             tb_r1,
-            text="ANALISIS BARANG MATI & SLOW-MOVING INVENTORY",
+            text="Analisis Barang Mati & Slow-Moving Inventory",
             font=FONT_LABEL,
-            fg=COLOR_DANGER,
+            fg=TEXT_PRIMARY,
             bg=BG_SURFACE_CARD
         ).pack(side="left")
 
@@ -128,29 +121,30 @@ class ReportDeadStockView(tk.Frame):
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
 
-        # 3. KPI Summary Row Card
-        kpi_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        kpi_card.pack(fill="x", pady=(SP_0, SP_10))
-
-        kpi_grid = tk.Frame(kpi_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
-        kpi_grid.pack(fill="x")
+        # 3. KPI Summary Row (4 stat card datar tanpa card di dalam card)
+        kpi_grid = tk.Frame(container, bg=BG_MAIN)
+        kpi_grid.pack(fill="x", pady=(SP_0, SP_10))
         for i in range(4):
             kpi_grid.columnconfigure(i, weight=1)
 
         self.kpi_labels = {}
         cards_def = [
-            (0, "TOTAL MODAL TERTAHAN", "capital", "Rp 0", COLOR_DANGER),
-            (1, "SKU BARANG MATI", "skus", "0 SKU", COLOR_WARNING),
-            (2, "TOTAL FISIK TERTAHAN", "qty", "0 Pcs", COLOR_BLUE),
-            (3, "KATEGORI PALING TERTINGGI", "category", "-", COLOR_PRIMARY),
+            (0, "Total Modal Tertahan", "capital", "Rp 0"),
+            (1, "SKU Barang Mati", "skus", "0 SKU"),
+            (2, "Total Fisik Tertahan", "qty", "0 Pcs"),
+            (3, "Kategori Tertinggi", "category", "-"),
         ]
-        for col, title, key, default_val, color in cards_def:
-            box = tk.Frame(kpi_grid, bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_10, pady=SP_6)
-            box.grid(row=0, column=col, padx=SP_4, sticky="nsew")
+        for col, title, key, default_val in cards_def:
+            box = tk.Frame(
+                kpi_grid, bg=BG_SURFACE_CARD,
+                highlightbackground=BORDER_DEFAULT, highlightthickness=1,
+                padx=SP_16, pady=SP_12,
+            )
+            box.grid(row=0, column=col, padx=(SP_0 if col == 0 else SP_4, SP_0 if col == 3 else SP_4), sticky="nsew")
 
-            tk.Label(box, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-            lbl_val = tk.Label(box, text=default_val, font=FONT_LABEL, fg=color, bg=BG_INPUT_MUTED)
-            lbl_val.pack(anchor="w", pady=(0, 0))
+            tk.Label(box, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
+            lbl_val = tk.Label(box, text=default_val, font=font_px(FONT_SIZE_H2, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
+            lbl_val.pack(anchor="w", pady=(SP_2, SP_0))
             self.kpi_labels[key] = lbl_val
 
         # 4. Table Card
@@ -312,6 +306,12 @@ class ReportDeadStockView(tk.Frame):
                 ),
                 tags=(zebra, tag)
             )
+        has_q = bool(self.ent_search.get().strip())
+        sync_tree_empty_state(
+            self.tree,
+            title="Tidak ada hasil" if has_q else "Belum ada data barang mati",
+            subtitle="Ubah kata kunci pencarian." if has_q else "Tidak ada stok diam di atas batas umur yang dipilih.",
+        )
 
     def _export_csv(self):
         if not self.filtered_items:
