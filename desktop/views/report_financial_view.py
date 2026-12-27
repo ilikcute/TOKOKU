@@ -47,12 +47,15 @@ from desktop.styles import (
     COLOR_WARNING,
     FONT_MONO,
     FONT_NAME,
+    FONT_SIZE_BODY,
+    INPUT_HEIGHT_MD,
     TEXT_AMBER_LIGHT,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     TEXT_WARNING,
+    font_px,
     format_rupiah,
     get_zebra_tag,
     scale_dpi,
@@ -68,7 +71,12 @@ from desktop.spacing import (
     SP_6,
     SP_8,
 )
-from desktop.design_system import FlatCardFrame, ds_search_entry
+from desktop.design_system import (
+    FlatCardFrame,
+    create_date_input,
+    create_date_range_input,
+    ds_search_entry,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.logger import get_logger
@@ -188,9 +196,19 @@ class ReportFinancialView(tk.Frame):
         btn_refresh = create_btn_secondary(tb_r0, text="Segarkan", command=self.load_data, size="sm")
         btn_refresh.pack(side="right", padx=(SP_4, SP_0))
 
+        # Sync Status Indicator di kanan header
+        self.lbl_status_sync = tk.Label(
+            tb_r0,
+            text="● Siap Memuat GL",
+            font=FONT_LABEL,
+            fg=COLOR_GREEN,
+            bg=BG_SURFACE_CARD
+        )
+        self.lbl_status_sync.pack(side="right", padx=(SP_0, scale_dpi(SP_12)))
+
         # Baris 2: Filter Toko, Cut-off Neraca, Tahun Buku & Bulan
         tb_row1 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
-        tb_row1.pack(fill="x", padx=SP_12, pady=(SP_4, SP_4))
+        tb_row1.pack(fill="x", padx=SP_12, pady=(SP_4, scale_dpi(SP_8)))
 
         # Toko / Cabang
         tk.Label(tb_row1, text="Toko:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
@@ -198,33 +216,29 @@ class ReportFinancialView(tk.Frame):
             tb_row1,
             values=["Konsolidasi (Semua Toko)"],
             state="readonly",
-            width=26,
+            width=24,
             font=FONT_MICRO
         )
         self.cb_store.set("Konsolidasi (Semua Toko)")
-        self.cb_store.pack(side="left", padx=(SP_0, SP_12), ipady=SP_2)
+        self.cb_store.pack(side="left", padx=(SP_0, scale_dpi(SP_12)), ipady=SP_2)
         self.cb_store.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
         # Cut-off Date (Neraca & Neraca Saldo)
         today = today_wib()
         first_day = date(today.year, today.month, 1)
 
-        tk.Label(tb_row1, text="Per Tanggal (Neraca):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_as_of = ds_search_entry(
+        tk.Label(
+            tb_row1, text="Per Tanggal (Neraca):",
+            font=font_px(FONT_SIZE_BODY, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
+        self.as_of_box, self.ent_as_of, _ = create_date_input(
             tb_row1,
-            placeholder="",
-            width=12,
-            font=FONT_SMALL
+            initial_value=str(today),
+            title="Pilih Tanggal Cut-Off",
+            bg=BG_SURFACE_CARD,
         )
-        self.ent_as_of.insert(0, str(today))
-        self.ent_as_of.pack(side="left", padx=(SP_0, SP_2))
+        self.as_of_box.pack(side="left", padx=(SP_0, scale_dpi(SP_12)))
         self.ent_as_of.bind("<Return>", lambda e: self.load_data())
-
-        create_btn_datepicker(
-            tb_row1,
-            size="filter",
-            command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_as_of, title="Pilih Tanggal Cut-Off")
-        ).pack(side="left", padx=(SP_0, SP_12))
 
         # Tahun Buku (Ekuitas & CALK) & Pemilih Bulan Historis
         tk.Label(tb_row1, text="Tahun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
@@ -257,73 +271,33 @@ class ReportFinancialView(tk.Frame):
         self.cb_month.pack(side="left", padx=(SP_0, SP_8), ipady=SP_2)
         self.cb_month.bind("<<ComboboxSelected>>", lambda e: self._on_year_or_month_selected())
 
-        # Baris 2: Rentang Periode Laba Rugi & Arus Kas + Presets + Status Indicator
+        # Baris 3: Rentang Periode Laba Rugi & Arus Kas + Presets
         tb_row2 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
         tb_row2.pack(fill="x", padx=SP_12, pady=(SP_0, SP_8))
 
-        # Sync Status Indicator di kanan
-        self.lbl_status_sync = tk.Label(
-            tb_row2,
-            text="● Siap Memuat GL",
-            font=FONT_LABEL,
-            fg=COLOR_GREEN,
-            bg=BG_SURFACE_CARD
-        )
-        self.lbl_status_sync.pack(side="right")
+        tk.Label(
+            tb_row2, text="Periode (Laba Rugi & Arus Kas):",
+            font=font_px(FONT_SIZE_BODY, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
 
-        tk.Label(tb_row2, text="Periode (Laba Rugi & Arus Kas):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_start = ds_search_entry(
+        self.date_range_bar, self.ent_start, self.ent_end = create_date_range_input(
             tb_row2,
-            placeholder="",
-            width=12,
-            font=FONT_SMALL
+            start_value=str(first_day),
+            end_value=str(today),
+            start_title="Pilih Tanggal Awal LR",
+            end_title="Pilih Tanggal Akhir LR",
+            on_start_select=lambda d: self._on_custom_period_changed(start_dt=d),
+            on_end_select=lambda d: self._on_custom_period_changed(end_dt=d),
+            presets=[
+                ("Bulan Lalu", self._set_last_month),
+                ("Bulan Ini", self._set_this_month),
+                ("Tahun Ini", self._set_this_year),
+            ],
+            bg=BG_SURFACE_CARD,
         )
-        self.ent_start.insert(0, str(first_day))
-        self.ent_start.pack(side="left", padx=(SP_0, SP_2))
+        self.date_range_bar.pack(side="left")
         self.ent_start.bind("<Return>", lambda e: self.load_data())
-
-        create_btn_datepicker(
-            tb_row2,
-            size="filter",
-            command=lambda: DatePickerModal(
-                self.winfo_toplevel(),
-                target_entry=self.ent_start,
-                initial_date_str=self.ent_start.get(),
-                companion_entry=self.ent_end,
-                on_select=lambda d: self._on_custom_period_changed(start_dt=d),
-                title="Pilih Tanggal Awal LR"
-            )
-        ).pack(side="left", padx=(SP_0, SP_4))
-
-        tk.Label(tb_row2, text="s/d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
-
-        self.ent_end = ds_search_entry(
-            tb_row2,
-            placeholder="",
-            width=12,
-            font=FONT_SMALL
-        )
-        self.ent_end.insert(0, str(today))
-        self.ent_end.pack(side="left", padx=(SP_0, SP_2))
         self.ent_end.bind("<Return>", lambda e: self._on_custom_period_changed())
-
-        create_btn_datepicker(
-            tb_row2,
-            size="filter",
-            command=lambda: DatePickerModal(
-                self.winfo_toplevel(),
-                target_entry=self.ent_end,
-                initial_date_str=self.ent_end.get(),
-                companion_entry=self.ent_start,
-                on_select=lambda d: self._on_custom_period_changed(end_dt=d),
-                title="Pilih Tanggal Akhir LR"
-            )
-        ).pack(side="left", padx=(SP_0, SP_10))
-
-        # Quick Presets
-        create_btn_outline(tb_row2, text="Bulan Lalu", size="sm", command=self._set_last_month).pack(side="left", padx=(SP_0, SP_4))
-        create_btn_outline(tb_row2, text="Bulan Ini", size="sm", command=self._set_this_month).pack(side="left", padx=(SP_0, SP_4))
-        create_btn_outline(tb_row2, text="Tahun Ini", size="sm", command=self._set_this_year).pack(side="left", padx=(SP_0, SP_8))
 
         # 3. Main Notebook Tabs (Standard TOKOKU Notebook matching theme design tokens)
         main_card = FlatCardFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)

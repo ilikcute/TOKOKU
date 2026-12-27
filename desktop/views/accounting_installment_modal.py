@@ -15,15 +15,22 @@ from desktop.styles import (
     COLOR_PRIMARY,
     COLOR_RED,
     COLOR_YELLOW,
+    FONT_SIZE_BODY,
+    INPUT_HEIGHT_MD,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     center_window,
+    font_px,
     format_rupiah,
     parse_rupiah_input,
+    scale_dpi,
     TEXT_ERROR,
 )
-from desktop.design_system import FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION, ds_search_entry
+from desktop.design_system import (
+    FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION,
+    create_combobox_input, create_text_input, fit_modal_height,
+)
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.views.button_helper import create_btn_outline, create_btn_save, create_btn_cancel
 from desktop.views.modal_helper import StandardModal
@@ -47,25 +54,29 @@ class InstallmentPaymentModal(StandardModal):
             parent,
             title=f"{title_prefix} - {code_no}",
             subtitle="Validasi sisa tagihan, metode bayar, potongan/diskon, dan jurnal mutasi kas otomatis.",
-            width=640,
-            height=580,
+            width=620,
+            height=560,
             resizable=False,
+            scrollable=True,
         )
         self._build_ui()
 
     def _build_ui(self):
         is_ap = (self.mode == "AP")
         ref_no = self.target_data.get("payable_no" if is_ap else "receivable_no", "-")
+        input_font = font_px(FONT_SIZE_BODY)
+        self.option_add("*TCombobox*Listbox.font", input_font)
 
         btn_action_text = "Simpan Pembayaran Utang" if is_ap else "Simpan Setoran Piutang"
-        self.btn_submit = create_btn_save(self.bottom_bar, text=btn_action_text, command=self._submit_installment, size="sm")
-        self.btn_submit.pack(side="right", padx=(SP_0, SP_10))
+        self.btn_submit = create_btn_save(self.bottom_bar, text=btn_action_text, command=self._submit_installment, size="md")
+        self.btn_submit.pack(side="right", padx=(SP_0, SP_0))
+        self._sync_footer_order()
 
-        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
+        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=scale_dpi(SP_8), pady=scale_dpi(SP_8))
         main_frame.pack(fill="both", expand=True)
 
         summary_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        summary_card.pack(fill="x", pady=(SP_0, SP_12))
+        summary_card.pack(fill="x", pady=(SP_0, scale_dpi(SP_12)))
 
         sm_grid = tk.Frame(summary_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
         sm_grid.pack(fill="x")
@@ -96,62 +107,95 @@ class InstallmentPaymentModal(StandardModal):
         rem_frame.pack(fill="x", padx=SP_16, pady=(SP_0, SP_10))
         tk.Label(rem_frame, text=f"SISA TAGIHAN SAAT INI: {format_rupiah(rem_val)}", font=FONT_SUB_SECTION, fg=TEXT_ERROR, bg=BG_ERROR).pack(anchor="center")
 
-        # Form Inputs
-        form_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        form_card.pack(fill="both", expand=True)
-        form_box = tk.Frame(form_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
-        form_box.pack(fill="both", expand=True)
+        # Form Inputs (label di atas tiap field)
+        form_box = tk.Frame(main_frame, bg=BG_MAIN)
+        form_box.pack(fill="x")
 
-        # Row 1: Nominal Bayar & Tombol Bayar Lunas
-        r1 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=SP_4)
-        tk.Label(r1, text="Nominal Bayar (Rp) *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.ent_amount = ds_search_entry(r1, placeholder="", font=FONT_SUB_SECTION, width=16)
+        # Nominal Bayar + Tombol Bayar Lunas Penuh
+        tk.Label(form_box, text="Nominal Bayar (Rp) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        r1 = tk.Frame(form_box, bg=BG_MAIN)
+        r1.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        amt_wrap, self.ent_amount = create_text_input(r1, font=input_font, justify="right", bg=BG_INPUT_FIELD)
         amt_str = f"{rem_val:.2f}".rstrip("0").rstrip(".") if rem_val % 1 else str(int(rem_val))
         self.ent_amount.insert(0, amt_str)
-        self.ent_amount.pack(side="left", padx=(SP_0, SP_8), ipady=2)
-        create_btn_outline(r1, text="Bayar Lunas Penuh", size="sm", command=lambda: self._set_full_amount(rem_val)).pack(side="left")
+        amt_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_8)))
+        btn_full_holder = tk.Frame(r1, height=scale_dpi(INPUT_HEIGHT_MD), bg=BG_MAIN)
+        btn_full = create_btn_outline(btn_full_holder, text="Bayar Lunas Penuh", size="md", command=lambda: self._set_full_amount(rem_val))
+        btn_full_holder.configure(width=btn_full.winfo_reqwidth() + 2, height=scale_dpi(INPUT_HEIGHT_MD))
+        btn_full_holder.pack_propagate(False)
+        target_full = btn_full._geom_target() if hasattr(btn_full, "_geom_target") else btn_full
+        target_full.pack(fill="both", expand=True)
+        btn_full_holder.pack(side="left")
 
-        # Row 2: Potongan / Diskon Bayar & Denda Keterlambatan
-        r2 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x", pady=SP_4)
-        tk.Label(r2, text="Potongan / Diskon (Rp):", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.ent_discount = ds_search_entry(r2, placeholder="", font=FONT_BODY, width=16)
+        # 2 kolom: Potongan/Diskon & Denda
+        g_pair1 = tk.Frame(form_box, bg=BG_MAIN)
+        g_pair1.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        g_pair1.columnconfigure(0, weight=1, uniform="col")
+        g_pair1.columnconfigure(1, weight=1, uniform="col")
+
+        c_disc = tk.Frame(g_pair1, bg=BG_MAIN)
+        c_disc.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_disc, text="Potongan / Diskon (Rp)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        disc_wrap, self.ent_discount = create_text_input(c_disc, font=input_font, justify="right", bg=BG_INPUT_FIELD)
         self.ent_discount.insert(0, "0")
-        self.ent_discount.pack(side="left", padx=(SP_0, SP_10), ipady=1)
-        tk.Label(r2, text="Denda (Rp):", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_penalty = ds_search_entry(r2, placeholder="", font=FONT_BODY, width=12)
+        disc_wrap.pack(fill="x")
+
+        c_pen = tk.Frame(g_pair1, bg=BG_MAIN)
+        c_pen.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_pen, text="Denda (Rp)", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        pen_wrap, self.ent_penalty = create_text_input(c_pen, font=input_font, justify="right", bg=BG_INPUT_FIELD)
         self.ent_penalty.insert(0, "0")
-        self.ent_penalty.pack(side="left", ipady=1)
+        pen_wrap.pack(fill="x")
 
-        # Row 3: Metode Pembayaran & Nama Bank
-        r3 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
-        r3.pack(fill="x", pady=SP_4)
-        tk.Label(r3, text="Metode Pembayaran *:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.cb_method = ttk.Combobox(r3, values=["CASH", "TRANSFER", "DEBIT", "QRIS"], state="readonly", width=12)
+        # 2 kolom: Metode Pembayaran & Bank / E-Wallet
+        g_pair2 = tk.Frame(form_box, bg=BG_MAIN)
+        g_pair2.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        g_pair2.columnconfigure(0, weight=1, uniform="col")
+        g_pair2.columnconfigure(1, weight=1, uniform="col")
+
+        c_meth = tk.Frame(g_pair2, bg=BG_MAIN)
+        c_meth.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_meth, text="Metode Pembayaran *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        meth_wrap, self.cb_method = create_combobox_input(
+            c_meth, values=["CASH", "TRANSFER", "DEBIT", "QRIS"], state="readonly", font=input_font, bg=BG_MAIN
+        )
         self.cb_method.current(0)
-        self.cb_method.pack(side="left", padx=(SP_0, SP_10), ipady=2)
-        tk.Label(r3, text="Bank / E-Wallet:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_bank = ds_search_entry(r3, placeholder="", font=FONT_BODY, width=14)
-        self.ent_bank.pack(side="left", ipady=1)
+        meth_wrap.pack(fill="x")
 
-        # Row 4: No. Referensi Transaksi
-        r4 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
-        r4.pack(fill="x", pady=SP_4)
-        tk.Label(r4, text="No. Ref / Bukti Transfer:", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.ent_ref = ds_search_entry(r4, placeholder="", font=FONT_BODY, width=28)
-        self.ent_ref.pack(side="left", ipady=1)
+        c_bank = tk.Frame(g_pair2, bg=BG_MAIN)
+        c_bank.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_bank, text="Bank / E-Wallet", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        bank_wrap, self.ent_bank = create_text_input(c_bank, font=input_font, bg=BG_INPUT_FIELD)
+        bank_wrap.pack(fill="x")
 
-        # Row 5: Catatan / Keterangan
-        r5 = tk.Frame(form_box, bg=BG_SURFACE_CARD)
-        r5.pack(fill="x", pady=SP_4)
-        tk.Label(r5, text="Catatan Pembayaran:", font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.ent_notes = ds_search_entry(r5, placeholder="", font=FONT_BODY, width=36)
+        # No. Referensi (full width)
+        tk.Label(form_box, text="No. Ref / Bukti Transfer", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        ref_wrap, self.ent_ref = create_text_input(form_box, font=input_font, bg=BG_INPUT_FIELD)
+        ref_wrap.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+
+        # Catatan Pembayaran (full width)
+        tk.Label(form_box, text="Catatan Pembayaran", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        notes_wrap, self.ent_notes = create_text_input(form_box, font=input_font, bg=BG_INPUT_FIELD)
         self.ent_notes.insert(0, f"Pembayaran tagihan {ref_no}" if is_ap else f"Setoran cicilan piutang {ref_no}")
-        self.ent_notes.pack(side="left", ipady=1)
+        notes_wrap.pack(fill="x")
 
-        self.lbl_status = tk.Label(form_box, text="", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD)
-        self.lbl_status.pack(anchor="w", pady=(SP_8, SP_0))
+        self.lbl_status = tk.Label(form_box, text="", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_MAIN, anchor="w")
+        fit_modal_height(self, main_frame, self.parent)
+        self.after_idle(lambda: fit_modal_height(self, main_frame, self.parent))
 
     def _set_full_amount(self, rem_val: float):
         self.ent_amount.delete(0, "end")

@@ -27,7 +27,9 @@ from desktop.styles import (
 )
 from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.design_system import (
-    build_page_container, build_toolbar, build_tree_card,
+    build_page_container, build_list_header, make_toolbar_button,
+    pack_filter_control, set_list_count_text, build_tree_card,
+    create_combobox_input, create_text_input, fit_modal_height,
     ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button
 )
 from desktop.api_client import api_client, run_in_background, ForbiddenError
@@ -35,7 +37,8 @@ from desktop.locale_id import today_wib, get_today_wib
 from desktop.logger import get_logger
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_success,
-    create_btn_danger, create_btn_edit, create_btn_datepicker
+    create_btn_danger, create_btn_delete_outline, create_btn_edit,
+    create_btn_datepicker, create_tab_button, set_tab_button_state
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.views.pagination_helper import TablePaginator
@@ -108,22 +111,23 @@ class LeaveRequestModal(StandardModal):
             title="Ajukan Cuti / Izin / Sakit Karyawan",
             subtitle="Pengajuan yang disetujui otomatis menyinkronkan Jadwal Shift dan Absensi.",
             icon_symbol="",
-            width=580,
-            height=500,
+            width=600,
+            height=520,
             resizable=False,
+            scrollable=False,
         )
         self._build_body()
         self._build_footer()
+        fit_modal_height(self, self._body_frame, parent)
         self._refresh_quota_badge()
 
     def _build_body(self):
-        in_f = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        in_f = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=scale_dpi(SP_16), pady=scale_dpi(SP_16))
         in_f.pack(fill="both", expand=True)
+        self._body_frame = in_f
 
         # 1. Karyawan
-        r1 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, SP_6))
-        tk.Label(r1, text="Karyawan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(in_f, text="Karyawan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
 
         if not self.is_manager and self.current_user.get("id"):
             cur_id = self.current_user["id"]
@@ -134,63 +138,79 @@ class LeaveRequestModal(StandardModal):
                 "store_id": self.current_user.get("store_id") or 1,
             }]
         user_vals = [f"{u.get('id')} - {u.get('full_name')} ({u.get('display_nik') or u.get('nik') or '-'})" for u in self.active_users]
-        self.cb_user = ttk.Combobox(r1, values=user_vals, state="readonly", width=36)
+        u_wrap, self.cb_user = create_combobox_input(in_f, values=user_vals, state="readonly", bg=BG_SURFACE_CARD)
         if user_vals:
             cur_uid = self.current_user.get("id")
             idx = next((i for i, u in enumerate(self.active_users) if u.get("id") == cur_uid), 0)
             self.cb_user.current(idx)
-        self.cb_user.pack(side="left", fill="x", expand=True)
-        self.cb_user.bind("<<ComboboxSelected>>", lambda e: self._refresh_quota_badge())
+        u_wrap.pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        self.cb_user.bind("<<ComboboxSelected>>", lambda e: self._refresh_quota_badge(), add="+")
 
         # Badge Saldo Kuota
         self.lbl_quota = tk.Label(
             in_f, text="Memuat saldo kuota cuti tahunan...",
             font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD, anchor="w"
         )
-        self.lbl_quota.pack(fill="x", pady=(0, SP_8))
+        self.lbl_quota.pack(fill="x", pady=(0, scale_dpi(SP_12)))
 
-        # 2. Jenis & Toko
-        r2 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r2, text="Jenis Pengajuan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.cb_type = ttk.Combobox(r2, values=[lbl for _, lbl in LEAVE_OPTIONS], state="readonly", width=36)
+        # 2. Jenis & Toko (2 kolom)
+        grid_ts = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        grid_ts.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        grid_ts.columnconfigure(0, weight=1, uniform="col")
+        grid_ts.columnconfigure(1, weight=1, uniform="col")
+
+        c_type = tk.Frame(grid_ts, bg=BG_SURFACE_CARD)
+        c_type.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_type, text="Jenis Pengajuan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        t_wrap, self.cb_type = create_combobox_input(c_type, values=[lbl for _, lbl in LEAVE_OPTIONS], state="readonly", bg=BG_SURFACE_CARD)
         self.cb_type.current(0)
-        self.cb_type.pack(side="left", fill="x", expand=True)
+        t_wrap.pack(fill="x")
 
-        r3 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r3.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r3, text="Toko / Cabang:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        c_store = tk.Frame(grid_ts, bg=BG_SURFACE_CARD)
+        c_store.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_store, text="Toko / Cabang", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         store_vals = [f"{s.get('id')} - {s.get('name')}" for s in self.stores] or ["1 - Default Store"]
-        self.cb_store = ttk.Combobox(r3, values=store_vals, state="readonly", width=36)
+        s_wrap, self.cb_store = create_combobox_input(c_store, values=store_vals, state="readonly", bg=BG_SURFACE_CARD)
         self.cb_store.current(0)
-        self.cb_store.pack(side="left", fill="x", expand=True)
+        s_wrap.pack(fill="x")
 
-        # 3. Rentang Tanggal
-        r4 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r4.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r4, text="Tanggal Mulai:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        # 3. Rentang Tanggal (2 kolom)
+        grid_dt = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        grid_dt.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        grid_dt.columnconfigure(0, weight=1, uniform="col")
+        grid_dt.columnconfigure(1, weight=1, uniform="col")
+
         t_def = str(get_today_wib())
-        self.ent_start = _mk_entry(r4, value=t_def, width=105)
-        self.ent_start.pack(side="left", padx=(0, SP_4))
-        create_btn_datepicker(r4, target_entry=self.ent_start, size="sm", parent_modal=self).pack(side="left", padx=(0, SP_10))
+        c_sdate = tk.Frame(grid_dt, bg=BG_SURFACE_CARD)
+        c_sdate.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_sdate, text="Tanggal Mulai", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        sd_row = tk.Frame(c_sdate, bg=BG_SURFACE_CARD)
+        sd_row.pack(fill="x")
+        sd_wrap, self.ent_start = create_text_input(sd_row)
+        self.ent_start.insert(0, t_def)
+        sd_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        create_btn_datepicker(sd_row, target_entry=self.ent_start, size="md", parent_modal=self).pack(side="left")
 
-        tk.Label(r4, text="s.d:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_end = _mk_entry(r4, value=t_def, width=105)
-        self.ent_end.pack(side="left", padx=(0, SP_4))
-        create_btn_datepicker(r4, target_entry=self.ent_end, size="sm", parent_modal=self).pack(side="left")
+        c_edate = tk.Frame(grid_dt, bg=BG_SURFACE_CARD)
+        c_edate.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_edate, text="Tanggal Selesai", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        ed_row = tk.Frame(c_edate, bg=BG_SURFACE_CARD)
+        ed_row.pack(fill="x")
+        ed_wrap, self.ent_end = create_text_input(ed_row)
+        self.ent_end.insert(0, t_def)
+        ed_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        create_btn_datepicker(ed_row, target_entry=self.ent_end, size="md", parent_modal=self).pack(side="left")
 
         # 4. Alasan
-        r5 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r5.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r5, text="Alasan / Keperluan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.ent_reason = _mk_entry(r5, placeholder="Jelaskan alasan cuti/izin/sakit...")
-        self.ent_reason.pack(side="left", fill="x", expand=True)
+        tk.Label(in_f, text="Alasan / Keperluan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        rs_wrap, self.ent_reason = create_text_input(in_f)
+        rs_wrap.pack(fill="x", pady=(0, scale_dpi(SP_12)))
 
         # 5. Lampiran Opsional
+        tk.Label(in_f, text="Lampiran (Opsional)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         r6 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
         r6.pack(fill="x")
-        tk.Label(r6, text="Lampiran (Opsional):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        create_btn_secondary(r6, text="Pilih Foto Surat Dokter/Bukti", command=self._pick_attachment, size="sm").pack(side="left", padx=(0, SP_8))
+        create_btn_secondary(r6, text="Pilih Foto Surat Dokter/Bukti", command=self._pick_attachment, size="sm").pack(side="left", padx=(0, scale_dpi(SP_8)))
         self.lbl_att = tk.Label(r6, text="Belum ada file", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_att.pack(side="left")
 
@@ -291,16 +311,19 @@ class OvertimeRequestModal(StandardModal):
             title="Ajukan Surat Perintah Lembur (SPKL)",
             subtitle="Catat rencana jam lembur karyawan untuk disetujui Supervisor.",
             icon_symbol="",
-            width=540,
-            height=410,
+            width=560,
+            height=430,
             resizable=False,
+            scrollable=False,
         )
         self._build_body()
         self._build_footer()
+        fit_modal_height(self, self._body_frame, parent)
 
     def _build_body(self):
-        in_f = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        in_f = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=scale_dpi(SP_16), pady=scale_dpi(SP_16))
         in_f.pack(fill="both", expand=True)
+        self._body_frame = in_f
 
         if not self.is_manager and self.current_user.get("id"):
             cur_id = self.current_user["id"]
@@ -310,44 +333,49 @@ class OvertimeRequestModal(StandardModal):
                 "nik": self.current_user.get("nik") or "-",
             }]
 
-        r1 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r1, text="Karyawan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(in_f, text="Karyawan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         user_vals = [f"{u.get('id')} - {u.get('full_name')} ({u.get('display_nik') or u.get('nik') or '-'})" for u in self.active_users]
-        self.cb_user = ttk.Combobox(r1, values=user_vals, state="readonly", width=34)
+        u_wrap, self.cb_user = create_combobox_input(in_f, values=user_vals, state="readonly", bg=BG_SURFACE_CARD)
         if user_vals:
             self.cb_user.current(0)
-        self.cb_user.pack(side="left", fill="x", expand=True)
+        u_wrap.pack(fill="x", pady=(0, scale_dpi(SP_12)))
 
-        r2 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r2, text="Toko / Cabang:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(in_f, text="Toko / Cabang", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         store_vals = [f"{s.get('id')} - {s.get('name')}" for s in self.stores] or ["1 - Default Store"]
-        self.cb_store = ttk.Combobox(r2, values=store_vals, state="readonly", width=34)
+        s_wrap, self.cb_store = create_combobox_input(in_f, values=store_vals, state="readonly", bg=BG_SURFACE_CARD)
         self.cb_store.current(0)
-        self.cb_store.pack(side="left", fill="x", expand=True)
+        s_wrap.pack(fill="x", pady=(0, scale_dpi(SP_12)))
 
-        r3 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r3.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r3, text="Tanggal Lembur:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.ent_date = _mk_entry(r3, value=str(get_today_wib()), width=110)
-        self.ent_date.pack(side="left", padx=(0, SP_4))
-        create_btn_datepicker(r3, target_entry=self.ent_date, size="sm", parent_modal=self).pack(side="left")
+        tk.Label(in_f, text="Tanggal Lembur", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        d_row = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        d_row.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        d_wrap, self.ent_date = create_text_input(d_row)
+        self.ent_date.insert(0, str(get_today_wib()))
+        d_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        create_btn_datepicker(d_row, target_entry=self.ent_date, size="md", parent_modal=self).pack(side="left")
 
-        r4 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r4.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r4, text="Jam Mulai:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.ent_in = _mk_entry(r4, value="17:00:00", width=95)
-        self.ent_in.pack(side="left", padx=(0, SP_10))
-        tk.Label(r4, text="s.d Selesai:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_out = _mk_entry(r4, value="20:00:00", width=95)
-        self.ent_out.pack(side="left")
+        grid_tm = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        grid_tm.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        grid_tm.columnconfigure(0, weight=1, uniform="col")
+        grid_tm.columnconfigure(1, weight=1, uniform="col")
 
-        r5 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r5.pack(fill="x")
-        tk.Label(r5, text="Uraian Tugas:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.ent_reason = _mk_entry(r5, placeholder="Contoh: Stock Opname bulanan / bongkar muat...")
-        self.ent_reason.pack(side="left", fill="x", expand=True)
+        c_in = tk.Frame(grid_tm, bg=BG_SURFACE_CARD)
+        c_in.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_in, text="Jam Mulai", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        in_wrap, self.ent_in = create_text_input(c_in)
+        self.ent_in.insert(0, "17:00:00")
+        in_wrap.pack(fill="x")
+
+        c_out = tk.Frame(grid_tm, bg=BG_SURFACE_CARD)
+        c_out.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_out, text="Jam Selesai", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        out_wrap, self.ent_out = create_text_input(c_out)
+        self.ent_out.insert(0, "20:00:00")
+        out_wrap.pack(fill="x")
+
+        tk.Label(in_f, text="Uraian Tugas", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        rs_wrap, self.ent_reason = create_text_input(in_f)
+        rs_wrap.pack(fill="x")
 
     def _build_footer(self):
         create_btn_primary(self.bottom_bar, text="Kirim Pengajuan Lembur", command=self._save, size="sm").pack(side="right")
@@ -459,51 +487,83 @@ class EmployeeLeaveView(tk.Frame):
             v.pack(anchor="w", pady=(SP_2, 0))
             self.kpi_vals[k] = v
 
-        # 2. Toolbar 2-Baris
-        _, u_inner = build_toolbar(container)
+        # 2. Tab Bar (di luar header daftar, memakai create_tab_button standar)
+        tab_bar = tk.Frame(container, bg=BG_MAIN)
+        tab_bar.pack(fill="x", pady=(0, SP_8))
 
-        r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, SP_6))
-
-        self.btn_tab_leave = create_btn_primary(r1, text="Cuti, Izin & Sakit", command=lambda: self._switch_mode("leave"), size="sm")
+        self.btn_tab_leave = create_tab_button(
+            tab_bar, text="Cuti, Izin & Sakit", command=lambda: self._switch_mode("leave"), is_active=True
+        )
         self.btn_tab_leave.pack(side="left", padx=(0, SP_6))
 
-        self.btn_tab_ot = create_btn_secondary(r1, text="Lembur (SPKL)", command=lambda: self._switch_mode("overtime"), size="sm")
-        self.btn_tab_ot.pack(side="left", padx=(0, SP_12))
+        self.btn_tab_ot = create_tab_button(
+            tab_bar, text="Lembur (SPKL)", command=lambda: self._switch_mode("overtime"), is_active=False
+        )
+        self.btn_tab_ot.pack(side="left")
 
-        create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
-        self.btn_quota = create_btn_secondary(r1, text="Kuota Cuti", command=self._open_quota_dialog, size="sm")
-        self.btn_quota.pack(side="right", padx=(0, SP_4))
-        self.btn_cancel = create_btn_secondary(r1, text="Batalkan", command=self._cancel_selected, size="sm")
-        self.btn_cancel.pack(side="right", padx=(0, SP_4))
-        self.btn_reject = create_btn_danger(r1, text="Tolak", command=self._reject_selected, size="sm")
-        self.btn_reject.pack(side="right", padx=(0, SP_4))
-        self.btn_approve = create_btn_secondary(r1, text="Setujui", command=self._approve_selected, size="sm")
-        self.btn_approve.pack(side="right", padx=(0, SP_4))
-        self.btn_add = create_btn_primary(r1, text="Ajukan Baru", command=self._open_create_modal, size="sm")
-        self.btn_add.pack(side="right", padx=(0, SP_6))
+        # 3. Header daftar 2 baris (tanpa judul di atas toolbar, tanpa Segarkan; padding 16px, tinggi kontrol 40px)
+        (
+            _hdr_card,
+            self._action_bar,
+            grp_primary,
+            grp_selection,
+            grp_data,
+            r2,
+            self.lbl_count,
+        ) = build_list_header(container, noun="pengajuan")
+        self._toolbar_groups = self._action_bar._toolbar_groups
 
-        r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x")
+        # Row 1: Tombol Aksi
+        self.btn_add = make_toolbar_button(
+            grp_primary, create_btn_primary, text="Ajukan Baru", command=self._open_create_modal
+        )
+        self.btn_approve = make_toolbar_button(
+            grp_selection, create_btn_secondary, text="Setujui", command=self._approve_selected, gap=SP_8
+        )
+        self.btn_cancel = make_toolbar_button(
+            grp_selection, create_btn_secondary, text="Batalkan", command=self._cancel_selected, gap=SP_8
+        )
+        self.btn_reject = make_toolbar_button(
+            grp_selection, create_btn_delete_outline, text="Tolak", command=self._reject_selected
+        )
+        self.btn_quota = make_toolbar_button(
+            grp_data, create_btn_secondary, text="Kuota Cuti", command=self._open_quota_dialog
+        )
 
+        # Row 2: Filter Toko, Status, Pencarian & Filter (tinggi seragam 40px)
         ds_filter_label(r2, text="Toko:").pack(side="left", padx=(0, SP_4))
-        self.cb_store = ds_filter_combobox(r2, values=["Semua Toko"], width=18, command=lambda _: self.load_data())
+        self.cb_store = pack_filter_control(
+            r2,
+            ds_filter_combobox,
+            values=["Semua Toko"],
+            width=18,
+            command=lambda _: self.load_data(),
+            width_px=180,
+        )
         self.cb_store.set("Semua Toko")
-        self.cb_store.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(r2, text="Status:").pack(side="left", padx=(0, SP_4))
-        self.cb_status = ds_filter_combobox(
-            r2, values=["Semua", "PENDING", "APPROVED", "REJECTED", "CANCELLED"],
-            width=14, command=lambda _: self.load_data()
+        self.cb_status = pack_filter_control(
+            r2,
+            ds_filter_combobox,
+            values=["Semua", "PENDING", "APPROVED", "REJECTED", "CANCELLED"],
+            width=14,
+            command=lambda _: self.load_data(),
+            width_px=150,
         )
         self.cb_status.set("Semua")
-        self.cb_status.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, SP_4))
-        self.ent_search = ds_search_entry(r2, placeholder_text="Nama / NIK / Alasan...", width=180, command=self.load_data)
-        self.ent_search.pack(side="left", padx=(0, SP_8))
+        self.ent_search = pack_filter_control(
+            r2,
+            ds_search_entry,
+            placeholder_text="Nama / NIK / Alasan...",
+            width=180,
+            command=self.load_data,
+            width_px=210,
+        )
 
-        ds_filter_button(r2, text="Filter", command=self.load_data).pack(side="left")
+        pack_filter_control(r2, ds_filter_button, text="Filter", command=self.load_data, gap=0)
 
         # 3. Tabel Utama & Paginasi
         table_card, tree_box = build_tree_card(container, expand=True, pady=(0, SP_8))
@@ -574,8 +634,8 @@ class EmployeeLeaveView(tk.Frame):
         if self.mode == new_mode:
             return
         self.mode = new_mode
-        self.btn_tab_leave.set_variant("primary" if new_mode == "leave" else "secondary")
-        self.btn_tab_ot.set_variant("primary" if new_mode == "overtime" else "secondary")
+        set_tab_button_state(self.btn_tab_leave, is_active=(new_mode == "leave"))
+        set_tab_button_state(self.btn_tab_ot, is_active=(new_mode == "overtime"))
         self.btn_cancel.configure(state="normal" if new_mode == "leave" else "disabled")
         self._configure_columns()
         self.load_data()
@@ -661,6 +721,7 @@ class EmployeeLeaveView(tk.Frame):
                     r.get("store_name", "-"), r.get("reason", "-"), approver,
                 )
             self.tree.insert("", "end", iid=str(r.get("id")), values=vals, tags=(zebra, st_tag))
+        set_list_count_text(self.lbl_count, len(items), self.total_records, "pengajuan")
 
     def _update_kpis(self, items: List[Dict[str, Any]], total: int):
         self.kpi_vals["total"].configure(text=str(total))

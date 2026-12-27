@@ -34,6 +34,9 @@ from desktop.styles import (
     COLOR_WARNING,
     COLOR_YELLOW,
     FONT_NAME,
+    FONT_SIZE_BODY,
+    INPUT_HEIGHT_MD,
+    font_px,
     scale_dpi,
     setup_treeview_zebra_striping,
     get_zebra_tag,
@@ -47,7 +50,14 @@ from desktop.spacing import (
     SP_12,
     SP_16,
 )
-from desktop.design_system import ds_filter_combobox, ds_search_entry, ds_filter_button
+from desktop.design_system import (
+    FONT_CAPTION,
+    create_date_range_input,
+    ds_filter_combobox,
+    ds_search_entry,
+    ds_filter_button,
+    make_toolbar_button,
+)
 from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.locale_id import get_today_wib, get_now_wib, parse_date_input
 from desktop.logger import get_logger
@@ -113,7 +123,7 @@ class ReportAttendanceView(tk.Frame):
         self.main_app = main_app
 
         self.current_page = 1
-        self.page_size = 30
+        self.page_size = 25
         self.total_records = 0
         self.all_records_cache: List[Dict[str, Any]] = []
 
@@ -183,49 +193,51 @@ class ReportAttendanceView(tk.Frame):
         btn_csv = create_btn_outline(r1, text="CSV", command=self._export_csv, size="sm")
         btn_csv.pack(side="right", padx=(0, SP_6))
 
-        # Row 2: Filter Controls
+        # Row 2: Periode Tanggal + Tombol Terapkan
         r2 = tk.Frame(tb_box, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x")
+        r2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
-        # Periode Tanggal
-        tk.Label(r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(
+            r2, text="Periode:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(0, scale_dpi(SP_8)))
 
         today = get_today_wib()
         start_def = (today - datetime.timedelta(days=30)).strftime("%d/%m/%Y")
         end_def = today.strftime("%d/%m/%Y")
 
-        self.ent_start_date = ds_search_entry(r2, placeholder="", width=12, font=FONT_SMALL)
-        self.ent_start_date.insert(0, start_def)
-        self.ent_start_date.pack(side="left", padx=(0, SP_2))
+        self.date_range_bar, self.ent_start_date, self.ent_end_date = create_date_range_input(
+            r2,
+            start_value=start_def,
+            end_value=end_def,
+            bg=BG_SURFACE_CARD,
+        )
+        self.date_range_bar.pack(side="left")
 
-        btn_cal1 = create_btn_datepicker(r2, target_entry=self.ent_start_date)
-        btn_cal1.pack(side="left", padx=(0, SP_6))
+        act_box = tk.Frame(r2, bg=BG_SURFACE_CARD)
+        act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
+        make_toolbar_button(
+            act_box, create_btn_secondary, text="Terapkan", command=self._on_search,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
+        )
 
-        tk.Label(r2, text="s.d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_6))
+        # Row 3: Filter Toko, Bagian, Status & Pencarian
+        r3 = tk.Frame(tb_box, bg=BG_SURFACE_CARD)
+        r3.pack(fill="x")
 
-        self.ent_end_date = ds_search_entry(r2, placeholder="", width=12, font=FONT_SMALL)
-        self.ent_end_date.insert(0, end_def)
-        self.ent_end_date.pack(side="left", padx=(0, SP_2))
-
-        btn_cal2 = create_btn_datepicker(r2, target_entry=self.ent_end_date)
-        btn_cal2.pack(side="left", padx=(0, SP_12))
-
-        # Filter Toko
-        tk.Label(r2, text="Toko:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cmb_store = ds_filter_combobox(r2, values=["Semua Toko"], width=15)
+        tk.Label(r3, text="Toko:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.cmb_store = ds_filter_combobox(r3, values=["Semua Toko"], width=15)
         self.cmb_store.set("Semua Toko")
         self.cmb_store.pack(side="left", padx=(0, SP_10))
 
-        # Filter Jabatan/Role
-        tk.Label(r2, text="Bagian:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cmb_role = ds_filter_combobox(r2, values=["Semua Bagian"], width=15)
+        tk.Label(r3, text="Bagian:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.cmb_role = ds_filter_combobox(r3, values=["Semua Bagian"], width=15)
         self.cmb_role.set("Semua Bagian")
         self.cmb_role.pack(side="left", padx=(0, SP_10))
 
-        # Filter Status
-        tk.Label(r2, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        tk.Label(r3, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.cmb_status = ds_filter_combobox(
-            r2,
+            r3,
             values=[
                 "Semua Status",
                 "PRESENT (Tepat Waktu)",
@@ -243,11 +255,8 @@ class ReportAttendanceView(tk.Frame):
         self.cmb_status.pack(side="left", padx=(0, SP_10))
 
         # Search Box
-        self.ent_search = ds_search_entry(r2, placeholder_text="Cari Nama / NIK / ID...", width=160, command=self._on_search)
+        self.ent_search = ds_search_entry(r3, placeholder_text="Cari Nama / NIK / ID...", width=180, command=self._on_search)
         self.ent_search.pack(side="left", padx=(0, SP_8))
-
-        btn_apply = ds_filter_button(r2, text="Terapkan", command=self._on_search)
-        btn_apply.pack(side="left")
 
         # 4. Data Table (Treeview)
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_4)
@@ -294,9 +303,9 @@ class ReportAttendanceView(tk.Frame):
         # 5. Pagination Bar
         self.paginator = TablePaginator(
             main_card, on_page_changed_callback=lambda: self.load_data(reset_page=False),
-            page_size=30, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
+            page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
         )
-        self.paginator.pack(fill="x", padx=SP_16, pady=SP_8)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=SP_8, before=table_frame)
 
     def _init_data(self):
         """Memuat daftar referensi toko dan role di background."""

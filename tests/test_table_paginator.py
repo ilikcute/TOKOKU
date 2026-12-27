@@ -135,3 +135,32 @@ def test_paginator_option_all_over_threshold_confirm_and_cancel(root):
 
     slice_data, _ = paginator.get_slice(data)
     assert len(slice_data) == 1200
+
+
+def test_paginator_set_compact_updates_buttons_and_page_size_selector(root):
+    frame = tk.Frame(root)
+    paginator = TablePaginator(frame, lambda: None, page_size=25, compact=True)
+    paginator.update_pagination(100)
+    assert paginator.btn_first.cget("text") == "«"
+    assert paginator.btn_last.cget("text") == "»"
+    assert paginator._size_box.winfo_manager() == ""
+    assert paginator.lbl_page.cget("text") == "1 / 4"
+    assert paginator.lbl_info.cget("text") == "1-25 / 100"
+
+    paginator.set_compact(False)
+    assert paginator.btn_first.cget("text") == "Awal"
+    assert paginator.btn_prev.cget("text") == "◀ Prev"
+    assert paginator.btn_next.cget("text") == "Next ▶"
+    assert paginator.btn_last.cget("text") == "Akhir"
+    assert paginator._size_box.winfo_manager() == "pack"
+    assert paginator.lbl_page.cget("text") == "Hal 1 / 4"
+    assert paginator.lbl_info.cget("text") == "Menampilkan 1-25 dari 100 data (25 baris/hal)"
+
+    paginator.set_compact(True)
+    assert paginator.btn_first.cget("text") == "«"
+    assert paginator.btn_prev.cget("text") == "◀"
+    assert paginator.btn_next.cget("text") == "▶"
+    assert paginator.btn_last.cget("text") == "»"
+    assert paginator._size_box.winfo_manager() == ""
+    assert paginator.lbl_page.cget("text") == "1 / 4"
+    assert paginator.lbl_info.cget("text") == "1-25 / 100"

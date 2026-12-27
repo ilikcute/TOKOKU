@@ -43,6 +43,10 @@ from desktop.design_system import (
     FONT_SECTION,
     FONT_SUB_SECTION,
     auto_wrap_label,
+    build_list_header,
+    make_toolbar_button,
+    pack_filter_control,
+    set_list_count_text,
     ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
@@ -92,15 +96,9 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # Main Content Card
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        main_card.pack(fill="both", expand=True)
-
-        f = main_card
-
         # Info Box
-        info = tk.Frame(f, bg=BG_DARK_RED, padx=SP_12, pady=SP_6)
-        info.pack(fill="x", padx=SP_12, pady=(SP_10, SP_0))
+        info = tk.Frame(container, bg=BG_DARK_RED, padx=SP_12, pady=SP_6)
+        info.pack(fill="x", pady=(SP_0, SP_4))
         lbl_info = tk.Label(
             info,
             text="Retur Pembelian: Jika ada barang cacat/rusak/expired saat penerimaan, proses retur ini OTOMATIS MENGURANGI STOK & mencatat riwayat retur.",
@@ -111,65 +109,79 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
         lbl_info.pack(anchor="w")
         auto_wrap_label(lbl_info)
 
-        # Toolbar (2 Baris agar responsif pada resolusi 1366x768)
-        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
-        tb.pack(fill="x")
+        # Header daftar 2 baris (tanpa judul di atas toolbar, padding 16px, tinggi kontrol 40px)
+        (
+            _hdr_card,
+            self._action_bar,
+            grp_primary,
+            grp_selection,
+            _grp_data,
+            tb_filters,
+            self.lbl_count_ret,
+        ) = build_list_header(container, noun="retur")
+        self._toolbar_groups = self._action_bar._toolbar_groups
 
-        # Baris 1: Judul Modul & Tombol Aksi Utama
-        tb_actions = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_actions.pack(fill="x", pady=(0, SP_4))
-
-        tk.Label(
-            tb_actions,
-            text="RETUR PEMBELIAN KE SUPPLIER (PURCHASE RETURN)",
-            font=FONT_SUB_SECTION,
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(SP_2, SP_10))
-
-        btn_refresh = create_btn_secondary(
-            tb_actions, text="Segarkan", command=self.load_data, size="sm"
+        # Baris 1: Tombol Aksi Utama
+        make_toolbar_button(
+            grp_primary,
+            create_btn_primary,
+            text="Proses Retur",
+            command=self.open_add_ret_dialog,
         )
-        btn_refresh.pack(side="right")
 
-        self.btn_print = create_btn_secondary(
-            tb_actions, text="Cetak Retur", command=self.print_selected_ret, size="sm"
+        self.btn_view = make_toolbar_button(
+            grp_selection,
+            create_btn_secondary,
+            text="Detail Retur",
+            command=self.view_selected_ret_details,
+            gap=SP_8,
         )
-        self.btn_print.pack(side="right", padx=SP_4)
-        self.btn_print.configure(state="disabled")
-
-        self.btn_view = create_btn_primary(
-            tb_actions, text="Detail Retur", command=self.view_selected_ret_details, size="sm"
-        )
-        self.btn_view.pack(side="right", padx=SP_4)
         self.btn_view.configure(state="disabled")
 
-        btn_add = create_btn_danger(
-            tb_actions, text="Proses Retur", command=self.open_add_ret_dialog, size="sm"
+        self.btn_print = make_toolbar_button(
+            grp_selection,
+            create_btn_secondary,
+            text="Cetak Retur",
+            command=self.print_selected_ret,
         )
-        btn_add.pack(side="right", padx=SP_4)
+        self.btn_print.configure(state="disabled")
 
-        # Baris 2: Filter Data
-        tb_filters = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_filters.pack(fill="x")
-
+        # Baris 2: Filter Data (tinggi seragam 40px)
         ds_filter_label(tb_filters, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_ret_supp_filter = ds_filter_combobox(
-            tb_filters, values=["Semua Supplier"], width=18,
-            command=lambda e: self.load_data(reset_page=True)
+        self.cb_ret_supp_filter = pack_filter_control(
+            tb_filters,
+            ds_filter_combobox,
+            values=["Semua Supplier"],
+            width=18,
+            command=lambda e: self.load_data(reset_page=True),
+            width_px=180,
         )
         self.cb_ret_supp_filter.current(0)
-        self.cb_ret_supp_filter.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(tb_filters, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search_ret = ds_search_entry(
-            tb_filters, placeholder_text="No. Retur / Alasan / Supplier...", width=180,
-            command=lambda: self._debounce_search(lambda: self.load_data(reset_page=True))
+        self.ent_search_ret = pack_filter_control(
+            tb_filters,
+            ds_search_entry,
+            placeholder_text="No. Retur / Alasan / Supplier...",
+            width=180,
+            command=lambda: self._debounce_search(lambda: self.load_data(reset_page=True)),
+            width_px=220,
         )
-        self.ent_search_ret.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_reset_ret = ds_filter_button(tb_filters, text="↺ Reset", style="secondary", command=self._reset_ret_filters)
-        btn_reset_ret.pack(side="left", padx=(SP_0, SP_10))
+        pack_filter_control(
+            tb_filters,
+            ds_filter_button,
+            text="↺ Reset",
+            style="secondary",
+            command=self._reset_ret_filters,
+            gap=0,
+        )
+
+        # Main Content Card
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        main_card.pack(fill="both", expand=True)
+
+        f = main_card
 
         # Pagination (Dipasang lebih dulu ke sisi bawah agar tidak terpotong di layar 1366x768)
         self.paginator_ret = TablePaginator(f, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
@@ -252,7 +264,9 @@ class ProcurementReturnView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame
                 r.get("processed_by", "-"),
                 r.get("notes", "-")
             ), tags=(get_zebra_tag(idx),))
-        self.paginator_ret.update_pagination(getattr(self, "ret_total_count", len(self.ret_list)))
+        total_ret = getattr(self, "ret_total_count", len(self.ret_list))
+        self.paginator_ret.update_pagination(total_ret)
+        set_list_count_text(self.lbl_count_ret, len(self.ret_list), total_ret, "retur")
         self._update_ret_action_buttons()
 
 

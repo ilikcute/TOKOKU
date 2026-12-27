@@ -25,13 +25,17 @@ from desktop.styles import (
     COLOR_PURPLE,
     COLOR_YELLOW,
     FONT_NAME,
+    FONT_SIZE_BODY,
     FONT_SMALL,
+    INPUT_HEIGHT_MD,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    font_px,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
@@ -44,7 +48,15 @@ from desktop.spacing import (
     SP_6,
     SP_8,
 )
-from desktop.design_system import ds_filter_combobox, ds_filter_label, ds_search_entry
+from desktop.design_system import (
+    FONT_CAPTION,
+    auto_wrap_label,
+    create_date_range_input,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+    make_toolbar_button,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
@@ -58,7 +70,6 @@ from desktop.views.button_helper import (
     create_btn_outline,
     create_btn_datepicker,
 )
-from desktop.design_system import auto_wrap_label
 from desktop.styles import FONT_BOLD, FONT_LABEL, FONT_MICRO
 
 
@@ -544,74 +555,52 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         )
         btn_export.pack(side="right")
 
-        # Filter Controls Row
+        # Filter Controls Row 1: Periode + Preset + Filter
         filt_row = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
-        filt_row.pack(fill="x", pady=(SP_2, SP_0))
+        filt_row.pack(fill="x", pady=(scale_dpi(SP_2), scale_dpi(SP_8)))
 
-        # Periode Mulai
-        tk.Label(filt_row, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        
+        tk.Label(
+            filt_row, text="Periode:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
+
         today_wib = get_today_wib()
-        self.ent_start_date = ds_search_entry(
-            filt_row, placeholder="", width=12, font=FONT_MICRO
-        )
-        self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
         today_30_days_ago = today_wib - timedelta(days=30)
-        self.ent_start_date.insert(0, str(today_30_days_ago))
-
-        btn_pick_start = create_btn_datepicker(
-            filt_row, size="filter",
-            command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get(), companion_entry=self.ent_end_date, max_range_days=31)
+        self.date_range_bar, self.ent_start_date, self.ent_end_date = create_date_range_input(
+            filt_row,
+            start_value=str(today_30_days_ago),
+            end_value=str(today_wib),
+            max_range_days=31,
+            presets=[
+                ("Hari Ini", self._set_filter_today),
+                ("Bulan Ini", self._set_filter_this_month),
+            ],
+            bg=BG_SURFACE_CARD,
         )
-        btn_pick_start.pack(side="left", padx=(SP_0, SP_6))
+        self.date_range_bar.pack(side="left")
 
-        tk.Label(filt_row, text="s.d", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
-
-        # Periode Sampai
-        self.ent_end_date = ds_search_entry(
-            filt_row, placeholder="", width=12, font=FONT_MICRO
+        act_box = tk.Frame(filt_row, bg=BG_SURFACE_CARD)
+        act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
+        make_toolbar_button(
+            act_box, create_btn_secondary, text="Filter", command=self.load_data,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
-        self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_end_date.insert(0, str(today_wib))
 
-        btn_pick_end = create_btn_datepicker(
-            filt_row, size="filter",
-            command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get(), companion_entry=self.ent_start_date, max_range_days=31)
-        )
-        btn_pick_end.pack(side="left", padx=(SP_0, SP_10))
+        # Filter Controls Row 2: Supplier & Pencarian
+        filt_row2 = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
+        filt_row2.pack(fill="x")
 
-        # Supplier Combobox
-        ds_filter_label(filt_row, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_supplier = ds_filter_combobox(filt_row, values=["Semua Supplier"], width=18, command=lambda e: self.apply_filters())
+        ds_filter_label(filt_row2, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_supplier = ds_filter_combobox(filt_row2, values=["Semua Supplier"], width=18, command=lambda e: self.apply_filters())
         self.cb_supplier.current(0)
         self.cb_supplier.bind("<<ComboboxSelected>>", lambda _e: self.load_data())
         self.cb_supplier.pack(side="left", padx=(SP_0, SP_10))
 
-        # Search Bar
         self.ent_search = ds_search_entry(
-            filt_row, placeholder_text="Cari No. BPB / PO / Surat Jalan...", width=200,
+            filt_row2, placeholder_text="Cari No. BPB / PO / Surat Jalan...", width=240,
             command=self._schedule_bpb_search
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))
-
-        # Action Buttons
-        btn_filter = create_btn_secondary(
-            filt_row, text="Filter", size="filter",
-            command=self.load_data
-        )
-        btn_filter.pack(side="left", padx=(SP_0, SP_4))
-
-        btn_today = create_btn_outline(
-            filt_row, text="Hari Ini", size="filter",
-            command=self._set_filter_today
-        )
-        btn_today.pack(side="left", padx=(SP_0, SP_4))
-
-        btn_this_month = create_btn_outline(
-            filt_row, text="Bulan Ini", size="filter",
-            command=self._set_filter_this_month
-        )
-        btn_this_month.pack(side="left")
 
         # ---------------------------------------------------------------------
         # 2. KPI SUMMARY CARDS

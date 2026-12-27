@@ -12,7 +12,14 @@ from tkinter import ttk, messagebox, filedialog
 
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
-from desktop.design_system import FlatCardFrame, ds_filter_combobox, ds_filter_label, ds_search_entry
+from desktop.design_system import (
+    FlatCardFrame,
+    create_date_range_input,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+    make_toolbar_button,
+)
 from desktop.export_helper import export_records_to_csv
 from desktop.locale_id import get_today_wib, parse_date_input, parse_rupiah_input
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
@@ -27,11 +34,15 @@ from desktop.styles import (
     COLOR_SUCCESS,
     COLOR_WARNING,
     FONT_NAME,
+    FONT_SIZE_BODY,
+    INPUT_HEIGHT_MD,
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    font_px,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.views.button_helper import (
@@ -215,7 +226,7 @@ class ReportOwnerInsightsView(tk.Frame):
         create_btn_outline(r1, text="Kelola Promo", size="sm", command=self._open_promo_module).pack(side="right", padx=(SP_0, SP_4))
 
         r2 = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x")
+        r2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
         ds_filter_label(r2, text="Cabang:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_store = ds_filter_combobox(
@@ -241,22 +252,32 @@ class ReportOwnerInsightsView(tk.Frame):
         self.cb_year.set(str(today.year))
         self.cb_year.pack(side="left", padx=(SP_0, SP_12))
 
-        ds_filter_label(r2, text="Rentang Analisis (maks 90 hr):").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_start = ds_search_entry(r2, placeholder="", width=11, font=FONT_MICRO)
-        self.ent_start.insert(0, (today - timedelta(days=29)).strftime("%Y-%m-%d"))
-        self.ent_start.pack(side="left", padx=(SP_0, SP_2))
-        create_btn_datepicker(r2, size="filter", command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_start, companion_entry=self.ent_end, max_range_days=90)).pack(side="left", padx=(SP_0, SP_4))
-
-        tk.Label(r2, text="s/d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
-        self.ent_end = ds_search_entry(r2, placeholder="", width=11, font=FONT_MICRO)
-        self.ent_end.insert(0, today.strftime("%Y-%m-%d"))
-        self.ent_end.pack(side="left", padx=(SP_0, SP_2))
-        create_btn_datepicker(r2, size="filter", command=lambda: DatePickerModal(self.winfo_toplevel(), target_entry=self.ent_end, companion_entry=self.ent_start, max_range_days=90)).pack(side="left", padx=(SP_0, SP_8))
-
-        create_btn_primary(r2, text="Terapkan", size="filter", command=self._on_filter_changed).pack(side="left")
-
         self.lbl_status = tk.Label(r2, text="", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD)
         self.lbl_status.pack(side="right")
+
+        r3 = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
+        r3.pack(fill="x")
+
+        tk.Label(
+            r3, text="Rentang Analisis (maks 90 hr):",
+            font=font_px(FONT_SIZE_BODY, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
+
+        self.date_range_bar, self.ent_start, self.ent_end = create_date_range_input(
+            r3,
+            start_value=(today - timedelta(days=29)).strftime("%Y-%m-%d"),
+            end_value=today.strftime("%Y-%m-%d"),
+            max_range_days=90,
+            bg=BG_SURFACE_CARD,
+        )
+        self.date_range_bar.pack(side="left")
+
+        act_box = tk.Frame(r3, bg=BG_SURFACE_CARD)
+        act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
+        make_toolbar_button(
+            act_box, create_btn_primary, text="Terapkan", command=self._on_filter_changed,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
+        )
 
         # Notebook 4 Tab
         self.notebook = ttk.Notebook(container)
@@ -337,6 +358,8 @@ class ReportOwnerInsightsView(tk.Frame):
         mem_in.pack(fill="both", expand=True)
         self.lbl_mem_hdr = tk.Label(mem_in, text="SEGMENTASI MEMBER TARGET PROMO / WA BROADCAST", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
         self.lbl_mem_hdr.pack(anchor="w", pady=(SP_0, SP_4))
+        self.pag_members = TablePaginator(mem_in, self._render_members_page, page_size=15)
+        self.pag_members.pack(fill="x", side="bottom")
         self.tree_members = self._build_tree(mem_in, [
             ("segment", "Segmen", 90, "center"),
             ("code", "Kode", 95, "w"),
@@ -347,8 +370,6 @@ class ReportOwnerInsightsView(tk.Frame):
             ("last_trx", "Terakhir Belanja", 110, "center"),
             ("action", "Saran Kampanye", 260, "w"),
         ], height=7)
-        self.pag_members = TablePaginator(mem_in, self._render_members_page, page_size=15, compact=True)
-        self.pag_members.frame.pack(fill="x")
 
     # -------------------------------------------------------------------------
     # TAB 2: REKOMENDASI PROMO & BUNDLING
@@ -373,6 +394,8 @@ class ReportOwnerInsightsView(tk.Frame):
         tbl_in = tk.Frame(tbl_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8)
         tbl_in.pack(fill="both", expand=True)
 
+        self.pag_promo = TablePaginator(tbl_in, self._render_promo_page, page_size=25)
+        self.pag_promo.pack(fill="x", side="bottom")
         self.tree_promo = self._build_tree(tbl_in, [
             ("c1", "Kode / Item", 130, "w"),
             ("c2", "Nama Produk / Paket", 240, "w"),
@@ -382,8 +405,6 @@ class ReportOwnerInsightsView(tk.Frame):
             ("c6", "Nilai / Margin", 130, "e"),
             ("c7", "Rekomendasi Promosi", 280, "w"),
         ], height=14)
-        self.pag_promo = TablePaginator(tbl_in, self._render_promo_page, page_size=25, compact=True)
-        self.pag_promo.frame.pack(fill="x")
 
     # -------------------------------------------------------------------------
     # TAB 3: JAM SIBUK & JADWAL STAF
@@ -403,6 +424,8 @@ class ReportOwnerInsightsView(tk.Frame):
         self.lbl_staff_src = tk.Label(tbl_in, text="MATRIKS BEBAN TRANSAKSI (HARI x JAM) VS JUMLAH STAF HADIR", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
         self.lbl_staff_src.pack(anchor="w", pady=(SP_0, SP_4))
 
+        self.pag_staff = TablePaginator(tbl_in, self._render_staff_page, page_size=25)
+        self.pag_staff.pack(fill="x", side="bottom")
         self.tree_staff = self._build_tree(tbl_in, [
             ("day", "Hari", 85, "w"),
             ("hour", "Jam", 95, "center"),
@@ -414,8 +437,6 @@ class ReportOwnerInsightsView(tk.Frame):
             ("status", "Status", 110, "center"),
             ("rec", "Rekomendasi Jadwal", 290, "w"),
         ], height=14)
-        self.pag_staff = TablePaginator(tbl_in, self._render_staff_page, page_size=25, compact=True)
-        self.pag_staff.frame.pack(fill="x")
 
     # -------------------------------------------------------------------------
     # TAB 4: EFISIENSI BIAYA & KEBOCORAN

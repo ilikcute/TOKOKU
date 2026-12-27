@@ -527,7 +527,6 @@ class StationConfigDialog(StandardModal):
             self._render_terminals_table,
             page_size=25,
             bg=BG_MODAL_CANVAS,
-            compact=True,
         )
         self.paginator.pack(fill="x", side="bottom", pady=(SP_8, SP_0))
 

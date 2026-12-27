@@ -31,6 +31,7 @@ from desktop.config import client_config
 from desktop.locale_id import format_qty_display
 from desktop.views.button_helper import (
     create_btn_primary,
+    create_btn_secondary,
     create_btn_success,
     create_btn_outline,
     create_btn_refresh,

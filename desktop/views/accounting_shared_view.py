@@ -31,6 +31,10 @@ from desktop.design_system import (
     FONT_LABEL,
     FONT_SECTION,
     FONT_SUB_SECTION,
+    build_list_header,
+    make_toolbar_button,
+    pack_filter_control,
+    ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
     ds_search_entry,
@@ -218,6 +222,8 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         self.party_list = []
         self.summary_data = {}
         self._load_seq = 0
+        self._last_total_count = 0
+        self._active_unpaid_count = 0
 
         self._build_ui()
 
@@ -229,103 +235,106 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # Main Unified Card (selaras dengan halaman di Menu E. Pembelian)
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        main_card.pack(fill="both", expand=True)
+        # Header daftar 2 baris (tanpa judul di atas toolbar, padding 16px, tinggi kontrol 40px)
+        (
+            _hdr_card,
+            self._action_bar,
+            grp_primary,
+            grp_selection,
+            grp_data,
+            tb_r2,
+            self.card_count,
+        ) = build_list_header(container, noun=cfg["record_label"])
+        self._toolbar_groups = self._action_bar._toolbar_groups
 
-        # Toolbar (2 Baris Kompak)
-        tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
-        tb.pack(fill="x")
-
-        # Row 1: Judul Modul & Tombol Aksi Utama
-        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 4))
-
-        tk.Label(
-            tb_r1,
-            text=cfg["title"],
-            font=FONT_SUB_SECTION,
-            fg=TEXT_PRIMARY,
-            bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(SP_2, SP_10))
-
-        btn_refresh = create_btn_secondary(
-            tb_r1, text="Segarkan", command=self.load_data, size="sm"
+        # Row 1: Tombol Aksi Utama
+        self.btn_pay = make_toolbar_button(
+            grp_primary,
+            create_btn_primary,
+            text=cfg["btn_pay_text"],
+            command=self._open_selected_pay_modal,
         )
-        btn_refresh.pack(side="right")
-
-        self.btn_export = create_btn_outline(
-            tb_r1, text="Ekspor Excel", command=self._export_to_excel, size="sm"
+        self.btn_detail = make_toolbar_button(
+            grp_selection,
+            create_btn_secondary,
+            text=cfg["btn_detail_text"],
+            command=self._view_selected_detail,
         )
-        self.btn_export.pack(side="right", padx=SP_4)
-
-        self.btn_detail = create_btn_secondary(
-            tb_r1, text=cfg["btn_detail_text"], command=self._view_selected_detail, size="sm"
+        self.btn_detail.configure(state="disabled")
+        self.btn_export = make_toolbar_button(
+            grp_data,
+            create_btn_outline,
+            text="Ekspor Excel",
+            command=self._export_to_excel,
         )
-        self.btn_detail.pack(side="right", padx=SP_4)
 
-        self.btn_pay = create_btn_primary(
-            tb_r1, text=cfg["btn_pay_text"], command=self._open_selected_pay_modal, size="sm"
-        )
-        self.btn_pay.pack(side="right", padx=SP_4)
-
-        # Row 2: Filter Pencarian, Status, Supplier/Customer, & Periode Tanggal
-        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r2.pack(fill="x")
-
+        # Row 2: Filter Status, Supplier/Customer, Pencarian & Periode (tinggi seragam 40px)
         ds_filter_label(tb_r2, text="Status:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_status = ds_filter_combobox(
-            tb_r2, values=["SEMUA", "BELUM LUNAS", "SEBAGIAN", "LUNAS", "JATUH TEMPO"],
-            width=13, command=lambda e: self.load_data()
+        self.cb_status = pack_filter_control(
+            tb_r2,
+            ds_filter_combobox,
+            values=["SEMUA", "BELUM LUNAS", "SEBAGIAN", "LUNAS", "JATUH TEMPO"],
+            width=13,
+            command=lambda e: self.load_data(),
+            width_px=145,
         )
         self.cb_status.current(0)
-        self.cb_status.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(tb_r2, text=cfg["party_filter_label"]).pack(side="left", padx=(SP_0, SP_4))
-        cb_party = ds_filter_combobox(
-            tb_r2, values=[cfg["party_all_opt"]], width=18, command=lambda e: self.load_data()
+        cb_party = pack_filter_control(
+            tb_r2,
+            ds_filter_combobox,
+            values=[cfg["party_all_opt"]],
+            width=18,
+            command=lambda e: self.load_data(),
+            width_px=180,
         )
         cb_party.current(0)
         setattr(self, cfg["cb_party_attr"], cb_party)
-        cb_party.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search = ds_search_entry(
-            tb_r2, placeholder_text="No. Bukti / Keterangan...", width=160,
-            on_change=lambda: self._debounce_search(self.load_data, delay_ms=300)
+        self.ent_search = pack_filter_control(
+            tb_r2,
+            ds_search_entry,
+            placeholder_text="No. Bukti / Keterangan...",
+            width=160,
+            on_change=lambda: self._debounce_search(self.load_data, delay_ms=300),
+            width_px=195,
         )
-        self.ent_search.pack(side="left", padx=(SP_0, SP_8))
 
-        # Date Pickers
-        tk.Label(tb_r2, text="Dari:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_2))
-        self.ent_start_date = ds_search_entry(
-            tb_r2, placeholder="", font=FONT_MICRO, width=11, justify="center"
+        ds_filter_label(tb_r2, text="Dari:").pack(side="left", padx=(SP_0, SP_4))
+        date_range = tk.Frame(tb_r2, bg=BG_SURFACE_CARD)
+        self.ent_start_date = pack_filter_control(
+            date_range, ds_search_entry, placeholder="", font=FONT_MICRO, width=11, justify="center", gap=SP_2, width_px=108
         )
-        self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
-        create_btn_datepicker(
-            tb_r2, size="filter",
-            command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date)
-        ).pack(side="left", padx=(SP_0, SP_6))
-
-        tk.Label(tb_r2, text="s/d:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_2))
-        self.ent_end_date = ds_search_entry(
-            tb_r2, placeholder="", font=FONT_MICRO, width=11, justify="center"
+        pack_filter_control(
+            date_range,
+            create_btn_datepicker,
+            size="filter",
+            command=lambda: DatePickerModal(self, self.ent_start_date, self.ent_start_date.get(), title=cfg["date_picker_start"], companion_entry=self.ent_end_date),
+            gap=SP_4,
         )
-        self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
-        create_btn_datepicker(
-            tb_r2, size="filter",
-            command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date)
-        ).pack(side="left", padx=(SP_0, SP_6))
-
-        create_btn_secondary(tb_r2, text="Terapkan", size="filter", command=self.load_data).pack(side="left", padx=(SP_0, SP_4))
-        create_btn_secondary(tb_r2, text="Reset", size="filter", command=self._reset_filters).pack(side="left")
-
-        # Summary Info Label di Kanan Toolbar (selaras dengan E. Pembelian)
-        self.card_count = tk.Label(
-            tb_r2, text=cfg["kpi_count_zero"], font=FONT_LABEL,
-            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+        tk.Label(date_range, text="s/d", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.ent_end_date = pack_filter_control(
+            date_range, ds_search_entry, placeholder="", font=FONT_MICRO, width=11, justify="center", gap=SP_2, width_px=108
         )
-        self.card_count.pack(side="right", padx=(SP_0, SP_4))
+        pack_filter_control(
+            date_range,
+            create_btn_datepicker,
+            size="filter",
+            command=lambda: DatePickerModal(self, self.ent_end_date, self.ent_end_date.get(), title=cfg["date_picker_end"], companion_entry=self.ent_start_date),
+            gap=0,
+        )
+        date_range.pack(side="left", padx=(0, SP_8))
+
+        pack_filter_control(tb_r2, ds_filter_button, text="Terapkan", style="primary", command=self.load_data, gap=SP_8)
+        pack_filter_control(tb_r2, ds_filter_button, text="↺ Reset", style="secondary", command=self._reset_filters, gap=0)
+
+        self.card_count.configure(text=f"Menampilkan 0 dari 0 {cfg['record_label']} (0 aktif)")
+
+        # Main Unified Card (Tabel & Paginator)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        main_card.pack(fill="both", expand=True)
 
         # Table Card & Paginator (Treeview mengisi penuh area vertikal)
         self.paginator = TablePaginator(main_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
@@ -352,6 +361,11 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
             "<Double-1>",
             lambda e: self._view_selected_detail() if self.tree.identify_region(e.x, e.y) == "cell" else None,
         )
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._sync_selection_buttons())
+
+    def _sync_selection_buttons(self):
+        if hasattr(self, "btn_detail") and self.btn_detail.winfo_exists():
+            self.btn_detail.configure(state="normal" if self.tree.selection() else "disabled")
 
     def _reset_filters(self):
         cfg = self.CONFIG
@@ -446,7 +460,8 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
             self.summary_data = summary
 
             summary_key = summary.get(cfg["summary_key"], {})
-            self.card_count.configure(text=cfg["kpi_count_fmt"].format(n=summary_key.get("unpaid_count", 0)))
+            self._last_total_count = total_count
+            self._active_unpaid_count = summary_key.get("unpaid_count", 0)
 
             self.paginator.update_pagination(total_count)
             self._render_table()
@@ -498,6 +513,12 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
                 rec.get("created_by_name") or rec.get("created_by") or cfg["created_by_default"]
             ), tags=(get_zebra_tag(idx),))
         has_filter = bool(self.ent_search.get().strip() or self.cb_status.get() != "SEMUA")
+        self.card_count.configure(
+            text=f"Menampilkan {len(records)} dari {getattr(self, '_last_total_count', len(records))} {cfg['record_label']} ({getattr(self, '_active_unpaid_count', 0)} aktif)"
+        )
+        if hasattr(self.card_count.master, "_reflow_filters"):
+            self.card_count.master.after_idle(self.card_count.master._reflow_filters)
+        self._sync_selection_buttons()
         sync_tree_empty_state(
             self.tree,
             title="Tidak ada hasil" if has_filter else f"Belum ada data {cfg['record_label']}",

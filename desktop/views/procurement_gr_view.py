@@ -56,6 +56,10 @@ from desktop.design_system import (
     FONT_SECTION,
     FONT_SUB_SECTION,
     auto_wrap_label,
+    build_list_header,
+    make_toolbar_button,
+    pack_filter_control,
+    set_list_count_text,
     ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
@@ -114,17 +118,9 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
-        # 1. Sub-tab / Segmented Bar & Actions
+        # 1. Sub-tab / Segmented Bar (tanpa judul & tanpa Segarkan; F5 memuat ulang tab aktif)
         subtab_bar = tk.Frame(container, bg=BG_MAIN)
         subtab_bar.pack(fill="x", pady=(SP_0, SP_8))
-
-        tk.Label(
-            subtab_bar,
-            text="PENERIMAAN BARANG SUPPLIER (BPB / LPB)",
-            font=FONT_SUB_SECTION,
-            fg=COLOR_CYAN,
-            bg=BG_MAIN
-        ).pack(side="left", padx=(SP_2, SP_12))
 
         self.btn_tab_po = create_tab_button(
             subtab_bar,
@@ -142,21 +138,16 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         )
         self.btn_tab_gr.pack(side="left")
 
-        btn_refresh = create_btn_secondary(
-            subtab_bar, text="Segarkan", command=self.load_data, size="sm"
-        )
-        btn_refresh.pack(side="right")
-
         # 3. Main Content Container
         # -------------------------------------------------------------------------
         # TAB 1: STATUS PO & PENERIMAAN BARANG (DEFAULT / UTAMA)
         # -------------------------------------------------------------------------
-        self.card_po = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        self.card_po = tk.Frame(container, bg=BG_MAIN)
         self.card_po.pack(fill="both", expand=True)
 
         # Info Banner Tab PO
         info_po = tk.Frame(self.card_po, bg=BG_DARK_TEAL, padx=SP_12, pady=SP_6)
-        info_po.pack(fill="x", padx=SP_12, pady=(SP_10, SP_0))
+        info_po.pack(fill="x", pady=(SP_0, SP_4))
         lbl_info_po = tk.Label(
             info_po,
             text=" Status Penerimaan PO: Centang nomor PO yang akan diterima atau dicetak, lalu klik 'Terima Barang (BPB)' atau 'Cetak / Reprint'.",
@@ -167,82 +158,116 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         lbl_info_po.pack(anchor="w")
         auto_wrap_label(lbl_info_po)
 
-        # Toolbar Tab PO
-        tb_po = tk.Frame(self.card_po, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
-        tb_po.pack(fill="x")
+        # Header daftar Tab PO (2 baris, padding 16px, tinggi kontrol 40px)
+        (
+            _hdr_po,
+            self._action_bar,
+            grp_primary_po,
+            grp_selection_po,
+            grp_data_po,
+            tb_po_filters,
+            self.lbl_count_po,
+        ) = build_list_header(self.card_po, noun="PO")
+        self._toolbar_groups = self._action_bar._toolbar_groups
 
         # Baris 1: Tombol Aksi Utama Tab PO
-        tb_po_actions = tk.Frame(tb_po, bg=BG_SURFACE_CARD)
-        tb_po_actions.pack(fill="x", pady=(0, SP_4))
-
-        self.btn_po_bpb = create_btn_primary(
-            tb_po_actions, text="Terima Barang (BPB)", command=self._on_action_po_bpb, size="sm"
+        self.btn_po_bpb = make_toolbar_button(
+            grp_primary_po,
+            create_btn_primary,
+            text="Terima Barang (BPB)",
+            command=self._on_action_po_bpb,
         )
-        self.btn_po_bpb.pack(side="left", padx=(0, SP_6))
 
-        self.btn_po_detail = create_btn_secondary(
-            tb_po_actions, text="Detail Rekap PO / BPB", command=self.view_selected_po_status_details, size="sm"
+        self.btn_po_detail = make_toolbar_button(
+            grp_selection_po,
+            create_btn_secondary,
+            text="Detail Rekap PO / BPB",
+            command=self.view_selected_po_status_details,
+            gap=SP_8,
         )
-        self.btn_po_detail.pack(side="left", padx=SP_4)
         self.btn_po_detail.configure(state="disabled")
 
-        self.btn_po_reprint = create_btn_secondary(
-            tb_po_actions, text="Cetak / Reprint", command=self.reprint_selected_po_or_bpb, size="sm"
+        self.btn_po_reprint = make_toolbar_button(
+            grp_selection_po,
+            create_btn_secondary,
+            text="Cetak / Reprint",
+            command=self.reprint_selected_po_or_bpb,
         )
-        self.btn_po_reprint.pack(side="left", padx=SP_4)
         self.btn_po_reprint.configure(state="disabled")
 
         # Tombol utilitas centang
-        create_btn_outline(
-            tb_po_actions, text="Centang [Spasi]", command=self._toggle_selected_po_check, size="sm"
-        ).pack(side="left", padx=(SP_10, SP_4))
+        make_toolbar_button(
+            grp_data_po,
+            create_btn_outline,
+            text="Centang [Spasi]",
+            command=self._toggle_selected_po_check,
+            gap=SP_8,
+        )
+        make_toolbar_button(
+            grp_data_po,
+            create_btn_outline,
+            text="Centang Semua",
+            command=self._check_all_pos,
+            gap=SP_8,
+        )
+        make_toolbar_button(
+            grp_data_po,
+            create_btn_outline,
+            text="Hapus Centang",
+            command=self._uncheck_all_pos,
+        )
 
-        create_btn_outline(
-            tb_po_actions, text="Centang Semua", command=self._check_all_pos, size="sm"
-        ).pack(side="left", padx=SP_2)
-
-        create_btn_outline(
-            tb_po_actions, text="Hapus Centang", command=self._uncheck_all_pos, size="sm"
-        ).pack(side="left", padx=SP_2)
-
-        # Baris 2: Filter Data Tab PO
-        tb_po_filters = tk.Frame(tb_po, bg=BG_SURFACE_CARD)
-        tb_po_filters.pack(fill="x")
-
+        # Baris 2: Filter Data Tab PO (tinggi seragam 40px)
         ds_filter_label(tb_po_filters, text="Status BPB:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_po_status_filter = ds_filter_combobox(
+        self.cb_po_status_filter = pack_filter_control(
             tb_po_filters,
+            ds_filter_combobox,
             values=["Semua Status Penerimaan", "Menunggu BPB (Belum Diterima)", "Diterima Sebagian", "Sudah di-BPB (Selesai)"],
             width=24,
-            command=lambda e: self.load_po_status_data(reset_page=True)
+            command=lambda e: self.load_po_status_data(reset_page=True),
+            width_px=210,
         )
         self.cb_po_status_filter.current(0)
-        self.cb_po_status_filter.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(tb_po_filters, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_po_supp_filter = ds_filter_combobox(
-            tb_po_filters, values=["Semua Supplier"], width=18,
-            command=lambda e: self.load_po_status_data(reset_page=True)
+        self.cb_po_supp_filter = pack_filter_control(
+            tb_po_filters,
+            ds_filter_combobox,
+            values=["Semua Supplier"],
+            width=18,
+            command=lambda e: self.load_po_status_data(reset_page=True),
+            width_px=180,
         )
         self.cb_po_supp_filter.current(0)
-        self.cb_po_supp_filter.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(tb_po_filters, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search_po = ds_search_entry(
-            tb_po_filters, placeholder_text="No. PO / No. BPB / Supplier / Ref PR...", width=200,
-            command=lambda: self._debounce_search(lambda: self.load_po_status_data(reset_page=True))
+        self.ent_search_po = pack_filter_control(
+            tb_po_filters,
+            ds_search_entry,
+            placeholder_text="No. PO / No. BPB / Supplier / Ref PR...",
+            width=200,
+            command=lambda: self._debounce_search(lambda: self.load_po_status_data(reset_page=True)),
+            width_px=230,
         )
-        self.ent_search_po.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_reset_po = ds_filter_button(tb_po_filters, text="↺ Reset", style="secondary", command=self._reset_po_filters)
-        btn_reset_po.pack(side="left", padx=(SP_0, SP_10))
+        pack_filter_control(
+            tb_po_filters,
+            ds_filter_button,
+            text="↺ Reset",
+            style="secondary",
+            command=self._reset_po_filters,
+            gap=0,
+        )
+
+        tbl_card_po = ctk.CTkFrame(self.card_po, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        tbl_card_po.pack(fill="both", expand=True)
 
         # Pagination Tab PO
-        self.paginator_po = TablePaginator(self.card_po, lambda: self.load_po_status_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_po = TablePaginator(tbl_card_po, lambda: self.load_po_status_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator_po.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
 
         # Table Tab PO
-        tbl_po_box = tk.Frame(self.card_po, bg=BG_SURFACE_CARD)
+        tbl_po_box = tk.Frame(tbl_card_po, bg=BG_SURFACE_CARD)
         tbl_po_box.pack(fill="both", expand=True, padx=SP_12, pady=SP_4)
 
         po_cols = (
@@ -297,7 +322,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         # -------------------------------------------------------------------------
         # TAB 2: RIWAYAT DOKUMEN BPB TERBIT (ARSIP LEMBAR BPB / SURAT JALAN)
         # -------------------------------------------------------------------------
-        self.card_gr = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        self.card_gr = tk.Frame(container, bg=BG_MAIN)
         # Sembunyikan default (karena Tab 1 adalah utama)
         self.card_gr.pack_forget()
 
@@ -305,7 +330,7 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
 
         # Info Banner Tab GR
         info_gr = tk.Frame(f, bg=BG_DARK_TEAL, padx=SP_12, pady=SP_6)
-        info_gr.pack(fill="x", padx=SP_12, pady=(SP_10, SP_0))
+        info_gr.pack(fill="x", pady=(SP_0, SP_4))
         lbl_info_gr = tk.Label(
             info_gr,
             text=" Bukti Penerimaan Barang (BPB): Saat barang supplier tiba & diverifikasi, saldo stok gudang otomatis bertambah di database.",
@@ -316,59 +341,83 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
         lbl_info_gr.pack(anchor="w")
         auto_wrap_label(lbl_info_gr)
 
-        # Toolbar Tab GR
-        tb_gr = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
-        tb_gr.pack(fill="x")
+        # Header daftar Tab GR (2 baris, padding 16px, tinggi kontrol 40px)
+        (
+            _hdr_gr,
+            self._action_bar_gr,
+            grp_primary_gr,
+            grp_selection_gr,
+            _grp_data_gr,
+            tb_gr_filters,
+            self.lbl_count_gr,
+        ) = build_list_header(f, noun="BPB")
+        self._toolbar_groups_gr = self._action_bar_gr._toolbar_groups
 
         # Baris 1: Tombol Aksi Tab GR
-        tb_gr_actions = tk.Frame(tb_gr, bg=BG_SURFACE_CARD)
-        tb_gr_actions.pack(fill="x", pady=(0, SP_4))
-
-        btn_add = create_btn_primary(
-            tb_gr_actions, text="Terima Barang (BPB)", command=self.open_add_gr_dialog, size="sm"
+        make_toolbar_button(
+            grp_primary_gr,
+            create_btn_primary,
+            text="Terima Barang (BPB)",
+            command=self.open_add_gr_dialog,
         )
-        btn_add.pack(side="left", padx=(0, SP_6))
 
-        self.btn_view = create_btn_secondary(
-            tb_gr_actions, text="Detail BPB", command=self.view_selected_gr_details, size="sm"
+        self.btn_view = make_toolbar_button(
+            grp_selection_gr,
+            create_btn_secondary,
+            text="Detail BPB",
+            command=self.view_selected_gr_details,
+            gap=SP_8,
         )
-        self.btn_view.pack(side="left", padx=SP_4)
         self.btn_view.configure(state="disabled")
 
-        self.btn_print = create_btn_secondary(
-            tb_gr_actions, text="Cetak BPB", command=self.print_selected_gr, size="sm"
+        self.btn_print = make_toolbar_button(
+            grp_selection_gr,
+            create_btn_secondary,
+            text="Cetak BPB",
+            command=self.print_selected_gr,
         )
-        self.btn_print.pack(side="left", padx=SP_4)
         self.btn_print.configure(state="disabled")
 
-        # Baris 2: Filter Data Tab GR
-        tb_gr_filters = tk.Frame(tb_gr, bg=BG_SURFACE_CARD)
-        tb_gr_filters.pack(fill="x")
-
+        # Baris 2: Filter Data Tab GR (tinggi seragam 40px)
         ds_filter_label(tb_gr_filters, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_gr_supp_filter = ds_filter_combobox(
-            tb_gr_filters, values=["Semua Supplier"], width=18,
-            command=lambda e: self.load_gr_data(reset_page=True)
+        self.cb_gr_supp_filter = pack_filter_control(
+            tb_gr_filters,
+            ds_filter_combobox,
+            values=["Semua Supplier"],
+            width=18,
+            command=lambda e: self.load_gr_data(reset_page=True),
+            width_px=180,
         )
         self.cb_gr_supp_filter.current(0)
-        self.cb_gr_supp_filter.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(tb_gr_filters, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search_gr = ds_search_entry(
-            tb_gr_filters, placeholder_text="No. BPB / No. PO / Surat Jalan...", width=180,
-            command=lambda: self._debounce_search(lambda: self.load_gr_data(reset_page=True))
+        self.ent_search_gr = pack_filter_control(
+            tb_gr_filters,
+            ds_search_entry,
+            placeholder_text="No. BPB / No. PO / Surat Jalan...",
+            width=180,
+            command=lambda: self._debounce_search(lambda: self.load_gr_data(reset_page=True)),
+            width_px=220,
         )
-        self.ent_search_gr.pack(side="left", padx=(SP_0, SP_8))
 
-        btn_reset_gr = ds_filter_button(tb_gr_filters, text="↺ Reset", style="secondary", command=self._reset_gr_filters)
-        btn_reset_gr.pack(side="left", padx=(SP_0, SP_10))
+        pack_filter_control(
+            tb_gr_filters,
+            ds_filter_button,
+            text="↺ Reset",
+            style="secondary",
+            command=self._reset_gr_filters,
+            gap=0,
+        )
+
+        tbl_card_gr = ctk.CTkFrame(f, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        tbl_card_gr.pack(fill="both", expand=True)
 
         # Pagination Tab GR
-        self.paginator_gr = TablePaginator(f, lambda: self.load_gr_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
+        self.paginator_gr = TablePaginator(tbl_card_gr, lambda: self.load_gr_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator_gr.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
 
         # Table Tab GR
-        tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
+        tbl_box = tk.Frame(tbl_card_gr, bg=BG_SURFACE_CARD)
         tbl_box.pack(fill="both", expand=True, padx=SP_12, pady=SP_4)
 
         cols = ("no", "receipt_no", "po_no", "supplier", "surat_jalan", "receipt_date", "total", "received_by", "notes")
@@ -523,7 +572,9 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 bpb_str
             ), tags=(get_zebra_tag(idx),))
 
-        self.paginator_po.update_pagination(getattr(self, "po_total_count", len(self.po_status_list)))
+        total_po = getattr(self, "po_total_count", len(self.po_status_list))
+        self.paginator_po.update_pagination(total_po)
+        set_list_count_text(self.lbl_count_po, len(self.po_status_list), total_po, "PO")
         self._update_po_action_buttons()
 
     def load_po_status_data(self, reset_page=True):
@@ -997,7 +1048,9 @@ class ProcurementGRView(SupplierResolverMixin, SearchDebounceMixin, tk.Frame):
                 r.get("notes", "-")
             ), tags=(get_zebra_tag(idx),))
 
-        self.paginator_gr.update_pagination(getattr(self, "gr_total_count", len(self.gr_list)))
+        total_gr = getattr(self, "gr_total_count", len(self.gr_list))
+        self.paginator_gr.update_pagination(total_gr)
+        set_list_count_text(self.lbl_count_gr, len(self.gr_list), total_gr, "BPB")
         self._update_gr_action_buttons()
 
     def load_gr_data(self, reset_page=True):

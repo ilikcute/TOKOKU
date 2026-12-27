@@ -10,6 +10,7 @@ from desktop.api_client import ForbiddenError, api_client, post_to_ui, run_in_ba
 from desktop.design_system import (
     auto_wrap_label,
     bind_readonly_combobox,
+    create_combobox_input,
     create_text_input,
 )
 from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16, SP_24
@@ -523,8 +524,10 @@ class BackupRestoreDialog(StandardModal):
         self.ent_backup_dest.insert(0, default_dest)
 
         browse_wrap, _btn_browse = create_bordered_button(
-            dest_box, text="Browse...", variant="secondary", size="md", command=self._browse_backup_dest
+            dest_box, text="Pilih Folder\u2026", variant="secondary", size="md", command=self._browse_backup_dest
         )
+        browse_wrap.configure(width=_btn_browse.winfo_reqwidth() + 2, height=scale_dpi(INPUT_HEIGHT_MD))
+        browse_wrap.pack_propagate(False)
         browse_wrap.pack(side="left")
 
         opt_box = tk.Frame(tab, bg=BG_MODAL_CANVAS)
@@ -1238,23 +1241,27 @@ class BackupRestoreDialog(StandardModal):
 
         time_box = tk.Frame(tab, bg=BG_MODAL_CANVAS)
         time_box.pack(fill="x", pady=(SP_0, SP_12))
+        time_box.columnconfigure(0, weight=1, uniform="schcol")
+        time_box.columnconfigure(1, weight=1, uniform="schcol")
 
-        tk.Label(time_box, text="Frekuensi:", font=bold_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS).pack(side="left", padx=(SP_0, SP_8))
-        self.cb_frequency = ttk.Combobox(
-            time_box, values=["DAILY", "WEEKLY"], width=10, state="readonly", style="Backup.TCombobox", font=body_font
+        c_freq = tk.Frame(time_box, bg=BG_MODAL_CANVAS)
+        c_freq.grid(row=0, column=0, sticky="ew", padx=(SP_0, scale_dpi(SP_8)))
+        tk.Label(c_freq, text="Frekuensi", font=bold_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(fill="x", pady=(SP_0, scale_dpi(SP_4)))
+        fq_wrap, self.cb_frequency = create_combobox_input(
+            c_freq, values=["DAILY", "WEEKLY"], state="readonly", style="Backup.TCombobox", font=body_font, height=INPUT_HEIGHT_MD, bg=BG_MODAL_CANVAS
         )
         self.cb_frequency.set(cfg.get("frequency", "DAILY"))
-        self.cb_frequency.pack(side="left", padx=(SP_0, SP_16))
-        bind_readonly_combobox(self.cb_frequency)
+        fq_wrap.pack(fill="x")
 
-        tk.Label(time_box, text="Jam Eksekusi (24 Jam):", font=bold_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS).pack(side="left", padx=(SP_0, SP_8))
+        c_time = tk.Frame(time_box, bg=BG_MODAL_CANVAS)
+        c_time.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), SP_0))
+        tk.Label(c_time, text="Jam Eksekusi (24 Jam)", font=bold_font, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(fill="x", pady=(SP_0, scale_dpi(SP_4)))
         time_values = sorted(list(set([f"{h:02d}:00" for h in range(24)] + ["23:00", "23:30", "00:00", "01:00", "02:00", "03:00"])))
-        self.cb_time = ttk.Combobox(
-            time_box, values=time_values, width=8, state="readonly", style="Backup.TCombobox", font=body_font
+        tm_wrap, self.cb_time = create_combobox_input(
+            c_time, values=time_values, state="readonly", style="Backup.TCombobox", font=body_font, height=INPUT_HEIGHT_MD, bg=BG_MODAL_CANVAS
         )
         self.cb_time.set(cfg.get("time", "23:00"))
-        self.cb_time.pack(side="left")
-        bind_readonly_combobox(self.cb_time)
+        tm_wrap.pack(fill="x")
 
         tk.Label(
             tab, text="Folder Tujuan Otomatis", font=bold_font,
@@ -1270,8 +1277,10 @@ class BackupRestoreDialog(StandardModal):
         self.ent_sch_dest.insert(0, cfg.get("destination_dir", "backups"))
 
         sd_btn_wrap, _btn_sd = create_bordered_button(
-            sch_dest_box, text="Browse...", variant="secondary", size="md", command=self._browse_sch_dest
+            sch_dest_box, text="Pilih Folder\u2026", variant="secondary", size="md", command=self._browse_sch_dest
         )
+        sd_btn_wrap.configure(width=_btn_sd.winfo_reqwidth() + 2, height=scale_dpi(INPUT_HEIGHT_MD))
+        sd_btn_wrap.pack_propagate(False)
         sd_btn_wrap.pack(side="left")
 
         ret_box = tk.Frame(tab, bg=BG_MODAL_CANVAS)

@@ -317,7 +317,7 @@ def test_barcode_preview_horizontal_scrollbar_spans_below_canvas(tk_root):
 
 
 def test_barcode_queue_json_reload_click_and_readd(tmp_path, monkeypatch, tk_root):
-    """ID numerik dari JSON string key tetap bisa diklik, tampil ☑/☐, dan tidak duplikat saat ditambah ulang."""
+    """ID numerik dari JSON string key tetap bisa diklik, tampil [x]/[ ], dan tidak duplikat saat ditambah ulang."""
     test_queue_file = tmp_path / "test_reload_queue.json"
     test_queue_file.write_text(json.dumps({
         "101": {
@@ -330,14 +330,14 @@ def test_barcode_queue_json_reload_click_and_readd(tmp_path, monkeypatch, tk_roo
 
     view = BarcodePrintView(tk_root)
     assert 101 in view.queue_data
-    assert view.tree.item("101", "values")[0] == "☑"
+    assert view.tree.item("101", "values")[0] == "[x]"
 
     monkeypatch.setattr(view.tree, "identify", lambda what, x, y: "cell")
     monkeypatch.setattr(view.tree, "identify_column", lambda x: "#1")
     monkeypatch.setattr(view.tree, "identify_row", lambda y: "101")
     view._on_tree_click(type("E", (), {"x": 10, "y": 10})())
     assert view.queue_data[101]["selected"] is False
-    assert view.tree.item("101", "values")[0] == "☐"
+    assert view.tree.item("101", "values")[0] == "[ ]"
 
     # Re-add produk yang sama tidak boleh crash TclError (duplicate iid)
     view._add_product_to_queue({"id": 101, "name": "Beras Curah", "code": "00000101", "sell_price": 15000, "unit": "KG"}, qty=4)

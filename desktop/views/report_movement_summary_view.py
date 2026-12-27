@@ -18,10 +18,14 @@ from desktop.styles import (
     COLOR_PURPLE,
     COLOR_RED,
     FONT_NAME,
+    FONT_SIZE_BODY,
+    INPUT_HEIGHT_MD,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    font_px,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
@@ -41,13 +45,19 @@ from desktop.config import client_config
 from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.button_helper import (
     create_btn_primary,
+    create_btn_secondary,
     create_btn_success,
     create_btn_outline,
     create_btn_datepicker,
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
-from desktop.design_system import ds_filter_label, ds_search_entry
+from desktop.design_system import (
+    create_date_range_input,
+    ds_filter_label,
+    ds_search_entry,
+    make_toolbar_button,
+)
 from desktop.styles import FONT_LABEL, FONT_SMALL
 
 
@@ -103,8 +113,12 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         )
         rb_daily.pack(side="left", padx=(SP_0, SP_20))
 
+        # Slot mode agar perpindahan Bulanan <-> Harian tidak menggeser tombol Tampilkan
+        self._mode_slot = tk.Frame(row1, bg=BG_SURFACE_CARD)
+        self._mode_slot.pack(side="left")
+
         # Monthly inputs frame
-        self.f_month_inputs = tk.Frame(row1, bg=BG_SURFACE_CARD)
+        self.f_month_inputs = tk.Frame(self._mode_slot, bg=BG_SURFACE_CARD)
         self.f_month_inputs.pack(side="left")
 
         tk.Label(self.f_month_inputs, text="Tahun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
@@ -120,34 +134,27 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.ent_month.pack(side="left", padx=(SP_0, SP_12))
 
         # Daily inputs frame
-        self.f_daily_inputs = tk.Frame(row1, bg=BG_SURFACE_CARD)
+        self.f_daily_inputs = tk.Frame(self._mode_slot, bg=BG_SURFACE_CARD)
 
-        tk.Label(self.f_daily_inputs, text="Dari Tgl:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_daily_from = ds_search_entry(
-            self.f_daily_inputs, placeholder="", width=12, font=FONT_SMALL
-        )
-        self.ent_daily_from.pack(side="left", padx=(SP_0, SP_2))
+        tk.Label(
+            self.f_daily_inputs, text="Periode:",
+            font=font_px(FONT_SIZE_BODY, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
 
-        btn_daily_from_cal = create_btn_datepicker(
-            self.f_daily_inputs, size="filter", command=lambda: self._open_datepicker(self.ent_daily_from, companion_entry=self.ent_daily_to)
+        self.daily_date_range, self.ent_daily_from, self.ent_daily_to = create_date_range_input(
+            self.f_daily_inputs,
+            max_range_days=31,
+            bg=BG_SURFACE_CARD,
         )
-        btn_daily_from_cal.pack(side="left", padx=(SP_0, SP_8))
+        self.daily_date_range.pack(side="left")
 
-        tk.Label(self.f_daily_inputs, text="Sampai Tgl:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_daily_to = ds_search_entry(
-            self.f_daily_inputs, placeholder="", width=12, font=FONT_SMALL
+        act_box = tk.Frame(row1, bg=BG_SURFACE_CARD)
+        act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
+        make_toolbar_button(
+            act_box, create_btn_primary, text="Tampilkan Rekap Mutasi",
+            command=self.load_summary_data,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
-        self.ent_daily_to.pack(side="left", padx=(SP_0, SP_2))
-
-        btn_daily_to_cal = create_btn_datepicker(
-            self.f_daily_inputs, size="filter", command=lambda: self._open_datepicker(self.ent_daily_to, companion_entry=self.ent_daily_from)
-        )
-        btn_daily_to_cal.pack(side="left", padx=(SP_0, SP_12))
-
-        btn_load = create_btn_primary(
-            row1, text="Tampilkan Rekap Mutasi", size="filter", command=self.load_summary_data
-        )
-        btn_load.pack(side="left")
 
         # Row 2: Search Entry & Action Export Buttons
         row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)

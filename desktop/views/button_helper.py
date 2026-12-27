@@ -3,14 +3,14 @@ from desktop.styles import FONT_LABEL
 from desktop.styles import FONT_SMALL
 from desktop.styles import (
     FONT_NAME, FONT_SIZE_BODY, FONT_SIZE_H3, font_px, scale_dpi, sanitize_emoji,
-    COLOR_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_PRIMARY_ACTIVE,
+    COLOR_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_PRIMARY_ACTIVE, COLOR_PRIMARY_SOFT,
     COLOR_BLUE, COLOR_BLUE_HOVER,
     COLOR_SUCCESS, COLOR_GREEN_HOVER,
     COLOR_EMERALD, COLOR_EMERALD_DARK,
     COLOR_DANGER, TEXT_ERROR, COLOR_RED_HOVER,
     COLOR_WARNING, COLOR_YELLOW_HOVER,
-    TEXT_PLACEHOLDER, TEXT_MUTED,
-    BG_SURFACE_CARD, TEXT_PRIMARY,
+    TEXT_PLACEHOLDER, TEXT_MUTED, TEXT_SECONDARY,
+    BG_MAIN, BG_SURFACE_CARD, TEXT_PRIMARY,
     BG_APP_CANVAS, BG_INPUT_DISABLED,
     BG_INFO, BG_INFO_CONTAINER,
     BG_ERROR, BG_ERROR_CONTAINER,
@@ -468,6 +468,9 @@ class UIButton(tk.Button):
         return res
 
     def _geom_target(self):
+        tab_wrap = getattr(self, "_tab_wrap", None)
+        if tab_wrap is not None:
+            return tab_wrap
         return self._border_frame if (self._owns_border_frame and self._border_frame is not None) else None
 
     def pack(self, cnf=None, **kw):
@@ -787,6 +790,14 @@ def create_btn_delete(parent, text="Hapus", command=None, size="md", **kwargs):
     variant = kwargs.pop("variant", "danger")
     return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
 
+def create_btn_delete_outline(parent, text="Hapus", command=None, size="md", **kwargs):
+    """Tombol Hapus toolbar: latar putih, teks & tepi COLOR_DANGER (bukan merah solid)."""
+    default_verb = "" if "hapus" in (text or "").lower() else "Hapus"
+    final_text = format_action_text(ACTION_ICON_DELETE, text, default_verb=default_verb)
+    variant = kwargs.pop("variant", "outline_danger")
+    kwargs.setdefault("fg", COLOR_DANGER)
+    return UIButton(parent, text=final_text, command=command, variant=variant, size=size, **kwargs)
+
 def create_btn_add(parent, text="Tambah", command=None, size="md", **kwargs):
     """Tombol Tambah standar (varian primary sesuai ui-ux-rules Bagian 16)."""
     final_text = format_action_text(ACTION_ICON_ADD, text, default_verb="Tambah")
@@ -871,16 +882,47 @@ def create_btn_datepicker(parent, text=LABEL_PICK_DATE, command=None, size="filt
 
 
 # =============================================================================
-# STANDAR TAB NAVIGATION BUTTON (SUB-TAB & MODAL TABS SERAGAM DENGAN NOTEBOOK)
+# STANDAR TAB NAVIGATION BUTTON (komponen.md bagian Tab)
 # =============================================================================
-TAB_ACTIVE_BG = COLOR_PRIMARY      # #004d40 (Brand Dark Teal resmi)
-TAB_ACTIVE_FG = TEXT_ON_DARK         # #ffffff (Putih tebal)
-TAB_INACTIVE_BG = BG_INPUT_DISABLED  # #e2e8f0 (Slate-200)
-TAB_INACTIVE_FG = TEXT_MUTED         # #475569 (Slate-600)
+TAB_ACTIVE_BG = BG_SURFACE_CARD
+TAB_ACTIVE_FG = COLOR_PRIMARY
+TAB_INACTIVE_BG = BG_MAIN
+TAB_INACTIVE_FG = TEXT_SECONDARY
+TAB_HOVER_BG = COLOR_PRIMARY_SOFT
+TAB_HOVER_FG = TEXT_PRIMARY
+TAB_DISABLED_BG = BG_MAIN
+TAB_DISABLED_FG = TEXT_MUTED
+TAB_UNDERLINE_H = 2
+
 
 def set_tab_button_state(button, is_active: bool):
-    """Menyeragamkan state visual tab aktif dan nonaktif agar 100% konsisten antar halaman & modal."""
-    if is_active:
+    """Menyeragamkan state visual tab (aktif, nonaktif, hover, disabled) dengan garis bawah 2px tetap."""
+    button._tab_active = bool(is_active)
+    underline = getattr(button, "_tab_underline", None)
+    wrap = getattr(button, "_tab_wrap", None)
+    is_disabled = False
+    try:
+        is_disabled = str(button.cget("state")) == "disabled"
+    except Exception:
+        pass
+    if is_disabled:
+        button.configure(
+            bg=TAB_DISABLED_BG,
+            fg=TAB_DISABLED_FG,
+            disabledforeground=TAB_DISABLED_FG,
+            hover_bg=TAB_DISABLED_BG,
+            activebackground=TAB_DISABLED_BG,
+            activeforeground=TAB_DISABLED_FG,
+            font=font_px(FONT_SIZE_BODY),
+            relief="flat",
+            bd=0,
+            cursor="arrow",
+        )
+        if underline is not None and underline.winfo_exists():
+            underline.configure(bg=TAB_DISABLED_BG)
+        if wrap is not None and wrap.winfo_exists():
+            wrap.configure(bg=TAB_DISABLED_BG)
+    elif is_active:
         button.configure(
             bg=TAB_ACTIVE_BG,
             fg=TAB_ACTIVE_FG,
@@ -890,31 +932,44 @@ def set_tab_button_state(button, is_active: bool):
             font=font_px(FONT_SIZE_BODY, "bold"),
             relief="flat",
             bd=0,
-            cursor="arrow"
+            cursor="arrow",
         )
+        if underline is not None and underline.winfo_exists():
+            underline.configure(bg=COLOR_PRIMARY)
+        if wrap is not None and wrap.winfo_exists():
+            wrap.configure(bg=TAB_ACTIVE_BG)
     else:
         button.configure(
             bg=TAB_INACTIVE_BG,
             fg=TAB_INACTIVE_FG,
-            hover_bg=BORDER_DEFAULT,
-            activebackground=BORDER_DEFAULT,
-            activeforeground=TEXT_PRIMARY,
+            hover_bg=TAB_HOVER_BG,
+            activebackground=TAB_HOVER_BG,
+            activeforeground=TAB_HOVER_FG,
             font=font_px(FONT_SIZE_BODY),
             relief="flat",
             bd=0,
-            cursor="hand2"
+            cursor="hand2",
         )
+        if underline is not None and underline.winfo_exists():
+            underline.configure(bg=TAB_INACTIVE_BG)
+        if wrap is not None and wrap.winfo_exists():
+            wrap.configure(bg=TAB_INACTIVE_BG)
+
 
 def create_tab_button(parent, text, command=None, is_active=False, **kwargs):
     """
-    Membuat tombol navigasi sub-tab seragam yang selaras dengan ttk.Notebook.
-    Tab aktif: Primary teks putih tebal. Tab non-aktif: netral.
+    Membuat tombol navigasi sub-tab datar dengan garis bawah 2px tetap (tanpa geser layout).
+    Aktif: teks COLOR_PRIMARY bold, latar BG_SURFACE_CARD, garis bawah 2px COLOR_PRIMARY.
+    Tidak aktif: teks TEXT_SECONDARY regular, latar BG_MAIN, hover COLOR_PRIMARY_SOFT.
     """
+    wrap = tk.Frame(parent, bg=TAB_ACTIVE_BG if is_active else TAB_INACTIVE_BG, bd=0, highlightthickness=0)
+    # Use flat variant to prevent UIButton from creating a second secondary border wrapper
+    kwargs.setdefault("variant", "ghost")
     initial_bg = TAB_ACTIVE_BG if is_active else TAB_INACTIVE_BG
     initial_fg = TAB_ACTIVE_FG if is_active else TAB_INACTIVE_FG
     initial_font = font_px(FONT_SIZE_BODY, "bold" if is_active else "")
     btn = UIButton(
-        parent,
+        wrap,
         text=text,
         command=command,
         bg=initial_bg,
@@ -922,9 +977,35 @@ def create_tab_button(parent, text, command=None, is_active=False, **kwargs):
         font=initial_font,
         size="sm",
         padx=scale_dpi(16),
-        pady=scale_dpi(7),
-        **kwargs
+        pady=scale_dpi(8),
+        relief="flat",
+        **kwargs,
     )
+    btn._tab_wrap = wrap
+    btn._tab_underline = tk.Frame(wrap, height=TAB_UNDERLINE_H, bg=COLOR_PRIMARY if is_active else TAB_INACTIVE_BG)
+    tk.Button.pack(btn, side="top", fill="both", expand=True)
+    btn._tab_underline.pack(side="bottom", fill="x")
+
+    # Sync hover/disabled text color cleanly without mutating _normal_bg/_normal_fg
+    def _on_tab_enter(_e=None):
+        if str(btn.cget("state")) == "normal" and not getattr(btn, "_tab_active", False):
+            tk.Button.configure(btn, bg=TAB_HOVER_BG, fg=TAB_HOVER_FG)
+
+    def _on_tab_leave(_e=None):
+        if str(btn.cget("state")) == "normal" and not getattr(btn, "_tab_active", False):
+            tk.Button.configure(btn, bg=TAB_INACTIVE_BG, fg=TAB_INACTIVE_FG)
+
+    def _on_tab_focus_in(_e=None):
+        if str(btn.cget("state")) == "normal":
+            tk.Button.configure(btn, highlightthickness=2, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_FOCUS)
+
+    def _on_tab_focus_out(_e=None):
+        tk.Button.configure(btn, highlightthickness=0)
+
+    btn.bind("<Enter>", _on_tab_enter, add="+")
+    btn.bind("<Leave>", _on_tab_leave, add="+")
+    btn.bind("<FocusIn>", _on_tab_focus_in, add="+")
+    btn.bind("<FocusOut>", _on_tab_focus_out, add="+")
     set_tab_button_state(btn, is_active)
     return btn
 

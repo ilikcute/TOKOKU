@@ -325,19 +325,22 @@ def test_manager_desktop_gui_cards_layout():
             if fetch_done_cb:
                 fetch_done_cb(mock_data)
 
-        # Verifikasi teks setelah update UI (format Indonesia & Title Case)
+        # Verifikasi teks setelah update UI (8 kartu manajer 4x2, format Indonesia & Title Case)
         assert "Rp 10.000.000" in dash.cards["today_sales"].cget("text")
+        assert "50 Trx" in dash.cards["today_sales_sub"].cget("text")
         assert "▲ Naik 5,2% dari kemarin" in dash.cards["today_sales_growth"].cget("text")
-        assert "50 Trx" in dash.cards["today_transactions"].cget("text")
         assert "Rp 2.500.000" in dash.cards["net_profit"].cget("text")
-        assert "Rasio 1,0%" in dash.cards["today_return_sub"].cget("text")
+        assert "Rasio: 1,0%" in dash.cards["today_return_sub"].cget("text")
         assert "Rp 3.300.000" in dash.cards["cash_in_drawer"].cget("text")
         assert "Rp 7.000.000" in dash.cards["pay_breakdown_title"].cget("text")
-        assert "5 Item" in dash.cards["total_products"].cget("text")
-        assert "15.222 produk aktif" in dash.cards["stock_sub"].cget("text")
+        assert "15.222 Item" in dash.cards["total_products"].cget("text")
+        assert "Kritis: 5" in dash.cards["stock_sub"].cget("text")
         assert "Exp <30hr: 3" in dash.cards["stock_sub"].cget("text")
+        assert "2 Shift Aktif" in dash.cards["active_shifts"].cget("text")
         assert "Void: 1 Trx" in dash.cards["shift_sub"].cget("text")
-        assert "Hutang: 3 | Piutang: 1" in dash.cards["due_alerts_title"].cget("text")
+        assert "AP: 3 | AR: 1" in dash.cards["due_alerts_title"].cget("text")
+        assert "Hutang: 3" in dash.cards["due_alerts_sub"].cget("text")
+        assert "Piutang: 1" in dash.cards["due_alerts_sub"].cget("text")
         assert "17.00" in dash.lbl_peak_hour.cget("text")
 
         # Verifikasi tabel produk terlaris terisi
@@ -478,20 +481,23 @@ def test_dashboard_stage1_ui_ux_rules_1366_and_1920(vw, vh):
         from desktop import styles as st
         import tkinter.font as tkfont
 
-        # 2a. Hanya 4 kartu utama + 1 baris ringkas 5 metrik
-        assert len(dash._main_kpi_cards) == 4
-        assert dash.summary_strip is not None and dash.summary_strip.winfo_ismapped()
+        # 2a. 8 kartu KPI manajer dalam grid 4 kolom x 2 baris (tanpa summary_strip)
+        assert len(dash._main_kpi_cards) == 8
+        assert dash.summary_strip is None
+        coords = {(int(c.grid_info()["row"]), int(c.grid_info()["column"])) for c in dash._main_kpi_cards}
+        assert coords == {(r, c) for r in (0, 1) for c in range(4)}
 
         # 2b. Angka kartu utama 24-32px bold & tanpa garis atas berwarna (height=3)
         kpi_font = tkfont.Font(root=dash, font=dash.cards["today_sales"].cget("font"))
         kpi_px = abs(kpi_font.metrics("linespace"))
         assert kpi_font.cget("weight") == "bold"
-        assert 24 <= kpi_px <= 40  # 20pt bold = ~27px glyph / ~35px linespace
+        assert 24 <= kpi_px <= 40  # font_px(24, "bold")
         for card in dash._main_kpi_cards:
             assert not any(
                 isinstance(ch, tk.Frame) and int(ch.cget("height") or 0) == 3
                 for ch in card.winfo_children()
             )
+            assert card.winfo_width() >= card.winfo_reqwidth() - 2, f"Kartu terlalu sempit pada {vw}x{vh}"
         assert str(dash.cards["total_products"].cget("fg")).lower() == st.TEXT_PRIMARY.lower()
 
         # 2c. Tepi kartu pintasan & tombol periode tidak hitam (#6B7280)

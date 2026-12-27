@@ -32,6 +32,7 @@ from desktop.styles import (
     FONT_LABEL,
     FONT_SMALL,
     FONT_BOLD,
+    INPUT_HEIGHT_MD,
     scale_dpi,
 )
 from desktop.spacing import (
@@ -50,7 +51,7 @@ from desktop.locale_id import format_rupiah, parse_rupiah_input, parse_date_inpu
 from desktop.thermal_printer import get_installed_windows_printers, print_fixed_asset_labels
 from desktop.views.button_helper import (
     create_btn_success, create_btn_secondary, create_btn_save, create_btn_cancel, create_btn_primary,
-    create_btn_datepicker, create_btn_danger, create_btn_warning
+    create_btn_datepicker, create_btn_danger, create_btn_delete_outline, create_btn_warning
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.table_helper import create_scrolled_treeview
@@ -58,6 +59,9 @@ from desktop.views.view_mixins import SearchDebounceMixin
 from desktop.views.modal_helper import setup_modal_window, StandardModal, show_error
 from desktop.styles import FONT_MICRO
 from desktop.design_system import (
+    build_list_header,
+    make_toolbar_button,
+    pack_filter_control,
     ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
@@ -195,29 +199,31 @@ class FixedAssetFormModal(StandardModal):
         )
         self.ent_location.pack(fill="x")
 
-        # Baris 4: Tanggal Perolehan (Beli) & Sumber Perolehan (Pengadaan / GL)
-        r4_hdr = tk.Frame(f_inner, bg=card_bg)
-        r4_hdr.pack(fill="x", pady=(0, 0))
-        tk.Label(r4_hdr, text="Tanggal Perolehan (Beli):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=card_bg).pack(side="left")
-
+        # Baris 4: Tanggal Perolehan (Beli) & Sumber Perolehan (2 kolom, label di atas)
         r4 = tk.Frame(f_inner, bg=card_bg)
-        r4.pack(fill="x", pady=(0, SP_8))
+        r4.pack(fill="x", pady=(0, scale_dpi(SP_8)))
+        r4.columnconfigure(0, weight=1, uniform="fa4")
+        r4.columnconfigure(1, weight=1, uniform="fa4")
 
-        self.ent_acq_date = ds_search_entry(
-            r4, placeholder="", font=FONT_SMALL, width=14
-        )
+        c4a = tk.Frame(r4, bg=card_bg)
+        c4a.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c4a, text="Tanggal Perolehan (Beli):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=card_bg, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        d4_row = tk.Frame(c4a, bg=card_bg)
+        d4_row.pack(fill="x")
+        self.ent_acq_date = ds_search_entry(d4_row, placeholder="", font=FONT_SMALL, width=14)
         self.ent_acq_date.insert(0, today_wib().strftime("%Y-%m-%d"))
-        self.ent_acq_date.pack(side="left", padx=(0, SP_6))
+        self.ent_acq_date.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        create_btn_datepicker(d4_row, target_entry=self.ent_acq_date, parent_modal=self, size="sm").pack(side="left")
 
-        create_btn_datepicker(r4, target_entry=self.ent_acq_date, parent_modal=self, size="sm").pack(side="left", padx=(0, SP_10))
-
-        tk.Label(r4, text="Sumber Perolehan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_6))
+        c4b = tk.Frame(r4, bg=card_bg)
+        c4b.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c4b, text="Sumber Perolehan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=card_bg, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         self.cb_acq_source = ds_filter_combobox(
-            r4, values=_ACQ_SOURCES, font=FONT_MICRO, width=36,
+            c4b, values=_ACQ_SOURCES, font=FONT_MICRO, width=36,
             command=lambda _: self._toggle_acq_source_fields()
         )
         self.cb_acq_source.set(_ACQ_SOURCES[0])
-        self.cb_acq_source.pack(side="left", fill="x", expand=True)
+        self.cb_acq_source.pack(fill="x")
 
         # Sub-frame dinamis untuk Ref Faktur / Pembelian Kredit (Utang Supplier AP)
         r4_holder = tk.Frame(f_inner, bg=card_bg)
@@ -227,21 +233,29 @@ class FixedAssetFormModal(StandardModal):
             self.frm_acq_extra, placeholder_text="No. Faktur / Nota / PO Pembelian (opsional)", font=FONT_SMALL, width=36
         )
         self.frm_ap_row = tk.Frame(self.frm_acq_extra, bg=card_bg)
-        self.cb_supplier = ds_filter_combobox(
-            self.frm_ap_row, values=["-- Memuat Supplier --"], font=FONT_SMALL, width=28
-        )
-        self.ent_due_date = ds_search_entry(
-            self.frm_ap_row, placeholder="", font=FONT_SMALL, width=12
-        )
-        self.ent_due_date.insert(0, today_wib().strftime("%Y-%m-%d"))
+        self.frm_ap_row.columnconfigure(0, weight=1, uniform="faap")
+        self.frm_ap_row.columnconfigure(1, weight=1, uniform="faap")
 
         tk.Label(self.frm_acq_extra, text="No. Faktur / Ref Beli:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=card_bg).pack(anchor="w")
         self.ent_purchase_ref.pack(fill="x", pady=(0, SP_4))
-        tk.Label(self.frm_ap_row, text="Supplier (AP):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_4))
-        self.cb_supplier.pack(side="left", fill="x", expand=True, padx=(0, SP_8))
-        tk.Label(self.frm_ap_row, text="Jatuh Tempo:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=card_bg).pack(side="left", padx=(0, SP_4))
-        self.ent_due_date.pack(side="left", padx=(0, SP_4))
-        create_btn_datepicker(self.frm_ap_row, target_entry=self.ent_due_date, parent_modal=self, size="sm").pack(side="left")
+
+        c_ap_sup = tk.Frame(self.frm_ap_row, bg=card_bg)
+        c_ap_sup.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_ap_sup, text="Supplier (AP):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=card_bg, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        self.cb_supplier = ds_filter_combobox(
+            c_ap_sup, values=["-- Memuat Supplier --"], font=FONT_SMALL, width=28
+        )
+        self.cb_supplier.pack(fill="x")
+
+        c_ap_due = tk.Frame(self.frm_ap_row, bg=card_bg)
+        c_ap_due.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_ap_due, text="Jatuh Tempo:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=card_bg, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        due_row = tk.Frame(c_ap_due, bg=card_bg)
+        due_row.pack(fill="x")
+        self.ent_due_date = ds_search_entry(due_row, placeholder="", font=FONT_SMALL, width=12)
+        self.ent_due_date.insert(0, today_wib().strftime("%Y-%m-%d"))
+        self.ent_due_date.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        create_btn_datepicker(due_row, target_entry=self.ent_due_date, parent_modal=self, size="sm").pack(side="left")
 
         # Baris 5: Nilai Perolehan & Umur Ekonomis (Bulan)
         r5 = tk.Frame(f_inner, bg=card_bg)
@@ -813,75 +827,94 @@ class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
         self.raw_assets = []
         self.summary_data = {}
         self._load_seq = 0
+        self._asset_total_count = 0
+        self._last_book_value = 0.0
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Unified Compact Header Card (Title + Actions + Filters)
-        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_4))
+        # 1. Unified Compact Header Card (2 baris, tanpa judul di atas toolbar, padding 16px, tinggi kontrol 40px)
+        (
+            header_card,
+            self._action_bar,
+            grp_primary,
+            grp_selection,
+            grp_data,
+            tb_r2,
+            self.lbl_kpi_summary,
+        ) = build_list_header(self, noun="aset")
+        header_card.pack_configure(padx=SP_16, pady=(SP_8, SP_4))
+        self._toolbar_groups = self._action_bar._toolbar_groups
 
-        tb = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
-        tb.pack(fill="x")
+        # Row 1: Kelompok primary / seleksi / data
+        make_toolbar_button(
+            grp_primary, create_btn_primary, text="Tambah Aset", command=self._on_add
+        )
 
-        # Row 1: Judul Modul + utilitas kanan
-        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, SP_4))
+        self.btn_edit = make_toolbar_button(
+            grp_selection, create_btn_secondary, text="Edit", command=self._on_edit, gap=SP_8
+        )
+        self.btn_edit.configure(state="disabled")
+        self.btn_print_lbl = make_toolbar_button(
+            grp_selection, create_btn_secondary, text="Cetak Label", command=self._on_print_labels, gap=SP_8
+        )
+        self.btn_print_lbl.configure(state="disabled")
+        self.btn_dispose = make_toolbar_button(
+            grp_selection, create_btn_secondary, text="Rusak / Lepas", command=self._on_dispose, gap=SP_8
+        )
+        self.btn_dispose.configure(state="disabled")
+        self.btn_del = make_toolbar_button(
+            grp_selection, create_btn_delete_outline, text="Hapus", command=self._on_delete
+        )
+        self.btn_del.configure(state="disabled")
 
-        tk.Label(
-            tb_r1, text="DAFTAR AKTIVA TETAP (FIXED ASSET REGISTER)",
-            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(SP_2, SP_10))
+        self.btn_depr = make_toolbar_button(
+            grp_data, create_btn_secondary, text="Penyusutan", command=self._on_open_depreciation_modal, gap=SP_8
+        )
+        self.btn_opname = make_toolbar_button(
+            grp_data, create_btn_secondary, text="Opname Aset", command=self._on_open_asset_opname, gap=SP_8
+        )
+        self.btn_export = make_toolbar_button(
+            grp_data, create_btn_secondary, text="Ekspor XLSX", command=self._on_export_excel
+        )
 
-        create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
-        create_btn_secondary(tb_r1, text="Ekspor XLSX", command=self._on_export_excel, size="sm").pack(side="right", padx=(0, SP_4))
-
-        # Row 1b: Tombol aksi aset di baris sendiri agar semua tombol muat penuh di 1366x768
-        tb_actions = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_actions.pack(fill="x", pady=(0, 4))
-
-        create_btn_primary(tb_actions, text="+ Tambah Aset", command=self._on_add, size="sm").pack(side="left", padx=(0, SP_4))
-        create_btn_secondary(tb_actions, text="Penyusutan", command=self._on_open_depreciation_modal, size="sm").pack(side="left", padx=SP_4)
-        create_btn_secondary(tb_actions, text="Cetak Label", command=self._on_print_labels, size="sm").pack(side="left", padx=SP_4)
-        create_btn_secondary(tb_actions, text="Edit", command=self._on_edit, size="sm").pack(side="left", padx=SP_4)
-        create_btn_secondary(tb_actions, text="Opname Aset", command=self._on_open_asset_opname, size="sm").pack(side="left", padx=SP_4)
-        create_btn_secondary(tb_actions, text="Rusak / Lepas", command=self._on_dispose, size="sm").pack(side="left", padx=SP_4)
-        create_btn_secondary(tb_actions, text="Hapus", command=self._on_delete, size="sm").pack(side="left", padx=SP_4)
-
-        # Row 2: Filter Controls & Compact Live Metric
-        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r2.pack(fill="x")
-
+        # Row 2: Filter Controls (tinggi seragam 40px)
         ds_filter_label(tb_r2, text="Kategori:").pack(side="left", padx=(0, SP_4))
-        self.cb_filter_category = ds_filter_combobox(
-            tb_r2, values=["Semua Kategori"] + ASSET_CATEGORIES,
-            width=18, command=lambda _: self._apply_filters(reset_page=True)
+        self.cb_filter_category = pack_filter_control(
+            tb_r2,
+            ds_filter_combobox,
+            values=["Semua Kategori"] + ASSET_CATEGORIES,
+            width=18,
+            command=lambda _: self._apply_filters(reset_page=True),
+            width_px=180,
         )
         self.cb_filter_category.set("Semua Kategori")
-        self.cb_filter_category.pack(side="left", padx=(0, SP_10))
 
         ds_filter_label(tb_r2, text="Status:").pack(side="left", padx=(0, SP_4))
-        self.cb_filter_status = ds_filter_combobox(
-            tb_r2, values=["Semua Status", "ACTIVE", "FULLY_DEPRECIATED", "DAMAGED", "LOST", "SOLD", "DISPOSED"],
-            width=18, command=lambda _: self._apply_filters(reset_page=True)
+        self.cb_filter_status = pack_filter_control(
+            tb_r2,
+            ds_filter_combobox,
+            values=["Semua Status", "ACTIVE", "FULLY_DEPRECIATED", "DAMAGED", "LOST", "SOLD", "DISPOSED"],
+            width=18,
+            command=lambda _: self._apply_filters(reset_page=True),
+            width_px=180,
         )
         self.cb_filter_status.set("Semua Status")
-        self.cb_filter_status.pack(side="left", padx=(0, SP_10))
 
         ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(0, SP_4))
-        self.ent_search = ds_search_entry(
-            tb_r2, placeholder_text="Kode / Nama / Merk / Tipe / SN / Lokasi...", width=230,
-            on_change=lambda: self._debounce_search(lambda: self._apply_filters(reset_page=True), delay_ms=300)
+        self.ent_search = pack_filter_control(
+            tb_r2,
+            ds_search_entry,
+            placeholder_text="Kode / Nama / Merk / Tipe / SN / Lokasi...",
+            width=230,
+            on_change=lambda: self._debounce_search(lambda: self._apply_filters(reset_page=True), delay_ms=300),
+            width_px=240,
         )
-        self.ent_search.pack(side="left", padx=(0, SP_8))
 
-        ds_filter_button(tb_r2, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left")
-
-        # KPI Ringkas di Sisi Kanan Toolbar
-        self.lbl_kpi_summary = tk.Label(
-            tb_r2, text="Aktif: 0 Aset | Nilai Buku: Rp 0",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD
+        pack_filter_control(
+            tb_r2, ds_filter_button, text="↺ Reset", style="secondary", command=self._reset_filters, gap=0
         )
-        self.lbl_kpi_summary.pack(side="right", padx=(SP_10, SP_4))
+
+        self.lbl_kpi_summary.configure(text="Menampilkan 0 dari 0 aset | Nilai Buku: Rp 0", fg=TEXT_SECONDARY)
 
         # 2. Main Table Card & Treeview (Auto-Fit + Zebra Striping Global via table_helper)
         table_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -917,6 +950,7 @@ class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
             "<Double-1>",
             lambda e: self._on_edit() if self.tree.identify_region(e.x, e.y) == "cell" and self.tree.selection() else None,
         )
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._sync_selection_buttons())
 
         # 3. Paginator
         self.paginator = TablePaginator(
@@ -926,7 +960,14 @@ class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
             bg=BG_SURFACE_CARD,
             fg=TEXT_PRIMARY
         )
-        self.paginator.pack(fill="x", side="bottom", padx=SP_8, pady=(SP_2, SP_8))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_8, pady=(SP_2, SP_8), before=tree_box)
+
+    def _sync_selection_buttons(self):
+        st = "normal" if self.tree.selection() else "disabled"
+        for attr in ("btn_edit", "btn_print_lbl", "btn_dispose", "btn_del"):
+            btn = getattr(self, attr, None)
+            if btn is not None and btn.winfo_exists():
+                btn.configure(state=st)
 
     def _reset_filters(self):
         self.cb_filter_category.set("Semua Kategori")
@@ -984,15 +1025,17 @@ class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
         run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self)
 
     def _update_kpi(self, summary):
-        active_cnt = summary.get("active_assets", 0) + summary.get("fully_depreciated_assets", 0)
-        disp_cnt = summary.get("disposed_assets", 0)
-        total_book = summary.get("total_book_value", 0.0)
-        extra = f" | Keluar: {disp_cnt}" if disp_cnt else ""
-        self.lbl_kpi_summary.configure(
-            text=f"Dimiliki: {active_cnt} Aset{extra} | Nilai Buku: {format_rupiah(total_book)}"
-        )
+        self._last_book_value = (summary or {}).get("total_book_value", 0.0)
+        if hasattr(self, "lbl_kpi_summary") and self.lbl_kpi_summary.winfo_exists():
+            self.lbl_kpi_summary.configure(
+                text=f"Menampilkan {len(self.raw_assets)} dari {getattr(self, '_asset_total_count', len(self.raw_assets))} aset | Nilai Buku: {format_rupiah(self._last_book_value)}",
+                fg=TEXT_SECONDARY,
+            )
+            if hasattr(self.lbl_kpi_summary.master, "_reflow_filters"):
+                self.lbl_kpi_summary.master.after_idle(self.lbl_kpi_summary.master._reflow_filters)
 
     def _render_table(self, assets, total_count):
+        self._asset_total_count = total_count
         for item in self.tree.get_children():
             self.tree.delete(item)
 
@@ -1025,6 +1068,14 @@ class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
             self.tree.insert("", "end", iid=str(a.get("id")), values=row_values)
 
         self.paginator.update_pagination(total_count)
+        if hasattr(self, "lbl_kpi_summary") and self.lbl_kpi_summary.winfo_exists():
+            self.lbl_kpi_summary.configure(
+                text=f"Menampilkan {len(assets)} dari {total_count} aset | Nilai Buku: {format_rupiah(getattr(self, '_last_book_value', 0.0))}",
+                fg=TEXT_SECONDARY,
+            )
+            if hasattr(self.lbl_kpi_summary.master, "_reflow_filters"):
+                self.lbl_kpi_summary.master.after_idle(self.lbl_kpi_summary.master._reflow_filters)
+        self._sync_selection_buttons()
 
     def _get_selected_assets(self):
         sel_ids = {int(i) for i in self.tree.selection()}

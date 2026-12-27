@@ -29,22 +29,26 @@ from PIL import Image, ImageTk, ImageOps
 
 from desktop.styles import (
     BG_MAIN, BG_SURFACE_CARD,
-    BORDER_TEAL_ACCENT,
+    BORDER_DEFAULT, BORDER_TEAL_ACCENT,
     COLOR_PRIMARY, COLOR_CYAN,
-    FONT_NAME, FONT_SUB_SECTION,
+    FONT_NAME, FONT_SIZE_BODY, FONT_SIZE_H3, FONT_SUB_SECTION,
+    INPUT_HEIGHT_MD,
     PRINT_IDCARD_DARK, PRINT_IDCARD_FRAME, PRINT_PAPER_WHITE,
-    TEXT_ON_DARK, TEXT_SLATE_200, TEXT_TEAL_ACCENT,
-    scale_dpi, setup_treeview_zebra_striping, get_zebra_tag
+    TEXT_ON_DARK, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_SLATE_200, TEXT_TEAL_ACCENT,
+    font_px, scale_dpi, setup_treeview_zebra_striping, get_zebra_tag
 )
-from desktop.spacing import SP_4, SP_6, SP_8, SP_10, SP_12
+from desktop.spacing import SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.design_system import (
-    build_page_container, build_toolbar, build_card,
-    ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button
+    build_action_toolbar, build_page_container, build_toolbar, build_card,
+    create_combobox_input,
+    ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button,
+    make_toolbar_button,
 )
 from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.config import client_config
 from desktop.logger import get_logger
-from desktop.views.button_helper import create_btn_secondary, create_btn_save, create_btn_primary
+from desktop.views.button_helper import create_btn_secondary, create_btn_delete_outline, create_btn_primary
+from desktop.views.modal_helper import ScrollableCardFrame
 from desktop.styles import FONT_LABEL, FONT_SECTION, FONT_TITLE
 from desktop.views.table_helper import sync_tree_empty_state, show_tree_loading
 
@@ -149,23 +153,26 @@ class EmployeeIdCardView(tk.Frame):
         # 1. Unified Control Toolbar Card (2-Row Compact Toolbar)
         unified_card, u_inner = build_toolbar(container)
 
-        # Row 1: Judul Modul & Tombol Aksi Cetak Massal
+        # Row 1: Judul Modul
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 4))
+        r1.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
         tk.Label(
-            r1, text="CETAK ID CARD KARYAWAN (ISO/KTP) & QR ABSENSI",
-            font=FONT_SUB_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(0, 8))
+            r1, text="Cetak ID Card Karyawan (ISO/KTP) & QR Absensi",
+            font=font_px(FONT_SIZE_H3, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
+        ).pack(side="left")
 
-        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm")
-        btn_refresh.pack(side="right", padx=(0, 0))
+        action_bar, grp_primary, _grp_sel, grp_data = build_action_toolbar(u_inner)
 
-        self.btn_batch_print = create_btn_save(
-            r1, text="Cetak ID Card Terpilih",
-            command=self._print_selected_cards, size="sm"
+        self.btn_batch_print = make_toolbar_button(
+            grp_primary, create_btn_secondary, text="Cetak ID Card Terpilih",
+            command=self._print_selected_cards, size="md"
         )
-        self.btn_batch_print.pack(side="right", padx=0)
+        make_toolbar_button(
+            grp_data, create_btn_secondary, text="Segarkan", command=self.load_data, size="md"
+        )
+        self._action_bar = action_bar
+        self._toolbar_groups = (grp_primary, _grp_sel, grp_data)
 
         # Row 2: Kontrol Filter Toko, Bagian/Role, Pencarian, & Seleksi
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
@@ -253,45 +260,60 @@ class EmployeeIdCardView(tk.Frame):
 
         # --- KOLOM KANAN (Live ID Card Preview Interaktif) ---
         right_card = build_card(content_split, expand=False, pady=(0, 0))
-        right_card.pack(side="right", fill="y", padx=(SP_4, 0))
-        right_card.configure(width=scale_dpi(386))
+        right_card.pack(side="right", fill="y", padx=(SP_4, 0), before=left_card)
+        right_card.configure(width=scale_dpi(416))
+        right_card.pack_propagate(False)
 
-        rc_inner = tk.Frame(right_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
-        rc_inner.pack(fill="both", expand=True)
+        self._rc_scroll = ScrollableCardFrame(
+            right_card, bg=BG_SURFACE_CARD, border_width=0,
+            padx=scale_dpi(SP_16), pady=scale_dpi(SP_12),
+        )
+        self._rc_scroll.outer_frame.pack(fill="both", expand=True)
+        rc_inner = self._rc_scroll
 
         tk.Label(
-            rc_inner, text="PRATINJAU KARTU (ISO/KTP 85.6 x 53.98 mm)",
-            font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD, anchor="w"
-        ).pack(fill="x", pady=(0, 4))
+            rc_inner, text="Pratinjau Kartu (ISO/KTP 85,6 × 53,98 mm)",
+            font=font_px(FONT_SIZE_H3, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w"
+        ).pack(fill="x", pady=(0, scale_dpi(SP_12)))
 
-        # Kontrol Orientasi & Kertas Cetak
+        # Kontrol Orientasi & Kertas Cetak (label sama lebar, combobox rata, tinggi 40px, jarak 8px)
         opt_grid = tk.Frame(rc_inner, bg=BG_SURFACE_CARD)
-        opt_grid.pack(fill="x", pady=(0, SP_6))
+        opt_grid.pack(fill="x", pady=(0, 0))
+        opt_grid.columnconfigure(0, weight=0, minsize=scale_dpi(76))
+        opt_grid.columnconfigure(1, weight=1)
 
-        opt_r1 = tk.Frame(opt_grid, bg=BG_SURFACE_CARD)
-        opt_r1.pack(fill="x", pady=0)
-        ds_filter_label(opt_r1, text="Orientasi:").pack(side="left", padx=(0, SP_4))
-        self.cb_orientation = ds_filter_combobox(
-            opt_r1, width=26,
+        self.lbl_opt_orient = tk.Label(
+            opt_grid, text="Orientasi",
+            font=font_px(FONT_SIZE_BODY, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w"
+        )
+        self.lbl_opt_orient.grid(row=0, column=0, sticky="w", padx=(0, scale_dpi(SP_8)), pady=(0, scale_dpi(SP_8)))
+        self._orient_wrap, self.cb_orientation = create_combobox_input(
+            opt_grid,
             values=[ORIENTATION_VERTICAL, ORIENTATION_HORIZONTAL],
-            command=lambda _: self._on_layout_change()
+            height=INPUT_HEIGHT_MD,
+            bg=BG_SURFACE_CARD,
         )
         self.cb_orientation.set(ORIENTATION_VERTICAL)
-        self.cb_orientation.pack(side="right", fill="x", expand=True)
+        self.cb_orientation.bind("<<ComboboxSelected>>", lambda _e: self._on_layout_change())
+        self._orient_wrap.grid(row=0, column=1, sticky="ew", pady=(0, scale_dpi(SP_8)))
 
-        opt_r2 = tk.Frame(opt_grid, bg=BG_SURFACE_CARD)
-        opt_r2.pack(fill="x", pady=0)
-        ds_filter_label(opt_r2, text="Kertas:").pack(side="left", padx=(0, SP_4))
-        self.cb_paper_mode = ds_filter_combobox(
-            opt_r2, width=26,
-            values=[PAPER_ISO_KTP, PAPER_A4_GRID]
+        self.lbl_opt_paper = tk.Label(
+            opt_grid, text="Kertas",
+            font=font_px(FONT_SIZE_BODY, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w"
+        )
+        self.lbl_opt_paper.grid(row=1, column=0, sticky="w", padx=(0, scale_dpi(SP_8)))
+        self._paper_wrap, self.cb_paper_mode = create_combobox_input(
+            opt_grid,
+            values=[PAPER_ISO_KTP, PAPER_A4_GRID],
+            height=INPUT_HEIGHT_MD,
+            bg=BG_SURFACE_CARD,
         )
         self.cb_paper_mode.set(PAPER_ISO_KTP)
-        self.cb_paper_mode.pack(side="right", fill="x", expand=True)
+        self._paper_wrap.grid(row=1, column=1, sticky="ew")
 
-        # Wadah Pratinjau Kartu Identitas Fisik
+        # Wadah Pratinjau Kartu Identitas Fisik (jarak 16px ke kontrol atas & tombol bawah)
         preview_holder = tk.Frame(rc_inner, bg=BG_SURFACE_CARD)
-        preview_holder.pack(fill="x", pady=SP_4)
+        preview_holder.pack(fill="x", pady=scale_dpi(SP_16))
 
         self.preview_card = ctk.CTkFrame(
             preview_holder,
@@ -307,31 +329,45 @@ class EmployeeIdCardView(tk.Frame):
 
         self._rebuild_preview_layout()
 
-        # Tombol Unggah / Hapus Foto & Cetak Kartu di Bawah Pratinjau
+        # Tombol Unggah / Hapus Foto & Cetak Kartu di Bawah Pratinjau (semua 40px, jarak 8px)
         btn_frame = tk.Frame(rc_inner, bg=BG_SURFACE_CARD)
-        btn_frame.pack(fill="x", pady=(SP_8, 0))
+        btn_frame.pack(fill="x", pady=(0, 0))
 
+        btn_h = scale_dpi(INPUT_HEIGHT_MD)
         photo_btn_row = tk.Frame(btn_frame, bg=BG_SURFACE_CARD)
-        photo_btn_row.pack(fill="x", pady=(0, SP_4))
+        photo_btn_row.pack(fill="x", pady=(0, scale_dpi(SP_8)))
+        photo_btn_row.columnconfigure(0, weight=1)
+        photo_btn_row.columnconfigure(1, weight=0)
 
+        upload_holder = tk.Frame(photo_btn_row, height=btn_h, bg=BG_SURFACE_CARD)
+        upload_holder.pack_propagate(False)
+        upload_holder.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
         self.btn_upload_photo = create_btn_secondary(
-            photo_btn_row, text="Unggah Foto (6x8)",
-            command=self._choose_photo, size="sm"
+            upload_holder, text="Unggah Foto",
+            command=self._choose_photo, size="md"
         )
-        self.btn_upload_photo.pack(side="left", fill="x", expand=True, padx=(0, 4))
+        (self.btn_upload_photo._geom_target() or self.btn_upload_photo).pack(fill="both", expand=True)
 
-        self.btn_remove_photo = create_btn_secondary(
-            photo_btn_row, text="Hapus",
-            command=self._remove_photo, size="sm"
+        remove_holder = tk.Frame(photo_btn_row, height=btn_h, bg=BG_SURFACE_CARD)
+        remove_holder.pack_propagate(False)
+        remove_holder.grid(row=0, column=1, sticky="ew")
+        self.btn_remove_photo = create_btn_delete_outline(
+            remove_holder, text="Hapus",
+            command=self._remove_photo, size="md"
         )
-        self.btn_remove_photo.pack(side="right", padx=(4, 0))
+        rem_target = self.btn_remove_photo._geom_target() or self.btn_remove_photo
+        remove_holder.configure(width=self.btn_remove_photo.winfo_reqwidth() + (2 if rem_target is not self.btn_remove_photo else 0))
+        rem_target.pack(fill="both", expand=True)
         self.btn_remove_photo.configure(state="disabled")
 
+        print_holder = tk.Frame(btn_frame, height=btn_h, bg=BG_SURFACE_CARD)
+        print_holder.pack_propagate(False)
+        print_holder.pack(fill="x")
         self.btn_single_print = create_btn_primary(
-            btn_frame, text="Cetak Kartu Ini",
-            command=self._print_single_card, size="sm"
+            print_holder, text="Cetak Kartu Ini",
+            command=self._print_single_card, size="md"
         )
-        self.btn_single_print.pack(fill="x", pady=0)
+        self.btn_single_print.pack(fill="both", expand=True)
 
     def _is_vertical_orientation(self, orientation: Optional[str] = None) -> bool:
         val = orientation if orientation is not None else self.cb_orientation.get()
@@ -470,6 +506,8 @@ class EmployeeIdCardView(tk.Frame):
         self._rebuild_preview_layout()
         if self.current_preview_user:
             self._show_user_card(self.current_preview_user)
+        if hasattr(self, "_rc_scroll"):
+            self.after_idle(self._rc_scroll._sync_scroll)
 
     def _fetch_hr_stores_and_users(self, fallback_stores=None):
         stores = api_client.get_stores() or fallback_stores or []

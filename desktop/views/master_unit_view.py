@@ -12,28 +12,38 @@ from desktop.styles import (
     BORDER_FOCUS,
     COLOR_BLUE,
     COLOR_YELLOW,
+    FONT_SIZE_BODY,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     attach_focus_lifecycle,
+    font_px,
     get_zebra_tag,
     scale_dpi,
     setup_treeview_zebra_striping,
 )
-from desktop.spacing import SP_8
+from desktop.spacing import SP_4, SP_8, SP_16
 from desktop.design_system import (
     FONT_BODY,
     FONT_EMPHASIS,
     FONT_LABEL,
     FONT_SUB_SECTION,
+    build_action_toolbar,
+    build_list_header,
+    create_text_input,
     ds_search_entry,
     ds_filter_label,
     ds_filter_combobox,
     ds_filter_button,
+    fit_modal_height,
+    make_toolbar_button,
+    pack_filter_control,
+    set_list_count_text,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     create_btn_secondary,
     create_btn_danger,
+    create_btn_delete_outline,
     create_btn_save,
     create_btn_add,
 )
@@ -60,63 +70,46 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=16, pady=12)
         container.pack(fill="both", expand=True)
 
-        # Single Unified Control Toolbar Card
-        unified_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        unified_card.pack(fill="x", pady=(0, 8))
+        # Unified List Header (tanpa judul di atas toolbar, padding 16px, tinggi kontrol 40px)
+        unified_card, action_bar, grp_primary, grp_selection, _grp_data, r2, self.lbl_count_info = build_list_header(
+            container, noun="satuan"
+        )
 
-        u_inner = tk.Frame(unified_card, bg=BG_SURFACE_CARD, padx=12, pady=SP_8)
-        u_inner.pack(fill="x")
-
-        # Row 1: Title & Action CRUD Buttons
-        r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 4))
-
-        tk.Label(
-            r1, text="Master Data Satuan Produk",
-            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(0, 8))
-
-        self.btn_del = create_btn_danger(r1, text="Hapus Satuan", command=self._delete_selected_unit)
-        self.btn_del.pack(side="right", padx=0)
-        self.btn_del.configure(state="disabled")
-
-        self.btn_edit = create_btn_secondary(r1, text="Edit Satuan", command=self.open_edit_unit_dialog)
-        self.btn_edit.pack(side="right", padx=0)
-        self.btn_edit.configure(state="disabled")
-
-        self.btn_add = create_btn_add(r1, text="Tambah Satuan", command=self.open_add_unit_dialog)
-        self.btn_add.pack(side="right", padx=0)
+        self.btn_add = make_toolbar_button(
+            grp_primary, create_btn_add, text="Tambah Satuan", command=self.open_add_unit_dialog, size="md"
+        )
         if not self._can_manage_units():
             self.btn_add.configure(state="disabled")
 
-        # Row 2: Search, Status Filter, Reset, and Live Count Info
-        r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x")
+        self.btn_edit = make_toolbar_button(
+            grp_selection, create_btn_secondary, text="Edit", command=self.open_edit_unit_dialog, size="md", gap=SP_8
+        )
+        self.btn_edit.configure(state="disabled")
 
-        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, 4))
-        self.ent_search = ds_search_entry(
-            r2, placeholder="Filter kode / nama / simbol...", width=220,
+        self.btn_del = make_toolbar_button(
+            grp_selection, create_btn_delete_outline, text="Hapus", command=self._delete_selected_unit, size="md"
+        )
+        self.btn_del.configure(state="disabled")
+
+        self._action_bar = action_bar
+        self._toolbar_groups = (grp_primary, grp_selection, _grp_data)
+
+        # Row 2: Search, Status Filter, Reset (semua 40px)
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, scale_dpi(SP_4)))
+        self.ent_search = pack_filter_control(
+            r2, ds_search_entry, placeholder="Filter kode / nama / simbol...", width=220,
             on_change=self._on_search_key
         )
-        self.ent_search.pack(side="left", padx=(0, 8))
 
-        ds_filter_label(r2, text="Status:").pack(side="left", padx=(0, 4))
-        self.cb_filter_status = ds_filter_combobox(
-            r2, width=14,
+        ds_filter_label(r2, text="Status:").pack(side="left", padx=(0, scale_dpi(SP_4)))
+        self.cb_filter_status = pack_filter_control(
+            r2, ds_filter_combobox, width=14,
             values=["Semua Status", "Aktif", "Nonaktif"],
             on_select=lambda: self.load_data(reset_page=True)
         )
-        self.cb_filter_status.pack(side="left", padx=(0, 8))
         self.cb_filter_status.set("Semua Status")
 
-        btn_reset_filter = ds_filter_button(r2, text="↺ Reset", command=self._reset_filters)
-        btn_reset_filter.pack(side="left", padx=(0, 8))
-
-        self.lbl_count_info = tk.Label(
-            r2, text="Total: 0 satuan", font=FONT_LABEL,
-            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
-        )
-        self.lbl_count_info.pack(side="right", padx=(0, 4))
+        pack_filter_control(r2, ds_filter_button, text="↺ Reset", command=self._reset_filters)
 
         # Treeview Card
         tree_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -259,8 +252,7 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
             ), tags=(get_zebra_tag(idx),))
 
         total = getattr(self, "total_count", len(self.units))
-        if hasattr(self, "lbl_count_info"):
-            self.lbl_count_info.configure(text=f"Total: {total} satuan")
+        set_list_count_text(getattr(self, "lbl_count_info", None), len(self.units), total, "satuan")
         self.paginator.update_pagination(total)
         self._on_tree_selection_changed()
         sync_tree_empty_state(self.tree, title='Belum ada satuan', subtitle='Tambahkan satuan produk (PCS, DUS, KG, dll.).', action_text='Tambah Satuan', on_action=self.open_add_unit_dialog)
@@ -270,59 +262,69 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
         dlg = StandardModal(
             self,
             title="Tambah Satuan Produk Baru",
-            width=580,
-            height=480,
-            icon_symbol=""
+            width=540,
+            height=460,
+            icon_symbol="",
+            resizable=False,
+            scrollable=False,
         )
+        input_font = font_px(FONT_SIZE_BODY)
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=16, pady=12)
-        inner.pack(fill="both", expand=True)
+        inner = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=scale_dpi(SP_8), pady=scale_dpi(SP_8))
+        inner.pack(fill="x")
 
-        inner.columnconfigure(0, weight=0, minsize=160)
-        inner.columnconfigure(1, weight=1)
+        # Field 1: Kode Satuan
+        tk.Label(inner, text="Kode Satuan (Unik) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        wrap_code, ent_code = create_text_input(inner, font=font_px(FONT_SIZE_BODY, "bold"))
+        ent_code.configure(fg=COLOR_BLUE)
+        wrap_code.pack(fill="x", pady=(0, scale_dpi(SP_16)))
 
-        # Row 0: Kode Satuan
-        tk.Label(inner, text="Kode Satuan (Unik) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
-        ent_code = tk.Entry(inner, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_BLUE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
-        ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
-        attach_focus_lifecycle(ent_code)
+        # Field 2: Nama Satuan
+        tk.Label(inner, text="Nama Lengkap Satuan *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        wrap_name, ent_name = create_text_input(inner, font=input_font)
+        wrap_name.pack(fill="x", pady=(0, scale_dpi(SP_16)))
 
-        # Row 1: Nama Satuan
-        tk.Label(inner, text="Nama Lengkap Satuan *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
-        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
-        ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
-        attach_focus_lifecycle(ent_name)
+        # Field 3: Simbol Singkat
+        tk.Label(inner, text="Simbol Singkat", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        wrap_symbol, ent_symbol = create_text_input(inner, font=input_font)
+        wrap_symbol.pack(fill="x", pady=(0, scale_dpi(SP_16)))
 
-        # Row 2: Simbol Singkat
-        tk.Label(inner, text="Simbol Singkat", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
-        ent_symbol = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
-        ent_symbol.grid(row=2, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
-        attach_focus_lifecycle(ent_symbol)
+        # Field 4: Keterangan
+        tk.Label(inner, text="Keterangan / Catatan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        wrap_desc, ent_desc = create_text_input(inner, font=input_font)
+        wrap_desc.pack(fill="x", pady=(0, scale_dpi(SP_16)))
 
-        # Row 3: Keterangan
-        tk.Label(inner, text="Keterangan / Catatan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
-        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
-        ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
-        attach_focus_lifecycle(ent_desc)
-
-        # Row 4: Status Aktif
+        # Field 5: Status Aktif
         var_active = tk.BooleanVar(value=True)
-        tk.Label(inner, text="Status Satuan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=4, column=0, sticky="w", pady=8)
+        tk.Label(inner, text="Status Satuan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
         chk_active = tk.Checkbutton(
             inner, text="Aktif Digunakan pada Produk Retail", variable=var_active,
-            font=FONT_BODY, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY,
+            font=input_font, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY,
             activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY,
-            selectcolor=BG_INPUT_FIELD
+            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
         )
-        chk_active.grid(row=4, column=1, sticky="w", pady=8)
+        chk_active.pack(fill="x")
 
-        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS)
-        lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS, anchor="w")
 
         # Bottom Action Bar
         btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Satuan", size="md")
-        btn_save.pack(side="right", padx=(0, 8))
+        btn_save.pack(side="right", padx=(0, 0))
+        dlg._sync_footer_order()
+
+        fit_modal_height(dlg, inner, self)
+        dlg.after_idle(lambda: fit_modal_height(dlg, inner, self))
 
         def _submit_unit():
             code = ent_code.get().strip().upper()
@@ -387,63 +389,73 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
         dlg = StandardModal(
             self,
             title=f"Edit Satuan: {unit.get('code')}",
-            width=580,
-            height=500,
-            icon_symbol=""
+            width=540,
+            height=460,
+            icon_symbol="",
+            resizable=False,
+            scrollable=False,
         )
+        input_font = font_px(FONT_SIZE_BODY)
 
         card = dlg.card_container
-        inner = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=16, pady=12)
-        inner.pack(fill="both", expand=True)
+        inner = tk.Frame(card, bg=BG_MODAL_CANVAS, padx=scale_dpi(SP_8), pady=scale_dpi(SP_8))
+        inner.pack(fill="x")
 
-        inner.columnconfigure(0, weight=0, minsize=160)
-        inner.columnconfigure(1, weight=1)
-
-        # Row 0: Kode Satuan
-        tk.Label(inner, text="Kode Satuan (Unik) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=0, sticky="w", pady=8)
-        ent_code = tk.Entry(inner, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_BLUE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+        # Field 1: Kode Satuan
+        tk.Label(inner, text="Kode Satuan (Unik) *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        wrap_code, ent_code = create_text_input(inner, font=font_px(FONT_SIZE_BODY, "bold"))
+        ent_code.configure(fg=COLOR_BLUE)
         ent_code.insert(0, unit.get("code", ""))
-        ent_code.grid(row=0, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
-        attach_focus_lifecycle(ent_code)
+        wrap_code.pack(fill="x", pady=(0, scale_dpi(SP_16)))
 
-        # Row 1: Nama Satuan
-        tk.Label(inner, text="Nama Lengkap Satuan *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=1, column=0, sticky="w", pady=8)
-        ent_name = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+        # Field 2: Nama Satuan
+        tk.Label(inner, text="Nama Lengkap Satuan *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        wrap_name, ent_name = create_text_input(inner, font=input_font)
         ent_name.insert(0, unit.get("name", ""))
-        ent_name.grid(row=1, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
-        attach_focus_lifecycle(ent_name)
+        wrap_name.pack(fill="x", pady=(0, scale_dpi(SP_16)))
 
-        # Row 2: Simbol Singkat
-        tk.Label(inner, text="Simbol Singkat", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=0, sticky="w", pady=8)
-        ent_symbol = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+        # Field 3: Simbol Singkat
+        tk.Label(inner, text="Simbol Singkat", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        wrap_symbol, ent_symbol = create_text_input(inner, font=input_font)
         ent_symbol.insert(0, unit.get("symbol", "") or "")
-        ent_symbol.grid(row=2, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
-        attach_focus_lifecycle(ent_symbol)
+        wrap_symbol.pack(fill="x", pady=(0, scale_dpi(SP_16)))
 
-        # Row 3: Keterangan
-        tk.Label(inner, text="Keterangan / Catatan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=3, column=0, sticky="w", pady=8)
-        ent_desc = tk.Entry(inner, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_CONTROL, highlightcolor=BORDER_FOCUS)
+        # Field 4: Keterangan
+        tk.Label(inner, text="Keterangan / Catatan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
+        wrap_desc, ent_desc = create_text_input(inner, font=input_font)
         ent_desc.insert(0, unit.get("description", "") or "")
-        ent_desc.grid(row=3, column=1, sticky="ew", pady=8, ipady=scale_dpi(6))
-        attach_focus_lifecycle(ent_desc)
+        wrap_desc.pack(fill="x", pady=(0, scale_dpi(SP_16)))
 
-        # Row 4: Status Aktif
+        # Field 5: Status Aktif
         var_active = tk.BooleanVar(value=unit.get("is_active", True))
-        tk.Label(inner, text="Status Satuan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=4, column=0, sticky="w", pady=8)
+        tk.Label(inner, text="Status Satuan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").pack(
+            fill="x", pady=(0, scale_dpi(SP_4))
+        )
         chk_active = tk.Checkbutton(
             inner, text="Aktif Digunakan pada Produk Retail", variable=var_active,
-            font=FONT_BODY, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY,
+            font=input_font, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY,
             activebackground=BG_MODAL_CANVAS, activeforeground=TEXT_PRIMARY,
-            selectcolor=BG_INPUT_FIELD
+            selectcolor=BG_INPUT_FIELD, anchor="w", justify="left"
         )
-        chk_active.grid(row=4, column=1, sticky="w", pady=8)
+        chk_active.pack(fill="x")
 
-        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS)
-        lbl_loading.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS, anchor="w")
 
         # Bottom Action Bar
         btn_update = create_btn_save(dlg.bottom_bar, text="Simpan Perubahan", size="md", variant="primary")
-        btn_update.pack(side="right", padx=(0, 8))
+        btn_update.pack(side="right", padx=(0, 0))
+        dlg._sync_footer_order()
+
+        fit_modal_height(dlg, inner, self)
+        dlg.after_idle(lambda: fit_modal_height(dlg, inner, self))
 
         def _execute_update(force=False):
             code = ent_code.get().strip().upper()

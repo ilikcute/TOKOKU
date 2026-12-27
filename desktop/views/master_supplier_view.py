@@ -29,7 +29,7 @@ from desktop.styles import (
     scale_dpi,
     setup_treeview_zebra_striping,
 )
-from desktop.spacing import SP_0, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.design_system import (
     FONT_BODY,
     FONT_EMPHASIS,
@@ -37,18 +37,26 @@ from desktop.design_system import (
     FONT_MICRO,
     FONT_SUB_SECTION,
     bind_readonly_combobox,
+    build_action_toolbar,
+    build_list_header,
     build_page_container,
     build_toolbar,
     build_tree_card,
+    create_combobox_input,
+    create_text_input,
     ds_search_entry,
     ds_filter_label,
     ds_filter_combobox,
     ds_filter_button,
+    make_toolbar_button,
+    pack_filter_control,
+    set_list_count_text,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     create_btn_secondary,
     create_btn_danger,
+    create_btn_delete_outline,
     create_btn_save,
     create_btn_add,
     create_btn_refresh,
@@ -85,82 +93,67 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
     def _build_ui(self):
         container = build_page_container(self)
 
-        # Single Unified Control Toolbar Card
-        unified_card, u_inner = build_toolbar(container)
+        # Unified List Header (tanpa judul di atas toolbar, tanpa Segarkan — pakai F5)
+        unified_card, action_bar, grp_primary, grp_selection, grp_data, r2, self.lbl_count = build_list_header(
+            container, noun="supplier"
+        )
 
-        # Row 1: Title & Action CRUD Buttons
-        r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 4))
-
-        tk.Label(
-            r1, text="Master Data Supplier & Pemasok",
-            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(0, 8))
-
-        btn_refresh = create_btn_refresh(r1, command=self.load_data)
-        btn_refresh.pack(side="right", padx=(0, 0))
-
-        btn_export = create_btn_export(r1, command=self.export_suppliers)
-        btn_export.pack(side="right", padx=0)
-
-        self.btn_del = create_btn_danger(r1, text="Hapus", command=self._delete_selected_supplier)
-        self.btn_del.pack(side="right", padx=0)
-        self.btn_del.configure(state="disabled")
-
-        self.btn_edit = create_btn_secondary(r1, text="Edit", command=self.open_edit_supplier_dialog)
-        self.btn_edit.pack(side="right", padx=0)
-        self.btn_edit.configure(state="disabled")
-
-        self.btn_add = create_btn_add(r1, text="Tambah Supplier", command=self.open_add_supplier_dialog)
-        self.btn_add.pack(side="right", padx=0)
+        self.btn_add = make_toolbar_button(
+            grp_primary, create_btn_add, text="Tambah Supplier", command=self.open_add_supplier_dialog, size="md"
+        )
         if not self._can_manage_suppliers():
             self.btn_add.configure(state="disabled")
 
-        # Row 2: Search, PKP Filter, Payment Terms Filter, Reset, and Live Count
-        r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x")
+        self.btn_edit = make_toolbar_button(
+            grp_selection, create_btn_secondary, text="Edit", command=self.open_edit_supplier_dialog, size="md", gap=SP_8
+        )
+        self.btn_edit.configure(state="disabled")
 
-        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, 4))
-        self.ent_search = ds_search_entry(
-            r2, placeholder="Cari Kode Supplier / Nama / PIC / Telp / Kota...", width=240,
+        self.btn_del = make_toolbar_button(
+            grp_selection, create_btn_delete_outline, text="Hapus", command=self._delete_selected_supplier, size="md"
+        )
+        self.btn_del.configure(state="disabled")
+
+        btn_export = make_toolbar_button(
+            grp_data, create_btn_export, command=self.export_suppliers, size="md"
+        )
+
+        self._action_bar = action_bar
+        self._toolbar_groups = (grp_primary, grp_selection, grp_data)
+        self._btn_export = btn_export
+
+        # Row 2: Search, PKP Filter, Payment Terms Filter, Reset (semua 40px)
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, scale_dpi(SP_4)))
+        self.ent_search = pack_filter_control(
+            r2, ds_search_entry, placeholder="Kode Supplier / Nama / PIC / Telp / Kota...", width=260,
             on_change=self._on_search_key
         )
-        self.ent_search.pack(side="left", padx=(0, 8))
         self.ent_search.bind("<Return>", lambda e: self._on_search_enter())
         self.ent_search.bind("<KP_Enter>", lambda e: self._on_search_enter())
 
-        ds_filter_label(r2, text="Status PKP:").pack(side="left", padx=(0, 4))
-        self.cb_filter_pkp = ds_filter_combobox(
-            r2, width=14,
+        ds_filter_label(r2, text="Status PKP:").pack(side="left", padx=(0, scale_dpi(SP_4)))
+        self.cb_filter_pkp = pack_filter_control(
+            r2, ds_filter_combobox, width=18,
             values=["Semua PKP", "PKP (Kena Pajak)", "Non-PKP"],
             on_select=lambda: self.load_data(reset_page=True)
         )
-        self.cb_filter_pkp.pack(side="left", padx=(0, 8))
         self.cb_filter_pkp.set("Semua PKP")
 
-        ds_filter_label(r2, text="Termin:").pack(side="left", padx=(0, 4))
-        self.cb_filter_terms = ds_filter_combobox(
-            r2, width=14,
+        ds_filter_label(r2, text="Termin:").pack(side="left", padx=(0, scale_dpi(SP_4)))
+        self.cb_filter_terms = pack_filter_control(
+            r2, ds_filter_combobox, width=20,
             values=["Semua Termin", "Cash / COD (0 Hari)", "Tempo"],
             on_select=lambda: self.load_data(reset_page=True)
         )
-        self.cb_filter_terms.pack(side="left", padx=(0, 8))
         self.cb_filter_terms.set("Semua Termin")
 
-        btn_reset_filter = ds_filter_button(r2, text="↺ Reset", command=self._reset_filters)
-        btn_reset_filter.pack(side="left", padx=(0, 8))
+        pack_filter_control(r2, ds_filter_button, text="↺ Reset", command=self._reset_filters)
 
         self.lbl_sort_indicator = tk.Label(
             r2, text="Urutan: Nama Perusahaan (A-Z)", font=FONT_MICRO,
             fg=TEXT_MUTED, bg=BG_SURFACE_CARD
         )
-        self.lbl_sort_indicator.pack(side="left", padx=(4, 8))
-
-        self.lbl_count = tk.Label(
-            r2, text="Total: 0 Supplier", font=FONT_LABEL,
-            fg=COLOR_GREEN, bg=BG_SURFACE_CARD
-        )
-        self.lbl_count.pack(side="right", padx=(0, 0))
+        self.lbl_sort_indicator.pack(side="left", padx=(scale_dpi(SP_4), scale_dpi(SP_8)))
 
         # Main Table Card
         tree_card, tree_box = build_tree_card(container)
@@ -328,7 +321,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
         sort_dir_str = "Z-A (Menurun)" if self.sort_reverse else "A-Z (Menaik)"
         col_title = self.cols_title.get(self.sort_col, self.sort_col)
         self.lbl_sort_indicator.configure(text=f"Urutan: {col_title} ({sort_dir_str})")
-        self.lbl_count.configure(text=f"Total: ... dari {cur_total} Supplier")
+        self.lbl_count.configure(text=f"Menampilkan ... dari {cur_total} supplier", fg=TEXT_SECONDARY)
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
 
@@ -387,7 +380,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             )
 
         total = getattr(self, "total_count", len(self.suppliers))
-        self.lbl_count.configure(text=f"Total: {total} Supplier")
+        set_list_count_text(self.lbl_count, len(self.suppliers), total, "supplier")
         self.paginator.update_pagination(total)
         self._on_tree_selection_changed()
 
@@ -400,77 +393,76 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             self,
             title="Tambah Supplier Baru",
             width=780,
-            height=660,
+            height=680,
             icon_symbol="",
-            resizable=True
+            resizable=True,
+            scrollable=True,
         )
 
         btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Supplier", size="md")
         btn_save.pack(side="right", padx=(0, 8))
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=SP_16, pady=12)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=scale_dpi(SP_16), pady=scale_dpi(12))
         card.pack(fill="both", expand=True)
 
-        card.columnconfigure(0, weight=0, minsize=140)
-        card.columnconfigure(1, weight=1)
-        card.columnconfigure(2, weight=0, minsize=120)
-        card.columnconfigure(3, weight=1)
+        card.columnconfigure(0, weight=1, uniform="sup_col")
+        card.columnconfigure(1, weight=1, uniform="sup_col")
+
+        def _cell(parent, row, col, label_text, columnspan=1, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, pady_bottom=SP_8):
+            pad_l = scale_dpi(SP_8) if col == 1 else 0
+            pad_r = scale_dpi(SP_8) if (col == 0 and columnspan == 1) else 0
+            f = tk.Frame(parent, bg=bg)
+            f.grid(row=row, column=col, columnspan=columnspan, sticky="ew", padx=(pad_l, pad_r), pady=(0, scale_dpi(pady_bottom)))
+            tk.Label(f, text=label_text, font=FONT_LABEL, fg=fg, bg=bg, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+            return f
 
         # Row 0: Kode & Status PKP
-        tk.Label(card, text="Kode Supplier *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
-        ent_code = tk.Entry(card, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        c00 = _cell(card, 0, 0, "Kode Supplier *")
+        w_code, ent_code = create_text_input(c00, font=FONT_EMPHASIS)
+        ent_code.configure(fg=COLOR_PRIMARY)
         suggest_code = f"SUP-{(getattr(self, 'total_count', len(self.suppliers)) + 1):03d}"
         ent_code.insert(0, suggest_code)
-        ent_code.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_code)
+        w_code.pack(fill="x")
 
-        tk.Label(card, text="Status PKP *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=2, sticky="w", pady=4)
-        cb_pkp = ttk.Combobox(card, values=["Ya (PKP - Faktur Pajak)", "Tidak (Non-PKP)"], state="readonly", font=FONT_BODY)
+        c01 = _cell(card, 0, 1, "Status PKP *")
+        w_pkp, cb_pkp = create_combobox_input(c01, values=["Ya (PKP - Faktur Pajak)", "Tidak (Non-PKP)"], state="readonly", font=FONT_BODY, bg=BG_MODAL_CANVAS)
         cb_pkp.current(1)
-        cb_pkp.grid(row=0, column=3, sticky="ew", pady=4, ipady=3)
-        bind_readonly_combobox(cb_pkp)
+        w_pkp.pack(fill="x")
 
         # Row 1: Nama Perusahaan
-        tk.Label(card, text="Nama Supplier *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
-        ent_name = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
-        ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_name)
+        c10 = _cell(card, 1, 0, "Nama Supplier *", columnspan=2)
+        w_name, ent_name = create_text_input(c10, font=FONT_BODY)
+        w_name.pack(fill="x")
 
         # Row 2: PIC Sales & No Telepon
-        tk.Label(card, text="Nama PIC / Sales", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
-        ent_pic = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
-        ent_pic.grid(row=2, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_pic)
+        c20 = _cell(card, 2, 0, "Nama PIC / Sales")
+        w_pic, ent_pic = create_text_input(c20, font=FONT_BODY)
+        w_pic.pack(fill="x")
 
-        tk.Label(card, text="No. Telp / WA *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=2, sticky="w", pady=4)
-        ent_phone = tk.Entry(card, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
-        ent_phone.grid(row=2, column=3, sticky="ew", pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_phone)
+        c21 = _cell(card, 2, 1, "No. Telp / WA *")
+        w_phone, ent_phone = create_text_input(c21, font=FONT_EMPHASIS)
+        w_phone.pack(fill="x")
 
         # Row 3: Email & NPWP
-        tk.Label(card, text="Email Perusahaan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
-        ent_email = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
-        ent_email.grid(row=3, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_email)
+        c30 = _cell(card, 3, 0, "Email Perusahaan")
+        w_email, ent_email = create_text_input(c30, font=FONT_BODY)
+        w_email.pack(fill="x")
 
-        tk.Label(card, text="Nomor NPWP", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=3, column=2, sticky="w", pady=4)
-        ent_npwp = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
-        ent_npwp.grid(row=3, column=3, sticky="ew", pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_npwp)
+        c31 = _cell(card, 3, 1, "Nomor NPWP")
+        w_npwp, ent_npwp = create_text_input(c31, font=FONT_BODY)
+        w_npwp.pack(fill="x")
 
         # Row 4: Alamat Lengkap
-        tk.Label(card, text="Alamat Lengkap", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=4, column=0, sticky="w", pady=4)
-        ent_addr = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
-        ent_addr.grid(row=4, column=1, columnspan=3, sticky="ew", pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_addr)
+        c40 = _cell(card, 4, 0, "Alamat Lengkap", columnspan=2)
+        w_addr, ent_addr = create_text_input(c40, font=FONT_BODY)
+        w_addr.pack(fill="x")
 
         # Row 5: Kota & Termin Pembayaran
-        tk.Label(card, text="Kota / Wilayah", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=5, column=0, sticky="w", pady=4)
-        ent_city = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
-        ent_city.grid(row=5, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_city)
+        c50 = _cell(card, 5, 0, "Kota / Wilayah")
+        w_city, ent_city = create_text_input(c50, font=FONT_BODY)
+        w_city.pack(fill="x")
 
-        tk.Label(card, text="Termin Bayar", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
+        c51 = _cell(card, 5, 1, "Termin Bayar")
         terms_options = [
             "0 - Cash / COD (Bayar Saat Terima)",
             "7 - Tempo 7 Hari",
@@ -479,35 +471,33 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             "45 - Tempo 45 Hari",
             "60 - Tempo 60 Hari"
         ]
-        cb_terms = ttk.Combobox(card, values=terms_options, state="readonly", font=FONT_BODY)
+        w_terms, cb_terms = create_combobox_input(c51, values=terms_options, state="readonly", font=FONT_BODY, bg=BG_MODAL_CANVAS)
         cb_terms.current(0)
-        cb_terms.grid(row=5, column=3, sticky="ew", pady=4, ipady=3)
-        bind_readonly_combobox(cb_terms)
+        w_terms.pack(fill="x")
 
         # Row 6: Bank Information Section (flat)
         lbl_bank_hdr = tk.Label(card, text="Informasi Rekening Bank Pembayaran", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w")
-        lbl_bank_hdr.grid(row=6, column=0, columnspan=4, sticky="w", pady=(12, 4))
-        bank_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        bank_frame.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(0, 6))
-        bank_frame.columnconfigure(0, weight=0, minsize=130)
-        bank_frame.columnconfigure(1, weight=1)
-        bank_frame.columnconfigure(2, weight=0, minsize=110)
-        bank_frame.columnconfigure(3, weight=1)
+        lbl_bank_hdr.grid(row=6, column=0, columnspan=2, sticky="w", pady=(scale_dpi(8), scale_dpi(SP_4)))
+        bank_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=scale_dpi(12), pady=scale_dpi(10), relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+        bank_frame.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(0, scale_dpi(SP_8)))
+        bank_frame.columnconfigure(0, weight=1, uniform="sup_bcol")
+        bank_frame.columnconfigure(1, weight=1, uniform="sup_bcol")
 
-        tk.Label(bank_frame, text="Nama Bank", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", padx=(0, 4), pady=4)
-        cb_bank_name = ttk.Combobox(bank_frame, values=["BCA", "MANDIRI", "BRI", "BNI", "BSI", "CIMB NIAGA", "PERMATA", "DANAMON", "LAINNYA"], width=12, font=FONT_BODY)
+        cb0 = _cell(bank_frame, 0, 0, "Nama Bank", bg=BG_INPUT_MUTED, fg=TEXT_SECONDARY)
+        w_bname, cb_bank_name = create_combobox_input(
+            cb0, values=["BCA", "MANDIRI", "BRI", "BNI", "BSI", "CIMB NIAGA", "PERMATA", "DANAMON", "LAINNYA"],
+            state="normal", font=FONT_BODY, bg=BG_INPUT_MUTED
+        )
         cb_bank_name.set("BCA")
-        cb_bank_name.grid(row=0, column=1, sticky="ew", padx=(0, 8), pady=4)
+        w_bname.pack(fill="x")
 
-        tk.Label(bank_frame, text="No. Rekening", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(0, 4), pady=4)
-        ent_bank_no = tk.Entry(bank_frame, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
-        ent_bank_no.grid(row=0, column=3, sticky="ew", pady=4, ipady=scale_dpi(4))
-        attach_focus_lifecycle(ent_bank_no)
+        cb1 = _cell(bank_frame, 0, 1, "No. Rekening", bg=BG_INPUT_MUTED, fg=TEXT_SECONDARY)
+        w_bno, ent_bank_no = create_text_input(cb1, font=FONT_BODY)
+        w_bno.pack(fill="x")
 
-        tk.Label(bank_frame, text="Atas Nama (A/N)", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", padx=(0, 4), pady=4)
-        ent_bank_an = tk.Entry(bank_frame, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
-        ent_bank_an.grid(row=1, column=1, columnspan=3, sticky="ew", pady=4, ipady=scale_dpi(4))
-        attach_focus_lifecycle(ent_bank_an)
+        cb2 = _cell(bank_frame, 1, 0, "Atas Nama (A/N)", columnspan=2, bg=BG_INPUT_MUTED, fg=TEXT_SECONDARY, pady_bottom=SP_0)
+        w_ban, ent_bank_an = create_text_input(cb2, font=FONT_BODY)
+        w_ban.pack(fill="x")
 
         can_manage_bank = self._can_manage_bank()
         if not can_manage_bank:
@@ -518,13 +508,12 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             lbl_bank_hdr.configure(text="Informasi Rekening Bank Pembayaran (Izin Khusus)")
 
         # Row 8: Catatan
-        tk.Label(card, text="Catatan / Keterangan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=8, column=0, sticky="w", pady=4)
-        ent_notes = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
-        ent_notes.grid(row=8, column=1, columnspan=3, sticky="ew", pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_notes)
+        c80 = _cell(card, 8, 0, "Catatan / Keterangan", columnspan=2, pady_bottom=SP_4)
+        w_notes, ent_notes = create_text_input(c80, font=FONT_BODY)
+        w_notes.pack(fill="x")
 
         lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS)
-        lbl_loading.grid(row=9, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        lbl_loading.grid(row=9, column=0, columnspan=2, sticky="ew", pady=(4, 0))
 
         def _submit():
             try:
@@ -630,83 +619,82 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             self,
             title=f"Edit Supplier: {supp['name']}",
             width=780,
-            height=660,
+            height=680,
             icon_symbol="",
-            resizable=True
+            resizable=True,
+            scrollable=True,
         )
 
         btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Perubahan", size="md", variant="primary")
         btn_save.pack(side="right", padx=(0, 8))
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=SP_16, pady=12)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=scale_dpi(SP_16), pady=scale_dpi(12))
         card.pack(fill="both", expand=True)
 
-        card.columnconfigure(0, weight=0, minsize=140)
-        card.columnconfigure(1, weight=1)
-        card.columnconfigure(2, weight=0, minsize=120)
-        card.columnconfigure(3, weight=1)
+        card.columnconfigure(0, weight=1, uniform="sup_col")
+        card.columnconfigure(1, weight=1, uniform="sup_col")
+
+        def _cell(parent, row, col, label_text, columnspan=1, bg=BG_MODAL_CANVAS, fg=TEXT_PRIMARY, pady_bottom=SP_8):
+            pad_l = scale_dpi(SP_8) if col == 1 else 0
+            pad_r = scale_dpi(SP_8) if (col == 0 and columnspan == 1) else 0
+            f = tk.Frame(parent, bg=bg)
+            f.grid(row=row, column=col, columnspan=columnspan, sticky="ew", padx=(pad_l, pad_r), pady=(0, scale_dpi(pady_bottom)))
+            tk.Label(f, text=label_text, font=FONT_LABEL, fg=fg, bg=bg, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+            return f
 
         # Row 0: Kode & Status PKP
-        tk.Label(card, text="Kode Supplier *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=0, sticky="w", pady=4)
-        ent_code = tk.Entry(card, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=COLOR_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        c00 = _cell(card, 0, 0, "Kode Supplier *")
+        w_code, ent_code = create_text_input(c00, font=FONT_EMPHASIS)
+        ent_code.configure(fg=COLOR_PRIMARY)
         ent_code.insert(0, supp.get("code", ""))
-        ent_code.grid(row=0, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_code)
+        w_code.pack(fill="x")
 
-        tk.Label(card, text="Status PKP *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=0, column=2, sticky="w", pady=4)
-        cb_pkp = ttk.Combobox(card, values=["Ya (PKP - Faktur Pajak)", "Tidak (Non-PKP)"], state="readonly", font=FONT_BODY)
+        c01 = _cell(card, 0, 1, "Status PKP *")
+        w_pkp, cb_pkp = create_combobox_input(c01, values=["Ya (PKP - Faktur Pajak)", "Tidak (Non-PKP)"], state="readonly", font=FONT_BODY, bg=BG_MODAL_CANVAS)
         cb_pkp.current(0 if supp.get("is_pkp") else 1)
-        cb_pkp.grid(row=0, column=3, sticky="ew", pady=4, ipady=3)
-        bind_readonly_combobox(cb_pkp)
+        w_pkp.pack(fill="x")
 
         # Row 1: Nama Perusahaan
-        tk.Label(card, text="Nama Supplier *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=1, column=0, sticky="w", pady=4)
-        ent_name = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        c10 = _cell(card, 1, 0, "Nama Supplier *", columnspan=2)
+        w_name, ent_name = create_text_input(c10, font=FONT_BODY)
         ent_name.insert(0, supp.get("name", ""))
-        ent_name.grid(row=1, column=1, columnspan=3, sticky="ew", pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_name)
+        w_name.pack(fill="x")
 
         # Row 2: PIC Sales & No Telepon
-        tk.Label(card, text="Nama PIC / Sales", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=0, sticky="w", pady=4)
-        ent_pic = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        c20 = _cell(card, 2, 0, "Nama PIC / Sales")
+        w_pic, ent_pic = create_text_input(c20, font=FONT_BODY)
         ent_pic.insert(0, supp.get("contact_person") or "")
-        ent_pic.grid(row=2, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_pic)
+        w_pic.pack(fill="x")
 
-        tk.Label(card, text="No. Telp / WA *", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=2, column=2, sticky="w", pady=4)
-        ent_phone = tk.Entry(card, font=FONT_EMPHASIS, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        c21 = _cell(card, 2, 1, "No. Telp / WA *")
+        w_phone, ent_phone = create_text_input(c21, font=FONT_EMPHASIS)
         ent_phone.insert(0, supp.get("phone") or "")
-        ent_phone.grid(row=2, column=3, sticky="ew", pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_phone)
+        w_phone.pack(fill="x")
 
         # Row 3: Email & NPWP
-        tk.Label(card, text="Email Perusahaan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=3, column=0, sticky="w", pady=4)
-        ent_email = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        c30 = _cell(card, 3, 0, "Email Perusahaan")
+        w_email, ent_email = create_text_input(c30, font=FONT_BODY)
         ent_email.insert(0, supp.get("email") or "")
-        ent_email.grid(row=3, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_email)
+        w_email.pack(fill="x")
 
-        tk.Label(card, text="Nomor NPWP", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=3, column=2, sticky="w", pady=4)
-        ent_npwp = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        c31 = _cell(card, 3, 1, "Nomor NPWP")
+        w_npwp, ent_npwp = create_text_input(c31, font=FONT_BODY)
         ent_npwp.insert(0, supp.get("npwp") or "")
-        ent_npwp.grid(row=3, column=3, sticky="ew", pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_npwp)
+        w_npwp.pack(fill="x")
 
         # Row 4: Alamat Lengkap
-        tk.Label(card, text="Alamat Lengkap", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=4, column=0, sticky="w", pady=4)
-        ent_addr = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        c40 = _cell(card, 4, 0, "Alamat Lengkap", columnspan=2)
+        w_addr, ent_addr = create_text_input(c40, font=FONT_BODY)
         ent_addr.insert(0, supp.get("address") or "")
-        ent_addr.grid(row=4, column=1, columnspan=3, sticky="ew", pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_addr)
+        w_addr.pack(fill="x")
 
         # Row 5: Kota & Termin Pembayaran
-        tk.Label(card, text="Kota / Wilayah", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=5, column=0, sticky="w", pady=4)
-        ent_city = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        c50 = _cell(card, 5, 0, "Kota / Wilayah")
+        w_city, ent_city = create_text_input(c50, font=FONT_BODY)
         ent_city.insert(0, supp.get("city") or "")
-        ent_city.grid(row=5, column=1, sticky="ew", padx=(SP_0, SP_16), pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_city)
+        w_city.pack(fill="x")
 
-        tk.Label(card, text="Termin Bayar", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=5, column=2, sticky="w", pady=4)
+        c51 = _cell(card, 5, 1, "Termin Bayar")
         terms_options = [
             "0 - Cash / COD (Bayar Saat Terima)",
             "7 - Tempo 7 Hari",
@@ -715,7 +703,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             "45 - Tempo 45 Hari",
             "60 - Tempo 60 Hari"
         ]
-        cb_terms = ttk.Combobox(card, values=terms_options, state="readonly", font=FONT_BODY)
+        w_terms, cb_terms = create_combobox_input(c51, values=terms_options, state="readonly", font=FONT_BODY, bg=BG_MODAL_CANVAS)
         curr_terms = supp.get("payment_terms_days", 0) or 0
         match_idx = 0
         for i, opt in enumerate(terms_options):
@@ -723,35 +711,33 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
                 match_idx = i
                 break
         cb_terms.current(match_idx)
-        cb_terms.grid(row=5, column=3, sticky="ew", pady=4, ipady=3)
-        bind_readonly_combobox(cb_terms)
+        w_terms.pack(fill="x")
 
         # Row 6: Bank Information Section (flat)
         lbl_bank_hdr = tk.Label(card, text="Informasi Rekening Bank Pembayaran", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w")
-        lbl_bank_hdr.grid(row=6, column=0, columnspan=4, sticky="w", pady=(12, 4))
-        bank_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        bank_frame.grid(row=7, column=0, columnspan=4, sticky="ew", pady=(0, 6))
-        bank_frame.columnconfigure(0, weight=0, minsize=130)
-        bank_frame.columnconfigure(1, weight=1)
-        bank_frame.columnconfigure(2, weight=0, minsize=110)
-        bank_frame.columnconfigure(3, weight=1)
+        lbl_bank_hdr.grid(row=6, column=0, columnspan=2, sticky="w", pady=(scale_dpi(8), scale_dpi(SP_4)))
+        bank_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=scale_dpi(12), pady=scale_dpi(10), relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+        bank_frame.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(0, scale_dpi(SP_8)))
+        bank_frame.columnconfigure(0, weight=1, uniform="sup_bcol")
+        bank_frame.columnconfigure(1, weight=1, uniform="sup_bcol")
 
-        tk.Label(bank_frame, text="Nama Bank", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=0, sticky="w", padx=(0, 4), pady=4)
-        cb_bank_name = ttk.Combobox(bank_frame, values=["BCA", "MANDIRI", "BRI", "BNI", "BSI", "CIMB NIAGA", "PERMATA", "DANAMON", "LAINNYA"], width=12, font=FONT_BODY)
+        cb0 = _cell(bank_frame, 0, 0, "Nama Bank", bg=BG_INPUT_MUTED, fg=TEXT_SECONDARY)
+        w_bname, cb_bank_name = create_combobox_input(
+            cb0, values=["BCA", "MANDIRI", "BRI", "BNI", "BSI", "CIMB NIAGA", "PERMATA", "DANAMON", "LAINNYA"],
+            state="normal", font=FONT_BODY, bg=BG_INPUT_MUTED
+        )
         cb_bank_name.set(supp.get("bank_name") or "BCA")
-        cb_bank_name.grid(row=0, column=1, sticky="ew", padx=(0, 8), pady=4)
+        w_bname.pack(fill="x")
 
-        tk.Label(bank_frame, text="No. Rekening", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=0, column=2, sticky="w", padx=(0, 4), pady=4)
-        ent_bank_no = tk.Entry(bank_frame, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        cb1 = _cell(bank_frame, 0, 1, "No. Rekening", bg=BG_INPUT_MUTED, fg=TEXT_SECONDARY)
+        w_bno, ent_bank_no = create_text_input(cb1, font=FONT_BODY)
         ent_bank_no.insert(0, supp.get("bank_account_no") or "")
-        ent_bank_no.grid(row=0, column=3, sticky="ew", pady=4, ipady=scale_dpi(4))
-        attach_focus_lifecycle(ent_bank_no)
+        w_bno.pack(fill="x")
 
-        tk.Label(bank_frame, text="Atas Nama (A/N)", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).grid(row=1, column=0, sticky="w", padx=(0, 4), pady=4)
-        ent_bank_an = tk.Entry(bank_frame, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        cb2 = _cell(bank_frame, 1, 0, "Atas Nama (A/N)", columnspan=2, bg=BG_INPUT_MUTED, fg=TEXT_SECONDARY, pady_bottom=SP_0)
+        w_ban, ent_bank_an = create_text_input(cb2, font=FONT_BODY)
         ent_bank_an.insert(0, supp.get("bank_account_name") or "")
-        ent_bank_an.grid(row=1, column=1, columnspan=3, sticky="ew", pady=4, ipady=scale_dpi(4))
-        attach_focus_lifecycle(ent_bank_an)
+        w_ban.pack(fill="x")
 
         can_manage_bank = self._can_manage_bank()
         if not can_manage_bank:
@@ -762,14 +748,13 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
             lbl_bank_hdr.configure(text="Informasi Rekening Bank Pembayaran (Izin Khusus)")
 
         # Row 8: Catatan
-        tk.Label(card, text="Catatan / Keterangan", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CANVAS, anchor="w").grid(row=8, column=0, sticky="w", pady=4)
-        ent_notes = tk.Entry(card, font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightthickness=1, highlightcolor=BORDER_FOCUS, highlightbackground=BORDER_CONTROL)
+        c80 = _cell(card, 8, 0, "Catatan / Keterangan", columnspan=2, pady_bottom=SP_4)
+        w_notes, ent_notes = create_text_input(c80, font=FONT_BODY)
         ent_notes.insert(0, supp.get("notes") or "")
-        ent_notes.grid(row=8, column=1, columnspan=3, sticky="ew", pady=4, ipady=scale_dpi(5))
-        attach_focus_lifecycle(ent_notes)
+        w_notes.pack(fill="x")
 
         lbl_loading = tk.Label(card, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS)
-        lbl_loading.grid(row=9, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        lbl_loading.grid(row=9, column=0, columnspan=2, sticky="ew", pady=(4, 0))
 
         def _submit():
             try:

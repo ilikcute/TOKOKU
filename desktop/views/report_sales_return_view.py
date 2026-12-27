@@ -21,12 +21,16 @@ from desktop.styles import (
     COLOR_RED,
     COLOR_YELLOW,
     FONT_NAME,
+    FONT_SIZE_BODY,
+    INPUT_HEIGHT_MD,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    font_px,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
@@ -48,7 +52,12 @@ from desktop.views.button_helper import (
     create_btn_datepicker
 )
 from desktop.views.modal_helper import StandardModal
-from desktop.design_system import ds_filter_label, ds_search_entry
+from desktop.design_system import (
+    create_date_range_input,
+    ds_filter_label,
+    ds_search_entry,
+    make_toolbar_button,
+)
 from desktop.styles import FONT_BOLD, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SMALL
 from desktop.styles import FONT_ITALIC
 
@@ -254,54 +263,44 @@ class ReportSalesReturnView(tk.Frame):
         )
         btn_export_csv.pack(side="right", padx=(0, SP_4))
 
-        # Row 2: Filter Controls
+        # Row 2: Filter Periode & Aksi
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r2.pack(fill="x")
+        tb_r2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
-        # Start Date
-        tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_start_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=FONT_SMALL
+        tk.Label(
+            tb_r2, text="Periode:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
+
+        self.date_range_bar, self.ent_start_date, self.ent_end_date = create_date_range_input(
+            tb_r2,
+            start_value=(get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"),
+            end_value=get_today_wib().strftime("%Y-%m-%d"),
+            bg=BG_SURFACE_CARD,
         )
-        self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
+        self.date_range_bar.pack(side="left")
 
-        btn_start_cal = create_btn_datepicker(
-            tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
+        act_box = tk.Frame(tb_r2, bg=BG_SURFACE_CARD)
+        act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
+        make_toolbar_button(
+            act_box, create_btn_primary, text="Terapkan Filter", command=self.load_data,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=SP_8, size="md",
         )
-        btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
-
-        tk.Label(tb_r2, text="s/d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
-
-        # End Date
-        self.ent_end_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=FONT_SMALL
+        make_toolbar_button(
+            act_box, create_btn_secondary, text="Reset", command=self._reset_filters,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
-        self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
 
-        btn_end_cal = create_btn_datepicker(
-            tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
-        )
-        btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
+        # Row 3: Pencarian
+        tb_r3 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r3.pack(fill="x")
 
-        # Search Query
-        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
+        ds_filter_label(tb_r3, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
         self.ent_search = ds_search_entry(
-            tb_r2, placeholder_text="No. Struk / Barcode / Barang...", width=180,
+            tb_r3, placeholder_text="No. Struk / Barcode / Barang...", width=240,
             command=lambda: self.load_data(reset_page=True)
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
-
-        btn_filter = create_btn_primary(
-            tb_r2, text="Terapkan Filter", command=self.load_data, size="filter"
-        )
-        btn_filter.pack(side="left", padx=SP_2)
-
-        btn_reset = create_btn_secondary(
-            tb_r2, text="Reset", command=self._reset_filters, size="filter"
-        )
-        btn_reset.pack(side="left", padx=SP_2)
 
         # 6. Pagination Footer (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
         self.paginator = TablePaginator(

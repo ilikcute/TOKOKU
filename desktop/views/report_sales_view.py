@@ -31,13 +31,17 @@ from desktop.styles import (
     COLOR_SUCCESS,
     COLOR_YELLOW,
     FONT_NAME,
+    FONT_SIZE_BODY,
     FONT_SMALL,
+    INPUT_HEIGHT_MD,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    font_px,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
@@ -51,7 +55,14 @@ from desktop.spacing import (
     SP_8,
 )
 from desktop.views.table_helper import autofit_treeview_columns
-from desktop.design_system import ds_filter_combobox, ds_filter_label, ds_search_entry
+from desktop.design_system import (
+    FONT_CAPTION,
+    create_date_range_input,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+    make_toolbar_button,
+)
 from desktop.api_client import api_client, run_in_background
 from desktop.export_helper import format_export_error, sanitize_excel_row
 from desktop.config import client_config
@@ -562,86 +573,65 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         )
         self.btn_excel.pack(side="right", padx=(0, SP_6))
 
-        # Baris 2 Filter: Rentang Tanggal + Kategori + Pelanggan + Shift
+        # Baris 2 Filter: Rentang Tanggal + Preset + Filter
         filt_row1 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
-        filt_row1.pack(fill="x", pady=(0, 4))
+        filt_row1.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
-        # Date Range Start (Default Hari Ini)
-        tk.Label(filt_row1, text="Periode:", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_start_date = ds_search_entry(
-            filt_row1, placeholder="", width=12, font=FONT_MICRO
+        tk.Label(
+            filt_row1, text="Periode:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
+
+        today_str = str(get_today_wib())
+        self.date_range_bar, self.ent_start_date, self.ent_end_date = create_date_range_input(
+            filt_row1,
+            start_value=today_str,
+            end_value=today_str,
+            max_range_days=31,
+            presets=[
+                ("Hari Ini", self._set_filter_today),
+                ("Bulan Ini", self._set_filter_this_month),
+            ],
+            bg=BG_SURFACE_CARD,
         )
-        self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_start_date.insert(0, str(get_today_wib()))
+        self.date_range_bar.pack(side="left")
 
-        btn_pick_start = create_btn_datepicker(
-            filt_row1, size="filter",
-            command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_start_date, initial_date_str=self.ent_start_date.get(), companion_entry=self.ent_end_date, max_range_days=31)
+        act_box = tk.Frame(filt_row1, bg=BG_SURFACE_CARD)
+        act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
+        make_toolbar_button(
+            act_box, create_btn_secondary, text="Filter",
+            command=lambda: self.load_data(reset_page=True),
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
-        btn_pick_start.pack(side="left", padx=(SP_0, SP_4))
 
-        tk.Label(filt_row1, text="s.d", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
-
-        # Date Range End (Default Hari Ini)
-        self.ent_end_date = ds_search_entry(
-            filt_row1, placeholder="", width=12, font=FONT_MICRO
-        )
-        self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_end_date.insert(0, str(get_today_wib()))
-
-        btn_pick_end = create_btn_datepicker(
-            filt_row1, size="filter",
-            command=lambda: DatePickerModal(self.winfo_toplevel(), self.ent_end_date, initial_date_str=self.ent_end_date.get(), companion_entry=self.ent_start_date, max_range_days=31)
-        )
-        btn_pick_end.pack(side="left", padx=(SP_0, SP_10))
+        # Baris 3 Filter: Kategori + Pelanggan + Shift + Search Bar
+        filt_row2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
+        filt_row2.pack(fill="x")
 
         # Kategori Combobox (Filter Kategori Spesifik seperti Rokok, Makanan, dll.)
-        ds_filter_label(filt_row1, text="Kategori:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_category = ds_filter_combobox(filt_row1, values=["Semua Kategori"], width=14, command=lambda e: self.load_data(reset_page=True))
+        ds_filter_label(filt_row2, text="Kategori:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_category = ds_filter_combobox(filt_row2, values=["Semua Kategori"], width=14, command=lambda e: self.load_data(reset_page=True))
         self.cb_category.current(0)
         self.cb_category.pack(side="left", padx=(SP_0, SP_10))
 
         # Pelanggan Combobox
-        ds_filter_label(filt_row1, text="Pelanggan:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_customer = ds_filter_combobox(filt_row1, values=["Semua Pelanggan"], width=14, command=lambda e: self.load_data(reset_page=True))
+        ds_filter_label(filt_row2, text="Pelanggan:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_customer = ds_filter_combobox(filt_row2, values=["Semua Pelanggan"], width=14, command=lambda e: self.load_data(reset_page=True))
         self.cb_customer.current(0)
         self.cb_customer.pack(side="left", padx=(SP_0, SP_10))
 
         # Shift Combobox
-        ds_filter_label(filt_row1, text="Shift:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_shift = ds_filter_combobox(filt_row1, values=["Semua Shift"], width=22, command=lambda e: self.load_data(reset_page=True))
+        ds_filter_label(filt_row2, text="Shift:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_shift = ds_filter_combobox(filt_row2, values=["Semua Shift"], width=22, command=lambda e: self.load_data(reset_page=True))
         self.cb_shift.current(0)
-        self.cb_shift.pack(side="left", padx=(SP_0, SP_8))
-
-        # Baris 2 Filter: Search Bar + Filter + Preset Hari Ini / Bulan Ini
-        filt_row2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
-        filt_row2.pack(fill="x")
+        self.cb_shift.pack(side="left", padx=(SP_0, SP_10))
 
         # Search Bar
         self.ent_search = ds_search_entry(
-            filt_row2, placeholder_text="Cari No. Struk / Kasir / Pelanggan...", width=260,
+            filt_row2, placeholder_text="Cari No. Struk / Kasir / Pelanggan...", width=240,
             command=lambda: self.load_data(reset_page=True)
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_8))
-
-        # Action Buttons
-        btn_filter = create_btn_secondary(
-            filt_row2, text="Filter", size="filter",
-            command=lambda: self.load_data(reset_page=True)
-        )
-        btn_filter.pack(side="left", padx=(SP_0, SP_4))
-
-        btn_today = create_btn_outline(
-            filt_row2, text="Hari Ini", size="filter",
-            command=self._set_filter_today
-        )
-        btn_today.pack(side="left", padx=(SP_0, SP_4))
-
-        btn_this_month = create_btn_outline(
-            filt_row2, text="Bulan Ini", size="filter",
-            command=self._set_filter_this_month
-        )
-        btn_this_month.pack(side="left")
 
         # ---------------------------------------------------------------------
         # 3. KPI SUMMARY CARDS

@@ -62,6 +62,10 @@ from desktop.design_system import (
     FONT_LABEL,
     FONT_MICRO,
     FONT_SUB_SECTION,
+    build_list_header,
+    create_text_input,
+    make_toolbar_button,
+    pack_filter_control,
     ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
@@ -122,40 +126,43 @@ class ManualJournalModal(StandardModal):
         f_top = tk.Frame(top_form, bg=BG_SURFACE, padx=SP_12, pady=SP_8)
         f_top.pack(fill="x")
 
-        # Baris 1: Tanggal, Toko, & Ref
+        # Baris 1: Tanggal, Toko, & Ref (3 kolom, label di atas)
         r1 = tk.Frame(f_top, bg=BG_SURFACE)
-        r1.pack(fill="x", pady=(0, SP_6))
+        r1.pack(fill="x", pady=(0, scale_dpi(SP_8)))
+        r1.columnconfigure(0, weight=1, uniform="jcol")
+        r1.columnconfigure(1, weight=1, uniform="jcol")
+        r1.columnconfigure(2, weight=1, uniform="jcol")
 
-        tk.Label(r1, text="Tanggal:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
-        self.ent_date = ds_search_entry(
-            r1, placeholder="", width=12, font=FONT_CAPTION
-        )
+        c_dt = tk.Frame(r1, bg=BG_SURFACE)
+        c_dt.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_dt, text="Tanggal", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        dt_row = tk.Frame(c_dt, bg=BG_SURFACE)
+        dt_row.pack(fill="x")
+        dt_wrap, self.ent_date = create_text_input(dt_row, font=FONT_CAPTION)
         self.ent_date.insert(0, str(today_wib()))
-        self.ent_date.pack(side="left", padx=(0, SP_4))
-        create_btn_datepicker(r1, command=self._pick_date, size="sm").pack(side="left", padx=(0, SP_16))
+        dt_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        create_btn_datepicker(dt_row, command=self._pick_date, size="md").pack(side="left")
 
-        tk.Label(r1, text="Toko ID:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
-        self.ent_store = ds_search_entry(
-            r1, placeholder="", width=6, font=FONT_CAPTION
-        )
+        c_st = tk.Frame(r1, bg=BG_SURFACE)
+        c_st.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), scale_dpi(SP_8)))
+        tk.Label(c_st, text="Toko ID", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        st_wrap, self.ent_store = create_text_input(c_st, font=FONT_CAPTION)
         self.ent_store.insert(0, str(client_config.get("store_id") or 1))
         self.ent_store.configure(state="disabled")
-        self.ent_store.pack(side="left", padx=(0, SP_16))
+        st_wrap.pack(fill="x")
 
-        tk.Label(r1, text="No. Ref:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
-        self.ent_ref = ds_search_entry(
-            r1, width=18, placeholder_text="Misal: KOR-2026-01", font=FONT_CAPTION
-        )
-        self.ent_ref.pack(side="left", padx=(0, SP_16))
+        c_rf = tk.Frame(r1, bg=BG_SURFACE)
+        c_rf.grid(row=0, column=2, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_rf, text="No. Ref (opsional)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        rf_wrap, self.ent_ref = create_text_input(c_rf, font=FONT_CAPTION)
+        rf_wrap.pack(fill="x")
 
         # Baris 2: Deskripsi
         r2 = tk.Frame(f_top, bg=BG_SURFACE)
         r2.pack(fill="x")
-        tk.Label(r2, text="Keterangan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
-        self.ent_desc = ds_search_entry(
-            r2, placeholder_text="Deskripsi transaksi penyesuaian / jurnal koreksi...", font=FONT_CAPTION
-        )
-        self.ent_desc.pack(side="left", fill="x", expand=True)
+        tk.Label(r2, text="Keterangan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        d_wrap, self.ent_desc = create_text_input(r2, font=FONT_CAPTION)
+        d_wrap.pack(fill="x")
 
         # 2. Table Header Baris Jurnal
         lines_header = tk.Frame(root_card, bg=BG_SURFACE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
@@ -422,77 +429,83 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Unified Header Card (Title + Actions + Filters + Summary) - Compact 2-row layout like AP/AR
-        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_4))
+        # 1. Unified Header Card (2 baris, tanpa judul di atas toolbar, padding 16px, tinggi kontrol 40px)
+        (
+            header_card,
+            self._action_bar,
+            grp_primary,
+            _grp_selection,
+            grp_data,
+            tb_r2,
+            self.lbl_gl_summary,
+        ) = build_list_header(self, noun="entri")
+        header_card.pack_configure(padx=SP_16, pady=(SP_8, SP_4))
+        self._toolbar_groups = self._action_bar._toolbar_groups
 
-        tb = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
-        tb.pack(fill="x")
+        # Row 1: Tombol Aksi
+        make_toolbar_button(
+            grp_primary, create_btn_primary, text="Tambah Jurnal Manual", command=self._on_add_manual
+        )
+        make_toolbar_button(
+            grp_data, create_btn_secondary, text="Ekspor XLSX", command=self._export_xlsx
+        )
 
-        # Row 1: Judul Modul & Tombol Aksi
-        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 4))
-
-        tk.Label(
-            tb_r1, text="Buku Besar & Jurnal Umum (General Ledger)",
-            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(SP_2, SP_10))
-
-        create_btn_secondary(tb_r1, text="Segarkan", command=lambda: self.load_data(reset_page=True, force_coa_refresh=True), size="sm").pack(side="right")
-        create_btn_secondary(tb_r1, text="Ekspor XLSX", command=self._export_xlsx, size="sm").pack(side="right", padx=SP_4)
-        create_btn_primary(tb_r1, text="+ Jurnal Manual", command=self._on_add_manual, size="sm").pack(side="right", padx=SP_4)
-
-        # Row 2: Filter Period & Search & Summary Status di Kanan (Compact 2-row layout like AP/AR)
-        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r2.pack(fill="x")
-
+        # Row 2: Filter Period & Search (tinggi seragam 40px)
         today = today_wib()
         first_day = date(today.year, today.month, 1)
 
-        tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_start = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=FONT_CAPTION
+        ds_filter_label(tb_r2, text="Periode:").pack(side="left", padx=(0, SP_4))
+        date_range = tk.Frame(tb_r2, bg=BG_SURFACE_CARD)
+        self.ent_start = pack_filter_control(
+            date_range, ds_search_entry, placeholder="", width=12, font=FONT_CAPTION, gap=SP_2, width_px=112
         )
         self.ent_start.insert(0, str(first_day))
-        self.ent_start.pack(side="left", padx=0)
-
-        create_btn_datepicker(tb_r2, command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal", companion_entry=self.ent_end), size="filter").pack(side="left", padx=(0, SP_4))
-        tk.Label(tb_r2, text="s/d", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
-
-        self.ent_end = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=FONT_CAPTION
+        pack_filter_control(
+            date_range,
+            create_btn_datepicker,
+            command=lambda: DatePickerModal(self, target_entry=self.ent_start, title="Pilih Tanggal Awal", companion_entry=self.ent_end),
+            size="filter",
+            gap=SP_4,
+        )
+        tk.Label(date_range, text="s/d", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.ent_end = pack_filter_control(
+            date_range, ds_search_entry, placeholder="", width=12, font=FONT_CAPTION, gap=SP_2, width_px=112
         )
         self.ent_end.insert(0, str(today))
-        self.ent_end.pack(side="left", padx=0)
-
-        create_btn_datepicker(tb_r2, command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir", companion_entry=self.ent_start), size="filter").pack(side="left", padx=(0, SP_10))
+        pack_filter_control(
+            date_range,
+            create_btn_datepicker,
+            command=lambda: DatePickerModal(self, target_entry=self.ent_end, title="Pilih Tanggal Akhir", companion_entry=self.ent_start),
+            size="filter",
+            gap=0,
+        )
+        date_range.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(tb_r2, text="Sumber:").pack(side="left", padx=(0, SP_4))
-        self.cb_source = ds_filter_combobox(
+        self.cb_source = pack_filter_control(
             tb_r2,
+            ds_filter_combobox,
             values=["Semua Sumber", "EOD_SALES", "PURCHASE_RECEIPT", "AP_PAYMENT", "AR_PAYMENT", "MANUAL_ADJUSTMENT", "OPENING_BALANCE", "EOM_CLOSING", "SALES_RETURN", "STOCK_OPNAME"],
             width=16,
-            command=lambda _: self.load_data()
+            command=lambda _: self.load_data(),
+            width_px=175,
         )
         self.cb_source.set("Semua Sumber")
-        self.cb_source.pack(side="left", padx=(0, SP_10))
 
         ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(0, SP_4))
-        self.ent_search = ds_search_entry(
-            tb_r2, placeholder_text="No. Jurnal / Ref / Ket...", width=scale_dpi(150),
-            on_change=lambda: self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=300)
+        self.ent_search = pack_filter_control(
+            tb_r2,
+            ds_search_entry,
+            placeholder_text="No. Jurnal / Ref / Ket...",
+            width=scale_dpi(150),
+            on_change=lambda: self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=300),
+            width_px=195,
         )
-        self.ent_search.pack(side="left", padx=(0, SP_6))
 
-        ds_filter_button(tb_r2, text="Terapkan", style="primary", command=self.load_data).pack(side="left", padx=(0, SP_4))
-        ds_filter_button(tb_r2, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left")
+        pack_filter_control(tb_r2, ds_filter_button, text="Terapkan", style="primary", command=self.load_data, gap=SP_8)
+        pack_filter_control(tb_r2, ds_filter_button, text="↺ Reset", style="secondary", command=self._reset_filters, gap=0)
 
-        # Summary Info Label di Kanan Toolbar (selaras dengan AP/AR)
-        self.lbl_gl_summary = tk.Label(
-            tb_r2, text="Seimbang (D == K)  •  0 Entri", font=FONT_LABEL,
-            fg=COLOR_GREEN, bg=BG_SURFACE_CARD
-        )
-        self.lbl_gl_summary.pack(side="right", padx=(SP_0, SP_4))
+        self.lbl_gl_summary.configure(text="Menampilkan 0 dari 0 entri  •  Seimbang (D == K)", fg=COLOR_GREEN)
 
         # Compatibility references for tests
         self.kpi_count = tk.Label(self)
@@ -604,7 +617,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
     def _on_page_changed(self):
         self.load_data(reset_page=False)
 
-    def load_data(self, reset_page=True, force_coa_refresh=False):
+    def load_data(self, reset_page=True, force_coa_refresh=False, force=False):
         try:
             s_parsed = parse_date_input(self.ent_start.get().strip())
             e_parsed = parse_date_input(self.ent_end.get().strip())
@@ -621,7 +634,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
         src_type = None if src_val == "Semua Sumber" else src_val
         search_q = self.ent_search.get().strip() or None
         store_id = client_config.get("store_id") or 1
-        need_coa = bool(force_coa_refresh or not self.accounts_list)
+        need_coa = bool(force_coa_refresh or force or not self.accounts_list)
 
         req_page = self.paginator.current_page if hasattr(self, "paginator") else 1
         is_all = (getattr(self, "paginator", None) and self.paginator.current_page_size_str == "Semua")
@@ -714,9 +727,13 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
         diff = abs(tot_deb - tot_cred)
         bal_str = "Seimbang (D == K)" if diff <= 0.01 else f"Selisih: {format_rupiah(diff)}"
         bal_color = COLOR_GREEN if diff <= 0.01 else COLOR_RED
-        entri_str = f"{self.total_count:,} Entri" if self.total_count > 0 else "0 Entri"
         if hasattr(self, "lbl_gl_summary"):
-            self.lbl_gl_summary.configure(text=f"{bal_str}  •  {entri_str}", fg=bal_color)
+            self.lbl_gl_summary.configure(
+                text=f"Menampilkan {len(self.journal_entries)} dari {self.total_count} entri  •  {bal_str}",
+                fg=bal_color,
+            )
+            if hasattr(self.lbl_gl_summary.master, "_reflow_filters"):
+                self.lbl_gl_summary.master.after_idle(self.lbl_gl_summary.master._reflow_filters)
         if self.kpi_status is not getattr(self, "lbl_gl_summary", None):
             self.kpi_status.configure(text=bal_str, fg=bal_color)
 

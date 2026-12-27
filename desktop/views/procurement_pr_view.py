@@ -49,6 +49,10 @@ from desktop.design_system import (
     FONT_PAGE_TITLE,
     FONT_SECTION,
     FONT_SUB_SECTION,
+    build_list_header,
+    make_toolbar_button,
+    pack_filter_control,
+    set_list_count_text,
     ds_search_entry,
     ds_filter_label,
     ds_filter_combobox,
@@ -61,6 +65,7 @@ from desktop.views.datepicker_modal import DatePickerModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_danger,
+    create_btn_delete_outline,
     create_btn_secondary, create_btn_outline, create_btn_cancel,
     create_btn_datepicker
 )
@@ -97,82 +102,95 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
         container.pack(fill="both", expand=True)
 
+        # Header daftar 2 baris (tanpa judul di atas toolbar, padding 16px, tinggi kontrol 40px)
+        (
+            _hdr_card,
+            self._action_bar,
+            grp_primary,
+            grp_selection,
+            _grp_data,
+            tb_r2,
+            self.lbl_count_pr,
+        ) = build_list_header(container, noun="PR")
+        self._toolbar_groups = self._action_bar._toolbar_groups
+
+        # Row 1: Tombol Aksi CRUD / Approval
+        make_toolbar_button(
+            grp_primary,
+            create_btn_primary,
+            text="Buat Pengajuan (PR)",
+            command=self.open_add_pr_dialog,
+        )
+        self.btn_view = make_toolbar_button(
+            grp_selection,
+            create_btn_secondary,
+            text="Detail PR",
+            command=self.view_selected_pr_details,
+            gap=SP_8,
+        )
+        self.btn_view.configure(state="disabled")
+        self.btn_appr = make_toolbar_button(
+            grp_selection,
+            create_btn_secondary,
+            text="Setujui (Approve)",
+            command=self.approve_selected_pr,
+            gap=SP_8,
+        )
+        self.btn_appr.configure(state="disabled")
+        self.btn_rej = make_toolbar_button(
+            grp_selection,
+            create_btn_delete_outline,
+            text="Tolak PR",
+            command=self.reject_selected_pr,
+        )
+        self.btn_rej.configure(state="disabled")
+
+        # Row 2: Filter Status, Supplier, Pencarian & Reset (tinggi seragam 40px)
+        ds_filter_label(tb_r2, text="Status:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_pr_filter = pack_filter_control(
+            tb_r2,
+            ds_filter_combobox,
+            values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"],
+            width=14,
+            on_select=lambda: self.load_data(reset_page=True),
+            width_px=150,
+        )
+        self.cb_pr_filter.current(0)
+
+        ds_filter_label(tb_r2, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
+        self.cb_pr_supp_filter = pack_filter_control(
+            tb_r2,
+            ds_filter_combobox,
+            values=["Semua Supplier"],
+            width=18,
+            on_select=lambda: self.load_data(reset_page=True),
+            width_px=180,
+        )
+        self.cb_pr_supp_filter.current(0)
+
+        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
+        self.ent_search_pr = pack_filter_control(
+            tb_r2,
+            ds_search_entry,
+            placeholder="No. PR / Pemohon / Catatan...",
+            width=160,
+            on_change=self._on_search_key,
+            width_px=210,
+        )
+
+        pack_filter_control(
+            tb_r2,
+            ds_filter_button,
+            text="↺ Reset",
+            command=self._reset_pr_filters,
+            gap=0,
+        )
+
         # Main Content Card
         main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_card.pack(fill="both", expand=True)
 
         f = main_card
-
-        # Toolbar (2 Baris Kompak agar tombol Aksi & Approval muat di layar 1366x768)
-        tb = tk.Frame(f, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
-        tb.pack(fill="x")
-
-        # Row 1: Judul Modul & Tombol Aksi CRUD / Approval
-        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 4))
-
-        tk.Label(
-            tb_r1,
-            text="PENGAJUAN PERMINTAAN PEMBELIAN (PR)",
-            font=FONT_SUB_SECTION,
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(SP_2, SP_10))
-
-        btn_refresh = create_btn_secondary(
-            tb_r1, text="Segarkan", command=self.load_data, size="sm"
-        )
-        btn_refresh.pack(side="right")
-
-        self.btn_view = create_btn_secondary(
-            tb_r1, text="Detail PR", command=self.view_selected_pr_details, size="sm"
-        )
-        self.btn_view.pack(side="right", padx=SP_4)
-
-        self.btn_rej = create_btn_danger(
-            tb_r1, text="Tolak PR", command=self.reject_selected_pr, size="sm"
-        )
-        self.btn_rej.pack(side="right", padx=SP_4)
-
-        self.btn_appr = create_btn_secondary(
-            tb_r1, text="Setujui (Approve)", command=self.approve_selected_pr, size="sm"
-        )
-        self.btn_appr.pack(side="right", padx=SP_4)
-
-        btn_add = create_btn_primary(
-            tb_r1, text="+ Buat Pengajuan (PR)", command=self.open_add_pr_dialog, size="sm"
-        )
-        btn_add.pack(side="right", padx=SP_4)
-
-        # Row 2: Filter Pencarian, Status, & Supplier
-        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r2.pack(fill="x")
-
-        ds_filter_label(tb_r2, text="Status:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_pr_filter = ds_filter_combobox(
-            tb_r2, values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"],
-            width=14, on_select=lambda: self.load_data(reset_page=True)
-        )
-        self.cb_pr_filter.current(0)
-        self.cb_pr_filter.pack(side="left", padx=(SP_0, SP_8))
-
-        ds_filter_label(tb_r2, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_pr_supp_filter = ds_filter_combobox(
-            tb_r2, values=["Semua Supplier"], width=18,
-            on_select=lambda: self.load_data(reset_page=True)
-        )
-        self.cb_pr_supp_filter.current(0)
-        self.cb_pr_supp_filter.pack(side="left", padx=(SP_0, SP_8))
-
-        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search_pr = ds_search_entry(
-            tb_r2, placeholder="No. PR / Pemohon / Catatan...", width=160,
-            on_change=self._on_search_key
-        )
-        self.ent_search_pr.pack(side="left", padx=(SP_0, SP_8))
-
-        btn_reset_pr = ds_filter_button(tb_r2, text="↺ Reset", command=self._reset_pr_filters)
-        btn_reset_pr.pack(side="left", padx=(SP_0, SP_10))
 
         # Pagination Bar (Dipack pertama di bottom card agar tidak terdorong keluar layar)
         self.paginator_pr = TablePaginator(f, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
@@ -255,7 +273,9 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 r["status"],
                 r["notes"]
             ), tags=(get_zebra_tag(idx),))
-        self.paginator_pr.update_pagination(getattr(self, "pr_total_count", len(self.pr_list)))
+        total_pr = getattr(self, "pr_total_count", len(self.pr_list))
+        self.paginator_pr.update_pagination(total_pr)
+        set_list_count_text(self.lbl_count_pr, len(self.pr_list), total_pr, "PR")
         self._update_pr_action_buttons()
         sync_tree_empty_state(self.tree_pr, title='Belum ada Purchase Request', subtitle='Buat permintaan pembelian (PR) baru untuk memulai pengadaan.', action_text='Buat PR Baru', on_action=self.open_add_pr_dialog)
 

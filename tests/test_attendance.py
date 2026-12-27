@@ -507,8 +507,8 @@ def test_employee_schedule_view_and_batch_modal_load_stores_and_users(monkeypatc
 
         assert list(modal.cb_store["values"]) == ["Toko Pusat Jakarta", "Cabang Bandung"]
         assert list(modal.user_check_vars.keys()) == [1, 2]
-        assert modal.ent_start.cget("fg_color") == BG_INPUT_FIELD
-        assert modal.ent_notes.cget("fg_color") == BG_INPUT_FIELD
+        assert modal.ent_start.cget("bg") == BG_INPUT_FIELD
+        assert modal.ent_notes.cget("bg") == BG_INPUT_FIELD
 
         # Verifikasi role_name terbaca (tidak terbuang jadi "-")
         labels_text = [w.cget("text") for w in modal.user_inner.winfo_children() if isinstance(w, tk.Checkbutton)]
@@ -576,11 +576,12 @@ def test_datepicker_modal_reads_entry_preserves_day_and_updates_before_callback(
         dp1._next_month()
         assert (dp1.sel_year, dp1.sel_month, dp1.sel_day) == (2026, 12, 31)
         # 3. Hover mouse pada tanggal lain tidak boleh mengubah warnanya menjadi biru terpilih
-        from desktop.styles import BG_INPUT_MUTED, COLOR_BLUE
+        from desktop.styles import BG_SURFACE_CARD, COLOR_BLUE, COLOR_PRIMARY_SOFT
         btn_day_10 = next(w for w in dp1.days_frame.winfo_children() if w.cget("text") == "10")
-        assert btn_day_10.cget("bg") == BG_INPUT_MUTED
+        assert btn_day_10.cget("bg") == BG_SURFACE_CARD
         btn_day_10._on_enter()
-        assert btn_day_10.cget("bg") == BG_INPUT_MUTED
+        assert btn_day_10.cget("bg") == COLOR_PRIMARY_SOFT
+        assert btn_day_10.cget("bg") != COLOR_BLUE
         assert dp1.sel_day == 31
         dp1._close_modal()
 

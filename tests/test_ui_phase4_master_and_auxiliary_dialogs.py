@@ -138,19 +138,24 @@ def test_master_promo_product_dropdown_reactive_population(root_tk):
                 cb(prods, cats)
             root_tk.update()
 
-            # Verifikasi combobox produk terisi otomatis (section 1 kini flat Frame, bukan LabelFrame)
+            # Verifikasi combobox produk terisi otomatis (mendukung layout 2-kolom label-di-atas)
+            def _walk(widget):
+                for ch in widget.winfo_children():
+                    yield ch
+                    yield from _walk(ch)
+
             found_product_combo = False
             for child in dlg.card_container.winfo_children():
                 kids = child.winfo_children()
                 for idx, sub in enumerate(kids):
                     if isinstance(sub, tk.Label) and "1. Informasi" in sub.cget("text") and idx + 1 < len(kids):
                         sec1 = kids[idx + 1]
-                        for w in sec1.winfo_children():
-                            if isinstance(w, tk.ttk.Combobox) and w.grid_info().get("row") == 2:
-                                found_product_combo = True
+                        for w in _walk(sec1):
+                            if isinstance(w, tk.ttk.Combobox):
                                 vals = list(w["values"])
-                                assert len(vals) > 1
-                                assert any("Minyak Goreng 2L" in v for v in vals)
+                                if any("Minyak Goreng 2L" in v for v in vals):
+                                    found_product_combo = True
+                                    assert len(vals) > 1
 
             assert found_product_combo is True
             dlg.destroy()
@@ -349,20 +354,28 @@ def test_master_promo_product_search_by_name_sku_barcode_code(root_tk):
 
             assert card1 is not None
 
-            # Locate search entry, clear button, and combobox
+            # Locate search entry, clear button, and combobox (2-col label-above cell frames)
+            def _walk(widget):
+                for ch in widget.winfo_children():
+                    yield ch
+                    yield from _walk(ch)
+
             ent_search_prod = None
             btn_clear_prod = None
             cb_product = None
 
             for w in card1.winfo_children():
-                if isinstance(w, tk.ttk.Combobox) and w.grid_info().get("row") == 2:
-                    cb_product = w
-                elif isinstance(w, tk.Frame) and w.grid_info().get("row") == 2:
-                    for sub_w in w.winfo_children():
-                        if isinstance(sub_w, tk.Entry):
+                gi = w.grid_info()
+                if gi.get("row") == 2 and gi.get("column") == 0:
+                    for sub_w in _walk(w):
+                        if type(sub_w) is tk.Entry:
                             ent_search_prod = sub_w
                         elif isinstance(sub_w, tk.Button):
                             btn_clear_prod = sub_w
+                elif gi.get("row") == 2 and gi.get("column") == 1:
+                    for sub_w in _walk(w):
+                        if isinstance(sub_w, tk.ttk.Combobox):
+                            cb_product = sub_w
 
             assert ent_search_prod is not None
             assert btn_clear_prod is not None
@@ -414,22 +427,27 @@ def test_master_promo_product_search_by_name_sku_barcode_code(root_tk):
             ent_search_rew = None
             btn_clear_rew = None
 
-            for w in card1.winfo_children():
+            for w in _walk(card1):
                 if isinstance(w, tk.Label):
                     assert "Kategori" not in str(w.cget("text"))
                 if isinstance(w, tk.ttk.Combobox):
                     vals = list(w.cget("values") or [])
                     assert not any("Pilih Kategori" in str(v) for v in vals)
-                if isinstance(w, tk.ttk.Combobox) and w.grid_info().get("row") == 1 and w.grid_info().get("column") == 1:
-                    cb_type = w
-                elif isinstance(w, tk.ttk.Combobox) and w.grid_info().get("row") == 3:
-                    cb_reward_prod = w
-                elif isinstance(w, tk.Frame) and w.grid_info().get("row") == 3:
-                    for inner_w in w.winfo_children():
-                        if isinstance(inner_w, tk.Entry):
+
+            for w in card1.winfo_children():
+                gi = w.grid_info()
+                r_idx = gi.get("row")
+                c_idx = gi.get("column")
+                if r_idx == 1:
+                    cb_type = next((s for s in _walk(w) if isinstance(s, tk.ttk.Combobox)), cb_type)
+                elif r_idx == 3 and c_idx == 0:
+                    for inner_w in _walk(w):
+                        if type(inner_w) is tk.Entry:
                             ent_search_rew = inner_w
                         elif isinstance(inner_w, tk.Button):
                             btn_clear_rew = inner_w
+                elif r_idx == 3 and c_idx == 1:
+                    cb_reward_prod = next((s for s in _walk(w) if isinstance(s, tk.ttk.Combobox)), cb_reward_prod)
 
             assert cb_type is not None
             assert cb_reward_prod is not None
@@ -510,20 +528,26 @@ def test_master_promo_bogo_scan_target_keeps_reward_empty(root_tk):
             card4 = next(v for k, v in cards.items() if "4. Simulator" in k)
             lbl_sim_status = next(w for w in card4.winfo_children() if isinstance(w, tk.Label))
 
+            def _walk(widget):
+                for ch in widget.winfo_children():
+                    yield ch
+                    yield from _walk(ch)
+
             cb_type = cb_product = cb_reward_prod = ent_search_prod = ent_search_rew = None
             for w in card1.winfo_children():
-                r_idx = w.grid_info().get("row")
-                c_idx = w.grid_info().get("column")
-                if isinstance(w, tk.ttk.Combobox) and r_idx == 1 and c_idx == 1:
-                    cb_type = w
-                elif isinstance(w, tk.ttk.Combobox) and r_idx == 2:
-                    cb_product = w
-                elif isinstance(w, tk.ttk.Combobox) and r_idx == 3:
-                    cb_reward_prod = w
-                elif isinstance(w, tk.Frame) and r_idx == 2:
-                    ent_search_prod = next(s for s in w.winfo_children() if isinstance(s, tk.Entry))
-                elif isinstance(w, tk.Frame) and r_idx == 3:
-                    ent_search_rew = next(s for s in w.winfo_children() if isinstance(s, tk.Entry))
+                gi = w.grid_info()
+                r_idx = gi.get("row")
+                c_idx = gi.get("column")
+                if r_idx == 1:
+                    cb_type = next((s for s in _walk(w) if isinstance(s, tk.ttk.Combobox)), cb_type)
+                elif r_idx == 2 and c_idx == 0:
+                    ent_search_prod = next((s for s in _walk(w) if type(s) is tk.Entry), ent_search_prod)
+                elif r_idx == 2 and c_idx == 1:
+                    cb_product = next((s for s in _walk(w) if isinstance(s, tk.ttk.Combobox)), cb_product)
+                elif r_idx == 3 and c_idx == 0:
+                    ent_search_rew = next((s for s in _walk(w) if type(s) is tk.Entry), ent_search_rew)
+                elif r_idx == 3 and c_idx == 1:
+                    cb_reward_prod = next((s for s in _walk(w) if isinstance(s, tk.ttk.Combobox)), cb_reward_prod)
 
             assert list(view.cb_filter_type["values"]) == ["Semua Tipe", "Potongan Langsung", "Beli X Gratis Y"]
             assert list(cb_type["values"]) == ["Potongan Langsung", "Beli X Gratis Y"]

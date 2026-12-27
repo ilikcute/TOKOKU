@@ -22,13 +22,17 @@ from desktop.styles import (
     COLOR_RED,
     COLOR_RED_HOVER,
     FONT_NAME,
+    FONT_SIZE_BODY,
+    INPUT_HEIGHT_MD,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
     TEXT_SUCCESS,
+    font_px,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
@@ -37,6 +41,7 @@ from desktop.spacing import (
     SP_12,
     SP_16,
     SP_2,
+    SP_24,
     SP_4,
     SP_6,
     SP_8,
@@ -53,10 +58,12 @@ from desktop.views.pagination_helper import TablePaginator
 from desktop.views.view_mixins import KPICardMixin
 from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SMALL
 from desktop.design_system import (
+    create_date_range_input,
     ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
     ds_search_entry,
+    make_toolbar_button,
 )
 
 
@@ -186,51 +193,44 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         # Bind click outside to close dropdown
         self.bind("<Button-1>", lambda e: self._hide_dropdown())
 
-        # Row 2: Date Filters & Preset Buttons
+        # Export Buttons di kanan Row 1
+        self.btn_export_excel = create_btn_secondary(
+            row1, text="Export Excel", command=self._export_excel, size="sm"
+        )
+        self.btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
+
+        self.btn_export_csv = create_btn_outline(
+            row1, text="CSV", command=self._export_csv, size="sm"
+        )
+        self.btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
+
+        # Row 2: Date Range Filter & Tombol Tampilkan Kartu Stok
         row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
-        row2.pack(fill="x")
+        row2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
-        tk.Label(row2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_start = ds_search_entry(
-            row2, placeholder="", width=12, font=FONT_SMALL
+        tk.Label(
+            row2, text="Periode:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
+
+        self.date_range_bar, self.ent_start, self.ent_end = create_date_range_input(
+            row2,
+            max_range_days=31,
+            bg=BG_SURFACE_CARD,
         )
-        self.ent_start.pack(side="left", padx=(SP_0, SP_2))
+        self.date_range_bar.pack(side="left")
 
-        btn_start_cal = create_btn_datepicker(
-            row2, size="filter", command=lambda: self._open_datepicker(self.ent_start, companion_entry=self.ent_end)
+        act_box = tk.Frame(row2, bg=BG_SURFACE_CARD)
+        act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
+        self.btn_query = make_toolbar_button(
+            act_box, create_btn_primary, text="Tampilkan Kartu Stok",
+            command=self.load_stock_card,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
-        btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
 
-        tk.Label(row2, text="s/d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
-
-        self.ent_end = ds_search_entry(
-            row2, placeholder="", width=12, font=FONT_SMALL
-        )
-        self.ent_end.pack(side="left", padx=(SP_0, SP_2))
-
-        btn_end_cal = create_btn_datepicker(
-            row2, size="filter", command=lambda: self._open_datepicker(self.ent_end, companion_entry=self.ent_start)
-        )
-        btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
-
-        self.btn_query = create_btn_primary(
-            row2, text="Tampilkan Kartu Stok", size="filter", command=self.load_stock_card
-        )
-        self.btn_query.pack(side="left", padx=(SP_0, SP_12))
-
-        # Presets
-        tk.Label(row2, text="Preset:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_6, SP_4))
-        self.preset_btns = []
-        for label, days in [("Hari Ini", 0), ("Kemarin", "yesterday"), ("7 Hari", 7), ("Minggu Ini", "week"), ("Bulan Ini", "month"), ("30 Hari", 30)]:
-            b_p = create_btn_outline(
-                row2, text=label, size="filter", command=lambda d=days: self._set_date_preset(d)
-            )
-            b_p.pack(side="left", padx=SP_2)
-            self.preset_btns.append(b_p)
-
-        # Row 3: Movement Type Filter
+        # Row 3: Movement Type Filter + Preset Periode (kelompok terpisah 24px)
         row3 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
-        row3.pack(fill="x", pady=(SP_6, SP_0))
+        row3.pack(fill="x")
 
         ds_filter_label(row3, text="Filter Jenis Mutasi:").pack(side="left", padx=(SP_0, SP_6))
         self.cb_movement_type = ds_filter_combobox(
@@ -239,18 +239,20 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             command=lambda e: (setattr(self.paginator, "current_page", 1) if hasattr(self, "paginator") else None, self._render_card())
         )
         self.cb_movement_type.current(0)
-        self.cb_movement_type.pack(side="left", padx=(SP_0, SP_12))
+        self.cb_movement_type.pack(side="left")
 
-        # Export Buttons
-        self.btn_export_excel = create_btn_secondary(
-            row2, text="Export Excel", command=self._export_excel, size="filter"
-        )
-        self.btn_export_excel.pack(side="right", padx=(SP_4, SP_0))
-
-        self.btn_export_csv = create_btn_outline(
-            row2, text="CSV", command=self._export_csv, size="sm"
-        )
-        self.btn_export_csv.pack(side="right", padx=(SP_0, SP_4))
+        preset_group = tk.Frame(row3, bg=BG_SURFACE_CARD)
+        preset_group.pack(side="left", padx=(scale_dpi(SP_24), 0))
+        self.preset_btns = []
+        presets_cfg = [("Hari Ini", 0), ("Kemarin", "yesterday"), ("7 Hari", 7), ("Minggu Ini", "week"), ("Bulan Ini", "month"), ("30 Hari", 30)]
+        for idx_p, (label, days) in enumerate(presets_cfg):
+            gap_p = SP_8 if idx_p < len(presets_cfg) - 1 else 0
+            b_p = make_toolbar_button(
+                preset_group, create_btn_secondary, text=label,
+                command=lambda d=days: self._set_date_preset(d),
+                bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_12, gap=gap_p, size="md",
+            )
+            self.preset_btns.append(b_p)
 
         # Product Profile Info Banner
         self.info_banner = tk.Frame(main_card, bg=BG_SUCCESS, relief="flat", bd=0, highlightthickness=1, padx=SP_12, pady=SP_6, highlightbackground=BORDER_DEFAULT)

@@ -43,8 +43,10 @@ from desktop.styles import (
 )
 from desktop.spacing import SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.design_system import (
-    build_page_container, build_toolbar, build_tree_card,
-    ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button
+    build_action_toolbar, build_page_container, build_toolbar, build_tree_card,
+    create_combobox_input, create_text_input, fit_modal_height,
+    ds_filter_label, ds_filter_combobox, ds_search_entry, ds_filter_button,
+    make_toolbar_button,
 )
 from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.config import client_config
@@ -96,89 +98,99 @@ class ManualAttendanceModal(StandardModal):
             title="Input / Koreksi Absensi Manual",
             subtitle="Catat kehadiran atau perbaiki jam masuk/pulang staf yang lupa scan ID Card.",
             icon_symbol="",
-            width=540,
+            width=580,
             height=470,
             resizable=False,
+            scrollable=False,
         )
         self._build_body()
         self._build_footer()
+        fit_modal_height(self, self._body_frame, parent)
 
     def _build_body(self):
-        in_f = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        in_f = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=scale_dpi(SP_16), pady=scale_dpi(SP_16))
         in_f.pack(fill="both", expand=True)
+        self._body_frame = in_f
 
         # 1. Karyawan
-        r1 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r1, text="Karyawan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(in_f, text="Karyawan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         user_vals = [f"{u.get('id')} - {u.get('full_name')} ({u.get('display_nik') or u.get('nik') or '-'})" for u in self.users]
-        self.cb_user = ttk.Combobox(r1, values=user_vals, state="readonly", width=36)
+        u_wrap, self.cb_user = create_combobox_input(in_f, values=user_vals, state="readonly", bg=BG_SURFACE_CARD)
         if user_vals:
             pref_uid = self.prefill.get("user_id")
             idx = next((i for i, u in enumerate(self.users) if u.get("id") == pref_uid), 0)
             self.cb_user.current(idx)
-        self.cb_user.pack(side="left", fill="x", expand=True)
+        u_wrap.pack(fill="x", pady=(0, scale_dpi(SP_12)))
 
         # 2. Toko
-        r2 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r2, text="Toko / Cabang:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        tk.Label(in_f, text="Toko / Cabang", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         store_vals = [f"{s.get('id')} - {s.get('name')}" for s in self.stores] or ["1 - Default Store"]
-        self.cb_store = ttk.Combobox(r2, values=store_vals, state="readonly", width=36)
+        s_wrap, self.cb_store = create_combobox_input(in_f, values=store_vals, state="readonly", bg=BG_SURFACE_CARD)
         pref_sid = self.prefill.get("store_id") or client_config.get("store_id", 1)
         s_idx = next((i for i, s in enumerate(self.stores) if s.get("id") == pref_sid), 0)
         self.cb_store.current(s_idx if self.stores else 0)
-        self.cb_store.pack(side="left", fill="x", expand=True)
+        s_wrap.pack(fill="x", pady=(0, scale_dpi(SP_12)))
 
-        # 3. Tanggal
-        r3 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r3.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r3, text="Tanggal:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.ent_date = ds_search_entry(r3, placeholder="", width=14, font=FONT_SMALL)
+        # 3. Tanggal & Status (2 kolom)
+        grid_ds = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        grid_ds.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        grid_ds.columnconfigure(0, weight=1, uniform="col")
+        grid_ds.columnconfigure(1, weight=1, uniform="col")
+
+        c_date = tk.Frame(grid_ds, bg=BG_SURFACE_CARD)
+        c_date.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_date, text="Tanggal", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        d_row = tk.Frame(c_date, bg=BG_SURFACE_CARD)
+        d_row.pack(fill="x")
+        d_wrap, self.ent_date = create_text_input(d_row)
         self.ent_date.insert(0, str(self.prefill.get("attendance_date") or today_wib()))
-        self.ent_date.pack(side="left", padx=(0, SP_6))
-        create_btn_datepicker(r3, target_entry=self.ent_date, size="sm", parent_modal=self).pack(side="left")
+        d_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        create_btn_datepicker(d_row, target_entry=self.ent_date, size="md", parent_modal=self).pack(side="left")
 
-        # 4. Status
-        r4 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r4.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r4, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
+        c_st = tk.Frame(grid_ds, bg=BG_SURFACE_CARD)
+        c_st.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_st, text="Status", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         st_labels = [lbl for _, lbl in MANUAL_STATUS_OPTIONS]
-        self.cb_status = ttk.Combobox(r4, values=st_labels, state="readonly", width=36)
+        st_wrap, self.cb_status = create_combobox_input(c_st, values=st_labels, state="readonly", bg=BG_SURFACE_CARD)
         pref_st = str(self.prefill.get("status") or "PRESENT").upper()
         st_idx = next((i for i, (code, _) in enumerate(MANUAL_STATUS_OPTIONS) if code == pref_st), 0)
         self.cb_status.current(st_idx)
-        self.cb_status.pack(side="left", fill="x", expand=True)
+        st_wrap.pack(fill="x")
 
-        # 5. Jam Masuk & Pulang
-        r5 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r5.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r5, text="Jam Masuk:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.ent_in = ds_search_entry(r5, width=11, placeholder_text="07:00:00", font=FONT_SMALL)
+        # 4. Jam Masuk & Pulang (2 kolom)
+        grid_tm = tk.Frame(in_f, bg=BG_SURFACE_CARD)
+        grid_tm.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        grid_tm.columnconfigure(0, weight=1, uniform="col")
+        grid_tm.columnconfigure(1, weight=1, uniform="col")
+
+        c_in = tk.Frame(grid_tm, bg=BG_SURFACE_CARD)
+        c_in.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_in, text="Jam Masuk (HH:MM:SS)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        in_wrap, self.ent_in = create_text_input(c_in)
         pref_in = str(self.prefill.get("check_in_time") or "")
         if "T" in pref_in:
             self.ent_in.insert(0, pref_in.split("T")[1][:8])
         elif len(pref_in) >= 19:
             self.ent_in.insert(0, pref_in[11:19])
-        self.ent_in.pack(side="left", padx=(0, SP_12))
+        in_wrap.pack(fill="x")
 
-        tk.Label(r5, text="Jam Pulang:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_out = ds_search_entry(r5, width=11, placeholder_text="15:00:00", font=FONT_SMALL)
+        c_out = tk.Frame(grid_tm, bg=BG_SURFACE_CARD)
+        c_out.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_out, text="Jam Pulang (HH:MM:SS)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        out_wrap, self.ent_out = create_text_input(c_out)
         pref_out = str(self.prefill.get("check_out_time") or "")
         if "T" in pref_out:
             self.ent_out.insert(0, pref_out.split("T")[1][:8])
         elif len(pref_out) >= 19:
             self.ent_out.insert(0, pref_out[11:19])
-        self.ent_out.pack(side="left")
+        out_wrap.pack(fill="x")
 
-        # 6. Catatan / Alasan Koreksi
-        r6 = tk.Frame(in_f, bg=BG_SURFACE_CARD)
-        r6.pack(fill="x")
-        tk.Label(r6, text="Alasan / Catatan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=16, anchor="w").pack(side="left")
-        self.ent_notes = ds_search_entry(r6, placeholder_text="Misal: Lupa scan pulang, izin setengah hari...", font=FONT_SMALL)
+        # 5. Catatan / Alasan Koreksi
+        tk.Label(in_f, text="Alasan / Catatan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        n_wrap, self.ent_notes = create_text_input(in_f)
         if self.prefill.get("notes"):
             self.ent_notes.insert(0, str(self.prefill["notes"]))
-        self.ent_notes.pack(side="left", fill="x", expand=True)
+        n_wrap.pack(fill="x")
 
     def _build_footer(self):
         create_btn_primary(self.bottom_bar, text="Simpan Absensi", command=self._save, size="sm").pack(side="right")
@@ -259,23 +271,28 @@ class AttendanceView(tk.Frame):
         # 1. Unified Control Toolbar Card
         unified_card, u_inner = build_toolbar(container)
 
-        # Row 1: Judul Modul & Tombol Aksi
+        # Row 1: Judul Modul
         r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 4))
+        r1.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
         tk.Label(
             r1, text="Absensi Karyawan & Scan ID Card QR Code",
             font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(0, 8))
+        ).pack(side="left")
 
-        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm")
-        btn_refresh.pack(side="right", padx=(0, 0))
+        action_bar, grp_primary, _grp_sel, grp_data = build_action_toolbar(u_inner)
 
-        btn_manual = create_btn_secondary(r1, text="Input / Koreksi Manual", command=self._open_manual_dialog, size="sm")
-        btn_manual.pack(side="right", padx=0)
-
-        btn_card = create_btn_primary(r1, text="Cetak ID Card QR", command=self._open_id_card_dialog, size="sm")
-        btn_card.pack(side="right", padx=0)
+        make_toolbar_button(
+            grp_primary, create_btn_primary, text="Cetak ID Card QR", command=self._open_id_card_dialog, size="md"
+        )
+        make_toolbar_button(
+            grp_data, create_btn_secondary, text="Input / Koreksi Manual", command=self._open_manual_dialog, size="md", gap=SP_8
+        )
+        make_toolbar_button(
+            grp_data, create_btn_secondary, text="Segarkan", command=self.load_data, size="md"
+        )
+        self._action_bar = action_bar
+        self._toolbar_groups = (grp_primary, _grp_sel, grp_data)
 
         # Row 2: Kontrol Filter Toko, Tanggal, Pencarian, & Ringkasan Hari Ini
         r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)

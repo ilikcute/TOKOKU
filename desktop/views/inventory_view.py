@@ -59,12 +59,16 @@ from desktop.design_system import (
     FONT_CAPTION,
     FONT_MICRO,
     build_page_container,
-    build_toolbar,
+    build_list_header,
+    make_toolbar_button,
+    pack_filter_control,
+    set_list_count_text,
     build_tree_card,
     auto_wrap_label,
     ds_search_entry,
     ds_filter_label,
     ds_filter_combobox,
+    ds_filter_button,
 )
 from desktop.spacing import (
     SP_2,
@@ -177,84 +181,75 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         )
         self.lbl_banner.pack(side="left", padx=SP_12, pady=4)
 
-        # 3. Single Unified Control Toolbar Card
-        unified_card, u_inner = build_toolbar(self.container)
+        # 3. Header daftar 2 baris (tanpa judul di atas toolbar, tanpa Segarkan; F5 memuat ulang metadata)
+        (
+            self._hdr_card,
+            self._action_bar,
+            grp_primary,
+            grp_selection,
+            _grp_data,
+            r2,
+            self.lbl_filter_count,
+        ) = build_list_header(self.container, noun="produk")
+        self._toolbar_groups = self._action_bar._toolbar_groups
+        self._filter_row = r2
 
-        # Row 1: Title & Action SO/KKSO Buttons
-        r1 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, 4))
-
-        title_box = tk.Frame(r1, bg=BG_SURFACE_CARD)
-        title_box.pack(side="left", anchor="w")
-
-        tk.Label(
-            title_box, text="Daftar Produk & Posisi Stok",
-            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Ringkasan Stok Gudang/Display, Nilai Aset Persediaan & Status Reorder",
-            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
-
-        # Row 1 Actions on Right (PACK FIRST on right to guarantee layout on narrow screens)
-        # 1. Segarkan Data
-        self.btn_ref = create_btn_secondary(
-            r1, text="Segarkan" if self.compact else "Segarkan Data", size="filter", command=lambda: self.load_data(reset_page=False, reload_metadata=True)
+        # Row 1: Action SO/KKSO Buttons
+        self.btn_kkso_start = make_toolbar_button(
+            grp_primary,
+            create_btn_primary,
+            text="KKSO" if self.compact else "Kertas Kerja SO (KKSO)",
+            command=self.handle_kkso_button,
         )
-        self.btn_ref.pack(side="right", padx=(4, 0))
-
-        # 2. Koreksi Stok
-        self.btn_so_single = create_btn_secondary(
-            r1, text="Koreksi Stok" if self.compact else "Koreksi Stok Satuan", size="sm", command=self.open_stock_opname_dialog
+        self.btn_so_single = make_toolbar_button(
+            grp_selection,
+            create_btn_secondary,
+            text="Koreksi Stok" if self.compact else "Koreksi Stok Satuan",
+            command=self.open_stock_opname_dialog,
         )
-        self.btn_so_single.pack(side="right", padx=4)
         self.btn_so_single.configure(state="disabled")
 
-        # 3. KKSO
-        self.btn_kkso_start = create_btn_primary(
-            r1, text="KKSO" if self.compact else "Kertas Kerja SO (KKSO)", size="sm", command=self.handle_kkso_button,
-            padx=scale_dpi(14)
-        )
-        self.btn_kkso_start.pack(side="right", padx=4)
-
-        # Row 2: Search, Category Filter, Rack Filter, Reset, and Live Count
-        r2 = tk.Frame(u_inner, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x")
-
+        # Row 2: Search, Category Filter, Rack Filter, Reset (tinggi seragam 40px)
         ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, 4))
-        self.ent_search = ds_search_entry(
-            r2, placeholder="Filter nama/barcode...", width=160,
-            on_change=lambda e: self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=350)
+        self.ent_search = pack_filter_control(
+            r2,
+            ds_search_entry,
+            placeholder="Filter nama/barcode...",
+            width=160,
+            on_change=lambda e: self._debounce_search(lambda: self.load_data(reset_page=True), delay_ms=350),
+            width_px=210,
         )
-        self.ent_search.pack(side="left", padx=(0, 8))
 
         ds_filter_label(r2, text="Kategori:").pack(side="left", padx=(0, 4))
-        self.cb_category = ds_filter_combobox(
-            r2, values=["Semua Kategori"], width=15,
-            on_select=lambda: self.load_data(reset_page=True)
+        self.cb_category = pack_filter_control(
+            r2,
+            ds_filter_combobox,
+            values=["Semua Kategori"],
+            width=15,
+            on_select=lambda: self.load_data(reset_page=True),
+            width_px=165,
         )
         self.cb_category.current(0)
-        self.cb_category.pack(side="left", padx=(0, 8))
 
         ds_filter_label(r2, text="Rak:").pack(side="left", padx=(0, 4))
-        self.cb_rack = ds_filter_combobox(
-            r2, values=["Semua Rak"], width=15,
-            on_select=lambda: self.load_data(reset_page=True)
+        self.cb_rack = pack_filter_control(
+            r2,
+            ds_filter_combobox,
+            values=["Semua Rak"],
+            width=15,
+            on_select=lambda: self.load_data(reset_page=True),
+            width_px=165,
         )
         self.cb_rack.current(0)
-        self.cb_rack.pack(side="left", padx=(0, 8))
 
-        self.btn_reset_filter = create_btn_secondary(
-            r2, text="Reset" if self.compact else "Reset Filter", size="filter",
-            command=self._reset_filters
+        self.btn_reset_filter = pack_filter_control(
+            r2,
+            ds_filter_button,
+            text="Reset" if self.compact else "Reset Filter",
+            style="secondary",
+            command=self._reset_filters,
+            gap=0,
         )
-        self.btn_reset_filter.pack(side="left", padx=(0, 4))
-
-        self.lbl_filter_count = tk.Label(
-            r2, text="0 produk", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        )
-        self.lbl_filter_count.pack(side="right", padx=0)
 
         # 4. Inventory Table Card
         table_card, table_box = build_tree_card(self.container)
@@ -309,16 +304,25 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
     def set_compact_mode(self, compact: bool):
         """Mengatur mode ringkas (compact) untuk tombol toolbar dan paginator."""
         self.compact = compact
-        if hasattr(self, "btn_ref"):
-            self.btn_ref.configure(text="Segarkan" if compact else "Segarkan Data")
+        def _resize_holder(btn):
+            target = btn._geom_target() if hasattr(btn, "_geom_target") else btn
+            is_wrapped = target is not btn
+            holder = (target or btn).master
+            holder.configure(width=btn.winfo_reqwidth() + (2 if is_wrapped else 0))
+
         if hasattr(self, "btn_so_single"):
             self.btn_so_single.configure(text="Koreksi Stok" if compact else "Koreksi Stok Satuan")
+            _resize_holder(self.btn_so_single)
         if hasattr(self, "btn_kkso_start"):
             self.btn_kkso_start.configure(text="KKSO" if compact else "Kertas Kerja SO (KKSO)")
+            _resize_holder(self.btn_kkso_start)
         if hasattr(self, "btn_reset_filter"):
             self.btn_reset_filter.configure(text="Reset" if compact else "Reset Filter")
-        if hasattr(self, "paginator") and hasattr(self.paginator, "compact"):
-            self.paginator.compact = compact
+            _resize_holder(self.btn_reset_filter)
+        if hasattr(self, "_filter_row") and hasattr(self._filter_row, "_reflow_filters"):
+            self._filter_row.after_idle(self._filter_row._reflow_filters)
+        if hasattr(self, "paginator") and hasattr(self.paginator, "set_compact"):
+            self.paginator.set_compact(compact)
 
     def _apply_button_permissions(self):
         if hasattr(self, "btn_kkso_count"):
@@ -339,7 +343,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         if hasattr(self, "btn_so_single"):
             self.btn_so_single.configure(state=st)
 
-    def load_data(self, reset_page=True, reload_metadata=False):
+    def load_data(self, reset_page=True, reload_metadata=False, force=False):
         store_id = client_config.get("store_id", 1)
 
         if reset_page:
@@ -353,7 +357,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
         rack_id = next((r["id"] for r in self.racks if r.get("name") == sel_rack), None) if sel_rack != "Semua Rak" else None
         page = self.paginator.current_page
         eff_limit = None if self.paginator.current_page_size_str == "Semua" else self.paginator.page_size
-        need_meta = reload_metadata or not getattr(self, "categories", None) or not getattr(self, "racks", None)
+        need_meta = reload_metadata or force or not getattr(self, "categories", None) or not getattr(self, "racks", None)
 
         def _fetch():
             prods_res = api_client.get_products(
@@ -425,7 +429,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
                 self.lbl_kkso_banner.configure(
                     text=f"Sesi KKSO Aktif: {kk.get('opname_no')} ({target_str}) — {phase_txt}"
                 )
-                self.kkso_banner_frame.pack(fill="x", pady=(0, 4), before=self.tree.master.master)
+                self.kkso_banner_frame.pack(fill="x", pady=(0, 4), before=self._hdr_card)
             else:
                 self.kkso_banner_frame.pack_forget()
 
@@ -435,7 +439,7 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
             cnt = getattr(self, "_cached_alert_count", 0)
             if cnt > 0:
                 self.lbl_banner.configure(text=f"Peringatan: Terdapat {cnt:,} produk dengan stok toko di bawah batas minimum!")
-                self.banner_frame.pack(fill="x", pady=(0, 4), before=self.tree.master.master)
+                self.banner_frame.pack(fill="x", pady=(0, 4), before=self._hdr_card)
             else:
                 self.banner_frame.pack_forget()
 
@@ -502,10 +506,10 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
                 status_str
             ), tags=(get_zebra_tag(idx),))
 
-        self.paginator.update_pagination(getattr(self, "products_total", len(self.page_items)))
+        cnt = getattr(self, "products_total", len(self.page_items))
+        self.paginator.update_pagination(cnt)
         if hasattr(self, "lbl_filter_count"):
-            cnt = getattr(self, "products_total", len(self.page_items))
-            self.lbl_filter_count.configure(text=f"{cnt:,} produk".replace(",", "."))
+            set_list_count_text(self.lbl_filter_count, len(self.page_items), cnt, "produk")
         self._on_tree_selection_changed()
 
     def _reset_filters(self):

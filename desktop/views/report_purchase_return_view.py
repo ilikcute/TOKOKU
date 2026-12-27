@@ -24,12 +24,16 @@ from desktop.styles import (
     COLOR_RED,
     COLOR_YELLOW,
     FONT_NAME,
+    FONT_SIZE_BODY,
+    INPUT_HEIGHT_MD,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    font_px,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
@@ -51,7 +55,17 @@ from desktop.views.button_helper import (
     create_btn_datepicker
 )
 from desktop.views.modal_helper import StandardModal
-from desktop.design_system import ds_filter_combobox, ds_filter_label, ds_search_entry
+from desktop.design_system import (
+    build_report_scaffold,
+    create_combobox_input,
+    create_date_range_input,
+    ds_filter_combobox,
+    ds_filter_label,
+    ds_search_entry,
+    make_toolbar_button,
+    pack_filter_control,
+)
+from desktop.views.table_helper import create_scrolled_treeview, sync_tree_empty_state
 from desktop.styles import FONT_BOLD, FONT_LABEL, FONT_MICRO, FONT_SECTION, FONT_SMALL
 from desktop.styles import FONT_ITALIC
 
@@ -263,174 +277,114 @@ class ReportPurchaseReturnView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)
-        container.pack(fill="both", expand=True)
+        self._scaffold = build_report_scaffold(
+            self,
+            kpi_specs=[
+                ("total_count", "Total Dokumen Retur", "0 Dokumen"),
+                ("total_qty", "Total Kuantitas Diretur", "0 Unit / PCS"),
+                ("total_amount", "Total DPP Retur", "Rp 0"),
+                ("total_tax", "PPN Masukan Diretur", "Rp 0"),
+            ],
+            export_actions=[
+                ("Ekspor CSV", self._export_csv),
+                ("Ekspor Excel", self._export_excel),
+            ],
+        )
+        self.kpi_cards = self._scaffold.kpi_labels
+        self.btn_export_csv = self._scaffold.export_buttons["Ekspor CSV"]
+        self.btn_export_excel = self._scaffold.export_buttons["Ekspor Excel"]
+        self._scaffold.set_exports_enabled(False)
 
-        # 1. KPI Cards Frame (4 Kolom Ringkasan)
-        kpi_frame = tk.Frame(container, bg=BG_MAIN)
-        kpi_frame.pack(fill="x", pady=(SP_0, SP_8))
-        for i in range(4):
-            kpi_frame.columnconfigure(i, weight=1)
+        # Baris 1 kiri: Periode + Preset (Hari Ini, Bulan Ini, Bulan Lalu)
+        r1_left = self._scaffold.filter_row1_left
+        tk.Label(
+            r1_left, text="Periode:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
 
-        self.kpi_cards = {}
-        cards_cfg = [
-            ("total_count", "TOTAL DOKUMEN RETUR", "0 Dokumen", BG_DARK_RED, COLOR_RED),
-            ("total_qty", "TOTAL KUANTITAS DIRETUR", "0 Unit / PCS", BG_DARK_BLUE, COLOR_CYAN),
-            ("total_amount", "TOTAL DPP RETUR", "Rp 0", BG_DARK_TEAL, COLOR_GREEN),
-            ("total_tax", "PPN MASUKAN DIRETUR", "Rp 0", BG_DARK_PURPLE, COLOR_PURPLE),
-        ]
-        for col_idx, (key, title, default_val, border_col, text_col) in enumerate(cards_cfg):
-            card = ctk.CTkFrame(kpi_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-            card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4 if 0 < col_idx < 3 else SP_0)
+        self.date_range_bar, self.ent_start_date, self.ent_end_date = create_date_range_input(
+            r1_left,
+            start_value=(get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"),
+            end_value=get_today_wib().strftime("%Y-%m-%d"),
+            presets=[
+                ("Hari Ini", self._set_today),
+                ("Bulan Ini", self._set_this_month),
+                ("Bulan Lalu", self._set_last_month),
+            ],
+            bg=BG_SURFACE_CARD,
+        )
+        self.date_range_bar.pack(side="left")
 
-            inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
-            inner.pack(fill="both", expand=True)
-
-            tk.Label(inner, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
-            lbl_val = tk.Label(inner, text=default_val, font=FONT_SECTION, fg=text_col, bg=BG_SURFACE_CARD)
-            lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
-            self.kpi_cards[key] = lbl_val
-
-        # 2. Main Content Card
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        main_card.pack(fill="both", expand=True)
-
-        # 3. Toolbar Filter (Unified Single Card)
-        tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
-        tb.pack(fill="x")
-
-        # Row 1: Judul Modul & Tombol Aksi
-        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 4))
+        # Baris 2: Supplier, Cari, Tampilkan (primary), Reset
+        r2 = self._scaffold.filter_row2
+        tk.Label(
+            r2, text="Supplier:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
+        supp_wrap, self.cb_supplier = create_combobox_input(
+            r2, values=["Semua Supplier"], height=INPUT_HEIGHT_MD, bg=BG_SURFACE_CARD,
+        )
+        self.cb_supplier.current(0)
+        self.cb_supplier.bind("<<ComboboxSelected>>", lambda _e: self.load_data(reset_page=True))
+        supp_wrap.configure(width=scale_dpi(200))
+        supp_wrap.pack(side="left", padx=(SP_0, scale_dpi(SP_12)))
 
         tk.Label(
-            tb_r1,
-            text="LAPORAN RETUR PEMBELIAN KE SUPPLIER",
-            font=FONT_LABEL,
-            fg=COLOR_CYAN,
-            bg=BG_SURFACE_CARD
-        ).pack(side="left")
-
-        create_btn_secondary(
-            tb_r1, text="Segarkan", command=self.load_data, size="sm"
-        ).pack(side="right")
-
-        btn_export_excel = create_btn_secondary(
-            tb_r1, text="Export Excel", command=self._export_excel, size="sm"
+            r2, text="Cari:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
+        self.ent_search = pack_filter_control(
+            r2,
+            ds_search_entry,
+            placeholder_text="No. Retur / BPB / Supplier...",
+            width_px=240,
+            height=INPUT_HEIGHT_MD,
+            gap=SP_16,
+            command=lambda: self.load_data(reset_page=True),
         )
-        btn_export_excel.pack(side="right", padx=(0, SP_4))
 
-        btn_export_csv = create_btn_outline(
-            tb_r1, text="CSV", command=self._export_csv, size="sm"
+        self.btn_show = make_toolbar_button(
+            r2, create_btn_primary, text="Tampilkan", command=self.load_data,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=SP_8, size="md",
         )
-        btn_export_csv.pack(side="right", padx=(0, SP_4))
-
-        # Row 2: Filter Controls
-        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r2.pack(fill="x")
-
-        # Start Date
-        tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.ent_start_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=FONT_SMALL
+        self.btn_reset = make_toolbar_button(
+            r2, create_btn_secondary, text="Reset", command=self._reset_filters,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
-        self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
 
-        btn_start_cal = create_btn_datepicker(
-            tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
-        )
-        btn_start_cal.pack(side="left", padx=(SP_0, SP_6))
-
-        tk.Label(tb_r2, text="s/d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
-
-        # End Date
-        self.ent_end_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=FONT_SMALL
-        )
-        self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
-
-        btn_end_cal = create_btn_datepicker(
-            tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
-        )
-        btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
-
-        # Supplier Filter
-        ds_filter_label(tb_r2, text="Supplier:").pack(side="left", padx=(SP_0, SP_4))
-        self.cb_supplier = ds_filter_combobox(tb_r2, values=["Semua Supplier"], width=18, command=lambda e: self.load_data(reset_page=True))
-        self.cb_supplier.current(0)
-        self.cb_supplier.pack(side="left", padx=(SP_0, SP_10))
-
-        # Search Query
-        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
-        self.ent_search = ds_search_entry(
-            tb_r2, placeholder_text="No. Retur / BPB / Supplier...", width=180,
-            command=lambda: self.load_data(reset_page=True)
-        )
-        self.ent_search.pack(side="left", padx=(SP_0, SP_8))
-
-        btn_filter = create_btn_primary(
-            tb_r2, text="Terapkan Filter", command=self.load_data, size="filter"
-        )
-        btn_filter.pack(side="left", padx=SP_2)
-
-        btn_reset = create_btn_secondary(
-            tb_r2, text="Reset", command=self._reset_filters, size="filter"
-        )
-        btn_reset.pack(side="left", padx=SP_2)
-
-        # 6. Pagination Footer (Dipasang side="bottom" lebih dulu agar tidak terpotong di layar 1366x768)
+        # Pagination (dipasang side="bottom" sebelum Treeview)
         self.paginator = TablePaginator(
-            main_card, on_page_changed_callback=lambda: self.load_data(reset_page=False),
-            page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
+            self._scaffold.table_card,
+            on_page_changed_callback=lambda: self.load_data(reset_page=False),
+            page_size=25,
+            bg=BG_SURFACE_CARD,
+            fg=TEXT_PRIMARY,
         )
-        self.paginator.pack(fill="x", side="bottom", padx=SP_12, pady=SP_6)
+        self._scaffold.mount_paginator(self.paginator)
 
-        # 5. Treeview Table & Scrollbars
-        table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_12)
-        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_6))
-
-        columns = (
-            "no", "return_no", "date", "receipt_no", "supplier_name", "total_qty",
-            "total_amount", "tax_amount", "grand_total", "reason", "processed_by"
+        # Tabel data seragam (zebra + font 14 regular + scrollbar aman)
+        columns_spec = (
+            ("no", "No", 42, "center"),
+            ("return_no", "No. Retur Pembelian", 160, "w"),
+            ("date", "Tanggal Retur", 105, "center"),
+            ("receipt_no", "Ref. BPB / LPB", 145, "center"),
+            ("supplier_name", "Nama Supplier", 190, "w"),
+            ("total_qty", "Total Qty", 85, "e"),
+            ("total_amount", "DPP (Rp)", 120, "e"),
+            ("tax_amount", "PPN Retur (Rp)", 120, "e"),
+            ("grand_total", "Grand Total (Rp)", 125, "e"),
+            ("reason", "Alasan Retur", 150, "w"),
+            ("processed_by", "Petugas", 110, "w"),
         )
-        self.tree = ttk.Treeview(table_frame, columns=columns, show="headings", selectmode="browse")
-
-        self.tree.heading("no", text="No")
-        self.tree.heading("return_no", text="No. Retur Pembelian")
-        self.tree.heading("date", text="Tanggal Retur")
-        self.tree.heading("receipt_no", text="Ref. BPB / LPB")
-        self.tree.heading("supplier_name", text="Nama Supplier")
-        self.tree.heading("total_qty", text="Total Qty")
-        self.tree.heading("total_amount", text="DPP (Rp)")
-        self.tree.heading("tax_amount", text="PPN Retur (Rp)")
-        self.tree.heading("grand_total", text="Grand Total (Rp)")
-        self.tree.heading("reason", text="Alasan Retur")
-        self.tree.heading("processed_by", text="Petugas")
-
-        self.tree.column("no", width=35, anchor="center")
-        self.tree.column("return_no", width=140, anchor="w")
-        self.tree.column("date", width=95, anchor="center")
-        self.tree.column("receipt_no", width=120, anchor="center")
-        self.tree.column("supplier_name", width=180, anchor="w")
-        self.tree.column("total_qty", width=75, anchor="e")
-        self.tree.column("total_amount", width=115, anchor="e")
-        self.tree.column("tax_amount", width=115, anchor="e")
-        self.tree.column("grand_total", width=115, anchor="e")
-        self.tree.column("reason", width=140, anchor="w")
-        self.tree.column("processed_by", width=100, anchor="w")
-
-        setup_treeview_zebra_striping(self.tree)
-
-        v_scroll = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
-        h_scroll = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
-        self.tree.configure(yscrollcommand=v_scroll.set, xscrollcommand=h_scroll.set)
-
-        h_scroll.pack(side="bottom", fill="x")
-        self.tree.pack(side="left", fill="both", expand=True)
-        v_scroll.pack(side="right", fill="y")
-        self.tree.bind("<Double-1>", lambda e: self._on_row_double_click())
+        self.tree = create_scrolled_treeview(
+            self._scaffold.table_frame,
+            columns_spec=columns_spec,
+            selectmode="browse",
+        )
+        self.tree.bind(
+            "<Double-1>",
+            lambda e: self._on_row_double_click() if self.tree.identify_region(e.x, e.y) == "cell" and self.tree.selection() else None,
+        )
 
     def _open_datepicker(self, target_entry, companion_entry=None):
         try:
@@ -445,6 +399,32 @@ class ReportPurchaseReturnView(tk.Frame):
 
         DatePickerModal(self, initial_date=curr_val, on_select=_on_select, companion_entry=companion_entry, max_range_days=31)
 
+    def _set_today(self):
+        today_s = get_today_wib().strftime("%Y-%m-%d")
+        self.ent_start_date.delete(0, "end")
+        self.ent_start_date.insert(0, today_s)
+        self.ent_end_date.delete(0, "end")
+        self.ent_end_date.insert(0, today_s)
+        self.load_data()
+
+    def _set_this_month(self):
+        today = get_today_wib()
+        self.ent_start_date.delete(0, "end")
+        self.ent_start_date.insert(0, today.replace(day=1).strftime("%Y-%m-%d"))
+        self.ent_end_date.delete(0, "end")
+        self.ent_end_date.insert(0, today.strftime("%Y-%m-%d"))
+        self.load_data()
+
+    def _set_last_month(self):
+        today = get_today_wib()
+        last_prev = today.replace(day=1) - timedelta(days=1)
+        first_prev = last_prev.replace(day=1)
+        self.ent_start_date.delete(0, "end")
+        self.ent_start_date.insert(0, first_prev.strftime("%Y-%m-%d"))
+        self.ent_end_date.delete(0, "end")
+        self.ent_end_date.insert(0, last_prev.strftime("%Y-%m-%d"))
+        self.load_data()
+
     def _reset_filters(self):
         self.ent_start_date.delete(0, "end")
         self.ent_start_date.insert(0, (get_today_wib() - timedelta(days=30)).strftime("%Y-%m-%d"))
@@ -454,10 +434,11 @@ class ReportPurchaseReturnView(tk.Frame):
         self.ent_search.delete(0, "end")
         self.load_data()
 
-    def load_data(self, reset_page=True):
+    def load_data(self, reset_page=True, force=False):
         if self.is_loading:
             return
         self.is_loading = True
+        self._scaffold.set_exports_enabled(False)
         self.paginator.set_loading(True)
         if reset_page:
             self.paginator.current_page = 1
@@ -528,6 +509,7 @@ class ReportPurchaseReturnView(tk.Frame):
             self.is_loading = False
             if self.winfo_exists():
                 self.paginator.set_loading(False)
+                self._scaffold.set_exports_enabled(bool(self.filtered_data))
                 messagebox.showerror("Error", f"Gagal memuat data retur pembelian: {err}", parent=self)
 
         run_in_background(_task, on_done=_on_success, on_error=_on_error, root=self)
@@ -577,6 +559,12 @@ class ReportPurchaseReturnView(tk.Frame):
                 ret.get("processed_by", "-")
             ), tags=(get_zebra_tag(idx),))
         self.paginator.update_pagination(getattr(self, "total_count", len(self.filtered_data)))
+        self._scaffold.set_exports_enabled(bool(self.filtered_data))
+        sync_tree_empty_state(
+            self.tree,
+            title="Belum ada data retur pembelian",
+            subtitle="Ubah periode, supplier, atau kata kunci lalu klik Tampilkan.",
+        )
 
 
     def _on_row_double_click(self):

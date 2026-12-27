@@ -20,13 +20,18 @@ from desktop.styles import (
     COLOR_RED,
     COLOR_YELLOW,
     FONT_MONO,
+    FONT_SIZE_BODY,
+    FONT_SIZE_H3,
     FONT_SUB_SECTION,
+    INPUT_HEIGHT_MD,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    font_px,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
@@ -48,7 +53,10 @@ from desktop.design_system import (
     FONT_SECTION,
     FONT_SUB_SECTION,
     FlatCardFrame,
+    create_combobox_input,
+    create_date_range_input,
     ds_search_entry,
+    make_toolbar_button,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -252,11 +260,11 @@ class ReportTaxRecapView(tk.Frame):
 
         # Row 1: Judul Modul, Status Sync, & Tombol Ekspor
         tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 4))
+        tb_r1.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
         tk.Label(
             tb_r1, text="Rekapitulasi PPN & e-Faktur Pajak",
-            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
+            font=font_px(FONT_SIZE_H3, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="left", padx=(SP_2, SP_10))
 
         create_btn_secondary(
@@ -266,75 +274,72 @@ class ReportTaxRecapView(tk.Frame):
         btn_efaktur = create_btn_secondary(
             tb_r1, text="Export e-Faktur (CSV)", command=self._export_efaktur_modal, size="sm"
         )
-        btn_efaktur.pack(side="right", padx=SP_4)
+        btn_efaktur.pack(side="right", padx=(SP_0, scale_dpi(SP_8)))
 
         btn_export_excel = create_btn_outline(
             tb_r1, text="Export Rekap (Excel)", command=self._export_excel, size="sm"
         )
-        btn_export_excel.pack(side="right", padx=SP_4)
+        btn_export_excel.pack(side="right", padx=(SP_0, scale_dpi(SP_8)))
 
         self.lbl_status_sync = tk.Label(
             tb_r1, text="● Siap Memuat", font=FONT_LABEL,
             fg=COLOR_GREEN, bg=BG_SURFACE_CARD
         )
-        self.lbl_status_sync.pack(side="right", padx=(SP_0, SP_10))
+        self.lbl_status_sync.pack(side="right", padx=(SP_0, scale_dpi(SP_12)))
 
-        # Row 2: Filter Controls
+        # Row 2: Periode (Input Tanggal Seragam + Preset) & Tombol Tampilkan
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r2.pack(fill="x")
+        tb_r2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
-        # Store Combobox
-        tk.Label(tb_r2, text="Cabang:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
-        self.cb_store = ttk.Combobox(tb_r2, values=["Semua Cabang / Toko"], state="readonly", width=18)
-        self.cb_store.current(0)
-        self.cb_store.pack(side="left", padx=(SP_0, SP_10), ipady=2)
-        self.cb_store.bind("<<ComboboxSelected>>", lambda e: self.load_data())
-
-        # Shortcut Buttons
-        btn_this_month = create_btn_outline(tb_r2, text="Bulan Ini", size="sm", command=self._set_this_month)
-        btn_this_month.pack(side="left", padx=(SP_0, SP_4))
-
-        btn_last_month = create_btn_outline(tb_r2, text="Bulan Lalu", size="sm", command=self._set_last_month)
-        btn_last_month.pack(side="left", padx=(SP_0, SP_8))
-
-        # Date Pickers
-        tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        tk.Label(
+            tb_r2, text="Periode:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
 
         first_day_month = get_today_wib().replace(day=1)
-        self.ent_start_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=FONT_CAPTION
+        self.date_range_bar, self.ent_start_date, self.ent_end_date = create_date_range_input(
+            tb_r2,
+            start_value=first_day_month.strftime("%Y-%m-%d"),
+            end_value=get_today_wib().strftime("%Y-%m-%d"),
+            presets=[
+                ("Bulan Ini", self._set_this_month),
+                ("Bulan Lalu", self._set_last_month),
+            ],
+            bg=BG_SURFACE_CARD,
         )
-        self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_start_date.insert(0, first_day_month.strftime("%Y-%m-%d"))
+        self.date_range_bar.pack(side="left")
 
-        btn_start_cal = create_btn_datepicker(
-            tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_start_date, companion_entry=self.ent_end_date)
+        act_box = tk.Frame(tb_r2, bg=BG_SURFACE_CARD)
+        act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
+        make_toolbar_button(
+            act_box, create_btn_primary, text="Tampilkan", command=self.load_data,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
-        btn_start_cal.pack(side="left", padx=(SP_0, SP_4))
 
-        tk.Label(tb_r2, text="s/d", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
+        # Row 3: Cabang & Ringkasan Status SPT
+        tb_r3 = tk.Frame(tb, bg=BG_SURFACE_CARD)
+        tb_r3.pack(fill="x")
 
-        self.ent_end_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=FONT_CAPTION
+        tk.Label(
+            tb_r3, text="Cabang:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
+
+        store_wrap, self.cb_store = create_combobox_input(
+            tb_r3, values=["Semua Cabang / Toko"], height=INPUT_HEIGHT_MD,
+            bg=BG_SURFACE_CARD, width=22,
         )
-        self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
-        self.ent_end_date.insert(0, get_today_wib().strftime("%Y-%m-%d"))
-
-        btn_end_cal = create_btn_datepicker(
-            tb_r2, size="filter", command=lambda: self._open_datepicker(self.ent_end_date, companion_entry=self.ent_start_date)
-        )
-        btn_end_cal.pack(side="left", padx=(SP_0, SP_10))
-
-        # Action Buttons on Right
-        btn_filter = create_btn_primary(tb_r2, text="Tampilkan", command=self.load_data, size="sm")
-        btn_filter.pack(side="left", padx=SP_2)
+        self.cb_store.current(0)
+        self.cb_store.bind("<<ComboboxSelected>>", lambda e: self.load_data())
+        store_wrap.configure(width=scale_dpi(220))
+        store_wrap.pack(side="left")
 
         # Summary Info Label di Kanan Toolbar (selaras dengan AP/AR)
         self.lbl_spt_summary = tk.Label(
-            tb_r2, text="SPT: NIHIL (Rp 0)", font=FONT_LABEL,
+            tb_r3, text="SPT: NIHIL (Rp 0)", font=FONT_LABEL,
             fg=COLOR_GREEN, bg=BG_SURFACE_CARD
         )
-        self.lbl_spt_summary.pack(side="right", padx=(SP_0, SP_4))
+        self.lbl_spt_summary.pack(side="right", padx=(scale_dpi(SP_8), 0))
 
         # 3. KPI Cards Banner (Unmapped for compact layout like AP/AR, kept for compatibility)
         self.kpi_banner = tk.Frame(self, bg=BG_MAIN)

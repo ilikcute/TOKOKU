@@ -14,7 +14,9 @@ from desktop.styles import (
     COLOR_SKY_DARK,
     FONT_LABEL,
     FONT_MICRO,
+    FONT_SIZE_BODY,
     FONT_SIZE_H2,
+    INPUT_HEIGHT_MD,
     TEXT_MUTED,
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
@@ -22,6 +24,7 @@ from desktop.styles import (
     font_px,
     format_rupiah,
     get_zebra_tag,
+    scale_dpi,
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
@@ -37,9 +40,11 @@ from desktop.views.button_helper import (
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.table_helper import sync_tree_empty_state
 from desktop.design_system import (
+    create_date_range_input,
     ds_filter_combobox,
     ds_filter_label,
     ds_search_entry,
+    make_toolbar_button,
 )
 
 
@@ -101,51 +106,43 @@ class ReportProductABCView(tk.Frame):
         )
         self.btn_export_csv.pack(side="right", padx=(0, SP_4))
 
-        # Row 2: Filter Controls
+        # Row 2: Filter Periode & Aksi
         tb_r2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
-        tb_r2.pack(fill="x")
+        tb_r2.pack(fill="x", pady=(0, scale_dpi(SP_8)))
 
-        tk.Label(tb_r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(
+            tb_r2, text="Periode:", font=font_px(FONT_SIZE_BODY, "bold"),
+            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
+        ).pack(side="left", padx=(SP_0, scale_dpi(SP_8)))
 
-        self.ent_start_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=FONT_MICRO
+        self.date_range_bar, self.ent_start_date, self.ent_end_date = create_date_range_input(
+            tb_r2,
+            bg=BG_SURFACE_CARD,
         )
-        self.ent_start_date.pack(side="left", padx=(SP_0, SP_2))
+        self.date_range_bar.pack(side="left")
 
-        create_btn_datepicker(
-            tb_r2, size="filter",
-            command=lambda: DatePickerModal(self, target_entry=self.ent_start_date, companion_entry=self.ent_end_date)
-        ).pack(side="left", padx=(SP_0, SP_4))
-
-        tk.Label(tb_r2, text="s.d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=SP_2)
-
-        self.ent_end_date = ds_search_entry(
-            tb_r2, placeholder="", width=12, font=FONT_MICRO
+        act_box = tk.Frame(tb_r2, bg=BG_SURFACE_CARD)
+        act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
+        make_toolbar_button(
+            act_box, create_btn_primary, text="Terapkan Filter", command=self.load_data,
+            bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
-        self.ent_end_date.pack(side="left", padx=(SP_0, SP_2))
 
-        create_btn_datepicker(
-            tb_r2, size="filter",
-            command=lambda: DatePickerModal(self, target_entry=self.ent_end_date, companion_entry=self.ent_start_date)
-        ).pack(side="left", padx=(SP_0, SP_8))
+        # Row 3: Filter Kelas ABC & Search box
+        tb_r3 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
+        tb_r3.pack(fill="x")
 
-        create_btn_primary(
-            tb_r2, text="Terapkan Filter", size="filter", command=self.load_data
-        ).pack(side="left", padx=(SP_0, SP_8))
-
-        # Filter Kelas ABC
-        ds_filter_label(tb_r2, text="Kelas:").pack(side="left", padx=(SP_8, SP_4))
+        ds_filter_label(tb_r3, text="Kelas:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_class = ds_filter_combobox(
-            tb_r2, values=["Semua Kelas", "Kelas A (80%)", "Kelas B (15%)", "Kelas C (5%)"],
+            tb_r3, values=["Semua Kelas", "Kelas A (80%)", "Kelas B (15%)", "Kelas C (5%)"],
             width=14, command=lambda e: self._apply_client_filter()
         )
         self.cb_class.current(0)
         self.cb_class.pack(side="left", padx=(SP_0, SP_10))
 
-        # Search box
-        ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(SP_4, SP_4))
+        ds_filter_label(tb_r3, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
         self.ent_search = ds_search_entry(
-            tb_r2, width=220, placeholder_text="Ketik SKU / Barcode / Nama...",
+            tb_r3, width=220, placeholder_text="Ketik SKU / Barcode / Nama...",
             command=self._apply_client_filter
         )
         self.ent_search.pack(side="left", padx=(SP_0, SP_6))

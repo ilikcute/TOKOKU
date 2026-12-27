@@ -53,6 +53,7 @@ class TablePaginator:
         # 1. Right: Pagination Buttons & Page Indicator (PACK FIRST on right to guarantee visibility)
         btn_box = tk.Frame(self.frame, bg=self.bg)
         btn_box.pack(side="right", padx=SP_4 if self.compact else SP_8)
+        self._btn_box = btn_box
 
         first_txt = "«" if self.compact else "Awal"
         prev_txt = "◀" if self.compact else "◀ Prev"
@@ -92,6 +93,7 @@ class TablePaginator:
 
         # 2. Middle-Right: Page Size Selector Dropdown (15 / 25 / 50 / 100 / Semua)
         size_box = tk.Frame(self.frame, bg=self.bg)
+        self._size_box = size_box
         if not self.compact:
             size_box.pack(side="right", padx=(0, SP_16))
 
@@ -119,6 +121,24 @@ class TablePaginator:
 
     def pack(self, **kwargs):
         self.frame.pack(**kwargs)
+
+    def set_compact(self, compact: bool):
+        """Ubah mode compact/penuh dan perbarui label tombol, dropdown ukuran, serta teks info."""
+        self.compact = bool(compact)
+        self.btn_first.configure(text="«" if self.compact else "Awal")
+        self.btn_prev.configure(text="◀" if self.compact else "◀ Prev")
+        self.btn_next.configure(text="▶" if self.compact else "Next ▶")
+        self.btn_last.configure(text="»" if self.compact else "Akhir")
+        if self.compact:
+            if self._size_box.winfo_manager():
+                self._size_box.pack_forget()
+        elif not self._size_box.winfo_manager():
+            self._size_box.pack(side="right", padx=(0, SP_16), before=self.lbl_info)
+        pad = SP_4 if self.compact else SP_8
+        self._btn_box.pack_configure(padx=pad)
+        self.lbl_page.configure(padx=pad)
+        self.lbl_info.pack_configure(padx=pad)
+        self.update_pagination(self.total_items)
 
     def _on_page_size_changed(self, event=None):
         new_val = self.cb_page_size.get()

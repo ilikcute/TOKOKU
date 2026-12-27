@@ -721,14 +721,69 @@ def apply_ttk_theme(root, theme_name="flatly"):
     root_bg = "#1e293b" if is_dark else BG_MAIN_CANVAS
     root.configure(bg=root_bg)
 
-    # Notebook Tabs
-    tab_bg = "#0f172a" if is_dark else "#e2e8f0"
-    tab_fg = "#ffffff" if is_dark else TEXT_DARK
-    style.configure("TNotebook", background=root_bg, borderwidth=0)
-    style.configure("TNotebook.Tab", background=tab_bg, foreground=tab_fg, padding=[16, 8], font=(FONT_NAME, 10, "bold"))
-    style.map("TNotebook.Tab",
-        background=[("selected", BG_SIDEBAR_TEAL), ("active", "#cbd5e1")],
-        foreground=[("selected", "#ffffff"), ("active", TEXT_DARK)]
+    # Notebook Tabs (komponen.md bagian Tab: aktif putih + teks primary bold, nonaktif BG_MAIN, hover primary soft)
+    if is_dark:
+        tab_bg = "#0f172a"
+        tab_fg = "#cbd5e1"
+        tab_sel_bg = "#1e293b"
+        tab_sel_fg = COLOR_SKY
+        tab_hover_bg = "#334155"
+        tab_hover_fg = "#ffffff"
+        tab_dis_fg = "#64748b"
+        tab_border = "#334155"
+    else:
+        tab_bg = BG_MAIN
+        tab_fg = TEXT_SECONDARY
+        tab_sel_bg = BG_SURFACE_CARD
+        tab_sel_fg = COLOR_PRIMARY
+        tab_hover_bg = COLOR_PRIMARY_SOFT
+        tab_hover_fg = TEXT_PRIMARY
+        tab_dis_fg = TEXT_MUTED
+        tab_border = BORDER_DEFAULT
+    tab_pad = [scale_dpi(16), scale_dpi(8)]
+    tab_font_reg = font_px(FONT_SIZE_BODY)
+    tab_font_bold = font_px(FONT_SIZE_BODY, "bold")
+    style.configure(
+        "TNotebook",
+        background=root_bg,
+        borderwidth=1,
+        bordercolor=tab_border,
+        lightcolor=tab_border,
+        darkcolor=tab_border,
+        tabmargins=[0, 0, 0, 0],
+    )
+    style.configure(
+        "TNotebook.Tab",
+        background=tab_bg,
+        foreground=tab_fg,
+        padding=tab_pad,
+        font=tab_font_reg,
+        borderwidth=1,
+        bordercolor=tab_border,
+        lightcolor=tab_border,
+        darkcolor=tab_border,
+        focuscolor=BORDER_FOCUS,
+    )
+    style.map(
+        "TNotebook.Tab",
+        background=[
+            ("disabled", tab_bg),
+            ("selected", tab_sel_bg),
+            ("active", tab_hover_bg),
+        ],
+        foreground=[
+            ("disabled", tab_dis_fg),
+            ("selected", tab_sel_fg),
+            ("active", tab_hover_fg),
+        ],
+        font=[
+            ("selected", tab_font_bold),
+            ("!selected", tab_font_reg),
+        ],
+        padding=[
+            ("selected", tab_pad),
+            ("!selected", tab_pad),
+        ],
     )
 
     # Treeview (Data Tables) — rowheight grid 8px (32px) agar padat & rapi di 1366x768
@@ -863,7 +918,11 @@ def install_global_keyboard_focus_ring(root):
     def _on_in(event):
         w = event.widget
         try:
-            if str(w.cget("state")) == "disabled":
+            # Skip inputs whose outer _border_wrap or parent CTkEntry draws the focus ring
+            if getattr(w, "_border_wrap", None) is not None or str(w.cget("state")) == "disabled":
+                return
+            parent = getattr(w, "master", None)
+            if parent is not None and any(c.__name__ == "CTkEntry" for c in type(parent).__mro__):
                 return
             if not hasattr(w, "_orig_ht"):
                 w._orig_ht = w.cget("highlightthickness")

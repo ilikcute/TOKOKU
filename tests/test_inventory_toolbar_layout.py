@@ -28,8 +28,8 @@ def test_inventory_view_compact_mode_and_buttons():
         inv = InventoryView(root, mock_app, compact=True)
         root.update_idletasks()
 
-        # Tombol Segarkan, KKSO, Koreksi Stok, dan Reset harus dalam label ringkas
-        assert inv.btn_ref.cget("text") == "Segarkan"
+        # Tombol Segarkan dihapus (diganti F5); KKSO, Koreksi Stok, dan Reset harus dalam label ringkas
+        assert not hasattr(inv, "btn_ref")
         assert inv.btn_kkso_start.cget("text") == "KKSO"
         assert inv.btn_so_single.cget("text") == "Koreksi Stok"
         assert inv.btn_reset_filter.cget("text") == "Reset"
@@ -37,21 +37,60 @@ def test_inventory_view_compact_mode_and_buttons():
 
         # 2. Toggle to Full / Non-compact mode
         inv.set_compact_mode(False)
-        assert inv.btn_ref.cget("text") == "Segarkan Data"
+        assert not hasattr(inv, "btn_ref")
         assert inv.btn_kkso_start.cget("text") == "Kertas Kerja SO (KKSO)"
         assert inv.btn_so_single.cget("text") == "Koreksi Stok Satuan"
         assert inv.btn_reset_filter.cget("text") == "Reset Filter"
         assert inv.paginator.compact is False
+        assert inv.paginator.btn_first.cget("text") == "Awal"
+        assert inv.paginator.btn_last.cget("text") == "Akhir"
+        assert inv.paginator._size_box.winfo_manager() == "pack"
 
         # 3. Toggle back to Compact mode
         inv.set_compact_mode(True)
-        assert inv.btn_ref.cget("text") == "Segarkan"
+        assert not hasattr(inv, "btn_ref")
         assert inv.btn_kkso_start.cget("text") == "KKSO"
         assert inv.btn_so_single.cget("text") == "Koreksi Stok"
         assert inv.btn_reset_filter.cget("text") == "Reset"
         assert inv.paginator.compact is True
 
         # Clean up
+        inv.destroy()
+        root.destroy()
+
+
+def test_inventory_load_data_force_reloads_metadata():
+    root = get_tk_root()
+    mock_app = MagicMock()
+    mock_app.current_user = {"full_name": "Admin Toko", "role": "Admin"}
+
+    captured = []
+
+    def _run_sync(fn, on_done=None, on_error=None, root=None):
+        res = fn()
+        captured.append(res)
+        if on_done:
+            on_done(res)
+
+    with patch("desktop.views.inventory_view.run_in_background", side_effect=_run_sync), \
+         patch("desktop.views.inventory_view.api_client.get_products", return_value={"items": [], "total_count": 0}), \
+         patch("desktop.views.inventory_view.api_client.get_categories", return_value=[{"id": 1, "name": "Minuman"}]) as mock_cat, \
+         patch("desktop.views.inventory_view.api_client.get_racks", return_value=[{"id": 1, "name": "Rak A"}]) as mock_rack, \
+         patch("desktop.views.inventory_view.api_client.get_low_stock_alerts", return_value={"count": 0}) as mock_alert, \
+         patch("desktop.views.inventory_view.api_client.get_active_stock_opname", return_value=None):
+        inv = InventoryView(root, mock_app, compact=True)
+        inv.categories = [{"id": 1, "name": "Minuman"}]
+        inv.racks = [{"id": 1, "name": "Rak A"}]
+        inv.load_data(reset_page=False, force=False)
+        assert mock_cat.call_count == 0
+        assert mock_rack.call_count == 0
+        assert mock_alert.call_count == 0
+
+        inv.load_data(reset_page=False, force=True)
+        assert mock_cat.call_count == 1
+        assert mock_rack.call_count == 1
+        assert mock_alert.call_count == 1
+
         inv.destroy()
         root.destroy()
 
@@ -76,14 +115,13 @@ def test_inventory_view_geometry_and_pack_order():
         root.update_idletasks()
         root.update()
 
-        # Verifikasi bahwa tombol Segarkan, KKSO, dan Koreksi Stok terpetakan (mapped=1)
-        assert inv.btn_ref.winfo_ismapped() == 1
+        # Verifikasi bahwa tombol KKSO, Koreksi Stok, dan Reset terpetakan (mapped=1) dan btn_ref dihapus
+        assert not hasattr(inv, "btn_ref")
         assert inv.btn_kkso_start.winfo_ismapped() == 1
         assert inv.btn_so_single.winfo_ismapped() == 1
         assert inv.btn_reset_filter.winfo_ismapped() == 1
 
         # Verifikasi lebar tombol tidak terpotong (lebar harus > 40px)
-        assert inv.btn_ref.winfo_width() >= 60
         assert inv.btn_kkso_start.winfo_width() >= 60
         assert inv.btn_so_single.winfo_width() >= 80
 
@@ -102,6 +140,42 @@ def test_inventory_view_geometry_and_pack_order():
         assert inv.lbl_filter_count.winfo_ismapped() == 1
 
         # Clean up
+        inv.destroy()
+        root.destroy()
+
+
+def test_inventory_load_data_force_reloads_metadata():
+    root = get_tk_root()
+    mock_app = MagicMock()
+    mock_app.current_user = {"full_name": "Admin Toko", "role": "Admin"}
+
+    captured = []
+
+    def _run_sync(fn, on_done=None, on_error=None, root=None):
+        res = fn()
+        captured.append(res)
+        if on_done:
+            on_done(res)
+
+    with patch("desktop.views.inventory_view.run_in_background", side_effect=_run_sync), \
+         patch("desktop.views.inventory_view.api_client.get_products", return_value={"items": [], "total_count": 0}), \
+         patch("desktop.views.inventory_view.api_client.get_categories", return_value=[{"id": 1, "name": "Minuman"}]) as mock_cat, \
+         patch("desktop.views.inventory_view.api_client.get_racks", return_value=[{"id": 1, "name": "Rak A"}]) as mock_rack, \
+         patch("desktop.views.inventory_view.api_client.get_low_stock_alerts", return_value={"count": 0}) as mock_alert, \
+         patch("desktop.views.inventory_view.api_client.get_active_stock_opname", return_value=None):
+        inv = InventoryView(root, mock_app, compact=True)
+        inv.categories = [{"id": 1, "name": "Minuman"}]
+        inv.racks = [{"id": 1, "name": "Rak A"}]
+        inv.load_data(reset_page=False, force=False)
+        assert mock_cat.call_count == 0
+        assert mock_rack.call_count == 0
+        assert mock_alert.call_count == 0
+
+        inv.load_data(reset_page=False, force=True)
+        assert mock_cat.call_count == 1
+        assert mock_rack.call_count == 1
+        assert mock_alert.call_count == 1
+
         inv.destroy()
         root.destroy()
 

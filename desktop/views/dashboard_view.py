@@ -61,11 +61,11 @@ from desktop.config import client_config
 from desktop.views.button_helper import UIButton
 from desktop.views.modal_helper import bind_local_mousewheel
 from desktop.views.table_helper import sync_tree_empty_state
-from desktop.styles import FONT_BOLD, FONT_LABEL, FONT_MICRO, scale_dpi
+from desktop.styles import FONT_BOLD, FONT_LABEL, FONT_MICRO, font_px, scale_dpi
 from desktop.styles import FONT_ICON_SM, FONT_ITALIC
 
-# ~26.7px pada 96 DPI (rentang 24-32px bold sesuai ui-ux-rules untuk angka KPI utama)
-FONT_KPI_VALUE = (FONT_NAME, 20, "bold")
+# 24px bold (rentang 24-32px sesuai ui-ux-rules, ukuran piksel negatif terskala DPI)
+FONT_KPI_VALUE = font_px(24, "bold")
 
 
 class _DashboardPanelCard(tk.Frame):
@@ -417,13 +417,18 @@ class DashboardView(tk.Frame):
         self.summary_strip = None
 
         if is_mgr:
+            # Baris 1: Kinerja Finansial Real-Time (Omset, Laba Bersih, Retur, Kas Laci)
             def _on_click_sales():
                 if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("report_sales"):
                     self.main_app.switch_to_tab("report_sales")
 
-            def _on_click_stock():
-                if hasattr(self.main_app, "switch_to_tab"):
-                    self.main_app.switch_to_tab("inventory")
+            def _on_click_profit():
+                if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("report_financial"):
+                    self.main_app.switch_to_tab("report_financial")
+
+            def _on_click_return():
+                if hasattr(self.main_app, "open_pos_sales_return") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("pos_return"):
+                    self.main_app.open_pos_sales_return()
 
             def _on_click_cash_drawer():
                 if hasattr(self.main_app, "_open_cash_movement_modal") and (
@@ -433,41 +438,14 @@ class DashboardView(tk.Frame):
                 elif hasattr(self.main_app, "switch_to_tab"):
                     self.main_app.switch_to_tab("shift")
 
-            # 4 Kartu Utama: Omset, Transaksi, Stok Kritis, Kas Laci
-            c1 = self._create_metric_card(
-                grid, "Omset", "today_sales", "Rp 0",
-                sub_key="today_sales_sub", sub_default="Rata-rata: Rp 0",
-                growth_key="today_sales_growth",
-                on_click=_on_click_sales
-            )
-            c2 = self._create_metric_card(
-                grid, "Transaksi", "today_transactions", "0 Trx",
-                sub_key="today_transactions_sub", sub_default="Rata-rata: Rp 0",
-                on_click=_on_click_sales
-            )
-            c3 = self._create_metric_card(
-                grid, "Stok Kritis", "total_products", "0 Item",
-                sub_key="stock_sub", sub_default="Dari 0 produk aktif",
-                on_click=_on_click_stock
-            )
-            c4 = self._create_metric_card(
-                grid, "Kas Laci", "cash_in_drawer", "Rp 0",
-                sub_key="cash_in_drawer_sub", sub_default="Modal Rp 0 · Masuk Rp 0 · Keluar Rp 0",
-                on_click=_on_click_cash_drawer
-            )
-            for idx, card in enumerate((c1, c2, c3, c4)):
-                card.grid(row=0, column=idx, padx=SP_2, pady=SP_2, sticky="nsew")
-                grid.columnconfigure(idx, weight=1, uniform="kpi")
-                self._main_kpi_cards.append(card)
+            # Baris 2: Likuiditas, Persediaan & Operasional Toko
+            def _on_click_non_cash():
+                if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("report_sales"):
+                    self.main_app.switch_to_tab("report_sales")
 
-            # 1 Baris Ringkas: Laba, Retur, Non-Tunai, Tagihan, dan Shift
-            def _on_click_profit():
-                if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("report_financial"):
-                    self.main_app.switch_to_tab("report_financial")
-
-            def _on_click_return():
-                if hasattr(self.main_app, "open_pos_sales_return") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission("pos_return"):
-                    self.main_app.open_pos_sales_return()
+            def _on_click_stock():
+                if hasattr(self.main_app, "switch_to_tab"):
+                    self.main_app.switch_to_tab("inventory")
 
             def _on_click_due_debt():
                 if hasattr(self.main_app, "switch_to_tab"):
@@ -480,38 +458,54 @@ class DashboardView(tk.Frame):
                 if hasattr(self.main_app, "switch_to_tab") and hasattr(self.main_app, "has_permission") and self.main_app.has_permission(["shift_open", "shift_close"]):
                     self.main_app.switch_to_tab("shift")
 
-            strip_card = tk.Frame(
-                parent, bg=BG_SURFACE_CARD, relief="flat", bd=0,
-                highlightthickness=1, highlightbackground=BORDER_DEFAULT,
-                padx=SP_10, pady=SP_6
-            )
-            strip_card.pack(fill="x", pady=(SP_0, SP_10))
-            self.summary_strip = strip_card
-
             station_def = client_config.get("station_id", "POS-01")
-            strip_specs = [
-                ("Laba Bersih", "net_profit", "Rp 0", "net_profit_sub", "Margin 0,0% · HPP Rp 0", _on_click_profit),
-                ("Retur", "today_return", "Rp 0", "today_return_sub", "0 kasus · Rasio 0,0%", _on_click_return),
-                ("Non-Tunai", "pay_breakdown_title", "Rp 0", "pay_breakdown_sub", "QRIS Rp 0 · EDC Rp 0 · Bon Rp 0", _on_click_sales),
-                ("Tagihan & Piutang", "due_alerts_title", "Semua Lancar", "due_alerts_sub", "Tidak ada jatuh tempo", _on_click_due_debt),
-                ("Shift Aktif", "active_shifts", "0 Shift", "shift_sub", f"Stasiun {station_def}", _on_click_shift),
-            ]
-            for col, (lbl, mkey, mdef, skey, sdef, cb) in enumerate(strip_specs):
-                cell = tk.Frame(strip_card, bg=BG_SURFACE_CARD, cursor="hand2")
-                cell.grid(row=0, column=col, sticky="nsew", padx=(SP_0 if col == 0 else SP_8, SP_8 if col < 4 else SP_0))
-                strip_card.columnconfigure(col, weight=1, uniform="strip")
-                l_t = tk.Label(cell, text=lbl, font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w")
-                l_t.pack(anchor="w")
-                l_m = tk.Label(cell, text=mdef, font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w")
-                l_m.pack(anchor="w")
-                l_s = tk.Label(cell, text=sdef, font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD, anchor="w", justify="left")
-                l_s.pack(fill="x", anchor="w")
-                cell.bind("<Configure>", lambda e, w=l_s: w.configure(wraplength=max(scale_dpi(100), e.width - scale_dpi(4))), add="+")
-                self.cards[mkey] = l_m
-                self.cards[skey] = l_s
-                for w in (cell, l_t, l_m, l_s):
-                    w.configure(cursor="hand2")
-                    w.bind("<Button-1>", lambda e, fn=cb: fn())
+            c1 = self._create_metric_card(
+                grid, "Omset Penjualan", "today_sales", "Rp 0",
+                sub_key="today_sales_sub", sub_default="0 Trx | Avg: Rp 0",
+                growth_key="today_sales_growth",
+                on_click=_on_click_sales
+            )
+            c2 = self._create_metric_card(
+                grid, "Laba Bersih", "net_profit", "Rp 0",
+                sub_key="net_profit_sub", sub_default="Margin: 0,0% | HPP: Rp 0",
+                on_click=_on_click_profit
+            )
+            c3 = self._create_metric_card(
+                grid, "Retur Penjualan", "today_return", "Rp 0",
+                sub_key="today_return_sub", sub_default="0 Kasus Retur | Rasio: 0,0%",
+                on_click=_on_click_return
+            )
+            c4 = self._create_metric_card(
+                grid, "Kas Laci Aktual (Fisik)", "cash_in_drawer", "Rp 0",
+                sub_key="cash_in_drawer_sub", sub_default="Modal: Rp 0 + Masuk: Rp 0 - Keluar: Rp 0",
+                on_click=_on_click_cash_drawer
+            )
+            c5 = self._create_metric_card(
+                grid, "Pembayaran Non-Tunai", "pay_breakdown_title", "Rp 0",
+                sub_key="pay_breakdown_sub", sub_default="QRIS: Rp 0 | EDC: Rp 0 | Bon: Rp 0",
+                on_click=_on_click_non_cash
+            )
+            c6 = self._create_metric_card(
+                grid, "Status Persediaan", "total_products", "0 Item Aktif",
+                sub_key="stock_sub", sub_default="Stok Kritis: 0 (Cek)",
+                on_click=_on_click_stock
+            )
+            c7 = self._create_metric_card(
+                grid, "Tagihan & Piutang Tempo", "due_alerts_title", "Semua Lancar",
+                sub_key="due_alerts_sub", sub_default="Tidak ada tagihan jatuh tempo hari ini",
+                on_click=_on_click_due_debt
+            )
+            c8 = self._create_metric_card(
+                grid, "Operasional Shift", "active_shifts", "0 Shift Aktif",
+                sub_key="shift_sub", sub_default=f"Station: {station_def}",
+                on_click=_on_click_shift
+            )
+            for idx, card in enumerate((c1, c2, c3, c4, c5, c6, c7, c8)):
+                r, c = divmod(idx, 4)
+                card.grid(row=r, column=c, padx=SP_2, pady=SP_2, sticky="nsew")
+                self._main_kpi_cards.append(card)
+            for col in range(4):
+                grid.columnconfigure(col, weight=1, uniform="kpi")
         else:
             # Layout 4 Kartu Bersih untuk Kasir (ZERO Laba Bersih / HPP / Margin Sensitif)
             def _on_click_my_sales():
@@ -1019,12 +1013,12 @@ class DashboardView(tk.Frame):
             sales_growth = data.get("sales_growth_pct")
             sales_growth_text = data.get("sales_growth_text")
 
-            # 1. Kartu Utama 1: Omset (netral saat normal; semantik merah hanya jika turun)
+            # 1. Kartu 1: Omset Penjualan (netral saat normal; merah hanya jika turun)
             if "today_sales" in self.cards:
                 self.cards["today_sales"].configure(text=format_rupiah(today_sales), fg=TEXT_PRIMARY)
             if "today_sales_sub" in self.cards:
                 self.cards["today_sales_sub"].configure(
-                    text=f"Rata-rata: {format_rupiah(avg_basket)}"
+                    text=f"{today_trxs} Trx | Avg: {format_rupiah(avg_basket)}"
                 )
             if "today_sales_growth" in self.cards:
                 if sales_growth_text:
@@ -1037,13 +1031,8 @@ class DashboardView(tk.Frame):
                 else:
                     self.cards["today_sales_growth"].configure(text="")
 
-            # 2. Kartu Utama 2: Transaksi (Manager) / Shift Saya (Kasir)
+            # 2. Kartu 2: Laba Bersih (Manager) / Shift Saya (Kasir)
             if curr_mgr:
-                if "today_transactions" in self.cards:
-                    self.cards["today_transactions"].configure(text=f"{today_trxs} Trx", fg=TEXT_PRIMARY)
-                if "today_transactions_sub" in self.cards:
-                    self.cards["today_transactions_sub"].configure(text=f"Rata-rata: {format_rupiah(avg_basket)}")
-
                 net_profit = data.get("net_profit", 0.0) or 0.0
                 net_margin = data.get("net_margin_pct", 0.0) or 0.0
                 cogs_val = data.get("total_cogs", 0.0) or 0.0
@@ -1054,7 +1043,7 @@ class DashboardView(tk.Frame):
                     )
                 if "net_profit_sub" in self.cards:
                     self.cards["net_profit_sub"].configure(
-                        text=f"Margin {self._fmt_pct(net_margin)} · HPP {format_rupiah(cogs_val)}"
+                        text=f"Margin: {self._fmt_pct(net_margin)} | HPP: {format_rupiah(cogs_val)}"
                     )
             else:
                 cashier_shift = data.get("cashier_shift")
@@ -1075,11 +1064,11 @@ class DashboardView(tk.Frame):
                     else:
                         self.cards["cashier_shift_sub"].configure(text="Buka shift di menu [F2]")
 
-            # 3. Retur Penjualan & Rasio Retur (merah hanya bila ada retur)
+            # 3. Kartu 3: Retur Penjualan & Rasio Retur (merah hanya bila ada retur)
             today_return_amt = data.get("today_return_amount", 0.0) or 0.0
             today_return_cnt = data.get("today_return_count", 0) or 0
             ret_ratio = data.get("return_ratio_pct")
-            ratio_str = f" · Rasio {self._fmt_pct(ret_ratio)}" if ret_ratio is not None else ""
+            ratio_str = f" | Rasio: {self._fmt_pct(ret_ratio)}" if ret_ratio is not None else ""
             if "today_return" in self.cards:
                 self.cards["today_return"].configure(
                     text=format_rupiah(today_return_amt),
@@ -1087,10 +1076,10 @@ class DashboardView(tk.Frame):
                 )
             if "today_return_sub" in self.cards:
                 self.cards["today_return_sub"].configure(
-                    text=f"{today_return_cnt} kasus{ratio_str}"
+                    text=f"{today_return_cnt} Kasus Retur{ratio_str}"
                 )
 
-            # 4. Kartu Utama 4: Kas Laci (Manager)
+            # 4. Kartu 4: Kas Laci Aktual (Fisik) (Manager)
             if curr_mgr and "cash_in_drawer" in self.cards:
                 cid = data.get("cash_in_drawer") or {}
                 exp_cash = cid.get("expected_cash", 0.0) or 0.0
@@ -1103,10 +1092,10 @@ class DashboardView(tk.Frame):
                 )
                 if "cash_in_drawer_sub" in self.cards:
                     self.cards["cash_in_drawer_sub"].configure(
-                        text=f"Modal {format_rupiah(init_cash)} · Masuk {format_rupiah(cash_in)} · Keluar {format_rupiah(cash_out)}"
+                        text=f"Modal: {format_rupiah(init_cash)} + Masuk: {format_rupiah(cash_in)} - Keluar: {format_rupiah(cash_out)}"
                     )
 
-            # 5. Baris Ringkas: Non-Tunai (Manager) / Kas Laci (Kasir)
+            # 5. Kartu 5: Pembayaran Non-Tunai (Manager) / Kas Laci (Kasir)
             qris_val = data.get("today_qris", 0) or 0.0
             debit_val = data.get("today_debit", 0) or 0.0
             credit_val = data.get("today_credit", 0) or 0.0
@@ -1116,7 +1105,7 @@ class DashboardView(tk.Frame):
                     self.cards["pay_breakdown_title"].configure(text=format_rupiah(non_cash_val), fg=TEXT_PRIMARY)
                 if "pay_breakdown_sub" in self.cards:
                     self.cards["pay_breakdown_sub"].configure(
-                        text=f"QRIS {format_rupiah(qris_val)} · EDC {format_rupiah(debit_val)} · Bon {format_rupiah(credit_val)}"
+                        text=f"QRIS: {format_rupiah(qris_val)} | EDC: {format_rupiah(debit_val)} | Bon: {format_rupiah(credit_val)}"
                     )
             else:
                 cash_val = data.get("today_cash", 0) or 0.0
@@ -1127,21 +1116,21 @@ class DashboardView(tk.Frame):
                         text=f"Non-Tunai: {format_rupiah(non_cash_val)}"
                     )
 
-            # 6. Kartu Utama 3: Stok Kritis (merah hanya bila low_stock > 0)
+            # 6. Kartu 6: Status Persediaan (merah hanya bila low_stock > 0)
             tot_prod = data.get("total_products", 0) or 0
             low_stock = data.get("low_stock_count", 0) or 0
+            tot_prod_str = f"{tot_prod:,}".replace(",", ".")
             if "total_products" in self.cards:
                 self.cards["total_products"].configure(
-                    text=f"{low_stock} Item",
+                    text=f"{tot_prod_str} Item",
                     fg=COLOR_DANGER if low_stock > 0 else TEXT_PRIMARY
                 )
             if "stock_sub" in self.cards:
-                tot_prod_str = f"{tot_prod:,}".replace(",", ".")
                 exp_soon = data.get("expiring_soon_count") or 0
-                exp_str = f" · Exp <30hr: {exp_soon}" if exp_soon > 0 else ""
-                self.cards["stock_sub"].configure(text=f"Dari {tot_prod_str} produk aktif{exp_str}")
+                exp_str = f" | Exp <30hr: {exp_soon}" if exp_soon > 0 else ""
+                self.cards["stock_sub"].configure(text=f"Kritis: {low_stock}{exp_str} (Cek)")
 
-            # 7. Baris Ringkas: Tagihan & Piutang Jatuh Tempo (merah hanya bila ada tunggakan)
+            # 7. Kartu 7: Tagihan & Piutang Tempo (merah hanya bila ada tunggakan)
             if curr_mgr and "due_alerts_title" in self.cards:
                 da = data.get("due_alerts") or {}
                 ap_cnt = da.get("ap_due_count", 0) or 0
@@ -1151,11 +1140,11 @@ class DashboardView(tk.Frame):
                 tot_due = ap_cnt + ar_cnt
                 if tot_due > 0:
                     self.cards["due_alerts_title"].configure(
-                        text=f"Hutang: {ap_cnt} | Piutang: {ar_cnt}", fg=COLOR_DANGER
+                        text=f"AP: {ap_cnt} | AR: {ar_cnt}", fg=COLOR_DANGER
                     )
                     if "due_alerts_sub" in self.cards:
                         self.cards["due_alerts_sub"].configure(
-                            text=f"Jatuh tempo {format_rupiah(ap_amt + ar_amt)}"
+                            text=f"Hutang: {ap_cnt} ({format_rupiah(ap_amt)}) | Piutang: {ar_cnt} ({format_rupiah(ar_amt)})"
                         )
                 else:
                     self.cards["due_alerts_title"].configure(
@@ -1163,13 +1152,13 @@ class DashboardView(tk.Frame):
                     )
                     if "due_alerts_sub" in self.cards:
                         self.cards["due_alerts_sub"].configure(
-                            text="Tidak ada jatuh tempo"
+                            text="Tidak ada tagihan jatuh tempo hari ini"
                         )
 
-            # 8. Baris Ringkas: Shift Aktif (merah hanya bila ada void)
+            # 8. Kartu 8: Operasional Shift (merah hanya bila ada void)
             if "active_shifts" in self.cards:
                 act_shifts = data.get("active_shifts", 0) or 0
-                self.cards["active_shifts"].configure(text=f"{act_shifts} Shift", fg=TEXT_PRIMARY)
+                self.cards["active_shifts"].configure(text=f"{act_shifts} Shift Aktif", fg=TEXT_PRIMARY)
             if "shift_sub" in self.cards:
                 void_cnt = data.get("today_void_count", 0) or 0
                 void_amt = data.get("today_void_amount", 0.0) or 0.0
@@ -1177,7 +1166,7 @@ class DashboardView(tk.Frame):
                     self.cards["shift_sub"].configure(text=f"Void: {void_cnt} Trx ({format_rupiah(void_amt)})", fg=COLOR_DANGER)
                 else:
                     station_id = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
-                    self.cards["shift_sub"].configure(text=f"Stasiun {station_id}", fg=TEXT_PLACEHOLDER)
+                    self.cards["shift_sub"].configure(text=f"Station: {station_id}", fg=TEXT_PLACEHOLDER)
 
             # Jam Sibuk / Puncak Transaksi (Title Case, tanpa emoji, format jam titik)
             curr_period = getattr(self, "current_period", "today")

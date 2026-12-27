@@ -23,7 +23,7 @@ from desktop.styles import (
     BG_MAIN, BG_SURFACE_CARD, BG_INPUT_FIELD, BORDER_DEFAULT,
     TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED,
     COLOR_CYAN, COLOR_GREEN, COLOR_RED, COLOR_YELLOW, COLOR_BLUE,
-    COLOR_WARNING, COLOR_PURPLE, FONT_NAME
+    COLOR_WARNING, COLOR_PURPLE, FONT_NAME, scale_dpi,
 )
 from desktop.spacing import (
     SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
@@ -35,12 +35,16 @@ from desktop.api_client import api_client, run_in_background, ForbiddenError
 from desktop.logger import get_logger
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_secondary, create_btn_success,
-    create_btn_danger, create_btn_outline, create_btn_edit, create_btn_datepicker
+    create_btn_danger, create_btn_delete_outline, create_btn_outline, create_btn_edit, create_btn_datepicker
 )
 from desktop.views.modal_helper import StandardModal
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.table_helper import setup_data_table
-from desktop.design_system import ds_search_entry
+from desktop.design_system import (
+    build_list_header, make_toolbar_button, pack_filter_control, set_list_count_text,
+    create_combobox_input, create_text_input, fit_modal_height,
+    ds_filter_button, ds_filter_combobox, ds_filter_label, ds_search_entry
+)
 
 logger = get_logger("tokoku.gui.employee_schedule")
 
@@ -199,36 +203,43 @@ class BatchScheduleModal(StandardModal):
         sec1_in = tk.Frame(sec1, bg=BG_MAIN, padx=SP_12, pady=SP_10)
         sec1_in.pack(fill="x")
 
-        tk.Label(sec1_in, text="1. TOKO / CABANG & PERIODE KERJA", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_MAIN).pack(anchor="w", pady=(0, SP_6))
+        tk.Label(sec1_in, text="1. TOKO / CABANG & PERIODE KERJA", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_MAIN).pack(anchor="w", pady=(0, scale_dpi(SP_8)))
 
-        row_toko = tk.Frame(sec1_in, bg=BG_MAIN)
-        row_toko.pack(fill="x", pady=(0, SP_6))
-
-        tk.Label(row_toko, text="Toko / Cabang:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MAIN, width=14, anchor="w").pack(side="left")
-        self.cb_store = ttk.Combobox(row_toko, values=[], state="readonly", width=35)
-        self.cb_store.pack(side="left")
+        tk.Label(sec1_in, text="Toko / Cabang", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        bs_wrap, self.cb_store = create_combobox_input(sec1_in, values=[], state="readonly", bg=BG_MAIN)
+        bs_wrap.pack(fill="x", pady=(0, scale_dpi(SP_10)))
         self._populate_stores()
 
-        row_dates = tk.Frame(sec1_in, bg=BG_MAIN)
-        row_dates.pack(fill="x")
+        grid_dates = tk.Frame(sec1_in, bg=BG_MAIN)
+        grid_dates.pack(fill="x")
+        grid_dates.columnconfigure(0, weight=1, uniform="col")
+        grid_dates.columnconfigure(1, weight=1, uniform="col")
 
-        tk.Label(row_dates, text="Tanggal Mulai:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MAIN, width=14, anchor="w").pack(side="left")
         today = get_today_wib()
-        self.ent_start = _create_entry(row_dates, value=today.strftime("%Y-%m-%d"), width=105)
-        self.ent_start.pack(side="left", padx=(0, SP_4))
+        c_ds = tk.Frame(grid_dates, bg=BG_MAIN)
+        c_ds.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_ds, text="Tanggal Mulai", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        ds_row = tk.Frame(c_ds, bg=BG_MAIN)
+        ds_row.pack(fill="x")
+        es_wrap, self.ent_start = create_text_input(ds_row)
+        self.ent_start.insert(0, today.strftime("%Y-%m-%d"))
+        es_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
         self.ent_start.bind("<KeyRelease>", lambda e: self._schedule_conflict_refresh(), add="+")
         self.ent_start.bind("<FocusOut>", lambda e: self._schedule_conflict_refresh(50), add="+")
-        btn_c1 = create_btn_datepicker(row_dates, target_entry=self.ent_start, size="sm", parent_modal=self)
-        btn_c1.pack(side="left", padx=(0, SP_12))
+        create_btn_datepicker(ds_row, target_entry=self.ent_start, size="md", parent_modal=self).pack(side="left")
 
-        tk.Label(row_dates, text="s.d Selesai:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MAIN, width=10, anchor="w").pack(side="left")
+        c_de = tk.Frame(grid_dates, bg=BG_MAIN)
+        c_de.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_de, text="Tanggal Selesai", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        de_row = tk.Frame(c_de, bg=BG_MAIN)
+        de_row.pack(fill="x")
         next_week = today + datetime.timedelta(days=6)
-        self.ent_end = _create_entry(row_dates, value=next_week.strftime("%Y-%m-%d"), width=105)
-        self.ent_end.pack(side="left", padx=(0, SP_4))
+        ee_wrap, self.ent_end = create_text_input(de_row)
+        self.ent_end.insert(0, next_week.strftime("%Y-%m-%d"))
+        ee_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
         self.ent_end.bind("<KeyRelease>", lambda e: self._schedule_conflict_refresh(), add="+")
         self.ent_end.bind("<FocusOut>", lambda e: self._schedule_conflict_refresh(50), add="+")
-        btn_c2 = create_btn_datepicker(row_dates, target_entry=self.ent_end, size="sm", parent_modal=self)
-        btn_c2.pack(side="left")
+        create_btn_datepicker(de_row, target_entry=self.ent_end, size="md", parent_modal=self).pack(side="left")
 
         # 2. Template Shift & Jam Kerja
         sec2 = ctk.CTkFrame(scroll_frame, fg_color=BG_MAIN, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
@@ -236,38 +247,45 @@ class BatchScheduleModal(StandardModal):
         sec2_in = tk.Frame(sec2, bg=BG_MAIN, padx=SP_12, pady=SP_10)
         sec2_in.pack(fill="x")
 
-        tk.Label(sec2_in, text="2. PILIHAN SHIFT & TOLERANSI KETERLAMBATAN", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_MAIN).pack(anchor="w", pady=(0, SP_6))
+        tk.Label(sec2_in, text="2. PILIHAN SHIFT & TOLERANSI KETERLAMBATAN", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_MAIN).pack(anchor="w", pady=(0, scale_dpi(SP_8)))
 
-        row_shift = tk.Frame(sec2_in, bg=BG_MAIN)
-        row_shift.pack(fill="x", pady=(0, SP_6))
-
-        tk.Label(row_shift, text="Preset Shift:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MAIN, width=14, anchor="w").pack(side="left")
+        tk.Label(sec2_in, text="Preset Shift", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         self.shift_options = list(SHIFT_OPTIONS)
-        self.cb_shift = ttk.Combobox(row_shift, values=self.shift_options, state="readonly", width=35)
+        sh_wrap, self.cb_shift = create_combobox_input(sec2_in, values=self.shift_options, state="readonly", bg=BG_MAIN)
         self.cb_shift.current(0)
-        self.cb_shift.pack(side="left")
-        self.cb_shift.bind("<<ComboboxSelected>>", self._on_preset_selected)
+        sh_wrap.pack(fill="x", pady=(0, scale_dpi(SP_10)))
+        self.cb_shift.bind("<<ComboboxSelected>>", self._on_preset_selected, add="+")
 
-        row_times = tk.Frame(sec2_in, bg=BG_MAIN)
-        row_times.pack(fill="x", pady=(0, SP_6))
+        grid_tm = tk.Frame(sec2_in, bg=BG_MAIN)
+        grid_tm.pack(fill="x", pady=(0, scale_dpi(SP_10)))
+        for idx_c in range(3):
+            grid_tm.columnconfigure(idx_c, weight=1, uniform="tcol")
 
-        tk.Label(row_times, text="Jam Masuk:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MAIN, width=14, anchor="w").pack(side="left")
-        self.ent_start_time = _create_entry(row_times, value="07:00:00", width=85)
-        self.ent_start_time.pack(side="left", padx=(0, SP_12))
+        c_tin = tk.Frame(grid_tm, bg=BG_MAIN)
+        c_tin.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_6)))
+        tk.Label(c_tin, text="Jam Masuk", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        tin_wrap, self.ent_start_time = create_text_input(c_tin)
+        self.ent_start_time.insert(0, "07:00:00")
+        tin_wrap.pack(fill="x")
 
-        tk.Label(row_times, text="Jam Pulang:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MAIN, width=10, anchor="w").pack(side="left")
-        self.ent_end_time = _create_entry(row_times, value="15:00:00", width=85)
-        self.ent_end_time.pack(side="left", padx=(0, SP_12))
+        c_tout = tk.Frame(grid_tm, bg=BG_MAIN)
+        c_tout.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_6), scale_dpi(SP_6)))
+        tk.Label(c_tout, text="Jam Pulang", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        tout_wrap, self.ent_end_time = create_text_input(c_tout)
+        self.ent_end_time.insert(0, "15:00:00")
+        tout_wrap.pack(fill="x")
 
-        tk.Label(row_times, text="Toleransi (Mnt):", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MAIN).pack(side="left", padx=(0, SP_4))
-        self.ent_grace = _create_entry(row_times, value="5", width=55)
-        self.ent_grace.pack(side="left")
+        c_tgr = tk.Frame(grid_tm, bg=BG_MAIN)
+        c_tgr.grid(row=0, column=2, sticky="ew", padx=(scale_dpi(SP_6), 0))
+        tk.Label(c_tgr, text="Toleransi (Mnt)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        tgr_wrap, self.ent_grace = create_text_input(c_tgr)
+        self.ent_grace.insert(0, "5")
+        tgr_wrap.pack(fill="x")
 
         # Pilihan Hari Kerja (Senin s.d Minggu)
+        tk.Label(sec2_in, text="Hari Berlaku", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         row_days = tk.Frame(sec2_in, bg=BG_MAIN)
         row_days.pack(fill="x")
-
-        tk.Label(row_days, text="Hari Berlaku:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_MAIN, width=14, anchor="w").pack(side="left")
         day_labels = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
         for idx, d_lbl in enumerate(day_labels):
             v = tk.BooleanVar(value=True if idx < 6 else False)  # Default: Senin s/d Sabtu
@@ -316,9 +334,9 @@ class BatchScheduleModal(StandardModal):
         # 4. Catatan Opsional
         row_notes = tk.Frame(scroll_frame, bg=BG_SURFACE_CARD)
         row_notes.pack(fill="x", pady=(0, SP_4), padx=SP_4)
-        tk.Label(row_notes, text="Catatan Khusus:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=14, anchor="w").pack(side="left")
-        self.ent_notes = _create_entry(row_notes, placeholder_text="Catatan jadwal shift (opsional)...")
-        self.ent_notes.pack(side="left", fill="x", expand=True)
+        tk.Label(row_notes, text="Catatan Khusus (opsional)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        bn_wrap, self.ent_notes = create_text_input(row_notes)
+        bn_wrap.pack(fill="x")
 
     def _populate_stores(self):
         store_names = [s.get("name", f"Store #{s.get('id')}") for s in self.stores] or ["Default Store"]
@@ -614,49 +632,57 @@ class CopyWeekModal(StandardModal):
             parent,
             title="Salin Jadwal Roster Mingguan (Copy Week)",
             subtitle="Duplikasi pola jadwal kerja 7 hari dari minggu sumber ke minggu tujuan.",
-            width=520,
+            width=540,
             height=360,
+            scrollable=False,
         )
         self._build_body()
         self._build_footer()
+        fit_modal_height(self, self._body_frame, parent)
 
     def _build_body(self):
-        inner = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_16)
+        inner = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=scale_dpi(SP_16), pady=scale_dpi(SP_16))
         inner.pack(fill="both", expand=True)
+        self._body_frame = inner
 
-        tk.Label(inner, text="Fitur ini akan menyalin seluruh jadwal 7 hari dari minggu sumber ke minggu tujuan secara otomatis.", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, wraplength=440, justify="left").pack(anchor="w", pady=(0, SP_12))
+        tk.Label(inner, text="Fitur ini akan menyalin seluruh jadwal 7 hari dari minggu sumber ke minggu tujuan secara otomatis.", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, wraplength=scale_dpi(480), justify="left").pack(anchor="w", pady=(0, scale_dpi(SP_12)))
 
         # Toko
-        r_store = tk.Frame(inner, bg=BG_SURFACE_CARD)
-        r_store.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r_store, text="Toko / Cabang:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
+        tk.Label(inner, text="Toko / Cabang", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         store_names = ["Semua Toko"] + [s.get("name", f"Store #{s.get('id')}") for s in self.stores]
-        self.cb_store = ttk.Combobox(r_store, values=store_names, state="readonly", width=28)
+        st_wrap, self.cb_store = create_combobox_input(inner, values=store_names, state="readonly", bg=BG_SURFACE_CARD)
         self.cb_store.current(0)
-        self.cb_store.pack(side="left")
+        st_wrap.pack(fill="x", pady=(0, scale_dpi(SP_12)))
 
-        # Tanggal Mulai Sumber (Senin Sumber)
+        # Tanggal Mulai Sumber & Tujuan (2 kolom)
         today = get_today_wib()
-        # Cari Senin minggu ini
         source_monday = today - datetime.timedelta(days=today.weekday())
         target_monday = source_monday + datetime.timedelta(days=7)
 
-        r_src = tk.Frame(inner, bg=BG_SURFACE_CARD)
-        r_src.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r_src, text="Senin Sumber:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.ent_src = _create_entry(r_src, value=source_monday.strftime("%Y-%m-%d"), width=110)
-        self.ent_src.pack(side="left", padx=(0, SP_4))
-        btn_c1 = create_btn_datepicker(r_src, target_entry=self.ent_src, size="sm", parent_modal=self)
-        btn_c1.pack(side="left")
+        grid_cw = tk.Frame(inner, bg=BG_SURFACE_CARD)
+        grid_cw.pack(fill="x")
+        grid_cw.columnconfigure(0, weight=1, uniform="col")
+        grid_cw.columnconfigure(1, weight=1, uniform="col")
 
-        # Tanggal Mulai Tujuan (Senin Tujuan)
-        r_tgt = tk.Frame(inner, bg=BG_SURFACE_CARD)
-        r_tgt.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r_tgt, text="Senin Tujuan (Target):", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=18, anchor="w").pack(side="left")
-        self.ent_tgt = _create_entry(r_tgt, value=target_monday.strftime("%Y-%m-%d"), width=110)
-        self.ent_tgt.pack(side="left", padx=(0, SP_4))
-        btn_c2 = create_btn_datepicker(r_tgt, target_entry=self.ent_tgt, size="sm", parent_modal=self)
-        btn_c2.pack(side="left")
+        c_src = tk.Frame(grid_cw, bg=BG_SURFACE_CARD)
+        c_src.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_8)))
+        tk.Label(c_src, text="Senin Sumber", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        src_row = tk.Frame(c_src, bg=BG_SURFACE_CARD)
+        src_row.pack(fill="x")
+        src_wrap, self.ent_src = create_text_input(src_row)
+        self.ent_src.insert(0, source_monday.strftime("%Y-%m-%d"))
+        src_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        create_btn_datepicker(src_row, target_entry=self.ent_src, size="md", parent_modal=self).pack(side="left")
+
+        c_tgt = tk.Frame(grid_cw, bg=BG_SURFACE_CARD)
+        c_tgt.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_8), 0))
+        tk.Label(c_tgt, text="Senin Tujuan (Target)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        tgt_row = tk.Frame(c_tgt, bg=BG_SURFACE_CARD)
+        tgt_row.pack(fill="x")
+        tgt_wrap, self.ent_tgt = create_text_input(tgt_row)
+        self.ent_tgt.insert(0, target_monday.strftime("%Y-%m-%d"))
+        tgt_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        create_btn_datepicker(tgt_row, target_entry=self.ent_tgt, size="md", parent_modal=self).pack(side="left")
 
     def _build_footer(self):
         btn_copy = create_btn_primary(self.bottom_bar, text="Salin Roster 7 Hari", command=self._do_copy, size="sm")
@@ -715,15 +741,18 @@ class EditScheduleModal(StandardModal):
             parent,
             title="Edit Jadwal Shift Karyawan",
             subtitle="Perbarui toko, jam shift, atau status libur untuk jadwal yang dipilih.",
-            width=540,
-            height=430,
+            width=560,
+            height=460,
+            scrollable=False,
         )
         self._build_body()
         self._build_footer()
+        fit_modal_height(self, self._body_frame, parent)
 
     def _build_body(self):
-        inner = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
+        inner = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=scale_dpi(SP_16), pady=scale_dpi(SP_16))
         inner.pack(fill="both", expand=True)
+        self._body_frame = inner
 
         # Info tetap (Karyawan & Tanggal tidak bisa diubah agar tidak menimpa jadwal lain)
         nik = self.schedule.get("display_nik") or self.schedule.get("nik") or "-"
@@ -736,57 +765,63 @@ class EditScheduleModal(StandardModal):
             date_lbl = raw_date
 
         info_box = tk.Frame(inner, bg=BG_MAIN, padx=SP_10, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        info_box.pack(fill="x", pady=(0, SP_10))
+        info_box.pack(fill="x", pady=(0, scale_dpi(SP_12)))
         tk.Label(info_box, text=f"Karyawan : [{nik}] {emp_name}", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="w").pack(fill="x")
         tk.Label(info_box, text=f"Tanggal  : {date_lbl}", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_MAIN, anchor="w").pack(fill="x", pady=(SP_2, 0))
 
         # Toko / Cabang
-        r_store = tk.Frame(inner, bg=BG_SURFACE_CARD)
-        r_store.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r_store, text="Toko / Cabang:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=15, anchor="w").pack(side="left")
+        tk.Label(inner, text="Toko / Cabang", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
         store_names = [s.get("name", f"Store #{s.get('id')}") for s in self.stores] or [self.schedule.get("store_name") or "Default Store"]
-        self.cb_store = ttk.Combobox(r_store, values=store_names, state="readonly", width=32)
+        es_wrap, self.cb_store = create_combobox_input(inner, values=store_names, state="readonly", bg=BG_SURFACE_CARD)
         sel_store_idx = next(
             (i for i, s in enumerate(self.stores) if s.get("id") == self.schedule.get("store_id")),
             0,
         )
         self.cb_store.current(sel_store_idx if store_names else 0)
-        self.cb_store.pack(side="left")
+        es_wrap.pack(fill="x", pady=(0, scale_dpi(SP_12)))
 
         # Preset Shift
-        r_shift = tk.Frame(inner, bg=BG_SURFACE_CARD)
-        r_shift.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r_shift, text="Preset Shift:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=15, anchor="w").pack(side="left")
-        self.cb_shift = ttk.Combobox(r_shift, values=SHIFT_OPTIONS, state="readonly", width=32)
+        tk.Label(inner, text="Preset Shift", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        ep_wrap, self.cb_shift = create_combobox_input(inner, values=SHIFT_OPTIONS, state="readonly", bg=BG_SURFACE_CARD)
         cur_shift = str(self.schedule.get("shift_name") or "")
         preset_idx = next((i for i, opt in enumerate(SHIFT_OPTIONS[:-1]) if opt.split("[")[0].strip() == cur_shift), len(SHIFT_OPTIONS) - 1)
         self.cb_shift.current(preset_idx)
-        self.cb_shift.pack(side="left")
-        self.cb_shift.bind("<<ComboboxSelected>>", lambda e: _apply_shift_preset(self.cb_shift.get(), self.ent_start_time, self.ent_end_time, self.ent_grace))
+        ep_wrap.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        self.cb_shift.bind("<<ComboboxSelected>>", lambda e: _apply_shift_preset(self.cb_shift.get(), self.ent_start_time, self.ent_end_time, self.ent_grace), add="+")
 
-        # Jam Masuk / Pulang / Toleransi
-        r_time = tk.Frame(inner, bg=BG_SURFACE_CARD)
-        r_time.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r_time, text="Jam Masuk:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=15, anchor="w").pack(side="left")
-        self.ent_start_time = _create_entry(r_time, value=str(self.schedule.get("start_time") or "07:00:00"), width=85)
-        self.ent_start_time.pack(side="left", padx=(0, SP_10))
+        # Jam Masuk / Pulang / Toleransi (3 kolom)
+        grid_tm = tk.Frame(inner, bg=BG_SURFACE_CARD)
+        grid_tm.pack(fill="x", pady=(0, scale_dpi(SP_12)))
+        for idx_c in range(3):
+            grid_tm.columnconfigure(idx_c, weight=1, uniform="ecol")
 
-        tk.Label(r_time, text="Jam Pulang:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_end_time = _create_entry(r_time, value=str(self.schedule.get("end_time") or "15:00:00"), width=85)
-        self.ent_end_time.pack(side="left")
+        c_tin = tk.Frame(grid_tm, bg=BG_SURFACE_CARD)
+        c_tin.grid(row=0, column=0, sticky="ew", padx=(0, scale_dpi(SP_6)))
+        tk.Label(c_tin, text="Jam Masuk", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        tin_wrap, self.ent_start_time = create_text_input(c_tin)
+        self.ent_start_time.insert(0, str(self.schedule.get("start_time") or "07:00:00"))
+        tin_wrap.pack(fill="x")
 
-        r_grace = tk.Frame(inner, bg=BG_SURFACE_CARD)
-        r_grace.pack(fill="x", pady=(0, SP_8))
-        tk.Label(r_grace, text="Toleransi (Mnt):", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=15, anchor="w").pack(side="left")
-        self.ent_grace = _create_entry(r_grace, value=str(self.schedule.get("grace_period_minutes", 5)), width=65)
-        self.ent_grace.pack(side="left")
+        c_tout = tk.Frame(grid_tm, bg=BG_SURFACE_CARD)
+        c_tout.grid(row=0, column=1, sticky="ew", padx=(scale_dpi(SP_6), scale_dpi(SP_6)))
+        tk.Label(c_tout, text="Jam Pulang", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        tout_wrap, self.ent_end_time = create_text_input(c_tout)
+        self.ent_end_time.insert(0, str(self.schedule.get("end_time") or "15:00:00"))
+        tout_wrap.pack(fill="x")
+
+        c_tgr = tk.Frame(grid_tm, bg=BG_SURFACE_CARD)
+        c_tgr.grid(row=0, column=2, sticky="ew", padx=(scale_dpi(SP_6), 0))
+        tk.Label(c_tgr, text="Toleransi (Mnt)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        tgr_wrap, self.ent_grace = create_text_input(c_tgr)
+        self.ent_grace.insert(0, str(self.schedule.get("grace_period_minutes", 5)))
+        tgr_wrap.pack(fill="x")
 
         # Catatan
-        r_notes = tk.Frame(inner, bg=BG_SURFACE_CARD)
-        r_notes.pack(fill="x")
-        tk.Label(r_notes, text="Catatan:", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, width=15, anchor="w").pack(side="left")
-        self.ent_notes = _create_entry(r_notes, value=str(self.schedule.get("notes") or ""), placeholder_text="Catatan jadwal shift (opsional)...")
-        self.ent_notes.pack(side="left", fill="x", expand=True)
+        tk.Label(inner, text="Catatan (opsional)", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w").pack(fill="x", pady=(0, scale_dpi(SP_4)))
+        n_wrap, self.ent_notes = create_text_input(inner)
+        if self.schedule.get("notes"):
+            self.ent_notes.insert(0, str(self.schedule.get("notes")))
+        n_wrap.pack(fill="x")
 
     def _build_footer(self):
         create_btn_primary(self.bottom_bar, text="Simpan Perubahan", command=self._do_save, size="sm").pack(side="right")
@@ -896,99 +931,96 @@ class EmployeeScheduleView(tk.Frame):
             lbl_v.pack(anchor="w", pady=(SP_2, 0))
             self.kpi_labels[key] = lbl_v
 
-        # 2. Main Card Container
-        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        main_card.pack(fill="both", expand=True)
+        # 2. Header daftar 2 baris (tanpa judul di atas toolbar, tanpa Segarkan; padding 16px, tinggi kontrol 40px)
+        (
+            _hdr_card,
+            self._action_bar,
+            grp_primary,
+            grp_selection,
+            grp_data,
+            r2,
+            self.lbl_count,
+        ) = build_list_header(container, noun="jadwal")
+        self._toolbar_groups = self._action_bar._toolbar_groups
 
-        # 3. Toolbar & Filters (2 Baris Rapi)
-        tb_box = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
-        tb_box.pack(fill="x")
-
-        # Row 1: Judul Halaman & Tombol Aksi
-        r1 = tk.Frame(tb_box, bg=BG_SURFACE_CARD)
-        r1.pack(fill="x", pady=(0, SP_8))
-
-        lbl_title = tk.Label(
-            r1, text="Jadwal Kerja Karyawan & Shift Roster",
-            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
+        # Row 1: Tombol Aksi
+        make_toolbar_button(
+            grp_primary, create_btn_primary, text="Tambah Jadwal Shift", command=self._open_batch_modal
         )
-        lbl_title.pack(side="left")
+        self.btn_edit = make_toolbar_button(
+            grp_selection, create_btn_secondary, text="Edit", command=self._open_edit_modal, gap=SP_8
+        )
+        self.btn_edit.configure(state="disabled")
+        self.btn_delete_sel = make_toolbar_button(
+            grp_selection, create_btn_delete_outline, text="Hapus", command=self._delete_selected
+        )
+        self.btn_delete_sel.configure(state="disabled")
 
-        btn_refresh = create_btn_secondary(r1, text="Segarkan", command=self.load_data, size="sm")
-        btn_refresh.pack(side="right")
+        make_toolbar_button(
+            grp_data, create_btn_secondary, text="Salin Minggu Lalu", command=self._open_copy_week_modal, gap=SP_8
+        )
+        make_toolbar_button(
+            grp_data, create_btn_outline, text="Excel", command=self._export_excel, gap=SP_8
+        )
+        make_toolbar_button(
+            grp_data, create_btn_outline, text="CSV", command=self._export_csv
+        )
 
-        btn_batch = create_btn_primary(r1, text="+ Buat Jadwal Shift", command=self._open_batch_modal, size="sm")
-        btn_batch.pack(side="right", padx=(0, SP_6))
-
-        btn_edit = create_btn_secondary(r1, text="Edit Terpilih", command=self._open_edit_modal, size="sm")
-        btn_edit.pack(side="right", padx=(0, SP_6))
-
-        btn_copy = create_btn_secondary(r1, text="Salin Minggu Lalu", command=self._open_copy_week_modal, size="sm")
-        btn_copy.pack(side="right", padx=(0, SP_6))
-
-        btn_delete_sel = create_btn_danger(r1, text="Hapus Terpilih", command=self._delete_selected, size="sm")
-        btn_delete_sel.pack(side="right", padx=(0, SP_6))
-
-        btn_excel = create_btn_outline(r1, text="Excel", command=self._export_excel, size="sm")
-        btn_excel.pack(side="right", padx=(0, SP_6))
-
-        btn_csv = create_btn_outline(r1, text="CSV", command=self._export_csv, size="sm")
-        btn_csv.pack(side="right", padx=(0, SP_6))
-
-        # Row 2: Filter Controls
-        r2 = tk.Frame(tb_box, bg=BG_SURFACE_CARD)
-        r2.pack(fill="x")
-
-        # Periode Tanggal
-        tk.Label(r2, text="Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-
+        # Row 2: Filter Controls (tinggi seragam 40px)
         today = get_today_wib()
         start_def = today.strftime("%Y-%m-%d")
         end_def = _end_of_next_month(today).strftime("%Y-%m-%d")
 
-        self.ent_start_date = _create_entry(r2, value=start_def, width=105)
-        self.ent_start_date.pack(side="left", padx=(0, SP_2))
+        ds_filter_label(r2, text="Periode:").pack(side="left", padx=(0, SP_4))
+        date_range = tk.Frame(r2, bg=BG_SURFACE_CARD)
+        self.ent_start_date = pack_filter_control(
+            date_range, ds_search_entry, placeholder="", font=FONT_SMALL, width=105, gap=SP_2, width_px=112
+        )
+        self.ent_start_date.insert(0, start_def)
+        pack_filter_control(
+            date_range, create_btn_datepicker, target_entry=self.ent_start_date, size="filter", gap=SP_4
+        )
+        tk.Label(date_range, text="s.d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
+        self.ent_end_date = pack_filter_control(
+            date_range, ds_search_entry, placeholder="", font=FONT_SMALL, width=105, gap=SP_2, width_px=112
+        )
+        self.ent_end_date.insert(0, end_def)
+        pack_filter_control(
+            date_range, create_btn_datepicker, target_entry=self.ent_end_date, size="filter", gap=0
+        )
+        date_range.pack(side="left", padx=(0, SP_8))
 
-        btn_cal1 = create_btn_datepicker(r2, target_entry=self.ent_start_date)
-        btn_cal1.pack(side="left", padx=(0, SP_6))
-
-        tk.Label(r2, text="s.d", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_6))
-
-        self.ent_end_date = _create_entry(r2, value=end_def, width=105)
-        self.ent_end_date.pack(side="left", padx=(0, SP_2))
-
-        btn_cal2 = create_btn_datepicker(r2, target_entry=self.ent_end_date)
-        btn_cal2.pack(side="left", padx=(0, SP_12))
-
-        # Toko
-        tk.Label(r2, text="Toko:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cb_filter_store = ttk.Combobox(r2, values=["Semua Toko"], state="readonly", width=16)
+        ds_filter_label(r2, text="Toko:").pack(side="left", padx=(0, SP_4))
+        self.cb_filter_store = pack_filter_control(
+            r2, ds_filter_combobox, values=["Semua Toko"], width=16, width_px=165
+        )
         self.cb_filter_store.current(0)
-        self.cb_filter_store.pack(side="left", padx=(0, SP_10))
 
-        # Shift
-        tk.Label(r2, text="Shift:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.cb_filter_shift = ttk.Combobox(
+        ds_filter_label(r2, text="Shift:").pack(side="left", padx=(0, SP_4))
+        self.cb_filter_shift = pack_filter_control(
             r2,
+            ds_filter_combobox,
             values=["Semua Shift", "Shift 1 (Pagi)", "Shift 2 (Siang)", "Shift 3 (Malam)", "General / Office", "Libur (OFF)"],
-            state="readonly",
-            width=18
+            width=18,
+            width_px=175,
         )
         self.cb_filter_shift.current(0)
-        self.cb_filter_shift.pack(side="left", padx=(0, SP_10))
 
-        # Search Bar
-        tk.Label(r2, text="Cari:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
-        self.ent_search = _create_entry(r2, placeholder_text="Nama / NIK...", width=140)
-        self.ent_search.pack(side="left", padx=(0, SP_6))
+        ds_filter_label(r2, text="Cari:").pack(side="left", padx=(0, SP_4))
+        self.ent_search = pack_filter_control(
+            r2, ds_search_entry, placeholder_text="Nama / NIK...", font=FONT_SMALL, width=140, width_px=175
+        )
         self.ent_search.bind("<Return>", lambda e: self.load_data())
 
-        btn_filter = create_btn_primary(r2, text="Filter", command=self.load_data, size="sm")
-        btn_filter.pack(side="left")
+        pack_filter_control(r2, ds_filter_button, text="Filter", style="primary", command=self.load_data, gap=0)
+
+        # 3. Main Card Container (Tabel & Paginator)
+        main_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
+        main_card.pack(fill="both", expand=True)
 
         # 4. Table Treeview Container
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
-        table_frame.pack(fill="both", expand=True, pady=(0, SP_6))
+        table_frame.pack(fill="both", expand=True, pady=(SP_8, SP_6))
 
         columns = (
             "id", "no", "schedule_date", "day_name", "nik", "user_name",
@@ -1041,10 +1073,18 @@ class EmployeeScheduleView(tk.Frame):
             "<Double-1>",
             lambda e: self._open_edit_modal() if self.tree.identify_region(e.x, e.y) == "cell" else None,
         )
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._sync_selection_buttons())
 
         # 5. Paginator Footer
         self.paginator = TablePaginator(main_card, page_size=self.page_size, on_page_changed_callback=self._on_page_changed)
         self.paginator.pack(fill="x", padx=SP_16, pady=(0, SP_8))
+
+    def _sync_selection_buttons(self):
+        sel_len = len(self.tree.selection())
+        if hasattr(self, "btn_edit") and self.btn_edit.winfo_exists():
+            self.btn_edit.configure(state="normal" if sel_len == 1 else "disabled")
+        if hasattr(self, "btn_delete_sel") and self.btn_delete_sel.winfo_exists():
+            self.btn_delete_sel.configure(state="normal" if sel_len >= 1 else "disabled")
 
     def _init_data(self):
         def fetch_masters():
@@ -1209,6 +1249,8 @@ class EmployeeScheduleView(tk.Frame):
                 r.get("notes") or "-"
             )
             self.tree.insert("", "end", values=values, tags=tags)
+        set_list_count_text(self.lbl_count, len(records), self.total_records, "jadwal")
+        self._sync_selection_buttons()
 
     def _update_kpi(self, records: List[Dict[str, Any]]):
         total = self.total_records

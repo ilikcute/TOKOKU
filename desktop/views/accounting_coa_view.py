@@ -33,13 +33,18 @@ from desktop.styles import (
 from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
-    create_btn_success, create_btn_secondary, create_btn_save, create_btn_cancel
+    create_btn_primary, create_btn_success, create_btn_secondary,
+    create_btn_delete_outline, create_btn_save, create_btn_cancel
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.modal_helper import StandardModal
 from desktop.styles import FONT_MICRO, FONT_SMALL
 from desktop.design_system import (
     FONT_LABEL,
+    build_list_header,
+    make_toolbar_button,
+    pack_filter_control,
+    set_list_count_text,
     ds_filter_button,
     ds_filter_combobox,
     ds_filter_label,
@@ -220,62 +225,73 @@ class AccountingCoAView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        # 1. Unified Header Card (Title + Actions + Filters + Count Label) - Compact 2-row layout like AP/AR
-        header_card = ctk.CTkFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        header_card.pack(fill="x", padx=SP_16, pady=(SP_8, SP_4))
+        # 1. Unified Header Card (2 baris, tanpa judul di atas toolbar, padding 16px, tinggi kontrol 40px)
+        (
+            header_card,
+            self._action_bar,
+            grp_primary,
+            grp_selection,
+            _grp_data,
+            tb_r2,
+            self.lbl_count,
+        ) = build_list_header(self, noun="akun")
+        header_card.pack_configure(padx=SP_16, pady=(SP_8, SP_4))
+        self._toolbar_groups = self._action_bar._toolbar_groups
 
-        tb = tk.Frame(header_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
-        tb.pack(fill="x")
+        # Row 1: Tombol Aksi
+        make_toolbar_button(
+            grp_primary, create_btn_primary, text="Tambah Akun", command=self._on_add
+        )
+        self.btn_edit = make_toolbar_button(
+            grp_selection, create_btn_secondary, text="Edit", command=self._on_edit, gap=SP_8
+        )
+        self.btn_edit.configure(state="disabled")
+        self.btn_del = make_toolbar_button(
+            grp_selection, create_btn_delete_outline, text="Hapus", command=self._on_delete
+        )
+        self.btn_del.configure(state="disabled")
 
-        # Row 1: Judul Modul & Tombol Aksi
-        tb_r1 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r1.pack(fill="x", pady=(0, 4))
-
-        tk.Label(
-            tb_r1, text="Bagan Akun Standar (Chart of Accounts / CoA)",
-            font=FONT_SUB_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(SP_2, SP_10))
-
-        create_btn_secondary(tb_r1, text="Segarkan", command=self.load_data, size="sm").pack(side="right")
-        create_btn_secondary(tb_r1, text="Hapus Akun", command=self._on_delete, size="sm").pack(side="right", padx=SP_4)
-        create_btn_secondary(tb_r1, text="Edit Akun", command=self._on_edit, size="sm").pack(side="right", padx=SP_4)
-        create_btn_primary(tb_r1, text="+ Tambah Akun", command=self._on_add, size="sm").pack(side="right", padx=SP_4)
-
-        # Row 2: Filter Controls & Summary Count on Right (Compact 2-row toolbar like AP/AR)
-        tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
-        tb_r2.pack(fill="x")
-
+        # Row 2: Filter Controls (tinggi seragam 40px)
         ds_filter_label(tb_r2, text="Tipe:").pack(side="left", padx=(0, SP_4))
-        self.cb_filter_type = ds_filter_combobox(
-            tb_r2, values=["Semua Tipe", "ASET", "KEWAJIBAN", "EKUITAS", "PENDAPATAN", "BEBAN"],
-            width=14, command=lambda _: self._apply_filters(reset_page=True)
+        self.cb_filter_type = pack_filter_control(
+            tb_r2,
+            ds_filter_combobox,
+            values=["Semua Tipe", "ASET", "KEWAJIBAN", "EKUITAS", "PENDAPATAN", "BEBAN"],
+            width=14,
+            command=lambda _: self._apply_filters(reset_page=True),
+            width_px=150,
         )
         self.cb_filter_type.set("Semua Tipe")
-        self.cb_filter_type.pack(side="left", padx=(0, SP_10))
 
         ds_filter_label(tb_r2, text="Status:").pack(side="left", padx=(0, SP_4))
-        self.cb_filter_status = ds_filter_combobox(
-            tb_r2, values=["Semua Status", "Aktif", "Nonaktif"],
-            width=13, command=lambda _: self._apply_filters(reset_page=True)
+        self.cb_filter_status = pack_filter_control(
+            tb_r2,
+            ds_filter_combobox,
+            values=["Semua Status", "Aktif", "Nonaktif"],
+            width=13,
+            command=lambda _: self._apply_filters(reset_page=True),
+            width_px=145,
         )
         self.cb_filter_status.set("Semua Status")
-        self.cb_filter_status.pack(side="left", padx=(0, SP_10))
 
         ds_filter_label(tb_r2, text="Cari:").pack(side="left", padx=(0, SP_4))
-        self.ent_search = ds_search_entry(
-            tb_r2, placeholder_text="Kode / Nama Akun...", width=170,
-            command=lambda: self._apply_filters(reset_page=True)
+        self.ent_search = pack_filter_control(
+            tb_r2,
+            ds_search_entry,
+            placeholder_text="Kode / Nama Akun...",
+            width=170,
+            command=lambda: self._apply_filters(reset_page=True),
+            width_px=210,
         )
-        self.ent_search.pack(side="left", padx=(0, SP_8))
 
-        ds_filter_button(tb_r2, text="↺ Reset", style="secondary", command=self._reset_filters).pack(side="left")
-
-        # Summary Info Label di Kanan Toolbar (selaras dengan AP/AR)
-        self.lbl_count = tk.Label(
-            tb_r2, text="0 Akun", font=FONT_LABEL,
-            fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD
+        pack_filter_control(
+            tb_r2,
+            ds_filter_button,
+            text="↺ Reset",
+            style="secondary",
+            command=self._reset_filters,
+            gap=0,
         )
-        self.lbl_count.pack(side="right", padx=(SP_0, SP_4))
 
         # Compatibility references for tests
         self.kpi_total = self.lbl_count
@@ -329,6 +345,14 @@ class AccountingCoAView(tk.Frame):
             "<Double-1>",
             lambda e: self._on_edit() if self.tree.identify_region(e.x, e.y) == "cell" and self.tree.selection() else None,
         )
+        self.tree.bind("<<TreeviewSelect>>", lambda _e: self._sync_selection_buttons())
+
+    def _sync_selection_buttons(self):
+        st = "normal" if self.tree.selection() else "disabled"
+        if hasattr(self, "btn_edit") and self.btn_edit.winfo_exists():
+            self.btn_edit.configure(state=st)
+        if hasattr(self, "btn_del") and self.btn_del.winfo_exists():
+            self.btn_del.configure(state=st)
 
 
 
@@ -360,7 +384,6 @@ class AccountingCoAView(tk.Frame):
 
     def _update_kpi(self, accounts):
         total = len(accounts)
-        self.lbl_count.configure(text=f"{total} Akun")
         if hasattr(self, "kpi_total") and self.kpi_total is not self.lbl_count:
             self.kpi_total.configure(text=f"{total} Akun")
         if hasattr(self, "kpi_cash"):
@@ -421,6 +444,8 @@ class AccountingCoAView(tk.Frame):
                 ),
                 tags=(get_zebra_tag(idx),)
             )
+        set_list_count_text(self.lbl_count, len(slice_items), len(self.filtered_accounts), "akun")
+        self._sync_selection_buttons()
 
     def _get_selected_account(self):
         sel = self.tree.selection()
