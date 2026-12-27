@@ -155,23 +155,14 @@ TOKOKU/
    ```
    Di dalam router, selalu lempar `raise HTTPException(status_code=..., detail="Pesan bahasa Indonesia")` — global handler di `main.py` otomatis membungkusnya ke dalam envelope di atas.
 
-### 4.2 Autentikasi & Granular RBAC (52 Permission Keys dalam 9 Grup)
+### 4.2 Autentikasi & Granular RBAC (60 Permission Keys dalam 10 Grup)
 1. **Aturan Otorisasi Endpoint**:
    * Seluruh endpoint terproteksi **wajib** menggunakan dependency `Depends(require_permission("permission_key"))` atau `Depends(require_permission(["key_a", "key_b"]))` dari `app/auth.py`.
    * Jangan menulis pengecekan nama role secara *hardcode* di dalam fungsi router. User dengan role `Admin` atau wildcard `["*"]` otomatis lolos di dalam `require_permission`.
    * Gunakan `get_current_user` hanya untuk endpoint profil/lookup umum yang boleh diakses semua staf login, dan `get_current_user_optional` khusus untuk endpoint hibrida offline/mobile (seperti pemindaian KKSO mobile).
-2. **Daftar 9 Grup Permission (`app/permissions_registry.py`)**:
-   * **Penjualan (POS)** (4): `pos`, `pos_return`, `pos_history`, `pos_void`
-   * **Sesi Shift Kasir** (4): `shift_open`, `shift_cash_move`, `shift_close`, `shift_history`
-   * **Master Data** (7): `master_products`, `master_categories`, `master_units`, `master_racks`, `master_suppliers`, `master_customers`, `master_promos`
-   * **Inventori & Gudang** (9): `inventory_stock_view`, `inventory_movement`, `inventory_replenishment`, `inventory_opname_start`, `inventory_opname_count`, `inventory_opname_revision`, `inventory_opname_finalize`, `inventory_opname_cancel`, `inventory_stock_recalc`
-   * **Pembelian & Pengadaan** (7): `procurement_pr_create`, `procurement_pr_approve`, `procurement_po_create`, `procurement_gr_create`, `procurement_return_create`, `procurement_history`, `procurement_suppliers`
-   * **Akuntansi & Keuangan** (6): `accounting_ap`, `accounting_ar`, `accounting_coa`, `accounting_journal`, `accounting_opening_balance`, `accounting_avg_cost`
-   * **Tutup Periode & Audit** (4): `eod_z_report`, `eom_closing`, `audit_log_view`, `period_archive`
-   * **Laporan-Laporan** (7): `report_sales`, `report_stock`, `report_procurement`, `report_financial`, `report_tax_recap`, `report_cash_flow`, `report_audit`
-   * **Pengaturan Sistem** (4): `settings_store_profile`, `settings_users_roles`, `settings_terminals`, `settings_database_reset`
+2. **Daftar permission**: 60 kunci dalam 10 grup. Nama kunci dibaca dari `app/permissions_registry.py`, jangan disalin dari dokumen.
 
-### 4.3 Daftar 16 Router API & Aturan Urutan Rute (Route Ordering)
+### 4.3 Daftar Router API (17 router; tabel di bawah belum tentu lengkap, cek `ROUTING_MAP.md`) & Aturan Urutan Rute (Route Ordering)
 > **Aturan Mutlak FastAPI Route Ordering**: Di setiap router, **subroute statis** (seperti `/racks`, `/categories`, `/units`, `/price-tags/queue`, `/promotions/list`, `/lookup/search`, `/active`, `/history`, `/pending-status`, `/monthly/history`) **WAJIB dideklarasikan sebelum route berparameter dinamis** (`/{id}`, `/{store_id}`, `/{product_id}`, `/{closing_no}`, `/{entry_id}`) agar path statis tidak tertelan sebagai parameter ID.
 
 | No | Prefix Router | File Router (`app/routers/`) | Cakupan Fitur Utama |
@@ -348,11 +339,11 @@ Seluruh laporan keuangan dihitung secara *read-only* dari `journal_entries` (`st
 
 ### 7.3 Pintasan Keyboard (Shortcuts), Percetakan, Ekspor, & Keamanan Kredensial Lokal
 * **Pintasan Keyboard Global & POS**:
-  * Global (`MainWindow`): `F1` (Buka POS), `F2` (Fokus Scanner Barcode), `F4` (Bayar Tunai), `F5` (Segarkan Dashboard), `F8` (Bayar QRIS), `F11` (Toggle Kiosk Fullscreen), `Ctrl+L` (Kunci Layar / Logout Cepat), `Escape` (Tutup View/Modal Aktif).
-  * POS & Dialog Pembayaran (`pos_view.py` & `payment_dialog.py`): `F4` (Tunai), `F7` / `F9` (Debit/EDC), `F8` (QRIS), `Alt+K` (Kredit/Tempo AR), `F12` / `Enter` (Selesaikan Pembayaran), `Delete` (Hapus baris keranjang).
+  * Global (`MainWindow`): `F1`, `F2`, `F4` / `Alt+C` (bayar), `F5` (segarkan), `F8` (QRIS), `F11` (kiosk), `Ctrl+B` (dashboard), `Ctrl+L` (kunci), `Escape`.
+  * POS (`pos_view.py`): `F1` cari produk, `F2` fokus barcode, `F3` tahan, `F4` tunai, `F5` bersihkan keranjang, `F6` retur, `F7` debit, `F8` QRIS, `F9` pelanggan, `F10` cetak ulang, `Alt+K` kredit, `F12` / `Enter` selesaikan, `Delete` hapus item.
 * **Percetakan Struk & Label (`thermal_printer.py` & `receipt_formatter.py`)**:
   * Pencetakan ke spooler Windows (`print_receipt_silent`) wajib dijalankan di thread background.
-  * Lebar karakter struk: `CHARS_58 = 32` dan `CHARS_80 = 48`.
+  * Lebar karakter struk: 58mm 32 kolom; 80mm 42 atau 48 kolom sesuai format terpilih.
   * Cetak laporan keuangan / dokumen A4 menggunakan template HTML CSS `@page { size: A4 ... }` dengan `window.onload = () => window.print()` (tanpa menambah library PDF eksternal).
 * **Ekspor CSV & Excel (`export_helper.py`)**:
   * Ekspor CSV wajib menggunakan encoding `utf-8-sig`, delimiter `;` (standar Excel Indonesia), dan sanitasi *formula injection* (`=`, `+`, `-`, `@` di awal sel).
@@ -361,100 +352,12 @@ Seluruh laporan keuangan dihitung secara *read-only* dari `journal_entries` (`st
 
 ## 8. Standar Baku UX/UI & Konsistensi Antar Halaman (Mandatory Design System)
 
-Seluruh halaman (*view*), jendela laporan *standalone*, dan dialog *modal* di `desktop/views/*.py` **wajib 100% seragam** mengikuti spesifikasi numerik dan visual dari `desktop/styles.py`, `desktop/design_system.py`, `desktop/spacing.py`, dan `desktop/views/button_helper.py`. **Dilarang keras menulis hardcoded hex color, font tuple acak, atau angka padding sembarangan.**
+**Sumber tunggal aturan tampilan adalah skill `.agents/skills/desktop-retail-ui/SKILL.md`** beserta folder `references/`-nya. Baca sebelum membuat, mengubah, atau me-review layar. Warna, tipografi, spasi, tombol, header, form, dan input tidak diulang di sini. Bila ada bagian dokumen ini, docstring, atau kode lama yang bertentangan, ikuti skill dan laporkan bentrokannya.
 
-### 8.1 Palet Warna Semantik & Token Domain Cetak Fisik (`desktop/styles.py`)
-
-| Kategori / Elemen UI | Nama Token (`desktop/styles.py`) | Nilai Hex | Aturan Penggunaan Wajib |
-|---|---|---|---|
-| **Latar Belakang Halaman / Window** | `BG_MAIN` / `BG_APP_CANVAS` / `BG_MODAL_CANVAS` | `#f1f5f9` | Latar kanvas utama di belakang kartu pada seluruh halaman dan modal (Slate-100). |
-| **Kartu Kontainer / Form / Tabel** | `BG_SURFACE_CARD` / `BG_CARD` / `BG_MODAL_CARD` | `#ffffff` | Latar kartu header halaman, kartu filter, kartu tabel, dan kartu form (Pure White). |
-| **Header Utama, Modal, & Aksen Brand** | `BG_SIDEBAR_TEAL` / `BG_MODAL_HEADER` / `COLOR_PRIMARY` | `#0f766e` | Latar header modal, seleksi baris aktif Treeview, dan warna aksen judul halaman (Deep Emerald Teal). |
-| **Hover & Active State** | `BG_SIDEBAR_HOVER` / `BG_SIDEBAR_ACTIVE` | `#115e59` / `#134e4a` | Efek sorot tombol aksi navigasi dan badge pada header gelap. |
-| **Latar Input Field Aktif** | `BG_INPUT_FIELD` | `#ffffff` | Latar dalam `CTkEntry`, `tk.Entry`, dan `ttk.Combobox` aktif. |
-| **Latar Grup / Baris Genap Tabel** | `BG_INPUT_MUTED` / `BG_ROW_EVEN` | `#f8fafc` | Latar kontainer ringkasan sekunder dan baris genap tabel (Slate-50). |
-| **Latar Input Disabled / Header Tabel** | `BG_INPUT_DISABLED` / `BG_STATUS_BAR` | `#e2e8f0` | Latar field `disabled` dan header kolom `Treeview.Heading` (Slate-200). |
-| **Teks Utama / Sekunder / Muted** | `TEXT_PRIMARY` / `TEXT_SECONDARY` / `TEXT_MUTED` | `#0f172a` / `#1e293b` / `#475569` | Hirarki warna teks dengan kontras WCAG AA di atas latar terang. |
-| **Border Normal & Fokus Input** | `BORDER_DEFAULT` / `BORDER_FOCUS` | `#cbd5e1` / `#0284c7` | Garis tepi kartu (`1px`) & ring fokus biru (`2px`) saat input aktif. |
-| **Border & Latar Validasi Error** | `BORDER_ERROR` / `BG_ERROR` / `TEXT_ERROR` | `#dc2626` / `#fef2f2` / `#991b1b` | Garis tepi (`2px`), latar, dan teks pesan saat validasi input gagal. |
-| **Warna Aksi & Status Semantik** | `COLOR_BLUE` / `COLOR_SUCCESS` / `COLOR_WARNING` / `COLOR_DANGER` | `#0284c7` / `#059669` / `#d97706` / `#dc2626` | Warna indikator KPI, badge status, dan teks nominal positif/negatif. |
-| **Semantic Tint Containers** | `BG_SUCCESS` / `BG_WARNING_LIGHT` / `BG_INFO` / `BG_TEAL_TINT` | `#f0fdf4` / `#fffbeb` / `#f0f9ff` / `#f0fdfa` | Latar lembut untuk kartu KPI, banner informasi, dan kotak status. |
-| **Palet Grafik Analitik** | `CHART_PALETTE` | `["#0f766e", "#0284c7", ...]` | Urutan warna resmi untuk grafik tren penjualan & dashboard. |
-| **Token Cetak Fisik & Hardware** | `PRINT_INK_BLACK` / `PRINT_PAPER_WHITE` / `PRINT_PAPER_YELLOW` / `PRINT_BANNER_RED` | `#000000` / `#ffffff` / `#ffeb3b` / `#dc2626` | Khusus kanvas preview cetak struk thermal, barcode, dan price tag rak agar tidak terdistorsi tema UI. |
-
-### 8.2 Skala Tipografi & Pencegahan Teks Terpotong (`desktop/design_system.py`)
-* **Font Family**: `FONT_NAME` (`"Segoe UI"` di Windows, fallback otomatis `"Roboto"` -> `"Helvetica Neue"` -> `"Arial"`) untuk seluruh teks antarmuka; `FONT_MONO_NAME` (`"Consolas"`) untuk angka total kasir, SKU/Barcode, dan struk.
-* **Skala Ukuran & Ketebalan Huruf Wajib**:
-
-| Tingkat Tipografi | Token / Konstanta | Spesifikasi Tuple `(Family, Size, Weight)` | Token Warna Default | Penggunaan Wajib |
-|---|---|---|---|---|
-| **Judul Besar Halaman** | `FONT_PAGE_TITLE` / `FONT_TITLE` | `(FONT_NAME, 16, "bold")` | `TEXT_PRIMARY` (`#0f172a`) | Judul utama dashboard atau layar informasi utama. |
-| **Judul Banner Halaman / Modal** | `FONT_SECTION` | `(FONT_NAME, 12, "bold")` | `COLOR_PRIMARY` (`#0f766e`) / `TEXT_ON_DARK` | Judul di kartu header halaman (**HURUF KAPITAL**) dan judul header modal. |
-| **Sub-Judul Seksi / Kartu** | `FONT_SUB_SECTION` / `FONT_SUBTITLE` | `(FONT_NAME, 11, "bold")` | `TEXT_PRIMARY` (`#0f172a`) | Judul sub-bagian di dalam kartu form atau panel rincian. |
-| **Label Form & Header Tabel** | `FONT_LABEL` / `FONT_BOLD` / `FONT_EMPHASIS` | `(FONT_NAME, 10, "bold")` | `TEXT_SECONDARY` (`#1e293b`) | Label field input form, judul kolom `Treeview.Heading`, dan ringkasan total bawah. |
-| **Teks Isi Tabel & Input Utama** | `FONT_BODY` / `FONT_REGULAR` | `(FONT_NAME, 10)` | `TEXT_PRIMARY` (`#0f172a`) | Seluruh baris data di dalam `ttk.Treeview` dan teks input form modal. |
-| **Label Filter, Input Filter, & Meta** | `FONT_CAPTION` / `FONT_SMALL` | `(FONT_NAME, 9)` atau `(FONT_NAME, 9, "bold")` | `TEXT_SECONDARY` / `TEXT_MUTED` | Label bar pencarian/filter (`Periode:`, `Kategori:`), isi `CTkEntry` filter/tanggal, dan subjudul halaman. |
-| **Teks Mikro / Badge Status** | `FONT_MICRO` | `(FONT_NAME, 8)` atau `(FONT_NAME, 8, "bold")` | `TEXT_MUTED` (`#475569`) | Keterangan waktu berjalan, badge status topbar, dan teks bantuan kecil. |
-| **Nominal Grand Total Kasir** | `FONT_LARGE_TOTAL` | `("Consolas", 22, "bold")` | `POSNET_YELLOW` / `TEXT_PRIMARY` | Angka Grand Total pada layar kasir POS dan dialog pembayaran. |
-
-* **Anti-Teks-Terpotong & Anti-Komponen-Terpotong pada Dialog / Modal (Wajib)**:
-  1. **Dynamic Wrap**: Gunakan `ds_label(..., auto_wrap=True)` atau panggil `auto_wrap_label(lbl)` pada seluruh label deskripsi/peringatan panjang agar `wraplength` mengikuti lebar kontainer secara dinamis.
-  2. **Padding Tepi Kiri Label Form**: Pada form grid 2 kolom di modal (`StandardModal`), label di kolom 0 wajib memiliki padding horizontal `padx=(scale_dpi(6), scale_dpi(10))` (atau `padx=(SP_6, SP_10)`) dan lebar kolom minimum `minsize=FORM_LABEL_WIDTH` (160px). Dilarang keras menempatkan label pada pixel 0 (`padx=0`) tanpa margin karena menyebabkan pemotongan huruf kapital/tebal terdepan (*left-side glyph clipping*, seperti huruf 'I' pada "IP Server / Host").
-  3. **Tinggi Dialog & Konten Panjang (Overflow / Scrollable Guard)**: Pada modal dengan konten vertikal panjang yang berpotensi melebihi batas layar (seperti dialog konfigurasi database, sinkronisasi, atau form bertingkat), dialog WAJIB mengaktifkan `scrollable=True` pada `StandardModal` serta menetapkan tinggi awal yang proporsional (misal `height=scale_dpi(660)` hingga `680`), sehingga baris status terbawah dan tombol aksi sinkronisasi/eksekusi tidak pernah terpotong atau terdorong keluar layar (*hidden overflow*).
-  4. **Pencegahan Teks Terpotong Vertikal pada Card / Status Banner**: Setiap kartu indikator atau status banner bertingkat (seperti kartu status engine / antrean transaksi) wajib memiliki padding vertikal internal dan eksternal (`pady=SP_8` atau `SP_10`) yang memadai sehingga baris teks terbawah tidak terpotong garis batas bawah kartu.
-
-### 8.3 Skala Spasi, Padding, & Struktur Tata Letak Kartu (`desktop/spacing.py`)
-* **Token Spasi Dasar**: `SP_0 = 0`, `SP_2 = 2`, `SP_4 = 4`, `SP_6 = 6`, `SP_8 = 8`, `SP_10 = 10`, `SP_12 = 12`, `SP_14 = 14`, `SP_16 = 16`, `SP_20 = 20`, `SP_24 = 24`, `SP_32 = 32`.
-* **Konstanta Layout Standar**:
-  * `PAGE_PADDING = (16, 12)` — padding tepi luar halaman view.
-  * `CARD_PADDING = (12, 10)` — padding dalam kartu putih.
-  * `SECTION_GAP_Y = (0, 8)` — jarak vertikal antar kartu.
-  * `TREE_VIEW_PADDING = (12, (12, 4))` — padding pembungkus tabel Treeview.
-  * `FORM_ROW_PADY = 8`, `FORM_LABEL_WIDTH = 160`, `FIELD_GAP_X = 10` — standar grid form 2 kolom di dalam `StandardModal`.
-* **Struktur Halaman Standar (3–4 Kartu Bertumpuk Vertikal)**:
-  1. **Wrapper Luar (`container`)**: `tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_12)`, `pack(fill="both", expand=True)`.
-  2. **Kartu 1 — Header Halaman (`head_card`)**: `ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=10, border_width=1, border_color=BORDER_DEFAULT)` dengan `pack(fill="x", pady=(SP_0, SP_10))`. Kiri: Judul kapital `FONT_SECTION` (`fg=COLOR_PRIMARY`) + subjudul `FONT_CAPTION` (`fg=TEXT_MUTED`). Kanan: Tombol aksi utama halaman (`size="md"`, `padx=(SP_0, SP_8)`).
-  3. **Kartu 2 — Filter & Pencarian (`filt_card`)**: `ctk.CTkFrame` putih di bawah header untuk input periode tanggal, dropdown filter, dan kolom pencarian.
-  4. **Kartu 3 — Ringkasan KPI (`kpi_frame`, opsional)**: Baris kartu indikator ringkasan di atas tabel.
-  5. **Kartu 4 — Tabel Data (`table_card`)**: `ctk.CTkFrame` putih dengan `pack(fill="both", expand=True)` berisi `ttk.Treeview`, scrollbar, dan `TablePaginator`.
-
-### 8.4 Standar Ukuran & Varian Tombol (`desktop/views/button_helper.py`)
-Seluruh tombol wajib dibuat menggunakan `UIButton` atau factory helper `create_btn_*`:
-
-| Ukuran (`size`) | Font Tombol | Padding Horizontal (`padx`) | Padding Vertikal (`pady`) | Lokasi Penggunaan Wajib |
-|---|---|---|---|---|
-| **`"sm"`** | `(FONT_NAME, 9, "bold")` | `scale_dpi(10)` | `scale_dpi(5)` | Tombol di dalam bar filter (`Pilih Tgl`, `Filter`, `Hari Ini`, `Bulan Ini`, `Reset`), tombol navigasi paginasi (`Awal`, `◀ Prev`, `Next ▶`, `Akhir`), tombol aksi baris, dan topbar. |
-| **`"md"`** *(Default)* | `(FONT_NAME, 10, "bold")` | `scale_dpi(14)` | `scale_dpi(8)` | Tombol utama di kanan Header Halaman (`Segarkan Data`, `Export ke Excel`, `Tambah Produk`, `Cetak`) serta tombol aksi di bagian bawah modal (`Simpan`, `Tutup`). |
-| **`"lg"`** | `(FONT_NAME, 11, "bold")` | `scale_dpi(18)` | `scale_dpi(10)` | Tombol CTA utama berprioritas tinggi (seperti `LOGIN`, `BAYAR [F2]`, `PROSES TUTUP HARI`). |
-| **`"xl"`** | `(FONT_NAME, 12, "bold")` | `scale_dpi(22)` | `scale_dpi(12)` | Tombol layar sentuh utama pada terminal kasir POS. |
-
-* **Varian Warna Tombol**:
-  * `create_btn_primary` (biru `#0284c7`): Aksi utama halaman, simpan perubahan, cetak ulang struk, proses data.
-  * `create_btn_success` (hijau emerald `#059669`): Tambah data baru (`+ Tambah ...`), Export ke Excel, Buka Shift, Otorisasi/Setujui.
-  * `create_btn_danger` (merah `#dc2626`): Hapus data, Batalkan/Void transaksi, Retur, Reset database.
-  * `create_btn_warning` (amber `#d97706`): Edit/Ubah data, Koreksi/Revisi stok, Rekalkulasi.
-  * `create_btn_secondary` (slate `#64748b`, berlatar belakang warna abu-abu solid dengan teks putih kontras): `Segarkan Data`, `Filter`, `Tutup`, `Batal [Esc]`, `Kosongkan`, `↺ Reset`. Seluruh tombol Reset wajib menggunakan varian ini agar memiliki latar belakang warna solid yang konsisten dengan tombol aksi lainnya (dilarang menggunakan `create_btn_outline` transparan untuk tombol Reset).
-  * `create_btn_outline` (putih ber-border `#cbd5e1`): `Pilih Tgl`, preset periode (`Hari Ini`, `Bulan Ini`), tombol tab sekunder, dan paginasi.
-
-### 8.5 Standar Ukuran Form Pencarian, Form Tanggal, & Dropdown Filter
-1. **Form Input Tanggal (`ent_start_date`, `ent_end_date`)**:
-   * Komponen: `ctk.CTkEntry` dengan **`width=95`**, **`height=28`**, **`font=(FONT_NAME, 9)`**, **`corner_radius=4`**, `fg_color=BG_INPUT_FIELD`, `text_color=TEXT_PRIMARY`, `border_color=BORDER_DEFAULT`, `border_width=1`.
-   * Format nilai tanggal wajib `YYYY-MM-DD` dan dipasangi `attach_focus_lifecycle(entry)`.
-   * Tepat di sebelah kanan `CTkEntry` tanggal (`padx=(SP_0, SP_2)`), pasang tombol kalender `create_btn_outline(parent, text="Pilih Tgl", size="sm", command=lambda: DatePickerModal(...))` dengan `padx=(SP_0, SP_4)`.
-   * Gunakan label pemisah `tk.Label(parent, text="s.d", font=(FONT_NAME, 9), fg=TEXT_MUTED, bg=BG_SURFACE_CARD)` dengan `padx=SP_2`.
-2. **Form Input Pencarian Kata Kunci (`ent_search`)**:
-   * Komponen: `ctk.CTkEntry` dengan **`width=260`** (rentang `170`–`260`), **`height=28`**, **`font=(FONT_NAME, 9)`**, **`corner_radius=4`** (subtle rounding, bukan melingkar lonjong), `fg_color=BG_INPUT_FIELD`, `text_color=TEXT_PRIMARY`, `placeholder_text_color=TEXT_PLACEHOLDER`, `border_color=BORDER_DEFAULT`, `border_width=1`.
-   * Wajib memiliki `placeholder_text` yang jelas, mengikat `<Return>` atau `<KeyRelease>` ke pemfilteran data, dan memanggil `attach_focus_lifecycle(self.ent_search)`.
-   * Di sebelah kanannya letakkan tombol aksi pemfilteran / `Terapkan` (`create_btn_primary`) dan tombol `↺ Reset` (`create_btn_secondary`, dengan background warna solid).
-3. **Dropdown Filter (`ttk.Combobox`)**:
-   * Gunakan `state="readonly"`, **`font=(FONT_NAME, 9)`**, **`width=14`** (rentang `11`–`18`), **`ipady=2`**, `padx=(SP_0, SP_10)`, dan ikat `<<ComboboxSelected>>` ke pemfilteran data.
-   * Gaya visual combobox diatur melalui tema terpusat (`TCombobox` di `desktop/styles.py`) dengan border `1px solid BORDER_DEFAULT` (`#cbd5e1`), `relief="solid"`, `borderwidth=1`, dan latar `BG_INPUT_FIELD` agar selaras sempurna dengan komponen `ctk.CTkEntry` di sebelahnya.
+Token tetap diambil dari `desktop/styles.py`, `desktop/design_system.py`, `desktop/spacing.py`, dan `desktop/views/button_helper.py`. Nilai hex dibaca dari file tersebut, tidak disalin ke dokumen.
 
 ### 8.6 Standar Data Table (`ttk.Treeview`), Header Kolom, Alignment, & Paginasi
-1. **Gaya Visual Tabel & Header**:
-   * `Treeview`: `rowheight = scale_dpi(30)`, `font = (FONT_NAME, 10)`, `show="headings"`, `selectmode="browse"`, latar baris dipilih `BG_SIDEBAR_TEAL` (`#0f766e`) dengan teks `#ffffff`.
-   * `Treeview.Heading`: Latar `#e2e8f0`, teks `#0f172a`, `font = (FONT_NAME, 10, "bold")`, `relief = "flat"`.
-   * **Zebra Striping Wajib**: Panggil `setup_treeview_zebra_striping(self.tree)` saat inisialisasi dan sertakan `tags=(get_zebra_tag(idx),)` pada setiap `self.tree.insert(...)`.
+1. **Gaya Visual Tabel**: ikuti skill (`references/komponen.md`) dan tema di `desktop/styles.py`. Pertahankan `setup_treeview_zebra_striping(self.tree)` dan `get_zebra_tag(idx)`.
 2. **Aturan Alignment (`anchor`) & Lebar Kolom (`width`)**:
    * **Rata Tengah (`anchor="center"`)**: Nomor urut (`#` / `no`, `width=36`), Tanggal & Jam (`width=115`–`125`), Qty, Satuan, Shift, Metode Bayar, Status Badge, Persentase (`width=55`–`95`).
    * **Rata Kiri (`anchor="w"`)**: Nomor Dokumen / SKU / Barcode (`width=115`–`130`), Nama Produk / Barang (`width=220`–`360`), Kategori / Kasir / Pelanggan / Supplier / Keterangan (`width=100`–`160`).
@@ -507,7 +410,7 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
    * **Perilaku Wajib**: Modul-modul ini adalah aksi administratif, formulir input terfokus, atau utilitas sesaat yang **WAJIB BERUPA MODAL DIALOG (`StandardModal`)** dengan `transient(parent)` dan `grab_set()`. Dilarang menjadikannya tab kanvas penuh, karena:
      - Jika pengaturan sistem dibuka sebagai tab kanvas utama, kasir yang sedang melayani transaksi di POS atau staf yang sedang menginput faktur akan terlempar dari halamannya dan berisiko kehilangan data keranjang belanja yang belum disimpan.
      - Pengguna memerlukan alur kerja terfokus: dialog terbuka di tengah layar, konfigurasi disesuaikan atau data disimpan, dialog tertutup, dan pengguna langsung kembali ke konteks layar kerja sebelumnya.
-     - Seluruh dialog ini mematuhi standar form grid 2 kolom Bab 8.2 & 8.3 (`FORM_ROW_PADY = 8, FORM_LABEL_WIDTH = 160, FIELD_GAP_X = 10`), serta divalidasi oleh test suite `test_auxiliary_dialogs_inherit_standard_modal`.
+     - Tata letak form dialog mengikuti skill; divalidasi oleh test suite `test_auxiliary_dialogs_inherit_standard_modal`.
 
 3. **Kategori 3: Laporan Analitis Formal & Dokumen Audit Cetak (Wajib Standalone Full Screen via `_open_report_windows`)**:
    * **Cakupan Modul**: Khusus **Menu J. Laporan-laporan**:
@@ -520,26 +423,9 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
        3. `report_cashier_audit` (`ReportCashierAuditView` — Audit Kinerja Kasir, Selisih Kas Laci, Void, & Loss Prevention).
    * **Perilaku Wajib**: Dibuka sebagai jendela mandiri `tk.Toplevel` berlayar penuh (`state("zoomed")`) dengan *Singleton Guard* (Bab 8.7), sehingga dokumen analitis dan tabel audit berkolom lebar dapat ditinjau secara mendalam atau ditempatkan di layar monitor kedua tanpa mengganggu operasi kasir pada layar utama.
 
-4. **Aturan Baku Pencegahan Redundansi Header Judul (Anti-Title Redundancy)**:
-   * **Pada Jendela Standalone (`open_standalone_report`)**:
-     * Bilah atas jendela (`topbar`) berfungsi murni sebagai bilah utilitas kontrol jendela: berisi tombol `Tutup Laporan [Esc]` di kanan dan badge penanda modul `📊 JENDELA LAPORAN RESMI (STANDALONE)` di kiri.
-     * Bilah kontrol atas **DILARANG KERAS** menduplikasi teks judul laporan lengkap, karena identitas resmi laporan (judul besar `FONT_SECTION`, subjudul deskriptif `FONT_CAPTION`, dan kartu KPI ringkasan) sudah disajikan secara anggun di dalam Kartu Header View (`head_card` / `top_container`) di bawahnya.
-   * **Pada Bilah Navigasi Kanvas Utama (`MainWindow.content_topbar`)**:
-     * Label pada bilah navigasi atas tab aktif berfungsi sebagai **Breadcrumb Navigasi** (`📍 <Kategori Menu>  ›  <Nama Fitur>`), misalnya `📍 Keuangan  ›  Bagan Akun (Chart of Accounts)` atau `📍 Keuangan  ›  Buku Besar & Jurnal Umum (General Ledger)`.
-     * Tombol navigasi (`[Menu]` dan `[⬅ Menu Penjualan (POS)]`) ditempatkan berurutan di sisi kiri sebelum teks breadcrumb. Teks breadcrumb tidak boleh mengulang verbatim teks judul banner kartu putih di bawahnya (`BAGAN AKUN STANDAR ...`).
-     * Kartu putih di dalam view (`head_card`) tetap menjadi pemegang tunggal (*Single Source of Truth*) untuk judul resmi modul, deskripsi operasional, dan tombol aksi utama.
+4. **Anti-Redundansi Judul**: satu judul per layar, tanpa subjudul yang menjelaskan hal jelas. Topbar jendela laporan tidak mengulang judul laporan. Breadcrumb tidak mengulang verbatim judul view.
 
-5. **Standar Tata Letak Split 2-Panel Antrean & Pratinjau Cetak (`barcode_print_view.py` & `pricetag_view.py`)**:
-   * **Struktur Kontainer & Margin**: Kontainer utama ber-padding `padx=SP_16, pady=10`. Kartu header toolbar menggunakan `corner_radius=8, border_width=1, border_color=BORDER_DEFAULT, pady=(0, 8)`.
-   * **Grid Pembagian 2 Panel (Split Statis)**:
-     * `body_split = tk.Frame(container, bg=BG_MAIN)` dengan `rowconfigure(0, weight=1)`.
-     * `columnconfigure(0, weight=1, minsize=480)` untuk Panel Kiri (Tabel Antrean).
-     * `columnconfigure(1, weight=1, minsize=420)` untuk Panel Kanan (Studio Pratinjau Kertas & Kontrol Cetak).
-     * Penataan grid simetris: Panel Kiri di `grid(row=0, column=0, sticky="nsew", padx=(0, 8))` dan Panel Kanan di `grid(row=0, column=1, sticky="nsew", padx=(8, 0))`.
-   * **Harmonisasi Komponen & Input Form**:
-     * Seluruh kartu kontainer panel kiri dan kanan wajib bersudut seragam `corner_radius=8, border_width=1, border_color=BORDER_DEFAULT`.
-     * Input pencarian filter antrean menggunakan `ctk.CTkEntry` dengan `corner_radius=4, border_width=1, border_color=BORDER_DEFAULT` (Bab 8.5).
-     * Seluruh Treeview tabel antrean wajib memanggil `setup_treeview_zebra_striping(self.tree)` dengan pewarnaan selang-seling `tags=(get_zebra_tag(idx),)`.
+5. **Antrean & Pratinjau Cetak (`barcode_print_view.py`, `pricetag_view.py`)**: dua panel (antrean kiri, pratinjau dan kontrol cetak kanan) dengan `sticky="nsew"` dan `weight=1`. Gaya mengikuti skill (`references/cetak.md`).
 
 6. **Standar Jendela Utama Close-Only & Anti-Minimize / Anti-Restore (`MainWindow`)**:
    * **Tujuan Operasional Stasiun POS**: Terminal kasir TOKOKU POS beroperasi sebagai stasiun point-of-sale khusus toko di mana jendela aplikasi harus selalu memenuhi layar (`zoomed` / layar penuh bermenu) agar kasir tidak terdistraksi oleh desktop OS atau aplikasi latar belakang lainnya, serta mencegah jendela kasir terminimize secara tidak sengaja saat melayani pelanggan.
@@ -552,10 +438,10 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
    * **Protokol Penutupan Aplikasi**: Tombol Close (`X`) tetap aktif dan terikat ke protokol `WM_DELETE_WINDOW` yang memicu dialog konfirmasi keluar terverifikasi (`_do_exit_app`), memastikan kasir tidak keluar tanpa sengaja atau meninggalkan sesi aktif tanpa logout/tutup shift. Saat jendela ditutup, `destroy()` merestorasi window procedure asli secara bersih.
 
 7. **Standar Tata Letak Layar Penuh (Full-Width), Quick Action Launcher Kompak, & TTL Cache 30 Detik (`MainWindow` & `DashboardView`)**:
-   * **Arsitektur Tanpa Sidebar Fisik (Zero-Sidebar Reflow)**: Sidebar kiri permanen ditiadakan untuk memberikan ruang pandang 100% penuh (Full-Width) bagi monitor kasir (1366x768). Seluruh navigasi hierarkis lengkap dipusatkan di **Top Menu Bar** (11 kategori menu berkode angka), sedangkan tombol `[⬅ Menu Utama (Dashboard)]` di content topbar memfasilitasi alur kerja kembali yang seragam.
+   * **Arsitektur Tanpa Sidebar Fisik (Zero-Sidebar Reflow)**: tidak ada sidebar permanen. Navigasi lewat Top Menu Bar (11 cascade); tombol kembali ke dashboard hanya tampil di luar dashboard.
    * **Eliminasi Banner Header Toko Duplikat**: Banner judul toko di dalam kanvas dashboard ditiadakan karena nama toko, station POS, operator kasir, dan jam aktif telah tersaji permanen di bilah atas aplikasi (`MainWindow.header_bar`), menghemat ruang vertikal sebesar **~70 px**.
    * **Quick Action Launcher Kompak (Hemat Ruang Vertikal)**:
-     * Menyajikan 8 menu operasional paling sering digunakan dalam format kartu horizontal ramping (*single-line pill*, tinggi **~26 px**, menghemat **~55 px**):
+     * Menyajikan 8 menu operasional paling sering digunakan (sesuai `DASHBOARD_QUICK_ACTIONS`):
        1. 🛒 `pos` (**Kasir Penjualan [F1]**)
        2. 🔄 `sales_return` (**Retur Penjualan**)
        3. ⏱️ `shift` (**Buka / Tutup Shift**)
@@ -564,8 +450,7 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
        6. 📥 `procurement` (**Pembelian & PO**)
        7. 📋 `inventory` (**Stok Opname KKSO**)
        8. 🏷️ `master_promos` (**Pembuatan Promosi**)
-     * Status sinkronisasi (*"Diperbarui: [Waktu] WIB"*) dan tombol `"Segarkan [F5]"` diintegrasikan langsung pada sisi kanan baris header Quick Launcher (0 baris vertikal tambahan).
-     * **Total Penghematan Ruang Vertikal: >125 px**, memastikan grafik tren penjualan linear dan tabel 8 baris produk terlaris / transaksi kasir tampil utuh tanpa terpotong pada monitor standar.
+     * Status "Diperbarui" dan tombol "Segarkan [F5]" masing-masing hanya muncul satu kali.
    * **TTL Cache 30 Detik & Pintasan Segarkan [F5]**:
      * Pemanggilan `DashboardView.load_data(force=False)` menerapkan TTL cache 30 detik: jika pengguna beralih bolak-balik antara POS dan Dashboard dalam rentang <30 detik, data analitik tidak di-fetch ulang ke database sehingga perpindahan terjadi instan dalam **<45 ms**.
      * Tombol `"Segarkan [F5]"` dan pintasan keyboard global `<F5>` disediakan untuk memicu pembaruan paksa (`load_data(force=True)`) kapan saja dibutuhkan.
@@ -595,16 +480,14 @@ Arsitektur antarmuka TOKOKU POS Desktop membagi seluruh interaksi antarmuka ke d
 * ❌ **Jangan** menghitung HPP penjualan dari `Product.buy_price` saat ini; selalu gunakan `TransactionDetail.line_cost` / `product_avg_costs.avg_cost`.
 * ❌ **Jangan** menggunakan akun `1502` (Akumulasi Penyusutan) untuk PPN; gunakan `1401` untuk PPN Masukan dan `2103` untuk Utang Pajak (PPN Keluaran).
 * ❌ **Jangan** memasukkan `product_avg_costs` ke dalam `master_models` full-replace di `app/sync_service.py`.
-* ❌ **Jangan** mengubah jumlah `MENU_CASCADES` (wajib 11) atau entri `SIDEBAR_ORDER`/`SIDEBAR_RULES` (wajib 12) di `desktop/navigation_registry.py`.
+* ❌ **Jangan** mengubah jumlah `MENU_CASCADES` (wajib 11) atau `DASHBOARD_QUICK_ACTIONS`/`SIDEBAR_ORDER`/`SIDEBAR_RULES` (wajib 8) di `desktop/navigation_registry.py`.
 * ❌ **Jangan** mendeklarasikan route dinamis `/{id}` di atas subroute statis pada router FastAPI.
 
 ### 10.2 Checklist Verifikasi Sebelum Menyelesaikan Tugas
 1. [ ] **Performa & Kerampingan**: Tidak ada *N+1 query* di dalam loop, tidak ada duplikasi kode (menggunakan helper standar), dan tidak ada *dead code* / impor tak terpakai.
 2. [ ] **Kompilasi Sintaks Bersih**: `Scripts\python.exe -m py_compile <file_yang_diubah>` berjalan tanpa error.
 3. [ ] **Kepatuhan UX/UI & Laporan**:
-   * Semua tombol memakai `UIButton` / `create_btn_*` (`size="sm"` di bar filter/paginasi, `size="md"` di header/modal).
-   * Input tanggal berukuran `width=95, height=28, font=(FONT_NAME, 9), corner_radius=6` + tombol `"Pilih Tgl"` (`size="sm"`), dan input cari berukuran `width=260, height=28, font=(FONT_NAME, 9), corner_radius=6` + `attach_focus_lifecycle()`.
-   * Semua `ttk.Treeview` memanggil `setup_treeview_zebra_striping()`, kolom nominal Rupiah memakai `anchor="e"`, dan dilengkapi `TablePaginator`.
-   * Pembukaan laporan menggunakan jendela *Standalone Fullscreen* (`state("zoomed")`) dengan *Singleton Guard* (`_open_report_windows`) sehingga tidak dapat dibuka 2 kali.
+   * Ikuti prosedur dan checklist skill `desktop-retail-ui`; laporkan Lolos, Gagal, atau Belum diuji.
+   * Laporan dibuka di jendela standalone dengan singleton guard (`_open_report_windows`).
 4. [ ] **Database, Migrasi, & Akuntansi**: Perubahan model disertai `MigrationStep` idempoten di `app/migrations.py`, jurnal seimbang (`total_debit == total_credit`), dan restore backup lama otomatis memicu migrasi terbaru.
 5. [ ] **Test Suite Hijau**: Seluruh unit test dan invarian test terkait lulus (`Scripts\python.exe -m pytest ...`).

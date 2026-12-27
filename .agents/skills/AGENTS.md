@@ -30,3 +30,10 @@ Take the first option that fully works:
 Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for.
 
 (Yes, this file also applies to agents working on the ponytail repo itself. Especially to them.)
+
+## TOKOKU project rules
+
+- Engineering rules, architecture and invariants: `gemini.md`.
+- Any UI work (screen, dialog, form, table, theme, print preview, slow or frozen UI): read `.agents/skills/desktop-retail-ui/SKILL.md` and the references it points to before editing. It wins over other documents and docstrings on appearance.
+- "Smallest change" limits how much code you write, not what the skill requires: still audit first, fix shared components at the source, and verify.
+- For UI work the skill's report (per rule: Lolos, Gagal, Belum diuji) replaces the one-or-two-line ending above.
