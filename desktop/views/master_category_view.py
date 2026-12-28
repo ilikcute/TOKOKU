@@ -22,7 +22,7 @@ from desktop.styles import (
     scale_dpi,
     setup_treeview_zebra_striping,
 )
-from desktop.spacing import SP_4, SP_8, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.design_system import (
     FONT_BODY,
     FONT_LABEL,
@@ -305,7 +305,7 @@ class MasterCategoryView(SearchDebounceMixin, tk.Frame):
 
         # Bottom Action Bar Button
         btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Kategori", size="md")
-        btn_save.pack(side="right", padx=(0, 0))
+        btn_save.pack(side="right", padx=(SP_8, SP_0))
         dlg._sync_footer_order()
 
         fit_modal_height(dlg, inner, self)

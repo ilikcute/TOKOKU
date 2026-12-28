@@ -13,7 +13,7 @@ from desktop.design_system import (
     clear_combobox_selection,
     create_text_input,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16, SP_24
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.styles import (
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
@@ -473,7 +473,7 @@ class RolePermissionDialog(StandardModal):
                     column=idx % 2,
                     sticky="w",
                     padx=(SP_0, SP_12) if idx % 2 == 0 else (SP_12, SP_0),
-                    pady=SP_2,
+                    pady=SP_4,
                 )
 
         self.after_idle(lambda: self._perm_scroll.canvas.yview_moveto(0.0) if self.winfo_exists() else None)

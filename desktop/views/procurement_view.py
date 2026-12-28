@@ -14,8 +14,8 @@ from tkinter import ttk
 from desktop.styles import BG_MAIN, COLOR_CYAN, FONT_NAME
 from desktop.spacing import (
     SP_0,
-    SP_6,
-    SP_10,
+    SP_4,
+    SP_8,
     SP_12,
     SP_16,
 )
@@ -48,25 +48,17 @@ class ProcurementView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN)
         container.pack(fill="both", expand=True)
 
-        # 1. Header Toolbar (Slim Unified Layout)
+        # 1. Header Toolbar (Slim Unified Layout; Segarkan tab aktif via F5)
         head_row = tk.Frame(container, bg=BG_MAIN)
-        head_row.pack(fill="x", padx=SP_16, pady=(SP_10, SP_6))
+        head_row.pack(fill="x", padx=SP_16, pady=(SP_8, SP_4))
 
         tk.Label(
             head_row,
-            text="SIKLUS PENGADAAN & PEMBELIAN BARANG (SUPPLY CHAIN)",
+            text="Siklus Pengadaan & Pembelian Barang",
             font=FONT_LABEL,
             fg=COLOR_CYAN,
             bg=BG_MAIN
         ).pack(side="left")
-
-        btn_refresh = create_btn_secondary(
-            head_row,
-            text="Refresh Semua Data",
-            command=self.load_all_data,
-            size="sm"
-        )
-        btn_refresh.pack(side="right")
 
         # 2. Main Notebook Container untuk 4 Tahapan
         self.notebook = ttk.Notebook(container)

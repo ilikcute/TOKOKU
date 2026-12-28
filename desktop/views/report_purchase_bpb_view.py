@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
+    safe_after,
     BG_INFO_CONTAINER,
     BG_INPUT_MUTED,
     BG_MAIN,
@@ -40,13 +41,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
-    SP_2,
     SP_4,
-    SP_6,
-    SP_8,
 )
 from desktop.design_system import (
     FONT_CAPTION,
@@ -97,14 +95,14 @@ class BPBDetailModal(StandardModal):
             self.bottom_bar, text="Export Excel",
             command=self._export_detail_excel, size="sm"
         )
-        btn_export.pack(side="right", padx=(SP_0, SP_10))
+        btn_export.pack(side="right", padx=(SP_0, SP_8))
 
-        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
+        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_8)
         main_frame.pack(fill="both", expand=True)
 
         # Meta Info Card (Structured 4-Column Grid)
         meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        meta_card.pack(fill="x", pady=(SP_0, SP_10))
+        meta_card.pack(fill="x", pady=(SP_0, SP_8))
 
         meta_grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         meta_grid.pack(fill="x")
@@ -234,7 +232,7 @@ padx=SP_16, pady=SP_8
             sum_box,
             text=sum_txt,
             font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_INPUT_MUTED,
-            padx=SP_12, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
+            padx=SP_12, pady=SP_4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
         )
         lbl_bpb_summary.pack(side="right")
         auto_wrap_label(lbl_bpb_summary)
@@ -243,7 +241,7 @@ padx=SP_16, pady=SP_8
         tk.Label(
             parent, text=label, font=FONT_LABEL,
             fg=TEXT_MUTED, bg=BG_SURFACE_CARD, anchor="w"
-        ).grid(row=row, column=col, sticky="w", padx=(SP_0 if col == 0 else SP_16, SP_6), pady=SP_4)
+        ).grid(row=row, column=col, sticky="w", padx=(SP_0 if col == 0 else SP_16, SP_4), pady=SP_4)
 
         tk.Label(
             parent, text=str(val), font=FONT_LABEL if is_bold else FONT_CAPTION,
@@ -469,7 +467,7 @@ padx=SP_16, pady=SP_8
                 return
             messagebox.showerror("Error", f"Gagal mengexport ke Excel: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_purchase_bpb_view:bg_1")
 
 
 class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
@@ -508,14 +506,14 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         # 1. HEADER & FILTER CARD (Single Compact Card)
         # ---------------------------------------------------------------------
         top_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        top_card.pack(fill="x", pady=(SP_0, SP_10))
+        top_card.pack(fill="x", pady=(SP_0, SP_8))
 
         top_inner = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         top_inner.pack(fill="x")
 
         # Filter Controls Row 1: Periode + Preset + Filter + Ekspor & Rincian (rata kanan)
         filt_row = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
-        filt_row.pack(fill="x", pady=(scale_dpi(SP_2), scale_dpi(SP_8)))
+        filt_row.pack(fill="x", pady=(scale_dpi(SP_4), scale_dpi(SP_8)))
 
         tk.Label(
             filt_row, text="Periode:", font=font_px(FONT_SIZE_BODY, "bold"),
@@ -540,7 +538,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         act_box = tk.Frame(filt_row, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         make_toolbar_button(
-            act_box, create_btn_secondary, text="Filter", command=self.load_data,
+            act_box, create_btn_secondary, text="Tampilkan", command=self.load_data,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
 
@@ -552,24 +550,24 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         self.cb_supplier = ds_filter_combobox(filt_row2, values=["Semua Supplier"], width=18, command=lambda e: self.apply_filters())
         self.cb_supplier.current(0)
         self.cb_supplier.bind("<<ComboboxSelected>>", lambda _e: self.load_data())
-        self.cb_supplier.pack(side="left", padx=(SP_0, SP_10))
+        self.cb_supplier.pack(side="left", padx=(SP_0, SP_8))
 
         self.ent_search = ds_search_entry(
             filt_row2, placeholder_text="Cari No. BPB / PO / Surat Jalan...", width=240,
             command=self._schedule_bpb_search
         )
-        self.ent_search.pack(side="left", padx=(SP_0, SP_6))
+        self.ent_search.pack(side="left", padx=(SP_0, SP_4))
 
         self.btn_detail = create_btn_primary(
             filt_row2, text="Lihat Rincian BPB",
-            command=self._view_selected_detail, padx=SP_16, pady=SP_6
+            command=self._view_selected_detail, padx=SP_16, pady=SP_4
         )
-        self.btn_detail.pack(side="right", padx=(SP_6, SP_0))
+        self.btn_detail.pack(side="right", padx=(SP_4, SP_0))
         self.btn_detail.configure(state="disabled")
 
         btn_export = create_btn_secondary(
             filt_row2, text="Export Excel",
-            command=self._export_summary_excel, padx=SP_12, pady=SP_6
+            command=self._export_summary_excel, padx=SP_12, pady=SP_4
         )
         btn_export.pack(side="right")
 
@@ -577,7 +575,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         # 2. KPI SUMMARY CARDS
         # ---------------------------------------------------------------------
         kpi_frame = tk.Frame(container, bg=BG_MAIN)
-        kpi_frame.pack(fill="x", pady=(SP_0, SP_10))
+        kpi_frame.pack(fill="x", pady=(SP_0, SP_8))
 
         # 5 KPI Cards in a Grid
         for i in range(5):
@@ -597,7 +595,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         )
         # KPI 4: Total Faktur BPB
         self.kpi_total_docs = self._create_kpi_card(
-            kpi_frame, 3, "TOTAL FAKTUR BPB", "0 Dokumen", COLOR_PURPLE, BG_PURPLE_CONTAINER
+            kpi_frame, 3, "Total Faktur BPB", "0 Dokumen", TEXT_PRIMARY, BG_SURFACE_CARD
         )
         # KPI 5: Total Supplier
         self.kpi_total_supp = self._create_kpi_card(
@@ -614,7 +612,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
         self.paginator = TablePaginator(table_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
         self.paginator.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_8))
 
-        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
+        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tbl_box.pack(fill="both", expand=True)
 
         cols = ("no", "receipt_no", "receipt_date", "po_no", "delivery_note_no", "supplier_name", "store_name", "item_count", "total_qty", "dpp", "tax_amount", "total_amount", "received_by")
@@ -682,7 +680,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
                 self.after_cancel(job)
             except Exception:
                 pass
-        self._bpb_search_job = self.after(300, lambda: self.load_data() if self.winfo_exists() else None)
+        self._bpb_search_job = safe_after(self, 300, lambda: self.load_data() if self.winfo_exists() else None)
 
     def _selected_supplier_id(self):
         sel = self.cb_supplier.get() if hasattr(self, "cb_supplier") else ""
@@ -767,7 +765,7 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
             self.paginator.update_pagination(getattr(self, "paginator", None) and self.paginator.total_items or 0)
             messagebox.showerror("Gagal Memuat Laporan", f"Gagal memuat rekap penerimaan barang:\n{err}", parent=self)
 
-        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self, channel="report_purchase_bpb_view:bg_2")
 
     def apply_filters(self):
         """Menerapkan filter pencarian teks dan supplier pada dataset yang ada di memori"""
@@ -1111,4 +1109,4 @@ class ReportPurchaseBPBView(KPICardMixin, tk.Frame):
                 return
             messagebox.showerror("Error", f"Gagal mengexport ke Excel: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_purchase_bpb_view:bg_3")

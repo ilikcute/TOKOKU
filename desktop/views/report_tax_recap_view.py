@@ -36,13 +36,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
-    SP_2,
     SP_4,
-    SP_6,
-    SP_8,
 )
 from desktop.design_system import (
     FONT_BODY,
@@ -94,7 +91,7 @@ class TaxInvoiceStandardModal(StandardModal):
         btn_save_txt = create_btn_save(
             self.bottom_bar, text="Simpan Dokumen Teks", command=self._save_as_text, size="sm", variant="outline"
         )
-        btn_save_txt.pack(side="right", padx=(SP_0, SP_10))
+        btn_save_txt.pack(side="right", padx=(SP_0, SP_8))
 
         txt_card = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         txt_card.pack(fill="both", expand=True)
@@ -217,6 +214,7 @@ class TaxInvoiceStandardModal(StandardModal):
             on_done=lambda p: self.winfo_exists() and messagebox.showinfo("Berhasil", f"Dokumen Faktur Pajak berhasil disimpan ke:\n{p}", parent=self),
             on_error=lambda e: self.winfo_exists() and messagebox.showerror("Gagal Simpan", f"Terjadi kesalahan saat menyimpan file: {e}", parent=self),
             root=self,
+            channel="report_tax_recap_view:bg_4",
         )
 
 
@@ -369,7 +367,7 @@ class ReportTaxRecapView(tk.Frame):
         self.lbl_sub_masukan = tk.Label(self.kpi_banner, text="DPP: Rp 0 | 0 BPB")
         self.lbl_kpi_retur_beli = tk.Label(self.kpi_banner, text="Rp 0")
         self.lbl_sub_retur_beli = tk.Label(self.kpi_banner, text="Pengurang Masukan")
-        self.lbl_kpi_badge_title = tk.Label(self.kpi_banner, text="STATUS SPT MASA")
+        self.lbl_kpi_badge_title = tk.Label(self.kpi_banner, text="Status SPT Masa")
         self.lbl_kpi_status_nominal = tk.Label(self.kpi_banner, text="Rp 0")
         self.lbl_sub_status = tk.Label(self.kpi_banner, text="Nihil (Seimbang)")
 
@@ -403,7 +401,7 @@ class ReportTaxRecapView(tk.Frame):
         self.tree_spt.column("keterangan", width=220, anchor="w")
 
         setup_treeview_zebra_striping(self.tree_spt)
-        self.tree_spt.pack(fill="both", expand=True, padx=SP_6, pady=SP_6)
+        self.tree_spt.pack(fill="both", expand=True, padx=SP_4, pady=SP_4)
 
     def _build_tab_keluaran(self):
         container = tk.Frame(self.tab_keluaran, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
@@ -472,7 +470,7 @@ class ReportTaxRecapView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         self.paginator_masukan = TablePaginator(container, self._render_tab_masukan, page_size=25, bg=BG_SURFACE_CARD)
-        self.paginator_masukan.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+        self.paginator_masukan.pack(fill="x", side="bottom", pady=(SP_4, SP_0))
 
         tbl_frame = tk.Frame(container, bg=BG_SURFACE_CARD)
         tbl_frame.pack(fill="both", expand=True)
@@ -519,7 +517,7 @@ class ReportTaxRecapView(tk.Frame):
         container.pack(fill="both", expand=True)
 
         self.paginator_retur = TablePaginator(container, self._render_tab_retur, page_size=25, bg=BG_SURFACE_CARD)
-        self.paginator_retur.pack(fill="x", side="bottom", pady=(SP_6, SP_0))
+        self.paginator_retur.pack(fill="x", side="bottom", pady=(SP_4, SP_0))
 
         tbl_frame = tk.Frame(container, bg=BG_SURFACE_CARD)
         tbl_frame.pack(fill="both", expand=True)
@@ -672,7 +670,7 @@ class ReportTaxRecapView(tk.Frame):
             self.lbl_status_sync.config(text="Gagal memuat", fg=COLOR_RED)
             messagebox.showerror("Kesalahan", f"Gagal memuat rincian rekapitulasi PPN:\n{err}", parent=self)
 
-        run_in_background(_fetch, on_done=_callback, on_error=_on_error, root=self)
+        run_in_background(_fetch, on_done=_callback, on_error=_on_error, root=self, channel="report_tax_recap_view:bg_1")
 
     def _update_store_combobox(self):
         vals = ["Semua Cabang / Toko"]
@@ -982,6 +980,7 @@ class ReportTaxRecapView(tk.Frame):
                 on_done=_on_written,
                 on_error=lambda e: self.winfo_exists() and messagebox.showerror("Kesalahan Simpan", f"Gagal menyimpan file CSV:\n{e}", parent=self),
                 root=self,
+            channel="report_tax_recap_view:bg_5",
             )
 
         def _on_export_error(err):
@@ -989,7 +988,7 @@ class ReportTaxRecapView(tk.Frame):
                 return
             messagebox.showerror("Gagal Ekspor", f"Gagal mengambil data untuk ekspor e-Faktur:\n{err}", parent=self)
 
-        run_in_background(_fetch, on_done=_callback, on_error=_on_export_error, root=self)
+        run_in_background(_fetch, on_done=_callback, on_error=_on_export_error, root=self, channel="report_tax_recap_view:bg_2")
 
     # -------------------------------------------------------------------------
     # Ekspor Excel Lengkap Rekap SPT Masa PPN
@@ -1147,4 +1146,4 @@ class ReportTaxRecapView(tk.Frame):
                 return
             messagebox.showerror("Gagal Ekspor", f"Terjadi kesalahan saat mengekspor ke Excel:\n{str(err)}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_tax_recap_view:bg_3")

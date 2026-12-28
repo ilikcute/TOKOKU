@@ -13,7 +13,7 @@ Respons klik/ketik < 100ms, buka layar < 1 detik, hasil pencarian < 300ms setela
 
 ## Data (WAJIB)
 - Pagination, filter, dan sort dilakukan di query. Jangan memuat seluruh tabel.
-- Default 50 baris per halaman.
+- Default 25 baris per halaman (dapat dipilih 15/25/50/100/Semua pada TablePaginator).
 - Search debounce 300ms (`after` dan `after_cancel`).
 - Laporan besar diproses di latar dengan progres dan tombol batal.
 

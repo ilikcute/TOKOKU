@@ -41,7 +41,7 @@ from desktop.styles import (
     get_zebra_tag,
     attach_focus_lifecycle,
 )
-from desktop.spacing import SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import SP_4, SP_8, SP_12, SP_16
 from desktop.design_system import (
     build_action_toolbar, build_page_container, build_toolbar, build_tree_card,
     create_combobox_input, create_text_input, fit_modal_height,
@@ -144,7 +144,7 @@ class ManualAttendanceModal(StandardModal):
         d_row.pack(fill="x")
         d_wrap, self.ent_date = create_text_input(d_row)
         self.ent_date.insert(0, str(self.prefill.get("attendance_date") or today_wib()))
-        d_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        d_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_4)))
         create_btn_datepicker(d_row, target_entry=self.ent_date, size="md", parent_modal=self).pack(side="left")
 
         c_st = tk.Frame(grid_ds, bg=BG_SURFACE_CARD)
@@ -286,10 +286,7 @@ class AttendanceView(tk.Frame):
             grp_primary, create_btn_primary, text="Cetak ID Card QR", command=self._open_id_card_dialog, size="md"
         )
         make_toolbar_button(
-            grp_data, create_btn_secondary, text="Input / Koreksi Manual", command=self._open_manual_dialog, size="md", gap=SP_8
-        )
-        make_toolbar_button(
-            grp_data, create_btn_secondary, text="Segarkan", command=self.load_data, size="md"
+            grp_data, create_btn_secondary, text="Input / Koreksi Manual", command=self._open_manual_dialog, size="md", gap=0
         )
         self._action_bar = action_bar
         self._toolbar_groups = (grp_primary, _grp_sel, grp_data)
@@ -303,7 +300,7 @@ class AttendanceView(tk.Frame):
             r2, width=22,
             command=lambda _: self.load_data()
         )
-        self.cb_store.pack(side="left", padx=(0, SP_10))
+        self.cb_store.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(r2, text="Tanggal:").pack(side="left", padx=(0, SP_4))
         self.ent_date = ds_search_entry(
@@ -330,9 +327,9 @@ class AttendanceView(tk.Frame):
 
         # 2. PROMINENT SCANNER KIOSK CARD
         kiosk_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        kiosk_card.pack(fill="x", pady=(0, SP_6))
+        kiosk_card.pack(fill="x", pady=(0, SP_4))
 
-        kiosk_inner = tk.Frame(kiosk_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
+        kiosk_inner = tk.Frame(kiosk_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         kiosk_inner.pack(fill="x")
 
         scan_left = tk.Frame(kiosk_inner, bg=BG_SURFACE_CARD)
@@ -366,7 +363,7 @@ class AttendanceView(tk.Frame):
         create_btn_primary(scan_box_row, text="Catat Absen", command=self._on_scan_return, size="sm").pack(side="right")
 
         self.feedback_frame = tk.Frame(
-            kiosk_inner, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6,
+            kiosk_inner, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_4,
             relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT
         )
         self.feedback_frame.pack(side="right", fill="y")
@@ -395,7 +392,7 @@ class AttendanceView(tk.Frame):
             fg=TEXT_PRIMARY,
             compact=False
         )
-        self.paginator.pack(fill="x", side="bottom", padx=SP_10, pady=(0, SP_6), before=tree_box)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_8, pady=(0, SP_4), before=tree_box)
 
         columns_spec = (
             ("no", "No.", 45, "center"),
@@ -544,7 +541,12 @@ class AttendanceView(tk.Frame):
         for i, r in enumerate(records):
             idx = start_idx + i + 1
             att_date = r.get("attendance_date") or "-"
-            nik = str(r.get("nik")) if r.get("nik") else (r.get("display_nik") or "-")
+            from desktop.locale_id import mask_nik_display
+            can_view_nik = bool(
+                hasattr(self.main_app, "has_permission")
+                and self.main_app.has_permission(["settings_rbac", "attendance_manage"])
+            )
+            nik = mask_nik_display(str(r.get("nik")) if r.get("nik") else r.get("display_nik"), can_view_full=can_view_nik)
             name = r.get("user_name") or "-"
             role = r.get("user_role") or "-"
 

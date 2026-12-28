@@ -35,13 +35,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
-    SP_2,
     SP_4,
-    SP_6,
-    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -83,7 +80,7 @@ class SalesReturnDetailModal(StandardModal):
     def _build_ui(self):
         self.btn_cancel.configure(text="Tutup [Esc]")
 
-        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
+        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_8)
         main_frame.pack(fill="both", expand=True)
 
         meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
@@ -129,7 +126,7 @@ class SalesReturnDetailModal(StandardModal):
         p_inner = tk.Frame(prod_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         p_inner.pack(fill="both", expand=True)
 
-        tk.Label(p_inner, text="RINCIAN BARANG YANG DIKEMBALIKAN", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_8))
+        tk.Label(p_inner, text="Rincian Barang yang Dikembalikan", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_8))
 
         cols = ("name", "barcode", "qty", "unit", "price", "subtotal")
         tree = ttk.Treeview(p_inner, columns=cols, show="headings", height=6)
@@ -174,9 +171,9 @@ class SalesReturnDetailModal(StandardModal):
 
         # Total Refund Highlight Card
         tot_card = tk.Frame(p_inner, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        tot_card.pack(fill="x", pady=(SP_10, SP_0))
+        tot_card.pack(fill="x", pady=(SP_8, SP_0))
 
-        tk.Label(tot_card, text="TOTAL DANA REFUND DIKEMBALIKAN:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
+        tk.Label(tot_card, text="Total Dana Refund Dikembalikan:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(side="left")
         tk.Label(tot_card, text=format_rupiah(subtotal_v), font=FONT_BOLD, fg=COLOR_GREEN, bg=BG_INPUT_MUTED).pack(side="right")
 
 
@@ -213,15 +210,15 @@ class ReportSalesReturnView(tk.Frame):
 
         self.kpi_cards = {}
         cards_cfg = [
-            ("total_count", "TOTAL FREKUENSI RETUR", "0 Transaksi", BG_DARK_RED, COLOR_RED),
-            ("total_qty", "TOTAL BARANG DIRETUR", "0 Unit / PCS", BG_DARK_BLUE, COLOR_CYAN),
-            ("total_refund", "TOTAL DANA REFUND", "Rp 0", BG_DARK_TEAL, COLOR_GREEN),
+            ("total_count", "Total Frekuensi Retur", "0 Transaksi", BORDER_DEFAULT, COLOR_RED),
+            ("total_qty", "Total Barang Diretur", "0 Unit / PCS", BORDER_DEFAULT, TEXT_PRIMARY),
+            ("total_refund", "Total Dana Refund", "Rp 0", BORDER_DEFAULT, TEXT_PRIMARY),
         ]
         for col_idx, (key, title, default_val, border_col, text_col) in enumerate(cards_cfg):
             card = ctk.CTkFrame(kpi_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
             card.grid(row=0, column=col_idx, sticky="ew", padx=SP_4 if col_idx == 1 else SP_0)
 
-            inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
+            inner = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
             inner.pack(fill="both", expand=True)
 
             tk.Label(inner, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
@@ -234,7 +231,7 @@ class ReportSalesReturnView(tk.Frame):
         main_card.pack(fill="both", expand=True)
 
         # 3. Toolbar & Filter (Unified Single Card)
-        tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         tb.pack(fill="x")
 
         # Row 1: Filter Periode & Aksi (+ Ekspor rata kanan)
@@ -291,11 +288,11 @@ class ReportSalesReturnView(tk.Frame):
             main_card, on_page_changed_callback=lambda: self.load_data(reset_page=False),
             page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
         )
-        self.paginator.pack(fill="x", side="bottom", padx=SP_12, pady=SP_6)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_12, pady=SP_4)
 
         # 5. Treeview Table & Scrollbars
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_12)
-        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_6))
+        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_4))
 
         columns = (
             "no", "trx_no", "date", "product_name", "barcode", "qty", "unit",
@@ -411,7 +408,7 @@ class ReportSalesReturnView(tk.Frame):
                 self.paginator.set_loading(False)
                 messagebox.showerror("Error", f"Gagal memuat data retur penjualan: {err}", parent=self)
 
-        run_in_background(_task, on_done=_on_success, on_error=_on_error, root=self)
+        run_in_background(_task, on_done=_on_success, on_error=_on_error, root=self, channel="report_sales_return_view:bg_1")
 
     def apply_filter(self):
         self.load_data(reset_page=True)
@@ -544,7 +541,7 @@ class ReportSalesReturnView(tk.Frame):
         def _on_error(err):
             messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_sales_return_view:bg_2")
 
     def _export_csv(self):
         if not self.filtered_data:
@@ -609,4 +606,4 @@ class ReportSalesReturnView(tk.Frame):
                 return
             messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
 
-        run_in_background(_bg_export_csv, on_done=_on_csv_done, on_error=_on_csv_err, root=self)
+        run_in_background(_bg_export_csv, on_done=_on_csv_done, on_error=_on_csv_err, root=self, channel="report_sales_return_view:bg_3")

@@ -38,13 +38,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
-    SP_2,
     SP_4,
-    SP_6,
-    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -93,9 +90,9 @@ class PurchaseReturnDetailModal(StandardModal):
         btn_export = create_btn_outline(
             self.bottom_bar, text="Export Detail ke Excel", command=self._export_detail_excel, size="sm"
         )
-        btn_export.pack(side="right", padx=(SP_0, SP_10))
+        btn_export.pack(side="right", padx=(SP_0, SP_8))
 
-        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
+        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_8)
         main_frame.pack(fill="both", expand=True)
 
         meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
@@ -134,7 +131,7 @@ class PurchaseReturnDetailModal(StandardModal):
         p_inner = tk.Frame(prod_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         p_inner.pack(fill="both", expand=True)
 
-        tk.Label(p_inner, text="DAFTAR BARANG YANG DIRETUR KE SUPPLIER", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_8))
+        tk.Label(p_inner, text="Daftar Barang yang Diretur ke Supplier", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_8))
 
         cols = ("no", "name", "barcode", "qty", "unit", "price", "subtotal", "reason")
         tree = ttk.Treeview(p_inner, columns=cols, show="headings", height=7)
@@ -183,7 +180,7 @@ class PurchaseReturnDetailModal(StandardModal):
 
         # Total Card
         tot_card = tk.Frame(p_inner, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        tot_card.pack(fill="x", pady=(SP_10, SP_0))
+        tot_card.pack(fill="x", pady=(SP_8, SP_0))
 
         tot_amount = float(self.ret_data.get("total_amount", sum(float(i.get("subtotal", 0.0)) for i in items)) or 0.0)
         tax_amount = float(self.ret_data.get("tax_amount", 0.0) or 0.0)
@@ -251,7 +248,7 @@ class PurchaseReturnDetailModal(StandardModal):
         def _on_error(err):
             messagebox.showerror("Export Gagal", f"Gagal mengekspor: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_purchase_return_view:bg_1")
 
 
 class ReportPurchaseReturnView(tk.Frame):
@@ -512,7 +509,7 @@ class ReportPurchaseReturnView(tk.Frame):
                 self._scaffold.set_exports_enabled(bool(self.filtered_data))
                 messagebox.showerror("Error", f"Gagal memuat data retur pembelian: {err}", parent=self)
 
-        run_in_background(_task, on_done=_on_success, on_error=_on_error, root=self)
+        run_in_background(_task, on_done=_on_success, on_error=_on_error, root=self, channel="report_purchase_return_view:bg_2")
 
     def apply_filter(self):
         self.load_data(reset_page=True)
@@ -664,7 +661,7 @@ class ReportPurchaseReturnView(tk.Frame):
                 return
             messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_purchase_return_view:bg_3")
 
     def _export_csv(self):
         if not self.filtered_data:
@@ -727,4 +724,4 @@ class ReportPurchaseReturnView(tk.Frame):
                 return
             messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_purchase_return_view:bg_4")

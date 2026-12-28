@@ -31,7 +31,7 @@ from desktop.design_system import (
     FONT_BODY, FONT_CAPTION, FONT_EMPHASIS, FONT_LABEL, FONT_SECTION, FONT_SUB_SECTION,
     create_combobox_input, create_text_input, fit_modal_height,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16
 from desktop.views.button_helper import create_btn_outline, create_btn_save, create_btn_cancel
 from desktop.views.modal_helper import StandardModal
 from desktop.api_client import api_client, run_in_background
@@ -78,7 +78,7 @@ class InstallmentPaymentModal(StandardModal):
         summary_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         summary_card.pack(fill="x", pady=(SP_0, scale_dpi(SP_12)))
 
-        sm_grid = tk.Frame(summary_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        sm_grid = tk.Frame(summary_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         sm_grid.pack(fill="x")
         sm_grid.columnconfigure(1, weight=1)
         sm_grid.columnconfigure(3, weight=1)
@@ -89,22 +89,22 @@ class InstallmentPaymentModal(StandardModal):
         rem_val = float(self.target_data.get("remaining_amount") or 0)
 
         # Info Ringkas
-        tk.Label(sm_grid, text="Supplier:" if is_ap else "Pelanggan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
-        tk.Label(sm_grid, text=self.target_data.get("supplier_name" if is_ap else "customer_name", "-"), font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
-        tk.Label(sm_grid, text="Jatuh Tempo:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_2)
-        tk.Label(sm_grid, text=str(self.target_data.get("due_date", "-")), font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(sm_grid, text="Supplier:" if is_ap else "Pelanggan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
+        tk.Label(sm_grid, text=self.target_data.get("supplier_name" if is_ap else "customer_name", "-"), font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=(SP_4, SP_12), pady=SP_4)
+        tk.Label(sm_grid, text="Jatuh Tempo:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_4)
+        tk.Label(sm_grid, text=str(self.target_data.get("due_date", "-")), font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=(SP_4, SP_0), pady=SP_4)
 
-        tk.Label(sm_grid, text="Total Tagihan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
-        tk.Label(sm_grid, text=format_rupiah(tot_val), font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
-        tk.Label(sm_grid, text="Sudah Dibayar:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_2)
-        tk.Label(sm_grid, text=format_rupiah(paid_val), font=FONT_CAPTION, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(sm_grid, text="Total Tagihan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_4)
+        tk.Label(sm_grid, text=format_rupiah(tot_val), font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(SP_4, SP_12), pady=SP_4)
+        tk.Label(sm_grid, text="Sudah Dibayar:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_4)
+        tk.Label(sm_grid, text=format_rupiah(paid_val), font=FONT_CAPTION, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_4, SP_0), pady=SP_4)
 
         if ret_val > 0:
-            tk.Label(sm_grid, text="Potongan Retur:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
-            tk.Label(sm_grid, text=format_rupiah(ret_val), font=FONT_CAPTION, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+            tk.Label(sm_grid, text="Potongan Retur:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_4)
+            tk.Label(sm_grid, text=format_rupiah(ret_val), font=FONT_CAPTION, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=(SP_4, SP_12), pady=SP_4)
 
-        rem_frame = tk.Frame(summary_card, bg=BG_ERROR, padx=SP_12, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        rem_frame.pack(fill="x", padx=SP_16, pady=(SP_0, SP_10))
+        rem_frame = tk.Frame(summary_card, bg=BG_ERROR, padx=SP_12, pady=SP_4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+        rem_frame.pack(fill="x", padx=SP_16, pady=(SP_0, SP_8))
         tk.Label(rem_frame, text=f"SISA TAGIHAN SAAT INI: {format_rupiah(rem_val)}", font=FONT_SUB_SECTION, fg=TEXT_ERROR, bg=BG_ERROR).pack(anchor="center")
 
         # Form Inputs (label di atas tiap field)

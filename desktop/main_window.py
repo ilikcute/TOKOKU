@@ -10,7 +10,7 @@ import io
 from PIL import Image, ImageTk
 from desktop.styles import FONT_MICRO, FONT_SECTION, FONT_SMALL, FONT_SUBTITLE
 from desktop.styles import FONT_HERO, FONT_ICON_LG, FONT_ICON_SM, FONT_ITALIC
-from desktop.spacing import SP_10, SP_16, SP_6, SP_8
+from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 
 def _setup_windows_dpi():
     if sys.platform == "win32":
@@ -49,7 +49,7 @@ except Exception:
 
 from desktop.styles import (
     apply_ttk_theme, set_window_icon, FONT_NAME,
-    BG_MAIN, BG_MAIN_CANVAS, BG_SIDEBAR_TEAL, BG_DARK_TEAL,
+    BG_MAIN, BG_MAIN_CANVAS, BG_SIDEBAR_TEAL,
     BG_HEADER_WHITE, BG_SURFACE_CARD, BORDER_CONTROL, BORDER_DEFAULT, COLOR_PRIMARY,
     COLOR_STORE_TITLE, COLOR_STORE_ADDR, COLOR_STORE_PHONE,
     TEXT_DARK, TEXT_PRIMARY, TEXT_MUTED, TEXT_PLACEHOLDER, TEXT_ON_DARK,
@@ -68,7 +68,7 @@ from desktop.styles import (
     font_px,
 )
 from desktop.views.button_helper import (
-    create_btn_dark, create_btn_success, create_btn_secondary, UIButton
+    create_btn_dark, create_btn_primary, create_btn_success, create_btn_secondary, UIButton
 )
 from desktop.locale_id import get_now_wib, format_date_id
 from desktop.config import client_config, save_client_config, update_client_config, SQLITE_DB_PATH
@@ -116,7 +116,7 @@ class MainWindow(tk.Tk):
             splash = tk.Toplevel(self)
             splash.overrideredirect(True)
             splash.attributes("-topmost", True)
-            splash.configure(bg=BG_DARK_TEAL)
+            splash.configure(bg=COLOR_PRIMARY)
 
             sw = self.winfo_screenwidth()
             sh = self.winfo_screenheight()
@@ -124,12 +124,12 @@ class MainWindow(tk.Tk):
             sy = max(0, (sh - 220) // 2)
             splash.geometry(f"420x220+{sx}+{sy}")
 
-            sf = tk.Frame(splash, bg=BG_DARK_TEAL, padx=24, pady=16)
+            sf = tk.Frame(splash, bg=COLOR_PRIMARY, padx=24, pady=16)
             sf.pack(fill="both", expand=True)
 
-            tk.Label(sf, text="", font=FONT_ICON_LG, bg=BG_DARK_TEAL, fg=TEXT_ON_DARK).pack()
-            tk.Label(sf, text="TOKOKU POS & INVENTORY", font=FONT_SUBTITLE, bg=BG_DARK_TEAL, fg=TEXT_ON_DARK).pack(pady=4)
-            lbl_splash_status = tk.Label(sf, text="Memuat antarmuka kasir & konfigurasi sistem...", font=FONT_MICRO, bg=BG_DARK_TEAL, fg=TEXT_EMERALD_LIGHT)
+            tk.Label(sf, text="", font=FONT_ICON_LG, bg=COLOR_PRIMARY, fg=TEXT_ON_DARK).pack()
+            tk.Label(sf, text="TOKOKU POS & INVENTORY", font=FONT_SUBTITLE, bg=COLOR_PRIMARY, fg=TEXT_ON_DARK).pack(pady=4)
+            lbl_splash_status = tk.Label(sf, text="Memuat antarmuka kasir & konfigurasi sistem...", font=FONT_MICRO, bg=COLOR_PRIMARY, fg=TEXT_ON_DARK)
             lbl_splash_status.pack(pady=4)
 
             pb_splash = ttk.Progressbar(sf, mode="indeterminate", length=280)
@@ -733,7 +733,7 @@ class MainWindow(tk.Tk):
         self.lbl_status_station.grid(row=0, column=1, padx=(0, gap), sticky="ns")
         self._attach_header_tooltip(
             self.lbl_status_station,
-            lambda: "Mode Offline Lokal — klik untuk rekoneksi ke server" if getattr(api_client, "is_offline_mode", False) else ""
+            self._get_station_status_tooltip,
         )
 
         self.lbl_shift_badge = tk.Label(
@@ -894,8 +894,8 @@ class MainWindow(tk.Tk):
         lbl_icon.pack(pady=(0, 4))
 
         tk.Label(
-            lock_card, text="SISTEM POS TOKOKU TERKUNCI",
-            font=FONT_SECTION, fg=BG_DARK_TEAL, bg=BG_SURFACE_CARD
+            lock_card, text="Sistem POS Tokoku Terkunci",
+            font=FONT_SECTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(pady=(0, 4))
 
         tk.Label(
@@ -905,8 +905,8 @@ class MainWindow(tk.Tk):
             wraplength=480
         ).pack(pady=(0, 16))
 
-        btn_login_center = create_btn_success(
-            lock_card, text="KLIK DISINI UNTUK LOGIN", size="lg", command=self._open_login_modal
+        btn_login_center = create_btn_primary(
+            lock_card, text="Masuk ke Aplikasi", size="md", command=self._open_login_modal
         )
         btn_login_center.pack(pady=(0, 12))
 
@@ -1578,8 +1578,7 @@ class MainWindow(tk.Tk):
 
         # 4. Jika kasir biasa mencoba keluar saat shift masih terbuka, minta otorisasi supervisor (Temuan 4)
         if has_open_shift and self.current_user:
-            u_role = (self.current_user.get("role") or "").lower()
-            if u_role not in ("admin", "supervisor") and not self.has_permission(["shift_close"]):
+            if not self.has_permission(["shift_close"]):
                 from desktop.views.supervisor_override_dialog import SupervisorOverrideDialog
                 SupervisorOverrideDialog(
                     self,
@@ -1893,7 +1892,7 @@ class MainWindow(tk.Tk):
         if not self.winfo_exists() or not getattr(self, "current_user", None):
             return
         from desktop.styles import BG_MODAL_CARD, BG_INPUT_FIELD, BORDER_FOCUS, TEXT_SECONDARY, attach_focus_lifecycle
-        from desktop.spacing import SP_6, SP_8, SP_10, SP_12, SP_16, FORM_LABEL_WIDTH
+        from desktop.spacing import SP_4, SP_8, SP_12, SP_16, FORM_LABEL_WIDTH
         from desktop.design_system import FONT_LABEL, FONT_BODY
         from desktop.views.modal_helper import StandardModal
         from desktop.views.button_helper import create_btn_primary
@@ -1907,28 +1906,22 @@ class MainWindow(tk.Tk):
             resizable=False,
         )
 
-        form = tk.Frame(dlg.card, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_16)
+        from desktop.design_system import create_text_input
+        form = tk.Frame(dlg.card_container, bg=BG_MODAL_CARD, padx=SP_16, pady=SP_8)
         form.pack(fill="both", expand=True)
-        form.columnconfigure(0, minsize=scale_dpi(FORM_LABEL_WIDTH))
-        form.columnconfigure(1, weight=1)
 
         ents = {}
         fields = (
-            ("cur", "Kata Sandi Lama:"),
-            ("new", "Kata Sandi Baru:"),
-            ("cfm", "Ulangi Sandi Baru:"),
+            ("cur", "Kata Sandi Lama"),
+            ("new", "Kata Sandi Baru"),
+            ("cfm", "Ulangi Sandi Baru"),
         )
-        for row_idx, (key, lbl) in enumerate(fields):
+        for key, lbl in fields:
             tk.Label(
-                form, text=lbl, font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MODAL_CARD, anchor="w"
-            ).grid(row=row_idx, column=0, sticky="w", padx=(SP_6, SP_10), pady=SP_8)
-            e = tk.Entry(
-                form, show="•", font=FONT_BODY, bg=BG_INPUT_FIELD, fg=TEXT_PRIMARY,
-                relief="solid", bd=1, highlightthickness=1,
-                highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_FOCUS,
-            )
-            e.grid(row=row_idx, column=1, sticky="ew", pady=SP_8, ipady=scale_dpi(4))
-            attach_focus_lifecycle(e)
+                form, text=lbl, font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CARD, anchor="w"
+            ).pack(fill="x", pady=(SP_0, SP_4))
+            wrap_e, e = create_text_input(form, show="•", font=FONT_BODY)
+            wrap_e.pack(fill="x", pady=(SP_0, SP_12))
             ents[key] = e
 
         def _logout_now():
@@ -1968,7 +1961,7 @@ class MainWindow(tk.Tk):
             e.bind("<Return>", _submit)
 
         dlg.btn_cancel.configure(text="Nanti (Logout)", command=_logout_now)
-        btn_save = create_btn_primary(dlg.bottom_bar, text="Simpan Kata Sandi Baru", command=_submit, size="sm")
+        btn_save = create_btn_primary(dlg.bottom_bar, text="Simpan Kata Sandi Baru", command=_submit, size="md")
         btn_save.pack(side="right", padx=(SP_8, 0))
         dlg.protocol("WM_DELETE_WINDOW", lambda: None)
         dlg.bind("<Escape>", lambda e: "break")
@@ -2011,7 +2004,13 @@ class MainWindow(tk.Tk):
         try:
             from desktop.sync_worker import run_sync_cycle
             from desktop.api_client import run_in_background
-            run_in_background(run_sync_cycle, root=self, channel="bg:sync_cycle", pool="maintenance")
+            run_in_background(
+                run_sync_cycle,
+                on_done=lambda _res: self._refresh_offline_sync_summary() if is_widget_alive(self) else None,
+                root=self,
+                channel="bg:sync_cycle",
+                pool="maintenance",
+            )
         except Exception as e:
             logger.debug(f"[MAIN] Trigger background sync failed: {e}")
 
@@ -2141,13 +2140,52 @@ class MainWindow(tk.Tk):
 
         self._update_offline_badge()
 
-    def _update_offline_badge(self):
-        if not hasattr(self, "lbl_status_station"):
+    def _get_station_status_tooltip(self) -> str:
+        from desktop.locale_id import format_timestamp_short_id
+        summary = getattr(self, "_offline_sync_summary", None) or {}
+        pending = int(summary.get("pending_total") or 0)
+        last_sync = summary.get("last_sync_time")
+        last_txt = format_timestamp_short_id(last_sync) if last_sync else "Belum pernah"
+        if getattr(api_client, "is_offline_mode", False):
+            return (
+                f"Mode Offline Lokal — klik untuk rekoneksi ke server\n"
+                f"Belum tersinkron: {pending} data | Sinkron terakhir: {last_txt}"
+            )
+        if pending > 0:
+            return f"Online — {pending} data offline belum tersinkron | Sinkron terakhir: {last_txt}"
+        return f"Online | Sinkron terakhir: {last_txt}"
+
+    def _refresh_offline_sync_summary(self):
+        """Ambil ringkasan antrean offline di thread latar tanpa menghalangi UI."""
+        try:
+            from desktop.sync_worker import get_offline_sync_summary
+            with non_blocking_busy():
+                run_in_background(
+                    get_offline_sync_summary,
+                    on_done=self._apply_offline_sync_summary,
+                    on_error=lambda _e: None,
+                    root=self,
+                    channel="main:offline_summary",
+                )
+        except Exception:
+            pass
+
+    def _apply_offline_sync_summary(self, summary):
+        if not is_widget_alive(self) or not isinstance(summary, dict):
+            return
+        self._offline_sync_summary = summary
+        self._render_station_badge()
+
+    def _render_station_badge(self):
+        if not hasattr(self, "lbl_status_station") or not is_widget_alive(self.lbl_status_station):
             return
         station = client_config.get("station_id") or client_config.get("register_no") or "POS-01"
+        summary = getattr(self, "_offline_sync_summary", None) or {}
+        pending = int(summary.get("pending_total") or 0)
         if getattr(api_client, "is_offline_mode", False):
+            badge_txt = f"{station} • Offline ({pending} belum sinkron)" if pending > 0 else f"{station} • Offline"
             self.lbl_status_station.configure(
-                text=f"{station} [OFFLINE LOKAL]",
+                text=badge_txt,
                 fg=TEXT_WARNING,
                 bg=BG_WARNING,
                 cursor="hand2",
@@ -2159,10 +2197,11 @@ class MainWindow(tk.Tk):
             self.lbl_status_station.bind("<space>", lambda e: self._reconnect_to_server())
             self.lbl_status_station.bind("<Button-1>", lambda e: self._reconnect_to_server())
         else:
+            badge_txt = f"{station} (Online • {pending} tertunda)" if pending > 0 else f"{station} (Online)"
             self.lbl_status_station.configure(
-                text=f"{station} (Online)",
-                fg=TEXT_PRIMARY,
-                bg=BG_MAIN,
+                text=badge_txt,
+                fg=TEXT_WARNING if pending > 0 else TEXT_PRIMARY,
+                bg=BG_WARNING if pending > 0 else BG_MAIN,
                 cursor="",
                 takefocus=0,
                 highlightthickness=0,
@@ -2170,6 +2209,10 @@ class MainWindow(tk.Tk):
             self.lbl_status_station.unbind("<Return>")
             self.lbl_status_station.unbind("<space>")
             self.lbl_status_station.unbind("<Button-1>")
+
+    def _update_offline_badge(self):
+        self._render_station_badge()
+        self._refresh_offline_sync_summary()
 
     def _reconnect_to_server(self):
         """Mencoba menghubungkan kembali ke Server Pusat dari Mode Offline tanpa memblokir UI."""
@@ -2396,27 +2439,9 @@ class MainWindow(tk.Tk):
     def _load_stores(self):
         def _fetch():
             if not api_client.token:
-                # Jika belum login, ambil profil toko dari SQLite mirror lokal
-                try:
-                    import sqlite3
-                    if not os.path.exists(SQLITE_DB_PATH):
-                        logger.warning(f"File database SQLite lokal '{SQLITE_DB_PATH}' tidak ditemukan.")
-                        return []
-                    conn = sqlite3.connect(SQLITE_DB_PATH)
-                    conn.row_factory = sqlite3.Row
-                    cur = conn.cursor()
-                    try:
-                        cur.execute("SELECT id, code, name, address, phone, qris_static_payload FROM warehouses_stores WHERE is_active = 1;")
-                    except sqlite3.OperationalError:
-                        cur.execute("SELECT id, code, name, address, phone FROM warehouses_stores WHERE is_active = 1;")
-                    rows = [dict(r) for r in cur.fetchall()]
-                    conn.close()
-                    if rows:
-                        logger.info(f"Berhasil memuat {len(rows)} toko dari SQLite lokal mirror ({SQLITE_DB_PATH}).")
-                        return rows
-                except Exception as e:
-                    logger.warning(f"Gagal memuat profil toko dari SQLite lokal mirror ({SQLITE_DB_PATH}): {e}")
-                return []
+                # Jika belum login, ambil profil toko dari SQLite mirror lokal lewat sync_worker
+                from desktop.sync_worker import get_local_stores_offline
+                return get_local_stores_offline()
             return api_client.get_stores()
 
         def _update_ui(stores):
@@ -2618,8 +2643,7 @@ class MainWindow(tk.Tk):
 
             msg_lines.append("\nHarap segera lakukan Tutup Hari di menu Tutup Buku (EOD) untuk menyelesaikan rekonsiliasi kas laci dan mengunci pembukuan harian.")
 
-            role = (self.current_user.get("role") or "").lower()
-            if role in ("admin", "supervisor") or self.has_permission(["eod_z_report"]):
+            if self.has_permission(["eod_z_report"]):
                 msg_lines.append("\nApakah Anda ingin membuka menu Tutup Hari (EOD) sekarang?")
                 if messagebox.askyesno("Pemberitahuan Tutup Harian", "\n".join(msg_lines), parent=self):
                     self.switch_to_tab("eod")

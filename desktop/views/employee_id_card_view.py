@@ -37,7 +37,7 @@ from desktop.styles import (
     TEXT_ON_DARK, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_SLATE_200, TEXT_TEAL_ACCENT,
     font_px, scale_dpi, setup_treeview_zebra_striping, get_zebra_tag
 )
-from desktop.spacing import SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import SP_4, SP_8, SP_12, SP_16
 from desktop.design_system import (
     build_action_toolbar, build_page_container, build_toolbar, build_card,
     create_combobox_input,
@@ -168,9 +168,6 @@ class EmployeeIdCardView(tk.Frame):
             grp_primary, create_btn_secondary, text="Cetak ID Card Terpilih",
             command=self._print_selected_cards, size="md"
         )
-        make_toolbar_button(
-            grp_data, create_btn_secondary, text="Segarkan", command=self.load_data, size="md"
-        )
         self._action_bar = action_bar
         self._toolbar_groups = (grp_primary, _grp_sel, grp_data)
 
@@ -223,7 +220,7 @@ class EmployeeIdCardView(tk.Frame):
         left_card.pack(side="left", fill="both", expand=True, padx=(0, SP_8))
 
         tree_box = tk.Frame(left_card, bg=BG_SURFACE_CARD)
-        tree_box.pack(fill="both", expand=True, padx=SP_10, pady=SP_8)
+        tree_box.pack(fill="both", expand=True, padx=SP_8, pady=SP_8)
 
         columns_spec = (
             ("check", "Pilih", 45, "center"),
@@ -385,7 +382,7 @@ class EmployeeIdCardView(tk.Frame):
             self.preview_card.configure(width=scale_dpi(356), height=scale_dpi(224))
 
         # 1. Header Kartu: (Logo / Nama Perusahaan)
-        self.card_hdr = tk.Frame(self.preview_card, bg=COLOR_PRIMARY, padx=SP_8, pady=SP_6)
+        self.card_hdr = tk.Frame(self.preview_card, bg=COLOR_PRIMARY, padx=SP_8, pady=SP_4)
         self.card_hdr.pack(fill="x")
 
         hdr_left = tk.Frame(self.card_hdr, bg=COLOR_PRIMARY)
@@ -405,7 +402,7 @@ class EmployeeIdCardView(tk.Frame):
                 font=FONT_LABEL, fg=BORDER_TEAL_ACCENT, bg=COLOR_PRIMARY
             ).pack(side="right")
 
-        card_body = tk.Frame(self.preview_card, bg=PRINT_IDCARD_DARK, padx=SP_10, pady=SP_8)
+        card_body = tk.Frame(self.preview_card, bg=PRINT_IDCARD_DARK, padx=SP_8, pady=SP_8)
         card_body.pack(fill="both", expand=True)
 
         if is_vert:
@@ -415,7 +412,7 @@ class EmployeeIdCardView(tk.Frame):
                 card_body, bg=PRINT_IDCARD_FRAME, width=photo_w, height=photo_h,
                 highlightbackground=BORDER_TEAL_ACCENT, highlightthickness=1
             )
-            photo_frame.pack(pady=(2, SP_6))
+            photo_frame.pack(pady=(2, SP_4))
             photo_frame.pack_propagate(False)
 
             self.lbl_card_photo = tk.Label(
@@ -441,7 +438,7 @@ class EmployeeIdCardView(tk.Frame):
                 card_body, text="Bagian: -",
                 font=FONT_LABEL, fg=TEXT_TEAL_ACCENT, bg=PRINT_IDCARD_DARK
             )
-            self.lbl_card_role.pack(pady=(1, SP_6))
+            self.lbl_card_role.pack(pady=(1, SP_4))
 
             self.qr_box = tk.Label(card_body, bg=PRINT_PAPER_WHITE, padx=4, pady=4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
             self.qr_box.pack(pady=(0, 0))
@@ -602,7 +599,12 @@ class EmployeeIdCardView(tk.Frame):
             u_id = u.get("id")
             check_mark = "[x]" if u_id in self.selected_user_ids else "[ ]"
 
-            nik = str(u.get("nik")) if u.get("nik") else (u.get("display_nik") or "-")
+            from desktop.locale_id import mask_nik_display
+            can_view_nik = bool(
+                hasattr(self.main_app, "has_permission")
+                and self.main_app.has_permission(["settings_rbac", "attendance_manage"])
+            )
+            nik = mask_nik_display(str(u.get("nik")) if u.get("nik") else u.get("display_nik"), can_view_full=can_view_nik)
             name = u.get("full_name") or u.get("username") or "-"
             role = u.get("role_name") or "-"
             store = u.get("store_name") or "Semua Cabang"
@@ -699,7 +701,7 @@ class EmployeeIdCardView(tk.Frame):
             logo_bg.paste(logo_resized, offset, logo_resized)
             self.logo_image_tk = ImageTk.PhotoImage(logo_bg, master=self)
             self.lbl_card_logo.configure(image=self.logo_image_tk)
-            self.lbl_card_logo.pack(side="left", before=self.lbl_card_store_name, padx=(0, SP_6))
+            self.lbl_card_logo.pack(side="left", before=self.lbl_card_store_name, padx=(0, SP_4))
         else:
             self.logo_image_tk = None
             self.lbl_card_logo.configure(image="")

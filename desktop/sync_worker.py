@@ -33,6 +33,86 @@ def get_last_client_sync_time():
     return None
 
 
+def get_local_stores_offline() -> list:
+    """Membaca daftar toko aktif dari SQLite mirror lokal (terpusat di sync_worker)."""
+    if not os.path.exists(SQLITE_DB_PATH):
+        logger.warning(f"File database SQLite lokal '{SQLITE_DB_PATH}' tidak ditemukan.")
+        return []
+    with _SQLITE_SYNC_LOCK:
+        conn = None
+        try:
+            conn = _connect_sqlite()
+            conn.row_factory = sqlite3.Row
+            cur = conn.cursor()
+            try:
+                cur.execute(
+                    "SELECT id, code, name, address, phone, qris_static_payload "
+                    "FROM warehouses_stores WHERE is_active = 1;"
+                )
+            except sqlite3.OperationalError:
+                cur.execute(
+                    "SELECT id, code, name, address, phone "
+                    "FROM warehouses_stores WHERE is_active = 1;"
+                )
+            rows = [dict(r) for r in cur.fetchall()]
+            if rows:
+                logger.info(f"Berhasil memuat {len(rows)} toko dari SQLite lokal mirror ({SQLITE_DB_PATH}).")
+            return rows
+        except Exception as e:
+            logger.warning(f"Gagal memuat profil toko dari SQLite lokal mirror ({SQLITE_DB_PATH}): {e}")
+            return []
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+
+def get_offline_sync_summary() -> dict:
+    """Ringkasan antrean offline yang belum tersinkron dan waktu sinkronisasi terakhir."""
+    summary = {
+        "pending_transactions": 0,
+        "pending_shifts": 0,
+        "pending_cash_movements": 0,
+        "pending_total": 0,
+        "last_sync_time": get_last_client_sync_time(),
+    }
+    if not os.path.exists(SQLITE_DB_PATH):
+        return summary
+    with _SQLITE_SYNC_LOCK:
+        conn = None
+        try:
+            conn = _connect_sqlite()
+            cur = conn.cursor()
+            for table, key in (
+                ("transactions", "pending_transactions"),
+                ("shift_logs", "pending_shifts"),
+                ("cash_movements", "pending_cash_movements"),
+            ):
+                cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?;", (table,))
+                if cur.fetchone():
+                    try:
+                        cur.execute(f"SELECT COUNT(*) FROM {table} WHERE is_synced = 0;")
+                        summary[key] = int(cur.fetchone()[0] or 0)
+                    except sqlite3.OperationalError:
+                        pass
+            summary["pending_total"] = (
+                summary["pending_transactions"]
+                + summary["pending_shifts"]
+                + summary["pending_cash_movements"]
+            )
+        except Exception as e:
+            logger.debug(f"Gagal membaca ringkasan antrean offline: {e}")
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    return summary
+
+
 def save_last_client_sync_time(ts):
     """Menyimpan timestamp sinkronisasi katalog terakhir secara atomik."""
     with _SQLITE_SYNC_LOCK:

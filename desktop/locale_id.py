@@ -357,3 +357,53 @@ def parse_date_input(raw: Any) -> Optional["datetime.date"]:
     raise ValueError(f"Format tanggal tidak valid: '{val}'")
 
 
+def format_decimal_id(val: Any, decimals: int = 1) -> str:
+    """Format angka desimal Indonesia memakai koma (mis. 12,5)."""
+    try:
+        num = float(val or 0)
+    except Exception:
+        num = 0.0
+    return f"{num:.{decimals}f}".replace(".", ",")
+
+
+def format_percent_id(val: Any, decimals: int = 1) -> str:
+    """Format persentase Indonesia memakai koma (mis. 12,5%)."""
+    return f"{format_decimal_id(val, decimals=decimals)}%"
+
+
+def format_timestamp_short_id(val: Any, with_time: bool = True) -> str:
+    """Format ISO timestamp/date ke standar ringkas Indonesia: '27 Des 2026 18.37' atau '27 Des 2026'."""
+    if val is None:
+        return "-"
+    if isinstance(val, datetime.datetime):
+        return f"{format_date_id(val)} {val.strftime('%H.%M')}" if with_time else format_date_id(val)
+    if isinstance(val, datetime.date):
+        return format_date_id(val)
+    text = str(val).strip()
+    if not text or text == "-":
+        return "-"
+    try:
+        norm = text.replace("Z", "+00:00")
+        has_time = ("T" in norm) or (":" in norm and len(norm) > 10)
+        if has_time:
+            dt = datetime.datetime.fromisoformat(norm[:26] if "+" in norm or "T" in norm else norm[:19])
+            return f"{format_date_id(dt)} {dt.strftime('%H.%M')}" if with_time else format_date_id(dt)
+        dt = datetime.date.fromisoformat(norm[:10])
+        return format_date_id(dt)
+    except Exception:
+        return text
+
+
+def mask_nik_display(nik: Any, can_view_full: bool = False) -> str:
+    """Masking NIK untuk peran tanpa izin HR penuh (tampilkan 4 digit terakhir saja)."""
+    if nik is None:
+        return "-"
+    s = str(nik).strip()
+    if not s or s == "-" or s.lower() == "none":
+        return "-"
+    if can_view_full or len(s) <= 4:
+        return s
+    return ("*" * max(4, len(s) - 4)) + s[-4:]
+
+
+

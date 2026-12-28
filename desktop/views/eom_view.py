@@ -22,13 +22,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
-    SP_2,
     SP_4,
-    SP_6,
-    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -41,9 +38,10 @@ from desktop.views.button_helper import (
 )
 from desktop.views.pagination_helper import TablePaginator
 from desktop.views.table_helper import sync_tree_empty_state
-from desktop.design_system import auto_wrap_label, ds_search_entry
+from desktop.design_system import auto_wrap_label, create_text_input, ds_search_entry
+from desktop.views.modal_helper import StandardModal
 from desktop.locale_id import get_today_wib
-from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SMALL
+from desktop.styles import FONT_LABEL, FONT_MICRO, FONT_SMALL, FONT_SIZE_BODY, font_px
 
 logger = get_logger("tokoku.eom")
 
@@ -69,7 +67,7 @@ class EOMView(tk.Frame):
 
         # 1. Form Eksekusi Tutup Bulan (EOM) - Unified Single Card
         exec_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        exec_card.pack(fill="x", pady=(SP_0, SP_10))
+        exec_card.pack(fill="x", pady=(SP_0, SP_8))
 
         exec_inner = tk.Frame(exec_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         exec_inner.pack(fill="x")
@@ -77,7 +75,7 @@ class EOMView(tk.Frame):
         tk.Label(
             exec_inner, text="Penutupan Buku Bulanan (Month End / EOM)",
             font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(anchor="w", pady=(SP_0, SP_6))
+        ).pack(anchor="w", pady=(SP_0, SP_4))
 
         input_row = tk.Frame(exec_inner, bg=BG_SURFACE_CARD)
         input_row.pack(fill="x", pady=(SP_0, SP_8))
@@ -88,21 +86,21 @@ class EOMView(tk.Frame):
             input_row, placeholder="", width=9, font=FONT_LABEL
         )
         self.ent_eom_year.insert(0, str(today.year))
-        self.ent_eom_year.pack(side="left", padx=(SP_6, SP_16))
+        self.ent_eom_year.pack(side="left", padx=(SP_4, SP_16))
 
         tk.Label(input_row, text="Bulan (1-12) *:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eom_month = ds_search_entry(
             input_row, placeholder="", width=7, font=FONT_LABEL
         )
         self.ent_eom_month.insert(0, str(today.month))
-        self.ent_eom_month.pack(side="left", padx=(SP_6, SP_16))
+        self.ent_eom_month.pack(side="left", padx=(SP_4, SP_16))
 
         tk.Label(input_row, text="Catatan Tutup Bulan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left")
         self.ent_eom_notes = ds_search_entry(
             input_row, placeholder="", width=26, font=FONT_SMALL
         )
         self.ent_eom_notes.insert(0, "Tutup buku bulanan toko")
-        self.ent_eom_notes.pack(side="left", padx=(SP_6, SP_16))
+        self.ent_eom_notes.pack(side="left", padx=(SP_4, SP_16))
 
         self.btn_eom_exec = create_btn_danger(
             input_row, text="Eksekusi Tutup Bulan (EOM)", command=self._do_close_the_month
@@ -136,7 +134,7 @@ class EOMView(tk.Frame):
         hist_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         hist_card.pack(fill="both", expand=True)
 
-        hist_head = tk.Frame(hist_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        hist_head = tk.Frame(hist_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         hist_head.pack(fill="x")
 
         tk.Label(
@@ -152,15 +150,10 @@ class EOMView(tk.Frame):
         self.btn_reprint_eom = create_btn_primary(
             hist_head, text="Cetak Ulang Laporan EOM", command=self._view_selected_eom_report
         )
-        self.btn_reprint_eom.pack(side="right", padx=(SP_4, SP_0))
-
-        btn_refresh_hist = create_btn_secondary(
-            hist_head, text="Segarkan Riwayat", command=self.load_data
-        )
-        btn_refresh_hist.pack(side="right")
+        self.btn_reprint_eom.pack(side="right")
 
         self.paginator = TablePaginator(hist_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_4))
 
         table_box = tk.Frame(hist_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_4))
@@ -272,7 +265,7 @@ class EOMView(tk.Frame):
         store_id = client_config.get("store_id") or 1
         self.btn_eom_preview.configure(state="disabled")
         self.lbl_eom_info.configure(text=f"Memeriksa status operasional periode {yr}-{mo:02d}...")
-        self.lbl_eom_info.pack(fill="x", pady=(SP_4, SP_2))
+        self.lbl_eom_info.pack(fill="x", pady=(SP_4, SP_4))
 
         def _task():
             return api_client.preview_monthly_closing(store_id=store_id, year=yr, month=mo)
@@ -332,6 +325,59 @@ class EOMView(tk.Frame):
 
         run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
 
+    def _confirm_eom_period_typed(self, period_target: str) -> bool:
+        """Dialog konfirmasi ketik nama periode (YYYY-MM) sebelum mengunci buku bulanan permanen."""
+        result = {"confirmed": False}
+        dlg = StandardModal(
+            self,
+            title="Konfirmasi Tutup Buku Bulanan (EOM)",
+            width=480,
+            height=290,
+            resizable=False,
+            scrollable=False,
+        )
+        body = tk.Frame(dlg.card_container, bg=BG_SURFACE_CARD)
+        body.pack(fill="both", expand=True)
+
+        msg = (
+            f"Seluruh transaksi harian dan saldo persediaan periode {period_target} "
+            f"akan DIKUNCI PERMANEN dan tidak dapat diubah kembali.\n\n"
+            f"Ketik {period_target} untuk mengonfirmasi:"
+        )
+        auto_wrap_label(
+            body, text=msg, font=font_px(FONT_SIZE_BODY),
+            fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, justify="left", anchor="w",
+        ).pack(fill="x", pady=(SP_0, SP_12))
+
+        wrap_ent, ent_confirm = create_text_input(body, font=font_px(FONT_SIZE_BODY, "bold"))
+        wrap_ent.pack(fill="x", pady=(SP_0, SP_8))
+
+        def _do_confirm():
+            if ent_confirm.get().strip() != period_target:
+                return
+            result["confirmed"] = True
+            dlg.close_modal()
+
+        btn_exec = create_btn_danger(
+            dlg.bottom_bar, text="Kunci Periode Permanen", size="md", command=_do_confirm
+        )
+        btn_exec.configure(state="disabled")
+        btn_exec.pack(side="right", padx=(SP_8, SP_0))
+        dlg.btn_cancel.configure(text="Batal [Esc]")
+        dlg._sync_footer_order()
+
+        def _on_key(_e=None):
+            matched = ent_confirm.get().strip() == period_target
+            btn_exec.configure(state="normal" if matched else "disabled")
+
+        ent_confirm.bind("<KeyRelease>", _on_key)
+        # Enter tidak boleh langsung mengeksekusi aksi penguncian permanen
+        dlg.bind("<Return>", lambda _e: "break")
+        ent_confirm.bind("<Return>", lambda _e: "break")
+        dlg.after_idle(lambda: dlg.btn_cancel.focus_set() if dlg.winfo_exists() else None)
+        self.wait_window(dlg)
+        return result["confirmed"]
+
     def _do_close_the_month(self):
         try:
             yr = int(self.ent_eom_year.get().strip())
@@ -349,20 +395,16 @@ class EOMView(tk.Frame):
 
         notes = self.ent_eom_notes.get().strip()
         store_id = client_config.get("store_id") or 1
+        period_target = f"{yr}-{mo:02d}"
 
-        if not messagebox.askyesno(
-            "Konfirmasi Tutup Buku Bulanan (EOM)",
-            f"Anda yakin akan melakukan TUTUP BUKU BULANAN (Month End) untuk periode {yr}-{mo:02d}?\n\n"
-            "Data transaksi harian dan saldo persediaan bulan tersebut akan DIKUNCI PERMANEN!",
-            parent=self
-        ):
+        if not self._confirm_eom_period_typed(period_target):
             return
 
         self.btn_eom_exec.configure(state="disabled", text="Memproses Tutup Bulan...")
         self.btn_eom_preview.configure(state="disabled")
         self.lbl_eom_info.configure(text="Sedang mengkonsolidasi seluruh Z-Report harian dan mengunci snapshot persediaan bulanan...")
-        self.lbl_eom_info.pack(fill="x", pady=(SP_4, SP_2))
-        self.progress_eom.pack(fill="x", pady=(SP_0, SP_6))
+        self.lbl_eom_info.pack(fill="x", pady=(SP_4, SP_4))
+        self.progress_eom.pack(fill="x", pady=(SP_0, SP_4))
         self.progress_eom.start(10)
 
         def _task():

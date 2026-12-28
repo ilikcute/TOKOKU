@@ -14,6 +14,7 @@ from pathlib import Path
 logger = logging.getLogger("desktop.pos_view")
 
 from desktop.styles import (
+    safe_after,
     BG_ERROR,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
@@ -450,7 +451,7 @@ class ChangeReturnModal(StandardModal):
         elif len(change_str) >= 10:
             font_size = 36
         else:
-            font_size = 44
+            font_size = 46
 
         self.lbl_big_change = tk.Label(
             box_center, text=change_str,
@@ -859,7 +860,7 @@ class POSView(tk.Frame):
             self._load_pending()
             self._load_ppn_config()
             if self._cfd_active:
-                self.after(500, self.open_customer_display)
+                safe_after(self, 500, self.open_customer_display)
         self._bind_pos_shortcuts()
         self._update_clock()
 
@@ -906,7 +907,7 @@ class POSView(tk.Frame):
         now_str = f"{format_date_id(now_wib)}   {now_wib.strftime('%H:%M:%S')} WIB"
         if hasattr(self, "lbl_clock"):
             self.lbl_clock.configure(text=now_str)
-        self.after(1000, self._update_clock)
+        safe_after(self, 1000, self._update_clock)
 
     def load_active_promotions(self, include_customers: bool = True):
         if not getattr(api_client, "token", None):
@@ -977,7 +978,7 @@ class POSView(tk.Frame):
         ):
             self.load_active_promotions(include_customers=False)
         if is_widget_alive(self):
-            self._promo_poll_timer = self.after(45000, self._start_promo_polling)
+            self._promo_poll_timer = safe_after(self, 45000, self._start_promo_polling)
 
     def destroy(self):
         if hasattr(self, "_stop_qris_polling"):
@@ -1907,7 +1908,7 @@ class POSView(tk.Frame):
             except Exception:
                 pass
         timeout_ms = 4500 if is_warning else 3500
-        self._alert_timer = self.after(timeout_ms, self._hide_scan_alert)
+        self._alert_timer = safe_after(self, timeout_ms, self._hide_scan_alert)
 
     def _hide_scan_alert(self):
         if hasattr(self, "scan_alert_banner") and self.scan_alert_banner.winfo_ismapped():
@@ -1923,7 +1924,7 @@ class POSView(tk.Frame):
                 self.after_cancel(self._undo_timer)
             except Exception:
                 pass
-        self._undo_timer = self.after(5000, self._hide_undo_banner)
+        self._undo_timer = safe_after(self, 5000, self._hide_undo_banner)
 
     def _undo_remove_cart(self):
         if hasattr(self, "last_removed_cart_item") and self.last_removed_cart_item:
@@ -2026,7 +2027,7 @@ class POSView(tk.Frame):
         try:
             if hasattr(self, "ent_scan") and self.ent_scan.winfo_exists():
                 self.ent_scan.configure(border_color=COLOR_GREEN, border_width=2)
-                self.after(180, lambda: self.ent_scan.configure(border_color=BORDER_DEFAULT, border_width=1) if is_widget_alive(self.ent_scan) else None)
+                safe_after(self, 180, lambda: self.ent_scan.configure(border_color=BORDER_DEFAULT, border_width=1) if is_widget_alive(self.ent_scan) else None)
         except Exception:
             pass
 
@@ -2999,7 +3000,7 @@ class POSView(tk.Frame):
         if event is None:
             self._lookup_customer(self.ent_customer.get().strip())
             return
-        self._cust_lookup_timer = self.after(
+        self._cust_lookup_timer = safe_after(self, 
             250,
             lambda: self._lookup_customer(self.ent_customer.get().strip()) if is_widget_alive(self) else None,
         )
@@ -3470,14 +3471,14 @@ class POSView(tk.Frame):
                 )
             elif st == "PENDING":
                 # Poll lagi 3 detik kemudian
-                self._qris_poll_timer = self.after(3000, self._poll_qris_status)
+                self._qris_poll_timer = safe_after(self, 3000, self._poll_qris_status)
 
         def _on_error(err):
             if not is_widget_alive(self) or order_id != getattr(self, "_active_qris_order_id", None):
                 return
             self._qris_poll_errors = getattr(self, "_qris_poll_errors", 0) + 1
             if self._qris_poll_errors < 5:
-                self._qris_poll_timer = self.after(3000, self._poll_qris_status)
+                self._qris_poll_timer = safe_after(self, 3000, self._poll_qris_status)
                 return
             self._stop_qris_polling()
             self.show_scan_alert(
@@ -4147,7 +4148,7 @@ class POSView(tk.Frame):
             self._preview_sync_timer = None
 
         if self.cart:
-            self._preview_sync_timer = self.after(250, self._do_server_preview_sync)
+            self._preview_sync_timer = safe_after(self, 250, self._do_server_preview_sync)
 
     def _do_server_preview_sync(self):
         self._preview_sync_timer = None
@@ -4383,19 +4384,19 @@ class POSView(tk.Frame):
                 try:
                     res = _fetch()
                     if hasattr(self, "after"):
-                        self.after(0, lambda r=res: _update_ui(r))
+                        safe_after(self, 0, lambda r=res: _update_ui(r))
                     else:
                         _update_ui(res)
                 except Exception as e:
                     if hasattr(self, "after"):
-                        self.after(0, lambda err=e: _on_error(err))
+                        safe_after(self, 0, lambda err=e: _on_error(err))
                     else:
                         _on_error(e)
                 return
             _do_load()
             return
 
-        self._catalog_timer = self.after(250, _do_load)
+        self._catalog_timer = safe_after(self, 250, _do_load)
 
     def _populate_catalog_tree(self, products):
         self.catalog_tree.delete(*self.catalog_tree.get_children())

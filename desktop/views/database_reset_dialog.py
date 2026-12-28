@@ -3,8 +3,9 @@ from tkinter import messagebox
 
 from desktop.api_client import api_client, run_in_background
 from desktop.design_system import auto_wrap_label, create_text_input
-from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16, SP_24
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.styles import (
+    safe_after,
     BG_ERROR,
     BG_MODAL_CANVAS,
     BORDER_DEFAULT,
@@ -141,7 +142,7 @@ class DatabaseResetDialog(StandardModal):
                 acc_grid, text=txt, font=caption_font, fg=TEXT_SECONDARY,
                 bg=BG_MODAL_CANVAS, anchor="w", justify="left"
             )
-            lbl.grid(row=r, column=c, sticky="ew", padx=(SP_0, SP_8) if c == 0 else (SP_8, SP_0), pady=SP_2)
+            lbl.grid(row=r, column=c, sticky="ew", padx=(SP_0, SP_8) if c == 0 else (SP_8, SP_0), pady=SP_4)
             auto_wrap_label(lbl, margin=SP_8, min_width=140)
 
         tk.Label(
@@ -205,7 +206,7 @@ class DatabaseResetDialog(StandardModal):
         )
         self._cancel_wrap.pack(side="right")
 
-        self.after(80, lambda: self.ent_confirm_word.focus_set() if self.winfo_exists() else None)
+        safe_after(self, 80, lambda: self.ent_confirm_word.focus_set() if self.winfo_exists() else None)
 
     def _submit_reset(self):
         confirm_word = self.ent_confirm_word.get().strip()

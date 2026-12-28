@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 import customtkinter as ctk
 
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD,
     BG_MAIN,
     BG_MODAL_CANVAS,
@@ -21,7 +22,7 @@ from desktop.styles import (
     scale_dpi,
     setup_treeview_zebra_striping,
 )
-from desktop.spacing import SP_4, SP_8, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.design_system import (
     FONT_BODY,
     FONT_EMPHASIS,
@@ -215,7 +216,7 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
             self._render_table()
             if getattr(self, "_needs_reload", False):
                 self._needs_reload = False
-                self.after(50, lambda: self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.load_data(reset_page=True))
 
         def _on_err(err):
             self._unit_loading = False
@@ -228,7 +229,7 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
             messagebox.showerror("Error", f"Gagal memuat data satuan: {err}", parent=self)
             if getattr(self, "_needs_reload", False):
                 self._needs_reload = False
-                self.after(50, lambda: self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.load_data(reset_page=True))
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
 
@@ -320,7 +321,7 @@ class MasterUnitView(SearchDebounceMixin, tk.Frame):
 
         # Bottom Action Bar
         btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Satuan", size="md")
-        btn_save.pack(side="right", padx=(0, 0))
+        btn_save.pack(side="right", padx=(SP_8, SP_0))
         dlg._sync_footer_order()
 
         fit_modal_height(dlg, inner, self)

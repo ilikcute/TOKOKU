@@ -39,7 +39,7 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
     TEXT_ERROR,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.design_system import (
     FONT_BODY,
     FONT_EMPHASIS,
@@ -876,7 +876,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_TEAL_TINT, anchor="w",
             justify="left", wraplength=scale_dpi(230),
         )
-        lbl_tax_detail.pack(fill="x", pady=(SP_2, 0))
+        lbl_tax_detail.pack(fill="x", pady=(SP_4, 0))
 
         # Row 6: Live Margin Monitoring & Auto-Calculator Frame
         margin_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
@@ -898,7 +898,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         ent_target_margin.pack(side="left", padx=(0, 0), ipady=2)
         attach_focus_lifecycle(ent_target_margin)
 
-        tk.Label(f_calc, text="%", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_2, SP_6))
+        tk.Label(f_calc, text="%", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_4, SP_4))
 
         def _apply_target_margin():
             try:
@@ -1072,7 +1072,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         w_sq.configure(width=scale_dpi(96))
         ent_silver_qty.insert(0, "0")
         w_sq.pack(side="left")
-        tk.Label(f_silver, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(scale_dpi(SP_6), 0))
+        tk.Label(f_silver, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(scale_dpi(SP_4), 0))
 
         ws11 = _mcell(wholesale_card, 1, 1, "Harga Silver (Rp)", bg=BG_INPUT_MUTED, fg=TEXT_SECONDARY)
         w_sp, ent_silver_price = create_text_input(ws11, font=FONT_BODY)
@@ -1088,7 +1088,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         w_gq.configure(width=scale_dpi(96))
         ent_gold_qty.insert(0, "0")
         w_gq.pack(side="left")
-        tk.Label(f_gold, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(scale_dpi(SP_6), 0))
+        tk.Label(f_gold, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(scale_dpi(SP_4), 0))
 
         ws21 = _mcell(wholesale_card, 2, 1, "Harga Gold (Rp)", bg=BG_INPUT_MUTED, fg=COLOR_WARNING)
         w_gp, ent_gold_price = create_text_input(ws21, font=FONT_BODY)
@@ -1104,7 +1104,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         w_pq.configure(width=scale_dpi(96))
         ent_plat_qty.insert(0, "0")
         w_pq.pack(side="left")
-        tk.Label(f_plat, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(scale_dpi(SP_6), 0))
+        tk.Label(f_plat, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(scale_dpi(SP_4), 0))
 
         ws31 = _mcell(wholesale_card, 3, 1, "Harga Plat (Rp)", bg=BG_INPUT_MUTED, fg=COLOR_CYAN, pady_bottom=SP_0)
         w_pp, ent_plat_price = create_text_input(ws31, font=FONT_BODY)
@@ -1556,7 +1556,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
             font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_TEAL_TINT, anchor="w",
             justify="left", wraplength=scale_dpi(230),
         )
-        lbl_tax_detail.pack(fill="x", pady=(SP_2, 0))
+        lbl_tax_detail.pack(fill="x", pady=(SP_4, 0))
 
         # Row 7: Live Margin Monitoring & Auto-Calculator Frame
         margin_card = tk.Frame(card, bg=BG_INPUT_MUTED, padx=12, pady=6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
@@ -1578,7 +1578,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         ent_target_margin.pack(side="left", padx=(0, 0), ipady=2)
         attach_focus_lifecycle(ent_target_margin)
 
-        tk.Label(f_calc, text="%", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_2, SP_6))
+        tk.Label(f_calc, text="%", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_4, SP_4))
 
         def _apply_target_margin_edit():
             try:
@@ -1741,7 +1741,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         w_sq.configure(width=scale_dpi(96))
         ent_silver_qty.insert(0, str(prod.get("tier_silver_min_qty", 0) or 0))
         w_sq.pack(side="left")
-        tk.Label(f_silver, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(side="left", padx=(scale_dpi(SP_6), 0))
+        tk.Label(f_silver, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(side="left", padx=(scale_dpi(SP_4), 0))
 
         ws21 = _mcell(wholesale_card, 2, 1, "Harga Silver (Rp)", bg=BG_MODAL_CARD, fg=TEXT_SECONDARY)
         w_sp, ent_silver_price = create_text_input(ws21, font=FONT_BODY)
@@ -1758,7 +1758,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         w_gq.configure(width=scale_dpi(96))
         ent_gold_qty.insert(0, str(prod.get("tier_gold_min_qty", 0) or 0))
         w_gq.pack(side="left")
-        tk.Label(f_gold, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(side="left", padx=(scale_dpi(SP_6), 0))
+        tk.Label(f_gold, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(side="left", padx=(scale_dpi(SP_4), 0))
 
         ws31 = _mcell(wholesale_card, 3, 1, "Harga Gold (Rp)", bg=BG_MODAL_CARD, fg=TEXT_SECONDARY)
         w_gp, ent_gold_price = create_text_input(ws31, font=FONT_BODY)
@@ -1775,7 +1775,7 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
         w_pq.configure(width=scale_dpi(96))
         ent_plat_qty.insert(0, str(prod.get("tier_platinum_min_qty", 0) or 0))
         w_pq.pack(side="left")
-        tk.Label(f_plat, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(side="left", padx=(scale_dpi(SP_6), 0))
+        tk.Label(f_plat, text="pcs", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CARD).pack(side="left", padx=(scale_dpi(SP_4), 0))
 
         ws41 = _mcell(wholesale_card, 4, 1, "Harga Platinum (Rp)", bg=BG_MODAL_CARD, fg=TEXT_SECONDARY, pady_bottom=SP_0)
         w_pp, ent_plat_price = create_text_input(ws41, font=FONT_BODY)
@@ -1987,11 +1987,18 @@ class MasterProductView(SearchDebounceMixin, tk.Frame):
                     return
                 err_msg = str(e)
                 if "sisa stok" in err_msg.lower() or "force=true" in err_msg.lower():
-                    user_role = ""
-                    if hasattr(self, "main_app") and self.main_app and getattr(self.main_app, "current_user", None):
-                        user_role = str(self.main_app.current_user.get("role") or "").strip().lower()
+                    can_force_deactivate = False
+                    if hasattr(self, "main_app") and self.main_app and hasattr(self.main_app, "has_permission"):
+                        can_force_deactivate = bool(self.main_app.has_permission(["inventory_opname", "settings_rbac"]))
+                    elif hasattr(self, "main_app") and self.main_app and getattr(self.main_app, "current_user", None):
+                        from app.permissions_registry import get_default_role_permissions
+                        cur_u = self.main_app.current_user
+                        perms = cur_u.get("permissions")
+                        if not isinstance(perms, list):
+                            perms = get_default_role_permissions(cur_u.get("role") or "")
+                        can_force_deactivate = ("*" in perms) or ("inventory_opname" in perms) or ("settings_rbac" in perms)
 
-                    if user_role in ("admin", "supervisor"):
+                    if can_force_deactivate:
                         if messagebox.askyesno(
                             "Konfirmasi Nonaktifkan Paksa (Supervisor)",
                             f"{err_msg}\n\nSebagai Supervisor/Admin, apakah Anda yakin ingin menonaktifkan produk ini secara paksa?",

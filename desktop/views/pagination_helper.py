@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 from desktop.design_system import bind_readonly_combobox
-from desktop.spacing import SP_2, SP_4, SP_8, SP_16
+from desktop.spacing import SP_4, SP_8, SP_16
 from desktop.styles import (
     BG_SURFACE_CARD,
     COLOR_PRIMARY,
@@ -65,13 +65,13 @@ class TablePaginator:
             btn_box, text=first_txt, variant="secondary", size="sm",
             command=self.go_first
         )
-        self.btn_first.pack(side="left", padx=SP_2)
+        self.btn_first.pack(side="left", padx=SP_4)
 
         self.btn_prev = UIButton(
             btn_box, text=prev_txt, variant="secondary", size="sm",
             command=self.go_prev
         )
-        self.btn_prev.pack(side="left", padx=SP_2)
+        self.btn_prev.pack(side="left", padx=SP_4)
 
         self.lbl_page = tk.Label(
             btn_box, text="1 / 1" if self.compact else "Hal 1 / 1",
@@ -84,13 +84,13 @@ class TablePaginator:
             btn_box, text=next_txt, variant="secondary", size="sm",
             command=self.go_next
         )
-        self.btn_next.pack(side="left", padx=SP_2)
+        self.btn_next.pack(side="left", padx=SP_4)
 
         self.btn_last = UIButton(
             btn_box, text=last_txt, variant="secondary", size="sm",
             command=self.go_last
         )
-        self.btn_last.pack(side="left", padx=SP_2)
+        self.btn_last.pack(side="left", padx=SP_4)
 
         # 2. Middle-Right: Page Size Selector Dropdown (15 / 25 / 50 / 100 / Semua)
         size_box = tk.Frame(self.frame, bg=self.bg)

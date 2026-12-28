@@ -30,14 +30,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
-    SP_2,
-    SP_20,
     SP_4,
-    SP_6,
-    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.export_helper import export_records_to_csv, format_export_error, sanitize_excel_row
@@ -91,27 +87,27 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         main_card.pack(fill="both", expand=True)
 
         # 3. Filter Section Box
-        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         filter_frame.pack(fill="x")
 
         # Mode Selection & Date Range
         row1 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row1.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(row1, text="Mode Rekap:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(row1, text="Mode Rekap:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.mode_var = tk.StringVar(value="DAILY")
         rb_month = tk.Radiobutton(
             row1, text="Bulanan (Monthly)", variable=self.mode_var, value="MONTHLY",
             font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
             selectcolor=BG_INPUT_FIELD, command=self._toggle_mode_inputs
         )
-        rb_month.pack(side="left", padx=(SP_0, SP_10))
+        rb_month.pack(side="left", padx=(SP_0, SP_8))
         rb_daily = tk.Radiobutton(
             row1, text="Harian (Daily)", variable=self.mode_var, value="DAILY",
             font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, activebackground=BG_SURFACE_CARD,
             selectcolor=BG_INPUT_FIELD, command=self._toggle_mode_inputs
         )
-        rb_daily.pack(side="left", padx=(SP_0, SP_20))
+        rb_daily.pack(side="left", padx=(SP_0, SP_16))
 
         # Slot mode agar perpindahan Bulanan <-> Harian tidak menggeser tombol Tampilkan
         self._mode_slot = tk.Frame(row1, bg=BG_SURFACE_CARD)
@@ -125,7 +121,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.ent_year = ds_search_entry(
             self.f_month_inputs, placeholder="", width=7, font=FONT_SMALL
         )
-        self.ent_year.pack(side="left", padx=(SP_0, SP_10))
+        self.ent_year.pack(side="left", padx=(SP_0, SP_8))
 
         tk.Label(self.f_month_inputs, text="Bulan (1-12):", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.ent_month = ds_search_entry(
@@ -160,12 +156,12 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         row2 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row2.pack(fill="x", pady=(SP_4, SP_0))
 
-        ds_filter_label(row2, text="Cari Produk / Barcode:").pack(side="left", padx=(SP_0, SP_6))
+        ds_filter_label(row2, text="Cari Produk / Barcode:").pack(side="left", padx=(SP_0, SP_4))
         self.ent_search = ds_search_entry(
             row2, placeholder_text="Pencarian barcode / nama produk...", width=240,
             command=self._filter_table
         )
-        self.ent_search.pack(side="left", padx=(SP_0, SP_10))
+        self.ent_search.pack(side="left", padx=(SP_0, SP_8))
 
         self.btn_open_card = create_btn_outline(
             row2, text="Buka Kartu Stok Item", size="filter", command=self._open_selected_stock_card
@@ -189,7 +185,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
             highlightcolor=COLOR_PRIMARY,
             takefocus=1,
         )
-        self.chk_show_rp.pack(side="left", padx=(SP_10, SP_4))
+        self.chk_show_rp.pack(side="left", padx=(SP_8, SP_4))
 
         btn_export_excel = create_btn_secondary(
             row2, text="Export Excel", size="sm", command=self._export_excel
@@ -211,11 +207,11 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
         self.kpi_in = self._create_kpi_card(kpi_row, 1, "Total Masuk (+)", "+0", COLOR_GREEN)
         self.kpi_out = self._create_kpi_card(kpi_row, 2, "Total Keluar (-)", "-0", COLOR_RED)
         self.kpi_closing = self._create_kpi_card(kpi_row, 3, "Total Saldo Akhir", "0", COLOR_BLUE)
-        self.kpi_cost = self._create_kpi_card(kpi_row, 4, "Total Nilai Persediaan", "Rp 0", COLOR_PURPLE)
+        self.kpi_cost = self._create_kpi_card(kpi_row, 4, "Total Nilai Persediaan", "Rp 0", TEXT_PRIMARY)
 
         # 5. Treeview Matrix Table
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
-        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_10))
+        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_8))
 
         cols = (
             "no", "barcode", "name", "opening",
@@ -432,7 +428,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
                 return
             messagebox.showerror("Gagal Memuat Rekap Mutasi", str(err), parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_movement_summary_view:bg_1")
 
     def _filter_table(self):
         kw = self.ent_search.get().strip().lower()
@@ -756,7 +752,7 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
             if self.winfo_exists():
                 messagebox.showerror("Export Gagal", f"Gagal mengekspor Excel:\n{format_export_error(err, filename)}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_movement_summary_view:bg_2")
 
     def _export_csv(self):
         if not self.filtered_data:
@@ -860,4 +856,4 @@ class ReportMovementSummaryView(KPICardMixin, tk.Frame):
             if self.winfo_exists():
                 messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV:\n{format_export_error(err, filename)}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done_csv, on_error=_on_error_csv, root=self)
+        run_in_background(_bg_task, on_done=_on_done_csv, on_error=_on_error_csv, root=self, channel="report_movement_summary_view:bg_3")

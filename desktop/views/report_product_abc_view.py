@@ -28,7 +28,11 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+    SP_0,
+    SP_4,
+    SP_8,
+    SP_12,
+    SP_16,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -79,9 +83,9 @@ class ReportProductABCView(tk.Frame):
 
         # 1. Filter Bar & Action Card (Unified Single Card)
         filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        filt_card.pack(fill="x", pady=(SP_0, SP_10))
+        filt_card.pack(fill="x", pady=(SP_0, SP_8))
 
-        filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         filt_inner.pack(fill="x")
 
         # Row 1: Filter Periode & Aksi (+ Ekspor rata kanan)
@@ -121,18 +125,18 @@ class ReportProductABCView(tk.Frame):
             width=14, command=lambda e: self._apply_client_filter()
         )
         self.cb_class.current(0)
-        self.cb_class.pack(side="left", padx=(SP_0, SP_10))
+        self.cb_class.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(tb_r3, text="Cari:").pack(side="left", padx=(SP_0, SP_4))
         self.ent_search = ds_search_entry(
             tb_r3, width=220, placeholder_text="Ketik SKU / Barcode / Nama...",
             command=self._apply_client_filter
         )
-        self.ent_search.pack(side="left", padx=(SP_0, SP_6))
+        self.ent_search.pack(side="left", padx=(SP_0, SP_4))
 
         # 3. KPI Summary Row (maks 4 stat card datar tanpa card di dalam card)
         kpi_grid = tk.Frame(container, bg=BG_MAIN)
-        kpi_grid.pack(fill="x", pady=(SP_0, SP_6))
+        kpi_grid.pack(fill="x", pady=(SP_0, SP_4))
         for i in range(4):
             kpi_grid.columnconfigure(i, weight=1)
 
@@ -153,11 +157,11 @@ class ReportProductABCView(tk.Frame):
 
             tk.Label(box, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
             lbl_val = tk.Label(box, text=default_val, font=font_px(FONT_SIZE_H2, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
-            lbl_val.pack(anchor="w", pady=(SP_2, SP_0))
+            lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
             self.kpi_labels[key] = lbl_val
 
         tax_strip = tk.Frame(container, bg=BG_MAIN)
-        tax_strip.pack(fill="x", pady=(SP_0, SP_10))
+        tax_strip.pack(fill="x", pady=(SP_0, SP_8))
         tk.Label(tax_strip, text="PPN Terpungut (Keluaran):", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_MAIN).pack(side="left")
         self.kpi_labels["tax"] = tk.Label(tax_strip, text="Rp 0", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MAIN)
         self.kpi_labels["tax"].pack(side="left", padx=(SP_4, SP_0))
@@ -166,7 +170,7 @@ class ReportProductABCView(tk.Frame):
         table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
-        tree_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_10)
+        tree_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         tree_box.pack(fill="both", expand=True)
 
         cols = ("no", "abc", "barcode", "name", "category", "unit", "qty", "sales", "tax", "cogs", "profit", "margin", "cum_pct")
@@ -203,7 +207,7 @@ class ReportProductABCView(tk.Frame):
         setup_treeview_zebra_striping(self.tree)
 
         # Style tags for ABC classes
-        self.tree.tag_configure("tag_a", foreground=COLOR_PRIMARY, font=FONT_LABEL)
+        self.tree.tag_configure("tag_a", background=BG_SURFACE_CARD)
         self.tree.tag_configure("tag_b", foreground=COLOR_SKY_DARK)
         self.tree.tag_configure("tag_c", foreground=TEXT_PLACEHOLDER)
 
@@ -217,7 +221,7 @@ class ReportProductABCView(tk.Frame):
 
         # 5. Table Paginator
         self.paginator = TablePaginator(table_card, on_page_changed_callback=self._render_table_page, page_size=25)
-        self.paginator.frame.pack(fill="x", padx=SP_10, pady=(SP_0, SP_8))
+        self.paginator.frame.pack(fill="x", padx=SP_8, pady=(SP_0, SP_8))
 
     def _init_defaults(self):
         today = get_today_wib()
@@ -258,7 +262,7 @@ class ReportProductABCView(tk.Frame):
                 return
             messagebox.showerror("Error", f"Terjadi kesalahan saat memuat laporan:\n{err}", parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_product_abc_view:bg_1")
 
     def _update_kpi_cards(self):
         s = self.summary_data
@@ -395,4 +399,4 @@ class ReportProductABCView(tk.Frame):
             if self.winfo_exists():
                 messagebox.showerror("Error", f"Gagal mengekspor data: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_product_abc_view:bg_2")

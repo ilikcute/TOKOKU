@@ -42,11 +42,8 @@ from desktop.styles import (
     scale_dpi,
 )
 from desktop.spacing import (
-    SP_2,
     SP_4,
-    SP_6,
     SP_8,
-    SP_10,
     SP_12,
     SP_16,
 )
@@ -170,12 +167,12 @@ class OpeningBalanceLogicMixin:
         banner_parent,
         grid_parent,
         banner_padx=0,
-        grid_padx=SP_10,
+        grid_padx=SP_8,
         inner_padx=SP_12,
-        scroll_pady=(2, SP_6),
+        scroll_pady=(2, SP_4),
         use_ctk_summary=True,
     ):
-        self.banner_frame = tk.Frame(banner_parent, bg=BG_SURFACE, padx=SP_12, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+        self.banner_frame = tk.Frame(banner_parent, bg=BG_SURFACE, padx=SP_12, pady=SP_4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         self.banner_frame.pack(fill="x", padx=banner_padx, pady=(0, SP_4))
 
         self.lbl_banner = tk.Label(
@@ -192,7 +189,7 @@ class OpeningBalanceLogicMixin:
             self.summary_box = tk.Frame(grid_parent, bg=BG_SURFACE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
             self.summary_box.pack(fill="x", padx=grid_padx, pady=(0, SP_4))
 
-        sb_inner = tk.Frame(self.summary_box, bg=BG_SURFACE, padx=inner_padx, pady=SP_6)
+        sb_inner = tk.Frame(self.summary_box, bg=BG_SURFACE, padx=inner_padx, pady=SP_4)
         sb_inner.pack(fill="x")
 
         self.lbl_tot_debit = tk.Label(sb_inner, text="Total Debit: Rp 0", font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_SURFACE)
@@ -212,7 +209,7 @@ class OpeningBalanceLogicMixin:
         self.lbl_status = self.lbl_balance_badge
 
         self.table_hdr = tk.Frame(grid_parent, bg=BG_STATUS_BAR, relief="flat")
-        self.table_hdr.pack(fill="x", padx=grid_padx, pady=(SP_2, 0))
+        self.table_hdr.pack(fill="x", padx=grid_padx, pady=(SP_4, 0))
 
         col_defs = (
             ("No.", 6, "center"),
@@ -278,8 +275,8 @@ class OpeningBalanceLogicMixin:
                 continue
 
             # Header Grouping Visual (Aksen grup akun dengan border pemisah jelas)
-            grp_hdr = tk.Frame(self.scroll_frame, bg=BG_MAIN, padx=SP_10, pady=SP_4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-            grp_hdr.pack(fill="x", padx=SP_2, pady=(SP_6, 2))
+            grp_hdr = tk.Frame(self.scroll_frame, bg=BG_MAIN, padx=SP_8, pady=SP_4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+            grp_hdr.pack(fill="x", padx=SP_4, pady=(SP_4, 2))
 
             tk.Label(
                 grp_hdr, text=cat_title, anchor="w",
@@ -296,7 +293,7 @@ class OpeningBalanceLogicMixin:
                 # Zebra Striping antar baris: selang-seling BG_ROW_ODD (#ffffff) dan BG_ROW_EVEN (#f8fafc)
                 row_bg = BG_ROW_EVEN if (item_seq % 2 == 0) else BG_ROW_ODD
                 row_frame = tk.Frame(self.scroll_frame, bg=row_bg, padx=SP_4, pady=0, relief="flat")
-                row_frame.pack(fill="x", padx=SP_2, pady=0)
+                row_frame.pack(fill="x", padx=SP_4, pady=0)
 
                 # 1. No. Urut
                 tk.Label(
@@ -447,16 +444,17 @@ class OpeningBalanceLogicMixin:
             )
 
     def _on_save(self):
-        tot_deb = 0.0
-        tot_cred = 0.0
+        from decimal import Decimal
+        tot_deb = Decimal("0.00")
+        tot_cred = Decimal("0.00")
         lines = []
 
         for code, item in self.entries_map.items():
             raw_deb = item["debit_var"].get().strip()
             raw_cred = item["credit_var"].get().strip()
             try:
-                deb = float(parse_rupiah_input(raw_deb)) if raw_deb else 0.0
-                cred = float(parse_rupiah_input(raw_cred)) if raw_cred else 0.0
+                deb = Decimal(str(parse_rupiah_input(raw_deb))) if raw_deb else Decimal("0.00")
+                cred = Decimal(str(parse_rupiah_input(raw_cred))) if raw_cred else Decimal("0.00")
             except ValueError as exc:
                 messagebox.showerror("Validasi Nominal", f"Format nominal pada akun {code} tidak valid:\n{exc}", parent=self)
                 return
@@ -474,8 +472,8 @@ class OpeningBalanceLogicMixin:
                 tot_cred += cred
                 lines.append({
                     "account_code": code,
-                    "debit": deb,
-                    "credit": cred,
+                    "debit": float(deb),
+                    "credit": float(cred),
                     "description": "Saldo Awal Pembukaan Toko"
                 })
 
@@ -484,7 +482,7 @@ class OpeningBalanceLogicMixin:
             return
 
         diff = abs(tot_deb - tot_cred)
-        if diff > 0.01:
+        if diff > Decimal("0.01"):
             messagebox.showerror(
                 "Tidak Seimbang",
                 f"Total Debit ({format_rupiah(tot_deb)}) tidak sama dengan Total Kredit ({format_rupiah(tot_cred)})!\nSelisih: {format_rupiah(diff)}\n\nSaldo awal wajib seimbang (balance) sebelum disimpan.",
@@ -607,7 +605,7 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
             r2, width=24,
             command=lambda _: self._fetch_opening_data()
         )
-        self.cb_store.pack(side="left", padx=(0, SP_10))
+        self.cb_store.pack(side="left", padx=(0, SP_8))
 
         ds_filter_label(r2, text="Tahun Pembukaan:").pack(side="left", padx=(SP_4, SP_4))
         current_year = today_wib().year
@@ -616,7 +614,7 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
             width=8, command=lambda _: self._fetch_opening_data()
         )
         self.sp_year.set(str(current_year))
-        self.sp_year.pack(side="left", padx=(0, SP_10))
+        self.sp_year.pack(side="left", padx=(0, SP_8))
 
         self.btn_load = ds_filter_button(r2, text="↺ Periksa Saldo Awal", style="secondary", command=self._fetch_opening_data)
         self.btn_load.pack(side="left")
@@ -632,9 +630,9 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
             banner_parent=container,
             grid_parent=table_card,
             banner_padx=0,
-            grid_padx=SP_10,
+            grid_padx=SP_8,
             inner_padx=SP_12,
-            scroll_pady=(2, SP_6),
+            scroll_pady=(2, SP_4),
             use_ctk_summary=True,
         )
         # Re-pack banner above table_card properly
@@ -643,7 +641,7 @@ class AccountingOpeningBalanceView(OpeningBalanceLogicMixin, tk.Frame):
 
         # 4d. Bottom Action Bar di Bawah Tabel
         bottom_bar = tk.Frame(table_card, bg=BG_SURFACE_CARD)
-        bottom_bar.pack(fill="x", side="bottom", padx=SP_10, pady=(0, SP_6))
+        bottom_bar.pack(fill="x", side="bottom", padx=SP_8, pady=(0, SP_4))
 
         self.btn_save = create_btn_save(
             bottom_bar, text="Simpan & Kunci Saldo Awal",
@@ -696,20 +694,20 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
         ctrl_frame = tk.Frame(f_card, bg=BG_SURFACE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         ctrl_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
 
-        tb = tk.Frame(ctrl_frame, bg=BG_SURFACE, padx=SP_10, pady=SP_6)
+        tb = tk.Frame(ctrl_frame, bg=BG_SURFACE, padx=SP_8, pady=SP_4)
         tb.pack(fill="x")
 
         tk.Label(tb, text="Toko / Cabang:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
         self.cb_store = ttk.Combobox(tb, values=["Memuat toko..."], width=26, state="readonly", font=FONT_MICRO)
         self.cb_store.bind("<<ComboboxSelected>>", lambda _e: self._fetch_opening_data())
-        self.cb_store.pack(side="left", padx=(0, SP_10), ipady=2)
+        self.cb_store.pack(side="left", padx=(0, SP_8), ipady=2)
 
         tk.Label(tb, text="Tahun Pembukaan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
         current_year = today_wib().year
         self.sp_year = ttk.Combobox(tb, values=[str(y) for y in range(current_year - 5, current_year + 5)], width=8, state="readonly", font=FONT_MICRO)
         self.sp_year.set(str(current_year))
         self.sp_year.bind("<<ComboboxSelected>>", lambda _e: self._fetch_opening_data())
-        self.sp_year.pack(side="left", padx=(0, SP_10), ipady=2)
+        self.sp_year.pack(side="left", padx=(0, SP_8), ipady=2)
 
         self.btn_load = create_btn_secondary(tb, text="↺ Periksa Saldo Awal", command=self._fetch_opening_data, size="sm")
         self.btn_load.pack(side="left")
@@ -720,8 +718,8 @@ class AccountingOpeningBalanceModal(StandardModal, OpeningBalanceLogicMixin):
             grid_parent=f_card,
             banner_padx=SP_12,
             grid_padx=SP_12,
-            inner_padx=SP_10,
-            scroll_pady=(0, SP_6),
+            inner_padx=SP_8,
+            scroll_pady=(0, SP_4),
             use_ctk_summary=False,
         )
 

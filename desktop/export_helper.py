@@ -5,7 +5,7 @@ import re
 import sys
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, date
-from typing import List, Any
+from typing import List, Any, Optional
 
 _openpyxl_guard_installed = False
 
@@ -345,6 +345,80 @@ def export_treeview_to_excel(
             if len(val_str) > max_len:
                 max_len = len(val_str)
         ws.column_dimensions[col_letter].width = min(45, max(10, max_len + 3))
+
+    safe_save_workbook(wb, filepath)
+    return filepath
+
+
+def export_records_to_excel(
+    filepath: str,
+    headers: List[str],
+    rows: List[List[Any]],
+    *,
+    title: str = "Laporan",
+    sheet_name: Optional[str] = None,
+    filter_lines: Optional[List[str]] = None,
+    summary_rows: Optional[List[List[Any]]] = None,
+    header_color: str = "0F766E",
+) -> str:
+    """Helper ekspor tabel standar ke Excel (.xlsx) dengan sanitasi sel dan metadata filter aktif."""
+    openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    raw_sheet = sheet_name or title or "Laporan"
+    ws.title = re.sub(r"[:\\/?*\[\]]", "-", str(raw_sheet))[:31].strip() or "Laporan"
+
+    ws.append([sanitize_csv_cell(title)])
+    ws.cell(row=1, column=1).font = Font(name="Segoe UI", size=13, bold=True, color=header_color)
+    for f_line in (filter_lines or []):
+        ws.append([sanitize_csv_cell(f_line)])
+    ws.append([])
+
+    start_row = ws.max_row + 1
+    ws.append(sanitize_excel_row(headers))
+    header_fill = PatternFill(start_color=header_color, end_color=header_color, fill_type="solid")
+    header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
+    thin_border = Border(
+        left=Side(style="thin", color="CBD5E1"),
+        right=Side(style="thin", color="CBD5E1"),
+        top=Side(style="thin", color="CBD5E1"),
+        bottom=Side(style="thin", color="CBD5E1"),
+    )
+    for col_idx in range(1, len(headers) + 1):
+        c = ws.cell(row=start_row, column=col_idx)
+        c.fill = header_fill
+        c.font = header_font
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.border = thin_border
+
+    alt_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+    regular_font = Font(name="Segoe UI", size=9)
+    for r_idx, row_vals in enumerate(rows or [], start=start_row + 1):
+        safe_row = sanitize_excel_row(row_vals)
+        ws.append(safe_row)
+        is_alt = (r_idx % 2 == 0)
+        for c_idx in range(1, len(row_vals) + 1):
+            cell = ws.cell(row=r_idx, column=c_idx)
+            cell.font = regular_font
+            cell.border = thin_border
+            if is_alt:
+                cell.fill = alt_fill
+
+    if summary_rows:
+        bold_font = Font(name="Segoe UI", size=9, bold=True)
+        for s_vals in summary_rows:
+            ws.append(sanitize_excel_row(s_vals))
+            cur_r = ws.max_row
+            for c_idx in range(1, len(s_vals) + 1):
+                cell = ws.cell(row=cur_r, column=c_idx)
+                cell.font = bold_font
+                cell.border = thin_border
+
+    for col in ws.columns:
+        col_letter = get_column_letter(col[0].column)
+        max_len = max((len(str(cell.value or "")) for cell in col), default=0)
+        ws.column_dimensions[col_letter].width = min(max(max_len + 3, 12), 48)
 
     safe_save_workbook(wb, filepath)
     return filepath

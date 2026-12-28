@@ -34,12 +34,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
     SP_4,
-    SP_6,
-    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -86,9 +84,9 @@ class ReportCashierAuditView(tk.Frame):
 
         # 1. Filter Bar & Action Card (Unified Single Card)
         filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        filt_card.pack(fill="x", pady=(SP_0, SP_10))
+        filt_card.pack(fill="x", pady=(SP_0, SP_8))
 
-        filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         filt_inner.pack(fill="x")
 
         # Row 1: Filter Periode & Aksi (+ Ekspor rata kanan)
@@ -129,13 +127,13 @@ class ReportCashierAuditView(tk.Frame):
             tb_r3, width=220, placeholder_text="Username / Nama...",
             command=self._apply_client_filter
         )
-        self.ent_search.pack(side="left", padx=(SP_0, SP_6))
+        self.ent_search.pack(side="left", padx=(SP_0, SP_4))
 
         # 3. KPI Summary Row Card
         kpi_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        kpi_card.pack(fill="x", pady=(SP_0, SP_10))
+        kpi_card.pack(fill="x", pady=(SP_0, SP_8))
 
-        kpi_inner = tk.Frame(kpi_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        kpi_inner = tk.Frame(kpi_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         kpi_inner.pack(fill="x")
         kpi_inner.grid_columnconfigure((0, 1, 2, 3, 4, 5), weight=1)
 
@@ -276,7 +274,7 @@ class ReportCashierAuditView(tk.Frame):
             self.is_loading = False
             messagebox.showerror("Error", f"Gagal memuat data audit kasir: {err}", parent=self)
 
-        run_in_background(do_fetch, on_success, on_error, root=self)
+        run_in_background(do_fetch, on_success, on_error, root=self, channel="report_cashier_audit_view:bg_1")
 
     def _update_kpis(self, summary):
         total_cashiers = summary.get("total_cashiers_audited", 0)
@@ -422,4 +420,4 @@ class ReportCashierAuditView(tk.Frame):
                 return
             messagebox.showinfo("Sukses", f"Data audit kasir berhasil diekspor ke:\n{path}", parent=self)
 
-        run_in_background(_write, on_complete=_done, root=self)
+        run_in_background(_write, on_complete=_done, root=self, channel="report_cashier_audit_view:bg_2")

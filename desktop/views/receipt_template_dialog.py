@@ -814,8 +814,21 @@ class ReceiptTemplateDialog(StandardModal):
         if target_p == "Default Windows Printer":
             target_p = None
 
-        from desktop.thermal_printer import print_receipt_silent
+        from desktop.thermal_printer import is_thermal_printer, print_receipt_silent
         from desktop.api_client import run_in_background
+
+        if target_p and not is_thermal_printer(target_p):
+            proceed = messagebox.askyesno(
+                "Printer Tidak Sesuai Format Thermal",
+                f"Printer '{target_p}' terdeteksi bukan printer thermal roll ({form_data['paper_size']}).\n"
+                "Cetakan akan dikirim sebagai gambar GDI.\n\nLanjutkan tes cetak?",
+                parent=self,
+            )
+            if not proceed:
+                self._is_test_printing = False
+                if self.winfo_exists() and getattr(self, "btn_test_print", None) and self.btn_test_print.winfo_exists():
+                    self.btn_test_print.configure(state="normal", text="Tes Cetak ke Printer")
+                return
 
         def _task():
             return print_receipt_silent(

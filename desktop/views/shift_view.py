@@ -60,7 +60,7 @@ from desktop.design_system import (
     bind_readonly_combobox, create_combobox_input, create_date_range_input, create_text_input,
     fit_modal_height, make_toolbar_button,
 )
-from desktop.spacing import SP_0, SP_10, SP_12, SP_16, SP_2, SP_20, SP_24, SP_4, SP_6, SP_8
+from desktop.spacing import SP_0, SP_8, SP_12, SP_16, SP_4, SP_24
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config, save_client_config
 from desktop.views.receipt_dialog import ReceiptDialog, format_x_report_text, format_cash_voucher_text
@@ -96,15 +96,15 @@ class ShiftView(tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_10)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_8)
         container.pack(fill="both", expand=True)
 
         # --- TOP SECTION: ACTIVE SHIFT CARD (COMPACT HEADER + INTEGRATED ACTIONS) ---
         self.active_frame = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        self.active_frame.pack(fill="x", pady=(SP_0, SP_10))
+        self.active_frame.pack(fill="x", pady=(SP_0, SP_8))
 
         top_bar = tk.Frame(self.active_frame, bg=BG_SURFACE_CARD)
-        top_bar.pack(fill="x", padx=SP_16, pady=(SP_8, SP_6))
+        top_bar.pack(fill="x", padx=SP_16, pady=(SP_8, SP_4))
 
         status_box = tk.Frame(top_bar, bg=BG_SURFACE_CARD)
         status_box.pack(side="left", fill="y")
@@ -112,11 +112,11 @@ class ShiftView(tk.Frame):
         tk.Label(status_box, text="Status Sesi Shift Kasir Aktif", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
 
         self.lbl_shift_status = tk.Label(status_box, text="Memeriksa status shift...", font=FONT_SUB_SECTION, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD)
-        self.lbl_shift_status.pack(anchor="w", pady=(SP_2, SP_0))
+        self.lbl_shift_status.pack(anchor="w", pady=(SP_4, SP_0))
 
         # Integrated Action Buttons Row (Right Aligned in Top Bar)
         self.action_btn_frame = tk.Frame(top_bar, bg=BG_SURFACE_CARD)
-        self.action_btn_frame.pack(side="right", pady=SP_2)
+        self.action_btn_frame.pack(side="right", pady=SP_4)
 
         self.btn_open_shift = create_btn_primary(
             self.action_btn_frame, text="Buka Shift Kasir Baru", size="md", command=self.open_shift_dialog
@@ -154,11 +154,11 @@ class ShiftView(tk.Frame):
         for i, (title, key, color) in enumerate(metric_configs):
             box = tk.Frame(self.metrics_frame, bg=BG_INPUT_MUTED, highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=SP_8, pady=SP_4)
             row, col = divmod(i, 4)
-            box.grid(row=row, column=col, padx=SP_4, pady=SP_2, sticky="nsew")
+            box.grid(row=row, column=col, padx=SP_4, pady=SP_4, sticky="nsew")
 
             tk.Label(box, text=title, font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
             lbl_val = tk.Label(box, text="-", font=FONT_EMPHASIS, fg=color, bg=BG_INPUT_MUTED)
-            lbl_val.pack(anchor="w", pady=(SP_2, SP_0))
+            lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
             self.cards[key] = lbl_val
 
         for c in range(4):
@@ -231,7 +231,7 @@ class ShiftView(tk.Frame):
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         self._filter_act_box = act_box
         self._btn_apply_filter = make_toolbar_button(
-            act_box, create_btn_primary, text="Terapkan", command=self.load_history,
+            act_box, create_btn_primary, text="Tampilkan", command=self.load_history,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=SP_8, size="md",
         )
         self._btn_reset_filter = make_toolbar_button(
@@ -241,10 +241,10 @@ class ShiftView(tk.Frame):
 
         from desktop.views.pagination_helper import TablePaginator
         self.paginator = TablePaginator(history_card, self._render_history, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_2, SP_6))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_4, SP_4))
 
         table_box = tk.Frame(history_card, bg=BG_SURFACE_CARD)
-        table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_2))
+        table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_0, SP_4))
 
         cols = ("no", "shift_num", "station", "cashier", "start", "end", "trxs", "total_sales", "status")
         self.tree_history = ttk.Treeview(table_box, columns=cols, show="headings", selectmode="browse")
@@ -318,8 +318,8 @@ class ShiftView(tk.Frame):
             self.cards["lbl_nontunai"].configure(text=format_rupiah(nontunai))
             self.cards["lbl_drawer"].configure(text=format_rupiah(shift.get('expected_cash_drawer', 0)))
 
-            self.btn_log_mov.pack(side="left", padx=(SP_0, SP_6))
-            self.btn_cash_mov.pack(side="left", padx=(SP_0, SP_6))
+            self.btn_log_mov.pack(side="left", padx=(SP_0, SP_4))
+            self.btn_cash_mov.pack(side="left", padx=(SP_0, SP_4))
             self.btn_close_shift.pack(side="left")
         else:
             self.lbl_shift_status.configure(text="Shift Kasir Sedang Ditutup", fg=COLOR_YELLOW)
@@ -539,14 +539,15 @@ class ShiftView(tk.Frame):
                 else:
                     status_display = "CLOSED (Reconciled)"
 
+            from desktop.locale_id import format_timestamp_short_id
             trx_val = int(s.get("total_transactions", 0))
             self.tree_history.insert("", "end", iid=str(s["id"]), values=(
                 start_idx + idx + 1,
                 s["shift_number"],
                 s["register_no"],
                 s["cashier_name"],
-                s["start_time"],
-                s["end_time"],
+                format_timestamp_short_id(s.get("start_time")),
+                format_timestamp_short_id(s.get("end_time")),
                 f"{trx_val:,} Trx".replace(",", "."),
                 format_rupiah(s["grand_total_sales"]),
                 status_display
@@ -1219,7 +1220,7 @@ class ShiftView(tk.Frame):
         )
         btn_close.pack(side="right", padx=(SP_0, SP_8))
 
-        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10, relief="flat", bd=0)
+        card = tk.Frame(dlg.card_container, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_8, relief="flat", bd=0)
         card.pack(fill="both", expand=True)
 
         cols = ("no", "voucher", "time", "type", "category", "person", "amount", "notes")
@@ -1265,7 +1266,7 @@ class ShiftView(tk.Frame):
                 tree.delete(r)
             if not items:
                 lbl_status.configure(text="Belum ada mutasi kas non-POS pada sesi shift ini.")
-                lbl_status.pack(pady=SP_6)
+                lbl_status.pack(pady=SP_4)
                 return
 
             for idx, it in enumerate(items):
@@ -1441,7 +1442,7 @@ class ShiftView(tk.Frame):
 
         head_row = tk.Frame(exp_box, bg=BG_MAIN)
         head_row.pack(fill="x")
-        tk.Label(head_row, text="RINCIAN KAS LACI KASIR", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN).pack(side="left")
+        tk.Label(head_row, text="Rincian Kas Laci Kasir", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_MAIN).pack(side="left")
         tk.Label(head_row, text=f"Target Kas di Laci: {format_rupiah(exp_drawer)}", font=FONT_SECTION, fg=COLOR_PRIMARY, bg=BG_MAIN).pack(side="right")
 
         f_init = float(shift.get("initial_cash_float", shift.get("initial_float", 0)))
@@ -1459,12 +1460,12 @@ class ShiftView(tk.Frame):
         ]
 
         b_grid = tk.Frame(exp_box, bg=BG_MAIN)
-        b_grid.pack(fill="x", pady=(SP_6, SP_0))
+        b_grid.pack(fill="x", pady=(SP_4, SP_0))
         b_grid.columnconfigure(0, weight=1, uniform="brk")
         b_grid.columnconfigure(1, weight=1, uniform="brk")
         for i, (label_txt, val_txt) in enumerate(breakdown_lines):
             cell = tk.Frame(b_grid, bg=BG_MAIN)
-            cell.grid(row=i // 2, column=i % 2, sticky="ew", padx=(SP_0, SP_12 if i % 2 == 0 else SP_0), pady=SP_2)
+            cell.grid(row=i // 2, column=i % 2, sticky="ew", padx=(SP_0, SP_12 if i % 2 == 0 else SP_0), pady=SP_4)
             tk.Label(cell, text=label_txt, font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_MAIN, anchor="w").pack(side="left")
             tk.Label(cell, text=val_txt, font=FONT_SMALL, fg=TEXT_PRIMARY, bg=BG_MAIN, anchor="e").pack(side="right")
 
@@ -1579,9 +1580,9 @@ class ShiftView(tk.Frame):
         # Live Difference Banner
         lbl_diff_box = tk.Frame(
             actual_sec, bg=BG_INPUT_MUTED, relief="flat", bd=0,
-            highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=SP_12, pady=SP_6
+            highlightthickness=1, highlightbackground=BORDER_DEFAULT, padx=SP_12, pady=SP_4
         )
-        lbl_diff_box.pack(fill="x", pady=(SP_6, SP_0))
+        lbl_diff_box.pack(fill="x", pady=(SP_4, SP_0))
 
         lbl_diff = tk.Label(
             lbl_diff_box,
@@ -1765,7 +1766,7 @@ class ShiftView(tk.Frame):
                 fg=TEXT_ERROR,
                 bg=BG_MODAL_CARD,
                 anchor="w"
-            ).pack(fill="x", pady=(SP_0, SP_6))
+            ).pack(fill="x", pady=(SP_0, SP_4))
 
             sup_grid = tk.Frame(sup_sec, bg=BG_MODAL_CARD)
             sup_grid.pack(fill="x")
@@ -2101,10 +2102,10 @@ class ShiftView(tk.Frame):
         box_exp.pack(fill="x", pady=(SP_0, SP_12))
 
         tk.Label(box_exp, text="Ekspektasi Kas Sistem di Laci", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
-        tk.Label(box_exp, text=format_rupiah(expected_cash), font=FONT_TITLE, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_2, SP_0))
+        tk.Label(box_exp, text=format_rupiah(expected_cash), font=FONT_TITLE, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED).pack(anchor="w", pady=(SP_4, SP_0))
 
         # Input Hitungan Fisik Kas
-        tk.Label(card, text="Hitungan Fisik Uang Kas Akhir (Rp) *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(anchor="w", pady=(SP_4, SP_2))
+        tk.Label(card, text="Hitungan Fisik Uang Kas Akhir (Rp) *", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(anchor="w", pady=(SP_4, SP_4))
         wrap_cash, ent_cash = create_text_input(card, font=FONT_SECTION, justify="right")
         wrap_cash.pack(fill="x", pady=(SP_0, SP_8))
         existing_actual = target_shift.get("actual_cash_counted")
@@ -2137,7 +2138,7 @@ class ShiftView(tk.Frame):
         _calc_diff()
 
         # Catatan Rekonsiliasi
-        tk.Label(card, text="Catatan Rekonsiliasi Supervisor", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(anchor="w", pady=(SP_4, SP_2))
+        tk.Label(card, text="Catatan Rekonsiliasi Supervisor", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_MODAL_CANVAS).pack(anchor="w", pady=(SP_4, SP_4))
         wrap_notes, ent_notes = create_text_input(card, font=FONT_BODY)
         wrap_notes.pack(fill="x", pady=(SP_0, SP_8))
         if target_shift.get("reconciliation_note"):
@@ -2158,11 +2159,11 @@ class ShiftView(tk.Frame):
 
             tk.Label(sup_card, text="Username Supervisor *", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS).grid(row=0, column=0, sticky="w", padx=(SP_0, SP_4))
             wrap_sup_u, ent_sup_user = create_text_input(sup_card, font=FONT_BODY)
-            wrap_sup_u.grid(row=1, column=0, sticky="ew", padx=(SP_0, SP_4), pady=(SP_2, SP_2))
+            wrap_sup_u.grid(row=1, column=0, sticky="ew", padx=(SP_0, SP_4), pady=(SP_4, SP_4))
 
             tk.Label(sup_card, text="Password Supervisor *", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS).grid(row=0, column=1, sticky="w", padx=(SP_4, SP_0))
             wrap_sup_p, ent_sup_pwd = create_text_input(sup_card, font=FONT_BODY, show="*")
-            wrap_sup_p.grid(row=1, column=1, sticky="ew", padx=(SP_4, SP_0), pady=(SP_2, SP_2))
+            wrap_sup_p.grid(row=1, column=1, sticky="ew", padx=(SP_4, SP_0), pady=(SP_4, SP_4))
 
         lbl_status = tk.Label(card, text="", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS)
         lbl_status.pack(anchor="w", pady=(SP_0, SP_4))

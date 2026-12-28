@@ -2,7 +2,7 @@ import tkinter as tk
 
 from desktop.config import client_config
 from desktop.design_system import auto_wrap_label
-from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16
 from desktop.styles import (
     BG_MODAL_CANVAS,
     BORDER_DEFAULT,
@@ -95,7 +95,7 @@ class AboutDialog(StandardModal):
         tk.Label(
             body, text="TOKOKU POS & Retail System", font=h3_font,
             fg=COLOR_PRIMARY, bg=BG_MODAL_CANVAS, anchor="w"
-        ).pack(fill="x", pady=(SP_0, SP_2))
+        ).pack(fill="x", pady=(SP_0, SP_4))
         tk.Label(
             body, text="Enterprise Edition - Versi 2.1.0 (Build 2026.09-LTS)",
             font=caption_font, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, anchor="w"
@@ -131,13 +131,13 @@ class AboutDialog(StandardModal):
             tk.Label(
                 info_grid, text=k, font=caption_font, fg=TEXT_MUTED,
                 bg=BG_MODAL_CANVAS, anchor="w"
-            ).grid(row=i, column=0, sticky="nw", pady=SP_2)
+            ).grid(row=i, column=0, sticky="nw", pady=SP_4)
             lbl_val = tk.Label(
                 info_grid, text=v, font=bold_font if is_lic else body_font,
                 fg=COLOR_PRIMARY if is_lic else TEXT_SECONDARY,
                 bg=BG_MODAL_CANVAS, anchor="w", justify="left"
             )
-            lbl_val.grid(row=i, column=1, sticky="ew", pady=SP_2, padx=(SP_8, SP_0))
+            lbl_val.grid(row=i, column=1, sticky="ew", pady=SP_4, padx=(SP_8, SP_0))
             auto_wrap_label(lbl_val, margin=SP_8, min_width=180)
 
         tk.Frame(body, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_0, SP_12))
@@ -161,7 +161,7 @@ class AboutDialog(StandardModal):
                 body, text=m, font=body_font, fg=TEXT_SECONDARY,
                 bg=BG_MODAL_CANVAS, anchor="w", justify="left"
             )
-            lbl.pack(fill="x", pady=SP_2)
+            lbl.pack(fill="x", pady=SP_4)
             auto_wrap_label(lbl, margin=SP_8, min_width=200)
 
         tk.Frame(body, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=(SP_12, SP_12))
@@ -174,7 +174,7 @@ class AboutDialog(StandardModal):
         tk.Label(
             body, text=f"Layanan Bantuan & Dukungan Teknis: {DEVELOPER_PHONE}",
             font=caption_font, fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, anchor="w"
-        ).pack(fill="x", pady=(SP_2, SP_0))
+        ).pack(fill="x", pady=(SP_4, SP_0))
 
     def _open_shortcuts_dialog(self):
         from desktop.views.shortcuts_dialog import ShortcutsDialog

@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import customtkinter as ctk
 from datetime import datetime
-from desktop.locale_id import get_today_wib, get_now_wib
+from desktop.locale_id import format_decimal_id, format_percent_id, get_now_wib, get_today_wib
 
 from desktop.export_helper import has_openpyxl, load_openpyxl
 HAS_OPENPYXL = has_openpyxl()
@@ -44,13 +44,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
-    SP_2,
     SP_4,
-    SP_6,
-    SP_8,
 )
 from desktop.views.table_helper import autofit_treeview_columns
 from desktop.design_system import (
@@ -109,14 +106,14 @@ class SalesDetailModal(StandardModal):
 
     def _build_ui(self):
         # Main Container with Padding
-        body = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
+        body = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_8)
         body.pack(fill="both", expand=True)
 
         # 1. Metadata Cards (3 Kolom Ringkasan Informasi)
         meta_card = tk.Frame(body, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        meta_card.pack(fill="x", pady=(SP_0, SP_10))
+        meta_card.pack(fill="x", pady=(SP_0, SP_8))
 
-        meta_inner = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        meta_inner = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         meta_inner.pack(fill="x")
 
         for col_idx in range(3):
@@ -124,21 +121,21 @@ class SalesDetailModal(StandardModal):
 
         # Kolom 1: Transaksi & Waktu
         col1 = tk.Frame(meta_inner, bg=BG_SURFACE_CARD)
-        col1.grid(row=0, column=0, sticky="nw", padx=(SP_0, SP_10))
+        col1.grid(row=0, column=0, sticky="nw", padx=(SP_0, SP_8))
         self._add_meta_row(col1, "No. Struk", self.trx_data.get("transaction_no", "-"), is_bold=True)
         self._add_meta_row(col1, "Waktu Transaksi", self.trx_data.get("created_at", "-"))
         self._add_meta_row(col1, "Status Transaksi", self.trx_data.get("status", "COMPLETED"), is_badge=True)
 
         # Kolom 2: Petugas Kasir & Pelanggan
         col2 = tk.Frame(meta_inner, bg=BG_SURFACE_CARD)
-        col2.grid(row=0, column=1, sticky="nw", padx=SP_10)
+        col2.grid(row=0, column=1, sticky="nw", padx=SP_8)
         self._add_meta_row(col2, "Kasir Bertugas", self.trx_data.get("cashier_name", "-"))
         self._add_meta_row(col2, "Shift Kerja", self.trx_data.get("shift_number", "-"))
         self._add_meta_row(col2, "Pelanggan / Member", self.trx_data.get("customer_name", "Umum"))
 
         # Kolom 3: Pembayaran & Grand Total
         col3 = tk.Frame(meta_inner, bg=BG_SURFACE_CARD)
-        col3.grid(row=0, column=2, sticky="nw", padx=(SP_10, SP_0))
+        col3.grid(row=0, column=2, sticky="nw", padx=(SP_8, SP_0))
         pm = self.trx_data.get("payment_method", "CASH")
         self._add_meta_row(col3, "Metode Pembayaran", pm, is_bold=True)
         pts_red = int(self.trx_data.get("points_redeemed") or 0)
@@ -183,13 +180,13 @@ class SalesDetailModal(StandardModal):
         table_card = tk.Frame(body, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
-        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
+        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         tbl_box.pack(fill="both", expand=True)
 
         tk.Label(
             tbl_box, text="DAFTAR BARANG YANG DIBELI",
             font=FONT_LABEL, fg=COLOR_BLUE, bg=BG_SURFACE_CARD
-        ).pack(anchor="w", pady=(SP_0, SP_6))
+        ).pack(anchor="w", pady=(SP_0, SP_4))
 
         cols = ("no", "barcode", "name", "qty", "unit", "sell_price", "discount", "tax_base", "tax_amount", "subtotal")
         self.tree = ttk.Treeview(tbl_box, columns=cols, show="headings", selectmode="browse")
@@ -315,12 +312,12 @@ class SalesDetailModal(StandardModal):
                 parent=self
             )
 
-        run_in_background(_worker, on_done=_on_success, on_error=_on_error, root=self)
+        run_in_background(_worker, on_done=_on_success, on_error=_on_error, root=self, channel="report_sales_view:bg_1")
 
 
     def _add_meta_row(self, parent, label, val, is_bold=False, is_green=False, is_badge=False):
         row = tk.Frame(parent, bg=BG_SURFACE_CARD)
-        row.pack(fill="x", pady=SP_2)
+        row.pack(fill="x", pady=SP_4)
 
         tk.Label(
             row, text=f"{label}:", font=FONT_MICRO, fg=TEXT_MUTED, bg=BG_SURFACE_CARD, width=16, anchor="w"
@@ -331,7 +328,7 @@ class SalesDetailModal(StandardModal):
             badge_fg = COLOR_SUCCESS if val in ("COMPLETED", "SELESAI") else COLOR_RED
             lbl = tk.Label(
                 row, text=f" {val} ", font=FONT_LABEL,
-                fg=badge_fg, bg=badge_bg, padx=SP_4, pady=SP_2
+                fg=badge_fg, bg=badge_bg, padx=SP_4, pady=SP_4
             )
             lbl.pack(side="left")
         else:
@@ -356,7 +353,7 @@ class SalesDetailModal(StandardModal):
         def _on_error(err):
             logger.warning(f"Gagal mengambil detail transaksi {trx_no}: {err}")
 
-        run_in_background(_bg_fetch, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_fetch, on_done=_on_done, on_error=_on_error, root=self, channel="report_sales_view:bg_2")
 
     def _apply_full_transaction_data(self, full_data):
         """Memperbarui UI modal rincian secara seamless dengan data detail struk terbaru dari server."""
@@ -549,9 +546,9 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         # 1. FILTER & SEARCH CONTROLS CARD (Unified Single Card)
         # ---------------------------------------------------------------------
         filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        filt_card.pack(fill="x", pady=(SP_0, SP_10))
+        filt_card.pack(fill="x", pady=(SP_0, SP_8))
 
-        filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         filt_inner.pack(fill="x")
 
         # Baris 1 Filter: Rentang Tanggal + Preset + Filter + Ekspor (rata kanan)
@@ -580,7 +577,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         act_box = tk.Frame(filt_row1, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         make_toolbar_button(
-            act_box, create_btn_secondary, text="Filter",
+            act_box, create_btn_secondary, text="Tampilkan",
             command=lambda: self.load_data(reset_page=True),
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
@@ -599,19 +596,19 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         ds_filter_label(filt_row2, text="Kategori:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_category = ds_filter_combobox(filt_row2, values=["Semua Kategori"], width=14, command=lambda e: self.load_data(reset_page=True))
         self.cb_category.current(0)
-        self.cb_category.pack(side="left", padx=(SP_0, SP_10))
+        self.cb_category.pack(side="left", padx=(SP_0, SP_8))
 
         # Pelanggan Combobox
         ds_filter_label(filt_row2, text="Pelanggan:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_customer = ds_filter_combobox(filt_row2, values=["Semua Pelanggan"], width=14, command=lambda e: self.load_data(reset_page=True))
         self.cb_customer.current(0)
-        self.cb_customer.pack(side="left", padx=(SP_0, SP_10))
+        self.cb_customer.pack(side="left", padx=(SP_0, SP_8))
 
         # Shift Combobox
         ds_filter_label(filt_row2, text="Shift:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_shift = ds_filter_combobox(filt_row2, values=["Semua Shift"], width=22, command=lambda e: self.load_data(reset_page=True))
         self.cb_shift.current(0)
-        self.cb_shift.pack(side="left", padx=(SP_0, SP_10))
+        self.cb_shift.pack(side="left", padx=(SP_0, SP_8))
 
         # Search Bar
         self.ent_search = ds_search_entry(
@@ -625,7 +622,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         # ---------------------------------------------------------------------
         # 3. KPI SUMMARY CARDS (7 Standardized Cards Grid)
         kpi_frame = tk.Frame(container, bg=BG_MAIN)
-        kpi_frame.pack(fill="x", pady=(SP_0, SP_10))
+        kpi_frame.pack(fill="x", pady=(SP_0, SP_8))
         self.kpi_frame = kpi_frame
 
         for i in range(7):
@@ -633,31 +630,31 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
         # KPI 1: Total Gross Sales (Penjualan Kotor sebelum diskon)
         self.kpi_gross_sales = self._create_kpi_card(
-            kpi_frame, 0, "TOTAL GROSS SALES", "Rp 0", COLOR_BLUE, BG_INFO
+            kpi_frame, 0, "Total Gross Sales", "Rp 0", COLOR_BLUE, BG_INFO
         )
         # KPI 2: Total Omzet Penjualan (Net Sales setelah diskon)
         self.kpi_total_sales = self._create_kpi_card(
-            kpi_frame, 1, "TOTAL NET SALES", "Rp 0", COLOR_GREEN, BG_SUCCESS
+            kpi_frame, 1, "Total Net Sales", "Rp 0", COLOR_GREEN, BG_SUCCESS
         )
         # KPI 3: Total Margin Laba (Rp & %)
         self.kpi_total_margin = self._create_kpi_card(
-            kpi_frame, 2, "TOTAL MARGIN LABA", "Rp 0 (0.0%)", COLOR_CYAN, BG_TEAL_TINT
+            kpi_frame, 2, "Total Margin Laba", "Rp 0 (0,0%)", COLOR_CYAN, BG_TEAL_TINT
         )
         # KPI 4: Total Struk / Transaksi
         self.kpi_total_trxs = self._create_kpi_card(
-            kpi_frame, 3, "TOTAL STRUK TRANSAKSI", "0 Transaksi", COLOR_BLUE, BG_INFO_CONTAINER
+            kpi_frame, 3, "Total Struk Transaksi", "0 Transaksi", COLOR_BLUE, BG_INFO_CONTAINER
         )
         # KPI 5: Total Unit Terjual
         self.kpi_total_qty = self._create_kpi_card(
-            kpi_frame, 4, "TOTAL UNIT TERJUAL", "0 Pcs", COLOR_PURPLE, BG_PURPLE_TINT
+            kpi_frame, 4, "Total Unit Terjual", "0 Pcs", TEXT_PRIMARY, BG_SURFACE_CARD
         )
         # KPI 6: Pelanggan Terlayani
         self.kpi_total_cust = self._create_kpi_card(
-            kpi_frame, 5, "PELANGGAN TERLAYANI", "0 Pelanggan", COLOR_YELLOW, BG_WARNING_LIGHT
+            kpi_frame, 5, "Pelanggan Terlayani", "0 Pelanggan", COLOR_YELLOW, BG_WARNING_LIGHT
         )
         # KPI 7: Kecepatan Ritel (SPD & STD)
         self.kpi_speed = self._create_kpi_card(
-            kpi_frame, 6, "KECEPATAN (SPD & STD)", "SPD: Rp 0 | STD: 0.0", COLOR_PRIMARY, BG_TEAL_TINT
+            kpi_frame, 6, "Kecepatan (SPD & STD)", "SPD: Rp 0 | STD: 0,0", COLOR_PRIMARY, BG_TEAL_TINT
         )
 
         # ⚡ PPN-001 (FASE 5): strip ringkas pemisahan pajak.
@@ -678,8 +675,8 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         table_card.pack(fill="both", expand=True)
 
         # 4.1 Deskripsi mode aktif (tanpa tab pemilih mode — tiap laporan dibuka standalone terpisah)
-        mode_header = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
-        mode_header.pack(fill="x", pady=(SP_6, SP_0))
+        mode_header = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
+        mode_header.pack(fill="x", pady=(SP_4, SP_0))
 
         self.lbl_mode_desc = tk.Label(
             mode_header, text="", font=FONT_SMALL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w"
@@ -691,10 +688,10 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
             table_card, on_page_changed_callback=self._on_page_changed,
             page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY
         )
-        self.paginator.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_6))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_4))
 
-        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
-        tbl_box.pack(fill="both", expand=True, pady=(SP_0, SP_6))
+        tbl_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
+        tbl_box.pack(fill="both", expand=True, pady=(SP_0, SP_4))
 
         self.tree = ttk.Treeview(tbl_box, columns=REPORT_MODES[self.report_mode]["cols"], show="headings", selectmode="browse", height=10)
         self._configure_tree_columns()
@@ -921,7 +918,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
             if hasattr(self, "transactions_data") and self.transactions_data:
                 self.apply_filters()
 
-        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self.winfo_toplevel())
+        run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self.winfo_toplevel(), channel="report_sales_view:bg_3")
 
     def _update_kpi_cards_from_summary(self, summary):
         if not summary or not isinstance(summary, dict):
@@ -950,7 +947,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
         # KPI 3: Total Margin Laba
         if hasattr(self, "kpi_total_margin") and self.kpi_total_margin:
-            self.kpi_total_margin.configure(text=f"{format_rupiah(margin)} ({margin_pct:.1f}%)")
+            self.kpi_total_margin.configure(text=f"{format_rupiah(margin)} ({format_percent_id(margin_pct, 1)})")
 
         # KPI 4: Total Struk Transaksi
         if hasattr(self, "kpi_total_trxs") and self.kpi_total_trxs:
@@ -966,7 +963,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
 
         # KPI 7: Kecepatan Ritel (SPD & STD)
         if hasattr(self, "kpi_speed") and self.kpi_speed:
-            self.kpi_speed.configure(text=f"SPD: {format_rupiah(spd)} | STD: {std:.1f}")
+            self.kpi_speed.configure(text=f"SPD: {format_rupiah(spd)} | STD: {format_decimal_id(std, 1)}")
 
         # ⚡ PPN-001 (FASE 5): Banner Rekapitulasi Pajak (PPN Keluaran dari Penjualan Kasir)
         tax_val = float(summary.get("total_tax", 0.0) or 0.0)
@@ -987,7 +984,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                     fg=COLOR_PRIMARY
                 )
                 if not self.frame_ppn.winfo_ismapped():
-                    self.frame_ppn.pack(fill="x", pady=(0, SP_10), after=self.kpi_frame)
+                    self.frame_ppn.pack(fill="x", pady=(0, SP_8), after=self.kpi_frame)
             else:
                 if self.frame_ppn.winfo_ismapped():
                     self.frame_ppn.pack_forget()
@@ -1294,10 +1291,10 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                     format_rupiah(net_val),
                     format_rupiah(tax_val),
                     format_rupiah(row_data.get("margin_amount", 0)),
-                    f"{float(row_data.get('margin_percent', 0)):.1f}%",
-                    f"{float(row_data.get('std', 0)):.2f}",
+                    format_percent_id(row_data.get('margin_percent', 0), 1),
+                    format_decimal_id(row_data.get('std', 0), 2),
                     format_rupiah(row_data.get("spd", 0)),
-                    f"{float(row_data.get('contribution_pct', 0)):.2f}%"
+                    format_percent_id(row_data.get('contribution_pct', 0), 2)
                 ), tags=(tag,))
             else:
                 row_id = str(row_data.get("id", idx))
@@ -1351,7 +1348,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                     def _on_error(err):
                         if self.winfo_exists():
                             messagebox.showerror("Gagal Memuat Detail", f"Gagal mengambil detail transaksi {trx_no}:\n{err}", parent=self.winfo_toplevel())
-                    run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self.winfo_toplevel())
+                    run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self.winfo_toplevel(), channel="report_sales_view:bg_4")
 
         elif self.report_mode == "details":
             vals = self.tree.item(row_id, "values")
@@ -1370,7 +1367,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
                     def _on_error(err):
                         if self.winfo_exists():
                             messagebox.showerror("Gagal Memuat Detail", f"Gagal mengambil detail transaksi {trx_no}:\n{err}", parent=self.winfo_toplevel())
-                    run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self.winfo_toplevel())
+                    run_in_background(_fetch, on_done=_on_done, on_error=_on_error, root=self.winfo_toplevel(), channel="report_sales_view:bg_5")
 
     def export_excel(self):
         """Mengekspor hasil laporan penjualan lengkap sesuai mode aktif ke Microsoft Excel (.xlsx)"""
@@ -1478,7 +1475,7 @@ class ReportSalesView(KPICardMixin, ctk.CTkFrame):
         def _on_export_error(err):
             messagebox.showerror("Export Gagal", f"Gagal mengekspor data ke Excel:\n{format_export_error(err, filepath)}", parent=top_parent)
 
-        run_in_background(_bg_export_task, on_done=_on_export_done, on_error=_on_export_error, root=self)
+        run_in_background(_bg_export_task, on_done=_on_export_done, on_error=_on_export_error, root=self, channel="report_sales_view:bg_6")
 
     def _build_and_save_sales_excel(self, export_data, filepath, cur_mode, sheet_title, sd, ed, sel_cat, now_dt_str):
         try:

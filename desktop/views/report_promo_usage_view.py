@@ -400,50 +400,21 @@ class ReportPromoUsageView(tk.Frame):
                 return {"empty": True}
             summary = full.get("summary") or {}
 
-            openpyxl, Font, PatternFill, Alignment, Border, Side, get_column_letter = load_openpyxl()
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = "Penggunaan Promosi"
-
-            ws.append([sanitize_csv_cell("Laporan Penggunaan Promosi (Penjualan Promosi)")])
-            ws.cell(row=1, column=1).font = Font(name="Segoe UI", size=13, bold=True, color="0F766E")
+            from desktop.export_helper import export_records_to_excel
             filter_info = f"Periode: {period_label} | Jenis Promosi: {promo_label} | Pencarian: {q_label} | Dicetak: {get_now_wib().strftime('%d/%m/%Y %H:%M')} WIB"
-            ws.append([sanitize_csv_cell(filter_info)])
-            ws.append([])
-
             headers = [
                 "No", "Tanggal", "No. Struk", "Kode Promo", "Nama Promosi", "Jenis Promosi",
                 "Barcode / SKU", "Nama Produk", "Qty", "Harga Normal (Rp)", "Nilai Promo (Rp)",
                 "Subtotal (Rp)", "Keterangan", "Pelanggan", "Kasir",
             ]
-            start_row = 4
-            ws.append(sanitize_excel_row(headers))
-            header_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
-            header_font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
-            thin_border = Border(
-                left=Side(style="thin", color="CBD5E1"),
-                right=Side(style="thin", color="CBD5E1"),
-                top=Side(style="thin", color="CBD5E1"),
-                bottom=Side(style="thin", color="CBD5E1"),
-            )
-            for col_idx in range(1, len(headers) + 1):
-                c = ws.cell(row=start_row, column=col_idx)
-                c.fill = header_fill
-                c.font = header_font
-                c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-                c.border = thin_border
-
-            alt_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
-            regular_font = Font(name="Segoe UI", size=9)
-            for idx, row in enumerate(items, start=1):
-                pt_code = str(row.get("promo_type") or "")
-                vals = [
+            rows = [
+                [
                     idx,
                     _format_trx_datetime(row.get("created_at", "-")),
                     row.get("transaction_no") or "-",
                     row.get("promo_code") or "-",
                     row.get("promo_name") or "-",
-                    PROMO_USAGE_TYPE_LABELS.get(pt_code, pt_code or "-"),
+                    PROMO_USAGE_TYPE_LABELS.get(str(row.get("promo_type") or ""), str(row.get("promo_type") or "-")),
                     row.get("barcode") or "-",
                     row.get("product_name") or "-",
                     float(row.get("qty") or 0.0),
@@ -454,17 +425,9 @@ class ReportPromoUsageView(tk.Frame):
                     row.get("customer_name") or "Umum",
                     row.get("cashier_name") or "-",
                 ]
-                ws.append(sanitize_excel_row(vals))
-                r_idx = start_row + idx
-                for c_idx in range(1, len(headers) + 1):
-                    cell = ws.cell(row=r_idx, column=c_idx)
-                    cell.font = regular_font
-                    cell.border = thin_border
-                    if idx % 2 == 0:
-                        cell.fill = alt_fill
-
-            total_row = start_row + len(items) + 1
-            ws.append(sanitize_excel_row([
+                for idx, row in enumerate(items, start=1)
+            ]
+            summary_rows = [[
                 "", "TOTAL", f"{int(summary.get('total_transactions') or 0)} Struk",
                 "", "", "", "", "",
                 float(summary.get("total_qty") or sum(float(r.get("qty") or 0.0) for r in items)),
@@ -472,21 +435,16 @@ class ReportPromoUsageView(tk.Frame):
                 float(summary.get("total_discount") or sum(float(r.get("discount_amount") or 0.0) for r in items)),
                 float(summary.get("total_net_sales") or sum(float(r.get("subtotal") or 0.0) for r in items)),
                 "", "", "",
-            ]))
-            total_fill = PatternFill(start_color="E0F2FE", end_color="E0F2FE", fill_type="solid")
-            total_font = Font(name="Segoe UI", size=10, bold=True, color="0F172A")
-            for c_idx in range(1, len(headers) + 1):
-                cell = ws.cell(row=total_row, column=c_idx)
-                cell.fill = total_fill
-                cell.font = total_font
-                cell.border = thin_border
-
-            for col in ws.columns:
-                col_letter = get_column_letter(col[0].column)
-                max_len = max((len(str(c.value or "")) for c in col), default=10)
-                ws.column_dimensions[col_letter].width = min(45, max(10, max_len + 3))
-
-            safe_save_workbook(wb, filepath)
+            ]]
+            export_records_to_excel(
+                filepath,
+                headers,
+                rows,
+                title="Laporan Penggunaan Promosi (Penjualan Promosi)",
+                sheet_name="Penggunaan Promosi",
+                filter_lines=[filter_info],
+                summary_rows=summary_rows,
+            )
             return {"filepath": filepath, "count": len(items)}
 
         def _on_done(res):

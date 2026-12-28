@@ -25,7 +25,7 @@ from desktop.styles import (
     FONT_NAME, FONT_SUB_SECTION,
     setup_treeview_zebra_striping, get_zebra_tag, attach_focus_lifecycle, scale_dpi
 )
-from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import SP_4, SP_8, SP_12, SP_16
 from desktop.design_system import (
     build_page_container, build_list_header, make_toolbar_button,
     pack_filter_control, set_list_count_text, build_tree_card,
@@ -188,7 +188,7 @@ class LeaveRequestModal(StandardModal):
         sd_row.pack(fill="x")
         sd_wrap, self.ent_start = create_text_input(sd_row)
         self.ent_start.insert(0, t_def)
-        sd_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        sd_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_4)))
         create_btn_datepicker(sd_row, target_entry=self.ent_start, size="md", parent_modal=self).pack(side="left")
 
         c_edate = tk.Frame(grid_dt, bg=BG_SURFACE_CARD)
@@ -198,7 +198,7 @@ class LeaveRequestModal(StandardModal):
         ed_row.pack(fill="x")
         ed_wrap, self.ent_end = create_text_input(ed_row)
         self.ent_end.insert(0, t_def)
-        ed_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        ed_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_4)))
         create_btn_datepicker(ed_row, target_entry=self.ent_end, size="md", parent_modal=self).pack(side="left")
 
         # 4. Alasan
@@ -352,7 +352,7 @@ class OvertimeRequestModal(StandardModal):
         d_row.pack(fill="x", pady=(0, scale_dpi(SP_12)))
         d_wrap, self.ent_date = create_text_input(d_row)
         self.ent_date.insert(0, str(get_today_wib()))
-        d_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        d_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_4)))
         create_btn_datepicker(d_row, target_entry=self.ent_date, size="md", parent_modal=self).pack(side="left")
 
         grid_tm = tk.Frame(in_f, bg=BG_SURFACE_CARD)
@@ -485,7 +485,7 @@ class EmployeeLeaveView(tk.Frame):
             in_c.pack(fill="both", expand=True)
             tk.Label(in_c, text=lbl, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
             v = tk.Label(in_c, text=init_v, font=FONT_SECTION, fg=fg_c, bg=BG_SURFACE_CARD)
-            v.pack(anchor="w", pady=(SP_2, 0))
+            v.pack(anchor="w", pady=(SP_4, 0))
             self.kpi_vals[k] = v
 
         # 2. Tab Bar (di luar header daftar, memakai create_tab_button standar)
@@ -495,7 +495,7 @@ class EmployeeLeaveView(tk.Frame):
         self.btn_tab_leave = create_tab_button(
             tab_bar, text="Cuti, Izin & Sakit", command=lambda: self._switch_mode("leave"), is_active=True
         )
-        self.btn_tab_leave.pack(side="left", padx=(0, SP_6))
+        self.btn_tab_leave.pack(side="left", padx=(0, SP_4))
 
         self.btn_tab_ot = create_tab_button(
             tab_bar, text="Lembur (SPKL)", command=lambda: self._switch_mode("overtime"), is_active=False
@@ -573,7 +573,7 @@ class EmployeeLeaveView(tk.Frame):
             table_card, on_page_changed_callback=self._on_page_changed,
             page_size=self.page_size, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
         )
-        self.paginator.pack(fill="x", side="bottom", padx=SP_10, pady=(0, SP_6), before=tree_box)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_8, pady=(0, SP_4), before=tree_box)
 
         self.tree = ttk.Treeview(tree_box, show="headings", selectmode="browse", height=13)
         setup_treeview_zebra_striping(self.tree)
@@ -701,7 +701,12 @@ class EmployeeLeaveView(tk.Frame):
             st_raw = str(r.get("status") or "PENDING").upper()
             st_lbl, st_tag = STATUS_LABELS.get(st_raw, (st_raw, "st_pending"))
             zebra = get_zebra_tag(idx)
-            nik = r.get("display_nik") or r.get("nik") or "-"
+            from desktop.locale_id import mask_nik_display
+            can_view_nik = bool(
+                hasattr(self.main_app, "has_permission")
+                and self.main_app.has_permission(["settings_rbac", "attendance_manage"])
+            )
+            nik = mask_nik_display(r.get("display_nik") or r.get("nik"), can_view_full=can_view_nik)
             approver = r.get("approved_by_name") or "-"
 
             if self.mode == "leave":

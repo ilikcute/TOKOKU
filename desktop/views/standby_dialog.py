@@ -4,8 +4,9 @@ from tkinter import messagebox, ttk
 
 from desktop.api_client import api_client, run_in_background
 from desktop.design_system import auto_wrap_label, create_text_input
-from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16, SP_24
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
@@ -159,7 +160,7 @@ class StandbyDialog(tk.Toplevel):
             fg=TEXT_MUTED,
             bg=BG_INPUT_MUTED,
             anchor="w",
-        ).pack(fill="x", pady=(SP_2, SP_0))
+        ).pack(fill="x", pady=(SP_4, SP_0))
 
         tk.Label(
             body,
@@ -218,7 +219,7 @@ class StandbyDialog(tk.Toplevel):
         self.btn_unlock.grid(row=0, column=1, sticky="ew", padx=(SP_4, SP_0))
 
         self.ent_password.bind("<Return>", lambda e: self._do_unlock())
-        self.after(60, lambda: self.ent_password.focus_set() if self.winfo_exists() and self.ent_password else None)
+        safe_after(self, 60, lambda: self.ent_password.focus_set() if self.winfo_exists() and self.ent_password else None)
 
     def _do_logout_click(self):
         if messagebox.askyesno(

@@ -30,7 +30,7 @@ from desktop.styles import (
     get_zebra_tag,
     scale_dpi,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.views.button_helper import (
     create_btn_primary, create_btn_success, create_btn_secondary,
@@ -113,7 +113,7 @@ class AccountFormModal(StandardModal):
         self.ent_group = ds_search_entry(
             f_inner, placeholder_text="Misal: Aset Lancar, Beban Operasional", font=FONT_SMALL, width=34
         )
-        self.ent_group.pack(fill="x", pady=(0, SP_10))
+        self.ent_group.pack(fill="x", pady=(0, SP_8))
 
         # 6. Checkboxes: is_cash & is_active
         chk_frame = tk.Frame(f_inner, bg=BG_SURFACE_CARD)
@@ -311,10 +311,10 @@ class AccountingCoAView(tk.Frame):
             fg=TEXT_PRIMARY,
             compact=False
         )
-        self.paginator.pack(fill="x", side="bottom", padx=SP_10, pady=(SP_0, SP_6))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_8, pady=(SP_0, SP_4))
 
         tree_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
-        tree_box.pack(fill="both", expand=True, padx=SP_10, pady=(SP_8, SP_2))
+        tree_box.pack(fill="both", expand=True, padx=SP_8, pady=(SP_8, SP_4))
 
         columns_spec = (
             ("code", "Kode", 80, "center"),

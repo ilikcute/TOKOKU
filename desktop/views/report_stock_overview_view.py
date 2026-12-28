@@ -8,6 +8,7 @@ import customtkinter as ctk
 HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
+    safe_after,
     BG_ERROR_CONTAINER,
     BG_INPUT_FIELD,
     BG_MAIN,
@@ -33,11 +34,8 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_2,
     SP_4,
-    SP_6,
     SP_8,
-    SP_10,
     SP_12,
     SP_16,
 )
@@ -110,12 +108,12 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         main_card.pack(fill="both", expand=True)
 
         # 2. Filter Toolbar
-        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         filter_frame.pack(fill="x")
 
         # Row 1: Search, Category, Status, Reset
         row1 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
-        row1.pack(fill="x", pady=(SP_0, SP_6))
+        row1.pack(fill="x", pady=(SP_0, SP_4))
 
         ds_filter_label(row1, text="Cari Produk:").pack(side="left", padx=(SP_0, SP_4))
         self.ent_search = ds_search_entry(
@@ -124,7 +122,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             width=230,
             command=self._filter_products,
         )
-        self.ent_search.pack(side="left", padx=(SP_0, SP_10))
+        self.ent_search.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(row1, text="Kategori:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_category = ds_filter_combobox(
@@ -134,7 +132,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             command=lambda e: self._filter_products(),
         )
         self.cb_category.current(0)
-        self.cb_category.pack(side="left", padx=(SP_0, SP_10))
+        self.cb_category.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(row1, text="Status Stok:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_status = ds_filter_combobox(
@@ -144,7 +142,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             command=lambda e: self._filter_products(),
         )
         self.cb_status.current(0)
-        self.cb_status.pack(side="left", padx=(SP_0, SP_10))
+        self.cb_status.pack(side="left", padx=(SP_0, SP_8))
 
         self.btn_reset = create_btn_secondary(
             row1, text="Reset Filter", size="filter", command=self._reset_filters
@@ -181,7 +179,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
 
         # 4. Treeview Table Box
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
-        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_10))
+        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_8))
 
         cols = (
             "no", "barcode", "name", "category", "unit",
@@ -217,8 +215,8 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
         self.tree.column("status", width=105, anchor="center")
 
         setup_treeview_zebra_striping(self.tree)
-        self.tree.tag_configure("warning", background=BG_WARNING_CONTAINER, foreground=COLOR_WARNING, font=FONT_LABEL)
-        self.tree.tag_configure("danger", background=BG_ERROR_CONTAINER, foreground=COLOR_RED_HOVER, font=FONT_LABEL)
+        self.tree.tag_configure("warning", background=BG_WARNING_CONTAINER)
+        self.tree.tag_configure("danger", background=BG_ERROR_CONTAINER)
 
         scroll_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
@@ -357,7 +355,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
                 return
             messagebox.showerror("Gagal Memuat Posisi Stok", str(err), parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_stock_overview_view:bg_1")
 
     def _filter_products(self):
         if self._server_mode:
@@ -367,7 +365,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
                 except Exception:
                     pass
                 self._search_job = None
-            self._search_job = self.after(220, lambda: self.load_data(reset_page=True))
+            self._search_job = safe_after(self, 220, lambda: self.load_data(reset_page=True))
             return
 
         kw = self.ent_search.get().strip().lower()
@@ -625,7 +623,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             if self.winfo_exists():
                 messagebox.showerror("Export Gagal", f"Gagal mengekspor:\n{format_export_error(err, filename)}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_stock_overview_view:bg_2")
 
     def _export_csv(self):
         if not self.filtered_products:
@@ -687,7 +685,7 @@ class ReportStockPositionTab(KPICardMixin, tk.Frame):
             if self.winfo_exists():
                 messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV:\n{format_export_error(err, filename)}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_stock_overview_view:bg_3")
 
 
 class ReportStockOverviewView(KPICardMixin, tk.Frame):
@@ -707,7 +705,7 @@ class ReportStockOverviewView(KPICardMixin, tk.Frame):
         self._build_ui()
 
     def _build_ui(self):
-        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_6)
+        container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=SP_4)
         container.pack(fill="both", expand=True)
 
         # Notebook langsung tanpa header card redundan (judul sudah di title bar window)
@@ -734,11 +732,11 @@ class ReportStockOverviewView(KPICardMixin, tk.Frame):
         if self.initial_tab_index and 0 <= self.initial_tab_index < 3:
             self.notebook.select(self.initial_tab_index)
             if self.initial_tab_index == 2:
-                self.after(50, self.tab_movement.load_summary_data)
+                safe_after(self, 50, self.tab_movement.load_summary_data)
         elif self.initial_product_id is not None:
             self.switch_to_stock_card(self.initial_product_id)
         else:
-            self.after(50, self.tab_position.load_data)
+            safe_after(self, 50, self.tab_position.load_data)
 
     def _on_tab_changed(self, event=None):
         try:
@@ -761,7 +759,7 @@ class ReportStockOverviewView(KPICardMixin, tk.Frame):
         """Pindah ke Tab 2 (Kartu Stok) dan langsung muat produk tertentu."""
         self.notebook.select(1)
         if product_id is not None and hasattr(self.tab_card, "select_product_and_load"):
-            self.after(50, lambda: self.tab_card.select_product_and_load(
+            safe_after(self, 50, lambda: self.tab_card.select_product_and_load(
                 product_id, product_name=name, barcode=barcode, unit=unit
             ))
 

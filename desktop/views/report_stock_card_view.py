@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
+    safe_after,
     BG_ERROR_CONTAINER,
     BG_INPUT_FIELD,
     BG_MAIN,
@@ -37,14 +38,11 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
-    SP_2,
-    SP_24,
     SP_4,
-    SP_6,
-    SP_8,
+    SP_24,
 )
 from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config
@@ -86,7 +84,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self._init_defaults()
         # Pre-select product if product_id provided
         if self.product_id is not None:
-            self.after(50, lambda: self.select_product_and_load(self.product_id))
+            safe_after(self, 50, lambda: self.select_product_and_load(self.product_id))
 
     def select_product_and_load(self, product_id, product_name=None, barcode=None, unit=None):
         """Pilih produk dan langsung muat kartu stoknya."""
@@ -143,7 +141,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             if self.winfo_exists():
                 messagebox.showerror("Gagal Memuat Produk", f"Gagal memuat produk kartu stok:\n{err}", parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_stock_card_view:bg_1")
 
     set_product_id = select_product_and_load
 
@@ -160,14 +158,14 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         main_card.pack(fill="both", expand=True)
 
         # Filter Section Box
-        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        filter_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         filter_frame.pack(fill="x")
 
         # Row 1: Product Selector (Search-as-you-type)
         row1 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row1.pack(fill="x", pady=(SP_0, SP_8))
 
-        tk.Label(row1, text="Pilih Produk:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_6))
+        tk.Label(row1, text="Pilih Produk:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
 
         # Search entry with dropdown
         self.search_frame = tk.Frame(row1, bg=BG_SURFACE_CARD)
@@ -232,7 +230,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         row3 = tk.Frame(filter_frame, bg=BG_SURFACE_CARD)
         row3.pack(fill="x")
 
-        ds_filter_label(row3, text="Filter Jenis Mutasi:").pack(side="left", padx=(SP_0, SP_6))
+        ds_filter_label(row3, text="Filter Jenis Mutasi:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_movement_type = ds_filter_combobox(
             row3, values=["Semua Mutasi", "Pembelian (BPB)", "Penjualan", "Retur Pembelian", "Retur Penjualan", "Stok Opname (+)", "Stok Opname (-)", "Transfer Masuk", "Transfer Keluar", "Lainnya"],
             width=20,
@@ -255,8 +253,8 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             self.preset_btns.append(b_p)
 
         # Product Profile Info Banner
-        self.info_banner = tk.Frame(main_card, bg=BG_SUCCESS, relief="flat", bd=0, highlightthickness=1, padx=SP_12, pady=SP_6, highlightbackground=BORDER_DEFAULT)
-        self.info_banner.pack(fill="x", padx=SP_16, pady=(SP_6, SP_8))
+        self.info_banner = tk.Frame(main_card, bg=BG_SUCCESS, relief="flat", bd=0, highlightthickness=1, padx=SP_12, pady=SP_4, highlightbackground=BORDER_DEFAULT)
+        self.info_banner.pack(fill="x", padx=SP_16, pady=(SP_4, SP_8))
         self.lbl_prod_info = tk.Label(
             self.info_banner, text="Pilih produk di atas untuk melihat detail pergerakan kartu stok.",
             font=FONT_LABEL, fg=TEXT_SUCCESS, bg=BG_SUCCESS
@@ -276,7 +274,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
 
         # Treeview Table Box
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
-        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_10))
+        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_8))
 
         cols = ("no", "datetime", "doc_no", "type", "qty_in", "qty_out", "running_balance", "user", "notes")
         self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", selectmode="browse")
@@ -301,7 +299,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
         self.tree.column("notes", width=240, anchor="w")
 
         setup_treeview_zebra_striping(self.tree)
-        self.tree.tag_configure("negative", background=BG_ERROR_CONTAINER, foreground=COLOR_RED_HOVER, font=FONT_LABEL)
+        self.tree.tag_configure("negative", background=BG_ERROR_CONTAINER)
 
         scroll_y = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
         scroll_x = ttk.Scrollbar(table_frame, orient="horizontal", command=self.tree.xview)
@@ -412,7 +410,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             self._update_action_buttons_state()
         if self._search_debounce_id:
             self.after_cancel(self._search_debounce_id)
-        self._search_debounce_id = self.after(250, self._do_search)
+        self._search_debounce_id = safe_after(self, 250, self._do_search)
 
     def _do_search(self):
         q = self.ent_search_prod.get().strip()
@@ -429,7 +427,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             self._dropdown_products = []
             self._populate_dropdown()
         with non_blocking_busy():
-            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+            run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_stock_card_view:bg_2")
 
     def _populate_dropdown(self):
         self._hide_dropdown()
@@ -509,7 +507,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
                 return
             messagebox.showerror("Gagal Memuat Kartu Stok", str(err), parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_stock_card_view:bg_3")
 
     def _render_card(self):
         if not self.card_data:
@@ -678,7 +676,7 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             if self.winfo_exists():
                 messagebox.showerror("Export Gagal", f"Gagal mengekspor: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_stock_card_view:bg_4")
 
     def _export_csv(self):
         movements = self._get_filtered_export_movements()
@@ -724,4 +722,4 @@ class ReportStockCardView(KPICardMixin, tk.Frame):
             if self.winfo_exists():
                 messagebox.showerror("Export Gagal", f"Gagal mengekspor CSV: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_stock_card_view:bg_5")

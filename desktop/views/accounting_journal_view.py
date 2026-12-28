@@ -40,7 +40,7 @@ from desktop.styles import (
     scale_dpi,
     is_widget_alive,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.export_helper import sanitize_excel_row
@@ -116,7 +116,7 @@ class ManualJournalModal(StandardModal):
             )
 
     def _build_ui(self):
-        root_card = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
+        root_card = tk.Frame(self.card_container, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
         root_card.pack(fill="both", expand=True)
 
         # 1. Top Form Section
@@ -140,7 +140,7 @@ class ManualJournalModal(StandardModal):
         dt_row.pack(fill="x")
         dt_wrap, self.ent_date = create_text_input(dt_row, font=FONT_CAPTION)
         self.ent_date.insert(0, str(today_wib()))
-        dt_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        dt_wrap.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_4)))
         create_btn_datepicker(dt_row, command=self._pick_date, size="md").pack(side="left")
 
         c_st = tk.Frame(r1, bg=BG_SURFACE)
@@ -183,13 +183,13 @@ class ManualJournalModal(StandardModal):
         self.lines_scroll = ScrollableCardFrame(root_card, bg=BG_SURFACE_CARD, border_color=BORDER_DEFAULT)
         self.lines_scroll.outer_frame.pack(fill="both", expand=True)
 
-        line_ctrl = tk.Frame(root_card, bg=BG_SURFACE_CARD, pady=SP_6)
+        line_ctrl = tk.Frame(root_card, bg=BG_SURFACE_CARD, pady=SP_4)
         line_ctrl.pack(fill="x")
         create_btn_secondary(line_ctrl, text="+ Tambah Baris", command=self._add_line_row, size="sm").pack(side="left")
 
         # 3. Summary Bar & Bottom Bar Actions
         summary_box = tk.Frame(root_card, bg=BG_SURFACE, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        summary_box.pack(fill="x", pady=(0, SP_2))
+        summary_box.pack(fill="x", pady=(0, SP_4))
 
         self.lbl_tot_deb = tk.Label(summary_box, text="Total Debit: Rp 0", font=FONT_EMPHASIS, fg=COLOR_BLUE, bg=BG_SURFACE)
         self.lbl_tot_deb.pack(side="left", padx=SP_12, pady=SP_8)
@@ -302,14 +302,14 @@ class ManualJournalModal(StandardModal):
             tot_cred += self._parse_val(r["cred_var"].get())
 
         diff = abs(tot_deb - tot_cred)
-        self.lbl_tot_deb.configure(text=f"Total Debit: {format_rupiah(float(tot_deb))}")
-        self.lbl_tot_cred.configure(text=f"Total Kredit: {format_rupiah(float(tot_cred))}")
+        self.lbl_tot_deb.configure(text=f"Total Debit: {format_rupiah(tot_deb)}")
+        self.lbl_tot_cred.configure(text=f"Total Kredit: {format_rupiah(tot_cred)}")
 
         if diff <= Decimal("0.01") and tot_deb > Decimal("0.00"):
             self.lbl_diff.configure(text="Selisih: Rp 0", fg=COLOR_GREEN)
             self.lbl_status.configure(text="SEIMBANG (BALANCE)", fg=COLOR_GREEN)
         else:
-            self.lbl_diff.configure(text=f"Selisih: {format_rupiah(float(diff))}", fg=COLOR_RED)
+            self.lbl_diff.configure(text=f"Selisih: {format_rupiah(diff)}", fg=COLOR_RED)
             self.lbl_status.configure(text="TIDAK SEIMBANG", fg=COLOR_RED)
 
     def _on_save(self):
@@ -457,7 +457,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
         ds_filter_label(tb_r2, text="Periode:").pack(side="left", padx=(0, SP_4))
         date_range = tk.Frame(tb_r2, bg=BG_SURFACE_CARD)
         self.ent_start = pack_filter_control(
-            date_range, ds_search_entry, placeholder="", width=12, font=FONT_CAPTION, gap=SP_2, width_px=112
+            date_range, ds_search_entry, placeholder="", width=12, font=FONT_CAPTION, gap=SP_4, width_px=112
         )
         self.ent_start.insert(0, str(first_day))
         pack_filter_control(
@@ -469,7 +469,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
         )
         tk.Label(date_range, text="s/d", font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_end = pack_filter_control(
-            date_range, ds_search_entry, placeholder="", width=12, font=FONT_CAPTION, gap=SP_2, width_px=112
+            date_range, ds_search_entry, placeholder="", width=12, font=FONT_CAPTION, gap=SP_4, width_px=112
         )
         self.ent_end.insert(0, str(today))
         pack_filter_control(
@@ -502,7 +502,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
             width_px=195,
         )
 
-        pack_filter_control(tb_r2, ds_filter_button, text="Terapkan", style="primary", command=self.load_data, gap=SP_8)
+        pack_filter_control(tb_r2, ds_filter_button, text="Tampilkan", style="primary", command=self.load_data, gap=SP_8)
         pack_filter_control(tb_r2, ds_filter_button, text="↺ Reset", style="secondary", command=self._reset_filters, gap=0)
 
         self.lbl_gl_summary.configure(text="Menampilkan 0 dari 0 entri  •  Seimbang (D == K)", fg=COLOR_GREEN)
@@ -523,10 +523,10 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
 
         master_hdr = tk.Frame(master_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
         master_hdr.pack(fill="x")
-        tk.Label(master_hdr, text="DAFTAR ENTRI JURNAL UMUM", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
+        tk.Label(master_hdr, text="Daftar Entri Jurnal Umum", font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD).pack(side="left")
 
         tree_container = tk.Frame(master_frame, bg=BG_SURFACE_CARD)
-        tree_container.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_2))
+        tree_container.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_4))
 
         m_cols_spec = (
             ("entry_no", "No. Jurnal", 170, "center"),
@@ -569,7 +569,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
         detail_frame = ctk.CTkFrame(main_split, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         main_split.add(detail_frame, minsize=scale_dpi(180))
 
-        detail_hdr = tk.Frame(detail_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        detail_hdr = tk.Frame(detail_frame, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
         detail_hdr.pack(fill="x")
         self.lbl_detail_title = tk.Label(
             detail_hdr, text="RINCIAN BARIS DEBIT / KREDIT (Pilih jurnal di atas)",
@@ -578,7 +578,7 @@ class AccountingJournalView(tk.Frame, SearchDebounceMixin):
         self.lbl_detail_title.pack(side="left")
 
         detail_tree_box = tk.Frame(detail_frame, bg=BG_SURFACE_CARD)
-        detail_tree_box.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_6))
+        detail_tree_box.pack(fill="both", expand=True, padx=SP_8, pady=(0, SP_4))
 
         d_cols_spec = (
             ("no", "No.", 40, "center"),

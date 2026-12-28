@@ -65,13 +65,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
-    SP_2,
     SP_4,
-    SP_6,
-    SP_8,
 )
 from desktop.design_system import (
     FlatCardFrame,
@@ -453,19 +450,25 @@ class ReportFinancialView(tk.Frame):
 
     def _is_admin_or_all_stores(self) -> bool:
         mw = getattr(self, "main_window", None)
+        if mw and hasattr(mw, "has_permission"):
+            user = getattr(mw, "current_user", None) or getattr(mw, "active_user", None)
+            if not user or not isinstance(user, dict):
+                return True
+            if mw.has_permission(["settings_rbac"]):
+                return True
+            return user.get("warehouse_store_id") is None
         user = (getattr(mw, "current_user", None) or getattr(mw, "active_user", None)) if mw else None
         if not user or not isinstance(user, dict):
             return True
-        role_str = str(user.get("role") or user.get("role_name") or "").strip().lower()
         perms = user.get("permissions") or []
-        if role_str == "admin" or (isinstance(perms, list) and "*" in perms):
+        if isinstance(perms, list) and ("*" in perms or "settings_rbac" in perms):
             return True
         return user.get("warehouse_store_id") is None
 
     def _build_ui(self):
         # 1. Control Toolbar (Unified Single Card)
         toolbar = FlatCardFrame(self, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        toolbar.pack(fill="x", padx=SP_8, pady=(SP_10, SP_8))
+        toolbar.pack(fill="x", padx=SP_8, pady=(SP_8, SP_8))
 
         # Baris 1: Toko, Cut-off Neraca + Status Sync, Rekalkulasi GL (pisah 24px), Ekspor/Cetak rata kanan
         tb_row1 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
@@ -481,7 +484,7 @@ class ReportFinancialView(tk.Frame):
             font=FONT_MICRO
         )
         self.cb_store.set("Konsolidasi (Semua Toko)")
-        self.cb_store.pack(side="left", padx=(SP_0, scale_dpi(SP_12)), ipady=SP_2)
+        self.cb_store.pack(side="left", padx=(SP_0, scale_dpi(SP_12)), ipady=SP_4)
         self.cb_store.bind("<<ComboboxSelected>>", lambda e: self.load_data())
 
         # Cut-off Date (Neraca & Neraca Saldo)
@@ -525,7 +528,7 @@ class ReportFinancialView(tk.Frame):
         tb_row2 = tk.Frame(toolbar, bg=BG_SURFACE_CARD)
         tb_row2.pack(fill="x", padx=SP_8, pady=(SP_0, SP_8))
 
-        tk.Label(tb_row2, text="Tahun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_2))
+        tk.Label(tb_row2, text="Tahun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.sp_year = ttk.Combobox(
             tb_row2,
             values=[str(y) for y in range(today.year - 5, today.year + 4)],
@@ -534,10 +537,10 @@ class ReportFinancialView(tk.Frame):
             font=FONT_MICRO
         )
         self.sp_year.set(str(today.year))
-        self.sp_year.pack(side="left", padx=(SP_0, SP_4), ipady=SP_2)
+        self.sp_year.pack(side="left", padx=(SP_0, SP_4), ipady=SP_4)
         self.sp_year.bind("<<ComboboxSelected>>", lambda e: self._on_year_or_month_selected())
 
-        tk.Label(tb_row2, text="Bulan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_2))
+        tk.Label(tb_row2, text="Bulan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_4))
         self.MONTH_OPTIONS = [
             "Semua / Kustom",
             "01 - Januari", "02 - Februari", "03 - Maret", "04 - April",
@@ -552,13 +555,13 @@ class ReportFinancialView(tk.Frame):
             font=FONT_MICRO
         )
         self.cb_month.current(today.month)
-        self.cb_month.pack(side="left", padx=(SP_0, SP_4), ipady=SP_2)
+        self.cb_month.pack(side="left", padx=(SP_0, SP_4), ipady=SP_4)
         self.cb_month.bind("<<ComboboxSelected>>", lambda e: self._on_year_or_month_selected())
 
         tk.Label(
             tb_row2, text="Periode:",
             font=font_px(FONT_SIZE_BODY, "bold"), fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD,
-        ).pack(side="left", padx=(SP_0, SP_2))
+        ).pack(side="left", padx=(SP_0, SP_4))
 
         self.date_range_bar, self.ent_start, self.ent_end = create_date_range_input(
             tb_row2,
@@ -782,7 +785,7 @@ class ReportFinancialView(tk.Frame):
                 self.lbl_status_sync.configure(text="Gagal Rekalkulasi", fg=COLOR_RED)
             messagebox.showerror("Gagal Rekalkulasi GL", f"Gagal merekalkulasi jurnal laporan keuangan:\n{exc}", parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_financial_view:bg_1")
 
     # -------------------------------------------------------------------------
     # TAB 1: NERACA (BALANCE SHEET)
@@ -795,7 +798,7 @@ class ReportFinancialView(tk.Frame):
             highlightthickness=1,
             highlightbackground=BORDER_DEFAULT,
         )
-        self.bs_status_banner.pack(fill="x", padx=SP_8, pady=(SP_8, SP_6))
+        self.bs_status_banner.pack(fill="x", padx=SP_8, pady=(SP_8, SP_4))
 
         self.lbl_bs_status = tk.Label(
             self.bs_status_banner,
@@ -805,7 +808,7 @@ class ReportFinancialView(tk.Frame):
             bg=BG_SURFACE_CARD,
             anchor="w",
         )
-        self.lbl_bs_status.pack(fill="x", padx=SP_12, pady=SP_6)
+        self.lbl_bs_status.pack(fill="x", padx=SP_12, pady=SP_4)
 
         # Split 2 Kolom sama lebar (Aset | Liabilitas & Ekuitas)
         cols_frame = tk.Frame(self.tab_bs, bg=BG_SURFACE_CARD)
@@ -831,7 +834,7 @@ class ReportFinancialView(tk.Frame):
         total_assets_bar.pack(side="bottom", fill="x", padx=SP_8, pady=(SP_0, SP_8))
         tk.Frame(total_assets_bar, bg=BORDER_DEFAULT, height=1).pack(fill="x")
         total_assets_row = tk.Frame(total_assets_bar, bg=COLOR_PRIMARY_SOFT)
-        total_assets_row.pack(fill="x", padx=SP_12, pady=SP_6)
+        total_assets_row.pack(fill="x", padx=SP_12, pady=SP_4)
         tk.Label(
             total_assets_row,
             text="Total Aset (Aktiva)",
@@ -868,7 +871,7 @@ class ReportFinancialView(tk.Frame):
         total_liab_eq_bar.pack(side="bottom", fill="x", padx=SP_8, pady=(SP_0, SP_8))
         tk.Frame(total_liab_eq_bar, bg=BORDER_DEFAULT, height=1).pack(fill="x")
         total_liab_eq_row = tk.Frame(total_liab_eq_bar, bg=COLOR_PRIMARY_SOFT)
-        total_liab_eq_row.pack(fill="x", padx=SP_12, pady=SP_6)
+        total_liab_eq_row.pack(fill="x", padx=SP_12, pady=SP_4)
         tk.Label(
             total_liab_eq_row,
             text="Total Kewajiban & Ekuitas",
@@ -915,7 +918,7 @@ class ReportFinancialView(tk.Frame):
             highlightthickness=1,
             highlightbackground=COLOR_WARNING,
             padx=SP_8,
-            pady=SP_2,
+            pady=SP_4,
         )
         self.badge_is_estimated.pack_forget()
 
@@ -937,7 +940,7 @@ class ReportFinancialView(tk.Frame):
             justify="left",
             anchor="w",
         )
-        self.lbl_banner_is_pending_eod.pack(fill="x", padx=SP_12, pady=SP_6)
+        self.lbl_banner_is_pending_eod.pack(fill="x", padx=SP_12, pady=SP_4)
         self.banner_is_pending_eod.pack_forget()
 
         # Banner peringatan estimasi HPP historis
@@ -958,7 +961,7 @@ class ReportFinancialView(tk.Frame):
             justify="left",
             anchor="w",
         )
-        self.lbl_banner_is_estimated.pack(fill="x", padx=SP_12, pady=SP_6)
+        self.lbl_banner_is_estimated.pack(fill="x", padx=SP_12, pady=SP_4)
         self.banner_is_estimated.pack_forget()
 
         def _sync_banner_wrap(_evt=None):
@@ -1295,7 +1298,7 @@ class ReportFinancialView(tk.Frame):
             self.cb_store.set(fallback_opts[0])
             self.load_data()
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self, channel="report_financial_view:bg_2")
 
     def _get_filter_params(self):
         store_val = (self.cb_store.get() or "").strip()
@@ -1373,7 +1376,7 @@ class ReportFinancialView(tk.Frame):
                 self.lbl_status_sync.configure(text="Gagal Memuat", fg=COLOR_RED)
             messagebox.showerror("Error", f"Gagal menyusun laporan keuangan: {exc}", parent=self)
 
-        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_fetch, on_done=_on_done, on_error=_on_err, root=self, channel="report_financial_view:bg_3")
 
     # -------------------------------------------------------------------------
     # RENDERING METHODS
@@ -1482,7 +1485,7 @@ class ReportFinancialView(tk.Frame):
                     "Penjualan POS & kas shift baru masuk Buku Besar (GL) setelah Tutup Hari."
                 )
             )
-            self.banner_is_pending_eod.pack(fill="x", padx=SP_8, pady=(SP_0, SP_6), before=self.card_is)
+            self.banner_is_pending_eod.pack(fill="x", padx=SP_8, pady=(SP_0, SP_4), before=self.card_is)
         else:
             self.banner_is_pending_eod.pack_forget()
 
@@ -1499,7 +1502,7 @@ class ReportFinancialView(tk.Frame):
                     "Nilai HPP dan Laba Kotor untuk transaksi historis dihitung menggunakan estimasi harga beli saat migrasi bootstrap."
                 )
             )
-            self.banner_is_estimated.pack(fill="x", padx=SP_8, pady=(SP_0, SP_6), before=self.card_is)
+            self.banner_is_estimated.pack(fill="x", padx=SP_8, pady=(SP_0, SP_4), before=self.card_is)
             self.lbl_is_footnote.configure(
                 text=(
                     "* Catatan: HPP dan Laba Kotor sebagian/seluruhnya mencakup transaksi historis "
@@ -1630,7 +1633,7 @@ class ReportFinancialView(tk.Frame):
             bg=BG_STATUS_BAR,
             anchor="w",
             padx=SP_12,
-            pady=SP_6,
+            pady=SP_4,
         ).grid(row=0, column=0, sticky="nsew")
         tk.Label(
             self.notes_policy_frame,
@@ -1640,7 +1643,7 @@ class ReportFinancialView(tk.Frame):
             bg=BG_STATUS_BAR,
             anchor="w",
             padx=SP_12,
-            pady=SP_6,
+            pady=SP_4,
         ).grid(row=0, column=1, sticky="nsew")
 
         wrap_w = max(scale_dpi(260), self.notes_canvas.winfo_width() - scale_dpi(260))
@@ -1653,7 +1656,7 @@ class ReportFinancialView(tk.Frame):
                 bg=BG_SURFACE_CARD,
                 anchor="nw",
                 padx=SP_12,
-                pady=SP_6,
+                pady=SP_4,
             ).grid(row=r_idx, column=0, sticky="nsew")
             lbl_desc = tk.Label(
                 self.notes_policy_frame,
@@ -1665,7 +1668,7 @@ class ReportFinancialView(tk.Frame):
                 justify="left",
                 wraplength=wrap_w,
                 padx=SP_12,
-                pady=SP_6,
+                pady=SP_4,
             )
             lbl_desc.grid(row=r_idx, column=1, sticky="nsew")
             self._notes_policy_desc_labels.append(lbl_desc)
@@ -1800,7 +1803,7 @@ class ReportFinancialView(tk.Frame):
             logger.error(f"Gagal ekspor XLSX laporan keuangan: {err}", exc_info=True)
             messagebox.showerror("Gagal", f"Terjadi kesalahan saat ekspor XLSX: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_error, root=self, channel="report_financial_view:bg_4")
 
     def _print_html(self):
         """Mencetak dokumen resmi laporan keuangan via HTML printer browser."""
@@ -1941,4 +1944,4 @@ class ReportFinancialView(tk.Frame):
             if self.winfo_exists():
                 messagebox.showerror("Gagal Cetak", f"Gagal membuka jendela cetak: {e}", parent=self)
 
-        run_in_background(_bg_write, on_done=lambda _: None, on_error=_on_err, root=self)
+        run_in_background(_bg_write, on_done=lambda _: None, on_error=_on_err, root=self, channel="report_financial_view:bg_5")

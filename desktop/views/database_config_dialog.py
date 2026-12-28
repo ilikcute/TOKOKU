@@ -8,7 +8,7 @@ import desktop.styles as _styles
 from desktop.api_client import api_client, run_in_background
 from desktop.config import PROJECT_ROOT
 from desktop.design_system import auto_wrap_label, create_text_input
-from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16, SP_24
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.styles import (
     BG_INFO,
     BG_INPUT_FIELD,
@@ -591,7 +591,7 @@ class DatabaseConfigDialog(StandardModal):
             anchor="w",
             justify="left",
         )
-        self.lbl_sync_details.pack(fill="x", pady=(SP_2, SP_2))
+        self.lbl_sync_details.pack(fill="x", pady=(SP_4, SP_4))
         auto_wrap_label(self.lbl_sync_details, margin=SP_12, min_width=200)
 
         self.lbl_offline_trxs = tk.Label(

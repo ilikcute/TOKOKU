@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD,
     BG_MODAL_CANVAS,
     BG_SURFACE_CARD,
@@ -239,7 +240,7 @@ class LoginDialog(tk.Toplevel):
 
         # Keyboard Bindings
         self.bind("<Return>", lambda e: self._do_login())
-        self.after(50, lambda: self.ent_username.focus_set() if self.winfo_exists() else None)
+        safe_after(self, 50, lambda: self.ent_username.focus_set() if self.winfo_exists() else None)
 
     def _toggle_password_visibility(self):
         if self.var_show_pwd.get():

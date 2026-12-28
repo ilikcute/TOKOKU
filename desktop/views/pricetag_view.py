@@ -5,6 +5,7 @@ from datetime import datetime
 from desktop.locale_id import get_now_wib
 
 from desktop.styles import (
+    safe_after,
     BG_DARK_TEAL,
     BG_ERROR,
     BG_INPUT_MUTED,
@@ -30,6 +31,7 @@ from desktop.styles import (
     PRINT_LABEL_OUTLINE,
     PRINT_PAPER_WHITE,
     PRINT_PAPER_YELLOW,
+    TEXT_INFO,
     TEXT_MUTED,
     TEXT_ON_DARK,
     TEXT_PLACEHOLDER,
@@ -46,7 +48,7 @@ from desktop.design_system import (
     FONT_SECTION, FONT_BODY, FONT_LABEL, FONT_CAPTION, FONT_MICRO,
     ds_search_entry, ds_filter_label, ds_filter_combobox
 )
-from desktop.spacing import SP_2, SP_4, SP_6, SP_8, SP_12, SP_16, SP_24
+from desktop.spacing import SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.logger import get_logger
 
@@ -467,22 +469,9 @@ class PriceTagView(tk.Frame):
         container = tk.Frame(self, bg=BG_MAIN, padx=SP_16, pady=8)
         container.pack(fill="both", expand=True)
 
-        # 1. HEADER TITLE BAR
+        # 1. BAR AKSI (judul sudah tampil di breadcrumb topbar; Segarkan via F5)
         header = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         header.pack(fill="x", pady=(0, 8))
-
-        title_box = tk.Frame(header, bg=BG_SURFACE_CARD)
-        title_box.pack(side="left", padx=16, pady=8)
-
-        tk.Label(
-            title_box, text="CETAK PRICE TAG (LABEL HARGA RAK BARANG)",
-            font=FONT_SECTION, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
-
-        tk.Label(
-            title_box, text="Pencetakan Label Rak Toko untuk Display Barang & Informasi Harga Konsumen",
-            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_SURFACE_CARD
-        ).pack(anchor="w")
 
         act_frame = tk.Frame(header, bg=BG_SURFACE_CARD)
         act_frame.pack(side="right", padx=16, pady=8)
@@ -490,17 +479,17 @@ class PriceTagView(tk.Frame):
         btn_add_manual = create_btn_add(
             act_frame, text="Tambah Produk Manual", command=self._open_add_manual_dialog
         )
-        btn_add_manual.pack(side="left", padx=4)
+        btn_add_manual.pack(side="left", padx=(0, 8))
+
+        btn_test_row = create_btn_secondary(
+            act_frame, text="Cetak Uji 1 Baris", command=self._do_print_test_row
+        )
+        btn_test_row.pack(side="left", padx=(0, 8))
 
         btn_clear_done = create_btn_secondary(
             act_frame, text="Bersihkan Selesai", command=self._clear_completed
         )
-        btn_clear_done.pack(side="left", padx=4)
-
-        btn_ref = create_btn_secondary(
-            act_frame, text="Segarkan", command=self.load_data
-        )
-        btn_ref.pack(side="left", padx=4)
+        btn_clear_done.pack(side="left", padx=0)
 
         # 2. MAIN BODY (GRID SPLIT: LEFT ITEM TABLE & RIGHT PREVIEW/PRINT PANEL)
         body_split = tk.Frame(container, bg=BG_MAIN)
@@ -597,13 +586,13 @@ class PriceTagView(tk.Frame):
 
         # 1. Title Header (Top)
         tk.Label(
-            right_content, text="PRATINJAU HASIL CETAK DI KERTAS (REAL PREVIEW)",
-            font=FONT_LABEL, fg=COLOR_CYAN, bg=BG_SURFACE_CARD
+            right_content, text="Pratinjau Hasil Cetak",
+            font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
         ).pack(side="top", anchor="w", pady=(0, 4))
 
         # 2. BIG PRINT BUTTON (DOCKED AT BOTTOM FIRST TO NEVER BE CUT OFF)
         self.btn_print = create_btn_primary(
-            right_content, text="CETAK LABEL HARGA RAK", size="md", command=self._do_print_selected
+            right_content, text="Cetak Label Harga Rak", size="md", command=self._do_print_selected
         )
         self.btn_print.pack(side="bottom", fill="x", pady=(4, 0))
         self.btn_print.configure(state="disabled")
@@ -720,7 +709,7 @@ class PriceTagView(tk.Frame):
 
         self.lbl_sheet_store = tk.Label(
             self.sheet_header, text=client_config.get("store_name", "TOKOKU").upper(),
-            font=FONT_MICRO, fg=BG_DARK_TEAL, bg=TEXT_TEAL_LIGHT, padx=4, pady=0
+            font=FONT_MICRO, fg=TEXT_INFO, bg=TEXT_TEAL_LIGHT, padx=4, pady=0
         )
         self.lbl_sheet_store.pack(side="right")
 
@@ -759,7 +748,7 @@ class PriceTagView(tk.Frame):
             except Exception:
                 pass
         q = self.ent_search.get().strip()
-        self._tag_search_job = self.after(320, lambda: self._do_tag_search(q))
+        self._tag_search_job = safe_after(self, 320, lambda: self._do_tag_search(q))
 
     def _do_tag_search(self, q):
         try:
@@ -827,7 +816,7 @@ class PriceTagView(tk.Frame):
                 self._render_paper_preview()
             if getattr(self, "_needs_reload", False):
                 self._needs_reload = False
-                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         def _on_error(err):
             self._tag_loading = False
@@ -840,7 +829,7 @@ class PriceTagView(tk.Frame):
             messagebox.showerror("Error", f"Gagal memuat antrean price tag: {err}", parent=self)
             if getattr(self, "_needs_reload", False):
                 self._needs_reload = False
-                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_error, root=self)
 
@@ -1267,6 +1256,52 @@ class PriceTagView(tk.Frame):
         except Exception as e:
             logger.warning(f"[PriceTag] Gagal direct thermal print: {e}")
             raise
+
+    def _do_print_test_row(self):
+        """Cetak uji 1 baris label untuk kalibrasi kertas/printer sebelum cetak massal."""
+        sample_item = next(iter(getattr(self, "queue_items", None) or []), None)
+        if not sample_item:
+            sample_item = {
+                "product_name": "Produk Uji Kalibrasi",
+                "barcode": "8990000000001",
+                "sell_price": 10000,
+                "regular_price": 10000,
+                "unit": "PCS",
+                "copies": 1,
+            }
+        prev_selected = set(getattr(self, "selected_ids", set()))
+        if not prev_selected and sample_item.get("id") is not None:
+            self.selected_ids = {str(sample_item["id"])}
+        self._print_single_test_label(sample_item)
+        self.selected_ids = prev_selected
+
+    def _print_single_test_label(self, item):
+        printer_name = self.cb_printer.get().strip() if hasattr(self, "cb_printer") else client_config.get("printer_name")
+        if not printer_name or printer_name == "Default Windows Printer":
+            printer_name = None
+        if not messagebox.askyesno(
+            "Konfirmasi Cetak Uji 1 Baris",
+            f"Cetak 1 label uji untuk '{item.get('product_name', 'Produk Uji')}' ke printer '{printer_name or 'Default Windows'}'?",
+            parent=self,
+        ):
+            return
+        from desktop.thermal_printer import print_pricetag_thermal_escpos
+        test_item = dict(item)
+        test_item["copies"] = 1
+
+        def _task():
+            return print_pricetag_thermal_escpos([test_item], printer_name=printer_name)
+
+        def _done(res):
+            if not self.winfo_exists():
+                return
+            ok, msg = res if isinstance(res, tuple) and len(res) == 2 else (bool(res), "")
+            if ok:
+                messagebox.showinfo("Cetak Uji Berhasil", msg or "Label uji 1 baris berhasil dikirim ke printer.", parent=self)
+            else:
+                messagebox.showerror("Gagal Cetak Uji", msg or "Gagal mengirim label uji ke printer.", parent=self)
+
+        run_in_background(_task, on_done=_done, on_error=lambda e: messagebox.showerror("Gagal Cetak Uji", str(e), parent=self) if self.winfo_exists() else None, root=self, channel="pricetag_view:test_print")
 
     def _do_print_selected(self):
         sel = self.tree.selection()
@@ -1939,7 +1974,7 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
                 pass
             self._search_job = None
         q = self.ent_prod.get().strip()
-        self._search_job = self.after(320, lambda: self._do_search(q))
+        self._search_job = safe_after(self, 320, lambda: self._do_search(q))
 
     def _do_search(self, q):
         token = self._search_token = self._search_token + 1
@@ -2093,10 +2128,10 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         )
         self.ent_cat_q.pack(side="left", padx=(0, SP_8))
 
-        create_btn_primary(top_bar, text="Muat Produk", size="filter", command=self._load_cat_products).pack(side="left", padx=(0, SP_6))
+        create_btn_primary(top_bar, text="Muat Produk", size="filter", command=self._load_cat_products).pack(side="left", padx=(0, SP_4))
 
         # Bottom Bar Inside Tab
-        bot_bar = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        bot_bar = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
         bot_bar.pack(fill="x", side="bottom")
 
         create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, True, self._update_cat_count)).pack(side="left", padx=(0, SP_4))
@@ -2257,10 +2292,10 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         )
         self.ent_rack_q.pack(side="left", padx=(0, SP_8))
 
-        create_btn_primary(top_bar, text="Muat Produk Rak", size="filter", command=self._load_rack_products).pack(side="left", padx=(0, SP_6))
+        create_btn_primary(top_bar, text="Muat Produk Rak", size="filter", command=self._load_rack_products).pack(side="left", padx=(0, SP_4))
 
         # Bottom Bar Inside Tab
-        bot_bar = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        bot_bar = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
         bot_bar.pack(fill="x", side="bottom")
 
         create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, True, self._update_rack_count)).pack(side="left", padx=(0, SP_4))
@@ -2424,10 +2459,10 @@ class AddPriceTagQueueDialog(ManualQueuePickerMixin, StandardModal):
         )
         self.ent_promo_q.pack(side="left", padx=(0, SP_8))
 
-        create_btn_primary(top_bar, text="Muat Produk Promo", size="filter", command=self._load_promo_products).pack(side="left", padx=(0, SP_6))
+        create_btn_primary(top_bar, text="Muat Produk Promo", size="filter", command=self._load_promo_products).pack(side="left", padx=(0, SP_4))
 
         # Bottom Bar Inside Tab
-        bot_bar = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        bot_bar = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
         bot_bar.pack(fill="x", side="bottom")
 
         create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, True, self._update_promo_count)).pack(side="left", padx=(0, SP_4))

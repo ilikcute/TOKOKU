@@ -14,6 +14,7 @@ from desktop.config import client_config
 from desktop.styles import FONT_BOLD, FONT_REGULAR, FONT_SECTION, FONT_SMALL, FONT_SUBTITLE, FONT_TITLE
 from desktop.styles import FONT_H1
 from desktop.styles import (
+    safe_after,
     BG_MAIN,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
@@ -350,7 +351,7 @@ class CustomerDisplayWindow(tk.Toplevel):
             )
             self._info_index += 1
         self.lbl_info_text.configure(text=text)
-        self._info_timer = self.after(8000, self._update_info_text)
+        self._info_timer = safe_after(self, 8000, self._update_info_text)
 
     def _switch_view(self, target_frame):
         """Sembunyikan semua sub-view dan tampilkan target_frame."""
@@ -499,7 +500,7 @@ class CustomerDisplayWindow(tk.Toplevel):
                 self.after_cancel(self._auto_welcome_timer)
             except Exception:
                 pass
-        self._auto_welcome_timer = self.after(8000, self.show_welcome)
+        self._auto_welcome_timer = safe_after(self, 8000, self.show_welcome)
 
     def _handle_close(self):
         """Handler saat jendela ditutup oleh kasir atau sistem."""

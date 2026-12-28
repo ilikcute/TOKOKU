@@ -9,7 +9,6 @@ from desktop.styles import (
     COLOR_AMBER,
     COLOR_BLUE,
     COLOR_CYAN,
-    COLOR_PURPLE,
     FONT_NAME,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
@@ -19,11 +18,8 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_2,
     SP_4,
-    SP_6,
     SP_8,
-    SP_10,
     SP_12,
     SP_16,
 )
@@ -66,9 +62,9 @@ class ClosingArchiveView(tk.Frame):
 
         # 1. Filter & Selection Toolbar Card (Unified Single Card)
         filter_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        filter_card.pack(fill="x", pady=(SP_0, SP_10))
+        filter_card.pack(fill="x", pady=(SP_0, SP_8))
 
-        f_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        f_inner = tk.Frame(filter_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         f_inner.pack(fill="x")
 
         # Row 1: Judul Modul & Tombol Aksi Cetak Ulang / Segarkan
@@ -78,12 +74,7 @@ class ClosingArchiveView(tk.Frame):
         tk.Label(
             f_r1, text="Arsip Laporan & Riwayat Penutupan Periode",
             font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD
-        ).pack(side="left", padx=(SP_2, SP_10))
-
-        self.btn_refresh = create_btn_secondary(
-            f_r1, text="Segarkan", command=self.load_data, size="sm"
-        )
-        self.btn_refresh.pack(side="right")
+        ).pack(side="left", padx=(SP_4, SP_8))
 
         self.btn_view_report = create_btn_primary(
             f_r1, text="Cetak Ulang Laporan Resmi", command=self._view_selected_report, size="sm"
@@ -91,13 +82,13 @@ class ClosingArchiveView(tk.Frame):
         self.btn_view_report.pack(side="right", padx=SP_4)
 
         self.lbl_loading = tk.Label(f_r1, text="", font=FONT_ITALIC, fg=COLOR_AMBER, bg=BG_SURFACE_CARD)
-        self.lbl_loading.pack(side="right", padx=(SP_0, SP_10))
+        self.lbl_loading.pack(side="right", padx=(SP_0, SP_8))
 
         # Row 2: Kategori Arsip & Pencarian
         f_r2 = tk.Frame(f_inner, bg=BG_SURFACE_CARD)
         f_r2.pack(fill="x")
 
-        tk.Label(f_r2, text="Kategori Arsip:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_10))
+        tk.Label(f_r2, text="Kategori Arsip:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(SP_0, SP_8))
 
         self.arch_mode_var = tk.StringVar(value="SHIFT")
         
@@ -131,7 +122,7 @@ class ClosingArchiveView(tk.Frame):
         table_card.pack(fill="both", expand=True)
 
         self.paginator = TablePaginator(table_card, self._render_table, page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_6))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_16, pady=(SP_0, SP_4))
 
         table_box = tk.Frame(table_card, bg=BG_SURFACE_CARD)
         table_box.pack(fill="both", expand=True, padx=SP_16, pady=(SP_12, SP_4))
@@ -344,17 +335,18 @@ class ClosingArchiveView(tk.Frame):
                     c.get("status", "CLOSED")
                 ), tags=(get_zebra_tag(idx),))
             elif mode == "SHIFT":
-                self.tree.insert("", "end", iid=str(c.get("id")), values=(
-                    start_idx + idx + 1,
-                    c.get("shift_number", "-"),
-                    c.get("register_no", "-"),
-                    c.get("cashier_name", "-"),
-                    str(c.get("start_time", "-"))[:19],
-                    str(c.get("end_time", "-"))[:19],
-                    format_rupiah(c.get("grand_total_sales", 0)),
-                    format_rupiah(c.get("discrepancy", 0)),
-                    c.get("status", "-")
-                ), tags=(get_zebra_tag(idx),))
+                    from desktop.locale_id import format_timestamp_short_id
+                    self.tree.insert("", "end", iid=str(c.get("id")), values=(
+                        start_idx + idx + 1,
+                        c.get("shift_number", "-"),
+                        c.get("register_no", "-"),
+                        c.get("cashier_name", "-"),
+                        format_timestamp_short_id(c.get("start_time")),
+                        format_timestamp_short_id(c.get("end_time")),
+                        format_rupiah(c.get("grand_total_sales", 0)),
+                        format_rupiah(c.get("discrepancy", 0)),
+                        c.get("status", "-")
+                    ), tags=(get_zebra_tag(idx),))
             else:
                 self.tree.insert("", "end", iid=c_no, values=(
                     start_idx + idx + 1,

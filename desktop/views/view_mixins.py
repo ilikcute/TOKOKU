@@ -5,6 +5,7 @@ from typing import Optional, Union, List, Dict, Any
 from desktop.api_client import non_blocking_busy
 from desktop.locale_id import get_today_wib
 from desktop.styles import (
+    safe_after,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
     COLOR_PRIMARY,
@@ -118,7 +119,7 @@ class SearchDebounceMixin:
             with non_blocking_busy():
                 callback()
 
-        new_job = self.after(delay_ms, _run_debounced)
+        new_job = safe_after(self, delay_ms, _run_debounced)
         setattr(self, job_attr, new_job)
 
     def cancel_debounce(self, job_attr: str = "_search_job"):

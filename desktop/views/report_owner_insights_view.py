@@ -22,7 +22,7 @@ from desktop.design_system import (
 )
 from desktop.export_helper import export_records_to_csv
 from desktop.locale_id import get_today_wib, parse_date_input, parse_rupiah_input
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16
 from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MAIN,
@@ -98,9 +98,10 @@ class ReportOwnerInsightsView(tk.Frame):
         user = (getattr(app, "current_user", None) or getattr(app, "active_user", None)) if app else None
         if not user or not isinstance(user, dict):
             return True
-        role_str = str(user.get("role") or user.get("role_name") or "").strip().lower()
+        if app and hasattr(app, "has_permission") and app.has_permission(["settings_rbac"]):
+            return True
         perms = user.get("permissions") or []
-        if role_str == "admin" or (isinstance(perms, list) and "*" in perms):
+        if isinstance(perms, list) and ("*" in perms or "settings_rbac" in perms):
             return True
         return user.get("warehouse_store_id") is None
 
@@ -146,7 +147,7 @@ class ReportOwnerInsightsView(tk.Frame):
             self._stores_ready = True
             self.load_active_tab(force=True)
 
-        run_in_background(_fetch, on_done=_done, on_error=_err, root=self)
+        run_in_background(_fetch, on_done=_done, on_error=_err, root=self, channel="report_owner_insights_view:bg_1")
 
     def _store_id(self):
         if hasattr(self, "cb_store"):
@@ -167,17 +168,17 @@ class ReportOwnerInsightsView(tk.Frame):
     def _build_kpi_row(self, parent, defs):
         card = FlatCardFrame(parent, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         card.pack(fill="x", pady=(SP_0, SP_8))
-        grid = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8)
+        grid = tk.Frame(card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         grid.pack(fill="x")
         for i in range(len(defs)):
             grid.columnconfigure(i, weight=1)
         labels = {}
         for col, (title, key, default_val, color) in enumerate(defs):
-            box = tk.Frame(grid, bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_10, pady=SP_6)
+            box = tk.Frame(grid, bg=BG_INPUT_MUTED, highlightbackground=BORDER_DEFAULT, highlightthickness=1, padx=SP_8, pady=SP_4)
             box.grid(row=0, column=col, padx=SP_4, sticky="nsew")
             tk.Label(box, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(anchor="w")
             val_lbl = tk.Label(box, text=default_val, font=FONT_BOLD, fg=color, bg=BG_INPUT_MUTED)
-            val_lbl.pack(anchor="w", pady=(SP_2, SP_0))
+            val_lbl.pack(anchor="w", pady=(SP_4, SP_0))
             sub_lbl = tk.Label(box, text="-", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_INPUT_MUTED)
             sub_lbl.pack(anchor="w")
             labels[key] = (val_lbl, sub_lbl)
@@ -207,8 +208,8 @@ class ReportOwnerInsightsView(tk.Frame):
 
         # Header + Filter Global
         top_card = FlatCardFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        top_card.pack(fill="x", pady=(SP_0, SP_10))
-        top_inner = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        top_card.pack(fill="x", pady=(SP_0, SP_8))
+        top_inner = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         top_inner.pack(fill="x")
 
         r2 = tk.Frame(top_inner, bg=BG_SURFACE_CARD)
@@ -264,7 +265,7 @@ class ReportOwnerInsightsView(tk.Frame):
         act_box = tk.Frame(r3, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         make_toolbar_button(
-            act_box, create_btn_primary, text="Terapkan", command=self._on_filter_changed,
+            act_box, create_btn_primary, text="Tampilkan", command=self._on_filter_changed,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
 
@@ -302,17 +303,17 @@ class ReportOwnerInsightsView(tk.Frame):
 
         ds_filter_label(bi, text="Target Omset (Rp):").pack(side="left", padx=(SP_0, SP_4))
         self.ent_target_rev = ds_search_entry(bi, placeholder="cth: 150000000", width=16, font=FONT_MICRO)
-        self.ent_target_rev.pack(side="left", padx=(SP_0, SP_10))
+        self.ent_target_rev.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(bi, text="Target Margin (%):").pack(side="left", padx=(SP_0, SP_4))
         self.ent_target_margin = ds_search_entry(bi, placeholder="20", width=6, font=FONT_MICRO)
         self.ent_target_margin.insert(0, "20")
-        self.ent_target_margin.pack(side="left", padx=(SP_0, SP_10))
+        self.ent_target_margin.pack(side="left", padx=(SP_0, SP_8))
 
         ds_filter_label(bi, text="Batas OPEX (%):").pack(side="left", padx=(SP_0, SP_4))
         self.ent_max_opex = ds_search_entry(bi, placeholder="15", width=6, font=FONT_MICRO)
         self.ent_max_opex.insert(0, "15")
-        self.ent_max_opex.pack(side="left", padx=(SP_0, SP_10))
+        self.ent_max_opex.pack(side="left", padx=(SP_0, SP_8))
 
         self.btn_save_target = create_btn_secondary(bi, text="Simpan Target", size="filter", command=self._save_target)
         self.btn_save_target.pack(side="left")
@@ -329,9 +330,9 @@ class ReportOwnerInsightsView(tk.Frame):
         # Rekomendasi Event
         rec_card = FlatCardFrame(self.tab_target, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         rec_card.pack(fill="x", pady=(SP_0, SP_8))
-        rec_in = tk.Frame(rec_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
+        rec_in = tk.Frame(rec_card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_4)
         rec_in.pack(fill="x")
-        tk.Label(rec_in, text="REKOMENDASI EVENT & KEGIATAN PENUTUP TARGET", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_4))
+        tk.Label(rec_in, text="Rekomendasi Event & Kegiatan Penutup Target", font=FONT_LABEL, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_4))
         self.tree_events = self._build_tree(rec_in, [
             ("priority", "Prioritas", 80, "center"),
             ("event_type", "Jenis Kegiatan", 160, "w"),
@@ -343,7 +344,7 @@ class ReportOwnerInsightsView(tk.Frame):
         # Daftar Member Pasif / VIP Target Broadcast WA
         mem_card = FlatCardFrame(self.tab_target, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         mem_card.pack(fill="both", expand=True)
-        mem_in = tk.Frame(mem_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
+        mem_in = tk.Frame(mem_card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_4)
         mem_in.pack(fill="both", expand=True)
         self.lbl_mem_hdr = tk.Label(mem_in, text="SEGMENTASI MEMBER TARGET PROMO / WA BROADCAST", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
         self.lbl_mem_hdr.pack(anchor="w", pady=(SP_0, SP_4))
@@ -372,15 +373,15 @@ class ReportOwnerInsightsView(tk.Frame):
         ])
 
         bar = tk.Frame(self.tab_promo, bg=BG_MAIN)
-        bar.pack(fill="x", pady=(SP_0, SP_6))
-        ds_filter_label(bar, text="Tampilkan Rekomendasi:").pack(side="left", padx=(SP_0, SP_6))
+        bar.pack(fill="x", pady=(SP_0, SP_4))
+        ds_filter_label(bar, text="Tampilkan Rekomendasi:").pack(side="left", padx=(SP_0, SP_4))
         self.cb_promo_mode = ds_filter_combobox(bar, values=self._PROMO_MODES, width=26, command=lambda e: self._switch_promo_table())
         self.cb_promo_mode.current(0)
         self.cb_promo_mode.pack(side="left")
 
         tbl_card = FlatCardFrame(self.tab_promo, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True)
-        tbl_in = tk.Frame(tbl_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8)
+        tbl_in = tk.Frame(tbl_card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         tbl_in.pack(fill="both", expand=True)
 
         self.pag_promo = TablePaginator(tbl_in, self._render_promo_page, page_size=25)
@@ -408,7 +409,7 @@ class ReportOwnerInsightsView(tk.Frame):
 
         tbl_card = FlatCardFrame(self.tab_staff, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tbl_card.pack(fill="both", expand=True)
-        tbl_in = tk.Frame(tbl_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8)
+        tbl_in = tk.Frame(tbl_card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         tbl_in.pack(fill="both", expand=True)
         self.lbl_staff_src = tk.Label(tbl_in, text="MATRIKS BEBAN TRANSAKSI (HARI x JAM) VS JUMLAH STAF HADIR", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
         self.lbl_staff_src.pack(anchor="w", pady=(SP_0, SP_4))
@@ -440,7 +441,7 @@ class ReportOwnerInsightsView(tk.Frame):
 
         top_card = FlatCardFrame(self.tab_cost, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         top_card.pack(fill="both", expand=True, pady=(SP_0, SP_8))
-        top_in = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
+        top_in = tk.Frame(top_card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_4)
         top_in.pack(fill="both", expand=True)
         tk.Label(top_in, text="RINCIAN BEBAN OPERASIONAL (GL & KAS LACI) — PERBANDINGAN PERIODE SEBELUMNYA", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_4))
         self.tree_cost = self._build_tree(top_in, [
@@ -456,7 +457,7 @@ class ReportOwnerInsightsView(tk.Frame):
 
         tip_card = FlatCardFrame(self.tab_cost, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         tip_card.pack(fill="x")
-        tip_in = tk.Frame(tip_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_6)
+        tip_in = tk.Frame(tip_card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_4)
         tip_in.pack(fill="x")
         tk.Label(tip_in, text="PRIORITAS PENGHEMATAN & PENUTUPAN KEBOCORAN LABA", font=FONT_LABEL, fg=COLOR_DANGER, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(SP_0, SP_4))
         self.tree_tips = self._build_tree(tip_in, [
@@ -826,4 +827,5 @@ class ReportOwnerInsightsView(tk.Frame):
             on_done=lambda p: self.winfo_exists() and messagebox.showinfo("Ekspor Berhasil", f"Laporan berhasil disimpan ke:\n{p}", parent=self),
             on_error=lambda exc: self.winfo_exists() and messagebox.showerror("Gagal Ekspor CSV", str(exc), parent=self),
             root=self,
+            channel="report_owner_insights_view:bg_2",
         )

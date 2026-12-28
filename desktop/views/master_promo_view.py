@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import customtkinter as ctk
 from desktop.styles import (
+    safe_after,
     BG_ERROR,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
@@ -108,7 +109,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
         # Jika sudah memiliki data, panggil callback langsung secara asinkron via after
         if getattr(self, "products", None) and getattr(self, "categories", None) and callback:
             try:
-                self.after(0, lambda: callback(self.products, self.categories))
+                safe_after(self, 0, lambda: callback(self.products, self.categories))
             except Exception:
                 pass
 
@@ -330,7 +331,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
             self._render_table()
             if getattr(self, "_needs_reload", False):
                 self._needs_reload = False
-                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         def _on_err(err):
             self._promo_loading = False
@@ -343,7 +344,7 @@ class MasterPromoView(SearchDebounceMixin, tk.Frame):
             messagebox.showerror("Error", f"Gagal memuat data promosi: {err}", parent=self)
             if getattr(self, "_needs_reload", False):
                 self._needs_reload = False
-                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
         self._load_metadata()

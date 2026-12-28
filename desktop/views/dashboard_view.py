@@ -9,6 +9,7 @@ from desktop.logger import get_logger
 logger = get_logger("tokoku.gui.dashboard")
 
 from desktop.styles import (
+    safe_after,
     BG_CARD_PRIMARY,
     BG_HOVER_CARD,
     BG_HOVER_PRIMARY,
@@ -47,13 +48,9 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
-    SP_16,
-    SP_2,
-    SP_20,
-    SP_4,
-    SP_6,
     SP_8,
+    SP_16,
+    SP_4,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.navigation_registry import get_feature_permissions
@@ -71,7 +68,7 @@ FONT_KPI_VALUE = font_px(24, "bold")
 class _DashboardPanelCard(tk.Frame):
     """Kartu panel dashboard flat dengan judul wrap dinamis agar tidak pernah terpotong."""
 
-    def __init__(self, parent, title="", padx=SP_10, pady=SP_8, **kwargs):
+    def __init__(self, parent, title="", padx=SP_8, pady=SP_8, **kwargs):
         super().__init__(
             parent,
             bg=BG_SURFACE_CARD,
@@ -93,7 +90,7 @@ class _DashboardPanelCard(tk.Frame):
             anchor="w",
             justify="left",
         )
-        self.lbl_title.pack(fill="x", pady=(SP_0, SP_6))
+        self.lbl_title.pack(fill="x", pady=(SP_0, SP_4))
         self.bind(
             "<Configure>",
             lambda e: self.lbl_title.configure(wraplength=max(scale_dpi(120), e.width - scale_dpi(24))),
@@ -146,7 +143,7 @@ class DashboardView(tk.Frame):
         # Outer Scrollable Canvas Container (Debounced & Zero-Freeze Resizing)
         self.canvas_bg = tk.Canvas(self, bg=BG_MAIN_CANVAS, highlightthickness=0)
         self.v_scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas_bg.yview)
-        self.scroll_content = tk.Frame(self.canvas_bg, bg=BG_MAIN_CANVAS, padx=SP_16, pady=SP_10)
+        self.scroll_content = tk.Frame(self.canvas_bg, bg=BG_MAIN_CANVAS, padx=SP_16, pady=SP_8)
 
         self.canvas_win = self.canvas_bg.create_window((0, 0), window=self.scroll_content, anchor="nw")
 
@@ -192,7 +189,7 @@ class DashboardView(tk.Frame):
             return
         if getattr(self, "_resize_job", None) is not None:
             self.after_cancel(self._resize_job)
-        self._resize_job = self.after(25, lambda w=event.width: self._apply_canvas_width(w))
+        self._resize_job = safe_after(self, 25, lambda w=event.width: self._apply_canvas_width(w))
 
     def _apply_canvas_width(self, w):
         self._resize_job = None
@@ -247,7 +244,7 @@ class DashboardView(tk.Frame):
     def _build_quick_actions(self, parent):
         is_mgr = self._is_manager()
         action_container = tk.Frame(parent, bg=BG_MAIN_CANVAS)
-        action_container.pack(fill="x", pady=(SP_0, SP_6))
+        action_container.pack(fill="x", pady=(SP_0, SP_4))
 
         title_text = "Pintasan Cepat Manajemen" if is_mgr else "Pintasan Cepat Kasir"
         self.lbl_quick_title = tk.Label(
@@ -338,9 +335,9 @@ class DashboardView(tk.Frame):
             parent, bg=card_bg, cursor="hand2", takefocus=1,
             relief="flat", bd=0,
             highlightbackground=border_col, highlightcolor=COLOR_PRIMARY, highlightthickness=1,
-            padx=SP_8, pady=SP_6
+            padx=SP_8, pady=SP_4
         )
-        card.grid(row=r, column=c, padx=SP_2, pady=SP_2, sticky="nsew")
+        card.grid(row=r, column=c, padx=SP_4, pady=SP_4, sticky="nsew")
 
         content = tk.Frame(card, bg=card_bg, cursor="hand2")
         content.pack(fill="x", anchor="w")
@@ -400,7 +397,7 @@ class DashboardView(tk.Frame):
             controls_frame.pack(side="right")
             for p_code, p_label in [("today", "Hari Ini"), ("week", "7 Hari"), ("month", "Bulan Ini")]:
                 wrap = tk.Frame(controls_frame, bg=BORDER_CONTROL, padx=1, pady=1)
-                wrap.pack(side="left", padx=SP_2)
+                wrap.pack(side="left", padx=SP_4)
                 btn = UIButton(
                     wrap, text=p_label, variant="outline", size="sm",
                     relief="flat", bd=0, highlightthickness=0,
@@ -412,7 +409,7 @@ class DashboardView(tk.Frame):
             self._update_period_buttons()
 
         grid = tk.Frame(parent, bg=BG_MAIN_CANVAS)
-        grid.pack(fill="x", pady=(SP_0, SP_6))
+        grid.pack(fill="x", pady=(SP_0, SP_4))
         self._main_kpi_cards = []
         self.summary_strip = None
 
@@ -502,7 +499,7 @@ class DashboardView(tk.Frame):
             )
             for idx, card in enumerate((c1, c2, c3, c4, c5, c6, c7, c8)):
                 r, c = divmod(idx, 4)
-                card.grid(row=r, column=c, padx=SP_2, pady=SP_2, sticky="nsew")
+                card.grid(row=r, column=c, padx=SP_4, pady=SP_4, sticky="nsew")
                 self._main_kpi_cards.append(card)
             for col in range(4):
                 grid.columnconfigure(col, weight=1, uniform="kpi")
@@ -547,7 +544,7 @@ class DashboardView(tk.Frame):
                 on_click=_on_click_my_cash
             )
             for idx, card in enumerate((c1, c2, c3, c4)):
-                card.grid(row=0, column=idx, padx=SP_4, pady=SP_2, sticky="nsew")
+                card.grid(row=0, column=idx, padx=SP_4, pady=SP_4, sticky="nsew")
                 grid.columnconfigure(idx, weight=1, uniform="kpi")
                 self._main_kpi_cards.append(card)
 
@@ -571,7 +568,7 @@ class DashboardView(tk.Frame):
         card = tk.Frame(
             parent, bg=BG_SURFACE_CARD, relief="flat", bd=0,
             highlightbackground=BORDER_DEFAULT, highlightcolor=BORDER_CONTROL, highlightthickness=1,
-            padx=SP_10, pady=SP_8
+            padx=SP_8, pady=SP_8
         )
 
         lbl_title = tk.Label(
@@ -582,14 +579,14 @@ class DashboardView(tk.Frame):
         lbl_main = tk.Label(
             card, text=default_val, font=FONT_KPI_VALUE, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD, anchor="w"
         )
-        lbl_main.pack(anchor="w", pady=(SP_2, SP_2))
+        lbl_main.pack(anchor="w", pady=(SP_4, SP_4))
         self.cards[main_key] = lbl_main
 
         if growth_key:
             lbl_growth = tk.Label(
                 card, text="", font=FONT_MICRO, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w"
             )
-            lbl_growth.pack(anchor="w", pady=(0, SP_2))
+            lbl_growth.pack(anchor="w", pady=(0, SP_4))
             self.cards[growth_key] = lbl_growth
 
         if sub_key:
@@ -634,12 +631,12 @@ class DashboardView(tk.Frame):
             return
 
         charts_row = tk.Frame(parent, bg=BG_MAIN_CANVAS)
-        charts_row.pack(fill="x", pady=(SP_0, SP_10))
+        charts_row.pack(fill="x", pady=(SP_0, SP_8))
 
         # Manager View: Hourly Sales Trend & Category Contribution Breakdown
         left_box = _DashboardPanelCard(
             charts_row, title="Grafik Tren Penjualan per Jam (Hari Ini)",
-            padx=SP_10, pady=SP_8
+            padx=SP_8, pady=SP_8
         )
         left_box.pack(side="left", fill="both", expand=True, padx=(SP_0, SP_4))
         self.chart_box = left_box
@@ -648,7 +645,7 @@ class DashboardView(tk.Frame):
         self.lbl_peak_hour = tk.Label(
             left_box, text="", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD, anchor="w"
         )
-        self.lbl_peak_hour.pack(fill="x", pady=(0, SP_2))
+        self.lbl_peak_hour.pack(fill="x", pady=(0, SP_4))
 
         self.chart_canvas = tk.Canvas(left_box, bg=BG_SURFACE_CARD, height=145, highlightthickness=0)
         self.chart_canvas.pack(fill="both", expand=True)
@@ -659,7 +656,7 @@ class DashboardView(tk.Frame):
         # Right: Category Distribution (lebar 380px + judul wrap dinamis agar tidak terpotong)
         right_box = _DashboardPanelCard(
             charts_row, title="Kontribusi Kategori Terlaris (Hari Ini)",
-            padx=SP_10, pady=SP_8, width=scale_dpi(380)
+            padx=SP_8, pady=SP_8, width=scale_dpi(380)
         )
         right_box.pack(side="right", fill="both", padx=(SP_4, SP_0))
         right_box.pack_propagate(False)
@@ -689,7 +686,7 @@ class DashboardView(tk.Frame):
             self.tree_recent = None
             top_box = _DashboardPanelCard(
                 split_frame, title="10 Produk Terlaris",
-                padx=SP_10, pady=SP_8
+                padx=SP_8, pady=SP_8
             )
             top_box.pack(side="left", fill="both", expand=True)
             self.table_box = top_box
@@ -722,7 +719,7 @@ class DashboardView(tk.Frame):
             self.tree_top = None
             recent_box = _DashboardPanelCard(
                 split_frame, title="10 Transaksi Terakhir Saya (Hari Ini)",
-                padx=SP_10, pady=SP_8
+                padx=SP_8, pady=SP_8
             )
             recent_box.pack(side="left", fill="both", expand=True)
             self.table_box = recent_box
@@ -926,7 +923,7 @@ class DashboardView(tk.Frame):
             tk.Label(
                 self.category_container, text="Belum ada transaksi kategori hari ini.",
                 font=FONT_ITALIC, fg=TEXT_PLACEHOLDER, bg=BG_SURFACE_CARD
-            ).pack(pady=SP_20)
+            ).pack(pady=SP_16)
             return
 
         total_base = sum(float(item.get("revenue") or 0.0) for item in category_sales)
@@ -943,7 +940,7 @@ class DashboardView(tk.Frame):
             color = cat_colors[i % len(cat_colors)]
 
             row_frame = tk.Frame(self.category_container, bg=BG_SURFACE_CARD)
-            row_frame.pack(fill="x", pady=SP_2)
+            row_frame.pack(fill="x", pady=SP_4)
 
             top_line = tk.Frame(row_frame, bg=BG_SURFACE_CARD)
             top_line.pack(fill="x")
@@ -958,7 +955,7 @@ class DashboardView(tk.Frame):
 
             # Mini Progress bar
             bar_bg = tk.Frame(row_frame, bg=BG_MAIN, height=4)
-            bar_bg.pack(fill="x", pady=(SP_2, SP_4))
+            bar_bg.pack(fill="x", pady=(SP_4, SP_4))
             bar_fill = tk.Frame(bar_bg, bg=color, height=4)
             bar_fill.place(relx=0, rely=0, relwidth=max(0.02, min(1.0, pct / 100)), relheight=1.0)
 

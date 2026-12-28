@@ -17,6 +17,7 @@ from tkinter import ttk
 from typing import List, Dict, Any, Optional, Callable, Union
 
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD, BG_INPUT_MUTED, BG_SURFACE_CARD,
     TEXT_PRIMARY, TEXT_MUTED, TEXT_ON_DARK,
     BORDER_CONTROL, BORDER_DEFAULT, BORDER_FOCUS, COLOR_PRIMARY,
@@ -191,7 +192,7 @@ class SearchableSelect(tk.Frame):
                 self.after_cancel(self._debounce_job)
             except Exception:
                 pass
-        self._debounce_job = self.after(self.debounce_ms, self._do_filter)
+        self._debounce_job = safe_after(self, self.debounce_ms, self._do_filter)
 
     def _on_key_press(self, event):
         if event.keysym == "Down":
@@ -270,7 +271,7 @@ class SearchableSelect(tk.Frame):
             else:
                 self.entry.insert(0, self._placeholder)
                 self.entry.configure(fg=TEXT_MUTED)
-        self.after(120, self._hide_popup_if_unfocused)
+        safe_after(self, 120, self._hide_popup_if_unfocused)
 
     def _hide_popup_if_unfocused(self):
         try:

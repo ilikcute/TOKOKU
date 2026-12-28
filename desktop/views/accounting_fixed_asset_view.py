@@ -16,6 +16,7 @@ import customtkinter as ctk
 from PIL import Image, ImageTk
 
 from desktop.styles import (
+    safe_after,
     BG_MAIN,
     BG_SURFACE,
     BG_SURFACE_CARD,
@@ -36,11 +37,8 @@ from desktop.styles import (
     scale_dpi,
 )
 from desktop.spacing import (
-    SP_2,
     SP_4,
-    SP_6,
     SP_8,
-    SP_10,
     SP_12,
     SP_16,
 )
@@ -212,7 +210,7 @@ class FixedAssetFormModal(StandardModal):
         d4_row.pack(fill="x")
         self.ent_acq_date = ds_search_entry(d4_row, placeholder="", font=FONT_SMALL, width=14)
         self.ent_acq_date.insert(0, today_wib().strftime("%Y-%m-%d"))
-        self.ent_acq_date.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        self.ent_acq_date.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_4)))
         create_btn_datepicker(d4_row, target_entry=self.ent_acq_date, parent_modal=self, size="sm").pack(side="left")
 
         c4b = tk.Frame(r4, bg=card_bg)
@@ -254,7 +252,7 @@ class FixedAssetFormModal(StandardModal):
         due_row.pack(fill="x")
         self.ent_due_date = ds_search_entry(due_row, placeholder="", font=FONT_SMALL, width=12)
         self.ent_due_date.insert(0, today_wib().strftime("%Y-%m-%d"))
-        self.ent_due_date.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_6)))
+        self.ent_due_date.pack(side="left", fill="x", expand=True, padx=(0, scale_dpi(SP_4)))
         create_btn_datepicker(due_row, target_entry=self.ent_due_date, parent_modal=self, size="sm").pack(side="left")
 
         # Baris 5: Nilai Perolehan & Umur Ekonomis (Bulan)
@@ -530,7 +528,7 @@ class DepreciationPostingModal(StandardModal):
         years = [str(y) for y in range(now.year - 3, now.year + 2)]
         self.cb_year = ds_filter_combobox(f_inner, values=years, font=FONT_SMALL, width=24)
         self.cb_year.set(str(now.year))
-        self.cb_year.pack(fill="x", pady=(0, SP_10))
+        self.cb_year.pack(fill="x", pady=(0, SP_8))
 
         # Periode Bulan
         tk.Label(f_inner, text="Bulan Periode:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(anchor="w", pady=(0, 0))
@@ -544,7 +542,7 @@ class DepreciationPostingModal(StandardModal):
         self.cb_month.pack(fill="x", pady=(0, SP_12))
 
         # Info Box Jurnal
-        info_box = tk.Frame(f_inner, bg=BG_MAIN, padx=SP_10, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+        info_box = tk.Frame(f_inner, bg=BG_MAIN, padx=SP_8, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         info_box.pack(fill="x")
         tk.Label(
             info_box,
@@ -557,7 +555,7 @@ class DepreciationPostingModal(StandardModal):
 
         # 3. Action Buttons pada bottom_bar StandardModal
         self.btn_post = create_btn_primary(self.bottom_bar, text="Posting Jurnal", command=self._do_post, size="sm")
-        self.btn_post.pack(side="right", padx=(SP_6, 0))
+        self.btn_post.pack(side="right", padx=(SP_4, 0))
 
     def _do_post(self):
         try:
@@ -627,12 +625,13 @@ class AssetDisposalModal(StandardModal):
         f = tk.Frame(self.card, bg=bg, padx=SP_16, pady=SP_12)
         f.pack(fill="both", expand=True)
 
-        cost = float(self.asset_data.get("acquisition_cost") or 0)
-        accum = float(self.asset_data.get("accumulated_depreciation") or 0)
-        book = float(self.asset_data.get("book_value") or 0)
+        from decimal import Decimal
+        cost = Decimal(str(self.asset_data.get("acquisition_cost") or 0))
+        accum = Decimal(str(self.asset_data.get("accumulated_depreciation") or 0))
+        book = Decimal(str(self.asset_data.get("book_value") or 0))
 
-        info = tk.Frame(f, bg=BG_MAIN, padx=SP_10, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        info.pack(fill="x", pady=(0, SP_10))
+        info = tk.Frame(f, bg=BG_MAIN, padx=SP_8, pady=SP_8, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+        info.pack(fill="x", pady=(0, SP_8))
         tk.Label(
             info,
             text=f"Perolehan: {format_rupiah(cost)}  |  Akum. Susut: {format_rupiah(accum)}\nNilai Buku Saat Ini: {format_rupiah(book)}",
@@ -652,7 +651,7 @@ class AssetDisposalModal(StandardModal):
         d_row.pack(fill="x", pady=(0, SP_8))
         self.ent_date = ds_search_entry(d_row, placeholder="", font=FONT_SMALL, width=16)
         self.ent_date.insert(0, today_wib().strftime("%Y-%m-%d"))
-        self.ent_date.pack(side="left", padx=(0, SP_6))
+        self.ent_date.pack(side="left", padx=(0, SP_4))
         create_btn_datepicker(d_row, target_entry=self.ent_date, parent_modal=self, size="sm").pack(side="left")
 
         self.sold_holder = tk.Frame(f, bg=bg)
@@ -661,7 +660,7 @@ class AssetDisposalModal(StandardModal):
         tk.Label(self.frm_sold, text="Nominal Harga Jual:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 0))
         self.ent_proceeds = ds_search_entry(self.frm_sold, placeholder_text="Rp 0", font=FONT_SMALL, width=30)
         self.ent_proceeds.insert(0, "0")
-        self.ent_proceeds.pack(fill="x", pady=(0, SP_6))
+        self.ent_proceeds.pack(fill="x", pady=(0, SP_4))
         tk.Label(self.frm_sold, text="Masuk ke Akun:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 0))
         self.cb_cash_acc = ds_filter_combobox(self.frm_sold, values=["1101 - Kas Tunai", "1102 - Bank"], font=FONT_SMALL, width=30)
         self.cb_cash_acc.set("1101 - Kas Tunai")
@@ -768,7 +767,7 @@ class AssetLabelPrintModal(StandardModal):
             font=FONT_SMALL, width=32, command=lambda _: self._toggle_printer()
         )
         self.cb_mode.set("Lembar Stiker A4 (QR Code Print)")
-        self.cb_mode.pack(fill="x", pady=(0, SP_10))
+        self.cb_mode.pack(fill="x", pady=(0, SP_8))
 
         self.frm_prn = tk.Frame(f, bg=bg)
         tk.Label(self.frm_prn, text="Pilih Printer Label TSPL:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=bg).pack(anchor="w", pady=(0, 4))
@@ -961,7 +960,7 @@ class AccountingFixedAssetView(tk.Frame, SearchDebounceMixin):
             bg=BG_SURFACE_CARD,
             fg=TEXT_PRIMARY
         )
-        self.paginator.pack(fill="x", side="bottom", padx=SP_8, pady=(SP_2, SP_8), before=tree_box)
+        self.paginator.pack(fill="x", side="bottom", padx=SP_8, pady=(SP_4, SP_8), before=tree_box)
 
     def _sync_selection_buttons(self):
         st = "normal" if self.tree.selection() else "disabled"
@@ -1266,7 +1265,7 @@ class AssetOpnameDialog(StandardModal):
     def _build_body(self):
         # 1. Header Sesi / Kontrol Mulai
         sess_frame = tk.Frame(self.card, bg=BG_MODAL_CARD)
-        sess_frame.pack(fill="x", padx=SP_12, pady=(SP_10, SP_6))
+        sess_frame.pack(fill="x", padx=SP_12, pady=(SP_8, SP_4))
 
         self.lbl_sess_info = tk.Label(
             sess_frame,
@@ -1285,16 +1284,16 @@ class AssetOpnameDialog(StandardModal):
         self.btn_qr.configure(state="disabled")
 
         # Baris Start Session Baru (tampil saat belum ada sesi aktif)
-        self.start_bar = tk.Frame(self.card, bg=BG_SURFACE, padx=SP_10, pady=SP_8, relief="groove", bd=1)
+        self.start_bar = tk.Frame(self.card, bg=BG_SURFACE, padx=SP_8, pady=SP_8, relief="groove", bd=1)
         tk.Label(self.start_bar, text="Filter Lokasi:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
         self.ent_loc_filter = ds_search_entry(self.start_bar, width=18, placeholder_text="Semua lokasi...")
-        self.ent_loc_filter.pack(side="left", padx=(0, SP_10))
+        self.ent_loc_filter.pack(side="left", padx=(0, SP_8))
         tk.Label(self.start_bar, text="Kategori:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE).pack(side="left", padx=(0, SP_4))
         self.cb_cat_filter = ds_filter_combobox(
             self.start_bar, values=["Semua"] + ASSET_CATEGORIES, width=22, state="readonly"
         )
         self.cb_cat_filter.set("Semua")
-        self.cb_cat_filter.pack(side="left", padx=(0, SP_10))
+        self.cb_cat_filter.pack(side="left", padx=(0, SP_8))
         self.btn_start = create_btn_primary(self.start_bar, text="+ Mulai Sesi Opname Aset", command=self._on_start_session, size="sm")
         self.btn_start.pack(side="left")
 
@@ -1302,10 +1301,10 @@ class AssetOpnameDialog(StandardModal):
         self.lbl_stats = tk.Label(
             self.card, text="Belum ada sesi aktif.", font=FONT_SMALL, fg=TEXT_MUTED, bg=BG_MODAL_CARD, anchor="w"
         )
-        self.lbl_stats.pack(fill="x", padx=SP_12, pady=(0, SP_6))
+        self.lbl_stats.pack(fill="x", padx=SP_12, pady=(0, SP_4))
 
-        scan_bar = tk.Frame(self.card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_8, highlightbackground=BORDER_DEFAULT, highlightthickness=1)
-        scan_bar.pack(fill="x", padx=SP_12, pady=(0, SP_6))
+        scan_bar = tk.Frame(self.card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8, highlightbackground=BORDER_DEFAULT, highlightthickness=1)
+        scan_bar.pack(fill="x", padx=SP_12, pady=(0, SP_4))
 
         tk.Label(scan_bar, text="Scan / Cari:", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_scan = ds_search_entry(scan_bar, width=24, placeholder_text="Kode Aset (FA-...) / No Seri")
@@ -1322,11 +1321,11 @@ class AssetOpnameDialog(StandardModal):
         self.ent_notes.pack(side="left", padx=(0, SP_8))
 
         self.btn_mark_good = create_btn_secondary(scan_bar, text="Baik", command=lambda: self._mark_selected("FOUND_GOOD"), size="sm")
-        self.btn_mark_good.pack(side="left", padx=SP_2)
+        self.btn_mark_good.pack(side="left", padx=SP_4)
         self.btn_mark_dmg = create_btn_secondary(scan_bar, text="Rusak", command=lambda: self._mark_selected("FOUND_DAMAGED"), size="sm")
-        self.btn_mark_dmg.pack(side="left", padx=SP_2)
+        self.btn_mark_dmg.pack(side="left", padx=SP_4)
         self.btn_mark_miss = create_btn_danger(scan_bar, text="Hilang", command=lambda: self._mark_selected("MISSING"), size="sm")
-        self.btn_mark_miss.pack(side="left", padx=SP_2)
+        self.btn_mark_miss.pack(side="left", padx=SP_4)
 
         # Treeview Aset
         cols_spec = [
@@ -1341,7 +1340,7 @@ class AssetOpnameDialog(StandardModal):
             ("notes", "Catatan", 140, "w"),
         ]
         tree_wrap = tk.Frame(self.card, bg=BG_MODAL_CARD)
-        tree_wrap.pack(fill="both", expand=True, padx=SP_12, pady=(0, SP_10))
+        tree_wrap.pack(fill="both", expand=True, padx=SP_12, pady=(0, SP_8))
         self.tree = create_scrolled_treeview(tree_wrap, cols_spec)
         self.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
 
@@ -1362,7 +1361,7 @@ class AssetOpnameDialog(StandardModal):
             highlightcolor=COLOR_PRIMARY,
             takefocus=1,
         )
-        self.chk_auto_dispose.pack(side="left", padx=(0, SP_10))
+        self.chk_auto_dispose.pack(side="left", padx=(0, SP_8))
 
         self.btn_finalize = create_btn_primary(self.bottom_bar, text="Finalisasi Opname", command=self._on_finalize, size="sm")
         self.btn_finalize.pack(side="right", padx=(SP_4, 0))
@@ -1396,7 +1395,7 @@ class AssetOpnameDialog(StandardModal):
             self._last_sync_time = None
             self._set_action_buttons_state(False)
             self.lbl_sess_info.configure(text="Tidak ada sesi Opname Aset aktif — Mulai sesi baru:")
-            self.start_bar.pack(fill="x", padx=SP_12, pady=(0, SP_6), after=self.lbl_sess_info.master)
+            self.start_bar.pack(fill="x", padx=SP_12, pady=(0, SP_4), after=self.lbl_sess_info.master)
             self._render_tree()
 
     def _on_start_session(self):
@@ -1445,7 +1444,7 @@ class AssetOpnameDialog(StandardModal):
         self._set_action_buttons_state(is_active)
         self._render_tree()
         if is_active and not self._sync_timer:
-            self._sync_timer = self.after(4000, self._auto_sync_loop)
+            self._sync_timer = safe_after(self, 4000, self._auto_sync_loop)
 
     def _manual_refresh(self):
         if self.session_data:
@@ -1496,7 +1495,7 @@ class AssetOpnameDialog(StandardModal):
             with non_blocking_busy():
                 run_in_background(_task, on_done=_done, on_error=_err, root=self)
         if self.winfo_exists():
-            self._sync_timer = self.after(4000, self._auto_sync_loop)
+            self._sync_timer = safe_after(self, 4000, self._auto_sync_loop)
 
     def _render_tree(self):
         if self.session_data:
@@ -1641,7 +1640,7 @@ class AssetOpnameDialog(StandardModal):
             qr_win = tk.Toplevel(self)
             setup_modal_window(qr_win, parent=self, width=420, height=500, title=f"QR Opname Aset: {opname_no}")
             self._qr_img_ref = ImageTk.PhotoImage(img)
-            tk.Label(qr_win, text="Scan QR Code dari HP (Wi-Fi LAN Toko):", font=FONT_BOLD, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY, pady=8).pack(fill="x", padx=SP_12, pady=(SP_10, 4))
+            tk.Label(qr_win, text="Scan QR Code dari HP (Wi-Fi LAN Toko):", font=FONT_BOLD, bg=BG_MODAL_CARD, fg=TEXT_PRIMARY, pady=8).pack(fill="x", padx=SP_12, pady=(SP_8, 4))
             tk.Label(qr_win, image=self._qr_img_ref, bg=BG_MODAL_CARD, pady=8).pack(pady=SP_8)
             tk.Label(qr_win, text=f"Token Sesi: {tok}", font=FONT_BOLD, fg=COLOR_PRIMARY, bg=BG_MODAL_CARD, pady=4).pack(fill="x", padx=SP_12)
             ent_url = tk.Entry(qr_win, justify="center")

@@ -149,7 +149,7 @@ def test_report_sales_return_gui_instantiation_and_filtering(root):
     mock_app = MagicMock()
     mock_app.current_user = {"id": 1, "username": "admin", "role": "Admin"}
 
-    def _run_now(task_fn, on_done=None, on_error=None, root=None, on_complete=None):
+    def _run_now(task_fn, on_done=None, on_error=None, root=None, on_complete=None, **_kwargs):
         try:
             res = task_fn()
             if on_done:
@@ -233,7 +233,7 @@ def test_report_purchase_return_gui_instantiation_and_filtering(root):
     mock_app = MagicMock()
     mock_app.current_user = {"id": 1, "username": "admin", "role": "Admin"}
 
-    def _run_now(task_fn, on_done=None, on_error=None, root=None, on_complete=None):
+    def _run_now(task_fn, on_done=None, on_error=None, root=None, on_complete=None, **_kwargs):
         try:
             res = task_fn()
             if on_done:

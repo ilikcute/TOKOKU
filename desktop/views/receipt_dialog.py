@@ -9,7 +9,7 @@ from desktop.styles import (
     TEXT_PRIMARY,
     scale_dpi,
 )
-from desktop.spacing import SP_0, SP_4, SP_8, SP_10, SP_12
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12
 from desktop.config import client_config
 from desktop.views.modal_helper import StandardModal
 from desktop.views.button_helper import create_bordered_button, create_btn_primary
@@ -273,7 +273,8 @@ def format_eom_report_text(eom):
     lines.append(f"No Closing: {eom.get('closing_no', '-')}")
     lines.append(f"Toko      : {eom.get('store_name', '-')}")
     lines.append(f"Diproses  : {eom.get('closed_by', '-')}")
-    lines.append(f"Waktu     : {eom.get('created_at', '-')[:19]}")
+    from desktop.locale_id import format_timestamp_short_id
+    lines.append(f"Waktu     : {format_timestamp_short_id(eom.get('created_at', '-'))}")
     lines.append(sep_sub)
     lines.append(f"Hari Aktif : {eom.get('total_days_operated', 0)} Hari")
     lines.append(f"Total Shift: {eom.get('total_shifts_processed', eom.get('total_shifts', 0))} Shift")

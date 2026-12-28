@@ -5,6 +5,7 @@ from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.design_system import auto_wrap_label, create_combobox_input, create_text_input
 from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
@@ -224,7 +225,7 @@ class SupervisorOverrideDialog(StandardModal):
         self.ent_username.bind("<Return>", lambda e: self._do_verify())
         self.ent_password.bind("<Return>", lambda e: self._do_verify())
         self.bind("<Escape>", lambda e: self._do_cancel())
-        self.after(60, lambda: self.ent_username.focus_set() if self.winfo_exists() else None)
+        safe_after(self, 60, lambda: self.ent_username.focus_set() if self.winfo_exists() else None)
 
     def _do_cancel(self):
         self.close_modal()

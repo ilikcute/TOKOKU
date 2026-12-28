@@ -20,11 +20,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
     SP_4,
-    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -74,7 +73,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
         main_card.pack(fill="both", expand=True)
 
         # 2. KPI Summary Row (4 Cards)
-        kpi_row = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        kpi_row = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         kpi_row.pack(fill="x")
         for i in range(4):
             kpi_row.columnconfigure(i, weight=1)
@@ -86,7 +85,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
 
         # 3. Filter Toolbar & Action Buttons (Unified Single Card)
         tb = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
-        tb.pack(fill="x", pady=(SP_0, SP_10))
+        tb.pack(fill="x", pady=(SP_0, SP_8))
 
         # Row 1: Filter Controls (+ tombol aksi rata kanan)
         tb_r2 = tk.Frame(tb, bg=BG_SURFACE_CARD)
@@ -126,7 +125,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
 
         # 5. Treeview Table
         table_frame = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16)
-        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_10))
+        table_frame.pack(fill="both", expand=True, pady=(SP_0, SP_8))
 
         cols = ("no", "opname_no", "store", "type", "items", "diff_qty", "diff_amount", "status", "start_time", "end_time", "creator", "devices", "counters", "finalizer")
         self.tree = ttk.Treeview(table_frame, columns=cols, show="headings", selectmode="browse")
@@ -229,7 +228,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
             self.is_loading = False
             messagebox.showerror("Gagal Memuat Laporan KKSO", str(err), parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_kkso_view:bg_1")
 
     def _on_filter_changed(self):
         if hasattr(self, "paginator"):
@@ -309,23 +308,12 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
             else:
                 cakupan_str = "Full Store"
 
+            from desktop.locale_id import format_timestamp_short_id
             st_time = s.get("start_time", "-")
-            if st_time and "T" in str(st_time):
-                try:
-                    dt = datetime.fromisoformat(str(st_time).replace("Z", ""))
-                    st_time = dt.strftime("%d-%m-%Y %H:%M")
-                except Exception:
-                    st_time = str(st_time)[:16]
+            st_time = format_timestamp_short_id(st_time) if st_time and st_time != "-" else "-"
 
             end_time = s.get("end_time", "-")
-            if end_time and "T" in str(end_time):
-                try:
-                    dt = datetime.fromisoformat(str(end_time).replace("Z", ""))
-                    end_time = dt.strftime("%d-%m-%Y %H:%M")
-                except Exception:
-                    end_time = str(end_time)[:16]
-            else:
-                end_time = "-"
+            end_time = format_timestamp_short_id(end_time) if end_time and end_time != "-" else "-"
 
             if st == "FINALIZED":
                 stat_badge = "Selesai (Adjusted)"
@@ -393,7 +381,7 @@ class ReportKKSOView(KPICardMixin, tk.Frame):
                 return
             messagebox.showerror("Gagal Memuat Detail", str(err), parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_kkso_view:bg_2")
 
     def _open_selected_recon(self):
         session = self._get_selected_session()

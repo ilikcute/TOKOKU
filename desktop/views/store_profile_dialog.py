@@ -99,13 +99,18 @@ class StoreProfileDialog(StandardModal):
     Form dua kolom berkelompok tanpa pita header, subjudul, maupun bingkai card.
     """
     def __init__(self, parent, current_user=None, on_saved=None):
-        # 1. SECURITY & ACCESS CONTROL CHECK (utamakan RBAC permissions bila tersedia)
-        user_role = (current_user.get("role") if current_user else "").strip().lower()
-        user_perms = current_user.get("permissions") if isinstance(current_user, dict) else None
-        if isinstance(user_perms, list):
-            has_access = (user_role == "admin") or ("*" in user_perms) or ("settings_profile" in user_perms)
+        # 1. SECURITY & ACCESS CONTROL CHECK (utamakan RBAC has_permission bila tersedia)
+        if parent is not None and hasattr(parent, "has_permission"):
+            has_access = bool(parent.has_permission(["settings_profile"]))
         else:
-            has_access = (user_role == "admin")
+            user_role = (current_user.get("role") if current_user else "").strip().lower()
+            user_perms = current_user.get("permissions") if isinstance(current_user, dict) else None
+            if isinstance(user_perms, list):
+                has_access = (user_role == "admin") or ("*" in user_perms) or ("settings_profile" in user_perms)
+            else:
+                from app.permissions_registry import get_default_role_permissions
+                default_perms = get_default_role_permissions(current_user.get("role") if current_user else "")
+                has_access = ("*" in default_perms) or ("settings_profile" in default_perms)
         if not has_access:
             messagebox.showwarning(
                 "Akses Ditolak",
@@ -226,7 +231,7 @@ class StoreProfileDialog(StandardModal):
             lightcolor=BORDER_CONTROL,
             darkcolor=BORDER_CONTROL,
             arrowcolor=TEXT_PRIMARY,
-            relief="solid",
+            relief="flat",
             borderwidth=1,
         )
         st.map(

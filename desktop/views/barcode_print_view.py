@@ -8,6 +8,7 @@ from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
@@ -51,7 +52,7 @@ from desktop.design_system import (
     FlatCardFrame, create_combobox_input, create_text_input,
     ds_filter_label, ds_search_entry, ds_filter_combobox
 )
-from desktop.spacing import SP_4, SP_6, SP_8, SP_12, SP_16, SP_24, SP_32
+from desktop.spacing import SP_4, SP_8, SP_12, SP_16, SP_24, SP_32
 from desktop.api_client import api_client, non_blocking_busy, run_in_background
 from desktop.config import client_config, update_client_config
 from desktop.thermal_printer import (
@@ -1147,7 +1148,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
                 pass
             self._search_job = None
         q = self.ent_prod.get().strip()
-        self._search_job = self.after(320, lambda: self._do_search(q))
+        self._search_job = safe_after(self, 320, lambda: self._do_search(q))
 
     def _do_search(self, q):
         token = self._search_token = self._search_token + 1
@@ -1319,7 +1320,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         create_btn_primary(top_bar, text="Muat Produk", size="filter", command=self._load_cat_products).pack(side="left")
 
         # Bottom Bar Inside Tab
-        bot_bar = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        bot_bar = tk.Frame(self.tab_cat, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
         bot_bar.pack(fill="x", side="bottom")
 
         create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_cat, self.cat_checked, True, self._update_cat_count)).pack(side="left", padx=(0, SP_4))
@@ -1487,7 +1488,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         create_btn_primary(top_bar, text="Muat Produk Rak", size="filter", command=self._load_rack_products).pack(side="left")
 
         # Bottom Bar Inside Tab
-        bot_bar = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        bot_bar = tk.Frame(self.tab_rack, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
         bot_bar.pack(fill="x", side="bottom")
 
         create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_rack, self.rack_checked, True, self._update_rack_count)).pack(side="left", padx=(0, SP_4))
@@ -1655,7 +1656,7 @@ class AddManualBarcodeDialog(ManualQueuePickerMixin, StandardModal):
         create_btn_primary(top_bar, text="Muat Produk Promo", size="filter", command=self._load_promo_products).pack(side="left")
 
         # Bottom Bar Inside Tab
-        bot_bar = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_6)
+        bot_bar = tk.Frame(self.tab_promo, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_4)
         bot_bar.pack(fill="x", side="bottom")
 
         create_btn_outline(bot_bar, text="Pilih Semua", size="sm", command=lambda: self._set_all_tree_checked(self.tree_promo, self.promo_checked, True, self._update_promo_count)).pack(side="left", padx=(0, SP_4))

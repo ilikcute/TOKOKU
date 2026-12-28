@@ -14,7 +14,7 @@ def root_tk(session_main_window):
     yield session_main_window
 
 
-def _run_now(task_fn, on_done=None, on_error=None, root=None, on_complete=None):
+def _run_now(task_fn, on_done=None, on_error=None, root=None, on_complete=None, **_kwargs):
     try:
         res = task_fn()
         if on_done:

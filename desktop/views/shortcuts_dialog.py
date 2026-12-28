@@ -1,7 +1,7 @@
 import tkinter as tk
 
 from desktop.design_system import auto_wrap_label
-from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12
 from desktop.styles import (
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
@@ -125,7 +125,7 @@ class ShortcutsDialog(StandardModal):
         for i, (badge_text, name_text, desc_text) in enumerate(items):
             if i > 0:
                 tk.Frame(table_frame, bg=BORDER_DEFAULT, height=1).pack(fill="x", pady=SP_4)
-            row_frame = tk.Frame(table_frame, bg=BG_MODAL_CANVAS, pady=SP_2)
+            row_frame = tk.Frame(table_frame, bg=BG_MODAL_CANVAS, pady=SP_4)
             row_frame.pack(fill="x")
             row_frame.columnconfigure(0, weight=0, minsize=scale_dpi(165))
             row_frame.columnconfigure(1, weight=1)
@@ -157,5 +157,5 @@ class ShortcutsDialog(StandardModal):
                 text_box, text=desc_text, font=caption_font,
                 fg=TEXT_MUTED, bg=BG_MODAL_CANVAS, anchor="w", justify="left"
             )
-            lbl_desc.pack(fill="x", pady=(SP_2, SP_0))
+            lbl_desc.pack(fill="x", pady=(SP_4, SP_0))
             auto_wrap_label(lbl_desc, margin=SP_8, min_width=180)

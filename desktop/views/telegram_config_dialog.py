@@ -13,7 +13,7 @@ from desktop.design_system import (
     create_text_input,
 )
 from desktop.secrets_store import has_encryption_key, save_encrypted_token
-from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16
 from desktop.styles import (
     BG_INFO,
     BG_INPUT_FIELD,
@@ -568,11 +568,11 @@ class TelegramConfigDialog(StandardModal):
         ]
         for row_idx, (attr, text, var) in enumerate(left_items):
             cb = ttk.Checkbutton(chk_grid, text=text, variable=var, style="Telegram.TCheckbutton")
-            cb.grid(row=row_idx, column=0, sticky="w", padx=(SP_0, SP_8), pady=SP_2)
+            cb.grid(row=row_idx, column=0, sticky="w", padx=(SP_0, SP_8), pady=SP_4)
             setattr(self, attr, cb)
         for row_idx, (attr, text, var) in enumerate(right_items):
             cb = ttk.Checkbutton(chk_grid, text=text, variable=var, style="Telegram.TCheckbutton")
-            cb.grid(row=row_idx, column=1, sticky="w", padx=(SP_8, SP_0), pady=SP_2)
+            cb.grid(row=row_idx, column=1, sticky="w", padx=(SP_8, SP_0), pady=SP_4)
             setattr(self, attr, cb)
 
         btn_form_row = tk.Frame(form, bg=BG_MODAL_CANVAS)

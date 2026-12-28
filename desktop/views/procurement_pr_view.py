@@ -8,6 +8,7 @@ from desktop.locale_id import get_today_wib
 from concurrent.futures import ThreadPoolExecutor
 
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
@@ -28,6 +29,7 @@ from desktop.styles import (
     TEXT_PLACEHOLDER,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    TEXT_WARNING,
     TEXT_SKY_ACCENT,
     TEXT_TEAL_LIGHT,
     attach_focus_lifecycle,
@@ -38,7 +40,11 @@ from desktop.styles import (
     TEXT_SUCCESS,
 )
 from desktop.spacing import (
-    SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16, SP_20,
+    SP_0,
+    SP_4,
+    SP_8,
+    SP_12,
+    SP_16,
 )
 from desktop.design_system import (
     FONT_BODY,
@@ -73,6 +79,17 @@ from desktop.views.modal_helper import setup_modal_window, show_error
 from desktop.views.view_mixins import SupplierResolverMixin
 from desktop.views.searchable_select import SearchableSelect
 from desktop.views.table_helper import sync_tree_empty_state
+
+
+_PR_STATUS_LABELS = {
+    "ALL": "Semua Status",
+    "DRAFT": "Draft",
+    "PENDING": "Menunggu",
+    "APPROVED": "Disetujui",
+    "REJECTED": "Ditolak",
+    "CONVERTED_TO_PO": "Jadi PO",
+}
+_PR_STATUS_BY_LABEL = {v: k for k, v in _PR_STATUS_LABELS.items()}
 
 
 class ProcurementPRView(SupplierResolverMixin, tk.Frame):
@@ -150,10 +167,10 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         self.cb_pr_filter = pack_filter_control(
             tb_r2,
             ds_filter_combobox,
-            values=["ALL", "PENDING", "APPROVED", "REJECTED", "CONVERTED_TO_PO"],
+            values=list(_PR_STATUS_LABELS.values()),
             width=14,
             on_select=lambda: self.load_data(reset_page=True),
-            width_px=150,
+            width_px=155,
         )
         self.cb_pr_filter.current(0)
 
@@ -194,7 +211,11 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
         # Pagination Bar (Dipack pertama di bottom card agar tidak terdorong keluar layar)
         self.paginator_pr = TablePaginator(f, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator_pr.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_6))
+        self.paginator_pr.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_4))
+
+        self.lbl_sod_hint = tk.Label(
+            f, text="", font=FONT_CAPTION, fg=TEXT_WARNING, bg=BG_SURFACE_CARD, anchor="w"
+        )
 
         # Table Box (Mengisi sisa ruang yang tersedia di atas paginator)
         tbl_box = tk.Frame(f, bg=BG_SURFACE_CARD)
@@ -240,7 +261,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
     def _on_search_key(self, event=None):
         if hasattr(self, "_search_timer") and self._search_timer:
             self.after_cancel(self._search_timer)
-        self._search_timer = self.after(300, lambda: self.load_data(reset_page=True))
+        self._search_timer = safe_after(self, 300, lambda: self.load_data(reset_page=True))
 
     def _reset_pr_filters(self):
         if hasattr(self, "_search_timer") and self._search_timer:
@@ -270,7 +291,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
                 r["requester_name"],
                 f"{r['items_count']} Item",
                 r["approver_name"],
-                r["status"],
+                _PR_STATUS_LABELS.get(r["status"], r["status"]),
                 r["notes"]
             ), tags=(get_zebra_tag(idx),))
         total_pr = getattr(self, "pr_total_count", len(self.pr_list))
@@ -278,6 +299,33 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         set_list_count_text(self.lbl_count_pr, len(self.pr_list), total_pr, "PR")
         self._update_pr_action_buttons()
         sync_tree_empty_state(self.tree_pr, title='Belum ada Purchase Request', subtitle='Buat permintaan pembelian (PR) baru untuk memulai pengadaan.', action_text='Buat PR Baru', on_action=self.open_add_pr_dialog)
+
+    def _is_own_pr(self, req: dict) -> bool:
+        """Pemisahan tugas: pemohon PR tidak boleh menyetujui pengajuannya sendiri."""
+        cur = getattr(self.main_app, "current_user", None) or {}
+        cur_id = cur.get("id")
+        req_user_id = req.get("requester_id") if req.get("requester_id") is not None else req.get("created_by_id")
+        if cur_id is not None and req_user_id is not None:
+            return str(cur_id) == str(req_user_id)
+        req_name = str(req.get("requester_name") or "").strip().lower()
+        if not req_name:
+            return False
+        cur_names = {
+            str(cur.get("full_name") or "").strip().lower(),
+            str(cur.get("username") or "").strip().lower(),
+        }
+        cur_names.discard("")
+        return req_name in cur_names
+
+    def _set_sod_hint(self, text: str = ""):
+        if not hasattr(self, "lbl_sod_hint") or not self.lbl_sod_hint.winfo_exists():
+            return
+        if text:
+            self.lbl_sod_hint.configure(text=text)
+            if not self.lbl_sod_hint.winfo_ismapped():
+                self.lbl_sod_hint.pack(fill="x", side="bottom", padx=SP_12, pady=(SP_0, SP_4))
+        elif self.lbl_sod_hint.winfo_ismapped():
+            self.lbl_sod_hint.pack_forget()
 
     def _update_pr_action_buttons(self):
         sel = self.tree_pr.selection()
@@ -293,6 +341,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         if not has_sel:
             self.btn_appr.configure(state="disabled")
             self.btn_rej.configure(state="disabled")
+            self._set_sod_hint("")
             return
 
         try:
@@ -304,15 +353,22 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         if not req:
             self.btn_appr.configure(state="disabled")
             self.btn_rej.configure(state="disabled")
+            self._set_sod_hint("")
             return
 
         st = req.get("status", "")
         if st == "PENDING":
-            self.btn_appr.configure(state="normal")
+            if self._is_own_pr(req):
+                self.btn_appr.configure(state="disabled")
+                self._set_sod_hint("Pemohon tidak dapat menyetujui PR miliknya sendiri (pemisahan tugas).")
+            else:
+                self.btn_appr.configure(state="normal")
+                self._set_sod_hint("")
             self.btn_rej.configure(state="normal")
         else:
             self.btn_appr.configure(state="disabled")
             self.btn_rej.configure(state="disabled")
+            self._set_sod_hint("")
 
 
 
@@ -328,7 +384,8 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
         store_id = client_config.get("store_id", 1)
         flt = self.cb_pr_filter.get()
-        status_param = None if flt == "ALL" else flt
+        raw_status = _PR_STATUS_BY_LABEL.get(flt, flt)
+        status_param = None if raw_status in ("ALL", "", None) else raw_status
         supp_flt = self.cb_pr_supp_filter.get()
         supp_id = self._resolve_supplier_id(supp_flt)
         q = self.ent_search_pr.get().strip()
@@ -415,7 +472,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         dlg.after(120, _defer_maximize)
 
         # 1. BOTTOM ACTION BUTTONS (flat headerless modal per ui-ux-rules)
-        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_10)
+        bottom_bar = tk.Frame(dlg, bg=BG_MODAL_CANVAS, padx=SP_16, pady=SP_8)
         bottom_bar.pack(fill="x", side="bottom")
 
         lbl_loading = tk.Label(
@@ -432,7 +489,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         btn_cancel = create_btn_cancel(
             bottom_bar, text="Batal [Esc]", size="sm", command=dlg.destroy
         )
-        btn_cancel.pack(side="right", padx=(SP_0, SP_10))
+        btn_cancel.pack(side="right", padx=(SP_0, SP_8))
 
         # 2. MAIN FORM CONTAINER
         card = tk.Frame(dlg, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
@@ -440,7 +497,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
         # Header fields
         top_row = tk.Frame(card, bg=BG_SURFACE_CARD)
-        top_row.pack(fill="x", pady=(SP_0, SP_6))
+        top_row.pack(fill="x", pady=(SP_0, SP_4))
 
         tk.Label(top_row, text="Target Supplier *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         cb_pr_supp = SearchableSelect(
@@ -453,7 +510,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             debounce_ms=200,
             width=32
         )
-        cb_pr_supp.pack(side="left", padx=(SP_6, SP_6))
+        cb_pr_supp.pack(side="left", padx=(SP_4, SP_4))
 
         lbl_supp_tax_badge = tk.Label(top_row, text="", font=FONT_LABEL, bg=BG_SURFACE_CARD)
         lbl_supp_tax_badge.pack(side="left", padx=(SP_0, SP_16))
@@ -461,13 +518,13 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         tk.Label(top_row, text="Tgl Dibutuhkan *:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         ent_due = tk.Entry(top_row, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightbackground=BORDER_DEFAULT, highlightthickness=1, highlightcolor=BORDER_FOCUS, width=11, justify="center")
         ent_due.insert(0, get_today_wib().strftime("%Y-%m-%d"))
-        ent_due.pack(side="left", padx=(SP_6, SP_2), ipady=3)
+        ent_due.pack(side="left", padx=(SP_4, SP_4), ipady=3)
 
         btn_due_cal = create_btn_datepicker(
             top_row, size="sm",
             command=lambda: DatePickerModal(dlg, ent_due, ent_due.get(), title="Pilih Tanggal Dibutuhkan")
         )
-        btn_due_cal.pack(side="left", padx=(SP_0, SP_10))
+        btn_due_cal.pack(side="left", padx=(SP_0, SP_8))
 
         notes_row = tk.Frame(card, bg=BG_SURFACE_CARD)
         notes_row.pack(fill="x", pady=(SP_0, SP_8))
@@ -475,7 +532,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         tk.Label(notes_row, text="Catatan Keperluan:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(side="left")
         ent_notes = tk.Entry(notes_row, font=FONT_BODY, bg=BG_INPUT_MUTED, fg=TEXT_PRIMARY, relief="flat", bd=0, highlightbackground=BORDER_DEFAULT, highlightthickness=1, highlightcolor=BORDER_FOCUS)
         ent_notes.insert(0, "Pengisian stok reguler toko")
-        ent_notes.pack(side="left", fill="x", expand=True, padx=(SP_6, SP_0), ipady=3)
+        ent_notes.pack(side="left", fill="x", expand=True, padx=(SP_4, SP_0), ipady=3)
 
         # -------------------------------------------------------------------
         # Bulk Selection State
@@ -712,13 +769,13 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             _refresh_bulk_status()
 
         # Toolbar row
-        toolbar = tk.Frame(card, bg=BG_SUCCESS, padx=SP_10, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+        toolbar = tk.Frame(card, bg=BG_SUCCESS, padx=SP_8, pady=SP_4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
         toolbar.pack(fill="x", pady=(SP_0, SP_4))
 
         btn_select_all = create_btn_primary(
             toolbar, text="Pilih Semua", size="sm", command=_select_all
         )
-        btn_select_all.pack(side="left", padx=(SP_0, SP_6))
+        btn_select_all.pack(side="left", padx=(SP_0, SP_4))
 
         btn_deselect_all = create_btn_secondary(
             toolbar, text="Batalkan Semua", size="sm", command=_deselect_all
@@ -744,7 +801,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
 
         # Bulk items table
         tbl_frame = tk.Frame(card, bg=BG_SURFACE_CARD)
-        tbl_frame.pack(fill="both", expand=True, pady=(SP_2, SP_4))
+        tbl_frame.pack(fill="both", expand=True, pady=(SP_4, SP_4))
 
         cols = ("check", "no", "name", "ads", "soh", "buffer", "fraction", "qty", "unit")
         tree_bulk = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=6)
@@ -779,8 +836,8 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         tree_bulk.bind("<ButtonRelease-1>", _on_tree_click)
 
         # Tax & Total Summary Bar
-        tax_summary_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        tax_summary_frame.pack(fill="x", pady=(SP_2, SP_2))
+        tax_summary_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_12, pady=SP_4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+        tax_summary_frame.pack(fill="x", pady=(SP_4, SP_4))
 
         lbl_sum_subtotal = tk.Label(tax_summary_frame, text="Subtotal: Rp 0", font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED)
         lbl_sum_subtotal.pack(side="left", padx=(SP_0, SP_12))
@@ -795,14 +852,14 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         lbl_sum_grand.pack(side="right", padx=(SP_0, SP_4))
 
         # Qty editor row
-        editor_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_10, pady=SP_6, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        editor_frame.pack(fill="x", pady=(SP_2, SP_2))
+        editor_frame = tk.Frame(card, bg=BG_INPUT_MUTED, padx=SP_8, pady=SP_4, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
+        editor_frame.pack(fill="x", pady=(SP_4, SP_4))
 
         lbl_edit_name = tk.Label(
             editor_frame, text="Klik baris untuk edit qty:",
             font=FONT_MICRO, fg=TEXT_PLACEHOLDER, bg=BG_INPUT_MUTED
         )
-        lbl_edit_name.pack(side="left", padx=(SP_0, SP_6))
+        lbl_edit_name.pack(side="left", padx=(SP_0, SP_4))
 
         lbl_selected_name = tk.Label(
             editor_frame, text="-",
@@ -810,7 +867,7 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
         )
         lbl_selected_name.pack(side="left", padx=(SP_0, SP_8))
 
-        tk.Label(editor_frame, text="Qty:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_4, SP_2))
+        tk.Label(editor_frame, text="Qty:", font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_INPUT_MUTED).pack(side="left", padx=(SP_4, SP_4))
         ent_edit_qty = tk.Entry(
             editor_frame, font=FONT_EMPHASIS, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY,
             relief="flat", bd=0, highlightbackground=BORDER_DEFAULT, highlightthickness=1, highlightcolor=BORDER_FOCUS,
@@ -1011,7 +1068,15 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             messagebox.showwarning("Perhatian", f"Pengajuan '{req['request_no']}' sudah diterbitkan menjadi PO resmi, status tidak dapat diubah!", parent=self)
             return
         if st != "PENDING":
-            messagebox.showwarning("Perhatian", f"Pengajuan '{req['request_no']}' berstatus '{st}' dan tidak dapat diproses!", parent=self)
+            messagebox.showwarning("Perhatian", f"Pengajuan '{req['request_no']}' berstatus '{_PR_STATUS_LABELS.get(st, st)}' dan tidak dapat diproses!", parent=self)
+            return
+        if self._is_own_pr(req):
+            messagebox.showwarning(
+                "Pemisahan Tugas",
+                f"Pengajuan '{req['request_no']}' dibuat oleh akun Anda sendiri.\n"
+                "Persetujuan PR harus dilakukan oleh atasan/pengguna lain.",
+                parent=self,
+            )
             return
 
         if messagebox.askyesno("Konfirmasi Approval", f"Setujui Pengajuan Permintaan Pembelian '{req['request_no']}'?\nSetelah disetujui, PR ini siap diterbitkan menjadi PO Supplier.", parent=self):
@@ -1054,7 +1119,15 @@ class ProcurementPRView(SupplierResolverMixin, tk.Frame):
             messagebox.showwarning("Perhatian", f"Pengajuan '{req['request_no']}' sudah diterbitkan menjadi PO resmi, tidak dapat ditolak!", parent=self)
             return
         if st != "PENDING":
-            messagebox.showwarning("Perhatian", f"Pengajuan '{req['request_no']}' berstatus '{st}' dan tidak dapat diproses!", parent=self)
+            messagebox.showwarning("Perhatian", f"Pengajuan '{req['request_no']}' berstatus '{_PR_STATUS_LABELS.get(st, st)}' dan tidak dapat diproses!", parent=self)
+            return
+        if self._is_own_pr(req):
+            messagebox.showwarning(
+                "Pemisahan Tugas",
+                f"Pengajuan '{req['request_no']}' dibuat oleh akun Anda sendiri.\n"
+                "Persetujuan PR harus dilakukan oleh atasan/pengguna lain.",
+                parent=self,
+            )
             return
 
         if messagebox.askyesno("Konfirmasi Tolak PR", f"Yakin ingin menolak Pengajuan '{req['request_no']}'?\nPengajuan yang ditolak tidak dapat disetujui kembali.", parent=self):

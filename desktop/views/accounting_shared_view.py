@@ -39,7 +39,7 @@ from desktop.design_system import (
     ds_filter_label,
     ds_search_entry,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_6, SP_8, SP_10, SP_12, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
 from desktop.export_helper import export_records_to_csv, sanitize_excel_row
@@ -75,6 +75,27 @@ def format_ledger_date(val, with_time: bool = False) -> str:
     return out
 
 
+from decimal import Decimal
+
+_LEDGER_STATUS_LABELS = {
+    "UNPAID": "Belum Lunas",
+    "BELUM_LUNAS": "Belum Lunas",
+    "PARTIAL": "Sebagian",
+    "SEBAGIAN": "Sebagian",
+    "PAID": "Lunas",
+    "LUNAS": "Lunas",
+    "CANCELLED": "Dibatalkan",
+    "DIBATALKAN": "Dibatalkan",
+}
+
+
+def _to_dec(val) -> Decimal:
+    try:
+        return Decimal(str(0 if val is None or val == "" else val))
+    except Exception:
+        return Decimal("0")
+
+
 class AccountingLedgerDetailModal(StandardModal):
     """Base Modal Rincian Utang/Piutang + histori cicilan; teks & kolom dari CONFIG."""
     CONFIG = {}
@@ -97,71 +118,72 @@ class AccountingLedgerDetailModal(StandardModal):
     def _build_ui(self):
         cfg = self.CONFIG
         self.btn_cancel.configure(text="Tutup Rincian [Esc]")
-        if self.data.get("status") != "PAID" and float(self.data.get("remaining_amount") or 0) > 0:
+        if self.data.get("status") != "PAID" and _to_dec(self.data.get("remaining_amount")) > Decimal("0"):
             create_btn_primary(
                 self.bottom_bar, text=cfg["pay_btn_text"],
                 command=self._open_pay_modal, size="sm"
-            ).pack(side="right", padx=(SP_0, SP_10))
+            ).pack(side="right", padx=(SP_0, SP_8))
 
-        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_10)
+        main_frame = tk.Frame(self.card_container, bg=BG_MAIN, padx=SP_12, pady=SP_8)
         main_frame.pack(fill="both", expand=True)
 
         meta_card = tk.Frame(main_frame, bg=BG_SURFACE_CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=BORDER_DEFAULT)
-        meta_card.pack(fill="x", pady=(SP_0, SP_10))
+        meta_card.pack(fill="x", pady=(SP_0, SP_8))
         grid = tk.Frame(meta_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_12)
         grid.pack(fill="x")
         grid.columnconfigure(1, weight=1)
         grid.columnconfigure(3, weight=1)
 
-        tot_amt = float(self.data.get("total_amount") or 0)
-        paid_amt = float(self.data.get("paid_amount") or 0)
-        rem_amt = float(self.data.get("remaining_amount") or 0)
+        tot_amt = _to_dec(self.data.get("total_amount"))
+        paid_amt = _to_dec(self.data.get("paid_amount"))
+        rem_amt = _to_dec(self.data.get("remaining_amount"))
         sts_val = self.data.get("status", "-")
+        sts_lbl = _LEDGER_STATUS_LABELS.get(sts_val, sts_val)
         sts_color = COLOR_GREEN if sts_val == "PAID" else (COLOR_YELLOW if sts_val == "PARTIAL" else COLOR_RED)
 
         # Row 0: Party & Status
-        tk.Label(grid, text=cfg["party_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_2)
-        tk.Label(grid, text=self.data.get(cfg["party_key"], "-"), font=FONT_EMPHASIS, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
-        tk.Label(grid, text=cfg["status_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_2)
-        tk.Label(grid, text=sts_val, font=FONT_EMPHASIS, fg=sts_color, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(grid, text=cfg["party_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=0, sticky="w", pady=SP_4)
+        tk.Label(grid, text=self.data.get(cfg["party_key"], "-"), font=FONT_EMPHASIS, fg=COLOR_PRIMARY, bg=BG_SURFACE_CARD).grid(row=0, column=1, sticky="w", padx=(SP_4, SP_12), pady=SP_4)
+        tk.Label(grid, text=cfg["status_label"], font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=0, column=2, sticky="w", pady=SP_4)
+        tk.Label(grid, text=sts_lbl, font=FONT_EMPHASIS, fg=sts_color, bg=BG_SURFACE_CARD).grid(row=0, column=3, sticky="w", padx=(SP_4, SP_0), pady=SP_4)
 
         # Row 1: Invoice Date & Due Date
-        tk.Label(grid, text=cfg["date_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_2)
-        tk.Label(grid, text=format_ledger_date(self.data.get(cfg["date_key"])), font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
-        tk.Label(grid, text="Jatuh Tempo:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_2)
-        tk.Label(grid, text=format_ledger_date(self.data.get("due_date")), font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(grid, text=cfg["date_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=0, sticky="w", pady=SP_4)
+        tk.Label(grid, text=format_ledger_date(self.data.get(cfg["date_key"])), font=FONT_CAPTION, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=1, sticky="w", padx=(SP_4, SP_12), pady=SP_4)
+        tk.Label(grid, text="Jatuh Tempo:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=1, column=2, sticky="w", pady=SP_4)
+        tk.Label(grid, text=format_ledger_date(self.data.get("due_date")), font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=1, column=3, sticky="w", padx=(SP_4, SP_0), pady=SP_4)
 
         # Row 2: Total & Paid
-        tk.Label(grid, text=cfg["total_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_2)
-        tk.Label(grid, text=format_rupiah(tot_amt), font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
-        tk.Label(grid, text=cfg["paid_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=SP_2)
-        tk.Label(grid, text=format_rupiah(paid_amt), font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(grid, text=cfg["total_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=0, sticky="w", pady=SP_4)
+        tk.Label(grid, text=format_rupiah(tot_amt), font=FONT_LABEL, fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD).grid(row=2, column=1, sticky="w", padx=(SP_4, SP_12), pady=SP_4)
+        tk.Label(grid, text=cfg["paid_label"], font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=2, column=2, sticky="w", pady=SP_4)
+        tk.Label(grid, text=format_rupiah(paid_amt), font=FONT_LABEL, fg=COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=2, column=3, sticky="w", padx=(SP_4, SP_0), pady=SP_4)
 
         # Row 3: Retur, Denda, Diskon, & Sisa
-        ret_amt = float(self.data.get("return_deduction_amount") or 0)
-        pen_amt = float(self.data.get("penalty_amount") or 0)
-        disc_amt = float(self.data.get("discount_amount") or 0)
+        ret_amt = _to_dec(self.data.get("return_deduction_amount"))
+        pen_amt = _to_dec(self.data.get("penalty_amount"))
+        disc_amt = _to_dec(self.data.get("discount_amount"))
         row_idx = 3
         if ret_amt > 0:
-            tk.Label(grid, text="Potongan Retur:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=0, sticky="w", pady=SP_2)
-            tk.Label(grid, text=format_rupiah(ret_amt), font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=row_idx, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+            tk.Label(grid, text="Potongan Retur:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=0, sticky="w", pady=SP_4)
+            tk.Label(grid, text=format_rupiah(ret_amt), font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=row_idx, column=1, sticky="w", padx=(SP_4, SP_12), pady=SP_4)
             row_idx += 1
 
         if pen_amt > 0 or disc_amt > 0:
             c_idx = 0
             if pen_amt > 0:
-                tk.Label(grid, text="Denda Keterlambatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx, sticky="w", pady=SP_2)
-                tk.Label(grid, text=format_rupiah(pen_amt), font=FONT_LABEL, fg=COLOR_RED, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx + 1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+                tk.Label(grid, text="Denda Keterlambatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx, sticky="w", pady=SP_4)
+                tk.Label(grid, text=format_rupiah(pen_amt), font=FONT_LABEL, fg=COLOR_RED, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx + 1, sticky="w", padx=(SP_4, SP_12), pady=SP_4)
                 c_idx += 2
             if disc_amt > 0:
-                tk.Label(grid, text="Potongan / Diskon:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx, sticky="w", pady=SP_2)
-                tk.Label(grid, text=format_rupiah(disc_amt), font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx + 1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
+                tk.Label(grid, text="Potongan / Diskon:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx, sticky="w", pady=SP_4)
+                tk.Label(grid, text=format_rupiah(disc_amt), font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_SURFACE_CARD).grid(row=row_idx, column=c_idx + 1, sticky="w", padx=(SP_4, SP_12), pady=SP_4)
             row_idx += 1
 
-        tk.Label(grid, text="Sisa Tagihan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=0, sticky="w", pady=SP_2)
-        tk.Label(grid, text=format_rupiah(rem_amt), font=FONT_SUB_SECTION, fg=COLOR_RED if rem_amt > 0 else COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=row_idx, column=1, sticky="w", padx=(SP_6, SP_12), pady=SP_2)
-        tk.Label(grid, text="Catatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=2, sticky="w", pady=SP_2)
-        tk.Label(grid, text=self.data.get("notes") or "-", font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=row_idx, column=3, sticky="w", padx=(SP_6, SP_0), pady=SP_2)
+        tk.Label(grid, text="Sisa Tagihan:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=0, sticky="w", pady=SP_4)
+        tk.Label(grid, text=format_rupiah(rem_amt), font=FONT_SUB_SECTION, fg=COLOR_RED if rem_amt > 0 else COLOR_GREEN, bg=BG_SURFACE_CARD).grid(row=row_idx, column=1, sticky="w", padx=(SP_4, SP_12), pady=SP_4)
+        tk.Label(grid, text="Catatan:", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).grid(row=row_idx, column=2, sticky="w", pady=SP_4)
+        tk.Label(grid, text=self.data.get("notes") or "-", font=FONT_ITALIC, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).grid(row=row_idx, column=3, sticky="w", padx=(SP_4, SP_0), pady=SP_4)
 
         tk.Label(main_frame, text=cfg["hist_label"], font=FONT_EMPHASIS, fg=TEXT_PRIMARY, bg=BG_MAIN).pack(anchor="w", pady=(SP_4, SP_4))
 
@@ -273,7 +295,7 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         self.cb_status = pack_filter_control(
             tb_r2,
             ds_filter_combobox,
-            values=["SEMUA", "BELUM LUNAS", "SEBAGIAN", "LUNAS", "JATUH TEMPO"],
+            values=["Semua", "Belum Lunas", "Sebagian", "Lunas", "Dibatalkan", "Jatuh Tempo"],
             width=13,
             command=lambda e: self.load_data(),
             width_px=145,
@@ -305,7 +327,7 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         ds_filter_label(tb_r2, text="Dari:").pack(side="left", padx=(SP_0, SP_4))
         date_range = tk.Frame(tb_r2, bg=BG_SURFACE_CARD)
         self.ent_start_date = pack_filter_control(
-            date_range, ds_search_entry, placeholder="", font=FONT_MICRO, width=11, justify="center", gap=SP_2, width_px=108
+            date_range, ds_search_entry, placeholder="", font=FONT_MICRO, width=11, justify="center", gap=SP_4, width_px=108
         )
         pack_filter_control(
             date_range,
@@ -316,7 +338,7 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         )
         tk.Label(date_range, text="s/d", font=FONT_CAPTION, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.ent_end_date = pack_filter_control(
-            date_range, ds_search_entry, placeholder="", font=FONT_MICRO, width=11, justify="center", gap=SP_2, width_px=108
+            date_range, ds_search_entry, placeholder="", font=FONT_MICRO, width=11, justify="center", gap=SP_4, width_px=108
         )
         pack_filter_control(
             date_range,
@@ -327,7 +349,7 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         )
         date_range.pack(side="left", padx=(0, SP_8))
 
-        pack_filter_control(tb_r2, ds_filter_button, text="Terapkan", style="primary", command=self.load_data, gap=SP_8)
+        pack_filter_control(tb_r2, ds_filter_button, text="Tampilkan", style="primary", command=self.load_data, gap=SP_8)
         pack_filter_control(tb_r2, ds_filter_button, text="↺ Reset", style="secondary", command=self._reset_filters, gap=0)
 
         self.card_count.configure(text=f"Menampilkan 0 dari 0 {cfg['record_label']} (0 aktif)")
@@ -338,10 +360,10 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
 
         # Table Card & Paginator (Treeview mengisi penuh area vertikal)
         self.paginator = TablePaginator(main_card, lambda: self.load_data(reset_page=False), page_size=25, bg=BG_SURFACE_CARD, fg=TEXT_PRIMARY)
-        self.paginator.pack(fill="x", side="bottom", padx=SP_10, pady=(SP_0, SP_6))
+        self.paginator.pack(fill="x", side="bottom", padx=SP_8, pady=(SP_0, SP_4))
 
         tree_box = tk.Frame(main_card, bg=BG_SURFACE_CARD)
-        tree_box.pack(fill="both", expand=True, padx=SP_10, pady=(SP_4, SP_2))
+        tree_box.pack(fill="both", expand=True, padx=SP_8, pady=(SP_4, SP_4))
 
         cols = tuple(k for k, *_ in cfg["tree_columns"])
         self.tree = ttk.Treeview(tree_box, columns=cols, show="headings", height=12)
@@ -369,7 +391,7 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
 
     def _reset_filters(self):
         cfg = self.CONFIG
-        self.cb_status.set("SEMUA")
+        self.cb_status.set("Semua")
         getattr(self, cfg["cb_party_attr"]).set(cfg["party_all_opt"])
         self.ent_search.delete(0, "end")
         self.ent_start_date.delete(0, "end")
@@ -386,6 +408,11 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         q = self.ent_search.get().strip() or None
 
         status_map = {
+            "Belum Lunas": ("UNPAID", None),
+            "Sebagian": ("PARTIAL", None),
+            "Lunas": ("PAID", None),
+            "Dibatalkan": ("CANCELLED", None),
+            "Jatuh Tempo": (None, True),
             "BELUM LUNAS": ("UNPAID", None),
             "SEBAGIAN": ("PARTIAL", None),
             "LUNAS": ("PAID", None),
@@ -472,12 +499,12 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
             self.paginator.set_loading(False)
             messagebox.showerror("Error", f"{cfg['load_error_msg']}: {err}", parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel=f"accounting_ledger:{cfg['mode']}:load")
 
     @staticmethod
     def _tempo_badge(status: str, days_left):
         if status == "PAID":
-            return "LUNAS"
+            return "Lunas"
         if days_left is not None:
             if days_left < 0:
                 return f"Terlambat {abs(days_left)} hari"
@@ -509,10 +536,10 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
                 format_rupiah(rec.get("total_amount", 0)),
                 format_rupiah(rec.get("paid_amount", 0)),
                 format_rupiah(rec.get("remaining_amount", 0)),
-                cur_sts,
+                _LEDGER_STATUS_LABELS.get(cur_sts, cur_sts),
                 rec.get("created_by_name") or rec.get("created_by") or cfg["created_by_default"]
             ), tags=(get_zebra_tag(idx),))
-        has_filter = bool(self.ent_search.get().strip() or self.cb_status.get() != "SEMUA")
+        has_filter = bool(self.ent_search.get().strip() or self.cb_status.get() not in ("Semua", "SEMUA"))
         self.card_count.configure(
             text=f"Menampilkan {len(records)} dari {getattr(self, '_last_total_count', len(records))} {cfg['record_label']} ({getattr(self, '_active_unpaid_count', 0)} aktif)"
         )
@@ -547,7 +574,7 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
         if not rec:
             return
 
-        if rec.get("status") == "PAID" or float(rec.get("remaining_amount") or 0) <= 0:
+        if rec.get("status") == "PAID" or _to_dec(rec.get("remaining_amount")) <= Decimal("0"):
             messagebox.showinfo("Sudah Lunas", cfg["paid_msg"].format(no=rec.get(cfg["number_key"]), label=cfg["record_label"]), parent=self)
             return
 
@@ -622,4 +649,4 @@ class AccountingLedgerView(tk.Frame, SearchDebounceMixin):
             if self.winfo_exists():
                 messagebox.showerror("Error", f"Gagal mengekspor data: {err}", parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel=f"accounting_ledger:{cfg['mode']}:load")

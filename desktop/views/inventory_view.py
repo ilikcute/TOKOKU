@@ -8,6 +8,7 @@ from datetime import datetime
 from PIL import ImageTk
 
 from desktop.styles import (
+    safe_after,
     BG_DARK_AMBER,
     BG_ERROR,
     BG_INFO,
@@ -40,6 +41,7 @@ from desktop.styles import (
     TEXT_SECONDARY,
     TEXT_SUCCESS,
     TEXT_TEAL_LIGHT,
+    TEXT_WARNING,
     attach_focus_lifecycle,
     center_window,
     clamp_window_geometry,
@@ -71,7 +73,6 @@ from desktop.design_system import (
     ds_filter_button,
 )
 from desktop.spacing import (
-    SP_2,
     SP_4,
     SP_8,
     SP_12,
@@ -174,10 +175,10 @@ class InventoryView(SearchDebounceMixin, tk.Frame):
 
         # 2. Low stock alert banner (Compact)
         self.banner_frame = ctk.CTkFrame(
-            self.container, fg_color=BG_DARK_AMBER, corner_radius=4, border_width=1, border_color=COLOR_YELLOW_HOVER
+            self.container, fg_color=BG_WARNING, corner_radius=4, border_width=1, border_color=BORDER_DEFAULT
         )
         self.lbl_banner = tk.Label(
-            self.banner_frame, text="", font=FONT_EMPHASIS, fg=TEXT_AMBER_LIGHT, bg=BG_DARK_AMBER
+            self.banner_frame, text="", font=FONT_EMPHASIS, fg=TEXT_WARNING, bg=BG_WARNING
         )
         self.lbl_banner.pack(side="left", padx=SP_12, pady=4)
 
@@ -999,7 +1000,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         self._build_ui()
         self._maximize_window()
-        self.after(60, self._maximize_window)
+        safe_after(self, 60, self._maximize_window)
         self.load_items()
         self._start_auto_sync_timer()
         self.focus_set()
@@ -1060,7 +1061,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             self._silent_sync_items()
         
         if self.winfo_exists():
-            self.sync_timer = self.after(4000, self._start_auto_sync_timer)
+            self.sync_timer = safe_after(self, 4000, self._start_auto_sync_timer)
 
     def _silent_sync_items(self):
         if self._is_syncing or self._is_saving or not self.winfo_exists():
@@ -1320,7 +1321,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 self.after_cancel(self._filter_debounce_id)
             except Exception:
                 pass
-        self._filter_debounce_id = self.after(300, self._render_worksheet)
+        self._filter_debounce_id = safe_after(self, 300, self._render_worksheet)
 
     def _on_scan_key_release(self, event=None):
         if event and event.keysym in ("Return", "Up", "Down", "Left", "Right", "Escape", "Tab"):
@@ -1330,7 +1331,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                 self.after_cancel(self._scan_debounce_id)
             except Exception:
                 pass
-        self._scan_debounce_id = self.after(300, self._on_scan_debounced)
+        self._scan_debounce_id = safe_after(self, 300, self._on_scan_debounced)
 
     def _on_scan_debounced(self):
         self._scan_debounce_id = None
@@ -1502,7 +1503,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
 
         self._set_active_item(match_item, from_tree_click=False)
         # Safely focus active phase entry on next tick to avoid key event bleed
-        self.after(50, self._focus_active_qty_entry)
+        safe_after(self, 50, self._focus_active_qty_entry)
         return "break"
 
     def _add_unlisted_product_to_kkso(self, barcode_or_sku):
@@ -1518,7 +1519,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
                     self.items.append(new_item)
                 self._render_worksheet()
                 self._set_active_item(new_item, from_tree_click=False)
-                self.after(50, self._focus_active_qty_entry)
+                safe_after(self, 50, self._focus_active_qty_entry)
                 messagebox.showinfo("Berhasil Ditambahkan", f"Produk '{new_item.get('product_name')}' berhasil ditambahkan ke lembar KKSO!", parent=self)
 
         def _on_err(err):
@@ -1583,7 +1584,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
             target.select_range(0, "end")
 
     def _on_disp_qty_enter(self, event=None):
-        self.after(50, self._focus_active_qty_entry)
+        safe_after(self, 50, self._focus_active_qty_entry)
         return "break"
 
     def _focus_wh_entry(self):
@@ -1616,7 +1617,7 @@ class KKSOPhysicalCountDialog(tk.Toplevel):
         match_item = next((it for it in self.items if it["product_id"] == p_id), None)
         if match_item:
             self._set_active_item(match_item, from_tree_click=True)
-            self.after(50, self._focus_active_qty_entry)
+            safe_after(self, 50, self._focus_active_qty_entry)
 
     def _set_active_item(self, it, from_tree_click=False):
         self.selected_item = it

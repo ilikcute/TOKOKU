@@ -6,6 +6,7 @@ import customtkinter as ctk
 from desktop.export_helper import export_records_to_csv
 
 from desktop.styles import (
+    BG_ERROR_CONTAINER,
     BG_MAIN,
     BG_SURFACE_CARD,
     BORDER_DEFAULT,
@@ -22,13 +23,10 @@ from desktop.styles import (
 )
 from desktop.spacing import (
     SP_0,
-    SP_10,
+    SP_8,
     SP_12,
     SP_16,
-    SP_2,
     SP_4,
-    SP_6,
-    SP_8,
 )
 from desktop.api_client import api_client, run_in_background
 from desktop.config import client_config
@@ -68,16 +66,16 @@ class ReportDeadStockView(tk.Frame):
 
         # 1. Filter Bar & Action Card (Unified Single Card)
         filt_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
-        filt_card.pack(fill="x", pady=(SP_0, SP_10))
+        filt_card.pack(fill="x", pady=(SP_0, SP_8))
 
-        filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        filt_inner = tk.Frame(filt_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         filt_inner.pack(fill="x")
 
         # Row 1: Filter Controls (+ Ekspor rata kanan)
         tb_r2 = tk.Frame(filt_inner, bg=BG_SURFACE_CARD)
         tb_r2.pack(fill="x")
 
-        ds_filter_label(tb_r2, text="Batas Umur Diam:").pack(side="left", padx=(SP_0, SP_6))
+        ds_filter_label(tb_r2, text="Batas Umur Diam:").pack(side="left", padx=(SP_0, SP_4))
 
         self.cb_preset = ds_filter_combobox(
             tb_r2,
@@ -97,7 +95,7 @@ class ReportDeadStockView(tk.Frame):
             tb_r2, width=220, placeholder_text="Ketik SKU / Barcode / Nama...",
             command=self._apply_client_filter
         )
-        self.ent_search.pack(side="left", padx=(SP_0, SP_6))
+        self.ent_search.pack(side="left", padx=(SP_0, SP_4))
 
         self.btn_export_csv = create_btn_outline(
             tb_r2, text="Ekspor CSV", size="sm", command=self._export_csv
@@ -106,7 +104,7 @@ class ReportDeadStockView(tk.Frame):
 
         # 3. KPI Summary Row (4 stat card datar tanpa card di dalam card)
         kpi_grid = tk.Frame(container, bg=BG_MAIN)
-        kpi_grid.pack(fill="x", pady=(SP_0, SP_10))
+        kpi_grid.pack(fill="x", pady=(SP_0, SP_8))
         for i in range(4):
             kpi_grid.columnconfigure(i, weight=1)
 
@@ -127,14 +125,14 @@ class ReportDeadStockView(tk.Frame):
 
             tk.Label(box, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
             lbl_val = tk.Label(box, text=default_val, font=font_px(FONT_SIZE_H2, "bold"), fg=TEXT_PRIMARY, bg=BG_SURFACE_CARD)
-            lbl_val.pack(anchor="w", pady=(SP_2, SP_0))
+            lbl_val.pack(anchor="w", pady=(SP_4, SP_0))
             self.kpi_labels[key] = lbl_val
 
         # 4. Table Card
         table_card = ctk.CTkFrame(container, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
         table_card.pack(fill="both", expand=True)
 
-        tree_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_10, pady=SP_10)
+        tree_box = tk.Frame(table_card, bg=BG_SURFACE_CARD, padx=SP_8, pady=SP_8)
         tree_box.pack(fill="both", expand=True)
 
         cols = ("no", "barcode", "name", "category", "rack", "qty", "unit_cost", "trapped", "last_sold", "inactive", "action")
@@ -166,7 +164,7 @@ class ReportDeadStockView(tk.Frame):
 
         setup_treeview_zebra_striping(self.tree)
 
-        self.tree.tag_configure("tag_urgent", foreground=COLOR_DANGER, font=FONT_LABEL)
+        self.tree.tag_configure("tag_urgent", background=BG_ERROR_CONTAINER)
         self.tree.tag_configure("tag_warning", foreground=COLOR_AMBER)
         self.tree.tag_configure("tag_normal", foreground=TEXT_PRIMARY)
 
@@ -180,7 +178,7 @@ class ReportDeadStockView(tk.Frame):
 
         # 5. Table Paginator
         self.paginator = TablePaginator(table_card, on_page_changed_callback=self._render_table_page, page_size=25)
-        self.paginator.frame.pack(fill="x", padx=SP_10, pady=(SP_0, SP_8))
+        self.paginator.frame.pack(fill="x", padx=SP_8, pady=(SP_0, SP_8))
 
     def load_data(self):
         if self.is_loading:
@@ -221,7 +219,7 @@ class ReportDeadStockView(tk.Frame):
                 return
             messagebox.showerror("Error", f"Terjadi kesalahan saat memuat laporan:\n{err}", parent=self)
 
-        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_dead_stock_view:bg_1")
 
     def _update_kpi_cards(self):
         s = self.summary_data
@@ -343,4 +341,4 @@ class ReportDeadStockView(tk.Frame):
             if self.winfo_exists():
                 messagebox.showerror("Error", f"Gagal mengekspor data: {err}", parent=self)
 
-        run_in_background(_bg_task, on_done=_on_done, on_error=_on_err, root=self)
+        run_in_background(_bg_task, on_done=_on_done, on_error=_on_err, root=self, channel="report_dead_stock_view:bg_2")

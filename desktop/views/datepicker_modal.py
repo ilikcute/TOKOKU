@@ -5,7 +5,7 @@ from tkinter import messagebox, ttk
 
 from desktop.design_system import bind_readonly_combobox
 from desktop.locale_id import format_date_id, get_today_wib
-from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16
 from desktop.styles import (
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
@@ -335,7 +335,7 @@ class DatePickerModal(tk.Toplevel):
             for c_idx, day_num in enumerate(week):
                 if day_num == 0:
                     lbl = tk.Label(self.days_frame, text="", bg=BG_MODAL_CANVAS)
-                    lbl.grid(row=r_idx + 1, column=c_idx, sticky="nsew", padx=SP_2, pady=SP_2)
+                    lbl.grid(row=r_idx + 1, column=c_idx, sticky="nsew", padx=SP_4, pady=SP_4)
                 else:
                     is_selected = day_num == self.sel_day
                     is_today = (
@@ -372,7 +372,7 @@ class DatePickerModal(tk.Toplevel):
                         cursor="hand2",
                         command=lambda d=day_num: self._on_day_clicked(d),
                     )
-                    btn.grid(row=r_idx + 1, column=c_idx, sticky="nsew", padx=SP_2, pady=SP_2)
+                    btn.grid(row=r_idx + 1, column=c_idx, sticky="nsew", padx=SP_4, pady=SP_4)
 
     def _on_day_clicked(self, day_num):
         self.sel_day = day_num

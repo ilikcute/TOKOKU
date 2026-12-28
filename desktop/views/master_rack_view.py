@@ -4,6 +4,7 @@ from datetime import datetime
 import customtkinter as ctk
 
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
@@ -26,7 +27,7 @@ from desktop.styles import (
     setup_treeview_zebra_striping,
 )
 from desktop.locale_id import format_qty_display
-from desktop.spacing import SP_4, SP_8, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_16
 from desktop.design_system import (
     FONT_BODY,
     FONT_EMPHASIS,
@@ -240,7 +241,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             self._render_table()
             if getattr(self, "_needs_reload", False):
                 self._needs_reload = False
-                self.after(50, lambda: self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.load_data(reset_page=True))
 
         def _on_err(err):
             self._rack_loading = False
@@ -253,7 +254,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
             messagebox.showerror("Error", f"Gagal memuat data rak: {err}", parent=self)
             if getattr(self, "_needs_reload", False):
                 self._needs_reload = False
-                self.after(50, lambda: self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.load_data(reset_page=True))
 
         run_in_background(_fetch, on_done=_update_ui, on_error=_on_err, root=self)
 
@@ -669,7 +670,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS, anchor="w")
 
         btn_save = create_btn_save(dlg.bottom_bar, text="Simpan Rak", size="md")
-        btn_save.pack(side="right", padx=(0, 0))
+        btn_save.pack(side="right", padx=(SP_8, SP_0))
         dlg._sync_footer_order()
 
         fit_modal_height(dlg, inner, self)
@@ -779,7 +780,7 @@ class MasterRackView(SearchDebounceMixin, tk.Frame):
         lbl_loading = tk.Label(inner, text="", font=FONT_LABEL, fg=COLOR_YELLOW, bg=BG_MODAL_CANVAS, anchor="w")
 
         btn_save = create_btn_save(dlg.bottom_bar, text="Perbarui Rak", size="md")
-        btn_save.pack(side="right", padx=(0, 0))
+        btn_save.pack(side="right", padx=(SP_8, SP_0))
         dlg._sync_footer_order()
 
         fit_modal_height(dlg, inner, self)

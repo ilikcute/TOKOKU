@@ -5,6 +5,7 @@ from desktop.export_helper import export_records_to_csv, export_treeview_to_exce
 HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
@@ -290,7 +291,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
                 return
             if getattr(self, "_supp_pending_reload", False):
                 self._supp_pending_reload = False
-                self.after(50, lambda: self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.load_data(reset_page=True))
                 return
             if isinstance(data, dict):
                 self.suppliers = data.get("items") or []
@@ -310,7 +311,7 @@ class MasterSupplierView(SearchDebounceMixin, tk.Frame):
                 return
             if getattr(self, "_supp_pending_reload", False):
                 self._supp_pending_reload = False
-                self.after(50, lambda: self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.load_data(reset_page=True))
                 return
             try:
                 self.paginator.set_loading(False)

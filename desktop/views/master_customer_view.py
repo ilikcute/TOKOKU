@@ -10,6 +10,7 @@ from desktop.export_helper import export_records_to_csv, export_treeview_to_exce
 HAS_OPENPYXL = has_openpyxl()
 
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MAIN,
@@ -36,7 +37,7 @@ from desktop.styles import (
     scale_dpi,
     setup_treeview_zebra_striping,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16
 from desktop.design_system import (
     FONT_BODY,
     FONT_EMPHASIS,
@@ -212,7 +213,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
         self.tree.tag_configure("tier_regular", foreground=TEXT_MUTED)
         self.tree.tag_configure("tier_silver", foreground=COLOR_BLUE)
         self.tree.tag_configure("tier_gold", foreground=COLOR_AMBER)
-        self.tree.tag_configure("tier_platinum", foreground=COLOR_PURPLE)
+        self.tree.tag_configure("tier_platinum", foreground=COLOR_PRIMARY)
         self.tree.tag_configure("status_inactive", foreground=COLOR_DANGER)
 
         scroll_y = ttk.Scrollbar(tree_box, orient="vertical", command=self.tree.yview)
@@ -322,7 +323,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             self._render_table()
             if getattr(self, "_needs_reload", False):
                 self._needs_reload = False
-                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         def _on_err(err):
             self._cust_loading = False
@@ -335,7 +336,7 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
             messagebox.showerror("Error", f"Gagal memuat data pelanggan: {err}", parent=self)
             if getattr(self, "_needs_reload", False):
                 self._needs_reload = False
-                self.after(50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
+                safe_after(self, 50, lambda: self.winfo_exists() and self.load_data(reset_page=True))
 
         # Indikator urutan disegarkan saat ini juga
         sort_dir_lbl = "Z-A (Menurun)" if self.sort_reverse else "A-Z (Menaik)"
@@ -1175,9 +1176,10 @@ class MasterCustomerView(SearchDebounceMixin, tk.Frame):
                     d_str = f"+{d_val:,}" if d_val > 0 else f"{d_val:,}"
                     m_type = str(m.get("mutation_type") or "ADJUST").upper()
                     tag = "plus" if d_val >= 0 else "minus"
+                    from desktop.locale_id import format_timestamp_short_id
                     tree.insert("", "end", values=(
                         idx,
-                        str(m.get("created_at") or "-")[:19],
+                        format_timestamp_short_id(m.get("created_at")),
                         type_labels.get(m_type, m_type),
                         d_str,
                         f"{int(m.get('balance_after') or 0):,}",

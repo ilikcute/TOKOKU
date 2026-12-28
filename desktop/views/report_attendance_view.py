@@ -42,11 +42,8 @@ from desktop.styles import (
     get_zebra_tag,
 )
 from desktop.spacing import (
-    SP_2,
     SP_4,
-    SP_6,
     SP_8,
-    SP_10,
     SP_12,
     SP_16,
 )
@@ -139,7 +136,7 @@ class ReportAttendanceView(tk.Frame):
 
         # 1. KPI Metric Summary Cards
         kpi_frame = tk.Frame(container, bg=BG_MAIN)
-        kpi_frame.pack(fill="x", pady=(0, SP_10))
+        kpi_frame.pack(fill="x", pady=(0, SP_8))
         for col in range(4):
             kpi_frame.columnconfigure(col, weight=1)
 
@@ -155,12 +152,12 @@ class ReportAttendanceView(tk.Frame):
             c = ctk.CTkFrame(kpi_frame, fg_color=BG_SURFACE_CARD, corner_radius=8, border_width=1, border_color=BORDER_DEFAULT)
             c.grid(row=0, column=col_idx, sticky="ew", padx=(SP_4 if col_idx > 0 else 0, SP_4 if col_idx < 3 else 0))
 
-            inner = tk.Frame(c, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_10)
+            inner = tk.Frame(c, bg=BG_SURFACE_CARD, padx=SP_12, pady=SP_8)
             inner.pack(fill="both", expand=True)
 
             tk.Label(inner, text=title, font=FONT_LABEL, fg=TEXT_MUTED, bg=BG_SURFACE_CARD).pack(anchor="w")
             lbl_v = tk.Label(inner, text=def_val, font=FONT_SECTION, fg=text_color, bg=BG_SURFACE_CARD)
-            lbl_v.pack(anchor="w", pady=(SP_2, 0))
+            lbl_v.pack(anchor="w", pady=(SP_4, 0))
             self.kpi_labels[key] = lbl_v
 
         # 2. Main Card Container
@@ -168,7 +165,7 @@ class ReportAttendanceView(tk.Frame):
         main_card.pack(fill="both", expand=True)
 
         # 3. Toolbar & Filters (2 Baris Rapi)
-        tb_box = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_10)
+        tb_box = tk.Frame(main_card, bg=BG_SURFACE_CARD, padx=SP_16, pady=SP_8)
         tb_box.pack(fill="x")
 
         # Row 1: Periode Tanggal + Tombol Terapkan (+ Cetak & Ekspor rata kanan)
@@ -195,15 +192,15 @@ class ReportAttendanceView(tk.Frame):
         act_box = tk.Frame(r2, bg=BG_SURFACE_CARD)
         act_box.pack(side="left", padx=(scale_dpi(SP_16), 0))
         make_toolbar_button(
-            act_box, create_btn_secondary, text="Terapkan", command=self._on_search,
+            act_box, create_btn_secondary, text="Tampilkan", command=self._on_search,
             bg=BG_SURFACE_CARD, height=INPUT_HEIGHT_MD, padx=SP_16, gap=0, size="md",
         )
 
         btn_print = create_btn_primary(r2, text="Cetak Rekap A4", command=self._print_html_report, size="sm")
-        btn_print.pack(side="right", padx=(SP_6, 0))
+        btn_print.pack(side="right", padx=(SP_4, 0))
 
         btn_excel = create_btn_secondary(r2, text="Export Excel", command=self._export_excel, size="sm")
-        btn_excel.pack(side="right", padx=(SP_6, 0))
+        btn_excel.pack(side="right", padx=(SP_4, 0))
 
         btn_csv = create_btn_outline(r2, text="CSV", command=self._export_csv, size="sm")
         btn_csv.pack(side="right")
@@ -215,12 +212,12 @@ class ReportAttendanceView(tk.Frame):
         tk.Label(r3, text="Toko:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.cmb_store = ds_filter_combobox(r3, values=["Semua Toko"], width=15)
         self.cmb_store.set("Semua Toko")
-        self.cmb_store.pack(side="left", padx=(0, SP_10))
+        self.cmb_store.pack(side="left", padx=(0, SP_8))
 
         tk.Label(r3, text="Bagian:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.cmb_role = ds_filter_combobox(r3, values=["Semua Bagian"], width=15)
         self.cmb_role.set("Semua Bagian")
-        self.cmb_role.pack(side="left", padx=(0, SP_10))
+        self.cmb_role.pack(side="left", padx=(0, SP_8))
 
         tk.Label(r3, text="Status:", font=FONT_LABEL, fg=TEXT_SECONDARY, bg=BG_SURFACE_CARD).pack(side="left", padx=(0, SP_4))
         self.cmb_status = ds_filter_combobox(
@@ -239,7 +236,7 @@ class ReportAttendanceView(tk.Frame):
             width=19
         )
         self.cmb_status.set("Semua Status")
-        self.cmb_status.pack(side="left", padx=(0, SP_10))
+        self.cmb_status.pack(side="left", padx=(0, SP_8))
 
         # Search Box
         self.ent_search = ds_search_entry(r3, placeholder_text="Cari Nama / NIK / ID...", width=180, command=self._on_search)
@@ -342,7 +339,7 @@ class ReportAttendanceView(tk.Frame):
 
             self.load_data()
 
-        run_in_background(fetch_master, on_complete=on_master_done, root=self)
+        run_in_background(fetch_master, on_complete=on_master_done, root=self, channel="report_attendance_view:bg_1")
 
     def _parse_date_input(self, val: str) -> Optional[str]:
         try:
@@ -427,7 +424,7 @@ class ReportAttendanceView(tk.Frame):
             self._update_kpi(records, total, summary=summary)
             self.paginator.update_pagination(total)
 
-        run_in_background(fetch, on_complete=on_done, root=self)
+        run_in_background(fetch, on_complete=on_done, root=self, channel="report_attendance_view:bg_2")
 
     def _render_table(self, records: List[Dict[str, Any]]):
         for item in self.tree.get_children():
@@ -601,7 +598,7 @@ class ReportAttendanceView(tk.Frame):
                     return
             messagebox.showinfo("Berhasil", f"Data absensi berhasil diekspor ke:\n{res['filepath']}", parent=self)
 
-        run_in_background(_task, on_complete=on_done, root=self)
+        run_in_background(_task, on_complete=on_done, root=self, channel="report_attendance_view:bg_3")
 
     def _export_csv(self):
         """Mengekspor data laporan absensi ke file CSV di background thread."""
@@ -657,7 +654,7 @@ class ReportAttendanceView(tk.Frame):
                 return
             messagebox.showinfo("Berhasil", f"Data berhasil diekspor ke CSV:\n{res['filepath']}", parent=self)
 
-        run_in_background(_task, on_complete=on_done, root=self)
+        run_in_background(_task, on_complete=on_done, root=self, channel="report_attendance_view:bg_4")
 
     def _print_html_report(self):
         """Membuat pratinjau lembar rekapitulasi kehadiran A4 format cetak HTML."""
@@ -800,4 +797,4 @@ table.data-table tr:nth-child(even) {{ background: #f8fafc; }}
             except Exception as e:
                 messagebox.showerror("Error", f"Gagal membuka pratinjau cetak:\n{e}", parent=self)
 
-        run_in_background(fetch, on_complete=on_done, root=self)
+        run_in_background(fetch, on_complete=on_done, root=self, channel="report_attendance_view:bg_5")

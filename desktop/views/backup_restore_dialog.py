@@ -13,8 +13,9 @@ from desktop.design_system import (
     create_combobox_input,
     create_text_input,
 )
-from desktop.spacing import SP_0, SP_2, SP_4, SP_8, SP_12, SP_16, SP_24
+from desktop.spacing import SP_0, SP_4, SP_8, SP_12, SP_16, SP_24
 from desktop.styles import (
+    safe_after,
     BG_INPUT_FIELD,
     BG_INPUT_MUTED,
     BG_MODAL_CANVAS,
@@ -256,7 +257,7 @@ class OperationLoadingModal(tk.Toplevel):
         tk.Label(
             body, text=header_title, font=h3_font, fg=TEXT_PRIMARY,
             bg=BG_MODAL_CANVAS, anchor="w"
-        ).pack(fill="x", pady=(SP_0, SP_2))
+        ).pack(fill="x", pady=(SP_0, SP_4))
         lbl_sub = tk.Label(
             body, text=header_subtitle, font=caption_font, fg=TEXT_MUTED,
             bg=BG_MODAL_CANVAS, anchor="w", justify="left"
@@ -301,7 +302,7 @@ class OperationLoadingModal(tk.Toplevel):
             highlightthickness=1,
             highlightbackground=BORDER_DEFAULT,
         )
-        warn_box.pack(fill="x", pady=(SP_2, SP_0))
+        warn_box.pack(fill="x", pady=(SP_4, SP_0))
         warning_msg = warn_text or (
             "Semua klik dikunci sementara untuk mencegah Not Responding.\n"
             "Mohon tunggu dan jangan menutup aplikasi sampai proses selesai."
@@ -367,7 +368,7 @@ class OperationLoadingModal(tk.Toplevel):
 
         self._frame_idx += 1
         try:
-            self._anim_timer = self.after(250, self._tick_animation)
+            self._anim_timer = safe_after(self, 250, self._tick_animation)
         except Exception:
             pass
 
@@ -430,7 +431,7 @@ class BackupRestoreDialog(StandardModal):
         self._build_tabs()
         self._fit_geometry()
         self.after_idle(self._fit_geometry)
-        self.after(30, self._load_initial_data)
+        safe_after(self, 30, self._load_initial_data)
 
     def _fit_geometry(self):
         try:
@@ -1338,10 +1339,10 @@ class BackupRestoreDialog(StandardModal):
         self.lbl_sch_os_user.grid(row=0, column=1, sticky="w")
 
         self.lbl_sch_os_next = tk.Label(info_grid, text="Jadwal Berikut: -", font=caption_font, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w")
-        self.lbl_sch_os_next.grid(row=1, column=0, sticky="w", padx=(SP_0, SP_16), pady=(SP_2, SP_0))
+        self.lbl_sch_os_next.grid(row=1, column=0, sticky="w", padx=(SP_0, SP_16), pady=(SP_4, SP_0))
 
         self.lbl_sch_os_last = tk.Label(info_grid, text="Hasil Terakhir: -", font=caption_font, fg=TEXT_PRIMARY, bg=BG_INPUT_MUTED, anchor="w")
-        self.lbl_sch_os_last.grid(row=1, column=1, sticky="w", pady=(SP_2, SP_0))
+        self.lbl_sch_os_last.grid(row=1, column=1, sticky="w", pady=(SP_4, SP_0))
 
         sch_act = tk.Frame(tab, bg=BG_MODAL_CANVAS)
         sch_act.pack(fill="x")
@@ -1450,7 +1451,7 @@ class BackupRestoreDialog(StandardModal):
                 messagebox.showinfo("Task Dipicu", "Perintah eksekusi telah dikirim ke Windows Task Scheduler. Periksa log atau riwayat setelah beberapa detik.", parent=self)
             else:
                 messagebox.showerror("Gagal Memicu", f"Gagal memicu task di Task Scheduler:\n{res.get('error')}", parent=self)
-            self.after(3000, self._load_scheduler_ui_status)
+            safe_after(self, 3000, self._load_scheduler_ui_status)
 
         run_in_background(
             run_scheduled_task_now,
