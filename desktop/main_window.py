@@ -870,6 +870,12 @@ class MainWindow(tk.Tk):
     # 4. LIVE CLOCK & HOVER HANDLERS (INDONESIA ASIA/JAKARTA WIB)
     # =========================================================================
     def _update_clock(self):
+        if (
+            not is_widget_alive(self)
+            or not is_widget_alive(getattr(self, "lbl_clock_date", None))
+            or not is_widget_alive(getattr(self, "lbl_clock_time", None))
+        ):
+            return
         now_wib = get_now_wib()
         date_str = format_date_id(now_wib)
         time_str = now_wib.strftime("%H.%M.%S")
@@ -1372,16 +1378,7 @@ class MainWindow(tk.Tk):
             and has_overlay
         )
         if should_defer_build:
-            if prev_view is not None and hasattr(prev_view, "grid_remove"):
-                try:
-                    prev_view.grid_remove()
-                except Exception:
-                    pass
-            if hasattr(self, "home_canvas") and self.home_canvas and self.home_canvas.winfo_exists():
-                try:
-                    self.home_canvas.grid_remove()
-                except Exception:
-                    pass
+            # Biarkan prev_view / home_canvas tetap tampil di belakang kartu loading; _activate_tab_view menyembunyikannya saat view baru siap.
             if tab_name != "pos" and hasattr(self, "content_topbar") and self.content_topbar.winfo_exists():
                 if not self.content_topbar.winfo_ismapped():
                     if hasattr(self, "view_stack") and self.view_stack.winfo_exists() and self.view_stack.winfo_manager() == "pack":

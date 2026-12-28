@@ -538,14 +538,14 @@ class AttendanceView(tk.Frame):
         for item in self.tree.get_children():
             self.tree.delete(item)
 
+        from desktop.locale_id import mask_nik_display
+        can_view_nik = bool(
+            hasattr(self.main_window, "has_permission")
+            and self.main_window.has_permission(["settings_rbac", "attendance_manage"])
+        )
         for i, r in enumerate(records):
             idx = start_idx + i + 1
             att_date = r.get("attendance_date") or "-"
-            from desktop.locale_id import mask_nik_display
-            can_view_nik = bool(
-                hasattr(self.main_app, "has_permission")
-                and self.main_app.has_permission(["settings_rbac", "attendance_manage"])
-            )
             nik = mask_nik_display(str(r.get("nik")) if r.get("nik") else r.get("display_nik"), can_view_full=can_view_nik)
             name = r.get("user_name") or "-"
             role = r.get("user_role") or "-"

@@ -595,15 +595,15 @@ class EmployeeIdCardView(tk.Frame):
         for item in self.tree.get_children():
             self.tree.delete(item)
 
+        from desktop.locale_id import mask_nik_display
+        can_view_nik = bool(
+            hasattr(self.main_window, "has_permission")
+            and self.main_window.has_permission(["settings_rbac", "attendance_manage"])
+        )
         for i, u in enumerate(self.filtered_users):
             u_id = u.get("id")
             check_mark = "[x]" if u_id in self.selected_user_ids else "[ ]"
 
-            from desktop.locale_id import mask_nik_display
-            can_view_nik = bool(
-                hasattr(self.main_app, "has_permission")
-                and self.main_app.has_permission(["settings_rbac", "attendance_manage"])
-            )
             nik = mask_nik_display(str(u.get("nik")) if u.get("nik") else u.get("display_nik"), can_view_full=can_view_nik)
             name = u.get("full_name") or u.get("username") or "-"
             role = u.get("role_name") or "-"

@@ -14,6 +14,7 @@ from desktop.styles import (
     BG_MAIN_CANVAS,
     BG_SURFACE_CARD,
     BG_WARNING,
+    BORDER_CONTROL,
     BORDER_DEFAULT,
     BORDER_ERROR,
     COLOR_DANGER,
@@ -66,8 +67,10 @@ class LoadingOverlay(tk.Frame):
     """
 
     def __init__(self, parent, bg=BG_MAIN_CANVAS):
-        super().__init__(parent, bg=bg, takefocus=0)
+        # Ring luar 2px agar kartu mengambang jelas terpisah dari tabel tanpa tirai blank penuh
+        super().__init__(parent, bg=BORDER_DEFAULT, padx=2, pady=2, takefocus=0)
         self._visible = False
+        self._applied_wait_cursor = False
         self._anim_timer = None
         self._delay_timer = None
         self._min_hide_timer = None
@@ -76,6 +79,8 @@ class LoadingOverlay(tk.Frame):
         self._pending_subtitle = None
         self._anim_step = 0
         self._base_title = "Memuat data"
+        # 312px konten + 48px padding + 2px border card + 4px ring elevasi luar
+        self._card_outer_width = scale_dpi(360) + 6
 
         _ensure_loading_progressbar_style(self)
 
@@ -83,15 +88,14 @@ class LoadingOverlay(tk.Frame):
         self.card = tk.Frame(
             self,
             bg=BG_SURFACE_CARD,
-            highlightbackground=BORDER_DEFAULT,
-            highlightcolor=BORDER_DEFAULT,
+            highlightbackground=BORDER_CONTROL,
+            highlightcolor=BORDER_CONTROL,
             highlightthickness=1,
             padx=pad,
             pady=pad,
             takefocus=0,
         )
-        # +2px mengompensasi highlightthickness=1 kiri/kanan agar lebar dalam tepat 360px (24 + 312 + 24)
-        self.card.place(relx=0.5, rely=0.5, anchor="center", width=scale_dpi(360) + 2)
+        self.card.pack(fill="both", expand=True)
 
         inner_w = scale_dpi(312)
         self.lbl_title = tk.Label(
@@ -151,11 +155,16 @@ class LoadingOverlay(tk.Frame):
         self._cancel_timer("_min_hide_timer")
         self._anim_step = 0
         self._apply_copy(title, subtitle)
-        self.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.place(relx=0.5, rely=0.5, anchor="center", width=self._card_outer_width)
         self.tkraise()
         if not self._visible:
             self._visible = True
             self._shown_at = time.monotonic()
+            try:
+                self.winfo_toplevel().configure(cursor="watch")
+                self._applied_wait_cursor = True
+            except Exception:
+                pass
             try:
                 self.progress.start(12)
             except Exception:
@@ -221,7 +230,14 @@ class LoadingOverlay(tk.Frame):
         self._cancel_timer("_anim_timer")
         self._visible = False
         if not is_widget_alive(self):
+            self._applied_wait_cursor = False
             return
+        if self._applied_wait_cursor:
+            self._applied_wait_cursor = False
+            try:
+                self.winfo_toplevel().configure(cursor="")
+            except Exception:
+                pass
         try:
             self.progress.stop()
         except Exception:

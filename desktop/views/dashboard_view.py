@@ -93,7 +93,7 @@ class _DashboardPanelCard(tk.Frame):
         self.lbl_title.pack(fill="x", pady=(SP_0, SP_4))
         self.bind(
             "<Configure>",
-            lambda e: self.lbl_title.configure(wraplength=max(scale_dpi(120), e.width - scale_dpi(24))),
+            lambda e: self.lbl_title.winfo_exists() and self.lbl_title.configure(wraplength=max(scale_dpi(120), e.width - scale_dpi(24))),
             add="+",
         )
 

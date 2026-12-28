@@ -768,3 +768,46 @@ def test_fase3_flat_card_frame_compat_and_build_card(root_tk):
         assert int(card.cget("border_width")) == 2
     finally:
         host.destroy()
+
+
+def test_loading_overlay_floats_centered_without_blanking_screen(root_tk):
+    """LoadingOverlay harus mengambang terpusat (~360px) di atas tampilan asli, bukan tirai penuh blank."""
+    from desktop.styles import scale_dpi
+    from desktop.widgets.loading_overlay import LoadingOverlay, PageStateOverlay
+
+    win = tk.Toplevel(root_tk)
+    win.geometry("900x600")
+    ent = tk.Entry(win)
+    ent.pack()
+    ov = LoadingOverlay(win)
+    page_ov = PageStateOverlay(win)
+    try:
+        win.update_idletasks()
+        ent.focus_force()
+        ov.show("Memuat laporan")
+        info = ov.place_info()
+        assert str(info.get("relx")) == "0.5"
+        assert str(info.get("rely")) == "0.5"
+        assert info.get("anchor") == "center"
+        assert info.get("relwidth", "") == ""
+        assert info.get("relheight", "") == ""
+        assert int(info.get("width")) == scale_dpi(360) + 6
+        assert ov._visible is True
+        assert ov._applied_wait_cursor is True
+        assert win.cget("cursor") == "watch"
+        # Fokus keyboard tidak berpindah ke overlay
+        assert win.focus_get() is not ov and win.focus_get() is not ov.card
+
+        ov.hide()
+        assert ov.winfo_manager() == ""
+        assert ov._visible is False
+        assert ov._applied_wait_cursor is False
+        assert win.cget("cursor") == ""
+        # Pastikan PageStateOverlay.destroy()/hide() tidak mengakses _applied_wait_cursor
+        page_ov.show_empty()
+        page_ov.destroy()
+    finally:
+        if page_ov.winfo_exists():
+            page_ov.destroy()
+        ov.destroy()
+        win.destroy()

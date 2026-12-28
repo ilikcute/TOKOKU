@@ -174,7 +174,8 @@ Tiga zona, tinggi 72px, padding 8px 16px, semuanya rata tengah vertikal:
 
 ## Indikator loading (`widgets/loading_overlay.py`, `_on_global_ui_busy`)
 Pakai `LoadingOverlay` yang ada. Ganti indikator kecil di topbar dengan kartu di tengah.
-- Kartu di tengah **jendela aktif** (termasuk jendela laporan), bukan di tengah monitor. Lebar 360px, padding 24px, tepi `BORDER_DEFAULT`.
+- Kartu di tengah **jendela aktif** (termasuk jendela laporan), bukan di tengah monitor. Lebar 360px, padding 24px, tepi `BORDER_CONTROL` dengan ring luar tipis `BORDER_DEFAULT`.
+- Kartu **mengambang di atas tampilan asli** (bukan tirai blank solid yang menyembunyikan tabel/filter) agar pengguna tidak mengira program macet/kosong.
 - Judul 16 bold `TEXT_PRIMARY`, keterangan 14 `TEXT_SECONDARY`, progressbar 312x8px `COLOR_PRIMARY`. Tanpa warna khusus lain; gagal ditampilkan lewat `PageStateOverlay`.
 - Muncul setelah proses 400ms; sekali muncul tampil minimal 500ms agar tidak berkedip.
 - **Menutup layar:** buka halaman, muat laporan, simpan, ekspor, cetak, sinkron.
